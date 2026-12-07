@@ -18,6 +18,6 @@ TEST(MyEffect, NoAllocationInProcess) {
 }
 ```
 
-`dc_testing` replaces all forms of the global `operator new` and `operator delete`. The replacements use `malloc` and `free`, and count only on threads that have an active guard. The sanitizer builds operate correctly with the replacements.
+Without a sanitizer, `dc_testing` replaces all forms of the global `operator new` and `operator delete`. The replacements use `malloc` and `free`, and count only on threads that have an active guard. In a sanitizer build (ASan or TSan), the sanitizer runtime owns `operator new`. Then `dc_testing` does not replace it. It counts through the allocator hooks of the sanitizer runtime.
 
 To use the helper in the tests of a library, add `TEST_DEPS deckcast::testing` to its `dc_add_library` call.

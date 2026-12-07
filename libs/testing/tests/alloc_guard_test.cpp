@@ -9,12 +9,13 @@
 
 namespace {
 
-/// Checks that the guard sees an allocation.
+/// Checks that the guard sees each allocation.
+/// The count can be higher than 2: debug builds of the MSVC library also allocate a container proxy.
 TEST(AllocGuard, CountsAllocations) {
     const dc::testing::AllocGuard guard;
     auto p = std::make_unique<int>(4);
     std::vector<int> v(16);
-    EXPECT_EQ(guard.count(), 2U);
+    EXPECT_GE(guard.count(), 2U);
 }
 
 /// Checks that code without allocations gives a count of zero.
