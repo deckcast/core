@@ -39,7 +39,7 @@ jobs:
           - { os: ubuntu-24.04, preset: linux-clang }
           - { os: ubuntu-24.04, preset: asan }
           - { os: ubuntu-24.04, preset: tsan }
-          - { os: macos-14, preset: macos-clang }
+          - { os: macos-latest, preset: macos-clang }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

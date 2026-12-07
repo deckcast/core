@@ -15,6 +15,11 @@
 
 namespace dc {
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)  // The padding from alignas(64) is intended: it stops false sharing.
+#endif
+
 /// A single-producer, single-consumer queue of fixed capacity.
 /// One thread calls the write functions. One other thread calls the read functions.
 template <class T>
@@ -86,5 +91,9 @@ private:
     alignas(64) std::atomic<std::size_t> head_{0};
     alignas(64) std::atomic<std::size_t> tail_{0};
 };
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 }  // namespace dc
