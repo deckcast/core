@@ -28,4 +28,4 @@ The `*-re-*` repositories are studies of other programs. Their MECHANICS sheets 
 
 ## Contributor licence agreement
 
-Core has a commercial licence beside the GPL. Only the copyright holder can give a commercial licence. Each contributor from outside the project must sign the DeckCast contributor licence agreement (CLA) before a maintainer merges their pull request.
+Core has a commercial licence beside the GPL. Only the copyright holder can give a commercial licence. Each contributor from outside the project must sign the DeckCast contributor licence agreement (CLA) before a maintainer merges their pull request. Read [cla/README.md](cla/README.md).

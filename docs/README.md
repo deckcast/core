@@ -5,5 +5,6 @@
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [building.md](building.md) | How to build core and run the tests |
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
+| [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
 | [modules/base.md](modules/base.md) | The `dc_base` library |
