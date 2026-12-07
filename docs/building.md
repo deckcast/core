@@ -44,7 +44,9 @@ ctest --preset dev
 sudo apt-get install pkg-config libavcodec-dev libavformat-dev libswresample-dev libavutil-dev
 ```
 
-To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media` is not built.
+To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_reader` and `dc_play` are not built.
+
+`FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
 
 The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` package and the 32-bit FFmpeg packages:
 
@@ -107,5 +109,6 @@ To run one label: `ctest --preset <preset> -L hardware`.
 | `DC_WITH_STEMS` | OFF | Builds AI stem separation |
 | `DC_WITH_ASIO` | OFF | Builds the ASIO audio backend |
 | `DC_WITH_FFMPEG` | ON | Builds `dc_media`. It needs FFmpeg 6.0 or later |
+| `DC_BUILD_EXAMPLES` | ON | Builds the example programs, for example `dc_play` |
 | `DC_FETCH_DEPS` | OFF | Downloads missing libraries with `FetchContent` |
 | `DC_WARNINGS_AS_ERRORS` | OFF | Treats warnings as errors. The presets set it ON |

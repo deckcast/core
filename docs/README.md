@@ -7,6 +7,7 @@
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
+| [modules/audio.md](modules/audio.md) | The `dc_audio` library: playback devices, the player and the mixer |
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser and meters |
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |

@@ -50,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check format
-        run: find libs -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
+        run: find libs examples -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
       - name: Check doc summaries
         run: python3 -I tools/check_doc_summaries.py libs
 

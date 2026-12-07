@@ -18,6 +18,7 @@ option(DC_WITH_LINK "Build Ableton Link support (GPL-only, not in the commercial
 option(DC_WITH_STEMS "Build AI stem separation (ONNX Runtime)" OFF)
 option(DC_WITH_ASIO "Build the ASIO audio backend" OFF)
 option(DC_WITH_FFMPEG "Build dc_media (FFmpeg decode and encode)" ON)
+option(DC_BUILD_EXAMPLES "Build the example programs" ON)
 option(DC_FETCH_DEPS "Download missing dependencies with FetchContent (for builds without vcpkg)" OFF)
 option(DC_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
@@ -39,4 +40,9 @@ add_subdirectory(libs/dsp)
 add_subdirectory(libs/formats)
 if(DC_WITH_FFMPEG)
   add_subdirectory(libs/media)
+endif()
+add_subdirectory(libs/audio)
+
+if(DC_BUILD_EXAMPLES)
+  add_subdirectory(examples)
 endif()

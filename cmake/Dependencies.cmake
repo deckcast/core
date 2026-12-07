@@ -57,3 +57,28 @@ if(DC_WITH_FFMPEG)
     target_link_libraries(dc_ffmpeg INTERFACE PkgConfig::DC_FFMPEG)
   endif()
 endif()
+
+# miniaudio (MIT-0 or public domain): the playback devices of dc_audio. It is one header.
+# vcpkg installs it. Without vcpkg, FetchContent downloads the pinned commit of version 0.11.25.
+find_path(DC_MINIAUDIO_INCLUDE_DIR miniaudio.h)
+if(NOT DC_MINIAUDIO_INCLUDE_DIR)
+  if(NOT DC_FETCH_DEPS)
+    message(FATAL_ERROR "miniaudio not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+  endif()
+  FetchContent_Declare(miniaudio
+    GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+    GIT_TAG 9634bedb5b5a2ca38c1ee7108a9358a4e233f14d # 0.11.25
+    SOURCE_SUBDIR do-not-add-subdirectory)
+  FetchContent_MakeAvailable(miniaudio)
+  set(DC_MINIAUDIO_INCLUDE_DIR "${miniaudio_SOURCE_DIR}" CACHE PATH "The folder of miniaudio.h" FORCE)
+endif()
+add_library(dc_miniaudio INTERFACE)
+add_library(deckcast::miniaudio ALIAS dc_miniaudio)
+target_include_directories(dc_miniaudio SYSTEM INTERFACE "${DC_MINIAUDIO_INCLUDE_DIR}")
+target_link_libraries(dc_miniaudio INTERFACE Threads::Threads ${CMAKE_DL_LIBS})
+if(UNIX AND NOT APPLE)
+  target_link_libraries(dc_miniaudio INTERFACE m)
+endif()
+if(APPLE)
+  target_link_libraries(dc_miniaudio INTERFACE "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox")
+endif()
