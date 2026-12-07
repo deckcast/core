@@ -32,29 +32,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022, preset: windows-msvc }
-          - { os: windows-2022, preset: windows-msvc-x86 }
-          - { os: windows-2022, preset: windows-clang }
-          - { os: ubuntu-24.04, preset: linux-gcc }
-          - { os: ubuntu-24.04, preset: linux-clang }
-          - { os: ubuntu-24.04, preset: asan }
-          - { os: ubuntu-24.04, preset: tsan }
-          - { os: macos-latest, preset: macos-clang }
+          - { os: windows-2022, preset: windows-msvc, triplet: x64-windows }
+          - { os: windows-2022, preset: windows-msvc-x86, triplet: x86-windows }
+          - { os: windows-2022, preset: windows-clang, triplet: x64-windows }
+          - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux }
+          - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux }
+          - { os: ubuntu-24.04, preset: asan, triplet: x64-linux }
+          - { os: ubuntu-24.04, preset: tsan, triplet: x64-linux }
+          - { os: macos-latest, preset: macos-clang, triplet: arm64-osx }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install Ninja (Linux)
+      - name: Install Ninja and FFmpeg build tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Install Ninja (macOS)
+        run: sudo apt-get update && sudo apt-get install -y ninja-build nasm autoconf autoconf-archive automake libtool
+      - name: Install Ninja and FFmpeg build tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja
+        run: brew install ninja nasm autoconf autoconf-archive automake libtool
       - name: Restore vcpkg binary cache
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/vcpkg-cache
-          key: vcpkg-${{ env.VCPKG_TAG }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-${{ env.VCPKG_TAG }}-${{ matrix.preset }}-
+          # Jobs with the same triplet build the same packages, so they share one cache entry.
+          key: vcpkg-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-
       - name: Get vcpkg
         shell: bash
         run: |
@@ -73,8 +74,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install 32-bit toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-multilib
+      - name: Install 32-bit toolchain and FFmpeg
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-multilib pkg-config \
+            libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386
       - name: Configure
         run: cmake --preset linux-i686
       - name: Build

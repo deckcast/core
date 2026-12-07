@@ -38,7 +38,21 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` package.
+`FetchContent` cannot build FFmpeg. Without vcpkg, install the FFmpeg development packages, which CMake finds through `pkg-config`. On Debian and Ubuntu:
+
+```
+sudo apt-get install pkg-config libavcodec-dev libavformat-dev libswresample-dev libavutil-dev
+```
+
+To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media` is not built.
+
+The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` package and the 32-bit FFmpeg packages:
+
+```
+sudo dpkg --add-architecture i386
+sudo apt-get update
+sudo apt-get install g++-multilib libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386
+```
 
 ## Sanitizers
 
@@ -66,5 +80,6 @@ To run one label: `ctest --preset <preset> -L hardware`.
 | `DC_WITH_LINK` | OFF | Builds Ableton Link support. GPL-only: keep it OFF in the commercial build |
 | `DC_WITH_STEMS` | OFF | Builds AI stem separation |
 | `DC_WITH_ASIO` | OFF | Builds the ASIO audio backend |
+| `DC_WITH_FFMPEG` | ON | Builds `dc_media`. It needs FFmpeg 6.0 or later |
 | `DC_FETCH_DEPS` | OFF | Downloads missing libraries with `FetchContent` |
 | `DC_WARNINGS_AS_ERRORS` | OFF | Treats warnings as errors. The presets set it ON |
