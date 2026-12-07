@@ -8,3 +8,5 @@
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
 | [modules/base.md](modules/base.md) | The `dc_base` library |
+| [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser and meters |
+| [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |

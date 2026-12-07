@@ -30,4 +30,8 @@ if(DC_BUILD_TESTS)
   include(GoogleTest)
 endif()
 
+if(DC_BUILD_TESTS)
+  add_subdirectory(libs/testing)
+endif()
 add_subdirectory(libs/base)
+add_subdirectory(libs/dsp)
