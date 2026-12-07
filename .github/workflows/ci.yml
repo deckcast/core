@@ -61,6 +61,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Make cache folders
+        shell: bash
+        # vcpkg stops when VCPKG_DOWNLOADS is not a folder, so make the folders before vcpkg runs.
+        run: mkdir -p vcpkg-cache vcpkg-downloads .ccache
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
@@ -104,7 +108,6 @@ jobs:
         id: vcpkg-before
         shell: bash
         run: |
-          mkdir -p vcpkg-cache vcpkg-downloads
           echo "count=$(find vcpkg-cache vcpkg-downloads -type f | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
 
       - name: Restore ccache
@@ -141,7 +144,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          after=$(find vcpkg-cache vcpkg-downloads -type f 2>/dev/null | wc -l | tr -d ' ')
+          after=$(find vcpkg-cache vcpkg-downloads -type f 2>/dev/null | wc -l | tr -d ' ' || true)
           echo "changed=$([ "$after" != "${{ steps.vcpkg-before.outputs.count }}" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Save vcpkg packages
         if: always() && steps.vcpkg-after.outputs.changed == 'true'
