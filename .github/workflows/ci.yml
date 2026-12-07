@@ -11,10 +11,20 @@
 # - FetchContent sources for the linux-i686 job.
 name: CI
 
+# Changes that touch only documentation do not run the compiler jobs (project policy).
+# Documentation changes only update the website.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
 
 permissions:
   contents: read

@@ -78,6 +78,8 @@ CI keeps these caches between runs. Each job restores them at the start and save
 
 A job saves the vcpkg packages only when it built or downloaded something. Thus a long first build of FFmpeg is kept even when a test fails or the run is cancelled. A new push to a pull request cancels the older run of that pull request.
 
+A change that touches only documentation (`docs/`, Markdown files and `LICENSE`) does not start CI. Documentation changes only update the website.
+
 ## Sanitizers
 
 The `asan` preset adds AddressSanitizer and UndefinedBehaviorSanitizer. The `tsan` preset adds ThreadSanitizer. Both use clang on Linux.
