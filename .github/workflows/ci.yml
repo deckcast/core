@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds core and runs the unit tests on every supported platform.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  VCPKG_TAG: "2026.10.16"
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
+
+jobs:
+  checks:
+    name: Format and doc summaries
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check format
+        run: find libs -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
+      - name: Check doc summaries
+        run: python3 -I tools/check_doc_summaries.py libs
+
+  build:
+    name: ${{ matrix.preset }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, preset: windows-msvc }
+          - { os: windows-2022, preset: windows-msvc-x86 }
+          - { os: windows-2022, preset: windows-clang }
+          - { os: ubuntu-24.04, preset: linux-gcc }
+          - { os: ubuntu-24.04, preset: linux-clang }
+          - { os: ubuntu-24.04, preset: asan }
+          - { os: ubuntu-24.04, preset: tsan }
+          - { os: macos-latest, preset: macos-clang }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg-cache
+          key: vcpkg-${{ env.VCPKG_TAG }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ env.VCPKG_TAG }}-${{ matrix.preset }}-
+      - name: Get vcpkg
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/vcpkg-cache"
+          git clone --depth 1 --branch "$VCPKG_TAG" https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          if [ "$RUNNER_OS" = "Windows" ]; then "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics; else "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics; fi
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+  linux-i686:
+    name: linux-i686
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 32-bit toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-multilib
+      - name: Configure
+        run: cmake --preset linux-i686
+      - name: Build
+        run: cmake --build --preset linux-i686
+      - name: Test
+        run: ctest --preset linux-i686

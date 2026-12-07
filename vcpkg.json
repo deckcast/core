@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "deckcast-core",
+  "version": "0.1.0",
+  "description": "Shared libraries for the DeckCast suite",
+  "license": "GPL-3.0-or-later",
+  "dependencies": [
+    "nlohmann-json",
+    "gtest"
+  ]
+}
