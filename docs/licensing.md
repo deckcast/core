@@ -4,7 +4,7 @@
 
 Core is free software under the GNU General Public License, version 3 or later (GPL-3.0-or-later). The full text is in [LICENSE](../LICENSE).
 
-A commercial licence is also available. It permits use of core in a closed-source product. Contact the DeckCast maintainers for terms.
+A commercial licence is also available. It permits use of core in a closed-source product. For terms, contact [Neo-Desktop](https://github.com/Neo-Desktop) on GitHub.
 
 ## Dependencies
 
