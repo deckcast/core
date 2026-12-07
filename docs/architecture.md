@@ -19,7 +19,7 @@ Only `dc_base` exists now. The other libraries come in the later phases of the r
 2. Platform code is in `src/platform/<os>/` inside the library that needs it.
 3. Libraries in layers 1 to 3 never use `dc_ui`.
 4. `dc_ui` uses only `dc_base` from core.
-5. The audio callback must not allocate memory, lock a mutex or do file or network I/O. This applies to `dc_audio`, `dc_dsp` and `dc_fx`.
+5. The audio callback must not allocate memory, lock a mutex or do file or network I/O. This applies to `dc_audio`, `dc_dsp` and `dc_fx`. Use `dc::testing::AllocGuard` in a test to prove it (see [modules/testing.md](modules/testing.md)).
 6. Functions return `dc::Result<T>` for failures that can occur in normal use. They do not throw exceptions for these failures.
 
 ## Directory layout

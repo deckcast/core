@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/dsp/biquad.hpp>
+#include <deckcast/dsp/eq.hpp>
+#include <deckcast/dsp/fade.hpp>
+#include <deckcast/dsp/gain.hpp>
+#include <deckcast/dsp/meter.hpp>
+#include <deckcast/testing/alloc_guard.hpp>
+
+#include <gtest/gtest.h>
+
+#include <vector>
+
+#include "test_signals.hpp"
+
+namespace {
+
+/// Checks that the audio-thread functions of dc_dsp do not allocate.
+TEST(DspRealtime, NoAllocationInProcess) {
+    constexpr double sr = 48000.0;
+    auto audio = dc::dsp::test::sine(sr, 440.0, 512, 2);
+    dc::dsp::Biquad biquad;
+    dc::dsp::ThreeBandEq eq(sr);
+    dc::dsp::GainRamp ramp;
+    dc::dsp::PeakMeter meter(sr);
+
+    const dc::testing::AllocGuard guard;
+    for (int i = 0; i < 8; ++i) {
+        biquad.set(dc::dsp::make_biquad(dc::dsp::BiquadType::lowpass, sr, 2000.0, 0.7));
+        biquad.process(audio, 2);
+        eq.set_gains(-3.0, 1.0, 2.0);
+        eq.process(audio, 2);
+        ramp.set_target(i % 2 == 0 ? 0.5F : 1.0F);
+        ramp.process(audio, 2);
+        dc::dsp::apply_gain(audio, dc::dsp::db_to_gain(-0.1F));
+        const auto [l, r] = dc::dsp::crossfader_gains(0.25F, 0.5F);
+        dc::dsp::apply_gain(audio, l * r + dc::dsp::fade_in_gain(dc::dsp::FadeCurve::s_curve, 0.5F));
+        meter.process(audio, 2);
+        static_cast<void>(dc::dsp::peak(audio));
+        static_cast<void>(dc::dsp::rms(audio));
+    }
+    EXPECT_EQ(guard.count(), 0U);
+}
+
+}  // namespace

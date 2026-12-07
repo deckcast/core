@@ -24,13 +24,14 @@ FUNCTION_START = re.compile(
     r"^\s*"
     r"(?:(?:static|inline|constexpr|virtual|explicit|friend|extern|\[\[nodiscard\]\])\s+)*"
     r"(?:[\w:<>,\*&\s]+?\s+[\*&]*)?"
-    r"(?P<name>[A-Za-z_~][\w:~]*|operator\S+)"
+    r"(?P<name>operator\s*(?:new|delete)(?:\[\])?|operator\(\)|operator[^\s(]+|[A-Za-z_~][\w:~]*)"
     r"\s*\((?!\s*\*)"
 )
 TEST_MACRO = re.compile(r"^\s*(?:TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(")
 NOT_A_FUNCTION = re.compile(
-    r"^\s*(?::|,|return|if|for|while|switch|case|else|do|throw|co_return|delete|new|using|typedef|"
-    r"#|//|alignas|static_assert|assert|EXPECT_|ASSERT_|template\b|enum\b|struct\b|class\b|namespace\b)"
+    r"^\s*(?::|,|#|//|EXPECT_|ASSERT_|"
+    r"(?:return|if|for|while|switch|case|else|do|throw|co_return|delete|new|using|typedef|"
+    r"alignas|static_assert|assert|template|enum|struct|class|namespace)\b)"
 )
 PREFIX_LINE = re.compile(r"^\s*(?:template\s*<.*>|\[\[.*\]\])\s*$")
 
@@ -71,13 +72,23 @@ def check_file(path: pathlib.Path) -> list[str]:
     lines = path.read_text(encoding="utf-8").splitlines()
     depth = 0  # Brace depth at the start of each line, counting namespaces and classes.
     function_depth = None  # Brace depth inside the current function body, or None.
+    pending = False  # True after a function start whose body has not opened yet.
     for number, line in enumerate(lines, start=1):
         inside_function = function_depth is not None and depth >= function_depth
-        if not inside_function and is_function_start(line) and not deleted_or_defaulted(line):
+        if pending:
+            # The signature or an initialiser list continues on this line.
+            if "{" in line:
+                function_depth = depth + 1
+                pending = False
+            elif line.rstrip().endswith(";"):
+                pending = False
+        elif not inside_function and is_function_start(line) and not deleted_or_defaulted(line):
             if not has_summary(lines, number - 1):
                 problems.append(f"{path}:{number}: function has no /// summary: {line.strip()}")
             if "{" in line and not line.rstrip().endswith(";"):
                 function_depth = depth + 1
+            elif not line.rstrip().endswith(";"):
+                pending = True
         depth += line.count("{") - line.count("}")
         if function_depth is not None and depth < function_depth:
             function_depth = None
