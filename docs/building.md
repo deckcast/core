@@ -54,6 +54,30 @@ sudo apt-get update
 sudo apt-get install g++-multilib libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386
 ```
 
+## Faster builds with ccache
+
+ccache keeps compiled object files. A later build that compiles the same source with the same flags uses the kept file. To use it, set these environment variables before you configure:
+
+```
+CMAKE_C_COMPILER_LAUNCHER=ccache
+CMAKE_CXX_COMPILER_LAUNCHER=ccache
+```
+
+ccache needs a Ninja or Makefile generator. On Windows, the Visual Studio generator cannot use it. Use a `-ninja` preset (`windows-msvc-ninja`, `windows-msvc-x86-ninja` or `windows-clang-ninja`) from a developer command prompt for the same architecture. These presets put the debug data in the object files (`/Z7`), because ccache cannot cache a shared PDB file.
+
+## Caches in CI
+
+CI keeps these caches between runs. Each job restores them at the start and saves them at the end, also when the job fails.
+
+| Cache | Contents | Shared by |
+| --- | --- | --- |
+| vcpkg tool | The cloned and bootstrapped vcpkg | Jobs on the same OS |
+| vcpkg packages | Built packages and source downloads, for example FFmpeg | Jobs with the same triplet |
+| ccache | Object files of core and its tests | One job |
+| i686 | ccache and the `FetchContent` sources | The `linux-i686` job |
+
+A job saves the vcpkg packages only when it built or downloaded something. Thus a long first build of FFmpeg is kept even when a test fails or the run is cancelled. A new push to a pull request cancels the older run of that pull request.
+
 ## Sanitizers
 
 The `asan` preset adds AddressSanitizer and UndefinedBehaviorSanitizer. The `tsan` preset adds ThreadSanitizer. Both use clang on Linux.
