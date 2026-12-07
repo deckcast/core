@@ -1,0 +1,47 @@
+# dc_base
+
+`dc_base` is layer 1 of core. Every other library can use it. It has no platform code.
+
+## Contents
+
+| Header | Contents |
+| --- | --- |
+| `deckcast/base/result.hpp` | `dc::Error`, `dc::ErrorCode`, `dc::Result<T>`, `dc::fail()` |
+| `deckcast/base/log.hpp` | `dc::log`: a thread-safe log with levels and a replaceable sink |
+| `deckcast/base/ring_buffer.hpp` | `dc::RingBuffer<T>`: a lock-free queue for one producer thread and one consumer thread |
+| `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
+| `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path` |
+| `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
+| `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
+
+## Real-time use
+
+These parts are safe on the audio thread:
+
+- `dc::RingBuffer<T>`: `push`, `pop`, `read`, `write`, `size` and `free_space`. Make the buffer before real-time use, because the constructor allocates.
+- `dc::monotonic_ns()`
+
+Do not use these parts on the audio thread, because they lock or allocate:
+
+- `dc::log`
+- `dc::ThreadPool::submit`
+- `dc::Settings`
+
+## Errors
+
+Functions that can fail in normal use return `dc::Result<T>`. Check `ok()` before you call `value()`.
+
+```cpp
+auto settings = dc::Settings::load(file);
+if (!settings.ok()) {
+    dc::log::warning(settings.error().message);
+}
+```
+
+## Settings keys
+
+A key is a path of names with dots between them, for example `audio.buffer_ms`. An empty key, or a key with an empty name, is not valid. `set` makes missing parent objects. `get_*` gives the fallback when the key is missing or the value has a different type.
+
+## Dependencies
+
+- nlohmann/json (MIT), private to the library. It is not in the public headers.
