@@ -80,6 +80,11 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc_arch }}
+      - name: Use our vcpkg (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        # The developer environment points VCPKG_ROOT at the copy in Visual Studio. Point it back.
+        run: echo "VCPKG_ROOT=$GITHUB_WORKSPACE/vcpkg" >> "$GITHUB_ENV"
 
       - name: Restore vcpkg tool
         id: vcpkg-tool
