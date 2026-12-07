@@ -14,4 +14,6 @@ The default build uses only libraries with permissive or LGPL licences. The comm
 2. Keep these options OFF in the commercial build.
 3. Link LGPL libraries, such as FFmpeg, as shared libraries.
 
+The vcpkg FFmpeg build has only LGPL features: `avcodec`, `avformat`, `swresample`, `mp3lame`, `opus` and `vorbis`. Do not add the `gpl` or `nonfree` features. The Windows triplets link FFmpeg as DLLs. The default Linux and macOS triplets link it statically. That is correct for the GPL build. A commercial build on Linux or macOS must use a dynamic triplet, for example `x64-linux-dynamic`.
+
 Current GPL-only option: `DC_WITH_LINK` (Ableton Link).

@@ -1,19 +1,47 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds core and runs the unit tests on every supported platform.
+#
+# Caches (all restored at the start of a job and saved at the end, also when the job fails):
+# - vcpkg tool: the cloned and bootstrapped vcpkg, one entry for each OS and vcpkg tag.
+# - vcpkg packages and downloads: one entry for each triplet. A job saves a new entry only when
+#   it built or downloaded something, so a failed or cancelled first build of FFmpeg is not lost.
+# - ccache: object files for each job. The Windows jobs use the "-ninja" presets, because the
+#   Visual Studio generator cannot use a compiler launcher, and embed debug data in the object
+#   files (/Z7), which ccache can cache.
+# - FetchContent sources for the linux-i686 job.
 name: CI
 
+# Changes that touch only documentation do not run the compiler jobs (project policy).
+# Documentation changes only update the website.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older run of the same pull request.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   VCPKG_TAG: "2026.10.16"
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_DOWNLOADS: ${{ github.workspace }}/vcpkg-downloads
   VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 500M
+  CCACHE_BASEDIR: ${{ github.workspace }}
 
 jobs:
   checks:
@@ -32,35 +60,84 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022, preset: windows-msvc }
-          - { os: windows-2022, preset: windows-msvc-x86 }
-          - { os: windows-2022, preset: windows-clang }
-          - { os: ubuntu-24.04, preset: linux-gcc }
-          - { os: ubuntu-24.04, preset: linux-clang }
-          - { os: ubuntu-24.04, preset: asan }
-          - { os: ubuntu-24.04, preset: tsan }
-          - { os: macos-latest, preset: macos-clang }
+          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64 }
+          - { os: windows-2022, preset: windows-msvc-x86-ninja, triplet: x86-windows, msvc_arch: amd64_x86 }
+          - { os: windows-2022, preset: windows-clang-ninja, triplet: x64-windows, msvc_arch: x64 }
+          - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux }
+          - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux }
+          - { os: ubuntu-24.04, preset: asan, triplet: x64-linux }
+          - { os: ubuntu-24.04, preset: tsan, triplet: x64-linux }
+          - { os: macos-latest, preset: macos-clang, triplet: arm64-osx }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install Ninja (Linux)
+      - name: Make cache folders
+        shell: bash
+        # vcpkg stops when VCPKG_DOWNLOADS is not a folder, so make the folders before vcpkg runs.
+        run: mkdir -p vcpkg-cache vcpkg-downloads .ccache
+
+      - name: Install build tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Install Ninja (macOS)
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool
+      - name: Install build tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja
-      - name: Restore vcpkg binary cache
+        run: brew install ninja ccache nasm autoconf autoconf-archive automake libtool
+      - name: Install build tools (Windows)
+        if: runner.os == 'Windows'
+        run: choco install -y --no-progress ninja ccache
+      - name: Set up the MSVC developer environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+      - name: Use our vcpkg (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        # The developer environment points VCPKG_ROOT at the copy in Visual Studio. Point it back.
+        run: echo "VCPKG_ROOT=$GITHUB_WORKSPACE/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Restore vcpkg tool
+        id: vcpkg-tool
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/vcpkg-cache
-          key: vcpkg-${{ env.VCPKG_TAG }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-${{ env.VCPKG_TAG }}-${{ matrix.preset }}-
+          path: ${{ env.VCPKG_ROOT }}
+          key: vcpkg-tool-${{ env.VCPKG_TAG }}-${{ runner.os }}-${{ runner.arch }}
       - name: Get vcpkg
+        if: steps.vcpkg-tool.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/vcpkg-cache"
           git clone --depth 1 --branch "$VCPKG_TAG" https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
           if [ "$RUNNER_OS" = "Windows" ]; then "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics; else "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics; fi
+
+      - name: Restore vcpkg packages
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ github.workspace }}/vcpkg-cache
+            ${{ github.workspace }}/vcpkg-downloads
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-
+            vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-
+      - name: Count vcpkg cache files
+        id: vcpkg-before
+        shell: bash
+        run: |
+          echo "count=$(find vcpkg-cache vcpkg-downloads -type f | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ matrix.preset }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.preset }}-
+      - name: Use ccache
+        shell: bash
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          ccache --zero-stats
+
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
       - name: Build
@@ -68,16 +145,67 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
 
+      - name: Show ccache statistics
+        if: always()
+        run: ccache --show-stats
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ matrix.preset }}-${{ github.sha }}
+      - name: Check for new vcpkg cache files
+        id: vcpkg-after
+        if: always()
+        shell: bash
+        run: |
+          after=$(find vcpkg-cache vcpkg-downloads -type f 2>/dev/null | wc -l | tr -d ' ' || true)
+          echo "changed=$([ "$after" != "${{ steps.vcpkg-before.outputs.count }}" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Save vcpkg packages
+        if: always() && steps.vcpkg-after.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ github.workspace }}/vcpkg-cache
+            ${{ github.workspace }}/vcpkg-downloads
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}-${{ matrix.preset }}
+
   linux-i686:
     name: linux-i686
     runs-on: ubuntu-24.04
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v4
-      - name: Install 32-bit toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-multilib
+      - name: Install 32-bit toolchain and FFmpeg
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache g++-multilib pkg-config \
+            libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386
+      - name: Restore ccache and FetchContent sources
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.CCACHE_DIR }}
+            build/linux-i686/_deps
+          key: i686-${{ hashFiles('cmake/Dependencies.cmake') }}-${{ github.sha }}
+          restore-keys: i686-${{ hashFiles('cmake/Dependencies.cmake') }}-
       - name: Configure
         run: cmake --preset linux-i686
       - name: Build
         run: cmake --build --preset linux-i686
       - name: Test
         run: ctest --preset linux-i686
+      - name: Show ccache statistics
+        if: always()
+        run: ccache --show-stats
+      - name: Save ccache and FetchContent sources
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.CCACHE_DIR }}
+            build/linux-i686/_deps
+          key: i686-${{ hashFiles('cmake/Dependencies.cmake') }}-${{ github.sha }}

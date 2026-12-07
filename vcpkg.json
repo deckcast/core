@@ -6,6 +6,18 @@
   "license": "GPL-3.0-or-later",
   "dependencies": [
     "nlohmann-json",
-    "gtest"
+    "gtest",
+    {
+      "name": "ffmpeg",
+      "default-features": false,
+      "features": [
+        "avcodec",
+        "avformat",
+        "swresample",
+        "mp3lame",
+        "opus",
+        "vorbis"
+      ]
+    }
   ]
 }
