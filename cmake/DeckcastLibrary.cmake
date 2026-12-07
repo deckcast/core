@@ -2,11 +2,13 @@
 # Helper that adds one DeckCast core library and its tests.
 
 # dc_add_library(<name> SOURCES <files...> [DEPS <targets...>] [PRIVATE_DEPS <targets...>]
-#                [TESTS <files...>] [TEST_DEPS <targets...>])
-# Makes the target dc_<name>, the alias deckcast::<name>, and, when
-# DC_BUILD_TESTS is ON, the test executable dc_<name>_tests.
+#                [TESTS <files...>] [TEST_DEPS <targets...>]
+#                [BENCHMARKS <files...>] [BENCH_DEPS <targets...>])
+# Makes the target dc_<name>, the alias deckcast::<name>, when DC_BUILD_TESTS is ON
+# the test executable dc_<name>_tests, and when DC_BUILD_BENCHMARKS is ON the
+# Google Benchmark executable dc_<name>_bench.
 function(dc_add_library name)
-  cmake_parse_arguments(ARG "" "" "SOURCES;DEPS;PRIVATE_DEPS;TESTS;TEST_DEPS" ${ARGN})
+  cmake_parse_arguments(ARG "" "" "SOURCES;DEPS;PRIVATE_DEPS;TESTS;TEST_DEPS;BENCHMARKS;BENCH_DEPS" ${ARGN})
   set(target dc_${name})
 
   add_library(${target} ${ARG_SOURCES})
@@ -26,5 +28,12 @@ function(dc_add_library name)
     target_link_libraries(${target}_tests PRIVATE ${target} ${ARG_TEST_DEPS} GTest::gtest_main)
     dc_set_warnings(${target}_tests)
     gtest_discover_tests(${target}_tests PROPERTIES LABELS unit)
+  endif()
+
+  if(DC_BUILD_BENCHMARKS AND ARG_BENCHMARKS)
+    add_executable(${target}_bench ${ARG_BENCHMARKS})
+    target_link_libraries(${target}_bench PRIVATE ${target} ${ARG_BENCH_DEPS} benchmark::benchmark_main)
+    dc_set_warnings(${target}_bench)
+    set_property(GLOBAL APPEND PROPERTY DC_BENCHMARK_TARGETS ${target}_bench)
   endif()
 endfunction()

@@ -86,6 +86,13 @@ public:
     /// Gives the number of times that the audio thread needed audio that the loader did not have.
     [[nodiscard]] std::uint64_t underruns() const noexcept { return underruns_.load(std::memory_order_relaxed); }
 
+    /// Gives about how many frames the loader has read ahead (an upper limit). Use it for a buffer
+    /// display. After a seek it can include old frames until the audio thread removes them.
+    [[nodiscard]] std::size_t buffered_frames() const noexcept { return ring_.size() * frames_per_block_; }
+
+    /// Gives the number of frames that the buffer can hold.
+    [[nodiscard]] std::size_t capacity_frames() const noexcept { return ring_.capacity() * frames_per_block_; }
+
     /// Waits until the buffer is full or the loader is at the end of the audio, after load() or seek().
     /// Gives false when the time passes first. The audio thread must run (or render() must be called)
     /// after a seek, because it removes the old audio from the buffer.

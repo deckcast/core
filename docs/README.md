@@ -3,6 +3,7 @@
 | Document | Contents |
 | --- | --- |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
+| [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |

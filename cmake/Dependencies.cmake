@@ -35,6 +35,24 @@ if(DC_BUILD_TESTS)
   endif()
 endif()
 
+# Google Benchmark (Apache-2.0), only for the benchmark executables.
+if(DC_BUILD_BENCHMARKS)
+  find_package(benchmark 1.8 CONFIG QUIET)
+  if(NOT benchmark_FOUND)
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "Google Benchmark not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(benchmark
+      GIT_REPOSITORY https://github.com/google/benchmark.git
+      GIT_TAG 192ef10025eb2c4cdd392bc502f0c852196baa48 # v1.9.5
+      GIT_SHALLOW FALSE)
+    FetchContent_MakeAvailable(benchmark)
+  endif()
+endif()
+
 # FFmpeg (LGPL). vcpkg supplies it through its FFMPEG wrapper. Other builds use pkg-config,
 # for example with the libavcodec-dev packages on Debian and Ubuntu. FetchContent cannot build it.
 if(DC_WITH_FFMPEG)

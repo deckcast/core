@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/dsp/biquad.hpp>
+#include <deckcast/dsp/denormal.hpp>
+#include <deckcast/dsp/eq.hpp>
+#include <deckcast/dsp/gain.hpp>
+#include <deckcast/dsp/meter.hpp>
+
+#include <benchmark/benchmark.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace {
+
+constexpr double rate = 48000.0;
+
+/// Makes interleaved stereo noise-like audio of the given frame count.
+std::vector<float> make_audio(std::size_t frames) {
+    std::vector<float> audio(frames * 2);
+    for (std::size_t i = 0; i < audio.size(); ++i) {
+        audio[i] = 0.5F * static_cast<float>(std::sin(static_cast<double>(i) * 0.731));
+    }
+    return audio;
+}
+
+/// Gives the frame count from the benchmark argument.
+std::size_t frames_of(const benchmark::State& state) {
+    return static_cast<std::size_t>(state.range(0));
+}
+
+/// Records the throughput in frames per second.
+void set_frames(benchmark::State& state) {
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+
+/// Measures one stereo low-pass biquad.
+void BM_Biquad(benchmark::State& state) {
+    auto audio = make_audio(frames_of(state));
+    dc::dsp::Biquad filter;
+    filter.set(dc::dsp::make_biquad(dc::dsp::BiquadType::lowpass, rate, 2000.0, 0.707));
+    for (auto _ : state) {
+        filter.process(audio, 2);
+        benchmark::ClobberMemory();
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_Biquad)->Arg(64)->Arg(256)->Arg(1024);
+
+/// Measures the three-band equaliser on stereo audio.
+void BM_ThreeBandEq(benchmark::State& state) {
+    auto audio = make_audio(frames_of(state));
+    dc::dsp::ThreeBandEq eq(rate);
+    eq.set_gains(-6.0, 2.0, 3.0);
+    for (auto _ : state) {
+        eq.process(audio, 2);
+        benchmark::ClobberMemory();
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_ThreeBandEq)->Arg(64)->Arg(256)->Arg(1024);
+
+/// Measures a gain ramp that moves for the whole block. Each run starts from a fresh copy of the
+/// audio, because a gain below 1 on the same buffer again and again makes denormals.
+void BM_GainRamp(benchmark::State& state) {
+    const auto source = make_audio(frames_of(state));
+    auto audio = source;
+    dc::dsp::GainRamp ramp(1.0F, frames_of(state));
+    bool up = false;
+    for (auto _ : state) {
+        audio = source;
+        ramp.set_target(up ? 1.0F : 0.5F);
+        up = !up;
+        ramp.process(audio, 2);
+        benchmark::ClobberMemory();
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_GainRamp)->Arg(64)->Arg(256)->Arg(1024);
+
+/// Measures a gain on audio that faded to silence: the samples are denormals.
+/// The argument is 1 when a DenormalGuard flushes them to zero, as on the audio thread.
+void BM_GainSilenceTail(benchmark::State& state) {
+    std::vector<float> audio(256 * 2);
+    const bool flush = state.range(0) != 0;
+    for (auto _ : state) {
+        const auto guard = flush ? std::optional<dc::dsp::DenormalGuard>(std::in_place) : std::nullopt;
+        std::fill(audio.begin(), audio.end(), 1e-39F);  // A denormal, as at the end of a fade.
+        dc::dsp::apply_gain(audio, 0.5F);
+        benchmark::ClobberMemory();
+    }
+    state.SetItemsProcessed(state.iterations() * 256);
+}
+BENCHMARK(BM_GainSilenceTail)->Arg(0)->Arg(1);
+
+/// Measures the peak meter on stereo audio.
+void BM_PeakMeter(benchmark::State& state) {
+    const auto audio = make_audio(frames_of(state));
+    dc::dsp::PeakMeter meter(rate);
+    for (auto _ : state) {
+        meter.process(audio, 2);
+        benchmark::DoNotOptimize(meter.held_peak(0));
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_PeakMeter)->Arg(64)->Arg(256)->Arg(1024);
+
+/// Measures the RMS of a block.
+void BM_Rms(benchmark::State& state) {
+    const auto audio = make_audio(frames_of(state));
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::dsp::rms(audio));
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_Rms)->Arg(256)->Arg(4096);
+
+}  // namespace

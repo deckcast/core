@@ -11,6 +11,7 @@
 | `deckcast/dsp/biquad.hpp` | `make_biquad`, `magnitude_db` and the `Biquad` filter |
 | `deckcast/dsp/eq.hpp` | `ThreeBandEq`: low shelf, mid peak and high shelf |
 | `deckcast/dsp/meter.hpp` | `peak`, `rms` and `PeakMeter` |
+| `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 
 ## Real-time use
 
@@ -61,3 +62,9 @@ The product sets the curve and the contour. Core does not set default values for
 - The held peak stays for `hold_ms`. Then it falls at the same rate.
 
 Loudness meters (LUFS) will come in a later phase, through libebur128.
+
+## Denormals
+
+When audio fades to silence, samples, gains and filter states become very small numbers (denormals). On most CPUs, arithmetic on denormals is 10 to 100 times slower. The benchmark `BM_GainSilenceTail` shows a gain that is 70 times slower on denormals.
+
+`DenormalGuard` sets the current thread to flush denormals to zero while the guard exists. It uses FTZ and DAZ on x86 with SSE, and FZ on ARM64. On x86 without SSE (the 32-bit Linux build and Windows 9x) it does nothing; `DenormalGuard::supported()` gives false. `dc::audio::AudioOutput` puts a guard around each audio callback. Put one around offline processing loops too, for example analysis and export.

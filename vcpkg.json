@@ -6,6 +6,7 @@
   "license": "GPL-3.0-or-later",
   "dependencies": [
     "nlohmann-json",
+    "benchmark",
     "gtest",
     "miniaudio",
     {

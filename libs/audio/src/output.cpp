@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/audio/output.hpp>
+#include <deckcast/dsp/denormal.hpp>
 
 #include "miniaudio_config.hpp"
 
@@ -99,8 +100,10 @@ struct AudioOutput::Impl {
         }
     }
 
-    /// The miniaudio callback. It runs on the audio thread and calls the source.
+    /// The miniaudio callback. It runs on the audio thread and calls the source, with denormal
+    /// floats flushed to zero.
     static void callback(ma_device* device, void* output, const void* /*input*/, ma_uint32 frames) {
+        const dsp::DenormalGuard denormals;
         auto* self = static_cast<Impl*>(device->pUserData);
         const std::size_t channels = device->playback.channels;
         self->source->render(std::span<float>(static_cast<float*>(output), frames * channels), channels);

@@ -7,6 +7,7 @@
 3. CI runs `tools/check_doc_summaries.py libs`. The check fails when a function has no summary.
 4. Put `// SPDX-License-Identifier: GPL-3.0-or-later` at the top of each source file.
 5. Add tests for each new function. Use the `unit` label unless the test needs hardware or the internet.
+6. Add a benchmark for new hot-path code (audio thread, DSP, decoding, analysis, database queries). See [benchmarks.md](benchmarks.md).
 
 ## Documentation rules
 

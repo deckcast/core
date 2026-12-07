@@ -17,4 +17,6 @@ dc_add_library(formats
     tests/cue_test.cpp
     tests/m3u_test.cpp
     tests/pcm_test.cpp
-    tests/wav_test.cpp)
+    tests/wav_test.cpp
+  BENCHMARKS
+    bench/formats_bench.cpp)
