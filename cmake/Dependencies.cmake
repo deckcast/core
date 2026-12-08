@@ -165,6 +165,37 @@ if(UNIX)
   target_link_libraries(dc_ebur128 INTERFACE m)
 endif()
 
+# PFFFT (BSD-like FFTPACK licence): the FFT of dc_dsp, with SSE and NEON code. vcpkg installs it.
+# Without vcpkg, FetchContent downloads version 1.0.0 and builds its one C file as a static library.
+find_package(pffft CONFIG QUIET)
+find_path(DC_PFFFT_INCLUDE_DIR pffft.h PATH_SUFFIXES pffft)
+add_library(dc_pffft INTERFACE)
+add_library(deckcast::pffft ALIAS dc_pffft)
+if(pffft_FOUND AND DC_PFFFT_INCLUDE_DIR)
+  target_include_directories(dc_pffft SYSTEM INTERFACE "${DC_PFFFT_INCLUDE_DIR}")
+  target_link_libraries(dc_pffft INTERFACE pffft::pffft)
+else()
+  if(NOT DC_FETCH_DEPS)
+    message(FATAL_ERROR "PFFFT not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+  endif()
+  enable_language(C)
+  FetchContent_Declare(pffft
+    GIT_REPOSITORY https://bitbucket.org/jpommier/pffft.git
+    GIT_TAG 02fe7715a5bf8bfd914681c53429600f94e0f536 # v1.0.0
+    SOURCE_SUBDIR do-not-add-subdirectory)
+  FetchContent_MakeAvailable(pffft)
+  add_library(dc_pffft_impl STATIC "${pffft_SOURCE_DIR}/pffft.c")
+  target_include_directories(dc_pffft_impl SYSTEM PUBLIC "${pffft_SOURCE_DIR}")
+  target_compile_definitions(dc_pffft_impl PRIVATE $<$<C_COMPILER_ID:MSVC>:_USE_MATH_DEFINES>)
+  set_target_properties(dc_pffft_impl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  # Third-party code: do not show its warnings.
+  target_compile_options(dc_pffft_impl PRIVATE $<$<C_COMPILER_ID:MSVC>:/w> $<$<NOT:$<C_COMPILER_ID:MSVC>>:-w>)
+  target_link_libraries(dc_pffft INTERFACE dc_pffft_impl)
+endif()
+if(UNIX)
+  target_link_libraries(dc_pffft INTERFACE m)
+endif()
+
 # SQLite (public domain): the default database of dc_db. vcpkg installs it with FTS5 (full-text search).
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
 find_package(unofficial-sqlite3 CONFIG QUIET)

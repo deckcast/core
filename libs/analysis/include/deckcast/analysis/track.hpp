@@ -3,9 +3,12 @@
 #pragma once
 
 /// @file
-/// Track analysis: loudness, ReplayGain and waveform data of a track or an album in one pass.
+/// Track analysis: loudness, ReplayGain, waveform data, tempo, beat grid and key of a track or an
+/// album in one pass.
 
+#include <deckcast/analysis/key_detection.hpp>
 #include <deckcast/analysis/replaygain.hpp>
+#include <deckcast/analysis/tempo.hpp>
 #include <deckcast/analysis/waveform.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/dsp/loudness.hpp>
@@ -27,6 +30,10 @@ struct TrackAnalysisOptions {
     bool mono_as_dual_mono{true};      ///< Measure a 1-channel track as dual mono, because it plays on two speakers.
     bool waveform{true};               ///< Make waveform data.
     WaveformOptions waveform_options;  ///< The settings of the waveform data.
+    bool tempo{true};                  ///< Find the tempo, the beats and the beat grid.
+    TempoOptions tempo_options;        ///< The settings of the tempo analysis.
+    bool key{true};                    ///< Find the key.
+    KeyOptions key_options;            ///< The settings of the key analysis.
 };
 
 /// The loudness values of a track.
@@ -45,6 +52,8 @@ struct TrackAnalysis {
     std::optional<LoudnessSummary> loudness;  ///< The loudness, when the options ask for it.
     std::optional<ReplayGain> replay_gain;    ///< The track gain. No value for silence or without loudness.
     std::optional<Waveform> waveform;         ///< The waveform data, when the options ask for it.
+    std::optional<TempoEstimate> tempo;       ///< The tempo and grid. No value without rhythm or without tempo.
+    std::optional<KeyEstimate> key;           ///< The key. No value without tonal audio or without key.
 
     /// Gives the length in seconds.
     [[nodiscard]] double duration_s() const noexcept {
@@ -75,13 +84,16 @@ public:
 private:
     /// Makes an analyser from its parts. Use create().
     TrackAnalyzer(double sample_rate, std::size_t channels, std::optional<dsp::LoudnessMeter> meter,
-                  std::optional<WaveformBuilder> waveform) noexcept;
+                  std::optional<WaveformBuilder> waveform, std::optional<TempoAnalyzer> tempo,
+                  std::optional<KeyAnalyzer> key) noexcept;
 
     double sample_rate_;
     std::size_t channels_;
     std::uint64_t frames_{0};
     std::optional<dsp::LoudnessMeter> meter_;
     std::optional<WaveformBuilder> waveform_;
+    std::optional<TempoAnalyzer> tempo_;
+    std::optional<KeyAnalyzer> key_;
 };
 
 /// Analyses audio that is in memory.

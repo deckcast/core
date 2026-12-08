@@ -74,13 +74,28 @@ Result<TrackAnalyzer> TrackAnalyzer::create(double sample_rate, std::size_t chan
     if (options.waveform) {
         waveform.emplace(sample_rate, channels, options.waveform_options);
     }
-    return TrackAnalyzer(sample_rate, channels, std::move(meter), std::move(waveform));
+    std::optional<TempoAnalyzer> tempo;
+    if (options.tempo) {
+        tempo.emplace(sample_rate, channels, options.tempo_options);
+    }
+    std::optional<KeyAnalyzer> key;
+    if (options.key) {
+        key.emplace(sample_rate, channels, options.key_options);
+    }
+    return TrackAnalyzer(sample_rate, channels, std::move(meter), std::move(waveform), std::move(tempo),
+                         std::move(key));
 }
 
 /// Makes an analyser from its parts.
 TrackAnalyzer::TrackAnalyzer(double sample_rate, std::size_t channels, std::optional<dsp::LoudnessMeter> meter,
-                             std::optional<WaveformBuilder> waveform) noexcept
-    : sample_rate_(sample_rate), channels_(channels), meter_(std::move(meter)), waveform_(std::move(waveform)) {}
+                             std::optional<WaveformBuilder> waveform, std::optional<TempoAnalyzer> tempo,
+                             std::optional<KeyAnalyzer> key) noexcept
+    : sample_rate_(sample_rate),
+      channels_(channels),
+      meter_(std::move(meter)),
+      waveform_(std::move(waveform)),
+      tempo_(std::move(tempo)),
+      key_(std::move(key)) {}
 
 /// Reserves memory for audio of a known length.
 void TrackAnalyzer::reserve(std::uint64_t total_frames) {
@@ -99,6 +114,12 @@ void TrackAnalyzer::add(std::span<const float> interleaved) {
     }
     if (waveform_) {
         waveform_->add(whole);
+    }
+    if (tempo_) {
+        tempo_->add(whole);
+    }
+    if (key_) {
+        key_->add(whole);
     }
     frames_ += frames;
 }
@@ -120,6 +141,12 @@ TrackAnalysis TrackAnalyzer::finish() {
     }
     if (waveform_) {
         result.waveform = waveform_->finish();
+    }
+    if (tempo_) {
+        result.tempo = tempo_->finish();
+    }
+    if (key_) {
+        result.key = key_->finish();
     }
     return result;
 }

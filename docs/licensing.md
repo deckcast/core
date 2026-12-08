@@ -22,6 +22,8 @@ SQLite (`dc_db`) is in the public domain. It has no licence conditions.
 
 libebur128 (`dc_dsp`) has the MIT licence. Keep its copyright notice with the program.
 
+PFFFT (`dc_dsp`) has the FFTPACK licence, which is like the BSD licence. Keep its copyright notice and licence text with the program, and do not use the names of NCAR or UCAR to promote the product.
+
 The server back ends of `dc_db` are OFF by default. Their client libraries:
 
 - MariaDB Connector/C (`DC_WITH_MYSQL`) is LGPL-2.1. The commercial build must link it as a shared library. Do not use the MySQL client library (libmysqlclient): it is GPL-only.

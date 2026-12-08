@@ -11,6 +11,7 @@
     "gtest",
     "miniaudio",
     "libebur128",
+    "pffft",
     {
       "name": "sqlite3",
       "features": [
