@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The table of contents (TOC) of a CD, read from the responses of READ TOC/PMA/ATIP.
+
+#include <deckcast/base/result.hpp>
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace dc::cd {
+
+/// The gap between the end of the audio session and the first track of the next session of an
+/// enhanced CD (CD-Extra): 11400 sectors (lead-out, lead-in and pregap).
+inline constexpr std::int32_t session_gap_sectors = 11400;
+
+/// One track of a TOC.
+struct TocTrack {
+    int number{0};               ///< The track number, 1 to 99.
+    int session{1};              ///< The session, from 1.
+    std::int32_t lba{0};         ///< The start sector (index 1). LBA 0 is MSF 00:02:00.
+    bool audio{true};            ///< True for an audio track; false for a data track.
+    bool pre_emphasis{false};    ///< True when the audio has 50/15 µs pre-emphasis.
+    bool copy_permitted{false};  ///< The digital copy permitted flag.
+    bool four_channel{false};    ///< True for four-channel audio (very rare).
+};
+
+/// The table of contents of a disc.
+struct Toc {
+    std::vector<TocTrack> tracks;  ///< The tracks, in order.
+    std::int32_t leadout{0};       ///< The start of the lead-out of the last session.
+    /// The start of the lead-out of each session, when the TOC came from a full TOC. Otherwise empty.
+    std::vector<std::int32_t> session_leadouts;
+
+    /// Gives the number of the first track, or 0 for an empty TOC.
+    [[nodiscard]] int first_track() const noexcept { return tracks.empty() ? 0 : tracks.front().number; }
+
+    /// Gives the number of the last track, or 0 for an empty TOC.
+    [[nodiscard]] int last_track() const noexcept { return tracks.empty() ? 0 : tracks.back().number; }
+
+    /// Gives the sector after the last sector of a track (an index into tracks). For the last track of
+    /// a session that another session follows, this is the lead-out of that session.
+    [[nodiscard]] std::int32_t track_end(std::size_t index) const noexcept;
+
+    /// Gives the number of sectors of a track (an index into tracks).
+    [[nodiscard]] std::int32_t track_sectors(std::size_t index) const noexcept {
+        return index < tracks.size() ? track_end(index) - tracks[index].lba : 0;
+    }
+
+    /// Gives the indexes of the audio tracks.
+    [[nodiscard]] std::vector<std::size_t> audio_tracks() const;
+
+    /// Gives the end of the audio: the lead-out, or for an enhanced CD (audio, then data in a later
+    /// session) the lead-out of the audio session. Without a full TOC, the start of the data track
+    /// minus session_gap_sectors is used.
+    [[nodiscard]] std::int32_t audio_leadout() const noexcept;
+
+    /// Tells if the TOC is usable: 1 to 99 tracks in increasing order and a lead-out after the last track.
+    [[nodiscard]] bool valid() const noexcept;
+};
+
+/// Reads the response of READ TOC format 0 (TOC) with LBA addresses: a 4-byte header and an 8-byte
+/// descriptor for each track and for the lead-out (track AAh). This format has no session numbers:
+/// a last track with data after audio tracks gets session 2 (an enhanced CD).
+[[nodiscard]] Result<Toc> parse_toc(std::span<const std::uint8_t> response);
+
+/// Reads the response of READ TOC format 2 (full TOC): a 4-byte header and 11-byte descriptors
+/// with the Q sub-channel entries of the lead-in of each session. It gives session numbers and the
+/// lead-out of each session.
+[[nodiscard]] Result<Toc> parse_full_toc(std::span<const std::uint8_t> response);
+
+}  // namespace dc::cd

@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include "cd_test_util.hpp"
+
+#include <deckcast/cd/mmc.hpp>
+#include <deckcast/cd/toc.hpp>
+
+#include <gtest/gtest.h>
+
+namespace dc::cd {
+namespace {
+
+using test::set_length;
+using test::toc_response;
+
+/// Appends one full TOC descriptor (ADR 1) with an MSF address.
+void full_entry(std::vector<std::uint8_t>& out, int session, std::uint8_t control, int point, std::int32_t lba) {
+    const std::int32_t frames = lba + 150;
+    out.push_back(static_cast<std::uint8_t>(session));
+    out.push_back(static_cast<std::uint8_t>(0x10U | control));
+    out.push_back(0);
+    out.push_back(static_cast<std::uint8_t>(point));
+    out.insert(out.end(), {0, 0, 0, 0});
+    out.push_back(static_cast<std::uint8_t>(frames / 4500));
+    out.push_back(static_cast<std::uint8_t>(frames / 75 % 60));
+    out.push_back(static_cast<std::uint8_t>(frames % 75));
+}
+
+/// A format 0 response gives the tracks, the flags and the lead-out.
+TEST(Toc, ParsesFormatZero) {
+    auto response = toc_response({0, 15213, 32164, 46442, 63264, 80339}, 95312);
+    response[5] = 0x11;  // Track 1: pre-emphasis.
+    const auto toc = parse_toc(response);
+    ASSERT_TRUE(toc.ok()) << toc.error().message;
+    ASSERT_EQ(toc.value().tracks.size(), 6U);
+    EXPECT_EQ(toc.value().first_track(), 1);
+    EXPECT_EQ(toc.value().last_track(), 6);
+    EXPECT_EQ(toc.value().leadout, 95312);
+    EXPECT_TRUE(toc.value().tracks[0].pre_emphasis);
+    EXPECT_FALSE(toc.value().tracks[1].pre_emphasis);
+    EXPECT_TRUE(toc.value().tracks[1].audio);
+    EXPECT_EQ(toc.value().track_sectors(0), 15213);
+    EXPECT_EQ(toc.value().track_sectors(5), 95312 - 80339);
+    EXPECT_EQ(toc.value().audio_leadout(), 95312);
+}
+
+/// A data track after the audio is an enhanced CD: the audio ends 11400 sectors before it.
+TEST(Toc, EnhancedCdFromFormatZero) {
+    const auto toc = parse_toc(toc_response({0, 20000, 40000}, 90000, {false, false, true}));
+    ASSERT_TRUE(toc.ok());
+    EXPECT_FALSE(toc.value().tracks[2].audio);
+    EXPECT_EQ(toc.value().tracks[2].session, 2);
+    EXPECT_EQ(toc.value().audio_leadout(), 40000 - 11400);
+    EXPECT_EQ(toc.value().track_end(1), 40000 - 11400);
+    EXPECT_EQ(toc.value().audio_tracks(), (std::vector<std::size_t>{0, 1}));
+}
+
+/// A data track first is a mixed-mode disc with one session.
+TEST(Toc, MixedModeFromFormatZero) {
+    const auto toc = parse_toc(toc_response({0, 30000, 50000}, 90000, {true, false, false}));
+    ASSERT_TRUE(toc.ok());
+    EXPECT_EQ(toc.value().tracks[0].session, 1);
+    EXPECT_EQ(toc.value().audio_leadout(), 90000);
+    EXPECT_EQ(toc.value().audio_tracks(), (std::vector<std::size_t>{1, 2}));
+}
+
+/// Responses that are too short, cut, or out of order are refused.
+TEST(Toc, RefusesBadResponses) {
+    EXPECT_FALSE(parse_toc(std::vector<std::uint8_t>{0, 2}).ok());
+    auto cut = toc_response({0, 1000}, 2000);
+    cut.resize(cut.size() - 3);
+    cut[1] = static_cast<std::uint8_t>(cut.size() - 2);
+    EXPECT_FALSE(parse_toc(cut).ok());
+    EXPECT_FALSE(parse_toc(toc_response({1000, 500}, 2000)).ok());
+    EXPECT_FALSE(parse_toc(toc_response({0, 1000}, 900)).ok());
+}
+
+/// A full TOC gives the sessions and the lead-out of each session.
+TEST(Toc, ParsesFullToc) {
+    std::vector<std::uint8_t> response{0, 0, 1, 2};
+    full_entry(response, 1, 0x0, 0xA0, 0);  // First track (point A0): ignored here.
+    full_entry(response, 1, 0x0, 1, 0);
+    full_entry(response, 1, 0x0, 2, 20000);
+    full_entry(response, 1, 0x0, 0xA2, 40000);
+    full_entry(response, 2, 0x4, 3, 51400);
+    full_entry(response, 2, 0x4, 0xA2, 60000);
+    set_length(response);
+    const auto toc = parse_full_toc(response);
+    ASSERT_TRUE(toc.ok()) << toc.error().message;
+    ASSERT_EQ(toc.value().tracks.size(), 3U);
+    EXPECT_EQ(toc.value().tracks[2].session, 2);
+    EXPECT_FALSE(toc.value().tracks[2].audio);
+    EXPECT_EQ(toc.value().session_leadouts, (std::vector<std::int32_t>{40000, 60000}));
+    EXPECT_EQ(toc.value().leadout, 60000);
+    EXPECT_EQ(toc.value().audio_leadout(), 40000);
+    EXPECT_EQ(toc.value().track_sectors(2), 60000 - 51400);
+}
+
+/// A full TOC without a lead-out for a session is refused.
+TEST(Toc, FullTocNeedsLeadouts) {
+    std::vector<std::uint8_t> response{0, 0, 1, 1};
+    full_entry(response, 1, 0x0, 1, 0);
+    set_length(response);
+    EXPECT_FALSE(parse_full_toc(response).ok());
+}
+
+}  // namespace
+}  // namespace dc::cd
