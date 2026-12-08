@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "common.hpp"
 #include "sqlite.hpp"
 
 namespace dc::db {
@@ -20,9 +21,21 @@ const char* to_string(Backend backend) noexcept {
     return "unknown";
 }
 
-/// Only SQLite is in this version.
+/// SQLite is always in the build. The server back ends are in the build when their CMake option is ON.
 bool has_backend(Backend backend) noexcept {
-    return backend == Backend::sqlite;
+    switch (backend) {
+        case Backend::sqlite: return true;
+#if defined(DC_DB_WITH_MYSQL)
+        case Backend::mysql: return true;
+#endif
+#if defined(DC_DB_WITH_POSTGRESQL)
+        case Backend::postgresql: return true;
+#endif
+#if defined(DC_DB_WITH_SQLSERVER)
+        case Backend::sqlserver: return true;
+#endif
+        default: return false;
+    }
 }
 
 /// Releases nothing: each back end releases its own handle.
@@ -45,9 +58,16 @@ Connection::~Connection() = default;
 Result<std::unique_ptr<Connection>> Connection::open(const Config& config) {
     switch (config.backend) {
         case Backend::sqlite: return detail::open_sqlite(config);
-        case Backend::mysql:
-        case Backend::postgresql:
-        case Backend::sqlserver: break;
+#if defined(DC_DB_WITH_MYSQL)
+        case Backend::mysql: return detail::open_mysql(config);
+#endif
+#if defined(DC_DB_WITH_POSTGRESQL)
+        case Backend::postgresql: return detail::open_postgresql(config);
+#endif
+#if defined(DC_DB_WITH_SQLSERVER)
+        case Backend::sqlserver: return detail::open_sqlserver(config);
+#endif
+        default: break;
     }
     return Error{ErrorCode::unsupported,
                  std::string("This build does not have the ") + to_string(config.backend) + " back end."};
@@ -85,15 +105,18 @@ Result<Rows> Connection::query(std::string_view sql, std::initializer_list<Value
     if (auto bound = s.bind_all(std::span<const Value>(values.begin(), values.size())); !bound) {
         return bound.error();
     }
+    // The columns are read after the first step: some drivers know them only after the statement has run.
     Rows rows;
-    const int count = s.column_count();
-    for (int c = 0; c < count; ++c) {
-        rows.columns.push_back(s.column_name(c));
-    }
     for (;;) {
         auto row = s.step();
         if (!row) {
             return row.error();
+        }
+        const int count = s.column_count();
+        if (rows.columns.empty()) {
+            for (int c = 0; c < count; ++c) {
+                rows.columns.push_back(s.column_name(c));
+            }
         }
         if (!row.value()) {
             break;

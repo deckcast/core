@@ -19,18 +19,22 @@ using dc::db::Value;
 using dc::db::test::open_memory;
 using dc::db::test::TempDatabase;
 
-/// Checks the back-end names and that only SQLite is in this build.
+/// Checks the back-end names, and that a back end that is not in this build gives "unsupported".
 TEST(Db, Backends) {
     EXPECT_STREQ(dc::db::to_string(dc::db::Backend::sqlite), "SQLite");
     EXPECT_STREQ(dc::db::to_string(dc::db::Backend::sqlserver), "SQL Server");
     EXPECT_TRUE(dc::db::has_backend(dc::db::Backend::sqlite));
-    EXPECT_FALSE(dc::db::has_backend(dc::db::Backend::postgresql));
 
-    dc::db::Config config;
-    config.backend = dc::db::Backend::mysql;
-    const auto c = Connection::open(config);
-    ASSERT_FALSE(c.ok());
-    EXPECT_EQ(c.error().code, ErrorCode::unsupported);
+    for (const auto backend : {dc::db::Backend::mysql, dc::db::Backend::postgresql, dc::db::Backend::sqlserver}) {
+        if (dc::db::has_backend(backend)) {
+            continue;
+        }
+        dc::db::Config config;
+        config.backend = backend;
+        const auto c = Connection::open(config);
+        ASSERT_FALSE(c.ok());
+        EXPECT_EQ(c.error().code, ErrorCode::unsupported) << dc::db::to_string(backend);
+    }
 }
 
 /// Checks that each value type goes in and comes back with the same type and value.

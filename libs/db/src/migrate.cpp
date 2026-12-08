@@ -8,13 +8,19 @@ namespace dc::db {
 
 namespace {
 
-/// The table that holds the schema version. The SQL is the same in all dialects.
-constexpr std::string_view create_version_table =
-    "CREATE TABLE IF NOT EXISTS dc_schema_version (version INTEGER NOT NULL)";
+/// Gives the SQL that makes the table of the schema version when it does not exist. SQL Server does
+/// not have CREATE TABLE IF NOT EXISTS.
+std::string_view create_version_table(Backend backend) noexcept {
+    if (backend == Backend::sqlserver) {
+        return "IF OBJECT_ID(N'dc_schema_version', N'U') IS NULL "
+               "CREATE TABLE dc_schema_version (version INTEGER NOT NULL)";
+    }
+    return "CREATE TABLE IF NOT EXISTS dc_schema_version (version INTEGER NOT NULL)";
+}
 
 /// Makes the version table and its one row when they do not exist.
 Result<void> ensure_version_table(Connection& connection) {
-    if (auto made = connection.execute(create_version_table); !made) {
+    if (auto made = connection.execute(create_version_table(connection.backend())); !made) {
         return made;
     }
     auto rows = connection.query("SELECT COUNT(*) FROM dc_schema_version");

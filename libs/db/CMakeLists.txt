@@ -1,19 +1,45 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_db: one database API with back ends. SQLite is the default back end.
+# dc_db: one database API with back ends. SQLite is the default back end. The server back ends are
+# optional: DC_WITH_MYSQL, DC_WITH_POSTGRESQL and DC_WITH_SQLSERVER.
+
+set(dc_db_sources src/connection.cpp src/migrate.cpp src/pool.cpp src/sqlite.cpp src/common.cpp)
+set(dc_db_private_deps deckcast::sqlite3)
+if(DC_WITH_MYSQL)
+  list(APPEND dc_db_sources src/mysql.cpp)
+  list(APPEND dc_db_private_deps deckcast::mariadb)
+endif()
+if(DC_WITH_POSTGRESQL)
+  list(APPEND dc_db_sources src/postgresql.cpp)
+  list(APPEND dc_db_private_deps deckcast::libpq)
+endif()
+if(DC_WITH_SQLSERVER)
+  list(APPEND dc_db_sources src/sqlserver.cpp)
+  list(APPEND dc_db_private_deps deckcast::odbc)
+endif()
 
 dc_add_library(db
   SOURCES
-    src/connection.cpp
-    src/migrate.cpp
-    src/pool.cpp
-    src/sqlite.cpp
+    ${dc_db_sources}
   DEPS
     deckcast::base
   PRIVATE_DEPS
-    deckcast::sqlite3
+    ${dc_db_private_deps}
   TESTS
     tests/connection_test.cpp
     tests/migrate_test.cpp
     tests/pool_test.cpp
+    tests/server_test.cpp
+    tests/common_test.cpp
   BENCHMARKS
     bench/db_bench.cpp)
+
+target_compile_definitions(dc_db PRIVATE
+  $<$<BOOL:${DC_WITH_MYSQL}>:DC_DB_WITH_MYSQL=1>
+  $<$<BOOL:${DC_WITH_POSTGRESQL}>:DC_DB_WITH_POSTGRESQL=1>
+  $<$<BOOL:${DC_WITH_SQLSERVER}>:DC_DB_WITH_SQLSERVER=1>)
+# The tests and the benchmarks include the internal header of the shared helpers.
+foreach(target dc_db_tests dc_db_bench)
+  if(TARGET ${target})
+    target_include_directories(${target} PRIVATE src)
+  endif()
+endforeach()

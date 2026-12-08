@@ -157,3 +157,60 @@ else()
   endif()
   target_link_libraries(dc_sqlite3 INTERFACE dc_sqlite3_impl)
 endif()
+
+# The clients of the server back ends of dc_db. Each one is optional and OFF by default.
+# vcpkg installs them with the manifest features "mysql", "postgresql" and "sqlserver".
+# Without vcpkg, CMake finds the system packages (on Debian and Ubuntu: libmariadb-dev, libpq-dev, unixodbc-dev).
+if(DC_WITH_MYSQL)
+  # MariaDB Connector/C (LGPL-2.1). It connects to MariaDB and MySQL servers.
+  add_library(dc_mariadb INTERFACE)
+  add_library(deckcast::mariadb ALIAS dc_mariadb)
+  find_package(unofficial-libmariadb CONFIG QUIET)
+  if(unofficial-libmariadb_FOUND)
+    target_link_libraries(dc_mariadb INTERFACE unofficial::libmariadb)
+  else()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(DC_MARIADB QUIET IMPORTED_TARGET libmariadb)
+    endif()
+    if(NOT DC_MARIADB_FOUND)
+      message(FATAL_ERROR "MariaDB Connector/C not found. Use a vcpkg preset with the \"mysql\" feature, "
+                          "install libmariadb-dev, or set DC_WITH_MYSQL=OFF.")
+    endif()
+    target_link_libraries(dc_mariadb INTERFACE PkgConfig::DC_MARIADB)
+  endif()
+endif()
+
+if(DC_WITH_POSTGRESQL)
+  # libpq (PostgreSQL licence, permissive).
+  find_package(PostgreSQL QUIET)
+  if(NOT PostgreSQL_FOUND)
+    message(FATAL_ERROR "libpq not found. Use a vcpkg preset with the \"postgresql\" feature, "
+                        "install libpq-dev, or set DC_WITH_POSTGRESQL=OFF.")
+  endif()
+  add_library(dc_libpq INTERFACE)
+  add_library(deckcast::libpq ALIAS dc_libpq)
+  target_link_libraries(dc_libpq INTERFACE PostgreSQL::PostgreSQL)
+endif()
+
+if(DC_WITH_SQLSERVER)
+  # ODBC: the Windows driver manager, or unixODBC (LGPL-2.1) on Linux and macOS. The SQL Server driver
+  # itself (Microsoft ODBC Driver 18, or FreeTDS) is installed on the computer, not linked.
+  add_library(dc_odbc INTERFACE)
+  add_library(deckcast::odbc ALIAS dc_odbc)
+  if(WIN32)
+    target_link_libraries(dc_odbc INTERFACE odbc32)
+  else()
+    find_package(unofficial-unixodbc CONFIG QUIET)
+    if(unofficial-unixodbc_FOUND)
+      target_link_libraries(dc_odbc INTERFACE unofficial::unixodbc::odbc)
+    else()
+      find_package(ODBC QUIET)
+      if(NOT ODBC_FOUND)
+        message(FATAL_ERROR "ODBC not found. Use a vcpkg preset with the \"sqlserver\" feature, "
+                            "install unixodbc-dev, or set DC_WITH_SQLSERVER=OFF.")
+      endif()
+      target_link_libraries(dc_odbc INTERFACE ODBC::ODBC)
+    endif()
+  endif()
+endif()

@@ -36,9 +36,9 @@ using Value = std::variant<std::nullptr_t, std::int64_t, double, std::string, Bl
 /// The database servers and engines of the API.
 enum class Backend {
     sqlite,      ///< SQLite: a file on this computer. The default.
-    mysql,       ///< MySQL or MariaDB server. Not in this version.
-    postgresql,  ///< PostgreSQL server. Not in this version.
-    sqlserver,   ///< Microsoft SQL Server. Not in this version.
+    mysql,       ///< MySQL or MariaDB server, through MariaDB Connector/C. Build option DC_WITH_MYSQL.
+    postgresql,  ///< PostgreSQL server, through libpq. Build option DC_WITH_POSTGRESQL.
+    sqlserver,   ///< Microsoft SQL Server, through ODBC. Build option DC_WITH_SQLSERVER.
 };
 
 /// Gives the English name of a back end, for example "SQLite".
@@ -63,10 +63,18 @@ struct Config {
     std::chrono::milliseconds busy_timeout{5000};
 
     std::string host;       ///< Server back ends: the host name or address.
-    std::uint16_t port{0};  ///< Server back ends: the port. 0 gives the default port.
+    std::uint16_t port{0};  ///< Server back ends: the port. 0 gives the default port of the back end.
     std::string database;   ///< Server back ends: the database name.
     std::string user;       ///< Server back ends: the user name.
     std::string password;   ///< Server back ends: the password.
+    /// Server back ends: how long to wait for the server when the connection opens.
+    std::chrono::seconds connect_timeout{10};
+
+    /// SQL Server: the name of the ODBC driver. Empty gives "ODBC Driver 18 for SQL Server".
+    std::string odbc_driver;
+    /// SQL Server: accept the TLS certificate of the server without a check. Use it only for a test
+    /// server with a self-signed certificate.
+    bool trust_server_certificate{false};
 };
 
 /// A prepared SQL statement. Get one from Connection::prepare(). Destroy it before its connection.

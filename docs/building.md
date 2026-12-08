@@ -57,6 +57,24 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 
 `FetchContent` gets the SQLite 3.53.4 amalgamation for `dc_db` from sqlite.org and builds it as a static library.
 
+## Database server back ends
+
+The server back ends of `dc_db` are optional. Each has a build option, which is OFF by default:
+
+| Option | Server | Client library |
+| --- | --- | --- |
+| `DC_WITH_MYSQL` | MySQL and MariaDB | MariaDB Connector/C |
+| `DC_WITH_POSTGRESQL` | PostgreSQL | libpq |
+| `DC_WITH_SQLSERVER` | SQL Server | ODBC: built into Windows, unixODBC on Linux and macOS |
+
+With vcpkg, add the manifest features `mysql`, `postgresql` and `sqlserver` (`-DVCPKG_MANIFEST_FEATURES=mysql;postgresql;sqlserver`). Without vcpkg, install the client packages. On Debian and Ubuntu:
+
+```
+sudo apt-get install libmariadb-dev libpq-dev unixodbc-dev tdsodbc
+```
+
+The `linux-servers` preset sets all three options. Its server tests need test servers. See [modules/db.md](modules/db.md#test-servers).
+
 The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` package and the 32-bit FFmpeg packages:
 
 ```
@@ -118,6 +136,9 @@ To run one label: `ctest --preset <preset> -L hardware`.
 | `DC_WITH_STEMS` | OFF | Builds AI stem separation |
 | `DC_WITH_ASIO` | OFF | Builds the ASIO audio backend |
 | `DC_WITH_FFMPEG` | ON | Builds `dc_media`. It needs FFmpeg 6.0 or later |
+| `DC_WITH_MYSQL` | OFF | Builds the MySQL and MariaDB back end of `dc_db` |
+| `DC_WITH_POSTGRESQL` | OFF | Builds the PostgreSQL back end of `dc_db` |
+| `DC_WITH_SQLSERVER` | OFF | Builds the SQL Server back end of `dc_db` |
 | `DC_BUILD_BENCHMARKS` | OFF (the presets set ON) | Builds the Google Benchmark executables. See [benchmarks.md](benchmarks.md) |
 | `DC_BUILD_EXAMPLES` | ON | Builds the example programs, for example `dc_play` |
 | `DC_FETCH_DEPS` | OFF | Downloads missing libraries with `FetchContent` |
