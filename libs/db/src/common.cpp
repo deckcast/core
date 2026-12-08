@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "common.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -69,6 +70,100 @@ std::string numbered_parameters(std::string_view sql, int& count, std::string_vi
             ++i;
         }
     }
+    return out;
+}
+
+namespace {
+
+/// Tells if a character can be part of an unquoted SQL name.
+bool is_word_char(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '$' ||
+           static_cast<unsigned char>(c) >= 0x80;
+}
+
+/// Compares a word with an upper-case keyword, and ignores the case of the word.
+bool is_keyword(std::string_view word, std::string_view keyword) noexcept {
+    if (word.size() != keyword.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < word.size(); ++i) {
+        char c = word[i];
+        if (c >= 'a' && c <= 'z') {
+            c = static_cast<char>(c - 'a' + 'A');
+        }
+        if (c != keyword[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Removes the spaces, tabs and line ends at the start and at the end.
+std::string_view trim(std::string_view text) noexcept {
+    const auto is_space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    while (!text.empty() && is_space(text.front())) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && is_space(text.back())) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+}  // namespace
+
+/// Reads the script one token at a time: quoted texts and names, comments, words and other characters.
+std::vector<std::string_view> split_statements(std::string_view sql) {
+    std::vector<std::string_view> out;
+    std::size_t start = 0;
+    std::size_t i = 0;
+    int depth = 0;
+    const auto add = [&](std::size_t end) {
+        const std::string_view part = trim(sql.substr(start, end - start));
+        if (!part.empty()) {
+            out.push_back(part);
+        }
+    };
+    while (i < sql.size()) {
+        const char c = sql[i];
+        if (c == '\'' || c == '"') {
+            ++i;
+            while (i < sql.size()) {
+                if (sql[i] == c) {
+                    if (i + 1 < sql.size() && sql[i + 1] == c) {
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                ++i;
+            }
+            ++i;
+        } else if (c == '-' && i + 1 < sql.size() && sql[i + 1] == '-') {
+            const std::size_t end = sql.find('\n', i);
+            i = end == std::string_view::npos ? sql.size() : end;
+        } else if (c == '/' && i + 1 < sql.size() && sql[i + 1] == '*') {
+            const std::size_t end = sql.find("*/", i + 2);
+            i = end == std::string_view::npos ? sql.size() : end + 2;
+        } else if (is_word_char(c)) {
+            const std::size_t word_start = i;
+            while (i < sql.size() && is_word_char(sql[i])) {
+                ++i;
+            }
+            const std::string_view word = sql.substr(word_start, i - word_start);
+            if (is_keyword(word, "BEGIN") || is_keyword(word, "CASE")) {
+                ++depth;
+            } else if (is_keyword(word, "END") && depth > 0) {
+                --depth;
+            }
+        } else if (c == ';' && depth == 0) {
+            add(i);
+            start = ++i;
+        } else {
+            ++i;
+        }
+    }
+    add(std::min(i, sql.size()));
     return out;
 }
 

@@ -2,7 +2,7 @@
 
 `dc_db` is layer 3 of core. It gives one database API for all back ends: connections, prepared statements with bound values, transactions, schema migrations and a connection pool. It uses `dc_base`. `dc_library` keeps the music library in it.
 
-SQLite is the default back end. MySQL and MariaDB, PostgreSQL and SQL Server are optional back ends behind the same API. A Firebird back end comes later. The database clients are private dependencies: the public headers do not include their headers.
+SQLite is the default back end. MySQL and MariaDB, PostgreSQL, SQL Server and Firebird are optional back ends behind the same API. The database clients are private dependencies: the public headers do not include their headers.
 
 | Back end | Build option | Client library |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ SQLite is the default back end. MySQL and MariaDB, PostgreSQL and SQL Server are
 | MySQL and MariaDB | `DC_WITH_MYSQL` | MariaDB Connector/C |
 | PostgreSQL | `DC_WITH_POSTGRESQL` | libpq |
 | SQL Server | `DC_WITH_SQLSERVER` | ODBC |
+| Firebird (server or embedded) | `DC_WITH_FIREBIRD` | fbclient, loaded when the program runs |
 
 Windows 9x builds have SQLite only.
 
@@ -50,13 +51,14 @@ These settings are for the server back ends:
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `host` | empty | The host name or address of the server. |
-| `port` | 0 | The port. 0 gives the default: 3306, 5432 or 1433. |
+| `port` | 0 | The port. 0 gives the default: 3306, 5432, 1433 or 3050. |
 | `database` | empty | The database name. |
 | `user`, `password` | empty | The login. |
 | `connect_timeout` | 10 s | How long to wait for the server when the connection opens. |
 | `busy_timeout` | 5 s | How long a statement waits for a row lock. MySQL uses whole seconds, at least 1. |
 | `odbc_driver` | empty | SQL Server: the ODBC driver name. Empty gives "ODBC Driver 18 for SQL Server". |
 | `trust_server_certificate` | `false` | SQL Server: accept a self-signed TLS certificate. For test servers only. |
+| `firebird_client` | empty | Firebird: the fbclient library to load. Empty gives `fbclient.dll`, `libfbclient.dylib` or `libfbclient.so.2`. |
 
 `has_backend()` tells if the build has a back end. `open()` gives `unsupported` for a back end that the build does not have.
 
@@ -97,13 +99,14 @@ Each back end needs its own steps, because the SQL dialects are different.
 
 All back ends use `?` for parameters. The back ends change the SQL text where the server needs it. The schema SQL is different for each back end, but the API is the same.
 
-| Topic | MySQL and MariaDB | PostgreSQL | SQL Server |
-| --- | --- | --- | --- |
-| Parameters | `?` | changed to `$1`, `$2` and so on | `?` |
-| Text | `utf8mb4` | UTF-8 | UTF-16 (`NVARCHAR`), converted |
-| Quoted names | `"name"` (`ANSI_QUOTES`) | `"name"` | `"name"` or `[name]` |
-| `last_insert_id()` | `LAST_INSERT_ID()` | `lastval()` | `@@IDENTITY` |
-| `changes()` | rows that match, also with no change | changed rows | changed rows |
+| Topic | MySQL and MariaDB | PostgreSQL | SQL Server | Firebird |
+| --- | --- | --- | --- | --- |
+| Parameters | `?` | changed to `$1`, `$2` and so on | `?` | `?` |
+| Text | `utf8mb4` | UTF-8 | UTF-16 (`NVARCHAR`), converted | UTF8 |
+| Quoted names | `"name"` (`ANSI_QUOTES`) | `"name"` | `"name"` or `[name]` | `"name"` |
+| `last_insert_id()` | `LAST_INSERT_ID()` | `lastval()` | `@@IDENTITY` | a hidden `RETURNING` of the identity column |
+| `changes()` | rows that match, also with no change | changed rows | changed rows | rows that match |
+| Query rows | read at once | read at once | read at once | read one by one |
 
 Important differences:
 
@@ -112,7 +115,28 @@ Important differences:
 - The PostgreSQL change of `?` to `$n` does not read dollar-quoted text (`$$ ... $$`). Use `execute()` for SQL with dollar quotes, for example a function body.
 - `prepare()` on SQL Server does not stop a batch of more than one statement. Give it one statement.
 - `begin()` fails when a transaction is open, on all back ends.
+- A statement can run while a query on the same connection still has rows to read, on all back ends.
 - Integer columns give `std::int64_t`. Floating-point columns give `double`. `DECIMAL` and `NUMERIC` give `double`. Date and time columns give text.
+
+## Firebird
+
+The Firebird back end uses the C API of fbclient. dc_db loads fbclient when the first Firebird connection opens. Thus the build needs no Firebird files, and a program without fbclient can still use the other back ends: `open()` then gives `unsupported`. Firebird 3 and later are supported.
+
+- **Server.** Set `host`, `port` (0 gives 3050), `database` (a path on the server or an alias), `user` and `password`.
+- **Embedded.** Leave `host` empty and set `file`. fbclient then opens the file with the embedded engine, which must be installed next to fbclient (the `plugins` folder). When the file does not exist and `create` is `true`, `open()` makes it with page size 16384 and the UTF8 character set.
+
+Firebird runs each statement in a transaction. When no transaction of the API is open, the connection uses its own transaction and commits after each statement, so each statement is permanent at once, as in the other back ends. While a query has rows to read, the connection uses "commit retaining", which keeps the query open. `commit()` and `rollback()` close the open queries of the connection.
+
+The transactions are READ COMMITTED with record versions: a reader does not wait for a writer. A writer waits for a locked row up to `busy_timeout`, in whole seconds, then gets `conflict`.
+
+Other points:
+
+- `execute()` splits a script at each `;` outside quotes, comments and `BEGIN ... END` blocks, and runs one statement at a time. Do not use `SET TERM`.
+- `last_insert_id()`: an `INSERT ... VALUES` into a table with an identity column gets a hidden `RETURNING` clause. Other inserts do not change `last_insert_id()`.
+- Column names without lower-case letters become lower case, because Firebird gives unquoted names in upper case. Names longer than 31 bytes are cut, because the C API has room for 31 bytes.
+- On Firebird 4 and later, the connection sets `INT128` to `BIGINT`, `DECFLOAT` to `DOUBLE PRECISION` and times with a time zone to times without (`SET BIND ... TO LEGACY`).
+- Text parameters go as `VARCHAR`, up to 32765 bytes. For longer values, use a `BLOB` column: a `BLOB` parameter gets a BLOB of any size.
+- `BLOB SUB_TYPE TEXT` gives text. Other BLOBs give a `Blob`.
 
 ## Connection pool
 
@@ -142,15 +166,17 @@ A SQLite database in memory is private to one connection. Thus its pool has a ma
 | `DC_TEST_MYSQL` | MySQL or MariaDB |
 | `DC_TEST_POSTGRESQL` | PostgreSQL |
 | `DC_TEST_SQLSERVER` | SQL Server |
+| `DC_TEST_FIREBIRD` | Firebird server |
+| `DC_TEST_FIREBIRD_EMBEDDED` | `1` runs the test of the embedded Firebird engine |
 
-The value is `key=value;` pairs. The keys are `host`, `port`, `database`, `user`, `password`, `driver` (the ODBC driver) and `trust` (`1` accepts a self-signed certificate). Example:
+The value is `key=value;` pairs. The keys are `host`, `port`, `database`, `user`, `password`, `driver` (the ODBC driver), `trust` (`1` accepts a self-signed certificate) and `client` (the fbclient library). Example:
 
 ```
 DC_TEST_POSTGRESQL="host=127.0.0.1;port=5432;database=deckcast_test;user=deckcast;password=deckcast"
 DC_TEST_SQLSERVER="host=127.0.0.1;port=1433;database=master;user=sa;password=DeckCast-Test-1;driver=FreeTDS;trust=1"
 ```
 
-The tests make and remove tables with names that start with `dc_test_`, and the table `dc_schema_version`. Use a database for tests only. The `linux-servers` CI job runs MariaDB 11, PostgreSQL 16 and SQL Server 2022 in service containers. It uses the FreeTDS ODBC driver for SQL Server.
+The tests make and remove tables with names that start with `dc_test_`, and the table `dc_schema_version`. Use a database for tests only. The `linux-servers` CI job runs MariaDB 11, PostgreSQL 16, SQL Server 2022 and Firebird 5 in service containers. It uses the FreeTDS ODBC driver for SQL Server, and fbclient and the embedded engine of Ubuntu for Firebird.
 
 The ThreadSanitizer builds use `tools/tsan.supp`. SQLite reads the WAL index header without a lock and checks it with a checksum. ThreadSanitizer reports this as a data race, but it is the design of WAL mode.
 

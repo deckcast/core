@@ -25,7 +25,8 @@ TEST(Db, Backends) {
     EXPECT_STREQ(dc::db::to_string(dc::db::Backend::sqlserver), "SQL Server");
     EXPECT_TRUE(dc::db::has_backend(dc::db::Backend::sqlite));
 
-    for (const auto backend : {dc::db::Backend::mysql, dc::db::Backend::postgresql, dc::db::Backend::sqlserver}) {
+    for (const auto backend :
+         {dc::db::Backend::mysql, dc::db::Backend::postgresql, dc::db::Backend::sqlserver, dc::db::Backend::firebird}) {
         if (dc::db::has_backend(backend)) {
             continue;
         }

@@ -8,9 +8,14 @@ namespace dc::db {
 
 namespace {
 
-/// Gives the SQL that makes the table of the schema version when it does not exist. SQL Server does
-/// not have CREATE TABLE IF NOT EXISTS.
+/// Gives the SQL that makes the table of the schema version when it does not exist. SQL Server and
+/// Firebird do not have CREATE TABLE IF NOT EXISTS.
 std::string_view create_version_table(Backend backend) noexcept {
+    if (backend == Backend::firebird) {
+        return "EXECUTE BLOCK AS BEGIN "
+               "IF (NOT EXISTS (SELECT 1 FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = 'DC_SCHEMA_VERSION')) THEN "
+               "EXECUTE STATEMENT 'CREATE TABLE dc_schema_version (version INTEGER NOT NULL)'; END";
+    }
     if (backend == Backend::sqlserver) {
         return "IF OBJECT_ID(N'dc_schema_version', N'U') IS NULL "
                "CREATE TABLE dc_schema_version (version INTEGER NOT NULL)";

@@ -17,6 +17,7 @@ const char* to_string(Backend backend) noexcept {
         case Backend::mysql: return "MySQL";
         case Backend::postgresql: return "PostgreSQL";
         case Backend::sqlserver: return "SQL Server";
+        case Backend::firebird: return "Firebird";
     }
     return "unknown";
 }
@@ -33,6 +34,9 @@ bool has_backend(Backend backend) noexcept {
 #endif
 #if defined(DC_DB_WITH_SQLSERVER)
         case Backend::sqlserver: return true;
+#endif
+#if defined(DC_DB_WITH_FIREBIRD)
+        case Backend::firebird: return true;
 #endif
         default: return false;
     }
@@ -66,6 +70,9 @@ Result<std::unique_ptr<Connection>> Connection::open(const Config& config) {
 #endif
 #if defined(DC_DB_WITH_SQLSERVER)
         case Backend::sqlserver: return detail::open_sqlserver(config);
+#endif
+#if defined(DC_DB_WITH_FIREBIRD)
+        case Backend::firebird: return detail::open_firebird(config);
 #endif
         default: break;
     }
