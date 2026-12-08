@@ -29,5 +29,28 @@
         "vorbis"
       ]
     }
-  ]
+  ],
+  "features": {
+    "mysql": {
+      "description": "MySQL and MariaDB back end of dc_db (MariaDB Connector/C)",
+      "dependencies": [
+        "libmariadb"
+      ]
+    },
+    "postgresql": {
+      "description": "PostgreSQL back end of dc_db (libpq)",
+      "dependencies": [
+        "libpq"
+      ]
+    },
+    "sqlserver": {
+      "description": "SQL Server back end of dc_db (ODBC; Windows has ODBC built in)",
+      "dependencies": [
+        {
+          "name": "unixodbc",
+          "platform": "!windows"
+        }
+      ]
+    }
+  }
 }

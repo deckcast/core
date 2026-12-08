@@ -66,6 +66,19 @@
       }
     },
     {
+      "name": "linux-servers",
+      "displayName": "Linux with GCC and the server database back ends",
+      "inherits": "base",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "DC_FETCH_DEPS": "ON",
+        "DC_WITH_MYSQL": "ON",
+        "DC_WITH_POSTGRESQL": "ON",
+        "DC_WITH_SQLSERVER": "ON"
+      }
+    },
+    {
       "name": "macos-clang",
       "inherits": "vcpkg",
       "generator": "Ninja",
@@ -191,6 +204,10 @@
       "configurePreset": "linux-i686"
     },
     {
+      "name": "linux-servers",
+      "configurePreset": "linux-servers"
+    },
+    {
       "name": "macos-clang",
       "configurePreset": "macos-clang"
     },
@@ -266,6 +283,11 @@
       "name": "linux-i686",
       "inherits": "base",
       "configurePreset": "linux-i686"
+    },
+    {
+      "name": "linux-servers",
+      "inherits": "base",
+      "configurePreset": "linux-servers"
     },
     {
       "name": "macos-clang",

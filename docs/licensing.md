@@ -20,4 +20,10 @@ TagLib (`dc_tags`) has two licences: LGPL-2.1 or MPL-1.1. The commercial build u
 
 SQLite (`dc_db`) is in the public domain. It has no licence conditions.
 
+The server back ends of `dc_db` are OFF by default. Their client libraries:
+
+- MariaDB Connector/C (`DC_WITH_MYSQL`) is LGPL-2.1. The commercial build must link it as a shared library. Do not use the MySQL client library (libmysqlclient): it is GPL-only.
+- libpq (`DC_WITH_POSTGRESQL`) has the PostgreSQL licence, which is permissive.
+- ODBC (`DC_WITH_SQLSERVER`) is part of Windows. On Linux and macOS, unixODBC is LGPL-2.1: link it as a shared library in the commercial build. The SQL Server ODBC driver of Microsoft has its own licence. The user installs it; products do not ship it.
+
 Current GPL-only option: `DC_WITH_LINK` (Ableton Link).

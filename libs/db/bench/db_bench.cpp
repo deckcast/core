@@ -4,6 +4,8 @@
 
 #include <benchmark/benchmark.h>
 
+#include "common.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -59,5 +61,31 @@ void BM_SelectByPath(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_SelectByPath);
+
+/// Measures the change of "?" to "$n" that each PostgreSQL prepare does.
+void BM_NumberedParameters(benchmark::State& state) {
+    const std::string sql =
+        "INSERT INTO track (path, title, artist, album, genre, bpm, musical_key, duration_ms, rating, comment) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'it''s ?') -- a comment?";
+    for (auto _ : state) {
+        int count = 0;
+        benchmark::DoNotOptimize(dc::db::detail::numbered_parameters(sql, count));
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(sql.size()));
+}
+BENCHMARK(BM_NumberedParameters);
+
+/// Measures the UTF-8 to UTF-16 conversion and back that SQL Server does for each text value.
+void BM_Utf16RoundTrip(benchmark::State& state) {
+    std::string text;
+    for (int i = 0; i < 32; ++i) {
+        text += "Caf\xC3\xA9 del Mar \xE2\x99\xAB ";
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::db::detail::utf16_to_utf8(dc::db::detail::utf8_to_utf16(text)));
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(text.size()));
+}
+BENCHMARK(BM_Utf16RoundTrip);
 
 }  // namespace
