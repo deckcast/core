@@ -20,6 +20,10 @@
 // imm.h needs the types of windows.h.
 #include <imm.h>
 
+#if defined(DC_UI_HAS_ACCESSKIT)
+#include "accesskit_bridge.hpp"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -224,8 +228,11 @@ public:
     Win32Window(WindowEvents& events, const WindowOptions& options)
         : events_(events), size_(options.size), min_size_(options.min_size) {}
 
-    /// Destroys the window.
+    /// Frees the accessibility adapter and destroys the window.
     ~Win32Window() override {
+#if defined(DC_UI_HAS_ACCESSKIT)
+        access_.reset();  // The adapter removes its subclass before the window goes.
+#endif
         if (hwnd_ != nullptr) {
             SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
             DestroyWindow(hwnd_);
@@ -252,6 +259,15 @@ public:
 
     /// Drops the composed text of the input method and forgets a pending dead key.
     void reset_composition() override;
+
+#if defined(DC_UI_HAS_ACCESSKIT)
+    /// Sends the tree or its changes to UI Automation.
+    void update_access(const AccessUpdate& update) override {
+        if (access_) {
+            access_->update(update, scale_);
+        }
+    }
+#endif
 
     /// Sets a double-buffered pixel format and makes an OpenGL 3.3 core context with WGL_ARB_create_context.
     Result<std::unique_ptr<GlContext>> create_gl_context() override;
@@ -290,6 +306,9 @@ private:
     void apply(const CodePointEntry::Step& step);
 
     HWND hwnd_{nullptr};
+#if defined(DC_UI_HAS_ACCESSKIT)
+    std::unique_ptr<AccessKitAdapter> access_;
+#endif
     DWORD style_{0};
     WindowEvents& events_;
     Size size_;
@@ -327,6 +346,12 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
     // The input method is off until a widget that takes text has the focus, so that it does not take the keys of
     // shortcuts.
     ImmAssociateContextEx(hwnd_, nullptr, 0);
+#if defined(DC_UI_HAS_ACCESSKIT)
+    // The UI Automation adapter subclasses the window, so it must come before the window is shown.
+    if (auto channel = events_.access_channel()) {
+        access_ = std::make_unique<AccessKitAdapter>(hwnd_, std::move(channel));
+    }
+#endif
     ShowWindow(hwnd_, SW_SHOW);
     return true;
 }

@@ -4,6 +4,9 @@
 // The X11 backend. It uses Xlib, an input method for UTF-8 text, and XPutImage to show the frames.
 
 // The dc_ui headers come first, because Xlib defines macros such as None, Status and Success.
+#if defined(DC_UI_HAS_ACCESSKIT)
+#include "accesskit_bridge.hpp"
+#endif
 #include "code_point_entry.hpp"
 #include "dead_keys.hpp"
 #include "platform.hpp"
@@ -330,8 +333,29 @@ public:
     /// Drops the composed text of the input method.
     void reset_composition() override;
 
+#if defined(DC_UI_HAS_ACCESSKIT)
+    /// Starts the AT-SPI adapter of AccessKit for the window.
+    void start_access(std::shared_ptr<AccessChannel> channel) {
+        if (channel) {
+            access_ = std::make_unique<AccessKitAdapter>(nullptr, std::move(channel));
+            report_bounds();
+        }
+    }
+    /// Sends the tree or its changes to AT-SPI.
+    void update_access(const AccessUpdate& update) override {
+        if (access_) {
+            access_->update(update, scale_);
+        }
+    }
+#endif
+
     /// Gives the X window id.
     [[nodiscard]] ::Window id() const noexcept { return window_; }
+
+    /// Tells the accessibility adapter where the window is on the screen.
+    void report_bounds();
+    /// Tells the accessibility adapter that the window got or lost the keyboard focus.
+    void set_access_focus(bool focused);
 
 private:
     /// Sends a pointer event at a physical position.
@@ -363,6 +387,9 @@ private:
     std::u32string preedit_;
     std::size_t preedit_caret_{0};
     bool callbacks_{false};
+#if defined(DC_UI_HAS_ACCESSKIT)
+    std::unique_ptr<AccessKitAdapter> access_;
+#endif
     bool has_focus_{false};
     bool text_active_{false};
     bool dead_pending_{false};
@@ -632,6 +659,9 @@ Result<std::unique_ptr<NativeWindow>> X11Platform::create_window(const WindowOpt
         native->open_input_context(im_, im_callbacks_);
     }
     native->set_title(options.title);
+#if defined(DC_UI_HAS_ACCESSKIT)
+    native->start_access(events.access_channel());
+#endif
     windows_.push_back(native.get());
     XMapWindow(display_, window);
     XFlush(display_);
@@ -820,8 +850,41 @@ void X11Platform::wait(double timeout) {
     drain();
 }
 
-/// Destroys the input context and the window, and removes the window from the platform list.
+/// Tells the accessibility adapter where the window is on the screen, in physical pixels. X11 does not tell the
+/// size of the frame of the window manager, so the outer bounds are the inner bounds.
+void X11Window::report_bounds() {
+#if defined(DC_UI_HAS_ACCESSKIT)
+    if (!access_) {
+        return;
+    }
+    Display* d = platform_.display();
+    int x = 0;
+    int y = 0;
+    ::Window child = 0;
+    if (XTranslateCoordinates(d, window_, DefaultRootWindow(d), 0, 0, &x, &y, &child) != 0) {
+        const Rect inner{static_cast<float>(x), static_cast<float>(y), size_.width * scale_, size_.height * scale_};
+        access_->set_window_bounds(inner, inner);
+    }
+#endif
+}
+
+/// Tells the accessibility adapter that the window got or lost the keyboard focus.
+void X11Window::set_access_focus(bool focused) {
+#if defined(DC_UI_HAS_ACCESSKIT)
+    if (access_) {
+        access_->set_focused(focused);
+    }
+#else
+    (void)focused;
+#endif
+}
+
+/// Frees the accessibility adapter, destroys the input context and the window, and removes the window from the
+/// platform list.
 X11Window::~X11Window() {
+#if defined(DC_UI_HAS_ACCESSKIT)
+    access_.reset();
+#endif
     platform_.forget(this);
     if (ic_ != nullptr) {
         XDestroyIC(ic_);
@@ -1121,6 +1184,7 @@ void X11Window::handle(XEvent& event) {
                 size_ = s;
                 events_.on_resize(size_, scale_);
             }
+            report_bounds();
             break;
         }
         case ClientMessage:
@@ -1131,6 +1195,7 @@ void X11Window::handle(XEvent& event) {
         case FocusIn:
             has_focus_ = true;
             update_ic_focus();
+            set_access_focus(true);
             break;
         case FocusOut:
             if (code_point_.active() || dead_pending_) {
@@ -1140,6 +1205,7 @@ void X11Window::handle(XEvent& event) {
             }
             has_focus_ = false;
             update_ic_focus();
+            set_access_focus(false);
             break;
         case MotionNotify: pointer(PointerType::move, event.xmotion.x, event.xmotion.y, event.xmotion.state); break;
         case LeaveNotify:

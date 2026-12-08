@@ -2,7 +2,7 @@
 
 `dc_ui` is layer 4 of core: the DeckCast UI toolkit. All five products use it for their windows and controls. It uses only `dc_base` from core. Libraries in layers 1 to 3 never use it.
 
-This is milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on Windows (Win32), macOS (Cocoa) and Linux (X11 and Wayland). The look comes from the Widget set boards of the DeckCast brand canvas. A window renders with the GPU through OpenGL 3.3 on Windows and Linux, and with the CPU renderer on macOS and on systems with no hardware OpenGL. The WebGPU surfaces (Metal on macOS) and the AccessKit bridge come in the next parts.
+This is milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on Windows (Win32), macOS (Cocoa) and Linux (X11 and Wayland). The look comes from the Widget set boards of the DeckCast brand canvas. A window renders with the GPU through OpenGL 3.3 on Windows and Linux, and with the CPU renderer on macOS and on systems with no hardware OpenGL. Screen readers read the windows through AccessKit. The WebGPU surfaces (Metal on macOS) come in a next part.
 
 ## Libraries
 
@@ -15,6 +15,7 @@ This is milestone U1: drawing, text, the widget tree, layout, input, focus, the 
 | Archivo | SIL OFL 1.1 | The built-in font, with a weight axis (100 to 900) and a width axis (62% to 125%) |
 | Xlib (libX11) | MIT | The X11 window backend. It comes from the operating system, not from vcpkg |
 | libwayland, wayland-protocols, xkbcommon | MIT | The Wayland window backend and its keyboard. They come from the operating system, not from vcpkg |
+| AccessKit C 0.24.0 | MIT or Apache-2.0 | The screen reader adapters: UI Automation, NSAccessibility and AT-SPI. CMake downloads the prebuilt static libraries of the release and checks their SHA-256 hash, so the build needs no Rust toolchain |
 
 The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg port does not let us choose the render engines, and the golden-image tests need the same ThorVG options on every platform. FreeType, HarfBuzz and stb come from vcpkg, or from `FetchContent` with `DC_FETCH_DEPS=ON`.
 
@@ -215,7 +216,26 @@ Each widget gives a `Role`, a name and a value for screen readers. See [Accessib
 
 `AccessTracker::update` gives the full tree first, and after that only the nodes that are new or changed, and the focus. `Root::perform` runs an `AccessRequest` from assistive technology: focus, click, increment, decrement, set value, or show the context menu. The default actions use the keys that the widget already handles (Space for click, Up and Down for the steps), so each widget works with no extra code. A modal popup blocks actions on the widgets below it, as it blocks input.
 
-The bridge to the operating system (AccessKit) comes in the next part.
+### Screen readers
+
+Each window connects its tree to the screen readers of the system through AccessKit:
+
+| System | Adapter | Screen readers |
+| --- | --- | --- |
+| Windows | UI Automation. The adapter subclasses the window before the window is shown. | Narrator, NVDA, JAWS |
+| macOS | NSAccessibility. The adapter subclasses the content view. DeckCast windows use the class `DCWindow`, so that the focus forwarder of AccessKit changes only these windows. | VoiceOver |
+| Linux and the BSDs (X11 and Wayland) | AT-SPI over D-Bus. X11 also gives the position of the window. Wayland does not tell it. | Orca |
+
+The window does no tree work until a screen reader asks for the tree. Then:
+
+1. AccessKit calls the activation handler, on its own thread on Linux. The handler marks the channel of the window active, wakes the event loop and gives a tree with only the window node.
+2. On the next frame, the window sends the full tree. After each later frame that painted, it sends only the nodes that changed, and the focus.
+3. A request from the screen reader, such as a click or a new slider value, goes into the channel and wakes the event loop. The window runs it with `Root::perform` on the UI thread before the next frame.
+4. When the screen reader stops (Linux tells this), the window stops the updates.
+
+The window node has the window title as its name, and the scale of the window as its transform, so the bounds of the other nodes stay in logical pixels. A label gives its text as the AccessKit value, which AccessKit reads as its name.
+
+Set `DC_UI_ACCESSKIT=OFF` to build without the adapters. CMake also builds without them when the release has no library for the target, for example Linux on ARM. The tree, `AccessTracker` and `Root::perform` stay.
 
 ## Text fields
 

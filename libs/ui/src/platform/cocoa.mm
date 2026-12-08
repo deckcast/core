@@ -6,12 +6,18 @@
 
 #include "platform.hpp"
 
+#if defined(DC_UI_HAS_ACCESSKIT)
+#include "accesskit_bridge.hpp"
+#endif
+
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <string>
 
 namespace dc::ui::detail {
@@ -33,6 +39,14 @@ class CocoaWindow;
 /// The delegate of a DeckCast window. It sends the close, resize and scale events to its CocoaWindow.
 @interface DCWindowDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic, assign) dc::ui::detail::CocoaWindow* owner;
+@end
+
+/// The window class of DeckCast windows. AccessKit adds the focus forwarder of VoiceOver to this class only, not to
+/// every NSWindow of the app.
+@interface DCWindow : NSWindow
+@end
+
+@implementation DCWindow
 @end
 
 namespace dc::ui::detail {
@@ -92,7 +106,7 @@ public:
             style |= NSWindowStyleMaskResizable;
         }
         const NSRect frame = NSMakeRect(0, 0, options.size.width, options.size.height);
-        window_ = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
+        window_ = [[DCWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
         window_.releasedWhenClosed = NO;
         window_.contentMinSize = NSMakeSize(options.min_size.width, options.min_size.height);
         window_.acceptsMouseMovedEvents = YES;
@@ -108,6 +122,15 @@ public:
         [window_ makeFirstResponder:view_];
         set_title(options.title);
         scale_ = static_cast<float>(window_.backingScaleFactor);
+#if defined(DC_UI_HAS_ACCESSKIT)
+        // The NSAccessibility adapter subclasses the content view, so it comes before the window is shown.
+        if (auto channel = events_.access_channel()) {
+            static std::once_flag forwarder;
+            /// Adds the focus forwarder to DCWindow, one time for the app.
+            std::call_once(forwarder, [] { accesskit_macos_add_focus_forwarder_to_window_class("DCWindow"); });
+            access_ = std::make_unique<AccessKitAdapter>((__bridge void*)window_, std::move(channel));
+        }
+#endif
         [window_ center];
         [window_ makeKeyAndOrderFront:nil];
         // activate replaces this call on macOS 14, but older versions do not have it.
@@ -117,8 +140,11 @@ public:
 #pragma clang diagnostic pop
     }
 
-    /// Unlinks the view and the delegate, and closes the window.
+    /// Frees the accessibility adapter, unlinks the view and the delegate, and closes the window.
     ~CocoaWindow() override {
+#if defined(DC_UI_HAS_ACCESSKIT)
+        access_.reset();
+#endif
         view_.owner = nullptr;
         delegate_.owner = nullptr;
         window_.delegate = nil;
@@ -231,6 +257,28 @@ public:
         [view_.inputContext discardMarkedText];
     }
 
+    /// Sends the tree or its changes to NSAccessibility.
+    void update_access(const AccessUpdate& update) override {
+#if defined(DC_UI_HAS_ACCESSKIT)
+        if (access_) {
+            access_->update(update, scale_);
+        }
+#else
+        (void)update;
+#endif
+    }
+
+    /// Tells the accessibility adapter that the window became the key window or stopped being it.
+    void set_access_focus(bool focused) {
+#if defined(DC_UI_HAS_ACCESSKIT)
+        if (access_) {
+            access_->set_focused(focused);
+        }
+#else
+        (void)focused;
+#endif
+    }
+
     /// Stores the new size and scale and tells the receiver.
     void resized() {
         const NSSize s = view_.bounds.size;
@@ -249,6 +297,9 @@ private:
     NSWindow* window_{nil};
     DCView* view_{nil};
     DCWindowDelegate* delegate_{nil};
+#if defined(DC_UI_HAS_ACCESSKIT)
+    std::unique_ptr<AccessKitAdapter> access_;
+#endif
 };
 
 /// The connection to the Cocoa application.
@@ -604,6 +655,22 @@ using dc::ui::PointerType;
     (void)notification;
     if (self.owner != nullptr) {
         self.owner->resized();
+    }
+}
+
+/// Tells the accessibility adapter that the window is the key window now.
+- (void)windowDidBecomeKey:(NSNotification*)notification {
+    (void)notification;
+    if (self.owner != nullptr) {
+        self.owner->set_access_focus(true);
+    }
+}
+
+/// Tells the accessibility adapter that the window is not the key window now.
+- (void)windowDidResignKey:(NSNotification*)notification {
+    (void)notification;
+    if (self.owner != nullptr) {
+        self.owner->set_access_focus(false);
     }
 }
 

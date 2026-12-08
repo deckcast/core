@@ -295,6 +295,9 @@ if(DC_BUILD_UI)
   # ThorVG (MIT): 2D vector drawing. Always built from source; see cmake/ThorVG.cmake for the reason.
   include(ThorVG)
 
+  # AccessKit (MIT or Apache-2.0): the screen reader adapters. Prebuilt; see cmake/AccessKit.cmake.
+  include(AccessKit)
+
   # FreeType (FreeType Licence): font files and glyph outlines. vcpkg installs it. Without vcpkg,
   # FetchContent downloads version 2.13.3 and builds it without its optional libraries.
   find_package(Freetype QUIET)

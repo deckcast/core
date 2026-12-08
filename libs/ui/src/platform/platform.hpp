@@ -15,6 +15,8 @@
 #include <deckcast/ui/event.hpp>
 #include <deckcast/ui/window.hpp>
 
+#include "access_channel.hpp"
+
 namespace dc::ui::detail {
 
 /// The events that a native window sends to dc_ui. The backend calls these functions on the main thread.
@@ -35,6 +37,10 @@ public:
     virtual void on_expose() = 0;
     /// Receives a request from the user to close the window.
     virtual void on_close_request() = 0;
+    /// Gives the accessibility channel of the window, or null. The backend makes the screen reader adapter of the
+    /// system with it while it makes the window, before it shows the window: the Windows adapter must subclass the
+    /// window before the window is shown.
+    [[nodiscard]] virtual std::shared_ptr<AccessChannel> access_channel() { return nullptr; }
 };
 
 /// An OpenGL 3.3 core context that draws into a native window.
@@ -76,6 +82,9 @@ public:
     }
     /// Drops the text that the input method composes, without a commit. The default does nothing.
     virtual void reset_composition() {}
+    /// Sends a full tree or the changes of the tree to the adapter. The window calls it only while the channel is
+    /// active. The default does nothing.
+    virtual void update_access(const AccessUpdate& update) { (void)update; }
     /// Makes an OpenGL 3.3 core context for the window. Fails with ErrorCode::unsupported when the backend or the
     /// driver has no such context. After a failure, present must still work.
     [[nodiscard]] virtual Result<std::unique_ptr<GlContext>> create_gl_context() {

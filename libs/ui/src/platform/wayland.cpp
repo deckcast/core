@@ -5,6 +5,9 @@
 // xkbcommon for the keyboard, wl_data_device for the clipboard, text-input-v3 for input methods, and xdg-decoration
 // to ask the compositor for a title bar.
 
+#if defined(DC_UI_HAS_ACCESSKIT)
+#include "accesskit_bridge.hpp"
+#endif
 #include "code_point_entry.hpp"
 #include "platform.hpp"
 #include "xkb_keyboard.hpp"
@@ -112,6 +115,38 @@ public:
     /// Drops the composed text of the input method.
     void reset_composition() override;
 
+    /// Starts the AT-SPI adapter of AccessKit for the window. Wayland does not tell the position of a window, so
+    /// the adapter gets no window bounds.
+    void start_access(std::shared_ptr<AccessChannel> channel) {
+#if defined(DC_UI_HAS_ACCESSKIT)
+        if (channel) {
+            access_ = std::make_unique<AccessKitAdapter>(nullptr, std::move(channel));
+        }
+#else
+        (void)channel;
+#endif
+    }
+    /// Sends the tree or its changes to AT-SPI.
+    void update_access(const AccessUpdate& update) override {
+#if defined(DC_UI_HAS_ACCESSKIT)
+        if (access_) {
+            access_->update(update, static_cast<float>(scale_));
+        }
+#else
+        (void)update;
+#endif
+    }
+    /// Tells the accessibility adapter that the window got or lost the keyboard focus.
+    void set_access_focus(bool focused) {
+#if defined(DC_UI_HAS_ACCESSKIT)
+        if (access_) {
+            access_->set_focused(focused);
+        }
+#else
+        (void)focused;
+#endif
+    }
+
     /// Tells if the compositor sent the first configure.
     [[nodiscard]] bool configured() const noexcept { return configured_; }
 
@@ -155,6 +190,9 @@ private:
     static void destroy(ShmBuffer& b);
 
     WaylandPlatform& platform_;
+#if defined(DC_UI_HAS_ACCESSKIT)
+    std::unique_ptr<AccessKitAdapter> access_;
+#endif
     WindowEvents& events_;
     wl_surface* surface_{nullptr};
     xdg_surface* xdg_surface_{nullptr};
@@ -456,6 +494,9 @@ WaylandWindow::WaylandWindow(WaylandPlatform& platform, WindowEvents& events, co
 
 /// Destroys everything in the reverse order of creation.
 WaylandWindow::~WaylandWindow() {
+#if defined(DC_UI_HAS_ACCESSKIT)
+    access_.reset();
+#endif
     platform_.forget(this);
     for (auto& b : buffers_) {
         destroy(*b);
@@ -904,6 +945,7 @@ Result<std::unique_ptr<NativeWindow>> WaylandPlatform::create_window(const Windo
     if (!w->configured()) {
         return fail(ErrorCode::io, "The Wayland compositor did not configure the window.");
     }
+    w->start_access(events.access_channel());
     windows_.push_back(w.get());
     return std::unique_ptr<NativeWindow>(std::move(w));
 }
@@ -1100,6 +1142,9 @@ void WaylandPlatform::keyboard_enter(void* data, wl_keyboard*, uint32_t serial, 
     auto* p = static_cast<WaylandPlatform*>(data);
     p->keyboard_focus_ = p->window_of(surface);
     p->input_serial_ = serial;
+    if (p->keyboard_focus_ != nullptr) {
+        p->keyboard_focus_->set_access_focus(true);
+    }
 }
 
 /// Ends a dead key composition, stops the repeat and forgets the focus.
@@ -1110,6 +1155,9 @@ void WaylandPlatform::keyboard_leave(void* data, wl_keyboard*, uint32_t, wl_surf
     (void)p->code_point_.cancel();
     if ((composing || entering) && p->keyboard_focus_ != nullptr) {
         p->keyboard_focus_->events().on_composition(CompositionEvent{});
+    }
+    if (p->keyboard_focus_ != nullptr) {
+        p->keyboard_focus_->set_access_focus(false);
     }
     p->keyboard_focus_ = nullptr;
     p->repeat_key_ = 0;

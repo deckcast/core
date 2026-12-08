@@ -44,6 +44,8 @@ struct FakeState {
     bool text_active{false};
     Rect caret;
     int resets{0};
+    std::shared_ptr<detail::AccessChannel> channel;
+    std::vector<AccessUpdate> access_updates;
 };
 
 /// A window that records the frames that it gets.
@@ -74,6 +76,8 @@ public:
     }
     /// Counts the resets.
     void reset_composition() override { ++state_.resets; }
+    /// Records the tree updates for the screen reader.
+    void update_access(const AccessUpdate& update) override { state_.access_updates.push_back(update); }
 
 private:
     FakeState& state_;
@@ -93,6 +97,7 @@ public:
                                                                 detail::WindowEvents& events) override {
         state_.events = &events;
         state_.title = options.title;
+        state_.channel = events.access_channel();
         return std::unique_ptr<detail::NativeWindow>(std::make_unique<FakeWindow>(state_, options.size, scale_));
     }
     /// Records the timeout and returns at once.
@@ -145,6 +150,66 @@ struct FakeApp {
     std::unique_ptr<App> app;
     Window* window{nullptr};
 };
+
+/// Gives the node of an id in an update, or null.
+const AccessNode* node_in(const AccessUpdate& update, AccessId id) {
+    for (const AccessNode& n : update.nodes) {
+        if (n.id == id) {
+            return &n;
+        }
+    }
+    return nullptr;
+}
+
+/// A screen reader that starts on another thread gets the full tree on the next frame, then only the changes. Its
+/// requests run on the UI thread. After it stops, the window makes no more updates.
+TEST(Window, ScreenReaderGetsTheTreeAndActs) {
+    FakeApp f;
+    auto& col = f.window->root().set_content(std::make_unique<Stack>(Axis::vertical));
+    auto& play = col.emplace<Button>("Play");
+    auto& volume = col.emplace<Slider>(0.5f);
+    int clicks = 0;
+    play.on_click([&clicks] { ++clicks; });
+    ASSERT_NE(f.state.channel, nullptr);
+    EXPECT_EQ(f.state.channel->title(), "Test");
+    f.app->run_once(0);
+    EXPECT_TRUE(f.state.access_updates.empty());  // No screen reader yet: no tree work.
+
+    const int wakes = f.platform->wakes;
+    std::thread([&f] { f.state.channel->activate(); }).join();
+    EXPECT_GT(f.platform->wakes, wakes);
+    f.app->run_once(0);
+    ASSERT_EQ(f.state.access_updates.size(), 1u);
+    EXPECT_TRUE(f.state.access_updates[0].full);
+    ASSERT_NE(node_in(f.state.access_updates[0], play.access_id()), nullptr);
+    EXPECT_EQ(node_in(f.state.access_updates[0], play.access_id())->name, "Play");
+    f.app->run_once(0);
+    EXPECT_EQ(f.state.access_updates.size(), 1u);  // Nothing changed.
+
+    std::thread([&] {
+        f.state.channel->request(AccessRequest{play.access_id(), AccessAction::click, 0});
+        f.state.channel->request(AccessRequest{volume.access_id(), AccessAction::set_value, 0.8});
+    }).join();
+    EXPECT_EQ(clicks, 0);  // The requests wait for the UI thread.
+    f.app->run_once(0);
+    EXPECT_EQ(clicks, 1);
+    EXPECT_FLOAT_EQ(volume.value(), 0.8f);
+    ASSERT_EQ(f.state.access_updates.size(), 2u);
+    const AccessUpdate& change = f.state.access_updates[1];
+    EXPECT_FALSE(change.full);
+    ASSERT_NE(node_in(change, volume.access_id()), nullptr);
+    EXPECT_EQ(node_in(change, volume.access_id())->value, "80%");
+    EXPECT_EQ(node_in(change, play.access_id()), nullptr);
+
+    f.state.channel->deactivate();
+    volume.set_value(0.1f);
+    f.window->root().context().invalidate();
+    f.app->run_once(0);
+    EXPECT_EQ(f.state.access_updates.size(), 2u);
+
+    f.window->set_title("Deck A");
+    EXPECT_EQ(f.state.channel->title(), "Deck A");
+}
 
 /// Checks that the first loop step paints a frame at the scale of the window.
 TEST(Window, FirstStepPaintsTheFrameAtTheScale) {

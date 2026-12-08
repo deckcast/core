@@ -100,6 +100,8 @@ struct Window::Events final : detail::WindowEvents {
             window.close();
         }
     }
+    /// Gives the accessibility channel of the window.
+    [[nodiscard]] std::shared_ptr<detail::AccessChannel> access_channel() override { return window.access_; }
 
     Window& window;
 };
@@ -125,6 +127,9 @@ Window::~Window() {
 void Window::set_title(const std::string& title) {
     if (native_) {
         native_->set_title(title);
+    }
+    if (access_) {
+        access_->set_title(title);
     }
 }
 
@@ -181,6 +186,7 @@ void Window::render(bool force) {
         if (dirty_ || root_.needs_repaint() || force) {
             render_gpu(true);
             dirty_ = false;
+            access_dirty_ = true;
             ++frames_;
         }
         sync_text_input();
@@ -200,6 +206,7 @@ void Window::render(bool force) {
         root_.paint(surface_->begin());
         surface_->end();
         dirty_ = false;
+        access_dirty_ = true;
     }
     native_->present(surface_->pixels().data(), surface_->width(), surface_->height());
     ++frames_;
@@ -266,6 +273,36 @@ void Window::sync_text_input() {
     text_input_ = s;
 }
 
+/// Does the requests of assistive technology on the UI thread.
+void Window::serve_access() {
+    if (!access_) {
+        return;
+    }
+    for (const AccessRequest& r : access_->take_requests()) {
+        (void)root_.perform(r);
+    }
+}
+
+/// Sends the changes of the accessibility tree after a frame, while a screen reader reads the window.
+void Window::sync_access() {
+    if (!access_ || !access_->active() || closed_) {
+        return;
+    }
+    const bool full = access_->take_full();
+    if (full) {
+        access_tracker_.reset();
+    } else if (!access_dirty_) {
+        return;
+    }
+    access_dirty_ = false;
+    const AccessUpdate update = access_tracker_.update(root_);
+    if (!full && update.nodes.empty() && update.focus == access_focus_) {
+        return;
+    }
+    access_focus_ = update.focus;
+    native_->update_access(update);
+}
+
 /// Stores a new size and scale and paints the window again at once.
 void Window::handle_resize(Size size, float scale) {
     if (!(size == size_) || scale != scale_) {
@@ -320,6 +357,17 @@ double App::now() const noexcept {
 /// Opens a window, does the first layout and paints the first frame.
 Result<Window*> App::open_window(const WindowOptions& options, Theme theme) {
     auto window = std::unique_ptr<Window>(new Window(*this, theme));
+    // The adapter of the system can wake the event loop from its own thread, so the wake goes through the shared
+    // state, which knows when the platform is gone.
+    window->access_ = std::make_shared<detail::AccessChannel>([weak = std::weak_ptr<Shared>(shared_)] {
+        if (const auto shared = weak.lock()) {
+            std::lock_guard lock(shared->mutex);
+            if (shared->platform != nullptr) {
+                shared->platform->wake();
+            }
+        }
+    });
+    window->access_->set_title(options.title);
     auto native = platform_->create_window(options, *window->events_);
     if (!native.ok()) {
         return native.error();
@@ -418,8 +466,10 @@ bool App::run_once(double max_wait) {
     last_frame_ = t;
     for (const auto& w : windows_) {
         if (!w->closed_) {
+            w->serve_access();
             w->step(t);
             w->render(false);
+            w->sync_access();
         }
     }
     std::erase_if(windows_, [](const std::unique_ptr<Window>& w) { return w->closed_; });
