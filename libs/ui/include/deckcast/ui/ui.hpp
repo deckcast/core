@@ -24,3 +24,4 @@
 #include <deckcast/ui/theme.hpp>
 #include <deckcast/ui/value.hpp>
 #include <deckcast/ui/widget.hpp>
+#include <deckcast/ui/window.hpp>

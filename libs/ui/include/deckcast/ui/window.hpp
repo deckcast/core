@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// Native windows and the event loop.
+/// An App connects to the window system of the platform: Win32, Cocoa or X11. Each Window owns a Root, sends it the
+/// pointer and key events, and paints it when it needs a repaint. This version renders with the CPU renderer and
+/// copies the pixels to the window. The GPU renderer comes in a later version.
+
+#include <deckcast/base/result.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <deckcast/ui/event.hpp>
+#include <deckcast/ui/image.hpp>
+#include <deckcast/ui/root.hpp>
+#include <deckcast/ui/surface.hpp>
+
+namespace dc::ui {
+
+namespace detail {
+class Platform;
+class NativeWindow;
+}  // namespace detail
+
+class App;
+
+/// The settings for a new window.
+struct WindowOptions {
+    std::string title{"DeckCast"};  ///< The title, in UTF-8.
+    Size size{960, 640};            ///< The size of the content area, in logical pixels.
+    Size min_size{320, 240};        ///< The smallest size of the content area, in logical pixels.
+    bool resizable{true};           ///< True when the user can change the size.
+};
+
+/// A native window that shows a widget tree.
+/// The App owns each window. Call close to remove a window.
+class Window {
+public:
+    /// Frees the native window.
+    ~Window();
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
+
+    /// Gives the widget tree of the window.
+    [[nodiscard]] Root& root() noexcept { return root_; }
+
+    /// Gives the size of the content area, in logical pixels.
+    [[nodiscard]] Size size() const noexcept { return size_; }
+
+    /// Gives the number of physical pixels for each logical pixel, for example 2 on a Retina display.
+    [[nodiscard]] float scale() const noexcept { return scale_; }
+
+    /// Changes the title.
+    void set_title(const std::string& title);
+
+    /// Removes the window at the end of the current loop step. Do not use the window after this call.
+    void close() noexcept { closed_ = true; }
+
+    /// Tells if close was called.
+    [[nodiscard]] bool closed() const noexcept { return closed_; }
+
+    /// Sets the function that the window calls when the user asks to close it. When the function returns false, the
+    /// window stays open. With no function, the window closes.
+    void set_on_close(std::function<bool()> handler) { on_close_ = std::move(handler); }
+
+    /// Sets the function that gets the key events that no widget used, for example application shortcuts.
+    void set_on_key(std::function<void(const KeyEvent&)> handler) { on_key_ = std::move(handler); }
+
+    /// Sets the function that the window calls at the start of each frame, with the frame time in seconds.
+    void set_on_frame(std::function<void(double)> handler) { on_frame_ = std::move(handler); }
+
+    /// Keeps the window painting at the frame rate, also when no event comes. Use it for live meters.
+    void set_continuous(bool on) noexcept { continuous_ = on; }
+
+    /// Gives the number of frames that the window showed.
+    [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }
+
+    /// Gives a copy of the last frame, in physical pixels.
+    [[nodiscard]] Image snapshot() const;
+
+private:
+    friend class App;
+    struct Events;
+    /// Makes a window. App::open_window calls it.
+    Window(App& app, Theme theme);
+    /// Paints the root and shows the frame when it needs a repaint, or always when force is true.
+    void render(bool force);
+    /// Runs the frame function and the widget animations. Returns true when the window needs more frames.
+    bool step(double now);
+    /// Sends a pointer event to the root, and counts the clicks of a double click.
+    void handle_pointer(PointerEvent event);
+    /// Sends a key event to the root, then to the key function when the root did not use it.
+    void handle_key(const KeyEvent& event);
+    /// Stores a new size and scale and paints the window again.
+    void handle_resize(Size size, float scale);
+
+    App& app_;
+    Root root_;
+    std::unique_ptr<Events> events_;
+    std::unique_ptr<detail::NativeWindow> native_;
+    std::unique_ptr<SoftwareSurface> surface_;
+    std::function<bool()> on_close_;
+    std::function<void(const KeyEvent&)> on_key_;
+    std::function<void(double)> on_frame_;
+    Size size_{};
+    float scale_{1};
+    std::uint64_t frames_{0};
+    double last_click_time_{-1};
+    Point last_click_position_{};
+    PointerButton last_click_button_{PointerButton::none};
+    int clicks_{0};
+    bool animating_{false};
+    bool continuous_{false};
+    bool dirty_{true};
+    bool closed_{false};
+};
+
+/// The connection to the window system and the event loop. Make one App on the main thread.
+class App {
+public:
+    /// Connects to the window system of the platform. Fails with ErrorCode::unsupported when there is no window
+    /// system, for example on a server with no display.
+    [[nodiscard]] static Result<std::unique_ptr<App>> create();
+
+    /// Makes an App that uses a platform layer that the caller supplies. The tests use it with a fake platform.
+    [[nodiscard]] static std::unique_ptr<App> create(std::unique_ptr<detail::Platform> platform);
+
+    /// Closes all windows and disconnects.
+    ~App();
+    App(const App&) = delete;
+    App& operator=(const App&) = delete;
+
+    /// Gives the name of the window system, for example "x11".
+    [[nodiscard]] std::string_view backend() const noexcept;
+
+    /// Opens a window with a theme and shows it.
+    [[nodiscard]] Result<Window*> open_window(const WindowOptions& options, Theme theme);
+
+    /// Gives the open windows.
+    [[nodiscard]] std::vector<Window*> windows() const;
+
+    /// Runs the event loop until all windows close or quit is called. Returns 0.
+    int run();
+
+    /// Runs one step of the event loop: waits for events up to max_wait seconds, sends them to the windows, runs the
+    /// animations and paints. Returns false when no window is open or quit was called.
+    bool run_once(double max_wait);
+
+    /// Stops run after the current step.
+    void quit() noexcept { quit_ = true; }
+
+    /// Runs a function on the main thread in the next loop step. Any thread can call it.
+    void post(std::function<void()> task);
+
+    /// Gives the time of the current frame in seconds, from a steady clock.
+    [[nodiscard]] double now() const noexcept;
+
+private:
+    friend class Window;
+    /// Makes an App with a platform layer.
+    explicit App(std::unique_ptr<detail::Platform> platform);
+    /// Runs the posted functions.
+    void run_posted();
+
+    struct Shared;
+    std::unique_ptr<detail::Platform> platform_;
+    std::shared_ptr<Shared> shared_;
+    std::vector<std::unique_ptr<Window>> windows_;
+    double start_{0};
+    double last_frame_{0};
+    bool quit_{false};
+};
+
+}  // namespace dc::ui
