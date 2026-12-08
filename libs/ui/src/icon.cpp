@@ -74,6 +74,14 @@ void draw_icon(Painter& painter, Icon icon, const Rect& r, Color color) {
             p.move_to(g(3.4f, 12.6f)).line_to(g(4.8f, 11.2f)).move_to(g(11.2f, 4.8f)).line_to(g(12.6f, 3.4f));
             painter.stroke_path(p, Stroke{color, 1.5f * k, LineCap::round});
             return;
+        case Icon::chevron_down:
+            p.move_to(g(4, 6)).line_to(g(8, 10)).line_to(g(12, 6));
+            painter.stroke_path(p, Stroke{color, 1.6f * k, LineCap::round});
+            return;
+        case Icon::chevron_right:
+            p.move_to(g(6, 4)).line_to(g(10, 8)).line_to(g(6, 12));
+            painter.stroke_path(p, Stroke{color, 1.6f * k, LineCap::round});
+            return;
     }
     painter.stroke_path(p, line);
 }
@@ -91,6 +99,8 @@ const char* to_string(Icon icon) noexcept {
         case Icon::check: return "Check";
         case Icon::disc: return "Disc";
         case Icon::settings: return "Settings";
+        case Icon::chevron_down: return "Open";
+        case Icon::chevron_right: return "More";
     }
     return "";
 }

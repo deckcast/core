@@ -6,12 +6,34 @@
 /// The top of a widget tree: it owns the content, the context, the focus and the pointer state.
 /// A window backend owns one Root, sends it the events and paints it when it needs a repaint.
 
+#include <cstddef>
+#include <functional>
 #include <memory>
+#include <vector>
 
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/widget.hpp>
 
 namespace dc::ui {
+
+/// Where a popup goes, next to its anchor rectangle. A popup that does not fit moves to the other side, and stays
+/// in the window.
+enum class Placement {
+    below,   ///< Below the anchor, with the left edges in line. Menus and drop-down lists.
+    above,   ///< Above the anchor, with the left edges in line.
+    right,   ///< On the right of the anchor, with the top edges in line. Submenus.
+    center,  ///< In the middle of the window. Dialogs.
+};
+
+/// How Root shows a popup.
+struct PopupOptions {
+    Rect anchor;                            ///< The rectangle to put the popup next to, in window coordinates.
+    Placement placement{Placement::below};  ///< The side of the anchor.
+    bool modal{false};                      ///< Blocks input to the widgets below and dims them. Dialogs.
+    bool takes_focus{true};                 ///< Moves the focus to the first focusable widget of the popup.
+    float gap{4};                           ///< The space between the anchor and the popup.
+    std::function<void()> on_close;         ///< Called when the popup closes, for any reason.
+};
 
 /// The top of a widget tree.
 class Root {
@@ -75,6 +97,36 @@ public:
     /// Tells if the window must be painted again.
     [[nodiscard]] bool needs_repaint() const noexcept { return ctx_.needs_repaint(); }
 
+    // --- Popups -------------------------------------------------------------------------
+
+    /// Shows a widget above the content: a menu, a drop-down list, a tooltip or a dialog. Root owns it until it
+    /// closes. A press outside all popups closes the popups that are not modal, and Esc closes the top popup.
+    template <class T>
+    T& open_popup(std::unique_ptr<T> popup, PopupOptions options) {
+        T& ref = *popup;
+        add_popup(std::move(popup), std::move(options));
+        return ref;
+    }
+
+    /// Closes a popup and all popups above it. The widgets are freed after the current event, so a popup can close
+    /// itself from its own event function. The focus goes back to the widget that had it before the popup opened.
+    void close_popup(Widget* popup);
+
+    /// Closes all popups.
+    void close_popups();
+
+    /// Gives the number of open popups.
+    [[nodiscard]] std::size_t popup_count() const noexcept { return popups_.size(); }
+
+    /// Gives an open popup by index, from the bottom.
+    [[nodiscard]] Widget& popup(std::size_t index) const noexcept { return *popups_[index].widget; }
+
+    /// Tells if a widget is an open popup or is in one.
+    [[nodiscard]] bool in_popup(const Widget* widget) const noexcept;
+
+    /// The time that the pointer must rest on a widget before its tooltip shows, in seconds.
+    static constexpr double tooltip_delay = 0.6;
+
 private:
     friend class Widget;
     /// Replaces the content widget and resets the focus, hover and capture state.
@@ -84,6 +136,37 @@ private:
     /// Changes the widget under the pointer and updates the hover flags.
     void set_hovered(Widget* widget);
 
+    /// One open popup.
+    struct Popup {
+        std::unique_ptr<Widget> widget;
+        PopupOptions options;
+        Widget* restore_focus{nullptr};
+        bool tooltip{false};
+    };
+
+    /// Adds a popup on top, lays it out and moves the focus into it.
+    void add_popup(std::unique_ptr<Widget> popup, PopupOptions options);
+    /// Puts a popup next to its anchor, inside the window.
+    void place_popup(Popup& p);
+    /// Gives the widget under a point: in the top popup that holds the point, else in the content. A modal popup
+    /// hides the widgets below it. layer gets the popup index of the result, the index of the modal popup that hid
+    /// the point, or -1 for the content.
+    [[nodiscard]] Widget* hit(Point p, std::ptrdiff_t& layer) const noexcept;
+    /// Gives the index of the open popup that holds a widget, or -1 when the widget is in the content or is null.
+    [[nodiscard]] std::ptrdiff_t layer_of(const Widget* widget) const noexcept;
+    /// Closes the popups from an index up to the top.
+    void close_from(std::size_t index);
+    /// Closes the tooltip, when one shows.
+    void close_tooltip();
+    /// Paints the focus ring around the focused widget.
+    void paint_focus_ring(Painter& painter) const;
+    /// Frees the popups that closed during the last event.
+    void free_closed() noexcept;
+    /// Starts the tooltip timer for the hovered widget, or closes the shown tooltip.
+    void update_tooltip();
+    /// Gives the nearest widget from the hovered widget up that has a tooltip.
+    [[nodiscard]] Widget* tooltip_owner() const noexcept;
+
     Context ctx_;
     std::unique_ptr<Widget> content_;
     Size size_{};
@@ -91,6 +174,10 @@ private:
     Widget* hovered_{nullptr};
     Widget* captured_{nullptr};
     bool focus_visible_{false};
+    std::vector<Popup> popups_;
+    std::vector<std::unique_ptr<Widget>> closed_;
+    Widget* tooltip_for_{nullptr};
+    double tooltip_since_{0};
 };
 
 }  // namespace dc::ui

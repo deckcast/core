@@ -21,6 +21,8 @@ struct ClipboardHandlers {
     std::function<void(const std::string&)> write;  ///< Puts text on the clipboard.
 };
 
+class Root;
+
 /// The state that Root gives to every widget call.
 class Context {
 public:
@@ -80,8 +82,12 @@ public:
         }
     }
 
+    /// Gives the Root that owns this context. Widgets use it to open popups.
+    [[nodiscard]] Root& root() const noexcept { return *root_; }
+
 private:
     friend class Root;
+    Root* root_{nullptr};
     Theme theme_;
     std::shared_ptr<Font> font_;
     ClipboardHandlers clipboard_;

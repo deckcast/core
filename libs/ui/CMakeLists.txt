@@ -50,6 +50,7 @@ dc_add_library(ui
     src/layout.cpp
     src/meter.cpp
     src/path.cpp
+    src/popup.cpp
     src/root.cpp
     src/list.cpp
     src/scroll.cpp
@@ -78,6 +79,7 @@ dc_add_library(ui
     tests/input_test.cpp
     tests/layout_test.cpp
     tests/meter_test.cpp
+    tests/popup_test.cpp
     tests/list_test.cpp
     tests/scroll_test.cpp
     tests/text_cache_test.cpp

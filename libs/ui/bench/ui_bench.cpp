@@ -6,6 +6,7 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -195,6 +196,34 @@ void BM_TextCacheMiss(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_TextCacheMiss)->Unit(benchmark::kMicrosecond);
+
+/// Opens a menu of 30 items over the whole gallery, moves the highlight with the pointer and paints the frame, then
+/// closes the menu: the cost of a menu frame while the user moves through it.
+void BM_MenuFrame(benchmark::State& state) {
+    auto root = gallery_root();
+    std::vector<MenuItem> items;
+    for (int i = 0; i < 30; ++i) {
+        items.emplace_back("Command " + std::to_string(i + 1), std::function<void()>{},
+                           "Ctrl+" + std::to_string(i % 10));
+    }
+    SoftwareSurface surface({16, 16});
+    PopupOptions options;
+    options.anchor = Rect{400, 40, 80, 24};
+    std::size_t n = 0;
+    for (auto _ : state) {
+        Menu& m = Menu::open(root->context(), items, options);
+        PointerEvent move;
+        move.position = m.item_rect(n++ % 30).center();
+        root->dispatch(move);
+        Painter& p = surface.begin();
+        root->paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+        root->close_popups();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_MenuFrame)->Unit(benchmark::kMicrosecond);
 
 /// Makes a model of n library rows: number, title, artist, BPM, key and length.
 std::shared_ptr<StringTableModel> library_model(int n) {

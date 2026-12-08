@@ -294,6 +294,130 @@ std::unique_ptr<Widget> tree() {
     return card("Tree", "Floor, Label", std::move(t));
 }
 
+/// Makes a widget that only takes space, so that the popups of a card fit in the image.
+std::unique_ptr<Widget> spacer(float height) {
+    auto w = make_unique<Widget>();
+    w->set_fixed_size({1, height});
+    return w;
+}
+
+/// Makes a pointer move to a point.
+PointerEvent move_to(Point p) {
+    PointerEvent e;
+    e.position = p;
+    return e;
+}
+
+/// Finds the first widget of a type in a tree, in tree order, or nullptr.
+template <class T>
+T* find(Widget& w) {
+    if (auto* t = dynamic_cast<T*>(&w)) {
+        return t;
+    }
+    for (const auto& c : w.children()) {
+        if (T* t = find<T>(*c)) {
+            return t;
+        }
+    }
+    return nullptr;
+}
+
+/// Makes the Menus card: a menu bar with the File menu and its Open crate submenu open.
+std::unique_ptr<Widget> menus() {
+    std::vector<MenuItem> file;
+    file.emplace_back("New crate", std::function<void()>{}, "Ctrl+N");
+    file.emplace_back("Import tracks\u2026", std::function<void()>{}, "Ctrl+I");
+    file.emplace_back("Open crate",
+                      std::vector<MenuItem>{MenuItem{"Friday warm-up"}, MenuItem{"Peak hour"}, MenuItem{"Closing"}});
+    file.push_back(MenuItem::separator());
+    MenuItem waves{"Show waveforms"};
+    waves.checked = true;
+    file.push_back(std::move(waves));
+    MenuItem exp{"Export playlist", std::function<void()>{}, "Ctrl+E"};
+    exp.enabled = false;
+    file.push_back(std::move(exp));
+    file.push_back(MenuItem::separator());
+    file.emplace_back("Quit", std::function<void()>{}, "Ctrl+Q");
+    std::vector<MenuTitle> titles;
+    titles.emplace_back("File", std::move(file));
+    titles.emplace_back("Edit", std::vector<MenuItem>{MenuItem{"Undo"}});
+    titles.emplace_back("View", std::vector<MenuItem>{MenuItem{"Zoom in"}});
+    titles.emplace_back("Help", std::vector<MenuItem>{MenuItem{"About"}});
+    auto body = column(0, Align::start);
+    body->emplace<MenuBar>(std::move(titles));
+    body->add(spacer(250));
+    return card("Menus", "All products", std::move(body));
+}
+
+/// Opens the File menu of the Menus card, and its submenu with the pointer.
+void open_menus(Root& root) {
+    auto* bar = find<MenuBar>(*root.content());
+    bar->open_menu(root.context(), 0);
+    root.dispatch(move_to(bar->menu()->item_rect(2).center()));
+}
+
+/// Makes the Drop-down card: the curve list open, and a closed output list.
+std::unique_ptr<Widget> dropdowns() {
+    auto r = make_unique<Stack>(Axis::horizontal, 16.0f);
+    r->set_align(Align::start);
+    auto curve = column(6, Align::start);
+    curve->emplace<Label>("Crossfade curve", TextRole::caption);
+    curve->emplace<Dropdown>(std::vector<std::string>{"Linear", "Smooth", "Sharp cut", "Scratch"}, 1);
+    r->add(std::move(curve));
+    auto out = column(6, Align::start);
+    out->emplace<Label>("Output", TextRole::caption);
+    out->emplace<Dropdown>(std::vector<std::string>{"Master 1\u20132", "Booth 3\u20134"});
+    r->add(std::move(out));
+    auto body = column(0, Align::start);
+    body->add(std::move(r));
+    body->add(spacer(140));
+    return card("Drop-down", "All products", std::move(body));
+}
+
+/// Opens the first list of the Drop-down card.
+void open_dropdowns(Root& root) {
+    find<Dropdown>(*root.content())->open_list(root.context());
+}
+
+/// Makes the Tooltip card: a Sync button with its tooltip.
+std::unique_ptr<Widget> tooltip() {
+    auto r = row(10);
+    r->emplace<Button>("Cue");
+    auto& sync = r->emplace<Button>("Sync");
+    sync.set_tooltip("Match the tempo of the master deck");
+    r->emplace<Button>("Master");
+    auto body = column(0, Align::start);
+    body->add(std::move(r));
+    body->add(spacer(40));
+    return card("Tooltip", "All products", std::move(body));
+}
+
+/// Rests the pointer on the Sync button until its tooltip shows.
+void open_tooltip(Root& root) {
+    Widget* sync = find<Button>(*root.content())->parent()->children()[1].get();
+    root.dispatch(move_to(sync->bounds().center()));
+    root.tick(1.0);
+    root.tick(2.0);
+}
+
+/// Makes the Dialog card: a page below a modal dialog.
+std::unique_ptr<Widget> dialog() {
+    auto body = column(10, Align::start);
+    body->emplace<Label>("Crates");
+    body->emplace<Label>("Friday warm-up \u00B7 Peak hour \u00B7 Closing", TextRole::caption);
+    body->add(spacer(190));
+    return card("Dialog", "All products", std::move(body));
+}
+
+/// Shows the Delete crate dialog over the Dialog card.
+void open_dialog(Root& root) {
+    auto d = make_unique<Dialog>("Delete crate?", 380.0f);
+    d->set_body(make_unique<Label>("The tracks stay in your collection.", TextRole::caption));
+    d->add_button("Cancel", {}, DialogButton::cancel);
+    d->add_button("Delete", {}, DialogButton::accept);
+    Dialog::show(root.context(), std::move(d));
+}
+
 }  // namespace
 
 /// Gives all cards, in the order of the boards.
@@ -315,6 +439,10 @@ std::vector<Entry> entries() {
         {"scroll", scroll},
         {"table", track_table, 700},
         {"tree", tree},
+        {"menus", menus, 560, open_menus},
+        {"dropdown", dropdowns, 400, open_dropdowns},
+        {"tooltip", tooltip, 340, open_tooltip},
+        {"dialog", dialog, 520, open_dialog},
     };
 }
 
@@ -339,6 +467,9 @@ Image render(const Entry& entry, const Theme& theme, float scale) {
     const Size size{width + 32, s.height + 32};
     root.layout(size);
     root.tick(0.0);
+    if (entry.open) {
+        entry.open(root);
+    }
     SoftwareSurface surface(size, scale);
     root.paint(surface.begin());
     surface.end();

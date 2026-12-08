@@ -84,6 +84,8 @@ Key map_key(KeySym sym) {
         case XK_BackSpace: return Key::backspace;
         case XK_Delete:
         case XK_KP_Delete: return Key::del;
+        case XK_F10: return Key::f10;
+        case XK_Menu: return Key::menu;
         default: return Key::other;
     }
 }

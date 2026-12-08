@@ -66,6 +66,7 @@ Key map_key(unsigned short code) {
         case 121: return Key::page_down;
         case 51: return Key::backspace;
         case 117: return Key::del;
+        case 109: return Key::f10;
         default: return Key::other;
     }
 }

@@ -65,6 +65,8 @@ enum class Key {
     page_down,  ///< Page Down.
     backspace,  ///< Backspace.
     del,        ///< Delete.
+    f10,        ///< F10. With Shift, it opens the context menu.
+    menu,       ///< The Menu key, which opens the context menu.
 };
 
 /// The kind of a key event.

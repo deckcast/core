@@ -32,7 +32,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/event.hpp` | `PointerEvent`, `KeyEvent`, `Key`, `Modifiers` |
 | `deckcast/ui/context.hpp` | `Context`: the theme, the font, the frame time and the repaint flags |
 | `deckcast/ui/widget.hpp` | `Widget`: the base class, and `Role` for screen readers |
-| `deckcast/ui/root.hpp` | `Root`: the top of a widget tree. It sends the events and owns the focus |
+| `deckcast/ui/root.hpp` | `Root`: the top of a widget tree. It sends the events and owns the focus and the popups |
 | `deckcast/ui/layout.hpp` | `Stack` (rows and columns), `Grid`, `Spacer` and `Card` |
 | `deckcast/ui/label.hpp` | `Label` and the text roles |
 | `deckcast/ui/icon.hpp` | `Icon` and `draw_icon` |
@@ -40,6 +40,11 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/choice.hpp` | `CheckBox`, `RadioGroup` and `SegmentedControl` |
 | `deckcast/ui/value.hpp` | `Slider`, `Knob` and `Fader` (channel, tempo and crossfader) |
 | `deckcast/ui/meter.hpp` | `LevelMeter` and `ProgressBar` |
+| `deckcast/ui/text_field.hpp` | `TextField`: one line of text that the user can edit |
+| `deckcast/ui/scroll.hpp` | `ScrollView`: an area that scrolls its content |
+| `deckcast/ui/list.hpp` | `RowList` and `Tree` |
+| `deckcast/ui/table.hpp` | `Table`, `Column`, `TableModel` and `StringTableModel` |
+| `deckcast/ui/popup.hpp` | `Menu`, `MenuBar`, `Dropdown`, `Tooltip` and `Dialog` |
 | `deckcast/ui/window.hpp` | `App`, `Window` and `WindowOptions`: native windows and the event loop |
 | `deckcast/ui/ui.hpp` | All of the headers above |
 
@@ -214,6 +219,26 @@ The view clips its content. Widgets outside the visible area are not painted, at
 
 `Tree` shows `TreeNode` values, such as the crates of a library. Left collapses a node or goes to its parent. Right expands a node or goes to its first child.
 
+## Popups
+
+`Root` shows popups above the content: menus, drop-down lists, tooltips and dialogs. Use `Root::open_popup` with `PopupOptions`, or the helper of each widget. Root owns an open popup until it closes.
+
+- A popup goes below, above or on the right of its anchor rectangle, or in the middle of the window. A popup that does not fit on its side goes to the other side, and it always stays in the window.
+- A press outside all popups closes the popups that are not modal. The content does not get that press.
+- Esc closes the top popup. When a popup closes, the focus goes back to the widget that had it before.
+- A modal popup dims the page. The widgets below it get no pointer or key input, and Tab stays in the popup.
+- A popup can close itself from its own event function. Root frees closed popups after the event.
+
+`Menu::open` shows a list of `MenuItem` values: commands with a shortcut text, check items, separators and submenus. The pointer or the arrow keys move the highlight, and Right and Left go into and out of a submenu. A click, Enter or Space closes all menus and then calls the action. `MenuBar` holds the menu titles of a window. While a menu is open, the pointer and the arrow keys move to the other menus.
+
+For a context menu, call `Widget::set_context_menu` and open a menu with `Menu::open_at`. A right press, the Menu key or Shift+F10 calls the function.
+
+`Dropdown` shows the selected option of a list. A click, Space, Enter or Alt+Down opens the list. Up and Down select the next option without the list.
+
+`Widget::set_tooltip` gives a widget a tooltip. It shows below the widget after the pointer rests on it for 0.6 seconds, and it closes when the pointer moves to another widget, on a press and on a key.
+
+`Dialog::show` shows a `Dialog` in the middle of the window. A dialog has a title, a body widget and a row of buttons. Each button closes the dialog and then calls its action. Enter clicks the `DialogButton::accept` button and Esc clicks the `DialogButton::cancel` button.
+
 ## Input and focus
 
 `Root::dispatch` sends a pointer event to the deepest visible widget under the pointer. If that widget does not use the event, its parent gets it, and so on. When the left button goes down, the widget gets the pointer capture until the button goes up, so a drag continues outside the widget.
@@ -268,5 +293,6 @@ Look at each new PNG file before you commit it.
 | `BM_TextFieldType` | Typing and deleting one character in a field of 120 characters, and painting the field |
 | `BM_TableFrame` | One cursor move and one paint in a table of 100 000 rows |
 | `BM_TableSort100k` | Sorting 100 000 rows by title |
+| `BM_MenuFrame` | Opening a menu of 30 items over the gallery, one highlight move, one paint and the close |
 | `BM_TextCacheMiss` | Putting a 32-character run together from cached glyph masks |
 | `BM_ScrollFrame/100`, `/2000` | One smooth-scroll frame of a list with 100 and 2000 rows, with painting |

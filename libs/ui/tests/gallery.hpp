@@ -21,6 +21,7 @@ struct Entry {
     std::string name;                               ///< File name part, for example "buttons".
     std::function<std::unique_ptr<Widget>()> make;  ///< Makes the card.
     float width{340};                               ///< Width of the card in logical pixels.
+    std::function<void(Root&)> open{};              ///< Opens the popups of the card after the layout, or empty.
 };
 
 /// Gives all cards, in the order of the boards.
