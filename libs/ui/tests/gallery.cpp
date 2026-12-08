@@ -418,6 +418,82 @@ void open_dialog(Root& root) {
     Dialog::show(root.context(), std::move(d));
 }
 
+/// Makes a row of a label on the left and a value on the right, for the group box and the panel.
+std::unique_ptr<Stack> label_value(const char* label, const char* value, TextRole role = TextRole::caption) {
+    auto r = row(8);
+    auto& l = r->emplace<Label>(label, role);
+    l.set_flex(1);
+    r->emplace<Label>(value, TextRole::value, TextAlign::right);
+    return r;
+}
+
+/// Makes the Window card: a menu bar, a toolbar, a splitter with a tag form and a file list, and a status bar.
+std::unique_ptr<Widget> window_frame() {
+    auto body = column(0);
+    std::vector<MenuTitle> titles;
+    for (const char* t : {"File", "Edit", "View", "Convert", "Tools", "Help"}) {
+        titles.emplace_back(t, std::vector<MenuItem>{MenuItem{"Undo"}});
+    }
+    body->emplace<MenuBar>(std::move(titles));
+    auto& tools = body->emplace<Toolbar>();
+    tools.emplace<IconButton>(Icon::open_folder, false, 32.0f);
+    tools.emplace<IconButton>(Icon::save, false, 32.0f);
+    tools.add_separator();
+    tools.emplace<IconButton>(Icon::edit_tags, false, 32.0f);
+    auto& search = tools.emplace<TextField>(std::string{}, "Filter files");
+    search.set_flex(1);
+    auto& split = body->emplace<Splitter>(Axis::horizontal);
+    split.set_fixed_size({0, 150});
+    split.set_ratio(0.36f);
+    auto form = column(6);
+    form->set_padding(Insets::all(10));
+    form->emplace<Label>("Album", TextRole::caption);
+    form->emplace<TextField>("Night Shapes");
+    split.set_first(std::move(form));
+    auto files = column(10);
+    files->set_padding(Insets::all(12));
+    for (const char* f :
+         {"01 - Sela - Low Orbit.flac", "02 - Sela - Lightwater.flac", "03 - Sela - Night Shapes.flac"}) {
+        files->emplace<Label>(f);
+    }
+    split.set_second(std::move(files));
+    body->emplace<StatusBar>("Ready", "12 of 248 files selected \u00B7 1:04:12");
+    return card("Window", "Label, Ripper, Air", std::move(body));
+}
+
+/// Makes the Panel card: the singer rotation of Vox with a menu button.
+std::unique_ptr<Widget> panel() {
+    auto p = make_unique<Panel>("Singer rotation");
+    auto rows = column(12);
+    rows->add(label_value("1   Dana K.", "now", TextRole::body));
+    rows->add(label_value("2   Marcus", "4 min", TextRole::body));
+    rows->add(label_value("3   Priya and Jo", "9 min", TextRole::body));
+    p->set_body(std::move(rows));
+    p->set_menu({MenuItem{"Add singer"}, MenuItem{"Clear rotation"}});
+    return card("Panel", "Vox, Air", std::move(p));
+}
+
+/// Makes the Group box card: the master volume of Vox.
+std::unique_ptr<Widget> group_box() {
+    auto g = make_unique<GroupBox>("Master volume");
+    auto rows = column(8);
+    rows->add(label_value("Music", "\u22122 dB"));
+    rows->emplace<Slider>(0.8f);
+    rows->add(label_value("Microphones", "\u22128 dB"));
+    rows->emplace<Slider>(0.55f);
+    g->set_body(std::move(rows));
+    return card("Group box", "Vox, Air", std::move(g));
+}
+
+/// Makes the Notice card: a success and an error.
+std::unique_ptr<Widget> notices() {
+    auto c = column(10);
+    c->emplace<Notice>(NoticeKind::success, "Disc ripped",
+                       "12 tracks, all accurate. Saved to Music/Sela/Night Shapes.");
+    c->emplace<Notice>(NoticeKind::error, "Stream disconnected", "Trying again in 5 s.");
+    return card("Notice", "Ripper, Air", std::move(c));
+}
+
 }  // namespace
 
 /// Gives all cards, in the order of the boards.
@@ -443,6 +519,10 @@ std::vector<Entry> entries() {
         {"dropdown", dropdowns, 400, open_dropdowns},
         {"tooltip", tooltip, 340, open_tooltip},
         {"dialog", dialog, 520, open_dialog},
+        {"window", window_frame, 600},
+        {"panel", panel},
+        {"group_box", group_box},
+        {"notice", notices, 520},
     };
 }
 

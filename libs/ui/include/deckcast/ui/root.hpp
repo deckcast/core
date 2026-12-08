@@ -19,10 +19,11 @@ namespace dc::ui {
 /// Where a popup goes, next to its anchor rectangle. A popup that does not fit moves to the other side, and stays
 /// in the window.
 enum class Placement {
-    below,   ///< Below the anchor, with the left edges in line. Menus and drop-down lists.
-    above,   ///< Above the anchor, with the left edges in line.
-    right,   ///< On the right of the anchor, with the top edges in line. Submenus.
-    center,  ///< In the middle of the window. Dialogs.
+    below,      ///< Below the anchor, with the left edges in line. Menus and drop-down lists.
+    above,      ///< Above the anchor, with the left edges in line.
+    below_end,  ///< Below the anchor, with the right edges in line. Menus of buttons at the right of a bar.
+    right,      ///< On the right of the anchor, with the top edges in line. Submenus.
+    center,     ///< In the middle of the window. Dialogs.
 };
 
 /// How Root shows a popup.

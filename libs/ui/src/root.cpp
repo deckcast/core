@@ -68,6 +68,8 @@ void Root::replace_content(std::unique_ptr<Widget> content) {
 
 /// Removes a widget that is being freed from the focus, hover, capture, tooltip and popup state.
 void Root::forget(Widget* widget) noexcept {
+    // Clear the state flags too, for a widget that leaves the tree with Widget::remove_child.
+    widget->hovered_ = widget->pressed_ = widget->focused_ = false;
     if (focused_ == widget) {
         focused_ = nullptr;
     }
@@ -431,6 +433,10 @@ void Root::place_popup(Popup& p) {
     float y = a.bottom() + gap;
     switch (p.options.placement) {
         case Placement::below:
+        case Placement::below_end:
+            if (p.options.placement == Placement::below_end) {
+                x = a.right() - s.width;
+            }
             if (y + s.height > size_.height && a.y - gap - s.height >= 0) {
                 y = a.y - gap - s.height;
             }

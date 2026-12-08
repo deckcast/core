@@ -42,6 +42,7 @@ dc_add_library(ui
   SOURCES
     src/button.cpp
     src/choice.cpp
+    src/containers.cpp
     src/font.cpp
     src/gl_surface.cpp
     src/icon.cpp
@@ -71,6 +72,7 @@ dc_add_library(ui
     Freetype::Freetype
     harfbuzz::harfbuzz
   TESTS
+    tests/containers_test.cpp
     tests/font_test.cpp
     tests/geometry_test.cpp
     tests/gallery.cpp
