@@ -9,6 +9,7 @@
 
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/painter.hpp>
+#include <deckcast/ui/root.hpp>
 
 #include "draw_util.hpp"
 
@@ -40,6 +41,7 @@ TextField::TextField(std::string text, std::string placeholder)
 /// Replaces the text and puts the caret at the end.
 void TextField::set_text(std::string text) {
     text_ = std::move(text);
+    drop_composition();
     caret_ = anchor_ = text_.size();
 }
 
@@ -192,6 +194,45 @@ void TextField::erase(Context& ctx, std::size_t from, std::size_t to) {
     }
 }
 
+/// Removes the composed text.
+void TextField::drop_composition() noexcept {
+    preedit_.clear();
+    shown_.clear();
+    preedit_caret_ = 0;
+}
+
+/// Gives the caret rectangle in window coordinates, from the scroll of the last paint.
+Rect TextField::caret_rect(Context& ctx) const {
+    const Theme& t = ctx.theme();
+    const Rect area = text_area(t);
+    const std::string& s = shown();
+    const TextRun& run = ctx.font().shape(s, style(t));
+    const float x = x_of(run, s.size(), caret_ + preedit_caret_);
+    const float h = run.height();
+    return {area.x - scroll_x_ + x, area.y + (area.height - h) / 2, caret_width, h};
+}
+
+/// Stores the composed text. The first composed text removes the selection, as typed text does. Empty text ends
+/// the composition.
+bool TextField::on_composition(Context& ctx, const CompositionEvent& e) {
+    if (e.text.empty()) {
+        if (!preedit_.empty()) {
+            drop_composition();
+            restart_blink(ctx);
+        }
+        return true;
+    }
+    if (preedit_.empty() && anchor_ != caret_) {
+        replace_selection(ctx, {});
+    }
+    preedit_ = e.text;
+    preedit_caret_ = std::min(e.caret, preedit_.size());
+    shown_ = text_;
+    shown_.insert(caret_, preedit_);
+    restart_blink(ctx);
+    return true;
+}
+
 /// Paints the box, the selection, the text or the placeholder, and the caret. Scrolls the text so that the caret
 /// is visible.
 void TextField::paint(Painter& p, Context& ctx) const {
@@ -204,8 +245,9 @@ void TextField::paint(Painter& p, Context& ctx) const {
     p.stroke_rect(b.inset(t.metrics.border / 2), Stroke{border, t.metrics.border}, t.metrics.radius);
 
     const Rect area = text_area(t);
-    const TextRun& run = ctx.font().shape(text_, style(t));
-    const float caret_x = x_of(run, text_.size(), caret_);
+    const std::string& text = shown();
+    const TextRun& run = ctx.font().shape(text, style(t));
+    const float caret_x = x_of(run, text.size(), caret_ + preedit_caret_);
     // Keep the caret in the area, and do not leave empty space on the right when the text is wider than the area.
     if (caret_x - scroll_x_ > area.width - caret_width) {
         scroll_x_ = caret_x - area.width + caret_width;
@@ -217,18 +259,24 @@ void TextField::paint(Painter& p, Context& ctx) const {
 
     p.push_clip(area);
     const float x0 = area.x - scroll_x_;
-    if (text_.empty()) {
+    if (text.empty()) {
         const TextRun& ph = ctx.font().shape(placeholder_, style(t));
         p.draw_text(ph, {area.x, detail::baseline_in(area, ph)}, on ? c.text_muted : c.text_disabled);
     } else {
         const float baseline = detail::baseline_in(area, run);
         if (anchor_ != caret_) {
-            const float sa = x_of(run, text_.size(), std::min(anchor_, caret_));
-            const float sb = x_of(run, text_.size(), std::max(anchor_, caret_));
+            const float sa = x_of(run, text.size(), std::min(anchor_, caret_));
+            const float sb = x_of(run, text.size(), std::max(anchor_, caret_));
             const Rect sel{x0 + sa, baseline - run.ascent, sb - sa, run.height()};
             p.fill_rect(sel, c.accent.with_alpha(focused() ? 0.35f : 0.18f));
         }
         p.draw_text(run, {x0, baseline}, on ? c.text : c.text_disabled);
+        if (!preedit_.empty()) {
+            // The composed text has an underline, so that the user sees that it is not in the text yet.
+            const float ua = x_of(run, text.size(), caret_);
+            const float ub = x_of(run, text.size(), caret_ + preedit_.size());
+            p.fill_rect(Rect{x0 + ua, baseline + detail::composition_gap, ub - ua, detail::composition_line}, c.accent);
+        }
     }
     if (focused() && on && caret_visible_) {
         const float h = run.height();
@@ -248,6 +296,11 @@ bool TextField::on_pointer(Context& ctx, const PointerEvent& e) {
         case PointerType::down: {
             if (e.button != PointerButton::left) {
                 return false;
+            }
+            if (!preedit_.empty()) {
+                // A click during a composition drops the composed text, so that the caret can move.
+                drop_composition();
+                ctx.root().cancel_composition();
             }
             const std::size_t at = offset_for(e.position);
             if (e.clicks >= 3) {
@@ -284,6 +337,13 @@ bool TextField::on_pointer(Context& ctx, const PointerEvent& e) {
 bool TextField::on_key(Context& ctx, const KeyEvent& e) {
     if (e.type != KeyType::down) {
         return false;
+    }
+    if (!preedit_.empty()) {
+        // The input method uses the keys while it composes. A key that gets here ends the composition.
+        if (e.key == Key::other && e.text.empty()) {
+            return true;
+        }
+        drop_composition();
     }
     const bool shift = (e.modifiers & mod_shift) != 0;
     const bool command = (e.modifiers & mod_control) != 0;

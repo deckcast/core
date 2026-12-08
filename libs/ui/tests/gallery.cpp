@@ -601,6 +601,25 @@ std::unique_ptr<Widget> event_notes() {
     return card("Event notes", "Floor, Air", std::move(p));
 }
 
+/// Makes the Composed text card: a field while the user types an accent with a dead key.
+std::unique_ptr<Widget> composing() {
+    auto body = column(6, Align::start);
+    body->emplace<Label>("Artist", TextRole::caption);
+    body->emplace<TextField>("Beyonc", "Artist").set_fixed_size({260, 0});
+    body->emplace<Label>("The accent waits for the next key.", TextRole::caption);
+    return card("Composed text", "All products", std::move(body));
+}
+
+/// Gives the field of the Composed text card the focus and the accent of a dead key.
+void open_composing(Root& root) {
+    auto* field = find<TextField>(*root.content());
+    root.set_focus(field);
+    CompositionEvent e;
+    e.text = "\u00B4";
+    e.caret = e.text.size();
+    root.dispatch(e);
+}
+
 }  // namespace
 
 /// Gives all cards, in the order of the boards.
@@ -637,6 +656,7 @@ std::vector<Entry> entries() {
         {"agenda", agenda, 420},
         {"date_picker", date_picker, 340, open_date_picker},
         {"event_notes", event_notes, 420},
+        {"composing", composing, 340, open_composing},
     };
 }
 

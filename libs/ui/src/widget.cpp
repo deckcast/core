@@ -184,6 +184,16 @@ bool Widget::on_key(Context&, const KeyEvent&) {
     return false;
 }
 
+/// Uses no composed text.
+bool Widget::on_composition(Context&, const CompositionEvent&) {
+    return false;
+}
+
+/// Gives the bounds: a widget without a caret has the candidate window below it.
+Rect Widget::caret_rect(Context&) const {
+    return bounds();
+}
+
 /// Calls the function from set_context_menu, when there is one.
 bool Widget::on_context_menu(Context& ctx, Point p) {
     if (!context_menu_) {

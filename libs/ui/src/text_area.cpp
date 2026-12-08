@@ -11,6 +11,8 @@
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/painter.hpp>
 
+#include "draw_util.hpp"
+
 namespace dc::ui {
 
 namespace {
@@ -49,6 +51,9 @@ TextArea::TextArea(std::string text, std::string placeholder)
 /// Replaces the text and puts the caret at the end.
 void TextArea::set_text(std::string text) {
     text_ = std::move(text);
+    preedit_.clear();
+    shown_.clear();
+    preedit_caret_ = 0;
     caret_ = anchor_ = text_.size();
     wrap_width_ = -1;  // The next layout wraps the new text and scrolls to the caret.
     reveal_pending_ = true;
@@ -97,7 +102,7 @@ void TextArea::arrange_content(Context& ctx) {
 /// Wraps the text at the width of the text area. The caret needs a little room at the end of a line.
 void TextArea::rewrap(Context& ctx) {
     wrap_width_ = text_area().width;
-    lines_ = wrap_text(ctx.font(), text_, area_style(ctx.theme()), std::max(1.0f, wrap_width_ - caret_width));
+    lines_ = wrap_text(ctx.font(), shown(), area_style(ctx.theme()), std::max(1.0f, wrap_width_ - caret_width));
 }
 
 /// Gives the index of the last line that starts at or before an offset.
@@ -114,7 +119,7 @@ float TextArea::x_in_line(Context& ctx, std::size_t line, std::size_t offset) co
         return 0;
     }
     const TextRun& run =
-        ctx.font().shape(std::string_view(text_).substr(l.begin, l.end - l.begin), area_style(ctx.theme()));
+        ctx.font().shape(std::string_view(shown()).substr(l.begin, l.end - l.begin), area_style(ctx.theme()));
     if (offset >= l.end) {
         return run.width;
     }
@@ -131,7 +136,7 @@ float TextArea::x_in_line(Context& ctx, std::size_t line, std::size_t offset) co
 std::size_t TextArea::offset_in_line(Context& ctx, std::size_t line, float x) const {
     const TextLine& l = lines_[line];
     const TextRun& run =
-        ctx.font().shape(std::string_view(text_).substr(l.begin, l.end - l.begin), area_style(ctx.theme()));
+        ctx.font().shape(std::string_view(shown()).substr(l.begin, l.end - l.begin), area_style(ctx.theme()));
     for (std::size_t i = 0; i < run.glyphs.size(); ++i) {
         const Glyph& g = run.glyphs[i];
         const float end = i + 1 < run.glyphs.size() ? run.glyphs[i + 1].x : run.width;
@@ -209,7 +214,7 @@ float TextArea::max_scroll(const Theme& theme) const noexcept {
 /// Scrolls so that the caret line is in view.
 void TextArea::reveal_caret(Context& ctx) {
     const float lh = line_height(area_style(ctx.theme()));
-    const float top = lh * static_cast<float>(line_of(caret_));
+    const float top = lh * static_cast<float>(line_of(shown_caret()));
     const float height = text_area().height;
     if (top < scroll_y_) {
         scroll_y_ = top;
@@ -282,6 +287,48 @@ void TextArea::erase(Context& ctx, std::size_t from, std::size_t to) {
     }
 }
 
+/// Removes the composed text and wraps the text without it.
+void TextArea::drop_composition(Context& ctx) {
+    preedit_.clear();
+    shown_.clear();
+    preedit_caret_ = 0;
+    rewrap(ctx);
+    restart_blink(ctx);
+}
+
+/// Stores the composed text and wraps the text with it. The first composed text removes the selection, as typed
+/// text does. Empty text ends the composition.
+bool TextArea::on_composition(Context& ctx, const CompositionEvent& e) {
+    if (e.text.empty()) {
+        if (!preedit_.empty()) {
+            drop_composition(ctx);
+        }
+        return true;
+    }
+    if (preedit_.empty() && anchor_ != caret_) {
+        replace_selection(ctx, {});
+    }
+    preedit_ = e.text;
+    preedit_caret_ = std::min(e.caret, preedit_.size());
+    shown_ = text_;
+    shown_.insert(caret_, preedit_);
+    rewrap(ctx);
+    reveal_caret(ctx);
+    restart_blink(ctx);
+    return true;
+}
+
+/// Gives the caret rectangle in window coordinates.
+Rect TextArea::caret_rect(Context& ctx) const {
+    const TextStyle style = area_style(ctx.theme());
+    const float lh = line_height(style);
+    const float glyph_h = ctx.font().shape("Hg", style).height();
+    const Rect area = text_area();
+    const std::size_t line = line_of(shown_caret());
+    const float top = area.y + lh * static_cast<float>(line) - scroll_y_;
+    return {area.x + x_in_line(ctx, line, shown_caret()), top + (lh - glyph_h) / 2, caret_width, glyph_h};
+}
+
 /// Paints the box, the selection, the lines in view, the caret and the placeholder.
 void TextArea::paint(Painter& p, Context& ctx) const {
     const Theme& t = ctx.theme();
@@ -299,7 +346,7 @@ void TextArea::paint(Painter& p, Context& ctx) const {
     const float glyph_h = sample.height();
     const Rect area = text_area();
     p.push_clip(Rect{b.x + 1, area.y, b.width - 2, area.height});
-    if (text_.empty()) {
+    if (shown().empty()) {
         const TextRun& ph = ctx.font().shape(placeholder_, style);
         p.draw_text(ph, {area.x, area.y + (lh - glyph_h) / 2 + ascent}, on ? c.text_muted : c.text_disabled);
     }
@@ -319,14 +366,24 @@ void TextArea::paint(Painter& p, Context& ctx) const {
             p.fill_rect(Rect{area.x + x1, top, x2 - x1, lh}, c.accent.with_alpha(focused() ? 0.35f : 0.18f));
         }
         if (l.end > l.begin) {
-            const TextRun& run = ctx.font().shape(std::string_view(text_).substr(l.begin, l.end - l.begin), style);
+            const TextRun& run = ctx.font().shape(std::string_view(shown()).substr(l.begin, l.end - l.begin), style);
             p.draw_text(run, {area.x, top + (lh - glyph_h) / 2 + ascent}, on ? c.text : c.text_disabled);
+        }
+        // The composed text has an underline on each line that it is on.
+        const std::size_t ua = caret_;
+        const std::size_t ub = caret_ + preedit_.size();
+        if (ua < ub && ua < l.end && ub > l.begin) {
+            const float x1 = x_in_line(ctx, i, std::max(ua, l.begin));
+            const float x2 = x_in_line(ctx, i, std::min(ub, l.end));
+            const float baseline = top + (lh - glyph_h) / 2 + ascent;
+            p.fill_rect(Rect{area.x + x1, baseline + detail::composition_gap, x2 - x1, detail::composition_line},
+                        c.accent);
         }
     }
     if (focused() && on && caret_visible_) {
-        const std::size_t line = line_of(caret_);
+        const std::size_t line = line_of(shown_caret());
         const float top = area.y + lh * static_cast<float>(line) - scroll_y_;
-        const float x = x_in_line(ctx, line, caret_);
+        const float x = x_in_line(ctx, line, shown_caret());
         p.fill_rect(Rect{area.x + x, top + (lh - glyph_h) / 2, caret_width, glyph_h}, c.text);
     }
     p.pop_clip();
@@ -339,6 +396,11 @@ bool TextArea::on_pointer(Context& ctx, const PointerEvent& e) {
         case PointerType::down: {
             if (e.button != PointerButton::left) {
                 return false;
+            }
+            if (!preedit_.empty()) {
+                // A click during a composition drops the composed text, so that the caret can move.
+                drop_composition(ctx);
+                ctx.root().cancel_composition();
             }
             const std::size_t at = offset_at(ctx, e.position);
             if (e.clicks >= 3) {
@@ -387,6 +449,13 @@ bool TextArea::on_pointer(Context& ctx, const PointerEvent& e) {
 bool TextArea::on_key(Context& ctx, const KeyEvent& e) {
     if (e.type != KeyType::down) {
         return false;
+    }
+    if (!preedit_.empty()) {
+        // The input method uses the keys while it composes. A key that gets here ends the composition.
+        if (e.key == Key::other && e.text.empty()) {
+            return true;
+        }
+        drop_composition(ctx);
     }
     const bool shift = (e.modifiers & mod_shift) != 0;
     const bool command = (e.modifiers & mod_control) != 0;

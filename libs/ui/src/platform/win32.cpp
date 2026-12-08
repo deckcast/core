@@ -16,6 +16,8 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+// imm.h needs the types of windows.h.
+#include <imm.h>
 
 #include <algorithm>
 #include <cmath>
@@ -244,6 +246,12 @@ public:
     /// Copies the frame to the window with SetDIBitsToDevice.
     void present(const std::uint32_t* pixels, int width, int height) override;
 
+    /// Turns the input method on or off and moves its windows to the caret.
+    void set_text_input(bool active, Rect caret) override;
+
+    /// Drops the composed text of the input method and forgets a pending dead key.
+    void reset_composition() override;
+
     /// Sets a double-buffered pixel format and makes an OpenGL 3.3 core context with WGL_ARB_create_context.
     Result<std::unique_ptr<GlContext>> create_gl_context() override;
 
@@ -260,6 +268,15 @@ private:
     /// Stores the size of the client area and tells the receiver.
     void update_size();
 
+    /// Puts the composition window and the candidate window of the input method at the caret.
+    void place_ime();
+
+    /// Handles WM_IME_COMPOSITION: sends the final text and the composed text.
+    void ime_composition(LPARAM changes);
+
+    /// Ends the composition of a dead key, when one is shown.
+    void end_dead_key();
+
     HWND hwnd_{nullptr};
     DWORD style_{0};
     WindowEvents& events_;
@@ -269,6 +286,9 @@ private:
     bool tracking_{false};
     bool ready_{false};
     wchar_t high_surrogate_{0};
+    Rect caret_{};
+    bool text_active_{false};
+    bool dead_pending_{false};
 };
 
 /// Makes the window at the default place, sizes it for the DPI of its monitor, and shows it.
@@ -290,6 +310,9 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
     SetWindowPos(hwnd_, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     ready_ = true;
     update_size();
+    // The input method is off until a widget that takes text has the focus, so that it does not take the keys of
+    // shortcuts.
+    ImmAssociateContextEx(hwnd_, nullptr, 0);
     ShowWindow(hwnd_, SW_SHOW);
     return true;
 }
@@ -487,7 +510,32 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
             }
             return 0;
         }
+        case WM_DEADCHAR: {
+            // A dead key: show its accent as composed text until the next character comes.
+            const auto unit = static_cast<wchar_t>(wparam);
+            dead_pending_ = true;
+            CompositionEvent e;
+            e.text = narrow(&unit, 1);
+            e.caret = e.text.size();
+            events_.on_composition(e);
+            return 0;
+        }
+        case WM_IME_SETCONTEXT:
+            // dc_ui shows the composed text in the widget, so Windows must not show its own composition window.
+            lparam &= ~static_cast<LPARAM>(ISC_SHOWUICOMPOSITIONWINDOW);
+            break;
+        case WM_IME_STARTCOMPOSITION: place_ime(); return 0;
+        case WM_IME_COMPOSITION: ime_composition(lparam); return 0;
+        case WM_IME_ENDCOMPOSITION: events_.on_composition(CompositionEvent{}); return 0;
+        case WM_KILLFOCUS:
+            if (dead_pending_) {
+                end_dead_key();
+            }
+            break;
         case WM_CHAR: {
+            if (dead_pending_) {
+                end_dead_key();
+            }
             const auto unit = static_cast<wchar_t>(wparam);
             if (unit >= 0xD800 && unit <= 0xDBFF) {
                 high_surrogate_ = unit;
@@ -511,6 +559,102 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
         default: break;
     }
     return DefWindowProcW(hwnd_, msg, wparam, lparam);
+}
+
+/// Turns the input method on with the default context of the thread, or off with no context.
+void Win32Window::set_text_input(bool active, Rect caret) {
+    if (active != text_active_) {
+        text_active_ = active;
+        ImmAssociateContextEx(hwnd_, nullptr, active ? IACE_DEFAULT : 0);
+    }
+    caret_ = caret;
+    if (active) {
+        place_ime();
+    }
+}
+
+/// Cancels the composition string of the input method.
+void Win32Window::reset_composition() {
+    dead_pending_ = false;
+    HIMC imc = ImmGetContext(hwnd_);
+    if (imc != nullptr) {
+        ImmNotifyIME(imc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+        ImmReleaseContext(hwnd_, imc);
+    }
+}
+
+/// Puts the composition window at the caret, and the candidate window below the caret, not over it.
+void Win32Window::place_ime() {
+    HIMC imc = ImmGetContext(hwnd_);
+    if (imc == nullptr) {
+        return;
+    }
+    /// Changes a logical length to physical pixels.
+    const auto px = [this](float v) { return static_cast<LONG>(std::lround(v * scale_)); };
+    const LONG left = px(caret_.x);
+    const LONG top = px(caret_.y);
+    const LONG right = px(caret_.right());
+    const LONG bottom = px(caret_.bottom());
+    COMPOSITIONFORM composition{};
+    composition.dwStyle = CFS_POINT;
+    composition.ptCurrentPos = POINT{left, top};
+    ImmSetCompositionWindow(imc, &composition);
+    CANDIDATEFORM candidate{};
+    candidate.dwIndex = 0;
+    candidate.dwStyle = CFS_EXCLUDE;
+    candidate.ptCurrentPos = POINT{left, bottom};
+    candidate.rcArea = RECT{left, top, right, bottom};
+    ImmSetCandidateWindow(imc, &candidate);
+    ImmReleaseContext(hwnd_, imc);
+}
+
+/// Reads the final text and the composed text of the input method. The final text goes to dc_ui as typed text,
+/// after the end of the composition.
+void Win32Window::ime_composition(LPARAM changes) {
+    HIMC imc = ImmGetContext(hwnd_);
+    if (imc == nullptr) {
+        return;
+    }
+    /// Reads a string of the input method context as UTF-16.
+    const auto read = [imc](DWORD kind) {
+        const LONG bytes = ImmGetCompositionStringW(imc, kind, nullptr, 0);
+        std::wstring text;
+        if (bytes > 0) {
+            text.resize(static_cast<std::size_t>(bytes) / sizeof(wchar_t));
+            ImmGetCompositionStringW(imc, kind, text.data(), static_cast<DWORD>(bytes));
+        }
+        return text;
+    };
+    if ((changes & GCS_RESULTSTR) != 0) {
+        const std::wstring result = read(GCS_RESULTSTR);
+        events_.on_composition(CompositionEvent{});
+        if (!result.empty()) {
+            KeyEvent k;
+            k.text = narrow(result.data(), static_cast<int>(result.size()));
+            events_.on_key(k);
+        }
+    }
+    if ((changes & GCS_COMPSTR) != 0) {
+        const std::wstring text = read(GCS_COMPSTR);
+        LONG cursor = static_cast<LONG>(text.size());
+        if ((changes & GCS_CURSORPOS) != 0) {
+            cursor = std::clamp(ImmGetCompositionStringW(imc, GCS_CURSORPOS, nullptr, 0), 0L,
+                                static_cast<LONG>(text.size()));
+        }
+        CompositionEvent e;
+        e.text = narrow(text.data(), static_cast<int>(cursor));
+        e.caret = e.text.size();
+        e.text += narrow(text.data() + cursor, static_cast<int>(text.size()) - static_cast<int>(cursor));
+        events_.on_composition(e);
+        place_ime();
+    }
+    ImmReleaseContext(hwnd_, imc);
+}
+
+/// Ends the composition of a dead key.
+void Win32Window::end_dead_key() {
+    dead_pending_ = false;
+    events_.on_composition(CompositionEvent{});
 }
 
 /// The connection to the Win32 window manager of this thread.

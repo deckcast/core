@@ -26,6 +26,8 @@ public:
     virtual void on_pointer(const PointerEvent& event) = 0;
     /// Receives a key event.
     virtual void on_key(const KeyEvent& event) = 0;
+    /// Receives text that the input method composes. Empty text ends the composition.
+    virtual void on_composition(const CompositionEvent& event) = 0;
     /// Receives a new size of the content area in logical pixels, or a new scale. dc_ui paints at once, because some
     /// window systems run their own loop while the user changes the size.
     virtual void on_resize(Size size, float scale) = 0;
@@ -65,6 +67,15 @@ public:
     virtual void set_title(const std::string& title) = 0;
     /// Shows a frame. The pixels are 0xAARRGGBB values, row by row from the top, width × height physical pixels.
     virtual void present(const std::uint32_t* pixels, int width, int height) = 0;
+    /// Turns the input method on or off. dc_ui calls it when the focus moves to or from a widget that takes text,
+    /// and when the caret moves. The caret is in logical pixels from the top-left of the content area. The input
+    /// method shows its candidate window next to it. The default does nothing.
+    virtual void set_text_input(bool active, Rect caret) {
+        (void)active;
+        (void)caret;
+    }
+    /// Drops the text that the input method composes, without a commit. The default does nothing.
+    virtual void reset_composition() {}
     /// Makes an OpenGL 3.3 core context for the window. Fails with ErrorCode::unsupported when the backend or the
     /// driver has no such context. After a failure, present must still work.
     [[nodiscard]] virtual Result<std::unique_ptr<GlContext>> create_gl_context() {

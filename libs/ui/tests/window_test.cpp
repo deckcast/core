@@ -19,6 +19,15 @@
 #include "gl_surface.hpp"
 #include "platform/platform.hpp"
 
+#if defined(DC_UI_TEST_X11)
+#include <X11/XKBlib.h>
+#include <X11/Xlib.h>
+#include <X11/keysym.h>
+
+#include <clocale>
+#include <cstring>
+#endif
+
 namespace dc::ui {
 namespace {
 
@@ -31,6 +40,10 @@ struct FakeState {
     std::string title;
     detail::WindowEvents* events{nullptr};
     bool destroyed{false};
+    int text_input_calls{0};
+    bool text_active{false};
+    Rect caret;
+    int resets{0};
 };
 
 /// A window that records the frames that it gets.
@@ -53,6 +66,14 @@ public:
         state_.last_height = height;
         state_.first_pixel = pixels[0];
     }
+    /// Records the text input state.
+    void set_text_input(bool active, Rect caret) override {
+        ++state_.text_input_calls;
+        state_.text_active = active;
+        state_.caret = caret;
+    }
+    /// Counts the resets.
+    void reset_composition() override { ++state_.resets; }
 
 private:
     FakeState& state_;
@@ -218,6 +239,36 @@ TEST(Window, UnusedKeysGoToTheKeyFunction) {
     EXPECT_EQ(keys[0], "d");
 }
 
+/// Checks that the window turns the input method on for a text field, gives it the caret, resets it on a focus
+/// move, and turns it off for a button.
+TEST(Window, TextInputFollowsTheFocus) {
+    FakeApp f;
+    auto& col = f.window->root().set_content(std::make_unique<Stack>(Axis::vertical));
+    auto& a = col.emplace<TextField>("one");
+    auto& b = col.emplace<TextField>("two");
+    auto& button = col.emplace<Button>("Go");
+    (void)f.app->run_once(0);
+    EXPECT_EQ(f.state.text_input_calls, 0);
+    f.window->root().set_focus(&a);
+    (void)f.app->run_once(0);
+    EXPECT_TRUE(f.state.text_active);
+    EXPECT_TRUE(a.bounds().contains({f.state.caret.x, f.state.caret.y + 1}));
+    const int resets = f.state.resets;
+    CompositionEvent e;
+    e.text = "\u00B4";
+    e.caret = e.text.size();
+    f.state.events->on_composition(e);
+    EXPECT_EQ(a.composition(), e.text);
+    f.window->root().set_focus(&b);
+    (void)f.app->run_once(0);
+    EXPECT_EQ(a.composition(), "");
+    EXPECT_EQ(f.state.resets, resets + 1);
+    EXPECT_TRUE(b.bounds().contains({f.state.caret.x, f.state.caret.y + 1}));
+    f.window->root().set_focus(&button);
+    (void)f.app->run_once(0);
+    EXPECT_FALSE(f.state.text_active);
+}
+
 /// Checks that post from another thread wakes the loop, and that the function runs on the loop.
 TEST(Window, PostRunsOnTheLoopAndWakesIt) {
     FakeApp f;
@@ -300,6 +351,111 @@ TEST(Window, RealClipboardKeepsUtf8) {
 
 #if defined(DC_UI_TEST_X11)
 /// Checks the X11 selection protocol between two connections: one App owns the CLIPBOARD selection and answers in
+
+/// Finds the window with a title under a parent, or gives None.
+::Window find_window(Display* d, ::Window parent, const char* title) {
+    ::Window root_return = 0;
+    ::Window parent_return = 0;
+    ::Window* children = nullptr;
+    unsigned int count = 0;
+    ::Window found = 0;
+    if (XQueryTree(d, parent, &root_return, &parent_return, &children, &count) == 0) {
+        return 0;
+    }
+    for (unsigned int i = 0; i < count && found == 0; ++i) {
+        char* name = nullptr;
+        if (XFetchName(d, children[i], &name) != 0 && name != nullptr) {
+            if (std::strcmp(name, title) == 0) {
+                found = children[i];
+            }
+            (void)XFree(name);
+        }
+        if (found == 0) {
+            found = find_window(d, children[i], title);
+        }
+    }
+    if (children != nullptr) {
+        (void)XFree(children);
+    }
+    return found;
+}
+
+/// Sends a key press to a window from another connection.
+void send_key(Display* d, ::Window w, KeyCode code) {
+    XEvent ev{};
+    ev.xkey.type = KeyPress;
+    ev.xkey.display = d;
+    ev.xkey.window = w;
+    ev.xkey.root = DefaultRootWindow(d);
+    ev.xkey.time = CurrentTime;
+    ev.xkey.keycode = code;
+    ev.xkey.same_screen = True;
+    XSendEvent(d, w, True, KeyPressMask, &ev);
+    ev.xkey.type = KeyRelease;
+    XSendEvent(d, w, True, KeyReleaseMask, &ev);
+    XFlush(d);
+}
+
+/// Checks the dead key path of the X11 backend: the local input method keeps the dead key, the window shows its
+/// accent as composed text, and the next letter gives the composed character.
+TEST(Window, X11DeadKeyComposes) {
+    if (std::setlocale(LC_CTYPE, "C.UTF-8") == nullptr) {
+        GTEST_SKIP() << "No C.UTF-8 locale.";
+    }
+    Display* d = XOpenDisplay(nullptr);
+    if (d == nullptr) {
+        GTEST_SKIP() << "No X display.";
+    }
+    // Put dead_acute on a key code that has no symbol, before the App connects, so that it sees the new map.
+    int min_code = 0;
+    int max_code = 0;
+    XDisplayKeycodes(d, &min_code, &max_code);
+    KeyCode dead = 0;
+    for (int c = max_code; c >= min_code && dead == 0; --c) {
+        if (XkbKeycodeToKeysym(d, static_cast<KeyCode>(c), 0, 0) == NoSymbol) {
+            dead = static_cast<KeyCode>(c);
+        }
+    }
+    const KeyCode letter = XKeysymToKeycode(d, XK_e);
+    if (dead == 0 || letter == 0) {
+        XCloseDisplay(d);
+        GTEST_SKIP() << "No free key code.";
+    }
+    KeySym sym = XK_dead_acute;
+    XChangeKeyboardMapping(d, dead, 1, &sym, 1);
+    XSync(d, False);
+    {
+        auto app = std::move(App::create()).value();
+        auto w = app->open_window({"dc-dead-key", {240, 60}}, Theme::make(Product::floor, Mode::dark));
+        ASSERT_TRUE(w.ok());
+        auto& field = w.value()->root().set_content(std::make_unique<TextField>("caf"));
+        w.value()->root().set_focus(&field);
+        (void)app->run_once(0.01);
+        const ::Window win = find_window(d, DefaultRootWindow(d), "dc-dead-key");
+        ASSERT_NE(win, 0u);
+        // Xvfb has no window manager, so give the window the focus here. The input context works with the focus.
+        XSetInputFocus(d, win, RevertToParent, CurrentTime);
+        XSync(d, False);
+        for (int i = 0; i < 5; ++i) {
+            (void)app->run_once(0.01);
+        }
+        send_key(d, win, dead);
+        for (int i = 0; i < 50 && field.composition().empty(); ++i) {
+            (void)app->run_once(0.01);
+        }
+        EXPECT_EQ(field.composition(), "\u00B4");
+        send_key(d, win, letter);
+        for (int i = 0; i < 50 && field.text() == "caf"; ++i) {
+            (void)app->run_once(0.01);
+        }
+        EXPECT_EQ(field.composition(), "");
+        EXPECT_EQ(field.text(), "caf\u00E9");
+    }
+    sym = NoSymbol;
+    XChangeKeyboardMapping(d, dead, 1, &sym, 1);
+    XCloseDisplay(d);
+}
+
 /// its event loop on another thread, and the other App asks for UTF8_STRING.
 TEST(Window, X11ClipboardCrossesConnections) {
     {

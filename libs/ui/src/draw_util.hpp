@@ -14,6 +14,11 @@
 
 namespace dc::ui::detail {
 
+/// The space between the baseline and the underline of composed text.
+inline constexpr float composition_gap = 2.0f;
+/// The thickness of the underline of composed text.
+inline constexpr float composition_line = 1.5f;
+
 /// Gives the baseline that centers a line of text on the height of a rectangle.
 inline float baseline_in(const Rect& r, const TextRun& run) noexcept {
     return r.y + (r.height - run.height()) / 2 + run.ascent;

@@ -7,6 +7,7 @@
 /// A window backend owns one Root, sends it the events and paints it when it needs a repaint.
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -34,6 +35,17 @@ struct PopupOptions {
     bool takes_focus{true};                 ///< Moves the focus to the first focusable widget of the popup.
     float gap{4};                           ///< The space between the anchor and the popup.
     std::function<void()> on_close;         ///< Called when the popup closes, for any reason.
+};
+
+/// The state of text input that the window gives to the input method of the system.
+struct TextInputState {
+    bool active{false};            ///< A widget that takes text has the focus, so the input method is on.
+    Rect caret;                    ///< The caret of that widget, in window coordinates.
+    const Widget* owner{nullptr};  ///< The widget that takes the text, or nullptr.
+    std::uint32_t resets{0};       ///< Goes up each time a widget asks the input method to drop its composition.
+
+    /// Compares all fields.
+    friend bool operator==(const TextInputState& a, const TextInputState& b) noexcept = default;
 };
 
 /// The top of a widget tree.
@@ -77,6 +89,16 @@ public:
     /// move the focus when no widget uses them.
     /// Returns true when a widget used the event.
     bool dispatch(const KeyEvent& event);
+
+    /// Sends text that an input method composes to the focused widget. Returns true when the widget used it.
+    bool dispatch(const CompositionEvent& event);
+
+    /// Gives the state of text input: if the focused widget takes text, and where its caret is.
+    [[nodiscard]] TextInputState text_input();
+
+    /// Asks the input method to drop the text that it composes. A widget calls it when the user moves the caret
+    /// with the pointer during a composition.
+    void cancel_composition() noexcept { ++composition_resets_; }
 
     /// Runs the per-frame animation of all widgets, for example the meter fall-off.
     /// Returns true when the window must be painted again.
@@ -179,6 +201,7 @@ private:
     std::vector<std::unique_ptr<Widget>> closed_;
     Widget* tooltip_for_{nullptr};
     double tooltip_since_{0};
+    std::uint32_t composition_resets_{0};
 };
 
 }  // namespace dc::ui

@@ -29,7 +29,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/painter.hpp` | `Painter`: the drawing interface of the widgets |
 | `deckcast/ui/surface.hpp` | `SoftwareSurface`: renders with the CPU into memory |
 | `deckcast/ui/image.hpp` | `Image`, `read_png`, `write_png`, `compare_images` |
-| `deckcast/ui/event.hpp` | `PointerEvent`, `KeyEvent`, `Key`, `Modifiers` |
+| `deckcast/ui/event.hpp` | `PointerEvent`, `KeyEvent`, `CompositionEvent`, `Key`, `Modifiers` |
 | `deckcast/ui/context.hpp` | `Context`: the theme, the font, the frame time and the repaint flags |
 | `deckcast/ui/widget.hpp` | `Widget`: the base class, and `Role` for screen readers |
 | `deckcast/ui/root.hpp` | `Root`: the top of a widget tree. It sends the events and owns the focus and the popups |
@@ -160,7 +160,7 @@ The glyph outlines come from FreeType in font units, with the variable-font axes
 
 The CPU renderer keeps finished text as bitmaps. A text run in one color, at one scale and at one of 4 × 4 subpixel positions becomes one bitmap, and later frames copy the bitmap in place of filling the glyph outlines again. A new run is put together from glyph masks, which the cache also keeps, so ThorVG fills a glyph outline only the first time the glyph shows at a size, a scale and a subpixel position. Each thread has one cache, which all its software surfaces share. The cache removes bitmaps that recent frames did not use when it holds more than 16 MB. The GPU renderer draws the outlines.
 
-Line breaking and input methods (IME) come later in milestone U2.
+Line breaking is in [Several lines of text](#several-lines-of-text). Input methods and dead keys are in [Input methods and dead keys](#input-methods-and-dead-keys).
 
 ## Widgets
 
@@ -208,6 +208,25 @@ Each window connects its widgets to the clipboard of the system: the CLIPBOARD s
 - `Label::set_wrap(true)` wraps a label in the width that its parent gives. Tooltips wrap at 280 logical pixels.
 - `TextArea` is a field for several lines, such as the notes of an event. It has the keys of `TextField`, plus Up, Down, Page Up and Page Down. Enter adds a line break, and Ctrl+Enter calls the submit function. The field scrolls to keep the caret in view, and the wheel scrolls it. `set_rows` sets its height in lines.
 - `LyricsView` shows the lyrics of Vox. Give it `LyricLine` values with timed words, and call `set_time` on each frame with the play position. The current line is large, and the sung words are in the product color. The next line is below it. Before a line that comes after a pause of 6 seconds or more, four dots count down the last 4 seconds.
+
+## Input methods and dead keys
+
+An input method (IME) composes text before it goes into the document. Examples are the reading of a Japanese word before the user picks the kanji, and the accent of a dead key before the letter. `TextField` and `TextArea` show the composed text at the caret with an underline in the accent color. The composed text is not part of `text()`, and it does not call `on_change`.
+
+- A `CompositionEvent` gives the composed text and the caret in it, as a byte offset. An event with empty text ends the composition. The final text comes after it as a `KeyEvent` with text.
+- The first composed text replaces the selection, as typed text does.
+- A key without text, such as the keys that Windows sends to the input method, does nothing during a composition. A key that gets to the field ends the composition, and then acts as usual.
+- A click in the field, or a focus change, drops the composed text and tells the input method to drop it too.
+
+A widget that takes text gives `takes_text() = true` and its caret with `caret_rect`. The window turns the input method on only while such a widget has the focus, so the input method does not take the keys of shortcuts. After each frame, the window gives the caret to the input method, which shows its candidate window below the caret.
+
+| System | Input methods | Dead keys |
+| --- | --- | --- |
+| Windows | IMM32: `WM_IME_COMPOSITION` gives the composed and the final text. dc_ui hides the composition window of Windows and places the candidate window. | `WM_DEADCHAR` shows the accent until the next `WM_CHAR`. |
+| macOS | The view is an `NSTextInputClient`. `setMarkedText` gives the composed text and `insertText` the final text. | macOS sends the accent as marked text. |
+| X11 | XIM with preedit callbacks, when the input method has them (IBus, Fcitx). Otherwise the input method shows its own window. | The local input method of Xlib keeps the dead key. The window shows the accent until the next key. |
+
+On X11, when the program keeps the C locale, dc_ui sets the character type to the locale of the user, because the input method loads the compose table of that locale. When the input method of `XMODIFIERS` is not running, dc_ui uses the local input method of Xlib.
 
 ## Scrolling
 
