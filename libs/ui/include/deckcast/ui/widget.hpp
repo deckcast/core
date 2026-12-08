@@ -36,6 +36,7 @@ enum class Role {
     tab_list,     ///< A segmented control or a tab bar.
     group,        ///< A card or a group box.
     text_field,   ///< A field for one line of text.
+    text_area,    ///< A field for several lines of text.
     scroll_view,  ///< An area that scrolls its content.
     list,         ///< A list of rows.
     table,        ///< A table of rows and columns.

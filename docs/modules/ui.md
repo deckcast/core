@@ -40,6 +40,9 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/choice.hpp` | `CheckBox`, `RadioGroup` and `SegmentedControl` |
 | `deckcast/ui/value.hpp` | `Slider`, `Knob` and `Fader` (channel, tempo and crossfader) |
 | `deckcast/ui/meter.hpp` | `LevelMeter` and `ProgressBar` |
+| `deckcast/ui/text_wrap.hpp` | `wrap_text`, `TextLine` and `line_height` |
+| `deckcast/ui/text_area.hpp` | `TextArea`: several lines of text that the user can edit |
+| `deckcast/ui/lyrics.hpp` | `LyricsView`, `LyricLine` and `LyricWord` |
 | `deckcast/ui/text_field.hpp` | `TextField`: one line of text that the user can edit |
 | `deckcast/ui/scroll.hpp` | `ScrollView`: an area that scrolls its content |
 | `deckcast/ui/list.hpp` | `RowList` and `Tree` |
@@ -197,6 +200,14 @@ When the text is wider than the field, the field scrolls the text so that the ca
 
 Each window connects its widgets to the clipboard of the system: the CLIPBOARD selection on X11 (UTF8_STRING, with STRING as a fallback), CF_UNICODETEXT on Windows and the general pasteboard on macOS. With no window, or with `Context::set_clipboard` not set, the clipboard is a string in the process. On X11, a paste waits up to 500 ms for the program that owns the selection, and a selection that comes in INCR parts (more than about 256 KB) gives no text.
 
+## Several lines of text
+
+`wrap_text` breaks a text into lines that fit in a width. A line feed always starts a new line. Other lines break after a space or a hyphen, and a word that is too wide breaks between two glyph clusters. Spaces at the end of a line do not count in its width. `line_height` gives the distance between two baselines.
+
+- `Label::set_wrap(true)` wraps a label in the width that its parent gives. Tooltips wrap at 280 logical pixels.
+- `TextArea` is a field for several lines, such as the notes of an event. It has the keys of `TextField`, plus Up, Down, Page Up and Page Down. Enter adds a line break, and Ctrl+Enter calls the submit function. The field scrolls to keep the caret in view, and the wheel scrolls it. `set_rows` sets its height in lines.
+- `LyricsView` shows the lyrics of Vox. Give it `LyricLine` values with timed words, and call `set_time` on each frame with the play position. The current line is large, and the sung words are in the product color. The next line is below it. Before a line that comes after a pause of 6 seconds or more, four dots count down the last 4 seconds.
+
 ## Scrolling
 
 `ScrollView` shows one content widget in a smaller area and scrolls it vertically. Give the view a fixed height or a flex value. Otherwise it grows to the height of its content.
@@ -307,6 +318,8 @@ Look at each new PNG file before you commit it.
 | `BM_TextFieldType` | Typing and deleting one character in a field of 120 characters, and painting the field |
 | `BM_TableFrame` | One cursor move and one paint in a table of 100 000 rows |
 | `BM_TableSort100k` | Sorting 100 000 rows by title |
+| `BM_WrapText` | Wrapping 50 paragraphs of 200 characters at 400 logical pixels |
+| `BM_TextAreaType` | Typing and deleting one character in a notes field of 50 paragraphs, and painting the field |
 | `BM_MenuFrame` | Opening a menu of 30 items over the gallery, one highlight move, one paint and the close |
 | `BM_TextCacheMiss` | Putting a 32-character run together from cached glyph masks |
 | `BM_ScrollFrame/100`, `/2000` | One smooth-scroll frame of a list with 100 and 2000 rows, with painting |

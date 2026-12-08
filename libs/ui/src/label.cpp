@@ -3,6 +3,11 @@
 
 #include <deckcast/ui/label.hpp>
 
+#include <deckcast/ui/text_wrap.hpp>
+
+#include <algorithm>
+#include <cmath>
+
 #include "draw_util.hpp"
 
 namespace dc::ui {
@@ -30,8 +35,19 @@ TextStyle Label::style_for(TextRole role, const Theme& theme) noexcept {
 }
 
 /// Gives the size of the text.
-Size Label::measure_content(Context& ctx, Size) {
-    const TextRun& run = ctx.font().shape(text_, style_for(role_, ctx.theme()));
+Size Label::measure_content(Context& ctx, Size available) {
+    const TextStyle style = style_for(role_, ctx.theme());
+    if (wrap_ && available.width > 0) {
+        const auto lines = wrap_text(ctx.font(), text_, style, available.width);
+        float w = 0;
+        for (const TextLine& l : lines) {
+            w = std::max(w, l.width);
+        }
+        const TextRun& run = ctx.font().shape(text_, style);
+        const float h = run.height() + line_height(style) * static_cast<float>(lines.size() - 1);
+        return {std::ceil(w), std::ceil(h)};
+    }
+    const TextRun& run = ctx.font().shape(text_, style);
     return {run.width, run.height()};
 }
 
@@ -50,6 +66,24 @@ void Label::paint(Painter& p, Context& ctx) const {
         color = t.colors.text_disabled;
     }
     const Rect b = bounds();
+    if (wrap_) {
+        const TextStyle style = style_for(role_, t);
+        const float ascent = run.ascent;  // Read it first: wrap_text shapes other text.
+        const auto lines = wrap_text(ctx.font(), text_, style, b.width);
+        float baseline = b.y + ascent;
+        for (const TextLine& l : lines) {
+            const TextRun& line = ctx.font().shape(std::string_view(text_).substr(l.begin, l.end - l.begin), style);
+            float lx = b.x;
+            if (align_ == TextAlign::center) {
+                lx = b.x + (b.width - l.width) / 2;
+            } else if (align_ == TextAlign::right) {
+                lx = b.right() - l.width;
+            }
+            p.draw_text(line, {lx, baseline}, color);
+            baseline += line_height(style);
+        }
+        return;
+    }
     float x = b.x;
     if (align_ == TextAlign::center) {
         x = b.x + (b.width - run.width) / 2;

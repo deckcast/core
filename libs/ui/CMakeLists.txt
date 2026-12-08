@@ -54,10 +54,13 @@ dc_add_library(ui
     src/popup.cpp
     src/root.cpp
     src/list.cpp
+    src/lyrics.cpp
     src/scroll.cpp
     src/table.cpp
     src/surface.cpp
+    src/text_area.cpp
     src/text_field.cpp
+    src/text_wrap.cpp
     src/theme.cpp
     src/thorvg_painter.cpp
     src/value.cpp
@@ -86,6 +89,7 @@ dc_add_library(ui
     tests/scroll_test.cpp
     tests/text_cache_test.cpp
     tests/text_field_test.cpp
+    tests/text_test.cpp
     tests/theme_test.cpp
     tests/widgets_test.cpp
     tests/window_test.cpp

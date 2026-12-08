@@ -384,11 +384,11 @@ std::unique_ptr<Widget> tooltip() {
     auto r = row(10);
     r->emplace<Button>("Cue");
     auto& sync = r->emplace<Button>("Sync");
-    sync.set_tooltip("Match the tempo of the master deck");
+    sync.set_tooltip("Match the tempo and the beat grid of the master deck. Hold Shift to match the tempo only.");
     r->emplace<Button>("Master");
     auto body = column(0, Align::start);
     body->add(std::move(r));
-    body->add(spacer(40));
+    body->add(spacer(64));
     return card("Tooltip", "All products", std::move(body));
 }
 
@@ -494,6 +494,28 @@ std::unique_ptr<Widget> notices() {
     return card("Notice", "Ripper, Air", std::move(c));
 }
 
+/// Makes the Notes card: a multi-line field with wrapped text and a wrapped caption.
+std::unique_ptr<Widget> notes() {
+    auto c = column(8);
+    c->emplace<TextArea>(
+        "Bring the USB stick with the backup crates.\nSoundcheck at 18:00, doors at 21:00. The "
+        "promoter wants the closing set to end on a slow track.",
+        "Notes");
+    auto& hint = c->emplace<Label>("Notes stay with the event. Ctrl+Enter saves them.", TextRole::caption);
+    hint.set_wrap(true);
+    return card("Notes", "All products", std::move(c));
+}
+
+/// Makes the Lyrics display card: the third word of a line is being sung.
+std::unique_ptr<Widget> lyrics() {
+    std::vector<LyricLine> lines;
+    lines.push_back(LyricLine::from_text("Under the neon light we", 10, 13));
+    lines.push_back(LyricLine::from_text("sing until the morning comes", 13.2, 16));
+    auto v = make_unique<LyricsView>(std::move(lines));
+    v->set_time(11.3);
+    return card("Lyrics display", "Vox", std::move(v));
+}
+
 }  // namespace
 
 /// Gives all cards, in the order of the boards.
@@ -523,6 +545,8 @@ std::vector<Entry> entries() {
         {"panel", panel},
         {"group_box", group_box},
         {"notice", notices, 520},
+        {"notes", notes, 400},
+        {"lyrics", lyrics, 600},
     };
 }
 
