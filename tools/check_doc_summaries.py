@@ -34,6 +34,7 @@ NOT_A_FUNCTION = re.compile(
     r"alignas|static_assert|assert|template|enum|struct|class|namespace)\b)"
 )
 PREFIX_LINE = re.compile(r"^\s*(?:template\s*<.*>|\[\[.*\]\])\s*$")
+RAW_STRING_START = re.compile(r'R"(?P<delimiter>[^(\s]*)\(')
 
 
 def is_function_start(line: str) -> bool:
@@ -73,7 +74,16 @@ def check_file(path: pathlib.Path) -> list[str]:
     depth = 0  # Brace depth at the start of each line, counting namespaces and classes.
     function_depth = None  # Brace depth inside the current function body, or None.
     pending = False  # True after a function start whose body has not opened yet.
+    raw_end = None  # The end of a raw string literal that continues on the next lines, or None.
     for number, line in enumerate(lines, start=1):
+        if raw_end is not None:
+            # The text of a raw string literal, for example SQL, is not code.
+            if raw_end in line:
+                raw_end = None
+            continue
+        raw = RAW_STRING_START.search(line)
+        if raw and ")" + raw.group("delimiter") + '"' not in line[raw.end():]:
+            raw_end = ")" + raw.group("delimiter") + '"'
         inside_function = function_depth is not None and depth >= function_depth
         if pending:
             # The signature or an initialiser list continues on this line.
