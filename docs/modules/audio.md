@@ -31,7 +31,9 @@ miniaudio selects the platform API: WASAPI, DirectSound or WinMM on Windows, Cor
 
 - `OutputConfig::device_id` is a `DeviceInfo::id` from `list_playback_devices`. Empty selects the default device.
 - `OutputConfig::sample_rate` and `channels` are the format of the source. When the device has a different format, miniaudio converts the audio.
-- `OutputConfig::period_frames` is the number of frames in each `render` call. The default is 256.
+- `OutputConfig::period_frames` is the number of frames in each `render` call. The default is 256. 0 lets the audio API select it.
+- `OutputConfig::periods` is the number of periods in the device buffer. 0 lets the audio API select it.
+- `OutputConfig::latency` is `Latency::low` (small buffers, for DJ decks) or `Latency::safe` (larger buffers, for players and radio). The audio API uses it when it selects the sizes. Use `safe` on slow systems and on remote-desktop or network audio, which cannot keep up with small buffers.
 - The audio callback flushes denormal floats to zero with `dc::dsp::DenormalGuard`, so that silence does not make the CPU slow.
 
 ## Player
@@ -60,8 +62,10 @@ Each `load` and `seek` starts a new epoch. Each block in the ring buffer has the
 
 ```sh
 dc_play --list
-dc_play song.flac [device-id]
+dc_play [--low-latency] [--period <frames>] song.flac [device-id]
 ```
+
+`dc_play` uses `Latency::safe` and lets the API select the period, unless you give `--low-latency` or `--period`. The progress line shows the underrun count. A count above 0 means that the loader thread was too slow. Stutter with a count of 0 comes from the device or the audio server.
 
 ## Licence
 

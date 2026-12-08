@@ -126,6 +126,9 @@ Result<std::unique_ptr<AudioOutput>> AudioOutput::open(const OutputConfig& confi
     device_config.playback.channels = config.channels;
     device_config.sampleRate = config.sample_rate;
     device_config.periodSizeInFrames = config.period_frames;
+    device_config.periods = config.periods;
+    device_config.performanceProfile =
+        config.latency == Latency::safe ? ma_performance_profile_conservative : ma_performance_profile_low_latency;
     device_config.dataCallback = &Impl::callback;
     device_config.pUserData = impl.get();
     if (!config.device_id.empty()) {
@@ -180,6 +183,11 @@ std::uint32_t AudioOutput::sample_rate() const noexcept {
 /// Gives the channel count that the source gets.
 std::uint16_t AudioOutput::channels() const noexcept {
     return static_cast<std::uint16_t>(impl_->device.playback.channels);
+}
+
+/// Gives the number of periods in the device buffer.
+std::uint32_t AudioOutput::periods() const noexcept {
+    return impl_->device.playback.internalPeriods;
 }
 
 /// Gives the period of the device in frames.
