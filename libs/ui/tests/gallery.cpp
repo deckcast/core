@@ -116,7 +116,7 @@ std::unique_ptr<Widget> knobs() {
         k->set_bipolar(true);
         r->add(captioned(std::move(k), names[i]));
     }
-    r->add(captioned(make_unique<Knob>(0.75f, 64), "Gain"));
+    r->add(captioned(make_unique<Knob>(0.75f, 64.0f), "Gain"));
     return card("Knob", "Floor", std::move(r));
 }
 
@@ -136,9 +136,9 @@ std::unique_ptr<LevelMeter> meter(float db_left, float db_right, float height = 
 /// Makes the Channel fader and meter card.
 std::unique_ptr<Widget> faders() {
     auto r = row(8);
-    r->add(captioned(make_unique<Fader>(FaderKind::channel, 0.8f, 170), "Ch 1"));
+    r->add(captioned(make_unique<Fader>(FaderKind::channel, 0.8f, 170.0f), "Ch 1"));
     r->add(meter(-4, -5, 170));
-    r->add(captioned(make_unique<Fader>(FaderKind::channel, 0.55f, 170), "Ch 2"));
+    r->add(captioned(make_unique<Fader>(FaderKind::channel, 0.55f, 170.0f), "Ch 2"));
     r->add(meter(-14, -13, 170));
     auto tempo = make_unique<Fader>(FaderKind::tempo, 0.42f, 170.0f);
     r->add(captioned(std::move(tempo), "Tempo"));
