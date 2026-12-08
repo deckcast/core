@@ -29,6 +29,10 @@ Do these steps:
 
 vcpkg reads `vcpkg.json` and builds the dependencies the first time. Later builds use its binary cache.
 
+`vcpkg.json` pins all versions with `builtin-baseline`: the vcpkg commit of release 2026.10.16, the same release that CI uses. Your vcpkg must be a Git clone that contains this commit. If vcpkg reports that it cannot find the baseline, run `git pull` in the vcpkg folder. Put vcpkg in a short path with no spaces, for example `C:\vcpkg` or `~/vcpkg`, and set `VCPKG_ROOT` to it. The Visual Studio developer prompt sets `VCPKG_ROOT` to the copy in Visual Studio; set it again to your clone in that window.
+
+When CI moves to a new vcpkg release, change `VCPKG_TAG` in `.github/workflows/ci.yml` and `builtin-baseline` in `vcpkg.json` together.
+
 ## Build without vcpkg
 
 The `dev` preset downloads missing libraries with CMake `FetchContent`. Use it for a quick local build:
