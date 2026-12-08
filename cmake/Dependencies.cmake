@@ -132,6 +132,39 @@ else()
   target_link_libraries(dc_taglib INTERFACE tag)
 endif()
 
+# libebur128 (MIT): loudness (EBU R128 and ITU-R BS.1770), loudness range and true peak, for dc_dsp.
+# vcpkg installs it. Without vcpkg, FetchContent downloads version 1.2.6 and builds its one C file
+# as a static library.
+find_path(DC_EBUR128_INCLUDE_DIR ebur128.h)
+find_library(DC_EBUR128_LIBRARY NAMES ebur128)
+add_library(dc_ebur128 INTERFACE)
+add_library(deckcast::ebur128 ALIAS dc_ebur128)
+if(DC_EBUR128_INCLUDE_DIR AND DC_EBUR128_LIBRARY)
+  target_include_directories(dc_ebur128 SYSTEM INTERFACE "${DC_EBUR128_INCLUDE_DIR}")
+  target_link_libraries(dc_ebur128 INTERFACE "${DC_EBUR128_LIBRARY}")
+else()
+  if(NOT DC_FETCH_DEPS)
+    message(FATAL_ERROR "libebur128 not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+  endif()
+  enable_language(C)
+  FetchContent_Declare(libebur128
+    GIT_REPOSITORY https://github.com/jiixyj/libebur128.git
+    GIT_TAG 67b33abe1558160ed76ada1322329b0e9e058b02 # v1.2.6
+    SOURCE_SUBDIR do-not-add-subdirectory)
+  FetchContent_MakeAvailable(libebur128)
+  add_library(dc_ebur128_impl STATIC "${libebur128_SOURCE_DIR}/ebur128/ebur128.c")
+  target_include_directories(dc_ebur128_impl SYSTEM PUBLIC "${libebur128_SOURCE_DIR}/ebur128")
+  # The library uses <sys/queue.h>, which Windows does not have. The copy in the source tree is the same on all platforms.
+  target_include_directories(dc_ebur128_impl PRIVATE "${libebur128_SOURCE_DIR}/ebur128/queue")
+  set_target_properties(dc_ebur128_impl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  # Third-party code: do not show its warnings, for example the SSE2 notice on 32-bit x86.
+  target_compile_options(dc_ebur128_impl PRIVATE $<$<C_COMPILER_ID:MSVC>:/w> $<$<NOT:$<C_COMPILER_ID:MSVC>>:-w>)
+  target_link_libraries(dc_ebur128 INTERFACE dc_ebur128_impl)
+endif()
+if(UNIX)
+  target_link_libraries(dc_ebur128 INTERFACE m)
+endif()
+
 # SQLite (public domain): the default database of dc_db. vcpkg installs it with FTS5 (full-text search).
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
 find_package(unofficial-sqlite3 CONFIG QUIET)

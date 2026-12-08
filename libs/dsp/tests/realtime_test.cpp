@@ -4,6 +4,7 @@
 #include <deckcast/dsp/eq.hpp>
 #include <deckcast/dsp/fade.hpp>
 #include <deckcast/dsp/gain.hpp>
+#include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
 #include <deckcast/testing/alloc_guard.hpp>
 
@@ -23,6 +24,10 @@ TEST(DspRealtime, NoAllocationInProcess) {
     dc::dsp::ThreeBandEq eq(sr);
     dc::dsp::GainRamp ramp;
     dc::dsp::PeakMeter meter(sr);
+    // libebur128 allocates with malloc, which AllocGuard does not count. Its histogram mode does not
+    // allocate in add_frames; this check covers the C++ part of process().
+    auto loudness = dc::dsp::LoudnessMeter::create(sr, 2);
+    ASSERT_TRUE(loudness.ok());
 
     const dc::testing::AllocGuard guard;
     for (int i = 0; i < 8; ++i) {
@@ -36,6 +41,8 @@ TEST(DspRealtime, NoAllocationInProcess) {
         const auto [l, r] = dc::dsp::crossfader_gains(0.25F, 0.5F);
         dc::dsp::apply_gain(audio, l * r + dc::dsp::fade_in_gain(dc::dsp::FadeCurve::s_curve, 0.5F));
         meter.process(audio, 2);
+        loudness.value().process(audio);
+        static_cast<void>(loudness.value().reading());
         static_cast<void>(dc::dsp::peak(audio));
         static_cast<void>(dc::dsp::rms(audio));
     }

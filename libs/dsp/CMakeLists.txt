@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_dsp: gain, fades, crossfader, biquad filters, equaliser and meters.
+# dc_dsp: gain, fades, crossfader, biquad filters, equaliser, meters and loudness.
 
 dc_add_library(dsp
   SOURCES
@@ -8,15 +8,19 @@ dc_add_library(dsp
     src/eq.cpp
     src/fade.cpp
     src/gain.cpp
+    src/loudness.cpp
     src/meter.cpp
   DEPS
     deckcast::base
+  PRIVATE_DEPS
+    deckcast::ebur128
   TESTS
     tests/biquad_test.cpp
     tests/denormal_test.cpp
     tests/eq_test.cpp
     tests/fade_test.cpp
     tests/gain_test.cpp
+    tests/loudness_test.cpp
     tests/meter_test.cpp
     tests/realtime_test.cpp
   TEST_DEPS

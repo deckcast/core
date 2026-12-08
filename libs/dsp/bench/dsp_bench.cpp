@@ -4,6 +4,7 @@
 #include <deckcast/dsp/denormal.hpp>
 #include <deckcast/dsp/eq.hpp>
 #include <deckcast/dsp/gain.hpp>
+#include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
 
 #include <benchmark/benchmark.h>
@@ -120,5 +121,31 @@ void BM_Rms(benchmark::State& state) {
     set_frames(state);
 }
 BENCHMARK(BM_Rms)->Arg(256)->Arg(4096);
+
+/// Measures a live stereo loudness meter with true peak and published readings, in blocks of the argument.
+void BM_LoudnessMeterLive(benchmark::State& state) {
+    const auto audio = make_audio(frames_of(state));
+    auto meter = dc::dsp::LoudnessMeter::create(rate, 2);
+    for (auto _ : state) {
+        meter.value().process(audio);
+        benchmark::DoNotOptimize(meter.value().reading());
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_LoudnessMeterLive)->Arg(256)->Arg(4096);
+
+/// Measures a stereo loudness meter for file analysis: no published readings, with and without true peak.
+void BM_LoudnessMeterAnalysis(benchmark::State& state) {
+    const auto audio = make_audio(4096);
+    dc::dsp::LoudnessOptions options;
+    options.publish_readings = false;
+    options.true_peak = state.range(0) != 0;
+    auto meter = dc::dsp::LoudnessMeter::create(rate, 2, options);
+    for (auto _ : state) {
+        meter.value().process(audio);
+    }
+    state.SetItemsProcessed(state.iterations() * 4096);
+}
+BENCHMARK(BM_LoudnessMeterAnalysis)->Arg(0)->Arg(1);
 
 }  // namespace

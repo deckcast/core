@@ -50,6 +50,7 @@ add_subdirectory(libs/audio)
 add_subdirectory(libs/db)
 add_subdirectory(libs/tags)
 add_subdirectory(libs/library)
+add_subdirectory(libs/analysis)
 
 if(DC_BUILD_EXAMPLES)
   add_subdirectory(examples)

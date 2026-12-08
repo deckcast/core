@@ -20,6 +20,8 @@ TagLib (`dc_tags`) has two licences: LGPL-2.1 or MPL-1.1. The commercial build u
 
 SQLite (`dc_db`) is in the public domain. It has no licence conditions.
 
+libebur128 (`dc_dsp`) has the MIT licence. Keep its copyright notice with the program.
+
 The server back ends of `dc_db` are OFF by default. Their client libraries:
 
 - MariaDB Connector/C (`DC_WITH_MYSQL`) is LGPL-2.1. The commercial build must link it as a shared library. Do not use the MySQL client library (libmysqlclient): it is GPL-only.
