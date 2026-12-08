@@ -7,3 +7,10 @@ race:walIndexTryHdr
 race:walIndexReadHdr
 race:walIndexWriteHdr
 race:walTryBeginRead
+
+# The Mesa software driver (llvmpipe in libgallium) is not built with ThreadSanitizer. Its worker threads
+# use the fences of the driver, which ThreadSanitizer cannot see, so it reports races inside the driver
+# when the GPU tests of dc_ui read a frame back. The stacks have only driver frames below the OpenGL
+# call, and the reports change from run to run.
+race:libgallium
+race:swrast_dri
