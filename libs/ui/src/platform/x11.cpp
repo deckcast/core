@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -270,16 +271,64 @@ private:
     std::vector<std::uint32_t> buffer_;
 };
 
+/// Converts Latin-1 text, the encoding of the STRING target, to UTF-8.
+std::string latin1_to_utf8(const unsigned char* data, std::size_t size) {
+    std::string out;
+    out.reserve(size);
+    for (std::size_t i = 0; i < size; ++i) {
+        const unsigned char c = data[i];
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else {
+            out += static_cast<char>(0xC0 | (c >> 6));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        }
+    }
+    return out;
+}
+
+/// Converts UTF-8 text to Latin-1 for the STRING target. Characters that Latin-1 does not have become '?'.
+std::string utf8_to_latin1(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+            ++i;
+            continue;
+        }
+        std::size_t len = 1;
+        if ((c & 0xE0) == 0xC0) {
+            len = 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            len = 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            len = 4;
+        }
+        if (len == 2 && i + 1 < text.size() && c <= 0xC3) {
+            out += static_cast<char>(((c & 0x1F) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3F));
+        } else {
+            out += '?';
+        }
+        i += len;
+    }
+    return out;
+}
+
 /// The connection to the X server.
 class X11Platform final : public Platform {
 public:
     /// Opens the display and the wake pipe.
     static Result<std::unique_ptr<Platform>> open();
 
-    /// Closes the input method, the display and the pipe.
+    /// Closes the input method, the clipboard window, the display and the pipe.
     ~X11Platform() override {
         if (im_ != nullptr) {
             XCloseIM(im_);
+        }
+        if (clip_window_ != None) {
+            XDestroyWindow(display_, clip_window_);
         }
         XCloseDisplay(display_);
         // libGL stays loaded until the process ends. GLX keeps a close hook on each display, and Mesa does not
@@ -303,6 +352,16 @@ public:
         // A full pipe already wakes the loop, so a failed write needs no handling.
         [[maybe_unused]] const ssize_t n = write(pipe_[1], &byte, 1);
     }
+
+    /// Tells that the backend uses the CLIPBOARD selection of the X server.
+    [[nodiscard]] bool has_clipboard() const noexcept override { return clip_window_ != None; }
+
+    /// Gives the text of the CLIPBOARD selection. It asks the owner for UTF8_STRING, then for STRING, and waits up
+    /// to 500 ms for each answer.
+    [[nodiscard]] std::string clipboard_text() override;
+
+    /// Takes the CLIPBOARD selection with the text. The platform answers the requests of other programs in drain.
+    void set_clipboard_text(const std::string& text) override;
 
     /// Removes a window from the list. X11Window calls it when it is destroyed.
     void forget(const X11Window* window) { std::erase(windows_, window); }
@@ -332,12 +391,25 @@ private:
     /// Handles all X events in the queue.
     void drain();
 
+    /// Answers a request from another program for the text of the selection that this program owns.
+    void answer_selection_request(const XSelectionRequestEvent& request);
+
+    /// Asks the selection owner to convert the selection to a target, and gives the text. Gives nothing when the
+    /// owner does not answer in time, has no such target, or sends the text in INCR parts.
+    [[nodiscard]] std::optional<std::string> convert_selection(Atom target);
+
     Display* display_;
     std::array<int, 2> pipe_;
     XIM im_{nullptr};
     Atom wm_delete_{None};
     Atom utf8_string_{None};
     Atom net_wm_name_{None};
+    Atom clipboard_{None};
+    Atom targets_{None};
+    Atom incr_{None};
+    Atom clip_property_{None};
+    ::Window clip_window_{None};
+    std::string clip_text_;
     Visual* visual_{nullptr};
     int depth_{0};
     GC gc_{nullptr};
@@ -380,6 +452,12 @@ Result<std::unique_ptr<Platform>> X11Platform::open() {
     p->wm_delete_ = XInternAtom(display, "WM_DELETE_WINDOW", False);
     p->utf8_string_ = XInternAtom(display, "UTF8_STRING", False);
     p->net_wm_name_ = XInternAtom(display, "_NET_WM_NAME", False);
+    p->clipboard_ = XInternAtom(display, "CLIPBOARD", False);
+    p->targets_ = XInternAtom(display, "TARGETS", False);
+    p->incr_ = XInternAtom(display, "INCR", False);
+    p->clip_property_ = XInternAtom(display, "DC_UI_CLIPBOARD", False);
+    // A hidden window owns the selection, so the clipboard works while any window, or none, is open.
+    p->clip_window_ = XCreateSimpleWindow(display, RootWindow(display, screen), 0, 0, 1, 1, 0, 0, 0);
     // Send one key press for a held key, not a release and a press for each repeat.
     XkbSetDetectableAutoRepeat(display, True, nullptr);
     XSetLocaleModifiers("");
@@ -463,6 +541,14 @@ void X11Platform::drain() {
         if (XFilterEvent(&event, None) == True) {
             continue;
         }
+        if (event.xany.window == clip_window_) {
+            if (event.type == SelectionRequest) {
+                answer_selection_request(event.xselectionrequest);
+            } else if (event.type == SelectionClear) {
+                clip_text_.clear();
+            }
+            continue;
+        }
         for (X11Window* w : windows_) {
             if (w->id() == event.xany.window) {
                 w->handle(event);
@@ -470,6 +556,112 @@ void X11Platform::drain() {
             }
         }
     }
+}
+
+/// Takes the CLIPBOARD selection and keeps the text for the requests of other programs.
+void X11Platform::set_clipboard_text(const std::string& text) {
+    clip_text_ = text;
+    XSetSelectionOwner(display_, clipboard_, clip_window_, CurrentTime);
+    XFlush(display_);
+}
+
+/// Gives the text of the CLIPBOARD selection: the stored text when this program owns it, otherwise the answer of
+/// the owner.
+std::string X11Platform::clipboard_text() {
+    const ::Window owner = XGetSelectionOwner(display_, clipboard_);
+    if (owner == None) {
+        return {};
+    }
+    if (owner == clip_window_) {
+        return clip_text_;
+    }
+    if (auto text = convert_selection(utf8_string_)) {
+        return *text;
+    }
+    return convert_selection(XA_STRING).value_or(std::string{});
+}
+
+/// Sends XConvertSelection and waits for the SelectionNotify event of the clipboard window. Other events stay in
+/// the queue for the next drain.
+std::optional<std::string> X11Platform::convert_selection(Atom target) {
+    XDeleteProperty(display_, clip_window_, clip_property_);
+    XConvertSelection(display_, clipboard_, target, clip_property_, clip_window_, CurrentTime);
+    XFlush(display_);
+    constexpr int wait_ms = 500;
+    constexpr int step_ms = 10;
+    XEvent event{};
+    bool answered = false;
+    for (int waited = 0; waited <= wait_ms; waited += step_ms) {
+        if (XCheckTypedWindowEvent(display_, clip_window_, SelectionNotify, &event) == True) {
+            answered = true;
+            break;
+        }
+        pollfd fd{ConnectionNumber(display_), POLLIN, 0};
+        poll(&fd, 1, step_ms);
+    }
+    if (!answered || event.xselection.property == None) {
+        return std::nullopt;
+    }
+    Atom type = None;
+    int format = 0;
+    unsigned long count = 0;
+    unsigned long remaining = 0;
+    unsigned char* data = nullptr;
+    // Read the whole property in one call: the length is in 32-bit units.
+    const int status = XGetWindowProperty(display_, clip_window_, clip_property_, 0, 0x1FFFFFFF, True, AnyPropertyType,
+                                          &type, &format, &count, &remaining, &data);
+    if (status != Success || data == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<std::string> text;
+    if (type == incr_) {
+        // A very large selection comes in INCR parts. dc_ui does not read them, so the paste gives no text.
+    } else if (type == utf8_string_ && format == 8) {
+        text = std::string(reinterpret_cast<const char*>(data), count);
+    } else if (type == XA_STRING && format == 8) {
+        text = latin1_to_utf8(data, count);
+    }
+    XFree(data);
+    return text;
+}
+
+/// Answers TARGETS with the list of targets, and UTF8_STRING or STRING with the text. Other targets, and text that
+/// is too large for one request, get a refusal (property None).
+void X11Platform::answer_selection_request(const XSelectionRequestEvent& request) {
+    XSelectionEvent reply{};
+    reply.type = SelectionNotify;
+    reply.display = request.display;
+    reply.requestor = request.requestor;
+    reply.selection = request.selection;
+    reply.target = request.target;
+    reply.time = request.time;
+    // Old clients send the property None and expect the target as the property.
+    const Atom property = request.property == None ? request.target : request.property;
+    reply.property = None;
+    long max_bytes = XExtendedMaxRequestSize(display_);
+    if (max_bytes == 0) {
+        max_bytes = XMaxRequestSize(display_);
+    }
+    max_bytes = max_bytes * 4 - 1024;
+    if (request.selection == clipboard_) {
+        if (request.target == targets_) {
+            const std::array<Atom, 3> list{targets_, utf8_string_, XA_STRING};
+            XChangeProperty(display_, request.requestor, property, XA_ATOM, 32, PropModeReplace,
+                            reinterpret_cast<const unsigned char*>(list.data()), static_cast<int>(list.size()));
+            reply.property = property;
+        } else if (request.target == utf8_string_ || request.target == XA_STRING) {
+            const std::string data = request.target == XA_STRING ? utf8_to_latin1(clip_text_) : clip_text_;
+            if (static_cast<long>(data.size()) <= max_bytes) {
+                XChangeProperty(display_, request.requestor, property, request.target, 8, PropModeReplace,
+                                reinterpret_cast<const unsigned char*>(data.data()), static_cast<int>(data.size()));
+                reply.property = property;
+            }
+        }
+    }
+    XEvent out{};
+    out.xselection = reply;
+    XSendEvent(display_, request.requestor, False, NoEventMask, &out);
+    XFlush(display_);
 }
 
 /// Waits on the X connection and the wake pipe with poll, then handles the events.

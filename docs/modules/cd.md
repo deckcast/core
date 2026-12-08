@@ -1,6 +1,6 @@
 # dc_cd
 
-`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, and disc-at-once and track-at-once writing. It uses `dc_base` and no other library.
+`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, disc-at-once and track-at-once writing, and the read-back verification of a written disc. It uses `dc_base` and no other library.
 
 Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKit) is not done yet: there, `open_scsi_transport()` fails with `unsupported`. Disc writing uses the same transports.
 
@@ -19,6 +19,7 @@ Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKi
 | `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
 | `deckcast/cd/burn.hpp` | `BurnTrack`, `DiscLayout`, `validate_layout`, `make_cue_sheet`, `BurnOptions`, `write_disc`, `validate_tao_layout`, `write_disc_tao` and `blank_disc` |
 | `deckcast/cd/pq_sheet.hpp` | `format_pq_sheet`, `format_pq_csv`, `format_absolute_msf` and `format_length_msf` |
+| `deckcast/cd/verify.hpp` | `VerifyOptions`, `TrackVerify`, `VerifyReport` and `verify_disc` |
 
 Drive access and ripping are not for the audio thread. Use a worker thread. One `Drive` must be used by one thread at a time.
 
@@ -215,7 +216,7 @@ For each track, the writer does these steps:
 
 At the end, CLOSE TRACK/SESSION with close function 2 closes the session: the drive writes the lead-in and the lead-out.
 
-Most drives put link sectors between two tracks. Thus the tracks on the disc can start some sectors later than `layout_track_starts()` gives. Read the TOC of the written disc for the real positions.
+Most drives put link sectors between two tracks. Thus the tracks on the disc can start some sectors later than `layout_track_starts()` gives. Read the TOC of the written disc for the real positions. For the same reason, `verify_disc()` can find differences after track 1 on a disc that was written track at once.
 
 ### Erasing a CD-RW
 
@@ -235,6 +236,16 @@ A replication plant checks a master against its PQ sheet. `format_pq_sheet()` wr
 
 The text form has a header with the title and the performer (from the first CD-TEXT block), the catalogue number, the track count, the total time, the lead-out time, and if the disc has CD-TEXT and R-W subcode. The CSV form also gives the start as an LBA.
 
+### Read-back verification
+
+`verify_disc()` reads a written disc again and compares it with the audio stream that was written. Give it a `SectorReader` (for example `DriveSectorReader`), the `DiscLayout` and a `BurnSource` that gives the same stream as the write.
+
+1. The shift search. The source is read up to the first sample that is not zero, and the next `probe_samples` samples (1 s) are kept. The disc is read around that position. The shifts from 0 to `max_shift` samples are tried in order of size (0, 1, -1, 2, -2 ...). The first shift that makes the disc the same as the probe is the result. A shift that is not 0 tells that the write offset and the read offset together are not correct.
+2. The comparison. The disc is read from LBA 0 to the lead-out with the read offset correction (`read_offset`, as in `RipOptions`). Each sector is compared with the source, after the shift is removed. A sector that is not the same is read again with the cache defeated, at most `max_reads` reads in total. The read that has the fewest different samples is kept.
+3. The report. `VerifyReport` gives the shift, `shift_found`, the number of repeated reads, and for each track the CRC-32 of the source and of the disc, the number of different samples and the different sectors (LBA). A track starts at its index 1 and ends at the index 1 of the next track, so the pregap of a track is in the track before it.
+
+Samples that the shift moves before LBA 0 or after the lead-out are not compared. The verification keeps at most about 1 s of the source in memory, so the source is read only once.
+
 ### Status
 
 The writer is tested against an emulated writer only. It has not written a real disc yet. Test it with `test_write` on real drives before release. Track at once is tested against the emulated writer only. Disc copy comes in a later change. R-W subcode is tested against the emulated writer only; test CD+G on real drives, because some drives do not support data form 40h.
@@ -252,8 +263,8 @@ The implementation follows public documents. No code was copied.
 
 ## Tests
 
-The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session.
+The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session. The verification tests (`libs/cd/tests/verify_test.cpp`) use the emulated disc with shifts of -1300 to 700 samples, a read offset, silence at the start, a sector that reads wrong once, a sector that always reads wrong, and audio that is not on the disc.
 
 ## Benchmarks
 
-`dc_cd_bench` measures the AccurateRip checksums and the CRC-32 of one second of audio, the decoding of the Q sub-channel of 75 sectors, and a secure rip of 10 s of an emulated disc.
+`dc_cd_bench` measures the AccurateRip checksums and the CRC-32 of one second of audio, the decoding of the Q sub-channel of 75 sectors, a secure rip of 10 s of an emulated disc, and the verification of 10 s of an emulated disc with a shift of 30 samples.

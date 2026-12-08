@@ -303,6 +303,13 @@ Result<Window*> App::open_window(const WindowOptions& options, Theme theme) {
     window->size_ = window->native_->size();
     window->scale_ = window->native_->scale();
     window->dirty_ = true;
+    if (platform_->has_clipboard()) {
+        // The platform outlives every window, because the App closes the windows first.
+        detail::Platform* platform = platform_.get();
+        window->root_.context().set_clipboard(
+            {[platform] { return platform->clipboard_text(); },
+             [platform](const std::string& text) { platform->set_clipboard_text(text); }});
+    }
     const Renderer wanted = wanted_renderer(options.renderer);
     if (wanted != Renderer::cpu) {
         auto gpu = window->start_gpu(wanted == Renderer::gpu);

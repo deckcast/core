@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cwchar>
 #include <string>
 
 namespace dc::ui::detail {
@@ -530,11 +531,71 @@ public:
         RegisterClassExW(&wc);  // Fails with ERROR_CLASS_ALREADY_EXISTS for a second App, which is correct.
     }
 
-    /// Closes the wake event.
+    /// Closes the clipboard window and the wake event.
     ~Win32Platform() override {
+        if (clip_window_ != nullptr) {
+            DestroyWindow(clip_window_);
+        }
         if (wake_event_ != nullptr) {
             CloseHandle(wake_event_);
         }
+    }
+
+    /// Tells that the backend uses the clipboard of Windows.
+    [[nodiscard]] bool has_clipboard() const noexcept override { return true; }
+
+    /// Gives the CF_UNICODETEXT text of the clipboard as UTF-8. Line ends CR LF become LF.
+    [[nodiscard]] std::string clipboard_text() override {
+        if (!open_clipboard()) {
+            return {};
+        }
+        std::string text;
+        if (HANDLE data = GetClipboardData(CF_UNICODETEXT); data != nullptr) {
+            if (const auto* wide = static_cast<const wchar_t*>(GlobalLock(data)); wide != nullptr) {
+                text = narrow(wide, static_cast<int>(wcslen(wide)));
+                GlobalUnlock(data);
+            }
+        }
+        CloseClipboard();
+        std::string out;
+        out.reserve(text.size());
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (!(text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')) {
+                out += text[i];
+            }
+        }
+        return out;
+    }
+
+    /// Puts UTF-8 text on the clipboard as CF_UNICODETEXT. Line ends LF become CR LF, as Windows programs expect.
+    void set_clipboard_text(const std::string& text) override {
+        std::string crlf;
+        crlf.reserve(text.size());
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == '\n' && (i == 0 || text[i - 1] != '\r')) {
+                crlf += '\r';
+            }
+            crlf += text[i];
+        }
+        const std::wstring wide = widen(crlf);
+        const std::size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+        HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        if (memory == nullptr) {
+            return;
+        }
+        if (void* p = GlobalLock(memory); p != nullptr) {
+            std::memcpy(p, wide.c_str(), bytes);
+            GlobalUnlock(memory);
+        }
+        if (!open_clipboard()) {
+            GlobalFree(memory);
+            return;
+        }
+        EmptyClipboard();
+        if (SetClipboardData(CF_UNICODETEXT, memory) == nullptr) {
+            GlobalFree(memory);  // The system did not take the memory.
+        }
+        CloseClipboard();
     }
 
     /// Gives "win32".
@@ -566,8 +627,26 @@ public:
     void wake() override { SetEvent(wake_event_); }
 
 private:
+    /// Opens the clipboard for the hidden clipboard window. Another program can hold the clipboard for a short time,
+    /// so it tries 10 times, 5 ms apart.
+    bool open_clipboard() {
+        if (clip_window_ == nullptr) {
+            // A message-only window owns the clipboard: SetClipboardData fails when no window opened it.
+            clip_window_ =
+                CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance_, nullptr);
+        }
+        for (int i = 0; i < 10; ++i) {
+            if (OpenClipboard(clip_window_) != FALSE) {
+                return true;
+            }
+            Sleep(5);
+        }
+        return false;
+    }
+
     HINSTANCE instance_;
     HANDLE wake_event_;
+    HWND clip_window_{nullptr};
 };
 
 }  // namespace
