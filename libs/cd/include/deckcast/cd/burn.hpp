@@ -13,6 +13,7 @@
 #include <deckcast/cd/mmc.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -39,6 +40,7 @@ struct DiscLayout {
     std::vector<BurnTrack> tracks;  ///< 1 to 99 tracks.
     std::string mcn;                ///< The catalogue number (UPC/EAN): 13 digits, or empty.
     std::optional<CdText> cd_text;  ///< The CD-TEXT to write in the lead-in.
+    bool rw_subcode{false};         ///< The program area has R-W sub-channel data, for example CD+G graphics.
 };
 
 /// Checks a layout. It fails with invalid_argument and a message that names the problem.
@@ -55,6 +57,9 @@ struct DiscLayout {
 /// drive that the program sends the R-W sub-channel of the lead-in.
 [[nodiscard]] std::vector<std::uint8_t> make_cue_sheet(const DiscLayout& layout,
                                                        std::optional<std::int32_t> cd_text_lead_in = std::nullopt);
+
+/// The bytes of R-W sub-channel data in each sector.
+inline constexpr std::size_t subcode_bytes = 96;
 
 /// Gives the next bytes of the audio stream (16-bit little-endian stereo), in order. The writer asks
 /// for the whole stream, layout_sectors() * 2352 bytes, in parts. A failure stops the write.
@@ -84,6 +89,14 @@ inline constexpr int max_write_offset = 5880;
 /// blank or progress cancels, and with the failure of the drive or of the source.
 [[nodiscard]] Result<void> write_disc(Drive& drive, const DiscLayout& layout, const BurnSource& source,
                                       const BurnOptions& options = {}, const BurnProgress& progress = {});
+
+/// Writes an audio disc at once with R-W sub-channel data in the program area (layout.rw_subcode must
+/// be true). The subcode source gives 96 bytes for each sector from LBA 0, in the same order as the
+/// audio: the packed R-W format of a .cdg file (four 24-byte packs, 6 bits in each byte). The drive
+/// interleaves the data and makes the P and Q channels. The write offset moves the audio only.
+[[nodiscard]] Result<void> write_disc(Drive& drive, const DiscLayout& layout, const BurnSource& source,
+                                      const BurnSource& subcode, const BurnOptions& options = {},
+                                      const BurnProgress& progress = {});
 
 /// Erases a CD-RW and waits until the drive is ready (see finish_timeout and poll_interval). It fails
 /// with unsupported when the disc is not erasable.
