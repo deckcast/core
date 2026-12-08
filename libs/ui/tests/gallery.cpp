@@ -738,7 +738,7 @@ std::unique_ptr<Widget> transport() {
 /// Makes the Tempo fader card: the fader with its scale, the range buttons and Key lock.
 std::unique_ptr<Widget> tempo() {
     auto r = row(24);
-    auto f = make_unique<Fader>(FaderKind::tempo, 0.5f, 300);
+    auto f = make_unique<Fader>(FaderKind::tempo, 0.5f, 300.0f);
     f->set_marks({"+8%", "+4%", "0", "\u22124%", "\u22128%"});
     r->add(captioned(std::move(f), "Tempo"));
     auto buttons = column(8);
