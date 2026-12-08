@@ -82,6 +82,33 @@ enum class TocFormat : std::uint8_t {
 /// Makes START STOP UNIT (1Bh) to open (eject) or close the tray.
 [[nodiscard]] Cdb eject_cdb(bool open) noexcept;
 
+/// Makes MODE SENSE (10) (5Ah) for the current values of a mode page.
+[[nodiscard]] Cdb mode_sense10_cdb(std::uint8_t page, std::uint16_t allocation) noexcept;
+
+/// Makes MODE SELECT (10) (55h) with the PF bit, for a parameter list of a length.
+[[nodiscard]] Cdb mode_select10_cdb(std::uint16_t length) noexcept;
+
+/// Makes SEND CUE SHEET (5Dh) for a cue sheet of a length in bytes (24 bits).
+[[nodiscard]] Cdb send_cue_sheet_cdb(std::uint32_t length) noexcept;
+
+/// Makes WRITE (10) (2Ah) of count sectors from an LBA. The LBA can be negative (the lead-in).
+[[nodiscard]] Cdb write10_cdb(std::int32_t lba, std::uint16_t count) noexcept;
+
+/// Makes SYNCHRONIZE CACHE (35h). With immediate, the drive returns before the cache is written.
+[[nodiscard]] Cdb synchronize_cache_cdb(bool immediate) noexcept;
+
+/// Makes READ DISC INFORMATION (51h).
+[[nodiscard]] Cdb read_disc_information_cdb(std::uint16_t allocation = 34) noexcept;
+
+/// The blanking types of BLANK.
+enum class BlankType : std::uint8_t {
+    full = 0x0,     ///< Erase the whole disc. This takes as long as a write of the whole disc.
+    minimal = 0x1,  ///< Erase the PMA, the lead-in and the pregap of the first track. This takes about a minute.
+};
+
+/// Makes BLANK (A1h) for a CD-RW. With immediate, the drive returns at once and erases in the background.
+[[nodiscard]] Cdb blank_cdb(BlankType type, bool immediate) noexcept;
+
 /// The identity of a drive from INQUIRY.
 struct DriveIdentity {
     int device_type{0};    ///< The peripheral device type. 5 is a CD or DVD drive.
@@ -113,5 +140,51 @@ struct Sense {
 [[nodiscard]] constexpr std::int32_t msf_to_lba(int minutes, int seconds, int frames) noexcept {
     return (minutes * 60 + seconds) * sectors_per_second + frames - 150;
 }
+
+/// Converts minutes, seconds and frames from the ATIP or READ DISC INFORMATION to an LBA. Minutes from
+/// 90 to 99 are before LBA 0, in the lead-in area of the disc.
+[[nodiscard]] constexpr std::int32_t atip_msf_to_lba(int minutes, int seconds, int frames) noexcept {
+    const std::int32_t raw = (minutes * 60 + seconds) * sectors_per_second + frames;
+    return minutes >= 90 ? raw - 450150 : raw - 150;
+}
+
+/// The status of a disc, from READ DISC INFORMATION.
+enum class DiscStatus {
+    empty,       ///< A blank disc.
+    incomplete,  ///< A disc that has an open session: more data can be added.
+    complete,    ///< A closed disc.
+    other,       ///< A disc that cannot be written, or an unknown status.
+};
+
+/// The result of READ DISC INFORMATION for a CD.
+struct DiscInformation {
+    DiscStatus status{DiscStatus::other};  ///< The status of the disc.
+    bool erasable{false};                  ///< True for a CD-RW.
+    std::int32_t lead_in_start{0};         ///< The first LBA of the lead-in of the next session (a negative LBA).
+    std::int32_t last_lead_out{0};         ///< The last LBA where the lead-out can start: the capacity.
+};
+
+/// Reads READ DISC INFORMATION data. It fails with parse when the data has less than 24 bytes.
+[[nodiscard]] Result<DiscInformation> parse_disc_information(std::span<const std::uint8_t> data);
+
+/// The write types of the Write Parameters mode page.
+enum class WriteType : std::uint8_t {
+    track_at_once = 0x1,    ///< Track at once (TAO).
+    session_at_once = 0x2,  ///< Session at once (SAO), also known as disc at once (DAO).
+};
+
+/// The values that a writer sets in the Write Parameters mode page (05h).
+struct WriteParameters {
+    WriteType write_type{WriteType::session_at_once};  ///< The write type.
+    bool test_write{false};                            ///< Simulate: the laser stays at read power.
+    bool underrun_protection{true};     ///< BUFE: the drive stops and continues when its buffer is empty.
+    bool raw_subchannel_blocks{false};  ///< Data block type 3 (2448 bytes), which the CD-TEXT lead-in needs.
+};
+
+/// Changes a Write Parameters mode page (05h, from byte 0 of the page) for an audio disc: write type,
+/// test write, BUFE, no next session, audio track mode, data block type and session format 00h.
+/// The other bytes stay as the drive gave them. It fails with invalid_argument when the page is not
+/// page 05h or has less than 16 bytes.
+[[nodiscard]] Result<void> apply_write_parameters(std::span<std::uint8_t> page, const WriteParameters& parameters);
 
 }  // namespace dc::cd

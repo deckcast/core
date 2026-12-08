@@ -11,7 +11,7 @@ Core has 14 libraries in three layers, and the `dc_ui` toolkit in a fourth layer
 | 3 Feature | `dc_fx`, `dc_analysis`, `dc_tags`, `dc_db`, `dc_library`, `dc_cd`, `dc_mastering`, `dc_net`, `dc_control` |
 | 4 UI | `dc_ui` |
 
-These libraries exist now: `dc_base`, `dc_audio`, `dc_dsp`, `dc_media`, `dc_formats`, `dc_analysis`, `dc_tags`, `dc_db`, `dc_library`, `dc_net` and `dc_cd` (reading only). The other libraries come in the later phases of the roadmap.
+These libraries exist now: `dc_base`, `dc_audio`, `dc_dsp`, `dc_media`, `dc_formats`, `dc_analysis`, `dc_tags`, `dc_db`, `dc_library`, `dc_net` and `dc_cd`. The other libraries come in the later phases of the roadmap.
 
 ## Rules
 

@@ -1,22 +1,23 @@
 # dc_cd
 
-`dc_cd` is layer 3 of core. It reads audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping and the rip log. It uses `dc_base` and no other library.
+`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log and disc-at-once writing. It uses `dc_base` and no other library.
 
-Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKit) is not done yet: there, `open_scsi_transport()` fails with `unsupported`. Disc writing comes later in Phase 3.
+Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKit) is not done yet: there, `open_scsi_transport()` fails with `unsupported`. Disc writing uses the same transports.
 
 ## Contents
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/cd/mmc.hpp` | `Cdb`, the command builders (`test_unit_ready_cdb`, `inquiry_cdb`, `request_sense_cdb`, `read_toc_cdb`, `read_cd_cdb`, `set_cd_speed_cdb`, `eject_cdb`), `parse_inquiry`, `parse_sense`, `msf_to_lba` and the sector sizes |
+| `deckcast/cd/mmc.hpp` | `Cdb`, the command builders (`test_unit_ready_cdb`, `inquiry_cdb`, `request_sense_cdb`, `read_toc_cdb`, `read_cd_cdb`, `set_cd_speed_cdb`, `eject_cdb`, and for writing `mode_sense10_cdb`, `mode_select10_cdb`, `send_cue_sheet_cdb`, `write10_cdb`, `synchronize_cache_cdb`, `read_disc_information_cdb`, `blank_cdb`), `parse_inquiry`, `parse_sense`, `parse_disc_information`, `apply_write_parameters`, `msf_to_lba`, `atip_msf_to_lba` and the sector sizes |
 | `deckcast/cd/toc.hpp` | `TocTrack`, `Toc`, `parse_toc` and `parse_full_toc` |
 | `deckcast/cd/subchannel.hpp` | `QSubchannel`, `decode_q` and `q_from_raw` |
-| `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry` and `parse_cd_text` |
+| `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry`, `parse_cd_text`, `encode_cd_text` and `cd_text_lead_in` |
 | `deckcast/cd/accuraterip.hpp` | `freedb_disc_id`, `AccurateRipId`, `accuraterip_disc_id`, `AccurateRipChecksum`, `parse_accuraterip` and `match_accuraterip` |
 | `deckcast/cd/crc.hpp` | `Crc32`, `Crc32SkipZero` and `crc16_ccitt` |
 | `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
 | `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
 | `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
+| `deckcast/cd/burn.hpp` | `BurnTrack`, `DiscLayout`, `validate_layout`, `make_cue_sheet`, `BurnOptions`, `write_disc` and `blank_disc` |
 
 Drive access and ripping are not for the audio thread. Use a worker thread. One `Drive` must be used by one thread at a time.
 
@@ -121,6 +122,78 @@ A ripper finds the pregaps and index marks from the position frames, and the ISR
 
 `Crc32` is the CRC-32 of zlib. Rip logs give it for the audio of each track ("copy CRC"). `Crc32SkipZero` skips the 16-bit samples that are zero. `crc16_ccitt()` is the CRC of the Q sub-channel and of CD-TEXT packs; the disc stores it inverted.
 
+## Disc writing
+
+`write_disc()` writes an audio CD in one pass (session at once, also known as disc at once). This write type lets core write CD-TEXT, ISRC, the catalogue number, index marks and pregaps of any length.
+
+### Layout
+
+A `DiscLayout` has 1 to 99 `BurnTrack`s, an optional catalogue number (MCN, 13 digits) and optional CD-TEXT.
+
+| `BurnTrack` field | Meaning |
+| --- | --- |
+| `sectors` | The length from index 1. At least 300 sectors (4 s) |
+| `pregap` | The sectors of index 0 before index 1. Must be 0 for track 1 |
+| `indexes` | Index 2 and up, in sectors from index 1, in increasing order |
+| `isrc` | 12 characters, A-Z and 0-9, or empty |
+| `pre_emphasis` | The audio has 50/15 µs pre-emphasis |
+| `copy_permitted` | Set the "digital copy permitted" flag |
+
+Track 1 always has the standard 2-second pregap. The writer writes it as silence. The audio is one stream from LBA 0: track 1, then the pregap and the audio of each next track. `layout_sectors()` gives its length.
+
+`validate_layout()` checks the layout and names the problem. `write_disc()` calls it first.
+
+### The write
+
+The `BurnSource` gives the audio stream (16-bit little-endian stereo) in order. `write_disc()` does these steps:
+
+1. It checks that the disc is blank and that the audio fits (READ DISC INFORMATION).
+2. It sets the write speed (SET CD SPEED). A drive that refuses keeps its own speed.
+3. It reads the Write Parameters mode page (05h), sets session at once, BUFE, test write and the data block type, and sends it back (MODE SENSE and MODE SELECT).
+4. It sends the cue sheet (SEND CUE SHEET).
+5. With CD-TEXT, it writes the R-W sub-channel of the lead-in from the lead-in start (a negative LBA): 96 bytes for each sector, 4 packs in each sector.
+6. It writes the 150 sectors of the pregap of track 1 as silence, from LBA -150.
+7. It writes the audio stream from LBA 0, 26 sectors in each WRITE command.
+8. It sends SYNCHRONIZE CACHE. The drive then writes the lead-out and closes the disc. The writer waits until TEST UNIT READY gives GOOD.
+
+When the drive reports "not ready" with ASC 04h (for example "long write in progress", because its buffer is full), the writer waits `poll_interval` and sends the command again, for up to `busy_timeout`.
+
+After a failure or a cancel, the writer still sends SYNCHRONIZE CACHE, so that the drive stops the write. A CD-R that was not written fully cannot be used.
+
+`test_write` makes the drive do all the steps with the laser at read power. Use it to test a drive and a layout without a disc to lose.
+
+### Write offset
+
+`write_offset` moves the audio on the disc by a number of samples (at most 5880). A positive value moves it later: the writer sends silence first and does not write the last samples of the stream. A negative value moves it earlier: the writer does not write the first samples and adds silence at the end. The source gives the whole stream in each case. To correct the write offset of a drive, give the negative of the offset that a read-back test measured.
+
+### Cue sheet
+
+`make_cue_sheet()` makes the entries of SEND CUE SHEET. Each entry has 8 bytes: CTL/ADR, track number, index, data form, SCMS, and the absolute time as binary minutes, seconds and frames (LBA 0 is 00:02:00).
+
+| Entry | Contents |
+| --- | --- |
+| Lead-in | Track 0, index 0. Data form 01h (the drive makes the data), or 41h with CD-TEXT (the program also sends the R-W sub-channel) and the lead-in start time |
+| Catalogue number | Two entries with ADR 2: the 13 digits as ASCII, and a 0 at the end |
+| ISRC | Two entries with ADR 3 before the track: the track number and 6 characters as ASCII in each |
+| Index 0, 1, 2 and up | ADR 1, data form 00h (the program sends 2352 bytes for each sector) |
+| Lead-out | Track AAh, index 1, data form 01h |
+
+The track number and the index are binary. Pre-emphasis sets CTL bit 0 (10h in the byte), and "copy permitted" sets CTL bit 1 (20h).
+
+### CD-TEXT for writing
+
+`encode_cd_text()` makes the 18-byte packs of a `CdText`: the text packs of each block (80h to 85h, 8Eh, 86h and 87h), then the 3 size information packs (8Fh). The sequence numbers run over all blocks. UTF-8 text becomes ISO 8859-1. A character that ISO 8859-1 does not have becomes `?`. The limit is 256 packs.
+
+`cd_text_lead_in()` puts 4 packs in each 96-byte sector, as 6-bit symbols in bits 5 to 0 of each byte. The packs repeat, so that the last sector is followed by the first without a break.
+
+### Erasing a CD-RW
+
+`blank_disc()` erases a CD-RW with BLANK (`BlankType::minimal` takes about a minute, `BlankType::full` takes as long as a full write). It waits until the drive is ready. A disc that is not erasable gives `unsupported`.
+
+### Status
+
+The writer is tested against an emulated writer only. It has not written a real disc yet. Test it with `test_write` on real drives before release. Track at once, disc copy and the read-back check come in a later change.
+
 ## Sources
 
 The implementation follows public documents. No code was copied.
@@ -129,10 +202,11 @@ The implementation follows public documents. No code was copied.
 - Q sub-channel and CD-TEXT layout: the public descriptions of the Red Book data (IEC 60908) in the MMC drafts, and the CD-TEXT annex of MMC-3.
 - AccurateRip checksums, disc IDs, URL and file format: the AccurateRip page of the Hydrogenaudio wiki (https://wiki.hydrogenaudio.org/index.php?title=AccurateRip) and the public source code of whipper and ARver, read for the algorithm only.
 - freedb disc ID: the CDDB disc ID description of freedb.
+- Disc writing (cue sheet entries, data forms, the Write Parameters page, the CD-TEXT lead-in and the busy sense codes): the MMC-3 draft of T10. The T10 drafts were not available online during the work, so the byte layouts were checked against the public source code of cdrdao (https://github.com/cdrdao/cdrdao, files `dao/GenericMMC.cc`, `dao/CdTextSubChannelEncoder.cc`, `dao/PWSubChannel96.cc` and `trackdb/Msf.cc`) and the Linux header `include/uapi/linux/cdrom.h`, read for the formats only.
 
 ## Tests
 
-The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size.
+The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive.
 
 ## Benchmarks
 

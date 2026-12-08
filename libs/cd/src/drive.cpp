@@ -41,6 +41,13 @@ const char* command_name(std::uint8_t opcode) noexcept {
         case 0x43: return "READ TOC";
         case 0xBB: return "SET CD SPEED";
         case 0xBE: return "READ CD";
+        case 0x2A: return "WRITE (10)";
+        case 0x35: return "SYNCHRONIZE CACHE";
+        case 0x51: return "READ DISC INFORMATION";
+        case 0x55: return "MODE SELECT (10)";
+        case 0x5A: return "MODE SENSE (10)";
+        case 0x5D: return "SEND CUE SHEET";
+        case 0xA1: return "BLANK";
         default: return "the command";
     }
 }
@@ -64,6 +71,7 @@ Result<ScsiStatus> Drive::run(const Cdb& cdb, std::span<std::uint8_t> data, Data
         return status.error();
     }
     if (!status.value().good()) {
+        last_sense_ = status.value().sense;
         return fail(code_for(status.value().sense), refused(command_name(cdb.bytes[0]), status.value()));
     }
     return status;
@@ -162,6 +170,16 @@ Result<void> Drive::read_audio(std::int32_t lba, std::uint32_t count, C2Mode c2,
         return status.error();
     }
     return {};
+}
+
+/// Reads the disc information.
+Result<DiscInformation> Drive::read_disc_information() {
+    std::vector<std::uint8_t> data(34);
+    auto status = run(read_disc_information_cdb(34), data, DataDirection::from_device);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return parse_disc_information(data);
 }
 
 /// Sets the read speed.

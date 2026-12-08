@@ -96,18 +96,26 @@ public:
     /// Opens or closes the tray.
     [[nodiscard]] Result<void> eject(bool open);
 
+    /// Reads the disc information: the status of the disc, CD-RW or not, the lead-in start and the capacity.
+    [[nodiscard]] Result<DiscInformation> read_disc_information();
+
     /// Gives the transport, for commands that this class does not have.
     [[nodiscard]] ScsiTransport& transport() noexcept { return *transport_; }
 
-private:
-    /// Sends a command and turns a refused command into an error.
+    /// Sends a command and turns a refused command into an error. The error message has the sense data.
+    /// Use last_sense() to see the sense data of the last refused command.
     [[nodiscard]] Result<ScsiStatus> run(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
                                          std::chrono::milliseconds timeout = std::chrono::seconds(30));
 
+    /// Gives the sense data of the last command that the drive refused.
+    [[nodiscard]] const Sense& last_sense() const noexcept { return last_sense_; }
+
+private:
     /// Reads a TOC response of a format, first the header and then the whole response.
     [[nodiscard]] Result<std::vector<std::uint8_t>> toc_response(TocFormat format, std::uint8_t track);
 
     std::unique_ptr<ScsiTransport> transport_;
+    Sense last_sense_;
 };
 
 }  // namespace dc::cd
