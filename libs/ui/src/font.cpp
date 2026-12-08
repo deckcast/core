@@ -269,7 +269,8 @@ const TextRun& Font::shape(std::string_view utf8, const TextStyle& style) {
     float pen = 0;
     for (unsigned i = 0; i < count; ++i) {
         run.glyphs.push_back({info[i].codepoint, (pen + static_cast<float>(pos[i].x_offset)) * scale,
-                              -static_cast<float>(pos[i].y_offset) * scale});
+                              -static_cast<float>(pos[i].y_offset) * scale, info[i].cluster,
+                              static_cast<float>(pos[i].x_advance) * scale});
         pen += static_cast<float>(pos[i].x_advance);
     }
     hb_buffer_destroy(buf);

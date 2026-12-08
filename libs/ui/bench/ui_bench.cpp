@@ -5,6 +5,8 @@
 
 #include <benchmark/benchmark.h>
 
+#include <string>
+
 #include <deckcast/ui/ui.hpp>
 
 #include "../tests/gallery.hpp"
@@ -108,6 +110,67 @@ void BM_MeterTick(benchmark::State& state) {
 }
 BENCHMARK(BM_MeterTick);
 
+/// Types one character and deletes it again in a field that holds 120 characters, then paints the field: the cost
+/// of one key press in a search or tag field. The text is shaped again after each change.
+void BM_TextFieldType(benchmark::State& state) {
+    Root root(Theme::make(Product::label, Mode::dark));
+    auto& field = root.set_content(std::make_unique<TextField>(std::string(120, 'x')));
+    root.layout({900, 60});
+    root.set_focus(&field, true);
+    SoftwareSurface surface({16, 16});
+    KeyEvent type;
+    type.text = "a";
+    KeyEvent erase;
+    erase.key = Key::backspace;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(root.dispatch(type));
+        benchmark::DoNotOptimize(root.dispatch(erase));
+        Painter& p = surface.begin();
+        root.paint(p);
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations() * 2);
+}
+BENCHMARK(BM_TextFieldType)->Unit(benchmark::kMicrosecond);
+
+/// Runs smooth-scroll frames of a list with N rows in a 600-pixel view, and paints each frame: the per-frame cost
+/// of scrolling a track list. The painting must not grow with N, because rows outside the view are not painted.
+void BM_ScrollFrame(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    auto& view = root.set_content(std::make_unique<ScrollView>());
+    auto& list = view.set_content(std::make_unique<Stack>(Axis::vertical, 4.0f));
+    const auto rows = static_cast<int>(state.range(0));
+    for (int i = 0; i < rows; ++i) {
+        auto& r = list.emplace<Stack>(Axis::horizontal, 12.0f);
+        r.emplace<Label>(std::to_string(i + 1), TextRole::value);
+        r.emplace<Label>("Harder, Better, Faster, Stronger", TextRole::body);
+    }
+    root.layout({800, 600});
+    SoftwareSurface surface({16, 16});
+    PointerEvent wheel;
+    wheel.type = PointerType::wheel;
+    wheel.position = {400, 300};
+    double t = 0;
+    float dir = 1;
+    for (auto _ : state) {
+        if (view.offset() >= view.max_offset() - 1) {
+            dir = -1;
+        } else if (view.offset() <= 1) {
+            dir = 1;
+        }
+        wheel.wheel = {0, dir};
+        root.dispatch(wheel);
+        t += 1.0 / 60.0;
+        root.tick(t);
+        Painter& p = surface.begin();
+        root.paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_ScrollFrame)->Arg(100)->Arg(2000)->Unit(benchmark::kMicrosecond);
+
 /// Builds the ThorVG scene of the gallery, without rasterizing: the CPU cost of painting on the UI thread.
 void BM_PaintGallery(benchmark::State& state) {
     auto root = gallery_root();
@@ -147,6 +210,38 @@ void BM_RenderCard(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_RenderCard)->Arg(1)->Arg(2)->Unit(benchmark::kMicrosecond);
+
+/// Shows full frames of the whole gallery in a 1920 × 1080 window: painting, rendering and showing the frame.
+/// Argument 0 is the CPU renderer, which copies the frame to the window. Argument 1 is the GPU renderer.
+/// Skips when there is no window system, or no OpenGL 3.3 for the GPU case.
+void BM_WindowFrame(benchmark::State& state) {
+    auto created = App::create();
+    if (!created.ok()) {
+        state.SkipWithMessage(created.error().message);
+        return;
+    }
+    auto app = std::move(created).value();
+    WindowOptions options{"dc_ui bench", {1920, 1080}};
+    options.renderer = state.range(0) == 0 ? Renderer::cpu : Renderer::gpu;
+    auto opened = app->open_window(options, Theme::make(Product::floor, Mode::dark));
+    if (!opened.ok()) {
+        state.SkipWithMessage(opened.error().message);
+        return;
+    }
+    Window& window = *opened.value();
+    auto& grid = window.root().set_content(std::make_unique<Grid>(4, 16.0f));
+    for (const auto& e : gallery::entries()) {
+        grid.add(e.make());
+    }
+    (void)app->run_once(0);
+    for (auto _ : state) {
+        window.root().context().invalidate();
+        (void)app->run_once(0);
+    }
+    state.SetItemsProcessed(state.iterations());
+    state.SetLabel(to_string(window.renderer()));
+}
+BENCHMARK(BM_WindowFrame)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 }  // namespace
 }  // namespace dc::ui

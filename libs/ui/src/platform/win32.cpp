@@ -1,0 +1,580 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+// The Win32 backend. It uses per-monitor DPI awareness where Windows has it, SetDIBitsToDevice to show the frames of
+// the CPU renderer, and WGL for the OpenGL contexts of the GPU renderer. The functions that only new Windows versions
+// have are loaded at run time, so the same build runs on old versions too.
+
+// The dc_ui headers come first, because windows.h defines many macros.
+#include "platform.hpp"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <windowsx.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+
+namespace dc::ui::detail {
+
+namespace {
+
+/// The name of the window class.
+constexpr wchar_t class_name[] = L"DeckCastWindow";
+/// WM_DPICHANGED, which old SDKs do not define.
+constexpr UINT msg_dpi_changed = 0x02E0;
+/// WM_MOUSEHWHEEL, which old SDKs do not define.
+constexpr UINT msg_mouse_hwheel = 0x020E;
+
+/// Loads a function from a module, or gives nullptr when the module does not have it.
+template <class F>
+F load(const wchar_t* module, const char* name) {
+    HMODULE m = GetModuleHandleW(module);
+    if (m == nullptr) {
+        return nullptr;
+    }
+    FARPROC proc = GetProcAddress(m, name);
+    F fn = nullptr;
+    static_assert(sizeof(fn) == sizeof(proc));
+    std::memcpy(&fn, &proc, sizeof(fn));
+    return fn;
+}
+
+using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+using CreateContextAttribsFn = HGLRC(WINAPI*)(HDC, HGLRC, const int*);
+
+// The WGL_ARB_create_context constants.
+constexpr int wgl_context_major = 0x2091;
+constexpr int wgl_context_minor = 0x2092;
+constexpr int wgl_profile_mask = 0x9126;
+constexpr int wgl_core_profile_bit = 0x1;
+
+/// A WGL context for a window. The window class has CS_OWNDC, so the device context stays valid.
+class WglContext final : public GlContext {
+public:
+    /// Stores the window, its device context and the GL context.
+    WglContext(HWND hwnd, HDC dc, HGLRC rc) : hwnd_(hwnd), dc_(dc), rc_(rc) {}
+
+    /// Releases and deletes the GL context.
+    ~WglContext() override {
+        if (wglGetCurrentContext() == rc_) {
+            wglMakeCurrent(nullptr, nullptr);
+        }
+        wglDeleteContext(rc_);
+        ReleaseDC(hwnd_, dc_);
+    }
+
+    /// Makes the context current on the device context of the window.
+    bool make_current() override { return wglGetCurrentContext() == rc_ || wglMakeCurrent(dc_, rc_) != FALSE; }
+
+    /// Shows the back buffer.
+    void swap_buffers() override { SwapBuffers(dc_); }
+
+    /// Gives a GL function: wglGetProcAddress for GL 1.2 and later, and opengl32.dll for GL 1.1.
+    void* proc_address(const char* name) override {
+        PROC p = wglGetProcAddress(name);
+        const auto value = reinterpret_cast<INT_PTR>(p);
+        if (value == 0 || value == 1 || value == 2 || value == 3 || value == -1) {
+            p = GetProcAddress(GetModuleHandleW(L"opengl32.dll"), name);
+        }
+        void* out = nullptr;
+        static_assert(sizeof(out) == sizeof(p));
+        std::memcpy(&out, &p, sizeof(out));
+        return out;
+    }
+
+    /// Gives the device context, which ThorVG uses with wglMakeCurrent.
+    [[nodiscard]] void* tvg_surface() const override { return dc_; }
+
+    /// Gives the GL context.
+    [[nodiscard]] void* tvg_context() const override { return rc_; }
+
+private:
+    HWND hwnd_;
+    HDC dc_;
+    HGLRC rc_;
+};
+using AdjustWindowRectExForDpiFn = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
+using SetProcessDpiAwarenessContextFn = BOOL(WINAPI*)(HANDLE);
+using SetProcessDpiAwareFn = BOOL(WINAPI*)();
+
+/// The DPI functions of user32, loaded once.
+struct DpiApi {
+    GetDpiForWindowFn get_dpi_for_window{load<GetDpiForWindowFn>(L"user32.dll", "GetDpiForWindow")};
+    AdjustWindowRectExForDpiFn adjust_for_dpi{
+        load<AdjustWindowRectExForDpiFn>(L"user32.dll", "AdjustWindowRectExForDpi")};
+};
+
+/// Gives the DPI functions.
+const DpiApi& dpi_api() {
+    static const DpiApi api;
+    return api;
+}
+
+/// Makes the process DPI aware: per monitor on Windows 10, or for the system on Vista and later.
+void make_dpi_aware() {
+    if (auto set_context = load<SetProcessDpiAwarenessContextFn>(L"user32.dll", "SetProcessDpiAwarenessContext")) {
+        // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 is the handle value -4.
+        if (set_context(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4))) != FALSE) {
+            return;
+        }
+    }
+    if (auto set_aware = load<SetProcessDpiAwareFn>(L"user32.dll", "SetProcessDPIAware")) {
+        set_aware();
+    }
+}
+
+/// Gives the DPI of a window, or of the screen on old Windows versions.
+UINT window_dpi(HWND hwnd) {
+    if (dpi_api().get_dpi_for_window != nullptr) {
+        return dpi_api().get_dpi_for_window(hwnd);
+    }
+    HDC dc = GetDC(nullptr);
+    const int dpi = GetDeviceCaps(dc, LOGPIXELSX);
+    ReleaseDC(nullptr, dc);
+    return dpi > 0 ? static_cast<UINT>(dpi) : 96u;
+}
+
+/// Gives the outer window size for a client size in physical pixels.
+SIZE outer_size(int width, int height, DWORD style, UINT dpi) {
+    RECT r{0, 0, width, height};
+    if (dpi_api().adjust_for_dpi != nullptr) {
+        dpi_api().adjust_for_dpi(&r, style, FALSE, 0, dpi);
+    } else {
+        AdjustWindowRectEx(&r, style, FALSE, 0);
+    }
+    return SIZE{r.right - r.left, r.bottom - r.top};
+}
+
+/// Changes UTF-8 to UTF-16.
+std::wstring widen(const std::string& text) {
+    if (text.empty()) {
+        return {};
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring wide(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), n);
+    return wide;
+}
+
+/// Changes UTF-16 to UTF-8.
+std::string narrow(const wchar_t* text, int length) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, text, length, nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text, length, out.data(), n, nullptr, nullptr);
+    return out;
+}
+
+/// Gives the modifier keys that are held now.
+std::uint8_t current_modifiers() {
+    unsigned int m = mod_none;
+    if (GetKeyState(VK_SHIFT) < 0) {
+        m |= mod_shift;
+    }
+    if (GetKeyState(VK_CONTROL) < 0) {
+        m |= mod_control;
+    }
+    if (GetKeyState(VK_MENU) < 0) {
+        m |= mod_alt;
+    }
+    if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) {
+        m |= mod_super;
+    }
+    return static_cast<std::uint8_t>(m);
+}
+
+/// Changes a virtual-key code to a Key.
+Key map_key(WPARAM vk) {
+    switch (vk) {
+        case VK_TAB: return Key::tab;
+        case VK_RETURN: return Key::enter;
+        case VK_SPACE: return Key::space;
+        case VK_ESCAPE: return Key::escape;
+        case VK_LEFT: return Key::left;
+        case VK_RIGHT: return Key::right;
+        case VK_UP: return Key::up;
+        case VK_DOWN: return Key::down;
+        case VK_HOME: return Key::home;
+        case VK_END: return Key::end;
+        case VK_PRIOR: return Key::page_up;
+        case VK_NEXT: return Key::page_down;
+        case VK_BACK: return Key::backspace;
+        case VK_DELETE: return Key::del;
+        default: return Key::other;
+    }
+}
+
+/// A Win32 window.
+class Win32Window final : public NativeWindow {
+public:
+    /// Stores the receiver and the options.
+    Win32Window(WindowEvents& events, const WindowOptions& options)
+        : events_(events), size_(options.size), min_size_(options.min_size) {}
+
+    /// Destroys the window.
+    ~Win32Window() override {
+        if (hwnd_ != nullptr) {
+            SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
+            DestroyWindow(hwnd_);
+        }
+    }
+
+    /// Makes the window, sizes it for its DPI and shows it.
+    bool create(HINSTANCE instance, const WindowOptions& options);
+
+    /// Gives the size of the content area in logical pixels.
+    [[nodiscard]] Size size() const override { return size_; }
+
+    /// Gives the scale.
+    [[nodiscard]] float scale() const override { return scale_; }
+
+    /// Sets the window title.
+    void set_title(const std::string& title) override { SetWindowTextW(hwnd_, widen(title).c_str()); }
+
+    /// Copies the frame to the window with SetDIBitsToDevice.
+    void present(const std::uint32_t* pixels, int width, int height) override;
+
+    /// Sets a double-buffered pixel format and makes an OpenGL 3.3 core context with WGL_ARB_create_context.
+    Result<std::unique_ptr<GlContext>> create_gl_context() override;
+
+    /// Receives the messages of all DeckCast windows and sends them to their Win32Window.
+    static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
+
+private:
+    /// Handles one message for this window.
+    LRESULT handle(UINT msg, WPARAM wparam, LPARAM lparam);
+
+    /// Sends a pointer event at a client position in physical pixels.
+    void pointer(PointerType type, int x, int y, PointerButton button = PointerButton::none, Point wheel = {});
+
+    /// Stores the size of the client area and tells the receiver.
+    void update_size();
+
+    HWND hwnd_{nullptr};
+    DWORD style_{0};
+    WindowEvents& events_;
+    Size size_;
+    Size min_size_;
+    float scale_{1};
+    bool tracking_{false};
+    bool ready_{false};
+    wchar_t high_surrogate_{0};
+};
+
+/// Makes the window at the default place, sizes it for the DPI of its monitor, and shows it.
+bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
+    style_ = WS_OVERLAPPEDWINDOW;
+    if (!options.resizable) {
+        style_ &= ~static_cast<DWORD>(WS_THICKFRAME | WS_MAXIMIZEBOX);
+    }
+    const std::wstring title = widen(options.title);
+    hwnd_ = CreateWindowExW(0, class_name, title.c_str(), style_, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                            CW_USEDEFAULT, nullptr, nullptr, instance, this);
+    if (hwnd_ == nullptr) {
+        return false;
+    }
+    const UINT dpi = window_dpi(hwnd_);
+    scale_ = static_cast<float>(dpi) / 96.0f;
+    const SIZE outer = outer_size(static_cast<int>(std::lround(options.size.width * scale_)),
+                                  static_cast<int>(std::lround(options.size.height * scale_)), style_, dpi);
+    SetWindowPos(hwnd_, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    ready_ = true;
+    update_size();
+    ShowWindow(hwnd_, SW_SHOW);
+    return true;
+}
+
+/// Copies the frame to the client area. The pixels are top-down 32-bit BGRA, which is the DIB format.
+void Win32Window::present(const std::uint32_t* pixels, int width, int height) {
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;  // A negative height is a top-down bitmap.
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    HDC dc = GetDC(hwnd_);
+    SetDIBitsToDevice(dc, 0, 0, static_cast<DWORD>(width), static_cast<DWORD>(height), 0, 0, 0,
+                      static_cast<UINT>(height), pixels, &info, DIB_RGB_COLORS);
+    ReleaseDC(hwnd_, dc);
+}
+
+/// Sets the pixel format, makes a temporary context to get wglCreateContextAttribsARB, and makes the 3.3 context.
+Result<std::unique_ptr<GlContext>> Win32Window::create_gl_context() {
+    HDC dc = GetDC(hwnd_);
+    PIXELFORMATDESCRIPTOR pfd{};
+    pfd.nSize = sizeof(pfd);
+    pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA;
+    pfd.cColorBits = 32;
+    pfd.iLayerType = PFD_MAIN_PLANE;
+    const int format = ChoosePixelFormat(dc, &pfd);
+    if (format == 0 || SetPixelFormat(dc, format, &pfd) == FALSE) {
+        ReleaseDC(hwnd_, dc);
+        return fail(ErrorCode::unsupported, "The window has no OpenGL pixel format.");
+    }
+    HGLRC legacy = wglCreateContext(dc);
+    if (legacy == nullptr || wglMakeCurrent(dc, legacy) == FALSE) {
+        if (legacy != nullptr) {
+            wglDeleteContext(legacy);
+        }
+        ReleaseDC(hwnd_, dc);
+        return fail(ErrorCode::unsupported, "The driver cannot make an OpenGL context.");
+    }
+    PROC proc = wglGetProcAddress("wglCreateContextAttribsARB");
+    CreateContextAttribsFn create = nullptr;
+    static_assert(sizeof(create) == sizeof(proc));
+    std::memcpy(&create, &proc, sizeof(create));
+    const int attribs[] = {wgl_context_major, 3, wgl_context_minor, 3, wgl_profile_mask, wgl_core_profile_bit, 0};
+    HGLRC rc = create != nullptr ? create(dc, nullptr, attribs) : nullptr;
+    wglMakeCurrent(nullptr, nullptr);
+    wglDeleteContext(legacy);
+    if (rc == nullptr) {
+        ReleaseDC(hwnd_, dc);
+        return fail(ErrorCode::unsupported, "The driver cannot make an OpenGL 3.3 core context.");
+    }
+    return std::unique_ptr<GlContext>(std::make_unique<WglContext>(hwnd_, dc, rc));
+}
+
+/// Reads the client size, changes it to logical pixels, and tells the receiver.
+void Win32Window::update_size() {
+    RECT r{};
+    GetClientRect(hwnd_, &r);
+    if (r.right <= 0 || r.bottom <= 0) {
+        return;  // The window is minimized.
+    }
+    size_ = {static_cast<float>(r.right) / scale_, static_cast<float>(r.bottom) / scale_};
+    if (ready_) {
+        events_.on_resize(size_, scale_);
+    }
+}
+
+/// Sends a pointer event with the position changed to logical pixels.
+void Win32Window::pointer(PointerType type, int x, int y, PointerButton button, Point wheel) {
+    PointerEvent e;
+    e.type = type;
+    e.position = {static_cast<float>(x) / scale_, static_cast<float>(y) / scale_};
+    e.button = button;
+    e.modifiers = current_modifiers();
+    e.wheel = wheel;
+    events_.on_pointer(e);
+}
+
+/// Stores the Win32Window in the window on WM_NCCREATE, then sends each message to it.
+LRESULT CALLBACK Win32Window::window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (msg == WM_NCCREATE) {
+        const auto* cs = reinterpret_cast<const CREATESTRUCTW*>(lparam);
+        auto* self = static_cast<Win32Window*>(cs->lpCreateParams);
+        self->hwnd_ = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    auto* self = reinterpret_cast<Win32Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (self == nullptr) {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    return self->handle(msg, wparam, lparam);
+}
+
+/// Changes one window message to dc_ui events.
+LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
+    switch (msg) {
+        case WM_CLOSE: events_.on_close_request(); return 0;
+        case WM_ERASEBKGND: return 1;  // The frame covers the whole client area.
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            BeginPaint(hwnd_, &ps);
+            EndPaint(hwnd_, &ps);
+            if (ready_) {
+                events_.on_expose();
+            }
+            return 0;
+        }
+        case WM_SIZE:
+            if (wparam != SIZE_MINIMIZED) {
+                update_size();
+            }
+            return 0;
+        case msg_dpi_changed: {
+            scale_ = static_cast<float>(HIWORD(wparam)) / 96.0f;
+            const auto* r = reinterpret_cast<const RECT*>(lparam);
+            SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            update_size();
+            return 0;
+        }
+        case WM_GETMINMAXINFO: {
+            auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+            const SIZE min = outer_size(static_cast<int>(std::lround(min_size_.width * scale_)),
+                                        static_cast<int>(std::lround(min_size_.height * scale_)), style_,
+                                        static_cast<UINT>(std::lround(scale_ * 96.0f)));
+            info->ptMinTrackSize = POINT{min.cx, min.cy};
+            return 0;
+        }
+        case WM_MOUSEMOVE:
+            if (!tracking_) {
+                TRACKMOUSEEVENT tme{};
+                tme.cbSize = sizeof(tme);
+                tme.dwFlags = TME_LEAVE;
+                tme.hwndTrack = hwnd_;
+                tracking_ = TrackMouseEvent(&tme) != FALSE;
+            }
+            pointer(PointerType::move, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
+            return 0;
+        case WM_MOUSELEAVE:
+            tracking_ = false;
+            pointer(PointerType::leave, 0, 0);
+            return 0;
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+        case WM_MBUTTONDOWN: {
+            const PointerButton b = msg == WM_LBUTTONDOWN   ? PointerButton::left
+                                    : msg == WM_RBUTTONDOWN ? PointerButton::right
+                                                            : PointerButton::middle;
+            SetCapture(hwnd_);
+            pointer(PointerType::down, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam), b);
+            return 0;
+        }
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP:
+        case WM_MBUTTONUP: {
+            const PointerButton b = msg == WM_LBUTTONUP   ? PointerButton::left
+                                    : msg == WM_RBUTTONUP ? PointerButton::right
+                                                          : PointerButton::middle;
+            if ((wparam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0) {
+                ReleaseCapture();
+            }
+            pointer(PointerType::up, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam), b);
+            return 0;
+        }
+        case WM_MOUSEWHEEL:
+        case msg_mouse_hwheel: {
+            // The wheel position is in screen coordinates.
+            POINT p{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            ScreenToClient(hwnd_, &p);
+            const float lines = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
+            // Windows gives positive values for up and for right. dc_ui uses positive y for down.
+            const Point wheel = msg == WM_MOUSEWHEEL ? Point{0, -lines} : Point{lines, 0};
+            pointer(PointerType::wheel, p.x, p.y, PointerButton::none, wheel);
+            return 0;
+        }
+        case WM_KEYDOWN:
+        case WM_SYSKEYDOWN:
+        case WM_KEYUP:
+        case WM_SYSKEYUP: {
+            KeyEvent k;
+            k.type = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? KeyType::down : KeyType::up;
+            k.key = map_key(wparam);
+            k.modifiers = current_modifiers();
+            if (wparam >= 'A' && wparam <= 'Z') {
+                k.character = static_cast<char>(wparam - 'A' + 'a');
+            } else if (wparam >= '0' && wparam <= '9') {
+                k.character = static_cast<char>(wparam);
+            }
+            events_.on_key(k);
+            if (msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) {
+                break;  // Let Windows handle Alt+F4 and the window menu.
+            }
+            return 0;
+        }
+        case WM_CHAR: {
+            const auto unit = static_cast<wchar_t>(wparam);
+            if (unit >= 0xD800 && unit <= 0xDBFF) {
+                high_surrogate_ = unit;
+                return 0;
+            }
+            if (unit < 0x20 || unit == 0x7F) {
+                return 0;  // Control characters come from keys such as Tab, Enter and Backspace.
+            }
+            KeyEvent k;
+            k.modifiers = current_modifiers();
+            if (unit >= 0xDC00 && unit <= 0xDFFF && high_surrogate_ != 0) {
+                const wchar_t pair[2] = {high_surrogate_, unit};
+                k.text = narrow(pair, 2);
+            } else {
+                k.text = narrow(&unit, 1);
+            }
+            high_surrogate_ = 0;
+            events_.on_key(k);
+            return 0;
+        }
+        default: break;
+    }
+    return DefWindowProcW(hwnd_, msg, wparam, lparam);
+}
+
+/// The connection to the Win32 window manager of this thread.
+class Win32Platform final : public Platform {
+public:
+    /// Registers the window class and makes the wake event.
+    Win32Platform() : instance_(GetModuleHandleW(nullptr)), wake_event_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
+        static const bool dpi_aware = [] {
+            make_dpi_aware();
+            return true;
+        }();
+        (void)dpi_aware;
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_OWNDC;  // OpenGL needs a device context that stays the same.
+        wc.lpfnWndProc = &Win32Window::window_proc;
+        wc.hInstance = instance_;
+        wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW
+        wc.lpszClassName = class_name;
+        RegisterClassExW(&wc);  // Fails with ERROR_CLASS_ALREADY_EXISTS for a second App, which is correct.
+    }
+
+    /// Closes the wake event.
+    ~Win32Platform() override {
+        if (wake_event_ != nullptr) {
+            CloseHandle(wake_event_);
+        }
+    }
+
+    /// Gives "win32".
+    [[nodiscard]] const char* name() const noexcept override { return "win32"; }
+
+    /// Makes and shows a window.
+    Result<std::unique_ptr<NativeWindow>> create_window(const WindowOptions& options, WindowEvents& events) override {
+        auto w = std::make_unique<Win32Window>(events, options);
+        if (!w->create(instance_, options)) {
+            return fail(ErrorCode::io, "CreateWindowExW failed with error " + std::to_string(GetLastError()) + ".");
+        }
+        return std::unique_ptr<NativeWindow>(std::move(w));
+    }
+
+    /// Waits for a message or the wake event, then sends all messages in the queue to their windows.
+    void wait(double timeout) override {
+        MSG msg{};
+        if (PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE) == FALSE) {
+            const DWORD ms = timeout < 0 ? INFINITE : static_cast<DWORD>(std::ceil(timeout * 1000.0));
+            MsgWaitForMultipleObjectsEx(1, &wake_event_, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE) != FALSE) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    /// Sets the wake event. Any thread can call it.
+    void wake() override { SetEvent(wake_event_); }
+
+private:
+    HINSTANCE instance_;
+    HANDLE wake_event_;
+};
+
+}  // namespace
+
+/// Connects to the window manager.
+Result<std::unique_ptr<Platform>> make_platform() {
+    return std::unique_ptr<Platform>(std::make_unique<Win32Platform>());
+}
+
+}  // namespace dc::ui::detail

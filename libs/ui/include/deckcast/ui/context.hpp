@@ -5,12 +5,21 @@
 /// @file
 /// The shared state that widgets see: the theme, the font, the frame clock and the repaint flags.
 
+#include <functional>
+#include <limits>
 #include <memory>
+#include <string>
 
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/theme.hpp>
 
 namespace dc::ui {
+
+/// The functions that read and write the clipboard of the system. A Window sets them.
+struct ClipboardHandlers {
+    std::function<std::string()> read;              ///< Gives the text on the clipboard, or an empty string.
+    std::function<void(const std::string&)> write;  ///< Puts text on the clipboard.
+};
 
 /// The state that Root gives to every widget call.
 class Context {
@@ -45,11 +54,40 @@ public:
     /// Gives the time of the current frame in seconds, from Root::tick.
     [[nodiscard]] double now() const noexcept { return now_; }
 
+    /// Asks for a tick at a time in seconds, on the clock of now(), also when nothing changes before then. A
+    /// blinking caret uses it. Root::tick clears the requests before it runs the widgets.
+    void request_tick_at(double seconds) noexcept {
+        if (seconds < tick_at_) {
+            tick_at_ = seconds;
+        }
+    }
+
+    /// Gives the earliest time from request_tick_at since the last tick, or infinity.
+    [[nodiscard]] double requested_tick() const noexcept { return tick_at_; }
+
+    /// Sets the clipboard functions. With no functions, the clipboard is a string inside the process.
+    void set_clipboard(ClipboardHandlers handlers) { clipboard_ = std::move(handlers); }
+
+    /// Gives the text on the clipboard.
+    [[nodiscard]] std::string clipboard_text() const { return clipboard_.read ? clipboard_.read() : local_clipboard_; }
+
+    /// Puts text on the clipboard.
+    void set_clipboard_text(const std::string& text) {
+        if (clipboard_.write) {
+            clipboard_.write(text);
+        } else {
+            local_clipboard_ = text;
+        }
+    }
+
 private:
     friend class Root;
     Theme theme_;
     std::shared_ptr<Font> font_;
+    ClipboardHandlers clipboard_;
+    std::string local_clipboard_;
     double now_{0};
+    double tick_at_{std::numeric_limits<double>::infinity()};
     bool repaint_{true};
     bool relayout_{true};
 };

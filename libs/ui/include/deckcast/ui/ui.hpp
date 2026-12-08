@@ -20,7 +20,10 @@
 #include <deckcast/ui/painter.hpp>
 #include <deckcast/ui/path.hpp>
 #include <deckcast/ui/root.hpp>
+#include <deckcast/ui/scroll.hpp>
 #include <deckcast/ui/surface.hpp>
+#include <deckcast/ui/text_field.hpp>
 #include <deckcast/ui/theme.hpp>
 #include <deckcast/ui/value.hpp>
 #include <deckcast/ui/widget.hpp>
+#include <deckcast/ui/window.hpp>

@@ -2,17 +2,18 @@
 
 `dc_ui` is layer 4 of core: the DeckCast UI toolkit. All five products use it for their windows and controls. It uses only `dc_base` from core. Libraries in layers 1 to 3 never use it.
 
-This is milestone U1, part 1: drawing, text, the widget tree, layout, input, focus and the first widgets. The look comes from the Widget set boards of the DeckCast brand canvas. The native window backends (Win32, Cocoa, X11, then Wayland) and the GPU surfaces come in the next parts. Until then, the toolkit renders with the CPU into memory.
+This is milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on Windows (Win32), macOS (Cocoa) and Linux (X11). The look comes from the Widget set boards of the DeckCast brand canvas. A window renders with the GPU through OpenGL 3.3 on Windows and Linux, and with the CPU renderer on macOS and on systems with no hardware OpenGL. The WebGPU surfaces (Metal on macOS), the AccessKit bridge and the Wayland backend come in the next parts.
 
 ## Libraries
 
 | Library | Licence | Job |
 | --- | --- | --- |
-| ThorVG 1.1.4 | MIT | Draws shapes, paths, strokes and clips. The CPU engine now; the WebGPU engine later |
+| ThorVG 1.1.4 | MIT | Draws shapes, paths, strokes and clips. The CPU and OpenGL engines now; the WebGPU engine later |
 | FreeType | FreeType Licence | Reads the font and gives the glyph outlines |
 | HarfBuzz | MIT | Shapes the text: picks the glyphs and their positions |
 | stb_image, stb_image_write | Public domain or MIT | Reads and writes PNG files for the golden-image tests |
 | Archivo | SIL OFL 1.1 | The built-in font, with a weight axis (100 to 900) and a width axis (62% to 125%) |
+| Xlib (libX11) | MIT | The X11 window backend. It comes from the operating system, not from vcpkg |
 
 The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg port does not let us choose the render engines, and the golden-image tests need the same ThorVG options on every platform. FreeType, HarfBuzz and stb come from vcpkg, or from `FetchContent` with `DC_FETCH_DEPS=ON`.
 
@@ -39,15 +40,30 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/choice.hpp` | `CheckBox`, `RadioGroup` and `SegmentedControl` |
 | `deckcast/ui/value.hpp` | `Slider`, `Knob` and `Fader` (channel, tempo and crossfader) |
 | `deckcast/ui/meter.hpp` | `LevelMeter` and `ProgressBar` |
+| `deckcast/ui/window.hpp` | `App`, `Window` and `WindowOptions`: native windows and the event loop |
 | `deckcast/ui/ui.hpp` | All of the headers above |
 
 ## Use
 
-A window backend owns one `Root`. It sends the events to the root, calls `tick` once per display frame, and paints when `needs_repaint()` is true:
+An `App` connects to the window system. Each `Window` owns a `Root`, sends it the events, runs the animations and paints it when it changes:
+
+```cpp
+auto app = dc::ui::App::create();
+if (!app.ok()) {
+    // No window system, for example on a server: app.error().message tells why.
+}
+auto window = app.value()->open_window({"Floor", {1280, 800}},
+                                       dc::ui::Theme::make(dc::ui::Product::floor, dc::ui::Mode::dark));
+auto& row = window.value()->root().set_content(std::make_unique<dc::ui::Stack>(dc::ui::Axis::horizontal, 10.0f));
+row.emplace<dc::ui::IconButton>(dc::ui::Icon::play, true).on_click([] { /* start the deck */ });
+return app.value()->run();
+```
+
+Without a window, for example in a test, use a `Root` and a `SoftwareSurface`. Send the events to the root, call `tick` once per frame, and paint when `needs_repaint()` is true:
 
 ```cpp
 dc::ui::Root root(dc::ui::Theme::make(dc::ui::Product::floor, dc::ui::Mode::dark));
-auto& row = root.set_content(std::make_unique<dc::ui::Stack>(dc::ui::Axis::horizontal, 10));
+auto& row = root.set_content(std::make_unique<dc::ui::Stack>(dc::ui::Axis::horizontal, 10.0f));
 auto& play = row.emplace<dc::ui::IconButton>(dc::ui::Icon::play, true);
 play.on_click([] { /* start the deck */ });
 auto& meter = row.emplace<dc::ui::LevelMeter>(2);
@@ -61,6 +77,56 @@ if (root.tick(seconds_now)) {
     surface.end();
 }
 ```
+
+## Windows and the event loop
+
+The build selects the window backend with the CMake option `DC_UI_BACKEND`. The default, `auto`, selects `win32` on Windows, `cocoa` on macOS, and `x11` on other systems when the X11 development files are installed. With `none`, or with no X11 files, `App::create` fails with `ErrorCode::unsupported`.
+
+| Backend | Shows a CPU frame with | GPU context | Scale from |
+| --- | --- | --- | --- |
+| `win32` | `SetDIBitsToDevice` | WGL | The DPI of the monitor (per-monitor DPI awareness on Windows 10 and later) |
+| `cocoa` | A `CGImage` as the contents of the layer of the view | None yet | `backingScaleFactor` of the window |
+| `x11` | `XPutImage` | GLX | The `Xft.dpi` resource, rounded to a quarter (96 dpi is 1) |
+
+`App::run` runs the loop until all windows close. Each step:
+
+1. Runs the functions from `App::post`.
+2. Waits for events. When nothing animates, the wait has no limit, so an idle window uses no CPU. When a widget animates or a window is continuous, the wait stops at the next frame (60 frames per second).
+3. Sends the events to the windows. A window that changes size paints at once, because Windows and macOS run their own loop while the user drags the window edge.
+4. Calls the frame function of each window, runs `Root::tick`, and paints the windows that changed.
+
+Rules for threads:
+
+- Make the `App` and all windows on the main thread. On macOS, Cocoa requires this.
+- `App::post` is safe on all threads. It adds a function to the queue and wakes the loop.
+- `LevelMeter::set_peak` is safe on the audio thread, but it does not wake the loop. For live meters, call `Window::set_continuous(true)`.
+
+Input:
+
+- The window counts the clicks. Two presses of the same button within 0.5 seconds and 4 logical pixels give `clicks == 2`.
+- Key events that no widget uses go to the function of `Window::set_on_key`, for application shortcuts.
+- On macOS, Command sets `mod_control` and `mod_super`, so shortcuts such as Command+S and Control+S on other systems use the same test.
+
+`examples/ui_demo` opens a window with all gallery cards and live meters. The cards scroll, and the search field shows only the cards whose name holds the text. When no widget uses the key, D changes between dark and light mode, 1 to 6 select the product accent, and Esc closes the window.
+
+The window tests (`tests/window_test.cpp`) use a fake window system for the loop, the resize, the close, the double click and `post`. One test opens a real window, and skips when the machine has no window system. CI runs the Linux tests on an Xvfb display, so that test opens a real X11 window there.
+
+## Renderers
+
+Each window has a renderer. `WindowOptions::renderer` selects it, and `Window::renderer()` tells which one the window uses.
+
+| Renderer | How it works | Where |
+| --- | --- | --- |
+| `gpu` | The ThorVG OpenGL engine draws into the back buffer of an OpenGL 3.3 core context, with 4x multisampling. | Windows (WGL) and Linux (GLX) |
+| `cpu` | The ThorVG CPU engine draws into memory. The backend copies the frame to the window. | All systems |
+
+With `automatic`, the default, a window uses the GPU when the driver has OpenGL 3.3 and renders with hardware. When the driver renders with the CPU (Mesa llvmpipe, GDI Generic, Microsoft Basic Render Driver), the window uses the CPU renderer of dc_ui, because it is faster: 19 ms against 60 ms for a full 1920 × 1080 frame of the gallery under Mesa llvmpipe. Set the environment variable `DC_UI_RENDERER` to `cpu` or `gpu` to override `automatic`, for example to find a driver problem.
+
+The GL engine loads the GL library at run time (`libGL.so.1` on Linux, `opengl32.dll` on Windows). dc_ui does not link to it, so a system with no OpenGL still runs dc_ui with the CPU renderer. The CMake option `DC_UI_GL=OFF` builds dc_ui with no GL engine.
+
+macOS deprecated OpenGL, so the Cocoa backend uses the CPU renderer until the WebGPU (Metal) part.
+
+The test `Window.GpuFramesMatchTheCpuRenderer` renders each gallery card in a GPU window and compares the frame with the CPU renderer. Multisampled edges are a little different from the analytic edges of the CPU engine, so the limit is 3% of the pixels, against 0.4% for the golden images. Under Mesa llvmpipe, at most 1.5% of the pixels differ. The benchmark `BM_WindowFrame` measures full frames in a 1920 × 1080 window with each renderer.
 
 ## Units and scale
 
@@ -82,7 +148,7 @@ The values come from the Widget set boards. `tests/theme_test.cpp` checks them.
 
 The glyph outlines come from FreeType in font units, with the variable-font axes applied, and are cached. The painter scales them to the text size. A `Font` is not thread-safe: use it from the UI thread only.
 
-Line breaking, text fields and input methods (IME) come in milestone U2.
+Line breaking and input methods (IME) come later in milestone U2.
 
 ## Widgets
 
@@ -100,14 +166,43 @@ Line breaking, text fields and input methods (IME) come in milestone U2.
 | `Fader` | Channel fader, Tempo fader, Crossfader | Drag the cap, press the track to jump, wheel, keys, double click for the default |
 | `LevelMeter` | Level meter | None |
 | `ProgressBar` | Progress list | None |
+| `TextField` | Text field | Click, drag, double click (word), triple click (all), keys, clipboard |
+| `ScrollView` | Scroll view | Wheel, scroll bar, Page Up, Page Down, Home, End, arrow keys |
 | `Label` | All cards | None |
 | `Card` | All cards | None |
 
-Each widget gives a `Role`, a name and a value for screen readers. The AccessKit bridge that sends them to the operating system comes with the native backends.
+Each widget gives a `Role`, a name and a value for screen readers. The AccessKit bridge that sends them to the operating system comes in the next part.
+
+## Text fields
+
+`TextField` edits one line of UTF-8 text. The caret and the selection are byte offsets in the text. They stop only at the edges of HarfBuzz clusters, so a caret never splits a character or a combined mark.
+
+- Left and Right move by one cluster. With Ctrl (Option on macOS), they move by one word. With Shift, they select.
+- Home and End go to the start and the end of the text.
+- Backspace and Delete remove the selection, or one cluster.
+- Ctrl+A selects all. Ctrl+C, Ctrl+X and Ctrl+V use the clipboard (Command on macOS).
+- Enter calls the `on_submit` function. Each change of the text calls the `on_change` function.
+
+When the text is wider than the field, the field scrolls the text so that the caret is visible. The caret blinks while the field has the focus. The field asks for a tick at the next blink with `Context::request_tick_at`, so the window does not draw frames between blinks.
+
+`Context::set_clipboard` connects the clipboard of the operating system. Without it, the clipboard is a string in the process.
+
+## Scrolling
+
+`ScrollView` shows one content widget in a smaller area and scrolls it vertically. Give the view a fixed height or a flex value. Otherwise it grows to the height of its content.
+
+- The wheel scrolls smoothly: each frame closes most of the distance to the target position.
+- The scroll bar shows only when the content is taller than the view. It gets wider when the pointer is on it. Drag the thumb, or press above or below it to move by one page.
+- Page Up, Page Down, Home, End and the arrow keys scroll the view when the focused widget in it does not use them.
+- When the keyboard moves the focus to a widget in the view, the view scrolls so that the widget is visible.
+
+The view clips its content. Widgets outside the visible area are not painted, at any depth in the tree. When only the scroll position changes, the view moves its content without a new layout. Thus a frame costs the same for 100 rows and for 2000 rows.
 
 ## Input and focus
 
 `Root::dispatch` sends a pointer event to the deepest visible widget under the pointer. If that widget does not use the event, its parent gets it, and so on. When the left button goes down, the widget gets the pointer capture until the button goes up, so a drag continues outside the widget.
+
+Key events go to the focused widget first. If it does not use a key, its parents get the key, so a scroll view can use Page Down when a button in it has the focus.
 
 A pointer press gives the focus to the nearest focusable widget. Tab and Shift+Tab move the focus in tree order and skip disabled and hidden widgets. The focus ring shows only after a keyboard focus change.
 
@@ -154,3 +249,5 @@ Look at each new PNG file before you commit it.
 | `BM_PaintGallery` | Building the ThorVG scene of all gallery cards |
 | `BM_RenderGallery1080p` | Rendering all gallery cards with the CPU at 1920 × 1080 |
 | `BM_RenderCard/1`, `/2` | Rendering one card at 100% and 200% |
+| `BM_TextFieldType` | Typing and deleting one character in a field of 120 characters, and painting the field |
+| `BM_ScrollFrame/100`, `/2000` | One smooth-scroll frame of a list with 100 and 2000 rows, with painting |

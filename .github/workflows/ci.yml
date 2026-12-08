@@ -1,15 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds core and runs the unit tests on every supported platform.
 #
-# Caches (all restored at the start of a job and saved at the end, also when the job fails):
+# Caches. GitHub keeps at most 10 GB of caches for the repository and removes the least recently
+# used entries first. A pull request can restore the entries of main and of its own branch, but
+# not the entries of other pull requests. Thus:
+# - Only pushes to main save the large caches that change on each commit (ccache) or that are
+#   the same on each commit (FetchContent sources). Pull requests only restore them. Before this
+#   rule, each pull request run saved about 5 GB, which removed the vcpkg packages of main, and
+#   the Windows jobs built FFmpeg again.
 # - vcpkg tool: the cloned and bootstrapped vcpkg, one entry for each OS and vcpkg tag.
-# - vcpkg packages and downloads: one entry for each triplet. A job saves a new entry only when
-#   it built or downloaded something, so a failed or cancelled first build of FFmpeg is not lost.
-# - ccache: object files for each job. The Windows jobs use the "-ninja" presets, because the
-#   Visual Studio generator cannot use a compiler launcher, and embed debug data in the object
-#   files (/Z7), which ccache can cache.
-# - FetchContent sources for the linux-i686 and linux-servers jobs, and the ThorVG sources of dc_ui
-#   for the vcpkg jobs (ThorVG is always built from source; see cmake/ThorVG.cmake).
+# - vcpkg packages and downloads: one entry for each triplet and each vcpkg.json. The key has no
+#   run number, so a job saves only when the entry does not exist (on main, or on a pull request
+#   that changes vcpkg.json). Only one job for each triplet saves (matrix.save_vcpkg). When the
+#   job fails or is cancelled, it saves a "partial" entry, so a failed first build of FFmpeg is
+#   not lost. The next job restores the partial entry, builds the remaining packages and saves
+#   the full entry.
+# - ccache: object files for each job, one entry for each commit on main. The Windows jobs use
+#   the "-ninja" presets, because the Visual Studio generator cannot use a compiler launcher, and
+#   embed debug data in the object files (/Z7), which ccache can cache.
+# - FetchContent: only the "-src" and "-subbuild" folders, one entry for each job and each
+#   version of cmake/Dependencies.cmake and cmake/ThorVG.cmake. The "-build" folders are not
+#   kept, because ccache makes them again quickly.
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -43,6 +54,8 @@ env:
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 500M
   CCACHE_BASEDIR: ${{ github.workspace }}
+  # True only for a push to main. See the cache rules at the top of this file.
+  SAVE_CACHES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
   checks:
@@ -61,14 +74,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64, configure_args: "-DDC_WITH_SQLSERVER=ON -DDC_WITH_FIREBIRD=ON" }
-          - { os: windows-2022, preset: windows-msvc-x86-ninja, triplet: x86-windows, msvc_arch: amd64_x86, configure_args: -DDC_WITH_FIREBIRD=ON }
-          - { os: windows-2022, preset: windows-clang-ninja, triplet: x64-windows, msvc_arch: x64 }
-          - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux }
-          - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux }
-          - { os: ubuntu-24.04, preset: asan, triplet: x64-linux }
-          - { os: ubuntu-24.04, preset: tsan, triplet: x64-linux }
-          - { os: macos-latest, preset: macos-clang, triplet: arm64-osx }
+          # save_vcpkg: this job saves the vcpkg packages of its triplet. One job for each triplet.
+          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: true, configure_args: "-DDC_WITH_SQLSERVER=ON -DDC_WITH_FIREBIRD=ON" }
+          - { os: windows-2022, preset: windows-msvc-x86-ninja, triplet: x86-windows, msvc_arch: amd64_x86, save_vcpkg: true, configure_args: -DDC_WITH_FIREBIRD=ON }
+          - { os: windows-2022, preset: windows-clang-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: false }
+          - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux, save_vcpkg: true }
+          - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux, save_vcpkg: false }
+          - { os: ubuntu-24.04, preset: asan, triplet: x64-linux, save_vcpkg: false }
+          - { os: ubuntu-24.04, preset: tsan, triplet: x64-linux, save_vcpkg: false }
+          - { os: macos-latest, preset: macos-clang, triplet: arm64-osx, save_vcpkg: true }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +93,9 @@ jobs:
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool
+        # libx11-dev builds the X11 window backend of dc_ui. Xvfb gives the window tests a display, and Mesa
+        # (libgl1-mesa-dri) gives them OpenGL for the GPU renderer.
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja ccache nasm autoconf autoconf-archive automake libtool
@@ -111,12 +127,13 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics; else "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics; fi
 
       - name: Restore vcpkg packages
+        id: vcpkg-pkgs
         uses: actions/cache/restore@v4
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
             ${{ github.workspace }}/vcpkg-downloads
-          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-full
           restore-keys: |
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-
@@ -137,11 +154,15 @@ jobs:
         run: |
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_OBJCXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           ccache --zero-stats
       - name: Restore FetchContent sources
+        id: deps
         uses: actions/cache/restore@v4
         with:
-          path: build/${{ matrix.preset }}/_deps
+          path: |
+            build/${{ matrix.preset }}/_deps/*-src
+            build/${{ matrix.preset }}/_deps/*-subbuild
           key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
 
       - name: Configure
@@ -149,7 +170,14 @@ jobs:
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
-        run: ctest --preset ${{ matrix.preset }}
+        shell: bash
+        # On Linux, the tests run on a virtual X display, so the window tests open real X11 windows.
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1280x1024x24" ctest --preset ${{ matrix.preset }}
+          else
+            ctest --preset ${{ matrix.preset }}
+          fi
       - name: Upload golden-image failures
         if: failure()
         uses: actions/upload-artifact@v4
@@ -158,36 +186,46 @@ jobs:
           path: build/${{ matrix.preset }}/libs/ui/golden-failures
           if-no-files-found: ignore
       - name: Save FetchContent sources
-        if: always()
+        if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: build/${{ matrix.preset }}/_deps
+          path: |
+            build/${{ matrix.preset }}/_deps/*-src
+            build/${{ matrix.preset }}/_deps/*-subbuild
           key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
 
       - name: Show ccache statistics
         if: always()
         run: ccache --show-stats
       - name: Save ccache
-        if: always()
+        if: always() && env.SAVE_CACHES == 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ matrix.preset }}-${{ github.sha }}
       - name: Check for new vcpkg cache files
         id: vcpkg-after
-        if: always()
+        if: always() && matrix.save_vcpkg && steps.vcpkg-pkgs.outputs.cache-hit != 'true'
         shell: bash
         run: |
           after=$(find vcpkg-cache vcpkg-downloads -type f 2>/dev/null | wc -l | tr -d ' ' || true)
           echo "changed=$([ "$after" != "${{ steps.vcpkg-before.outputs.count }}" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Save vcpkg packages
-        if: always() && steps.vcpkg-after.outputs.changed == 'true'
+        if: success() && steps.vcpkg-after.outputs.changed == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
             ${{ github.workspace }}/vcpkg-downloads
-          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}-${{ matrix.preset }}
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-full
+      - name: Save partial vcpkg packages
+        if: (failure() || cancelled()) && steps.vcpkg-after.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ github.workspace }}/vcpkg-cache
+            ${{ github.workspace }}/vcpkg-downloads
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-partial-${{ github.run_id }}
 
   linux-i686:
     name: linux-i686
@@ -204,14 +242,20 @@ jobs:
           sudo apt-get install -y ninja-build ccache g++-multilib pkg-config zlib1g-dev:i386 \
             libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386 \
             libcurl4-openssl-dev:i386
-      - name: Restore ccache and FetchContent sources
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-i686-${{ github.sha }}
+          restore-keys: ccache-linux-i686-
+      - name: Restore FetchContent sources
+        id: deps
         uses: actions/cache/restore@v4
         with:
           path: |
-            ${{ env.CCACHE_DIR }}
-            build/linux-i686/_deps
-          key: i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-${{ github.sha }}
-          restore-keys: i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-
+            build/linux-i686/_deps/*-src
+            build/linux-i686/_deps/*-subbuild
+          key: deps-linux-i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
       - name: Configure
         run: cmake --preset linux-i686
       - name: Build
@@ -228,14 +272,20 @@ jobs:
       - name: Show ccache statistics
         if: always()
         run: ccache --show-stats
-      - name: Save ccache and FetchContent sources
-        if: always()
+      - name: Save ccache
+        if: always() && env.SAVE_CACHES == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-i686-${{ github.sha }}
+      - name: Save FetchContent sources
+        if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
-            ${{ env.CCACHE_DIR }}
-            build/linux-i686/_deps
-          key: i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-${{ github.sha }}
+            build/linux-i686/_deps/*-src
+            build/linux-i686/_deps/*-subbuild
+          key: deps-linux-i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
 
   # Builds the server back ends of dc_db and runs their tests on real servers in service containers.
   # SQL Server uses the FreeTDS ODBC driver, which needs no licence acceptance. The Firebird tests
@@ -308,14 +358,20 @@ jobs:
             printf '[FreeTDS]\nDriver = /usr/lib/x86_64-linux-gnu/odbc/libtdsodbc.so\n' > freetds.ini
             sudo odbcinst -i -d -f freetds.ini
           fi
-      - name: Restore ccache and FetchContent sources
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-servers-${{ github.sha }}
+          restore-keys: ccache-linux-servers-
+      - name: Restore FetchContent sources
+        id: deps
         uses: actions/cache/restore@v4
         with:
           path: |
-            ${{ env.CCACHE_DIR }}
-            build/linux-servers/_deps
-          key: servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-${{ github.sha }}
-          restore-keys: servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-
+            build/linux-servers/_deps/*-src
+            build/linux-servers/_deps/*-subbuild
+          key: deps-linux-servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
       - name: Configure
         run: cmake --preset linux-servers
       - name: Build
@@ -325,14 +381,20 @@ jobs:
       - name: Show ccache statistics
         if: always()
         run: ccache --show-stats
-      - name: Save ccache and FetchContent sources
-        if: always()
+      - name: Save ccache
+        if: always() && env.SAVE_CACHES == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-servers-${{ github.sha }}
+      - name: Save FetchContent sources
+        if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
-            ${{ env.CCACHE_DIR }}
-            build/linux-servers/_deps
-          key: servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-${{ github.sha }}
+            build/linux-servers/_deps/*-src
+            build/linux-servers/_deps/*-subbuild
+          key: deps-linux-servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
 
   # Runs the Google Benchmark executables in a Release build (project policy: benchmark hot paths).
   # A push to main saves its results as the baseline. A pull request compares its results with the
@@ -346,7 +408,7 @@ jobs:
       - name: Make cache folders
         run: mkdir -p vcpkg-cache vcpkg-downloads .ccache bench-new
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri
       - name: Restore vcpkg tool
         id: vcpkg-tool
         uses: actions/cache@v4
@@ -364,7 +426,7 @@ jobs:
           path: |
             ${{ github.workspace }}/vcpkg-cache
             ${{ github.workspace }}/vcpkg-downloads
-          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json') }}-full
           restore-keys: |
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json') }}-
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-
@@ -385,8 +447,10 @@ jobs:
         run: cmake --build --preset linux-bench
       - name: Run benchmarks
         run: |
+          # The window benchmarks need a display. Mesa gives OpenGL with the CPU (llvmpipe), so the GPU
+          # numbers find regressions in dc_ui, not the speed of a real GPU.
           for bench in build/linux-bench/libs/*/dc_*_bench; do
-            "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
+            xvfb-run -a -s "-screen 0 1920x1080x24" "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
               --benchmark_out="bench-new/$(basename "$bench").json" --benchmark_out_format=json
           done
 
@@ -420,7 +484,7 @@ jobs:
           path: bench-new
 
       - name: Save ccache
-        if: always()
+        if: always() && env.SAVE_CACHES == 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}

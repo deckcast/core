@@ -1,0 +1,457 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+// The Cocoa backend for macOS. Each window has a layer-backed view, and each frame becomes the contents of the layer
+// as a CGImage. The file uses automatic reference counting (ARC).
+
+#include "platform.hpp"
+
+#import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
+
+#include <cmath>
+#include <string>
+
+namespace dc::ui::detail {
+class CocoaWindow;
+}
+
+/// The content view of a DeckCast window. It sends the mouse and key events to its CocoaWindow.
+@interface DCView : NSView
+@property(nonatomic, assign) dc::ui::detail::CocoaWindow* owner;
+@end
+
+/// The delegate of a DeckCast window. It sends the close, resize and scale events to its CocoaWindow.
+@interface DCWindowDelegate : NSObject <NSWindowDelegate>
+@property(nonatomic, assign) dc::ui::detail::CocoaWindow* owner;
+@end
+
+namespace dc::ui::detail {
+
+namespace {
+
+/// The subtype of the event that wakes the event loop.
+constexpr short wake_subtype = 0x4443;
+
+/// Changes Cocoa modifier flags to Modifiers flags. Command is Control for shortcuts, and also Super.
+std::uint8_t map_modifiers(NSEventModifierFlags flags) {
+    unsigned int m = mod_none;
+    if ((flags & NSEventModifierFlagShift) != 0) {
+        m |= mod_shift;
+    }
+    if ((flags & NSEventModifierFlagCommand) != 0) {
+        m |= mod_control | mod_super;
+    }
+    if ((flags & NSEventModifierFlagOption) != 0) {
+        m |= mod_alt;
+    }
+    return static_cast<std::uint8_t>(m);
+}
+
+/// Changes a macOS virtual key code to a Key.
+Key map_key(unsigned short code) {
+    switch (code) {
+    case 48:
+        return Key::tab;
+    case 36:
+    case 76:
+        return Key::enter;
+    case 49:
+        return Key::space;
+    case 53:
+        return Key::escape;
+    case 123:
+        return Key::left;
+    case 124:
+        return Key::right;
+    case 125:
+        return Key::down;
+    case 126:
+        return Key::up;
+    case 115:
+        return Key::home;
+    case 119:
+        return Key::end;
+    case 116:
+        return Key::page_up;
+    case 121:
+        return Key::page_down;
+    case 51:
+        return Key::backspace;
+    case 117:
+        return Key::del;
+    default:
+        return Key::other;
+    }
+}
+
+}  // namespace
+
+/// A Cocoa window.
+class CocoaWindow final : public NativeWindow {
+public:
+    /// Makes the window, its view and its delegate, and shows it.
+    CocoaWindow(WindowEvents& events, const WindowOptions& options) : events_(events), size_(options.size) {
+        NSWindowStyleMask style =
+            NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
+        if (options.resizable) {
+            style |= NSWindowStyleMaskResizable;
+        }
+        const NSRect frame = NSMakeRect(0, 0, options.size.width, options.size.height);
+        window_ = [[NSWindow alloc] initWithContentRect:frame
+                                              styleMask:style
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+        window_.releasedWhenClosed = NO;
+        window_.contentMinSize = NSMakeSize(options.min_size.width, options.min_size.height);
+        window_.acceptsMouseMovedEvents = YES;
+        view_ = [[DCView alloc] initWithFrame:frame];
+        view_.owner = this;
+        view_.wantsLayer = YES;
+        view_.layer.contentsGravity = kCAGravityResize;
+        view_.layerContentsRedrawPolicy = NSViewLayerContentsRedrawNever;
+        window_.contentView = view_;
+        delegate_ = [[DCWindowDelegate alloc] init];
+        delegate_.owner = this;
+        window_.delegate = delegate_;
+        [window_ makeFirstResponder:view_];
+        set_title(options.title);
+        scale_ = static_cast<float>(window_.backingScaleFactor);
+        [window_ center];
+        [window_ makeKeyAndOrderFront:nil];
+        // activate replaces this call on macOS 14, but older versions do not have it.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        [NSApp activateIgnoringOtherApps:YES];
+#pragma clang diagnostic pop
+    }
+
+    /// Unlinks the view and the delegate, and closes the window.
+    ~CocoaWindow() override {
+        view_.owner = nullptr;
+        delegate_.owner = nullptr;
+        window_.delegate = nil;
+        [window_ close];
+    }
+
+    /// Gives the size of the content area in logical pixels (points).
+    [[nodiscard]] Size size() const override { return size_; }
+
+    /// Gives the backing scale factor.
+    [[nodiscard]] float scale() const override { return scale_; }
+
+    /// Sets the window title.
+    void set_title(const std::string& title) override {
+        window_.title = [NSString stringWithUTF8String:title.c_str()];
+    }
+
+    /// Makes a CGImage from the frame and sets it as the contents of the view layer.
+    void present(const std::uint32_t* pixels, int width, int height) override {
+        const auto bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+        CFDataRef data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(pixels), static_cast<CFIndex>(bytes));
+        CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        // 0xAARRGGBB in little-endian memory is B, G, R, A. The alpha byte is not used, because the frame is opaque.
+        const CGBitmapInfo info = static_cast<CGBitmapInfo>(kCGBitmapByteOrder32Little) |
+                                  static_cast<CGBitmapInfo>(kCGImageAlphaNoneSkipFirst);
+        CGImageRef image = CGImageCreate(static_cast<std::size_t>(width), static_cast<std::size_t>(height), 8, 32,
+                                         static_cast<std::size_t>(width) * 4, space, info, provider, nullptr, false,
+                                         kCGRenderingIntentDefault);
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        view_.layer.contentsScale = scale_;
+        view_.layer.contents = (__bridge id)image;
+        [CATransaction commit];
+        CGImageRelease(image);
+        CGColorSpaceRelease(space);
+        CGDataProviderRelease(provider);
+        CFRelease(data);
+    }
+
+    /// Sends a mouse event with the position in view coordinates. The view is flipped, so y grows down.
+    void mouse(NSEvent* event, PointerType type, PointerButton button = PointerButton::none, Point wheel = {}) {
+        const NSPoint p = [view_ convertPoint:event.locationInWindow fromView:nil];
+        PointerEvent e;
+        e.type = type;
+        e.position = {static_cast<float>(p.x), static_cast<float>(p.y)};
+        e.button = button;
+        e.modifiers = map_modifiers(event.modifierFlags);
+        e.wheel = wheel;
+        events_.on_pointer(e);
+    }
+
+    /// Sends a key event, with the text of the key when it is printable.
+    void key(NSEvent* event, KeyType type) {
+        KeyEvent k;
+        k.type = type;
+        k.key = map_key(event.keyCode);
+        k.modifiers = map_modifiers(event.modifierFlags);
+        NSString* plain = event.charactersIgnoringModifiers.lowercaseString;
+        if (plain.length == 1) {
+            const unichar c = [plain characterAtIndex:0];
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+                k.character = static_cast<char>(c);
+            }
+        }
+        if (type == KeyType::down) {
+            NSString* chars = event.characters;
+            if (chars.length > 0) {
+                const unichar first = [chars characterAtIndex:0];
+                // Skip control characters and the private-use characters of the function keys.
+                if (first >= 0x20 && first != 0x7F && !(first >= 0xF700 && first <= 0xF8FF)) {
+                    k.text = chars.UTF8String;
+                }
+            }
+        }
+        events_.on_key(k);
+    }
+
+    /// Stores the new size and scale and tells the receiver.
+    void resized() {
+        const NSSize s = view_.bounds.size;
+        size_ = {static_cast<float>(s.width), static_cast<float>(s.height)};
+        scale_ = static_cast<float>(window_.backingScaleFactor);
+        events_.on_resize(size_, scale_);
+    }
+
+    /// Asks the receiver if the window can close.
+    void close_request() { events_.on_close_request(); }
+
+private:
+    WindowEvents& events_;
+    Size size_;
+    float scale_{1};
+    NSWindow* window_{nil};
+    DCView* view_{nil};
+    DCWindowDelegate* delegate_{nil};
+};
+
+/// The connection to the Cocoa application.
+class CocoaPlatform final : public Platform {
+public:
+    /// Starts the shared application as a regular app with a Dock icon.
+    CocoaPlatform() {
+        @autoreleasepool {
+            [NSApplication sharedApplication];
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+            if (!NSApp.running) {
+                [NSApp finishLaunching];
+            }
+        }
+    }
+
+    /// Gives "cocoa".
+    [[nodiscard]] const char* name() const noexcept override { return "cocoa"; }
+
+    /// Makes and shows a window.
+    Result<std::unique_ptr<NativeWindow>> create_window(const WindowOptions& options, WindowEvents& events) override {
+        @autoreleasepool {
+            return std::unique_ptr<NativeWindow>(std::make_unique<CocoaWindow>(events, options));
+        }
+    }
+
+    /// Waits for an event up to the timeout, then sends all events in the queue.
+    void wait(double timeout) override {
+        @autoreleasepool {
+            NSDate* until = timeout < 0 ? [NSDate distantFuture] : [NSDate dateWithTimeIntervalSinceNow:timeout];
+            NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                untilDate:until
+                                                   inMode:NSDefaultRunLoopMode
+                                                  dequeue:YES];
+            while (event != nil) {
+                if (!(event.type == NSEventTypeApplicationDefined && event.subtype == wake_subtype)) {
+                    [NSApp sendEvent:event];
+                }
+                event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                           untilDate:[NSDate distantPast]
+                                              inMode:NSDefaultRunLoopMode
+                                             dequeue:YES];
+            }
+            [NSApp updateWindows];
+        }
+    }
+
+    /// Posts an application-defined event. NSApplication allows this from other threads.
+    void wake() override {
+        @autoreleasepool {
+            NSEvent* event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                                location:NSZeroPoint
+                                           modifierFlags:0
+                                               timestamp:0
+                                            windowNumber:0
+                                                 context:nil
+                                                 subtype:wake_subtype
+                                                   data1:0
+                                                   data2:0];
+            [NSApp postEvent:event atStart:NO];
+        }
+    }
+};
+
+/// Starts the Cocoa application.
+Result<std::unique_ptr<Platform>> make_platform() {
+    return std::unique_ptr<Platform>(std::make_unique<CocoaPlatform>());
+}
+
+}  // namespace dc::ui::detail
+
+using dc::ui::PointerButton;
+using dc::ui::PointerType;
+using dc::ui::KeyType;
+
+@implementation DCView
+
+/// Tells Cocoa that y grows down, as in dc_ui.
+- (BOOL)isFlipped {
+    return YES;
+}
+
+/// Lets the view get key events.
+- (BOOL)acceptsFirstResponder {
+    return YES;
+}
+
+/// Lets the first click on an inactive window also go to the widgets.
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {
+    (void)event;
+    return YES;
+}
+
+/// Adds a tracking area for mouse moves and the exit of the pointer.
+- (void)updateTrackingAreas {
+    for (NSTrackingArea* area in self.trackingAreas) {
+        [self removeTrackingArea:area];
+    }
+    const NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
+                                          NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
+    [super updateTrackingAreas];
+}
+
+/// Sends a left button press.
+- (void)mouseDown:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->mouse(event, PointerType::down, PointerButton::left);
+    }
+}
+
+/// Sends a left button release.
+- (void)mouseUp:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->mouse(event, PointerType::up, PointerButton::left);
+    }
+}
+
+/// Sends a right button press.
+- (void)rightMouseDown:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->mouse(event, PointerType::down, PointerButton::right);
+    }
+}
+
+/// Sends a right button release.
+- (void)rightMouseUp:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->mouse(event, PointerType::up, PointerButton::right);
+    }
+}
+
+/// Sends a middle button press.
+- (void)otherMouseDown:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->mouse(event, PointerType::down, PointerButton::middle);
+    }
+}
+
+/// Sends a middle button release.
+- (void)otherMouseUp:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->mouse(event, PointerType::up, PointerButton::middle);
+    }
+}
+
+/// Sends a move.
+- (void)mouseMoved:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->mouse(event, PointerType::move);
+    }
+}
+
+/// Sends a move while the left button is down.
+- (void)mouseDragged:(NSEvent*)event {
+    [self mouseMoved:event];
+}
+
+/// Sends a move while the right button is down.
+- (void)rightMouseDragged:(NSEvent*)event {
+    [self mouseMoved:event];
+}
+
+/// Sends a move while the middle button is down.
+- (void)otherMouseDragged:(NSEvent*)event {
+    [self mouseMoved:event];
+}
+
+/// Sends a leave event.
+- (void)mouseExited:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->mouse(event, PointerType::leave);
+    }
+}
+
+/// Sends a wheel event in lines. Touchpads give precise deltas in points; 16 points are one line.
+- (void)scrollWheel:(NSEvent*)event {
+    if (self.owner == nullptr) {
+        return;
+    }
+    const double unit = event.hasPreciseScrollingDeltas ? 16.0 : 1.0;
+    // Cocoa gives positive y for up. dc_ui uses positive y for down.
+    const dc::ui::Point wheel{static_cast<float>(-event.scrollingDeltaX / unit),
+                              static_cast<float>(-event.scrollingDeltaY / unit)};
+    self.owner->mouse(event, PointerType::wheel, PointerButton::none, wheel);
+}
+
+/// Sends a key press.
+- (void)keyDown:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->key(event, KeyType::down);
+    }
+}
+
+/// Sends a key release.
+- (void)keyUp:(NSEvent*)event {
+    if (self.owner != nullptr) {
+        self.owner->key(event, KeyType::up);
+    }
+}
+
+/// Sends the new size when the view changes size, also during a live resize.
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    if (self.owner != nullptr) {
+        self.owner->resized();
+    }
+}
+
+@end
+
+@implementation DCWindowDelegate
+
+/// Asks dc_ui, which closes the window itself when it allows the close.
+- (BOOL)windowShouldClose:(NSWindow*)sender {
+    (void)sender;
+    if (self.owner != nullptr) {
+        self.owner->close_request();
+    }
+    return NO;
+}
+
+/// Sends the new scale when the window moves to a display with another scale.
+- (void)windowDidChangeBackingProperties:(NSNotification*)notification {
+    (void)notification;
+    if (self.owner != nullptr) {
+        self.owner->resized();
+    }
+}
+
+@end

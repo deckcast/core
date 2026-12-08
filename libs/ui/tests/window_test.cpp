@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+// Tests of Window and App. Most tests use a fake window system, so they run on every machine. The last test opens a
+// real window, and skips when the machine has no window system.
+
+#include <atomic>
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include <deckcast/ui/ui.hpp>
+#include <deckcast/ui/window.hpp>
+
+#include "gallery.hpp"
+#include "gl_surface.hpp"
+#include "platform/platform.hpp"
+
+namespace dc::ui {
+namespace {
+
+/// The state of a fake window, which the test reads after the App owns the window.
+struct FakeState {
+    int presents{0};
+    int last_width{0};
+    int last_height{0};
+    std::uint32_t first_pixel{0};
+    std::string title;
+    detail::WindowEvents* events{nullptr};
+    bool destroyed{false};
+};
+
+/// A window that records the frames that it gets.
+class FakeWindow final : public detail::NativeWindow {
+public:
+    /// Stores the state and the size.
+    FakeWindow(FakeState& state, Size size, float scale) : state_(state), size_(size), scale_(scale) {}
+    /// Marks the window as destroyed.
+    ~FakeWindow() override { state_.destroyed = true; }
+    /// Gives the size.
+    [[nodiscard]] Size size() const override { return size_; }
+    /// Gives the scale.
+    [[nodiscard]] float scale() const override { return scale_; }
+    /// Records the title.
+    void set_title(const std::string& title) override { state_.title = title; }
+    /// Records the frame size and the first pixel.
+    void present(const std::uint32_t* pixels, int width, int height) override {
+        ++state_.presents;
+        state_.last_width = width;
+        state_.last_height = height;
+        state_.first_pixel = pixels[0];
+    }
+
+private:
+    FakeState& state_;
+    Size size_;
+    float scale_;
+};
+
+/// A window system that makes fake windows and records the wait calls.
+class FakePlatform final : public detail::Platform {
+public:
+    /// Stores the state of the next window and the scale.
+    FakePlatform(FakeState& state, float scale) : state_(state), scale_(scale) {}
+    /// Gives "fake".
+    [[nodiscard]] const char* name() const noexcept override { return "fake"; }
+    /// Makes a fake window.
+    Result<std::unique_ptr<detail::NativeWindow>> create_window(const WindowOptions& options,
+                                                                detail::WindowEvents& events) override {
+        state_.events = &events;
+        state_.title = options.title;
+        return std::unique_ptr<detail::NativeWindow>(std::make_unique<FakeWindow>(state_, options.size, scale_));
+    }
+    /// Records the timeout and returns at once.
+    void wait(double timeout) override { timeouts.push_back(timeout); }
+    /// Counts the wake calls.
+    void wake() override { ++wakes; }
+
+    std::vector<double> timeouts;
+    std::atomic<int> wakes{0};
+
+private:
+    FakeState& state_;
+    float scale_;
+};
+
+/// A widget that records the pointer events that it gets.
+class Recorder final : public Widget {
+public:
+    std::vector<PointerEvent> events;
+
+protected:
+    /// Records the event and uses it.
+    bool on_pointer(Context&, const PointerEvent& event) override {
+        events.push_back(event);
+        return true;
+    }
+};
+
+/// An App with a fake window system and one open window.
+struct FakeApp {
+    /// Makes the App and opens a 200 × 100 window.
+    explicit FakeApp(float scale = 1.0f) {
+        auto p = std::make_unique<FakePlatform>(state, scale);
+        platform = p.get();
+        app = App::create(std::move(p));
+        auto w = app->open_window({"Test", {200, 100}}, Theme::make(Product::floor, Mode::dark));
+        EXPECT_TRUE(w.ok());
+        window = w.value();
+    }
+
+    FakeState state;
+    FakePlatform* platform{nullptr};
+    std::unique_ptr<App> app;
+    Window* window{nullptr};
+};
+
+/// Checks that the first loop step paints a frame at the scale of the window.
+TEST(Window, FirstStepPaintsTheFrameAtTheScale) {
+    FakeApp f(2.0f);
+    EXPECT_EQ(f.state.title, "Test");
+    EXPECT_EQ(f.app->backend(), "fake");
+    EXPECT_TRUE(f.app->run_once(0));
+    EXPECT_EQ(f.state.presents, 1);
+    EXPECT_EQ(f.state.last_width, 400);
+    EXPECT_EQ(f.state.last_height, 200);
+    EXPECT_EQ(f.window->frames(), 1u);
+    const Image shot = f.window->snapshot();
+    ASSERT_EQ(shot.width, 400);
+    EXPECT_EQ(shot.at(0, 0), Theme::make(Product::floor, Mode::dark).colors.page);
+}
+
+/// Checks that an idle loop waits with no limit and paints nothing.
+TEST(Window, IdleStepWaitsWithNoLimitAndDoesNotPaint) {
+    FakeApp f;
+    (void)f.app->run_once(-1);
+    ASSERT_EQ(f.state.presents, 1);
+    EXPECT_EQ(f.platform->timeouts.back(), 0.0);  // The first frame was pending.
+    // The first tick saw the pending frame, so the loop checks one more frame before it waits with no limit.
+    (void)f.app->run_once(-1);
+    (void)f.app->run_once(-1);
+    EXPECT_EQ(f.state.presents, 1);
+    EXPECT_LT(f.platform->timeouts.back(), 0.0);
+}
+
+/// Checks that a resize paints at once, and that an expose shows the last frame again.
+TEST(Window, ResizePaintsAtOnceAndExposeShowsTheLastFrame) {
+    FakeApp f;
+    (void)f.app->run_once(0);
+    f.state.events->on_resize({300, 150}, 1.0f);
+    EXPECT_EQ(f.state.presents, 2);
+    EXPECT_EQ(f.state.last_width, 300);
+    EXPECT_EQ(f.window->size(), (Size{300, 150}));
+    EXPECT_EQ(f.window->root().size(), (Size{300, 150}));
+    f.state.events->on_expose();
+    EXPECT_EQ(f.state.presents, 3);
+    EXPECT_EQ(f.state.last_width, 300);
+}
+
+/// Checks that the close function can keep the window open, and that the loop ends when it closes.
+TEST(Window, CloseFunctionCanKeepTheWindowOpen) {
+    FakeApp f;
+    bool allow = false;
+    f.window->set_on_close([&] { return allow; });
+    f.state.events->on_close_request();
+    EXPECT_TRUE(f.app->run_once(0));
+    EXPECT_FALSE(f.state.destroyed);
+    allow = true;
+    f.state.events->on_close_request();
+    EXPECT_FALSE(f.app->run_once(0));
+    EXPECT_TRUE(f.state.destroyed);
+    EXPECT_TRUE(f.app->windows().empty());
+}
+
+/// Checks that two near clicks make a double click, and that a far click starts again.
+TEST(Window, CountsDoubleClicks) {
+    FakeApp f;
+    auto& rec = f.window->root().set_content(std::make_unique<Recorder>());
+    (void)f.app->run_once(0);
+    PointerEvent down;
+    down.type = PointerType::down;
+    down.button = PointerButton::left;
+    down.position = {50, 50};
+    PointerEvent up = down;
+    up.type = PointerType::up;
+    f.state.events->on_pointer(down);
+    f.state.events->on_pointer(up);
+    f.state.events->on_pointer(down);
+    f.state.events->on_pointer(up);
+    down.position = {90, 50};  // Too far away: a new single click.
+    f.state.events->on_pointer(down);
+    ASSERT_EQ(rec.events.size(), 5u);
+    EXPECT_EQ(rec.events[0].clicks, 1);
+    EXPECT_EQ(rec.events[2].clicks, 2);
+    EXPECT_EQ(rec.events[3].clicks, 2);
+    EXPECT_EQ(rec.events[4].clicks, 1);
+}
+
+/// Checks that a key that no widget uses goes to the key function.
+TEST(Window, UnusedKeysGoToTheKeyFunction) {
+    FakeApp f;
+    std::vector<std::string> keys;
+    f.window->set_on_key([&](const KeyEvent& e) { keys.push_back(e.text); });
+    KeyEvent k;
+    k.text = "d";
+    f.state.events->on_key(k);
+    ASSERT_EQ(keys.size(), 1u);
+    EXPECT_EQ(keys[0], "d");
+}
+
+/// Checks that post from another thread wakes the loop, and that the function runs on the loop.
+TEST(Window, PostRunsOnTheLoopAndWakesIt) {
+    FakeApp f;
+    int ran = 0;
+    std::thread t([&] { f.app->post([&] { ++ran; }); });
+    t.join();
+    EXPECT_EQ(f.platform->wakes.load(), 1);
+    EXPECT_EQ(ran, 0);
+    (void)f.app->run_once(0);
+    EXPECT_EQ(ran, 1);
+}
+
+/// Checks that a continuous window waits one frame at most and calls the frame function.
+TEST(Window, ContinuousWindowWaitsOneFrameAtMost) {
+    FakeApp f;
+    int frames = 0;
+    f.window->set_continuous(true);
+    f.window->set_on_frame([&](double) { ++frames; });
+    (void)f.app->run_once(-1);
+    (void)f.app->run_once(-1);
+    EXPECT_EQ(frames, 2);
+    EXPECT_GE(f.platform->timeouts.back(), 0.0);
+    EXPECT_LE(f.platform->timeouts.back(), 1.0 / 60.0 + 1e-9);
+}
+
+/// Checks that a title change goes to the native window.
+TEST(Window, TitleChangeGoesToTheNativeWindow) {
+    FakeApp f;
+    f.window->set_title("Floor");
+    EXPECT_EQ(f.state.title, "Floor");
+}
+
+/// Opens a real window and checks that it shows a frame. Skips when there is no window system.
+TEST(Window, RealWindowShowsAFrame) {
+    auto created = App::create();
+    if (!created.ok()) {
+        GTEST_SKIP() << "No window system: " << created.error().message;
+    }
+    auto app = std::move(created).value();
+    auto w = app->open_window({"dc_ui test", {120, 80}}, Theme::make(Product::ripper, Mode::light));
+    ASSERT_TRUE(w.ok()) << w.error().message;
+    Window* window = w.value();
+    window->root().set_content(std::make_unique<Button>("OK"));
+    for (int i = 0; i < 20 && window->frames() == 0; ++i) {
+        (void)app->run_once(0.05);
+    }
+    EXPECT_GE(window->frames(), 1u);
+    const Image shot = window->snapshot();
+    EXPECT_EQ(shot.width, static_cast<int>(window->size().width * window->scale() + 0.5f));
+    window->close();
+    EXPECT_FALSE(app->run_once(0));
+}
+
+/// Checks that the CPU drivers of Mesa and Windows count as software, and hardware drivers do not.
+TEST(Window, SoftwareGlDriversAreKnown) {
+    EXPECT_TRUE(detail::GlSurface::is_software("llvmpipe (LLVM 17.0.6, 256 bits)"));
+    EXPECT_TRUE(detail::GlSurface::is_software("GDI Generic"));
+    EXPECT_FALSE(detail::GlSurface::is_software("NVIDIA GeForce RTX 4070/PCIe/SSE2"));
+    EXPECT_FALSE(detail::GlSurface::is_software("AMD Radeon Graphics (radeonsi, gfx1103)"));
+}
+
+/// Renders each gallery card in a GPU window and compares the frame with the CPU renderer. The GPU uses 4x
+/// multisampling for the edges, so the test allows more different edge pixels than the golden-image test. Skips when
+/// the machine has no OpenGL 3.3.
+TEST(Window, GpuFramesMatchTheCpuRenderer) {
+    auto created = App::create();
+    if (!created.ok()) {
+        GTEST_SKIP() << "No window system: " << created.error().message;
+    }
+    auto app = std::move(created).value();
+    const Theme theme = Theme::make(Product::floor, Mode::dark);
+    for (const auto& entry : gallery::entries()) {
+        SCOPED_TRACE(entry.name);
+        const Image cpu = gallery::render(entry, theme, 1.0f);
+        WindowOptions options{"dc_ui gpu test", {static_cast<float>(cpu.width), static_cast<float>(cpu.height)}};
+        options.min_size = {1, 1};
+        options.renderer = Renderer::gpu;
+        auto w = app->open_window(options, theme);
+        if (!w.ok()) {
+            GTEST_SKIP() << "No OpenGL 3.3: " << w.error().message;
+        }
+        Window* window = w.value();
+        ASSERT_EQ(window->renderer(), Renderer::gpu);
+        if (window->scale() != 1.0f) {
+            window->close();
+            GTEST_SKIP() << "The display scale is not 1.";
+        }
+        auto& page = window->root().set_content(std::make_unique<Stack>(Axis::vertical));
+        page.set_padding(Insets::all(16)).set_align(Align::start);
+        auto& card = page.add(entry.make());
+        card.set_fixed_size({entry.width, static_cast<float>(cpu.height) - 32.0f});
+        window->root().tick(0.0);
+        const Image gpu = window->snapshot();
+        window->close();
+        (void)app->run_once(0);
+        ASSERT_EQ(gpu.width, cpu.width);
+        ASSERT_EQ(gpu.height, cpu.height);
+        const ImageDiff diff = compare_images(gpu, cpu, 48);
+        EXPECT_LT(diff.over_fraction, 0.03)
+            << diff.over << " pixels differ, largest channel difference " << diff.max_channel_delta;
+        if (diff.over_fraction >= 0.03) {
+            (void)write_png(gpu, entry.name + "-gpu.png");
+            (void)write_png(cpu, entry.name + "-cpu.png");
+        }
+    }
+}
+
+}  // namespace
+}  // namespace dc::ui
