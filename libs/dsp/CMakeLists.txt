@@ -23,3 +23,12 @@ dc_add_library(dsp
     deckcast::testing
   BENCHMARKS
     bench/dsp_bench.cpp)
+
+# Golden tests: compare the output with reference files from tools/make_dsp_golden.py.
+if(DC_BUILD_TESTS)
+  add_executable(dc_dsp_golden_tests tests/golden_test.cpp)
+  target_link_libraries(dc_dsp_golden_tests PRIVATE dc_dsp deckcast::formats GTest::gtest_main)
+  target_compile_definitions(dc_dsp_golden_tests PRIVATE DC_DSP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
+  dc_set_warnings(dc_dsp_golden_tests)
+  gtest_discover_tests(dc_dsp_golden_tests PROPERTIES LABELS golden)
+endif()
