@@ -68,3 +68,18 @@ Loudness meters (LUFS) will come in a later phase, through libebur128.
 When audio fades to silence, samples, gains and filter states become very small numbers (denormals). On most CPUs, arithmetic on denormals is 10 to 100 times slower. The benchmark `BM_GainSilenceTail` shows a gain that is 70 times slower on denormals.
 
 `DenormalGuard` sets the current thread to flush denormals to zero while the guard exists. It uses FTZ and DAZ on x86 with SSE, and FZ on ARM64. On x86 without SSE (the 32-bit Linux build and Windows 9x) it does nothing; `DenormalGuard::supported()` gives false. `dc::audio::AudioOutput` puts a guard around each audio callback. Put one around offline processing loops too, for example analysis and export.
+
+## Golden tests
+
+`dc_dsp_golden_tests` (CTest label `golden`) compares the output of `Biquad` with reference files in `libs/dsp/tests/golden/`. The input is a sine sweep from 20 Hz to 20 kHz on the left channel and seeded white noise on the right channel, 8192 frames at 48 kHz. There is one reference file for each filter type.
+
+`tools/make_dsp_golden.py` makes the files with NumPy and SciPy, so the reference does not share code with the C++ code. The low-pass and high-pass references come from `scipy.signal.butter`. The other references use the Audio EQ Cookbook formulas, written again in Python, and `scipy.signal.lfilter`.
+
+The tolerance is −96 dBFS (the 16-bit noise floor). The current results are bit-exact for all types except the notch, which is −210 dBFS.
+
+Run the script only when a reference must change, and commit the files that it writes:
+
+```sh
+pip install numpy scipy
+python3 tools/make_dsp_golden.py libs/dsp/tests/golden
+```
