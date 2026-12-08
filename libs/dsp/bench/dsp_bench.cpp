@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dsp/biquad.hpp>
 #include <deckcast/dsp/denormal.hpp>
+#include <deckcast/dsp/dither.hpp>
+#include <deckcast/dsp/dynamics.hpp>
 #include <deckcast/dsp/eq.hpp>
 #include <deckcast/dsp/fft.hpp>
 #include <deckcast/dsp/gain.hpp>
@@ -162,5 +164,64 @@ void BM_RealFftMagnitudes(benchmark::State& state) {
     set_frames(state);
 }
 BENCHMARK(BM_RealFftMagnitudes)->Arg(1920)->Arg(8000);
+
+/// Measures a stereo compressor on a block of the size of the argument.
+void BM_Compressor(benchmark::State& state) {
+    auto audio = make_audio(frames_of(state));
+    dc::dsp::Compressor compressor(rate);
+    const auto source = audio;
+    for (auto _ : state) {
+        std::copy(source.begin(), source.end(), audio.begin());  // Each pass changes the audio in place.
+        compressor.process(audio, 2);
+        benchmark::DoNotOptimize(audio.data());
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_Compressor)->Arg(512);
+
+/// Measures a stereo three-band compressor on a block of the size of the argument.
+void BM_MultibandCompressor(benchmark::State& state) {
+    auto audio = make_audio(frames_of(state));
+    dc::dsp::MultibandCompressor multiband(rate, 2, 512);
+    const auto source = audio;
+    for (auto _ : state) {
+        std::copy(source.begin(), source.end(), audio.begin());  // Each pass changes the audio in place.
+        multiband.process(audio, 2);
+        benchmark::DoNotOptimize(audio.data());
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_MultibandCompressor)->Arg(512);
+
+/// Measures a stereo look-ahead limiter on a block of the size of the argument.
+void BM_Limiter(benchmark::State& state) {
+    auto audio = make_audio(frames_of(state));
+    dc::dsp::Limiter limiter(rate, 2);
+    dc::dsp::LimiterSettings settings;
+    settings.input_gain_db = 6.0;
+    limiter.set(settings);
+    const auto source = audio;
+    for (auto _ : state) {
+        std::copy(source.begin(), source.end(), audio.begin());  // Each pass changes the audio in place.
+        limiter.process(audio);
+        benchmark::DoNotOptimize(audio.data());
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_Limiter)->Arg(512);
+
+/// Measures 16-bit stereo dither with noise shaping on a block of the size of the argument.
+void BM_Dither(benchmark::State& state) {
+    auto audio = make_audio(frames_of(state));
+    dc::dsp::Dither dither(16, dc::dsp::NoiseShaping::lipshitz);
+    const auto source = audio;
+    for (auto _ : state) {
+        std::copy(source.begin(), source.end(), audio.begin());  // Each pass changes the audio in place.
+        dither.process(audio, 2);
+        benchmark::DoNotOptimize(audio.data());
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_Dither)->Arg(512);
 
 }  // namespace

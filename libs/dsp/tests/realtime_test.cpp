@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dsp/biquad.hpp>
+#include <deckcast/dsp/dither.hpp>
+#include <deckcast/dsp/dynamics.hpp>
 #include <deckcast/dsp/eq.hpp>
 #include <deckcast/dsp/fade.hpp>
 #include <deckcast/dsp/gain.hpp>
@@ -28,6 +30,10 @@ TEST(DspRealtime, NoAllocationInProcess) {
     // allocate in add_frames; this check covers the C++ part of process().
     auto loudness = dc::dsp::LoudnessMeter::create(sr, 2);
     ASSERT_TRUE(loudness.ok());
+    dc::dsp::Compressor compressor(sr);
+    dc::dsp::MultibandCompressor multiband(sr, 2, 128);
+    dc::dsp::Limiter limiter(sr, 2);
+    dc::dsp::Dither dither(16, dc::dsp::NoiseShaping::lipshitz);
 
     const dc::testing::AllocGuard guard;
     for (int i = 0; i < 8; ++i) {
@@ -45,6 +51,13 @@ TEST(DspRealtime, NoAllocationInProcess) {
         static_cast<void>(loudness.value().reading());
         static_cast<void>(dc::dsp::peak(audio));
         static_cast<void>(dc::dsp::rms(audio));
+        compressor.set(dc::dsp::CompressorSettings{});
+        compressor.process(audio, 2);
+        multiband.set(dc::dsp::MultibandSettings{});
+        multiband.process(audio, 2);
+        limiter.set(dc::dsp::LimiterSettings{});
+        limiter.process(audio);
+        dither.process(audio, 2);
     }
     EXPECT_EQ(guard.count(), 0U);
 }

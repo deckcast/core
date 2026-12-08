@@ -14,6 +14,8 @@
 | `deckcast/dsp/loudness.hpp` | `LoudnessMeter`: loudness (LUFS), loudness range and true peak |
 | `deckcast/dsp/fft.hpp` | `RealFft` (FFT of real signals) and `hann_window` |
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
+| `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
+| `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
 
 ## Real-time use
 
@@ -100,6 +102,43 @@ The weight of each channel comes from its role (`LoudnessChannel`). Without a la
 ### Speed
 
 The true peak costs approximately three quarters of the measurement time. On the benchmark computer, a stereo meter measures 38 million frames each second without true peak and 9 million with true peak (`BM_LoudnessMeterAnalysis`). A live meter with published readings measures 6 million frames each second (`BM_LoudnessMeterLive`).
+
+## Dynamics
+
+These parts are for the mastering chain (`dc_mastering`). Their `process` functions are real-time safe. Their constructors allocate. All channels get the same gain (stereo link), from the loudest channel.
+
+### Compressor
+
+`Compressor` is a feed-forward compressor with a peak detector. `CompressorSettings` has the threshold, the ratio, the knee width, the attack and release times and the makeup gain. `compressor_gain_db()` gives the static curve. The soft knee is quadratic and centred on the threshold. The attack and release times are the times for 63 % of a change. `gain_reduction_db()` gives the value for a meter.
+
+### Crossover and three-band compressor
+
+`ThreeBandCrossover` splits audio into a low, a mid and a high band with 4th-order Linkwitz-Riley filters (24 dB/octave). Each band is -6 dB at its crossover frequency. The low band also goes through the all-pass of the upper crossover, so that the sum of the three bands has a flat magnitude response.
+
+`MultibandCompressor` splits the audio, compresses each band with its own `CompressorSettings` and adds the bands. With a ratio of 1 in all bands, the output has the same magnitude spectrum as the input. It processes in blocks of a size that the constructor sets, with buffers that the constructor allocates.
+
+### Limiter
+
+`Limiter` is a look-ahead peak limiter. No output sample is above `ceiling_db`. It works in these steps for each frame:
+
+1. It calculates the gain that the frame needs (ceiling divided by the peak of the loudest channel).
+2. It takes the minimum of that gain over the look-ahead window (a sliding minimum).
+3. It lets the gain rise slowly with the release time, but fall at once.
+4. It averages the gain over the window. Thus the gain falls smoothly and reaches the needed value when the peak comes out of the delay line.
+
+The output is late by `latency()` frames (the look-ahead, 2 ms by default). The limit is for sample peaks. The true peak between samples can be up to about 0.5 dB higher, so keep a margin, for example a ceiling of -1 dBFS. Measure the true peak with `LoudnessMeter`.
+
+## Dither
+
+`Dither` reduces float audio to 8 to 24 bits, for example to 16 bits before a CD is written. It adds TPDF dither (two uniform random values, ±1 LSB peak) and rounds to the grid of the bit depth. The output samples are exact multiples of one LSB and are in range, so `float_to_int16()` converts them exactly.
+
+| `NoiseShaping` | Result |
+| --- | --- |
+| `none` | White noise. The error has a variance of 1/4 LSB² (dither and rounding) |
+| `first_order` | Error feedback of the last error: less noise at low frequencies, more at high frequencies |
+| `lipshitz` | The 5-tap "improved E-weighted" filter of Lipshitz, Wannamaker and Vanderkooy (J. Audio Eng. Soc., 1991), for 44.1 kHz. It moves the noise to the frequencies where the ear is least sensitive |
+
+The random sequence comes from a seed, so the output is repeatable. Dither the audio only once, as the last step.
 
 ## Denormals
 
