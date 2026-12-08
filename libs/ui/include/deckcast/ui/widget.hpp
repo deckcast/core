@@ -45,6 +45,10 @@ enum class Role {
     combo_box,    ///< A drop-down list.
     dialog,       ///< A modal dialog.
     tooltip,      ///< A tooltip.
+    toolbar,      ///< A row of tools.
+    status,       ///< A status bar or a status message.
+    alert,        ///< An urgent message.
+    splitter,     ///< The bar between two panes.
 };
 
 /// The base class of all widgets.
@@ -76,6 +80,10 @@ public:
 
     /// Removes all children.
     void clear_children() noexcept;
+
+    /// Takes a child out of the widget and gives it to the caller, or gives nullptr when it is not a child. Root
+    /// forgets the focus, hover and capture in the child first.
+    std::unique_ptr<Widget> remove_child(Widget* child) noexcept;
 
     /// Gives the parent, or nullptr for the top widget.
     [[nodiscard]] Widget* parent() const noexcept { return parent_; }
@@ -217,6 +225,8 @@ private:
     void adopt(std::unique_ptr<Widget> child);
     /// Sets the Root of this widget and of all its children.
     void attach(Root* root) noexcept;
+    /// Tells Root to forget this widget and all its children.
+    void forget_tree() noexcept;
 
     Widget* parent_{nullptr};
     Root* root_{nullptr};

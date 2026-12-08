@@ -51,6 +51,34 @@ void Widget::clear_children() noexcept {
     }
 }
 
+/// Takes a child out of the widget and gives it to the caller.
+std::unique_ptr<Widget> Widget::remove_child(Widget* child) noexcept {
+    const auto it = std::find_if(children_.begin(), children_.end(),
+                                 [child](const std::unique_ptr<Widget>& c) { return c.get() == child; });
+    if (it == children_.end()) {
+        return nullptr;
+    }
+    std::unique_ptr<Widget> out = std::move(*it);
+    children_.erase(it);
+    out->forget_tree();
+    out->attach(nullptr);
+    out->parent_ = nullptr;
+    if (root_ != nullptr) {
+        root_->context().invalidate_layout();
+    }
+    return out;
+}
+
+/// Tells Root to forget this widget and all its children.
+void Widget::forget_tree() noexcept {
+    for (auto& c : children_) {
+        c->forget_tree();
+    }
+    if (root_ != nullptr) {
+        root_->forget(this);
+    }
+}
+
 /// Gives the size that the widget wants. Widgets with a fixed size give that size.
 Size Widget::measure(Context& ctx, Size available) {
     if (!visible_) {
