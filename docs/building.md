@@ -67,7 +67,7 @@ To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` is not built.
 
 `FetchContent` gets libebur128 for `dc_dsp` with `git`, at version 1.2.6, and builds its one C file as a static library.
 
-`FetchContent` gets PFFFT for `dc_dsp` with `git` from Bitbucket, at version 1.0.0, and builds its one C file as a static library.
+PFFFT for `dc_dsp` is in the repository (`ports/pffft/src`), because its Bitbucket repository is deactivated. The vcpkg presets build it with the overlay port in `ports/pffft`. Other builds compile its one C file as a static library.
 
 ## Database server back ends
 
