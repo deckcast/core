@@ -3,7 +3,7 @@
 #pragma once
 
 /// @file
-/// Disc-at-once writing of audio CDs with MMC commands: the disc layout, the cue sheet of SEND CUE
+/// Disc-at-once and track-at-once writing of audio CDs with MMC commands: the disc layout, the cue sheet of SEND CUE
 /// SHEET, CD-TEXT in the lead-in, ISRC, the catalogue number (MCN), index marks, pre-emphasis, the
 /// write offset, and the erasure of CD-RW discs.
 
@@ -97,6 +97,21 @@ inline constexpr int max_write_offset = 5880;
 [[nodiscard]] Result<void> write_disc(Drive& drive, const DiscLayout& layout, const BurnSource& source,
                                       const BurnSource& subcode, const BurnOptions& options = {},
                                       const BurnProgress& progress = {});
+
+/// Checks a layout for track at once: validate_layout(), and also no CD-TEXT, no R-W subcode, no
+/// index 2 or higher, and a pregap of 150 sectors for each track after track 1. The drive writes these
+/// pregaps as silence, and it makes the Q sub-channel itself.
+[[nodiscard]] Result<void> validate_tao_layout(const DiscLayout& layout);
+
+/// Writes an audio disc track at once (TAO): for each track the write parameters (with the ISRC and
+/// the catalogue number), READ TRACK INFORMATION for the next writable address, the audio of the track
+/// and SYNCHRONIZE CACHE, which ends the track; then CLOSE TRACK/SESSION closes the session. The
+/// source gives the same stream as for write_disc(): the pregap sectors of the stream are read but not
+/// written. Most drives put a link of some sectors between two tracks, so the tracks on the disc can
+/// start later than layout_track_starts() gives: read the TOC for the real positions. It fails like
+/// write_disc(), and with parse when the drive gives no valid next writable address.
+[[nodiscard]] Result<void> write_disc_tao(Drive& drive, const DiscLayout& layout, const BurnSource& source,
+                                          const BurnOptions& options = {}, const BurnProgress& progress = {});
 
 /// Erases a CD-RW and waits until the drive is ready (see finish_timeout and poll_interval). It fails
 /// with unsupported when the disc is not erasable.

@@ -109,6 +109,21 @@ enum class BlankType : std::uint8_t {
 /// Makes BLANK (A1h) for a CD-RW. With immediate, the drive returns at once and erases in the background.
 [[nodiscard]] Cdb blank_cdb(BlankType type, bool immediate) noexcept;
 
+/// The track number of READ TRACK INFORMATION for the invisible track: the next track to write.
+inline constexpr std::uint32_t invisible_track = 0xFF;
+
+/// Makes READ TRACK INFORMATION (52h) with address type 01b (a track number in bytes 2 to 5).
+[[nodiscard]] Cdb read_track_information_cdb(std::uint32_t track, std::uint16_t allocation = 36) noexcept;
+
+/// The close functions of CLOSE TRACK/SESSION.
+enum class CloseFunction : std::uint8_t {
+    track = 0x1,    ///< Close a track.
+    session = 0x2,  ///< Close the session: the drive writes the lead-in and the lead-out.
+};
+
+/// Makes CLOSE TRACK/SESSION (5Bh). With immediate, the drive returns at once and closes in the background.
+[[nodiscard]] Cdb close_track_session_cdb(CloseFunction function, std::uint16_t track, bool immediate) noexcept;
+
 /// The identity of a drive from INQUIRY.
 struct DriveIdentity {
     int device_type{0};    ///< The peripheral device type. 5 is a CD or DVD drive.
@@ -167,6 +182,19 @@ struct DiscInformation {
 /// Reads READ DISC INFORMATION data. It fails with parse when the data has less than 24 bytes.
 [[nodiscard]] Result<DiscInformation> parse_disc_information(std::span<const std::uint8_t> data);
 
+/// The result of READ TRACK INFORMATION.
+struct TrackInformation {
+    int track{0};                     ///< The track number (the low byte).
+    bool blank{false};                ///< The track has no data.
+    bool next_writable_valid{false};  ///< NWA_V: next_writable is valid.
+    std::int32_t track_start{0};      ///< The first LBA of the track.
+    std::int32_t next_writable{0};    ///< The next writable address (NWA).
+    std::int32_t free_blocks{0};      ///< The sectors that can still be written in the track.
+};
+
+/// Reads READ TRACK INFORMATION data. It fails with parse when the data has less than 20 bytes.
+[[nodiscard]] Result<TrackInformation> parse_track_information(std::span<const std::uint8_t> data);
+
 /// The write types of the Write Parameters mode page.
 enum class WriteType : std::uint8_t {
     track_at_once = 0x1,    ///< Track at once (TAO).
@@ -179,12 +207,18 @@ struct WriteParameters {
     bool test_write{false};                            ///< Simulate: the laser stays at read power.
     bool underrun_protection{true};     ///< BUFE: the drive stops and continues when its buffer is empty.
     bool raw_subchannel_blocks{false};  ///< Data block type 3 (2448 bytes), which the CD-TEXT lead-in needs.
+    bool pre_emphasis{false};           ///< Track mode bit 0: the audio has pre-emphasis. For track at once.
+    bool copy_permitted{false};         ///< Track mode bit 1: digital copy permitted. For track at once.
+    std::string mcn;                    ///< The catalogue number (13 digits), or empty. For track at once.
+    std::string isrc;                   ///< The ISRC of the track (12 characters), or empty. For track at once.
 };
 
 /// Changes a Write Parameters mode page (05h, from byte 0 of the page) for an audio disc: write type,
-/// test write, BUFE, no next session, audio track mode, data block type and session format 00h.
-/// The other bytes stay as the drive gave them. It fails with invalid_argument when the page is not
-/// page 05h or has less than 16 bytes.
+/// test write, BUFE, no next session, audio track mode, data block type and session format 00h. For
+/// track at once, it also sets the control bits of the track in the track mode, the audio pause
+/// length (150 sectors, bytes 14 and 15), the catalogue number (bytes 16 to 31, MCVAL 80h) and the
+/// ISRC (bytes 32 to 47, TCVAL 80h). The other bytes stay as the drive gave them. It fails with
+/// invalid_argument when the page is not page 05h or has less than 16 bytes (48 bytes for track at once).
 [[nodiscard]] Result<void> apply_write_parameters(std::span<std::uint8_t> page, const WriteParameters& parameters);
 
 }  // namespace dc::cd

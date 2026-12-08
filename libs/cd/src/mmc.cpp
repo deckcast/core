@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/mmc.hpp>
 
+#include <algorithm>
+
 namespace dc::cd {
 
 namespace {
@@ -177,6 +179,48 @@ Cdb blank_cdb(BlankType type, bool immediate) noexcept {
     return cdb;
 }
 
+/// Makes READ TRACK INFORMATION.
+Cdb read_track_information_cdb(std::uint32_t track, std::uint16_t allocation) noexcept {
+    Cdb cdb = make(0x52, 10);
+    cdb.bytes[1] = 0x01;  // Address type 01b: the address is a track number.
+    cdb.bytes[2] = static_cast<std::uint8_t>(track >> 24U);
+    cdb.bytes[3] = static_cast<std::uint8_t>((track >> 16U) & 0xFFU);
+    cdb.bytes[4] = static_cast<std::uint8_t>((track >> 8U) & 0xFFU);
+    cdb.bytes[5] = static_cast<std::uint8_t>(track & 0xFFU);
+    cdb.bytes[7] = static_cast<std::uint8_t>(allocation >> 8U);
+    cdb.bytes[8] = static_cast<std::uint8_t>(allocation & 0xFFU);
+    return cdb;
+}
+
+/// Makes CLOSE TRACK/SESSION.
+Cdb close_track_session_cdb(CloseFunction function, std::uint16_t track, bool immediate) noexcept {
+    Cdb cdb = make(0x5B, 10);
+    cdb.bytes[1] = immediate ? 0x01 : 0x00;  // IMMED is bit 0.
+    cdb.bytes[2] = static_cast<std::uint8_t>(function);
+    cdb.bytes[4] = static_cast<std::uint8_t>(track >> 8U);
+    cdb.bytes[5] = static_cast<std::uint8_t>(track & 0xFFU);
+    return cdb;
+}
+
+/// Reads READ TRACK INFORMATION data.
+Result<TrackInformation> parse_track_information(std::span<const std::uint8_t> data) {
+    if (data.size() < 20) {
+        return fail(ErrorCode::parse, "The track information has less than 20 bytes");
+    }
+    const auto be32 = [&](std::size_t at) {
+        return static_cast<std::int32_t>((std::uint32_t{data[at]} << 24U) | (std::uint32_t{data[at + 1]} << 16U) |
+                                         (std::uint32_t{data[at + 2]} << 8U) | data[at + 3]);
+    };
+    TrackInformation info;
+    info.track = data[2];
+    info.blank = (data[6] & 0x40U) != 0;
+    info.next_writable_valid = (data[7] & 0x01U) != 0;
+    info.track_start = be32(8);
+    info.next_writable = be32(12);
+    info.free_blocks = be32(16);
+    return info;
+}
+
 /// Reads READ DISC INFORMATION data.
 Result<DiscInformation> parse_disc_information(std::span<const std::uint8_t> data) {
     if (data.size() < 24) {
@@ -197,7 +241,8 @@ Result<DiscInformation> parse_disc_information(std::span<const std::uint8_t> dat
 
 /// Changes a Write Parameters mode page for an audio disc.
 Result<void> apply_write_parameters(std::span<std::uint8_t> page, const WriteParameters& parameters) {
-    if (page.size() < 16 || (page[0] & 0x3FU) != 0x05) {
+    const bool tao = parameters.write_type == WriteType::track_at_once;
+    if (page.size() < (tao ? 48U : 16U) || (page[0] & 0x3FU) != 0x05) {
         return fail(ErrorCode::invalid_argument, "The data is not a Write Parameters mode page");
     }
     page[0] = static_cast<std::uint8_t>(page[0] & 0x3FU);  // Clear PS; byte 0 bit 6 is reserved.
@@ -213,6 +258,22 @@ Result<void> apply_write_parameters(std::span<std::uint8_t> page, const WritePar
     page[3] = 0x00;  // Multi-session 00b (no next session), FP 0, Copy 0, track mode 0 (audio, 2 channels).
     page[4] = static_cast<std::uint8_t>((page[4] & 0xF0U) | (parameters.raw_subchannel_blocks ? 0x03U : 0x00U));
     page[8] = 0x00;  // Session format: CD-DA or CD-ROM.
+    if (tao) {
+        // The track mode is the control nibble of the Q sub-channel of the track.
+        page[3] = static_cast<std::uint8_t>((parameters.pre_emphasis ? 0x01U : 0x00U) |
+                                            (parameters.copy_permitted ? 0x02U : 0x00U));
+        page[14] = 0x00;  // The audio pause length: 150 sectors (2 seconds) before each track.
+        page[15] = 150;
+        std::fill(page.begin() + 16, page.begin() + 48, std::uint8_t{0});
+        if (!parameters.mcn.empty()) {
+            page[16] = 0x80;  // MCVAL.
+            std::copy_n(parameters.mcn.begin(), std::min<std::size_t>(parameters.mcn.size(), 13), page.begin() + 17);
+        }
+        if (!parameters.isrc.empty()) {
+            page[32] = 0x80;  // TCVAL.
+            std::copy_n(parameters.isrc.begin(), std::min<std::size_t>(parameters.isrc.size(), 12), page.begin() + 33);
+        }
+    }
     return {};
 }
 

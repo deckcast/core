@@ -1,6 +1,6 @@
 # dc_cd
 
-`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log and disc-at-once writing. It uses `dc_base` and no other library.
+`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, and disc-at-once and track-at-once writing. It uses `dc_base` and no other library.
 
 Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKit) is not done yet: there, `open_scsi_transport()` fails with `unsupported`. Disc writing uses the same transports.
 
@@ -8,7 +8,7 @@ Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKi
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/cd/mmc.hpp` | `Cdb`, the command builders (`test_unit_ready_cdb`, `inquiry_cdb`, `request_sense_cdb`, `read_toc_cdb`, `read_cd_cdb`, `set_cd_speed_cdb`, `eject_cdb`, and for writing `mode_sense10_cdb`, `mode_select10_cdb`, `send_cue_sheet_cdb`, `write10_cdb`, `synchronize_cache_cdb`, `read_disc_information_cdb`, `blank_cdb`), `parse_inquiry`, `parse_sense`, `parse_disc_information`, `apply_write_parameters`, `msf_to_lba`, `atip_msf_to_lba` and the sector sizes |
+| `deckcast/cd/mmc.hpp` | `Cdb`, the command builders (`test_unit_ready_cdb`, `inquiry_cdb`, `request_sense_cdb`, `read_toc_cdb`, `read_cd_cdb`, `set_cd_speed_cdb`, `eject_cdb`, and for writing `mode_sense10_cdb`, `mode_select10_cdb`, `send_cue_sheet_cdb`, `write10_cdb`, `synchronize_cache_cdb`, `read_disc_information_cdb`, `blank_cdb`, `read_track_information_cdb`, `close_track_session_cdb`), `parse_inquiry`, `parse_sense`, `parse_disc_information`, `parse_track_information`, `apply_write_parameters`, `msf_to_lba`, `atip_msf_to_lba` and the sector sizes |
 | `deckcast/cd/toc.hpp` | `TocTrack`, `Toc`, `parse_toc` and `parse_full_toc` |
 | `deckcast/cd/subchannel.hpp` | `QSubchannel`, `decode_q` and `q_from_raw` |
 | `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry`, `parse_cd_text`, `encode_cd_text` and `cd_text_lead_in` |
@@ -17,7 +17,7 @@ Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKi
 | `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
 | `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
 | `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
-| `deckcast/cd/burn.hpp` | `BurnTrack`, `DiscLayout`, `validate_layout`, `make_cue_sheet`, `BurnOptions`, `write_disc` and `blank_disc` |
+| `deckcast/cd/burn.hpp` | `BurnTrack`, `DiscLayout`, `validate_layout`, `make_cue_sheet`, `BurnOptions`, `write_disc`, `validate_tao_layout`, `write_disc_tao` and `blank_disc` |
 | `deckcast/cd/pq_sheet.hpp` | `format_pq_sheet`, `format_pq_csv`, `format_absolute_msf` and `format_length_msf` |
 
 Drive access and ripping are not for the audio thread. Use a worker thread. One `Drive` must be used by one thread at a time.
@@ -200,6 +200,23 @@ With R-W data:
 - Each sector that the writer sends has 2448 bytes. The pregap of track 1 has silence and no R-W data.
 - The write offset moves the audio only. The R-W data stays aligned to the sectors.
 
+### Track at once
+
+`write_disc_tao()` writes each track in a separate pass (track at once). Some drives and discs do not support session at once; use track at once for them. Track at once cannot write CD-TEXT, R-W subcode or index 2 and higher, because the drive makes the lead-in and the Q sub-channel itself. `validate_tao_layout()` checks this. The pregap of each track after track 1 must be 150 sectors, because the drive writes a 2-second pause before each track.
+
+The source gives the same stream as for `write_disc()`. The writer reads the pregap sectors of the stream, but it does not write them: the drive writes silence there. The write offset applies to the whole stream.
+
+For each track, the writer does these steps:
+
+1. It sets the Write Parameters page: write type 1 (track at once), the control bits of the track in the track mode (bit 0 pre-emphasis, bit 1 copy permitted), data block type 0 (2352 bytes of audio), the audio pause length 150 (bytes 14 and 15), the catalogue number (bytes 16 to 31, MCVAL 80h in byte 16) and the ISRC of the track (bytes 32 to 47, TCVAL 80h in byte 32).
+2. It reads the next writable address of the invisible track (READ TRACK INFORMATION, address type 01b, track FFh). The NWA_V bit (byte 7, bit 0) must be set.
+3. It writes the audio of the track from that address, 26 sectors in each WRITE command.
+4. It sends SYNCHRONIZE CACHE and waits until the drive is ready. This ends the track.
+
+At the end, CLOSE TRACK/SESSION with close function 2 closes the session: the drive writes the lead-in and the lead-out.
+
+Most drives put link sectors between two tracks. Thus the tracks on the disc can start some sectors later than `layout_track_starts()` gives. Read the TOC of the written disc for the real positions.
+
 ### Erasing a CD-RW
 
 `blank_disc()` erases a CD-RW with BLANK (`BlankType::minimal` takes about a minute, `BlankType::full` takes as long as a full write). It waits until the drive is ready. A disc that is not erasable gives `unsupported`.
@@ -220,7 +237,7 @@ The text form has a header with the title and the performer (from the first CD-T
 
 ### Status
 
-The writer is tested against an emulated writer only. It has not written a real disc yet. Test it with `test_write` on real drives before release. Track at once, disc copy and the read-back check come in a later change. R-W subcode is tested against the emulated writer only; test CD+G on real drives, because some drives do not support data form 40h.
+The writer is tested against an emulated writer only. It has not written a real disc yet. Test it with `test_write` on real drives before release. Track at once is tested against the emulated writer only. Disc copy comes in a later change. R-W subcode is tested against the emulated writer only; test CD+G on real drives, because some drives do not support data form 40h.
 
 ## Sources
 
@@ -230,11 +247,12 @@ The implementation follows public documents. No code was copied.
 - Q sub-channel and CD-TEXT layout: the public descriptions of the Red Book data (IEC 60908) in the MMC drafts, and the CD-TEXT annex of MMC-3.
 - AccurateRip checksums, disc IDs, URL and file format: the AccurateRip page of the Hydrogenaudio wiki (https://wiki.hydrogenaudio.org/index.php?title=AccurateRip) and the public source code of whipper and ARver, read for the algorithm only.
 - freedb disc ID: the CDDB disc ID description of freedb.
+- Track at once: the layout of the READ TRACK INFORMATION data (`struct track_information`) in the Linux header `include/uapi/linux/cdrom.h`, the Write Parameters page (`write_param_page`) in the Linux header `include/linux/cdrom.h` (tag v6.4), and the CLOSE TRACK/SESSION command, the MCN and ISRC fields and the audio pause length in the public source code of libburn (`libburn/mmc.c`), read for the formats only.
 - Disc writing (cue sheet entries, data forms, the Write Parameters page, the CD-TEXT lead-in and the busy sense codes): the MMC-3 draft of T10. The T10 drafts were not available online during the work, so the byte layouts were checked against the public source code of cdrdao (https://github.com/cdrdao/cdrdao, files `dao/GenericMMC.cc`, `dao/CdTextSubChannelEncoder.cc`, `dao/PWSubChannel96.cc` and `trackdb/Msf.cc`) and the Linux header `include/uapi/linux/cdrom.h`, read for the formats only.
 
 ## Tests
 
-The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive.
+The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session.
 
 ## Benchmarks
 
