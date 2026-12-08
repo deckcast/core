@@ -50,6 +50,7 @@ enum class Role {
     status,       ///< A status bar or a status message.
     alert,        ///< An urgent message.
     splitter,     ///< The bar between two panes.
+    grid,         ///< A grid of cells, such as a calendar.
 };
 
 /// The base class of all widgets.

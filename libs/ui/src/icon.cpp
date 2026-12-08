@@ -78,6 +78,16 @@ void draw_icon(Painter& painter, Icon icon, const Rect& r, Color color) {
             p.move_to(g(4, 6)).line_to(g(8, 10)).line_to(g(12, 6));
             painter.stroke_path(p, Stroke{color, 1.6f * k, LineCap::round});
             return;
+        case Icon::chevron_left:
+            p.move_to(g(10, 4)).line_to(g(6, 8)).line_to(g(10, 12));
+            painter.stroke_path(p, Stroke{color, 1.6f * k, LineCap::round});
+            return;
+        case Icon::calendar:
+            p.add_rect(Rect{g(2, 3.5f).x, g(2, 3.5f).y, 12 * k, 10.5f * k}, 1.5f * k);
+            p.move_to(g(2, 7)).line_to(g(14, 7));
+            p.move_to(g(5, 2)).line_to(g(5, 4.5f)).move_to(g(11, 2)).line_to(g(11, 4.5f));
+            painter.stroke_path(p, Stroke{color, 1.4f * k, LineCap::round});
+            return;
         case Icon::chevron_right:
             p.move_to(g(6, 4)).line_to(g(10, 8)).line_to(g(6, 12));
             painter.stroke_path(p, Stroke{color, 1.6f * k, LineCap::round});
@@ -101,6 +111,8 @@ const char* to_string(Icon icon) noexcept {
         case Icon::settings: return "Settings";
         case Icon::chevron_down: return "Open";
         case Icon::chevron_right: return "More";
+        case Icon::chevron_left: return "Back";
+        case Icon::calendar: return "Calendar";
     }
     return "";
 }
