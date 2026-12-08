@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// CD drives: a SCSI transport for each operating system and a Drive that sends MMC commands.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/cd/cdtext.hpp>
+#include <deckcast/cd/mmc.hpp>
+#include <deckcast/cd/toc.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace dc::cd {
+
+/// The direction of the data of a SCSI command.
+enum class DataDirection {
+    none,         ///< The command has no data.
+    from_device,  ///< The drive sends data, for example READ CD.
+    to_device,    ///< The program sends data, for example MODE SELECT.
+};
+
+/// The status of a SCSI command that the drive received.
+struct ScsiStatus {
+    int status{0};               ///< The SCSI status byte. 0 is GOOD; 2 is CHECK CONDITION.
+    Sense sense;                 ///< The sense data when the status is CHECK CONDITION.
+    std::size_t transferred{0};  ///< The number of data bytes transferred, when the system reports it.
+
+    /// Tells if the command succeeded.
+    [[nodiscard]] bool good() const noexcept { return status == 0; }
+};
+
+/// Sends SCSI commands to one drive. Each operating system has one implementation; tests use an
+/// emulated drive.
+class ScsiTransport {
+public:
+    /// Releases the transport and closes the device.
+    virtual ~ScsiTransport() = default;
+
+    /// Sends a command with a data buffer. It fails with io when the system cannot send the command
+    /// (the device is gone, or the system refused the request). A command that the drive refused gives
+    /// a status with sense data, not a failure.
+    [[nodiscard]] virtual Result<ScsiStatus> execute(const Cdb& cdb, std::span<std::uint8_t> data,
+                                                     DataDirection direction, std::chrono::milliseconds timeout) = 0;
+};
+
+/// Opens the SCSI transport of a drive: a device path such as "/dev/sr0" on Linux, or a drive
+/// letter such as "D:" on Windows. It fails with unsupported on systems without a back end
+/// (macOS for now), with not_found when the device does not exist, and with io when it cannot open it.
+[[nodiscard]] Result<std::unique_ptr<ScsiTransport>> open_scsi_transport(const std::string& device);
+
+/// Lists the CD drives of the system as device names for open_scsi_transport().
+[[nodiscard]] std::vector<std::string> list_cd_drives();
+
+/// A CD drive: MMC commands with their responses decoded.
+class Drive {
+public:
+    /// Makes a drive from a transport.
+    explicit Drive(std::unique_ptr<ScsiTransport> transport) : transport_(std::move(transport)) {}
+
+    /// Opens a drive by its device name (see open_scsi_transport()).
+    [[nodiscard]] static Result<Drive> open(const std::string& device);
+
+    /// Gives the vendor, product and firmware revision.
+    [[nodiscard]] Result<DriveIdentity> identity();
+
+    /// Tells if the drive has a disc and is ready. It fails with not_found when the drive has no disc.
+    [[nodiscard]] Result<void> ready();
+
+    /// Reads the TOC (format 0).
+    [[nodiscard]] Result<Toc> read_toc();
+
+    /// Reads the full TOC (format 2), with sessions. Some drives do not support it.
+    [[nodiscard]] Result<Toc> read_full_toc();
+
+    /// Reads the TOC: the full TOC when the drive gives it, otherwise format 0.
+    [[nodiscard]] Result<Toc> read_best_toc();
+
+    /// Reads the CD-TEXT. It fails with not_found when the disc has no CD-TEXT.
+    [[nodiscard]] Result<CdText> read_cd_text();
+
+    /// Reads audio sectors with READ CD into a buffer of count * read_cd_sector_size(c2, subchannel) bytes.
+    /// A drive that reports a medium error gives a failure with io and the sense in the message.
+    [[nodiscard]] Result<void> read_audio(std::int32_t lba, std::uint32_t count, C2Mode c2, SubchannelMode subchannel,
+                                          std::span<std::uint8_t> buffer);
+
+    /// Sets the read speed in kB/s (176 kB/s is 1x; 0xFFFF is the maximum).
+    [[nodiscard]] Result<void> set_speed(std::uint16_t read_kbps);
+
+    /// Opens or closes the tray.
+    [[nodiscard]] Result<void> eject(bool open);
+
+    /// Gives the transport, for commands that this class does not have.
+    [[nodiscard]] ScsiTransport& transport() noexcept { return *transport_; }
+
+private:
+    /// Sends a command and turns a refused command into an error.
+    [[nodiscard]] Result<ScsiStatus> run(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
+                                         std::chrono::milliseconds timeout = std::chrono::seconds(30));
+
+    /// Reads a TOC response of a format, first the header and then the whole response.
+    [[nodiscard]] Result<std::vector<std::uint8_t>> toc_response(TocFormat format, std::uint8_t track);
+
+    std::unique_ptr<ScsiTransport> transport_;
+};
+
+}  // namespace dc::cd

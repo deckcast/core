@@ -3,7 +3,10 @@
 #include <deckcast/cd/accuraterip.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/mmc.hpp>
+#include <deckcast/cd/ripper.hpp>
 #include <deckcast/cd/subchannel.hpp>
+
+#include "../tests/emulated_disc.hpp"
 
 #include <benchmark/benchmark.h>
 
@@ -59,5 +62,24 @@ void BM_DecodeQ(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_DecodeQ);
+
+/// Rips 10 s (750 sectors) of a clean emulated disc: two reads of each sector, the comparisons,
+/// the checksums and the offset correction. The emulated disc costs time too.
+void BM_SecureRip(benchmark::State& state) {
+    dc::cd::test::EmulatedDisc disc({0}, 750);
+    dc::cd::test::EmulatedReader reader(disc, true);
+    dc::cd::RipOptions options;
+    options.read_offset = 6;
+    std::uint64_t bytes = 0;
+    for (auto _ : state) {
+        const auto rip = dc::cd::rip_track(reader, disc.toc, 0, options, [&](std::span<const std::uint8_t> part) {
+            bytes += part.size();
+            return dc::Result<void>{};
+        });
+        benchmark::DoNotOptimize(rip.ok());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(bytes));
+}
+BENCHMARK(BM_SecureRip)->Unit(benchmark::kMillisecond);
 
 }  // namespace

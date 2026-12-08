@@ -59,10 +59,10 @@ TEST(RateLimiter, SpacesRequestsByTheInterval) {
 /// hold_for() delays the next request.
 TEST(RateLimiter, HoldDelaysTheNextRequest) {
     RateLimiter limiter(0ms);
-    limiter.hold_for(40ms);
     const auto start = std::chrono::steady_clock::now();
+    limiter.hold_for(40ms);
     limiter.wait();
-    EXPECT_GE(std::chrono::steady_clock::now() - start, 35ms);
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 40ms);
 }
 
 /// A good first response needs no retry.

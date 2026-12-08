@@ -167,10 +167,11 @@ TEST(Discogs, WaitsWhenTheRateLimitIsUsed) {
     DiscogsOptions options = fast_options();
     options.exhausted_wait = 50ms;
     DiscogsClient client(http, options);
-    ASSERT_TRUE(client.release("4242").ok());
+    // Start the clock before the first request: the wait starts when its response arrives.
     const auto start = std::chrono::steady_clock::now();
     ASSERT_TRUE(client.release("4242").ok());
-    EXPECT_GE(std::chrono::steady_clock::now() - start, 45ms);
+    ASSERT_TRUE(client.release("4242").ok());
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 50ms);
 }
 
 }  // namespace
