@@ -208,6 +208,7 @@ bool Window::step(double now) {
         on_frame_(now);
     }
     animating_ = root_.tick(now);
+    next_tick_ = root_.context().requested_tick();
     return animating_ || continuous_;
 }
 
@@ -370,6 +371,10 @@ bool App::run_once(double max_wait) {
         if (w->animating_ || w->continuous_) {
             const double until_frame = std::max(0.0, last_frame_ + frame_interval - start);
             timeout = timeout < 0 ? until_frame : std::min(timeout, until_frame);
+        }
+        if (std::isfinite(w->next_tick_)) {
+            const double until_tick = std::max(0.0, w->next_tick_ - start);
+            timeout = timeout < 0 ? until_tick : std::min(timeout, until_tick);
         }
     }
     if (!windows_.empty()) {

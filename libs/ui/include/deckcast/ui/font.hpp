@@ -36,6 +36,8 @@ struct Glyph {
     std::uint32_t id{0};  ///< The glyph index in the font.
     float x{0};           ///< Horizontal position of the glyph origin from the start of the run, in logical pixels.
     float y{0};           ///< Vertical offset from the baseline, in logical pixels. Positive is down.
+    std::uint32_t cluster{0};  ///< The byte offset in the UTF-8 text of the first character that the glyph shows.
+    float advance{0};          ///< The horizontal advance of the glyph, in logical pixels.
 };
 
 /// A line of shaped text: glyphs and their positions, for one font and one style.

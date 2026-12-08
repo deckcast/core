@@ -92,6 +92,19 @@ TEST(Grid, PlacesCells) {
     EXPECT_EQ(grid.measure(root.context(), {110, 200}).height, 30 + 10 + 5);
 }
 
+/// Checks that hidden children take no cell: the next visible child moves up into the free cell.
+TEST(Grid, SkipsHiddenCells) {
+    Root root(test::floor_dark());
+    auto& grid = root.set_content(std::make_unique<Grid>(2, 10.0f));
+    auto& a = grid.add(box(10, 20));
+    grid.add(box(10, 30)).set_visible(false);
+    auto& c = grid.add(box(10, 5));
+    root.layout({110, 200});
+    EXPECT_EQ(a.bounds(), (Rect{0, 0, 50, 20}));
+    EXPECT_EQ(c.bounds(), (Rect{60, 0, 50, 20}));
+    EXPECT_EQ(grid.measure(root.context(), {110, 200}).height, 20);
+}
+
 /// Checks a card: padding of 20, the body below the title, centered in the free height.
 TEST(Card, PlacesBodyBelowHeader) {
     Root root(test::floor_dark());

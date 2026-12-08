@@ -473,6 +473,11 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
             k.type = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? KeyType::down : KeyType::up;
             k.key = map_key(wparam);
             k.modifiers = current_modifiers();
+            if (wparam >= 'A' && wparam <= 'Z') {
+                k.character = static_cast<char>(wparam - 'A' + 'a');
+            } else if (wparam >= '0' && wparam <= '9') {
+                k.character = static_cast<char>(wparam);
+            }
             events_.on_key(k);
             if (msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) {
                 break;  // Let Windows handle Alt+F4 and the window menu.

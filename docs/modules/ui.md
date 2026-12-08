@@ -107,7 +107,7 @@ Input:
 - Key events that no widget uses go to the function of `Window::set_on_key`, for application shortcuts.
 - On macOS, Command sets `mod_control` and `mod_super`, so shortcuts such as Command+S and Control+S on other systems use the same test.
 
-`examples/ui_demo` opens a window with all gallery cards and live meters. D changes between dark and light mode, 1 to 6 select the product accent, and Esc closes the window.
+`examples/ui_demo` opens a window with all gallery cards and live meters. The cards scroll, and the search field shows only the cards whose name holds the text. When no widget uses the key, D changes between dark and light mode, 1 to 6 select the product accent, and Esc closes the window.
 
 The window tests (`tests/window_test.cpp`) use a fake window system for the loop, the resize, the close, the double click and `post`. One test opens a real window, and skips when the machine has no window system. CI runs the Linux tests on an Xvfb display, so that test opens a real X11 window there.
 
@@ -148,7 +148,7 @@ The values come from the Widget set boards. `tests/theme_test.cpp` checks them.
 
 The glyph outlines come from FreeType in font units, with the variable-font axes applied, and are cached. The painter scales them to the text size. A `Font` is not thread-safe: use it from the UI thread only.
 
-Line breaking, text fields and input methods (IME) come in milestone U2.
+Line breaking and input methods (IME) come later in milestone U2.
 
 ## Widgets
 
@@ -166,14 +166,43 @@ Line breaking, text fields and input methods (IME) come in milestone U2.
 | `Fader` | Channel fader, Tempo fader, Crossfader | Drag the cap, press the track to jump, wheel, keys, double click for the default |
 | `LevelMeter` | Level meter | None |
 | `ProgressBar` | Progress list | None |
+| `TextField` | Text field | Click, drag, double click (word), triple click (all), keys, clipboard |
+| `ScrollView` | Scroll view | Wheel, scroll bar, Page Up, Page Down, Home, End, arrow keys |
 | `Label` | All cards | None |
 | `Card` | All cards | None |
 
 Each widget gives a `Role`, a name and a value for screen readers. The AccessKit bridge that sends them to the operating system comes in the next part.
 
+## Text fields
+
+`TextField` edits one line of UTF-8 text. The caret and the selection are byte offsets in the text. They stop only at the edges of HarfBuzz clusters, so a caret never splits a character or a combined mark.
+
+- Left and Right move by one cluster. With Ctrl (Option on macOS), they move by one word. With Shift, they select.
+- Home and End go to the start and the end of the text.
+- Backspace and Delete remove the selection, or one cluster.
+- Ctrl+A selects all. Ctrl+C, Ctrl+X and Ctrl+V use the clipboard (Command on macOS).
+- Enter calls the `on_submit` function. Each change of the text calls the `on_change` function.
+
+When the text is wider than the field, the field scrolls the text so that the caret is visible. The caret blinks while the field has the focus. The field asks for a tick at the next blink with `Context::request_tick_at`, so the window does not draw frames between blinks.
+
+`Context::set_clipboard` connects the clipboard of the operating system. Without it, the clipboard is a string in the process.
+
+## Scrolling
+
+`ScrollView` shows one content widget in a smaller area and scrolls it vertically. Give the view a fixed height or a flex value. Otherwise it grows to the height of its content.
+
+- The wheel scrolls smoothly: each frame closes most of the distance to the target position.
+- The scroll bar shows only when the content is taller than the view. It gets wider when the pointer is on it. Drag the thumb, or press above or below it to move by one page.
+- Page Up, Page Down, Home, End and the arrow keys scroll the view when the focused widget in it does not use them.
+- When the keyboard moves the focus to a widget in the view, the view scrolls so that the widget is visible.
+
+The view clips its content. Widgets outside the visible area are not painted, at any depth in the tree. When only the scroll position changes, the view moves its content without a new layout. Thus a frame costs the same for 100 rows and for 2000 rows.
+
 ## Input and focus
 
 `Root::dispatch` sends a pointer event to the deepest visible widget under the pointer. If that widget does not use the event, its parent gets it, and so on. When the left button goes down, the widget gets the pointer capture until the button goes up, so a drag continues outside the widget.
+
+Key events go to the focused widget first. If it does not use a key, its parents get the key, so a scroll view can use Page Down when a button in it has the focus.
 
 A pointer press gives the focus to the nearest focusable widget. Tab and Shift+Tab move the focus in tree order and skip disabled and hidden widgets. The focus ring shows only after a keyboard focus change.
 
@@ -220,3 +249,5 @@ Look at each new PNG file before you commit it.
 | `BM_PaintGallery` | Building the ThorVG scene of all gallery cards |
 | `BM_RenderGallery1080p` | Rendering all gallery cards with the CPU at 1920 × 1080 |
 | `BM_RenderCard/1`, `/2` | Rendering one card at 100% and 200% |
+| `BM_TextFieldType` | Typing and deleting one character in a field of 120 characters, and painting the field |
+| `BM_ScrollFrame/100`, `/2000` | One smooth-scroll frame of a list with 100 and 2000 rows, with painting |

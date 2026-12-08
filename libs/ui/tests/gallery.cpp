@@ -7,6 +7,7 @@
 
 #include <cctype>
 #include <cmath>
+#include <string>
 
 namespace dc::ui::gallery {
 
@@ -231,6 +232,37 @@ std::unique_ptr<Widget> type() {
     return card("Type", "All products", std::move(c));
 }
 
+/// Makes the Text field card: a filled field, a field with a selection, an empty field and a disabled field.
+std::unique_ptr<Widget> text_fields() {
+    auto c = column(10);
+    c->emplace<TextField>("Daft Punk - Discovery", "Artist - Album");
+    c->emplace<TextField>("One More Time", "Title").select(4, 8);
+    c->emplace<TextField>("", "Search the library");
+    c->emplace<TextField>("Locked by the rip", "").set_enabled(false);
+    return card("Text field", "Label, Ripper, Air, Floor", std::move(c));
+}
+
+/// Makes the Scroll view card: a track list taller than the view, so that the scroll bar shows.
+std::unique_ptr<Widget> scroll() {
+    auto list = column(8);
+    const char* titles[] = {"One More Time",      "Aerodynamic", "Digital Love", "Harder, Better, Faster, Stronger",
+                            "Crescendolls",       "Nightvision", "Superheroes",  "High Life",
+                            "Something About Us", "Voyager",     "Veridis Quo",  "Short Circuit"};
+    int n = 1;
+    for (const char* t : titles) {
+        auto r = row(12);
+        auto number = make_unique<Label>(std::to_string(n++), TextRole::value, TextAlign::right);
+        number->set_fixed_size({22, 0});
+        r->add(std::move(number));
+        r->emplace<Label>(t, TextRole::body);
+        list->add(std::move(r));
+    }
+    auto view = make_unique<ScrollView>();
+    view->set_content(std::move(list));
+    view->set_fixed_size({0, 150});
+    return card("Scroll view", "All products", std::move(view));
+}
+
 }  // namespace
 
 /// Gives all cards, in the order of the boards.
@@ -248,6 +280,8 @@ std::vector<Entry> entries() {
         {"pads", pads},
         {"progress", progress},
         {"type", type},
+        {"text_fields", text_fields},
+        {"scroll", scroll},
     };
 }
 

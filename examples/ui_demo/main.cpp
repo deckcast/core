@@ -4,10 +4,12 @@
 // dc_ui_demo: opens a native window with the widget gallery of dc_ui. The level meters move with a test signal.
 // Keys: D changes between dark and light mode. 1 to 6 select the product accent. Esc closes the window.
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <deckcast/ui/ui.hpp>
@@ -60,14 +62,39 @@ int main() {
                 ui::to_string(window.renderer()));
 
     auto& page = window.root().set_content(std::make_unique<ui::Stack>(ui::Axis::vertical, 16.0f));
-    page.set_padding(ui::Insets::all(24)).set_align(ui::Align::start);
-    page.emplace<ui::Label>("DeckCast widgets", ui::TextRole::display);
-    page.emplace<ui::Label>("D: dark or light.  1 to 6: product accent.  Tab: move the focus.  Esc: close.",
-                            ui::TextRole::caption);
-    auto& grid = page.emplace<ui::Grid>(3, 16.0f);
+    page.set_padding(ui::Insets::all(24)).set_align(ui::Align::stretch);
+    auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 24.0f);
+    header.set_align(ui::Align::center);
+    header.emplace<ui::Label>("DeckCast widgets", ui::TextRole::display).set_flex(1);
+    auto& search = header.emplace<ui::TextField>("", "Search the cards");
+    search.set_fixed_size({280, 0});
+    page.emplace<ui::Label>(
+        "D: dark or light.  1 to 6: product accent.  Tab: move the focus.  Wheel or Page Down: scroll.  Esc: close.",
+        ui::TextRole::caption);
+
+    // The cards scroll in the rest of the window.
+    auto& view = page.emplace<ui::ScrollView>();
+    view.set_flex(1);
+    // Space on the right keeps the scroll bar off the cards.
+    auto& inner = view.set_content(std::make_unique<ui::Stack>(ui::Axis::vertical));
+    inner.set_padding({0, 0, 16, 0});
+    auto& grid = inner.emplace<ui::Grid>(3, 16.0f);
+    std::vector<std::pair<std::string, ui::Widget*>> cards;
     for (const auto& entry : ui::gallery::entries()) {
-        grid.add(entry.make());
+        cards.emplace_back(entry.name, &grid.add(entry.make()));
     }
+
+    // The search field shows only the cards whose name holds the text.
+    search.on_change([&](const std::string& text) {
+        std::string query;
+        for (char ch : text) {
+            query += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        for (auto& [name, card] : cards) {
+            card->set_visible(name.find(query) != std::string::npos);
+        }
+        window.root().context().invalidate_layout();
+    });
 
     std::vector<ui::LevelMeter*> meters;
     find_meters(grid, meters);

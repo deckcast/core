@@ -51,7 +51,9 @@ dc_add_library(ui
     src/meter.cpp
     src/path.cpp
     src/root.cpp
+    src/scroll.cpp
     src/surface.cpp
+    src/text_field.cpp
     src/theme.cpp
     src/thorvg_painter.cpp
     src/value.cpp
@@ -74,6 +76,8 @@ dc_add_library(ui
     tests/input_test.cpp
     tests/layout_test.cpp
     tests/meter_test.cpp
+    tests/scroll_test.cpp
+    tests/text_field_test.cpp
     tests/theme_test.cpp
     tests/widgets_test.cpp
     tests/window_test.cpp

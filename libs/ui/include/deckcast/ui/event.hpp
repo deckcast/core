@@ -79,6 +79,8 @@ struct KeyEvent {
     Key key{Key::other};               ///< The key.
     std::uint8_t modifiers{mod_none};  ///< The modifier keys that were held.
     std::string text;                  ///< The UTF-8 text that the key makes, if any.
+    char character{0};  ///< For letter and digit keys: the lower-case ASCII character without modifiers, for
+                        ///< shortcuts such as Ctrl+C. 0 for other keys.
 };
 
 }  // namespace dc::ui

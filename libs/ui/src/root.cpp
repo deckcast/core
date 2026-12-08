@@ -4,6 +4,7 @@
 #include <deckcast/ui/root.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 namespace dc::ui {
@@ -167,8 +168,12 @@ bool Root::dispatch(const PointerEvent& event) {
 
 /// Sends a key event to the focused widget. Tab and Shift+Tab move the focus when the widget does not use them.
 bool Root::dispatch(const KeyEvent& event) {
-    if (focused_ != nullptr && focused_->enabled() && focused_->on_key(ctx_, event)) {
-        return true;
+    // The focused widget gets the key first. When it does not use the key, each parent gets it, so that a scroll
+    // view can use Page Up and Page Down while a widget in it has the focus.
+    for (Widget* w = focused_; w != nullptr; w = w->parent()) {
+        if (w->enabled() && w->on_key(ctx_, event)) {
+            return true;
+        }
     }
     if (event.type == KeyType::down && event.key == Key::tab) {
         focus_next((event.modifiers & mod_shift) != 0);
@@ -180,6 +185,7 @@ bool Root::dispatch(const KeyEvent& event) {
 /// Runs the per-frame animation of all widgets.
 bool Root::tick(double now_seconds) {
     ctx_.now_ = now_seconds;
+    ctx_.tick_at_ = std::numeric_limits<double>::infinity();
     bool repaint = false;
     std::vector<Widget*> stack;
     if (content_) {
@@ -215,6 +221,13 @@ void Root::set_focus(Widget* widget, bool keyboard) {
     focused_ = widget;
     if (focused_ != nullptr) {
         focused_->focused_ = true;
+        if (keyboard) {
+            // Scroll each parent so that the widget is visible. A parent that moves its content changes the
+            // bounds of the widget, so each parent gets the bounds after the moves of the parents below it.
+            for (Widget* p = focused_->parent(); p != nullptr; p = p->parent()) {
+                p->reveal(ctx_, focused_->bounds());
+            }
+        }
     }
     ctx_.invalidate();
 }

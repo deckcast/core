@@ -34,6 +34,8 @@ enum class Role {
     progress,     ///< A progress bar.
     tab_list,     ///< A segmented control or a tab bar.
     group,        ///< A card or a group box.
+    text_field,   ///< A field for one line of text.
+    scroll_view,  ///< An area that scrolls its content.
 };
 
 /// The base class of all widgets.
@@ -145,6 +147,10 @@ public:
     void set_accessible_name(std::string name) { accessible_name_ = std::move(name); }
 
 protected:
+    /// Moves a widget and all its children by a distance, without a new layout. A scroll view uses it when only
+    /// the scroll position changes.
+    static void translate(Widget& widget, Point delta) noexcept;
+
     /// Gives the size that the content wants. The default is the largest child size.
     [[nodiscard]] virtual Size measure_content(Context& ctx, Size available);
 
@@ -163,7 +169,24 @@ protected:
     /// Is called on each frame from Root::tick. Returns true when the widget must be painted again.
     virtual bool on_tick(Context& ctx);
 
+    /// Tells if a point must go to this widget and not to its children, for example on a scroll bar that is over the
+    /// content. hit_test calls it before it looks at the children. The default is false.
+    [[nodiscard]] virtual bool takes_point(Point p) const noexcept;
+
+    /// Tells if paint_tree clips the children to the bounds of this widget. The default is false.
+    [[nodiscard]] virtual bool clips_children() const noexcept { return false; }
+
+    /// Paints over the children, for example a scroll bar. The default paints nothing.
+    virtual void paint_over(Painter& painter, Context& ctx) const;
+
+    /// Moves the content so that a rectangle in window coordinates is visible. Root calls it on each parent of a
+    /// widget that gets the keyboard focus. The default does nothing.
+    virtual void reveal(Context& ctx, const Rect& r);
+
 private:
+    /// Paints the widget and the children that touch the visible area. A null area means no limit.
+    void paint_visible(Painter& painter, Context& ctx, const Rect* visible) const;
+
     friend class Root;
     /// Adds a child at the end.
     void adopt(std::unique_ptr<Widget> child);
