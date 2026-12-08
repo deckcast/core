@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/cd/accuraterip.hpp>
+#include <deckcast/cd/crc.hpp>
+#include <deckcast/cd/mmc.hpp>
+#include <deckcast/cd/subchannel.hpp>
+
+#include <benchmark/benchmark.h>
+
+#include <vector>
+
+namespace {
+
+/// Makes one second of CD audio (75 sectors) with changing bytes.
+std::vector<std::uint8_t> one_second() {
+    std::vector<std::uint8_t> out(75 * dc::cd::sector_bytes);
+    std::uint32_t x = 1;
+    for (auto& b : out) {
+        x = x * 1103515245U + 12345U;
+        b = static_cast<std::uint8_t>(x >> 16U);
+    }
+    return out;
+}
+
+/// The AccurateRip v1 and v2 checksums of one second of audio. Ripping needs much more than 1x speed.
+void BM_AccurateRip(benchmark::State& state) {
+    const auto audio = one_second();
+    for (auto _ : state) {
+        dc::cd::AccurateRipChecksum sum(audio.size() / 4, false, false);
+        sum.update(audio);
+        benchmark::DoNotOptimize(sum.v2());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(audio.size()));
+}
+BENCHMARK(BM_AccurateRip);
+
+/// The CRC-32 of one second of audio.
+void BM_Crc32(benchmark::State& state) {
+    const auto audio = one_second();
+    for (auto _ : state) {
+        dc::cd::Crc32 crc;
+        crc.update(audio);
+        benchmark::DoNotOptimize(crc.value());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(audio.size()));
+}
+BENCHMARK(BM_Crc32);
+
+/// Decodes the Q sub-channel of 75 sectors (one second) from raw P to W data.
+void BM_DecodeQ(benchmark::State& state) {
+    std::array<std::uint8_t, 96> raw{};
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        raw[i] = static_cast<std::uint8_t>(i * 37U);
+    }
+    for (auto _ : state) {
+        for (int s = 0; s < 75; ++s) {
+            benchmark::DoNotOptimize(dc::cd::decode_q(dc::cd::q_from_raw(raw)));
+        }
+    }
+}
+BENCHMARK(BM_DecodeQ);
+
+}  // namespace
