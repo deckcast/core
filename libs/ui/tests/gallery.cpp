@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "gallery.hpp"
+
+#include <deckcast/ui/ui.hpp>
+
+#include <cctype>
+#include <cmath>
+
+namespace dc::ui::gallery {
+
+namespace {
+
+using std::make_unique;
+
+/// Makes a card with a body.
+template <class T>
+std::unique_ptr<Card> card(const char* title, const char* caption, std::unique_ptr<T> body) {
+    auto c = make_unique<Card>(title, caption);
+    c->set_body(std::move(body));
+    return c;
+}
+
+/// Makes a row with a gap, aligned at the center.
+std::unique_ptr<Stack> row(float gap) {
+    auto r = make_unique<Stack>(Axis::horizontal, gap);
+    r->set_align(Align::center);
+    return r;
+}
+
+/// Makes a column with a gap.
+std::unique_ptr<Stack> column(float gap, Align align = Align::stretch) {
+    auto c = make_unique<Stack>(Axis::vertical, gap);
+    c->set_align(align);
+    return c;
+}
+
+/// Makes a control with a caption below it, as on the knob and meter cards.
+std::unique_ptr<Stack> captioned(std::unique_ptr<Widget> control, const char* caption) {
+    auto c = column(6, Align::center);
+    c->add(std::move(control));
+    c->emplace<Label>(caption, TextRole::caption);
+    return c;
+}
+
+/// Makes the Button card.
+std::unique_ptr<Widget> buttons() {
+    auto r = row(10);
+    r->emplace<Button>("Start ripping", ButtonKind::primary);
+    r->emplace<Button>("Cancel");
+    r->emplace<ToggleButton>("Lit", true);
+    r->emplace<Button>("Disabled").set_enabled(false);
+    return card("Button", "All products", std::move(r));
+}
+
+/// Makes the Toggle button card.
+std::unique_ptr<Widget> toggles() {
+    auto r = row(10);
+    r->emplace<ToggleButton>("Auto DJ", true);
+    r->emplace<ToggleButton>("Key lock");
+    r->emplace<ToggleButton>("Quantize", true);
+    return card("Toggle button", "Air, Floor, Vox", std::move(r));
+}
+
+/// Makes the Icon button card.
+std::unique_ptr<Widget> icon_buttons() {
+    auto r = row(10);
+    r->emplace<IconButton>(Icon::play, true);
+    r->emplace<IconButton>(Icon::cue);
+    r->emplace<IconButton>(Icon::loop);
+    r->emplace<IconButton>(Icon::open_folder);
+    r->emplace<IconButton>(Icon::save);
+    r->emplace<IconButton>(Icon::edit_tags);
+    return card("Icon button", "Floor, Ripper, Label", std::move(r));
+}
+
+/// Makes the Checkbox and radio card.
+std::unique_ptr<Widget> choices() {
+    auto r = row(28);
+    r->set_align(Align::start);
+    auto boxes = column(10, Align::start);
+    boxes->emplace<CheckBox>("Normalize", true);
+    boxes->emplace<CheckBox>("Write ReplayGain", true);
+    boxes->emplace<CheckBox>("Skip silence", false);
+    r->add(std::move(boxes));
+    r->emplace<RadioGroup>(std::vector<std::string>{"Secure", "Burst", "Paranoid"}, 0);
+    return card("Checkbox and radio", "All products", std::move(r));
+}
+
+/// Makes the Segmented control and slider card.
+std::unique_ptr<Widget> segmented() {
+    auto c = column(12);
+    c->emplace<SegmentedControl>(std::vector<std::string>{"2 decks", "4 decks", "Stems"}, 0);
+    auto values = column(8);
+    auto head = make_unique<Stack>(Axis::horizontal);
+    head->set_justify(Justify::space_between);
+    head->emplace<Label>("Master volume", TextRole::caption);
+    head->emplace<Label>(
+        "\xE2\x88\x92"
+        "3.0 dB",
+        TextRole::value);
+    values->add(std::move(head));
+    values->emplace<Slider>(0.72f);
+    c->add(std::move(values));
+    return card("Segmented control and slider", "", std::move(c));
+}
+
+/// Makes the Knob card.
+std::unique_ptr<Widget> knobs() {
+    auto r = row(14);
+    const char* names[] = {"High", "Mid", "Low"};
+    const float values[] = {0.5f, 0.68f, 0.3f};
+    for (int i = 0; i < 3; ++i) {
+        auto k = make_unique<Knob>(values[i], 64.0f);
+        k->set_bipolar(true);
+        r->add(captioned(std::move(k), names[i]));
+    }
+    r->add(captioned(make_unique<Knob>(0.75f, 64.0f), "Gain"));
+    return card("Knob", "Floor", std::move(r));
+}
+
+/// Gives a linear peak for a level in dBFS.
+float peak(float db) {
+    return std::pow(10.0f, db / 20.0f);
+}
+
+/// Makes a level meter that shows a level.
+std::unique_ptr<LevelMeter> meter(float db_left, float db_right, float height = 0) {
+    auto m = make_unique<LevelMeter>(2, height);
+    m->set_peak(0, peak(db_left));
+    m->set_peak(1, peak(db_right));
+    return m;
+}
+
+/// Makes the Channel fader and meter card.
+std::unique_ptr<Widget> faders() {
+    auto r = row(8);
+    r->add(captioned(make_unique<Fader>(FaderKind::channel, 0.8f, 170.0f), "Ch 1"));
+    r->add(meter(-4, -5, 170));
+    r->add(captioned(make_unique<Fader>(FaderKind::channel, 0.55f, 170.0f), "Ch 2"));
+    r->add(meter(-14, -13, 170));
+    auto tempo = make_unique<Fader>(FaderKind::tempo, 0.42f, 170.0f);
+    r->add(captioned(std::move(tempo), "Tempo"));
+    return card("Channel fader and meter", "Air, Floor", std::move(r));
+}
+
+/// Makes the Crossfader card.
+std::unique_ptr<Widget> crossfader() {
+    auto c = column(8);
+    auto ab = make_unique<Stack>(Axis::horizontal);
+    ab->set_justify(Justify::space_between);
+    ab->emplace<Label>("A", TextRole::caption);
+    ab->emplace<Label>("B", TextRole::caption);
+    c->add(std::move(ab));
+    auto x = make_unique<Fader>(FaderKind::crossfader, 0.38f, 260.0f);
+    x->set_flex(0);
+    c->add(std::move(x));
+    auto curves = row(8);
+    curves->emplace<ToggleButton>("Linear");
+    curves->emplace<ToggleButton>("Smooth", true);
+    curves->emplace<ToggleButton>("Cut");
+    c->add(std::move(curves));
+    return card("Crossfader", "Air, Floor", std::move(c));
+}
+
+/// Makes the Level meter card.
+std::unique_ptr<Widget> meters() {
+    auto r = row(20);
+    r->add(captioned(meter(-1, -2), "Master"));
+    r->add(captioned(meter(-14, -16), "Mic"));
+    r->add(captioned(meter(-30, -60), "Rec"));
+    return card("Level meter", "Air, Floor, Vox", std::move(r));
+}
+
+/// Makes the Performance pads card.
+std::unique_ptr<Widget> pads() {
+    auto g = make_unique<Grid>(4, 8.0f);
+    g->emplace<Pad>("1", "0:16.2", Color::hex(0xFF3B5C));
+    g->emplace<Pad>("2", "0:48.0", Color::hex(0xFF5A1F));
+    g->emplace<Pad>("3", "1:20.4");
+    g->emplace<Pad>("4", "2:02.9", Color::hex(0x2EE6A6));
+    g->emplace<Pad>("5", "Empty");
+    g->emplace<Pad>("6", "3:10.0", Color::hex(0x4D8DFF));
+    g->emplace<Pad>("7", "Empty");
+    g->emplace<Pad>("8", "Empty").set_enabled(false);
+    return card("Performance pads", "Floor", std::move(g));
+}
+
+/// Makes one row of the progress list.
+std::unique_ptr<Widget> progress_row(const char* track, float progress, const char* status, bool done) {
+    auto r = row(10);
+    auto n = make_unique<Label>(track, TextRole::small);
+    n->set_fixed_size({28, 0});
+    r->add(std::move(n));
+    auto bar = make_unique<ProgressBar>(progress);
+    bar->set_done(done);
+    bar->set_flex(1);
+    r->add(std::move(bar));
+    auto s = make_unique<Label>(status, TextRole::value, TextAlign::right);
+    s->set_fixed_size({70, 0});
+    r->add(std::move(s));
+    return r;
+}
+
+/// Makes the Progress list card.
+std::unique_ptr<Widget> progress() {
+    auto c = column(12);
+    c->add(progress_row("01", 1.0f, "Accurate", true));
+    c->add(progress_row("02", 1.0f, "Accurate", true));
+    c->add(progress_row("03", 0.64f, "64%", false));
+    c->add(progress_row("04", 0.0f, "Waiting", false));
+    return card("Progress list", "Ripper, Label, Air", std::move(c));
+}
+
+/// Makes the Type card: each text role once.
+std::unique_ptr<Widget> type() {
+    auto c = column(6, Align::start);
+    c->emplace<Label>(
+        "\xE2\x88\x92"
+        "1:42.8",
+        TextRole::display);
+    c->emplace<Label>("Rip. Tag. Mix. Sing. Cast.", TextRole::heading);
+    c->emplace<Label>("Body text in Archivo, 14 pixels", TextRole::body);
+    c->emplace<Label>("Caption: 128.00 BPM \xC2\xB7 03:42 \xC2\xB7 44.1 kHz", TextRole::caption);
+    c->emplace<Label>(
+        "+8%  +4%  0  \xE2\x88\x92"
+        "4%  \xE2\x88\x92"
+        "8%",
+        TextRole::small);
+    return card("Type", "All products", std::move(c));
+}
+
+}  // namespace
+
+/// Gives all cards, in the order of the boards.
+std::vector<Entry> entries() {
+    return {
+        {"buttons", buttons, 460},
+        {"toggles", toggles},
+        {"icon_buttons", icon_buttons},
+        {"choices", choices},
+        {"segmented", segmented},
+        {"knobs", knobs},
+        {"faders", faders},
+        {"crossfader", crossfader},
+        {"meters", meters},
+        {"pads", pads},
+        {"progress", progress},
+        {"type", type},
+    };
+}
+
+/// Gives a short name for a theme, for example "floor-dark".
+std::string theme_name(const Theme& theme) {
+    std::string name = to_string(theme.product);
+    for (char& ch : name) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return name + (theme.mode == Mode::dark ? "-dark" : "-light");
+}
+
+/// Puts a card on a page, does the layout, runs one tick and renders it.
+Image render(const Entry& entry, const Theme& theme, float scale) {
+    const float width = entry.width;
+    Root root(theme);
+    auto& page = root.set_content(make_unique<Stack>(Axis::vertical));
+    page.set_padding(Insets::all(16)).set_align(Align::start);
+    auto& c = page.add(entry.make());
+    const Size s = c.measure(root.context(), {width, 2000});
+    c.set_fixed_size({width, s.height});
+    const Size size{width + 32, s.height + 32};
+    root.layout(size);
+    root.tick(0.0);
+    SoftwareSurface surface(size, scale);
+    root.paint(surface.begin());
+    surface.end();
+    return surface.to_image();
+}
+
+}  // namespace dc::ui::gallery

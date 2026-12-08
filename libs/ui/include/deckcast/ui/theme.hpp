@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The design tokens of the DeckCast widget set: colors, sizes and type, in dark and light modes.
+/// The values come from the Widget set boards on the DeckCast brand canvas.
+
+#include <deckcast/ui/color.hpp>
+
+namespace dc::ui {
+
+/// The products of the suite. Each product has one accent color.
+enum class Product {
+    deckcast,  ///< The suite itself: signal orange.
+    air,       ///< DeckCast Air: on-air red.
+    floor,     ///< DeckCast Floor: stage mint.
+    ripper,    ///< DeckCast Ripper: laser blue.
+    label,     ///< DeckCast Label: tag amber.
+    vox,       ///< DeckCast Vox: neon magenta.
+};
+
+/// The color mode of a theme.
+enum class Mode {
+    dark,   ///< Dark neutrals with the bright product color.
+    light,  ///< Cream and white with the darker ink product color.
+};
+
+/// The color tokens of a theme.
+struct Palette {
+    Color page;           ///< The window background.
+    Color surface;        ///< Cards and panels.
+    Color control;        ///< The background of buttons, tracks and unlit meter segments.
+    Color field;          ///< The background of text fields, check boxes and segmented controls.
+    Color line;           ///< Thin borders and dividers.
+    Color line_strong;    ///< Control borders.
+    Color cap;            ///< The fill of fader caps.
+    Color cap_line;       ///< The border of fader caps.
+    Color text;           ///< Body text and marks.
+    Color text_muted;     ///< Captions and secondary text.
+    Color text_disabled;  ///< Text of controls that are not enabled.
+    Color accent;         ///< The product color.
+    Color on_accent;      ///< Text and marks on the product color.
+    Color meter_low;      ///< Level meter segments below the warning level.
+    Color meter_mid;      ///< Level meter segments at the warning level.
+    Color meter_high;     ///< Level meter segments near full scale.
+    Color focus;          ///< The keyboard focus ring.
+};
+
+/// The size tokens of a theme, in logical pixels.
+struct Metrics {
+    float radius{6};           ///< Corner radius of buttons and fields.
+    float card_radius{12};     ///< Corner radius of cards and panels.
+    float control_height{32};  ///< Height of buttons.
+    float field_height{34};    ///< Height of text fields and drop-downs.
+    float padding_x{14};       ///< Space on the left and right of a button label.
+    float border{1};           ///< Width of control borders.
+    float focus_width{2};      ///< Width of the keyboard focus ring.
+    float body_size{14};       ///< Font size of body text and buttons.
+    float caption_size{13};    ///< Font size of captions.
+    float small_size{12};      ///< Font size of scale marks.
+    float heading_size{16};    ///< Font size of card titles.
+    float display_size{26};    ///< Font size of large readouts, such as the deck time.
+};
+
+/// A full theme: the colors, the sizes and the product and mode that made it.
+struct Theme {
+    Product product{Product::deckcast};  ///< The product whose accent the theme uses.
+    Mode mode{Mode::dark};               ///< Dark or light.
+    Palette colors;                      ///< The color tokens.
+    Metrics metrics;                     ///< The size tokens.
+
+    /// Makes the theme for a product and a mode.
+    static Theme make(Product product, Mode mode) noexcept;
+};
+
+/// Gives the product color: the bright color for dark mode, or the ink color for light mode.
+[[nodiscard]] Color product_color(Product product, Mode mode) noexcept;
+
+/// Gives the English name of a product, for example "Floor".
+[[nodiscard]] const char* to_string(Product product) noexcept;
+
+}  // namespace dc::ui

@@ -8,7 +8,8 @@
 # - ccache: object files for each job. The Windows jobs use the "-ninja" presets, because the
 #   Visual Studio generator cannot use a compiler launcher, and embed debug data in the object
 #   files (/Z7), which ccache can cache.
-# - FetchContent sources for the linux-i686 and linux-servers jobs.
+# - FetchContent sources for the linux-i686 and linux-servers jobs, and the ThorVG sources of dc_ui
+#   for the vcpkg jobs (ThorVG is always built from source; see cmake/ThorVG.cmake).
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -137,6 +138,11 @@ jobs:
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           ccache --zero-stats
+      - name: Restore FetchContent sources
+        uses: actions/cache/restore@v4
+        with:
+          path: build/${{ matrix.preset }}/_deps
+          key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
 
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} ${{ matrix.configure_args }}
@@ -144,6 +150,19 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+      - name: Upload golden-image failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/libs/ui/golden-failures
+          if-no-files-found: ignore
+      - name: Save FetchContent sources
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: build/${{ matrix.preset }}/_deps
+          key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
 
       - name: Show ccache statistics
         if: always()
@@ -191,14 +210,21 @@ jobs:
           path: |
             ${{ env.CCACHE_DIR }}
             build/linux-i686/_deps
-          key: i686-${{ hashFiles('cmake/Dependencies.cmake') }}-${{ github.sha }}
-          restore-keys: i686-${{ hashFiles('cmake/Dependencies.cmake') }}-
+          key: i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-${{ github.sha }}
+          restore-keys: i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-
       - name: Configure
         run: cmake --preset linux-i686
       - name: Build
         run: cmake --build --preset linux-i686
       - name: Test
         run: ctest --preset linux-i686
+      - name: Upload golden-image failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures-linux-i686
+          path: build/linux-i686/libs/ui/golden-failures
+          if-no-files-found: ignore
       - name: Show ccache statistics
         if: always()
         run: ccache --show-stats
@@ -209,7 +235,7 @@ jobs:
           path: |
             ${{ env.CCACHE_DIR }}
             build/linux-i686/_deps
-          key: i686-${{ hashFiles('cmake/Dependencies.cmake') }}-${{ github.sha }}
+          key: i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-${{ github.sha }}
 
   # Builds the server back ends of dc_db and runs their tests on real servers in service containers.
   # SQL Server uses the FreeTDS ODBC driver, which needs no licence acceptance. The Firebird tests
@@ -288,8 +314,8 @@ jobs:
           path: |
             ${{ env.CCACHE_DIR }}
             build/linux-servers/_deps
-          key: servers-${{ hashFiles('cmake/Dependencies.cmake') }}-${{ github.sha }}
-          restore-keys: servers-${{ hashFiles('cmake/Dependencies.cmake') }}-
+          key: servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-${{ github.sha }}
+          restore-keys: servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-
       - name: Configure
         run: cmake --preset linux-servers
       - name: Build
@@ -306,7 +332,7 @@ jobs:
           path: |
             ${{ env.CCACHE_DIR }}
             build/linux-servers/_deps
-          key: servers-${{ hashFiles('cmake/Dependencies.cmake') }}-${{ github.sha }}
+          key: servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}-${{ github.sha }}
 
   # Runs the Google Benchmark executables in a Release build (project policy: benchmark hot paths).
   # A push to main saves its results as the baseline. A pull request compares its results with the

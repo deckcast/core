@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The base class of all widgets: the widget tree, layout, painting, input and accessibility.
+
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <deckcast/ui/context.hpp>
+#include <deckcast/ui/event.hpp>
+#include <deckcast/ui/geometry.hpp>
+#include <deckcast/ui/painter.hpp>
+
+namespace dc::ui {
+
+class Root;
+
+/// The role of a widget for screen readers. The names follow the AccessKit roles.
+enum class Role {
+    none,         ///< A container or decoration with no role.
+    label,        ///< Static text.
+    button,       ///< A push button.
+    toggle,       ///< A button that stays on or off.
+    check_box,    ///< A check box.
+    radio,        ///< One option of a radio group.
+    radio_group,  ///< A group of radio buttons.
+    slider,       ///< A slider, fader or knob.
+    meter,        ///< A level meter.
+    progress,     ///< A progress bar.
+    tab_list,     ///< A segmented control or a tab bar.
+    group,        ///< A card or a group box.
+};
+
+/// The base class of all widgets.
+/// Positions are in logical pixels from the top-left of the window.
+class Widget {
+public:
+    /// Makes an empty widget.
+    Widget() = default;
+    /// Frees the widget and its children, and tells Root to forget it.
+    virtual ~Widget();
+    Widget(const Widget&) = delete;
+    Widget& operator=(const Widget&) = delete;
+
+    // --- Tree ---------------------------------------------------------------------------
+
+    /// Adds a child at the end and gives a reference to it.
+    template <class T>
+    T& add(std::unique_ptr<T> child) {
+        T& ref = *child;
+        adopt(std::move(child));
+        return ref;
+    }
+
+    /// Makes a child of type T at the end and gives a reference to it.
+    template <class T, class... Args>
+    T& emplace(Args&&... args) {
+        return add(std::make_unique<T>(std::forward<Args>(args)...));
+    }
+
+    /// Removes all children.
+    void clear_children() noexcept;
+
+    /// Gives the parent, or nullptr for the top widget.
+    [[nodiscard]] Widget* parent() const noexcept { return parent_; }
+
+    /// Gives the children in order.
+    [[nodiscard]] std::span<const std::unique_ptr<Widget>> children() const noexcept { return children_; }
+
+    // --- Layout -------------------------------------------------------------------------
+
+    /// Gives the size that the widget wants. available is the space that the parent can give.
+    /// Widgets with a fixed size give that size.
+    [[nodiscard]] Size measure(Context& ctx, Size available);
+
+    /// Puts the widget, and then its children, in a rectangle.
+    void arrange(Context& ctx, const Rect& r);
+
+    /// Gives the rectangle that the last arrange gave.
+    [[nodiscard]] const Rect& bounds() const noexcept { return bounds_; }
+
+    /// Sets a fixed size. A value of 0 in a dimension means "use the measured value".
+    void set_fixed_size(Size size) noexcept { fixed_ = size; }
+
+    /// Gives the fixed size.
+    [[nodiscard]] Size fixed_size() const noexcept { return fixed_; }
+
+    /// Sets how much of the free space of a Stack the widget takes. 0 means none.
+    void set_flex(float flex) noexcept { flex_ = flex; }
+
+    /// Gives the flex value.
+    [[nodiscard]] float flex() const noexcept { return flex_; }
+
+    // --- Painting -----------------------------------------------------------------------
+
+    /// Paints the widget and then its children. Hidden widgets paint nothing.
+    void paint_tree(Painter& painter, Context& ctx) const;
+
+    // --- State --------------------------------------------------------------------------
+
+    /// Shows or hides the widget. A hidden widget takes no space and gets no input.
+    void set_visible(bool visible) noexcept { visible_ = visible; }
+
+    /// Tells if the widget is visible.
+    [[nodiscard]] bool visible() const noexcept { return visible_; }
+
+    /// Enables or disables the widget. A disabled widget gets no input and is drawn dim.
+    void set_enabled(bool enabled) noexcept { enabled_ = enabled; }
+
+    /// Tells if the widget and all its parents are enabled.
+    [[nodiscard]] bool enabled() const noexcept;
+
+    /// Tells if the pointer is over the widget.
+    [[nodiscard]] bool hovered() const noexcept { return hovered_; }
+
+    /// Tells if a pointer button went down on the widget and is still down.
+    [[nodiscard]] bool pressed() const noexcept { return pressed_; }
+
+    /// Tells if the widget has the keyboard focus.
+    [[nodiscard]] bool focused() const noexcept { return focused_; }
+
+    /// Tells if the widget can take the keyboard focus. The default is false.
+    [[nodiscard]] virtual bool focusable() const noexcept { return false; }
+
+    /// Finds the deepest visible widget at a point, or nullptr.
+    [[nodiscard]] Widget* hit_test(Point p) noexcept;
+
+    // --- Accessibility ------------------------------------------------------------------
+
+    /// Gives the role for screen readers.
+    [[nodiscard]] virtual Role role() const noexcept { return Role::none; }
+
+    /// Gives the name for screen readers. The default is the name from set_accessible_name.
+    [[nodiscard]] virtual std::string accessible_name() const { return accessible_name_; }
+
+    /// Gives the value for screen readers, for example "75%". The default is empty.
+    [[nodiscard]] virtual std::string accessible_value() const { return {}; }
+
+    /// Sets the name for screen readers, for a widget with no visible text.
+    void set_accessible_name(std::string name) { accessible_name_ = std::move(name); }
+
+protected:
+    /// Gives the size that the content wants. The default is the largest child size.
+    [[nodiscard]] virtual Size measure_content(Context& ctx, Size available);
+
+    /// Puts the children in the bounds. The default gives each child the full bounds.
+    virtual void arrange_content(Context& ctx);
+
+    /// Paints the widget itself, below its children. The default paints nothing.
+    virtual void paint(Painter& painter, Context& ctx) const;
+
+    /// Handles a pointer event. Returns true when the widget used the event. The default uses nothing.
+    virtual bool on_pointer(Context& ctx, const PointerEvent& event);
+
+    /// Handles a key event while the widget has the focus. Returns true when the widget used it.
+    virtual bool on_key(Context& ctx, const KeyEvent& event);
+
+    /// Is called on each frame from Root::tick. Returns true when the widget must be painted again.
+    virtual bool on_tick(Context& ctx);
+
+private:
+    friend class Root;
+    /// Adds a child at the end.
+    void adopt(std::unique_ptr<Widget> child);
+    /// Sets the Root of this widget and of all its children.
+    void attach(Root* root) noexcept;
+
+    Widget* parent_{nullptr};
+    Root* root_{nullptr};
+    std::vector<std::unique_ptr<Widget>> children_;
+    Rect bounds_{};
+    Size fixed_{};
+    float flex_{0};
+    std::string accessible_name_;
+    bool visible_{true};
+    bool enabled_{true};
+    bool hovered_{false};
+    bool pressed_{false};
+    bool focused_{false};
+};
+
+}  // namespace dc::ui
