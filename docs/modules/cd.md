@@ -18,6 +18,7 @@ Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKi
 | `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
 | `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
 | `deckcast/cd/burn.hpp` | `BurnTrack`, `DiscLayout`, `validate_layout`, `make_cue_sheet`, `BurnOptions`, `write_disc` and `blank_disc` |
+| `deckcast/cd/pq_sheet.hpp` | `format_pq_sheet`, `format_pq_csv`, `format_absolute_msf` and `format_length_msf` |
 
 Drive access and ripping are not for the audio thread. Use a worker thread. One `Drive` must be used by one thread at a time.
 
@@ -186,13 +187,40 @@ The track number and the index are binary. Pre-emphasis sets CTL bit 0 (10h in t
 
 `cd_text_lead_in()` puts 4 packs in each 96-byte sector, as 6-bit symbols in bits 5 to 0 of each byte. The packs repeat, so that the last sector is followed by the first without a break.
 
+### R-W subcode in the program area
+
+The drive always makes the P and Q sub-channels from the cue sheet: the track and index marks, the times, the ISRC, the catalogue number and the flags. The R to W sub-channels of the program area can hold other data, for example CD+G graphics (karaoke).
+
+To write R-W data, set `DiscLayout::rw_subcode` and call the `write_disc()` overload with a subcode source. The subcode source gives 96 bytes for each sector from LBA 0, in the same order as the audio. The data is in the packed R-W format of a `.cdg` file: four 24-byte packs in each sector, with the data in bits 5 to 0 of each byte. The drive interleaves the data and adds the error correction.
+
+With R-W data:
+
+- The track entries of the cue sheet have data form 40h (2352 bytes of audio, then 96 bytes of packed R-W data).
+- The Write Parameters page has data block type 3.
+- Each sector that the writer sends has 2448 bytes. The pregap of track 1 has silence and no R-W data.
+- The write offset moves the audio only. The R-W data stays aligned to the sectors.
+
 ### Erasing a CD-RW
 
 `blank_disc()` erases a CD-RW with BLANK (`BlankType::minimal` takes about a minute, `BlankType::full` takes as long as a full write). It waits until the drive is ready. A disc that is not erasable gives `unsupported`.
 
+### PQ sheet
+
+A replication plant checks a master against its PQ sheet. `format_pq_sheet()` writes it as text, and `format_pq_csv()` writes it as CSV. Both give one row for each index of each track, and a row for the lead-out (track AA).
+
+| Column | Contents |
+| --- | --- |
+| Track, Index | The track number and the index number |
+| Start | The absolute disc time, MM:SS:FF. Track 1 index 1 is at 00:02:00 |
+| Length | For index 1: the length of the track from index 1 to the next track |
+| ISRC | The ISRC, or "-" |
+| Emphasis, Copy | The pre-emphasis flag and the copy flag |
+
+The text form has a header with the title and the performer (from the first CD-TEXT block), the catalogue number, the track count, the total time, the lead-out time, and if the disc has CD-TEXT and R-W subcode. The CSV form also gives the start as an LBA.
+
 ### Status
 
-The writer is tested against an emulated writer only. It has not written a real disc yet. Test it with `test_write` on real drives before release. Track at once, disc copy and the read-back check come in a later change.
+The writer is tested against an emulated writer only. It has not written a real disc yet. Test it with `test_write` on real drives before release. Track at once, disc copy and the read-back check come in a later change. R-W subcode is tested against the emulated writer only; test CD+G on real drives, because some drives do not support data form 40h.
 
 ## Sources
 
