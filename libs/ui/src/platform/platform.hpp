@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The interface between dc_ui and a window system. Each backend (Win32, Cocoa, X11) implements it.
+/// This header is not public. The tests use it to make a fake platform.
+
+#include <deckcast/base/result.hpp>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include <deckcast/ui/event.hpp>
+#include <deckcast/ui/window.hpp>
+
+namespace dc::ui::detail {
+
+/// The events that a native window sends to dc_ui. The backend calls these functions on the main thread.
+class WindowEvents {
+public:
+    /// Frees the receiver.
+    virtual ~WindowEvents() = default;
+    /// Receives a pointer event. Positions are in logical pixels.
+    virtual void on_pointer(const PointerEvent& event) = 0;
+    /// Receives a key event.
+    virtual void on_key(const KeyEvent& event) = 0;
+    /// Receives a new size of the content area in logical pixels, or a new scale. dc_ui paints at once, because some
+    /// window systems run their own loop while the user changes the size.
+    virtual void on_resize(Size size, float scale) = 0;
+    /// Receives a request from the window system to show the window content again.
+    virtual void on_expose() = 0;
+    /// Receives a request from the user to close the window.
+    virtual void on_close_request() = 0;
+};
+
+/// A window of the window system.
+class NativeWindow {
+public:
+    /// Destroys the window.
+    virtual ~NativeWindow() = default;
+    /// Gives the size of the content area in logical pixels.
+    [[nodiscard]] virtual Size size() const = 0;
+    /// Gives the number of physical pixels for each logical pixel.
+    [[nodiscard]] virtual float scale() const = 0;
+    /// Changes the title.
+    virtual void set_title(const std::string& title) = 0;
+    /// Shows a frame. The pixels are 0xAARRGGBB values, row by row from the top, width × height physical pixels.
+    virtual void present(const std::uint32_t* pixels, int width, int height) = 0;
+};
+
+/// A connection to a window system.
+class Platform {
+public:
+    /// Disconnects.
+    virtual ~Platform() = default;
+    /// Gives the name of the window system, for example "x11".
+    [[nodiscard]] virtual const char* name() const noexcept = 0;
+    /// Makes a window and shows it. The window sends its events to events, which must stay valid while the
+    /// window exists.
+    [[nodiscard]] virtual Result<std::unique_ptr<NativeWindow>> create_window(const WindowOptions& options,
+                                                                              WindowEvents& events) = 0;
+    /// Waits for events up to timeout seconds and sends them to the windows. A negative timeout waits with no limit.
+    /// Returns early when wake is called.
+    virtual void wait(double timeout) = 0;
+    /// Makes wait return. Any thread can call it.
+    virtual void wake() = 0;
+};
+
+/// Connects to the window system of this build: Win32 on Windows, Cocoa on macOS, X11 on other systems.
+[[nodiscard]] Result<std::unique_ptr<Platform>> make_platform();
+
+}  // namespace dc::ui::detail

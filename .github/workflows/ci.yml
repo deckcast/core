@@ -79,7 +79,8 @@ jobs:
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool
+        # libx11-dev builds the X11 window backend of dc_ui. Xvfb gives the window tests a display.
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja ccache nasm autoconf autoconf-archive automake libtool
@@ -137,6 +138,7 @@ jobs:
         run: |
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_OBJCXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           ccache --zero-stats
       - name: Restore FetchContent sources
         uses: actions/cache/restore@v4
@@ -149,7 +151,14 @@ jobs:
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
-        run: ctest --preset ${{ matrix.preset }}
+        shell: bash
+        # On Linux, the tests run on a virtual X display, so the window tests open real X11 windows.
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1280x1024x24" ctest --preset ${{ matrix.preset }}
+          else
+            ctest --preset ${{ matrix.preset }}
+          fi
       - name: Upload golden-image failures
         if: failure()
         uses: actions/upload-artifact@v4
