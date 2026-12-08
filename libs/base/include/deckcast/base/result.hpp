@@ -19,6 +19,7 @@ enum class ErrorCode {
     io,                ///< A read or a write to a file or device failed.
     parse,             ///< Data is not in the expected format.
     unsupported,       ///< The operation is not available on this platform or build.
+    conflict,          ///< A constraint or a lock stopped the operation. A retry can succeed.
     internal,          ///< A defect in core. Report it.
 };
 

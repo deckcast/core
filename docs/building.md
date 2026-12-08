@@ -53,6 +53,8 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 
 `FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
 
+`FetchContent` gets the SQLite 3.53.4 amalgamation for `dc_db` from sqlite.org and builds it as a static library.
+
 The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` package and the 32-bit FFmpeg packages:
 
 ```

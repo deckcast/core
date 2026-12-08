@@ -27,7 +27,12 @@ function(dc_add_library name)
     add_executable(${target}_tests ${ARG_TESTS})
     target_link_libraries(${target}_tests PRIVATE ${target} ${ARG_TEST_DEPS} GTest::gtest_main)
     dc_set_warnings(${target}_tests)
-    gtest_discover_tests(${target}_tests PROPERTIES LABELS unit)
+    set(test_properties LABELS unit)
+    if(CMAKE_CXX_FLAGS MATCHES "sanitize=thread")
+      # Known races in third-party code that are correct by design. See tools/tsan.supp.
+      list(APPEND test_properties ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tools/tsan.supp")
+    endif()
+    gtest_discover_tests(${target}_tests PROPERTIES ${test_properties})
   endif()
 
   if(DC_BUILD_BENCHMARKS AND ARG_BENCHMARKS)

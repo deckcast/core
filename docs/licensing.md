@@ -16,4 +16,6 @@ The default build uses only libraries with permissive or LGPL licences. The comm
 
 The vcpkg FFmpeg build has only LGPL features: `avcodec`, `avformat`, `swresample`, `mp3lame`, `opus` and `vorbis`. Do not add the `gpl` or `nonfree` features. The Windows triplets link FFmpeg as DLLs. The default Linux and macOS triplets link it statically. That is correct for the GPL build. A commercial build on Linux or macOS must use a dynamic triplet, for example `x64-linux-dynamic`.
 
+SQLite (`dc_db`) is in the public domain. It has no licence conditions.
+
 Current GPL-only option: `DC_WITH_LINK` (Ableton Link).

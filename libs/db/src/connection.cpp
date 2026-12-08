@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/db/connection.hpp>
+
+#include <string>
+#include <utility>
+
+#include "sqlite.hpp"
+
+namespace dc::db {
+
+/// Gives the name of the back end from a table.
+const char* to_string(Backend backend) noexcept {
+    switch (backend) {
+        case Backend::sqlite: return "SQLite";
+        case Backend::mysql: return "MySQL";
+        case Backend::postgresql: return "PostgreSQL";
+        case Backend::sqlserver: return "SQL Server";
+    }
+    return "unknown";
+}
+
+/// Only SQLite is in this version.
+bool has_backend(Backend backend) noexcept {
+    return backend == Backend::sqlite;
+}
+
+/// Releases nothing: each back end releases its own handle.
+Statement::~Statement() = default;
+
+/// Binds each value at its position, from 1.
+Result<void> Statement::bind_all(std::span<const Value> values) {
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (auto bound = bind(static_cast<int>(i) + 1, values[i]); !bound) {
+            return bound;
+        }
+    }
+    return {};
+}
+
+/// Releases nothing: each back end closes its own handle.
+Connection::~Connection() = default;
+
+/// Opens the back end that the configuration names.
+Result<std::unique_ptr<Connection>> Connection::open(const Config& config) {
+    switch (config.backend) {
+        case Backend::sqlite: return detail::open_sqlite(config);
+        case Backend::mysql:
+        case Backend::postgresql:
+        case Backend::sqlserver: break;
+    }
+    return Error{ErrorCode::unsupported,
+                 std::string("This build does not have the ") + to_string(config.backend) + " back end."};
+}
+
+/// Prepares, binds and steps to the end, then gives changes().
+Result<std::int64_t> Connection::run(std::string_view sql, std::initializer_list<Value> values) {
+    auto statement = prepare(sql);
+    if (!statement) {
+        return statement.error();
+    }
+    Statement& s = *statement.value();
+    if (auto bound = s.bind_all(std::span<const Value>(values.begin(), values.size())); !bound) {
+        return bound.error();
+    }
+    for (;;) {
+        auto row = s.step();
+        if (!row) {
+            return row.error();
+        }
+        if (!row.value()) {
+            break;
+        }
+    }
+    return changes();
+}
+
+/// Prepares, binds and copies each row into Rows.
+Result<Rows> Connection::query(std::string_view sql, std::initializer_list<Value> values) {
+    auto statement = prepare(sql);
+    if (!statement) {
+        return statement.error();
+    }
+    Statement& s = *statement.value();
+    if (auto bound = s.bind_all(std::span<const Value>(values.begin(), values.size())); !bound) {
+        return bound.error();
+    }
+    Rows rows;
+    const int count = s.column_count();
+    for (int c = 0; c < count; ++c) {
+        rows.columns.push_back(s.column_name(c));
+    }
+    for (;;) {
+        auto row = s.step();
+        if (!row) {
+            return row.error();
+        }
+        if (!row.value()) {
+            break;
+        }
+        std::vector<Value> values_of_row;
+        values_of_row.reserve(static_cast<std::size_t>(count));
+        for (int c = 0; c < count; ++c) {
+            values_of_row.push_back(s.column(c));
+        }
+        rows.rows.push_back(std::move(values_of_row));
+    }
+    return rows;
+}
+
+/// Starts the transaction, and keeps the connection only when the start succeeded.
+Result<Transaction> Transaction::begin(Connection& connection) {
+    if (auto started = connection.begin(); !started) {
+        return started.error();
+    }
+    return Transaction(connection);
+}
+
+/// Keeps the connection, which has an open transaction.
+Transaction::Transaction(Connection& connection) noexcept : connection_(&connection) {}
+
+/// Takes the connection from the source.
+Transaction::Transaction(Transaction&& other) noexcept : connection_(std::exchange(other.connection_, nullptr)) {}
+
+/// Rolls back when commit() or rollback() was not called. A failure here cannot be reported.
+Transaction::~Transaction() {
+    if (connection_ != nullptr) {
+        (void)connection_->rollback();
+    }
+}
+
+/// Commits, and then the destructor does nothing.
+Result<void> Transaction::commit() {
+    if (connection_ == nullptr) {
+        return Error{ErrorCode::invalid_argument, "The transaction has already ended."};
+    }
+    auto result = connection_->commit();
+    if (result) {
+        connection_ = nullptr;
+    }
+    return result;
+}
+
+/// Rolls back, and then the destructor does nothing.
+Result<void> Transaction::rollback() {
+    if (connection_ == nullptr) {
+        return Error{ErrorCode::invalid_argument, "The transaction has already ended."};
+    }
+    auto result = connection_->rollback();
+    connection_ = nullptr;
+    return result;
+}
+
+}  // namespace dc::db
