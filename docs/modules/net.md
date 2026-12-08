@@ -1,0 +1,104 @@
+# dc_net
+
+`dc_net` is layer 3 of core. It sends HTTP requests and gets metadata from web services: MusicBrainz, the Cover Art Archive, Discogs and LRCLIB. It uses `dc_base`. libcurl sends the requests and nlohmann/json reads the responses. Both are private dependencies: the public headers do not include their headers.
+
+The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core without `dc_net` and without libcurl.
+
+## Contents
+
+| Header | Contents |
+| --- | --- |
+| `deckcast/net/http.hpp` | `HttpRequest`, `HttpResponse`, `HttpClient`, `make_curl_client`, `url_encode`, `query_string`, `RateLimiter`, `RetryPolicy` and `send_with_retry` |
+| `deckcast/net/metadata.hpp` | `DiscToc`, `TrackInfo`, `MediumInfo`, `ReleaseInfo`, `musicbrainz_disc_id`, `musicbrainz_toc_string`, `toc_match`, `rank_releases` and `parse_duration` |
+| `deckcast/net/musicbrainz.hpp` | `ReleaseQuery`, `RecordingMatch`, `MusicBrainzClient` (with the Cover Art Archive), `CoverImage` and `parse_musicbrainz_release` |
+| `deckcast/net/discogs.hpp` | `DiscogsClient`, `parse_discogs_release` and `discogs_clean_name` |
+| `deckcast/net/lyrics.hpp` | `LrclibClient`, `Lyrics`, `LyricLine` and `parse_lrc` |
+
+These functions are not for the audio thread, because they wait for the network. Use them on a worker thread.
+
+## HTTP
+
+`HttpClient` is an interface with one function, `send()`. `make_curl_client()` gives the libcurl client. A test or a product can give its own client, for example a client that reads saved responses.
+
+- `send()` fails with `io` only when no response arrives: a DNS, connection, TLS or timeout failure, or a body larger than `max_body`. A status of 400 or more is a response, not a failure.
+- The client follows redirects (5 by default). `final_url` is the URL after the redirects, and `headers` are the headers of the last response.
+- libcurl uses the proxy settings of the environment (`http_proxy`, `https_proxy` and `no_proxy`).
+- One libcurl client sends one request at a time. Requests from more than one thread wait for each other. To send requests in parallel, make more than one client.
+
+`RateLimiter` makes sure that requests start at least an interval apart. `send_with_retry()` sends a request through a limiter. It tries again after a failure of `send()`, or after a status of 429, 502, 503 or 504. The delay starts at `first_delay` and doubles each time, up to `max_delay`. A `Retry-After` header (in seconds) sets the delay, also up to `max_delay`.
+
+## Release model
+
+Each service fills the same `ReleaseInfo`. A release has one or more media (`MediumInfo`), and each medium has tracks (`TrackInfo`). A track artist is empty when it is the same as the release artist.
+
+`DiscToc` is the table of contents of an audio CD. The offsets are in sectors (1/75 second) and include the lead-in of 150 sectors. Give only the audio tracks of the first session. For an enhanced CD, do not give the data track.
+
+`musicbrainz_disc_id()` calculates the MusicBrainz disc ID: the SHA-1 hash of the TOC in hexadecimal text, in Base64 with `.`, `_` and `-` in place of `+`, `/` and `=`. The tests check two published examples.
+
+`rank_releases()` sorts candidate releases from the best match to the worst. `toc_match()` gives each medium a score from 0 to 1:
+
+| Condition | Score |
+| --- | --- |
+| The medium has the disc ID of the TOC | 1 |
+| Same track count, all track lengths within 2 s | 0.99 |
+| Same track count | 0.5, plus up to 0.49 for the track lengths. A difference of 2 s or less gives full credit, 10 s or more gives none, and an unknown length gives half credit |
+| Different track count | Up to 0.25, from the ratio of the two counts |
+
+The release gets the score of its best medium. `matched_medium` is the index of that medium.
+
+## MusicBrainz and the Cover Art Archive
+
+`MusicBrainzClient` uses web service version 2 with JSON.
+
+| Function | Request |
+| --- | --- |
+| `lookup_disc(toc)` | `/discid/<id>?toc=...`. MusicBrainz gives the releases with the disc ID. When no release has it, MusicBrainz gives the releases with a similar TOC. The releases are ranked against the TOC |
+| `release(id)` | `/release/<id>` with the artist credits, labels, recordings, release group and ISRCs |
+| `search_releases(query)` | `/release?query=...` with the barcode, catalogue number, artist and title. The results have track counts but no tracks |
+| `search_recordings(artist, title)` | `/recording?query=...` |
+| `front_cover(id, size)` | `https://coverartarchive.org/release/<id>/front-<size>`. Sizes 250, 500 and 1200 give thumbnails; 0 gives the original image |
+
+MusicBrainz permits one request each second from one application, and it refuses requests without a good User-Agent. Set `user_agent` to the product name, its version and a contact URL, for example `DeckCast-Ripper/1.0 ( https://example.org )`. Use one `MusicBrainzClient` for each process, so that one limiter controls all requests.
+
+## Discogs
+
+Discogs has no disc ID lookup. `DiscogsClient::match_disc()` searches by barcode, catalogue number or artist and title. Then it gets the first candidates with their tracks and ranks them against the TOC. Each candidate costs one request.
+
+- The database search needs the personal access token of the user (`token`). Without a token, `search()` fails with `unsupported`. Do not write the token to logs.
+- With a token, Discogs permits 60 requests a minute, and the client waits 1 s between requests. Without a token, it permits 25 a minute, and the client waits 2.4 s.
+- When the header `X-Discogs-Ratelimit-Remaining` is 0, the client waits `exhausted_wait` (60 s) before the next request.
+- Discogs adds a number to names that are not unique, for example "Nirvana (2)". `discogs_clean_name()` removes it.
+- A position such as `1-3`, `CD2-5` or `2.5` gives the medium number. Other positions, such as `A1` and `B2` on vinyl, stay on the current medium. Headings are skipped. The sub-tracks of an index track become tracks.
+
+Before the commercial release, read the API terms of Discogs again. They limit commercial use of the data.
+
+## LRCLIB
+
+`LrclibClient::get()` gets the lyrics of one track by its artist, title, album and length (`/api/get`). LRCLIB accepts a length difference of 2 s. `search()` searches by free text (`/api/search`).
+
+`parse_lrc()` reads synchronized lyrics in LRC format. It reads the time tags `[mm:ss]`, `[mm:ss.x]`, `[mm:ss.xx]` and `[mm:ss.xxx]`, more than one tag on one line, and the `[offset:ms]` tag. It skips other tags, such as `[ar:...]`. The lines are sorted by time.
+
+## Errors
+
+The service clients turn the HTTP status into an error code:
+
+| Status | Error code |
+| --- | --- |
+| 200 to 299 | Success |
+| 400 | `invalid_argument` |
+| 401, 403 | `unsupported` |
+| 404 | `not_found` |
+| 429, 503 (after the retries) | `conflict` |
+| Other | `io` |
+
+A body that is not JSON gives `parse`.
+
+## Tests
+
+The service tests use `FakeHttpClient` in `libs/net/tests/fake_http.hpp`. It gives prepared responses and records the requests. The test data is invented. The tests do not connect to the services.
+
+The libcurl tests start an HTTP server on 127.0.0.1 in the test process. They are skipped on Windows, because the test server uses POSIX sockets.
+
+## Benchmarks
+
+`dc_net_bench` measures the disc ID, the reading of a MusicBrainz release with 40 tracks, the ranking of 25 releases, and the reading of 200 lines of LRC.

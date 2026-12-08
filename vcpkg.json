@@ -12,6 +12,7 @@
     "miniaudio",
     "libebur128",
     "pffft",
+    "curl",
     {
       "name": "sqlite3",
       "features": [

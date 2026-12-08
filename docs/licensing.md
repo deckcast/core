@@ -22,6 +22,10 @@ SQLite (`dc_db`) is in the public domain. It has no licence conditions.
 
 libebur128 (`dc_dsp`) has the MIT licence. Keep its copyright notice with the program.
 
+libcurl (`dc_net`) has the curl licence, which is like the MIT licence. Keep its copyright notice with the program. libcurl uses a TLS library. The vcpkg port selects it for each platform; on Linux it is OpenSSL (Apache-2.0). Check the licence of the TLS library of each platform before the commercial release.
+
+The data of the metadata services has its own terms. MusicBrainz core data is CC0. The images of the Cover Art Archive belong to their owners. Discogs data comes under the API terms of Discogs. Read these terms before the commercial release.
+
 PFFFT (`dc_dsp`) has the FFTPACK licence, which is like the BSD licence. Keep its copyright notice and licence text with the program, and do not use the names of NCAR or UCAR to promote the product.
 
 The server back ends of `dc_db` are OFF by default. Their client libraries:
