@@ -51,7 +51,9 @@ dc_add_library(ui
     src/meter.cpp
     src/path.cpp
     src/root.cpp
+    src/list.cpp
     src/scroll.cpp
+    src/table.cpp
     src/surface.cpp
     src/text_field.cpp
     src/theme.cpp
@@ -76,6 +78,7 @@ dc_add_library(ui
     tests/input_test.cpp
     tests/layout_test.cpp
     tests/meter_test.cpp
+    tests/list_test.cpp
     tests/scroll_test.cpp
     tests/text_cache_test.cpp
     tests/text_field_test.cpp

@@ -32,7 +32,9 @@ constexpr float reveal_margin = 8.0f;
 
 /// Gives the largest scroll position.
 float ScrollView::max_offset() const noexcept {
-    return std::max(0.0f, content_height_ - bounds().height);
+    // Less than half a pixel of overflow comes from rounding in the layout, so it does not scroll.
+    const float over = content_height_ - bounds().height;
+    return over > 0.5f ? over : 0.0f;
 }
 
 /// Limits a position to the range from 0 to max_offset.

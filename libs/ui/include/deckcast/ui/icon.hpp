@@ -19,6 +19,8 @@ enum class Icon {
     save,         ///< An outlined floppy disk.
     edit_tags,    ///< An outlined tag.
     check,        ///< A check mark.
+    disc,         ///< A disc with a center hole, for a collection or a CD.
+    settings,     ///< A gear: a ring with eight spokes.
 };
 
 /// Draws an icon centered in a rectangle. The 16-unit grid is scaled to the smaller side of the rectangle.

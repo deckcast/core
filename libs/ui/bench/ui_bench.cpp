@@ -6,7 +6,9 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include <deckcast/ui/ui.hpp>
 
@@ -193,6 +195,55 @@ void BM_TextCacheMiss(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_TextCacheMiss)->Unit(benchmark::kMicrosecond);
+
+/// Makes a model of n library rows: number, title, artist, BPM, key and length.
+std::shared_ptr<StringTableModel> library_model(int n) {
+    std::vector<std::vector<std::string>> rows;
+    rows.reserve(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        rows.push_back({std::to_string(i + 1), "Track title " + std::to_string((i * 7919) % n),
+                        "Artist " + std::to_string(i % 977), std::to_string(100 + (i * 13) % 60) + ".00",
+                        std::to_string(1 + i % 12) + (i % 2 == 0 ? "A" : "B"),
+                        std::to_string(3 + i % 5) + ":" + std::to_string(10 + i % 50)});
+    }
+    return std::make_shared<StringTableModel>(std::move(rows));
+}
+
+/// Moves the cursor one row down in a table of 100 000 rows and paints the frame: the per-frame cost of browsing a
+/// whole library with the keyboard. It must not grow with the number of rows.
+void BM_TableFrame(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    std::vector<Column> cols{
+        {"#", 60, 0, TextAlign::right, true},   {"Title", 200, 1}, {"Artist", 160, 1},
+        {"BPM", 80, 0, TextAlign::right, true}, {"Key", 60},       {"Length", 80, 0, TextAlign::right, true}};
+    auto& table = root.set_content(std::make_unique<Table>(std::move(cols), library_model(100000)));
+    root.layout({1200, 700});
+    root.set_focus(&table, true);
+    SoftwareSurface surface({16, 16});
+    KeyEvent down;
+    down.key = Key::down;
+    for (auto _ : state) {
+        root.dispatch(down);
+        Painter& p = surface.begin();
+        root.paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_TableFrame)->Unit(benchmark::kMicrosecond);
+
+/// Sorts 100 000 rows by title, as a click on the Title header does.
+void BM_TableSort100k(benchmark::State& state) {
+    auto model = library_model(100000);
+    bool asc = true;
+    for (auto _ : state) {
+        model->sort(1, asc);
+        asc = !asc;
+    }
+    state.SetItemsProcessed(state.iterations() * 100000);
+}
+BENCHMARK(BM_TableSort100k)->Unit(benchmark::kMillisecond);
 
 /// Builds the ThorVG scene of the gallery, without rasterizing: the CPU cost of painting on the UI thread.
 void BM_PaintGallery(benchmark::State& state) {

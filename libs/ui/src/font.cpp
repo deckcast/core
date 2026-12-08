@@ -21,7 +21,7 @@ namespace dc::ui {
 
 namespace {
 
-/// The most shaped runs that the cache keeps. When it is full, the cache is emptied.
+/// The most shaped runs in each of the two generations of the run cache.
 constexpr std::size_t kMaxRuns = 4096;
 
 /// The most glyph outlines that the cache keeps. When it is full, the cache is emptied.
@@ -113,6 +113,9 @@ struct Font::Impl {
     std::uint32_t current_instance{0xFFFFFFFFu};
     std::unordered_map<std::uint64_t, Path> outlines;
     std::unordered_map<std::string, TextRun> runs;
+    /// The generation before runs. A run that is used again moves back to runs. A reference to a run stays valid
+    /// until kMaxRuns more runs were shaped, because moving a map keeps its elements in place.
+    std::unordered_map<std::string, TextRun> old_runs;
 
     /// Frees the FreeType and HarfBuzz objects.
     ~Impl() {
@@ -243,7 +246,13 @@ const TextRun& Font::shape(std::string_view utf8, const TextStyle& style) {
         return it->second;
     }
     if (impl_->runs.size() >= kMaxRuns) {
-        impl_->runs.clear();
+        impl_->old_runs = std::move(impl_->runs);
+        impl_->runs = {};
+    }
+    if (auto it = impl_->old_runs.find(key); it != impl_->old_runs.end()) {
+        // Move the node, not the run, so that references to the run stay valid.
+        auto node = impl_->old_runs.extract(it);
+        return impl_->runs.insert(std::move(node)).position->second;
     }
 
     Impl::Instance& inst = impl_->instance(style);
@@ -324,12 +333,13 @@ float Font::descent(float size) const noexcept {
 
 /// Gives the number of shaped runs and glyph outlines in the caches.
 std::size_t Font::cache_size() const noexcept {
-    return impl_->runs.size() + impl_->outlines.size();
+    return impl_->runs.size() + impl_->old_runs.size() + impl_->outlines.size();
 }
 
 /// Removes all shaped runs and glyph outlines from the caches.
 void Font::clear_cache() noexcept {
     impl_->runs.clear();
+    impl_->old_runs.clear();
     impl_->outlines.clear();
 }
 
