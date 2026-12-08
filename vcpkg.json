@@ -31,7 +31,16 @@
         "opus",
         "vorbis"
       ]
-    }
+    },
+    {
+      "name": "freetype",
+      "default-features": false
+    },
+    {
+      "name": "harfbuzz",
+      "default-features": false
+    },
+    "stb"
   ],
   "features": {
     "mysql": {

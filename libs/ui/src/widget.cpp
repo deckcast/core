@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <deckcast/ui/root.hpp>
+#include <deckcast/ui/widget.hpp>
+
+#include <algorithm>
+
+namespace dc::ui {
+
+/// Makes a context with a theme and a font.
+Context::Context(Theme theme, std::shared_ptr<Font> font) : theme_(theme), font_(std::move(font)) {}
+
+/// Changes the theme, and asks for a new layout and a repaint.
+void Context::set_theme(const Theme& theme) noexcept {
+    theme_ = theme;
+    invalidate_layout();
+}
+
+/// Frees the widget and its children, and tells Root to forget it.
+Widget::~Widget() {
+    children_.clear();
+    if (root_ != nullptr) {
+        root_->forget(this);
+    }
+}
+
+/// Adds a child at the end.
+void Widget::adopt(std::unique_ptr<Widget> child) {
+    child->parent_ = this;
+    child->attach(root_);
+    children_.push_back(std::move(child));
+    if (root_ != nullptr) {
+        root_->context().invalidate_layout();
+    }
+}
+
+/// Sets the Root of this widget and of all its children.
+void Widget::attach(Root* root) noexcept {
+    root_ = root;
+    for (auto& c : children_) {
+        c->attach(root);
+    }
+}
+
+/// Removes all children.
+void Widget::clear_children() noexcept {
+    children_.clear();
+    if (root_ != nullptr) {
+        root_->context().invalidate_layout();
+    }
+}
+
+/// Gives the size that the widget wants. Widgets with a fixed size give that size.
+Size Widget::measure(Context& ctx, Size available) {
+    if (!visible_) {
+        return {};
+    }
+    if (fixed_.width > 0 && fixed_.height > 0) {
+        return fixed_;
+    }
+    Size s = measure_content(ctx, available);
+    if (fixed_.width > 0) {
+        s.width = fixed_.width;
+    }
+    if (fixed_.height > 0) {
+        s.height = fixed_.height;
+    }
+    return s;
+}
+
+/// Gives the size that the content wants. The default is the largest child size.
+Size Widget::measure_content(Context& ctx, Size available) {
+    Size s{};
+    for (auto& c : children_) {
+        const Size cs = c->measure(ctx, available);
+        s.width = std::max(s.width, cs.width);
+        s.height = std::max(s.height, cs.height);
+    }
+    return s;
+}
+
+/// Puts the widget, and then its children, in a rectangle.
+void Widget::arrange(Context& ctx, const Rect& r) {
+    bounds_ = r;
+    arrange_content(ctx);
+}
+
+/// Puts the children in the bounds. The default gives each child the full bounds.
+void Widget::arrange_content(Context& ctx) {
+    for (auto& c : children_) {
+        c->arrange(ctx, bounds_);
+    }
+}
+
+/// Paints the widget and then its children. Hidden widgets paint nothing.
+void Widget::paint_tree(Painter& painter, Context& ctx) const {
+    if (!visible_ || bounds_.empty()) {
+        return;
+    }
+    paint(painter, ctx);
+    for (const auto& c : children_) {
+        c->paint_tree(painter, ctx);
+    }
+}
+
+/// Paints the widget itself. The default paints nothing.
+void Widget::paint(Painter&, Context&) const {}
+
+/// Handles a pointer event. The default uses nothing.
+bool Widget::on_pointer(Context&, const PointerEvent&) {
+    return false;
+}
+
+/// Handles a key event. The default uses nothing.
+bool Widget::on_key(Context&, const KeyEvent&) {
+    return false;
+}
+
+/// Is called on each frame. The default needs no repaint.
+bool Widget::on_tick(Context&) {
+    return false;
+}
+
+/// Tells if the widget and all its parents are enabled.
+bool Widget::enabled() const noexcept {
+    for (const Widget* w = this; w != nullptr; w = w->parent_) {
+        if (!w->enabled_) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Finds the deepest visible widget at a point, or nullptr. Later children are on top.
+Widget* Widget::hit_test(Point p) noexcept {
+    if (!visible_ || !bounds_.contains(p)) {
+        return nullptr;
+    }
+    for (auto it = children_.rbegin(); it != children_.rend(); ++it) {
+        if (Widget* hit = (*it)->hit_test(p)) {
+            return hit;
+        }
+    }
+    return this;
+}
+
+}  // namespace dc::ui

@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The cards of the Widget set boards, built from dc_ui widgets.
+/// The golden-image tests, the benchmarks and the gallery example use them.
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <deckcast/ui/root.hpp>
+#include <deckcast/ui/surface.hpp>
+
+namespace dc::ui::gallery {
+
+/// One card of the gallery.
+struct Entry {
+    std::string name;                               ///< File name part, for example "buttons".
+    std::function<std::unique_ptr<Widget>()> make;  ///< Makes the card.
+    float width{340};                               ///< Width of the card in logical pixels.
+};
+
+/// Gives all cards, in the order of the boards.
+[[nodiscard]] std::vector<Entry> entries();
+
+/// Gives a short name for a theme, for example "floor-dark".
+[[nodiscard]] std::string theme_name(const Theme& theme);
+
+/// Puts a card on a page with a margin of 16 pixels, does the layout, runs one tick and renders it.
+[[nodiscard]] Image render(const Entry& entry, const Theme& theme, float scale = 1);
+
+}  // namespace dc::ui::gallery

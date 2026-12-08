@@ -289,3 +289,72 @@ if(DC_WITH_NET)
                         "or set DC_WITH_NET=OFF.")
   endif()
 endif()
+
+# Libraries of the dc_ui toolkit.
+if(DC_BUILD_UI)
+  # ThorVG (MIT): 2D vector drawing. Always built from source; see cmake/ThorVG.cmake for the reason.
+  include(ThorVG)
+
+  # FreeType (FreeType Licence): font files and glyph outlines. vcpkg installs it. Without vcpkg,
+  # FetchContent downloads version 2.13.3 and builds it without its optional libraries.
+  find_package(Freetype QUIET)
+  if(NOT Freetype_FOUND)
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "FreeType not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(freetype
+      GIT_REPOSITORY https://github.com/freetype/freetype.git
+      GIT_TAG 42608f77f20749dd6ddc9e0536788eaad70ea4b5 # VER-2-13-3
+      GIT_SHALLOW FALSE)
+    FetchContent_MakeAvailable(freetype)
+    if(NOT TARGET Freetype::Freetype)
+      add_library(Freetype::Freetype ALIAS freetype)
+    endif()
+  endif()
+
+  # HarfBuzz (MIT): text shaping. vcpkg installs it. Without vcpkg, FetchContent downloads version
+  # 11.5.1 and builds only the shaper; dc_ui gives it the font data, so it does not need FreeType.
+  find_package(harfbuzz CONFIG QUIET)
+  if(NOT harfbuzz_FOUND)
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "HarfBuzz not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    set(HB_HAVE_FREETYPE OFF CACHE BOOL "" FORCE)
+    set(HB_BUILD_SUBSET OFF CACHE BOOL "" FORCE)
+    set(HB_BUILD_UTILS OFF CACHE BOOL "" FORCE)
+    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(harfbuzz
+      GIT_REPOSITORY https://github.com/harfbuzz/harfbuzz.git
+      GIT_TAG 7497c4147469fd4102a7229222586ad5c743c5a1 # 11.5.1
+      GIT_SHALLOW FALSE)
+    FetchContent_MakeAvailable(harfbuzz)
+    if(NOT TARGET harfbuzz::harfbuzz)
+      add_library(harfbuzz::harfbuzz ALIAS harfbuzz)
+    endif()
+  endif()
+
+  # stb_image and stb_image_write (public domain or MIT): PNG files for the golden-image tests.
+  # vcpkg installs them. Without vcpkg, FetchContent downloads a pinned commit.
+  find_path(DC_STB_INCLUDE_DIR stb_image_write.h)
+  if(NOT DC_STB_INCLUDE_DIR)
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "stb not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    FetchContent_Declare(stb
+      GIT_REPOSITORY https://github.com/nothings/stb.git
+      GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799
+      GIT_SHALLOW FALSE
+      SOURCE_SUBDIR do-not-add-subdirectory)
+    FetchContent_MakeAvailable(stb)
+    set(DC_STB_INCLUDE_DIR "${stb_SOURCE_DIR}" CACHE PATH "The folder of stb_image_write.h" FORCE)
+  endif()
+  add_library(dc_stb INTERFACE)
+  add_library(deckcast::stb ALIAS dc_stb)
+  target_include_directories(dc_stb SYSTEM INTERFACE "${DC_STB_INCLUDE_DIR}")
+endif()

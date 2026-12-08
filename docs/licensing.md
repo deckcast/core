@@ -28,6 +28,14 @@ The data of the metadata services has its own terms. MusicBrainz core data is CC
 
 PFFFT (`dc_dsp`) has the FFTPACK licence, which is like the BSD licence. Keep its copyright notice and licence text with the program, and do not use the names of NCAR or UCAR to promote the product.
 
+The `dc_ui` toolkit uses these libraries. All of them are permitted in the GPL build and in the commercial build:
+
+- ThorVG (MIT) draws the shapes. Keep its copyright notice with the program.
+- FreeType (FreeType Licence, a BSD-style licence) reads the fonts. The documentation of the product must say that the program uses FreeType.
+- HarfBuzz (MIT) shapes the text. Keep its copyright notice with the program.
+- stb_image and stb_image_write (public domain or MIT) read and write PNG files.
+- The Archivo font (SIL Open Font License 1.1) is built into `dc_ui`. Keep `libs/ui/fonts/OFL.txt` with the program. Do not sell the font by itself, and do not give a changed version of the font the name "Archivo".
+
 The server back ends of `dc_db` are OFF by default. Their client libraries:
 
 - MariaDB Connector/C (`DC_WITH_MYSQL`) is LGPL-2.1. The commercial build must link it as a shared library. Do not use the MySQL client library (libmysqlclient): it is GPL-only.
