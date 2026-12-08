@@ -5,6 +5,7 @@
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/ripper.hpp>
 #include <deckcast/cd/subchannel.hpp>
+#include <deckcast/cd/verify.hpp>
 
 #include "../tests/emulated_disc.hpp"
 
@@ -81,5 +82,32 @@ void BM_SecureRip(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<std::int64_t>(bytes));
 }
 BENCHMARK(BM_SecureRip)->Unit(benchmark::kMillisecond);
+
+/// Verifies 10 s (750 sectors) of a clean emulated disc against its source, with a shift of 30
+/// samples: the shift search, one read of each sector and the comparison. The emulated disc and
+/// the source cost time too.
+void BM_VerifyDisc(benchmark::State& state) {
+    dc::cd::test::EmulatedDisc disc({0}, 750);
+    dc::cd::test::EmulatedReader reader(disc, false);
+    dc::cd::DiscLayout layout;
+    dc::cd::BurnTrack track;
+    track.sectors = 750;
+    layout.tracks = {track};
+    std::int64_t bytes = 0;
+    for (auto _ : state) {
+        std::int64_t position = 0;
+        const dc::cd::BurnSource source = [&](std::span<std::uint8_t> out) {
+            for (auto& byte : out) {
+                byte = disc.byte_at(position++ + 120);
+            }
+            return dc::Result<void>{};
+        };
+        const auto report = dc::cd::verify_disc(reader, layout, source);
+        benchmark::DoNotOptimize(report.ok());
+        bytes += 750 * static_cast<std::int64_t>(dc::cd::sector_bytes);
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_VerifyDisc)->Unit(benchmark::kMillisecond);
 
 }  // namespace
