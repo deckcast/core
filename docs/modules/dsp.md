@@ -1,6 +1,6 @@
 # dc_dsp
 
-`dc_dsp` is layer 2 of core. It has the basic signal processing parts that the mixer, the effects and the meters use. It uses `dc_base` and libebur128 (MIT).
+`dc_dsp` is layer 2 of core. It has the basic signal processing parts that the mixer, the effects and the meters use. It uses `dc_base`, libebur128 (MIT) and PFFFT (FFTPACK licence).
 
 ## Contents
 
@@ -12,6 +12,7 @@
 | `deckcast/dsp/eq.hpp` | `ThreeBandEq`: low shelf, mid peak and high shelf |
 | `deckcast/dsp/meter.hpp` | `peak`, `rms` and `PeakMeter` |
 | `deckcast/dsp/loudness.hpp` | `LoudnessMeter`: loudness (LUFS), loudness range and true peak |
+| `deckcast/dsp/fft.hpp` | `RealFft` (FFT of real signals) and `hann_window` |
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 
 ## Real-time use
@@ -120,3 +121,16 @@ Run the script only when a reference must change, and commit the files that it w
 pip install numpy scipy
 python3 tools/make_dsp_golden.py libs/dsp/tests/golden
 ```
+
+## FFT
+
+`RealFft` transforms real signals with PFFFT. PFFFT uses SSE on x86 and NEON on ARM, and plain C code on other processors.
+
+- The size must be a multiple of 32 whose only prime factors are 2, 3 and 5, for example 1920 or 8000. `next_valid_size` gives the next valid size.
+- `forward` gives `size / 2 + 1` complex bins, from 0 Hz to the Nyquist frequency. It does not scale the result.
+- `inverse` scales the result by `1 / size`, so `inverse(forward(x))` gives `x`.
+- `magnitudes` gives the magnitude of each bin.
+
+`create` allocates all memory. After that, the transforms do not allocate. One object must not transform on two threads at the same time.
+
+`hann_window(n)` gives a periodic Hann window for frames that overlap.

@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_analysis: track analysis. Now: loudness, ReplayGain and waveform data. Later: BPM, beat grid and key.
+# dc_analysis: track analysis: loudness, ReplayGain, waveform data, tempo, beat grid and key.
 
 dc_add_library(analysis
   SOURCES
+    src/key.cpp
+    src/key_detection.cpp
     src/replaygain.cpp
+    src/tempo.cpp
     src/track.cpp
     src/waveform.cpp
   DEPS
@@ -11,7 +14,10 @@ dc_add_library(analysis
     deckcast::dsp
     deckcast::formats
   TESTS
+    tests/key_detection_test.cpp
+    tests/key_test.cpp
     tests/replaygain_test.cpp
+    tests/tempo_test.cpp
     tests/track_test.cpp
     tests/waveform_test.cpp
   BENCHMARKS

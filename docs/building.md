@@ -59,6 +59,8 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 
 `FetchContent` gets libebur128 for `dc_dsp` with `git`, at version 1.2.6, and builds its one C file as a static library.
 
+`FetchContent` gets PFFFT for `dc_dsp` with `git` from Bitbucket, at version 1.0.0, and builds its one C file as a static library.
+
 ## Database server back ends
 
 The server back ends of `dc_db` are optional. Each has a build option, which is OFF by default:

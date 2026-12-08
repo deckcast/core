@@ -3,6 +3,7 @@
 #include <deckcast/dsp/biquad.hpp>
 #include <deckcast/dsp/denormal.hpp>
 #include <deckcast/dsp/eq.hpp>
+#include <deckcast/dsp/fft.hpp>
 #include <deckcast/dsp/gain.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
@@ -147,5 +148,19 @@ void BM_LoudnessMeterAnalysis(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 4096);
 }
 BENCHMARK(BM_LoudnessMeterAnalysis)->Arg(0)->Arg(1);
+
+/// Measures the magnitudes of a real FFT of the size of the argument.
+void BM_RealFftMagnitudes(benchmark::State& state) {
+    const auto n = frames_of(state);
+    auto fft = dc::dsp::RealFft::create(n);
+    const auto input = make_audio(n / 2);
+    std::vector<float> mags(n / 2 + 1);
+    for (auto _ : state) {
+        fft.value().magnitudes(input, mags);
+        benchmark::DoNotOptimize(mags.data());
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_RealFftMagnitudes)->Arg(1920)->Arg(8000);
 
 }  // namespace

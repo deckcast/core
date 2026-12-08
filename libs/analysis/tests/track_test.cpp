@@ -7,9 +7,11 @@
 
 #include <cmath>
 #include <filesystem>
+#include <numbers>
 #include <vector>
 
 #include "analysis_test_util.hpp"
+#include "drums.hpp"
 
 namespace {
 
@@ -71,6 +73,46 @@ TEST(TrackAnalysis, OptionsTurnOffParts) {
 
     EXPECT_FALSE(TrackAnalyzer::create(0.0, 2).ok());
     EXPECT_FALSE(TrackAnalyzer::create(48000.0, 0, only_waveform).ok());
+}
+
+/// One pass also gives the tempo, the beat grid and the key of a track with drums and chords.
+TEST(TrackAnalysis, TempoAndKey) {
+    dc::analysis::test::DrumPattern pattern;
+    pattern.bpm = 126.0;
+    pattern.first_beat_s = 0.1;
+    pattern.seconds = 20.0;
+    dc::formats::PcmAudio audio;
+    audio.sample_rate = 44100;
+    audio.channels = 2;
+    audio.samples = dc::analysis::test::drums(pattern);
+    // A minor chords (A, D, E and A again), two seconds each, under the drums.
+    const int chords[4][3] = {{57, 60, 64}, {62, 65, 69}, {64, 68, 71}, {57, 60, 64}};
+    for (std::size_t f = 0; f < audio.frames(); ++f) {
+        const double t = static_cast<double>(f) / 44100.0;
+        const auto& chord = chords[static_cast<std::size_t>(t / 2.0) % 4];
+        double v = 0.0;
+        for (const int note : chord) {
+            const double hz = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+            v += std::sin(2.0 * std::numbers::pi * hz * t) + 0.5 * std::sin(4.0 * std::numbers::pi * hz * t);
+        }
+        audio.samples[2 * f] += static_cast<float>(0.06 * v);
+        audio.samples[2 * f + 1] += static_cast<float>(0.06 * v);
+    }
+    const auto result = analyze(audio);
+    ASSERT_TRUE(result.ok());
+    ASSERT_TRUE(result.value().tempo.has_value());
+    EXPECT_NEAR(result.value().tempo->grid.bpm, 126.0, 0.01);
+    EXPECT_NEAR(result.value().tempo->grid.nearest_beat_s(0.1), 0.1, 0.012);
+    ASSERT_TRUE(result.value().key.has_value());
+    EXPECT_EQ(dc::analysis::key_name(result.value().key->key), "Am");
+
+    TrackAnalysisOptions neither;
+    neither.tempo = false;
+    neither.key = false;
+    const auto none = analyze(audio, neither);
+    ASSERT_TRUE(none.ok());
+    EXPECT_FALSE(none.value().tempo.has_value());
+    EXPECT_FALSE(none.value().key.has_value());
 }
 
 #ifdef DC_ANALYSIS_HAS_MEDIA
