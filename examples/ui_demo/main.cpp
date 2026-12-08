@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <deckcast/ui/ui.hpp>
@@ -55,6 +56,8 @@ int main() {
         return 1;
     }
     ui::Window& window = *opened.value();
+    std::printf("dc_ui_demo: %s window, %s renderer\n", std::string(app->backend()).c_str(),
+                ui::to_string(window.renderer()));
 
     auto& page = window.root().set_content(std::make_unique<ui::Stack>(ui::Axis::vertical, 16.0f));
     page.set_padding(ui::Insets::all(24)).set_align(ui::Align::start);

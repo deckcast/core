@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <mutex>
+#include <string>
 #include <utility>
 
+#include "gl_surface.hpp"
 #include "platform/platform.hpp"
 
 namespace dc::ui {
@@ -28,7 +31,54 @@ double clock_seconds() noexcept {
     return std::chrono::duration<double>(t).count();
 }
 
+/// Gives the number of physical pixels for a logical length, as SoftwareSurface computes it.
+int physical(float logical, float scale) noexcept {
+    return std::max(1, static_cast<int>(std::lround(logical * scale)));
+}
+
+/// Gives the value of the DC_UI_RENDERER environment variable, or an empty string.
+std::string renderer_variable() {
+#if defined(_MSC_VER)
+    char* buffer = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&buffer, &size, "DC_UI_RENDERER") != 0 || buffer == nullptr) {
+        return {};
+    }
+    std::string value(buffer);
+    std::free(buffer);
+    return value;
+#else
+    const char* value = std::getenv("DC_UI_RENDERER");  // NOLINT(concurrency-mt-unsafe): read on the main thread.
+    return value != nullptr ? std::string(value) : std::string();
+#endif
+}
+
+/// Gives the renderer to try: the option, or the DC_UI_RENDERER variable when the option is automatic.
+Renderer wanted_renderer(Renderer option) {
+    if (option != Renderer::automatic) {
+        return option;
+    }
+    const std::string v = renderer_variable();
+    if (v == "cpu") {
+        return Renderer::cpu;
+    }
+    if (v == "gpu") {
+        return Renderer::gpu;
+    }
+    return Renderer::automatic;
+}
+
 }  // namespace
+
+/// Gives the name of a renderer.
+const char* to_string(Renderer renderer) noexcept {
+    switch (renderer) {
+        case Renderer::automatic: return "automatic";
+        case Renderer::cpu: return "cpu";
+        case Renderer::gpu: return "gpu";
+    }
+    return "unknown";
+}
 
 /// Sends the events of the native window to the Window.
 struct Window::Events final : detail::WindowEvents {
@@ -62,8 +112,10 @@ struct App::Shared {
 /// Makes a window. App::open_window calls it.
 Window::Window(App& app, Theme theme) : app_(app), root_(theme), events_(std::make_unique<Events>(*this)) {}
 
-/// Frees the native window before the event receiver.
+/// Frees the GL surface and context, then the native window, before the event receiver.
 Window::~Window() {
+    gl_surface_.reset();
+    gl_context_.reset();
     native_.reset();
 }
 
@@ -74,14 +126,61 @@ void Window::set_title(const std::string& title) {
     }
 }
 
-/// Gives a copy of the last frame, or an empty image before the first frame.
-Image Window::snapshot() const {
+/// Gives a copy of the current frame. The GPU renderer paints the frame again into the back buffer and reads it.
+Image Window::snapshot() {
+    if (gl_surface_) {
+        if (size_.width < 1 || size_.height < 1) {
+            return {};
+        }
+        render_gpu(false);
+        return gl_surface_->read_pixels();
+    }
     return surface_ ? surface_->to_image() : Image{};
 }
 
-/// Paints the root into the surface and shows it. With force, shows the last frame again when nothing changed.
+/// Makes the GL context of the native window and a GL surface for it. With allow_software false, fails for a driver
+/// that renders with the CPU, because the CPU renderer of dc_ui is faster.
+Result<void> Window::start_gpu(bool allow_software) {
+    auto context = native_->create_gl_context();
+    if (!context.ok()) {
+        return context.error();
+    }
+    auto surface = detail::GlSurface::create(*context.value(), physical(size_.width, scale_),
+                                             physical(size_.height, scale_), scale_);
+    if (!surface.ok()) {
+        return surface.error();
+    }
+    if (!allow_software && detail::GlSurface::is_software(surface.value()->device())) {
+        return fail(ErrorCode::unsupported, "The OpenGL driver renders with the CPU: " + surface.value()->device());
+    }
+    gl_context_ = std::move(context).value();
+    gl_surface_ = std::move(surface).value();
+    renderer_ = Renderer::gpu;
+    return {};
+}
+
+/// Paints the root into the back buffer with the GPU, and swaps the buffers when present is true.
+void Window::render_gpu(bool present) {
+    gl_surface_->resize(physical(size_.width, scale_), physical(size_.height, scale_), scale_);
+    if (!(root_.size() == size_)) {
+        root_.layout(size_);
+    }
+    root_.paint(gl_surface_->begin());
+    gl_surface_->end(present);
+}
+
+/// Paints the root and shows it. With force, shows the frame also when nothing changed.
 void Window::render(bool force) {
     if (!native_ || closed_ || size_.width < 1 || size_.height < 1) {
+        return;
+    }
+    if (gl_surface_) {
+        // After a swap, the back buffer has no defined content, so the GPU renderer always paints the whole frame.
+        if (dirty_ || root_.needs_repaint() || force) {
+            render_gpu(true);
+            dirty_ = false;
+            ++frames_;
+        }
         return;
     }
     const bool changed = dirty_ || root_.needs_repaint() || !surface_;
@@ -203,6 +302,13 @@ Result<Window*> App::open_window(const WindowOptions& options, Theme theme) {
     window->size_ = window->native_->size();
     window->scale_ = window->native_->scale();
     window->dirty_ = true;
+    const Renderer wanted = wanted_renderer(options.renderer);
+    if (wanted != Renderer::cpu) {
+        auto gpu = window->start_gpu(wanted == Renderer::gpu);
+        if (!gpu.ok() && wanted == Renderer::gpu) {
+            return gpu.error();
+        }
+    }
     Window* ref = window.get();
     windows_.push_back(std::move(window));
     return ref;

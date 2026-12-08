@@ -12,6 +12,7 @@
 #include <X11/Xresource.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
@@ -114,6 +115,109 @@ PointerButton map_button(unsigned int button) {
     }
 }
 
+/// The GLX functions that dc_ui uses, loaded from libGL.so.1 at run time, so that dc_ui does not link to libGL.
+/// The GLX types are opaque pointers, and the constants come from the GLX 1.4 and GLX_ARB_create_context
+/// specifications.
+struct Glx {
+    using FbConfig = void*;
+    using Context = void*;
+    using ChooseFbConfig = FbConfig* (*)(Display*, int, const int*, int*);
+    using GetFbConfigAttrib = int (*)(Display*, FbConfig, int, int*);
+    using GetProcAddress = void (*(*)(const unsigned char*))();
+    using CreateContextAttribs = Context (*)(Display*, FbConfig, Context, Bool, const int*);
+    using MakeCurrent = Bool (*)(Display*, XID, Context);
+    using SwapBuffers = void (*)(Display*, XID);
+    using DestroyContext = void (*)(Display*, Context);
+
+    static constexpr int x_renderable = 0x8012;
+    static constexpr int drawable_type = 0x8010;
+    static constexpr int window_bit = 0x1;
+    static constexpr int render_type = 0x8011;
+    static constexpr int rgba_bit = 0x1;
+    static constexpr int double_buffer = 5;
+    static constexpr int red_size = 8;
+    static constexpr int green_size = 9;
+    static constexpr int blue_size = 10;
+    static constexpr int visual_id = 0x800B;
+    static constexpr int context_major = 0x2091;
+    static constexpr int context_minor = 0x2092;
+    static constexpr int profile_mask = 0x9126;
+    static constexpr int core_profile_bit = 0x1;
+
+    void* library{nullptr};
+    ChooseFbConfig choose_fb_config{nullptr};
+    GetFbConfigAttrib get_fb_config_attrib{nullptr};
+    GetProcAddress get_proc_address{nullptr};
+    CreateContextAttribs create_context_attribs{nullptr};
+    MakeCurrent make_current{nullptr};
+    SwapBuffers swap_buffers{nullptr};
+    DestroyContext destroy_context{nullptr};
+
+    /// Tells if all functions are loaded.
+    [[nodiscard]] bool ok() const noexcept {
+        return choose_fb_config != nullptr && get_fb_config_attrib != nullptr && get_proc_address != nullptr &&
+               create_context_attribs != nullptr && make_current != nullptr && swap_buffers != nullptr &&
+               destroy_context != nullptr;
+    }
+};
+
+/// Gives the address of a symbol as a function pointer of type F, or nullptr.
+template <class F>
+F symbol(void* library, const char* name) {
+    void* p = dlsym(library, name);
+    F fn = nullptr;
+    static_assert(sizeof(fn) == sizeof(p));
+    std::memcpy(&fn, &p, sizeof(fn));
+    return fn;
+}
+
+/// The X error code of the last trapped error, or 0. trap_errors sets the handler.
+int g_x_error = 0;
+
+/// Stores an X error code instead of stopping the program.
+int store_x_error(Display*, XErrorEvent* event) {
+    g_x_error = event->error_code;
+    return 0;
+}
+
+/// A GLX context for an X11 window.
+class GlxContext final : public GlContext {
+public:
+    /// Stores the context.
+    GlxContext(const Glx& glx, Display* display, ::Window window, Glx::Context context)
+        : glx_(glx), display_(display), window_(window), context_(context) {}
+
+    /// Releases and destroys the context.
+    ~GlxContext() override {
+        glx_.make_current(display_, None, nullptr);
+        glx_.destroy_context(display_, context_);
+    }
+
+    /// Makes the context current on the window.
+    bool make_current() override { return glx_.make_current(display_, window_, context_) == True; }
+
+    /// Swaps the buffers of the window.
+    void swap_buffers() override { glx_.swap_buffers(display_, window_); }
+
+    /// Gives a GL function from glXGetProcAddressARB.
+    void* proc_address(const char* name) override {
+        auto fn = glx_.get_proc_address(reinterpret_cast<const unsigned char*>(name));
+        void* p = nullptr;
+        static_assert(sizeof(fn) == sizeof(p));
+        std::memcpy(&p, &fn, sizeof(p));
+        return p;
+    }
+
+    /// Gives the GLX context.
+    [[nodiscard]] void* tvg_context() const override { return context_; }
+
+private:
+    const Glx& glx_;
+    Display* display_;
+    ::Window window_;
+    Glx::Context context_;
+};
+
 /// Gives the number of physical pixels for a logical length.
 int physical(float logical, float scale) {
     return std::max(1, static_cast<int>(std::lround(logical * scale)));
@@ -142,6 +246,9 @@ public:
 
     /// Copies the frame into an XImage and sends it to the server.
     void present(const std::uint32_t* pixels, int width, int height) override;
+
+    /// Makes a GLX context with OpenGL 3.3 core for the window.
+    Result<std::unique_ptr<GlContext>> create_gl_context() override;
 
     /// Handles one X event for this window.
     void handle(XEvent& event);
@@ -175,6 +282,8 @@ public:
             XCloseIM(im_);
         }
         XCloseDisplay(display_);
+        // libGL stays loaded until the process ends. GLX keeps a close hook on each display, and Mesa does not
+        // support unloading its drivers while the process runs.
         close(pipe_[0]);
         close(pipe_[1]);
     }
@@ -213,6 +322,9 @@ public:
     /// Gives the graphics context for XPutImage.
     [[nodiscard]] GC gc() const noexcept { return gc_; }
 
+    /// Loads the GLX functions the first time, and gives them.
+    const Glx& glx();
+
 private:
     /// Stores the display and the pipe.
     X11Platform(Display* display, std::array<int, 2> pipe) : display_(display), pipe_(pipe) {}
@@ -231,6 +343,8 @@ private:
     GC gc_{nullptr};
     float scale_{1};
     std::vector<X11Window*> windows_;
+    Glx glx_;
+    bool glx_tried_{false};
 
     friend class X11Window;
 };
@@ -317,6 +431,30 @@ Result<std::unique_ptr<NativeWindow>> X11Platform::create_window(const WindowOpt
     return std::unique_ptr<NativeWindow>(std::move(native));
 }
 
+/// Loads libGL.so.1 and the GLX functions once.
+const Glx& X11Platform::glx() {
+    if (glx_tried_) {
+        return glx_;
+    }
+    glx_tried_ = true;
+    glx_.library = dlopen("libGL.so.1", RTLD_LAZY | RTLD_LOCAL);
+    if (glx_.library == nullptr) {
+        return glx_;
+    }
+    glx_.choose_fb_config = symbol<Glx::ChooseFbConfig>(glx_.library, "glXChooseFBConfig");
+    glx_.get_fb_config_attrib = symbol<Glx::GetFbConfigAttrib>(glx_.library, "glXGetFBConfigAttrib");
+    glx_.get_proc_address = symbol<Glx::GetProcAddress>(glx_.library, "glXGetProcAddressARB");
+    glx_.make_current = symbol<Glx::MakeCurrent>(glx_.library, "glXMakeCurrent");
+    glx_.swap_buffers = symbol<Glx::SwapBuffers>(glx_.library, "glXSwapBuffers");
+    glx_.destroy_context = symbol<Glx::DestroyContext>(glx_.library, "glXDestroyContext");
+    if (glx_.get_proc_address != nullptr) {
+        auto fn = glx_.get_proc_address(reinterpret_cast<const unsigned char*>("glXCreateContextAttribsARB"));
+        static_assert(sizeof(fn) == sizeof(glx_.create_context_attribs));
+        std::memcpy(&glx_.create_context_attribs, &fn, sizeof(fn));
+    }
+    return glx_;
+}
+
 /// Handles all X events in the queue and sends each to its window.
 void X11Platform::drain() {
     while (XPending(display_) > 0) {
@@ -388,6 +526,64 @@ void X11Window::present(const std::uint32_t* pixels, int width, int height) {
     image->data = nullptr;  // The buffer belongs to this window, not to the XImage.
     XDestroyImage(image);
     XFlush(d);
+}
+
+/// Finds a GLX frame buffer configuration with the visual of the window, and makes a 3.3 core context for it.
+Result<std::unique_ptr<GlContext>> X11Window::create_gl_context() {
+    const Glx& glx = platform_.glx();
+    if (!glx.ok()) {
+        return fail(ErrorCode::unsupported, "libGL.so.1 with GLX 1.4 and GLX_ARB_create_context is not available.");
+    }
+    Display* d = platform_.display();
+    const int attribs[] = {Glx::x_renderable,
+                           True,
+                           Glx::drawable_type,
+                           Glx::window_bit,
+                           Glx::render_type,
+                           Glx::rgba_bit,
+                           Glx::double_buffer,
+                           True,
+                           Glx::red_size,
+                           8,
+                           Glx::green_size,
+                           8,
+                           Glx::blue_size,
+                           8,
+                           None};
+    int count = 0;
+    Glx::FbConfig* configs = glx.choose_fb_config(d, DefaultScreen(d), attribs, &count);
+    Glx::FbConfig config = nullptr;
+    const auto wanted = static_cast<int>(XVisualIDFromVisual(platform_.visual()));
+    for (int i = 0; i < count; ++i) {
+        int id = 0;
+        if (glx.get_fb_config_attrib(d, configs[i], Glx::visual_id, &id) == 0 && id == wanted) {
+            config = configs[i];
+            break;
+        }
+    }
+    if (configs != nullptr) {
+        XFree(configs);
+    }
+    if (config == nullptr) {
+        return fail(ErrorCode::unsupported, "No GLX configuration matches the visual of the window.");
+    }
+
+    const int context_attribs[] = {Glx::context_major,    3,   Glx::context_minor, 3, Glx::profile_mask,
+                                   Glx::core_profile_bit, None};
+    // A failed context request is an X error. Store it instead of stopping the program.
+    XSync(d, False);
+    g_x_error = 0;
+    auto* const old_handler = XSetErrorHandler(&store_x_error);
+    Glx::Context context = glx.create_context_attribs(d, config, nullptr, True, context_attribs);
+    XSync(d, False);
+    XSetErrorHandler(old_handler);
+    if (context == nullptr || g_x_error != 0) {
+        if (context != nullptr) {
+            glx.destroy_context(d, context);
+        }
+        return fail(ErrorCode::unsupported, "The driver cannot make an OpenGL 3.3 core context.");
+    }
+    return std::unique_ptr<GlContext>(std::make_unique<GlxContext>(glx, d, window_, context));
 }
 
 /// Sends a pointer event with the position changed to logical pixels.

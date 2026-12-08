@@ -2,9 +2,11 @@
 # Builds ThorVG (MIT) from source as the static library dc_thorvg, for dc_ui.
 #
 # ThorVG has only a Meson build, and the vcpkg port does not let us choose the render engines.
-# dc_ui needs the CPU engine now and the WebGPU engine later, with the same options on every
-# platform so that the golden-image tests give the same pixels. This file compiles the ThorVG
-# sources that dc_ui uses: the common code, the renderer, the CPU engine and the SVG and raw loaders.
+# dc_ui needs the CPU engine and the OpenGL engine now, and the WebGPU engine later, with the same
+# options on every platform so that the golden-image tests give the same pixels. This file compiles
+# the ThorVG sources that dc_ui uses: the common code, the renderer, the CPU and OpenGL engines and
+# the SVG and raw loaders. The OpenGL engine loads the GL library at run time, so dc_ui does not
+# link to it.
 # SIMD is off: the plain C++ raster code gives the same result on x86 and ARM.
 
 FetchContent_Declare(thorvg
@@ -17,6 +19,14 @@ if(NOT thorvg_POPULATED)
 endif()
 
 set(_tvg ${thorvg_SOURCE_DIR})
+
+# The OpenGL engine. It needs OpenGL 3.3 at run time. dc_ui uses the CPU engine when GL is not there.
+option(DC_UI_GL "Build the ThorVG OpenGL engine for the GPU surfaces of dc_ui" ON)
+if(DC_UI_GL)
+  set(_tvg_gl_define "#define THORVG_GL_ENGINE_SUPPORT 1\n")
+else()
+  set(_tvg_gl_define "")
+endif()
 set(_tvg_config_dir ${CMAKE_CURRENT_BINARY_DIR}/thorvg-config)
 file(WRITE ${_tvg_config_dir}/config.h.in
   "#pragma once\n"
@@ -26,6 +36,7 @@ file(WRITE ${_tvg_config_dir}/config.h.in
   "#define THORVG_PARTIAL_RENDER_SUPPORT 1\n"
   "#define THORVG_SVG_LOADER_SUPPORT 1\n"
   "#define THORVG_FILE_IO_SUPPORT 1\n"
+  "${_tvg_gl_define}"
   "#ifndef WIN32_LEAN_AND_MEAN\n"
   "#define WIN32_LEAN_AND_MEAN 1\n"
   "#endif\n")
@@ -67,7 +78,29 @@ configure_file(${_tvg_config_dir}/tvgInitializer.cpp.in ${_tvg_config_dir}/tvgIn
 list(REMOVE_ITEM _tvg_sources ${_tvg_init})
 list(APPEND _tvg_sources ${_tvg_config_dir}/tvgInitializer.cpp)
 
-add_library(dc_thorvg STATIC ${_tvg_sources} ${_tvg_cpu_sources})
+set(_tvg_gl_sources)
+if(DC_UI_GL)
+  file(GLOB _tvg_gl_sources CONFIGURE_DEPENDS
+    ${_tvg}/src/renderer/gpu_engine/*.cpp
+    ${_tvg}/src/renderer/gpu_engine/gl/*.cpp)
+  # On Linux, ThorVG opens libGL.so, which only the development package installs. Also try
+  # libGL.so.1, which every system with OpenGL has.
+  set(_tvg_gl_loader ${_tvg}/src/renderer/gpu_engine/gl/tvgGl.cpp)
+  file(READ ${_tvg_gl_loader} _tvg_gl_text)
+  set(_tvg_gl_open "_libGL = dlopen(\"libGL.so\", RTLD_LAZY);")
+  string(FIND "${_tvg_gl_text}" "${_tvg_gl_open}" _tvg_gl_pos)
+  if(_tvg_gl_pos EQUAL -1)
+    message(FATAL_ERROR "ThorVG: the libGL.so dlopen call is not in tvgGl.cpp; check the patch.")
+  endif()
+  string(REPLACE "${_tvg_gl_open}"
+    "${_tvg_gl_open}\n    if (!_libGL) _libGL = dlopen(\"libGL.so.1\", RTLD_LAZY);" _tvg_gl_text "${_tvg_gl_text}")
+  file(WRITE ${_tvg_config_dir}/tvgGl.cpp.in "${_tvg_gl_text}")
+  configure_file(${_tvg_config_dir}/tvgGl.cpp.in ${_tvg_config_dir}/tvgGl.cpp COPYONLY)
+  list(REMOVE_ITEM _tvg_gl_sources ${_tvg_gl_loader})
+  list(APPEND _tvg_gl_sources ${_tvg_config_dir}/tvgGl.cpp)
+endif()
+
+add_library(dc_thorvg STATIC ${_tvg_sources} ${_tvg_cpu_sources} ${_tvg_gl_sources})
 add_library(deckcast::thorvg ALIAS dc_thorvg)
 set_target_properties(dc_thorvg PROPERTIES CXX_STANDARD 14 CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(dc_thorvg PUBLIC TVG_STATIC PRIVATE TVG_BUILD)
@@ -80,6 +113,8 @@ target_include_directories(dc_thorvg PRIVATE
   ${_tvg}/src/common
   ${_tvg}/src/renderer
   ${_tvg}/src/renderer/cpu_engine
+  ${_tvg}/src/renderer/gpu_engine
+  ${_tvg}/src/renderer/gpu_engine/gl
   ${_tvg}/src/modules
   ${_tvg}/src/modules/raw
   ${_tvg}/src/modules/svg)
@@ -90,3 +125,8 @@ else()
   target_compile_options(dc_thorvg PRIVATE -w -fno-math-errno)
 endif()
 target_link_libraries(dc_thorvg PRIVATE Threads::Threads)
+if(DC_UI_GL)
+  target_compile_definitions(dc_thorvg PRIVATE THORVG_GL_TARGET_GL=1)
+  target_compile_definitions(dc_thorvg PUBLIC DC_THORVG_GL=1)
+  target_link_libraries(dc_thorvg PRIVATE ${CMAKE_DL_LIBS})
+endif()
