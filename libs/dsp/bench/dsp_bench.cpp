@@ -87,7 +87,10 @@ void BM_GainSilenceTail(benchmark::State& state) {
     std::vector<float> audio(256 * 2);
     const bool flush = state.range(0) != 0;
     for (auto _ : state) {
-        const auto guard = flush ? std::optional<dc::dsp::DenormalGuard>(std::in_place) : std::nullopt;
+        std::optional<dc::dsp::DenormalGuard> guard;
+        if (flush) {
+            guard.emplace();
+        }
         std::fill(audio.begin(), audio.end(), 1e-39F);  // A denormal, as at the end of a fade.
         dc::dsp::apply_gain(audio, 0.5F);
         benchmark::ClobberMemory();
