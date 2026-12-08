@@ -48,7 +48,7 @@ if(APPLE)
     "-framework AppKit" "-framework Foundation" "-framework CoreFoundation" objc)
 elseif(WIN32)
   set_property(TARGET dc_accesskit PROPERTY INTERFACE_LINK_LIBRARIES
-    bcrypt ntdll propsys runtimeobject uiautomationcore userenv ws2_32)
+    bcrypt ntdll propsys synchronization runtimeobject uiautomationcore userenv ws2_32)
 else()
   find_package(Threads REQUIRED)
   set_property(TARGET dc_accesskit PROPERTY INTERFACE_LINK_LIBRARIES Threads::Threads m ${CMAKE_DL_LIBS})
