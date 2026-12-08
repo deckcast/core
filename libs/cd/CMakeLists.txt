@@ -6,8 +6,11 @@ dc_add_library(cd
     src/accuraterip.cpp
     src/cdtext.cpp
     src/crc.cpp
+    src/drive.cpp
     src/mmc.cpp
     src/subchannel.cpp
+    src/rip_log.cpp
+    src/ripper.cpp
     src/toc.cpp
   DEPS
     deckcast::base
@@ -15,8 +18,20 @@ dc_add_library(cd
     tests/accuraterip_test.cpp
     tests/cdtext_test.cpp
     tests/crc_test.cpp
+    tests/drive_test.cpp
     tests/mmc_test.cpp
+    tests/rip_log_test.cpp
+    tests/ripper_test.cpp
     tests/subchannel_test.cpp
     tests/toc_test.cpp
   BENCHMARKS
     bench/cd_bench.cpp)
+
+# The SCSI transport of each operating system.
+if(WIN32)
+  target_sources(dc_cd PRIVATE src/platform/windows/spti_transport.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(dc_cd PRIVATE src/platform/linux/sg_transport.cpp)
+else()
+  target_sources(dc_cd PRIVATE src/platform/other/no_transport.cpp)
+endif()

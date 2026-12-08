@@ -1,8 +1,8 @@
 # dc_cd
 
-`dc_cd` is layer 3 of core. It holds the CD code that does not depend on a drive: the SCSI Multimedia Commands (MMC) for CD drives, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip and CRCs. It uses `dc_base` and no other library.
+`dc_cd` is layer 3 of core. It reads audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping and the rip log. It uses `dc_base` and no other library.
 
-Drive access (SCSI pass-through on Windows, SG_IO on Linux, IOKit on macOS), the secure read, read offsets and the extraction log come in the next part of Phase 3.
+Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKit) is not done yet: there, `open_scsi_transport()` fails with `unsupported`. Disc writing comes later in Phase 3.
 
 ## Contents
 
@@ -14,6 +14,11 @@ Drive access (SCSI pass-through on Windows, SG_IO on Linux, IOKit on macOS), the
 | `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry` and `parse_cd_text` |
 | `deckcast/cd/accuraterip.hpp` | `freedb_disc_id`, `AccurateRipId`, `accuraterip_disc_id`, `AccurateRipChecksum`, `parse_accuraterip` and `match_accuraterip` |
 | `deckcast/cd/crc.hpp` | `Crc32`, `Crc32SkipZero` and `crc16_ccitt` |
+| `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
+| `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
+| `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
+
+Drive access and ripping are not for the audio thread. Use a worker thread. One `Drive` must be used by one thread at a time.
 
 ## Addresses
 
@@ -24,6 +29,43 @@ The MusicBrainz disc ID of `dc_net` uses offsets that include the lead-in of 150
 ## Commands
 
 The command builders make the command block (CDB) only. The drive back ends of the next part send it. `read_cd_cdb()` asks for CD-DA user data. It can add C2 error pointers (294 bytes, or 296 bytes with the block error byte) and sub-channel data (96 raw bytes, or 16 bytes of formatted Q) after each sector. `read_cd_sector_size()` gives the size of each sector in the response.
+
+## Drives
+
+`ScsiTransport` sends one SCSI command and gives the SCSI status and the sense data. Each system has one implementation:
+
+| System | Implementation | Device name |
+| --- | --- | --- |
+| Linux | The `SG_IO` ioctl on `/dev/sr*` | `/dev/sr0` |
+| Windows | `IOCTL_SCSI_PASS_THROUGH_DIRECT` (SPTI) | `D:` |
+| Other | None: `unsupported` | |
+
+On Linux, the user must have read access to the device, usually through the `cdrom` or `optical` group. On Windows, SPTI on a CD drive needs no administrator rights.
+
+`list_cd_drives()` gives the device names. `Drive` sends the MMC commands and decodes the responses:
+
+- `identity()`, `ready()`, `read_toc()`, `read_full_toc()`, `read_best_toc()`, `read_cd_text()`, `read_audio()`, `set_speed()` and `eject()`.
+- A command that the drive refuses gives an error with the sense key, ASC and ASCQ in the message. No disc (ASC 3Ah) gives `not_found`. An illegal request gives `unsupported`. Not ready and unit attention give `conflict`, because a retry can succeed. Other errors, such as a medium error, give `io`.
+- `read_best_toc()` uses the full TOC when the drive gives it, and otherwise format 0.
+
+## Secure ripping
+
+`rip_track()` rips one audio track. It reads through a `SectorReader`: `DriveSectorReader` for a drive, or another reader, for example an emulated disc in tests.
+
+For each batch of sectors (`batch_sectors`, 16 by default):
+
+1. Read the batch. When the read fails, read the sectors one at a time.
+2. Read the sectors again, until `min_reads` reads of each sector (2 by default) give the same bytes. Before each repeated read, read one sector at least 2000 sectors away, so that the drive reads from the disc and not from its cache (`defeat_cache`).
+3. When the reader gives C2 error pointers (`use_c2`), a read with a C2 error does not count. Without C2, two equal wrong reads can pass.
+4. After `max_reads` reads (16 by default), use the result that most reads gave, and add the sector to `suspicious`. A sector with no good read is silence.
+
+The read offset correction (`read_offset`) is in samples, with the sign of the AccurateRip drive offset list. The rip of a track starts at its first sector plus the offset. Audio before LBA 0 or after the audio lead-out is silence: core does not read the lead-in or the lead-out ("overread").
+
+A track includes the pregap of the next track ("gaps appended"). `TrackRip` gives the CRC-32, the CRC-32 without zero samples, the AccurateRip v1 and v2 checksums, the peak level, the extra reads and the suspicious sectors. Compare the checksums with the AccurateRip database with `match_accuraterip()`.
+
+## Rip log
+
+`format_rip_log()` writes a plain text log: the program, the drive, the settings, the TOC, the AccurateRip disc identity, the result of each track and a summary. The format is DeckCast's own. It does not copy the log format of another ripper.
 
 ## TOC
 
@@ -90,8 +132,8 @@ The implementation follows public documents. No code was copied.
 
 ## Tests
 
-The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size.
+The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size.
 
 ## Benchmarks
 
-`dc_cd_bench` measures the AccurateRip checksums and the CRC-32 of one second of audio, and the decoding of the Q sub-channel of 75 sectors.
+`dc_cd_bench` measures the AccurateRip checksums and the CRC-32 of one second of audio, the decoding of the Q sub-channel of 75 sectors, and a secure rip of 10 s of an emulated disc.
