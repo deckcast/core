@@ -51,37 +51,22 @@ std::uint8_t map_modifiers(NSEventModifierFlags flags) {
 /// Changes a macOS virtual key code to a Key.
 Key map_key(unsigned short code) {
     switch (code) {
-    case 48:
-        return Key::tab;
-    case 36:
-    case 76:
-        return Key::enter;
-    case 49:
-        return Key::space;
-    case 53:
-        return Key::escape;
-    case 123:
-        return Key::left;
-    case 124:
-        return Key::right;
-    case 125:
-        return Key::down;
-    case 126:
-        return Key::up;
-    case 115:
-        return Key::home;
-    case 119:
-        return Key::end;
-    case 116:
-        return Key::page_up;
-    case 121:
-        return Key::page_down;
-    case 51:
-        return Key::backspace;
-    case 117:
-        return Key::del;
-    default:
-        return Key::other;
+        case 48: return Key::tab;
+        case 36:
+        case 76: return Key::enter;
+        case 49: return Key::space;
+        case 53: return Key::escape;
+        case 123: return Key::left;
+        case 124: return Key::right;
+        case 125: return Key::down;
+        case 126: return Key::up;
+        case 115: return Key::home;
+        case 119: return Key::end;
+        case 116: return Key::page_up;
+        case 121: return Key::page_down;
+        case 51: return Key::backspace;
+        case 117: return Key::del;
+        default: return Key::other;
     }
 }
 
@@ -92,16 +77,12 @@ class CocoaWindow final : public NativeWindow {
 public:
     /// Makes the window, its view and its delegate, and shows it.
     CocoaWindow(WindowEvents& events, const WindowOptions& options) : events_(events), size_(options.size) {
-        NSWindowStyleMask style =
-            NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
+        NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
         if (options.resizable) {
             style |= NSWindowStyleMaskResizable;
         }
         const NSRect frame = NSMakeRect(0, 0, options.size.width, options.size.height);
-        window_ = [[NSWindow alloc] initWithContentRect:frame
-                                              styleMask:style
-                                                backing:NSBackingStoreBuffered
-                                                  defer:NO];
+        window_ = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
         window_.releasedWhenClosed = NO;
         window_.contentMinSize = NSMakeSize(options.min_size.width, options.min_size.height);
         window_.acceptsMouseMovedEvents = YES;
@@ -141,9 +122,7 @@ public:
     [[nodiscard]] float scale() const override { return scale_; }
 
     /// Sets the window title.
-    void set_title(const std::string& title) override {
-        window_.title = [NSString stringWithUTF8String:title.c_str()];
-    }
+    void set_title(const std::string& title) override { window_.title = [NSString stringWithUTF8String:title.c_str()]; }
 
     /// Makes a CGImage from the frame and sets it as the contents of the view layer.
     void present(const std::uint32_t* pixels, int width, int height) override {
@@ -286,6 +265,31 @@ public:
             [NSApp postEvent:event atStart:NO];
         }
     }
+
+    /// Tells that the backend uses the general pasteboard of macOS.
+    [[nodiscard]] bool has_clipboard() const noexcept override { return true; }
+
+    /// Gives the plain text of the general pasteboard as UTF-8.
+    [[nodiscard]] std::string clipboard_text() override {
+        @autoreleasepool {
+            NSString* text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+            return text != nil ? std::string(text.UTF8String) : std::string();
+        }
+    }
+
+    /// Puts UTF-8 text on the general pasteboard as plain text.
+    void set_clipboard_text(const std::string& text) override {
+        @autoreleasepool {
+            NSPasteboard* board = [NSPasteboard generalPasteboard];
+            [board clearContents];
+            NSString* value = [[NSString alloc] initWithBytes:text.data()
+                                                       length:text.size()
+                                                     encoding:NSUTF8StringEncoding];
+            if (value != nil) {
+                [board setString:value forType:NSPasteboardTypeString];
+            }
+        }
+    }
 };
 
 /// Starts the Cocoa application.
@@ -295,9 +299,9 @@ Result<std::unique_ptr<Platform>> make_platform() {
 
 }  // namespace dc::ui::detail
 
+using dc::ui::KeyType;
 using dc::ui::PointerButton;
 using dc::ui::PointerType;
-using dc::ui::KeyType;
 
 @implementation DCView
 
@@ -322,8 +326,8 @@ using dc::ui::KeyType;
     for (NSTrackingArea* area in self.trackingAreas) {
         [self removeTrackingArea:area];
     }
-    const NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
-                                          NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+    const NSTrackingAreaOptions options =
+        NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
     [super updateTrackingAreas];
 }

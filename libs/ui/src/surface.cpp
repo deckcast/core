@@ -30,6 +30,7 @@ SoftwareSurface::SoftwareSurface(Size logical_size, float scale) : impl_(std::ma
     impl_->height = std::max(1, static_cast<int>(std::lround(logical_size.height * impl_->scale)));
     impl_->pixels.assign(static_cast<std::size_t>(impl_->width) * static_cast<std::size_t>(impl_->height), 0);
     impl_->canvas.reset(tvg::SwCanvas::gen());
+    impl_->painter.enable_text_cache();
     impl_->canvas->target(impl_->pixels.data(), static_cast<std::uint32_t>(impl_->width),
                           static_cast<std::uint32_t>(impl_->width), static_cast<std::uint32_t>(impl_->height),
                           tvg::ColorSpace::ARGB8888S);

@@ -148,6 +148,8 @@ The values come from the Widget set boards. `tests/theme_test.cpp` checks them.
 
 The glyph outlines come from FreeType in font units, with the variable-font axes applied, and are cached. The painter scales them to the text size. A `Font` is not thread-safe: use it from the UI thread only.
 
+The CPU renderer keeps finished text as bitmaps. A text run in one color, at one scale and at one of 4 × 4 subpixel positions becomes one bitmap, and later frames copy the bitmap in place of filling the glyph outlines again. A new run is put together from glyph masks, which the cache also keeps, so ThorVG fills a glyph outline only the first time the glyph shows at a size, a scale and a subpixel position. Each thread has one cache, which all its software surfaces share. The cache removes bitmaps that recent frames did not use when it holds more than 16 MB. The GPU renderer draws the outlines.
+
 Line breaking and input methods (IME) come later in milestone U2.
 
 ## Widgets
@@ -185,7 +187,7 @@ Each widget gives a `Role`, a name and a value for screen readers. The AccessKit
 
 When the text is wider than the field, the field scrolls the text so that the caret is visible. The caret blinks while the field has the focus. The field asks for a tick at the next blink with `Context::request_tick_at`, so the window does not draw frames between blinks.
 
-`Context::set_clipboard` connects the clipboard of the operating system. Without it, the clipboard is a string in the process.
+Each window connects its widgets to the clipboard of the system: the CLIPBOARD selection on X11 (UTF8_STRING, with STRING as a fallback), CF_UNICODETEXT on Windows and the general pasteboard on macOS. With no window, or with `Context::set_clipboard` not set, the clipboard is a string in the process. On X11, a paste waits up to 500 ms for the program that owns the selection, and a selection that comes in INCR parts (more than about 256 KB) gives no text.
 
 ## Scrolling
 
@@ -250,4 +252,5 @@ Look at each new PNG file before you commit it.
 | `BM_RenderGallery1080p` | Rendering all gallery cards with the CPU at 1920 × 1080 |
 | `BM_RenderCard/1`, `/2` | Rendering one card at 100% and 200% |
 | `BM_TextFieldType` | Typing and deleting one character in a field of 120 characters, and painting the field |
+| `BM_TextCacheMiss` | Putting a 32-character run together from cached glyph masks |
 | `BM_ScrollFrame/100`, `/2000` | One smooth-scroll frame of a list with 100 and 2000 rows, with painting |

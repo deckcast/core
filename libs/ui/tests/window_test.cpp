@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-// Tests of Window and App. Most tests use a fake window system, so they run on every machine. The last test opens a
-// real window, and skips when the machine has no window system.
+// Tests of Window and App. Most tests use a fake window system, so they run on every machine. The tests named Real
+// and X11 use the real window system, and skip when the machine has none.
 
 #include <atomic>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -77,7 +78,14 @@ public:
     void wait(double timeout) override { timeouts.push_back(timeout); }
     /// Counts the wake calls.
     void wake() override { ++wakes; }
+    /// Tells that the fake has a clipboard.
+    [[nodiscard]] bool has_clipboard() const noexcept override { return true; }
+    /// Gives the text of the fake clipboard.
+    [[nodiscard]] std::string clipboard_text() override { return clipboard; }
+    /// Stores the text in the fake clipboard.
+    void set_clipboard_text(const std::string& text) override { clipboard = text; }
 
+    std::string clipboard;
     std::vector<double> timeouts;
     std::atomic<int> wakes{0};
 
@@ -262,6 +270,70 @@ TEST(Window, RealWindowShowsAFrame) {
     window->close();
     EXPECT_FALSE(app->run_once(0));
 }
+
+/// Checks that the widgets of a window use the clipboard of the platform.
+TEST(Window, UsesThePlatformClipboard) {
+    FakeApp f;
+    Context& ctx = f.window->root().context();
+    ctx.set_clipboard_text("Track 01");
+    EXPECT_EQ(f.platform->clipboard, "Track 01");
+    f.platform->clipboard = "From another program";
+    EXPECT_EQ(ctx.clipboard_text(), "From another program");
+}
+
+/// Checks a round trip through the clipboard of the real window system, with text that is not ASCII.
+TEST(Window, RealClipboardKeepsUtf8) {
+    auto created = App::create();
+    if (!created.ok()) {
+        GTEST_SKIP() << "No window system: " << created.error().message;
+    }
+    auto app = std::move(created).value();
+    auto w = app->open_window({"dc_ui clipboard", {120, 80}}, Theme::make(Product::label, Mode::dark));
+    ASSERT_TRUE(w.ok()) << w.error().message;
+    Context& ctx = w.value()->root().context();
+    const std::string text =
+        "Gr\xC3\xBC\xC3\x9F"
+        "e \xE2\x9C\x93 Bj\xC3\xB6rk";
+    ctx.set_clipboard_text(text);
+    EXPECT_EQ(ctx.clipboard_text(), text);
+}
+
+#if defined(DC_UI_TEST_X11)
+/// Checks the X11 selection protocol between two connections: one App owns the CLIPBOARD selection and answers in
+/// its event loop on another thread, and the other App asks for UTF8_STRING.
+TEST(Window, X11ClipboardCrossesConnections) {
+    {
+        auto probe = App::create();
+        if (!probe.ok()) {
+            GTEST_SKIP() << "No window system: " << probe.error().message;
+        }
+    }
+    const std::string text = "Daft Punk \xE2\x80\x94 Discovery";
+    std::atomic<bool> ready{false};
+    std::atomic<bool> stop{false};
+    std::thread owner([&] {
+        auto app = std::move(App::create()).value();
+        auto w = app->open_window({"owner", {60, 40}}, Theme::make(Product::floor, Mode::dark));
+        ASSERT_TRUE(w.ok());
+        w.value()->root().context().set_clipboard_text(text);
+        ready = true;
+        while (!stop) {
+            (void)app->run_once(0.01);
+        }
+    });
+    while (!ready) {
+        std::this_thread::yield();
+    }
+    {
+        auto app = std::move(App::create()).value();
+        auto w = app->open_window({"reader", {60, 40}}, Theme::make(Product::floor, Mode::dark));
+        ASSERT_TRUE(w.ok());
+        EXPECT_EQ(w.value()->root().context().clipboard_text(), text);
+    }
+    stop = true;
+    owner.join();
+}
+#endif
 
 /// Checks that the CPU drivers of Mesa and Windows count as software, and hardware drivers do not.
 TEST(Window, SoftwareGlDriversAreKnown) {
