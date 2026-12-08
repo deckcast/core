@@ -44,6 +44,7 @@ if(DC_WITH_FFMPEG)
 endif()
 add_subdirectory(libs/audio)
 add_subdirectory(libs/db)
+add_subdirectory(libs/tags)
 
 if(DC_BUILD_EXAMPLES)
   add_subdirectory(examples)

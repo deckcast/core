@@ -11,6 +11,7 @@
     "gtest",
     "miniaudio",
     "sqlite3",
+    "taglib",
     {
       "name": "ffmpeg",
       "default-features": false,

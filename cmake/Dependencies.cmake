@@ -101,6 +101,37 @@ if(APPLE)
   target_link_libraries(dc_miniaudio INTERFACE "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox")
 endif()
 
+# TagLib (LGPL-2.1 or MPL-1.1): the metadata tags of dc_tags. vcpkg installs it.
+# Without vcpkg, FetchContent downloads version 2.3.1 with its utfcpp submodule and builds it as a static library.
+find_package(TagLib 2 CONFIG QUIET)
+add_library(dc_taglib INTERFACE)
+add_library(deckcast::taglib ALIAS dc_taglib)
+if(TagLib_FOUND)
+  target_link_libraries(dc_taglib INTERFACE TagLib::tag)
+else()
+  if(NOT DC_FETCH_DEPS)
+    message(FATAL_ERROR "TagLib not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+  endif()
+  set(BUILD_BINDINGS OFF CACHE BOOL "" FORCE)
+  set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(taglib
+    GIT_REPOSITORY https://github.com/taglib/taglib.git
+    GIT_TAG 54ae7d8ac45755e286a5c574280f48d5bef93aef # v2.3.1
+    GIT_SUBMODULES 3rdparty/utfcpp
+    EXCLUDE_FROM_ALL)
+  FetchContent_MakeAvailable(taglib)
+  # Built in the tree, TagLib does not give its header folders to the targets that use it.
+  file(GLOB_RECURSE dc_taglib_headers LIST_DIRECTORIES false "${taglib_SOURCE_DIR}/taglib/*.h")
+  set(dc_taglib_include_dirs "${taglib_BINARY_DIR}" "${taglib_BINARY_DIR}/taglib")
+  foreach(header IN LISTS dc_taglib_headers)
+    get_filename_component(dir "${header}" DIRECTORY)
+    list(APPEND dc_taglib_include_dirs "${dir}")
+  endforeach()
+  list(REMOVE_DUPLICATES dc_taglib_include_dirs)
+  target_include_directories(dc_taglib SYSTEM INTERFACE ${dc_taglib_include_dirs})
+  target_link_libraries(dc_taglib INTERFACE tag)
+endif()
+
 # SQLite (public domain): the default database of dc_db. vcpkg installs it.
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
 find_package(unofficial-sqlite3 CONFIG QUIET)
