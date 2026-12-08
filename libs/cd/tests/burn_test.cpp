@@ -58,9 +58,15 @@ struct BurnerState {
     bool writing{false};                                        ///< A write has started.
     bool synced{false};                                         ///< SYNCHRONIZE CACHE was received.
     int blanked{-1};                                            ///< The last blanking type, or -1.
-    int write_count{0};   ///< The number of WRITE commands that were accepted or refused.
-    int pending_busy{0};  ///< TEST UNIT READY answers left with "in progress".
-    std::string error;    ///< The first protocol error that the emulator found.
+    int write_count{0};                                 ///< The number of WRITE commands that were accepted or refused.
+    int pending_busy{0};                                ///< TEST UNIT READY answers left with "in progress".
+    std::string error;                                  ///< The first protocol error that the emulator found.
+    std::vector<std::vector<std::uint8_t>> mode_pages;  ///< The pages of all MODE SELECT commands.
+    std::vector<std::int32_t> track_nwas;               ///< The next writable addresses given for track at once.
+    std::int32_t written_end{0};                        ///< The LBA after the last written sector.
+    int link_sectors{0};      ///< Track at once: the link sectors between two tracks, after the pregap.
+    bool nwa_invalid{false};  ///< READ TRACK INFORMATION gives NWA_V = 0.
+    int close_function{-1};   ///< The close function of the last CLOSE TRACK/SESSION, or -1.
 };
 
 /// The SCSI transport of the emulated writer.
@@ -115,6 +121,16 @@ public:
             case 0x55:
                 expect(direction == DataDirection::to_device, "MODE SELECT without data");
                 s.mode_page.assign(data.begin() + 8, data.end());
+                s.mode_pages.push_back(s.mode_page);
+                return ScsiStatus{};
+            case 0x52: return track_information(cdb, data);
+            case 0x5B:
+                s.close_function = cdb.bytes[2];
+                expect((cdb.bytes[1] & 0x01) != 0, "CLOSE TRACK/SESSION without IMMED");
+                if (s.close_function == 2) {
+                    s.blank = false;
+                }
+                s.pending_busy = s.busy_polls;
                 return ScsiStatus{};
             case 0x5D: s.cue_sheet.assign(data.begin(), data.end()); return ScsiStatus{};
             case 0x2A: return write(cdb, data);
@@ -143,6 +159,34 @@ private:
         }
     }
 
+    /// Answers READ TRACK INFORMATION for the invisible track: the next writable address is after the
+    /// last track, its pregap of 150 sectors and the link sectors.
+    Result<ScsiStatus> track_information(const Cdb& cdb, std::span<std::uint8_t> data) {
+        BurnerState& s = *state_;
+        expect(
+            cdb.bytes[1] == 0x01 && cdb.bytes[2] == 0 && cdb.bytes[3] == 0 && cdb.bytes[4] == 0 && cdb.bytes[5] == 0xFF,
+            "READ TRACK INFORMATION not for the invisible track");
+        const std::int32_t nwa = s.track_nwas.empty() ? 0 : s.written_end + 150 + s.link_sectors;
+        s.track_nwas.push_back(nwa);
+        s.writing = true;
+        s.next_lba = nwa;
+        std::vector<std::uint8_t> info(36, 0);
+        info[1] = 34;
+        info[2] = static_cast<std::uint8_t>(s.track_nwas.size());
+        info[6] = 0x40;  // Blank.
+        info[7] = s.nwa_invalid ? 0x00 : 0x01;
+        const auto put = [&](std::size_t at, std::int32_t value) {
+            for (std::size_t i = 0; i < 4; ++i) {
+                info[at + i] = static_cast<std::uint8_t>(static_cast<std::uint32_t>(value) >> (24U - 8U * i));
+            }
+        };
+        put(8, nwa);
+        put(12, nwa);
+        put(16, s.last_lead_out - nwa);
+        std::copy_n(info.begin(), std::min(info.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
     /// Takes one WRITE (10): the lead-in is 96 bytes for each sector, the program area 2352 bytes.
     Result<ScsiStatus> write(const Cdb& cdb, std::span<std::uint8_t> data) {
         BurnerState& s = *state_;
@@ -152,7 +196,9 @@ private:
         }
         const std::int32_t lba = cdb_lba(cdb);
         const int count = (cdb.bytes[7] << 8) | cdb.bytes[8];
-        expect(!s.cue_sheet.empty(), "WRITE before SEND CUE SHEET");
+        const bool tao = s.mode_page.size() > 2 && (s.mode_page[2] & 0x0F) == 0x01;
+        expect(tao || !s.cue_sheet.empty(), "WRITE before SEND CUE SHEET");
+        expect(!tao || !s.track_nwas.empty(), "WRITE before READ TRACK INFORMATION");
         if (!s.writing) {
             s.writing = true;
             s.next_lba = lba;
@@ -174,6 +220,7 @@ private:
                 data.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(i + 1) * size));
         }
         s.next_lba = lba + count;
+        s.written_end = s.next_lba;
         return ScsiStatus{};
     }
 
@@ -687,6 +734,179 @@ TEST(WriteDisc, WritesRwSubcode) {
     EXPECT_FALSE(dc::cd::write_disc(other_drive, layout, counting_source(position), fast_options()).ok());
     EXPECT_FALSE(
         dc::cd::write_disc(other_drive, two_tracks(), counting_source(position), subcode, fast_options()).ok());
+}
+
+}  // namespace
+
+namespace {
+
+/// Gives the two-track layout for track at once: the same as two_tracks(), without the index 2.
+DiscLayout tao_tracks() {
+    DiscLayout layout = two_tracks();
+    layout.tracks[1].indexes.clear();
+    return layout;
+}
+
+/// Checks the command blocks and the track information of track at once.
+TEST(BurnTao, CommandBlocks) {
+    const auto info = dc::cd::read_track_information_cdb(dc::cd::invisible_track, 36);
+    EXPECT_EQ(info.size, 10U);
+    EXPECT_EQ(info.bytes[0], 0x52);
+    EXPECT_EQ(info.bytes[1], 0x01);
+    EXPECT_EQ(info.bytes[5], 0xFF);
+    EXPECT_EQ(info.bytes[8], 36);
+    const auto close = dc::cd::close_track_session_cdb(dc::cd::CloseFunction::session, 0, true);
+    EXPECT_EQ(close.bytes[0], 0x5B);
+    EXPECT_EQ(close.bytes[1], 0x01);
+    EXPECT_EQ(close.bytes[2], 0x02);
+    const auto track = dc::cd::close_track_session_cdb(dc::cd::CloseFunction::track, 0x0102, false);
+    EXPECT_EQ(track.bytes[1], 0x00);
+    EXPECT_EQ(track.bytes[2], 0x01);
+    EXPECT_EQ(track.bytes[4], 0x01);
+    EXPECT_EQ(track.bytes[5], 0x02);
+
+    std::vector<std::uint8_t> data(36, 0);
+    data[2] = 3;
+    data[6] = 0x40;
+    data[7] = 0x01;
+    data[11] = 0x10;  // Track start 16.
+    data[14] = 0x01;  // NWA 300 (012Ch).
+    data[15] = 0x2C;
+    data[17] = 0x05;  // Free blocks 0005C350h.
+    data[18] = 0xC3;
+    data[19] = 0x50;
+    const auto parsed = dc::cd::parse_track_information(data);
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed.value().track, 3);
+    EXPECT_TRUE(parsed.value().blank);
+    EXPECT_TRUE(parsed.value().next_writable_valid);
+    EXPECT_EQ(parsed.value().track_start, 16);
+    EXPECT_EQ(parsed.value().next_writable, 300);
+    EXPECT_EQ(parsed.value().free_blocks, 0x05C350);
+    EXPECT_FALSE(dc::cd::parse_track_information(std::span<const std::uint8_t>(data).first(19)));
+}
+
+/// Checks the Write Parameters page for track at once: control bits, audio pause, MCN and ISRC.
+TEST(BurnTao, WriteParametersPage) {
+    std::vector<std::uint8_t> page(52, 0xEE);
+    page[0] = 0x05;
+    dc::cd::WriteParameters parameters;
+    parameters.write_type = dc::cd::WriteType::track_at_once;
+    parameters.pre_emphasis = true;
+    parameters.copy_permitted = true;
+    parameters.mcn = "0123456789012";
+    parameters.isrc = "USABC2600001";
+    ASSERT_TRUE(dc::cd::apply_write_parameters(page, parameters));
+    EXPECT_EQ(page[2] & 0x0F, 0x01);
+    EXPECT_EQ(page[3], 0x03);
+    EXPECT_EQ(page[4] & 0x0F, 0x00);
+    EXPECT_EQ(page[14], 0x00);
+    EXPECT_EQ(page[15], 150);
+    EXPECT_EQ(page[16], 0x80);
+    EXPECT_EQ(std::string(page.begin() + 17, page.begin() + 30), "0123456789012");
+    EXPECT_EQ(page[30], 0x00);
+    EXPECT_EQ(page[32], 0x80);
+    EXPECT_EQ(std::string(page.begin() + 33, page.begin() + 45), "USABC2600001");
+    EXPECT_EQ(page[45], 0x00);
+
+    parameters.mcn.clear();
+    parameters.isrc.clear();
+    parameters.pre_emphasis = false;
+    ASSERT_TRUE(dc::cd::apply_write_parameters(page, parameters));
+    EXPECT_EQ(page[3], 0x02);
+    EXPECT_EQ(page[16], 0x00);
+    EXPECT_EQ(page[32], 0x00);
+    EXPECT_FALSE(dc::cd::apply_write_parameters(std::span<std::uint8_t>(page).first(47), parameters));
+}
+
+/// Writes two tracks at once: one mode page and one next writable address for each track, the audio
+/// of each track without its pregap, and the close of the session.
+TEST(BurnTao, WritesTracks) {
+    auto state = std::make_shared<BurnerState>();
+    state->link_sectors = 2;
+    state->busy_writes = 7;
+    state->busy_polls = 2;
+    auto drive = make_drive(state);
+    std::size_t position = 0;
+    double last_progress = -1.0;
+    const auto result =
+        dc::cd::write_disc_tao(drive, tao_tracks(), counting_source(position), fast_options(), [&](double p) {
+            last_progress = p;
+            return true;
+        });
+    ASSERT_TRUE(result) << result.error().message;
+    EXPECT_EQ(state->error, "");
+    EXPECT_TRUE(state->cue_sheet.empty());
+    EXPECT_EQ(state->track_nwas, (std::vector<std::int32_t>{0, 400 + 150 + 2}));
+    ASSERT_EQ(state->mode_pages.size(), 2U);
+    EXPECT_EQ(state->mode_pages[0][2] & 0x0F, 0x01);
+    EXPECT_EQ(state->mode_pages[0][3], 0x00);
+    EXPECT_EQ(state->mode_pages[0][16], 0x80);
+    EXPECT_EQ(state->mode_pages[0][32], 0x00);
+    EXPECT_EQ(state->mode_pages[1][3], 0x01);  // Pre-emphasis.
+    EXPECT_EQ(state->mode_pages[1][32], 0x80);
+    EXPECT_EQ(std::string(state->mode_pages[1].begin() + 33, state->mode_pages[1].begin() + 45), "USABC2600001");
+    EXPECT_EQ(state->close_function, 2);
+    EXPECT_FALSE(state->blank);
+    EXPECT_EQ(last_progress, 1.0);
+    EXPECT_EQ(position, std::size_t{1050} * 2352);
+    ASSERT_EQ(state->sectors.size(), 900U);
+    for (const std::int32_t lba : {0, 399}) {
+        EXPECT_EQ(state->sectors[lba][5], counting_byte(static_cast<std::size_t>(lba) * 2352 + 5));
+    }
+    for (const std::int32_t i : {0, 499}) {
+        const auto& sector = state->sectors[552 + i];
+        EXPECT_EQ(sector[9], counting_byte(static_cast<std::size_t>(550 + i) * 2352 + 9));
+    }
+}
+
+/// Track at once refuses CD-TEXT, R-W subcode, indexes and pregaps that are not 150 sectors.
+TEST(BurnTao, RefusesLayouts) {
+    auto layout = tao_tracks();
+    EXPECT_TRUE(dc::cd::validate_tao_layout(layout));
+    layout.cd_text = sample_text();
+    EXPECT_FALSE(dc::cd::validate_tao_layout(layout));
+    layout = tao_tracks();
+    layout.rw_subcode = true;
+    EXPECT_FALSE(dc::cd::validate_tao_layout(layout));
+    layout = tao_tracks();
+    layout.tracks[1].indexes = {100};
+    EXPECT_FALSE(dc::cd::validate_tao_layout(layout));
+    layout = tao_tracks();
+    layout.tracks[1].pregap = 100;
+    auto state = std::make_shared<BurnerState>();
+    auto drive = make_drive(state);
+    std::size_t position = 0;
+    const auto result = dc::cd::write_disc_tao(drive, layout, counting_source(position), fast_options());
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, ErrorCode::invalid_argument);
+    EXPECT_TRUE(state->mode_pages.empty());
+}
+
+/// A drive without a valid next writable address stops the write before the first WRITE.
+TEST(BurnTao, NeedsAValidNextWritableAddress) {
+    auto state = std::make_shared<BurnerState>();
+    state->nwa_invalid = true;
+    auto drive = make_drive(state);
+    std::size_t position = 0;
+    const auto result = dc::cd::write_disc_tao(drive, tao_tracks(), counting_source(position), fast_options());
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, ErrorCode::parse);
+    EXPECT_TRUE(state->sectors.empty());
+}
+
+/// Cancelling a track-at-once write stops the writes and ends the track.
+TEST(BurnTao, CanBeCancelled) {
+    auto state = std::make_shared<BurnerState>();
+    auto drive = make_drive(state);
+    std::size_t position = 0;
+    int calls = 0;
+    const auto result = dc::cd::write_disc_tao(drive, tao_tracks(), counting_source(position), fast_options(),
+                                               [&](double) { return ++calls < 3; });
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, ErrorCode::conflict);
+    EXPECT_TRUE(state->synced);
+    EXPECT_EQ(state->close_function, -1);
 }
 
 }  // namespace

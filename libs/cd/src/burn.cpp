@@ -273,6 +273,52 @@ Result<void> write_data(Drive& drive, const DiscLayout& layout, const std::vecto
     return {};
 }
 
+/// Checks that the drive has a blank disc with space for the layout, and gives its disc information.
+Result<DiscInformation> check_blank_disc(Drive& drive, const DiscLayout& layout) {
+    auto ready = drive.ready();
+    if (!ready.ok()) {
+        return ready.error();
+    }
+    auto info = drive.read_disc_information();
+    if (!info.ok()) {
+        return info.error();
+    }
+    if (info.value().status != DiscStatus::empty) {
+        return fail(ErrorCode::conflict, "The disc is not blank");
+    }
+    if (layout_sectors(layout) > info.value().last_lead_out) {
+        return fail(ErrorCode::invalid_argument, "The audio is longer than the capacity of the disc");
+    }
+    return info;
+}
+
+/// Finishes a write: SYNCHRONIZE CACHE, then a wait until the drive is ready. A busy drive is not an error.
+Result<void> sync_and_wait(Drive& drive, const BurnOptions& options) {
+    auto synced = drive.run(synchronize_cache_cdb(true), {}, DataDirection::none, std::chrono::seconds(120));
+    if (!synced.ok() && !busy(drive.last_sense())) {
+        return synced.error();
+    }
+    return wait_until_ready(drive, options);
+}
+
+/// Gives the next writable address of the invisible track.
+Result<std::int32_t> next_writable_address(Drive& drive) {
+    std::vector<std::uint8_t> data(36);
+    auto status = drive.run(read_track_information_cdb(invisible_track, static_cast<std::uint16_t>(data.size())), data,
+                            DataDirection::from_device);
+    if (!status.ok()) {
+        return status.error();
+    }
+    auto info = parse_track_information(data);
+    if (!info.ok()) {
+        return info.error();
+    }
+    if (!info.value().next_writable_valid) {
+        return fail(ErrorCode::parse, "The drive gave no valid next writable address");
+    }
+    return info.value().next_writable;
+}
+
 }  // namespace
 
 /// Checks a layout.
@@ -413,19 +459,9 @@ Result<void> write_disc(Drive& drive, const DiscLayout& layout, const BurnSource
     if (std::abs(options.write_offset) > max_write_offset) {
         return fail(ErrorCode::invalid_argument, "The write offset is too large");
     }
-    auto ready = drive.ready();
-    if (!ready.ok()) {
-        return ready;
-    }
-    auto info = drive.read_disc_information();
+    auto info = check_blank_disc(drive, layout);
     if (!info.ok()) {
         return info.error();
-    }
-    if (info.value().status != DiscStatus::empty) {
-        return fail(ErrorCode::conflict, "The disc is not blank");
-    }
-    if (layout_sectors(layout) > info.value().last_lead_out) {
-        return fail(ErrorCode::invalid_argument, "The audio is longer than the capacity of the disc");
     }
     std::vector<std::uint8_t> lead_in;
     const std::int32_t lead_in_start = info.value().lead_in_start;
@@ -463,6 +499,120 @@ Result<void> write_disc(Drive& drive, const DiscLayout& layout, const BurnSource
     }
     if (!synced.ok() && !busy(drive.last_sense())) {
         return synced.error();
+    }
+    auto finished = wait_until_ready(drive, options);
+    if (!finished.ok()) {
+        return finished;
+    }
+    if (progress) {
+        (void)progress(1.0);
+    }
+    return {};
+}
+
+/// Checks a layout for track at once.
+Result<void> validate_tao_layout(const DiscLayout& layout) {
+    auto valid = validate_layout(layout);
+    if (!valid.ok()) {
+        return valid;
+    }
+    if (layout.cd_text || layout.rw_subcode) {
+        return fail(ErrorCode::invalid_argument, "Track at once cannot write CD-TEXT or R-W subcode");
+    }
+    for (std::size_t t = 0; t < layout.tracks.size(); ++t) {
+        const BurnTrack& track = layout.tracks[t];
+        const std::string name = "Track " + std::to_string(t + 1);
+        if (!track.indexes.empty()) {
+            return fail(ErrorCode::invalid_argument, name + " has indexes, which track at once cannot write");
+        }
+        if (t > 0 && track.pregap != first_pregap) {
+            return fail(ErrorCode::invalid_argument, name + " needs a pregap of 150 sectors for track at once");
+        }
+    }
+    return {};
+}
+
+/// Writes an audio disc track at once.
+Result<void> write_disc_tao(Drive& drive, const DiscLayout& layout, const BurnSource& source,
+                            const BurnOptions& options, const BurnProgress& progress) {
+    auto valid = validate_tao_layout(layout);
+    if (!valid.ok()) {
+        return valid;
+    }
+    if (std::abs(options.write_offset) > max_write_offset) {
+        return fail(ErrorCode::invalid_argument, "The write offset is too large");
+    }
+    auto info = check_blank_disc(drive, layout);
+    if (!info.ok()) {
+        return info.error();
+    }
+    // Some drives do not support SET CD SPEED for writing. They then write at their own speed.
+    (void)drive.run(set_cd_speed_cdb(0xFFFF, options.write_kbps), {}, DataDirection::none);
+
+    const std::int32_t audio_sectors = layout_sectors(layout);
+    OffsetSource stream(source, options.write_offset, static_cast<std::size_t>(audio_sectors) * sector_bytes);
+    std::vector<std::uint8_t> buffer(static_cast<std::size_t>(audio_sectors_per_write) * sector_bytes);
+    std::int32_t done = 0;
+    for (std::size_t t = 0; t < layout.tracks.size(); ++t) {
+        const BurnTrack& track = layout.tracks[t];
+        WriteParameters parameters;
+        parameters.write_type = WriteType::track_at_once;
+        parameters.test_write = options.test_write;
+        parameters.underrun_protection = options.underrun_protection;
+        parameters.pre_emphasis = track.pre_emphasis;
+        parameters.copy_permitted = track.copy_permitted;
+        parameters.mcn = layout.mcn;
+        parameters.isrc = track.isrc;
+        auto set = set_write_parameters(drive, parameters);
+        if (!set.ok()) {
+            return set;
+        }
+        // The drive writes the pregap as silence. Read the pregap of the stream and do not write it.
+        for (std::int32_t s = 0; s < track.pregap;) {
+            const std::int32_t count = std::min(audio_sectors_per_write, track.pregap - s);
+            auto skipped =
+                stream.fill(std::span<std::uint8_t>(buffer).first(static_cast<std::size_t>(count) * sector_bytes));
+            if (!skipped.ok()) {
+                return skipped;
+            }
+            s += count;
+            done += count;
+        }
+        auto nwa = next_writable_address(drive);
+        if (!nwa.ok()) {
+            return nwa.error();
+        }
+        for (std::int32_t s = 0; s < track.sectors;) {
+            if (progress && !progress(static_cast<double>(done) / static_cast<double>(audio_sectors))) {
+                (void)sync_and_wait(drive, options);
+                return fail(ErrorCode::conflict, "The write was cancelled");
+            }
+            const std::int32_t count = std::min(audio_sectors_per_write, track.sectors - s);
+            auto part = std::span<std::uint8_t>(buffer).first(static_cast<std::size_t>(count) * sector_bytes);
+            auto filled = stream.fill(part);
+            if (!filled.ok()) {
+                (void)sync_and_wait(drive, options);
+                return filled;
+            }
+            auto written = write_sectors(drive, nwa.value() + s, static_cast<std::uint16_t>(count), part, options);
+            if (!written.ok()) {
+                (void)sync_and_wait(drive, options);
+                return written;
+            }
+            s += count;
+            done += count;
+        }
+        // SYNCHRONIZE CACHE writes the rest of the buffer and ends the track.
+        auto ended = sync_and_wait(drive, options);
+        if (!ended.ok()) {
+            return ended;
+        }
+    }
+    // Close the session: the drive writes the TOC in the lead-in, and the lead-out.
+    auto closed = drive.run(close_track_session_cdb(CloseFunction::session, 0, true), {}, DataDirection::none,
+                            std::chrono::seconds(120));
+    if (!closed.ok() && !busy(drive.last_sense())) {
+        return closed.error();
     }
     auto finished = wait_until_ready(drive, options);
     if (!finished.ok()) {
