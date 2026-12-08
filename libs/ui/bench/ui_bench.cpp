@@ -225,6 +225,53 @@ void BM_MenuFrame(benchmark::State& state) {
 }
 BENCHMARK(BM_MenuFrame)->Unit(benchmark::kMicrosecond);
 
+/// Gives a text of n paragraphs of about 200 characters each, for the wrapping benchmarks.
+std::string notes_text(int n) {
+    std::string text;
+    for (int i = 0; i < n; ++i) {
+        text += "Paragraph " + std::to_string(i + 1) +
+                ": bring the USB stick with the backup crates, check the booth monitor before the doors open, and "
+                "keep the closing set slow so that the room empties without a rush.\n";
+    }
+    return text;
+}
+
+/// Wraps 50 paragraphs at 400 logical pixels: the cost of a layout of a long notes field or a wrapped label.
+void BM_WrapText(benchmark::State& state) {
+    auto font = Font::builtin();
+    const std::string text = notes_text(50);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(wrap_text(*font, text, TextStyle{14, 400}, 400).size());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(text.size()));
+}
+BENCHMARK(BM_WrapText)->Unit(benchmark::kMicrosecond);
+
+/// Types and deletes one character in a notes field of 50 paragraphs and paints the field: the cost of a key
+/// press. The field wraps all text again after each change.
+void BM_TextAreaType(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    auto& area = root.set_content(std::make_unique<TextArea>(notes_text(50)));
+    area.set_rows(12);
+    root.layout({480, 400});
+    root.set_focus(&area, true);
+    SoftwareSurface surface({16, 16});
+    KeyEvent type;
+    type.text = "x";
+    KeyEvent erase;
+    erase.key = Key::backspace;
+    std::size_t n = 0;
+    for (auto _ : state) {
+        root.dispatch((n++ & 1) == 0 ? type : erase);
+        Painter& p = surface.begin();
+        root.paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_TextAreaType)->Unit(benchmark::kMicrosecond);
+
 /// Makes a model of n library rows: number, title, artist, BPM, key and length.
 std::shared_ptr<StringTableModel> library_model(int n) {
     std::vector<std::vector<std::string>> rows;

@@ -18,6 +18,7 @@
 #include <deckcast/ui/label.hpp>
 #include <deckcast/ui/layout.hpp>
 #include <deckcast/ui/list.hpp>
+#include <deckcast/ui/lyrics.hpp>
 #include <deckcast/ui/meter.hpp>
 #include <deckcast/ui/painter.hpp>
 #include <deckcast/ui/path.hpp>
@@ -26,7 +27,9 @@
 #include <deckcast/ui/scroll.hpp>
 #include <deckcast/ui/surface.hpp>
 #include <deckcast/ui/table.hpp>
+#include <deckcast/ui/text_area.hpp>
 #include <deckcast/ui/text_field.hpp>
+#include <deckcast/ui/text_wrap.hpp>
 #include <deckcast/ui/theme.hpp>
 #include <deckcast/ui/value.hpp>
 #include <deckcast/ui/widget.hpp>

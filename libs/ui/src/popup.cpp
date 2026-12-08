@@ -4,6 +4,7 @@
 #include <deckcast/ui/popup.hpp>
 
 #include <deckcast/ui/icon.hpp>
+#include <deckcast/ui/text_wrap.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -23,7 +24,8 @@ constexpr float shortcut_gap = 28;    ///< Smallest space between an item text a
 constexpr float arrow_width = 16;     ///< Width of the submenu arrow.
 constexpr float separator_height = 9;
 constexpr float min_menu_width = 180;
-constexpr float tooltip_arrow = 6;  ///< Height of the tooltip arrow.
+constexpr float tooltip_arrow = 6;        ///< Height of the tooltip arrow.
+constexpr float tooltip_max_width = 280;  ///< Width of the tooltip text, after which it wraps.
 
 /// Gives the height of a menu item.
 float item_height(const Theme& t) noexcept {
@@ -50,8 +52,14 @@ Tooltip::Tooltip(std::string text, const Rect& anchor) : text_(std::move(text)),
 /// Gives the text size plus the padding and the arrow.
 Size Tooltip::measure_content(Context& ctx, Size) {
     const Theme& t = ctx.theme();
-    const TextRun& run = ctx.font().shape(text_, TextStyle{t.metrics.caption_size, 400});
-    return {std::ceil(run.width) + 20, std::round(run.height()) + 12 + tooltip_arrow};
+    const TextStyle style{t.metrics.caption_size, 400};
+    const auto lines = wrap_text(ctx.font(), text_, style, tooltip_max_width);
+    float w = 0;
+    for (const TextLine& l : lines) {
+        w = std::max(w, l.width);
+    }
+    const float h = ctx.font().shape(text_, style).height() + line_height(style) * static_cast<float>(lines.size() - 1);
+    return {std::ceil(w) + 20, std::round(h) + 14 + tooltip_arrow};
 }
 
 /// Paints the bubble, the arrow and the text. The colors are the reverse of the page, so that the tooltip stands
@@ -60,7 +68,7 @@ void Tooltip::paint(Painter& painter, Context& ctx) const {
     const Theme& t = ctx.theme();
     const Rect& b = bounds();
     const TextStyle style{t.metrics.caption_size, 400};
-    const TextRun& run = ctx.font().shape(text_, style);
+    const float ascent = ctx.font().shape(text_, style).ascent;
     const bool below = b.y >= anchor_.bottom();
     const Rect bubble = below ? Rect{b.x, b.y + tooltip_arrow, b.width, b.height - tooltip_arrow}
                               : Rect{b.x, b.y, b.width, b.height - tooltip_arrow};
@@ -80,7 +88,13 @@ void Tooltip::paint(Painter& painter, Context& ctx) const {
             .close();
     }
     painter.fill_path(arrow, t.colors.text);
-    painter.draw_text(run, {bubble.x + 10, detail::baseline_in(bubble, run)}, t.colors.page);
+    const auto lines = wrap_text(ctx.font(), text_, style, bubble.width - 20 + 0.5f);
+    float baseline = bubble.y + 7 + ascent;
+    for (const TextLine& l : lines) {
+        const TextRun& line = ctx.font().shape(std::string_view(text_).substr(l.begin, l.end - l.begin), style);
+        painter.draw_text(line, {bubble.x + 10, baseline}, t.colors.page);
+        baseline += line_height(style);
+    }
 }
 
 // --- MenuItem ---------------------------------------------------------------------------
