@@ -96,6 +96,15 @@ public:
     /// Gives the state of text input: if the focused widget takes text, and where its caret is.
     [[nodiscard]] TextInputState text_input();
 
+    /// Runs an action from assistive technology on the widget with an id. Returns true when the widget did it.
+    bool perform(const AccessRequest& request);
+
+    /// Finds the widget with an accessibility id in the content and the popups, or gives nullptr.
+    [[nodiscard]] Widget* find_access(AccessId id) const noexcept;
+
+    /// Tells if the popup at an index is modal.
+    [[nodiscard]] bool popup_modal(std::size_t index) const noexcept { return popups_[index].options.modal; }
+
     /// Asks the input method to drop the text that it composes. A widget calls it when the user moves the caret
     /// with the pointer during a composition.
     void cancel_composition() noexcept { ++composition_resets_; }

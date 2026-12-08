@@ -88,6 +88,11 @@ public:
     [[nodiscard]] Role role() const noexcept override { return Role::toggle; }
     /// Gives "on" or "off" for screen readers.
     [[nodiscard]] std::string accessible_value() const override { return on_ ? "on" : "off"; }
+    /// Adds the toggle state to the accessibility node.
+    void describe(AccessNode& node) const override {
+        Widget::describe(node);
+        node.toggled = on_;
+    }
 
 protected:
     /// Changes the state and calls the functions.

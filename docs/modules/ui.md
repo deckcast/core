@@ -30,6 +30,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/painter.hpp` | `Painter`: the drawing interface of the widgets |
 | `deckcast/ui/surface.hpp` | `SoftwareSurface`: renders with the CPU into memory |
 | `deckcast/ui/image.hpp` | `Image`, `read_png`, `write_png`, `compare_images` |
+| `deckcast/ui/access.hpp` | `AccessNode`, `AccessUpdate`, `AccessTracker`, `AccessRequest`, `make_access_tree` |
 | `deckcast/ui/event.hpp` | `PointerEvent`, `KeyEvent`, `CompositionEvent`, `Key`, `Modifiers` |
 | `deckcast/ui/context.hpp` | `Context`: the theme, the font, the frame time and the repaint flags |
 | `deckcast/ui/widget.hpp` | `Widget`: the base class, and `Role` for screen readers |
@@ -194,7 +195,20 @@ Line breaking is in [Several lines of text](#several-lines-of-text). Input metho
 | `Label` | All cards | None |
 | `Card` | All cards | None |
 
-Each widget gives a `Role`, a name and a value for screen readers. The AccessKit bridge that sends them to the operating system comes in the next part.
+Each widget gives a `Role`, a name and a value for screen readers. See [Accessibility](#accessibility).
+
+## Accessibility
+
+`make_access_tree` makes the accessibility tree of a root (`deckcast/ui/access.hpp`). The window is the root node, with the content and then the popups under it.
+
+- Each widget has an `access_id` that stays the same for the life of the widget.
+- `Widget::describe` fills the node: the role, the name, the value, the bounds, and the focusable, disabled and clickable states. A slider, knob or fader adds its number (0 to 1, with the key step). A check box or toggle button adds its toggle state. A modal dialog is a modal node.
+- A widget with no role, no name and no focus, such as a layout stack, has no node. Its children go to the node of its parent.
+- Hidden widgets are not in the tree.
+
+`AccessTracker::update` gives the full tree first, and after that only the nodes that are new or changed, and the focus. `Root::perform` runs an `AccessRequest` from assistive technology: focus, click, increment, decrement, set value, or show the context menu. The default actions use the keys that the widget already handles (Space for click, Up and Down for the steps), so each widget works with no extra code. A modal popup blocks actions on the widgets below it, as it blocks input.
+
+The bridge to the operating system (AccessKit) comes in the next part.
 
 ## Text fields
 
@@ -373,6 +387,7 @@ Look at each new PNG file before you commit it.
 | `BM_WrapText` | Wrapping 50 paragraphs of 200 characters at 400 logical pixels |
 | `BM_TextAreaType` | Typing and deleting one character in a notes field of 50 paragraphs, and painting the field |
 | `BM_CalendarFrame` | Painting a month calendar with 300 events |
+| `BM_AccessUpdate` | Updating the accessibility tree of 800 widgets after one fader moves |
 | `BM_TimeGridEvents` | Placing 300 events in a week grid and painting it |
 | `BM_MenuFrame` | Opening a menu of 30 items over the gallery, one highlight move, one paint and the close |
 | `BM_TextCacheMiss` | Putting a 32-character run together from cached glyph masks |

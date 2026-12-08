@@ -272,4 +272,19 @@ void Fader::paint(Painter& p, Context& ctx) const {
     }
 }
 
+/// Adds the number: the value from 0 to 1 with the key step.
+void ValueControl::describe(AccessNode& node) const {
+    Widget::describe(node);
+    node.number = AccessNumber{value_, 0.0, 1.0, step_};
+}
+
+/// Sets the value from assistive technology as a change by the user.
+bool ValueControl::on_access_action(Context& ctx, const AccessRequest& request) {
+    if (request.action == AccessAction::set_value) {
+        change(ctx, static_cast<float>(request.value));
+        return true;
+    }
+    return Widget::on_access_action(ctx, request);
+}
+
 }  // namespace dc::ui

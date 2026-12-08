@@ -40,12 +40,16 @@ public:
     [[nodiscard]] Role role() const noexcept override { return Role::slider; }
     /// Gives the value in percent for screen readers.
     [[nodiscard]] std::string accessible_value() const override;
+    /// Adds the value from 0 to 1 and the step to the accessibility node.
+    void describe(AccessNode& node) const override;
 
 protected:
     /// Sets the value from user input and calls the change function when it changed.
     void change(Context& ctx, float value);
     /// Changes the value with the keyboard.
     bool on_key(Context& ctx, const KeyEvent& event) override;
+    /// Sets the value for the set_value action, and runs the other actions with the keys.
+    bool on_access_action(Context& ctx, const AccessRequest& request) override;
     /// Sets the default value on a double click. Subclasses call this first.
     bool on_pointer(Context& ctx, const PointerEvent& event) override;
 

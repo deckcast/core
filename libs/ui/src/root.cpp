@@ -388,6 +388,49 @@ bool Root::dispatch(const CompositionEvent& event) {
     return w->on_composition(ctx_, event);
 }
 
+namespace {
+
+/// Finds the widget with an id in a tree.
+Widget* find_in(Widget& w, AccessId id) noexcept {
+    if (w.access_id() == id) {
+        return &w;
+    }
+    for (const auto& c : w.children()) {
+        if (Widget* found = find_in(*c, id)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+/// Searches the popups from the top, then the content.
+Widget* Root::find_access(AccessId id) const noexcept {
+    for (auto it = popups_.rbegin(); it != popups_.rend(); ++it) {
+        if (Widget* w = find_in(*it->widget, id)) {
+            return w;
+        }
+    }
+    return content_ ? find_in(*content_, id) : nullptr;
+}
+
+/// Runs the action on an enabled widget that a modal popup does not cover.
+bool Root::perform(const AccessRequest& request) {
+    Widget* w = find_access(request.target);
+    if (w == nullptr || !w->enabled() || !w->visible()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < popups_.size(); ++i) {
+        if (popups_[i].options.modal && layer_of(w) < static_cast<std::ptrdiff_t>(i)) {
+            return false;
+        }
+    }
+    const bool done = w->on_access_action(ctx_, request);
+    free_closed();
+    return done;
+}
+
 /// Gives the text input state of the focused widget.
 TextInputState Root::text_input() {
     TextInputState s;

@@ -5,6 +5,7 @@
 #include <deckcast/ui/widget.hpp>
 
 #include <algorithm>
+#include <atomic>
 
 namespace dc::ui {
 
@@ -18,6 +19,20 @@ void Context::set_theme(const Theme& theme) noexcept {
 }
 
 /// Frees the widget and its children, and tells Root to forget it.
+namespace {
+
+/// Gives a new accessibility id. Ids start after the id of the window node.
+AccessId next_access_id() noexcept {
+    static std::atomic<AccessId> next{window_access_id + 1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+}  // namespace
+
+/// Gives the widget its accessibility id.
+Widget::Widget() : access_id_(next_access_id()) {}
+
+/// Frees the children, then tells Root to forget the widget.
 Widget::~Widget() {
     children_.clear();
     if (root_ != nullptr) {
@@ -186,6 +201,55 @@ bool Widget::on_key(Context&, const KeyEvent&) {
 
 /// Uses no composed text.
 bool Widget::on_composition(Context&, const CompositionEvent&) {
+    return false;
+}
+
+/// Fills the node from the role, the name, the value and the state of the widget.
+void Widget::describe(AccessNode& node) const {
+    node.id = access_id_;
+    node.role = role();
+    node.name = accessible_name();
+    node.value = accessible_value();
+    node.bounds = bounds_;
+    node.focusable = focusable();
+    node.disabled = !enabled();
+    switch (node.role) {
+        case Role::button:
+        case Role::toggle:
+        case Role::check_box:
+        case Role::radio:
+        case Role::combo_box: node.clickable = true; break;
+        default: break;
+    }
+}
+
+/// Runs the action with the keys that the widget already handles.
+bool Widget::on_access_action(Context& ctx, const AccessRequest& request) {
+    /// Sends a key press and release to the widget itself.
+    const auto press = [&](Key k) {
+        KeyEvent e;
+        e.key = k;
+        const bool used = on_key(ctx, e);
+        e.type = KeyType::up;
+        return on_key(ctx, e) || used;
+    };
+    switch (request.action) {
+        case AccessAction::focus:
+            if (!focusable()) {
+                return false;
+            }
+            ctx.root().set_focus(this, true);
+            return true;
+        case AccessAction::click:
+            if (focusable()) {
+                ctx.root().set_focus(this, true);
+            }
+            return press(Key::space);
+        case AccessAction::increment: return press(Key::up);
+        case AccessAction::decrement: return press(Key::down);
+        case AccessAction::set_value: return false;
+        case AccessAction::show_context_menu: return on_context_menu(ctx, Point{bounds_.x + 8, bounds_.bottom()});
+    }
     return false;
 }
 
