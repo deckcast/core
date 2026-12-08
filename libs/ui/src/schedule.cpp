@@ -215,7 +215,7 @@ Date MonthCalendar::grid_start() const noexcept {
 
 /// Gives the height of the header: the month name row and the weekday names.
 float MonthCalendar::header_height() const noexcept {
-    return compact_ ? 32 + 24 : 40 + 24;
+    return compact_ ? 56.0f : 64.0f;  // The title row and the weekday row.
 }
 
 /// Gives the area of the day cells.
