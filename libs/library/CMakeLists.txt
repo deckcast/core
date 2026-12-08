@@ -5,6 +5,7 @@ dc_add_library(library
   SOURCES
     src/library.cpp
     src/schema_sqlite.cpp
+    src/schema_servers.cpp
   DEPS
     deckcast::base
     deckcast::db
@@ -17,5 +18,12 @@ dc_add_library(library
   TEST_DEPS
     deckcast::formats
     deckcast::tags
+  TEST_LOCK database_servers
   BENCHMARKS
     bench/library_bench.cpp)
+
+if(TARGET dc_library_tests)
+  # The server tests use the server settings of the dc_db tests. The migration test uses the
+  # internal schema header.
+  target_include_directories(dc_library_tests PRIVATE ${PROJECT_SOURCE_DIR}/libs/db/tests src)
+endif()

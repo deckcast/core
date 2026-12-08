@@ -12,7 +12,9 @@ A `Library` is for one thread at a time, as its connection is. It is not for the
 
 ## Open
 
-`Library::open(config)` opens or makes the database and runs the schema migrations. This version has the SQLite schema only. A server back end gives `unsupported` until its schema comes (see the roadmap). A database that a newer program made gives `unsupported`.
+`Library::open(config)` opens or makes the database and runs the schema migrations. All `dc_db` back ends have a schema: SQLite, MySQL and MariaDB, PostgreSQL, SQL Server and Firebird. A back end that is not in the build gives `unsupported`. A database that a newer program made gives `unsupported`.
+
+On a server, the library makes its tables in the database of the configuration. Make an empty database for the library, with a UTF-8 character set (MySQL: `utf8mb4`; Firebird: `UTF8`).
 
 `connection()` gives the database connection. Use it for a transaction around many changes (see "Transactions").
 
@@ -65,6 +67,8 @@ A crate is a set of tracks with no order. A track occurs in a crate one time onl
 
 SQLite uses an FTS5 index, which triggers keep up to date. A change to a field that is not in the index, for example the play count, does not touch the index.
 
+The server back ends have no search index. Each word must occur somewhere in one of the same fields (not only at the start of a word), and the results come in the order of artist and title. Case is ignored. Accents are ignored only where the collation of the server ignores them: the default collation of MariaDB does, the defaults of PostgreSQL, SQL Server and Firebird do not. PostgreSQL uses `ILIKE`, Firebird `CONTAINING`, and MySQL and SQL Server `LIKE` with their case-insensitive default collations. The search reads every row, which is fast enough for a DJ library of some 100,000 tracks.
+
 ## Transactions
 
 Each function that makes more than one change uses a transaction. When the caller has a transaction open on `connection()`, the library uses it and does not commit. Thus an import can add many tracks in one transaction, which is much faster:
@@ -79,12 +83,26 @@ t.value().commit();
 
 ## Schema
 
-The SQLite schema is in `libs/library/src/schema_sqlite.cpp`, as `dc_db` migrations. The column names avoid words that MySQL or SQL Server reserve (`musical_key`, `track_grouping`, `release_date`), so that the server schemas can use the same names.
+The SQLite schema is in `libs/library/src/schema_sqlite.cpp`, and the server schemas are in `libs/library/src/schema_servers.cpp`, as `dc_db` migrations. All schemas have the same tables and column names. The column names avoid words that MySQL, SQL Server or Firebird reserve (`musical_key`, `track_grouping`, `release_date`, `sort_order`).
+
+Version 2 renames `position` to `sort_order` in SQLite, because Firebird reserves `POSITION`. The server schemas have `sort_order` from version 1, so their version 2 is empty.
+
+The servers limit the size of an index key, so some text columns have a maximum length:
+
+| Back end | Limits |
+| --- | --- |
+| MySQL and MariaDB | `path`: 760 characters |
+| SQL Server | `path`, `artist`, `album`: 850 characters |
+| Firebird | `path`, `artist`, `album`, `album_artist`, `genre`, `composer`, `label`, `track_grouping`: 480 characters. `title`: 1000. `isrc`, `catalog_number`, `barcode`, `musical_key`, `release_date`: 100 |
+
+A longer value gives `invalid_argument`. The path is case-sensitive on all back ends.
+
+SQL Server does not permit a cascading delete through a key that refers to its own table. Thus `remove_playlist()` and `remove_crate()` remove the child rows first, on all back ends.
 
 | Table | Contents |
 | --- | --- |
 | `track` | One row for each file |
-| `track_fts` | The FTS5 search index of `track` |
+| `track_fts` | The FTS5 search index of `track` (SQLite only) |
 | `playlist`, `playlist_entry` | Playlists, folders and their ordered entries |
 | `crate`, `crate_track` | Crates and their tracks |
 | `play_history` | One row for each play |
@@ -92,6 +110,10 @@ The SQLite schema is in `libs/library/src/schema_sqlite.cpp`, as `dc_db` migrati
 ## Benchmarks
 
 `dc_library_bench` measures `add_track()` in one transaction, a two-word search in 20,000 tracks and `find_track()`. The library keeps the prepared statements of the frequent operations, so that it does not prepare them again for each call.
+
+## Tests
+
+The tests of tracks, playlists, crates and search run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The set-up removes the library tables first. Use a database for tests only. The `dc_db` and `dc_library` tests have the ctest resource lock `database_servers`, so that they do not use a server at the same time.
 
 ## Not in this version
 

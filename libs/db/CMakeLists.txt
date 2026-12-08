@@ -35,6 +35,7 @@ dc_add_library(db
     tests/pool_test.cpp
     tests/server_test.cpp
     tests/common_test.cpp
+  TEST_LOCK database_servers
   BENCHMARKS
     bench/db_bench.cpp)
 

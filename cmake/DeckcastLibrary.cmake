@@ -2,13 +2,14 @@
 # Helper that adds one DeckCast core library and its tests.
 
 # dc_add_library(<name> SOURCES <files...> [DEPS <targets...>] [PRIVATE_DEPS <targets...>]
-#                [TESTS <files...>] [TEST_DEPS <targets...>]
+#                [TESTS <files...>] [TEST_DEPS <targets...>] [TEST_LOCK <name>]
 #                [BENCHMARKS <files...>] [BENCH_DEPS <targets...>])
 # Makes the target dc_<name>, the alias deckcast::<name>, when DC_BUILD_TESTS is ON
 # the test executable dc_<name>_tests, and when DC_BUILD_BENCHMARKS is ON the
-# Google Benchmark executable dc_<name>_bench.
+# Google Benchmark executable dc_<name>_bench. TEST_LOCK names a ctest resource lock: tests with
+# the same lock do not run at the same time, for example tests that use the same database server.
 function(dc_add_library name)
-  cmake_parse_arguments(ARG "" "" "SOURCES;DEPS;PRIVATE_DEPS;TESTS;TEST_DEPS;BENCHMARKS;BENCH_DEPS" ${ARGN})
+  cmake_parse_arguments(ARG "" "TEST_LOCK" "SOURCES;DEPS;PRIVATE_DEPS;TESTS;TEST_DEPS;BENCHMARKS;BENCH_DEPS" ${ARGN})
   set(target dc_${name})
 
   add_library(${target} ${ARG_SOURCES})
@@ -28,6 +29,9 @@ function(dc_add_library name)
     target_link_libraries(${target}_tests PRIVATE ${target} ${ARG_TEST_DEPS} GTest::gtest_main)
     dc_set_warnings(${target}_tests)
     set(test_properties LABELS unit)
+    if(ARG_TEST_LOCK)
+      list(APPEND test_properties RESOURCE_LOCK ${ARG_TEST_LOCK})
+    endif()
     if(CMAKE_CXX_FLAGS MATCHES "sanitize=thread")
       # Known races in third-party code that are correct by design. See tools/tsan.supp.
       list(APPEND test_properties ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tools/tsan.supp")

@@ -13,11 +13,16 @@ namespace {
 using dc::ErrorCode;
 using dc::library::TrackId;
 using dc::library::test::add;
-using dc::library::test::open_memory;
+
+/// Runs the playlists tests on each back end.
+class Playlists : public dc::library::test::BackendTest {};
+
+/// Runs the crates tests on each back end.
+class Crates : public dc::library::test::BackendTest {};
 
 /// Checks the order of a playlist after inserts, a move and a removal, with one track two times.
-TEST(Playlist, Order) {
-    auto lib = open_memory();
+TEST_P(Playlists, Order) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     const TrackId a = add(*lib, "/a.mp3");
     const TrackId b = add(*lib, "/b.mp3");
@@ -50,8 +55,8 @@ TEST(Playlist, Order) {
 }
 
 /// Checks folders: their order, that they hold no tracks, and that removing one removes its playlists.
-TEST(Playlist, Folders) {
-    auto lib = open_memory();
+TEST_P(Playlists, Folders) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     const auto folder = lib->create_playlist("Gigs", {}, true);
     ASSERT_TRUE(folder.ok());
@@ -83,8 +88,8 @@ TEST(Playlist, Folders) {
 }
 
 /// Checks that a caller transaction holds library changes, and that a rollback removes them.
-TEST(Playlist, CallerTransaction) {
-    auto lib = open_memory();
+TEST_P(Playlists, CallerTransaction) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     const auto p = lib->create_playlist("P");
     ASSERT_TRUE(p.ok());
@@ -100,8 +105,8 @@ TEST(Playlist, CallerTransaction) {
 }
 
 /// Checks crates: nesting, no duplicate entries, removal of entries and of crates.
-TEST(Crate, Entries) {
-    auto lib = open_memory();
+TEST_P(Crates, Entries) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     const TrackId a = add(*lib, "/a.mp3");
     const TrackId b = add(*lib, "/b.mp3");
@@ -128,5 +133,8 @@ TEST(Crate, Entries) {
     EXPECT_EQ(lib->crate_tracks(dub.value()).error().code, ErrorCode::not_found);
     EXPECT_EQ(lib->track_count().value(), 2);
 }
+
+INSTANTIATE_TEST_SUITE_P(Backends, Playlists, dc::library::test::all_backends(), dc::library::test::backend_name);
+INSTANTIATE_TEST_SUITE_P(Backends, Crates, dc::library::test::all_backends(), dc::library::test::backend_name);
 
 }  // namespace

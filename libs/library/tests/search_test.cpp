@@ -76,4 +76,31 @@ TEST(Search, FollowsChanges) {
     EXPECT_TRUE(lib->search("after").value().empty());
 }
 
+/// Runs the search tests that hold for all back ends.
+class SearchAll : public dc::library::test::BackendTest {};
+
+/// Checks the search rules of all back ends: all words must occur, case does not count, and
+/// characters with a meaning in LIKE or FTS5 are text.
+TEST_P(SearchAll, Words) {
+    auto lib = open_library();
+    ASSERT_TRUE(lib);
+    const TrackId a = add(*lib, "/a.mp3", "Strobe", "Deadmau5");
+    const TrackId b = add(*lib, "/b.mp3", "Strings of Life", "Rhythim Is Rhythim");
+    const TrackId c = add(*lib, "/c.mp3", "Life on Mars", "David Bowie");
+    const TrackId d = add(*lib, "/d.mp3", "100% Pure_Love [Remix]", "Crystal Waters");
+    EXPECT_EQ(lib->search("strobe").value(), std::vector<TrackId>{a});
+    EXPECT_EQ(lib->search("STROBE deadmau5").value(), std::vector<TrackId>{a});
+    EXPECT_EQ(sorted(lib->search("life").value()), (std::vector<TrackId>{b, c}));
+    EXPECT_EQ(lib->search("life rhythim").value(), std::vector<TrackId>{b});
+    EXPECT_TRUE(lib->search("strobe nothing").value().empty());
+    EXPECT_TRUE(lib->search("   ").value().empty());
+    EXPECT_EQ(lib->search("100% pure_love").value(), std::vector<TrackId>{d});
+    EXPECT_EQ(lib->search("[remix]").value(), std::vector<TrackId>{d});
+    dc::library::SearchOptions one;
+    one.limit = 1;
+    EXPECT_EQ(lib->search("life", one).value().size(), 1U);
+}
+
+INSTANTIATE_TEST_SUITE_P(Backends, SearchAll, dc::library::test::all_backends(), dc::library::test::backend_name);
+
 }  // namespace

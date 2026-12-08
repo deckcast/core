@@ -121,9 +121,17 @@ CREATE INDEX play_history_time ON play_history (played_at_ms);
 CREATE INDEX play_history_track ON play_history (track_id);
 )sql";
 
+/// Version 2: "position" becomes "sort_order", because Firebird reserves POSITION and the schemas
+/// of all back ends use the same column names. The indexes follow the renamed columns.
+constexpr std::string_view v2 = R"sql(
+ALTER TABLE playlist RENAME COLUMN position TO sort_order;
+ALTER TABLE playlist_entry RENAME COLUMN position TO sort_order;
+)sql";
+
 /// The steps, in order.
 constexpr db::Migration steps[] = {
     {1, "tracks, full-text search, playlists, crates and play history", v1},
+    {2, "playlist positions are sort_order", v2},
 };
 
 }  // namespace
