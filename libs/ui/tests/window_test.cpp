@@ -380,8 +380,8 @@ TEST(Window, RealClipboardKeepsUtf8) {
     return found;
 }
 
-/// Sends a key press to a window from another connection.
-void send_key(Display* d, ::Window w, KeyCode code) {
+/// Sends a key press and release with a modifier state to a window from another connection.
+void send_key(Display* d, ::Window w, KeyCode code, unsigned int state = 0) {
     XEvent ev{};
     ev.xkey.type = KeyPress;
     ev.xkey.display = d;
@@ -389,6 +389,7 @@ void send_key(Display* d, ::Window w, KeyCode code) {
     ev.xkey.root = DefaultRootWindow(d);
     ev.xkey.time = CurrentTime;
     ev.xkey.keycode = code;
+    ev.xkey.state = state;
     ev.xkey.same_screen = True;
     XSendEvent(d, w, True, KeyPressMask, &ev);
     ev.xkey.type = KeyRelease;
@@ -397,8 +398,9 @@ void send_key(Display* d, ::Window w, KeyCode code) {
 }
 
 /// Checks the dead key path of the X11 backend: the local input method keeps the dead key, the window shows its
-/// accent as composed text, and the next letter gives the composed character.
-TEST(Window, X11DeadKeyComposes) {
+/// accent as composed text, and the next letter gives the composed character. Ctrl+Shift+U and hexadecimal digits
+/// give the character of a code point.
+TEST(Window, X11DeadKeyAndCodePoint) {
     if (std::setlocale(LC_CTYPE, "C.UTF-8") == nullptr) {
         GTEST_SKIP() << "No C.UTF-8 locale.";
     }
@@ -450,6 +452,15 @@ TEST(Window, X11DeadKeyComposes) {
         }
         EXPECT_EQ(field.composition(), "");
         EXPECT_EQ(field.text(), "caf\u00E9");
+        // Ctrl+Shift+U, 2, 6, 6, B and Space type U+266B.
+        send_key(d, win, XKeysymToKeycode(d, XK_u), ControlMask | ShiftMask);
+        for (KeySym s : {KeySym{XK_2}, KeySym{XK_6}, KeySym{XK_6}, KeySym{XK_b}, KeySym{XK_space}}) {
+            send_key(d, win, XKeysymToKeycode(d, s));
+        }
+        for (int i = 0; i < 50 && field.text() == "caf\u00E9"; ++i) {
+            (void)app->run_once(0.01);
+        }
+        EXPECT_EQ(field.text(), "caf\u00E9\u266B");
     }
     sym = NoSymbol;
     XChangeKeyboardMapping(d, dead, 1, &sym, 1);

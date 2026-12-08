@@ -5,6 +5,7 @@
 // xkbcommon for the keyboard, wl_data_device for the clipboard, text-input-v3 for input methods, and xdg-decoration
 // to ask the compositor for a title bar.
 
+#include "code_point_entry.hpp"
 #include "platform.hpp"
 #include "xkb_keyboard.hpp"
 
@@ -248,6 +249,9 @@ private:
     void send_pointer(PointerType type, PointerButton button = PointerButton::none, Point wheel = {});
     /// Sends the events of a key press or release.
     void send_key(uint32_t key, bool down);
+    /// Sends a key event to the focused window, through the Ctrl+Shift+U code point entry while a widget takes
+    /// text.
+    void deliver(const KeyEvent& k);
     /// Sends the repeats of the held key that are due.
     void run_key_repeat();
     /// Sends the composed and the final text of the input method after its done event.
@@ -399,6 +403,7 @@ private:
     std::size_t pending_cursor_{0};
     std::string pending_commit_;
     bool text_enabled_{false};
+    CodePointEntry code_point_;
 
     friend class WaylandWindow;
 };
@@ -1100,7 +1105,10 @@ void WaylandPlatform::keyboard_enter(void* data, wl_keyboard*, uint32_t serial, 
 /// Ends a dead key composition, stops the repeat and forgets the focus.
 void WaylandPlatform::keyboard_leave(void* data, wl_keyboard*, uint32_t, wl_surface*) {
     auto* p = static_cast<WaylandPlatform*>(data);
-    if (p->xkb_.reset_compose() && p->keyboard_focus_ != nullptr) {
+    const bool composing = p->xkb_.reset_compose();
+    const bool entering = p->code_point_.active();
+    (void)p->code_point_.cancel();
+    if ((composing || entering) && p->keyboard_focus_ != nullptr) {
         p->keyboard_focus_->events().on_composition(CompositionEvent{});
     }
     p->keyboard_focus_ = nullptr;
@@ -1128,7 +1136,7 @@ void WaylandPlatform::send_key(uint32_t key, bool down) {
         events.on_composition(out.composition);
     }
     if (out.has_key) {
-        events.on_key(out.key);
+        deliver(out.key);
     }
     if (down && out.repeats && repeat_rate_ > 0) {
         repeat_key_ = key;
@@ -1136,6 +1144,26 @@ void WaylandPlatform::send_key(uint32_t key, bool down) {
     } else if (!down && key == repeat_key_) {
         repeat_key_ = 0;
     }
+}
+
+/// Gives the key to the code point entry, and sends what it gives, or the key when it does not use it.
+void WaylandPlatform::deliver(const KeyEvent& k) {
+    WindowEvents& events = keyboard_focus_->events();
+    if (keyboard_focus_->text_active() && pending_preedit_.empty()) {
+        const CodePointEntry::Step step = code_point_.key(k);
+        if (step.used) {
+            if (step.has_composition) {
+                events.on_composition(step.composition);
+            }
+            if (!step.commit.empty()) {
+                KeyEvent text;
+                text.text = step.commit;
+                events.on_key(text);
+            }
+            return;
+        }
+    }
+    events.on_key(k);
 }
 
 /// Sends the repeats that are due. After a long stall, it sends one repeat and not all the missed ones.
@@ -1150,7 +1178,7 @@ void WaylandPlatform::run_key_repeat() {
     const double interval = 1.0 / static_cast<double>(repeat_rate_);
     const KeyOutput out = xkb_.key(repeat_key_, true);
     if (out.has_key) {
-        keyboard_focus_->events().on_key(out.key);
+        deliver(out.key);
     }
     repeat_next_ = std::max(repeat_next_ + interval, now);
 }
@@ -1348,6 +1376,9 @@ void WaylandPlatform::source_action(void*, wl_data_source*, uint32_t) {}
 /// Enables the input method while the window has the text focus of the compositor and a widget takes text, and
 /// gives it the caret.
 void WaylandPlatform::update_text_input(WaylandWindow* window) {
+    if (!window->text_active() && window == keyboard_focus_) {
+        (void)code_point_.cancel();
+    }
     if (text_input_ == nullptr || window != text_focus_) {
         return;
     }
@@ -1375,6 +1406,7 @@ void WaylandPlatform::update_text_input(WaylandWindow* window) {
 void WaylandPlatform::reset_text_input(WaylandWindow* window) {
     if (window == keyboard_focus_) {
         xkb_.reset_compose();
+        (void)code_point_.cancel();
     }
     pending_preedit_.clear();
     pending_commit_.clear();

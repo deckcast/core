@@ -6,6 +6,7 @@
 // have are loaded at run time, so the same build runs on old versions too.
 
 // The dc_ui headers come first, because windows.h defines many macros.
+#include "code_point_entry.hpp"
 #include "platform.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -277,6 +278,17 @@ private:
     /// Ends the composition of a dead key, when one is shown.
     void end_dead_key();
 
+    /// Handles the keys of a code point entry: Alt and the + key of the number pad start it, hexadecimal digits add
+    /// to it, and Alt going up puts the character in. Gives true when the entry used the key.
+    bool alt_code_key(UINT msg, WPARAM key);
+
+    /// Tells if a key is a number pad key that is held with Alt, which Windows uses for a decimal Alt code. The
+    /// widgets do not get these keys, because with Num Lock off they are arrow keys.
+    [[nodiscard]] static bool alt_numpad_key(UINT msg, WPARAM key, LPARAM flags) noexcept;
+
+    /// Sends the composition and the text of a step of the code point entry.
+    void apply(const CodePointEntry::Step& step);
+
     HWND hwnd_{nullptr};
     DWORD style_{0};
     WindowEvents& events_;
@@ -289,6 +301,8 @@ private:
     Rect caret_{};
     bool text_active_{false};
     bool dead_pending_{false};
+    bool swallow_char_{false};
+    CodePointEntry code_point_;
 };
 
 /// Makes the window at the default place, sizes it for the DPI of its monitor, and shows it.
@@ -495,6 +509,12 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
         case WM_SYSKEYDOWN:
         case WM_KEYUP:
         case WM_SYSKEYUP: {
+            if (alt_code_key(msg, wparam)) {
+                return 0;
+            }
+            if (alt_numpad_key(msg, wparam, lparam)) {
+                break;  // Windows makes the character of a decimal Alt code from these keys.
+            }
             KeyEvent k;
             k.type = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? KeyType::down : KeyType::up;
             k.key = map_key(wparam);
@@ -532,7 +552,18 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
                 end_dead_key();
             }
             break;
+        case WM_SYSCHAR:
+            if (code_point_.active() || swallow_char_) {
+                swallow_char_ = false;
+                return 0;  // Alt with a hexadecimal letter must not look for a menu mnemonic.
+            }
+            break;
         case WM_CHAR: {
+            if (code_point_.active() || swallow_char_) {
+                // The character that Windows makes when Alt goes up after a code point entry.
+                swallow_char_ = false;
+                return 0;
+            }
             if (dead_pending_) {
                 end_dead_key();
             }
@@ -566,6 +597,9 @@ void Win32Window::set_text_input(bool active, Rect caret) {
     if (active != text_active_) {
         text_active_ = active;
         ImmAssociateContextEx(hwnd_, nullptr, active ? IACE_DEFAULT : 0);
+        if (!active) {
+            (void)code_point_.cancel();
+        }
     }
     caret_ = caret;
     if (active) {
@@ -576,6 +610,7 @@ void Win32Window::set_text_input(bool active, Rect caret) {
 /// Cancels the composition string of the input method.
 void Win32Window::reset_composition() {
     dead_pending_ = false;
+    (void)code_point_.cancel();
     HIMC imc = ImmGetContext(hwnd_);
     if (imc != nullptr) {
         ImmNotifyIME(imc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
@@ -649,6 +684,76 @@ void Win32Window::ime_composition(LPARAM changes) {
         place_ime();
     }
     ImmReleaseContext(hwnd_, imc);
+}
+
+/// Runs the Alt code point entry while a widget takes text.
+bool Win32Window::alt_code_key(UINT msg, WPARAM key) {
+    const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+    if (down) {
+        swallow_char_ = false;
+    }
+    if (!code_point_.active()) {
+        const bool alt = GetKeyState(VK_MENU) < 0 && GetKeyState(VK_CONTROL) >= 0;
+        if (down && text_active_ && alt && key == VK_ADD) {
+            apply(code_point_.begin("U+"));
+            return true;
+        }
+        return false;
+    }
+    if (!down) {
+        if (key == VK_MENU) {
+            apply(code_point_.finish());
+            swallow_char_ = true;
+        }
+        return true;
+    }
+    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) {
+        apply(code_point_.digit(static_cast<char>('0' + (key - VK_NUMPAD0))));
+    } else if ((key >= '0' && key <= '9') || (key >= 'A' && key <= 'F')) {
+        apply(code_point_.digit(static_cast<char>(key)));
+    } else if (key == VK_BACK) {
+        apply(code_point_.backspace());
+    } else if (key == VK_ESCAPE) {
+        apply(code_point_.cancel());
+    }
+    return true;
+}
+
+/// Finds the number pad keys: the digits, and the keys that are arrows with Num Lock off, which have no extended
+/// flag (bit 24).
+bool Win32Window::alt_numpad_key(UINT msg, WPARAM key, LPARAM flags) noexcept {
+    if ((msg != WM_SYSKEYDOWN && msg != WM_SYSKEYUP) || GetKeyState(VK_CONTROL) < 0) {
+        return false;
+    }
+    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) {
+        return true;
+    }
+    const bool extended = (flags & (LPARAM{1} << 24)) != 0;
+    switch (key) {
+        case VK_INSERT:
+        case VK_END:
+        case VK_DOWN:
+        case VK_NEXT:
+        case VK_LEFT:
+        case VK_CLEAR:
+        case VK_RIGHT:
+        case VK_HOME:
+        case VK_UP:
+        case VK_PRIOR: return !extended;
+        default: return false;
+    }
+}
+
+/// Sends the composition, then the character.
+void Win32Window::apply(const CodePointEntry::Step& step) {
+    if (step.has_composition) {
+        events_.on_composition(step.composition);
+    }
+    if (!step.commit.empty()) {
+        KeyEvent k;
+        k.text = step.commit;
+        events_.on_key(k);
+    }
 }
 
 /// Ends the composition of a dead key.

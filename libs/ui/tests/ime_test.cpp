@@ -10,6 +10,7 @@
 
 #include <deckcast/ui/ui.hpp>
 
+#include "platform/code_point_entry.hpp"
 #include "test_util.hpp"
 
 namespace dc::ui {
@@ -154,6 +155,93 @@ TEST(Ime, AreaWrapsComposition) {
     EXPECT_GT(caret.y, f.area->bounds().y + 20);
     f.root.dispatch(CompositionEvent{});
     EXPECT_EQ(f.area->lines().size(), lines);
+}
+
+/// Makes a key press with a shortcut character, text and modifiers.
+KeyEvent press(char character, std::string text = {}, std::uint8_t mods = mod_none, Key k = Key::other) {
+    KeyEvent e;
+    e.key = k;
+    e.character = character;
+    e.text = std::move(text);
+    e.modifiers = mods;
+    return e;
+}
+
+/// Checks the Ctrl+Shift+U entry: the composed text shows "u" and the digits, and Space puts the character in.
+TEST(CodePointEntry, CtrlShiftU) {
+    detail::CodePointEntry entry;
+    EXPECT_FALSE(entry.key(press('u', "u")).used);
+    EXPECT_FALSE(entry.key(press('u', {}, mod_control)).used);
+    auto step = entry.key(press('u', {}, mod_control | mod_shift));
+    ASSERT_TRUE(step.used);
+    EXPECT_EQ(step.composition.text, "u");
+    (void)entry.key(press('e', "E", mod_control | mod_shift));
+    step = entry.key(press('9', "("));
+    EXPECT_EQ(step.composition.text, "ue9");
+    step = entry.key(press(0, " ", mod_none, Key::space));
+    EXPECT_TRUE(step.has_composition);
+    EXPECT_EQ(step.composition.text, "");
+    EXPECT_EQ(step.commit, "\u00E9");
+    EXPECT_FALSE(entry.active());
+}
+
+/// Checks emoji above U+FFFF, Backspace, the digit limit, Esc, and code points that are not characters.
+TEST(CodePointEntry, LimitsAndCancel) {
+    detail::CodePointEntry entry;
+    (void)entry.begin("U+");
+    for (char c : std::string("1f600")) {
+        (void)entry.digit(c);
+    }
+    EXPECT_EQ(entry.finish().commit, "\U0001F600");
+    (void)entry.begin("U+");
+    for (char c : std::string("12345678")) {
+        (void)entry.digit(c);
+    }
+    EXPECT_EQ(entry.digits(), "123456");
+    EXPECT_EQ(entry.finish().commit, "");  // Above U+10FFFF.
+    (void)entry.begin("U+");
+    (void)entry.digit('d');
+    (void)entry.digit('8');
+    (void)entry.digit('0');
+    (void)entry.digit('0');
+    EXPECT_EQ(entry.finish().commit, "");  // A surrogate.
+    (void)entry.begin("u");
+    (void)entry.digit('4');
+    EXPECT_EQ(entry.backspace().composition.text, "u");
+    auto step = entry.backspace();
+    EXPECT_TRUE(step.has_composition);
+    EXPECT_FALSE(entry.active());
+    (void)entry.key(press('u', {}, mod_control | mod_shift));
+    step = entry.key(press(0, {}, mod_none, Key::escape));
+    EXPECT_TRUE(step.used);
+    EXPECT_EQ(step.commit, "");
+    EXPECT_FALSE(entry.active());
+}
+
+/// Checks that the composition of an entry shows in a field and that the character goes in.
+TEST(CodePointEntry, FieldShowsTheDigits) {
+    ImeFixture f;
+    detail::CodePointEntry entry;
+    /// Sends the step of the entry to the root, as a backend does.
+    const auto send = [&f](const detail::CodePointEntry::Step& step) {
+        if (step.has_composition) {
+            f.root.dispatch(step.composition);
+        }
+        if (!step.commit.empty()) {
+            KeyEvent e;
+            e.text = step.commit;
+            f.root.dispatch(e);
+        }
+    };
+    send(entry.key(press('u', {}, mod_control | mod_shift)));
+    send(entry.key(press('2', "2")));
+    send(entry.key(press('6', "6")));
+    send(entry.key(press('6', "6")));
+    send(entry.key(press('b', "b")));
+    EXPECT_EQ(f.field->composition(), "u266b");
+    send(entry.key(press(0, {}, mod_none, Key::enter)));
+    EXPECT_EQ(f.field->composition(), "");
+    EXPECT_EQ(f.field->text(), "Set\u266B");
 }
 
 }  // namespace
