@@ -2,13 +2,13 @@
 
 `dc_ui` is layer 4 of core: the DeckCast UI toolkit. All five products use it for their windows and controls. It uses only `dc_base` from core. Libraries in layers 1 to 3 never use it.
 
-This is milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on Windows (Win32), macOS (Cocoa) and Linux (X11). The look comes from the Widget set boards of the DeckCast brand canvas. The windows show frames that the CPU renderer makes. The GPU surfaces (WebGPU, with OpenGL as the fallback), the AccessKit bridge and the Wayland backend come in the next parts.
+This is milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on Windows (Win32), macOS (Cocoa) and Linux (X11). The look comes from the Widget set boards of the DeckCast brand canvas. A window renders with the GPU through OpenGL 3.3 on Windows and Linux, and with the CPU renderer on macOS and on systems with no hardware OpenGL. The WebGPU surfaces (Metal on macOS), the AccessKit bridge and the Wayland backend come in the next parts.
 
 ## Libraries
 
 | Library | Licence | Job |
 | --- | --- | --- |
-| ThorVG 1.1.4 | MIT | Draws shapes, paths, strokes and clips. The CPU engine now; the WebGPU engine later |
+| ThorVG 1.1.4 | MIT | Draws shapes, paths, strokes and clips. The CPU and OpenGL engines now; the WebGPU engine later |
 | FreeType | FreeType Licence | Reads the font and gives the glyph outlines |
 | HarfBuzz | MIT | Shapes the text: picks the glyphs and their positions |
 | stb_image, stb_image_write | Public domain or MIT | Reads and writes PNG files for the golden-image tests |
@@ -82,11 +82,11 @@ if (root.tick(seconds_now)) {
 
 The build selects the window backend with the CMake option `DC_UI_BACKEND`. The default, `auto`, selects `win32` on Windows, `cocoa` on macOS, and `x11` on other systems when the X11 development files are installed. With `none`, or with no X11 files, `App::create` fails with `ErrorCode::unsupported`.
 
-| Backend | Shows the frame with | Scale from |
-| --- | --- | --- |
-| `win32` | `SetDIBitsToDevice` | The DPI of the monitor (per-monitor DPI awareness on Windows 10 and later) |
-| `cocoa` | A `CGImage` as the contents of the layer of the view | `backingScaleFactor` of the window |
-| `x11` | `XPutImage` | The `Xft.dpi` resource, rounded to a quarter (96 dpi is 1) |
+| Backend | Shows a CPU frame with | GPU context | Scale from |
+| --- | --- | --- | --- |
+| `win32` | `SetDIBitsToDevice` | WGL | The DPI of the monitor (per-monitor DPI awareness on Windows 10 and later) |
+| `cocoa` | A `CGImage` as the contents of the layer of the view | None yet | `backingScaleFactor` of the window |
+| `x11` | `XPutImage` | GLX | The `Xft.dpi` resource, rounded to a quarter (96 dpi is 1) |
 
 `App::run` runs the loop until all windows close. Each step:
 
@@ -110,6 +110,23 @@ Input:
 `examples/ui_demo` opens a window with all gallery cards and live meters. D changes between dark and light mode, 1 to 6 select the product accent, and Esc closes the window.
 
 The window tests (`tests/window_test.cpp`) use a fake window system for the loop, the resize, the close, the double click and `post`. One test opens a real window, and skips when the machine has no window system. CI runs the Linux tests on an Xvfb display, so that test opens a real X11 window there.
+
+## Renderers
+
+Each window has a renderer. `WindowOptions::renderer` selects it, and `Window::renderer()` tells which one the window uses.
+
+| Renderer | How it works | Where |
+| --- | --- | --- |
+| `gpu` | The ThorVG OpenGL engine draws into the back buffer of an OpenGL 3.3 core context, with 4x multisampling. | Windows (WGL) and Linux (GLX) |
+| `cpu` | The ThorVG CPU engine draws into memory. The backend copies the frame to the window. | All systems |
+
+With `automatic`, the default, a window uses the GPU when the driver has OpenGL 3.3 and renders with hardware. When the driver renders with the CPU (Mesa llvmpipe, GDI Generic, Microsoft Basic Render Driver), the window uses the CPU renderer of dc_ui, because it is faster: 19 ms against 60 ms for a full 1920 × 1080 frame of the gallery under Mesa llvmpipe. Set the environment variable `DC_UI_RENDERER` to `cpu` or `gpu` to override `automatic`, for example to find a driver problem.
+
+The GL engine loads the GL library at run time (`libGL.so.1` on Linux, `opengl32.dll` on Windows). dc_ui does not link to it, so a system with no OpenGL still runs dc_ui with the CPU renderer. The CMake option `DC_UI_GL=OFF` builds dc_ui with no GL engine.
+
+macOS deprecated OpenGL, so the Cocoa backend uses the CPU renderer until the WebGPU (Metal) part.
+
+The test `Window.GpuFramesMatchTheCpuRenderer` renders each gallery card in a GPU window and compares the frame with the CPU renderer. Multisampled edges are a little different from the analytic edges of the CPU engine, so the limit is 3% of the pixels, against 0.4% for the golden images. Under Mesa llvmpipe, at most 1.5% of the pixels differ. The benchmark `BM_WindowFrame` measures full frames in a 1920 × 1080 window with each renderer.
 
 ## Units and scale
 

@@ -35,6 +35,23 @@ public:
     virtual void on_close_request() = 0;
 };
 
+/// An OpenGL 3.3 core context that draws into a native window.
+class GlContext {
+public:
+    /// Destroys the context.
+    virtual ~GlContext() = default;
+    /// Makes the context current on this thread. Returns false when that fails.
+    virtual bool make_current() = 0;
+    /// Shows the back buffer.
+    virtual void swap_buffers() = 0;
+    /// Gives the address of a GL function, or nullptr.
+    [[nodiscard]] virtual void* proc_address(const char* name) = 0;
+    /// Gives the surface handle for tvg::GlCanvas::target: the HDC on Windows, nullptr on other systems.
+    [[nodiscard]] virtual void* tvg_surface() const { return nullptr; }
+    /// Gives the context handle for tvg::GlCanvas::target.
+    [[nodiscard]] virtual void* tvg_context() const = 0;
+};
+
 /// A window of the window system.
 class NativeWindow {
 public:
@@ -48,6 +65,11 @@ public:
     virtual void set_title(const std::string& title) = 0;
     /// Shows a frame. The pixels are 0xAARRGGBB values, row by row from the top, width × height physical pixels.
     virtual void present(const std::uint32_t* pixels, int width, int height) = 0;
+    /// Makes an OpenGL 3.3 core context for the window. Fails with ErrorCode::unsupported when the backend or the
+    /// driver has no such context. After a failure, present must still work.
+    [[nodiscard]] virtual Result<std::unique_ptr<GlContext>> create_gl_context() {
+        return fail(ErrorCode::unsupported, "This window backend has no OpenGL context.");
+    }
 };
 
 /// A connection to a window system.

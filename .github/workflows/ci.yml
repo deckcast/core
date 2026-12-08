@@ -79,8 +79,9 @@ jobs:
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
-        # libx11-dev builds the X11 window backend of dc_ui. Xvfb gives the window tests a display.
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth
+        # libx11-dev builds the X11 window backend of dc_ui. Xvfb gives the window tests a display, and Mesa
+        # (libgl1-mesa-dri) gives them OpenGL for the GPU renderer.
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja ccache nasm autoconf autoconf-archive automake libtool
@@ -355,7 +356,7 @@ jobs:
       - name: Make cache folders
         run: mkdir -p vcpkg-cache vcpkg-downloads .ccache bench-new
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri
       - name: Restore vcpkg tool
         id: vcpkg-tool
         uses: actions/cache@v4
@@ -394,8 +395,10 @@ jobs:
         run: cmake --build --preset linux-bench
       - name: Run benchmarks
         run: |
+          # The window benchmarks need a display. Mesa gives OpenGL with the CPU (llvmpipe), so the GPU
+          # numbers find regressions in dc_ui, not the speed of a real GPU.
           for bench in build/linux-bench/libs/*/dc_*_bench; do
-            "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
+            xvfb-run -a -s "-screen 0 1920x1080x24" "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
               --benchmark_out="bench-new/$(basename "$bench").json" --benchmark_out_format=json
           done
 

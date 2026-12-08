@@ -14,6 +14,8 @@
 #include <deckcast/ui/ui.hpp>
 #include <deckcast/ui/window.hpp>
 
+#include "gallery.hpp"
+#include "gl_surface.hpp"
 #include "platform/platform.hpp"
 
 namespace dc::ui {
@@ -259,6 +261,60 @@ TEST(Window, RealWindowShowsAFrame) {
     EXPECT_EQ(shot.width, static_cast<int>(window->size().width * window->scale() + 0.5f));
     window->close();
     EXPECT_FALSE(app->run_once(0));
+}
+
+/// Checks that the CPU drivers of Mesa and Windows count as software, and hardware drivers do not.
+TEST(Window, SoftwareGlDriversAreKnown) {
+    EXPECT_TRUE(detail::GlSurface::is_software("llvmpipe (LLVM 17.0.6, 256 bits)"));
+    EXPECT_TRUE(detail::GlSurface::is_software("GDI Generic"));
+    EXPECT_FALSE(detail::GlSurface::is_software("NVIDIA GeForce RTX 4070/PCIe/SSE2"));
+    EXPECT_FALSE(detail::GlSurface::is_software("AMD Radeon Graphics (radeonsi, gfx1103)"));
+}
+
+/// Renders each gallery card in a GPU window and compares the frame with the CPU renderer. The GPU uses 4x
+/// multisampling for the edges, so the test allows more different edge pixels than the golden-image test. Skips when
+/// the machine has no OpenGL 3.3.
+TEST(Window, GpuFramesMatchTheCpuRenderer) {
+    auto created = App::create();
+    if (!created.ok()) {
+        GTEST_SKIP() << "No window system: " << created.error().message;
+    }
+    auto app = std::move(created).value();
+    const Theme theme = Theme::make(Product::floor, Mode::dark);
+    for (const auto& entry : gallery::entries()) {
+        SCOPED_TRACE(entry.name);
+        const Image cpu = gallery::render(entry, theme, 1.0f);
+        WindowOptions options{"dc_ui gpu test", {static_cast<float>(cpu.width), static_cast<float>(cpu.height)}};
+        options.min_size = {1, 1};
+        options.renderer = Renderer::gpu;
+        auto w = app->open_window(options, theme);
+        if (!w.ok()) {
+            GTEST_SKIP() << "No OpenGL 3.3: " << w.error().message;
+        }
+        Window* window = w.value();
+        ASSERT_EQ(window->renderer(), Renderer::gpu);
+        if (window->scale() != 1.0f) {
+            window->close();
+            GTEST_SKIP() << "The display scale is not 1.";
+        }
+        auto& page = window->root().set_content(std::make_unique<Stack>(Axis::vertical));
+        page.set_padding(Insets::all(16)).set_align(Align::start);
+        auto& card = page.add(entry.make());
+        card.set_fixed_size({entry.width, static_cast<float>(cpu.height) - 32.0f});
+        window->root().tick(0.0);
+        const Image gpu = window->snapshot();
+        window->close();
+        (void)app->run_once(0);
+        ASSERT_EQ(gpu.width, cpu.width);
+        ASSERT_EQ(gpu.height, cpu.height);
+        const ImageDiff diff = compare_images(gpu, cpu, 48);
+        EXPECT_LT(diff.over_fraction, 0.03)
+            << diff.over << " pixels differ, largest channel difference " << diff.max_channel_delta;
+        if (diff.over_fraction >= 0.03) {
+            (void)write_png(gpu, entry.name + "-gpu.png");
+            (void)write_png(cpu, entry.name + "-cpu.png");
+        }
+    }
 }
 
 }  // namespace

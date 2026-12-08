@@ -43,6 +43,7 @@ dc_add_library(ui
     src/button.cpp
     src/choice.cpp
     src/font.cpp
+    src/gl_surface.cpp
     src/icon.cpp
     src/image.cpp
     src/label.cpp
@@ -82,7 +83,7 @@ dc_add_library(ui
 
 if(_dc_ui_backend STREQUAL "win32")
   target_sources(dc_ui PRIVATE src/platform/win32.cpp)
-  target_link_libraries(dc_ui PRIVATE user32 gdi32)
+  target_link_libraries(dc_ui PRIVATE user32 gdi32 opengl32)
 elseif(_dc_ui_backend STREQUAL "cocoa")
   target_sources(dc_ui PRIVATE src/platform/cocoa.mm)
   set_source_files_properties(src/platform/cocoa.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

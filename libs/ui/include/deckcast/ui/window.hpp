@@ -5,8 +5,8 @@
 /// @file
 /// Native windows and the event loop.
 /// An App connects to the window system of the platform: Win32, Cocoa or X11. Each Window owns a Root, sends it the
-/// pointer and key events, and paints it when it needs a repaint. This version renders with the CPU renderer and
-/// copies the pixels to the window. The GPU renderer comes in a later version.
+/// pointer and key events, and paints it when it needs a repaint. A window renders with the GPU through OpenGL 3.3
+/// when the system has it, and with the CPU when it does not.
 
 #include <deckcast/base/result.hpp>
 
@@ -27,16 +27,31 @@ namespace dc::ui {
 namespace detail {
 class Platform;
 class NativeWindow;
+class GlContext;
+class GlSurface;
 }  // namespace detail
 
 class App;
 
+/// The renderer of a window.
+enum class Renderer {
+    automatic,  ///< The GPU when the system has a hardware OpenGL 3.3 driver, else the CPU. DC_UI_RENDERER=cpu or gpu
+                ///< overrides it.
+    cpu,        ///< The CPU renderer. The frame is copied to the window.
+    gpu,        ///< The GPU renderer through OpenGL 3.3, also with a software driver. Opening the window fails without
+                ///< GL 3.3.
+};
+
+/// Gives the name of a renderer, for example "gpu".
+[[nodiscard]] const char* to_string(Renderer renderer) noexcept;
+
 /// The settings for a new window.
 struct WindowOptions {
-    std::string title{"DeckCast"};  ///< The title, in UTF-8.
-    Size size{960, 640};            ///< The size of the content area, in logical pixels.
-    Size min_size{320, 240};        ///< The smallest size of the content area, in logical pixels.
-    bool resizable{true};           ///< True when the user can change the size.
+    std::string title{"DeckCast"};           ///< The title, in UTF-8.
+    Size size{960, 640};                     ///< The size of the content area, in logical pixels.
+    Size min_size{320, 240};                 ///< The smallest size of the content area, in logical pixels.
+    bool resizable{true};                    ///< True when the user can change the size.
+    Renderer renderer{Renderer::automatic};  ///< The renderer to use.
 };
 
 /// A native window that shows a widget tree.
@@ -82,8 +97,12 @@ public:
     /// Gives the number of frames that the window showed.
     [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }
 
-    /// Gives a copy of the last frame, in physical pixels.
-    [[nodiscard]] Image snapshot() const;
+    /// Gives the renderer that the window uses: cpu or gpu.
+    [[nodiscard]] Renderer renderer() const noexcept { return renderer_; }
+
+    /// Gives a copy of the current frame, in physical pixels. With the GPU renderer, it paints the frame again and
+    /// reads it back from the GPU.
+    [[nodiscard]] Image snapshot();
 
 private:
     friend class App;
@@ -100,12 +119,20 @@ private:
     void handle_key(const KeyEvent& event);
     /// Stores a new size and scale and paints the window again.
     void handle_resize(Size size, float scale);
+    /// Makes the GL context and surface. Returns an error when the GPU renderer is not available, or when the driver
+    /// renders with the CPU and allow_software is false.
+    Result<void> start_gpu(bool allow_software);
+    /// Paints the root with the GPU renderer, and shows the frame when present is true.
+    void render_gpu(bool present);
 
     App& app_;
     Root root_;
     std::unique_ptr<Events> events_;
     std::unique_ptr<detail::NativeWindow> native_;
     std::unique_ptr<SoftwareSurface> surface_;
+    std::unique_ptr<detail::GlContext> gl_context_;
+    std::unique_ptr<detail::GlSurface> gl_surface_;
+    Renderer renderer_{Renderer::cpu};
     std::function<bool()> on_close_;
     std::function<void(const KeyEvent&)> on_key_;
     std::function<void(double)> on_frame_;

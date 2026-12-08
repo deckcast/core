@@ -148,5 +148,37 @@ void BM_RenderCard(benchmark::State& state) {
 }
 BENCHMARK(BM_RenderCard)->Arg(1)->Arg(2)->Unit(benchmark::kMicrosecond);
 
+/// Shows full frames of the whole gallery in a 1920 × 1080 window: painting, rendering and showing the frame.
+/// Argument 0 is the CPU renderer, which copies the frame to the window. Argument 1 is the GPU renderer.
+/// Skips when there is no window system, or no OpenGL 3.3 for the GPU case.
+void BM_WindowFrame(benchmark::State& state) {
+    auto created = App::create();
+    if (!created.ok()) {
+        state.SkipWithMessage(created.error().message);
+        return;
+    }
+    auto app = std::move(created).value();
+    WindowOptions options{"dc_ui bench", {1920, 1080}};
+    options.renderer = state.range(0) == 0 ? Renderer::cpu : Renderer::gpu;
+    auto opened = app->open_window(options, Theme::make(Product::floor, Mode::dark));
+    if (!opened.ok()) {
+        state.SkipWithMessage(opened.error().message);
+        return;
+    }
+    Window& window = *opened.value();
+    auto& grid = window.root().set_content(std::make_unique<Grid>(4, 16.0f));
+    for (const auto& e : gallery::entries()) {
+        grid.add(e.make());
+    }
+    (void)app->run_once(0);
+    for (auto _ : state) {
+        window.root().context().invalidate();
+        (void)app->run_once(0);
+    }
+    state.SetItemsProcessed(state.iterations());
+    state.SetLabel(to_string(window.renderer()));
+}
+BENCHMARK(BM_WindowFrame)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
 }  // namespace
 }  // namespace dc::ui

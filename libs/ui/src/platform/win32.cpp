@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-// The Win32 backend. It uses per-monitor DPI awareness where Windows has it, and SetDIBitsToDevice to show the
-// frames. The functions that only new Windows versions have are loaded at run time, so the same build runs on old
-// versions too.
+// The Win32 backend. It uses per-monitor DPI awareness where Windows has it, SetDIBitsToDevice to show the frames of
+// the CPU renderer, and WGL for the OpenGL contexts of the GPU renderer. The functions that only new Windows versions
+// have are loaded at run time, so the same build runs on old versions too.
 
 // The dc_ui headers come first, because windows.h defines many macros.
 #include "platform.hpp"
@@ -48,6 +48,59 @@ F load(const wchar_t* module, const char* name) {
 }
 
 using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+using CreateContextAttribsFn = HGLRC(WINAPI*)(HDC, HGLRC, const int*);
+
+// The WGL_ARB_create_context constants.
+constexpr int wgl_context_major = 0x2091;
+constexpr int wgl_context_minor = 0x2092;
+constexpr int wgl_profile_mask = 0x9126;
+constexpr int wgl_core_profile_bit = 0x1;
+
+/// A WGL context for a window. The window class has CS_OWNDC, so the device context stays valid.
+class WglContext final : public GlContext {
+public:
+    /// Stores the window, its device context and the GL context.
+    WglContext(HWND hwnd, HDC dc, HGLRC rc) : hwnd_(hwnd), dc_(dc), rc_(rc) {}
+
+    /// Releases and deletes the GL context.
+    ~WglContext() override {
+        if (wglGetCurrentContext() == rc_) {
+            wglMakeCurrent(nullptr, nullptr);
+        }
+        wglDeleteContext(rc_);
+        ReleaseDC(hwnd_, dc_);
+    }
+
+    /// Makes the context current on the device context of the window.
+    bool make_current() override { return wglGetCurrentContext() == rc_ || wglMakeCurrent(dc_, rc_) != FALSE; }
+
+    /// Shows the back buffer.
+    void swap_buffers() override { SwapBuffers(dc_); }
+
+    /// Gives a GL function: wglGetProcAddress for GL 1.2 and later, and opengl32.dll for GL 1.1.
+    void* proc_address(const char* name) override {
+        PROC p = wglGetProcAddress(name);
+        const auto value = reinterpret_cast<INT_PTR>(p);
+        if (value == 0 || value == 1 || value == 2 || value == 3 || value == -1) {
+            p = GetProcAddress(GetModuleHandleW(L"opengl32.dll"), name);
+        }
+        void* out = nullptr;
+        static_assert(sizeof(out) == sizeof(p));
+        std::memcpy(&out, &p, sizeof(out));
+        return out;
+    }
+
+    /// Gives the device context, which ThorVG uses with wglMakeCurrent.
+    [[nodiscard]] void* tvg_surface() const override { return dc_; }
+
+    /// Gives the GL context.
+    [[nodiscard]] void* tvg_context() const override { return rc_; }
+
+private:
+    HWND hwnd_;
+    HDC dc_;
+    HGLRC rc_;
+};
 using AdjustWindowRectExForDpiFn = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
 using SetProcessDpiAwarenessContextFn = BOOL(WINAPI*)(HANDLE);
 using SetProcessDpiAwareFn = BOOL(WINAPI*)();
@@ -188,6 +241,9 @@ public:
     /// Copies the frame to the window with SetDIBitsToDevice.
     void present(const std::uint32_t* pixels, int width, int height) override;
 
+    /// Sets a double-buffered pixel format and makes an OpenGL 3.3 core context with WGL_ARB_create_context.
+    Result<std::unique_ptr<GlContext>> create_gl_context() override;
+
     /// Receives the messages of all DeckCast windows and sends them to their Win32Window.
     static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
 
@@ -248,6 +304,44 @@ void Win32Window::present(const std::uint32_t* pixels, int width, int height) {
     SetDIBitsToDevice(dc, 0, 0, static_cast<DWORD>(width), static_cast<DWORD>(height), 0, 0, 0,
                       static_cast<UINT>(height), pixels, &info, DIB_RGB_COLORS);
     ReleaseDC(hwnd_, dc);
+}
+
+/// Sets the pixel format, makes a temporary context to get wglCreateContextAttribsARB, and makes the 3.3 context.
+Result<std::unique_ptr<GlContext>> Win32Window::create_gl_context() {
+    HDC dc = GetDC(hwnd_);
+    PIXELFORMATDESCRIPTOR pfd{};
+    pfd.nSize = sizeof(pfd);
+    pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA;
+    pfd.cColorBits = 32;
+    pfd.iLayerType = PFD_MAIN_PLANE;
+    const int format = ChoosePixelFormat(dc, &pfd);
+    if (format == 0 || SetPixelFormat(dc, format, &pfd) == FALSE) {
+        ReleaseDC(hwnd_, dc);
+        return fail(ErrorCode::unsupported, "The window has no OpenGL pixel format.");
+    }
+    HGLRC legacy = wglCreateContext(dc);
+    if (legacy == nullptr || wglMakeCurrent(dc, legacy) == FALSE) {
+        if (legacy != nullptr) {
+            wglDeleteContext(legacy);
+        }
+        ReleaseDC(hwnd_, dc);
+        return fail(ErrorCode::unsupported, "The driver cannot make an OpenGL context.");
+    }
+    PROC proc = wglGetProcAddress("wglCreateContextAttribsARB");
+    CreateContextAttribsFn create = nullptr;
+    static_assert(sizeof(create) == sizeof(proc));
+    std::memcpy(&create, &proc, sizeof(create));
+    const int attribs[] = {wgl_context_major, 3, wgl_context_minor, 3, wgl_profile_mask, wgl_core_profile_bit, 0};
+    HGLRC rc = create != nullptr ? create(dc, nullptr, attribs) : nullptr;
+    wglMakeCurrent(nullptr, nullptr);
+    wglDeleteContext(legacy);
+    if (rc == nullptr) {
+        ReleaseDC(hwnd_, dc);
+        return fail(ErrorCode::unsupported, "The driver cannot make an OpenGL 3.3 core context.");
+    }
+    return std::unique_ptr<GlContext>(std::make_unique<WglContext>(hwnd_, dc, rc));
 }
 
 /// Reads the client size, changes it to logical pixels, and tells the receiver.
@@ -423,6 +517,7 @@ public:
         (void)dpi_aware;
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
+        wc.style = CS_OWNDC;  // OpenGL needs a device context that stays the same.
         wc.lpfnWndProc = &Win32Window::window_proc;
         wc.hInstance = instance_;
         wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW
