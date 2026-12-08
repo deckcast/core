@@ -672,7 +672,7 @@ std::unique_ptr<Stack> with_note(std::unique_ptr<Widget> widget, const char* not
 
 /// Makes the Scrolling waveform card: 8 seconds around 1:21.5, with cue 3 just before the play head.
 std::unique_ptr<Widget> waveform() {
-    auto w = make_unique<ScrollingWaveform>(8.0, 150);
+    auto w = make_unique<ScrollingWaveform>(8.0, 150.0f);
     w->set_waveform(demo_track());
     w->set_beat_grid(demo_grid());
     w->set_cues(demo_cues());
@@ -683,7 +683,7 @@ std::unique_ptr<Widget> waveform() {
 
 /// Makes the Overview strip card: the whole track, played up to 1:21.5.
 std::unique_ptr<Widget> overview() {
-    auto w = make_unique<OverviewStrip>(56);
+    auto w = make_unique<OverviewStrip>(56.0f);
     w->set_waveform(demo_track());
     w->set_cues(demo_cues());
     w->set_position(81.5);

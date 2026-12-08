@@ -105,7 +105,7 @@ struct DeckFixture {
 
 /// A drag on the waveform moves the track with the hand; the wheel zooms; the keys move by one beat.
 TEST(ScrollingWaveform, ScrubZoomAndKeys) {
-    auto w = std::make_unique<ScrollingWaveform>(8.0, 150);
+    auto w = std::make_unique<ScrollingWaveform>(8.0, 150.0f);
     w->set_waveform(flat_track());
     w->set_beat_grid(BeatGrid{0, 120, 4});
     w->set_position(50);
