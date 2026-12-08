@@ -9,6 +9,7 @@ dc_add_library(cd
     src/crc.cpp
     src/drive.cpp
     src/mmc.cpp
+    src/pq_sheet.cpp
     src/subchannel.cpp
     src/rip_log.cpp
     src/ripper.cpp
@@ -22,6 +23,7 @@ dc_add_library(cd
     tests/crc_test.cpp
     tests/drive_test.cpp
     tests/mmc_test.cpp
+    tests/pq_sheet_test.cpp
     tests/rip_log_test.cpp
     tests/ripper_test.cpp
     tests/subchannel_test.cpp
