@@ -7,6 +7,7 @@
   "dependencies": [
     "nlohmann-json",
     "gtest",
+    "miniaudio",
     {
       "name": "ffmpeg",
       "default-features": false,
