@@ -163,7 +163,7 @@ TEST(Knob, DoubleClickResets) {
 /// Checks a channel fader: a press on the track makes the cap jump; a drag on the cap keeps the grab point.
 TEST(Fader, JumpAndGrab) {
     Root root(test::floor_dark());
-    auto& f = place(root, std::make_unique<Fader>(FaderKind::channel, 0.0f, 170));
+    auto& f = place(root, std::make_unique<Fader>(FaderKind::channel, 0.0f, 170.0f));
     const Rect b = f.bounds();
     const float travel = b.height - 22;
     // Press at the top of the travel: value 1.
@@ -178,7 +178,7 @@ TEST(Fader, JumpAndGrab) {
 /// Checks the crossfader: horizontal, centered default, and a double click to the center.
 TEST(Fader, Crossfader) {
     Root root(test::floor_dark());
-    auto& f = place(root, std::make_unique<Fader>(FaderKind::crossfader, 0.1f, 260));
+    auto& f = place(root, std::make_unique<Fader>(FaderKind::crossfader, 0.1f, 260.0f));
     EXPECT_EQ(f.bounds().size(), (Size{260, 30}));
     test::click(root, {f.bounds().right() - 15, f.bounds().center().y});
     EXPECT_NEAR(f.value(), 1.0f, 0.001f);

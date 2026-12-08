@@ -51,7 +51,7 @@ BENCHMARK(BM_GlyphOutlines);
 /// Makes a root that holds every gallery card in a grid, laid out at 1920 × 1080.
 std::unique_ptr<Root> gallery_root() {
     auto root = std::make_unique<Root>(Theme::make(Product::floor, Mode::dark));
-    auto& grid = root->set_content(std::make_unique<Grid>(4, 16));
+    auto& grid = root->set_content(std::make_unique<Grid>(4, 16.0f));
     for (const auto& e : gallery::entries()) {
         grid.add(e.make());
     }
@@ -87,7 +87,7 @@ BENCHMARK(BM_PointerMove);
 /// Runs one frame tick of 16 stereo meters that get new peaks: the per-frame cost of a 4-deck mixer.
 void BM_MeterTick(benchmark::State& state) {
     Root root(Theme::make(Product::floor, Mode::dark));
-    auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 4));
+    auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 4.0f));
     std::vector<LevelMeter*> meters;
     for (int i = 0; i < 16; ++i) {
         meters.push_back(&row.emplace<LevelMeter>(2));

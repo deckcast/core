@@ -17,6 +17,24 @@
 namespace dc::ui {
 namespace {
 
+/// Tells if the environment variable DC_UI_UPDATE_GOLDEN has the value 1.
+bool update_requested() {
+#if defined(_MSC_VER)
+    char* buffer = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&buffer, &size, "DC_UI_UPDATE_GOLDEN") != 0 || buffer == nullptr) {
+        return false;
+    }
+    const bool on = std::string(buffer) == "1";
+    std::free(buffer);
+    return on;
+#else
+    const char* value =
+        std::getenv("DC_UI_UPDATE_GOLDEN");  // NOLINT(concurrency-mt-unsafe): the tests do not set variables.
+    return value != nullptr && std::string(value) == "1";
+#endif
+}
+
 /// A channel difference up to this value is not a difference. Anti-aliased edges differ a little
 /// between compilers and CPUs (fused multiply-add on ARM), and between FreeType and HarfBuzz versions.
 constexpr int kTolerance = 48;
@@ -79,8 +97,7 @@ TEST_P(Golden, MatchesStoredImage) {
     const Image actual = gallery::render(c.entry, c.theme, c.scale);
     const std::filesystem::path golden = std::filesystem::path(DC_UI_GOLDEN_DIR) / c.file_name();
 
-    const char* update = std::getenv("DC_UI_UPDATE_GOLDEN");
-    if (update != nullptr && std::string(update) == "1") {
+    if (update_requested()) {
         ASSERT_TRUE(write_png(actual, golden).ok());
         GTEST_SKIP() << "Wrote " << golden.string();
     }

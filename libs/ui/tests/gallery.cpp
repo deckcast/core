@@ -112,7 +112,7 @@ std::unique_ptr<Widget> knobs() {
     const char* names[] = {"High", "Mid", "Low"};
     const float values[] = {0.5f, 0.68f, 0.3f};
     for (int i = 0; i < 3; ++i) {
-        auto k = make_unique<Knob>(values[i], 64);
+        auto k = make_unique<Knob>(values[i], 64.0f);
         k->set_bipolar(true);
         r->add(captioned(std::move(k), names[i]));
     }
@@ -140,7 +140,7 @@ std::unique_ptr<Widget> faders() {
     r->add(meter(-4, -5, 170));
     r->add(captioned(make_unique<Fader>(FaderKind::channel, 0.55f, 170), "Ch 2"));
     r->add(meter(-14, -13, 170));
-    auto tempo = make_unique<Fader>(FaderKind::tempo, 0.42f, 170);
+    auto tempo = make_unique<Fader>(FaderKind::tempo, 0.42f, 170.0f);
     r->add(captioned(std::move(tempo), "Tempo"));
     return card("Channel fader and meter", "Air, Floor", std::move(r));
 }
@@ -153,7 +153,7 @@ std::unique_ptr<Widget> crossfader() {
     ab->emplace<Label>("A", TextRole::caption);
     ab->emplace<Label>("B", TextRole::caption);
     c->add(std::move(ab));
-    auto x = make_unique<Fader>(FaderKind::crossfader, 0.38f, 260);
+    auto x = make_unique<Fader>(FaderKind::crossfader, 0.38f, 260.0f);
     x->set_flex(0);
     c->add(std::move(x));
     auto curves = row(8);
@@ -175,7 +175,7 @@ std::unique_ptr<Widget> meters() {
 
 /// Makes the Performance pads card.
 std::unique_ptr<Widget> pads() {
-    auto g = make_unique<Grid>(4, 8);
+    auto g = make_unique<Grid>(4, 8.0f);
     g->emplace<Pad>("1", "0:16.2", Color::hex(0xFF3B5C));
     g->emplace<Pad>("2", "0:48.0", Color::hex(0xFF5A1F));
     g->emplace<Pad>("3", "1:20.4");

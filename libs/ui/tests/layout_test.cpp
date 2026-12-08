@@ -21,7 +21,7 @@ std::unique_ptr<Widget> box(float w, float h) {
 /// Checks a row: children from left to right with the gap and the padding.
 TEST(Stack, RowPlacesChildren) {
     Root root(test::floor_dark());
-    auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 10));
+    auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 10.0f));
     row.set_padding(Insets::all(5)).set_align(Align::start);
     auto& a = row.add(box(20, 30));
     auto& b = row.add(box(40, 10));
@@ -34,7 +34,7 @@ TEST(Stack, RowPlacesChildren) {
 /// Checks flex: the free space goes to the children with flex, in proportion.
 TEST(Stack, FlexSharesFreeSpace) {
     Root root(test::floor_dark());
-    auto& col = root.set_content(std::make_unique<Stack>(Axis::vertical, 0));
+    auto& col = root.set_content(std::make_unique<Stack>(Axis::vertical, 0.0f));
     auto& fixed = col.add(box(10, 20));
     auto& one = col.add(box(10, 0));
     one.set_flex(1);
@@ -49,7 +49,7 @@ TEST(Stack, FlexSharesFreeSpace) {
 /// Checks the alignment across the axis and the justification along it.
 TEST(Stack, AlignAndJustify) {
     Root root(test::floor_dark());
-    auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 0));
+    auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 0.0f));
     row.set_align(Align::center).set_justify(Justify::center);
     auto& a = row.add(box(20, 10));
     root.layout({100, 50});
@@ -69,7 +69,7 @@ TEST(Stack, AlignAndJustify) {
 /// Checks that hidden children take no space.
 TEST(Stack, HiddenChildrenTakeNoSpace) {
     Root root(test::floor_dark());
-    auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 10));
+    auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 10.0f));
     row.set_align(Align::start);
     auto& a = row.add(box(20, 10));
     a.set_visible(false);
@@ -81,7 +81,7 @@ TEST(Stack, HiddenChildrenTakeNoSpace) {
 /// Checks a grid: equal columns and rows as tall as their tallest child.
 TEST(Grid, PlacesCells) {
     Root root(test::floor_dark());
-    auto& grid = root.set_content(std::make_unique<Grid>(2, 10));
+    auto& grid = root.set_content(std::make_unique<Grid>(2, 10.0f));
     auto& a = grid.add(box(10, 20));
     auto& b = grid.add(box(10, 30));
     auto& c = grid.add(box(10, 5));

@@ -23,7 +23,7 @@ struct ThreeButtons {
 
     /// Makes the row and does the layout.
     ThreeButtons() {
-        auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 10));
+        auto& row = root.set_content(std::make_unique<Stack>(Axis::horizontal, 10.0f));
         row.set_padding(Insets::all(10)).set_align(Align::start);
         a = &row.emplace<Button>("A");
         b = &row.emplace<Button>("B");
