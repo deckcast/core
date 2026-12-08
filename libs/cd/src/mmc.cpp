@@ -115,6 +115,107 @@ Cdb eject_cdb(bool open) noexcept {
     return cdb;
 }
 
+/// Makes MODE SENSE (10) for the current values of a mode page.
+Cdb mode_sense10_cdb(std::uint8_t page, std::uint16_t allocation) noexcept {
+    Cdb cdb = make(0x5A, 10);
+    cdb.bytes[2] = static_cast<std::uint8_t>(page & 0x3FU);  // PC 00b: current values.
+    cdb.bytes[7] = static_cast<std::uint8_t>(allocation >> 8U);
+    cdb.bytes[8] = static_cast<std::uint8_t>(allocation & 0xFFU);
+    return cdb;
+}
+
+/// Makes MODE SELECT (10) with the PF bit.
+Cdb mode_select10_cdb(std::uint16_t length) noexcept {
+    Cdb cdb = make(0x55, 10);
+    cdb.bytes[1] = 0x10;  // PF: the pages have the format of the standard.
+    cdb.bytes[7] = static_cast<std::uint8_t>(length >> 8U);
+    cdb.bytes[8] = static_cast<std::uint8_t>(length & 0xFFU);
+    return cdb;
+}
+
+/// Makes SEND CUE SHEET.
+Cdb send_cue_sheet_cdb(std::uint32_t length) noexcept {
+    Cdb cdb = make(0x5D, 10);
+    cdb.bytes[6] = static_cast<std::uint8_t>((length >> 16U) & 0xFFU);
+    cdb.bytes[7] = static_cast<std::uint8_t>((length >> 8U) & 0xFFU);
+    cdb.bytes[8] = static_cast<std::uint8_t>(length & 0xFFU);
+    return cdb;
+}
+
+/// Makes WRITE (10).
+Cdb write10_cdb(std::int32_t lba, std::uint16_t count) noexcept {
+    Cdb cdb = make(0x2A, 10);
+    const auto address = static_cast<std::uint32_t>(lba);  // Two's complement for the lead-in.
+    cdb.bytes[2] = static_cast<std::uint8_t>(address >> 24U);
+    cdb.bytes[3] = static_cast<std::uint8_t>((address >> 16U) & 0xFFU);
+    cdb.bytes[4] = static_cast<std::uint8_t>((address >> 8U) & 0xFFU);
+    cdb.bytes[5] = static_cast<std::uint8_t>(address & 0xFFU);
+    cdb.bytes[7] = static_cast<std::uint8_t>(count >> 8U);
+    cdb.bytes[8] = static_cast<std::uint8_t>(count & 0xFFU);
+    return cdb;
+}
+
+/// Makes SYNCHRONIZE CACHE.
+Cdb synchronize_cache_cdb(bool immediate) noexcept {
+    Cdb cdb = make(0x35, 10);
+    cdb.bytes[1] = immediate ? 0x02 : 0x00;  // IMMED is bit 1.
+    return cdb;
+}
+
+/// Makes READ DISC INFORMATION.
+Cdb read_disc_information_cdb(std::uint16_t allocation) noexcept {
+    Cdb cdb = make(0x51, 10);
+    cdb.bytes[7] = static_cast<std::uint8_t>(allocation >> 8U);
+    cdb.bytes[8] = static_cast<std::uint8_t>(allocation & 0xFFU);
+    return cdb;
+}
+
+/// Makes BLANK.
+Cdb blank_cdb(BlankType type, bool immediate) noexcept {
+    Cdb cdb = make(0xA1, 12);
+    cdb.bytes[1] = static_cast<std::uint8_t>(static_cast<std::uint8_t>(type) | (immediate ? 0x10U : 0x00U));
+    return cdb;
+}
+
+/// Reads READ DISC INFORMATION data.
+Result<DiscInformation> parse_disc_information(std::span<const std::uint8_t> data) {
+    if (data.size() < 24) {
+        return fail(ErrorCode::parse, "The disc information has less than 24 bytes");
+    }
+    DiscInformation info;
+    switch (data[2] & 0x03U) {
+        case 0: info.status = DiscStatus::empty; break;
+        case 1: info.status = DiscStatus::incomplete; break;
+        case 2: info.status = DiscStatus::complete; break;
+        default: info.status = DiscStatus::other; break;
+    }
+    info.erasable = (data[2] & 0x10U) != 0;
+    info.lead_in_start = atip_msf_to_lba(data[17], data[18], data[19]);
+    info.last_lead_out = atip_msf_to_lba(data[21], data[22], data[23]);
+    return info;
+}
+
+/// Changes a Write Parameters mode page for an audio disc.
+Result<void> apply_write_parameters(std::span<std::uint8_t> page, const WriteParameters& parameters) {
+    if (page.size() < 16 || (page[0] & 0x3FU) != 0x05) {
+        return fail(ErrorCode::invalid_argument, "The data is not a Write Parameters mode page");
+    }
+    page[0] = static_cast<std::uint8_t>(page[0] & 0x3FU);  // Clear PS; byte 0 bit 6 is reserved.
+    // Keep bit 7 (reserved). Clear LS_V (no link size) and set the write type, test write and BUFE.
+    auto byte2 = static_cast<std::uint8_t>((page[2] & 0x80U) | static_cast<std::uint8_t>(parameters.write_type));
+    if (parameters.test_write) {
+        byte2 = static_cast<std::uint8_t>(byte2 | 0x10U);
+    }
+    if (parameters.underrun_protection) {
+        byte2 = static_cast<std::uint8_t>(byte2 | 0x40U);
+    }
+    page[2] = byte2;
+    page[3] = 0x00;  // Multi-session 00b (no next session), FP 0, Copy 0, track mode 0 (audio, 2 channels).
+    page[4] = static_cast<std::uint8_t>((page[4] & 0xF0U) | (parameters.raw_subchannel_blocks ? 0x03U : 0x00U));
+    page[8] = 0x00;  // Session format: CD-DA or CD-ROM.
+    return {};
+}
+
 /// Reads the standard INQUIRY data.
 Result<DriveIdentity> parse_inquiry(std::span<const std::uint8_t> data) {
     if (data.size() < 36) {

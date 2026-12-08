@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_cd: CD drives and discs: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs and AccurateRip.
+# dc_cd: CD drives and discs: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, secure ripping and disc writing.
 
 dc_add_library(cd
   SOURCES
     src/accuraterip.cpp
+    src/burn.cpp
     src/cdtext.cpp
     src/crc.cpp
     src/drive.cpp
@@ -16,6 +17,7 @@ dc_add_library(cd
     deckcast::base
   TESTS
     tests/accuraterip_test.cpp
+    tests/burn_test.cpp
     tests/cdtext_test.cpp
     tests/crc_test.cpp
     tests/drive_test.cpp
