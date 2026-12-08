@@ -88,4 +88,20 @@ void BM_Utf16RoundTrip(benchmark::State& state) {
 }
 BENCHMARK(BM_Utf16RoundTrip);
 
+/// Measures the split of a schema script that each Firebird execute() does.
+void BM_SplitStatements(benchmark::State& state) {
+    std::string script;
+    for (int i = 0; i < 20; ++i) {
+        script += "CREATE TABLE t" + std::to_string(i) +
+                  " (id BIGINT PRIMARY KEY, title VARCHAR(200), note VARCHAR(10) DEFAULT 'a;b');\n";
+        script += "CREATE TRIGGER t" + std::to_string(i) +
+                  "_bi FOR t BEFORE INSERT AS BEGIN IF (NEW.id IS NULL) THEN NEW.id = 1; END;\n";
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::db::detail::split_statements(script));
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(script.size()));
+}
+BENCHMARK(BM_SplitStatements);
+
 }  // namespace

@@ -66,6 +66,7 @@ The server back ends of `dc_db` are optional. Each has a build option, which is 
 | `DC_WITH_MYSQL` | MySQL and MariaDB | MariaDB Connector/C |
 | `DC_WITH_POSTGRESQL` | PostgreSQL | libpq |
 | `DC_WITH_SQLSERVER` | SQL Server | ODBC: built into Windows, unixODBC on Linux and macOS |
+| `DC_WITH_FIREBIRD` | Firebird, server or embedded | fbclient, loaded when the program runs. The build needs nothing |
 
 With vcpkg, add the manifest features `mysql`, `postgresql` and `sqlserver` (`-DVCPKG_MANIFEST_FEATURES=mysql;postgresql;sqlserver`). Without vcpkg, install the client packages. On Debian and Ubuntu:
 
@@ -73,7 +74,9 @@ With vcpkg, add the manifest features `mysql`, `postgresql` and `sqlserver` (`-D
 sudo apt-get install libmariadb-dev libpq-dev unixodbc-dev tdsodbc
 ```
 
-The `linux-servers` preset sets all three options. Its server tests need test servers. See [modules/db.md](modules/db.md#test-servers).
+To run the Firebird tests, install fbclient (`libfbclient2`). For the embedded engine, also install `firebird3.0-server-core`.
+
+The `linux-servers` preset sets all four options. Its server tests need test servers. See [modules/db.md](modules/db.md#test-servers).
 
 The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` package and the 32-bit FFmpeg packages:
 
@@ -139,6 +142,7 @@ To run one label: `ctest --preset <preset> -L hardware`.
 | `DC_WITH_MYSQL` | OFF | Builds the MySQL and MariaDB back end of `dc_db` |
 | `DC_WITH_POSTGRESQL` | OFF | Builds the PostgreSQL back end of `dc_db` |
 | `DC_WITH_SQLSERVER` | OFF | Builds the SQL Server back end of `dc_db` |
+| `DC_WITH_FIREBIRD` | OFF | Builds the Firebird back end of `dc_db` |
 | `DC_BUILD_BENCHMARKS` | OFF (the presets set ON) | Builds the Google Benchmark executables. See [benchmarks.md](benchmarks.md) |
 | `DC_BUILD_EXAMPLES` | ON | Builds the example programs, for example `dc_play` |
 | `DC_FETCH_DEPS` | OFF | Downloads missing libraries with `FetchContent` |

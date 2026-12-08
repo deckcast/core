@@ -24,6 +24,7 @@ The server back ends of `dc_db` are OFF by default. Their client libraries:
 
 - MariaDB Connector/C (`DC_WITH_MYSQL`) is LGPL-2.1. The commercial build must link it as a shared library. Do not use the MySQL client library (libmysqlclient): it is GPL-only.
 - libpq (`DC_WITH_POSTGRESQL`) has the PostgreSQL licence, which is permissive.
+- Firebird (`DC_WITH_FIREBIRD`): dc_db does not link fbclient and contains no Firebird code. It declares the documented C API itself and loads fbclient when the program runs. fbclient and the embedded engine have the Initial Developer's Public License and the InterBase Public License, which are like MPL-1.1. A product can ship the unchanged Firebird files next to the program, with their licence texts, or tell the user to install the Firebird client.
 - ODBC (`DC_WITH_SQLSERVER`) is part of Windows. On Linux and macOS, unixODBC is LGPL-2.1: link it as a shared library in the commercial build. The SQL Server ODBC driver of Microsoft has its own licence. The user installs it; products do not ship it.
 
 Current GPL-only option: `DC_WITH_LINK` (Ableton Link).

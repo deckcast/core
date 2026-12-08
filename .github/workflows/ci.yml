@@ -60,8 +60,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64, configure_args: -DDC_WITH_SQLSERVER=ON }
-          - { os: windows-2022, preset: windows-msvc-x86-ninja, triplet: x86-windows, msvc_arch: amd64_x86 }
+          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64, configure_args: "-DDC_WITH_SQLSERVER=ON -DDC_WITH_FIREBIRD=ON" }
+          - { os: windows-2022, preset: windows-msvc-x86-ninja, triplet: x86-windows, msvc_arch: amd64_x86, configure_args: -DDC_WITH_FIREBIRD=ON }
           - { os: windows-2022, preset: windows-clang-ninja, triplet: x64-windows, msvc_arch: x64 }
           - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux }
           - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux }
@@ -211,7 +211,8 @@ jobs:
           key: i686-${{ hashFiles('cmake/Dependencies.cmake') }}-${{ github.sha }}
 
   # Builds the server back ends of dc_db and runs their tests on real servers in service containers.
-  # SQL Server uses the FreeTDS ODBC driver, which needs no licence acceptance.
+  # SQL Server uses the FreeTDS ODBC driver, which needs no licence acceptance. The Firebird tests
+  # use fbclient from Ubuntu for the server and for the embedded engine (firebird3.0-server-core).
   linux-servers:
     name: linux-servers
     runs-on: ubuntu-24.04
@@ -221,6 +222,8 @@ jobs:
       DC_TEST_MYSQL: "host=127.0.0.1;port=3306;database=deckcast_test;user=deckcast;password=deckcast"
       DC_TEST_POSTGRESQL: "host=127.0.0.1;port=5432;database=deckcast_test;user=deckcast;password=deckcast"
       DC_TEST_SQLSERVER: "host=127.0.0.1;port=1433;database=master;user=sa;password=DeckCast-Test-1;driver=FreeTDS;trust=1"
+      DC_TEST_FIREBIRD: "host=127.0.0.1;port=3050;database=/var/lib/firebird/data/deckcast_test.fdb;user=deckcast;password=deckcast"
+      DC_TEST_FIREBIRD_EMBEDDED: "1"
     services:
       mariadb:
         image: mariadb:11
@@ -252,6 +255,19 @@ jobs:
         options: >-
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P DeckCast-Test-1 -Q 'SELECT 1'"
           --health-interval 10s --health-timeout 10s --health-retries 30
+      firebird:
+        image: firebirdsql/firebird:5
+        env:
+          FIREBIRD_ROOT_PASSWORD: deckcast
+          FIREBIRD_USER: deckcast
+          FIREBIRD_PASSWORD: deckcast
+          FIREBIRD_DATABASE: deckcast_test.fdb
+          FIREBIRD_DATABASE_DEFAULT_CHARSET: UTF8
+        ports: ["3050:3050"]
+        # The image makes the database before the server listens, so an open port means ready.
+        options: >-
+          --health-cmd "bash -c '</dev/tcp/127.0.0.1/3050'"
+          --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools, FFmpeg and the database clients
@@ -259,7 +275,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache pkg-config zlib1g-dev \
             libavcodec-dev libavformat-dev libswresample-dev libavutil-dev \
-            libpq-dev libmariadb-dev unixodbc-dev tdsodbc
+            libpq-dev libmariadb-dev unixodbc-dev tdsodbc libfbclient2 firebird3.0-server-core
           # The tdsodbc package registers the driver as "FreeTDS". Register it when it did not.
           if ! odbcinst -q -d -n FreeTDS > /dev/null 2>&1; then
             printf '[FreeTDS]\nDriver = /usr/lib/x86_64-linux-gnu/odbc/libtdsodbc.so\n' > freetds.ini

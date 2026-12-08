@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_db: one database API with back ends. SQLite is the default back end. The server back ends are
-# optional: DC_WITH_MYSQL, DC_WITH_POSTGRESQL and DC_WITH_SQLSERVER.
+# optional: DC_WITH_MYSQL, DC_WITH_POSTGRESQL, DC_WITH_SQLSERVER and DC_WITH_FIREBIRD.
 
 set(dc_db_sources src/connection.cpp src/migrate.cpp src/pool.cpp src/sqlite.cpp src/common.cpp)
 set(dc_db_private_deps deckcast::sqlite3)
@@ -11,6 +11,11 @@ endif()
 if(DC_WITH_POSTGRESQL)
   list(APPEND dc_db_sources src/postgresql.cpp)
   list(APPEND dc_db_private_deps deckcast::libpq)
+endif()
+if(DC_WITH_FIREBIRD)
+  # fbclient is loaded when the program runs, so there is no link dependency.
+  list(APPEND dc_db_sources src/firebird.cpp)
+  list(APPEND dc_db_private_deps ${CMAKE_DL_LIBS})
 endif()
 if(DC_WITH_SQLSERVER)
   list(APPEND dc_db_sources src/sqlserver.cpp)
@@ -36,7 +41,8 @@ dc_add_library(db
 target_compile_definitions(dc_db PRIVATE
   $<$<BOOL:${DC_WITH_MYSQL}>:DC_DB_WITH_MYSQL=1>
   $<$<BOOL:${DC_WITH_POSTGRESQL}>:DC_DB_WITH_POSTGRESQL=1>
-  $<$<BOOL:${DC_WITH_SQLSERVER}>:DC_DB_WITH_SQLSERVER=1>)
+  $<$<BOOL:${DC_WITH_SQLSERVER}>:DC_DB_WITH_SQLSERVER=1>
+  $<$<BOOL:${DC_WITH_FIREBIRD}>:DC_DB_WITH_FIREBIRD=1>)
 # The tests and the benchmarks include the internal header of the shared helpers.
 foreach(target dc_db_tests dc_db_bench)
   if(TARGET ${target})

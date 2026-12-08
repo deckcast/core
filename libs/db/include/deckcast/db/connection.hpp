@@ -39,6 +39,7 @@ enum class Backend {
     mysql,       ///< MySQL or MariaDB server, through MariaDB Connector/C. Build option DC_WITH_MYSQL.
     postgresql,  ///< PostgreSQL server, through libpq. Build option DC_WITH_POSTGRESQL.
     sqlserver,   ///< Microsoft SQL Server, through ODBC. Build option DC_WITH_SQLSERVER.
+    firebird,    ///< Firebird server or embedded engine, through fbclient. Build option DC_WITH_FIREBIRD.
 };
 
 /// Gives the English name of a back end, for example "SQLite".
@@ -52,9 +53,10 @@ struct Config {
     Backend backend{Backend::sqlite};  ///< The back end.
 
     /// SQLite: the database file. An empty path gives a private database in memory.
+    /// Firebird: the database file for the embedded engine, when host is empty.
     std::filesystem::path file;
     bool read_only{false};  ///< SQLite: open the file for reading only.
-    bool create{true};      ///< SQLite: make the file when it does not exist.
+    bool create{true};      ///< SQLite and embedded Firebird: make the file when it does not exist.
     /// SQLite: use write-ahead logging, so that readers do not stop a writer. Not for files on a
     /// network share.
     bool wal{true};
@@ -69,6 +71,10 @@ struct Config {
     std::string password;   ///< Server back ends: the password.
     /// Server back ends: how long to wait for the server when the connection opens.
     std::chrono::seconds connect_timeout{10};
+
+    /// Firebird: the fbclient library to load, for example a copy next to the program. Empty gives
+    /// the default name of the platform: fbclient.dll, libfbclient.dylib or libfbclient.so.2.
+    std::filesystem::path firebird_client;
 
     /// SQL Server: the name of the ODBC driver. Empty gives "ODBC Driver 18 for SQL Server".
     std::string odbc_driver;

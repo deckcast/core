@@ -18,6 +18,7 @@
 #include <sqlext.h>
 
 #include <cstring>
+#include <deque>
 #include <string>
 #include <utility>
 #include <vector>
@@ -146,6 +147,7 @@ public:
         SQLFreeStmt(stmt_, SQL_CLOSE);
         SQLFreeStmt(stmt_, SQL_RESET_PARAMS);
         executed_ = false;
+        pending_.clear();
         clear_row();
         for (auto& v : values_) {
             v = nullptr;
@@ -160,6 +162,9 @@ private:
     /// Reads the names and types of the result columns.
     void describe_columns();
 
+    /// Fetches the next row into the current row. Gives false at the end.
+    Result<bool> fetch();
+
     /// Gives the SQL type to bind a NULL to a parameter, from 0.
     SQLSMALLINT null_type(std::size_t index);
 
@@ -171,6 +176,8 @@ private:
     std::vector<SQLSMALLINT> null_types_;
     std::vector<SQLSMALLINT> column_types_;
     bool executed_{false};
+    /// The rows that step() has not given yet.
+    std::deque<std::vector<Value>> pending_;
 };
 
 /// A connection to SQL Server through ODBC.
@@ -408,8 +415,9 @@ SQLSMALLINT OdbcStatement::null_type(std::size_t index) {
     return index < null_types_.size() ? null_types_[index] : SQL_VARCHAR;
 }
 
-/// Runs the statement on the first call and reads the next row. Each column is read in order, because
-/// SQLGetData() reads the columns of a row in order.
+/// Runs the statement on the first call and reads all its rows, then gives them one by one. Without
+/// MARS, SQL Server cannot run another statement on the connection while a result has rows to read,
+/// so the rows are read at once, as in the MySQL and PostgreSQL back ends.
 Result<bool> OdbcStatement::step() {
     if (!executed_) {
         if (auto ran = execute(); !ran) {
@@ -418,10 +426,33 @@ Result<bool> OdbcStatement::step() {
         if (column_types_.empty()) {
             describe_columns();
         }
+        pending_.clear();
+        while (!column_types_.empty()) {
+            auto more = fetch();
+            if (!more) {
+                SQLFreeStmt(stmt_, SQL_CLOSE);
+                pending_.clear();
+                return more.error();
+            }
+            if (!more.value()) {
+                break;
+            }
+            pending_.push_back(take_row());
+        }
+        SQLFreeStmt(stmt_, SQL_CLOSE);
     }
-    if (column_types_.empty()) {
+    if (pending_.empty()) {
+        clear_row();
         return false;
     }
+    set_row(std::move(pending_.front()));
+    pending_.pop_front();
+    return true;
+}
+
+/// Fetches the next row and reads its columns into the current row. Each column is read in order,
+/// because SQLGetData() reads the columns of a row in order.
+Result<bool> OdbcStatement::fetch() {
     const SQLRETURN rc = SQLFetch(stmt_);
     if (rc == SQL_NO_DATA) {
         clear_row();

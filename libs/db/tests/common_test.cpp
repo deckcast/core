@@ -7,6 +7,8 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace {
 
@@ -39,6 +41,24 @@ TEST(DbCommon, NumberedParameters) {
     EXPECT_EQ(count, 0);
     EXPECT_EQ(numbered_parameters("SELECT ? /* open ?", count), "SELECT $1 /* open ?");
     EXPECT_EQ(count, 1);
+}
+
+/// Checks the split of a script, also with blocks, quotes and comments that hold ";".
+TEST(DbCommon, SplitStatements) {
+    using List = std::vector<std::string_view>;
+    EXPECT_EQ(split_statements(""), List{});
+    EXPECT_EQ(split_statements(" ; ;\n"), List{});
+    EXPECT_EQ(split_statements("SELECT 1"), List{"SELECT 1"});
+    EXPECT_EQ(split_statements("CREATE TABLE t (a INT);\nINSERT INTO t VALUES (1) ; "),
+              (List{"CREATE TABLE t (a INT)", "INSERT INTO t VALUES (1)"}));
+    EXPECT_EQ(split_statements("INSERT INTO t VALUES ('a;b'); -- c;d\nSELECT \"x;y\" /* e;f */ FROM t"),
+              (List{"INSERT INTO t VALUES ('a;b')", "-- c;d\nSELECT \"x;y\" /* e;f */ FROM t"}));
+    const std::string_view trigger =
+        "CREATE TRIGGER t_bi FOR t BEFORE INSERT AS BEGIN "
+        "IF (NEW.a IS NULL) THEN NEW.a = CASE WHEN 1 = 1 THEN 1 ELSE 2 END; "
+        "BEGIN NEW.b = 'end;'; END END";
+    EXPECT_EQ(split_statements(std::string(trigger) + "; SELECT weekend FROM t"),
+              (List{trigger, "SELECT weekend FROM t"}));
 }
 
 /// Checks that doubles keep all their digits and that the special values have names.

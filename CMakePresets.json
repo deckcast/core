@@ -67,7 +67,7 @@
     },
     {
       "name": "linux-servers",
-      "displayName": "Linux with GCC and the server database back ends",
+      "displayName": "Linux with GCC and the database server back ends",
       "inherits": "base",
       "generator": "Ninja",
       "cacheVariables": {
@@ -75,7 +75,8 @@
         "DC_FETCH_DEPS": "ON",
         "DC_WITH_MYSQL": "ON",
         "DC_WITH_POSTGRESQL": "ON",
-        "DC_WITH_SQLSERVER": "ON"
+        "DC_WITH_SQLSERVER": "ON",
+        "DC_WITH_FIREBIRD": "ON"
       }
     },
     {

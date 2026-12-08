@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dc::db::detail {
@@ -20,6 +21,11 @@ namespace dc::db::detail {
 /// in square brackets is quoted, as in SQL Server. Gives the number of parameters in count.
 [[nodiscard]] std::string numbered_parameters(std::string_view sql, int& count, std::string_view marker = "$",
                                               bool brackets = false);
+
+/// Splits a script into its statements at each ";" outside quotes, comments and BEGIN ... END
+/// blocks. CASE ... END also counts as a block, because its END would end a block. The statements
+/// do not include the ";" and have no space at the start or the end. Empty statements are left out.
+[[nodiscard]] std::vector<std::string_view> split_statements(std::string_view sql);
 
 /// Writes a double with all its digits and a point as the decimal sign, in all locales.
 [[nodiscard]] std::string format_double(double value);
@@ -77,6 +83,9 @@ protected:
     /// Removes the values of the current row.
     void clear_row() noexcept { row_.clear(); }
 
+    /// Moves the values of the current row out, and leaves no current row.
+    [[nodiscard]] std::vector<Value> take_row() noexcept { return std::exchange(row_, {}); }
+
 private:
     /// Gives a pointer to the value of a column, or nullptr.
     [[nodiscard]] const Value* at(int column) const noexcept;
@@ -84,6 +93,11 @@ private:
     std::vector<std::string> names_;
     std::vector<Value> row_;
 };
+
+#if defined(DC_DB_WITH_FIREBIRD)
+/// Opens a Firebird connection, to a server or to a database file with the embedded engine.
+[[nodiscard]] Result<std::unique_ptr<Connection>> open_firebird(const Config& config);
+#endif
 
 #if defined(DC_DB_WITH_MYSQL)
 /// Opens a MySQL or MariaDB connection.
