@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include <deckcast/ui/widget.hpp>
 
@@ -113,9 +114,14 @@ public:
 
     /// Gives the kind.
     [[nodiscard]] FaderKind kind() const noexcept { return kind_; }
+    /// Sets the scale marks of a vertical fader, from the top to the bottom, for example "+8%", "+4%", "0", "−4%" and
+    /// "−8%" on a tempo fader. The marks are spread evenly along the travel, on the right of the track.
+    void set_marks(std::vector<std::string> marks) { marks_ = std::move(marks); }
+    /// Gives the scale marks.
+    [[nodiscard]] const std::vector<std::string>& marks() const noexcept { return marks_; }
 
 protected:
-    /// Gives 34 × length for vertical faders, and length × 30 for the crossfader.
+    /// Gives 34 × length for vertical faders, plus the width of the marks, and length × 30 for the crossfader.
     Size measure_content(Context& ctx, Size available) override;
     /// Moves the cap with the pointer while the button is down.
     bool on_pointer(Context& ctx, const PointerEvent& event) override;
@@ -127,9 +133,12 @@ private:
     [[nodiscard]] bool vertical() const noexcept { return kind_ != FaderKind::crossfader; }
     /// Gives the value for a cap center at a point.
     [[nodiscard]] float value_at(Point p) const noexcept;
+    /// Paints the scale marks on the right of the track.
+    void paint_marks(Painter& painter, Context& ctx, const Rect& track) const;
     FaderKind kind_;
     float length_;
     float grab_offset_{0};
+    std::vector<std::string> marks_;
 };
 
 }  // namespace dc::ui

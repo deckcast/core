@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <deckcast/ui/label.hpp>
+
 namespace dc::ui {
 
 // --- ValueControl -----------------------------------------------------------------------
@@ -177,6 +179,7 @@ constexpr float kCapW = 30;    ///< Width of a vertical fader cap.
 constexpr float kCapH = 22;    ///< Height of a vertical fader cap.
 constexpr float kXCap = 30;    ///< Side of the crossfader cap.
 constexpr float kFaderW = 34;  ///< Width of a vertical fader.
+constexpr float kMarkGap = 6;  ///< Space between the track of a vertical fader and its marks.
 }  // namespace
 
 /// Makes a fader of a kind with a start value.
@@ -188,9 +191,17 @@ Fader::Fader(FaderKind kind, float value, float length) : kind_(kind), length_(l
     }
 }
 
-/// Gives 34 × length for vertical faders, and length × 30 for the crossfader.
-Size Fader::measure_content(Context&, Size) {
-    return vertical() ? Size{kFaderW, length_} : Size{length_, kXCap};
+/// Gives 34 × length for vertical faders, plus the width of the marks, and length × 30 for the crossfader.
+Size Fader::measure_content(Context& ctx, Size) {
+    if (!vertical()) {
+        return {length_, kXCap};
+    }
+    float marks = 0;
+    const TextStyle style = Label::style_for(TextRole::small, ctx.theme());
+    for (const std::string& m : marks_) {
+        marks = std::max(marks, kMarkGap + ctx.font().shape(m, style).width);
+    }
+    return {kFaderW + marks, length_};
 }
 
 /// Gives the value for a cap center at a point.
@@ -240,7 +251,8 @@ bool Fader::on_pointer(Context& ctx, const PointerEvent& e) {
 /// Paints the track, the fill and the cap.
 void Fader::paint(Painter& p, Context& ctx) const {
     const Palette& c = ctx.theme().colors;
-    const Rect b = bounds();
+    // With marks, the track is at the left and the marks fill the rest of the width.
+    const Rect b = vertical() && !marks_.empty() ? Rect{bounds().x, bounds().y, kFaderW, bounds().height} : bounds();
     const Color accent = enabled() ? c.accent : c.line_strong;
     const Color mark = enabled() ? c.text : c.text_disabled;
     const Color cap_line = hovered() || pressed() ? c.text_muted : c.cap_line;
@@ -260,6 +272,7 @@ void Fader::paint(Painter& p, Context& ctx) const {
         p.fill_rect(cap, c.cap, 4);
         p.stroke_rect(cap, Stroke{cap_line, 1}, 4);
         p.fill_rect({cap.x + 4, cap.y + 9, kCapW - 8, 2}, mark);
+        paint_marks(p, ctx, b);
     } else {
         const float ty = b.y + (b.height - 4) / 2;
         p.fill_rect({b.x, ty, b.width, 4}, c.control, 2);
@@ -269,6 +282,24 @@ void Fader::paint(Painter& p, Context& ctx) const {
         p.fill_rect(cap, c.cap, 4);
         p.stroke_rect(cap, Stroke{cap_line, 1}, 4);
         p.fill_rect({cap.x + kXCap / 2 - 1, cap.y + 4, 2, kXCap - 8}, mark);
+    }
+}
+
+/// Paints the scale marks on the right of the track: the first mark at the top of the travel, the last at the bottom.
+void Fader::paint_marks(Painter& p, Context& ctx, const Rect& track) const {
+    if (marks_.empty()) {
+        return;
+    }
+    const Theme& t = ctx.theme();
+    const TextStyle style = Label::style_for(TextRole::small, t);
+    const float travel = track.height - kCapH;
+    const auto n = static_cast<float>(marks_.size());
+    for (std::size_t i = 0; i < marks_.size(); ++i) {
+        const float f = n > 1 ? static_cast<float>(i) / (n - 1) : 0.5f;
+        const float y = track.y + kCapH / 2 + f * travel;
+        const TextRun& run = ctx.font().shape(marks_[i], style);
+        p.draw_text(run, {track.right() + kMarkGap, y + (run.ascent - run.descent) / 2},
+                    enabled() ? t.colors.text_muted : t.colors.text_disabled);
     }
 }
 

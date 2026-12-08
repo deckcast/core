@@ -202,7 +202,7 @@ void Pad::paint(Painter& p, Context& ctx) const {
     const Theme& t = ctx.theme();
     const Palette& c = t.colors;
     const Rect b = bounds();
-    const std::optional<Color> lit = accent_ ? std::optional<Color>(c.accent) : color_;
+    const std::optional<Color> lit = empty_ ? std::nullopt : accent_ ? std::optional<Color>(c.accent) : color_;
     Color fill = lit ? *lit : c.control;
     Color title = lit ? Color::hex(0x0E0F13) : c.text;
     Color detail = lit ? Color::hex(0x0E0F13) : c.text_muted;
@@ -217,9 +217,18 @@ void Pad::paint(Painter& p, Context& ctx) const {
     } else if (hovered()) {
         fill = toward(fill, c.text, 0.08f);
     }
-    p.fill_rect(b, fill, 8);
-    if (!lit) {
-        p.stroke_rect(b, Stroke{c.line_strong, 1}, 8);
+    if (empty_) {
+        // An empty slot has no fill: only a dashed border, and both texts are muted.
+        title = detail = enabled() ? c.text_muted : c.text_disabled;
+        if (hovered() || pressed()) {
+            p.fill_rect(b, fill.with_alpha(0.5f), 8);
+        }
+        p.stroke_rect(b, Stroke{c.line_strong, 1, LineCap::butt, 3}, 8);
+    } else {
+        p.fill_rect(b, fill, 8);
+        if (!lit) {
+            p.stroke_rect(b, Stroke{c.line_strong, 1}, 8);
+        }
     }
     const Rect inner = b.inset(Insets{10, 8, 10, 8});
     const TextRun& t1 = ctx.font().shape(title_, {t.metrics.body_size, 700});
