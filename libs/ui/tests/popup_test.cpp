@@ -296,7 +296,7 @@ TEST(Dialog, ModalKeysAndButtons) {
     f.first->on_click([&clicks] { ++clicks; });
     std::vector<std::string> log;
     auto make = [&log] {
-        auto d = std::make_unique<Dialog>("Delete crate?", 400);
+        auto d = std::make_unique<Dialog>("Delete crate?", 400.0f);
         d->set_body(std::make_unique<Label>("The tracks stay in the collection."));
         d->add_button("Cancel", [&log] { log.push_back("cancel"); }, DialogButton::cancel);
         d->add_button("Delete", [&log] { log.push_back("delete"); }, DialogButton::accept);

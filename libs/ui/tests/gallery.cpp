@@ -358,7 +358,7 @@ void open_menus(Root& root) {
 
 /// Makes the Drop-down card: the curve list open, and a closed output list.
 std::unique_ptr<Widget> dropdowns() {
-    auto r = make_unique<Stack>(Axis::horizontal, 16);
+    auto r = make_unique<Stack>(Axis::horizontal, 16.0f);
     r->set_align(Align::start);
     auto curve = column(6, Align::start);
     curve->emplace<Label>("Crossfade curve", TextRole::caption);
@@ -411,7 +411,7 @@ std::unique_ptr<Widget> dialog() {
 
 /// Shows the Delete crate dialog over the Dialog card.
 void open_dialog(Root& root) {
-    auto d = make_unique<Dialog>("Delete crate?", 380);
+    auto d = make_unique<Dialog>("Delete crate?", 380.0f);
     d->set_body(make_unique<Label>("The tracks stay in your collection.", TextRole::caption));
     d->add_button("Cancel", {}, DialogButton::cancel);
     d->add_button("Delete", {}, DialogButton::accept);
