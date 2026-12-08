@@ -16,4 +16,6 @@ The default build uses only libraries with permissive or LGPL licences. The comm
 
 The vcpkg FFmpeg build has only LGPL features: `avcodec`, `avformat`, `swresample`, `mp3lame`, `opus` and `vorbis`. Do not add the `gpl` or `nonfree` features. The Windows triplets link FFmpeg as DLLs. The default Linux and macOS triplets link it statically. That is correct for the GPL build. A commercial build on Linux or macOS must use a dynamic triplet, for example `x64-linux-dynamic`.
 
+TagLib (`dc_tags`) has two licences: LGPL-2.1 or MPL-1.1. The commercial build uses it under MPL-1.1. MPL-1.1 permits static linking. If you change a TagLib source file, you must publish the changed file under MPL-1.1.
+
 Current GPL-only option: `DC_WITH_LINK` (Ableton Link).

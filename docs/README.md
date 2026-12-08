@@ -13,4 +13,5 @@
 | [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser and meters |
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg |
+| [modules/tags.md](modules/tags.md) | The `dc_tags` library: read and write the tags of audio files with TagLib |
 | [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |
