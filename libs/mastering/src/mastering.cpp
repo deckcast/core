@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/dsp/loudness.hpp>
+#include <deckcast/mastering/mastering.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+
+namespace dc::mastering {
+
+namespace {
+
+/// The frames that each processing step takes at a time.
+constexpr std::size_t block_frames = 4096;
+
+/// The largest gain that the loudness search uses, in dB.
+constexpr double max_gain_db = 40.0;
+
+/// Gives decibels from a linear value, with a floor for silence.
+double to_db(double linear) noexcept {
+    return 20.0 * std::log10(std::max(linear, 1e-12));
+}
+
+/// The loudness and the peaks of a set of tracks, measured together.
+struct Measurement {
+    double lufs{dsp::silence_lufs};  ///< The integrated loudness over all tracks.
+    double true_peak{0.0};           ///< The largest true peak, linear.
+    double sample_peak{0.0};         ///< The largest sample peak, linear.
+};
+
+/// Measures the integrated loudness of all tracks together, and the peaks.
+Result<Measurement> measure(std::span<const formats::PcmAudio> tracks) {
+    std::vector<dsp::LoudnessMeter> meters;
+    meters.reserve(tracks.size());
+    Measurement out;
+    for (const auto& track : tracks) {
+        auto meter = dsp::LoudnessMeter::create(track.sample_rate, track.channels);
+        if (!meter.ok()) {
+            return meter.error();
+        }
+        meter.value().process(track.samples);
+        out.true_peak = std::max(out.true_peak, meter.value().true_peak());
+        out.sample_peak = std::max(out.sample_peak, meter.value().sample_peak());
+        meters.push_back(std::move(meter.value()));
+    }
+    std::vector<const dsp::LoudnessMeter*> pointers;
+    for (const auto& meter : meters) {
+        pointers.push_back(&meter);
+    }
+    auto lufs = dsp::LoudnessMeter::integrated_lufs(pointers);
+    if (!lufs.ok()) {
+        return lufs.error();
+    }
+    out.lufs = lufs.value();
+    return out;
+}
+
+/// Runs the filters, the EQ and the three-band compressor of the settings over a track.
+formats::PcmAudio pre_process(const formats::PcmAudio& input, const MasteringSettings& settings) {
+    formats::PcmAudio out = input;
+    const double rate = input.sample_rate;
+    std::vector<dsp::Biquad> filters;
+    if (settings.high_pass_hz) {
+        filters.emplace_back().set(
+            dsp::make_biquad(dsp::BiquadType::highpass, rate, *settings.high_pass_hz, 0.7071067811865476));
+    }
+    for (const EqBand& band : settings.eq) {
+        filters.emplace_back().set(dsp::make_biquad(band.type, rate, band.freq_hz, band.q, band.gain_db));
+    }
+    std::unique_ptr<dsp::MultibandCompressor> multiband;
+    if (settings.multiband) {
+        multiband = std::make_unique<dsp::MultibandCompressor>(rate, input.channels, block_frames);
+        multiband->set(*settings.multiband);
+    }
+    std::span<float> samples(out.samples.data(), out.frames() * out.channels);
+    for (std::size_t at = 0; at < samples.size(); at += block_frames * out.channels) {
+        auto block = samples.subspan(at, std::min(block_frames * out.channels, samples.size() - at));
+        for (auto& filter : filters) {
+            filter.process(block, out.channels);
+        }
+        if (multiband) {
+            multiband->process(block, out.channels);
+        }
+    }
+    return out;
+}
+
+/// Applies the gain and the limiter to a track, and removes the delay of the limiter.
+formats::PcmAudio limit(const formats::PcmAudio& input, const MasteringSettings& settings, double gain_db,
+                        double ceiling_db) {
+    dsp::Limiter limiter(input.sample_rate, input.channels);
+    dsp::LimiterSettings limiter_settings = settings.limiter;
+    limiter_settings.input_gain_db = gain_db;
+    limiter_settings.ceiling_db = ceiling_db;
+    limiter.set(limiter_settings);
+    const std::size_t latency = limiter.latency();
+    const std::size_t frames = input.frames();
+    std::vector<float> buffer(input.samples.begin(),
+                              input.samples.begin() + static_cast<std::ptrdiff_t>(frames * input.channels));
+    buffer.resize((frames + latency) * input.channels, 0.0F);
+    for (std::size_t at = 0; at < buffer.size(); at += block_frames * input.channels) {
+        limiter.process(
+            std::span<float>(buffer).subspan(at, std::min(block_frames * input.channels, buffer.size() - at)));
+    }
+    formats::PcmAudio out = input;
+    std::copy(buffer.begin() + static_cast<std::ptrdiff_t>(latency * input.channels), buffer.end(),
+              out.samples.begin());
+    return out;
+}
+
+/// Checks that the tracks can be mastered together.
+Result<void> validate(std::span<const formats::PcmAudio> tracks) {
+    if (tracks.empty()) {
+        return fail(ErrorCode::invalid_argument, "There is no audio to master");
+    }
+    for (const auto& track : tracks) {
+        if (track.channels == 0 || track.channels > 8 || track.sample_rate < 8000) {
+            return fail(ErrorCode::invalid_argument, "The audio must have 1 to 8 channels and 8 kHz or more");
+        }
+        if (track.channels != tracks.front().channels || track.sample_rate != tracks.front().sample_rate) {
+            return fail(ErrorCode::invalid_argument, "All tracks must have the same sample rate and channel count");
+        }
+    }
+    return {};
+}
+
+/// Masters a set of tracks with one gain.
+Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio> tracks,
+                                              const MasteringSettings& settings, MasteringReport* report,
+                                              const MasteringProgress& progress) {
+    auto valid = validate(tracks);
+    if (!valid.ok()) {
+        return valid.error();
+    }
+    const int passes = std::max(settings.max_passes, 1);
+    const double steps = 3.0 + passes;
+    double step = 0.0;
+    auto advance = [&]() {
+        step += 1.0;
+        return !progress || progress(std::min(step / steps, 1.0));
+    };
+    auto cancelled = [] {
+        return Result<std::vector<formats::PcmAudio>>(fail(ErrorCode::conflict, "Mastering was cancelled"));
+    };
+
+    MasteringReport result;
+    auto input = measure(tracks);
+    if (!input.ok()) {
+        return input.error();
+    }
+    result.input_lufs = input.value().lufs;
+    result.input_true_peak_db = to_db(input.value().true_peak);
+    if (!advance()) {
+        return cancelled();
+    }
+
+    std::vector<formats::PcmAudio> pre;
+    pre.reserve(tracks.size());
+    for (const auto& track : tracks) {
+        pre.push_back(pre_process(track, settings));
+    }
+    auto pre_measure = measure(pre);
+    if (!pre_measure.ok()) {
+        return pre_measure.error();
+    }
+    if (!advance()) {
+        return cancelled();
+    }
+
+    // The gain search: the limiter lowers the loudness of loud audio, so measure the output and
+    // correct the gain until the loudness is in the tolerance.
+    const bool silent = !std::isfinite(pre_measure.value().lufs);
+    double gain = settings.gain_db;
+    if (settings.target_lufs && !silent) {
+        gain = std::min(*settings.target_lufs - pre_measure.value().lufs, max_gain_db);
+    }
+    double ceiling = std::min(settings.limiter.ceiling_db, 0.0);
+    std::vector<formats::PcmAudio> out;
+    Measurement output;
+    for (int pass = 1; pass <= passes; ++pass) {
+        out.clear();
+        for (const auto& track : pre) {
+            out.push_back(limit(track, settings, gain, ceiling));
+        }
+        auto measured = measure(out);
+        if (!measured.ok()) {
+            return measured.error();
+        }
+        output = measured.value();
+        result.passes = pass;
+        if (!advance()) {
+            return cancelled();
+        }
+        if (silent) {
+            break;
+        }
+        // The true peak between samples can be above the sample peak ceiling: lower the ceiling by the excess.
+        const double excess =
+            settings.true_peak_ceiling_db ? to_db(output.true_peak) - *settings.true_peak_ceiling_db : 0.0;
+        const double error = settings.target_lufs ? *settings.target_lufs - output.lufs : 0.0;
+        const bool loudness_ok = std::abs(error) <= settings.tolerance_lu;
+        if (excess <= 0.0 && loudness_ok) {
+            break;
+        }
+        if (pass == passes || (!loudness_ok && error > 0.0 && gain >= max_gain_db && excess <= 0.0)) {
+            result.target_reached = false;
+            break;
+        }
+        if (excess > 0.0) {
+            ceiling -= excess + 0.05;
+        }
+        if (!loudness_ok) {
+            gain = std::min(gain + error, max_gain_db);
+        }
+    }
+    result.gain_db = gain;
+    result.limiter_ceiling_db = ceiling;
+    result.peak_reduction_db = std::max(0.0, to_db(pre_measure.value().sample_peak) + gain - to_db(output.sample_peak));
+    step = steps - 1.0;
+
+    if (settings.dither_bits) {
+        for (std::size_t t = 0; t < out.size(); ++t) {
+            dsp::Dither dither(*settings.dither_bits, settings.noise_shaping, 0x5EED + t);
+            dither.process(out[t].samples, out[t].channels);
+        }
+    }
+    auto final_measure = measure(out);
+    if (!final_measure.ok()) {
+        return final_measure.error();
+    }
+    result.output_lufs = final_measure.value().lufs;
+    result.output_true_peak_db = to_db(final_measure.value().true_peak);
+    if (!advance()) {
+        return cancelled();
+    }
+    if (report != nullptr) {
+        *report = result;
+    }
+    return out;
+}
+
+}  // namespace
+
+/// Masters one track.
+Result<formats::PcmAudio> master_track(const formats::PcmAudio& input, const MasteringSettings& settings,
+                                       MasteringReport* report, const MasteringProgress& progress) {
+    auto out = master(std::span<const formats::PcmAudio>(&input, 1), settings, report, progress);
+    if (!out.ok()) {
+        return out.error();
+    }
+    return std::move(out.value().front());
+}
+
+/// Masters the tracks of an album with one gain for all tracks.
+Result<std::vector<formats::PcmAudio>> master_album(std::span<const formats::PcmAudio> tracks,
+                                                    const MasteringSettings& settings, MasteringReport* report,
+                                                    const MasteringProgress& progress) {
+    return master(tracks, settings, report, progress);
+}
+
+}  // namespace dc::mastering
