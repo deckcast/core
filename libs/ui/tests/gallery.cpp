@@ -516,6 +516,91 @@ std::unique_ptr<Widget> lyrics() {
     return card("Lyrics display", "Vox", std::move(v));
 }
 
+/// Gives the events of the scheduling cards: a week of gigs, radio shows and prep in December 2026.
+std::vector<ScheduleEvent> gigs() {
+    const Color air = product_color(Product::air, Mode::dark);
+    const Color label = product_color(Product::label, Mode::dark);
+    const Color ripper = product_color(Product::ripper, Mode::dark);
+    std::vector<ScheduleEvent> e;
+    e.emplace_back("Prep crates", Date::of(2026, 12, 7), 18 * 60, 20 * 60);
+    e.emplace_back("Radio show", Date::of(2026, 12, 8), 19 * 60, 21 * 60);
+    e.back().color = air;
+    e.emplace_back("Soundcheck", Date::of(2026, 12, 9), 18 * 60, 19 * 60);
+    e.back().color = ripper;
+    e.emplace_back("Harbor Club", Date::of(2026, 12, 9), 21 * 60, 24 * 60);
+    e.emplace_back("Promoter call", Date::of(2026, 12, 9), 18 * 60 + 30, 19 * 60 + 30);
+    e.back().color = label;
+    e.emplace_back("Release day", Date::of(2026, 12, 11));
+    e.back().color = label;
+    e.emplace_back("Warm-up set", Date::of(2026, 12, 12), 20 * 60, 22 * 60);
+    e.emplace_back("Closing set", Date::of(2026, 12, 12), 22 * 60, 24 * 60);
+    e.emplace_back("Mix review", Date::of(2026, 12, 16), 17 * 60, 18 * 60);
+    e.back().color = air;
+    e.emplace_back("New Year's Eve", Date::of(2026, 12, 31), 22 * 60, 24 * 60);
+    return e;
+}
+
+/// Makes the Month calendar card: December 2026 with event pills, today on the 8th and the 9th selected.
+std::unique_ptr<Widget> calendar() {
+    auto cal = make_unique<MonthCalendar>(Date::of(2026, 12, 9));
+    cal->set_today(Date::of(2026, 12, 8));
+    cal->set_events(gigs());
+    return card("Month calendar", "Floor, Air, Label", std::move(cal));
+}
+
+/// Makes the Week card: a time grid of a week with block pills, a now line and overlapping events.
+std::unique_ptr<Widget> week() {
+    auto grid = make_unique<TimeGrid>(Date::of(2026, 12, 7), 7);
+    grid->set_hours(17, 24);
+    grid->set_now(Date::of(2026, 12, 8), 19 * 60 + 40);
+    grid->set_events(gigs());
+    return card("Week", "Floor, Air, Label", std::move(grid));
+}
+
+/// Makes the Agenda card: the coming events by day.
+std::unique_ptr<Widget> agenda() {
+    auto list = make_unique<AgendaList>();
+    list->set_today(Date::of(2026, 12, 8));
+    auto events = gigs();
+    events.erase(events.begin());  // The 7th is in the past.
+    events.erase(events.begin() + 6, events.end());
+    list->set_events(std::move(events));
+    return card("Agenda", "Floor, Air, Label", std::move(list));
+}
+
+/// Makes the Date picker card: a field with its calendar open.
+std::unique_ptr<Widget> date_picker() {
+    auto body = column(6, Align::start);
+    body->emplace<Label>("Gig date", TextRole::caption);
+    auto& picker = body->emplace<DatePicker>(Date::of(2026, 12, 9));
+    picker.set_today(Date::of(2026, 12, 8));
+    body->add(spacer(300));
+    return card("Date picker", "All products", std::move(body));
+}
+
+/// Opens the calendar of the Date picker card.
+void open_date_picker(Root& root) {
+    find<DatePicker>(*root.content())->open_calendar(root.context());
+}
+
+/// Makes the Event notes card: a panel with the date, the time and the notes of an event.
+std::unique_ptr<Widget> event_notes() {
+    auto p = make_unique<Panel>("Harbor Club");
+    auto body = column(10);
+    auto when = row(10);
+    when->emplace<DatePicker>(Date::of(2026, 12, 9));
+    when->emplace<Label>("21:00\u201324:00", TextRole::value);
+    body->add(std::move(when));
+    auto& notes = body->emplace<TextArea>(
+        "Closing set, two hours. Bring the backup USB.\nLoad-in through the "
+        "side door after 20:00.",
+        "Notes");
+    notes.set_rows(3);
+    p->set_body(std::move(body));
+    p->set_menu({MenuItem{"Duplicate"}, MenuItem{"Delete"}});
+    return card("Event notes", "Floor, Air", std::move(p));
+}
+
 }  // namespace
 
 /// Gives all cards, in the order of the boards.
@@ -547,6 +632,11 @@ std::vector<Entry> entries() {
         {"notice", notices, 520},
         {"notes", notes, 400},
         {"lyrics", lyrics, 600},
+        {"calendar", calendar, 760},
+        {"week", week, 760},
+        {"agenda", agenda, 420},
+        {"date_picker", date_picker, 340, open_date_picker},
+        {"event_notes", event_notes, 420},
     };
 }
 

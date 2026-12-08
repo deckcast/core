@@ -272,6 +272,52 @@ void BM_TextAreaType(benchmark::State& state) {
 }
 BENCHMARK(BM_TextAreaType)->Unit(benchmark::kMicrosecond);
 
+/// Gives n events spread over December 2026, at times from 17:00, with some overlaps.
+std::vector<ScheduleEvent> busy_month(int n) {
+    std::vector<ScheduleEvent> events;
+    for (int i = 0; i < n; ++i) {
+        const int start = 17 * 60 + (i * 37) % (6 * 60);
+        events.emplace_back("Event " + std::to_string(i + 1), Date::of(2026, 12, 1 + i % 31), start, start + 60);
+    }
+    return events;
+}
+
+/// Paints a month calendar with 300 events: the cost of a calendar frame on a busy month.
+void BM_CalendarFrame(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    auto& cal = root.set_content(std::make_unique<MonthCalendar>(Date::of(2026, 12, 9)));
+    cal.set_events(busy_month(300));
+    root.layout({1200, 800});
+    SoftwareSurface surface({16, 16});
+    for (auto _ : state) {
+        Painter& p = surface.begin();
+        root.paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_CalendarFrame)->Unit(benchmark::kMicrosecond);
+
+/// Places 300 events of a month in the lanes of a week grid and paints it: the cost of a change to the events.
+void BM_TimeGridEvents(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    auto& grid = root.set_content(std::make_unique<TimeGrid>(Date::of(2026, 12, 7), 7));
+    grid.set_hours(17, 24);
+    root.layout({1200, 800});
+    const auto events = busy_month(300);
+    SoftwareSurface surface({16, 16});
+    for (auto _ : state) {
+        grid.set_events(events);
+        Painter& p = surface.begin();
+        root.paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_TimeGridEvents)->Unit(benchmark::kMicrosecond);
+
 /// Makes a model of n library rows: number, title, artist, BPM, key and length.
 std::shared_ptr<StringTableModel> library_model(int n) {
     std::vector<std::vector<std::string>> rows;

@@ -44,6 +44,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/text_area.hpp` | `TextArea`: several lines of text that the user can edit |
 | `deckcast/ui/lyrics.hpp` | `LyricsView`, `LyricLine` and `LyricWord` |
 | `deckcast/ui/text_field.hpp` | `TextField`: one line of text that the user can edit |
+| `deckcast/ui/schedule.hpp` | `Date`, `ScheduleEvent`, `MonthCalendar`, `DatePicker`, `TimeGrid` and `AgendaList` |
 | `deckcast/ui/scroll.hpp` | `ScrollView`: an area that scrolls its content |
 | `deckcast/ui/list.hpp` | `RowList` and `Tree` |
 | `deckcast/ui/table.hpp` | `Table`, `Column`, `TableModel` and `StringTableModel` |
@@ -264,6 +265,20 @@ For a context menu, call `Widget::set_context_menu` and open a menu with `Menu::
 
 `Widget::remove_child` takes a child out of its parent. Root forgets the focus, hover and capture in the child first.
 
+## Scheduling
+
+`schedule.hpp` has the widgets for calendars and plans:
+
+- `Date`: a day of the Gregorian calendar, with day arithmetic, months, weekdays (Monday is 0) and ISO 8601 text.
+- `ScheduleEvent`: an event with a title, a day, a start and an end in minutes after midnight, or all day. It has an optional color and notes.
+- `paint_pill`: paints an event as a pill: a tint of the event color with a strong bar on the left. A tall pill shows the title and the time range.
+- `MonthCalendar`: six weeks from Monday, with the pills of each day and "+N more" when they do not fit. A click or the arrows select a day, and the header buttons or Page Up and Page Down change the month. `set_compact` makes a small calendar with dots, for popups.
+- `DatePicker`: a field that opens a compact calendar below it. Up and Down move one day.
+- `TimeGrid`: a day or week view. Each timed event is a block from its start to its end, and events that overlap share the day. A red line shows the time now. A click on an empty slot gives the day and the half hour.
+- `AgendaList`: the events in time order, with a heading for each day ("Today", "Tomorrow" or the date).
+
+A notes panel is a `Panel` with a `DatePicker` and a `TextArea`, as on the Event notes card.
+
 ## Input and focus
 
 `Root::dispatch` sends a pointer event to the deepest visible widget under the pointer. If that widget does not use the event, its parent gets it, and so on. When the left button goes down, the widget gets the pointer capture until the button goes up, so a drag continues outside the widget.
@@ -320,6 +335,8 @@ Look at each new PNG file before you commit it.
 | `BM_TableSort100k` | Sorting 100 000 rows by title |
 | `BM_WrapText` | Wrapping 50 paragraphs of 200 characters at 400 logical pixels |
 | `BM_TextAreaType` | Typing and deleting one character in a notes field of 50 paragraphs, and painting the field |
+| `BM_CalendarFrame` | Painting a month calendar with 300 events |
+| `BM_TimeGridEvents` | Placing 300 events in a week grid and painting it |
 | `BM_MenuFrame` | Opening a menu of 30 items over the gallery, one highlight move, one paint and the close |
 | `BM_TextCacheMiss` | Putting a 32-character run together from cached glyph masks |
 | `BM_ScrollFrame/100`, `/2000` | One smooth-scroll frame of a list with 100 and 2000 rows, with painting |

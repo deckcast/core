@@ -55,6 +55,7 @@ dc_add_library(ui
     src/root.cpp
     src/list.cpp
     src/lyrics.cpp
+    src/schedule.cpp
     src/scroll.cpp
     src/table.cpp
     src/surface.cpp
@@ -86,6 +87,7 @@ dc_add_library(ui
     tests/meter_test.cpp
     tests/popup_test.cpp
     tests/list_test.cpp
+    tests/schedule_test.cpp
     tests/scroll_test.cpp
     tests/text_cache_test.cpp
     tests/text_field_test.cpp

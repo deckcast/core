@@ -23,6 +23,8 @@ enum class Icon {
     settings,       ///< A gear: a ring with eight spokes.
     chevron_down,   ///< An open arrow that points down, for drop-downs.
     chevron_right,  ///< An open arrow that points right, for submenus.
+    chevron_left,   ///< An open arrow that points left, for the previous month.
+    calendar,       ///< A calendar page with two rings, for date fields.
 };
 
 /// Draws an icon centered in a rectangle. The 16-unit grid is scaled to the smaller side of the rectangle.
