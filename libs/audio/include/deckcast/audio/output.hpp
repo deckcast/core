@@ -23,6 +23,12 @@ enum class Backend {
     null,       ///< No device. A thread asks for audio at the device rate. Use it for tests.
 };
 
+/// How the audio API trades latency for safety against dropouts.
+enum class Latency {
+    low,   ///< Small buffers, for live use (DJ decks). Needs a fast, quiet system.
+    safe,  ///< Larger buffers, for playback where latency is not important (players, radio).
+};
+
 /// One playback device.
 struct DeviceInfo {
     std::string id;          ///< An identifier for OutputConfig::device_id. Do not show it to people.
@@ -37,6 +43,8 @@ struct OutputConfig {
     std::uint32_t sample_rate{0};         ///< The rate of the source. 0 uses the rate of the device.
     std::uint16_t channels{2};            ///< The channel count of the source. 0 uses that of the device.
     std::uint32_t period_frames{256};     ///< The frames in each render() call. 0 lets the API select.
+    std::uint32_t periods{0};             ///< The number of periods in the device buffer. 0 lets the API select.
+    Latency latency{Latency::low};        ///< The latency profile, used when the API selects the sizes.
 };
 
 /// Plays an AudioSource on a playback device. When the source rate or channel count is not the same
@@ -67,6 +75,9 @@ public:
 
     /// Gives the channel count that the source gets.
     [[nodiscard]] std::uint16_t channels() const noexcept;
+
+    /// Gives the number of periods in the device buffer.
+    [[nodiscard]] std::uint32_t periods() const noexcept;
 
     /// Gives the period of the device in frames.
     [[nodiscard]] std::uint32_t period_frames() const noexcept;
