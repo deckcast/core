@@ -135,7 +135,6 @@ private:
     std::vector<std::uint8_t> selected_;
     std::size_t cursor_{no_row};
     std::size_t anchor_{no_row};
-    std::size_t hover_{no_row};
     std::function<void()> on_selection_change_;
     std::function<void(std::size_t)> on_activate_;
 };
