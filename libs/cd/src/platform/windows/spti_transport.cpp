@@ -9,8 +9,10 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-
+// clang-format off: winioctl.h gives CTL_CODE, which ntddscsi.h needs; WIN32_LEAN_AND_MEAN leaves it out.
+#include <winioctl.h>
 #include <ntddscsi.h>
+// clang-format on
 
 #include <cstddef>
 #include <cstring>
@@ -47,9 +49,9 @@ public:
             return fail(ErrorCode::invalid_argument, "The SCSI data buffer is too large");
         }
         PassThrough request{};
-        request.header.Length = sizeof(SCSI_PASS_THROUGH_DIRECT);
+        request.header.Length = static_cast<USHORT>(sizeof(SCSI_PASS_THROUGH_DIRECT));
         request.header.CdbLength = static_cast<UCHAR>(cdb.size);
-        request.header.SenseInfoLength = sizeof(request.sense);
+        request.header.SenseInfoLength = static_cast<UCHAR>(sizeof(request.sense));
         request.header.SenseInfoOffset = static_cast<ULONG>(offsetof(PassThrough, sense));
         request.header.DataIn = direction == DataDirection::from_device ? SCSI_IOCTL_DATA_IN
                                 : direction == DataDirection::to_device ? SCSI_IOCTL_DATA_OUT
@@ -60,8 +62,9 @@ public:
         request.header.TimeOutValue = static_cast<ULONG>(seconds < 1 ? 1 : seconds);
         std::memcpy(request.header.Cdb, cdb.bytes.data(), cdb.size);
         DWORD returned = 0;
-        if (::DeviceIoControl(handle_, IOCTL_SCSI_PASS_THROUGH_DIRECT, &request, sizeof(request), &request,
-                              sizeof(request), &returned, nullptr) == 0) {
+        const auto size = static_cast<DWORD>(sizeof(request));
+        if (::DeviceIoControl(handle_, IOCTL_SCSI_PASS_THROUGH_DIRECT, &request, size, &request, size, &returned,
+                              nullptr) == 0) {
             return fail(ErrorCode::io,
                         "IOCTL_SCSI_PASS_THROUGH_DIRECT failed with error " + std::to_string(::GetLastError()));
         }
