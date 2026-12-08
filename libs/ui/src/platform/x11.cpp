@@ -4,6 +4,7 @@
 // The X11 backend. It uses Xlib, an input method for UTF-8 text, and XPutImage to show the frames.
 
 // The dc_ui headers come first, because Xlib defines macros such as None, Status and Success.
+#include "code_point_entry.hpp"
 #include "dead_keys.hpp"
 #include "platform.hpp"
 
@@ -340,6 +341,8 @@ private:
     void send_preedit();
     /// Ends the composition of a dead key, when one is shown.
     void end_dead_key();
+    /// Gives a key to the Ctrl+Shift+U code point entry and sends what it gives. Returns true when it used the key.
+    bool code_point(const KeyEvent& k);
     /// Gives the window of an input method callback.
     static X11Window* from(XPointer client) noexcept { return reinterpret_cast<X11Window*>(client); }
     /// Is called when the input method starts to compose. Gives -1: the composed text has no length limit.
@@ -361,6 +364,7 @@ private:
     bool has_focus_{false};
     bool text_active_{false};
     bool dead_pending_{false};
+    CodePointEntry code_point_;
     WindowEvents& events_;
     Size size_;
     float scale_;
@@ -953,6 +957,9 @@ void X11Window::set_text_input(bool active, Rect caret) {
     if (active != text_active_) {
         text_active_ = active;
         update_ic_focus();
+        if (!active) {
+            (void)code_point_.cancel();
+        }
     }
     if (ic_ != nullptr && active) {
         XPoint spot{static_cast<short>(physical(caret.x, scale_)),
@@ -965,6 +972,7 @@ void X11Window::set_text_input(bool active, Rect caret) {
 
 /// Resets the input context, which drops its composed text, and forgets a pending dead key.
 void X11Window::reset_composition() {
+    (void)code_point_.cancel();
     preedit_.clear();
     preedit_caret_ = 0;
     dead_pending_ = false;
@@ -989,6 +997,23 @@ void X11Window::send_preedit() {
         e.caret = e.text.size();
     }
     events_.on_composition(e);
+}
+
+/// Runs the code point entry and sends its composition and its character.
+bool X11Window::code_point(const KeyEvent& k) {
+    const CodePointEntry::Step step = code_point_.key(k);
+    if (!step.used) {
+        return false;
+    }
+    if (step.has_composition) {
+        events_.on_composition(step.composition);
+    }
+    if (!step.commit.empty()) {
+        KeyEvent text;
+        text.text = step.commit;
+        events_.on_key(text);
+    }
+    return true;
 }
 
 /// Ends the composition of a dead key.
@@ -1100,6 +1125,11 @@ void X11Window::handle(XEvent& event) {
             update_ic_focus();
             break;
         case FocusOut:
+            if (code_point_.active() || dead_pending_) {
+                (void)code_point_.cancel();
+                dead_pending_ = false;
+                events_.on_composition(CompositionEvent{});
+            }
             has_focus_ = false;
             update_ic_focus();
             break;
@@ -1164,6 +1194,9 @@ void X11Window::handle(XEvent& event) {
             const KeySym plain = XLookupKeysym(&event.xkey, 0);
             if ((plain >= XK_a && plain <= XK_z) || (plain >= XK_0 && plain <= XK_9)) {
                 k.character = static_cast<char>(plain);
+            }
+            if (text_active_ && preedit_.empty() && code_point(k)) {
+                break;
             }
             events_.on_key(k);
             break;

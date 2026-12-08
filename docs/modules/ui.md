@@ -236,6 +236,14 @@ A widget that takes text gives `takes_text() = true` and its caret with `caret_r
 | X11 | XIM with preedit callbacks, when the input method has them (IBus, Fcitx). Otherwise the input method shows its own window. | The local input method of Xlib keeps the dead key. The window shows the accent until the next key. |
 | Wayland | text-input-v3: `preedit_string` gives the composed text and `commit_string` the final text. | The compose table of xkbcommon for the locale. The window shows the accent until the next key. |
 
+To type a character by its Unicode code point:
+
+- Linux (X11 and Wayland): press Ctrl+Shift+U, type the hexadecimal digits, and press Space or Enter. The field shows "u" and the digits as composed text. Backspace removes a digit and Esc stops. This is the same as in GTK and Qt. When IBus runs, IBus does this itself.
+- Windows: hold Alt, press + on the number pad, type the hexadecimal digits, and release Alt. The field shows "U+" and the digits. Windows does not need the `EnableHexNumpad` registry value for this. The decimal Alt codes of Windows (Alt+0233 for "é") also work.
+- macOS: use the Unicode Hex Input source of macOS. It sends the character through the input method.
+
+The entry has at most six digits. Digits that are not a character, such as a surrogate or a value above U+10FFFF, give no text.
+
 On X11, when the program keeps the C locale, dc_ui sets the character type to the locale of the user, because the input method loads the compose table of that locale. When the input method of `XMODIFIERS` is not running, dc_ui uses the local input method of Xlib.
 
 ## Scrolling
