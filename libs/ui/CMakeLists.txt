@@ -77,6 +77,7 @@ dc_add_library(ui
     tests/layout_test.cpp
     tests/meter_test.cpp
     tests/scroll_test.cpp
+    tests/text_cache_test.cpp
     tests/text_field_test.cpp
     tests/theme_test.cpp
     tests/widgets_test.cpp
@@ -96,14 +97,25 @@ elseif(_dc_ui_backend STREQUAL "x11")
   find_package(X11 REQUIRED)
   target_sources(dc_ui PRIVATE src/platform/x11.cpp)
   target_link_libraries(dc_ui PRIVATE X11::X11)
+  if(TARGET dc_ui_tests)
+    target_compile_definitions(dc_ui_tests PRIVATE DC_UI_TEST_X11)
+  endif()
 elseif(_dc_ui_backend STREQUAL "none")
   target_sources(dc_ui PRIVATE src/platform/none.cpp)
 else()
   message(FATAL_ERROR "dc_ui: unknown window backend '${_dc_ui_backend}'.")
 endif()
 
+if(TARGET dc_ui_bench)
+  # BM_TextCacheMiss uses the private text cache.
+  target_include_directories(dc_ui_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(dc_ui_bench PRIVATE deckcast::thorvg)
+endif()
+
 if(TARGET dc_ui_tests)
   target_compile_definitions(dc_ui_tests PRIVATE DC_UI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
   # The window tests use the private platform interface to make a fake window system.
   target_include_directories(dc_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  # The text cache tests use the ThorVG painter header.
+  target_link_libraries(dc_ui_tests PRIVATE deckcast::thorvg)
 endif()

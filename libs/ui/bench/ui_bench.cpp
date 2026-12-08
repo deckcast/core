@@ -5,11 +5,13 @@
 
 #include <benchmark/benchmark.h>
 
+#include <cstdint>
 #include <string>
 
 #include <deckcast/ui/ui.hpp>
 
 #include "../tests/gallery.hpp"
+#include "thorvg_painter.hpp"
 
 namespace dc::ui {
 namespace {
@@ -170,6 +172,27 @@ void BM_ScrollFrame(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_ScrollFrame)->Arg(100)->Arg(2000)->Unit(benchmark::kMicrosecond);
+
+/// Draws a new bitmap in the text cache for a 30-character label: the cost of the first frame that shows a text, a
+/// color or a subpixel position. Each iteration uses a new color, so each one misses the cache.
+void BM_TextCacheMiss(benchmark::State& state) {
+    detail::TextCache cache;
+    auto font = Font::builtin();
+    const TextRun& run = font->shape("Harder, Better, Faster, Stronger", {14});
+    std::uint32_t n = 0;
+    for (auto _ : state) {
+        if ((n & 0xFF) == 0) {
+            // A new frame from time to time lets the cache remove old bitmaps, as in a window.
+            for (int i = 0; i < 3; ++i) {
+                cache.begin_frame();
+            }
+        }
+        ++n;
+        benchmark::DoNotOptimize(cache.get(run, Color::hex(n & 0xFFFFFF), 1, 0, 0));
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_TextCacheMiss)->Unit(benchmark::kMicrosecond);
 
 /// Builds the ThorVG scene of the gallery, without rasterizing: the CPU cost of painting on the UI thread.
 void BM_PaintGallery(benchmark::State& state) {
