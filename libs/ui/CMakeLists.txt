@@ -1,12 +1,31 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_ui: the DeckCast UI toolkit. Layer 4: it uses only dc_base from core.
 # Milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on
-# Win32, Cocoa and X11 with the CPU renderer. Wayland and the GPU surfaces come in the next parts.
+# Win32, Cocoa, X11 and Wayland.
 
-# The window backend: auto selects Win32, Cocoa or X11 for the target system. none builds dc_ui with no windows.
-set(DC_UI_BACKEND "auto" CACHE STRING "Window backend of dc_ui: auto, win32, cocoa, x11 or none")
-set_property(CACHE DC_UI_BACKEND PROPERTY STRINGS auto win32 cocoa x11 none)
+# The window backend: auto selects Win32, Cocoa, or Wayland and X11 for the target system. On Linux and the BSDs,
+# auto builds Wayland and X11 when their development files are there, and the app picks one when it starts. x11 and
+# wayland build only one of them. none builds dc_ui with no windows.
+set(DC_UI_BACKEND "auto" CACHE STRING "Window backend of dc_ui: auto, win32, cocoa, x11, wayland or none")
+set_property(CACHE DC_UI_BACKEND PROPERTY STRINGS auto win32 cocoa x11 wayland none)
 set(_dc_ui_backend ${DC_UI_BACKEND})
+set(_dc_ui_x11 OFF)
+set(_dc_ui_wayland OFF)
+
+# Finds the Wayland client libraries, xkbcommon, the protocol files and wayland-scanner. Sets _dc_ui_wayland_found.
+macro(dc_ui_find_wayland)
+  set(_dc_ui_wayland_found OFF)
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(DC_UI_WAYLAND QUIET IMPORTED_TARGET wayland-client wayland-cursor xkbcommon)
+    pkg_get_variable(DC_UI_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+    find_program(DC_UI_WAYLAND_SCANNER wayland-scanner)
+    if(DC_UI_WAYLAND_FOUND AND DC_UI_WAYLAND_PROTOCOLS AND DC_UI_WAYLAND_SCANNER)
+      set(_dc_ui_wayland_found ON)
+    endif()
+  endif()
+endmacro()
+
 if(_dc_ui_backend STREQUAL "auto")
   if(WIN32)
     set(_dc_ui_backend win32)
@@ -15,17 +34,33 @@ if(_dc_ui_backend STREQUAL "auto")
   else()
     find_package(X11)
     if(X11_FOUND AND X11_Xkb_FOUND)
-      set(_dc_ui_backend x11)
+      set(_dc_ui_x11 ON)
+    endif()
+    dc_ui_find_wayland()
+    set(_dc_ui_wayland ${_dc_ui_wayland_found})
+    if(_dc_ui_x11 OR _dc_ui_wayland)
+      set(_dc_ui_backend unix)
     else()
-      message(STATUS "dc_ui: no X11 development files; windows are not available in this build.")
+      message(STATUS "dc_ui: no X11 or Wayland development files; windows are not available in this build.")
       set(_dc_ui_backend none)
     endif()
   endif()
+elseif(_dc_ui_backend STREQUAL "x11")
+  set(_dc_ui_x11 ON)
+  set(_dc_ui_backend unix)
+elseif(_dc_ui_backend STREQUAL "wayland")
+  dc_ui_find_wayland()
+  if(NOT _dc_ui_wayland_found)
+    message(FATAL_ERROR "dc_ui: the Wayland backend needs wayland-client, wayland-cursor, xkbcommon, "
+                        "wayland-protocols and wayland-scanner.")
+  endif()
+  set(_dc_ui_wayland ON)
+  set(_dc_ui_backend unix)
 endif()
 if(_dc_ui_backend STREQUAL "cocoa")
   enable_language(OBJCXX)
 endif()
-message(STATUS "dc_ui window backend: ${_dc_ui_backend}")
+message(STATUS "dc_ui window backend: ${_dc_ui_backend} (X11: ${_dc_ui_x11}, Wayland: ${_dc_ui_wayland})")
 
 # The built-in font becomes a C++ array at build time.
 set(DC_UI_FONT ${CMAKE_CURRENT_SOURCE_DIR}/fonts/Archivo-Variable.ttf)
@@ -107,13 +142,49 @@ elseif(_dc_ui_backend STREQUAL "cocoa")
   target_sources(dc_ui PRIVATE src/platform/cocoa.mm)
   set_source_files_properties(src/platform/cocoa.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   target_link_libraries(dc_ui PRIVATE "-framework Cocoa" "-framework QuartzCore")
-elseif(_dc_ui_backend STREQUAL "x11")
-  find_package(X11 REQUIRED)
-  target_sources(dc_ui PRIVATE src/platform/x11.cpp)
-  target_link_libraries(dc_ui PRIVATE X11::X11)
-  if(TARGET dc_ui_tests)
-    target_compile_definitions(dc_ui_tests PRIVATE DC_UI_TEST_X11)
-    target_link_libraries(dc_ui_tests PRIVATE X11::X11)
+elseif(_dc_ui_backend STREQUAL "unix")
+  target_sources(dc_ui PRIVATE src/platform/unix.cpp)
+  if(_dc_ui_x11)
+    find_package(X11 REQUIRED)
+    target_sources(dc_ui PRIVATE src/platform/x11.cpp)
+    target_link_libraries(dc_ui PRIVATE X11::X11)
+    target_compile_definitions(dc_ui PRIVATE DC_UI_HAS_X11)
+    if(TARGET dc_ui_tests)
+      target_compile_definitions(dc_ui_tests PRIVATE DC_UI_TEST_X11)
+      target_link_libraries(dc_ui_tests PRIVATE X11::X11)
+    endif()
+  endif()
+  if(_dc_ui_wayland)
+    # wayland-scanner makes the C code and the headers of the protocols that are not in libwayland-client.
+    enable_language(C)
+    set(_dc_ui_wl_dir ${CMAKE_CURRENT_BINARY_DIR}/wayland)
+    set(_dc_ui_wl_sources)
+    foreach(_proto stable/xdg-shell/xdg-shell.xml unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+                   unstable/text-input/text-input-unstable-v3.xml)
+      get_filename_component(_name ${_proto} NAME_WE)
+      set(_xml ${DC_UI_WAYLAND_PROTOCOLS}/${_proto})
+      add_custom_command(
+        OUTPUT ${_dc_ui_wl_dir}/${_name}-client-protocol.h ${_dc_ui_wl_dir}/${_name}-protocol.c
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${_dc_ui_wl_dir}
+        COMMAND ${DC_UI_WAYLAND_SCANNER} client-header ${_xml} ${_dc_ui_wl_dir}/${_name}-client-protocol.h
+        COMMAND ${DC_UI_WAYLAND_SCANNER} private-code ${_xml} ${_dc_ui_wl_dir}/${_name}-protocol.c
+        DEPENDS ${_xml}
+        VERBATIM)
+      list(APPEND _dc_ui_wl_sources ${_dc_ui_wl_dir}/${_name}-client-protocol.h ${_dc_ui_wl_dir}/${_name}-protocol.c)
+    endforeach()
+    add_library(dc_ui_wayland_protocols OBJECT ${_dc_ui_wl_sources})
+    set_target_properties(dc_ui_wayland_protocols PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(dc_ui_wayland_protocols PRIVATE PkgConfig::DC_UI_WAYLAND)
+    target_sources(dc_ui PRIVATE src/platform/wayland.cpp src/platform/xkb_keyboard.cpp
+                                 $<TARGET_OBJECTS:dc_ui_wayland_protocols>)
+    add_dependencies(dc_ui dc_ui_wayland_protocols)
+    target_include_directories(dc_ui PRIVATE ${_dc_ui_wl_dir})
+    target_link_libraries(dc_ui PRIVATE PkgConfig::DC_UI_WAYLAND)
+    target_compile_definitions(dc_ui PRIVATE DC_UI_HAS_WAYLAND)
+    if(TARGET dc_ui_tests)
+      target_compile_definitions(dc_ui_tests PRIVATE DC_UI_TEST_WAYLAND)
+      target_sources(dc_ui_tests PRIVATE tests/wayland_test.cpp)
+    endif()
   endif()
 elseif(_dc_ui_backend STREQUAL "none")
   target_sources(dc_ui PRIVATE src/platform/none.cpp)

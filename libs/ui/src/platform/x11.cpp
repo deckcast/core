@@ -4,6 +4,7 @@
 // The X11 backend. It uses Xlib, an input method for UTF-8 text, and XPutImage to show the frames.
 
 // The dc_ui headers come first, because Xlib defines macros such as None, Status and Success.
+#include "dead_keys.hpp"
 #include "platform.hpp"
 
 #include <X11/XKBlib.h>
@@ -231,27 +232,6 @@ int physical(float logical, float scale) {
 class X11Platform;
 
 /// An X11 window.
-/// Gives the spacing form of the accent of a dead key, as UTF-8, or nullptr for other keys. The window shows it as
-/// composed text until the next key gives the letter.
-const char* dead_key_accent(KeySym sym) noexcept {
-    switch (sym) {
-        case XK_dead_grave: return "`";
-        case XK_dead_acute: return "\u00B4";
-        case XK_dead_circumflex: return "^";
-        case XK_dead_tilde: return "~";
-        case XK_dead_macron: return "\u00AF";
-        case XK_dead_breve: return "\u02D8";
-        case XK_dead_abovedot: return "\u02D9";
-        case XK_dead_diaeresis: return "\u00A8";
-        case XK_dead_abovering: return "\u02DA";
-        case XK_dead_doubleacute: return "\u02DD";
-        case XK_dead_caron: return "\u02C7";
-        case XK_dead_cedilla: return "\u00B8";
-        case XK_dead_ogonek: return "\u02DB";
-        default: return nullptr;
-    }
-}
-
 /// Appends one Unicode code point to UTF-8 text. Values that are not code points become U+FFFD.
 void append_utf8(std::string& out, char32_t c) {
     if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
@@ -1017,9 +997,9 @@ void X11Window::end_dead_key() {
     events_.on_composition(CompositionEvent{});
 }
 
-/// Shows the accent of a dead key that the local input method keeps. An input method with callbacks shows its own
-/// composed text. A key that ends the dead key sequence ends the composition; the input method then sends the
-/// letter in a key press of its own.
+/// Shows the accent of a dead key, or a dot for the Compose key, while the local input method keeps the sequence.
+/// An input method with callbacks shows its own composed text. The key press that the input method sends at the end
+/// of the sequence ends the composition in handle.
 void X11Window::filtered_key(XEvent& event) {
     if (callbacks_ || !text_active_) {
         return;
@@ -1027,14 +1007,12 @@ void X11Window::filtered_key(XEvent& event) {
     std::array<char, 16> text{};
     KeySym sym = NoSymbol;
     XLookupString(&event.xkey, text.data(), static_cast<int>(text.size()) - 1, &sym, nullptr);
-    if (const char* accent = dead_key_accent(sym)) {
+    if (const char* accent = dead_key_accent(static_cast<std::uint32_t>(sym))) {
         dead_pending_ = true;
         CompositionEvent e;
         e.text = accent;
         e.caret = e.text.size();
         events_.on_composition(e);
-    } else if (dead_pending_ && IsModifierKey(sym) == 0) {
-        end_dead_key();
     }
 }
 
@@ -1197,7 +1175,7 @@ void X11Window::handle(XEvent& event) {
 }  // namespace
 
 /// Connects to the X server.
-Result<std::unique_ptr<Platform>> make_platform() {
+Result<std::unique_ptr<Platform>> make_x11_platform() {
     return X11Platform::open();
 }
 

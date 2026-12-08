@@ -108,7 +108,15 @@ public:
     virtual void set_clipboard_text(const std::string& text) { (void)text; }
 };
 
-/// Connects to the window system of this build: Win32 on Windows, Cocoa on macOS, X11 on other systems.
+/// Connects to the window system of this build: Win32 on Windows, Cocoa on macOS, and Wayland or X11 on other
+/// systems. On those systems, Wayland comes first when WAYLAND_DISPLAY is set. DC_UI_PLATFORM=x11 or
+/// DC_UI_PLATFORM=wayland selects one.
 [[nodiscard]] Result<std::unique_ptr<Platform>> make_platform();
+
+/// Connects to the X server. Only builds with the X11 backend have it.
+[[nodiscard]] Result<std::unique_ptr<Platform>> make_x11_platform();
+
+/// Connects to the Wayland compositor. Only builds with the Wayland backend have it.
+[[nodiscard]] Result<std::unique_ptr<Platform>> make_wayland_platform();
 
 }  // namespace dc::ui::detail
