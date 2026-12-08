@@ -2,7 +2,7 @@
 
 `dc_ui` is layer 4 of core: the DeckCast UI toolkit. All five products use it for their windows and controls. It uses only `dc_base` from core. Libraries in layers 1 to 3 never use it.
 
-This is milestone U1, part 1: drawing, text, the widget tree, layout, input, focus and the first widgets. The look comes from the Widget set boards of the DeckCast brand canvas. The native window backends (Win32, Cocoa, X11, then Wayland) and the GPU surfaces come in the next parts. Until then, the toolkit renders with the CPU into memory.
+This is milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on Windows (Win32), macOS (Cocoa) and Linux (X11). The look comes from the Widget set boards of the DeckCast brand canvas. The windows show frames that the CPU renderer makes. The GPU surfaces (WebGPU, with OpenGL as the fallback), the AccessKit bridge and the Wayland backend come in the next parts.
 
 ## Libraries
 
@@ -13,6 +13,7 @@ This is milestone U1, part 1: drawing, text, the widget tree, layout, input, foc
 | HarfBuzz | MIT | Shapes the text: picks the glyphs and their positions |
 | stb_image, stb_image_write | Public domain or MIT | Reads and writes PNG files for the golden-image tests |
 | Archivo | SIL OFL 1.1 | The built-in font, with a weight axis (100 to 900) and a width axis (62% to 125%) |
+| Xlib (libX11) | MIT | The X11 window backend. It comes from the operating system, not from vcpkg |
 
 The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg port does not let us choose the render engines, and the golden-image tests need the same ThorVG options on every platform. FreeType, HarfBuzz and stb come from vcpkg, or from `FetchContent` with `DC_FETCH_DEPS=ON`.
 
@@ -39,15 +40,30 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/choice.hpp` | `CheckBox`, `RadioGroup` and `SegmentedControl` |
 | `deckcast/ui/value.hpp` | `Slider`, `Knob` and `Fader` (channel, tempo and crossfader) |
 | `deckcast/ui/meter.hpp` | `LevelMeter` and `ProgressBar` |
+| `deckcast/ui/window.hpp` | `App`, `Window` and `WindowOptions`: native windows and the event loop |
 | `deckcast/ui/ui.hpp` | All of the headers above |
 
 ## Use
 
-A window backend owns one `Root`. It sends the events to the root, calls `tick` once per display frame, and paints when `needs_repaint()` is true:
+An `App` connects to the window system. Each `Window` owns a `Root`, sends it the events, runs the animations and paints it when it changes:
+
+```cpp
+auto app = dc::ui::App::create();
+if (!app.ok()) {
+    // No window system, for example on a server: app.error().message tells why.
+}
+auto window = app.value()->open_window({"Floor", {1280, 800}},
+                                       dc::ui::Theme::make(dc::ui::Product::floor, dc::ui::Mode::dark));
+auto& row = window.value()->root().set_content(std::make_unique<dc::ui::Stack>(dc::ui::Axis::horizontal, 10.0f));
+row.emplace<dc::ui::IconButton>(dc::ui::Icon::play, true).on_click([] { /* start the deck */ });
+return app.value()->run();
+```
+
+Without a window, for example in a test, use a `Root` and a `SoftwareSurface`. Send the events to the root, call `tick` once per frame, and paint when `needs_repaint()` is true:
 
 ```cpp
 dc::ui::Root root(dc::ui::Theme::make(dc::ui::Product::floor, dc::ui::Mode::dark));
-auto& row = root.set_content(std::make_unique<dc::ui::Stack>(dc::ui::Axis::horizontal, 10));
+auto& row = root.set_content(std::make_unique<dc::ui::Stack>(dc::ui::Axis::horizontal, 10.0f));
 auto& play = row.emplace<dc::ui::IconButton>(dc::ui::Icon::play, true);
 play.on_click([] { /* start the deck */ });
 auto& meter = row.emplace<dc::ui::LevelMeter>(2);
@@ -61,6 +77,39 @@ if (root.tick(seconds_now)) {
     surface.end();
 }
 ```
+
+## Windows and the event loop
+
+The build selects the window backend with the CMake option `DC_UI_BACKEND`. The default, `auto`, selects `win32` on Windows, `cocoa` on macOS, and `x11` on other systems when the X11 development files are installed. With `none`, or with no X11 files, `App::create` fails with `ErrorCode::unsupported`.
+
+| Backend | Shows the frame with | Scale from |
+| --- | --- | --- |
+| `win32` | `SetDIBitsToDevice` | The DPI of the monitor (per-monitor DPI awareness on Windows 10 and later) |
+| `cocoa` | A `CGImage` as the contents of the layer of the view | `backingScaleFactor` of the window |
+| `x11` | `XPutImage` | The `Xft.dpi` resource, rounded to a quarter (96 dpi is 1) |
+
+`App::run` runs the loop until all windows close. Each step:
+
+1. Runs the functions from `App::post`.
+2. Waits for events. When nothing animates, the wait has no limit, so an idle window uses no CPU. When a widget animates or a window is continuous, the wait stops at the next frame (60 frames per second).
+3. Sends the events to the windows. A window that changes size paints at once, because Windows and macOS run their own loop while the user drags the window edge.
+4. Calls the frame function of each window, runs `Root::tick`, and paints the windows that changed.
+
+Rules for threads:
+
+- Make the `App` and all windows on the main thread. On macOS, Cocoa requires this.
+- `App::post` is safe on all threads. It adds a function to the queue and wakes the loop.
+- `LevelMeter::set_peak` is safe on the audio thread, but it does not wake the loop. For live meters, call `Window::set_continuous(true)`.
+
+Input:
+
+- The window counts the clicks. Two presses of the same button within 0.5 seconds and 4 logical pixels give `clicks == 2`.
+- Key events that no widget uses go to the function of `Window::set_on_key`, for application shortcuts.
+- On macOS, Command sets `mod_control` and `mod_super`, so shortcuts such as Command+S and Control+S on other systems use the same test.
+
+`examples/ui_demo` opens a window with all gallery cards and live meters. D changes between dark and light mode, 1 to 6 select the product accent, and Esc closes the window.
+
+The window tests (`tests/window_test.cpp`) use a fake window system for the loop, the resize, the close, the double click and `post`. One test opens a real window, and skips when the machine has no window system. CI runs the Linux tests on an Xvfb display, so that test opens a real X11 window there.
 
 ## Units and scale
 
@@ -103,7 +152,7 @@ Line breaking, text fields and input methods (IME) come in milestone U2.
 | `Label` | All cards | None |
 | `Card` | All cards | None |
 
-Each widget gives a `Role`, a name and a value for screen readers. The AccessKit bridge that sends them to the operating system comes with the native backends.
+Each widget gives a `Role`, a name and a value for screen readers. The AccessKit bridge that sends them to the operating system comes in the next part.
 
 ## Input and focus
 
