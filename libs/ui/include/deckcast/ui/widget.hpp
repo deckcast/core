@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include <deckcast/ui/access.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/event.hpp>
 #include <deckcast/ui/geometry.hpp>
@@ -57,8 +58,8 @@ enum class Role {
 /// Positions are in logical pixels from the top-left of the window.
 class Widget {
 public:
-    /// Makes an empty widget.
-    Widget() = default;
+    /// Makes an empty widget with a new accessibility id.
+    Widget();
     /// Frees the widget and its children, and tells Root to forget it.
     virtual ~Widget();
     Widget(const Widget&) = delete;
@@ -185,6 +186,13 @@ public:
     /// Sets the name for screen readers, for a widget with no visible text.
     void set_accessible_name(std::string name) { accessible_name_ = std::move(name); }
 
+    /// Gives the id of the widget in the accessibility tree. It stays the same for the life of the widget.
+    [[nodiscard]] AccessId access_id() const noexcept { return access_id_; }
+
+    /// Fills the accessibility node of the widget: the role, the name, the value, the bounds and the states. The
+    /// children come from the tree. Widgets with a toggle state or a number add them.
+    virtual void describe(AccessNode& node) const;
+
 protected:
     /// Moves a widget and all its children by a distance, without a new layout. A scroll view uses it when only
     /// the scroll position changes.
@@ -204,6 +212,11 @@ protected:
 
     /// Handles a key event while the widget has the focus. Returns true when the widget used it.
     virtual bool on_key(Context& ctx, const KeyEvent& event);
+
+    /// Runs an action that assistive technology asks for. Returns true when the widget did it. The default gives
+    /// the focus, clicks with the Space key, increments and decrements with the Up and Down keys, and opens the
+    /// context menu.
+    virtual bool on_access_action(Context& ctx, const AccessRequest& request);
 
     /// Handles text that an input method composes while the widget has the focus. Returns true when the widget used
     /// it. The default uses nothing.
@@ -249,6 +262,7 @@ private:
     Size fixed_{};
     float flex_{0};
     std::string accessible_name_;
+    AccessId access_id_;
     std::string tooltip_;
     std::function<void(Context&, Point)> context_menu_;
     bool visible_{true};

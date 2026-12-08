@@ -175,7 +175,7 @@ jobs:
         # On Linux, the tests run on a virtual X display, so the window tests open real X11 windows.
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a -s "-screen 0 1280x1024x24" ctest --preset ${{ matrix.preset }}
+            xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --preset ${{ matrix.preset }}
           else
             ctest --preset ${{ matrix.preset }}
           fi
@@ -451,7 +451,7 @@ jobs:
           # The window benchmarks need a display. Mesa gives OpenGL with the CPU (llvmpipe), so the GPU
           # numbers find regressions in dc_ui, not the speed of a real GPU.
           for bench in build/linux-bench/libs/*/dc_*_bench; do
-            xvfb-run -a -s "-screen 0 1920x1080x24" "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
+            xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
               --benchmark_out="bench-new/$(basename "$bench").json" --benchmark_out_format=json
           done
 

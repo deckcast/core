@@ -32,6 +32,11 @@ public:
     [[nodiscard]] std::string accessible_name() const override { return text_; }
     /// Gives "checked" or "not checked" for screen readers.
     [[nodiscard]] std::string accessible_value() const override { return checked_ ? "checked" : "not checked"; }
+    /// Adds the check state to the accessibility node.
+    void describe(AccessNode& node) const override {
+        Widget::describe(node);
+        node.toggled = checked_;
+    }
 
 protected:
     /// Changes the state and calls the functions.

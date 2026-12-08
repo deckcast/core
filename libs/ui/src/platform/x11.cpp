@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <clocale>
 #include <cmath>
 #include <cstdlib>
@@ -29,6 +30,7 @@
 #include <cwchar>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace dc::ui::detail {
@@ -524,7 +526,13 @@ private:
 
 /// Opens the display, checks that the visual is 24-bit or 32-bit true color, and opens the input method.
 Result<std::unique_ptr<Platform>> X11Platform::open() {
+    // An X server resets when its last client leaves, and refuses connections for a short time while it resets.
+    // Try again for up to 100 ms before the connection counts as failed.
     Display* display = XOpenDisplay(nullptr);
+    for (int attempt = 0; display == nullptr && attempt < 5 && std::getenv("DISPLAY") != nullptr; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        display = XOpenDisplay(nullptr);
+    }
     if (display == nullptr) {
         return fail(ErrorCode::unsupported, "Cannot open the X display. Set DISPLAY to an X server.");
     }

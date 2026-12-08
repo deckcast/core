@@ -318,6 +318,33 @@ void BM_TimeGridEvents(benchmark::State& state) {
 }
 BENCHMARK(BM_TimeGridEvents)->Unit(benchmark::kMicrosecond);
 
+/// Updates the accessibility tree of 200 channel strips (a label, a button, a fader and a check box each) after
+/// one fader moves: the cost of the tree changes on each frame.
+void BM_AccessUpdate(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    auto& col = root.set_content(std::make_unique<Stack>(Axis::vertical));
+    Slider* moving = nullptr;
+    for (int i = 0; i < 200; ++i) {
+        auto& strip = col.emplace<Stack>(Axis::horizontal);
+        strip.emplace<Label>("Channel " + std::to_string(i + 1));
+        strip.emplace<Button>("Cue");
+        moving = &strip.emplace<Slider>(0.5f);
+        strip.emplace<CheckBox>("Sync");
+    }
+    root.layout({1200, 800});
+    AccessTracker tracker;
+    (void)tracker.update(root);
+    float v = 0;
+    for (auto _ : state) {
+        v = v > 0.9f ? 0.0f : v + 0.01f;
+        moving->set_value(v);
+        const AccessUpdate u = tracker.update(root);
+        benchmark::DoNotOptimize(u.nodes.size());
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_AccessUpdate)->Unit(benchmark::kMicrosecond);
+
 /// Makes a model of n library rows: number, title, artist, BPM, key and length.
 std::shared_ptr<StringTableModel> library_model(int n) {
     std::vector<std::vector<std::string>> rows;

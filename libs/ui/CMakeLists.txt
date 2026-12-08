@@ -88,6 +88,7 @@ dc_add_library(ui
     src/path.cpp
     src/popup.cpp
     src/root.cpp
+    src/access.cpp
     src/list.cpp
     src/lyrics.cpp
     src/schedule.cpp
@@ -122,6 +123,7 @@ dc_add_library(ui
     tests/meter_test.cpp
     tests/popup_test.cpp
     tests/list_test.cpp
+    tests/access_test.cpp
     tests/ime_test.cpp
     tests/schedule_test.cpp
     tests/scroll_test.cpp
