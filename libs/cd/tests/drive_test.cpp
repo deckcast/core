@@ -194,5 +194,23 @@ TEST(Drive, OpenMissingDevice) {
     (void)list_cd_drives();
 }
 
+#if defined(__APPLE__)
+/// Checks the macOS device names: a bad IOKit name, an unknown registry entry and an unknown disk.
+TEST(Drive, MacDeviceNames) {
+    const auto bad = Drive::open("iokit:zz");
+    ASSERT_FALSE(bad.ok());
+    EXPECT_EQ(bad.error().code, ErrorCode::invalid_argument);
+    const auto unknown_entry = Drive::open("iokit:0x7fffffffffffffff");
+    ASSERT_FALSE(unknown_entry.ok());
+    EXPECT_EQ(unknown_entry.error().code, ErrorCode::not_found);
+    const auto unknown_disk = Drive::open("/dev/rdisk987");
+    ASSERT_FALSE(unknown_disk.ok());
+    EXPECT_EQ(unknown_disk.error().code, ErrorCode::not_found);
+    for (const auto& name : list_cd_drives()) {
+        EXPECT_EQ(name.rfind("iokit:0x", 0), 0U) << name;
+    }
+}
+#endif
+
 }  // namespace
 }  // namespace dc::cd
