@@ -477,11 +477,25 @@ TEST(Window, X11ClipboardCrossesConnections) {
     }
     const std::string text = "Daft Punk \xE2\x80\x94 Discovery";
     std::atomic<bool> ready{false};
+    std::atomic<bool> failed{false};
     std::atomic<bool> stop{false};
     std::thread owner([&] {
-        auto app = std::move(App::create()).value();
+        auto created = App::create();
+        // Report the error of the window system, and let the main thread stop waiting.
+        if (!created.ok()) {
+            ADD_FAILURE() << "The owner cannot connect: " << created.error().message;
+            failed = true;
+            ready = true;
+            return;
+        }
+        auto app = std::move(created).value();
         auto w = app->open_window({"owner", {60, 40}}, Theme::make(Product::floor, Mode::dark));
-        ASSERT_TRUE(w.ok());
+        if (!w.ok()) {
+            ADD_FAILURE() << "The owner cannot open a window: " << w.error().message;
+            failed = true;
+            ready = true;
+            return;
+        }
         w.value()->root().context().set_clipboard_text(text);
         ready = true;
         while (!stop) {
@@ -491,11 +505,24 @@ TEST(Window, X11ClipboardCrossesConnections) {
     while (!ready) {
         std::this_thread::yield();
     }
+    if (failed) {
+        owner.join();
+        return;
+    }
     {
-        auto app = std::move(App::create()).value();
+        auto created = App::create();
+        if (!created.ok()) {
+            ADD_FAILURE() << "The reader cannot connect: " << created.error().message;
+            stop = true;
+            owner.join();
+            return;
+        }
+        auto app = std::move(created).value();
         auto w = app->open_window({"reader", {60, 40}}, Theme::make(Product::floor, Mode::dark));
-        ASSERT_TRUE(w.ok());
-        EXPECT_EQ(w.value()->root().context().clipboard_text(), text);
+        EXPECT_TRUE(w.ok());
+        if (w.ok()) {
+            EXPECT_EQ(w.value()->root().context().clipboard_text(), text);
+        }
     }
     stop = true;
     owner.join();
