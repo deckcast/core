@@ -26,7 +26,7 @@ libcurl (`dc_net`) has the curl licence, which is like the MIT licence. Keep its
 
 The data of the metadata services has its own terms. MusicBrainz core data is CC0. The images of the Cover Art Archive belong to their owners. Discogs data comes under the API terms of Discogs. Read these terms before the commercial release.
 
-PFFFT (`dc_dsp`) has the FFTPACK licence, which is like the BSD licence. Keep its copyright notice and licence text with the program, and do not use the names of NCAR or UCAR to promote the product.
+PFFFT (`dc_dsp`) has the FFTPACK licence, which is like the BSD licence. Its source is in `ports/pffft/src`, with the licence in `ports/pffft/copyright`. Keep its copyright notice and licence text with the program, and do not use the names of NCAR or UCAR to promote the product.
 
 The `dc_ui` toolkit uses these libraries. All of them are permitted in the GPL build and in the commercial build:
 
