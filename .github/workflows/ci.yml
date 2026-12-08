@@ -182,7 +182,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache g++-multilib pkg-config \
+          sudo apt-get install -y ninja-build ccache g++-multilib pkg-config zlib1g-dev:i386 \
             libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386
       - name: Restore ccache and FetchContent sources
         uses: actions/cache/restore@v4

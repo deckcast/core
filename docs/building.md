@@ -53,12 +53,14 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 
 `FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
 
+`FetchContent` gets TagLib for `dc_tags` with `git`, at version 2.3.1, and builds it. TagLib uses zlib when CMake finds it (`zlib1g-dev` on Debian and Ubuntu).
+
 The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` package and the 32-bit FFmpeg packages:
 
 ```
 sudo dpkg --add-architecture i386
 sudo apt-get update
-sudo apt-get install g++-multilib libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386
+sudo apt-get install g++-multilib zlib1g-dev:i386 libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386
 ```
 
 ## Faster builds with ccache
