@@ -354,6 +354,10 @@ void Root::set_focus(Widget* widget, bool keyboard) {
         return;
     }
     if (focused_ != nullptr) {
+        // End a composition in the old widget, so that its composed text does not stay on the screen.
+        if (focused_->takes_text()) {
+            focused_->on_composition(ctx_, CompositionEvent{});
+        }
         focused_->focused_ = false;
     }
     focused_ = widget;
@@ -368,6 +372,32 @@ void Root::set_focus(Widget* widget, bool keyboard) {
         }
     }
     ctx_.invalidate();
+}
+
+/// Sends composed text to the focused widget when it takes text and is not below a modal popup.
+bool Root::dispatch(const CompositionEvent& event) {
+    Widget* w = focused_;
+    if (w == nullptr || !w->takes_text() || !w->enabled()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < popups_.size(); ++i) {
+        if (popups_[i].options.modal && layer_of(w) < static_cast<std::ptrdiff_t>(i)) {
+            return false;
+        }
+    }
+    return w->on_composition(ctx_, event);
+}
+
+/// Gives the text input state of the focused widget.
+TextInputState Root::text_input() {
+    TextInputState s;
+    s.resets = composition_resets_;
+    if (focused_ != nullptr && focused_->takes_text() && focused_->enabled()) {
+        s.active = true;
+        s.owner = focused_;
+        s.caret = focused_->caret_rect(ctx_);
+    }
+    return s;
 }
 
 /// Moves the focus to the next focusable widget, or to the previous one when backward is true.

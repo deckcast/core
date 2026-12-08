@@ -66,8 +66,17 @@ public:
     /// Gives the horizontal scroll of the text, in logical pixels. It changes so that the caret stays visible.
     [[nodiscard]] float scroll_x() const noexcept { return scroll_x_; }
 
+    /// Gives the text that an input method composes, or an empty text.
+    [[nodiscard]] const std::string& composition() const noexcept { return preedit_; }
+
     /// Gives true: the field takes the keyboard focus.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
+
+    /// Gives true: the field takes text and the input method.
+    [[nodiscard]] bool takes_text() const noexcept override { return true; }
+
+    /// Gives the caret in window coordinates, after the composed text.
+    [[nodiscard]] Rect caret_rect(Context& ctx) const override;
 
     /// Gives Role::text_field.
     [[nodiscard]] Role role() const noexcept override { return Role::text_field; }
@@ -89,6 +98,8 @@ protected:
     bool on_key(Context& ctx, const KeyEvent& event) override;
     /// Blinks the caret while the field has the focus.
     bool on_tick(Context& ctx) override;
+    /// Shows the text that an input method composes at the caret.
+    bool on_composition(Context& ctx, const CompositionEvent& event) override;
 
 private:
     /// Gives the area of the text inside the box.
@@ -113,6 +124,14 @@ private:
     void erase(Context& ctx, std::size_t from, std::size_t to);
     /// Starts the caret blink again, so that the caret shows at once after a change.
     void restart_blink(Context& ctx);
+    /// Gives the text as the field shows it: the composed text is at the caret.
+    [[nodiscard]] const std::string& shown() const noexcept { return preedit_.empty() ? text_ : shown_; }
+    /// Removes the composed text.
+    void drop_composition() noexcept;
+
+    std::string preedit_;
+    std::string shown_;
+    std::size_t preedit_caret_{0};
 
     std::string text_;
     std::string placeholder_;

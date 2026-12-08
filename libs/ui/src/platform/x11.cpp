@@ -20,9 +20,11 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <optional>
 #include <string>
 #include <vector>
@@ -229,6 +231,82 @@ int physical(float logical, float scale) {
 class X11Platform;
 
 /// An X11 window.
+/// Gives the spacing form of the accent of a dead key, as UTF-8, or nullptr for other keys. The window shows it as
+/// composed text until the next key gives the letter.
+const char* dead_key_accent(KeySym sym) noexcept {
+    switch (sym) {
+        case XK_dead_grave: return "`";
+        case XK_dead_acute: return "\u00B4";
+        case XK_dead_circumflex: return "^";
+        case XK_dead_tilde: return "~";
+        case XK_dead_macron: return "\u00AF";
+        case XK_dead_breve: return "\u02D8";
+        case XK_dead_abovedot: return "\u02D9";
+        case XK_dead_diaeresis: return "\u00A8";
+        case XK_dead_abovering: return "\u02DA";
+        case XK_dead_doubleacute: return "\u02DD";
+        case XK_dead_caron: return "\u02C7";
+        case XK_dead_cedilla: return "\u00B8";
+        case XK_dead_ogonek: return "\u02DB";
+        default: return nullptr;
+    }
+}
+
+/// Appends one Unicode code point to UTF-8 text. Values that are not code points become U+FFFD.
+void append_utf8(std::string& out, char32_t c) {
+    if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
+        c = 0xFFFD;
+    }
+    if (c < 0x80) {
+        out += static_cast<char>(c);
+    } else if (c < 0x800) {
+        out += static_cast<char>(0xC0 | (c >> 6));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+        out += static_cast<char>(0xE0 | (c >> 12));
+        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (c >> 18));
+        out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    }
+}
+
+/// Gives the characters of an input method text: wide characters, or multi-byte text in the locale encoding.
+std::u32string ime_text(const XIMText* text) {
+    std::u32string out;
+    if (text == nullptr) {
+        return out;
+    }
+    if (text->encoding_is_wchar != 0) {
+        if (text->string.wide_char != nullptr) {
+            for (unsigned short i = 0; i < text->length; ++i) {
+                out += static_cast<char32_t>(text->string.wide_char[i]);
+            }
+        }
+        return out;
+    }
+    if (text->string.multi_byte == nullptr) {
+        return out;
+    }
+    std::mbstate_t state{};
+    const char* src = text->string.multi_byte;
+    std::size_t left = std::strlen(src);
+    while (left > 0) {
+        wchar_t wc = 0;
+        const std::size_t n = std::mbrtowc(&wc, src, left, &state);
+        if (n == 0 || n == static_cast<std::size_t>(-1) || n == static_cast<std::size_t>(-2)) {
+            break;
+        }
+        out += static_cast<char32_t>(wc);
+        src += n;
+        left -= n;
+    }
+    return out;
+}
+
 class X11Window final : public NativeWindow {
 public:
     /// Stores the window and its connection.
@@ -256,6 +334,19 @@ public:
     /// Handles one X event for this window.
     void handle(XEvent& event);
 
+    /// Handles a key press that the input method used. It shows the accent of a dead key as composed text.
+    void filtered_key(XEvent& event);
+
+    /// Makes the input context. With callbacks, the input method sends its composed text to the window, which
+    /// shows it at the caret.
+    void open_input_context(XIM im, bool callbacks);
+
+    /// Turns the input method on or off and moves its candidate window to the caret.
+    void set_text_input(bool active, Rect caret) override;
+
+    /// Drops the composed text of the input method.
+    void reset_composition() override;
+
     /// Gives the X window id.
     [[nodiscard]] ::Window id() const noexcept { return window_; }
 
@@ -263,10 +354,33 @@ private:
     /// Sends a pointer event at a physical position.
     void pointer(PointerType type, int x, int y, unsigned int state, PointerButton button = PointerButton::none,
                  Point wheel = {});
+    /// Sets the focus of the input context: on while the window has the focus and a widget takes text.
+    void update_ic_focus();
+    /// Sends the composed text of the input method to dc_ui.
+    void send_preedit();
+    /// Ends the composition of a dead key, when one is shown.
+    void end_dead_key();
+    /// Gives the window of an input method callback.
+    static X11Window* from(XPointer client) noexcept { return reinterpret_cast<X11Window*>(client); }
+    /// Is called when the input method starts to compose. Gives -1: the composed text has no length limit.
+    static int preedit_start(XIC ic, XPointer client, XPointer data);
+    /// Is called when the input method stops composing. Xlib declares the first parameter as XIM, but gives the
+    /// XIC.
+    static void preedit_done(XIM ic, XPointer client, XPointer data);
+    /// Is called when the composed text changes.
+    static void preedit_draw(XIM ic, XPointer client, XPointer data);
+    /// Is called when the caret in the composed text moves.
+    static void preedit_caret(XIM ic, XPointer client, XPointer data);
 
     X11Platform& platform_;
     ::Window window_;
     XIC ic_;
+    std::u32string preedit_;
+    std::size_t preedit_caret_{0};
+    bool callbacks_{false};
+    bool has_focus_{false};
+    bool text_active_{false};
+    bool dead_pending_{false};
     WindowEvents& events_;
     Size size_;
     float scale_;
@@ -403,6 +517,7 @@ private:
     Display* display_;
     std::array<int, 2> pipe_;
     XIM im_{nullptr};
+    bool im_callbacks_{false};
     Atom wm_delete_{None};
     Atom utf8_string_{None};
     Atom net_wm_name_{None};
@@ -462,8 +577,30 @@ Result<std::unique_ptr<Platform>> X11Platform::open() {
     p->clip_window_ = XCreateSimpleWindow(display, RootWindow(display, screen), 0, 0, 1, 1, 0, 0, 0);
     // Send one key press for a held key, not a release and a press for each repeat.
     XkbSetDetectableAutoRepeat(display, True, nullptr);
+    // The input method loads the compose table of the locale. When the app keeps the C locale, use the locale of
+    // the user for the character type, as other toolkits do. An app that set a locale keeps it.
+    const char* ctype = std::setlocale(LC_CTYPE, nullptr);
+    if (ctype == nullptr || std::strcmp(ctype, "C") == 0 || std::strcmp(ctype, "POSIX") == 0) {
+        std::setlocale(LC_CTYPE, "");
+    }
     XSetLocaleModifiers("");
     p->im_ = XOpenIM(display, nullptr, nullptr, nullptr);
+    if (p->im_ == nullptr) {
+        // The input method of XMODIFIERS is not running. The local input method still does dead keys.
+        XSetLocaleModifiers("@im=none");
+        p->im_ = XOpenIM(display, nullptr, nullptr, nullptr);
+    }
+    if (p->im_ != nullptr) {
+        XIMStyles* styles = nullptr;
+        if (XGetIMValues(p->im_, XNQueryInputStyle, &styles, nullptr) == nullptr && styles != nullptr) {
+            for (unsigned short i = 0; i < styles->count_styles; ++i) {
+                if (styles->supported_styles[i] == (XIMPreeditCallbacks | XIMStatusNothing)) {
+                    p->im_callbacks_ = true;
+                }
+            }
+            XFree(styles);
+        }
+    }
     return std::unique_ptr<Platform>(std::move(p));
 }
 
@@ -498,12 +635,10 @@ Result<std::unique_ptr<NativeWindow>> X11Platform::create_window(const WindowOpt
         XFree(hints);
     }
 
-    XIC ic = nullptr;
+    auto native = std::make_unique<X11Window>(*this, window, nullptr, events, options.size, scale_);
     if (im_ != nullptr) {
-        ic = XCreateIC(im_, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, window, XNFocusWindow,
-                       window, nullptr);
+        native->open_input_context(im_, im_callbacks_);
     }
-    auto native = std::make_unique<X11Window>(*this, window, ic, events, options.size, scale_);
     native->set_title(options.title);
     windows_.push_back(native.get());
     XMapWindow(display_, window);
@@ -541,6 +676,14 @@ void X11Platform::drain() {
         XEvent event{};
         XNextEvent(display_, &event);
         if (XFilterEvent(&event, None) == True) {
+            if (event.type == KeyPress) {
+                for (X11Window* w : windows_) {
+                    if (w->id() == event.xany.window) {
+                        w->filtered_key(event);
+                        break;
+                    }
+                }
+            }
             continue;
         }
         if (event.xany.window == clip_window_) {
@@ -791,6 +934,167 @@ void X11Window::pointer(PointerType type, int x, int y, unsigned int state, Poin
     events_.on_pointer(e);
 }
 
+/// Makes the input context, with callbacks for the composed text when the input method has them.
+void X11Window::open_input_context(XIM im, bool callbacks) {
+    if (callbacks) {
+        XICCallback start{reinterpret_cast<XPointer>(this), &X11Window::preedit_start};
+        XIMCallback done{reinterpret_cast<XPointer>(this), &X11Window::preedit_done};
+        XIMCallback draw{reinterpret_cast<XPointer>(this), &X11Window::preedit_draw};
+        XIMCallback caret{reinterpret_cast<XPointer>(this), &X11Window::preedit_caret};
+        XVaNestedList preedit =
+            XVaCreateNestedList(0, XNPreeditStartCallback, &start, XNPreeditDoneCallback, &done, XNPreeditDrawCallback,
+                                &draw, XNPreeditCaretCallback, &caret, nullptr);
+        ic_ = XCreateIC(im, XNInputStyle, XIMPreeditCallbacks | XIMStatusNothing, XNClientWindow, window_,
+                        XNFocusWindow, window_, XNPreeditAttributes, preedit, nullptr);
+        XFree(preedit);
+        callbacks_ = ic_ != nullptr;
+    }
+    if (ic_ == nullptr) {
+        ic_ = XCreateIC(im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, window_, XNFocusWindow,
+                        window_, nullptr);
+    }
+}
+
+/// Gives the input context the focus only while the window has the focus and a widget takes text, so that the
+/// input method does not take the keys of shortcuts.
+void X11Window::update_ic_focus() {
+    if (ic_ == nullptr) {
+        return;
+    }
+    if (has_focus_ && text_active_) {
+        XSetICFocus(ic_);
+    } else {
+        XUnsetICFocus(ic_);
+    }
+}
+
+/// Turns text input on or off, and gives the caret to the input method for its candidate window.
+void X11Window::set_text_input(bool active, Rect caret) {
+    if (active != text_active_) {
+        text_active_ = active;
+        update_ic_focus();
+    }
+    if (ic_ != nullptr && active) {
+        XPoint spot{static_cast<short>(physical(caret.x, scale_)),
+                    static_cast<short>(physical(caret.bottom(), scale_))};
+        XVaNestedList attrs = XVaCreateNestedList(0, XNSpotLocation, &spot, nullptr);
+        XSetICValues(ic_, XNPreeditAttributes, attrs, nullptr);
+        XFree(attrs);
+    }
+}
+
+/// Resets the input context, which drops its composed text, and forgets a pending dead key.
+void X11Window::reset_composition() {
+    preedit_.clear();
+    preedit_caret_ = 0;
+    dead_pending_ = false;
+    if (ic_ != nullptr) {
+        char* rest = Xutf8ResetIC(ic_);
+        if (rest != nullptr) {
+            XFree(rest);
+        }
+    }
+}
+
+/// Sends the composed text with the caret as a byte offset.
+void X11Window::send_preedit() {
+    CompositionEvent e;
+    for (std::size_t i = 0; i < preedit_.size(); ++i) {
+        if (i == preedit_caret_) {
+            e.caret = e.text.size();
+        }
+        append_utf8(e.text, preedit_[i]);
+    }
+    if (preedit_caret_ >= preedit_.size()) {
+        e.caret = e.text.size();
+    }
+    events_.on_composition(e);
+}
+
+/// Ends the composition of a dead key.
+void X11Window::end_dead_key() {
+    dead_pending_ = false;
+    events_.on_composition(CompositionEvent{});
+}
+
+/// Shows the accent of a dead key that the local input method keeps. An input method with callbacks shows its own
+/// composed text. A key that ends the dead key sequence ends the composition; the input method then sends the
+/// letter in a key press of its own.
+void X11Window::filtered_key(XEvent& event) {
+    if (callbacks_ || !text_active_) {
+        return;
+    }
+    std::array<char, 16> text{};
+    KeySym sym = NoSymbol;
+    XLookupString(&event.xkey, text.data(), static_cast<int>(text.size()) - 1, &sym, nullptr);
+    if (const char* accent = dead_key_accent(sym)) {
+        dead_pending_ = true;
+        CompositionEvent e;
+        e.text = accent;
+        e.caret = e.text.size();
+        events_.on_composition(e);
+    } else if (dead_pending_ && IsModifierKey(sym) == 0) {
+        end_dead_key();
+    }
+}
+
+/// Starts a composition. The composed text has no length limit.
+int X11Window::preedit_start(XIC, XPointer client, XPointer) {
+    X11Window* w = from(client);
+    w->preedit_.clear();
+    w->preedit_caret_ = 0;
+    return -1;
+}
+
+/// Ends the composition.
+void X11Window::preedit_done(XIM, XPointer client, XPointer) {
+    X11Window* w = from(client);
+    w->preedit_.clear();
+    w->preedit_caret_ = 0;
+    w->events_.on_composition(CompositionEvent{});
+}
+
+/// Replaces a part of the composed text, as the input method says, and sends the new text.
+void X11Window::preedit_draw(XIM, XPointer client, XPointer data) {
+    X11Window* w = from(client);
+    const auto* d = reinterpret_cast<const XIMPreeditDrawCallbackStruct*>(data);
+    if (d == nullptr) {
+        return;
+    }
+    const std::size_t first = std::min(static_cast<std::size_t>(std::max(d->chg_first, 0)), w->preedit_.size());
+    const std::size_t length =
+        std::min(static_cast<std::size_t>(std::max(d->chg_length, 0)), w->preedit_.size() - first);
+    // A text with no characters but with feedback changes only the look of the characters, which dc_ui ignores.
+    const bool look_only = d->text != nullptr && d->text->encoding_is_wchar == 0 &&
+                           d->text->string.multi_byte == nullptr && d->text->length > 0;
+    if (!look_only) {
+        w->preedit_.replace(first, length, ime_text(d->text));
+    }
+    w->preedit_caret_ = std::min(static_cast<std::size_t>(std::max(d->caret, 0)), w->preedit_.size());
+    w->send_preedit();
+}
+
+/// Moves the caret in the composed text and sends the text again.
+void X11Window::preedit_caret(XIM, XPointer client, XPointer data) {
+    X11Window* w = from(client);
+    auto* c = reinterpret_cast<XIMPreeditCaretCallbackStruct*>(data);
+    if (c == nullptr) {
+        return;
+    }
+    std::size_t caret = w->preedit_caret_;
+    switch (c->direction) {
+        case XIMAbsolutePosition: caret = static_cast<std::size_t>(std::max(c->position, 0)); break;
+        case XIMForwardChar: ++caret; break;
+        case XIMBackwardChar: caret = caret > 0 ? caret - 1 : 0; break;
+        case XIMLineStart: caret = 0; break;
+        case XIMLineEnd: caret = w->preedit_.size(); break;
+        default: break;
+    }
+    w->preedit_caret_ = std::min(caret, w->preedit_.size());
+    c->position = static_cast<int>(w->preedit_caret_);
+    w->send_preedit();
+}
+
 /// Changes one X event to dc_ui events.
 void X11Window::handle(XEvent& event) {
     switch (event.type) {
@@ -814,14 +1118,12 @@ void X11Window::handle(XEvent& event) {
             }
             break;
         case FocusIn:
-            if (ic_ != nullptr) {
-                XSetICFocus(ic_);
-            }
+            has_focus_ = true;
+            update_ic_focus();
             break;
         case FocusOut:
-            if (ic_ != nullptr) {
-                XUnsetICFocus(ic_);
-            }
+            has_focus_ = false;
+            update_ic_focus();
             break;
         case MotionNotify: pointer(PointerType::move, event.xmotion.x, event.xmotion.y, event.xmotion.state); break;
         case LeaveNotify:
@@ -875,6 +1177,11 @@ void X11Window::handle(XEvent& event) {
                 sym = XLookupKeysym(&event.xkey, 0);
             }
             k.key = map_key(sym);
+            // A key after a dead key ends the composition of the accent. The key gives the composed letter, or
+            // the input method gives it in a key press of its own.
+            if (event.type == KeyPress && dead_pending_ && (!k.text.empty() || IsModifierKey(sym) == 0)) {
+                end_dead_key();
+            }
             // The key without modifiers gives the character for shortcuts. Latin key symbols are ASCII values.
             const KeySym plain = XLookupKeysym(&event.xkey, 0);
             if ((plain >= XK_a && plain <= XK_z) || (plain >= XK_0 && plain <= XK_9)) {

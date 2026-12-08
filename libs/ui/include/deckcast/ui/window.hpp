@@ -118,6 +118,10 @@ private:
     void handle_pointer(PointerEvent event);
     /// Sends a key event to the root, then to the key function when the root did not use it.
     void handle_key(const KeyEvent& event);
+    /// Sends composed text to the root.
+    void handle_composition(const CompositionEvent& event);
+    /// Gives the text input state of the root to the native window when it changed.
+    void sync_text_input();
     /// Stores a new size and scale and paints the window again.
     void handle_resize(Size size, float scale);
     /// Makes the GL context and surface. Returns an error when the GPU renderer is not available, or when the driver
@@ -144,6 +148,7 @@ private:
     double next_tick_{std::numeric_limits<double>::infinity()};
     Point last_click_position_{};
     PointerButton last_click_button_{PointerButton::none};
+    TextInputState text_input_{};
     int clicks_{0};
     bool animating_{false};
     bool continuous_{false};

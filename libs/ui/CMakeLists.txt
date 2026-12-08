@@ -87,6 +87,7 @@ dc_add_library(ui
     tests/meter_test.cpp
     tests/popup_test.cpp
     tests/list_test.cpp
+    tests/ime_test.cpp
     tests/schedule_test.cpp
     tests/scroll_test.cpp
     tests/text_cache_test.cpp
@@ -101,7 +102,7 @@ dc_add_library(ui
 
 if(_dc_ui_backend STREQUAL "win32")
   target_sources(dc_ui PRIVATE src/platform/win32.cpp)
-  target_link_libraries(dc_ui PRIVATE user32 gdi32 opengl32)
+  target_link_libraries(dc_ui PRIVATE user32 gdi32 imm32 opengl32)
 elseif(_dc_ui_backend STREQUAL "cocoa")
   target_sources(dc_ui PRIVATE src/platform/cocoa.mm)
   set_source_files_properties(src/platform/cocoa.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -112,6 +113,7 @@ elseif(_dc_ui_backend STREQUAL "x11")
   target_link_libraries(dc_ui PRIVATE X11::X11)
   if(TARGET dc_ui_tests)
     target_compile_definitions(dc_ui_tests PRIVATE DC_UI_TEST_X11)
+    target_link_libraries(dc_ui_tests PRIVATE X11::X11)
   endif()
 elseif(_dc_ui_backend STREQUAL "none")
   target_sources(dc_ui PRIVATE src/platform/none.cpp)

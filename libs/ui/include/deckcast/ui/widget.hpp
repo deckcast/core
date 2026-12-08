@@ -157,6 +157,14 @@ public:
     /// Tells if the widget has the keyboard focus.
     [[nodiscard]] bool focused() const noexcept { return focused_; }
 
+    /// Tells if the widget takes text from the keyboard and from input methods. The window turns the input method
+    /// on only while such a widget has the focus. The default is false.
+    [[nodiscard]] virtual bool takes_text() const noexcept { return false; }
+
+    /// Gives the caret in window coordinates. The input method shows its candidate window next to it. The default is
+    /// the bounds of the widget.
+    [[nodiscard]] virtual Rect caret_rect(Context& ctx) const;
+
     /// Tells if the widget can take the keyboard focus. The default is false.
     [[nodiscard]] virtual bool focusable() const noexcept { return false; }
 
@@ -196,6 +204,10 @@ protected:
 
     /// Handles a key event while the widget has the focus. Returns true when the widget used it.
     virtual bool on_key(Context& ctx, const KeyEvent& event);
+
+    /// Handles text that an input method composes while the widget has the focus. Returns true when the widget used
+    /// it. The default uses nothing.
+    virtual bool on_composition(Context& ctx, const CompositionEvent& event);
 
     /// Opens the context menu at a point in window coordinates. Returns true when a menu opened. The default calls
     /// the function from set_context_menu.

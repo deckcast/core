@@ -5,6 +5,7 @@
 /// @file
 /// Pointer and keyboard events. The platform backends make them; Root sends them to the widgets.
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -83,6 +84,15 @@ struct KeyEvent {
     std::string text;                  ///< The UTF-8 text that the key makes, if any.
     char character{0};  ///< For letter and digit keys: the lower-case ASCII character without modifiers, for
                         ///< shortcuts such as Ctrl+C. 0 for other keys.
+};
+
+/// Text that an input method composes and that is not in the document yet: for example the reading of a Japanese
+/// word before the user picks the kanji, or the accent of a dead key before the letter. The widget shows the text
+/// at the caret with an underline. An event with empty text ends the composition. The final text comes after it as
+/// a KeyEvent with text.
+struct CompositionEvent {
+    std::string text;      ///< The UTF-8 text that the input method composes. Empty ends the composition.
+    std::size_t caret{0};  ///< The caret in the composed text, as a byte offset.
 };
 
 }  // namespace dc::ui

@@ -88,6 +88,8 @@ struct Window::Events final : detail::WindowEvents {
     void on_pointer(const PointerEvent& event) override { window.handle_pointer(event); }
     /// Sends a key event to the window.
     void on_key(const KeyEvent& event) override { window.handle_key(event); }
+    /// Sends composed text to the window.
+    void on_composition(const CompositionEvent& event) override { window.handle_composition(event); }
     /// Sends a new size and scale to the window.
     void on_resize(Size size, float scale) override { window.handle_resize(size, scale); }
     /// Shows the last frame again, or paints a new one.
@@ -181,6 +183,7 @@ void Window::render(bool force) {
             dirty_ = false;
             ++frames_;
         }
+        sync_text_input();
         return;
     }
     const bool changed = dirty_ || root_.needs_repaint() || !surface_;
@@ -200,6 +203,7 @@ void Window::render(bool force) {
     }
     native_->present(surface_->pixels().data(), surface_->width(), surface_->height());
     ++frames_;
+    sync_text_input();
 }
 
 /// Runs the frame function and the widget animations. Returns true when the window needs more frames.
@@ -239,6 +243,27 @@ void Window::handle_key(const KeyEvent& event) {
     if (!root_.dispatch(event) && on_key_) {
         on_key_(event);
     }
+}
+
+/// Sends composed text to the root.
+void Window::handle_composition(const CompositionEvent& event) {
+    root_.dispatch(event);
+}
+
+/// Tells the native window when text input starts or stops, when the caret moves, and when a widget asks to drop
+/// the composition.
+void Window::sync_text_input() {
+    const TextInputState s = root_.text_input();
+    if (s == text_input_) {
+        return;
+    }
+    if (s.owner != text_input_.owner || s.resets != text_input_.resets) {
+        native_->reset_composition();
+    }
+    if (s.active != text_input_.active || !(s.caret == text_input_.caret)) {
+        native_->set_text_input(s.active, s.caret);
+    }
+    text_input_ = s;
 }
 
 /// Stores a new size and scale and paints the window again at once.

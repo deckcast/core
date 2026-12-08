@@ -9,16 +9,25 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
 
 namespace dc::ui::detail {
 class CocoaWindow;
 }
 
-/// The content view of a DeckCast window. It sends the mouse and key events to its CocoaWindow.
-@interface DCView : NSView
+/// The content view of a DeckCast window. It sends the mouse and key events to its CocoaWindow. As a text input
+/// client, it gets the composed text of input methods and of dead keys, and sends it on.
+@interface DCView : NSView <NSTextInputClient>
 @property(nonatomic, assign) dc::ui::detail::CocoaWindow* owner;
+/// True while a widget that takes text has the focus. Only then do the keys go to the input method.
+@property(nonatomic, assign) BOOL textActive;
+/// The caret of that widget, in view coordinates.
+@property(nonatomic, assign) NSRect caretRect;
+/// The text that the input method composes, or nil.
+@property(nonatomic, copy) NSString* marked;
 @end
 
 /// The delegate of a DeckCast window. It sends the close, resize and scale events to its CocoaWindow.
@@ -160,8 +169,9 @@ public:
         events_.on_pointer(e);
     }
 
-    /// Sends a key event, with the text of the key when it is printable.
-    void key(NSEvent* event, KeyType type) {
+    /// Sends a key event. With with_text, the event has the text of the key when it is printable. Without, the input
+    /// method sends the text later.
+    void key(NSEvent* event, KeyType type, bool with_text) {
         KeyEvent k;
         k.type = type;
         k.key = map_key(event.keyCode);
@@ -173,7 +183,7 @@ public:
                 k.character = static_cast<char>(c);
             }
         }
-        if (type == KeyType::down) {
+        if (type == KeyType::down && with_text) {
             NSString* chars = event.characters;
             if (chars.length > 0) {
                 const unichar first = [chars characterAtIndex:0];
@@ -184,6 +194,41 @@ public:
             }
         }
         events_.on_key(k);
+    }
+
+    /// Sends text from the input method as typed text. Control characters and the private-use characters of the
+    /// function keys are not text.
+    void text(NSString* chars) {
+        if (chars.length == 0) {
+            return;
+        }
+        const unichar first = [chars characterAtIndex:0];
+        if (first < 0x20 || first == 0x7F || (first >= 0xF700 && first <= 0xF8FF)) {
+            return;
+        }
+        KeyEvent k;
+        k.text = chars.UTF8String;
+        events_.on_key(k);
+    }
+
+    /// Sends composed text to the receiver.
+    void composition(const CompositionEvent& event) { events_.on_composition(event); }
+
+    /// Turns the input method on or off and stores the caret for the candidate window.
+    void set_text_input(bool active, Rect caret) override {
+        if (!active && view_.marked != nil) {
+            view_.marked = nil;
+            [view_.inputContext discardMarkedText];
+        }
+        view_.textActive = active ? YES : NO;
+        view_.caretRect = NSMakeRect(caret.x, caret.y, caret.width, caret.height);
+        [view_.inputContext invalidateCharacterCoordinates];
+    }
+
+    /// Drops the composed text of the input method.
+    void reset_composition() override {
+        view_.marked = nil;
+        [view_.inputContext discardMarkedText];
     }
 
     /// Stores the new size and scale and tells the receiver.
@@ -416,17 +461,120 @@ using dc::ui::PointerType;
     self.owner->mouse(event, PointerType::wheel, PointerButton::none, wheel);
 }
 
-/// Sends a key press.
+/// Sends a key press. While a widget takes text, the key also goes to the input method, which sends the text with
+/// insertText or composes it with setMarkedText. While the input method composes, it uses all keys.
 - (void)keyDown:(NSEvent*)event {
-    if (self.owner != nullptr) {
-        self.owner->key(event, KeyType::down);
+    if (self.owner == nullptr) {
+        return;
     }
+    if (!self.textActive) {
+        self.owner->key(event, KeyType::down, true);
+        return;
+    }
+    if (![self hasMarkedText]) {
+        self.owner->key(event, KeyType::down, false);
+    }
+    // The key event can close the window, which unlinks the view.
+    if (self.owner != nullptr) {
+        [self interpretKeyEvents:@[ event ]];
+    }
+}
+
+/// Tells if the input method composes text now.
+- (BOOL)hasMarkedText {
+    return self.marked.length > 0;
+}
+
+/// Gives the range of the composed text. dc_ui keeps the composed text outside the document, so it starts at 0.
+- (NSRange)markedRange {
+    return self.marked.length > 0 ? NSMakeRange(0, self.marked.length) : NSMakeRange(NSNotFound, 0);
+}
+
+/// Gives no selection: dc_ui does not give the document text to the input method.
+- (NSRange)selectedRange {
+    return NSMakeRange(NSNotFound, 0);
+}
+
+/// Stores the composed text and sends it with the caret as a byte offset.
+- (void)setMarkedText:(id)string selectedRange:(NSRange)selected replacementRange:(NSRange)replacement {
+    (void)replacement;
+    NSString* text =
+        [string isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString*)string string] : (NSString*)string;
+    self.marked = text.length > 0 ? text : nil;
+    if (self.owner == nullptr) {
+        return;
+    }
+    dc::ui::CompositionEvent e;
+    if (text.length > 0) {
+        const NSUInteger at =
+            std::min<NSUInteger>(selected.location == NSNotFound ? text.length : selected.location, text.length);
+        e.text = text.UTF8String;
+        e.caret = std::strlen([text substringToIndex:at].UTF8String);
+    }
+    self.owner->composition(e);
+}
+
+/// Accepts the composed text as it is.
+- (void)unmarkText {
+    NSString* text = self.marked;
+    self.marked = nil;
+    if (self.owner != nullptr && text.length > 0) {
+        self.owner->composition(dc::ui::CompositionEvent{});
+        self.owner->text(text);
+    }
+}
+
+/// Gives no attributes: dc_ui draws the composed text with an underline of its own.
+- (NSArray<NSAttributedStringKey>*)validAttributesForMarkedText {
+    return @[];
+}
+
+/// Gives no document text to the input method.
+- (NSAttributedString*)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual {
+    (void)range;
+    (void)actual;
+    return nil;
+}
+
+/// Ends the composition and sends the final text as typed text.
+- (void)insertText:(id)string replacementRange:(NSRange)replacement {
+    (void)replacement;
+    NSString* text =
+        [string isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString*)string string] : (NSString*)string;
+    const bool composing = self.marked.length > 0;
+    self.marked = nil;
+    if (self.owner == nullptr) {
+        return;
+    }
+    if (composing) {
+        self.owner->composition(dc::ui::CompositionEvent{});
+    }
+    self.owner->text(text);
+}
+
+/// Gives no character index: dc_ui does not give the document text to the input method.
+- (NSUInteger)characterIndexForPoint:(NSPoint)point {
+    (void)point;
+    return NSNotFound;
+}
+
+/// Gives the caret in screen coordinates. The input method shows its candidate window next to it.
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
+    (void)range;
+    (void)actual;
+    const NSRect in_window = [self convertRect:self.caretRect toView:nil];
+    return self.window != nil ? [self.window convertRectToScreen:in_window] : in_window;
+}
+
+/// Ignores the commands of keys such as Enter and the arrows: the key event already went to the widgets.
+- (void)doCommandBySelector:(SEL)selector {
+    (void)selector;
 }
 
 /// Sends a key release.
 - (void)keyUp:(NSEvent*)event {
     if (self.owner != nullptr) {
-        self.owner->key(event, KeyType::up);
+        self.owner->key(event, KeyType::up, false);
     }
 }
 
