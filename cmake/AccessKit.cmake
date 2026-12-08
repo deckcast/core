@@ -18,6 +18,11 @@ FetchContent_Declare(accesskit_c
   URL https://github.com/AccessKit/accesskit-c/releases/download/${_ak_version}/accesskit-c-${_ak_version}.zip
   URL_HASH SHA256=648da01c966ad94aef91d15b3af3ffb1f988c137368608b441e3ca4e949cc186
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+# The release is not a CMake project, so only populate it. CMake 3.30 warns about FetchContent_Populate
+# without policy CMP0169 OLD.
+if(POLICY CMP0169)
+  cmake_policy(SET CMP0169 OLD)
+endif()
 FetchContent_GetProperties(accesskit_c)
 if(NOT accesskit_c_POPULATED)
   FetchContent_Populate(accesskit_c)
@@ -25,6 +30,12 @@ endif()
 
 # accesskit.cmake of the release gives ACCESSKIT_INCLUDE_DIR and the library folder for the target.
 include(${accesskit_c_SOURCE_DIR}/accesskit.cmake)
+# With Ninja on Windows, CMAKE_SYSTEM_PROCESSOR is the host CPU, so a 32-bit x86 build gets the x86_64 folder.
+# The pointer size gives the correct folder.
+if(WIN32 AND NOT CMAKE_VS_PLATFORM_NAME AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+  string(REGEX REPLACE "/x86_64/" "/x86/" ACCESSKIT_LIBRARIES_DIR "${ACCESSKIT_LIBRARIES_DIR}/")
+  string(REGEX REPLACE "/$" "" ACCESSKIT_LIBRARIES_DIR "${ACCESSKIT_LIBRARIES_DIR}")
+endif()
 if(WIN32 AND NOT MSVC)
   set(_ak_static "${ACCESSKIT_LIBRARIES_DIR}/static/libaccesskit.a")
 elseif(WIN32)
