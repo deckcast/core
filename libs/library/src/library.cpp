@@ -394,7 +394,11 @@ Result<std::vector<std::int64_t>> tree_of(db::Connection& db, std::string_view t
         if (!children) {
             return children.error();
         }
-        order.insert(order.end(), children.value().begin(), children.value().end());
+        // A loop of push_back, because GCC 13 at -O3 gives a false stringop-overflow warning
+        // for vector::insert with a range.
+        for (const std::int64_t child : children.value()) {
+            order.push_back(child);
+        }
     }
     std::reverse(order.begin(), order.end());
     return order;
