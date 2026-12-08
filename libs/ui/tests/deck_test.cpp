@@ -251,8 +251,8 @@ TEST(TransportButton, ClickAndName) {
 TEST(Fader, MarksWiden) {
     auto row = std::make_unique<Stack>(Axis::horizontal);
     row->set_align(Align::start);
-    auto& plain = row->emplace<Fader>(FaderKind::tempo, 0.5f, 200);
-    auto& marked = row->emplace<Fader>(FaderKind::tempo, 0.5f, 200);
+    auto& plain = row->emplace<Fader>(FaderKind::tempo, 0.5f, 200.0f);
+    auto& marked = row->emplace<Fader>(FaderKind::tempo, 0.5f, 200.0f);
     marked.set_marks({"+8%", "0", "\u22128%"});
     DeckFixture f(std::move(row));
     EXPECT_FLOAT_EQ(plain.bounds().width, 34);
