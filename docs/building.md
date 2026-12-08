@@ -19,6 +19,7 @@ Use the preset for your platform:
 | Linux, GCC | `linux-gcc` |
 | Linux, clang | `linux-clang` |
 | macOS, Apple clang | `macos-clang` |
+| Linux, GCC, Release, benchmarks only | `linux-bench` |
 
 Do these steps:
 
@@ -109,6 +110,7 @@ To run one label: `ctest --preset <preset> -L hardware`.
 | `DC_WITH_STEMS` | OFF | Builds AI stem separation |
 | `DC_WITH_ASIO` | OFF | Builds the ASIO audio backend |
 | `DC_WITH_FFMPEG` | ON | Builds `dc_media`. It needs FFmpeg 6.0 or later |
+| `DC_BUILD_BENCHMARKS` | OFF (the presets set ON) | Builds the Google Benchmark executables. See [benchmarks.md](benchmarks.md) |
 | `DC_BUILD_EXAMPLES` | ON | Builds the example programs, for example `dc_play` |
 | `DC_FETCH_DEPS` | OFF | Downloads missing libraries with `FetchContent` |
 | `DC_WARNINGS_AS_ERRORS` | OFF | Treats warnings as errors. The presets set it ON |

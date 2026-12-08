@@ -29,7 +29,7 @@ FUNCTION_START = re.compile(
 )
 TEST_MACRO = re.compile(r"^\s*(?:TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(")
 NOT_A_FUNCTION = re.compile(
-    r"^\s*(?::|,|#|//|EXPECT_|ASSERT_|"
+    r"^\s*(?::|,|#|//|EXPECT_|ASSERT_|BENCHMARK(?:_\w+)?\s*\(|"
     r"(?:return|if|for|while|switch|case|else|do|throw|co_return|delete|new|using|typedef|"
     r"alignas|static_assert|assert|template|enum|struct|class|namespace)\b)"
 )

@@ -36,7 +36,9 @@ dc_add_library(audio
   TESTS
     ${audio_tests}
   TEST_DEPS
-    deckcast::testing)
+    deckcast::testing
+  BENCHMARKS
+    bench/audio_bench.cpp)
 
 if(TARGET dc_media)
   target_compile_definitions(dc_audio PUBLIC DC_AUDIO_WITH_MEDIA=1)

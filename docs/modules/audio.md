@@ -32,6 +32,7 @@ miniaudio selects the platform API: WASAPI, DirectSound or WinMM on Windows, Cor
 - `OutputConfig::device_id` is a `DeviceInfo::id` from `list_playback_devices`. Empty selects the default device.
 - `OutputConfig::sample_rate` and `channels` are the format of the source. When the device has a different format, miniaudio converts the audio.
 - `OutputConfig::period_frames` is the number of frames in each `render` call. The default is 256.
+- The audio callback flushes denormal floats to zero with `dc::dsp::DenormalGuard`, so that silence does not make the CPU slow.
 
 ## Player
 
@@ -43,6 +44,7 @@ miniaudio selects the platform API: WASAPI, DirectSound or WinMM on Windows, Cor
 - `position`, `length` and `ended` give the state for the UI.
 - `set_gain` changes the gain with a ramp of 64 frames, to prevent clicks.
 - `wait_until_buffered` waits until the buffer is full after `load` or `seek`.
+- `buffered_frames` and `capacity_frames` give the buffer level, for a buffer display.
 - `underruns` counts the times that the audio thread needed audio that the loader did not have.
 - `last_error` gives the last read error of the loader thread.
 

@@ -12,7 +12,8 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "DC_WARNINGS_AS_ERRORS": "ON"
+        "DC_WARNINGS_AS_ERRORS": "ON",
+        "DC_BUILD_BENCHMARKS": "ON"
       }
     },
     {
@@ -160,6 +161,16 @@
       "cacheVariables": {
         "CMAKE_CXX_FLAGS": "-fsanitize=thread"
       }
+    },
+    {
+      "name": "linux-bench",
+      "displayName": "Linux, GCC, Release, for benchmarks",
+      "inherits": "linux-gcc",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DC_BUILD_TESTS": "OFF",
+        "DC_BUILD_EXAMPLES": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -217,6 +228,10 @@
     {
       "name": "tsan",
       "configurePreset": "tsan"
+    },
+    {
+      "name": "linux-bench",
+      "configurePreset": "linux-bench"
     }
   ],
   "testPresets": [
