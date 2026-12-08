@@ -186,6 +186,13 @@ public:
         k.type = type;
         k.key = map_key(event.keyCode);
         k.modifiers = map_modifiers(event.modifierFlags);
+        NSString* plain = event.charactersIgnoringModifiers.lowercaseString;
+        if (plain.length == 1) {
+            const unichar c = [plain characterAtIndex:0];
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+                k.character = static_cast<char>(c);
+            }
+        }
         if (type == KeyType::down) {
             NSString* chars = event.characters;
             if (chars.length > 0) {

@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -140,6 +141,7 @@ private:
     float scale_{1};
     std::uint64_t frames_{0};
     double last_click_time_{-1};
+    double next_tick_{std::numeric_limits<double>::infinity()};
     Point last_click_position_{};
     PointerButton last_click_button_{PointerButton::none};
     int clicks_{0};

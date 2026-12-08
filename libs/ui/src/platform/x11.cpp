@@ -681,6 +681,11 @@ void X11Window::handle(XEvent& event) {
                 sym = XLookupKeysym(&event.xkey, 0);
             }
             k.key = map_key(sym);
+            // The key without modifiers gives the character for shortcuts. Latin key symbols are ASCII values.
+            const KeySym plain = XLookupKeysym(&event.xkey, 0);
+            if ((plain >= XK_a && plain <= XK_z) || (plain >= XK_0 && plain <= XK_9)) {
+                k.character = static_cast<char>(plain);
+            }
             events_.on_key(k);
             break;
         }

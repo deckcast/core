@@ -5,6 +5,8 @@
 
 #include <benchmark/benchmark.h>
 
+#include <string>
+
 #include <deckcast/ui/ui.hpp>
 
 #include "../tests/gallery.hpp"
@@ -107,6 +109,67 @@ void BM_MeterTick(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 16);
 }
 BENCHMARK(BM_MeterTick);
+
+/// Types one character and deletes it again in a field that holds 120 characters, then paints the field: the cost
+/// of one key press in a search or tag field. The text is shaped again after each change.
+void BM_TextFieldType(benchmark::State& state) {
+    Root root(Theme::make(Product::label, Mode::dark));
+    auto& field = root.set_content(std::make_unique<TextField>(std::string(120, 'x')));
+    root.layout({900, 60});
+    root.set_focus(&field, true);
+    SoftwareSurface surface({16, 16});
+    KeyEvent type;
+    type.text = "a";
+    KeyEvent erase;
+    erase.key = Key::backspace;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(root.dispatch(type));
+        benchmark::DoNotOptimize(root.dispatch(erase));
+        Painter& p = surface.begin();
+        root.paint(p);
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations() * 2);
+}
+BENCHMARK(BM_TextFieldType)->Unit(benchmark::kMicrosecond);
+
+/// Runs smooth-scroll frames of a list with N rows in a 600-pixel view, and paints each frame: the per-frame cost
+/// of scrolling a track list. The painting must not grow with N, because rows outside the view are not painted.
+void BM_ScrollFrame(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    auto& view = root.set_content(std::make_unique<ScrollView>());
+    auto& list = view.set_content(std::make_unique<Stack>(Axis::vertical, 4.0f));
+    const auto rows = static_cast<int>(state.range(0));
+    for (int i = 0; i < rows; ++i) {
+        auto& r = list.emplace<Stack>(Axis::horizontal, 12.0f);
+        r.emplace<Label>(std::to_string(i + 1), TextRole::value);
+        r.emplace<Label>("Harder, Better, Faster, Stronger", TextRole::body);
+    }
+    root.layout({800, 600});
+    SoftwareSurface surface({16, 16});
+    PointerEvent wheel;
+    wheel.type = PointerType::wheel;
+    wheel.position = {400, 300};
+    double t = 0;
+    float dir = 1;
+    for (auto _ : state) {
+        if (view.offset() >= view.max_offset() - 1) {
+            dir = -1;
+        } else if (view.offset() <= 1) {
+            dir = 1;
+        }
+        wheel.wheel = {0, dir};
+        root.dispatch(wheel);
+        t += 1.0 / 60.0;
+        root.tick(t);
+        Painter& p = surface.begin();
+        root.paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_ScrollFrame)->Arg(100)->Arg(2000)->Unit(benchmark::kMicrosecond);
 
 /// Builds the ThorVG scene of the gallery, without rasterizing: the CPU cost of painting on the UI thread.
 void BM_PaintGallery(benchmark::State& state) {

@@ -4,6 +4,7 @@
 #include <deckcast/ui/layout.hpp>
 
 #include <algorithm>
+#include <span>
 #include <vector>
 
 namespace dc::ui {
@@ -146,6 +147,22 @@ void Stack::arrange_content(Context& ctx) {
 /// Makes a grid with a number of columns and the space between cells.
 Grid::Grid(int columns, float gap) : columns_(std::max(1, columns)), gap_(gap) {}
 
+namespace {
+
+/// Gives the visible children of a grid. Hidden children take no cell.
+std::vector<Widget*> shown(std::span<const std::unique_ptr<Widget>> children) {
+    std::vector<Widget*> out;
+    out.reserve(children.size());
+    for (const auto& c : children) {
+        if (c->visible()) {
+            out.push_back(c.get());
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
 /// Gives the size of the grid: the tallest child of each row sets the row height.
 Size Grid::measure_content(Context& ctx, Size available) {
     const auto cols = static_cast<float>(columns_);
@@ -154,7 +171,7 @@ Size Grid::measure_content(Context& ctx, Size available) {
     float height = 0;
     float row_h = 0;
     int col = 0;
-    for (const auto& c : children()) {
+    for (Widget* c : shown(children())) {
         const Size s = c->measure(ctx, {cell_w, available.height});
         widest = std::max(widest, s.width);
         row_h = std::max(row_h, s.height);
@@ -172,12 +189,12 @@ Size Grid::measure_content(Context& ctx, Size available) {
     return {widest * cols + gap_ * (cols - 1), height};
 }
 
-/// Places the children in the cells.
+/// Places the visible children in the cells, in order.
 void Grid::arrange_content(Context& ctx) {
     const Rect b = bounds();
     const auto cols = static_cast<float>(columns_);
     const float cell_w = std::max(0.0f, (b.width - gap_ * (cols - 1)) / cols);
-    const auto kids = children();
+    const std::vector<Widget*> kids = shown(children());
     float y = b.y;
     for (std::size_t start = 0; start < kids.size(); start += static_cast<std::size_t>(columns_)) {
         const std::size_t stop = std::min(kids.size(), start + static_cast<std::size_t>(columns_));

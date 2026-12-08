@@ -95,14 +95,53 @@ void Widget::arrange_content(Context& ctx) {
 
 /// Paints the widget and then its children. Hidden widgets paint nothing.
 void Widget::paint_tree(Painter& painter, Context& ctx) const {
+    paint_visible(painter, ctx, nullptr);
+}
+
+/// Paints the widget and the children that touch the visible area. A null area means no limit.
+void Widget::paint_visible(Painter& painter, Context& ctx, const Rect* visible) const {
     if (!visible_ || bounds_.empty()) {
         return;
     }
+    // A widget outside the clip of a scrolled parent costs nothing, at any depth.
+    if (visible != nullptr && bounds_.intersect(*visible).empty()) {
+        return;
+    }
     paint(painter, ctx);
-    for (const auto& c : children_) {
-        c->paint_tree(painter, ctx);
+    if (clips_children()) {
+        const Rect area = visible != nullptr ? bounds_.intersect(*visible) : bounds_;
+        painter.push_clip(bounds_);
+        for (const auto& c : children_) {
+            c->paint_visible(painter, ctx, &area);
+        }
+        painter.pop_clip();
+    } else {
+        for (const auto& c : children_) {
+            c->paint_visible(painter, ctx, visible);
+        }
+    }
+    paint_over(painter, ctx);
+}
+
+/// Moves a widget and all its children by a distance, without a new layout.
+void Widget::translate(Widget& widget, Point delta) noexcept {
+    widget.bounds_.x += delta.x;
+    widget.bounds_.y += delta.y;
+    for (const auto& c : widget.children_) {
+        translate(*c, delta);
     }
 }
+
+/// Lets the children have every point.
+bool Widget::takes_point(Point) const noexcept {
+    return false;
+}
+
+/// Paints nothing over the children.
+void Widget::paint_over(Painter&, Context&) const {}
+
+/// Does nothing, because a plain widget does not scroll.
+void Widget::reveal(Context&, const Rect&) {}
 
 /// Paints the widget itself. The default paints nothing.
 void Widget::paint(Painter&, Context&) const {}
@@ -136,6 +175,9 @@ bool Widget::enabled() const noexcept {
 Widget* Widget::hit_test(Point p) noexcept {
     if (!visible_ || !bounds_.contains(p)) {
         return nullptr;
+    }
+    if (takes_point(p)) {
+        return this;
     }
     for (auto it = children_.rbegin(); it != children_.rend(); ++it) {
         if (Widget* hit = (*it)->hit_test(p)) {

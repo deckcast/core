@@ -50,7 +50,8 @@ public:
     /// Returns true when a widget used the event.
     bool dispatch(const PointerEvent& event);
 
-    /// Sends a key event to the focused widget. Tab and Shift+Tab move the focus when the widget does not use them.
+    /// Sends a key event to the focused widget, then to each of its parents until one uses it. Tab and Shift+Tab
+    /// move the focus when no widget uses them.
     /// Returns true when a widget used the event.
     bool dispatch(const KeyEvent& event);
 
