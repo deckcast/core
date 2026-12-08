@@ -28,6 +28,8 @@
 #include <system_error>
 #include <vector>
 
+#include "server_env.hpp"
+
 namespace {
 
 using dc::ErrorCode;
@@ -36,71 +38,10 @@ using dc::db::Blob;
 using dc::db::Config;
 using dc::db::Connection;
 using dc::db::Value;
-
-/// Gives the value of an environment variable, or nothing.
-std::optional<std::string> environment(const char* name) {
-#if defined(_MSC_VER)
-    char* buffer = nullptr;
-    std::size_t size = 0;
-    if (_dupenv_s(&buffer, &size, name) != 0 || buffer == nullptr) {
-        return std::nullopt;
-    }
-    std::string value(buffer);
-    std::free(buffer);
-    return value;
-#else
-    const char* value = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): the tests do not set variables.
-    return value != nullptr ? std::optional<std::string>(value) : std::nullopt;
-#endif
-}
-
-/// Gives the name of the environment variable of a back end.
-const char* variable_of(Backend backend) {
-    switch (backend) {
-        case Backend::mysql: return "DC_TEST_MYSQL";
-        case Backend::postgresql: return "DC_TEST_POSTGRESQL";
-        case Backend::sqlserver: return "DC_TEST_SQLSERVER";
-        case Backend::firebird: return "DC_TEST_FIREBIRD";
-        case Backend::sqlite: break;
-    }
-    return "";
-}
-
-/// Reads the "key=value;" pairs of a test server into a configuration.
-Config parse_config(Backend backend, std::string_view text) {
-    Config config;
-    config.backend = backend;
-    config.busy_timeout = std::chrono::milliseconds(1000);
-    while (!text.empty()) {
-        const std::size_t end = text.find(';');
-        const std::string_view pair = text.substr(0, end);
-        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
-        const std::size_t eq = pair.find('=');
-        if (eq == std::string_view::npos) {
-            continue;
-        }
-        const std::string_view key = pair.substr(0, eq);
-        const std::string value(pair.substr(eq + 1));
-        if (key == "host") {
-            config.host = value;
-        } else if (key == "port") {
-            config.port = static_cast<std::uint16_t>(std::stoi(value));
-        } else if (key == "database") {
-            config.database = value;
-        } else if (key == "user") {
-            config.user = value;
-        } else if (key == "password") {
-            config.password = value;
-        } else if (key == "driver") {
-            config.odbc_driver = value;
-        } else if (key == "trust") {
-            config.trust_server_certificate = value == "1";
-        } else if (key == "client") {
-            config.firebird_client = value;
-        }
-    }
-    return config;
-}
+using dc::db::test::drop_sql;
+using dc::db::test::environment;
+using dc::db::test::parse_config;
+using dc::db::test::variable_of;
 
 /// The column types of the test tables in the dialect of a back end.
 struct Dialect {
@@ -124,21 +65,6 @@ Dialect dialect_of(Backend backend) {
         case Backend::sqlite: break;
     }
     return {"INTEGER PRIMARY KEY", "REAL", "TEXT", "BLOB", ""};
-}
-
-/// Gives the SQL that removes a table when it exists. Firebird does not have DROP TABLE IF EXISTS.
-std::string drop_sql(Backend backend, const std::string& table) {
-    if (backend == Backend::firebird) {
-        std::string upper = table;
-        for (char& c : upper) {
-            if (c >= 'a' && c <= 'z') {
-                c = static_cast<char>(c - 'a' + 'A');
-            }
-        }
-        return "EXECUTE BLOCK AS BEGIN IF (EXISTS (SELECT 1 FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = '" + upper +
-               "')) THEN EXECUTE STATEMENT 'DROP TABLE " + table + "'; END";
-    }
-    return "DROP TABLE IF EXISTS " + table;
 }
 
 /// Runs each test on one server back end.

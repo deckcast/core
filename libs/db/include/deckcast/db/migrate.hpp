@@ -19,7 +19,7 @@ namespace dc::db {
 struct Migration {
     int version;                   ///< The schema version after this step: 1, 2, 3 and so on.
     std::string_view description;  ///< What the step changes, for the log.
-    std::string_view sql;          ///< The SQL statements of the step.
+    std::string_view sql;          ///< The SQL statements of the step. Empty only sets the version.
 };
 
 /// Gives the schema version of the database. A database with no dc_schema_version table gives 0.

@@ -237,7 +237,7 @@ Result<std::vector<std::int64_t>> query_ids(db::Connection& db, std::string_view
 
 /// Writes the positions 0, 1, 2 and so on to the entries of a playlist, in the order of the vector.
 Result<void> write_entry_positions(db::Connection& db, const std::vector<std::int64_t>& entries) {
-    auto update = db.prepare("UPDATE playlist_entry SET position = ? WHERE id = ?");
+    auto update = db.prepare("UPDATE playlist_entry SET sort_order = ? WHERE id = ?");
     if (!update) {
         return update.error();
     }
@@ -269,7 +269,7 @@ Result<std::vector<std::int64_t>> playlist_entries(db::Connection& db, PlaylistI
     if (std::get<std::int64_t>(kind.value().rows[0][0]) != 0) {
         return Error{ErrorCode::invalid_argument, "A playlist folder holds no tracks."};
     }
-    return query_ids(db, "SELECT id FROM playlist_entry WHERE playlist_id = ? ORDER BY position, id", {id});
+    return query_ids(db, "SELECT id FROM playlist_entry WHERE playlist_id = ? ORDER BY sort_order, id", {id});
 }
 
 /// Makes the full-text query: each word in quotes, with "*" for a prefix match, all words required.
@@ -306,6 +306,123 @@ std::string fts_query(std::string_view text) {
         out += "\"*";
     }
     return out;
+}
+
+/// Gives the clause that limits a query to "?" rows. It comes after ORDER BY.
+std::string_view limit_clause(db::Backend backend) noexcept {
+    switch (backend) {
+        case db::Backend::sqlite:
+        case db::Backend::mysql: return " LIMIT ?";
+        default: return " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY";
+    }
+}
+
+/// The columns that search() looks in.
+constexpr std::string_view search_columns[] = {"title",    "artist", "album",   "album_artist",   "genre",
+                                               "composer", "label",  "comment", "track_grouping", "musical_key"};
+
+/// Splits the text into words at white space.
+std::vector<std::string_view> words_of(std::string_view text) {
+    std::vector<std::string_view> words;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) != 0) {
+            ++i;
+        }
+        const std::size_t start = i;
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) == 0) {
+            ++i;
+        }
+        if (i > start) {
+            words.push_back(text.substr(start, i - start));
+        }
+    }
+    return words;
+}
+
+/// Makes a LIKE pattern that finds the word anywhere. "\" escapes the wildcards "%" and "_", and "["
+/// for SQL Server.
+std::string like_pattern(std::string_view word) {
+    std::string out = "%";
+    for (const char c : word) {
+        if (c == '%' || c == '_' || c == '[' || c == '\\') {
+            out += '\\';
+        }
+        out += c;
+    }
+    out += '%';
+    return out;
+}
+
+/// Makes the search query of a server back end: each word must occur in one of the search columns.
+/// PostgreSQL uses ILIKE, Firebird CONTAINING, and MySQL and SQL Server LIKE with their
+/// case-insensitive collations.
+std::string server_search_sql(db::Backend backend, std::size_t word_count) {
+    std::string sql = "SELECT id FROM track WHERE ";
+    for (std::size_t w = 0; w < word_count; ++w) {
+        if (w > 0) {
+            sql += " AND ";
+        }
+        sql += '(';
+        bool first = true;
+        for (const std::string_view column : search_columns) {
+            if (!first) {
+                sql += " OR ";
+            }
+            first = false;
+            sql += column;
+            switch (backend) {
+                case db::Backend::postgresql: sql += " ILIKE ? ESCAPE '\\'"; break;
+                case db::Backend::firebird: sql += " CONTAINING ?"; break;
+                default: sql += " LIKE ? ESCAPE '\\'"; break;
+            }
+        }
+        sql += ')';
+    }
+    sql += " ORDER BY artist, title, id";
+    sql += limit_clause(backend);
+    return sql;
+}
+
+/// Gives the IDs of a tree of rows in a table with a parent_id column: the row and all rows below
+/// it, the deepest first.
+Result<std::vector<std::int64_t>> tree_of(db::Connection& db, std::string_view table, std::int64_t id) {
+    const std::string sql = "SELECT id FROM " + std::string(table) + " WHERE parent_id = ?";
+    std::vector<std::int64_t> order{id};
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        auto children = query_ids(db, sql, {order[i]});
+        if (!children) {
+            return children.error();
+        }
+        // A loop of push_back, because GCC 13 at -O3 gives a false stringop-overflow warning
+        // for vector::insert with a range.
+        for (const std::int64_t child : children.value()) {
+            order.push_back(child);
+        }
+    }
+    std::reverse(order.begin(), order.end());
+    return order;
+}
+
+/// Removes a row and all rows below it, the deepest first. SQL Server cannot cascade a delete
+/// through a key that refers to its own table, so the library does it on all back ends.
+Result<void> remove_tree(db::Connection& db, std::string_view table, std::int64_t id, const char* not_found) {
+    auto batch = Batch::begin(db);
+    if (!batch) {
+        return batch.error();
+    }
+    auto tree = tree_of(db, table, id);
+    if (!tree) {
+        return tree.error();
+    }
+    const std::string sql = "DELETE FROM " + std::string(table) + " WHERE id = ?";
+    for (const std::int64_t row : tree.value()) {
+        const char* message = row == id ? not_found : "A row below was removed during the delete.";
+        if (auto removed = run_one(db, sql, {row}, message); !removed) {
+            return removed;
+        }
+    }
+    return batch.value().commit();
 }
 
 /// Copies the tags and audio properties that dc_tags read into a track.
@@ -421,15 +538,11 @@ struct Library::Statements {
 
 /// Opens the connection, checks the back end and runs the migrations.
 Result<std::unique_ptr<Library>> Library::open(const db::Config& config) {
-    if (config.backend != db::Backend::sqlite) {
-        return Error{ErrorCode::unsupported,
-                     std::string("The library has no schema for ") + db::to_string(config.backend) + " yet."};
-    }
     auto connection = db::Connection::open(config);
     if (!connection) {
         return connection.error();
     }
-    if (auto migrated = db::migrate(*connection.value(), detail::sqlite_schema()); !migrated) {
+    if (auto migrated = db::migrate(*connection.value(), detail::schema_of(config.backend)); !migrated) {
         return migrated.error();
     }
     return std::unique_ptr<Library>(new Library(std::move(connection).value()));
@@ -586,8 +699,9 @@ Result<void> Library::record_play(TrackId id, std::int64_t played_at_ms, std::st
         return batch.error();
     }
     if (auto changed = run_one(*db_,
-                               "UPDATE track SET play_count = play_count + 1, "
-                               "last_played_ms = MAX(COALESCE(last_played_ms, ?), ?) WHERE id = ?",
+                               "UPDATE track SET play_count = play_count + 1, last_played_ms = CASE WHEN "
+                               "last_played_ms IS NULL OR last_played_ms < ? THEN ? ELSE last_played_ms END "
+                               "WHERE id = ?",
                                {played_at_ms, played_at_ms, id}, "The track is not in the library.");
         !changed) {
         return changed;
@@ -602,9 +716,10 @@ Result<void> Library::record_play(TrackId id, std::int64_t played_at_ms, std::st
 
 /// Selects the newest plays.
 Result<std::vector<HistoryEntry>> Library::history(int limit) {
-    auto rows = db_->query(
-        "SELECT track_id, played_at_ms, source FROM play_history ORDER BY played_at_ms DESC, id DESC LIMIT ?",
-        {std::int64_t{limit}});
+    const std::string sql =
+        "SELECT track_id, played_at_ms, source FROM play_history ORDER BY played_at_ms DESC, id DESC" +
+        std::string(limit_clause(db_->backend()));
+    auto rows = db_->query(sql, {std::int64_t{limit}});
     if (!rows) {
         return rows.error();
     }
@@ -618,6 +733,10 @@ Result<std::vector<HistoryEntry>> Library::history(int limit) {
 
 /// Checks the parent folder and inserts the playlist after the last one in the folder.
 Result<PlaylistId> Library::create_playlist(std::string_view name, std::optional<PlaylistId> parent, bool is_folder) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
     if (parent) {
         auto kind = db_->query("SELECT is_folder FROM playlist WHERE id = ?", {*parent});
         if (!kind) {
@@ -627,15 +746,25 @@ Result<PlaylistId> Library::create_playlist(std::string_view name, std::optional
             return Error{ErrorCode::invalid_argument, "The parent is not a playlist folder."};
         }
     }
-    const Value parent_value = parent ? Value{*parent} : Value{nullptr};
+    // The position is read first: MySQL cannot read the table of an INSERT in a subquery.
+    auto last = parent ? db_->query("SELECT MAX(sort_order) FROM playlist WHERE parent_id = ?", {*parent})
+                       : db_->query("SELECT MAX(sort_order) FROM playlist WHERE parent_id IS NULL");
+    if (!last) {
+        return last.error();
+    }
+    const auto* max = std::get_if<std::int64_t>(&last.value().rows.at(0).at(0));
+    const std::int64_t position = max != nullptr ? *max + 1 : 0;
     auto inserted = db_->run(
-        "INSERT INTO playlist (name, parent_id, is_folder, position) "
-        "VALUES (?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM playlist WHERE parent_id IS ?))",
-        {std::string(name), parent_value, std::int64_t{is_folder ? 1 : 0}, parent_value});
+        "INSERT INTO playlist (name, parent_id, is_folder, sort_order) VALUES (?, ?, ?, ?)",
+        {std::string(name), parent ? Value{*parent} : Value{nullptr}, std::int64_t{is_folder ? 1 : 0}, position});
     if (!inserted) {
         return inserted.error();
     }
-    return db_->last_insert_id();
+    const PlaylistId id = db_->last_insert_id();
+    if (auto committed = batch.value().commit(); !committed) {
+        return committed.error();
+    }
+    return id;
 }
 
 /// Updates the name.
@@ -644,15 +773,16 @@ Result<void> Library::rename_playlist(PlaylistId id, std::string_view name) {
                    "The playlist does not exist.");
 }
 
-/// Deletes the row. The foreign keys remove the playlists in a folder and the entries.
+/// Deletes the playlists in a folder, then the playlist. The foreign keys remove the entries.
 Result<void> Library::remove_playlist(PlaylistId id) {
-    return run_one(*db_, "DELETE FROM playlist WHERE id = ?", {id}, "The playlist does not exist.");
+    return remove_tree(*db_, "playlist", id, "The playlist does not exist.");
 }
 
 /// Selects all playlists.
 Result<std::vector<Playlist>> Library::playlists() {
     auto rows = db_->query(
-        "SELECT id, name, parent_id, is_folder, position FROM playlist ORDER BY COALESCE(parent_id, 0), position, id");
+        "SELECT id, name, parent_id, is_folder, sort_order FROM playlist ORDER BY COALESCE(parent_id, 0), sort_order, "
+        "id");
     if (!rows) {
         return rows.error();
     }
@@ -676,7 +806,7 @@ Result<std::vector<TrackId>> Library::playlist_tracks(PlaylistId id) {
     if (auto entries = playlist_entries(*db_, id); !entries) {
         return entries.error();
     }
-    return query_ids(*db_, "SELECT track_id FROM playlist_entry WHERE playlist_id = ? ORDER BY position, id", {id});
+    return query_ids(*db_, "SELECT track_id FROM playlist_entry WHERE playlist_id = ? ORDER BY sort_order, id", {id});
 }
 
 /// Inserts the new entries, then writes new positions for all the entries.
@@ -694,7 +824,7 @@ Result<void> Library::insert_into_playlist(PlaylistId id, std::span<const TrackI
     if (at < 0 || at > count) {
         return Error{ErrorCode::invalid_argument, "The playlist index is out of range."};
     }
-    auto insert = db_->prepare("INSERT INTO playlist_entry (playlist_id, track_id, position) VALUES (?, ?, 0)");
+    auto insert = db_->prepare("INSERT INTO playlist_entry (playlist_id, track_id, sort_order) VALUES (?, ?, 0)");
     if (!insert) {
         return insert.error();
     }
@@ -785,9 +915,9 @@ Result<void> Library::rename_crate(CrateId id, std::string_view name) {
                    "The crate does not exist.");
 }
 
-/// Deletes the row. The foreign keys remove the child crates and the entries.
+/// Deletes the child crates, then the crate. The foreign keys remove the entries.
 Result<void> Library::remove_crate(CrateId id) {
-    return run_one(*db_, "DELETE FROM crate WHERE id = ?", {id}, "The crate does not exist.");
+    return remove_tree(*db_, "crate", id, "The crate does not exist.");
 }
 
 /// Selects all crates.
@@ -821,18 +951,37 @@ Result<std::vector<TrackId>> Library::crate_tracks(CrateId id) {
     return query_ids(*db_, "SELECT track_id FROM crate_track WHERE crate_id = ? ORDER BY track_id", {id});
 }
 
-/// Inserts each pair, and ignores pairs that exist.
+/// Inserts each pair that does not exist yet. The check comes first, because a failed INSERT
+/// stops the transaction on PostgreSQL.
 Result<void> Library::add_to_crate(CrateId id, std::span<const TrackId> tracks) {
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
     }
-    auto insert = db_->prepare("INSERT INTO crate_track (crate_id, track_id) VALUES (?, ?) ON CONFLICT DO NOTHING");
+    auto exists = db_->prepare("SELECT COUNT(*) FROM crate_track WHERE crate_id = ? AND track_id = ?");
+    if (!exists) {
+        return exists.error();
+    }
+    auto insert = db_->prepare("INSERT INTO crate_track (crate_id, track_id) VALUES (?, ?)");
     if (!insert) {
         return insert.error();
     }
     for (const TrackId track : tracks) {
         const Value values[] = {id, track};
+        if (auto bound = exists.value()->bind_all(values); !bound) {
+            return bound;
+        }
+        auto counted = exists.value()->step();
+        if (!counted) {
+            return counted.error();
+        }
+        const bool present = counted.value() && exists.value()->column_int(0) > 0;
+        if (auto reset = exists.value()->reset(); !reset) {
+            return reset;
+        }
+        if (present) {
+            continue;
+        }
         if (auto bound = insert.value()->bind_all(values); !bound) {
             return bound;
         }
@@ -871,8 +1020,43 @@ Result<void> Library::remove_from_crate(CrateId id, std::span<const TrackId> tra
     return batch.value().commit();
 }
 
-/// Runs the FTS5 query, ordered by rank.
+/// Runs the FTS5 query, ordered by rank, on SQLite. The servers look for each word with LIKE.
 Result<std::vector<TrackId>> Library::search(std::string_view text, const SearchOptions& options) {
+    const db::Backend backend = db_->backend();
+    if (backend != db::Backend::sqlite) {
+        const auto words = words_of(text);
+        if (words.empty()) {
+            return std::vector<TrackId>{};
+        }
+        auto statement = db_->prepare(server_search_sql(backend, words.size()));
+        if (!statement) {
+            return statement.error();
+        }
+        db::Statement& s = *statement.value();
+        int index = 1;
+        for (const std::string_view word : words) {
+            const Value pattern = backend == db::Backend::firebird ? std::string(word) : like_pattern(word);
+            for (std::size_t c = 0; c < std::size(search_columns); ++c) {
+                if (auto bound = s.bind(index++, pattern); !bound) {
+                    return bound.error();
+                }
+            }
+        }
+        if (auto bound = s.bind(index, std::int64_t{options.limit}); !bound) {
+            return bound.error();
+        }
+        std::vector<TrackId> ids;
+        for (;;) {
+            auto row = s.step();
+            if (!row) {
+                return row.error();
+            }
+            if (!row.value()) {
+                return ids;
+            }
+            ids.push_back(s.column_int(0));
+        }
+    }
     const std::string query = fts_query(text);
     if (query.empty()) {
         return std::vector<TrackId>{};

@@ -80,7 +80,8 @@ Result<int> migrate(Connection& connection, std::span<const Migration> steps) {
         if (!transaction) {
             return transaction.error();
         }
-        if (auto ran = connection.execute(step.sql); !ran) {
+        // An empty step only sets the version, for example when another back end needs the step.
+        if (auto ran = step.sql.empty() ? Result<void>{} : connection.execute(step.sql); !ran) {
             return Error{ran.error().code, "Migration " + std::to_string(step.version) + " (" +
                                                std::string(step.description) + ") failed. " + ran.error().message};
         }

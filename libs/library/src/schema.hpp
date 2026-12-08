@@ -14,4 +14,7 @@ namespace dc::library::detail {
 /// Gives the migration steps of the SQLite schema.
 [[nodiscard]] std::span<const db::Migration> sqlite_schema() noexcept;
 
+/// Gives the migration steps of the schema of a back end.
+[[nodiscard]] std::span<const db::Migration> schema_of(db::Backend backend) noexcept;
+
 }  // namespace dc::library::detail

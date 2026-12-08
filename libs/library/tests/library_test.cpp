@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/db/migrate.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/library/library.hpp>
 #include <deckcast/tags/tags.hpp>
@@ -11,6 +12,7 @@
 #include <system_error>
 
 #include "library_test_util.hpp"
+#include "schema.hpp"
 
 namespace {
 
@@ -20,6 +22,9 @@ using dc::library::Track;
 using dc::library::test::add;
 using dc::library::test::make_track;
 using dc::library::test::open_memory;
+
+/// Runs the tracks tests on each back end.
+class Tracks : public dc::library::test::BackendTest {};
 
 /// Makes a track with a value in each field.
 Track full_track() {
@@ -62,8 +67,8 @@ Track full_track() {
 }
 
 /// Checks that all the fields of a track come back after add_track().
-TEST(Library, AddAndFind) {
-    auto lib = open_memory();
+TEST_P(Tracks, AddAndFind) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     const Track in = full_track();
     auto id = lib->add_track(in);
@@ -87,8 +92,8 @@ TEST(Library, AddAndFind) {
 }
 
 /// Checks that empty optional fields stay empty, and that date_added_ms gets a value.
-TEST(Library, Defaults) {
-    auto lib = open_memory();
+TEST_P(Tracks, Defaults) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     const auto id = add(*lib, "/a.mp3");
     const Track t = *lib->find_track(id).value();
@@ -100,8 +105,8 @@ TEST(Library, Defaults) {
 }
 
 /// Checks the errors: a path that is there, a missing ID and a rating out of range.
-TEST(Library, Errors) {
-    auto lib = open_memory();
+TEST_P(Tracks, Errors) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     add(*lib, "/a.mp3");
     const auto twice = lib->add_track(make_track("/a.mp3", "x", "y"));
@@ -116,15 +121,24 @@ TEST(Library, Errors) {
     Track bad = make_track("/c.mp3", "x", "y");
     bad.rating = 6;
     EXPECT_EQ(lib->add_track(bad).error().code, ErrorCode::conflict);
+}
 
-    dc::db::Config server;
-    server.backend = dc::db::Backend::postgresql;
-    EXPECT_EQ(Library::open(server).error().code, ErrorCode::unsupported);
+/// Checks that a back end that is not in the build gives "unsupported".
+TEST(Library, MissingBackend) {
+    for (const auto backend :
+         {dc::db::Backend::mysql, dc::db::Backend::postgresql, dc::db::Backend::sqlserver, dc::db::Backend::firebird}) {
+        if (dc::db::has_backend(backend)) {
+            continue;
+        }
+        dc::db::Config server;
+        server.backend = backend;
+        EXPECT_EQ(Library::open(server).error().code, ErrorCode::unsupported) << dc::db::to_string(backend);
+    }
 }
 
 /// Checks update_track() and remove_track().
-TEST(Library, UpdateAndRemove) {
-    auto lib = open_memory();
+TEST_P(Tracks, UpdateAndRemove) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     const auto id = add(*lib, "/a.mp3", "Old");
     Track t = *lib->find_track(id).value();
@@ -140,8 +154,8 @@ TEST(Library, UpdateAndRemove) {
 }
 
 /// Checks play counts, the last play and the history order.
-TEST(Library, History) {
-    auto lib = open_memory();
+TEST_P(Tracks, History) {
+    auto lib = open_library();
     ASSERT_TRUE(lib);
     const auto a = add(*lib, "/a.mp3");
     const auto b = add(*lib, "/b.mp3");
@@ -184,6 +198,36 @@ TEST(Library, ReopenFile) {
         auto lib = Library::open(config);
         ASSERT_TRUE(lib.ok()) << lib.error().message;
         EXPECT_EQ(lib.value()->track_count().value(), 1);
+    }
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+        std::filesystem::remove(file.string() + suffix, ec);
+    }
+}
+
+/// Checks the migration of a version 1 SQLite library: the playlist positions stay.
+TEST(Library, MigrateVersion1) {
+    const auto file = std::filesystem::temp_directory_path() / "dc_library_test_v1.sqlite";
+    std::error_code ec;
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+        std::filesystem::remove(file.string() + suffix, ec);
+    }
+    dc::db::Config config;
+    config.file = file;
+    {
+        auto db = dc::db::Connection::open(config);
+        ASSERT_TRUE(db.ok()) << db.error().message;
+        auto migrated = dc::db::migrate(*db.value(), dc::library::detail::sqlite_schema().first(1));
+        ASSERT_TRUE(migrated.ok()) << migrated.error().message;
+        ASSERT_TRUE(db.value()->run("INSERT INTO playlist (name, position) VALUES ('Old', 7)").ok());
+    }
+    {
+        auto lib = Library::open(config);
+        ASSERT_TRUE(lib.ok()) << lib.error().message;
+        auto lists = lib.value()->playlists();
+        ASSERT_TRUE(lists.ok()) << lists.error().message;
+        ASSERT_EQ(lists.value().size(), 1U);
+        EXPECT_EQ(lists.value()[0].name, "Old");
+        EXPECT_EQ(lists.value()[0].position, 7);
     }
     for (const char* suffix : {"", "-wal", "-shm"}) {
         std::filesystem::remove(file.string() + suffix, ec);
@@ -236,5 +280,7 @@ TEST(Library, ScanFile) {
     std::filesystem::remove(file);
     EXPECT_EQ(lib->scan_file(file).error().code, ErrorCode::not_found);
 }
+
+INSTANTIATE_TEST_SUITE_P(Backends, Tracks, dc::library::test::all_backends(), dc::library::test::backend_name);
 
 }  // namespace
