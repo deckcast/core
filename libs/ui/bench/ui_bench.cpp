@@ -394,6 +394,63 @@ void BM_TableSort100k(benchmark::State& state) {
 }
 BENCHMARK(BM_TableSort100k)->Unit(benchmark::kMillisecond);
 
+/// Gives a track of 6 minutes with 100 peaks each second, for the waveform benchmarks.
+std::shared_ptr<const WaveformData> bench_track() {
+    auto data = std::make_shared<WaveformData>();
+    data->peak_seconds = 0.01;
+    data->peaks.resize(36000);
+    std::uint32_t seed = 1;
+    for (float& v : data->peaks) {
+        seed = seed * 1664525u + 1013904223u;
+        v = static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
+    }
+    return data;
+}
+
+/// Paints a scrolling waveform 1600 pixels wide with a beat grid and 8 cues, at a new position each frame: the
+/// cost of one deck frame at 60 frames per second.
+void BM_WaveformFrame(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    auto& w = root.set_content(std::make_unique<ScrollingWaveform>(8.0, 150));
+    w.set_waveform(bench_track());
+    w.set_beat_grid(BeatGrid{0.1, 124, 4});
+    std::vector<HotCue> cues;
+    for (int i = 1; i <= 8; ++i) {
+        cues.push_back(HotCue{i, 100.0 + i * 2.0, hot_cue_color(i)});
+    }
+    w.set_cues(std::move(cues));
+    root.layout({1600, 150});
+    SoftwareSurface surface({16, 16});
+    double position = 100;
+    for (auto _ : state) {
+        position += 1.0 / 60.0;
+        w.set_position(position);
+        Painter& p = surface.begin();
+        root.paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_WaveformFrame)->Unit(benchmark::kMicrosecond);
+
+/// Paints the overview strip of a 6-minute track, 1600 pixels wide: each bar looks at all the peaks of its span.
+void BM_OverviewFrame(benchmark::State& state) {
+    Root root(Theme::make(Product::floor, Mode::dark));
+    auto& w = root.set_content(std::make_unique<OverviewStrip>(56));
+    w.set_waveform(bench_track());
+    root.layout({1600, 56});
+    SoftwareSurface surface({16, 16});
+    for (auto _ : state) {
+        Painter& p = surface.begin();
+        root.paint(p);
+        benchmark::DoNotOptimize(p.draw_count());
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_OverviewFrame)->Unit(benchmark::kMicrosecond);
+
 /// Builds the ThorVG scene of the gallery, without rasterizing: the CPU cost of painting on the UI thread.
 void BM_PaintGallery(benchmark::State& state) {
     auto root = gallery_root();

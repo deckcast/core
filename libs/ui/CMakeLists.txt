@@ -78,6 +78,7 @@ dc_add_library(ui
     src/button.cpp
     src/choice.cpp
     src/containers.cpp
+    src/deck.cpp
     src/font.cpp
     src/gl_surface.cpp
     src/icon.cpp
@@ -124,6 +125,7 @@ dc_add_library(ui
     tests/popup_test.cpp
     tests/list_test.cpp
     tests/access_test.cpp
+    tests/deck_test.cpp
     tests/ime_test.cpp
     tests/schedule_test.cpp
     tests/scroll_test.cpp

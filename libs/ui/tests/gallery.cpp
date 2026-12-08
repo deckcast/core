@@ -7,7 +7,10 @@
 
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace dc::ui::gallery {
 
@@ -620,6 +623,144 @@ void open_composing(Root& root) {
     root.dispatch(e);
 }
 
+/// Gives the beat grid of the demo track: 124 BPM from 0.25 seconds.
+BeatGrid demo_grid();
+
+/// Makes a track of 4 minutes at 124 BPM for the deck cards: a pseudo-random level with a kick on each beat, a
+/// quiet break from 1:00 to 1:15 and a build after it. The same seed gives the same peaks on all platforms.
+std::shared_ptr<const WaveformData> demo_track() {
+    auto data = std::make_shared<WaveformData>();
+    data->peak_seconds = 0.02;
+    const BeatGrid grid = demo_grid();
+    std::uint32_t seed = 0x2545F491u;
+    data->peaks.resize(12000);
+    for (std::size_t i = 0; i < data->peaks.size(); ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        const double t = static_cast<double>(i) * data->peak_seconds;
+        const double noise = static_cast<double>(seed >> 8) / static_cast<double>(1u << 24);
+        const double phase = std::fmod(t - grid.first_beat, grid.beat_seconds()) / grid.beat_seconds();
+        double level = 0.28 + 0.22 * noise;
+        if (phase >= 0 && phase < 0.12) {
+            level += 0.45 * (1 - phase / 0.12);
+        }
+        if (t > 60 && t < 75) {
+            level *= 0.45;
+        }
+        data->peaks[i] = static_cast<float>(std::min(1.0, level));
+    }
+    return data;
+}
+
+/// Gives the beat grid of the demo track: 124 BPM from 0.25 seconds.
+BeatGrid demo_grid() {
+    return BeatGrid{0.25, 124, 4};
+}
+
+/// Gives the hot cues of the demo track.
+std::vector<HotCue> demo_cues() {
+    return {HotCue{1, 16.2, hot_cue_color(1)}, HotCue{2, 48.0, hot_cue_color(2)}, HotCue{3, 80.4, hot_cue_color(3)},
+            HotCue{4, 112.1, hot_cue_color(4)}};
+}
+
+/// Makes a column with a widget and a caption below it.
+std::unique_ptr<Stack> with_note(std::unique_ptr<Widget> widget, const char* note) {
+    auto c = column(10);
+    c->add(std::move(widget));
+    c->emplace<Label>(note, TextRole::caption);
+    return c;
+}
+
+/// Makes the Scrolling waveform card: 8 seconds around 1:21.5, with cue 3 just before the play head.
+std::unique_ptr<Widget> waveform() {
+    auto w = make_unique<ScrollingWaveform>(8.0, 150);
+    w->set_waveform(demo_track());
+    w->set_beat_grid(demo_grid());
+    w->set_cues(demo_cues());
+    w->set_position(81.5);
+    return card("Scrolling waveform", "Floor",
+                with_note(std::move(w), "Beat lines every beat, stronger every bar. Numbered flags are hot cues."));
+}
+
+/// Makes the Overview strip card: the whole track, played up to 1:21.5.
+std::unique_ptr<Widget> overview() {
+    auto w = make_unique<OverviewStrip>(56);
+    w->set_waveform(demo_track());
+    w->set_cues(demo_cues());
+    w->set_position(81.5);
+    return card("Overview strip", "Floor, Air", with_note(std::move(w), "Click to jump. The played part is dim."));
+}
+
+/// Makes the Position bar card: 1:32 of 3:43 with the next song in the middle.
+std::unique_ptr<Widget> position_bar() {
+    auto bar = make_unique<PositionBar>(223);
+    bar->set_position(92);
+    bar->set_caption("Next: Dana K., song 4");
+    return card("Position bar", "Vox, Air", std::move(bar));
+}
+
+/// Makes the Platter card: the record with the remaining time and the speed.
+std::unique_ptr<Widget> platter() {
+    auto r = row(24);
+    auto& plat = r->emplace<Platter>(140.0f);
+    plat.set_duration(243.5);
+    plat.set_position(140.7);
+    auto info = column(2, Align::start);
+    info->emplace<Label>(format_time(140.7 - 243.5, 1), TextRole::display);
+    info->emplace<Label>("Remaining", TextRole::caption);
+    info->emplace<Label>("33.3 rpm", TextRole::caption);
+    r->add(std::move(info));
+    return card("Platter", "Floor", std::move(r));
+}
+
+/// Makes the Crossfade curve card: the smooth curve with the Air names.
+std::unique_ptr<Widget> crossfade_curve() {
+    auto curve = make_unique<CrossfadeCurve>(CrossfadeShape::smooth);
+    curve->set_labels("Song on air", "Next song");
+    return card("Crossfade curve", "Air, Floor", std::move(curve));
+}
+
+/// Makes the Transport card: Cue, Play, Sync and Master, and the tempo readout.
+std::unique_ptr<Widget> transport() {
+    auto r = row(16);
+    r->emplace<TransportButton>(TransportKind::cue);
+    r->emplace<TransportButton>(TransportKind::play);
+    auto sync = column(8);
+    sync->emplace<ToggleButton>("Sync", true);
+    sync->emplace<ToggleButton>("Master");
+    r->add(std::move(sync));
+    auto bpm = column(0, Align::start);
+    bpm->emplace<Label>("124.00", TextRole::display);
+    bpm->emplace<Label>("BPM, 8A", TextRole::caption);
+    r->add(std::move(bpm));
+    return card("Transport", "Floor, Vox, Air", std::move(r));
+}
+
+/// Makes the Tempo fader card: the fader with its scale, the range buttons and Key lock.
+std::unique_ptr<Widget> tempo() {
+    auto r = row(24);
+    auto f = make_unique<Fader>(FaderKind::tempo, 0.5f, 300);
+    f->set_marks({"+8%", "+4%", "0", "\u22124%", "\u22128%"});
+    r->add(captioned(std::move(f), "Tempo"));
+    auto buttons = column(8);
+    buttons->emplace<ToggleButton>("\u00B18%", true);
+    buttons->emplace<ToggleButton>("\u00B116%");
+    buttons->emplace<ToggleButton>("Key lock", true);
+    r->add(std::move(buttons));
+    return card("Tempo fader", "Floor", std::move(r));
+}
+
+/// Makes the Desk buttons card: six jingle slots, one playing and one empty.
+std::unique_ptr<Widget> desk_buttons() {
+    auto g = make_unique<Grid>(3, 8.0f);
+    g->emplace<Pad>("Station ID", "0:07 \u00B7 playing").set_accent(true);
+    g->emplace<Pad>("Top of hour", "0:12");
+    g->emplace<Pad>("Weather bed", "1:30");
+    g->emplace<Pad>("Sweeper 3", "0:04");
+    g->emplace<Pad>("Promo: Late Show", "0:30");
+    g->emplace<Pad>("Empty", "Drop a file").set_empty(true);
+    return card("Desk buttons", "Air", std::move(g));
+}
+
 }  // namespace
 
 /// Gives all cards, in the order of the boards.
@@ -657,6 +798,14 @@ std::vector<Entry> entries() {
         {"date_picker", date_picker, 340, open_date_picker},
         {"event_notes", event_notes, 420},
         {"composing", composing, 340, open_composing},
+        {"waveform", waveform, 760},
+        {"overview", overview, 420},
+        {"position_bar", position_bar, 420},
+        {"platter", platter, 420},
+        {"crossfade_curve", crossfade_curve, 340},
+        {"transport", transport, 520},
+        {"tempo", tempo, 340},
+        {"desk_buttons", desk_buttons, 560},
     };
 }
 

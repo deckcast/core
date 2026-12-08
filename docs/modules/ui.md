@@ -42,6 +42,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/choice.hpp` | `CheckBox`, `RadioGroup` and `SegmentedControl` |
 | `deckcast/ui/value.hpp` | `Slider`, `Knob` and `Fader` (channel, tempo and crossfader) |
 | `deckcast/ui/meter.hpp` | `LevelMeter` and `ProgressBar` |
+| `deckcast/ui/deck.hpp` | `ScrollingWaveform`, `OverviewStrip`, `PositionBar`, `Platter`, `CrossfadeCurve`, `TransportButton`, and the track data |
 | `deckcast/ui/text_wrap.hpp` | `wrap_text`, `TextLine` and `line_height` |
 | `deckcast/ui/text_area.hpp` | `TextArea`: several lines of text that the user can edit |
 | `deckcast/ui/lyrics.hpp` | `LyricsView`, `LyricLine` and `LyricWord` |
@@ -179,13 +180,19 @@ Line breaking is in [Several lines of text](#several-lines-of-text). Input metho
 | `Button` | Button | Click, Space, Enter |
 | `ToggleButton` | Toggle button | Click, Space, Enter. Lit when on |
 | `IconButton` | Icon button | Click, Space, Enter |
-| `Pad` | Performance pads, Desk buttons | Click, Space, Enter |
+| `Pad` | Performance pads, Desk buttons | Click, Space, Enter. `set_empty` gives the dashed look of an empty slot |
 | `CheckBox` | Checkbox and radio | Click, Space, Enter |
 | `RadioGroup` | Checkbox and radio | Click, arrow keys |
 | `SegmentedControl` | Segmented control | Click, Left and Right |
 | `Slider` | Slider | Drag, arrow keys, Page Up, Page Down, Home, End |
 | `Knob` | Knob | Vertical drag (200 px for the full range, 2000 px with Shift), wheel, keys, double click for the default |
-| `Fader` | Channel fader, Tempo fader, Crossfader | Drag the cap, press the track to jump, wheel, keys, double click for the default |
+| `Fader` | Channel fader, Tempo fader, Crossfader | Drag the cap, press the track to jump, wheel, keys, double click for the default. `set_marks` adds a scale |
+| `ScrollingWaveform` | Scrolling waveform | Drag to scrub, wheel to zoom, arrow keys (one beat), Page Up and Page Down (one bar), Home, End |
+| `OverviewStrip` | Overview strip | Click or drag to jump, arrow keys, Home, End |
+| `PositionBar` | Position bar | Click or drag to jump, arrow keys (5 seconds), Home, End |
+| `Platter` | Platter | Drag around the center to scrub |
+| `CrossfadeCurve` | Crossfade curve | None |
+| `TransportButton` | Transport | Click, Space, Enter |
 | `LevelMeter` | Level meter | None |
 | `ProgressBar` | Progress list | None |
 | `TextField` | Text field | Click, drag, double click (word), triple click (all), keys, clipboard |
@@ -330,6 +337,23 @@ For a context menu, call `Widget::set_context_menu` and open a menu with `Menu::
 
 A notes panel is a `Panel` with a `DatePicker` and a `TextArea`, as on the Event notes card.
 
+## Deck
+
+`deck.hpp` has the widgets of a deck. They show the track data and do not play audio. The application sets the play position on each frame, and gets the seeks of the user from `on_seek`.
+
+- `WaveformData`: the peaks of a track, one value from 0 to 1 for each block. The widgets share one copy through a `shared_ptr`. Do not change the data after `set_waveform`: set new data.
+- `BeatGrid`: the first downbeat, the tempo and the beats in a bar.
+- `HotCue` and `hot_cue_color`: a numbered point with the standard color of its number.
+- `format_time`: "1:42", "1:42.8" or "−2:11". The time is truncated, as on a clock.
+- `ScrollingWaveform`: the play position is at the middle. The played part is dim and the part to come is in the accent. A line shows each beat and a stronger line each bar. A drag moves the track as a hand on a record does.
+- `OverviewStrip`: the whole track in one row. It keeps the peaks of its bars until the data or the width changes.
+- `PositionBar`: the played time on the left, a caption in the middle and the remaining time on the right.
+- `Platter`: the marker turns with the play position at the speed of `set_rpm` (33⅓ by default). The ring shows the progress.
+- `crossfade_gains` and `CrossfadeCurve`: the gains of the linear, fast cut and smooth (constant power) curves. The mixer and the plot use the same function.
+- `TransportButton`: the Cue ring and the Play disc. `set_active` shows the pause mark, or fills the Cue ring.
+
+The Transport card puts these with `ToggleButton` (Sync, Master) and two labels for the tempo. The Tempo fader card is a `Fader` with marks and three `ToggleButton`s.
+
 ## Input and focus
 
 `Root::dispatch` sends a pointer event to the deepest visible widget under the pointer. If that widget does not use the event, its parent gets it, and so on. When the left button goes down, the widget gets the pointer capture until the button goes up, so a drag continues outside the widget.
@@ -388,6 +412,8 @@ Look at each new PNG file before you commit it.
 | `BM_TextAreaType` | Typing and deleting one character in a notes field of 50 paragraphs, and painting the field |
 | `BM_CalendarFrame` | Painting a month calendar with 300 events |
 | `BM_AccessUpdate` | Updating the accessibility tree of 800 widgets after one fader moves |
+| `BM_WaveformFrame` | Painting a scrolling waveform 1600 pixels wide with beat lines and 8 cues, at a new position |
+| `BM_OverviewFrame` | Painting the overview strip of a 6-minute track, 1600 pixels wide |
 | `BM_TimeGridEvents` | Placing 300 events in a week grid and painting it |
 | `BM_MenuFrame` | Opening a menu of 30 items over the gallery, one highlight move, one paint and the close |
 | `BM_TextCacheMiss` | Putting a 32-character run together from cached glyph masks |

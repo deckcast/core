@@ -141,6 +141,10 @@ public:
     void set_color(std::optional<Color> color) noexcept { color_ = color; }
     /// Uses the accent as the color, as on the playing desk button.
     void set_accent(bool accent) noexcept { accent_ = accent; }
+    /// Shows the pad as an empty slot: a dashed border and muted text, as on a desk button with no file.
+    void set_empty(bool empty) noexcept { empty_ = empty; }
+    /// Tells if the pad is an empty slot.
+    [[nodiscard]] bool empty() const noexcept { return empty_; }
 
     /// Gives the role for screen readers.
     [[nodiscard]] Role role() const noexcept override { return Role::button; }
@@ -158,6 +162,7 @@ private:
     std::string detail_;
     std::optional<Color> color_;
     bool accent_{false};
+    bool empty_{false};
 };
 
 }  // namespace dc::ui
