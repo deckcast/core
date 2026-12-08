@@ -4,7 +4,7 @@
 
 /// @file
 /// Level meters. All functions are real-time safe.
-/// Loudness (LUFS) comes later through libebur128.
+/// For loudness (LUFS), see loudness.hpp.
 
 #include <array>
 #include <atomic>

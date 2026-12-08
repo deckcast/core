@@ -10,6 +10,7 @@
     "benchmark",
     "gtest",
     "miniaudio",
+    "libebur128",
     {
       "name": "sqlite3",
       "features": [

@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/analysis/track.hpp>
+#include <deckcast/analysis/waveform.hpp>
+
+#include <benchmark/benchmark.h>
+
+#include <cmath>
+#include <vector>
+
+namespace {
+
+constexpr double rate = 44100.0;
+
+/// Makes 10 s of interleaved stereo audio with several tones.
+std::vector<float> make_audio() {
+    const auto frames = static_cast<std::size_t>(10.0 * rate);
+    std::vector<float> audio(frames * 2);
+    for (std::size_t f = 0; f < frames; ++f) {
+        const double t = static_cast<double>(f) / rate;
+        const auto v = static_cast<float>(0.3 * std::sin(2.0 * 3.14159265 * 60.0 * t) +
+                                          0.2 * std::sin(2.0 * 3.14159265 * 1000.0 * t) +
+                                          0.1 * std::sin(2.0 * 3.14159265 * 7000.0 * t));
+        audio[f * 2] = v;
+        audio[f * 2 + 1] = -v;
+    }
+    return audio;
+}
+
+/// Analyses 10 s of stereo audio with the options of the argument: 0 is all, 1 is loudness
+/// without true peak, 2 is waveform only.
+void BM_TrackAnalysis(benchmark::State& state) {
+    const auto audio = make_audio();
+    dc::analysis::TrackAnalysisOptions options;
+    options.true_peak = state.range(0) == 0;
+    options.waveform = state.range(0) != 1;
+    options.loudness = state.range(0) != 2;
+    for (auto _ : state) {
+        auto analyzer = dc::analysis::TrackAnalyzer::create(rate, 2, options);
+        for (std::size_t at = 0; at < audio.size(); at += 8192) {
+            analyzer.value().add(
+                std::span<const float>(audio).subspan(at, std::min<std::size_t>(8192, audio.size() - at)));
+        }
+        benchmark::DoNotOptimize(analyzer.value().finish());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(audio.size() / 2));
+}
+BENCHMARK(BM_TrackAnalysis)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
+
+/// Encodes a waveform of 5 minutes (30000 bins).
+void BM_EncodeWaveform(benchmark::State& state) {
+    dc::analysis::Waveform w;
+    w.sample_rate = rate;
+    w.frames_per_bin = 441.0;
+    w.bins.resize(30000, {-0.5F, 0.5F, 0.3F, 0.2F, 0.1F, 0.05F});
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::analysis::encode_waveform(w));
+    }
+    state.SetItemsProcessed(state.iterations() * 30000);
+}
+BENCHMARK(BM_EncodeWaveform);
+
+/// Makes a 1000-bin overview of a waveform of 5 minutes.
+void BM_WaveformOverview(benchmark::State& state) {
+    dc::analysis::Waveform w;
+    w.sample_rate = rate;
+    w.frames_per_bin = 441.0;
+    w.bins.resize(30000, {-0.5F, 0.5F, 0.3F, 0.2F, 0.1F, 0.05F});
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::analysis::overview(w, 1000));
+    }
+}
+BENCHMARK(BM_WaveformOverview);
+
+}  // namespace

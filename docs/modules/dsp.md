@@ -1,6 +1,6 @@
 # dc_dsp
 
-`dc_dsp` is layer 2 of core. It has the basic signal processing parts that the mixer, the effects and the meters use. It uses only `dc_base`.
+`dc_dsp` is layer 2 of core. It has the basic signal processing parts that the mixer, the effects and the meters use. It uses `dc_base` and libebur128 (MIT).
 
 ## Contents
 
@@ -11,6 +11,7 @@
 | `deckcast/dsp/biquad.hpp` | `make_biquad`, `magnitude_db` and the `Biquad` filter |
 | `deckcast/dsp/eq.hpp` | `ThreeBandEq`: low shelf, mid peak and high shelf |
 | `deckcast/dsp/meter.hpp` | `peak`, `rms` and `PeakMeter` |
+| `deckcast/dsp/loudness.hpp` | `LoudnessMeter`: loudness (LUFS), loudness range and true peak |
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 
 ## Real-time use
@@ -61,7 +62,43 @@ The product sets the curve and the contour. Core does not set default values for
 - The level follows a new peak immediately. Then it falls at `release_db_per_s`.
 - The held peak stays for `hold_ms`. Then it falls at the same rate.
 
-Loudness meters (LUFS) will come in a later phase, through libebur128.
+## Loudness
+
+`LoudnessMeter` measures loudness to EBU R128 and ITU-R BS.1770-4. It uses libebur128.
+
+| Function | Value |
+| --- | --- |
+| `momentary_lufs` | Loudness of the last 400 ms |
+| `short_term_lufs` | Loudness of the last 3 s |
+| `integrated_lufs` | Gated loudness of all audio (absolute gate -70 LUFS, relative gate -10 LU) |
+| `loudness_range_lu` | Loudness range (EBU Tech 3342) |
+| `sample_peak`, `true_peak` | Largest peak of all channels, linear. The true peak uses 4 times oversampling below 96 kHz |
+
+Silence gives `silence_lufs` (negative infinity).
+
+`LoudnessMeter::create` makes the meter and allocates its memory. After that, `process` does not allocate: the meter keeps a histogram of block loudness, not a list of blocks. Thus you can use the meter on the audio thread, and its memory does not grow with the length of the audio. `reset` allocates again.
+
+For a live display, the audio thread calls `process`. Each 100 ms of audio, `process` publishes the momentary, short-term and integrated loudness and the true peak. The UI thread reads them with `reading()`, which uses atomic values. For file analysis, set `publish_readings` to false. Each publish calculates the momentary and short-term loudness again from 3 s of audio, so it costs more than the measurement.
+
+### Channels
+
+The weight of each channel comes from its role (`LoudnessChannel`). Without a layout in the options, the meter uses this layout:
+
+| Channels | Layout |
+| --- | --- |
+| 1 | Left. With `dual_mono`, the channel counts twice (+3 dB), as on two speakers |
+| 2 | Left, right |
+| 3 to 5 | L, R, C, Ls, Rs |
+| 6 | L, R, C, LFE (not measured), Ls, Rs: the WAV and FFmpeg order |
+| More than 6 | The channels after the sixth are not measured |
+
+### Several meters
+
+`LoudnessMeter::integrated_lufs(meters)` gives the loudness of several meters together, for example the tracks of an album. All meters must use the same options.
+
+### Speed
+
+The true peak costs approximately three quarters of the measurement time. On the benchmark computer, a stereo meter measures 38 million frames each second without true peak and 9 million with true peak (`BM_LoudnessMeterAnalysis`). A live meter with published readings measures 6 million frames each second (`BM_LoudnessMeterLive`).
 
 ## Denormals
 
