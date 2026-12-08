@@ -88,6 +88,13 @@ public:
     virtual void wait(double timeout) = 0;
     /// Makes wait return. Any thread can call it.
     virtual void wake() = 0;
+    /// Tells if the backend connects to the clipboard of the system. When it does not, the clipboard of dc_ui is a
+    /// string inside the process.
+    [[nodiscard]] virtual bool has_clipboard() const noexcept { return false; }
+    /// Gives the UTF-8 text on the clipboard of the system, or an empty string when it has no text.
+    [[nodiscard]] virtual std::string clipboard_text() { return {}; }
+    /// Puts UTF-8 text on the clipboard of the system.
+    virtual void set_clipboard_text(const std::string& text) { (void)text; }
 };
 
 /// Connects to the window system of this build: Win32 on Windows, Cocoa on macOS, X11 on other systems.
