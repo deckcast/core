@@ -2,7 +2,7 @@
 
 `dc_ui` is layer 4 of core: the DeckCast UI toolkit. All five products use it for their windows and controls. It uses only `dc_base` from core. Libraries in layers 1 to 3 never use it.
 
-This is milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on Windows (Win32), macOS (Cocoa) and Linux (X11). The look comes from the Widget set boards of the DeckCast brand canvas. A window renders with the GPU through OpenGL 3.3 on Windows and Linux, and with the CPU renderer on macOS and on systems with no hardware OpenGL. The WebGPU surfaces (Metal on macOS), the AccessKit bridge and the Wayland backend come in the next parts.
+This is milestone U1: drawing, text, the widget tree, layout, input, focus, the first widgets, and native windows on Windows (Win32), macOS (Cocoa) and Linux (X11 and Wayland). The look comes from the Widget set boards of the DeckCast brand canvas. A window renders with the GPU through OpenGL 3.3 on Windows and Linux, and with the CPU renderer on macOS and on systems with no hardware OpenGL. The WebGPU surfaces (Metal on macOS) and the AccessKit bridge come in the next parts.
 
 ## Libraries
 
@@ -14,6 +14,7 @@ This is milestone U1: drawing, text, the widget tree, layout, input, focus, the 
 | stb_image, stb_image_write | Public domain or MIT | Reads and writes PNG files for the golden-image tests |
 | Archivo | SIL OFL 1.1 | The built-in font, with a weight axis (100 to 900) and a width axis (62% to 125%) |
 | Xlib (libX11) | MIT | The X11 window backend. It comes from the operating system, not from vcpkg |
+| libwayland, wayland-protocols, xkbcommon | MIT | The Wayland window backend and its keyboard. They come from the operating system, not from vcpkg |
 
 The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg port does not let us choose the render engines, and the golden-image tests need the same ThorVG options on every platform. FreeType, HarfBuzz and stb come from vcpkg, or from `FetchContent` with `DC_FETCH_DEPS=ON`.
 
@@ -90,13 +91,19 @@ if (root.tick(seconds_now)) {
 
 ## Windows and the event loop
 
-The build selects the window backend with the CMake option `DC_UI_BACKEND`. The default, `auto`, selects `win32` on Windows, `cocoa` on macOS, and `x11` on other systems when the X11 development files are installed. With `none`, or with no X11 files, `App::create` fails with `ErrorCode::unsupported`.
+The build selects the window backend with the CMake option `DC_UI_BACKEND`. The default, `auto`, selects `win32` on Windows and `cocoa` on macOS. On Linux and the BSDs, it builds X11 and Wayland when their development files are installed, and the app selects one when it starts:
+
+- Wayland when `WAYLAND_DISPLAY` is set, and X11 when the Wayland connection fails (for example through Xwayland).
+- `DC_UI_PLATFORM=x11` or `DC_UI_PLATFORM=wayland` selects one.
+
+`x11` and `wayland` build only one of the two. With `none`, or with no development files, `App::create` fails with `ErrorCode::unsupported`.
 
 | Backend | Shows a CPU frame with | GPU context | Scale from |
 | --- | --- | --- | --- |
 | `win32` | `SetDIBitsToDevice` | WGL | The DPI of the monitor (per-monitor DPI awareness on Windows 10 and later) |
 | `cocoa` | A `CGImage` as the contents of the layer of the view | None yet | `backingScaleFactor` of the window |
 | `x11` | `XPutImage` | GLX | The `Xft.dpi` resource, rounded to a quarter (96 dpi is 1) |
+| Wayland | `wl_shm` buffers (XRGB8888) | None yet | The largest `wl_output` scale of the outputs that the window is on |
 
 `App::run` runs the loop until all windows close. Each step:
 
@@ -119,7 +126,9 @@ Input:
 
 `examples/ui_demo` opens a window with all gallery cards and live meters. The cards scroll, and the search field shows only the cards whose name holds the text. When no widget uses the key, D changes between dark and light mode, 1 to 6 select the product accent, and Esc closes the window.
 
-The window tests (`tests/window_test.cpp`) use a fake window system for the loop, the resize, the close, the double click and `post`. One test opens a real window, and skips when the machine has no window system. CI runs the Linux tests on an Xvfb display, so that test opens a real X11 window there.
+The Wayland backend uses xdg-shell for the windows, xkbcommon for the key map, dead keys and Compose sequences, and its own key repeat with the rate of the compositor. It asks for a title bar with xdg-decoration. A compositor without that protocol, such as GNOME Shell and Weston, shows the window with no title bar; client-side decorations come later. The clipboard is the `wl_data_device` selection, and text-input-v3 connects input methods.
+
+The window tests (`tests/window_test.cpp`) use a fake window system for the loop, the resize, the close, the double click and `post`. One test opens a real window, and skips when the machine has no window system. CI runs the Linux tests on an Xvfb display, so that test opens a real X11 window there. The Wayland tests (`tests/wayland_test.cpp`) start a headless Weston with the Pixman renderer. They open a window, compare a screenshot of the compositor with the frame, and test the keyboard with the us and us-intl key maps.
 
 ## Renderers
 
@@ -199,7 +208,7 @@ Each widget gives a `Role`, a name and a value for screen readers. The AccessKit
 
 When the text is wider than the field, the field scrolls the text so that the caret is visible. The caret blinks while the field has the focus. The field asks for a tick at the next blink with `Context::request_tick_at`, so the window does not draw frames between blinks.
 
-Each window connects its widgets to the clipboard of the system: the CLIPBOARD selection on X11 (UTF8_STRING, with STRING as a fallback), CF_UNICODETEXT on Windows and the general pasteboard on macOS. With no window, or with `Context::set_clipboard` not set, the clipboard is a string in the process. On X11, a paste waits up to 500 ms for the program that owns the selection, and a selection that comes in INCR parts (more than about 256 KB) gives no text.
+Each window connects its widgets to the clipboard of the system: the CLIPBOARD selection on X11 (UTF8_STRING, with STRING as a fallback), CF_UNICODETEXT on Windows and the general pasteboard on macOS, and the `wl_data_device` selection on Wayland. With no window, or with `Context::set_clipboard` not set, the clipboard is a string in the process. On X11, a paste waits up to 500 ms for the program that owns the selection, and a selection that comes in INCR parts (more than about 256 KB) gives no text.
 
 ## Several lines of text
 
@@ -225,6 +234,7 @@ A widget that takes text gives `takes_text() = true` and its caret with `caret_r
 | Windows | IMM32: `WM_IME_COMPOSITION` gives the composed and the final text. dc_ui hides the composition window of Windows and places the candidate window. | `WM_DEADCHAR` shows the accent until the next `WM_CHAR`. |
 | macOS | The view is an `NSTextInputClient`. `setMarkedText` gives the composed text and `insertText` the final text. | macOS sends the accent as marked text. |
 | X11 | XIM with preedit callbacks, when the input method has them (IBus, Fcitx). Otherwise the input method shows its own window. | The local input method of Xlib keeps the dead key. The window shows the accent until the next key. |
+| Wayland | text-input-v3: `preedit_string` gives the composed text and `commit_string` the final text. | The compose table of xkbcommon for the locale. The window shows the accent until the next key. |
 
 On X11, when the program keeps the C locale, dc_ui sets the character type to the locale of the user, because the input method loads the compose table of that locale. When the input method of `XMODIFIERS` is not running, dc_ui uses the local input method of Xlib.
 
