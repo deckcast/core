@@ -278,3 +278,14 @@ if(DC_WITH_SQLSERVER)
     endif()
   endif()
 endif()
+
+# libcurl (curl licence, MIT-style): the HTTP client of dc_net. vcpkg installs it. Other builds use
+# the system package, for example libcurl4-openssl-dev on Debian and Ubuntu. FetchContent does not
+# build it, because it needs a TLS library.
+if(DC_WITH_NET)
+  find_package(CURL QUIET)
+  if(NOT CURL_FOUND)
+    message(FATAL_ERROR "libcurl not found. Use a vcpkg preset, install the libcurl development package, "
+                        "or set DC_WITH_NET=OFF.")
+  endif()
+endif()

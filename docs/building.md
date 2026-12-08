@@ -51,6 +51,14 @@ sudo apt-get install pkg-config libavcodec-dev libavformat-dev libswresample-dev
 
 To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_reader` and `dc_play` are not built.
 
+`FetchContent` cannot build libcurl either, because libcurl needs a TLS library. Without vcpkg, install the libcurl development package. On Debian and Ubuntu:
+
+```
+sudo apt-get install libcurl4-openssl-dev
+```
+
+To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` is not built.
+
 `FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
 
 `FetchContent` gets TagLib for `dc_tags` with `git`, at version 2.3.1, and builds it. TagLib uses zlib when CMake finds it (`zlib1g-dev` on Debian and Ubuntu).
