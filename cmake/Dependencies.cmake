@@ -132,7 +132,7 @@ else()
   target_link_libraries(dc_taglib INTERFACE tag)
 endif()
 
-# SQLite (public domain): the default database of dc_db. vcpkg installs it.
+# SQLite (public domain): the default database of dc_db. vcpkg installs it with FTS5 (full-text search).
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
 find_package(unofficial-sqlite3 CONFIG QUIET)
 add_library(dc_sqlite3 INTERFACE)
@@ -150,7 +150,7 @@ else()
   FetchContent_MakeAvailable(sqlite3)
   add_library(dc_sqlite3_impl STATIC "${sqlite3_SOURCE_DIR}/sqlite3.c")
   target_include_directories(dc_sqlite3_impl SYSTEM PUBLIC "${sqlite3_SOURCE_DIR}")
-  target_compile_definitions(dc_sqlite3_impl PRIVATE SQLITE_THREADSAFE=1 SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION)
+  target_compile_definitions(dc_sqlite3_impl PRIVATE SQLITE_THREADSAFE=1 SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_ENABLE_FTS5)
   target_link_libraries(dc_sqlite3_impl PUBLIC Threads::Threads)
   if(UNIX AND NOT APPLE)
     target_link_libraries(dc_sqlite3_impl PUBLIC m)

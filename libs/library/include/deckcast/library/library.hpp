@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The music library: tracks, playlists, crates, play history and search, in a dc_db database.
+///
+/// A Library is for one thread at a time, as its connection is. It is not for the audio thread.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/db/connection.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dc::library {
+
+/// The ID of a track in the library. IDs start at 1.
+using TrackId = std::int64_t;
+
+/// The ID of a playlist or a playlist folder.
+using PlaylistId = std::int64_t;
+
+/// The ID of a crate.
+using CrateId = std::int64_t;
+
+/// The schema version that this library code writes.
+inline constexpr int schema_version = 1;
+
+/// One track: a file, its tags and the data that the library adds.
+struct Track {
+    TrackId id{0};               ///< 0 until the library stores the track.
+    std::filesystem::path path;  ///< The audio file. Unique in the library.
+    std::int64_t file_size{0};   ///< The size of the file in bytes, when it was read.
+    std::int64_t file_mtime{0};  ///< The modification time of the file, in seconds since 1970.
+
+    std::string title;                        ///< The title.
+    std::string artist;                       ///< The artist.
+    std::string album;                        ///< The album or release.
+    std::string album_artist;                 ///< The artist of the album.
+    std::string genre;                        ///< The genre.
+    std::string composer;                     ///< The composer.
+    std::string comment;                      ///< A comment.
+    std::string grouping;                     ///< The grouping.
+    std::string label;                        ///< The record label.
+    std::string isrc;                         ///< The ISRC.
+    std::string catalog_number;               ///< The catalogue number of the release.
+    std::string barcode;                      ///< The barcode of the release.
+    std::string key;                          ///< The musical key as text, for example "8A" or "Am".
+    std::string date;                         ///< The release date: "YYYY", "YYYY-MM" or "YYYY-MM-DD".
+    std::optional<int> track_number;          ///< The number of the track on its disc.
+    std::optional<int> track_total;           ///< The number of tracks on the disc.
+    std::optional<int> disc_number;           ///< The number of the disc.
+    std::optional<int> disc_total;            ///< The number of discs.
+    std::optional<double> bpm;                ///< The tempo in beats per minute.
+    std::optional<double> replay_gain_track;  ///< ReplayGain track gain in dB.
+    std::optional<double> replay_gain_album;  ///< ReplayGain album gain in dB.
+
+    std::int64_t length_ms{0};  ///< The length in milliseconds.
+    int bitrate_kbps{0};        ///< The bit rate in kilobits per second.
+    int sample_rate{0};         ///< The sample rate in Hz.
+    int channels{0};            ///< The number of channels.
+    int bits_per_sample{0};     ///< The sample size of lossless formats, or 0.
+
+    int rating{0};                               ///< The rating from 0 (none) to 5 stars.
+    std::optional<std::uint32_t> color;          ///< A colour label as 0xRRGGBB.
+    std::int64_t play_count{0};                  ///< How many times the track was played. record_play() changes it.
+    std::optional<std::int64_t> last_played_ms;  ///< The last play, in milliseconds since 1970.
+    std::int64_t date_added_ms{0};               ///< When the track was added, in milliseconds since 1970.
+
+    /// Compares all the fields.
+    friend bool operator==(const Track&, const Track&) = default;
+};
+
+/// The result of scan_file().
+struct ScanResult {
+    TrackId id{0};        ///< The track of the file.
+    bool added{false};    ///< True when the file was not in the library before.
+    bool updated{false};  ///< True when the library read the tags again, because the file changed.
+};
+
+/// A playlist or a playlist folder.
+struct Playlist {
+    PlaylistId id{0};                  ///< The ID.
+    std::string name;                  ///< The name.
+    std::optional<PlaylistId> parent;  ///< The folder that holds it, or no value at the top level.
+    bool is_folder{false};             ///< True for a folder, which holds playlists and no tracks.
+    int position{0};                   ///< The order in its folder, from 0.
+
+    /// Compares all the fields.
+    friend bool operator==(const Playlist&, const Playlist&) = default;
+};
+
+/// A crate: a set of tracks with no order. Crates can hold other crates.
+struct Crate {
+    CrateId id{0};                  ///< The ID.
+    std::string name;               ///< The name.
+    std::optional<CrateId> parent;  ///< The crate that holds it, or no value at the top level.
+
+    /// Compares all the fields.
+    friend bool operator==(const Crate&, const Crate&) = default;
+};
+
+/// One play of a track.
+struct HistoryEntry {
+    TrackId track{0};              ///< The track.
+    std::int64_t played_at_ms{0};  ///< When the play started, in milliseconds since 1970.
+    std::string source;            ///< Which program or deck played it, for example "floor:deck1".
+
+    /// Compares all the fields.
+    friend bool operator==(const HistoryEntry&, const HistoryEntry&) = default;
+};
+
+/// The settings of search().
+struct SearchOptions {
+    int limit{200};  ///< The maximum number of results.
+};
+
+/// The music library in one database.
+class Library {
+public:
+    /// Opens or makes the library database, and changes its schema to the current version.
+    /// Gives ErrorCode::unsupported for a back end that has no library schema yet, or for a database
+    /// that a newer program made.
+    [[nodiscard]] static Result<std::unique_ptr<Library>> open(const db::Config& config);
+
+    /// Closes the database.
+    ~Library();
+
+    Library(const Library&) = delete;
+    Library& operator=(const Library&) = delete;
+
+    /// Gives the database connection, for example for a transaction around many changes.
+    [[nodiscard]] db::Connection& connection() noexcept { return *db_; }
+
+    // Tracks
+
+    /// Adds a track. Gives ErrorCode::conflict when the path is already in the library.
+    /// When date_added_ms is 0, the library sets it to now. Gives the new ID.
+    [[nodiscard]] Result<TrackId> add_track(const Track& track);
+
+    /// Writes all the fields of a track that is in the library. play_count and last_played_ms change
+    /// too: use record_play() for plays.
+    [[nodiscard]] Result<void> update_track(const Track& track);
+
+    /// Removes a track. Its playlist entries, crate entries and history go too.
+    [[nodiscard]] Result<void> remove_track(TrackId id);
+
+    /// Gives the track, or no value when the ID is not in the library.
+    [[nodiscard]] Result<std::optional<Track>> find_track(TrackId id);
+
+    /// Gives the track of a file, or no value when the file is not in the library.
+    [[nodiscard]] Result<std::optional<Track>> find_track_by_path(const std::filesystem::path& path);
+
+    /// Gives the number of tracks.
+    [[nodiscard]] Result<std::int64_t> track_count();
+
+    /// Adds a file to the library, or reads its tags again when its size or time changed.
+    /// The library data (rating, colour, plays, date added) stays.
+    [[nodiscard]] Result<ScanResult> scan_file(const std::filesystem::path& path);
+
+    // History
+
+    /// Records a play: adds a history entry, adds 1 to the play count and sets the last play.
+    [[nodiscard]] Result<void> record_play(TrackId id, std::int64_t played_at_ms, std::string_view source = {});
+
+    /// Gives the plays from the newest to the oldest, at most limit entries.
+    [[nodiscard]] Result<std::vector<HistoryEntry>> history(int limit = 100);
+
+    // Playlists
+
+    /// Makes a playlist, or a folder when is_folder is true, at the end of its folder.
+    [[nodiscard]] Result<PlaylistId> create_playlist(std::string_view name, std::optional<PlaylistId> parent = {},
+                                                     bool is_folder = false);
+
+    /// Changes the name of a playlist or folder.
+    [[nodiscard]] Result<void> rename_playlist(PlaylistId id, std::string_view name);
+
+    /// Removes a playlist, or a folder and all that it holds.
+    [[nodiscard]] Result<void> remove_playlist(PlaylistId id);
+
+    /// Gives all playlists and folders, ordered by folder and position.
+    [[nodiscard]] Result<std::vector<Playlist>> playlists();
+
+    /// Gives the tracks of a playlist in order. A track can occur more than one time.
+    [[nodiscard]] Result<std::vector<TrackId>> playlist_tracks(PlaylistId id);
+
+    /// Inserts tracks into a playlist before the entry at index, or at the end when index has no value.
+    [[nodiscard]] Result<void> insert_into_playlist(PlaylistId id, std::span<const TrackId> tracks,
+                                                    std::optional<int> index = {});
+
+    /// Removes the entry at the index from a playlist.
+    [[nodiscard]] Result<void> remove_from_playlist(PlaylistId id, int index);
+
+    /// Moves the entry at index "from" so that it is at index "to".
+    [[nodiscard]] Result<void> move_in_playlist(PlaylistId id, int from, int to);
+
+    // Crates
+
+    /// Makes a crate.
+    [[nodiscard]] Result<CrateId> create_crate(std::string_view name, std::optional<CrateId> parent = {});
+
+    /// Changes the name of a crate.
+    [[nodiscard]] Result<void> rename_crate(CrateId id, std::string_view name);
+
+    /// Removes a crate and the crates that it holds. The tracks stay in the library.
+    [[nodiscard]] Result<void> remove_crate(CrateId id);
+
+    /// Gives all crates, ordered by name.
+    [[nodiscard]] Result<std::vector<Crate>> crates();
+
+    /// Gives the tracks of a crate, ordered by ID.
+    [[nodiscard]] Result<std::vector<TrackId>> crate_tracks(CrateId id);
+
+    /// Adds tracks to a crate. A track that is already in the crate is not added again.
+    [[nodiscard]] Result<void> add_to_crate(CrateId id, std::span<const TrackId> tracks);
+
+    /// Removes tracks from a crate.
+    [[nodiscard]] Result<void> remove_from_crate(CrateId id, std::span<const TrackId> tracks);
+
+    // Search
+
+    /// Finds tracks whose text fields contain all the words of the text, best matches first.
+    /// Each word matches the start of a word in title, artist, album, album artist, genre, composer,
+    /// label, comment, grouping or key. Case and accents are ignored.
+    [[nodiscard]] Result<std::vector<TrackId>> search(std::string_view text, const SearchOptions& options = {});
+
+private:
+    /// Takes the open connection. Use open().
+    explicit Library(std::unique_ptr<db::Connection> db);
+
+    /// The prepared statements that the library keeps for the frequent operations.
+    struct Statements;
+
+    /// Runs a kept SELECT of one track with one parameter.
+    [[nodiscard]] Result<std::optional<Track>> find_one(std::unique_ptr<db::Statement>& slot, std::string_view sql,
+                                                        const db::Value& value);
+
+    std::unique_ptr<db::Connection> db_;
+    std::unique_ptr<Statements> statements_;  // After db_, so that it is destroyed first.
+};
+
+}  // namespace dc::library

@@ -93,4 +93,4 @@ The ThreadSanitizer builds use `tools/tsan.supp`. SQLite reads the WAL index hea
 
 ## Build
 
-vcpkg installs SQLite. Without vcpkg (`DC_FETCH_DEPS=ON`), `FetchContent` gets the SQLite amalgamation and builds it. SQLite is in the public domain.
+vcpkg installs SQLite with the `fts5` feature (full-text search), which `dc_library` uses. Without vcpkg (`DC_FETCH_DEPS=ON`), `FetchContent` gets the SQLite amalgamation and builds it with `SQLITE_ENABLE_FTS5`. SQLite is in the public domain.

@@ -4,7 +4,7 @@
 
 1. Write C++20. Format the code with the `.clang-format` file: `clang-format -i <files>`.
 2. Put a `///` summary on the line above each function, in headers, sources and tests. The summary tells what the function does, in one or two sentences.
-3. CI runs `tools/check_doc_summaries.py libs`. The check fails when a function has no summary.
+3. CI runs `tools/check_doc_summaries.py libs`. The check fails when a function has no summary. It does not read the text of raw string literals, for example SQL.
 4. Put `// SPDX-License-Identifier: GPL-3.0-or-later` at the top of each source file.
 5. Add tests for each new function. Use the `unit` label unless the test needs hardware or the internet.
 6. Add a benchmark for new hot-path code (audio thread, DSP, decoding, analysis, database queries). See [benchmarks.md](benchmarks.md).

@@ -1,0 +1,884 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/library/library.hpp>
+
+#include <deckcast/db/migrate.hpp>
+#include <deckcast/tags/tags.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <string>
+#include <system_error>
+#include <type_traits>
+#include <utility>
+
+#include "schema.hpp"
+
+namespace dc::library {
+
+namespace {
+
+using db::Value;
+
+/// The columns of the track table after id, in the order of track_values().
+constexpr std::string_view track_columns =
+    "path, file_size, file_mtime, title, artist, album, album_artist, genre, composer, comment, "
+    "track_grouping, label, isrc, catalog_number, barcode, musical_key, release_date, track_number, "
+    "track_total, disc_number, disc_total, bpm, replay_gain_track, replay_gain_album, length_ms, "
+    "bitrate_kbps, sample_rate, channels, bits_per_sample, rating, color, play_count, last_played_ms, "
+    "date_added_ms";
+
+/// The number of columns in track_columns.
+constexpr int track_column_count = 34;
+
+/// Gives the time now in milliseconds since 1970.
+std::int64_t now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+/// Gives the path in the form that the library stores: normal, with "/" separators, in UTF-8.
+std::string path_key(const std::filesystem::path& path) {
+    const std::u8string u8 = path.lexically_normal().generic_u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+/// Converts a stored path back to a path.
+std::filesystem::path path_from_key(const std::string& key) {
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(key.data()), key.size()));
+}
+
+/// Converts an optional integer to a Value. No value gives NULL.
+template <class T>
+Value optional_value(const std::optional<T>& v) {
+    if (!v) {
+        return nullptr;
+    }
+    if constexpr (std::is_floating_point_v<T>) {
+        return static_cast<double>(*v);
+    } else {
+        return static_cast<std::int64_t>(*v);
+    }
+}
+
+/// Gives the values of a track in the order of track_columns.
+std::vector<Value> track_values(const Track& t) {
+    return {
+        path_key(t.path),
+        std::int64_t{t.file_size},
+        std::int64_t{t.file_mtime},
+        t.title,
+        t.artist,
+        t.album,
+        t.album_artist,
+        t.genre,
+        t.composer,
+        t.comment,
+        t.grouping,
+        t.label,
+        t.isrc,
+        t.catalog_number,
+        t.barcode,
+        t.key,
+        t.date,
+        optional_value(t.track_number),
+        optional_value(t.track_total),
+        optional_value(t.disc_number),
+        optional_value(t.disc_total),
+        optional_value(t.bpm),
+        optional_value(t.replay_gain_track),
+        optional_value(t.replay_gain_album),
+        std::int64_t{t.length_ms},
+        std::int64_t{t.bitrate_kbps},
+        std::int64_t{t.sample_rate},
+        std::int64_t{t.channels},
+        std::int64_t{t.bits_per_sample},
+        std::int64_t{t.rating},
+        optional_value(t.color),
+        std::int64_t{t.play_count},
+        optional_value(t.last_played_ms),
+        std::int64_t{t.date_added_ms},
+    };
+}
+
+/// Reads an optional integer column.
+std::optional<int> optional_int(const db::Statement& s, int column) {
+    if (s.is_null(column)) {
+        return std::nullopt;
+    }
+    return static_cast<int>(s.column_int(column));
+}
+
+/// Reads an optional real column.
+std::optional<double> optional_double(const db::Statement& s, int column) {
+    if (s.is_null(column)) {
+        return std::nullopt;
+    }
+    return s.column_double(column);
+}
+
+/// Reads a track from a row of "SELECT id, <track_columns>".
+Track read_track(const db::Statement& s) {
+    Track t;
+    int c = 0;
+    t.id = s.column_int(c++);
+    t.path = path_from_key(s.column_text(c++));
+    t.file_size = s.column_int(c++);
+    t.file_mtime = s.column_int(c++);
+    t.title = s.column_text(c++);
+    t.artist = s.column_text(c++);
+    t.album = s.column_text(c++);
+    t.album_artist = s.column_text(c++);
+    t.genre = s.column_text(c++);
+    t.composer = s.column_text(c++);
+    t.comment = s.column_text(c++);
+    t.grouping = s.column_text(c++);
+    t.label = s.column_text(c++);
+    t.isrc = s.column_text(c++);
+    t.catalog_number = s.column_text(c++);
+    t.barcode = s.column_text(c++);
+    t.key = s.column_text(c++);
+    t.date = s.column_text(c++);
+    t.track_number = optional_int(s, c++);
+    t.track_total = optional_int(s, c++);
+    t.disc_number = optional_int(s, c++);
+    t.disc_total = optional_int(s, c++);
+    t.bpm = optional_double(s, c++);
+    t.replay_gain_track = optional_double(s, c++);
+    t.replay_gain_album = optional_double(s, c++);
+    t.length_ms = s.column_int(c++);
+    t.bitrate_kbps = static_cast<int>(s.column_int(c++));
+    t.sample_rate = static_cast<int>(s.column_int(c++));
+    t.channels = static_cast<int>(s.column_int(c++));
+    t.bits_per_sample = static_cast<int>(s.column_int(c++));
+    t.rating = static_cast<int>(s.column_int(c++));
+    if (!s.is_null(c)) {
+        t.color = static_cast<std::uint32_t>(s.column_int(c));
+    }
+    ++c;
+    t.play_count = s.column_int(c++);
+    if (!s.is_null(c)) {
+        t.last_played_ms = s.column_int(c);
+    }
+    ++c;
+    t.date_added_ms = s.column_int(c++);
+    return t;
+}
+
+/// A transaction that starts only when none is open, so that library functions can run inside a
+/// transaction of the caller.
+class Batch {
+public:
+    /// Starts a transaction when the connection has none.
+    [[nodiscard]] static Result<Batch> begin(db::Connection& db) {
+        if (db.in_transaction()) {
+            return Batch(std::nullopt);
+        }
+        auto t = db::Transaction::begin(db);
+        if (!t) {
+            return t.error();
+        }
+        return Batch(std::move(t).value());
+    }
+
+    /// Commits the transaction that this Batch started. Does nothing when the caller owns the transaction.
+    [[nodiscard]] Result<void> commit() {
+        if (transaction_) {
+            return transaction_->commit();
+        }
+        return {};
+    }
+
+private:
+    /// Keeps the transaction, or no value.
+    explicit Batch(std::optional<db::Transaction> t) : transaction_(std::move(t)) {}
+
+    std::optional<db::Transaction> transaction_;
+};
+
+/// Runs a statement that gives no rows and checks that it changed one row. Zero changes give
+/// ErrorCode::not_found with the message.
+Result<void> run_one(db::Connection& db, std::string_view sql, std::initializer_list<Value> values,
+                     const char* not_found) {
+    auto changed = db.run(sql, values);
+    if (!changed) {
+        return changed.error();
+    }
+    if (changed.value() == 0) {
+        return Error{ErrorCode::not_found, not_found};
+    }
+    return {};
+}
+
+/// Gives the integers of the first column of a query.
+Result<std::vector<std::int64_t>> query_ids(db::Connection& db, std::string_view sql,
+                                            std::initializer_list<Value> values) {
+    auto statement = db.prepare(sql);
+    if (!statement) {
+        return statement.error();
+    }
+    db::Statement& s = *statement.value();
+    if (auto bound = s.bind_all(std::span<const Value>(values.begin(), values.size())); !bound) {
+        return bound.error();
+    }
+    std::vector<std::int64_t> ids;
+    for (;;) {
+        auto row = s.step();
+        if (!row) {
+            return row.error();
+        }
+        if (!row.value()) {
+            return ids;
+        }
+        ids.push_back(s.column_int(0));
+    }
+}
+
+/// Writes the positions 0, 1, 2 and so on to the entries of a playlist, in the order of the vector.
+Result<void> write_entry_positions(db::Connection& db, const std::vector<std::int64_t>& entries) {
+    auto update = db.prepare("UPDATE playlist_entry SET position = ? WHERE id = ?");
+    if (!update) {
+        return update.error();
+    }
+    db::Statement& s = *update.value();
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const Value values[] = {static_cast<std::int64_t>(i), entries[i]};
+        if (auto bound = s.bind_all(values); !bound) {
+            return bound;
+        }
+        if (auto ran = s.step(); !ran) {
+            return ran.error();
+        }
+        if (auto reset = s.reset(); !reset) {
+            return reset;
+        }
+    }
+    return {};
+}
+
+/// Gives the entry IDs of a playlist in order, after a check that the playlist exists and is not a folder.
+Result<std::vector<std::int64_t>> playlist_entries(db::Connection& db, PlaylistId id) {
+    auto kind = db.query("SELECT is_folder FROM playlist WHERE id = ?", {id});
+    if (!kind) {
+        return kind.error();
+    }
+    if (kind.value().rows.empty()) {
+        return Error{ErrorCode::not_found, "The playlist does not exist."};
+    }
+    if (std::get<std::int64_t>(kind.value().rows[0][0]) != 0) {
+        return Error{ErrorCode::invalid_argument, "A playlist folder holds no tracks."};
+    }
+    return query_ids(db, "SELECT id FROM playlist_entry WHERE playlist_id = ? ORDER BY position, id", {id});
+}
+
+/// Makes the full-text query: each word in quotes, with "*" for a prefix match, all words required.
+/// Words with no letter or digit are dropped, because FTS5 gives an error for an empty phrase.
+std::string fts_query(std::string_view text) {
+    std::string out;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) != 0) {
+            ++i;
+        }
+        const std::size_t start = i;
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) == 0) {
+            ++i;
+        }
+        const std::string_view word = text.substr(start, i - start);
+        const bool has_text = std::any_of(word.begin(), word.end(), [](char ch) {
+            const auto u = static_cast<unsigned char>(ch);
+            return u >= 0x80 || std::isalnum(u) != 0;
+        });
+        if (!has_text) {
+            continue;
+        }
+        if (!out.empty()) {
+            out += ' ';
+        }
+        out += '"';
+        for (const char ch : word) {
+            out += ch;
+            if (ch == '"') {
+                out += '"';
+            }
+        }
+        out += "\"*";
+    }
+    return out;
+}
+
+/// Copies the tags and audio properties that dc_tags read into a track.
+void apply_file_tags(Track& t, const tags::FileTags& file) {
+    const tags::TrackTags& g = file.tags;
+    t.title = g.title;
+    t.artist = g.artist;
+    t.album = g.album;
+    t.album_artist = g.album_artist;
+    t.genre = g.genre;
+    t.composer = g.composer;
+    t.comment = g.comment;
+    t.grouping = g.grouping;
+    t.label = g.label;
+    t.isrc = g.isrc;
+    t.catalog_number = g.catalog_number;
+    t.barcode = g.barcode;
+    t.key = g.key;
+    t.date = g.date;
+    t.track_number = g.track_number;
+    t.track_total = g.track_total;
+    t.disc_number = g.disc_number;
+    t.disc_total = g.disc_total;
+    t.bpm = g.bpm;
+    t.replay_gain_track = g.replay_gain_track_gain;
+    t.replay_gain_album = g.replay_gain_album_gain;
+    t.length_ms = file.properties.length_ms;
+    t.bitrate_kbps = file.properties.bitrate_kbps;
+    t.sample_rate = file.properties.sample_rate;
+    t.channels = file.properties.channels;
+    t.bits_per_sample = file.properties.bits_per_sample;
+}
+
+/// Gives the INSERT statement for all the track columns.
+const std::string& insert_track_sql() {
+    static const std::string sql = [] {
+        std::string out = "INSERT INTO track (";
+        out += track_columns;
+        out += ") VALUES (?";
+        for (int i = 1; i < track_column_count; ++i) {
+            out += ", ?";
+        }
+        out += ")";
+        return out;
+    }();
+    return sql;
+}
+
+/// Gives the UPDATE statement for all the track columns, with the ID as the last parameter.
+const std::string& update_track_sql() {
+    static const std::string sql = [] {
+        std::string out = "UPDATE track SET ";
+        std::string_view columns = track_columns;
+        bool first = true;
+        while (!columns.empty()) {
+            const auto comma = columns.find(',');
+            std::string_view name = columns.substr(0, comma);
+            while (!name.empty() && name.front() == ' ') {
+                name.remove_prefix(1);
+            }
+            if (!first) {
+                out += ", ";
+            }
+            out += name;
+            out += " = ?";
+            first = false;
+            columns = comma == std::string_view::npos ? std::string_view() : columns.substr(comma + 1);
+        }
+        out += " WHERE id = ?";
+        return out;
+    }();
+    return sql;
+}
+
+/// Resets a kept statement when the scope ends, so that it does not hold a read lock and is ready
+/// for the next use.
+class ResetOnExit {
+public:
+    /// Keeps the statement.
+    explicit ResetOnExit(db::Statement& s) noexcept : s_(s) {}
+
+    /// Resets the statement. A failure here was already reported by step().
+    ~ResetOnExit() { (void)s_.reset(); }
+
+    ResetOnExit(const ResetOnExit&) = delete;
+    ResetOnExit& operator=(const ResetOnExit&) = delete;
+
+private:
+    db::Statement& s_;
+};
+
+/// Prepares the statement in the slot on its first use, and then gives the same statement again.
+Result<db::Statement*> kept(db::Connection& db, std::unique_ptr<db::Statement>& slot, std::string_view sql) {
+    if (!slot) {
+        auto prepared = db.prepare(sql);
+        if (!prepared) {
+            return prepared.error();
+        }
+        slot = std::move(prepared).value();
+    }
+    return slot.get();
+}
+
+}  // namespace
+
+/// The kept statements. Each one is prepared on its first use.
+struct Library::Statements {
+    std::unique_ptr<db::Statement> insert_track;   ///< insert_track_sql().
+    std::unique_ptr<db::Statement> update_track;   ///< update_track_sql().
+    std::unique_ptr<db::Statement> track_by_id;    ///< SELECT of a track by ID.
+    std::unique_ptr<db::Statement> track_by_path;  ///< SELECT of a track by path.
+};
+
+/// Opens the connection, checks the back end and runs the migrations.
+Result<std::unique_ptr<Library>> Library::open(const db::Config& config) {
+    if (config.backend != db::Backend::sqlite) {
+        return Error{ErrorCode::unsupported,
+                     std::string("The library has no schema for ") + db::to_string(config.backend) + " yet."};
+    }
+    auto connection = db::Connection::open(config);
+    if (!connection) {
+        return connection.error();
+    }
+    if (auto migrated = db::migrate(*connection.value(), detail::sqlite_schema()); !migrated) {
+        return migrated.error();
+    }
+    return std::unique_ptr<Library>(new Library(std::move(connection).value()));
+}
+
+/// Keeps the connection and makes the empty statement cache.
+Library::Library(std::unique_ptr<db::Connection> db)
+    : db_(std::move(db)), statements_(std::make_unique<Statements>()) {}
+
+/// The connection closes with the unique_ptr.
+Library::~Library() = default;
+
+/// Inserts all the columns. A zero date_added_ms becomes now.
+Result<TrackId> Library::add_track(const Track& track) {
+    Track t = track;
+    if (t.date_added_ms == 0) {
+        t.date_added_ms = now_ms();
+    }
+    auto statement = kept(*db_, statements_->insert_track, insert_track_sql());
+    if (!statement) {
+        return statement.error();
+    }
+    db::Statement& s = *statement.value();
+    const ResetOnExit reset(s);
+    if (auto bound = s.bind_all(track_values(t)); !bound) {
+        return bound.error();
+    }
+    if (auto ran = s.step(); !ran) {
+        return ran.error();
+    }
+    return db_->last_insert_id();
+}
+
+/// Updates all the columns of the row with the ID.
+Result<void> Library::update_track(const Track& track) {
+    auto statement = kept(*db_, statements_->update_track, update_track_sql());
+    if (!statement) {
+        return statement.error();
+    }
+    db::Statement& s = *statement.value();
+    const ResetOnExit reset(s);
+    auto values = track_values(track);
+    values.emplace_back(std::int64_t{track.id});
+    if (auto bound = s.bind_all(values); !bound) {
+        return bound;
+    }
+    if (auto ran = s.step(); !ran) {
+        return ran.error();
+    }
+    if (db_->changes() == 0) {
+        return Error{ErrorCode::not_found, "The track is not in the library."};
+    }
+    return {};
+}
+
+/// Deletes the row. The foreign keys remove the entries in playlists, crates and history.
+Result<void> Library::remove_track(TrackId id) {
+    return run_one(*db_, "DELETE FROM track WHERE id = ?", {id}, "The track is not in the library.");
+}
+
+/// Selects the row with the ID.
+Result<std::optional<Track>> Library::find_track(TrackId id) {
+    static const std::string sql = "SELECT id, " + std::string(track_columns) + " FROM track WHERE id = ?";
+    return find_one(statements_->track_by_id, sql, id);
+}
+
+/// Selects the row with the stored form of the path.
+Result<std::optional<Track>> Library::find_track_by_path(const std::filesystem::path& path) {
+    static const std::string sql = "SELECT id, " + std::string(track_columns) + " FROM track WHERE path = ?";
+    return find_one(statements_->track_by_path, sql, path_key(path));
+}
+
+/// Binds the value to the kept statement and reads the first row, if there is one.
+Result<std::optional<Track>> Library::find_one(std::unique_ptr<db::Statement>& slot, std::string_view sql,
+                                               const db::Value& value) {
+    auto statement = kept(*db_, slot, sql);
+    if (!statement) {
+        return statement.error();
+    }
+    db::Statement& s = *statement.value();
+    const ResetOnExit reset(s);
+    if (auto bound = s.bind(1, value); !bound) {
+        return bound.error();
+    }
+    auto row = s.step();
+    if (!row) {
+        return row.error();
+    }
+    if (!row.value()) {
+        return std::optional<Track>();
+    }
+    return std::optional<Track>(read_track(s));
+}
+
+/// Counts the rows.
+Result<std::int64_t> Library::track_count() {
+    auto rows = db_->query("SELECT COUNT(*) FROM track");
+    if (!rows) {
+        return rows.error();
+    }
+    return std::get<std::int64_t>(rows.value().rows[0][0]);
+}
+
+/// Compares the size and time of the file with the stored values, and reads the tags only when they
+/// differ or the file is new.
+Result<ScanResult> Library::scan_file(const std::filesystem::path& path) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec) {
+        return Error{ErrorCode::not_found, "Cannot read the file: " + path_key(path)};
+    }
+    const auto time = std::filesystem::last_write_time(path, ec);
+    if (ec) {
+        return Error{ErrorCode::io, "Cannot read the time of the file: " + path_key(path)};
+    }
+    const auto mtime = std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
+
+    auto existing = find_track_by_path(path);
+    if (!existing) {
+        return existing.error();
+    }
+    if (existing.value() && existing.value()->file_size == static_cast<std::int64_t>(size) &&
+        existing.value()->file_mtime == mtime) {
+        return ScanResult{existing.value()->id, false, false};
+    }
+
+    auto file = tags::read_file(path);
+    if (!file) {
+        return file.error();
+    }
+    Track t = existing.value().value_or(Track{});
+    t.path = path;
+    t.file_size = static_cast<std::int64_t>(size);
+    t.file_mtime = mtime;
+    apply_file_tags(t, file.value());
+
+    if (existing.value()) {
+        if (auto updated = update_track(t); !updated) {
+            return updated.error();
+        }
+        return ScanResult{t.id, false, true};
+    }
+    auto id = add_track(t);
+    if (!id) {
+        return id.error();
+    }
+    return ScanResult{id.value(), true, false};
+}
+
+/// Inserts the history row and updates the play count and last play in one transaction.
+Result<void> Library::record_play(TrackId id, std::int64_t played_at_ms, std::string_view source) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto changed = run_one(*db_,
+                               "UPDATE track SET play_count = play_count + 1, "
+                               "last_played_ms = MAX(COALESCE(last_played_ms, ?), ?) WHERE id = ?",
+                               {played_at_ms, played_at_ms, id}, "The track is not in the library.");
+        !changed) {
+        return changed;
+    }
+    if (auto inserted = db_->run("INSERT INTO play_history (track_id, played_at_ms, source) VALUES (?, ?, ?)",
+                                 {id, played_at_ms, std::string(source)});
+        !inserted) {
+        return inserted.error();
+    }
+    return batch.value().commit();
+}
+
+/// Selects the newest plays.
+Result<std::vector<HistoryEntry>> Library::history(int limit) {
+    auto rows = db_->query(
+        "SELECT track_id, played_at_ms, source FROM play_history ORDER BY played_at_ms DESC, id DESC LIMIT ?",
+        {std::int64_t{limit}});
+    if (!rows) {
+        return rows.error();
+    }
+    std::vector<HistoryEntry> out;
+    out.reserve(rows.value().rows.size());
+    for (const auto& row : rows.value().rows) {
+        out.push_back({std::get<std::int64_t>(row[0]), std::get<std::int64_t>(row[1]), std::get<std::string>(row[2])});
+    }
+    return out;
+}
+
+/// Checks the parent folder and inserts the playlist after the last one in the folder.
+Result<PlaylistId> Library::create_playlist(std::string_view name, std::optional<PlaylistId> parent, bool is_folder) {
+    if (parent) {
+        auto kind = db_->query("SELECT is_folder FROM playlist WHERE id = ?", {*parent});
+        if (!kind) {
+            return kind.error();
+        }
+        if (kind.value().rows.empty() || std::get<std::int64_t>(kind.value().rows[0][0]) == 0) {
+            return Error{ErrorCode::invalid_argument, "The parent is not a playlist folder."};
+        }
+    }
+    const Value parent_value = parent ? Value{*parent} : Value{nullptr};
+    auto inserted = db_->run(
+        "INSERT INTO playlist (name, parent_id, is_folder, position) "
+        "VALUES (?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM playlist WHERE parent_id IS ?))",
+        {std::string(name), parent_value, std::int64_t{is_folder ? 1 : 0}, parent_value});
+    if (!inserted) {
+        return inserted.error();
+    }
+    return db_->last_insert_id();
+}
+
+/// Updates the name.
+Result<void> Library::rename_playlist(PlaylistId id, std::string_view name) {
+    return run_one(*db_, "UPDATE playlist SET name = ? WHERE id = ?", {std::string(name), id},
+                   "The playlist does not exist.");
+}
+
+/// Deletes the row. The foreign keys remove the playlists in a folder and the entries.
+Result<void> Library::remove_playlist(PlaylistId id) {
+    return run_one(*db_, "DELETE FROM playlist WHERE id = ?", {id}, "The playlist does not exist.");
+}
+
+/// Selects all playlists.
+Result<std::vector<Playlist>> Library::playlists() {
+    auto rows = db_->query(
+        "SELECT id, name, parent_id, is_folder, position FROM playlist ORDER BY COALESCE(parent_id, 0), position, id");
+    if (!rows) {
+        return rows.error();
+    }
+    std::vector<Playlist> out;
+    for (const auto& row : rows.value().rows) {
+        Playlist p;
+        p.id = std::get<std::int64_t>(row[0]);
+        p.name = std::get<std::string>(row[1]);
+        if (const auto* parent = std::get_if<std::int64_t>(&row[2])) {
+            p.parent = *parent;
+        }
+        p.is_folder = std::get<std::int64_t>(row[3]) != 0;
+        p.position = static_cast<int>(std::get<std::int64_t>(row[4]));
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+/// Selects the track IDs of the entries in order.
+Result<std::vector<TrackId>> Library::playlist_tracks(PlaylistId id) {
+    if (auto entries = playlist_entries(*db_, id); !entries) {
+        return entries.error();
+    }
+    return query_ids(*db_, "SELECT track_id FROM playlist_entry WHERE playlist_id = ? ORDER BY position, id", {id});
+}
+
+/// Inserts the new entries, then writes new positions for all the entries.
+Result<void> Library::insert_into_playlist(PlaylistId id, std::span<const TrackId> tracks, std::optional<int> index) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto entries = playlist_entries(*db_, id);
+    if (!entries) {
+        return entries.error();
+    }
+    const auto count = static_cast<int>(entries.value().size());
+    const int at = index.value_or(count);
+    if (at < 0 || at > count) {
+        return Error{ErrorCode::invalid_argument, "The playlist index is out of range."};
+    }
+    auto insert = db_->prepare("INSERT INTO playlist_entry (playlist_id, track_id, position) VALUES (?, ?, 0)");
+    if (!insert) {
+        return insert.error();
+    }
+    std::vector<std::int64_t> added;
+    for (const TrackId track : tracks) {
+        const Value values[] = {id, track};
+        if (auto bound = insert.value()->bind_all(values); !bound) {
+            return bound;
+        }
+        if (auto ran = insert.value()->step(); !ran) {
+            return ran.error();
+        }
+        if (auto reset = insert.value()->reset(); !reset) {
+            return reset;
+        }
+        added.push_back(db_->last_insert_id());
+    }
+    auto& list = entries.value();
+    list.insert(list.begin() + at, added.begin(), added.end());
+    if (auto written = write_entry_positions(*db_, list); !written) {
+        return written;
+    }
+    return batch.value().commit();
+}
+
+/// Deletes the entry at the index and writes new positions.
+Result<void> Library::remove_from_playlist(PlaylistId id, int index) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto entries = playlist_entries(*db_, id);
+    if (!entries) {
+        return entries.error();
+    }
+    auto& list = entries.value();
+    if (index < 0 || index >= static_cast<int>(list.size())) {
+        return Error{ErrorCode::invalid_argument, "The playlist index is out of range."};
+    }
+    if (auto removed = db_->run("DELETE FROM playlist_entry WHERE id = ?", {list[static_cast<std::size_t>(index)]});
+        !removed) {
+        return removed.error();
+    }
+    list.erase(list.begin() + index);
+    if (auto written = write_entry_positions(*db_, list); !written) {
+        return written;
+    }
+    return batch.value().commit();
+}
+
+/// Moves the entry in the ordered list and writes new positions.
+Result<void> Library::move_in_playlist(PlaylistId id, int from, int to) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto entries = playlist_entries(*db_, id);
+    if (!entries) {
+        return entries.error();
+    }
+    auto& list = entries.value();
+    const auto count = static_cast<int>(list.size());
+    if (from < 0 || from >= count || to < 0 || to >= count) {
+        return Error{ErrorCode::invalid_argument, "The playlist index is out of range."};
+    }
+    const std::int64_t entry = list[static_cast<std::size_t>(from)];
+    list.erase(list.begin() + from);
+    list.insert(list.begin() + to, entry);
+    if (auto written = write_entry_positions(*db_, list); !written) {
+        return written;
+    }
+    return batch.value().commit();
+}
+
+/// Inserts the crate.
+Result<CrateId> Library::create_crate(std::string_view name, std::optional<CrateId> parent) {
+    auto inserted = db_->run("INSERT INTO crate (name, parent_id) VALUES (?, ?)",
+                             {std::string(name), parent ? Value{*parent} : Value{nullptr}});
+    if (!inserted) {
+        return inserted.error();
+    }
+    return db_->last_insert_id();
+}
+
+/// Updates the name.
+Result<void> Library::rename_crate(CrateId id, std::string_view name) {
+    return run_one(*db_, "UPDATE crate SET name = ? WHERE id = ?", {std::string(name), id},
+                   "The crate does not exist.");
+}
+
+/// Deletes the row. The foreign keys remove the child crates and the entries.
+Result<void> Library::remove_crate(CrateId id) {
+    return run_one(*db_, "DELETE FROM crate WHERE id = ?", {id}, "The crate does not exist.");
+}
+
+/// Selects all crates.
+Result<std::vector<Crate>> Library::crates() {
+    auto rows = db_->query("SELECT id, name, parent_id FROM crate ORDER BY name, id");
+    if (!rows) {
+        return rows.error();
+    }
+    std::vector<Crate> out;
+    for (const auto& row : rows.value().rows) {
+        Crate c;
+        c.id = std::get<std::int64_t>(row[0]);
+        c.name = std::get<std::string>(row[1]);
+        if (const auto* parent = std::get_if<std::int64_t>(&row[2])) {
+            c.parent = *parent;
+        }
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+/// Selects the track IDs of the crate.
+Result<std::vector<TrackId>> Library::crate_tracks(CrateId id) {
+    auto exists = db_->query("SELECT 1 FROM crate WHERE id = ?", {id});
+    if (!exists) {
+        return exists.error();
+    }
+    if (exists.value().rows.empty()) {
+        return Error{ErrorCode::not_found, "The crate does not exist."};
+    }
+    return query_ids(*db_, "SELECT track_id FROM crate_track WHERE crate_id = ? ORDER BY track_id", {id});
+}
+
+/// Inserts each pair, and ignores pairs that exist.
+Result<void> Library::add_to_crate(CrateId id, std::span<const TrackId> tracks) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto insert = db_->prepare("INSERT INTO crate_track (crate_id, track_id) VALUES (?, ?) ON CONFLICT DO NOTHING");
+    if (!insert) {
+        return insert.error();
+    }
+    for (const TrackId track : tracks) {
+        const Value values[] = {id, track};
+        if (auto bound = insert.value()->bind_all(values); !bound) {
+            return bound;
+        }
+        if (auto ran = insert.value()->step(); !ran) {
+            return ran.error();
+        }
+        if (auto reset = insert.value()->reset(); !reset) {
+            return reset;
+        }
+    }
+    return batch.value().commit();
+}
+
+/// Deletes each pair.
+Result<void> Library::remove_from_crate(CrateId id, std::span<const TrackId> tracks) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto remove = db_->prepare("DELETE FROM crate_track WHERE crate_id = ? AND track_id = ?");
+    if (!remove) {
+        return remove.error();
+    }
+    for (const TrackId track : tracks) {
+        const Value values[] = {id, track};
+        if (auto bound = remove.value()->bind_all(values); !bound) {
+            return bound;
+        }
+        if (auto ran = remove.value()->step(); !ran) {
+            return ran.error();
+        }
+        if (auto reset = remove.value()->reset(); !reset) {
+            return reset;
+        }
+    }
+    return batch.value().commit();
+}
+
+/// Runs the FTS5 query, ordered by rank.
+Result<std::vector<TrackId>> Library::search(std::string_view text, const SearchOptions& options) {
+    const std::string query = fts_query(text);
+    if (query.empty()) {
+        return std::vector<TrackId>{};
+    }
+    return query_ids(*db_, "SELECT rowid FROM track_fts WHERE track_fts MATCH ? ORDER BY rank LIMIT ?",
+                     {query, std::int64_t{options.limit}});
+}
+
+}  // namespace dc::library
