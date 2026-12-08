@@ -411,7 +411,7 @@ std::shared_ptr<const WaveformData> bench_track() {
 /// cost of one deck frame at 60 frames per second.
 void BM_WaveformFrame(benchmark::State& state) {
     Root root(Theme::make(Product::floor, Mode::dark));
-    auto& w = root.set_content(std::make_unique<ScrollingWaveform>(8.0, 150));
+    auto& w = root.set_content(std::make_unique<ScrollingWaveform>(8.0, 150.0f));
     w.set_waveform(bench_track());
     w.set_beat_grid(BeatGrid{0.1, 124, 4});
     std::vector<HotCue> cues;
@@ -437,7 +437,7 @@ BENCHMARK(BM_WaveformFrame)->Unit(benchmark::kMicrosecond);
 /// Paints the overview strip of a 6-minute track, 1600 pixels wide: each bar looks at all the peaks of its span.
 void BM_OverviewFrame(benchmark::State& state) {
     Root root(Theme::make(Product::floor, Mode::dark));
-    auto& w = root.set_content(std::make_unique<OverviewStrip>(56));
+    auto& w = root.set_content(std::make_unique<OverviewStrip>(56.0f));
     w.set_waveform(bench_track());
     root.layout({1600, 56});
     SoftwareSurface surface({16, 16});
