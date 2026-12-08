@@ -53,6 +53,7 @@ TEST(Result, VoidResult) {
 TEST(Result, ErrorCodeNames) {
     EXPECT_STREQ(dc::to_string(dc::ErrorCode::not_found), "not found");
     EXPECT_STREQ(dc::to_string(dc::ErrorCode::unsupported), "unsupported");
+    EXPECT_STREQ(dc::to_string(dc::ErrorCode::conflict), "conflict");
 }
 
 }  // namespace

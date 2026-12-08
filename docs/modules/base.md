@@ -38,6 +38,8 @@ if (!settings.ok()) {
 }
 ```
 
+`dc::ErrorCode` tells the kind of failure: `invalid_argument`, `not_found`, `io`, `parse`, `unsupported`, `conflict` or `internal`. `conflict` means that a constraint or a lock stopped the operation, for example a duplicate key in a database. A retry can succeed.
+
 ## Settings keys
 
 A key is a path of names with dots between them, for example `audio.buffer_ms`. An empty key, or a key with an empty name, is not valid. `set` makes missing parent objects. `get_*` gives the fallback when the key is missing or the value has a different type.

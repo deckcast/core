@@ -55,6 +55,8 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 
 `FetchContent` gets TagLib for `dc_tags` with `git`, at version 2.3.1, and builds it. TagLib uses zlib when CMake finds it (`zlib1g-dev` on Debian and Ubuntu).
 
+`FetchContent` gets the SQLite 3.53.4 amalgamation for `dc_db` from sqlite.org and builds it as a static library.
+
 The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` package and the 32-bit FFmpeg packages:
 
 ```

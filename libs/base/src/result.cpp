@@ -12,6 +12,7 @@ const char* to_string(ErrorCode code) noexcept {
         case ErrorCode::io: return "input/output error";
         case ErrorCode::parse: return "parse error";
         case ErrorCode::unsupported: return "unsupported";
+        case ErrorCode::conflict: return "conflict";
         case ErrorCode::internal: return "internal error";
     }
     return "unknown error";

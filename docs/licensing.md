@@ -18,4 +18,6 @@ The vcpkg FFmpeg build has only LGPL features: `avcodec`, `avformat`, `swresampl
 
 TagLib (`dc_tags`) has two licences: LGPL-2.1 or MPL-1.1. The commercial build uses it under MPL-1.1. MPL-1.1 permits static linking. If you change a TagLib source file, you must publish the changed file under MPL-1.1.
 
+SQLite (`dc_db`) is in the public domain. It has no licence conditions.
+
 Current GPL-only option: `DC_WITH_LINK` (Ableton Link).

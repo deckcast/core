@@ -1,0 +1,9 @@
+# ThreadSanitizer suppressions for the core tests.
+#
+# SQLite reads the header of the WAL index in shared memory without a lock. It reads the header two
+# times and compares a checksum, and it retries when the copies differ. This is the documented design
+# of WAL mode, not a defect. ThreadSanitizer cannot see the checksum, so it reports a data race.
+race:walIndexTryHdr
+race:walIndexReadHdr
+race:walIndexWriteHdr
+race:walTryBeginRead

@@ -10,6 +10,7 @@
     "benchmark",
     "gtest",
     "miniaudio",
+    "sqlite3",
     "taglib",
     {
       "name": "ffmpeg",
