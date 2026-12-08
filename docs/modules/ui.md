@@ -170,6 +170,8 @@ Line breaking and input methods (IME) come later in milestone U2.
 | `ProgressBar` | Progress list | None |
 | `TextField` | Text field | Click, drag, double click (word), triple click (all), keys, clipboard |
 | `ScrollView` | Scroll view | Wheel, scroll bar, Page Up, Page Down, Home, End, arrow keys |
+| `Table` | Track table | Click, Shift+click, Ctrl+click, double click, keys, header click to sort, drag a header edge |
+| `Tree` | Tree | Click, the arrow to expand, Left and Right, Up and Down |
 | `Label` | All cards | None |
 | `Card` | All cards | None |
 
@@ -199,6 +201,18 @@ Each window connects its widgets to the clipboard of the system: the CLIPBOARD s
 - When the keyboard moves the focus to a widget in the view, the view scrolls so that the widget is visible.
 
 The view clips its content. Widgets outside the visible area are not painted, at any depth in the tree. When only the scroll position changes, the view moves its content without a new layout. Thus a frame costs the same for 100 rows and for 2000 rows.
+
+## Lists and tables
+
+`RowList` is the base of `Table` and `Tree`. It keeps the selection and the keyboard cursor, and scrolls its rows in a `ScrollView`. It paints only the rows in view, so a frame of a table with 100 000 rows costs the same as one with 20.
+
+- A click selects one row. In a list with `SelectionMode::multiple`, Shift+click selects a range and Ctrl+click (Command on macOS) adds or removes one row.
+- Up, Down, Page Up, Page Down, Home and End move the cursor. With Shift they select a range. Ctrl+A selects all rows.
+- A double click or Enter calls the `on_activate` function, for example to load a track.
+
+`Table` gets its rows from a `TableModel`. The table asks only for the cells in view, so the model can hold a whole library. `StringTableModel` holds rows of strings. It sorts numbers and times such as 6:12 by value, and text without case. A click on a sortable header sorts by that column, and a second click reverses the order. Flex columns share the free width. Drag the right edge of a fixed column to change its width. A cell that is too wide ends with an ellipsis.
+
+`Tree` shows `TreeNode` values, such as the crates of a library. Left collapses a node or goes to its parent. Right expands a node or goes to its first child.
 
 ## Input and focus
 
@@ -252,5 +266,7 @@ Look at each new PNG file before you commit it.
 | `BM_RenderGallery1080p` | Rendering all gallery cards with the CPU at 1920 × 1080 |
 | `BM_RenderCard/1`, `/2` | Rendering one card at 100% and 200% |
 | `BM_TextFieldType` | Typing and deleting one character in a field of 120 characters, and painting the field |
+| `BM_TableFrame` | One cursor move and one paint in a table of 100 000 rows |
+| `BM_TableSort100k` | Sorting 100 000 rows by title |
 | `BM_TextCacheMiss` | Putting a 32-character run together from cached glyph masks |
 | `BM_ScrollFrame/100`, `/2000` | One smooth-scroll frame of a list with 100 and 2000 rows, with painting |

@@ -33,7 +33,7 @@ public:
     /// Gives the scroll position: the distance from the top of the content to the top of the view.
     [[nodiscard]] float offset() const noexcept { return offset_; }
 
-    /// Gives the largest scroll position. It is 0 when the content fits.
+    /// Gives the largest scroll position. It is 0 when the content fits, or is less than half a pixel too tall.
     [[nodiscard]] float max_offset() const noexcept;
 
     /// Scrolls to a position. With animate, the view moves there smoothly in the next frames.

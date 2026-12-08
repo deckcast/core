@@ -263,6 +263,37 @@ std::unique_ptr<Widget> scroll() {
     return card("Scroll view", "All products", std::move(view));
 }
 
+/// Makes the Track table card: five tracks, the second one selected, and the keys in green.
+std::unique_ptr<Widget> track_table() {
+    auto model = std::make_shared<StringTableModel>(std::vector<std::vector<std::string>>{
+        {"1", "Midnight Drive", "The Late Shift", "124.00", "8A", "6:12"},
+        {"2", "Static Bloom", "Ana Velez", "122.50", "9A", "5:48"},
+        {"3", "Harbor Lights", "Kofi Mensah", "126.00", "8B", "7:03"},
+        {"4", "Second Wind", "Rue Park", "124.00", "7A", "4:55"},
+        {"5", "Low Orbit", "Sela", "120.00", "10A", "6:30"},
+    });
+    model->set_column_color(4, Color::hex(0x2EE6A6));
+    std::vector<Column> cols{
+        {"#", 44, 0, TextAlign::right, true},   {"Title", 160, 1}, {"Artist", 160, 1},
+        {"BPM", 80, 0, TextAlign::right, true}, {"Key", 60},       {"Length", 80, 0, TextAlign::right, true}};
+    auto table = make_unique<Table>(std::move(cols), model);
+    table->preselect(1);
+    return card("Track table", "All products", std::move(table));
+}
+
+/// Makes the Tree card: the library side bar with the crates open and Peak hour selected.
+std::unique_ptr<Widget> tree() {
+    std::vector<TreeNode> crates{TreeNode("Friday warm-up"), TreeNode("Peak hour"), TreeNode("Closing")};
+    std::vector<TreeNode> nodes;
+    nodes.emplace_back("Collection", Icon::disc);
+    nodes.emplace_back("Crates", Icon::open_folder, std::move(crates));
+    nodes.emplace_back("History");
+    nodes.emplace_back("Prepare");
+    auto t = make_unique<Tree>(std::move(nodes));
+    t->preselect(3);
+    return card("Tree", "Floor, Label", std::move(t));
+}
+
 }  // namespace
 
 /// Gives all cards, in the order of the boards.
@@ -282,6 +313,8 @@ std::vector<Entry> entries() {
         {"type", type},
         {"text_fields", text_fields},
         {"scroll", scroll},
+        {"table", track_table, 700},
+        {"tree", tree},
     };
 }
 

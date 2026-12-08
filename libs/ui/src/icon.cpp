@@ -62,6 +62,18 @@ void draw_icon(Painter& painter, Icon icon, const Rect& r, Color color) {
             p.move_to(g(2.7f, 8.7f)).line_to(g(6.7f, 12)).line_to(g(13.3f, 4));
             painter.stroke_path(p, Stroke{color, 2.6f * k, LineCap::round});
             return;
+        case Icon::disc:
+            painter.stroke_circle(g(8, 8), 6 * k, line);
+            painter.fill_circle(g(8, 8), 1.6f * k, color);
+            return;
+        case Icon::settings:
+            painter.stroke_circle(g(8, 8), 2.4f * k, Stroke{color, 1.5f * k});
+            p.move_to(g(8, 1.5f)).line_to(g(8, 3.5f)).move_to(g(8, 12.5f)).line_to(g(8, 14.5f));
+            p.move_to(g(1.5f, 8)).line_to(g(3.5f, 8)).move_to(g(12.5f, 8)).line_to(g(14.5f, 8));
+            p.move_to(g(3.4f, 3.4f)).line_to(g(4.8f, 4.8f)).move_to(g(11.2f, 11.2f)).line_to(g(12.6f, 12.6f));
+            p.move_to(g(3.4f, 12.6f)).line_to(g(4.8f, 11.2f)).move_to(g(11.2f, 4.8f)).line_to(g(12.6f, 3.4f));
+            painter.stroke_path(p, Stroke{color, 1.5f * k, LineCap::round});
+            return;
     }
     painter.stroke_path(p, line);
 }
@@ -77,6 +89,8 @@ const char* to_string(Icon icon) noexcept {
         case Icon::save: return "Save";
         case Icon::edit_tags: return "Edit tags";
         case Icon::check: return "Check";
+        case Icon::disc: return "Disc";
+        case Icon::settings: return "Settings";
     }
     return "";
 }

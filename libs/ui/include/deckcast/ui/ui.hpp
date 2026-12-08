@@ -16,12 +16,14 @@
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/label.hpp>
 #include <deckcast/ui/layout.hpp>
+#include <deckcast/ui/list.hpp>
 #include <deckcast/ui/meter.hpp>
 #include <deckcast/ui/painter.hpp>
 #include <deckcast/ui/path.hpp>
 #include <deckcast/ui/root.hpp>
 #include <deckcast/ui/scroll.hpp>
 #include <deckcast/ui/surface.hpp>
+#include <deckcast/ui/table.hpp>
 #include <deckcast/ui/text_field.hpp>
 #include <deckcast/ui/theme.hpp>
 #include <deckcast/ui/value.hpp>

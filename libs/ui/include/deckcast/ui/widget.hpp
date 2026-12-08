@@ -36,6 +36,9 @@ enum class Role {
     group,        ///< A card or a group box.
     text_field,   ///< A field for one line of text.
     scroll_view,  ///< An area that scrolls its content.
+    list,         ///< A list of rows.
+    table,        ///< A table of rows and columns.
+    tree,         ///< A tree of rows.
 };
 
 /// The base class of all widgets.
