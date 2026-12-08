@@ -13,6 +13,10 @@
 
 #include "test_util.hpp"
 
+#if defined(DC_UI_TEST_ACCESSKIT)
+#include "platform/accesskit_bridge.hpp"
+#endif
+
 namespace dc::ui {
 namespace {
 
@@ -137,6 +141,89 @@ TEST(Access, ModalDialogBlocksBelow) {
     EXPECT_FALSE(f.root.perform({f.play->access_id(), AccessAction::click}));
     EXPECT_EQ(f.clicks, 0);
 }
+
+#if defined(DC_UI_TEST_ACCESSKIT)
+/// Gives the label of an AccessKit node, or an empty string.
+std::string label_of(const accesskit_node* node) {
+    char* text = accesskit_node_label(node);
+    std::string label = text != nullptr ? text : "";
+    accesskit_string_free(text);
+    return label;
+}
+
+/// A slider node keeps its name, its number and its actions in AccessKit; a disabled toggle has no click.
+TEST(AccessKitBridge, ConvertsNodes) {
+    AccessNode slider;
+    slider.id = 7;
+    slider.role = Role::slider;
+    slider.name = "Tempo";
+    slider.value = "50%";
+    slider.bounds = {10, 20, 34, 170};
+    slider.number = AccessNumber{0.5, 0, 1, 0.01};
+    slider.focusable = true;
+    accesskit_node* n = detail::make_accesskit_node(slider);
+    EXPECT_EQ(accesskit_node_role(n), ACCESSKIT_ROLE_SLIDER);
+    EXPECT_EQ(label_of(n), "Tempo");
+    const accesskit_opt_double value = accesskit_node_numeric_value(n);
+    ASSERT_TRUE(value.has_value);
+    EXPECT_DOUBLE_EQ(value.value, 0.5);
+    EXPECT_TRUE(accesskit_node_supports_action(n, ACCESSKIT_ACTION_FOCUS));
+    EXPECT_TRUE(accesskit_node_supports_action(n, ACCESSKIT_ACTION_SET_VALUE));
+    EXPECT_TRUE(accesskit_node_supports_action(n, ACCESSKIT_ACTION_INCREMENT));
+    EXPECT_FALSE(accesskit_node_supports_action(n, ACCESSKIT_ACTION_CLICK));
+    const accesskit_opt_rect bounds = accesskit_node_bounds(n);
+    ASSERT_TRUE(bounds.has_value);
+    EXPECT_DOUBLE_EQ(bounds.value.x1, 44.0);
+    EXPECT_DOUBLE_EQ(bounds.value.y1, 190.0);
+    accesskit_node_free(n);
+
+    AccessNode toggle;
+    toggle.id = 8;
+    toggle.role = Role::toggle;
+    toggle.name = "Sync";
+    toggle.toggled = true;
+    toggle.clickable = true;
+    toggle.disabled = true;
+    n = detail::make_accesskit_node(toggle);
+    EXPECT_EQ(accesskit_node_role(n), ACCESSKIT_ROLE_BUTTON);
+    const accesskit_opt_toggled state = accesskit_node_toggled(n);
+    ASSERT_TRUE(state.has_value);
+    EXPECT_EQ(state.value, ACCESSKIT_TOGGLED_TRUE);
+    EXPECT_TRUE(accesskit_node_is_disabled(n));
+    EXPECT_FALSE(accesskit_node_supports_action(n, ACCESSKIT_ACTION_CLICK));
+    accesskit_node_free(n);
+
+    EXPECT_EQ(detail::accesskit_role_of(Role::none, window_access_id), ACCESSKIT_ROLE_WINDOW);
+    EXPECT_EQ(detail::accesskit_role_of(Role::none, 9), ACCESSKIT_ROLE_GENERIC_CONTAINER);
+    EXPECT_EQ(detail::accesskit_role_of(Role::text_area, 9), ACCESSKIT_ROLE_MULTILINE_TEXT_INPUT);
+}
+
+/// The whole tree of a root becomes one AccessKit update, and activation marks the channel active.
+TEST(AccessKitBridge, TreeAndActivation) {
+    Root root(test::floor_dark());
+    auto& col = root.set_content(std::make_unique<Stack>(Axis::vertical));
+    col.emplace<Button>("Play");
+    col.emplace<Slider>(0.25f);
+    root.layout({400, 300});
+    const AccessUpdate tree = make_access_tree(root);
+    accesskit_tree_update* update = detail::make_accesskit_update(tree, 2.0f, "Deck");
+    ASSERT_NE(update, nullptr);
+    accesskit_tree_update_free(update);
+
+    auto channel = std::make_shared<detail::AccessChannel>(nullptr);
+    channel->set_title("Deck");
+    detail::AccessKitHandlers handlers{channel};
+    EXPECT_FALSE(channel->active());
+    accesskit_tree_update* first = detail::accesskit_on_activate(&handlers);
+    ASSERT_NE(first, nullptr);
+    accesskit_tree_update_free(first);
+    EXPECT_TRUE(channel->active());
+    EXPECT_TRUE(channel->take_full());
+    EXPECT_FALSE(channel->take_full());
+    detail::accesskit_on_deactivate(&handlers);
+    EXPECT_FALSE(channel->active());
+}
+#endif
 
 }  // namespace
 }  // namespace dc::ui

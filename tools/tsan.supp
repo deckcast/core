@@ -14,3 +14,15 @@ race:walTryBeginRead
 # call, and the reports change from run to run.
 race:libgallium
 race:swrast_dri
+
+# The prebuilt static library of AccessKit (Rust) is not built with ThreadSanitizer. Its AT-SPI adapter runs
+# zbus on threads of its own, which share memory through Rust atomics that ThreadSanitizer cannot see. The
+# reports have only AccessKit, zbus and async runtime frames.
+race:accesskit_unix
+race:accesskit_atspi_common
+race:zbus
+race:async_executor
+race:async_io
+race:async_channel
+race:event_listener
+race:polling

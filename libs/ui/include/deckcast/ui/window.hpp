@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include <deckcast/ui/access.hpp>
 #include <deckcast/ui/event.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/root.hpp>
@@ -30,6 +31,7 @@ class Platform;
 class NativeWindow;
 class GlContext;
 class GlSurface;
+class AccessChannel;
 }  // namespace detail
 
 class App;
@@ -122,6 +124,11 @@ private:
     void handle_composition(const CompositionEvent& event);
     /// Gives the text input state of the root to the native window when it changed.
     void sync_text_input();
+    /// Does the requests of assistive technology, such as a click from a screen reader.
+    void serve_access();
+    /// Sends the changes of the accessibility tree to the adapter of the system, while a screen reader reads the
+    /// window.
+    void sync_access();
     /// Stores a new size and scale and paints the window again.
     void handle_resize(Size size, float scale);
     /// Makes the GL context and surface. Returns an error when the GPU renderer is not available, or when the driver
@@ -137,6 +144,9 @@ private:
     std::unique_ptr<SoftwareSurface> surface_;
     std::unique_ptr<detail::GlContext> gl_context_;
     std::unique_ptr<detail::GlSurface> gl_surface_;
+    std::shared_ptr<detail::AccessChannel> access_;
+    AccessTracker access_tracker_;
+    AccessId access_focus_{0};
     Renderer renderer_{Renderer::cpu};
     std::function<bool()> on_close_;
     std::function<void(const KeyEvent&)> on_key_;
@@ -154,6 +164,7 @@ private:
     bool continuous_{false};
     bool dirty_{true};
     bool closed_{false};
+    bool access_dirty_{true};
 };
 
 /// The connection to the window system and the event loop. Make one App on the main thread.
