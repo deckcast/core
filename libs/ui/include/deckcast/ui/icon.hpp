@@ -11,16 +11,18 @@ namespace dc::ui {
 
 /// The icons of the widget set.
 enum class Icon {
-    play,         ///< A filled triangle that points right.
-    pause,        ///< Two filled bars.
-    cue,          ///< An outlined triangle that points down.
-    loop,         ///< A loop with an arrow.
-    open_folder,  ///< An outlined folder.
-    save,         ///< An outlined floppy disk.
-    edit_tags,    ///< An outlined tag.
-    check,        ///< A check mark.
-    disc,         ///< A disc with a center hole, for a collection or a CD.
-    settings,     ///< A gear: a ring with eight spokes.
+    play,           ///< A filled triangle that points right.
+    pause,          ///< Two filled bars.
+    cue,            ///< An outlined triangle that points down.
+    loop,           ///< A loop with an arrow.
+    open_folder,    ///< An outlined folder.
+    save,           ///< An outlined floppy disk.
+    edit_tags,      ///< An outlined tag.
+    check,          ///< A check mark.
+    disc,           ///< A disc with a center hole, for a collection or a CD.
+    settings,       ///< A gear: a ring with eight spokes.
+    chevron_down,   ///< An open arrow that points down, for drop-downs.
+    chevron_right,  ///< An open arrow that points right, for submenus.
 };
 
 /// Draws an icon centered in a rectangle. The 16-unit grid is scaled to the smaller side of the rectangle.

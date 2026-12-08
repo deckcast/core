@@ -208,6 +208,8 @@ Key map_key(WPARAM vk) {
         case VK_NEXT: return Key::page_down;
         case VK_BACK: return Key::backspace;
         case VK_DELETE: return Key::del;
+        case VK_F10: return Key::f10;
+        case VK_APPS: return Key::menu;
         default: return Key::other;
     }
 }
@@ -480,8 +482,8 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
                 k.character = static_cast<char>(wparam);
             }
             events_.on_key(k);
-            if (msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) {
-                break;  // Let Windows handle Alt+F4 and the window menu.
+            if ((msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) && wparam != VK_F10) {
+                break;  // Let Windows handle Alt+F4 and the window menu. F10 stays here for the menu bar.
             }
             return 0;
         }

@@ -374,6 +374,10 @@ TEST(Window, GpuFramesMatchTheCpuRenderer) {
         auto& card = page.add(entry.make());
         card.set_fixed_size({entry.width, static_cast<float>(cpu.height) - 32.0f});
         window->root().tick(0.0);
+        if (entry.open) {
+            window->root().layout({static_cast<float>(cpu.width), static_cast<float>(cpu.height)});
+            entry.open(window->root());
+        }
         const Image gpu = window->snapshot();
         window->close();
         (void)app->run_once(0);

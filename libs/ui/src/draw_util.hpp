@@ -10,6 +10,7 @@
 
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/geometry.hpp>
+#include <deckcast/ui/painter.hpp>
 
 namespace dc::ui::detail {
 
@@ -42,6 +43,16 @@ inline const TextRun& shape_fitted(Font& font, std::string_view text, const Text
     std::string fitted(text.substr(0, cut));
     fitted += ellipsis;
     return font.shape(fitted, style);
+}
+
+/// Paints a soft shadow below a popup: rings of black with a small alpha that grow out from the rectangle and move
+/// down a little.
+inline void paint_shadow(Painter& painter, const Rect& r, float radius) {
+    for (int i = 6; i >= 1; --i) {
+        const float s = static_cast<float>(i) * 2.0f;
+        const Rect ring{r.x - s, r.y - s + s / 2, r.width + 2 * s, r.height + 2 * s};
+        painter.fill_rect(ring, Color{0, 0, 0, 255}.with_alpha(0.03f), radius + s);
+    }
 }
 
 }  // namespace dc::ui::detail

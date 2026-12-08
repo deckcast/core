@@ -5,6 +5,7 @@
 /// @file
 /// The base class of all widgets: the widget tree, layout, painting, input and accessibility.
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -39,6 +40,11 @@ enum class Role {
     list,         ///< A list of rows.
     table,        ///< A table of rows and columns.
     tree,         ///< A tree of rows.
+    menu,         ///< A popup menu.
+    menu_bar,     ///< A bar of menu titles.
+    combo_box,    ///< A drop-down list.
+    dialog,       ///< A modal dialog.
+    tooltip,      ///< A tooltip.
 };
 
 /// The base class of all widgets.
@@ -73,6 +79,9 @@ public:
 
     /// Gives the parent, or nullptr for the top widget.
     [[nodiscard]] Widget* parent() const noexcept { return parent_; }
+
+    /// Gives the Root that shows the widget, or nullptr when the widget is not in a window.
+    [[nodiscard]] Root* root() const noexcept { return root_; }
 
     /// Gives the children in order.
     [[nodiscard]] std::span<const std::unique_ptr<Widget>> children() const noexcept { return children_; }
@@ -123,6 +132,15 @@ public:
     /// Tells if the pointer is over the widget.
     [[nodiscard]] bool hovered() const noexcept { return hovered_; }
 
+    /// Sets the tooltip: a short help text that shows below the widget after the pointer rests on it.
+    void set_tooltip(std::string text) { tooltip_ = std::move(text); }
+    /// Gives the tooltip, or an empty text.
+    [[nodiscard]] const std::string& tooltip() const noexcept { return tooltip_; }
+
+    /// Sets the function that opens the context menu of the widget. Root calls it on a right press, and on the
+    /// Menu key or Shift+F10 while the widget or a child has the focus. The point is in window coordinates.
+    void set_context_menu(std::function<void(Context&, Point)> open) { context_menu_ = std::move(open); }
+
     /// Tells if a pointer button went down on the widget and is still down.
     [[nodiscard]] bool pressed() const noexcept { return pressed_; }
 
@@ -169,6 +187,10 @@ protected:
     /// Handles a key event while the widget has the focus. Returns true when the widget used it.
     virtual bool on_key(Context& ctx, const KeyEvent& event);
 
+    /// Opens the context menu at a point in window coordinates. Returns true when a menu opened. The default calls
+    /// the function from set_context_menu.
+    virtual bool on_context_menu(Context& ctx, Point p);
+
     /// Is called on each frame from Root::tick. Returns true when the widget must be painted again.
     virtual bool on_tick(Context& ctx);
 
@@ -203,6 +225,8 @@ private:
     Size fixed_{};
     float flex_{0};
     std::string accessible_name_;
+    std::string tooltip_;
+    std::function<void(Context&, Point)> context_menu_;
     bool visible_{true};
     bool enabled_{true};
     bool hovered_{false};

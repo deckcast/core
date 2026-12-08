@@ -20,6 +20,7 @@
 #include <deckcast/ui/meter.hpp>
 #include <deckcast/ui/painter.hpp>
 #include <deckcast/ui/path.hpp>
+#include <deckcast/ui/popup.hpp>
 #include <deckcast/ui/root.hpp>
 #include <deckcast/ui/scroll.hpp>
 #include <deckcast/ui/surface.hpp>

@@ -156,6 +156,15 @@ bool Widget::on_key(Context&, const KeyEvent&) {
     return false;
 }
 
+/// Calls the function from set_context_menu, when there is one.
+bool Widget::on_context_menu(Context& ctx, Point p) {
+    if (!context_menu_) {
+        return false;
+    }
+    context_menu_(ctx, p);
+    return true;
+}
+
 /// Is called on each frame. The default needs no repaint.
 bool Widget::on_tick(Context&) {
     return false;
