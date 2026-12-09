@@ -242,6 +242,7 @@ fs::path xdg_user_dir(const fs::path& config, const fs::path& home, std::string_
 }
 #endif
 
+#ifndef _WIN32
 /// Gives the folders below a folder, sorted by name, for the mounted volumes.
 std::vector<fs::path> sub_folders(const fs::path& folder) {
     std::vector<fs::path> list;
@@ -256,6 +257,7 @@ std::vector<fs::path> sub_folders(const fs::path& folder) {
     });
     return list;
 }
+#endif
 
 /// Gives the start folder of a dialog: the option, else the last folder, else home, else the current folder.
 fs::path start_folder(const FileDialogOptions& options) {
