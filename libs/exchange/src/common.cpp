@@ -202,6 +202,61 @@ std::optional<double> parse_double(std::string_view text, bool whole) {
     return value;
 }
 
+/// Joins the two bytes of each unit in the order of big_endian, and encodes each code point.
+std::string utf16_to_utf8(std::string_view b, bool big_endian) {
+    std::string out;
+    out.reserve(b.size() / 2);
+    const auto unit = [&](std::size_t i) {
+        const auto first = static_cast<std::uint32_t>(static_cast<unsigned char>(b[i]));
+        const auto second = static_cast<std::uint32_t>(static_cast<unsigned char>(b[i + 1]));
+        return big_endian ? (first << 8U) | second : (second << 8U) | first;
+    };
+    for (std::size_t i = 0; i + 1 < b.size(); i += 2) {
+        std::uint32_t c = unit(i);
+        if (c >= 0xD800U && c <= 0xDBFFU && i + 3 < b.size()) {
+            const std::uint32_t low = unit(i + 2);
+            if (low >= 0xDC00U && low <= 0xDFFFU) {
+                c = 0x10000U + ((c - 0xD800U) << 10U) + (low - 0xDC00U);
+                i += 2;
+            } else {
+                c = 0xFFFDU;
+            }
+        } else if (c >= 0xD800U && c <= 0xDFFFU) {
+            c = 0xFFFDU;
+        }
+        if (c < 0x80U) {
+            out.push_back(static_cast<char>(c));
+        } else if (c < 0x800U) {
+            out.push_back(static_cast<char>(0xC0U | (c >> 6U)));
+            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
+        } else if (c < 0x10000U) {
+            out.push_back(static_cast<char>(0xE0U | (c >> 12U)));
+            out.push_back(static_cast<char>(0x80U | ((c >> 6U) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
+        } else {
+            out.push_back(static_cast<char>(0xF0U | (c >> 18U)));
+            out.push_back(static_cast<char>(0x80U | ((c >> 12U) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | ((c >> 6U) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
+        }
+    }
+    return out;
+}
+
+/// Removes a byte order mark and decodes UTF-16 or UTF-8. Other text is read as Latin-1.
+std::string decode_text(std::string_view bytes) {
+    if (bytes.starts_with("\xFF\xFE")) {
+        return utf16_to_utf8(bytes.substr(2), false);
+    }
+    if (bytes.starts_with("\xFE\xFF")) {
+        return utf16_to_utf8(bytes.substr(2), true);
+    }
+    if (bytes.starts_with("\xEF\xBB\xBF")) {
+        bytes.remove_prefix(3);
+    }
+    return to_utf8(bytes);
+}
+
 /// Checks for a drive ("X:" and a backslash) or two backslashes (a network path) at the start.
 std::string windows_separators(std::string text) {
     const bool drive = text.size() >= 3 && text[1] == ':' && text[2] == '\\' &&
@@ -251,6 +306,16 @@ std::optional<std::int64_t> local_time_ms(std::string_view text) {
         return std::nullopt;
     }
     return static_cast<std::int64_t>(t) * 1000;
+}
+
+/// Changes "/" to backslashes when the text starts with a drive letter and "/".
+std::string windows_backslashes(std::string text) {
+    const bool drive = text.size() >= 3 && text[1] == ':' && text[2] == '/' &&
+                       ((text[0] >= 'A' && text[0] <= 'Z') || (text[0] >= 'a' && text[0] <= 'z'));
+    if (drive) {
+        std::replace(text.begin(), text.end(), '/', '\\');
+    }
+    return text;
 }
 
 /// Replaces each valid "%XX" with its byte.

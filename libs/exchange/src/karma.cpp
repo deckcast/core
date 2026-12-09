@@ -128,15 +128,6 @@ std::string minutes_seconds(double seconds) {
     return text;
 }
 
-/// Gives a path for Karma: a path with a drive letter ("D:/") gets backslashes, as Windows writes it.
-std::string karma_path(const std::filesystem::path& path) {
-    std::string text = path_to_utf8(path);
-    if (text.size() >= 3 && text[1] == ':' && text[2] == '/') {
-        std::replace(text.begin(), text.end(), '/', '\\');
-    }
-    return text;
-}
-
 /// Tells if a DataSet value is true.
 bool is_true(std::string_view text) {
     text = detail::trim(text);
@@ -501,7 +492,7 @@ Result<Report> export_karma_playlist(library::Library& library, library::Playlis
         }
         const library::Track& t = *track.value();
         KarmaPlaylistItem item;
-        item.path = karma_path(map_path(t.path, options.path_prefixes));
+        item.path = detail::windows_backslashes(path_to_utf8(map_path(t.path, options.path_prefixes)));
         item.title = t.title;
         item.artist = t.artist;
         item.disc_id = t.catalog_number;
