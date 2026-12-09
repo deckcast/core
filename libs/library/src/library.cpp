@@ -527,6 +527,29 @@ Result<db::Statement*> kept(db::Connection& db, std::unique_ptr<db::Statement>& 
     return slot.get();
 }
 
+/// Checks that the track exists. Gives ErrorCode::not_found when it does not.
+Result<void> require_track(db::Connection& db, TrackId id) {
+    auto rows = db.query("SELECT 1 FROM track WHERE id = ?", {id});
+    if (!rows) {
+        return rows.error();
+    }
+    if (rows.value().rows.empty()) {
+        return Error{ErrorCode::not_found, "The track is not in the library."};
+    }
+    return {};
+}
+
+/// Gives a double value, or 0.0 for NULL. Integers are converted.
+double as_double(const Value& value) noexcept {
+    if (const auto* d = std::get_if<double>(&value)) {
+        return *d;
+    }
+    if (const auto* i = std::get_if<std::int64_t>(&value)) {
+        return static_cast<double>(*i);
+    }
+    return 0.0;
+}
+
 }  // namespace
 
 /// The kept statements. Each one is prepared on its first use.
@@ -717,6 +740,11 @@ Result<std::int64_t> Library::track_count() {
         return rows.error();
     }
     return std::get<std::int64_t>(rows.value().rows[0][0]);
+}
+
+/// Selects all IDs.
+Result<std::vector<TrackId>> Library::track_ids() {
+    return query_ids(*db_, "SELECT id FROM track ORDER BY id", {});
 }
 
 /// Compares the size and time of the file with the stored values, and reads the tags only when they
@@ -1168,6 +1196,131 @@ Result<std::vector<TrackId>> Library::search(std::string_view text, const Search
     }
     return query_ids(*db_, "SELECT rowid FROM track_fts WHERE track_fts MATCH ? ORDER BY rank LIMIT ?",
                      {query, std::int64_t{options.limit}});
+}
+
+/// Selects the cue rows of the track in the order of their positions.
+Result<std::vector<Cue>> Library::cues(TrackId id) {
+    if (auto exists = require_track(*db_, id); !exists) {
+        return exists.error();
+    }
+    auto rows = db_->query(
+        "SELECT kind, slot, start_ms, end_ms, name, color FROM cue_point WHERE track_id = ? ORDER BY start_ms, id",
+        {id});
+    if (!rows) {
+        return rows.error();
+    }
+    std::vector<Cue> out;
+    out.reserve(rows.value().rows.size());
+    for (auto& row : rows.value().rows) {
+        Cue c;
+        c.kind = static_cast<CueKind>(std::get<std::int64_t>(row[0]));
+        c.slot = static_cast<int>(std::get<std::int64_t>(row[1]));
+        c.start_ms = as_double(row[2]);
+        if (!std::holds_alternative<std::nullptr_t>(row[3])) {
+            c.end_ms = as_double(row[3]);
+        }
+        if (auto* name = std::get_if<std::string>(&row[4])) {
+            c.name = std::move(*name);
+        }
+        if (const auto* color = std::get_if<std::int64_t>(&row[5])) {
+            c.color = static_cast<std::uint32_t>(*color);
+        }
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+/// Deletes the cue rows of the track and inserts the new ones, in one transaction.
+Result<void> Library::set_cues(TrackId id, std::span<const Cue> cues) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto exists = require_track(*db_, id); !exists) {
+        return exists;
+    }
+    if (auto removed = db_->run("DELETE FROM cue_point WHERE track_id = ?", {id}); !removed) {
+        return removed.error();
+    }
+    auto insert = db_->prepare(
+        "INSERT INTO cue_point (track_id, kind, slot, start_ms, end_ms, name, color) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    if (!insert) {
+        return insert.error();
+    }
+    for (const Cue& c : cues) {
+        const Value values[] = {id,
+                                std::int64_t{static_cast<std::uint8_t>(c.kind)},
+                                std::int64_t{c.slot},
+                                c.start_ms,
+                                c.end_ms ? Value{*c.end_ms} : Value{nullptr},
+                                c.name,
+                                c.color ? Value{std::int64_t{*c.color}} : Value{nullptr}};
+        if (auto bound = insert.value()->bind_all(values); !bound) {
+            return bound;
+        }
+        if (auto ran = insert.value()->step(); !ran) {
+            return ran.error();
+        }
+        if (auto reset = insert.value()->reset(); !reset) {
+            return reset;
+        }
+    }
+    if (auto logged = changed("track", id, db::ChangeType::update); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
+}
+
+/// Selects the beat markers of the track in the order of their positions.
+Result<std::vector<BeatMarker>> Library::beat_grid(TrackId id) {
+    if (auto exists = require_track(*db_, id); !exists) {
+        return exists.error();
+    }
+    auto rows = db_->query(
+        "SELECT position_ms, bpm, beat_in_bar FROM beat_marker WHERE track_id = ? ORDER BY position_ms, id", {id});
+    if (!rows) {
+        return rows.error();
+    }
+    std::vector<BeatMarker> out;
+    out.reserve(rows.value().rows.size());
+    for (const auto& row : rows.value().rows) {
+        out.push_back({as_double(row[0]), as_double(row[1]), static_cast<int>(std::get<std::int64_t>(row[2]))});
+    }
+    return out;
+}
+
+/// Deletes the beat markers of the track and inserts the new ones, in one transaction.
+Result<void> Library::set_beat_grid(TrackId id, std::span<const BeatMarker> markers) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto exists = require_track(*db_, id); !exists) {
+        return exists;
+    }
+    if (auto removed = db_->run("DELETE FROM beat_marker WHERE track_id = ?", {id}); !removed) {
+        return removed.error();
+    }
+    auto insert = db_->prepare("INSERT INTO beat_marker (track_id, position_ms, bpm, beat_in_bar) VALUES (?, ?, ?, ?)");
+    if (!insert) {
+        return insert.error();
+    }
+    for (const BeatMarker& m : markers) {
+        const Value values[] = {id, m.position_ms, m.bpm, std::int64_t{m.beat_in_bar}};
+        if (auto bound = insert.value()->bind_all(values); !bound) {
+            return bound;
+        }
+        if (auto ran = insert.value()->step(); !ran) {
+            return ran.error();
+        }
+        if (auto reset = insert.value()->reset(); !reset) {
+            return reset;
+        }
+    }
+    if (auto logged = changed("track", id, db::ChangeType::update); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
 }
 
 }  // namespace dc::library

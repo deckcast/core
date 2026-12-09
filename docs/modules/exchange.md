@@ -1,0 +1,91 @@
+# dc_exchange
+
+`dc_exchange` is layer 3 of core. It imports the libraries of other programs into a `dc_library` `Library`, and exports a `Library` in their formats. Thus a DJ or a station can move to DeckCast and back. It uses `dc_library` and pugixml.
+
+These functions are not for the audio thread, because they read and write files and the database.
+
+## Contents
+
+| Header | Contents |
+| --- | --- |
+| `deckcast/exchange/exchange.hpp` | `ImportOptions`, `ExportOptions`, `Report`, `PathPrefix` and `map_path()` |
+| `deckcast/exchange/playlist_file.hpp` | M3U, M3U8 and PLS playlist files |
+| `deckcast/exchange/rekordbox.hpp` | The rekordbox XML collection |
+| `deckcast/exchange/serato.hpp` | The Serato `database V2` and crate files |
+
+## Formats
+
+| Format | Import | Export | Programs |
+| --- | --- | --- | --- |
+| M3U, M3U8, PLS | One playlist | One playlist | Almost all music programs |
+| rekordbox XML (`DJ_PLAYLISTS`) | Tracks, ratings, colours, beat grids, cue points, loops, playlists and folders | The same | rekordbox, and many DJ programs that read its XML |
+| Serato `_Serato_` folder | Tracks of `database V2`, crates and sub-crates | Crates (and playlists as crates) | Serato DJ |
+
+Not in this version: the binary rekordbox database (`master.db`) and its device export (`export.pdb`), the cue points of Serato (they are in the tags of the audio files), the iTunes library XML, and Traktor.
+
+## Tracks
+
+An importer finds a track by its path. When the library has the path, the track gets the imported tags, rating and colour (`ImportOptions::update_existing`). The play count, last play and date added of the library stay. When the library does not have the path, the importer adds the track with the data of the source. It does not read the file. Use `Library::scan_file()` later to read the tags of the file.
+
+Paths that come from a different computer need a path map. `ImportOptions::path_prefixes` changes the start of each path; the first match is used, and case counts:
+
+```cpp
+dc::exchange::ImportOptions options;
+options.path_prefixes.push_back({"C:/Users/dj/Music/", "/home/dj/Music/"});
+auto report = dc::exchange::import_rekordbox_xml(*library, "rekordbox.xml", options);
+```
+
+`ExportOptions::path_prefixes` does the same for an export.
+
+An import is one transaction. When it fails, the library does not change. When the caller has a transaction open on `Library::connection()`, the import uses it.
+
+`Report` tells what was done: tracks added, updated and written, playlists, crates, tracks with cues, and warnings. A warning is a problem that did not stop the work, for example a playlist entry with an unknown track.
+
+## Playlist files
+
+- `read_playlist()` gives the entries of a file. The format comes from the extension (`.m3u`, `.m3u8` or `.pls`, any case).
+- M3U8 is UTF-8. M3U is UTF-8 when its bytes are valid UTF-8, otherwise Latin-1. A UTF-8 byte order mark is ignored.
+- `#EXTINF:<seconds>,<title>` gives the length and the title of the next entry. `#PLAYLIST:` gives the name. Other lines that start with `#` are comments.
+- A relative path is relative to the folder of the playlist file. `\` is a separator, as in playlists from Windows. A `file://` URL becomes a path. A different URL, for example a stream, stays as it is.
+- `write_playlist()` writes extended M3U (UTF-8 for both extensions) or PLS version 2. With `relative` true, paths below the folder of the file are relative.
+- `import_playlist()` makes a new playlist with the name of the file. `export_playlist()` writes a playlist of the library, with "artist - title" as the title of each entry.
+
+## rekordbox XML
+
+rekordbox writes the XML with "File > Export Collection in xml format", and reads it in the "rekordbox xml" view of its tree.
+
+| XML | Library |
+| --- | --- |
+| `TRACK` `Name`, `Artist`, `Composer`, `Album`, `Grouping`, `Genre`, `Comments`, `Label`, `Tonality` | The text fields. `Tonality` is the key. |
+| `TotalTime` (s), `Size`, `BitRate`, `SampleRate`, `AverageBpm`, `TrackNumber`, `DiscNumber`, `Year` | The numbers. |
+| `Rating` 0, 51, 102, 153, 204, 255 | 0 to 5 stars. |
+| `Colour` `0xRRGGBB` | The colour. |
+| `DateAdded` `YYYY-MM-DD` | The date added (midnight UTC) of a new track. |
+| `PlayCount` | The play count of a new track. |
+| `Location` `file://localhost/...` | The path. |
+| `TEMPO` `Inizio` (s), `Bpm`, `Battito` | A beat marker. |
+| `POSITION_MARK` `Type` 0, `Num` -1 | A memory cue. |
+| `POSITION_MARK` `Type` 0, `Num` 0 to 7 | Hot cue A to H (`slot` 0 to 7). |
+| `POSITION_MARK` `Type` 4, `End` | A loop. `Num` -1 gives a loop on no pad. |
+| `POSITION_MARK` `Type` 1, 2, 3 | Fade-in, fade-out and load. |
+| `POSITION_MARK` `Red`, `Green`, `Blue` | The colour of the cue. |
+| `NODE` `Type` 0 / 1 | A playlist folder / a playlist. `KeyType` 0 names tracks by `TrackID`, 1 by `Location`. |
+
+When a track has cues or a grid in the XML, they replace those in the library (`ImportOptions::import_cues`). An import makes new playlists each time. The export writes the date added to the day, and the length in whole seconds, as rekordbox does. Crates are not in the format.
+
+## Serato
+
+The `_Serato_` folder is in the music folder of the user, or at the root of an external drive. `database V2` holds the tracks, and `Subcrates/*.crate` the crates. Both are records: a 4-byte tag, a 32-bit big-endian length and the data. The first letter of a tag gives the type: `t`, `p` and `v` are UTF-16BE text, `u` a 32-bit integer, `s` a 16-bit integer, `b` one byte, `o` and `r` more records. `parse_serato_records()` and `format_serato_records()` read and write them.
+
+- A path in the files is relative to the root of the drive of the `_Serato_` folder: `Users/dj/Music/a.mp3`. `serato_volume_root()` gives that root (`/` or `C:/`). Give a different root for a `_Serato_` folder that is not on the same drive as the music.
+- A sub-crate has the names of its parents in its file name, with `%%` between them: `House%%Deep.crate`. An import makes the crates that the library does not have, and adds the tracks to the crates that it has (the same name in the same parent).
+- An import reads `pfil` (path), `tsng`, `tart`, `talb`, `tgen`, `tcom`, `tgrp`, `tlbl`, `tcmp`, `tkey`, `ttyr`, `tlen`, `tbpm`, `tbit`, `tsmp` and `uadd` (date added).
+- `export_serato_crates()` writes one crate file for each crate, and for each playlist when `playlists` is true. A file of the same name is replaced. It does not change `database V2`: Serato adds the tracks of a crate when it opens it. A track that is not on the drive of the folder is left out, with a warning.
+
+## Benchmarks
+
+`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, and the parse of an M3U8 file of 5000 entries.
+
+## Tests
+
+`dc_exchange_tests` uses a library in memory and files in the temporary folder. The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.

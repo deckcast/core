@@ -83,6 +83,22 @@ An index out of range gives `invalid_argument`. A track that is not in the libra
 
 A crate is a set of tracks with no order. A track occurs in a crate one time only. Crates can hold crates. `remove_crate()` removes the crate and its child crates. The tracks stay in the library.
 
+## Cue points and beat grids
+
+`set_cues(track, cues)` replaces all the cue points and loops of a track. `cues(track)` gives them in the order of their positions. A `Cue` has a kind, a pad (`slot`, from 0, or -1), a start, an end for a loop, a name and a colour (0xRRGGBB).
+
+| `CueKind` | Use |
+| --- | --- |
+| `memory` | A stored position in the list of the track. |
+| `hot` | A position on the pad `slot`. |
+| `loop` | A stored loop from `start_ms` to `end_ms`, on the pad `slot` or on no pad (-1). |
+| `fade_in`, `fade_out` | The fade positions of an automatic mix. |
+| `load` | The position where a deck starts when it loads the track. |
+
+`set_beat_grid(track, markers)` replaces the beat grid. Each `BeatMarker` is the position of a beat, the tempo from that beat to the next marker, and the number of the beat in its bar. A track with a constant tempo has one marker. Positions are in milliseconds from the start of the file, as `double`.
+
+A change of the cues or the grid records an `update` of the track in the change log.
+
 ## Search
 
 `search(text)` finds the tracks that contain all the words of the text, best matches first. Each word matches the start of a word in the title, artist, album, album artist, genre, composer, label, comment, grouping or key. Case and accents are ignored: "beyonce" finds "Beyoncé". Characters with a meaning in the search syntax (quotes, brackets, `*`, `-`, `AND`, `OR`, `NOT`) are only text. `SearchOptions::limit` sets the maximum number of results (default 200).
@@ -107,7 +123,7 @@ t.value().commit();
 
 The SQLite schema is in `libs/library/src/schema_sqlite.cpp`, and the server schemas are in `libs/library/src/schema_servers.cpp`, as `dc_db` migrations. All schemas have the same tables and column names. The column names avoid words that MySQL, SQL Server or Firebird reserve (`musical_key`, `track_grouping`, `release_date`, `sort_order`).
 
-Version 2 renames `position` to `sort_order` in SQLite, because Firebird reserves `POSITION`. The server schemas have `sort_order` from version 1, so their version 2 is empty.
+Version 2 renames `position` to `sort_order` in SQLite, because Firebird reserves `POSITION`. The server schemas have `sort_order` from version 1, so their version 2 is empty. Version 3 adds the tables `cue_point` and `beat_marker` on all back ends.
 
 The servers limit the size of an index key, so some text columns have a maximum length:
 
@@ -128,6 +144,8 @@ SQL Server does not permit a cascading delete through a key that refers to its o
 | `playlist`, `playlist_entry` | Playlists, folders and their ordered entries |
 | `crate`, `crate_track` | Crates and their tracks |
 | `play_history` | One row for each play |
+| `cue_point` | Cue points and stored loops (version 3) |
+| `beat_marker` | The beat grids (version 3) |
 | `dc_module_version` | The schema versions of the modules (from `dc_db`) |
 | `dc_change` | The change log (from `dc_db`) |
 
@@ -141,4 +159,4 @@ The tests of tracks, playlists, crates and search run on each back end: SQLite i
 
 ## Not in this version
 
-Smart crates (rule queries), import and export of the libraries of other programs, and the analysis cache come in later PRs.
+Smart crates (rule queries) and the analysis cache come in later PRs. [exchange.md](exchange.md) imports and exports the libraries of other programs.

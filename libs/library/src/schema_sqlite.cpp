@@ -128,10 +128,35 @@ ALTER TABLE playlist RENAME COLUMN position TO sort_order;
 ALTER TABLE playlist_entry RENAME COLUMN position TO sort_order;
 )sql";
 
+/// Version 3: cue points, loops and beat grids, for DJ programs and their import and export.
+constexpr std::string_view v3 = R"sql(
+CREATE TABLE cue_point (
+    id INTEGER PRIMARY KEY,
+    track_id INTEGER NOT NULL REFERENCES track (id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL,
+    slot INTEGER NOT NULL DEFAULT -1,
+    start_ms REAL NOT NULL,
+    end_ms REAL,
+    name TEXT NOT NULL DEFAULT '',
+    color INTEGER
+);
+CREATE INDEX cue_point_track ON cue_point (track_id, start_ms);
+
+CREATE TABLE beat_marker (
+    id INTEGER PRIMARY KEY,
+    track_id INTEGER NOT NULL REFERENCES track (id) ON DELETE CASCADE,
+    position_ms REAL NOT NULL,
+    bpm REAL NOT NULL,
+    beat_in_bar INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX beat_marker_track ON beat_marker (track_id, position_ms);
+)sql";
+
 /// The steps, in order.
 constexpr db::Migration steps[] = {
     {1, "tracks, full-text search, playlists, crates and play history", v1},
     {2, "playlist positions are sort_order", v2},
+    {3, "cue points, loops and beat grids", v3},
 };
 
 }  // namespace

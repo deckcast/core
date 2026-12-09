@@ -154,6 +154,47 @@ TEST_P(Tracks, UpdateAndRemove) {
     EXPECT_EQ(lib->track_count().value(), 0);
 }
 
+/// Checks that cue points, loops and the beat grid go in and come back, that set_cues() replaces
+/// the old cues, and that removing the track removes them.
+TEST_P(Tracks, CuesAndBeatGrid) {
+    auto lib = open_library();
+    ASSERT_TRUE(lib);
+    const auto id = add(*lib, "/cues.mp3", "Cues");
+    using dc::library::Cue;
+    using dc::library::CueKind;
+    const Cue cues[] = {
+        {CueKind::hot, 0, 1234.5, std::nullopt, "Drop", 0xFF0000U},
+        {CueKind::loop, 1, 2000.0, 4000.25, "Intro loop", std::nullopt},
+        {CueKind::memory, -1, 500.0, std::nullopt, "", 0x00FF00U},
+    };
+    ASSERT_TRUE(lib->set_cues(id, cues).ok());
+    auto got = lib->cues(id);
+    ASSERT_TRUE(got.ok()) << got.error().message;
+    ASSERT_EQ(got.value().size(), 3U);
+    EXPECT_EQ(got.value()[0], cues[2]);  // In the order of the positions.
+    EXPECT_EQ(got.value()[1], cues[0]);
+    EXPECT_EQ(got.value()[2], cues[1]);
+
+    const Cue one[] = {{CueKind::load, -1, 10.0, std::nullopt, "", std::nullopt}};
+    ASSERT_TRUE(lib->set_cues(id, one).ok());
+    EXPECT_EQ(lib->cues(id).value().size(), 1U);
+
+    const dc::library::BeatMarker grid[] = {{25.5, 128.0, 1}, {60025.5, 126.5, 3}};
+    ASSERT_TRUE(lib->set_beat_grid(id, grid).ok());
+    auto markers = lib->beat_grid(id);
+    ASSERT_TRUE(markers.ok()) << markers.error().message;
+    ASSERT_EQ(markers.value().size(), 2U);
+    EXPECT_EQ(markers.value()[0], grid[0]);
+    EXPECT_EQ(markers.value()[1], grid[1]);
+
+    EXPECT_EQ(lib->set_cues(id + 100, one).error().code, ErrorCode::not_found);
+    EXPECT_EQ(lib->beat_grid(id + 100).error().code, ErrorCode::not_found);
+    ASSERT_TRUE(lib->remove_track(id).ok());
+    const auto again = add(*lib, "/cues.mp3", "Cues");
+    EXPECT_TRUE(lib->cues(again).value().empty());
+    EXPECT_TRUE(lib->beat_grid(again).value().empty());
+}
+
 /// Checks play counts, the last play and the history order.
 TEST_P(Tracks, History) {
     auto lib = open_library();
