@@ -25,6 +25,17 @@ Cdb make(std::uint8_t opcode, std::size_t size) noexcept {
     return cdb;
 }
 
+/// Gives the sub-channel data selection of READ CD (byte 10, bits 2 to 0).
+std::uint8_t subchannel_selection(SubchannelMode subchannel) noexcept {
+    switch (subchannel) {
+        case SubchannelMode::raw: return 0x01;
+        case SubchannelMode::q: return 0x02;
+        case SubchannelMode::rw: return 0x04;
+        case SubchannelMode::none: break;
+    }
+    return 0x00;
+}
+
 }  // namespace
 
 /// Gives the number of bytes of each sector that READ CD returns.
@@ -35,7 +46,7 @@ std::size_t read_cd_sector_size(C2Mode c2, SubchannelMode subchannel) noexcept {
     } else if (c2 == C2Mode::pointers_and_block) {
         size += 296;
     }
-    if (subchannel == SubchannelMode::raw) {
+    if (subchannel == SubchannelMode::raw || subchannel == SubchannelMode::rw) {
         size += 96;
     } else if (subchannel == SubchannelMode::q) {
         size += 16;
@@ -92,11 +103,16 @@ Cdb read_cd_cdb(std::int32_t lba, std::uint32_t count, C2Mode c2, SubchannelMode
         fields |= 0x04U;
     }
     cdb.bytes[9] = fields;
-    if (subchannel == SubchannelMode::raw) {
-        cdb.bytes[10] = 0x01;
-    } else if (subchannel == SubchannelMode::q) {
-        cdb.bytes[10] = 0x02;
-    }
+    cdb.bytes[10] = subchannel_selection(subchannel);
+    return cdb;
+}
+
+/// Makes READ CD with expected sector type 0 (all types) and all fields of the sector: sync, all
+/// headers, user data, EDC and ECC (F8h). An audio sector gives its 2352 bytes of audio.
+Cdb read_cd_raw_cdb(std::int32_t lba, std::uint32_t count, SubchannelMode subchannel) noexcept {
+    Cdb cdb = read_cd_cdb(lba, count, C2Mode::none, subchannel);
+    cdb.bytes[1] = 0x00;  // Expected sector type: all types.
+    cdb.bytes[9] = 0xF8;  // Sync, all headers, user data, EDC and ECC.
     return cdb;
 }
 

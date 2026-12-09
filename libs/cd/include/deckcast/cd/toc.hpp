@@ -28,12 +28,25 @@ struct TocTrack {
     bool four_channel{false};    ///< True for four-channel audio (very rare).
 };
 
+/// The disc type of the first session, from the PSEC field of point A0h of the full TOC.
+enum class DiscType : std::uint8_t {
+    cd_da_or_rom = 0x00,  ///< An audio CD, or a CD-ROM with Mode 1 data.
+    cd_i = 0x10,          ///< A CD-i disc (Green Book).
+    cd_rom_xa = 0x20,     ///< A CD-ROM XA disc (Mode 2), also Video CD and Photo CD.
+    unknown = 0xFF,       ///< The TOC had no A0h entry (format 0), or another value.
+};
+
+/// Gives the English name of a disc type, for example "CD-i".
+[[nodiscard]] const char* to_string(DiscType type) noexcept;
+
 /// The table of contents of a disc.
 struct Toc {
     std::vector<TocTrack> tracks;  ///< The tracks, in order.
     std::int32_t leadout{0};       ///< The start of the lead-out of the last session.
     /// The start of the lead-out of each session, when the TOC came from a full TOC. Otherwise empty.
     std::vector<std::int32_t> session_leadouts;
+    /// The disc type of the first session. Only a full TOC has it.
+    DiscType disc_type{DiscType::unknown};
 
     /// Gives the number of the first track, or 0 for an empty TOC.
     [[nodiscard]] int first_track() const noexcept { return tracks.empty() ? 0 : tracks.front().number; }

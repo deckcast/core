@@ -172,6 +172,22 @@ Result<void> Drive::read_audio(std::int32_t lba, std::uint32_t count, C2Mode c2,
     return {};
 }
 
+/// Runs READ CD for all sector types, with the same timeout as read_audio.
+Result<void> Drive::read_raw(std::int32_t lba, std::uint32_t count, SubchannelMode subchannel,
+                             std::span<std::uint8_t> buffer) {
+    const std::size_t needed = count * read_cd_sector_size(C2Mode::none, subchannel);
+    if (buffer.size() < needed) {
+        return fail(ErrorCode::invalid_argument, "The buffer is too small for the sectors");
+    }
+    const auto timeout = std::chrono::milliseconds(10000 + 100 * static_cast<std::int64_t>(count));
+    auto status =
+        run(read_cd_raw_cdb(lba, count, subchannel), buffer.first(needed), DataDirection::from_device, timeout);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return {};
+}
+
 /// Reads the disc information.
 Result<DiscInformation> Drive::read_disc_information() {
     std::vector<std::uint8_t> data(34);

@@ -46,6 +46,8 @@ enum class SubchannelMode {
     none,  ///< No sub-channel data.
     raw,   ///< 96 bytes: the raw, interleaved P to W sub-channels.
     q,     ///< 16 bytes: the formatted Q sub-channel (12 bytes) and 4 pad bytes.
+    rw,    ///< 96 bytes: the R to W sub-channels, de-interleaved and corrected by the drive (selection 100b).
+           ///< Not all drives support it. Bits 7 and 6 of each byte are 0.
 };
 
 /// Gives the number of bytes of each sector that READ CD returns with these options.
@@ -75,6 +77,12 @@ enum class TocFormat : std::uint8_t {
 /// Makes READ CD (BEh) for CD-DA sectors: the audio, then the C2 data, then the sub-channel data.
 [[nodiscard]] Cdb read_cd_cdb(std::int32_t lba, std::uint32_t count, C2Mode c2 = C2Mode::none,
                               SubchannelMode subchannel = SubchannelMode::none) noexcept;
+
+/// Makes READ CD (BEh) for sectors of all types (audio, Mode 1, Mode 2 and CD-i): the 2352 bytes of
+/// each sector as on the disc (for a data sector: sync, header, sub-header, user data, EDC and ECC),
+/// then the sub-channel data. Disc images (BIN files) use this form.
+[[nodiscard]] Cdb read_cd_raw_cdb(std::int32_t lba, std::uint32_t count,
+                                  SubchannelMode subchannel = SubchannelMode::none) noexcept;
 
 /// Makes SET CD SPEED (BBh). Speeds are in kB/s (one "x" is 176 kB/s). 0xFFFF is the maximum speed.
 [[nodiscard]] Cdb set_cd_speed_cdb(std::uint16_t read_kbps, std::uint16_t write_kbps = 0xFFFF) noexcept;

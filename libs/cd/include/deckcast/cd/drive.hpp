@@ -93,6 +93,12 @@ public:
     [[nodiscard]] Result<void> read_audio(std::int32_t lba, std::uint32_t count, C2Mode c2, SubchannelMode subchannel,
                                           std::span<std::uint8_t> buffer);
 
+    /// Reads sectors of all types (audio and data) as on the disc with READ CD into a buffer of
+    /// count * read_cd_sector_size(C2Mode::none, subchannel) bytes: 2352 bytes of each sector, then its
+    /// sub-channel data. Disc images (BIN files) and CD-i discs use it.
+    [[nodiscard]] Result<void> read_raw(std::int32_t lba, std::uint32_t count, SubchannelMode subchannel,
+                                        std::span<std::uint8_t> buffer);
+
     /// Sets the read speed in kB/s (176 kB/s is 1x; 0xFFFF is the maximum).
     [[nodiscard]] Result<void> set_speed(std::uint16_t read_kbps);
 

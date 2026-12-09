@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/accuraterip.hpp>
+#include <deckcast/cd/cdg.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/ripper.hpp>
@@ -109,5 +110,39 @@ void BM_VerifyDisc(benchmark::State& state) {
     state.SetBytesProcessed(bytes);
 }
 BENCHMARK(BM_VerifyDisc)->Unit(benchmark::kMillisecond);
+
+/// Decodes the interleaved R to W data of one minute of audio (4500 sectors) into CD+G packs: the
+/// work of a CD+G rip for each minute of a track.
+void BM_DecodeRwMinute(benchmark::State& state) {
+    std::vector<std::uint8_t> packs(4500 * dc::cd::subchannel_sector_bytes, 0);
+    for (std::size_t p = 0; p < packs.size(); p += dc::cd::cdg_pack_bytes) {
+        packs[p] = dc::cd::cdg_command;
+        packs[p + 1] = static_cast<std::uint8_t>(p % 64);
+        dc::cd::cdg_add_parity(std::span(packs).subspan(p, dc::cd::cdg_pack_bytes));
+    }
+    const auto raw = dc::cd::encode_rw(packs, dc::cd::RwLayout::swap_delay);
+    for (auto _ : state) {
+        auto out = dc::cd::decode_rw(raw, dc::cd::RwLayout::swap_delay);
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(raw.size()));
+}
+BENCHMARK(BM_DecodeRwMinute);
+
+/// Finds the layout of 600 sectors (8 seconds) of R to W data: six decodes and parity checks.
+void BM_DetectRwLayout(benchmark::State& state) {
+    std::vector<std::uint8_t> packs(600 * dc::cd::subchannel_sector_bytes, 0);
+    for (std::size_t p = 0; p < packs.size(); p += dc::cd::cdg_pack_bytes) {
+        packs[p] = dc::cd::cdg_command;
+        packs[p + 1] = static_cast<std::uint8_t>(p % 64);
+        dc::cd::cdg_add_parity(std::span(packs).subspan(p, dc::cd::cdg_pack_bytes));
+    }
+    const auto raw = dc::cd::encode_rw(packs, dc::cd::RwLayout::channel_delay_swap);
+    for (auto _ : state) {
+        auto found = dc::cd::detect_rw_layout(raw);
+        benchmark::DoNotOptimize(found);
+    }
+}
+BENCHMARK(BM_DetectRwLayout)->Unit(benchmark::kMillisecond);
 
 }  // namespace
