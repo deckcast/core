@@ -15,6 +15,7 @@ These functions are not for the audio thread, because they read and write files 
 | `deckcast/exchange/sam_broadcaster.hpp` | The database of SAM Broadcaster |
 | `deckcast/exchange/karma.hpp` | The database and playlist files of Karma |
 | `deckcast/exchange/mp3tag.hpp` | The CSV files of Mp3tag |
+| `deckcast/exchange/eac.hpp` | The extraction logs and CUE sheets of EAC and Ripper |
 
 ## Formats
 
@@ -27,6 +28,7 @@ These functions are not for the audio thread, because they read and write files 
 | Karma `KDB.mdb` | Songs, categories and play history | No | Karma (for Vox) |
 | Karma playlist (`.kpl`) | One playlist | One playlist | Karma (for Vox) |
 | Mp3tag CSV | Tracks with their tags | Tracks with their tags | Mp3tag (for Label) |
+| EAC rip folder (`.log` and `.cue`) | The tracks of the rip with their tags | A playlist as a CUE sheet | Exact Audio Copy (for Ripper) |
 
 Not in this version: the binary rekordbox database (`master.db`) and its device export (`export.pdb`), the cue points of Serato (they are in the tags of the audio files), the iTunes library XML, and Traktor.
 
@@ -170,10 +172,36 @@ The first line of the file gives the column names, as Mp3tag names its fields. C
 
 The export writes the columns `Title;Artist;Album;Album Artist;Track;Disc;Year;Genre;Composer;Comment;Publisher;ISRC;Catalog Number;Barcode;Initial Key;BPM;Length;Path`, with a UTF-8 byte order mark and CRLF line ends. A path with a drive letter gets backslashes.
 
+## EAC
+
+Exact Audio Copy (EAC) keeps no library. For each CD, it writes the audio files, an extraction log (`.log`) and a CUE sheet (`.cue`) into one folder. Ripper writes the same two files.
+
+`import_eac_rip()` reads the log and the CUE sheet, and adds the tracks of the rip to the library:
+
+1. The CUE sheet is the `.cue` file with the name of the log. When it does not exist, it is the only `.cue` file in the folder. Without a CUE sheet, the album comes from the log and the titles from the file names. The report then has a warning.
+2. A track file is the file that the log names, in the folder of the log. When EAC compressed the WAV file, the log still names the WAV file. Then the import uses the file with the same name and an audio extension: `.flac`, `.wav`, `.mp3`, `.m4a`, `.ogg`, `.opus`, `.ape`, `.wv`, `.tta` or `.aiff`. A track without a file gets a warning.
+3. A range rip (one file for the CD) gives `ErrorCode::unsupported`, because the library has one file for each track.
+
+```cpp
+auto report = dc::exchange::import_eac_rip(*library, "/music/Band/Album/Album.log");
+```
+
+| Rip | Library |
+| --- | --- |
+| CUE `TITLE` (or the log line "Artist / Album") | The album. |
+| CUE `PERFORMER` of the disc (or the log line) | The album artist, and the artist of a track without its own `PERFORMER`. |
+| CUE `TRACK` `TITLE`, `PERFORMER`, `SONGWRITER`, `ISRC` | The title, the artist, the composer and the ISRC. |
+| CUE `CATALOG`, `REM DATE`, `REM GENRE` | The barcode, the date and the genre. |
+| Log `Track` number, the number of tracks | The track number and the track total. |
+
+`parse_eac_log()` also gives the drive, the read offset, and for each track the peak level, the test and copy CRCs, the AccurateRip confidence and "Copy OK". These rip results are not in the library. They come with the tables of Ripper. The parser reads logs in English only.
+
+`export_cue_sheet()` writes a playlist as a CUE sheet with one `FILE` for each track: EAC can use it to write a CD. The playlist name is the album `TITLE`. When all the tracks have the same album artist, it is the album `PERFORMER`. A CD has at most 99 tracks.
+
 ## Benchmarks
 
-`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, the import of a SAM database of 1000 songs with 2000 plays, the parse and the import of a Karma table dump of 1000 songs with 2000 plays, the parse of an Mp3tag CSV file of 5000 files, and the parse of an M3U8 file of 5000 entries.
+`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, the import of a SAM database of 1000 songs with 2000 plays, the parse and the import of a Karma table dump of 1000 songs with 2000 plays, the parse of an Mp3tag CSV file of 5000 files, the parse of an EAC log and CUE sheet of 99 tracks, and the parse of an M3U8 file of 5000 entries.
 
 ## Tests
 
-`dc_exchange_tests` uses a library in memory and files in the temporary folder. The SAM Broadcaster test also runs with the SAM tables on each test server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The Karma test reads a sample table dump and `.kpl` files. The Mp3tag test reads the default export (UTF-16) and quoted fields. The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.
+`dc_exchange_tests` uses a library in memory and files in the temporary folder. The SAM Broadcaster test also runs with the SAM tables on each test server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The Karma test reads a sample table dump and `.kpl` files. The Mp3tag test reads the default export (UTF-16) and quoted fields. The EAC test imports a rip folder with FLAC files. The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.
