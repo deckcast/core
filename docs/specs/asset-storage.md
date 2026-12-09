@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phase A1 is in progress. Phases A2 to A4 are planned.
+Status: draft. Phase A1 is implemented in `dc_assets`. Phases A2 to A4 are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -76,8 +76,10 @@ host 1───* mount *───1 storage 1───* replica *───1 file 
 | `purposes` | integer | A set of flags: `library`, `ingest`, `cache`, `archive`, `proxy`. |
 | `priority` | integer | A lower number is a better source. The default is 100. |
 | `read_only` | 0 or 1 | When 1, no program writes to the storage. |
-| `owner_host_id` | integer or NULL | The host that holds a `local` storage. NULL for a `network` storage. |
+| `owner_host_id` | integer or NULL | The host that holds a `local` storage. NULL for a `network` storage. When the host is removed, the value becomes NULL. |
 | `quota_bytes` | integer | The maximum size of the files of a `cache` storage. 0 is no limit. |
+
+A storage that has replicas cannot be removed. Remove or move its replicas first.
 
 ### 3.3 Mount
 
@@ -145,7 +147,7 @@ A relative path obeys these rules. A path that breaks a rule gives `invalid_argu
 3. It does not start with "/", and it has no drive letter (`C:`) or URL scheme.
 4. It has no empty name, no "." name and no ".." name. The normal form removes "." names and double separators.
 5. It has no control characters (0x00 to 0x1F).
-6. It has at most 1000 characters in total and at most 255 bytes in each name.
+6. It has at most 480 characters in total and at most 255 bytes in each name. The index keys of the database servers set this limit.
 
 The store keeps the case and the Unicode form of the path as the scan reads them. The match is exact. A storage on a file system that ignores case can thus have two rows for one file when two programs write different case. The scan reports this as a warning.
 
@@ -273,19 +275,28 @@ The importers of `dc_exchange` keep their path prefix maps. A path prefix map ca
 | `asset` | insert, update, remove. A change of a file of the asset is an update of the asset. |
 | `replica` | insert, a change of `state` or `rel_path`, remove. Not for `last_used_ms` or `pinned_until_ms`, which change often. |
 
-## 11 Remote hosts
+## 11 DeckCast Keep: the asset server
 
-Phase A4 implements this section. It needs the HTTP server of `dc_net` (phase S1 of the broadcast server plan).
+DeckCast Keep (repository `deckcast/keep`) is the asset server and its management client. Keep uses `dc_assets`. It runs on a NAS, on the station server or on its own computer.
 
-A host that cannot mount a storage (for example an engine in a different building) gets files from the station server over HTTPS. The station server resolves the file for its own host and sends it. The engine writes the file to its cache with the copy steps of 7.2. The API is `GET /api/assets/files/{id}/content` with HTTP range requests, and the response has the hash in the `Digest` header.
+Keep does these tasks:
+
+1. **Queries.** It gives assets, files, replicas, storages and mounts over an HTTPS API, with search and paging.
+2. **Downloads.** It sends the content of a file. A host that cannot mount a storage (for example an engine in a different building) gets its files here. Keep resolves the file for its own host and sends it, with HTTP range requests and the hash in the `Digest` header. The host writes the file to its cache with the copy steps of 7.2.
+3. **Uploads.** It receives new files, writes them to an `ingest` storage with the copy steps of 7.2, and makes the asset, the `original` file and the replica.
+4. **Cataloguing.** It scans storages (section 8), registers new files, and runs the copy plans of the engines (section 7).
+
+The management client shows the storages, mounts and their states, the assets and their replicas, and the copy jobs.
+
+Phase A4 builds Keep. It needs an HTTP server. The repository `deckcast/keep` has its own design document for the API, the client and the deployment.
 
 ## 12 Errors
 
 | Code | Cause |
 | --- | --- |
 | `invalid_argument` | A relative path, a UUID, a name or an enum value is not correct. |
-| `not_found` | The host, storage, asset, file or replica does not exist, or no replica is readable. |
-| `conflict` | A unique key: a second mount of a host for a storage, a second replica of a file on a storage, a path that a replica already has, or a marker with a different UUID. |
+| `not_found` | The host, storage, asset, file, replica or mount does not exist, or no replica is readable. |
+| `conflict` | A unique key (a second replica of a file on a storage, a path that a replica already has, a second file with the same role and name), a marker with a different UUID, or the removal of a storage that has replicas. |
 | `io` | A marker or `host.json` cannot be read or written. |
 | `unsupported` | The database has a newer `assets` schema. |
 
@@ -296,7 +307,7 @@ A host that cannot mount a storage (for example an engine in a different buildin
 | A1 | Schema on all back ends, hosts, host identity, storages, markers, mounts, mount checks, assets, files, replicas, relative paths, resolve, change log, benchmarks | `dc_db` |
 | A2 | Scan and reconcile, BLAKE3 hashes, verify, `track_asset` and `adopt_tracks()` | A1, `dc_library` |
 | A3 | Copy plans, the copier, bundles, cache policy | A2 |
-| A4 | Copies from the station server over HTTPS | A3, the HTTP server of `dc_net` |
+| A4 | DeckCast Keep: the asset server and its management client (queries, downloads, uploads, cataloguing) | A3, an HTTP server |
 
 ## 14 Open points
 
@@ -350,7 +361,7 @@ flowchart LR
 
 - Two storages: the NAS (`network`, `library`) and the engine cache (`local`, `cache`, owned by the studio computer).
 - Resolve on the studio computer gives the cache copy first (section 6). When the item is not in the cache yet and the NAS is online, it gives the NAS copy.
-- When the NAS is not reachable over a file share, phase A4 copies the files from the station server over HTTPS (section 11).
+- When the NAS is not reachable over a file share, the engine gets the files from DeckCast Keep over HTTPS (section 11).
 - When the network fails, the engine plays its local rundown from the cache. The mount check marks the NAS `offline`, and no scan marks the NAS files as missing (section 5.2).
 
 ### 15.3 Fully networked station
@@ -419,7 +430,7 @@ flowchart TB
     NAS2 -. "restore" .-> NAS1
 ```
 
-- Each host has its own UUID and its own mounts. The station server mounts all storage servers. Each engine mounts the NAS media share and its own cache. An engine in a different building has no NAS mount and gets its files over HTTPS (section 11).
+- Each host has its own UUID and its own mounts. The station server mounts all storage servers. Each engine mounts the NAS media share and its own cache. An engine in a different building has no NAS mount and gets its files from DeckCast Keep over HTTPS (section 11).
 - The station server runs the copy planner for each engine: the files of the next 24 hours of the rundown go to the cache of the engine, and the cache pins them (section 7.4).
 - The TV engine has the CasparCG media folder as its cache. It copies the `house` file of each video asset there, and gives CasparCG the relative path (section 7.5).
 - The web front end shows the `proxy` files from the proxy store, so that browsers do not read the large originals.

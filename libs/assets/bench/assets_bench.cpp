@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/assets/identity.hpp>
+#include <deckcast/assets/paths.hpp>
+#include <deckcast/assets/store.hpp>
+
+#include <benchmark/benchmark.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace dc::assets;  // NOLINT(google-build-using-namespace): the benchmark uses many names.
+
+/// A store in memory with one host, three storages with mounts that the host checked (a NAS, an
+/// archive and the cache of the host), and n files. Each file has a replica on the NAS, every
+/// second file a replica in the archive, and every fourth file a replica in the cache.
+struct Fixture {
+    std::unique_ptr<AssetStore> store;  ///< The store.
+    HostId host{0};                     ///< The host.
+    std::vector<FileId> files;          ///< The files.
+};
+
+/// Makes the fixture. The mounts are set online directly, so that no folder is necessary.
+Fixture make_fixture(int n) {
+    Fixture f;
+    f.store = std::move(AssetStore::open(dc::db::Config{})).value();
+    f.host = f.store->register_host(Host{0, make_uuid(), "Engine 1", "engine", 0}).value();
+    const StorageId nas =
+        f.store->add_storage(Storage{0, {}, "NAS", StorageKind::network, purpose_library, 10, false, {}}).value();
+    const StorageId archive =
+        f.store->add_storage(Storage{0, {}, "Archive", StorageKind::network, purpose_archive, 50, false, {}}).value();
+    const StorageId cache =
+        f.store->add_storage(Storage{0, {}, "Cache", StorageKind::local, purpose_cache, 100, false, f.host}).value();
+    for (StorageId s : {nas, archive, cache}) {
+        (void)f.store->set_mount(Mount{f.host, s, "/mnt/" + std::to_string(s)});
+    }
+    (void)f.store->connection().run("UPDATE asset_mount SET state = 1");
+    f.store->reload_mounts();
+    auto t = dc::db::Transaction::begin(f.store->connection());
+    for (int i = 0; i < n; ++i) {
+        const AssetId asset =
+            f.store->add_asset(Asset{0, {}, AssetKind::audio, "Song " + std::to_string(i), AssetState::active, 0, 0})
+                .value();
+        AssetFile file;
+        file.asset = asset;
+        const FileId id = f.store->add_file(file).value();
+        const std::string path = "Music/" + std::to_string(i % 100) + "/" + std::to_string(i) + ".flac";
+        (void)f.store->add_replica(Replica{0, id, nas, path});
+        if (i % 2 == 0) {
+            (void)f.store->add_replica(Replica{0, id, archive, path});
+        }
+        if (i % 4 == 0) {
+            (void)f.store->add_replica(Replica{0, id, cache, path});
+        }
+        f.files.push_back(id);
+    }
+    (void)t.value().commit();
+    return f;
+}
+
+/// Measures resolve() of one file in 100,000 files, as an engine does for each rundown item.
+void BM_Resolve(benchmark::State& state) {
+    auto f = make_fixture(100000);
+    std::size_t i = 0;
+    for (auto _ : state) {
+        auto r = f.store->resolve(f.files[i % f.files.size()], f.host);
+        benchmark::DoNotOptimize(r);
+        i += 7919;
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_Resolve);
+
+/// Measures resolve_many() of 500 files in 100,000 files: a day of rundown or an Auto DJ pool.
+void BM_ResolveMany(benchmark::State& state) {
+    auto f = make_fixture(100000);
+    std::vector<FileId> batch;
+    for (std::size_t i = 0; i < 500; ++i) {
+        batch.push_back(f.files[(i * 7919) % f.files.size()]);
+    }
+    for (auto _ : state) {
+        auto r = f.store->resolve_many(batch, f.host);
+        benchmark::DoNotOptimize(r);
+    }
+    state.SetItemsProcessed(state.iterations() * 500);
+}
+BENCHMARK(BM_ResolveMany);
+
+/// Measures add_asset(), add_file() and add_replica() for 1000 assets in one transaction, as an
+/// import or a scan does.
+void BM_AddAssets(benchmark::State& state) {
+    for (auto _ : state) {
+        state.PauseTiming();
+        auto f = make_fixture(0);
+        state.ResumeTiming();
+        auto t = dc::db::Transaction::begin(f.store->connection());
+        for (int i = 0; i < 1000; ++i) {
+            const AssetId asset =
+                f.store->add_asset(Asset{0, {}, AssetKind::audio, "Song", AssetState::active, 0, 0}).value();
+            AssetFile file;
+            file.asset = asset;
+            const FileId id = f.store->add_file(file).value();
+            (void)f.store->add_replica(Replica{0, id, 1, "Music/" + std::to_string(i) + ".flac"});
+        }
+        (void)t.value().commit();
+    }
+    state.SetItemsProcessed(state.iterations() * 1000);
+}
+BENCHMARK(BM_AddAssets);
+
+/// Measures normalize_rel_path() of a typical path from Windows.
+void BM_NormalizePath(benchmark::State& state) {
+    const std::string path = "Music\\House\\Artist - Album (2026)\\.\\07 Artist - Title (Extended Mix).flac";
+    for (auto _ : state) {
+        auto r = normalize_rel_path(path);
+        benchmark::DoNotOptimize(r);
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_NormalizePath);
+
+}  // namespace
