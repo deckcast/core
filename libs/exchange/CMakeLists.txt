@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_exchange: import and export of the libraries of other programs (playlist files, rekordbox XML,
-# Serato and SAM Broadcaster) into a dc_library Library.
+# Serato, SAM Broadcaster and Karma) into a dc_library Library.
 
 dc_add_library(exchange
   SOURCES
     src/common.cpp
+    src/karma.cpp
     src/playlist_file.cpp
     src/rekordbox.cpp
     src/sam_broadcaster.cpp
@@ -16,6 +17,7 @@ dc_add_library(exchange
   PRIVATE_DEPS
     deckcast::pugixml
   TESTS
+    tests/karma_test.cpp
     tests/playlist_file_test.cpp
     tests/rekordbox_test.cpp
     tests/sam_broadcaster_test.cpp
@@ -24,6 +26,10 @@ dc_add_library(exchange
   BENCHMARKS
     bench/exchange_bench.cpp)
 
+if(WIN32)
+  # karma_data_folder() reads the Documents known folder.
+  target_link_libraries(dc_exchange PRIVATE shell32 ole32 uuid)
+endif()
 if(TARGET dc_exchange_tests)
   # The SAM Broadcaster test uses the server settings of the dc_db tests.
   target_include_directories(dc_exchange_tests PRIVATE src ${PROJECT_SOURCE_DIR}/libs/db/tests)

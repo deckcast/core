@@ -13,6 +13,7 @@ These functions are not for the audio thread, because they read and write files 
 | `deckcast/exchange/rekordbox.hpp` | The rekordbox XML collection |
 | `deckcast/exchange/serato.hpp` | The Serato `database V2` and crate files |
 | `deckcast/exchange/sam_broadcaster.hpp` | The database of SAM Broadcaster |
+| `deckcast/exchange/karma.hpp` | The database and playlist files of Karma |
 
 ## Formats
 
@@ -22,6 +23,8 @@ These functions are not for the audio thread, because they read and write files 
 | rekordbox XML (`DJ_PLAYLISTS`) | Tracks, ratings, colours, beat grids, cue points, loops, playlists and folders | The same | rekordbox, and many DJ programs that read its XML |
 | Serato `_Serato_` folder | Tracks of `database V2`, crates and sub-crates | Crates (and playlists as crates) | Serato DJ |
 | SAM Broadcaster database | Songs, categories and play history | No | SAM Broadcaster (for Air) |
+| Karma `KDB.mdb` | Songs, categories and play history | No | Karma (for Vox) |
+| Karma playlist (`.kpl`) | One playlist | One playlist | Karma (for Vox) |
 
 Not in this version: the binary rekordbox database (`master.db`) and its device export (`export.pdb`), the cue points of Serato (they are in the tags of the audio files), the iTunes library XML, and Traktor.
 
@@ -110,10 +113,44 @@ auto report = dc::exchange::import_sam_broadcaster(*library, *connection.value()
 
 The queue (`queuelist`), the song types (`songtype`: song, jingle, advert and others) and the play limits are not in the library. They come with the tables of Air.
 
+## Karma
+
+Karma is a karaoke show program for Windows. It keeps its data in `Documents\Karaosoft Data` (`karma_data_folder()`):
+
+- `KDB.mdb`: a Microsoft Access database with the tables `Media`, `MediaFolders`, `MediaCategories`, `Singers`, `SingerHistory` and `FillerHistory`.
+- `Playlists\*.kpl`: playlists, as .NET DataSet XML.
+- `Singer Lists\*.ksl`: singer lists.
+
+Only the Microsoft Access driver of Windows can read `KDB.mdb`. Thus the import has two steps:
+
+1. `read_karma_database()` runs a PowerShell script (`karma_export_script()`) with the 32-bit Windows PowerShell. The script reads the tables and writes a table dump. On other systems, the function gives `ErrorCode::unsupported`. To import on a different computer, run the script on the Karma computer and copy the dump.
+2. `import_karma()` adds the tables to the library. `parse_karma_tables()` reads a dump file.
+
+```cpp
+auto folder = dc::exchange::karma_data_folder();
+auto tables = dc::exchange::read_karma_database(*folder / "KDB.mdb");
+dc::exchange::ImportOptions options;
+options.path_prefixes.push_back({"D:/Karaoke/", "/srv/karaoke/"});
+auto report = dc::exchange::import_karma(*library, tables.value(), options);
+```
+
+The table dump has one line `#TABLE`, the table name and the column names for each table, then one line for each row. A tab separates the fields. A tab, CR or LF in a value is a space. Dates are `YYYY-MM-DDTHH:MM:SS` in local time.
+
+| Karma | Library |
+| --- | --- |
+| `Media` `Path` | The path. A Windows path gets "/" separators, so that a path map can match it. |
+| `Media` `Title`, `Artist`, `DiscID` | The title, the artist and the catalogue number. |
+| `MediaCategories`, `Media` `MediaCategory` | A crate at the top level for each category, with its songs. A crate with the same name is used again. |
+| `SingerHistory` and `FillerHistory` `TimeStamp`, `MediaPath` | A play with the source `karma`. A second import adds only the plays after the newest play with that source. |
+
+`import_karma_playlist()` reads a `.kpl` file into a playlist with the name of the file. `export_karma_playlist()` writes a playlist as a `.kpl` file that Karma can open. A path with a drive letter gets backslashes again. Each `dtPlayList` record has `Place`, `Singer`, `Path`, `Title`, `Artist`, `DiscID`, `Time` (s), `TimeMS` (`MM:SS`), `AP` (auto play), `Pitch`, `Tempo`, `StartPoint` and `EndPoint`.
+
+The singers, the singer lists, the media folders and the show (`DataShow.xml`) are not in the library. They come with the tables of Vox.
+
 ## Benchmarks
 
-`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, the import of a SAM database of 1000 songs with 2000 plays, and the parse of an M3U8 file of 5000 entries.
+`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, the import of a SAM database of 1000 songs with 2000 plays, the parse and the import of a Karma table dump of 1000 songs with 2000 plays, and the parse of an M3U8 file of 5000 entries.
 
 ## Tests
 
-`dc_exchange_tests` uses a library in memory and files in the temporary folder. The SAM Broadcaster test also runs with the SAM tables on each test server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.
+`dc_exchange_tests` uses a library in memory and files in the temporary folder. The SAM Broadcaster test also runs with the SAM tables on each test server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The Karma test reads a sample table dump and `.kpl` files. The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.

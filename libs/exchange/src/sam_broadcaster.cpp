@@ -4,9 +4,7 @@
 #include <deckcast/exchange/sam_broadcaster.hpp>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
-#include <ctime>
 #include <map>
 #include <set>
 
@@ -42,46 +40,6 @@ std::int64_t int_of(const db::Value& v) {
         return std::llround(detail::parse_double(*s).value_or(0.0));
     }
     return 0;
-}
-
-/// Reads "YYYY-MM-DD HH:MM:SS" (more digits after it are ignored) as a local time, and gives ms
-/// since 1970 (UTC). Gives no value for other text.
-std::optional<std::int64_t> local_time_ms(std::string_view text) {
-    text = detail::trim(text);
-    if (text.size() < 19 || text[4] != '-' || text[7] != '-' || (text[10] != ' ' && text[10] != 'T') ||
-        text[13] != ':' || text[16] != ':') {
-        return std::nullopt;
-    }
-    const auto part = [&](std::size_t at, std::size_t n) -> std::optional<int> {
-        int v = 0;
-        const auto [end, ec] = std::from_chars(text.data() + at, text.data() + at + n, v);
-        if (ec != std::errc{} || end != text.data() + at + n) {
-            return std::nullopt;
-        }
-        return v;
-    };
-    const auto y = part(0, 4);
-    const auto mo = part(5, 2);
-    const auto d = part(8, 2);
-    const auto h = part(11, 2);
-    const auto mi = part(14, 2);
-    const auto s = part(17, 2);
-    if (!y || !mo || !d || !h || !mi || !s || *mo < 1 || *mo > 12 || *d < 1 || *d > 31) {
-        return std::nullopt;
-    }
-    std::tm tm{};
-    tm.tm_year = *y - 1900;
-    tm.tm_mon = *mo - 1;
-    tm.tm_mday = *d;
-    tm.tm_hour = *h;
-    tm.tm_min = *mi;
-    tm.tm_sec = *s;
-    tm.tm_isdst = -1;  // The C library finds daylight saving time.
-    const std::time_t t = std::mktime(&tm);
-    if (t == static_cast<std::time_t>(-1)) {
-        return std::nullopt;
-    }
-    return static_cast<std::int64_t>(t) * 1000;
 }
 
 /// The columns of songlist that the import reads, in the order of the row.
@@ -247,7 +205,7 @@ Result<Report> import_sam_broadcaster(library::Library& library, db::Connection&
     }
     std::set<library::TrackId> played;
     for (const auto& r : history.value().rows) {
-        const auto when = local_time_ms(text_of(r[2]));
+        const auto when = detail::local_time_ms(text_of(r[2]));
         if (!when || *when <= after) {
             continue;
         }
