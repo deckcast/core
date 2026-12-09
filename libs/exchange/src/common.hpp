@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// Helpers that the importers and exporters share. Internal to dc_exchange.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/db/connection.hpp>
+#include <deckcast/exchange/exchange.hpp>
+#include <deckcast/library/library.hpp>
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace dc::exchange::detail {
+
+/// Tells if the bytes are valid UTF-8.
+[[nodiscard]] bool is_utf8(std::string_view text) noexcept;
+
+/// Converts ISO 8859-1 (Latin-1) text to UTF-8.
+[[nodiscard]] std::string latin1_to_utf8(std::string_view text);
+
+/// Gives the text as UTF-8: valid UTF-8 stays, other text is read as Latin-1.
+[[nodiscard]] std::string to_utf8(std::string_view text);
+
+/// Removes spaces, tabs, CR and LF at the start and the end.
+[[nodiscard]] std::string_view trim(std::string_view text) noexcept;
+
+/// Reads a decimal number with a point as the decimal sign, in all locales. With whole true, the
+/// number must be all of the text; else it is at the start ("320.0kbps" gives 320). Gives no value
+/// for other text. std::from_chars for double is missing from some standard libraries.
+[[nodiscard]] std::optional<double> parse_double(std::string_view text, bool whole = true);
+
+/// Decodes "%XX" escapes. Invalid escapes stay as they are.
+[[nodiscard]] std::string percent_decode(std::string_view text);
+
+/// Makes a "file://localhost/..." URL from a path, with "%XX" escapes for bytes other than
+/// letters, digits and "-._~/:". A Windows path gets a "/" before its drive letter.
+[[nodiscard]] std::string file_url(const std::filesystem::path& path);
+
+/// Reads a "file://" URL (with or without "localhost") as a path. Gives no value for other text.
+[[nodiscard]] std::optional<std::filesystem::path> path_from_file_url(std::string_view url);
+
+/// Reads a whole file. A missing file gives ErrorCode::not_found.
+[[nodiscard]] Result<std::string> read_file(const std::filesystem::path& file);
+
+/// Writes a whole file: a temporary file first, then a rename.
+[[nodiscard]] Result<void> write_file(const std::filesystem::path& file, std::string_view bytes);
+
+/// Starts a transaction when the connection has none, and commits only that one. Thus an import is
+/// one transaction, also inside a transaction of the caller.
+class Batch {
+public:
+    /// Starts a transaction when the connection has none.
+    [[nodiscard]] static Result<Batch> begin(db::Connection& connection);
+
+    /// Commits the transaction that this Batch started.
+    [[nodiscard]] Result<void> commit();
+
+private:
+    /// Keeps the transaction, or no value.
+    explicit Batch(std::optional<db::Transaction> transaction) : transaction_(std::move(transaction)) {}
+
+    std::optional<db::Transaction> transaction_;
+};
+
+/// Finds the track with the path of the incoming track, or adds it. When the track exists and
+/// options.update_existing is true, copies the fields of the incoming track that have a value into
+/// it. The play count, last play and date added of the library stay. Counts the result in report.
+[[nodiscard]] Result<library::TrackId> find_or_add(library::Library& library, const library::Track& incoming,
+                                                   const ImportOptions& options, Report& report);
+
+}  // namespace dc::exchange::detail

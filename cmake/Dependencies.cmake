@@ -136,6 +136,28 @@ if(DC_LIB_tags)
   endif()
 endif()
 
+# pugixml (MIT): the XML parser of dc_exchange (rekordbox XML). vcpkg installs it.
+# Without vcpkg, FetchContent downloads version 1.14 and builds it as a static library.
+if(DC_LIB_exchange)
+  find_package(pugixml 1.11 CONFIG QUIET)
+  add_library(dc_pugixml INTERFACE)
+  add_library(deckcast::pugixml ALIAS dc_pugixml)
+  if(pugixml_FOUND)
+    target_link_libraries(dc_pugixml INTERFACE pugixml::pugixml)
+  else()
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "pugixml not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    set(PUGIXML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(pugixml
+      URL https://github.com/zeux/pugixml/releases/download/v1.14/pugixml-1.14.tar.gz
+      URL_HASH SHA256=2f10e276870c64b1db6809050a75e11a897a8d7456c4be5c6b2e35a11168a015
+      EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(pugixml)
+    target_link_libraries(dc_pugixml INTERFACE pugixml::pugixml)
+  endif()
+endif()
+
 # libebur128 (MIT): loudness (EBU R128 and ITU-R BS.1770), loudness range and true peak, for dc_dsp.
 # vcpkg installs it. Without vcpkg, FetchContent downloads version 1.2.6 and builds its one C file
 # as a static library.

@@ -33,7 +33,7 @@ using PlaylistId = std::int64_t;
 using CrateId = std::int64_t;
 
 /// The schema version that this library code writes.
-inline constexpr int schema_version = 2;
+inline constexpr int schema_version = 3;
 
 /// The name of the schema module of the library in a shared database, and the module of its
 /// changes in the change log.
@@ -113,6 +113,40 @@ struct Crate {
     friend bool operator==(const Crate&, const Crate&) = default;
 };
 
+/// The kind of a cue point.
+enum class CueKind : std::uint8_t {
+    memory = 0,    ///< A memory cue: a stored position in the list of the track.
+    hot = 1,       ///< A hot cue: a position on a pad. slot is the pad, from 0.
+    loop = 2,      ///< A stored loop from start_ms to end_ms. slot is the pad, or -1.
+    fade_in = 3,   ///< The start of the fade-in of an automatic mix.
+    fade_out = 4,  ///< The start of the fade-out of an automatic mix.
+    load = 5,      ///< The position where a deck starts when it loads the track.
+};
+
+/// A cue point or a stored loop of a track.
+struct Cue {
+    CueKind kind{CueKind::memory};       ///< The kind.
+    int slot{-1};                        ///< The pad of a hot cue or loop, from 0, or -1.
+    double start_ms{0.0};                ///< The position, in milliseconds from the start of the file.
+    std::optional<double> end_ms;        ///< The end of a loop, or no value.
+    std::string name;                    ///< The name, or empty.
+    std::optional<std::uint32_t> color;  ///< The colour as 0xRRGGBB, or no value.
+
+    /// Compares all the fields.
+    friend bool operator==(const Cue&, const Cue&) = default;
+};
+
+/// A point of the beat grid: the position of a beat and the tempo from that beat to the next
+/// marker. A track with a constant tempo has one marker.
+struct BeatMarker {
+    double position_ms{0.0};  ///< The position of the beat, in milliseconds from the start of the file.
+    double bpm{0.0};          ///< The tempo from this beat on.
+    int beat_in_bar{1};       ///< The number of the beat in its bar, from 1 to 4.
+
+    /// Compares all the fields.
+    friend bool operator==(const BeatMarker&, const BeatMarker&) = default;
+};
+
 /// One play of a track.
 struct HistoryEntry {
     TrackId track{0};              ///< The track.
@@ -174,6 +208,9 @@ public:
 
     /// Gives the number of tracks.
     [[nodiscard]] Result<std::int64_t> track_count();
+
+    /// Gives the IDs of all tracks, in the order of the IDs. For export.
+    [[nodiscard]] Result<std::vector<TrackId>> track_ids();
 
     /// Adds a file to the library, or reads its tags again when its size or time changed.
     /// The library data (rating, colour, plays, date added) stays.
@@ -237,6 +274,20 @@ public:
 
     /// Removes tracks from a crate.
     [[nodiscard]] Result<void> remove_from_crate(CrateId id, std::span<const TrackId> tracks);
+
+    // Cue points and beat grids
+
+    /// Gives the cue points and loops of a track, in the order of their positions.
+    [[nodiscard]] Result<std::vector<Cue>> cues(TrackId id);
+
+    /// Replaces all the cue points and loops of a track. A missing track gives ErrorCode::not_found.
+    [[nodiscard]] Result<void> set_cues(TrackId id, std::span<const Cue> cues);
+
+    /// Gives the beat grid of a track, in the order of the positions. Empty when the track has none.
+    [[nodiscard]] Result<std::vector<BeatMarker>> beat_grid(TrackId id);
+
+    /// Replaces the beat grid of a track. A missing track gives ErrorCode::not_found.
+    [[nodiscard]] Result<void> set_beat_grid(TrackId id, std::span<const BeatMarker> markers);
 
     // Search
 
