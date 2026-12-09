@@ -3,6 +3,7 @@
 #include <deckcast/cd/accuraterip.hpp>
 #include <deckcast/cd/cdg.hpp>
 #include <deckcast/cd/crc.hpp>
+#include <deckcast/cd/ctdb.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/ripper.hpp>
 #include <deckcast/cd/subchannel.hpp>
@@ -144,5 +145,57 @@ void BM_DetectRwLayout(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_DetectRwLayout)->Unit(benchmark::kMillisecond);
+
+/// Makes a TOC of one minute with three audio tracks, for the CTDB benchmarks.
+dc::cd::Toc ctdb_minute_toc() {
+    dc::cd::Toc toc;
+    for (const std::int32_t lba : {0, 1500, 3000}) {
+        dc::cd::TocTrack t;
+        t.number = static_cast<int>(toc.tracks.size()) + 1;
+        t.lba = lba;
+        toc.tracks.push_back(t);
+    }
+    toc.leadout = 4500;
+    return toc;
+}
+
+/// Measures the CTDB checksums of one minute of audio, added in blocks of 26 sectors as a rip does.
+void BM_CtdbAccumulateMinute(benchmark::State& state) {
+    const auto toc = ctdb_minute_toc();
+    std::vector<std::uint8_t> block(26 * dc::cd::sector_bytes);
+    for (std::size_t i = 0; i < block.size(); ++i) {
+        block[i] = static_cast<std::uint8_t>(i * 7U);
+    }
+    for (auto _ : state) {
+        dc::cd::CtdbAccumulator acc(toc);
+        while (!acc.complete()) {
+            acc.add(block);
+        }
+        benchmark::DoNotOptimize(acc.complete());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 4500 *
+                            static_cast<std::int64_t>(dc::cd::sector_bytes));
+}
+BENCHMARK(BM_CtdbAccumulateMinute)->Unit(benchmark::kMillisecond);
+
+/// Measures the CTDB check of three tracks: the checksum at each of the 11761 shifts of each track.
+void BM_CtdbMatchThreeTracks(benchmark::State& state) {
+    dc::cd::CtdbAccumulator acc(ctdb_minute_toc());
+    std::vector<std::uint8_t> block(26 * dc::cd::sector_bytes, 3);
+    while (!acc.complete()) {
+        acc.add(block);
+    }
+    dc::cd::CtdbData data;
+    data.found = true;
+    dc::cd::CtdbEntry entry;
+    entry.toc = "x";
+    entry.confidence = 1;
+    entry.track_crcs = {1, 2, 3};
+    data.entries = {entry};
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(acc.match(data));
+    }
+}
+BENCHMARK(BM_CtdbMatchThreeTracks)->Unit(benchmark::kMillisecond);
 
 }  // namespace

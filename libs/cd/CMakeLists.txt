@@ -9,6 +9,7 @@ dc_add_library(cd
     src/cdtext.cpp
     src/copy.cpp
     src/crc.cpp
+    src/ctdb.cpp
     src/drive.cpp
     src/mmc.cpp
     src/pq_sheet.cpp
@@ -26,6 +27,7 @@ dc_add_library(cd
     tests/cdtext_test.cpp
     tests/copy_test.cpp
     tests/crc_test.cpp
+    tests/ctdb_test.cpp
     tests/drive_test.cpp
     tests/mmc_test.cpp
     tests/pq_sheet_test.cpp
