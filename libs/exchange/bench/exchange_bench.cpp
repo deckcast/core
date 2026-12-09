@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/exchange/eac.hpp>
 #include <deckcast/exchange/karma.hpp>
 #include <deckcast/exchange/mp3tag.hpp>
 #include <deckcast/exchange/playlist_file.hpp>
@@ -167,6 +168,32 @@ void BM_ParseMp3tagCsv5000(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 5000);
 }
 BENCHMARK(BM_ParseMp3tagCsv5000)->Unit(benchmark::kMillisecond);
+
+/// Measures the parse of an extraction log and a CUE sheet of 99 tracks, the most on a CD.
+void BM_ParseEacRip99(benchmark::State& state) {
+    std::string log =
+        "Exact Audio Copy V1.6 from 23. October 2020\r\n\r\nEAC extraction logfile from 1. May 2026\r\n\r\n"
+        "Band / Album\r\n\r\nUsed drive  : DRIVE\r\nRead offset correction : 6\r\n\r\n";
+    dc::exchange::CueSheet sheet;
+    sheet.performer = "Band";
+    sheet.title = "Album";
+    for (int i = 1; i <= 99; ++i) {
+        const std::string name = std::to_string(i) + " - Title.wav";
+        log += "Track " + std::to_string(i) + "\r\n\r\n     Filename C:\\Rips\\" + name +
+               "\r\n\r\n     Peak level 98.0 %\r\n     Test CRC 1A2B3C4D\r\n     Copy CRC 1A2B3C4D\r\n"
+               "     Accurately ripped (confidence 5)  [89ABCDEF]  (AR v2)\r\n     Copy OK\r\n\r\n";
+        sheet.tracks.push_back({i, name, "Title " + std::to_string(i), "Band", "", "", 0});
+    }
+    const std::string cue = dc::exchange::format_cue_sheet(sheet);
+    for (auto _ : state) {
+        auto parsed_log = dc::exchange::parse_eac_log(log);
+        auto parsed_cue = dc::exchange::parse_cue_sheet(cue);
+        benchmark::DoNotOptimize(parsed_log);
+        benchmark::DoNotOptimize(parsed_cue);
+    }
+    state.SetItemsProcessed(state.iterations() * 99);
+}
+BENCHMARK(BM_ParseEacRip99)->Unit(benchmark::kMicrosecond);
 
 /// Measures the parse of an M3U8 playlist of 5000 entries.
 void BM_ParseM3u5000(benchmark::State& state) {
