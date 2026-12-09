@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/exchange/playlist_file.hpp>
 #include <deckcast/exchange/rekordbox.hpp>
+#include <deckcast/exchange/sam_broadcaster.hpp>
 #include <deckcast/exchange/serato.hpp>
 
 #include <benchmark/benchmark.h>
@@ -77,6 +78,45 @@ void BM_ParseSeratoDatabase(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 10000);
 }
 BENCHMARK(BM_ParseSeratoDatabase)->Unit(benchmark::kMillisecond);
+
+/// Measures the import of a SAM Broadcaster database of 1000 songs in 10 categories with 2000 plays.
+void BM_ImportSam1000(benchmark::State& state) {
+    auto sam = std::move(dc::db::Connection::open(dc::db::Config{})).value();
+    (void)sam->execute(
+        "CREATE TABLE songlist (ID INTEGER PRIMARY KEY, filename TEXT, duration INTEGER, artist TEXT, title TEXT, "
+        "album TEXT, albumyear TEXT, genre TEXT, label TEXT, composer TEXT, ISRC TEXT, UPC TEXT, catalog TEXT, "
+        "trackno INTEGER, info TEXT, bpm INTEGER, rating INTEGER, count_played INTEGER);"
+        "CREATE TABLE category (ID INTEGER PRIMARY KEY, name TEXT, parentID INTEGER);"
+        "CREATE TABLE categorylist (ID INTEGER PRIMARY KEY, songID INTEGER, categoryID INTEGER, sortID REAL);"
+        "CREATE TABLE historylist (ID INTEGER PRIMARY KEY, songID INTEGER, filename TEXT, date_played TEXT);");
+    {
+        auto t = dc::db::Transaction::begin(*sam);
+        for (std::int64_t i = 1; i <= 1000; ++i) {
+            (void)sam->run(
+                "INSERT INTO songlist VALUES (?, ?, 200000, 'Artist', ?, 'Album', '2001', 'Pop', '', '', "
+                "'', '', '', 1, '', 120, 3, 2)",
+                {i, "D:\\Music\\" + std::to_string(i) + ".mp3", "Title " + std::to_string(i)});
+            (void)sam->run("INSERT INTO categorylist (songID, categoryID, sortID) VALUES (?, ?, 0)", {i, i % 10 + 1});
+            for (int p = 0; p < 2; ++p) {
+                (void)sam->run("INSERT INTO historylist (songID, filename, date_played) VALUES (?, '', ?)",
+                               {i, "2026-05-0" + std::to_string(p + 1) + " 10:00:00"});
+            }
+        }
+        for (std::int64_t c = 1; c <= 10; ++c) {
+            (void)sam->run("INSERT INTO category VALUES (?, ?, 0)", {c, "Category " + std::to_string(c)});
+        }
+        (void)t.value().commit();
+    }
+    for (auto _ : state) {
+        state.PauseTiming();
+        auto lib = make_library();
+        state.ResumeTiming();
+        auto report = dc::exchange::import_sam_broadcaster(*lib, *sam);
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetItemsProcessed(state.iterations() * 1000);
+}
+BENCHMARK(BM_ImportSam1000)->Unit(benchmark::kMillisecond);
 
 /// Measures the parse of an M3U8 playlist of 5000 entries.
 void BM_ParseM3u5000(benchmark::State& state) {

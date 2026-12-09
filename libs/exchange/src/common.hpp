@@ -34,6 +34,11 @@ namespace dc::exchange::detail {
 /// for other text. std::from_chars for double is missing from some standard libraries.
 [[nodiscard]] std::optional<double> parse_double(std::string_view text, bool whole = true);
 
+/// Changes each backslash to "/" in a Windows path: a path that starts with a drive ("C:" and a
+/// backslash) or with two backslashes (a network path). Thus the path is the same on all systems,
+/// and a path map can match it. Other text stays.
+[[nodiscard]] std::string windows_separators(std::string text);
+
 /// Decodes "%XX" escapes. Invalid escapes stay as they are.
 [[nodiscard]] std::string percent_decode(std::string_view text);
 
