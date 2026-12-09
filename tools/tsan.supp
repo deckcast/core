@@ -26,3 +26,9 @@ race:async_io
 race:async_channel
 race:event_listener
 race:polling
+
+# libdbus of the system is not built with ThreadSanitizer. The FileChooser portal client and its test use one
+# private connection on each thread, and libdbus takes its global locks in an order that ThreadSanitizer cannot
+# follow. The reports have only libdbus frames on top.
+deadlock:libdbus-1.so
+race:libdbus-1.so

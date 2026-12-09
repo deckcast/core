@@ -10,6 +10,7 @@
 #include "code_point_entry.hpp"
 #include "dead_keys.hpp"
 #include "platform.hpp"
+#include "portal.hpp"
 
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
@@ -28,6 +29,7 @@
 #include <chrono>
 #include <clocale>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
@@ -352,6 +354,13 @@ public:
     /// Gives the X window id.
     [[nodiscard]] ::Window id() const noexcept { return window_; }
 
+    /// Shows the FileChooser portal over this window.
+    void show_file_dialog(const FileDialogOptions& options, std::function<void(FileDialogResult)> done) override {
+        char parent[32];
+        std::snprintf(parent, sizeof(parent), "x11:%lx", static_cast<unsigned long>(window_));
+        portal_.show(options, parent, std::move(done));
+    }
+
     /// Tells the accessibility adapter where the window is on the screen.
     void report_bounds();
     /// Tells the accessibility adapter that the window got or lost the keyboard focus.
@@ -384,6 +393,7 @@ private:
     X11Platform& platform_;
     ::Window window_;
     XIC ic_;
+    PortalFileDialogs portal_;
     std::u32string preedit_;
     std::size_t preedit_caret_{0};
     bool callbacks_{false};

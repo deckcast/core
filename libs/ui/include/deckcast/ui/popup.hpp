@@ -297,6 +297,10 @@ public:
     /// Adds a button at the right end of the button row and gives a reference to it.
     Button& add_button(std::string text, std::function<void()> action = {}, DialogButton job = DialogButton::normal);
 
+    /// Adds a button that calls a check first and closes the dialog only when the check returns true, for example an
+    /// Open button that first opens a folder. With DialogButton::accept, Enter clicks it.
+    Button& add_checked_button(std::string text, std::function<bool()> check, DialogButton job = DialogButton::normal);
+
     /// Closes the dialog without a button action.
     void close();
 

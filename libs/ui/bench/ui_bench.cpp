@@ -6,6 +6,8 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <string>
@@ -450,6 +452,58 @@ void BM_OverviewFrame(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_OverviewFrame)->Unit(benchmark::kMicrosecond);
+
+/// Gives a folder with 5000 audio files and 200 folders, made once, for the folder list benchmark.
+const std::filesystem::path& bench_music_folder() {
+    static const std::filesystem::path folder = [] {
+        const auto p = std::filesystem::temp_directory_path() / "dc_ui_bench_music";
+        std::filesystem::remove_all(p);
+        std::filesystem::create_directories(p);
+        for (int i = 0; i < 200; ++i) {
+            std::filesystem::create_directories(p / ("Crate " + std::to_string(i)));
+        }
+        for (int i = 0; i < 5000; ++i) {
+            std::ofstream(p / ("Track " + std::to_string(i) + (i % 4 == 0 ? ".mp3" : ".flac"))) << "x";
+        }
+        return p;
+    }();
+    return folder;
+}
+
+/// Reads a folder of 5000 files with the Audio filter, as the dc_ui file dialog does when it opens a folder.
+void BM_ListFolder(benchmark::State& state) {
+    const auto& folder = bench_music_folder();
+    const FileFilter audio{"Audio", {"*.flac", "*.mp3", "*.wav"}};
+    for (auto _ : state) {
+        auto entries = list_folder(folder, {&audio, false, false});
+        benchmark::DoNotOptimize(entries.ok());
+    }
+    state.SetItemsProcessed(state.iterations() * 5200);
+}
+BENCHMARK(BM_ListFolder)->Unit(benchmark::kMillisecond);
+
+/// Sorts 20 000 entries: folders first, then names without case and with numbers by value.
+void BM_SortEntries(benchmark::State& state) {
+    std::vector<FolderEntry> base;
+    base.reserve(20000);
+    std::uint32_t seed = 7;
+    for (int i = 0; i < 20000; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        FolderEntry e;
+        e.name = (seed % 3 == 0 ? "track " : "Track ") + std::to_string(seed % 50000) + ".flac";
+        e.folder = seed % 50 == 0;
+        base.push_back(std::move(e));
+    }
+    for (auto _ : state) {
+        state.PauseTiming();
+        auto entries = base;
+        state.ResumeTiming();
+        sort_entries(entries);
+        benchmark::DoNotOptimize(entries.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 20000);
+}
+BENCHMARK(BM_SortEntries)->Unit(benchmark::kMillisecond);
 
 /// Builds the ThorVG scene of the gallery, without rasterizing: the CPU cost of painting on the UI thread.
 void BM_PaintGallery(benchmark::State& state) {

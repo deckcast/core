@@ -739,6 +739,27 @@ Button& Dialog::add_button(std::string text, std::function<void()> action, Dialo
     return b;
 }
 
+/// Adds a button that closes the dialog only when its check returns true.
+Button& Dialog::add_checked_button(std::string text, std::function<bool()> check, DialogButton job) {
+    Button& b =
+        emplace<Button>(std::move(text), job == DialogButton::accept ? ButtonKind::primary : ButtonKind::secondary);
+    std::function<void()> run = [this, check = std::move(check)] {
+        // The check can close the dialog, so keep a copy of the function while it runs.
+        const std::function<bool()> fn = check;
+        if (!fn || fn()) {
+            close();
+        }
+    };
+    b.on_click(run);
+    buttons_.push_back(&b);
+    if (job == DialogButton::accept) {
+        accept_ = std::move(run);
+    } else if (job == DialogButton::cancel) {
+        cancel_ = std::move(run);
+    }
+    return b;
+}
+
 /// Closes the dialog without a button action.
 void Dialog::close() {
     if (root() != nullptr) {

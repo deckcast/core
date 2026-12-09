@@ -123,6 +123,11 @@ Window::~Window() {
     native_.reset();
 }
 
+/// Shows a file dialog for this window.
+void Window::show_file_dialog(FileDialogOptions options, FileDialogDone done) {
+    dc::ui::show_file_dialog(root_.context(), std::move(options), std::move(done));
+}
+
 /// Changes the title of the native window.
 void Window::set_title(const std::string& title) {
     if (native_) {
@@ -382,6 +387,36 @@ Result<Window*> App::open_window(const WindowOptions& options, Theme theme) {
         window->root_.context().set_clipboard(
             {[platform] { return platform->clipboard_text(); },
              [platform](const std::string& text) { platform->set_clipboard_text(text); }});
+    }
+    {
+        // The dialog of the system opens in a posted task, outside of event handling, because a modal dialog runs
+        // its own event loop. Its result comes back to the main thread as a posted task too. Neither task runs after
+        // the window is closed.
+        Window* w = window.get();
+        /// Runs a task on the main thread in the next loop step, while the window exists.
+        auto post = [w, alive = std::weak_ptr<int>(window->alive_),
+                     weak = std::weak_ptr<Shared>(shared_)](std::function<void()> task) {
+            if (const auto shared = weak.lock()) {
+                std::lock_guard lock(shared->mutex);
+                shared->tasks.push_back([w, alive, task = std::move(task)] {
+                    // The window can be gone, or closed and not freed yet.
+                    if (alive.lock() && !w->closed_) {
+                        task();
+                    }
+                });
+                if (shared->platform != nullptr) {
+                    shared->platform->wake();
+                }
+            }
+        };
+        window->root_.context().set_native_file_dialog(
+            [w, post](const FileDialogOptions& dialog, std::function<void(FileDialogResult)> done) {
+                post([w, post, dialog, done = std::move(done)] {
+                    w->native_->show_file_dialog(dialog, [post, done](FileDialogResult result) {
+                        post([done, result = std::move(result)] { done(result); });
+                    });
+                });
+            });
     }
     const Renderer wanted = wanted_renderer(options.renderer);
     if (wanted != Renderer::cpu) {

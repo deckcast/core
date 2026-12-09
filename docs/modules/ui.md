@@ -15,6 +15,7 @@ This is milestone U1: drawing, text, the widget tree, layout, input, focus, the 
 | Archivo | SIL OFL 1.1 | The built-in font, with a weight axis (100 to 900) and a width axis (62% to 125%) |
 | Xlib (libX11) | MIT | The X11 window backend. It comes from the operating system, not from vcpkg |
 | libwayland, wayland-protocols, xkbcommon | MIT | The Wayland window backend and its keyboard. They come from the operating system, not from vcpkg |
+| libdbus | AFL 2.1 or GPL 2.0 or later | The FileChooser portal on Linux. `dc_ui` loads `libdbus-1.so.3` at run time, so the build does not need it and the program runs without it |
 | AccessKit C 0.24.0 | MIT or Apache-2.0 | The screen reader adapters: UI Automation, NSAccessibility and AT-SPI. CMake downloads the prebuilt static libraries of the release and checks their SHA-256 hash, so the build needs no Rust toolchain |
 
 The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg port does not let us choose the render engines, and the golden-image tests need the same ThorVG options on every platform. FreeType, HarfBuzz and stb come from vcpkg, or from `FetchContent` with `DC_FETCH_DEPS=ON`.
@@ -54,6 +55,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/table.hpp` | `Table`, `Column`, `TableModel` and `StringTableModel` |
 | `deckcast/ui/containers.hpp` | `Toolbar`, `StatusBar`, `Panel`, `GroupBox`, `Splitter` and `Notice` |
 | `deckcast/ui/popup.hpp` | `Menu`, `MenuBar`, `Dropdown`, `Tooltip` and `Dialog` |
+| `deckcast/ui/file_dialog.hpp` | `show_file_dialog`, `FileDialogOptions`, `FileFilter`, `FileDialog`, `FileBrowser`, `list_folder` and `file_places` |
 | `deckcast/ui/window.hpp` | `App`, `Window` and `WindowOptions`: native windows and the event loop |
 | `deckcast/ui/ui.hpp` | All of the headers above |
 
@@ -236,6 +238,26 @@ The window does no tree work until a screen reader asks for the tree. Then:
 The window node has the window title as its name, and the scale of the window as its transform, so the bounds of the other nodes stay in logical pixels. A label gives its text as the AccessKit value, which AccessKit reads as its name.
 
 Set `DC_UI_ACCESSKIT=OFF` to build without the adapters. CMake also builds without them when the release has no library for the target, for example Linux on ARM. The tree, `AccessTracker` and `Root::perform` stay.
+
+### File dialogs
+
+`show_file_dialog` opens a file or folder dialog for a window, and `Window::show_file_dialog` does the same for a window from application code. It uses the dialog of the system when there is one, and a dialog made from `dc_ui` widgets when there is none:
+
+| System | Dialog of the system | When there is none |
+| --- | --- | --- |
+| Windows | The common item dialog: `IFileOpenDialog` and `IFileSaveDialog` | COM cannot make the dialog |
+| macOS | `NSOpenPanel` and `NSSavePanel`, as a sheet on the window | Never |
+| Linux and the BSDs (X11 and Wayland) | The FileChooser portal of xdg-desktop-portal, over D-Bus | No libdbus, no session bus, or no portal service |
+
+`FileDialogOptions` sets the mode (`open`, `save` or `folder`), the title, the text of the accept button, the start folder, the suggested file name, the filters and the choice of more than one file. Set `native` to false to always use the `dc_ui` dialog.
+
+1. The window opens the dialog of the system in the next loop step, outside of event handling, because a modal dialog runs its own event loop. The portal request runs on a thread of its own.
+2. The done function gets a `FileDialogResult` on the main thread: `chosen` with the paths, `cancelled`, or `failed` with a message. It does not run when the window closes first.
+3. When the system reports `unavailable`, the `dc_ui` dialog opens in the window, with the same options.
+
+The `dc_ui` dialog (`FileDialog` with a `FileBrowser` body) has a folder path field and an Up button, the places (home, the XDG user folders, the drives or volumes), the file list with sizes and times, the name field and the filter list. Folders come first, and names sort without case and with numbers by value ("Track 2" before "Track 10"). Enter or a double click opens a folder and accepts a file. In save mode it adds the extension of the filter to a name with no extension, and it asks before it replaces a file.
+
+The macOS panels have no filter list: they allow the union of the extensions of all filters. The Wayland portal dialog has no parent window, because `dc_ui` does not export the surface with xdg-foreign yet.
 
 ## Text fields
 

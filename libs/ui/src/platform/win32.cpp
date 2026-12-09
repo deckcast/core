@@ -8,6 +8,7 @@
 // The dc_ui headers come first, because windows.h defines many macros.
 #include "code_point_entry.hpp"
 #include "platform.hpp"
+#include "win32_file_dialog.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -268,6 +269,11 @@ public:
         }
     }
 #endif
+
+    /// Shows the common item dialog over this window. It returns when the dialog closes.
+    void show_file_dialog(const FileDialogOptions& options, std::function<void(FileDialogResult)> done) override {
+        done(show_win32_file_dialog(hwnd_, options));
+    }
 
     /// Sets a double-buffered pixel format and makes an OpenGL 3.3 core context with WGL_ARB_create_context.
     Result<std::unique_ptr<GlContext>> create_gl_context() override;

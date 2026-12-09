@@ -20,6 +20,7 @@
 
 #include <deckcast/ui/access.hpp>
 #include <deckcast/ui/event.hpp>
+#include <deckcast/ui/file_dialog.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/root.hpp>
 #include <deckcast/ui/surface.hpp>
@@ -77,6 +78,11 @@ public:
 
     /// Changes the title.
     void set_title(const std::string& title);
+
+    /// Shows a file dialog for this window: the dialog of the system when options.native is true and the system has
+    /// one, else the dc_ui dialog. The done function runs on the main thread. It does not run when the window
+    /// closes first.
+    void show_file_dialog(FileDialogOptions options, FileDialogDone done);
 
     /// Removes the window at the end of the current loop step. Do not use the window after this call.
     void close() noexcept { closed_ = true; }
@@ -165,6 +171,7 @@ private:
     bool dirty_{true};
     bool closed_{false};
     bool access_dirty_{true};
+    std::shared_ptr<int> alive_{std::make_shared<int>(0)};
 };
 
 /// The connection to the window system and the event loop. Make one App on the main thread.

@@ -12,6 +12,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace dc::ui::detail {
 class CocoaWindow;
@@ -91,6 +93,54 @@ Key map_key(unsigned short code) {
         case 117: return Key::del;
         case 109: return Key::f10;
         default: return Key::other;
+    }
+}
+
+/// Makes an NSString from UTF-8 text.
+NSString* to_ns(const std::string& text) {
+    return [NSString stringWithUTF8String:text.c_str()];
+}
+
+/// Gives the extensions of all filters, without the dot, when every pattern has the form "*.ext". Else gives an empty
+/// list, which allows all files: the panels have no filter menu, so they allow the union of the filters.
+std::vector<std::string> filter_extensions(const std::vector<FileFilter>& filters) {
+    std::vector<std::string> list;
+    for (const FileFilter& f : filters) {
+        if (f.patterns.empty()) {
+            return {};
+        }
+        for (const std::string& p : f.patterns) {
+            if (p.size() < 3 || p.compare(0, 2, "*.") != 0 || p.find_first_of("*?", 2) != std::string::npos) {
+                return {};
+            }
+            list.push_back(p.substr(2));
+        }
+    }
+    return list;
+}
+
+/// Sets the file types that a panel allows. An empty list allows all files.
+void set_allowed_types(NSSavePanel* panel, const std::vector<std::string>& extensions) {
+    if (extensions.empty()) {
+        return;
+    }
+    if (@available(macOS 11.0, *)) {
+        NSMutableArray<UTType*>* types = [NSMutableArray array];
+        for (const std::string& e : extensions) {
+            if (UTType* t = [UTType typeWithFilenameExtension:to_ns(e)]) {
+                [types addObject:t];
+            }
+        }
+        panel.allowedContentTypes = types;
+    } else {
+        NSMutableArray<NSString*>* types = [NSMutableArray array];
+        for (const std::string& e : extensions) {
+            [types addObject:to_ns(e)];
+        }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        panel.allowedFileTypes = types;
+#pragma clang diagnostic pop
     }
 }
 
@@ -255,6 +305,63 @@ public:
     void reset_composition() override {
         view_.marked = nil;
         [view_.inputContext discardMarkedText];
+    }
+
+    /// Shows the open or save panel as a sheet on this window. The done function runs when the sheet closes.
+    void show_file_dialog(const FileDialogOptions& options, std::function<void(FileDialogResult)> done) override {
+        @autoreleasepool {
+            const FileDialogMode mode = options.mode;
+            NSSavePanel* panel = nil;
+            if (mode == FileDialogMode::save) {
+                panel = [NSSavePanel savePanel];
+                if (!options.file_name.empty()) {
+                    panel.nameFieldStringValue = to_ns(options.file_name);
+                }
+            } else {
+                NSOpenPanel* open = [NSOpenPanel openPanel];
+                open.canChooseFiles = mode == FileDialogMode::open;
+                open.canChooseDirectories = mode == FileDialogMode::folder;
+                open.allowsMultipleSelection = mode == FileDialogMode::open && options.multiple;
+                open.resolvesAliases = YES;
+                panel = open;
+            }
+            panel.canCreateDirectories = YES;
+            const std::string title = options.title.empty() ? default_title(mode) : options.title;
+            panel.title = to_ns(title);
+            panel.message = to_ns(title);
+            if (!options.accept_label.empty()) {
+                panel.prompt = to_ns(options.accept_label);
+            }
+            if (!options.folder.empty()) {
+                panel.directoryURL = [NSURL fileURLWithPath:to_ns(options.folder.string()) isDirectory:YES];
+            }
+            if (mode != FileDialogMode::folder) {
+                set_allowed_types(panel, filter_extensions(options.filters));
+            }
+            auto callback = std::make_shared<std::function<void(FileDialogResult)>>(std::move(done));
+            __weak NSSavePanel* weak = panel;
+            [panel beginSheetModalForWindow:window_
+                          completionHandler:^(NSModalResponse response) {
+                            FileDialogResult result;
+                            NSSavePanel* p = weak;
+                            if (response == NSModalResponseOK && p != nil) {
+                                if (mode == FileDialogMode::save) {
+                                    if (p.URL.path != nil) {
+                                        result.paths.emplace_back(p.URL.path.UTF8String);
+                                    }
+                                } else {
+                                    for (NSURL* url in ((NSOpenPanel*)p).URLs) {
+                                        if (url.path != nil) {
+                                            result.paths.emplace_back(url.path.UTF8String);
+                                        }
+                                    }
+                                }
+                            }
+                            result.status =
+                                result.paths.empty() ? FileDialogStatus::cancelled : FileDialogStatus::chosen;
+                            (*callback)(std::move(result));
+                          }];
+        }
     }
 
     /// Sends the tree or its changes to NSAccessibility.

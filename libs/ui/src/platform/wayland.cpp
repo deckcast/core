@@ -10,6 +10,7 @@
 #endif
 #include "code_point_entry.hpp"
 #include "platform.hpp"
+#include "portal.hpp"
 #include "xkb_keyboard.hpp"
 
 #include <fcntl.h>
@@ -126,6 +127,10 @@ public:
         (void)channel;
 #endif
     }
+    /// Shows the FileChooser portal. Without the xdg-foreign protocol the dialog has no parent window.
+    void show_file_dialog(const FileDialogOptions& options, std::function<void(FileDialogResult)> done) override {
+        portal_.show(options, {}, std::move(done));
+    }
     /// Sends the tree or its changes to AT-SPI.
     void update_access(const AccessUpdate& update) override {
 #if defined(DC_UI_HAS_ACCESSKIT)
@@ -193,6 +198,7 @@ private:
 #if defined(DC_UI_HAS_ACCESSKIT)
     std::unique_ptr<AccessKitAdapter> access_;
 #endif
+    PortalFileDialogs portal_;
     WindowEvents& events_;
     wl_surface* surface_{nullptr};
     xdg_surface* xdg_surface_{nullptr};

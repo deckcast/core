@@ -79,6 +79,7 @@ dc_add_library(ui
     src/choice.cpp
     src/containers.cpp
     src/deck.cpp
+    src/file_dialog.cpp
     src/font.cpp
     src/gl_surface.cpp
     src/icon.cpp
@@ -126,6 +127,7 @@ dc_add_library(ui
     tests/list_test.cpp
     tests/access_test.cpp
     tests/deck_test.cpp
+    tests/file_dialog_test.cpp
     tests/ime_test.cpp
     tests/schedule_test.cpp
     tests/scroll_test.cpp
@@ -140,14 +142,20 @@ dc_add_library(ui
     tests/gallery.cpp)
 
 if(_dc_ui_backend STREQUAL "win32")
-  target_sources(dc_ui PRIVATE src/platform/win32.cpp)
-  target_link_libraries(dc_ui PRIVATE user32 gdi32 imm32 opengl32)
+  target_sources(dc_ui PRIVATE src/platform/win32.cpp src/platform/win32_file_dialog.cpp)
+  target_link_libraries(dc_ui PRIVATE user32 gdi32 imm32 opengl32 ole32 shell32 uuid)
 elseif(_dc_ui_backend STREQUAL "cocoa")
   target_sources(dc_ui PRIVATE src/platform/cocoa.mm)
   set_source_files_properties(src/platform/cocoa.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-  target_link_libraries(dc_ui PRIVATE "-framework Cocoa" "-framework QuartzCore")
+  target_link_libraries(dc_ui PRIVATE "-framework Cocoa" "-framework QuartzCore"
+                                     "-Wl,-weak_framework,UniformTypeIdentifiers")
 elseif(_dc_ui_backend STREQUAL "unix")
-  target_sources(dc_ui PRIVATE src/platform/unix.cpp)
+  # The file dialogs use the FileChooser portal through libdbus, which dc_ui loads at run time.
+  target_sources(dc_ui PRIVATE src/platform/unix.cpp src/platform/portal.cpp)
+  target_link_libraries(dc_ui PRIVATE ${CMAKE_DL_LIBS})
+  if(TARGET dc_ui_tests)
+    target_compile_definitions(dc_ui_tests PRIVATE DC_UI_TEST_PORTAL)
+  endif()
   if(_dc_ui_x11)
     find_package(X11 REQUIRED)
     target_sources(dc_ui PRIVATE src/platform/x11.cpp)

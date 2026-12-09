@@ -5,7 +5,9 @@
 // and X11 use the real window system, and skip when the machine has none.
 
 #include <atomic>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -46,6 +48,8 @@ struct FakeState {
     int resets{0};
     std::shared_ptr<detail::AccessChannel> channel;
     std::vector<AccessUpdate> access_updates;
+    std::optional<FileDialogStatus> native_dialog;  ///< The answer of the system dialog, or none for no dialog.
+    int dialog_calls{0};
 };
 
 /// A window that records the frames that it gets.
@@ -55,6 +59,18 @@ public:
     FakeWindow(FakeState& state, Size size, float scale) : state_(state), size_(size), scale_(scale) {}
     /// Marks the window as destroyed.
     ~FakeWindow() override { state_.destroyed = true; }
+    /// Answers a file dialog from another thread, as a portal does, or reports that there is no dialog.
+    void show_file_dialog(const FileDialogOptions& options, std::function<void(FileDialogResult)> done) override {
+        (void)options;
+        ++state_.dialog_calls;
+        if (!state_.native_dialog) {
+            done({FileDialogStatus::unavailable, {}, {}});
+            return;
+        }
+        std::thread([done = std::move(done), status = *state_.native_dialog] {
+            done({status, {std::filesystem::path("/music/a.flac")}, {}});
+        }).join();
+    }
     /// Gives the size.
     [[nodiscard]] Size size() const override { return size_; }
     /// Gives the scale.
@@ -159,6 +175,41 @@ const AccessNode* node_in(const AccessUpdate& update, AccessId id) {
         }
     }
     return nullptr;
+}
+
+/// A file dialog uses the dialog of the system and gets its answer on the main thread, uses the dc_ui dialog when
+/// the system has none, and gives no answer to a window that closed.
+TEST(Window, FileDialogUsesTheSystemThenFallsBack) {
+    FakeApp f;
+    f.window->root().set_content(std::make_unique<Button>("Open"));
+    f.app->run_once(0);
+    f.state.native_dialog = FileDialogStatus::chosen;
+    std::optional<FileDialogResult> result;
+    f.window->show_file_dialog({}, [&result](FileDialogResult r) { result = std::move(r); });
+    EXPECT_EQ(f.state.dialog_calls, 0);  // The dialog opens in the next loop step, outside of event handling.
+    f.app->run_once(0);
+    f.app->run_once(0);
+    EXPECT_EQ(f.state.dialog_calls, 1);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, FileDialogStatus::chosen);
+    EXPECT_EQ(result->paths, std::vector<std::filesystem::path>{"/music/a.flac"});
+
+    result.reset();
+    f.state.native_dialog.reset();
+    f.window->show_file_dialog({}, [&result](FileDialogResult r) { result = std::move(r); });
+    f.app->run_once(0);
+    f.app->run_once(0);
+    EXPECT_FALSE(result);
+    EXPECT_EQ(f.window->root().popup_count(), 1u);  // The dc_ui dialog.
+
+    // A window that closes before the answer does not get it.
+    f.state.native_dialog = FileDialogStatus::chosen;
+    bool called = false;
+    f.window->show_file_dialog({}, [&called](FileDialogResult) { called = true; });
+    f.window->close();
+    f.app->run_once(0);
+    f.app->run_once(0);
+    EXPECT_FALSE(called);
 }
 
 /// A screen reader that starts on another thread gets the full tree on the next frame, then only the changes. Its

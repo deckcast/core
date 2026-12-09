@@ -421,6 +421,47 @@ void open_dialog(Root& root) {
     Dialog::show(root.context(), std::move(d));
 }
 
+/// Makes the File dialog card: room for the dc_ui save dialog that open_file_dialog shows.
+std::unique_ptr<Widget> file_dialog() {
+    auto body = column(10, Align::start);
+    body->emplace<Label>("Export crate");
+    body->emplace<Label>("The dialog of the system opens when there is one. This is the dc_ui dialog.",
+                         TextRole::caption);
+    body->add(spacer(560));
+    return card("File dialog", "All products", std::move(body));
+}
+
+/// Shows the dc_ui save dialog with fixed places and files, so that the picture does not depend on the computer.
+void open_file_dialog(Root& root) {
+    FileDialogOptions o;
+    o.mode = FileDialogMode::save;
+    o.title = "Export crate";
+    o.file_name = "Friday warm-up.m3u";
+    o.filters = {{"Playlists", {"*.m3u", "*.m3u8"}}, {"All files", {}}};
+    o.native = false;
+    Dialog& d = FileDialog::show(root.context(), o, {});
+    auto& browser = static_cast<FileBrowser&>(*d.children().front());
+    Context& ctx = root.context();
+    browser.set_places(ctx, {{"Home", "/home/dj"},
+                             {"Desktop", "/home/dj/Desktop"},
+                             {"Music", "/home/dj/Music"},
+                             {"Downloads", "/home/dj/Downloads"},
+                             {"Computer", "/"}});
+    constexpr std::int64_t day = 86400;
+    constexpr std::int64_t base = 1796688000;  // 2026-12-08 00:00 UTC.
+    std::vector<FolderEntry> entries{
+        {"Archive", "/home/dj/Music/Crates/Archive", true, 0, base - 30 * day},
+        {"Guest sets", "/home/dj/Music/Crates/Guest sets", true, 0, base - 3 * day + 5400},
+        {"Closing.m3u", "/home/dj/Music/Crates/Closing.m3u", false, 1840, base - day + 79200},
+        {"Friday warm-up.m3u", "/home/dj/Music/Crates/Friday warm-up.m3u", false, 2310, base + 3600 * 20},
+        {"Peak hour 2.m3u", "/home/dj/Music/Crates/Peak hour 2.m3u", false, 1520, base - 7 * day},
+        {"Peak hour 10.m3u8", "/home/dj/Music/Crates/Peak hour 10.m3u8", false, 3105, base - 2 * day},
+    };
+    browser.show_entries(ctx, "/home/dj/Music/Crates", std::move(entries));
+    root.layout(root.size());
+    browser.table().select(ctx, 3);
+}
+
 /// Makes a row of a label on the left and a value on the right, for the group box and the panel.
 std::unique_ptr<Stack> label_value(const char* label, const char* value, TextRole role = TextRole::caption) {
     auto r = row(8);
@@ -786,6 +827,7 @@ std::vector<Entry> entries() {
         {"dropdown", dropdowns, 400, open_dropdowns},
         {"tooltip", tooltip, 340, open_tooltip},
         {"dialog", dialog, 520, open_dialog},
+        {"file_dialog", file_dialog, 820, open_file_dialog},
         {"window", window_frame, 600},
         {"panel", panel},
         {"group_box", group_box},
