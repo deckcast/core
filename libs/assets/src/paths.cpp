@@ -159,7 +159,7 @@ Result<std::string> normalize_rel_path(std::string_view path) {
         return bad_path(path, "it has no name");
     }
     if (utf8_length(out).value_or(0) > max_rel_path_chars) {
-        return bad_path(path, "it has more than 480 characters");
+        return bad_path(path, "it has more than 400 characters");
     }
     return out;
 }

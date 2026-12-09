@@ -147,7 +147,7 @@ A relative path obeys these rules. A path that breaks a rule gives `invalid_argu
 3. It does not start with "/", and it has no drive letter (`C:`) or URL scheme.
 4. It has no empty name, no "." name and no ".." name. The normal form removes "." names and double separators.
 5. It has no control characters (0x00 to 0x1F).
-6. It has at most 480 characters in total and at most 255 bytes in each name. The index keys of the database servers set this limit.
+6. It has at most 400 characters in total and at most 255 bytes in each name. The index keys of the database servers set this limit.
 
 The store keeps the case and the Unicode form of the path as the scan reads them. The match is exact. A storage on a file system that ignores case can thus have two rows for one file when two programs write different case. The scan reports this as a warning.
 

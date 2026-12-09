@@ -18,7 +18,7 @@ namespace dc::assets {
 
 /// The maximum length of a relative path, in characters (Unicode code points). The index keys of
 /// the database servers set this limit.
-inline constexpr std::size_t max_rel_path_chars = 480;
+inline constexpr std::size_t max_rel_path_chars = 400;
 
 /// The maximum length of one name of a relative path, in bytes.
 inline constexpr std::size_t max_name_bytes = 255;

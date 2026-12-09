@@ -80,7 +80,7 @@ A file has at most one replica on a storage. Two replicas of a storage cannot ha
 
 ## Relative paths
 
-`normalize_rel_path()` changes `\` to `/` and removes `.` names and double separators. A path that is empty, absolute, has a drive letter, a URL scheme, a `..` name or a control character, or is not UTF-8, gives `invalid_argument`. The maximum is 480 characters, and 255 bytes for one name. The index keys of the database servers set the limit.
+`normalize_rel_path()` changes `\` to `/` and removes `.` names and double separators. A path that is empty, absolute, has a drive letter, a URL scheme, a `..` name or a control character, or is not UTF-8, gives `invalid_argument`. The maximum is 400 characters, and 255 bytes for one name. The index keys of the database servers set the limit: Firebird with a page size of 8 KiB permits about 400 characters in the unique key (storage, path).
 
 `portable_problems()` gives the problems that stop Windows from opening a path. They are warnings: the store keeps the path.
 

@@ -45,13 +45,13 @@ TEST(RelPath, Lengths) {
     EXPECT_TRUE(normalize_rel_path(std::string(255, 'a')).ok());
     EXPECT_FALSE(normalize_rel_path(std::string(256, 'a')).ok());
     std::string long_path;
-    while (long_path.size() < 480) {
+    while (long_path.size() < 400) {
         long_path += "abcdefghi/";
     }
-    long_path.resize(480);
+    long_path.resize(400);
     EXPECT_TRUE(normalize_rel_path(long_path).ok());
     EXPECT_FALSE(normalize_rel_path(long_path + "x").ok());
-    // 240 two-byte characters are 480 characters, so the path is correct.
+    // 240 two-byte characters are 240 characters, so the path is correct.
     std::string accents;
     for (int i = 0; i < 240; ++i) {
         accents += (i % 100 == 99) ? "/" : "é";
