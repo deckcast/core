@@ -12,6 +12,7 @@ These functions are not for the audio thread, because they read and write files 
 | `deckcast/exchange/playlist_file.hpp` | M3U, M3U8 and PLS playlist files |
 | `deckcast/exchange/rekordbox.hpp` | The rekordbox XML collection |
 | `deckcast/exchange/serato.hpp` | The Serato `database V2` and crate files |
+| `deckcast/exchange/sam_broadcaster.hpp` | The database of SAM Broadcaster |
 
 ## Formats
 
@@ -20,6 +21,7 @@ These functions are not for the audio thread, because they read and write files 
 | M3U, M3U8, PLS | One playlist | One playlist | Almost all music programs |
 | rekordbox XML (`DJ_PLAYLISTS`) | Tracks, ratings, colours, beat grids, cue points, loops, playlists and folders | The same | rekordbox, and many DJ programs that read its XML |
 | Serato `_Serato_` folder | Tracks of `database V2`, crates and sub-crates | Crates (and playlists as crates) | Serato DJ |
+| SAM Broadcaster database | Songs, categories and play history | No | SAM Broadcaster (for Air) |
 
 Not in this version: the binary rekordbox database (`master.db`) and its device export (`export.pdb`), the cue points of Serato (they are in the tags of the audio files), the iTunes library XML, and Traktor.
 
@@ -82,10 +84,36 @@ The `_Serato_` folder is in the music folder of the user, or at the root of an e
 - An import reads `pfil` (path), `tsng`, `tart`, `talb`, `tgen`, `tcom`, `tgrp`, `tlbl`, `tcmp`, `tkey`, `ttyr`, `tlen`, `tbpm`, `tbit`, `tsmp` and `uadd` (date added).
 - `export_serato_crates()` writes one crate file for each crate, and for each playlist when `playlists` is true. A file of the same name is replaced. It does not change `database V2`: Serato adds the tracks of a crate when it opens it. A track that is not on the drive of the folder is left out, with a warning.
 
+## SAM Broadcaster
+
+SAM Broadcaster keeps its library on a database server: MySQL, MariaDB, PostgreSQL, SQL Server or Firebird. Open that database with `dc_db` (see [db.md](db.md)), then import it. The import reads the SAM tables and does not change them.
+
+```cpp
+dc::db::Config sam;
+sam.backend = dc::db::Backend::mysql;
+sam.host = "studio-pc";
+sam.database = "SAMDB";
+sam.user = "root";
+auto connection = dc::db::Connection::open(sam);
+dc::exchange::ImportOptions options;
+options.path_prefixes.push_back({"D:/Music/", "/srv/music/"});
+auto report = dc::exchange::import_sam_broadcaster(*library, *connection.value(), options);
+```
+
+| SAM | Library |
+| --- | --- |
+| `songlist` `filename` | The path. A Windows path gets "/" separators, so that a path map can match it: `D:\Music\a.mp3` is `D:/Music/a.mp3`. |
+| `songlist` `duration` (ms), `artist`, `title`, `album`, `albumyear`, `genre`, `label`, `composer`, `ISRC`, `UPC`, `catalog`, `trackno`, `info`, `bpm`, `rating` | The tags. `UPC` is the barcode, `catalog` the catalogue number, `info` the comment. |
+| `songlist` `count_played` | The play count, when it is higher than the count from the history. |
+| `category`, `categorylist` | Crates, in the tree of `parentID`. A crate with the same name in the same parent is used again. |
+| `historylist` `date_played` (local time) | A play with the source `sam`. A second import adds only the plays after the newest play with that source. |
+
+The queue (`queuelist`), the song types (`songtype`: song, jingle, advert and others) and the play limits are not in the library. They come with the tables of Air.
+
 ## Benchmarks
 
-`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, and the parse of an M3U8 file of 5000 entries.
+`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, the import of a SAM database of 1000 songs with 2000 plays, and the parse of an M3U8 file of 5000 entries.
 
 ## Tests
 
-`dc_exchange_tests` uses a library in memory and files in the temporary folder. The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.
+`dc_exchange_tests` uses a library in memory and files in the temporary folder. The SAM Broadcaster test also runs with the SAM tables on each test server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.

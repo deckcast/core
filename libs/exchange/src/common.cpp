@@ -4,6 +4,7 @@
 
 #include <deckcast/base/path.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
@@ -197,6 +198,17 @@ std::optional<double> parse_double(std::string_view text, bool whole) {
         return std::nullopt;
     }
     return value;
+}
+
+/// Checks for a drive ("X:" and a backslash) or two backslashes (a network path) at the start.
+std::string windows_separators(std::string text) {
+    const bool drive = text.size() >= 3 && text[1] == ':' && text[2] == '\\' &&
+                       ((text[0] >= 'A' && text[0] <= 'Z') || (text[0] >= 'a' && text[0] <= 'z'));
+    const bool unc = text.starts_with("\\\\");
+    if (drive || unc) {
+        std::replace(text.begin(), text.end(), '\\', '/');
+    }
+    return text;
 }
 
 /// Replaces each valid "%XX" with its byte.
