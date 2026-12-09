@@ -643,6 +643,139 @@ TEST(Window, X11ClipboardCrossesConnections) {
     stop = true;
     owner.join();
 }
+
+/// Sends an XDND client message from a source window to a target window.
+void send_xdnd(Display* d, ::Window target, const char* type, long l0, long l1, long l2, long l3, long l4) {
+    XEvent e{};
+    e.xclient.type = ClientMessage;
+    e.xclient.display = d;
+    e.xclient.window = target;
+    e.xclient.message_type = XInternAtom(d, type, False);
+    e.xclient.format = 32;
+    e.xclient.data.l[0] = l0;
+    e.xclient.data.l[1] = l1;
+    e.xclient.data.l[2] = l2;
+    e.xclient.data.l[3] = l3;
+    e.xclient.data.l[4] = l4;
+    XSendEvent(d, target, False, NoEventMask, &e);
+    XFlush(d);
+}
+
+/// Plays a file manager that drags two files onto a dc_ui window with the XDND protocol: enter, a position over a
+/// widget that takes files, the drop, and the conversion of XdndSelection to text/uri-list.
+TEST(Window, X11DropsFiles) {
+    Display* d = XOpenDisplay(nullptr);
+    if (d == nullptr) {
+        GTEST_SKIP() << "No X display.";
+    }
+    auto created = App::create();
+    if (!created.ok() || std::string(created.value()->backend()) != "x11") {
+        XCloseDisplay(d);
+        GTEST_SKIP() << "No X11 platform.";
+    }
+    auto app = std::move(created).value();
+    auto w = app->open_window({"dc-drop", {300, 200}}, Theme::make(Product::label, Mode::dark));
+    ASSERT_TRUE(w.ok());
+    Root& root = w.value()->root();
+    auto& page = root.set_content(std::make_unique<Stack>(Axis::vertical));
+    page.set_padding(Insets::all(20));
+    auto& zone = page.emplace<ImageView>(120.0f);
+    std::vector<std::filesystem::path> dropped;
+    /// Keeps the dropped files.
+    zone.on_drop_files([&dropped](Context&, const std::vector<std::filesystem::path>& files) { dropped = files; });
+    (void)app->run_once(0.01);
+    const ::Window win = find_window(d, DefaultRootWindow(d), "dc-drop");
+    ASSERT_NE(win, 0u);
+    const ::Window src = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 1, 1, 0, 0, 0);
+    const Atom selection = XInternAtom(d, "XdndSelection", False);
+    const Atom uri_list = XInternAtom(d, "text/uri-list", False);
+    const Atom copy = XInternAtom(d, "XdndActionCopy", False);
+    XSetSelectionOwner(d, selection, src, CurrentTime);
+
+    /// Runs the loop of the app until the source window gets a client message of a type, and gives it.
+    const auto wait_message = [&](const char* type) {
+        const Atom want = XInternAtom(d, type, False);
+        for (int i = 0; i < 200; ++i) {
+            (void)app->run_once(0.01);
+            XEvent e{};
+            while (XCheckTypedWindowEvent(d, src, ClientMessage, &e) == True) {
+                if (e.xclient.message_type == want) {
+                    return std::optional<XClientMessageEvent>(e.xclient);
+                }
+            }
+            if (XCheckTypedWindowEvent(d, src, SelectionRequest, &e) == True) {
+                // The target asks for the files: put the list in its property and tell it.
+                const XSelectionRequestEvent& r = e.xselectionrequest;
+                const std::string list =
+                    "file:///music/Blue%20Train.flac\r\n# a comment\r\nfile:///music/cover.jpg\r\n";
+                XChangeProperty(d, r.requestor, r.property, uri_list, 8, PropModeReplace,
+                                reinterpret_cast<const unsigned char*>(list.data()), static_cast<int>(list.size()));
+                XEvent n{};
+                n.xselection.type = SelectionNotify;
+                n.xselection.requestor = r.requestor;
+                n.xselection.selection = r.selection;
+                n.xselection.target = r.target;
+                n.xselection.property = r.property;
+                n.xselection.time = r.time;
+                XSendEvent(d, r.requestor, False, NoEventMask, &n);
+                XFlush(d);
+            }
+        }
+        return std::optional<XClientMessageEvent>{};
+    };
+
+    /// Gives the position of a window point on the root window, packed as XDND sends it.
+    const auto packed = [&](int x, int y) {
+        int rx = 0;
+        int ry = 0;
+        ::Window child = None;
+        XTranslateCoordinates(d, win, DefaultRootWindow(d), x, y, &rx, &ry, &child);
+        return (static_cast<long>(rx) << 16) | static_cast<long>(ry);
+    };
+
+    const float scale = w.value()->scale();
+    /// Gives a logical position in physical pixels.
+    const auto at = [scale](float v) { return static_cast<int>(v * scale); };
+    send_xdnd(d, win, "XdndEnter", static_cast<long>(src), 5L << 24, static_cast<long>(uri_list), 0, 0);
+    // Outside the widget: no widget takes the files.
+    send_xdnd(d, win, "XdndPosition", static_cast<long>(src), 0, packed(at(250), at(180)), CurrentTime,
+              static_cast<long>(copy));
+    auto status = wait_message("XdndStatus");
+    ASSERT_TRUE(status.has_value());
+    EXPECT_EQ(status->data.l[1] & 1, 0);
+    EXPECT_EQ(root.drop_target(), nullptr);
+    // Over the widget: it takes the files, and Root marks it.
+    send_xdnd(d, win, "XdndPosition", static_cast<long>(src), 0, packed(at(60), at(60)), CurrentTime,
+              static_cast<long>(copy));
+    status = wait_message("XdndStatus");
+    ASSERT_TRUE(status.has_value());
+    EXPECT_EQ(status->data.l[1] & 1, 1);
+    EXPECT_EQ(static_cast<Atom>(status->data.l[4]), copy);
+    EXPECT_EQ(root.drop_target(), &zone);
+    EXPECT_TRUE(zone.drop_hovered());
+
+    send_xdnd(d, win, "XdndDrop", static_cast<long>(src), 0, CurrentTime, 0, 0);
+    const auto finished = wait_message("XdndFinished");
+    ASSERT_TRUE(finished.has_value());
+    EXPECT_EQ(finished->data.l[1] & 1, 1);
+    EXPECT_EQ(dropped, (std::vector<std::filesystem::path>{"/music/Blue Train.flac", "/music/cover.jpg"}));
+    EXPECT_EQ(root.drop_target(), nullptr);
+    EXPECT_FALSE(zone.drop_hovered());
+
+    // A drag that leaves clears the mark.
+    send_xdnd(d, win, "XdndEnter", static_cast<long>(src), 5L << 24, static_cast<long>(uri_list), 0, 0);
+    send_xdnd(d, win, "XdndPosition", static_cast<long>(src), 0, packed(at(60), at(60)), CurrentTime,
+              static_cast<long>(copy));
+    ASSERT_TRUE(wait_message("XdndStatus").has_value());
+    EXPECT_EQ(root.drop_target(), &zone);
+    send_xdnd(d, win, "XdndLeave", static_cast<long>(src), 0, 0, 0, 0);
+    for (int i = 0; i < 20 && root.drop_target() != nullptr; ++i) {
+        (void)app->run_once(0.01);
+    }
+    EXPECT_EQ(root.drop_target(), nullptr);
+    XDestroyWindow(d, src);
+    XCloseDisplay(d);
+}
 #endif
 
 /// Checks that the CPU drivers of Mesa and Windows count as software, and hardware drivers do not.

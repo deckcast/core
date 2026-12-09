@@ -121,6 +121,10 @@ struct DBusValue {
 /// path.
 [[nodiscard]] std::filesystem::path path_from_file_uri(std::string_view uri);
 
+/// Gives the local files of a text/uri-list, the format of dragged files on X11 and Wayland: one URI on each line,
+/// with CR LF or LF at the end, and comment lines that start with #. Other URIs are left out.
+[[nodiscard]] std::vector<std::filesystem::path> paths_from_uri_list(std::string_view list);
+
 /// Gives the object path of a portal request from the unique bus name of the caller and a token, as the portal
 /// makes it: ":1.42" and "t" give "/org/freedesktop/portal/desktop/request/1_42/t".
 [[nodiscard]] std::string portal_request_path(std::string_view unique_name, std::string_view token);

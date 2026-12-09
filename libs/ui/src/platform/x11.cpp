@@ -295,6 +295,25 @@ std::u32string ime_text(const XIMText* text) {
     return out;
 }
 
+/// The atoms of the XDND protocol, with which other programs drag files onto a window.
+struct DndAtoms {
+    Atom aware{None};        ///< XdndAware: the property that says that a window takes drops.
+    Atom enter{None};        ///< XdndEnter: a drag came into the window.
+    Atom position{None};     ///< XdndPosition: the drag moved.
+    Atom status{None};       ///< XdndStatus: the answer to a position, with the accept flag.
+    Atom leave{None};        ///< XdndLeave: the drag left or stopped.
+    Atom drop{None};         ///< XdndDrop: the user released the drag.
+    Atom finished{None};     ///< XdndFinished: the answer to a drop.
+    Atom selection{None};    ///< XdndSelection: the selection that holds the dragged data.
+    Atom action_copy{None};  ///< XdndActionCopy: the only action that dc_ui does.
+    Atom type_list{None};    ///< XdndTypeList: the property of the source with more than three types.
+    Atom uri_list{None};     ///< text/uri-list: the type of dragged files.
+    Atom property{None};     ///< DC_UI_DROP: the property that gets the converted data.
+};
+
+/// The XDND protocol version that dc_ui speaks.
+constexpr long kXdndVersion = 5;
+
 class X11Window final : public NativeWindow {
 public:
     /// Stores the window and its connection.
@@ -321,6 +340,15 @@ public:
 
     /// Handles one X event for this window.
     void handle(XEvent& event);
+
+    /// Handles the XDND client messages of a drag of files from another program.
+    void handle_dnd(const XClientMessageEvent& message);
+
+    /// Reads the dropped files from the XdndSelection conversion, sends the drop and tells the source.
+    void finish_drop(const XSelectionEvent& event);
+
+    /// Sends an XDND client message to the source window of the drag.
+    void send_dnd(Atom type, long l1, long l2, long l3, long l4);
 
     /// Handles a key press that the input method used. It shows the accent of a dead key as composed text.
     void filtered_key(XEvent& event);
@@ -408,6 +436,11 @@ private:
     Size size_;
     float scale_;
     std::vector<std::uint32_t> buffer_;
+    ::Window dnd_source_{None};  ///< The window of the program that drags files over this window, or None.
+    bool dnd_files_{false};      ///< The drag offers text/uri-list.
+    bool dnd_entered_{false};    ///< The enter step went to the widgets.
+    bool dnd_accept_{false};     ///< A widget at the last position takes files.
+    Point dnd_position_{};       ///< The last position, in logical pixels.
 };
 
 /// Converts Latin-1 text, the encoding of the STRING target, to UTF-8.
@@ -511,6 +544,9 @@ public:
     /// Gives the WM_DELETE_WINDOW atom.
     [[nodiscard]] Atom delete_atom() const noexcept { return wm_delete_; }
 
+    /// Gives the atoms of the XDND protocol.
+    [[nodiscard]] const DndAtoms& dnd() const noexcept { return dnd_; }
+
     /// Gives the default visual.
     [[nodiscard]] Visual* visual() const noexcept { return visual_; }
 
@@ -548,6 +584,7 @@ private:
     Atom targets_{None};
     Atom incr_{None};
     Atom clip_property_{None};
+    DndAtoms dnd_;
     ::Window clip_window_{None};
     std::string clip_text_;
     Visual* visual_{nullptr};
@@ -602,6 +639,12 @@ Result<std::unique_ptr<Platform>> X11Platform::open() {
     p->targets_ = XInternAtom(display, "TARGETS", False);
     p->incr_ = XInternAtom(display, "INCR", False);
     p->clip_property_ = XInternAtom(display, "DC_UI_CLIPBOARD", False);
+    p->dnd_ = {XInternAtom(display, "XdndAware", False),      XInternAtom(display, "XdndEnter", False),
+               XInternAtom(display, "XdndPosition", False),   XInternAtom(display, "XdndStatus", False),
+               XInternAtom(display, "XdndLeave", False),      XInternAtom(display, "XdndDrop", False),
+               XInternAtom(display, "XdndFinished", False),   XInternAtom(display, "XdndSelection", False),
+               XInternAtom(display, "XdndActionCopy", False), XInternAtom(display, "XdndTypeList", False),
+               XInternAtom(display, "text/uri-list", False),  XInternAtom(display, "DC_UI_DROP", False)};
     // A hidden window owns the selection, so the clipboard works while any window, or none, is open.
     p->clip_window_ = XCreateSimpleWindow(display, RootWindow(display, screen), 0, 0, 1, 1, 0, 0, 0);
     // Send one key press for a held key, not a release and a press for each repeat.
@@ -649,6 +692,10 @@ Result<std::unique_ptr<NativeWindow>> X11Platform::create_window(const WindowOpt
     }
     Atom protocols[] = {wm_delete_};
     XSetWMProtocols(display_, window, protocols, 1);
+    // Tell other programs that the window takes drags of files.
+    const long xdnd_version = kXdndVersion;
+    XChangeProperty(display_, window, dnd_.aware, XA_ATOM, 32, PropModeReplace,
+                    reinterpret_cast<const unsigned char*>(&xdnd_version), 1);
 
     XSizeHints* hints = XAllocSizeHints();
     if (hints != nullptr) {
@@ -1179,6 +1226,148 @@ void X11Window::preedit_caret(XIM, XPointer client, XPointer data) {
     w->send_preedit();
 }
 
+/// Sends an XDND client message to the source window of the drag. The first value is always this window.
+void X11Window::send_dnd(Atom type, long l1, long l2, long l3, long l4) {
+    Display* d = platform_.display();
+    XEvent reply{};
+    reply.xclient.type = ClientMessage;
+    reply.xclient.display = d;
+    reply.xclient.window = dnd_source_;
+    reply.xclient.message_type = type;
+    reply.xclient.format = 32;
+    reply.xclient.data.l[0] = static_cast<long>(window_);
+    reply.xclient.data.l[1] = l1;
+    reply.xclient.data.l[2] = l2;
+    reply.xclient.data.l[3] = l3;
+    reply.xclient.data.l[4] = l4;
+    XSendEvent(d, dnd_source_, False, NoEventMask, &reply);
+    XFlush(d);
+}
+
+/// Handles the XDND client messages: enter reads the types, position asks the widgets and answers with a status,
+/// leave ends the drag, and drop asks the source for the files.
+void X11Window::handle_dnd(const XClientMessageEvent& message) {
+    const DndAtoms& a = platform_.dnd();
+    Display* d = platform_.display();
+    const auto source = static_cast<::Window>(message.data.l[0]);
+    if (message.message_type == a.enter) {
+        dnd_source_ = source;
+        dnd_entered_ = false;
+        dnd_accept_ = false;
+        dnd_files_ = false;
+        const auto version = static_cast<unsigned long>(message.data.l[1]) >> 24;
+        if (version > static_cast<unsigned long>(kXdndVersion)) {
+            dnd_source_ = None;  // A newer protocol: ignore the drag, as the protocol asks.
+            return;
+        }
+        if ((message.data.l[1] & 1) != 0) {
+            // More than three types: read them from the XdndTypeList property of the source.
+            Atom type = None;
+            int format = 0;
+            unsigned long count = 0;
+            unsigned long after = 0;
+            unsigned char* data = nullptr;
+            if (XGetWindowProperty(d, source, a.type_list, 0, 1024, False, XA_ATOM, &type, &format, &count, &after,
+                                   &data) == Success &&
+                data != nullptr) {
+                const auto* atoms = reinterpret_cast<const Atom*>(data);
+                dnd_files_ = std::find(atoms, atoms + count, a.uri_list) != atoms + count;
+            }
+            if (data != nullptr) {
+                XFree(data);
+            }
+        } else {
+            for (int i = 2; i <= 4; ++i) {
+                dnd_files_ = dnd_files_ || static_cast<Atom>(message.data.l[i]) == a.uri_list;
+            }
+        }
+        return;
+    }
+    if (source != dnd_source_ || dnd_source_ == None) {
+        return;
+    }
+    if (message.message_type == a.position) {
+        const auto packed = static_cast<unsigned long>(message.data.l[2]);
+        const int root_x = static_cast<int>((packed >> 16) & 0xFFFF);
+        const int root_y = static_cast<int>(packed & 0xFFFF);
+        int x = 0;
+        int y = 0;
+        ::Window child = None;
+        XTranslateCoordinates(d, DefaultRootWindow(d), window_, root_x, root_y, &x, &y, &child);
+        dnd_position_ = {static_cast<float>(x) / scale_, static_cast<float>(y) / scale_};
+        if (dnd_files_) {
+            FileDropEvent e;
+            e.phase = dnd_entered_ ? DropPhase::move : DropPhase::enter;
+            e.position = dnd_position_;
+            dnd_accept_ = events_.on_file_drop(e);
+            dnd_entered_ = true;
+        }
+        // Bit 1 asks for a position message on each move, so that the widget under the pointer can change.
+        send_dnd(a.status, (dnd_accept_ ? 1 : 0) | 2, 0, 0, dnd_accept_ ? static_cast<long>(a.action_copy) : None);
+        return;
+    }
+    if (message.message_type == a.leave) {
+        if (dnd_entered_) {
+            events_.on_file_drop(FileDropEvent{DropPhase::leave, dnd_position_, {}});
+        }
+        dnd_source_ = None;
+        dnd_entered_ = false;
+        return;
+    }
+    if (message.message_type == a.drop) {
+        if (!dnd_accept_) {
+            if (dnd_entered_) {
+                events_.on_file_drop(FileDropEvent{DropPhase::leave, dnd_position_, {}});
+            }
+            send_dnd(a.finished, 0, None, 0, 0);
+            dnd_source_ = None;
+            dnd_entered_ = false;
+            return;
+        }
+        // The answer comes as a SelectionNotify event, which finish_drop handles.
+        const auto time = static_cast<Time>(message.data.l[2]);
+        XConvertSelection(d, a.selection, a.uri_list, a.property, window_, time);
+        XFlush(d);
+    }
+}
+
+/// Reads the text/uri-list that the source put in the property, sends the drop and tells the source that it ended.
+void X11Window::finish_drop(const XSelectionEvent& event) {
+    if (dnd_source_ == None) {
+        return;
+    }
+    const DndAtoms& a = platform_.dnd();
+    Display* d = platform_.display();
+    std::string list;
+    if (event.property != None) {
+        Atom type = None;
+        int format = 0;
+        unsigned long count = 0;
+        unsigned long after = 0;
+        unsigned char* data = nullptr;
+        // Up to 4 MB of URIs: many thousand files.
+        if (XGetWindowProperty(d, window_, event.property, 0, 1L << 20, True, AnyPropertyType, &type, &format, &count,
+                               &after, &data) == Success &&
+            data != nullptr && format == 8) {
+            list.assign(reinterpret_cast<const char*>(data), count);
+        }
+        if (data != nullptr) {
+            XFree(data);
+        }
+    }
+    FileDropEvent e;
+    e.phase = DropPhase::drop;
+    e.position = dnd_position_;
+    e.files = paths_from_uri_list(list);
+    const bool done = !e.files.empty() && events_.on_file_drop(e);
+    if (e.files.empty()) {
+        events_.on_file_drop(FileDropEvent{DropPhase::leave, dnd_position_, {}});
+    }
+    send_dnd(a.finished, done ? 1 : 0, done ? static_cast<long>(a.action_copy) : None, 0, 0);
+    dnd_source_ = None;
+    dnd_entered_ = false;
+}
+
 /// Changes one X event to dc_ui events.
 void X11Window::handle(XEvent& event) {
     switch (event.type) {
@@ -1198,8 +1387,18 @@ void X11Window::handle(XEvent& event) {
             break;
         }
         case ClientMessage:
-            if (static_cast<Atom>(event.xclient.data.l[0]) == platform_.delete_atom()) {
+            if (event.xclient.message_type == platform_.dnd().enter ||
+                event.xclient.message_type == platform_.dnd().position ||
+                event.xclient.message_type == platform_.dnd().leave ||
+                event.xclient.message_type == platform_.dnd().drop) {
+                handle_dnd(event.xclient);
+            } else if (static_cast<Atom>(event.xclient.data.l[0]) == platform_.delete_atom()) {
                 events_.on_close_request();
+            }
+            break;
+        case SelectionNotify:
+            if (event.xselection.selection == platform_.dnd().selection) {
+                finish_drop(event.xselection);
             }
             break;
         case FocusIn:

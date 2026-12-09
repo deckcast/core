@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -166,6 +167,8 @@ public:
         view_.layer.contentsGravity = kCAGravityResize;
         view_.layerContentsRedrawPolicy = NSViewLayerContentsRedrawNever;
         window_.contentView = view_;
+        // Take files that the user drags from the Finder or another app.
+        [view_ registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
         delegate_ = [[DCWindowDelegate alloc] init];
         delegate_.owner = this;
         window_.delegate = delegate_;
@@ -397,6 +400,34 @@ public:
     /// Asks the receiver if the window can close.
     void close_request() { events_.on_close_request(); }
 
+    /// Sends a step of a drag of files, with the position in view coordinates. On the drop it reads the file URLs
+    /// of the pasteboard. Returns true when a widget at the position takes the files.
+    bool file_drag(id<NSDraggingInfo> info, DropPhase phase) {
+        FileDropEvent e;
+        e.phase = phase;
+        if (info != nil) {
+            const NSPoint p = [view_ convertPoint:info.draggingLocation fromView:nil];
+            e.position = {static_cast<float>(p.x), static_cast<float>(p.y)};
+        }
+        if (phase == DropPhase::drop) {
+            NSArray* urls = [info.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
+                                                                   options:@{
+                                                                       NSPasteboardURLReadingFileURLsOnlyKey : @YES
+                                                                   }];
+            for (NSURL* url in urls) {
+                if (url.fileURL) {
+                    e.files.emplace_back(url.fileSystemRepresentation);
+                }
+            }
+            if (e.files.empty()) {
+                e.phase = DropPhase::leave;
+                events_.on_file_drop(e);
+                return false;
+            }
+        }
+        return events_.on_file_drop(e);
+    }
+
 private:
     WindowEvents& events_;
     Size size_;
@@ -503,6 +534,7 @@ Result<std::unique_ptr<Platform>> make_platform() {
 
 }  // namespace dc::ui::detail
 
+using dc::ui::DropPhase;
 using dc::ui::KeyType;
 using dc::ui::PointerButton;
 using dc::ui::PointerType;
@@ -583,6 +615,37 @@ using dc::ui::PointerType;
     if (self.owner != nullptr) {
         self.owner->mouse(event, PointerType::move);
     }
+}
+
+/// Starts a drag of files over the view. Gives the copy operation when a widget at the position takes files.
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    if (self.owner == nullptr) {
+        return NSDragOperationNone;
+    }
+    return self.owner->file_drag(sender, DropPhase::enter) ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+/// Moves a drag of files over the view.
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    if (self.owner == nullptr) {
+        return NSDragOperationNone;
+    }
+    return self.owner->file_drag(sender, DropPhase::move) ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+/// Ends a drag of files that left the view or stopped.
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    if (self.owner != nullptr) {
+        self.owner->file_drag(sender, DropPhase::leave);
+    }
+}
+
+/// Gives the dropped files to the widget under the drop point.
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    if (self.owner == nullptr) {
+        return NO;
+    }
+    return self.owner->file_drag(sender, DropPhase::drop) ? YES : NO;
 }
 
 /// Sends a move while the left button is down.

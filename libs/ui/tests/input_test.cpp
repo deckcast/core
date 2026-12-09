@@ -2,9 +2,14 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/ui/button.hpp>
+#include <deckcast/ui/label.hpp>
 #include <deckcast/ui/layout.hpp>
 #include <deckcast/ui/root.hpp>
+#include <deckcast/ui/surface.hpp>
 #include <deckcast/ui/value.hpp>
+
+#include <filesystem>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -166,6 +171,65 @@ TEST(Input, RepaintFlag) {
     EXPECT_FALSE(t.root.tick(1.0));
     t.root.dispatch(test::pointer(PointerType::move, t.b->bounds().center()));
     EXPECT_TRUE(t.root.needs_repaint());
+}
+
+/// Checks that a drag of files goes to the nearest widget up from the point that takes files: the hover mark, the
+/// ring, the drop, a disabled widget, and a widget that is freed during the drag.
+TEST(Root, FileDropGoesToTheNearestTaker) {
+    Root root(test::floor_dark());
+    auto& page = root.set_content(std::make_unique<Stack>(Axis::vertical));
+    page.set_padding(Insets::all(20));
+    auto& zone = page.emplace<Stack>(Axis::vertical);
+    zone.set_fixed_size({200, 100});
+    auto& label = zone.emplace<Label>("Drop covers here");
+    auto& other = page.emplace<Button>("Other");
+    root.layout({300, 300});
+    std::vector<std::filesystem::path> got;
+    int calls = 0;
+    /// Keeps the dropped files.
+    zone.on_drop_files([&](Context&, const std::vector<std::filesystem::path>& files) {
+        got = files;
+        ++calls;
+    });
+    EXPECT_TRUE(zone.accepts_drop());
+    EXPECT_FALSE(label.accepts_drop());
+
+    const Point in_label = label.bounds().center();
+    EXPECT_TRUE(root.dispatch(FileDropEvent{DropPhase::enter, in_label, {}}));
+    EXPECT_EQ(root.drop_target(), &zone);
+    EXPECT_TRUE(zone.drop_hovered());
+    EXPECT_TRUE(root.needs_repaint());
+
+    // The ring of the product color shows outside the widget.
+    SoftwareSurface s({300, 300});
+    root.paint(s.begin());
+    s.end();
+    const Image img = s.to_image();
+    const Rect b = zone.bounds();
+    EXPECT_EQ(img.at(static_cast<int>(b.center().x), static_cast<int>(b.y) - 2), root.context().theme().colors.accent);
+
+    EXPECT_FALSE(root.dispatch(FileDropEvent{DropPhase::move, other.bounds().center(), {}}));
+    EXPECT_EQ(root.drop_target(), nullptr);
+    EXPECT_FALSE(zone.drop_hovered());
+    EXPECT_FALSE(root.dispatch(FileDropEvent{DropPhase::drop, other.bounds().center(), {"/a.jpg"}}));
+    EXPECT_EQ(calls, 0);
+
+    EXPECT_TRUE(root.dispatch(FileDropEvent{DropPhase::drop, in_label, {"/music/a.flac", "/music/b.flac"}}));
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(got, (std::vector<std::filesystem::path>{"/music/a.flac", "/music/b.flac"}));
+    EXPECT_EQ(root.drop_target(), nullptr);
+
+    zone.set_enabled(false);
+    EXPECT_FALSE(root.dispatch(FileDropEvent{DropPhase::enter, in_label, {}}));
+    zone.set_enabled(true);
+
+    EXPECT_TRUE(root.dispatch(FileDropEvent{DropPhase::move, in_label, {}}));
+    root.dispatch(FileDropEvent{DropPhase::leave, {}, {}});
+    EXPECT_EQ(root.drop_target(), nullptr);
+
+    EXPECT_TRUE(root.dispatch(FileDropEvent{DropPhase::enter, in_label, {}}));
+    page.clear_children();
+    EXPECT_EQ(root.drop_target(), nullptr);
 }
 
 }  // namespace

@@ -90,6 +90,8 @@ struct Window::Events final : detail::WindowEvents {
     void on_key(const KeyEvent& event) override { window.handle_key(event); }
     /// Sends composed text to the window.
     void on_composition(const CompositionEvent& event) override { window.handle_composition(event); }
+    /// Sends a drag of files to the root.
+    bool on_file_drop(const FileDropEvent& event) override { return window.root_.dispatch(event); }
     /// Sends a new size and scale to the window.
     void on_resize(Size size, float scale) override { window.handle_resize(size, scale); }
     /// Shows the last frame again, or paints a new one.

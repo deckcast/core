@@ -58,6 +58,13 @@ std::optional<double> as_number(std::string_view s) {
         }
         return total;
     }
+    // A percentage such as 42% sorts by its number.
+    if (s.back() == '%') {
+        s.remove_suffix(1);
+        if (s.empty()) {
+            return std::nullopt;
+        }
+    }
     // std::from_chars for double is missing from some standard libraries, so use strtod on a copy.
     const std::string copy(s);
     char* end = nullptr;
@@ -77,6 +84,11 @@ std::optional<Color> TableModel::cell_color(std::size_t, std::size_t) const {
     return std::nullopt;
 }
 
+/// Gives no progress.
+std::optional<float> TableModel::cell_progress(std::size_t, std::size_t) const {
+    return std::nullopt;
+}
+
 /// Does not sort.
 void TableModel::sort(std::size_t, bool) {}
 
@@ -88,6 +100,30 @@ void StringTableModel::set_column_color(std::size_t column, Color color) {
         colors_.resize(column + 1);
     }
     colors_[column] = color;
+}
+
+/// Shows the cells of a column as progress bars, or as text again.
+void StringTableModel::set_progress_column(std::size_t column, bool progress) {
+    if (progress_.size() <= column) {
+        progress_.resize(column + 1, false);
+    }
+    progress_[column] = progress;
+}
+
+/// Gives the progress of a cell in a progress column: its number in percent, from 0 to 1.
+std::optional<float> StringTableModel::cell_progress(std::size_t row, std::size_t column) const {
+    if (column >= progress_.size() || !progress_[column] || column >= rows_[row].size()) {
+        return std::nullopt;
+    }
+    const std::string_view text = rows_[row][column];
+    if (text.find(':') != std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto n = as_number(text);
+    if (!n) {
+        return std::nullopt;
+    }
+    return std::clamp(static_cast<float>(*n / 100.0), 0.0f, 1.0f);
 }
 
 /// Gives the text of a cell, or an empty text for a short row.
@@ -327,6 +363,10 @@ void Table::paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, 
         const Column& col = columns_[i];
         const auto [x, w] = spans[i];
         const TextStyle style{t.metrics.body_size, 400, 100, col.numeric};
+        if (const auto progress = model_->cell_progress(row, i)) {
+            paint_progress_cell(p, ctx, row, i, {x, r.y, w, r.height}, *progress);
+            continue;
+        }
         const TextRun& run =
             detail::shape_fitted(ctx.font(), model_->cell(row, i), style, std::max(0.0f, w - 2 * kCellPadX));
         const float tx = col.align == TextAlign::right    ? x + w - kCellPadX - run.width
@@ -337,6 +377,43 @@ void Table::paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, 
             color = *special;
         }
         p.draw_text(run, {tx, detail::baseline_in(r, run)}, on ? color : c.text_disabled);
+    }
+}
+
+/// Paints a progress bar in a cell: a track and a fill, and the cell text on the right in tabular digits.
+void Table::paint_progress_cell(Painter& p, Context& ctx, std::size_t row, std::size_t column, const Rect& cell,
+                                float progress) const {
+    const Theme& t = ctx.theme();
+    const Palette& c = t.colors;
+    const bool on = enabled();
+    const TextStyle style{t.metrics.caption_size, 400, 100, true};
+    const float inner = std::max(0.0f, cell.width - 2 * kCellPadX);
+    const std::string_view text = model_->cell(row, column);
+    float text_width = 0;
+    if (!text.empty()) {
+        // The text gets at least the width of "100%", so that the bars of all rows end at the same place.
+        text_width = ctx.font().shape("100%", style).width;
+        const TextRun& run = detail::shape_fitted(ctx.font(), text, style, inner);
+        text_width = std::max(text_width, run.width);
+        const float tx = cell.right() - kCellPadX - run.width;
+        p.draw_text(run, {tx, detail::baseline_in(cell, run)}, on ? c.text_muted : c.text_disabled);
+    }
+    const float gap = text.empty() ? 0.0f : 8.0f;
+    const float bar_width = inner - text_width - gap;
+    if (bar_width < 8) {
+        return;  // No room for a bar next to the text.
+    }
+    constexpr float bar_height = 6;
+    const Rect track{cell.x + kCellPadX, cell.y + std::round((cell.height - bar_height) / 2), bar_width, bar_height};
+    p.fill_rect(track, c.control, bar_height / 2);
+    if (progress > 0) {
+        Color fill = c.accent;
+        if (const auto special = model_->cell_color(row, column)) {
+            fill = *special;
+        }
+        // The fill is at least as wide as it is high, so that a small progress shows a round dot.
+        const float fw = std::max(bar_height, bar_width * progress);
+        p.fill_rect({track.x, track.y, fw, bar_height}, on ? fill : c.line_strong, bar_height / 2);
     }
 }
 

@@ -18,8 +18,9 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
-// imm.h needs the types of windows.h.
+// imm.h and shellapi.h need the types of windows.h.
 #include <imm.h>
+#include <shellapi.h>
 
 #if defined(DC_UI_HAS_ACCESSKIT)
 #include "accesskit_bridge.hpp"
@@ -29,6 +30,7 @@
 #include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <filesystem>
 #include <string>
 
 namespace dc::ui::detail {
@@ -284,6 +286,8 @@ public:
 private:
     /// Handles one message for this window.
     LRESULT handle(UINT msg, WPARAM wparam, LPARAM lparam);
+    /// Gives the files of a WM_DROPFILES message to the widgets, and frees the drop.
+    void drop_files(HDROP drop);
 
     /// Sends a pointer event at a client position in physical pixels.
     void pointer(PointerType type, int x, int y, PointerButton button = PointerButton::none, Point wheel = {});
@@ -352,6 +356,8 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
     // The input method is off until a widget that takes text has the focus, so that it does not take the keys of
     // shortcuts.
     ImmAssociateContextEx(hwnd_, nullptr, 0);
+    // Take files that the user drags from Explorer. WM_DROPFILES gives them on the drop.
+    DragAcceptFiles(hwnd_, TRUE);
 #if defined(DC_UI_HAS_ACCESSKIT)
     // The UI Automation adapter subclasses the window, so it must come before the window is shown.
     if (auto channel = events_.access_channel()) {
@@ -454,10 +460,33 @@ LRESULT CALLBACK Win32Window::window_proc(HWND hwnd, UINT msg, WPARAM wparam, LP
     return self->handle(msg, wparam, lparam);
 }
 
+/// Gives the files that the user dropped from Explorer to the widget under the drop point. Windows gives no
+/// positions during the drag, so the widgets get only the drop.
+void Win32Window::drop_files(HDROP drop) {
+    POINT at{};
+    DragQueryPoint(drop, &at);
+    FileDropEvent e;
+    e.phase = DropPhase::drop;
+    e.position = {static_cast<float>(at.x) / scale_, static_cast<float>(at.y) / scale_};
+    const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+    for (UINT i = 0; i < count; ++i) {
+        const UINT length = DragQueryFileW(drop, i, nullptr, 0);
+        std::wstring name(length, L'\0');
+        if (DragQueryFileW(drop, i, name.data(), length + 1) == length) {
+            e.files.emplace_back(name);
+        }
+    }
+    DragFinish(drop);
+    if (!e.files.empty()) {
+        events_.on_file_drop(e);
+    }
+}
+
 /// Changes one window message to dc_ui events.
 LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
     switch (msg) {
         case WM_CLOSE: events_.on_close_request(); return 0;
+        case WM_DROPFILES: drop_files(reinterpret_cast<HDROP>(wparam)); return 0;
         case WM_ERASEBKGND: return 1;  // The frame covers the whole client area.
         case WM_PAINT: {
             PAINTSTRUCT ps{};
