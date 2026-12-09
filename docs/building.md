@@ -141,10 +141,28 @@ CTest labels select groups of tests:
 
 To run one label: `ctest --preset <preset> -L hardware`.
 
+## Build only some libraries
+
+An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`. `dc_base` and `dc_formats` are always built, because they need no third-party library. CMake finds only the third-party libraries of the libraries that it builds:
+
+| Library | Third-party libraries |
+| --- | --- |
+| `dc_dsp` (also `dc_audio`, `dc_analysis` and `dc_mastering`) | libebur128, PFFFT |
+| `dc_audio` | miniaudio |
+| `dc_media` | FFmpeg |
+| `dc_db` (also `dc_library`) | SQLite, and the clients of the server back ends that are ON |
+| `dc_tags` (also `dc_library`) | TagLib |
+| `dc_net` | libcurl |
+| `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
+| `dc_base`, `dc_formats`, `dc_cd` | None |
+
+`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` and `dc_ui`. The configure step writes the list of libraries that it builds.
+
 ## Options
 
 | Option | Default | Effect |
 | --- | --- | --- |
+| `DC_LIBRARIES` | `all` | The core libraries to build, for example `tags;ui`. CMake adds the libraries that they need. See [Build only some libraries](#build-only-some-libraries) |
 | `DC_BUILD_TESTS` | ON | Builds the test executables |
 | `DC_BUILD_UI` | ON | Builds `dc_ui` (when it exists) |
 | `DC_WITH_LINK` | OFF | Builds Ableton Link support. GPL-only: keep it OFF in the commercial build |
