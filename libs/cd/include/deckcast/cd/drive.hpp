@@ -50,9 +50,12 @@ public:
                                                      DataDirection direction, std::chrono::milliseconds timeout) = 0;
 };
 
-/// Opens the SCSI transport of a drive: a device path such as "/dev/sr0" on Linux, or a drive
-/// letter such as "D:" on Windows. It fails with unsupported on systems without a back end
-/// (macOS for now), with not_found when the device does not exist, and with io when it cannot open it.
+/// Opens the SCSI transport of a drive: a device path such as "/dev/sr0" on Linux, a drive letter
+/// such as "D:" on Windows, or a name from list_cd_drives() such as "iokit:0x100000a3c" on macOS
+/// (the BSD name of the disc, such as "disk4", also works). On macOS, the transport unmounts the
+/// disc and holds exclusive access to the drive until it is released; then the disc is mounted again.
+/// It fails with unsupported on systems without a back end, with not_found when the device does not
+/// exist, with conflict when another program uses the drive, and with io when it cannot open it.
 [[nodiscard]] Result<std::unique_ptr<ScsiTransport>> open_scsi_transport(const std::string& device);
 
 /// Lists the CD drives of the system as device names for open_scsi_transport().

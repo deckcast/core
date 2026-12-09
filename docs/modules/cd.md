@@ -2,7 +2,7 @@
 
 `dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, disc-at-once and track-at-once writing, the read-back verification of a written disc, and disc copies. It uses `dc_base` and no other library.
 
-Drive access works on Linux (SG_IO) and Windows (SCSI pass-through). macOS (IOKit) is not done yet: there, `open_scsi_transport()` fails with `unsupported`. Disc writing uses the same transports.
+Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the SCSITask user client of IOKit). Disc writing uses the same transports.
 
 ## Contents
 
@@ -42,9 +42,20 @@ The command builders make the command block (CDB) only. The drive back ends of t
 | --- | --- | --- |
 | Linux | The `SG_IO` ioctl on `/dev/sr*` | `/dev/sr0` |
 | Windows | `IOCTL_SCSI_PASS_THROUGH_DIRECT` (SPTI) | `D:` |
+| macOS | The MMC and SCSITask user client of IOKit (`SCSITaskLib.h`) | `iokit:0x100000a3c`, or the disc's BSD name, such as `disk4` |
 | Other | None: `unsupported` | |
 
 On Linux, the user must have read access to the device, usually through the `cdrom` or `optical` group. On Windows, SPTI on a CD drive needs no administrator rights.
+
+On macOS, `list_cd_drives()` gives the authoring devices of the IOKit registry (the drives that have the `SCSITaskDeviceCategory` property `SCSITaskAuthoringDevice`). The name is `iokit:` and the registry entry ID in hex. The ID stays the same while the drive is connected. A drive without a disc has a name too, so you can write to a blank disc. `open_scsi_transport()` also accepts the BSD name of the disc (`disk4`, `/dev/disk4` or `/dev/rdisk4`) and finds the drive above it in the registry.
+
+macOS mounts an audio CD as a volume, and a program can get exclusive access to the drive only when no volume of the disc is mounted. Thus `open_scsi_transport()` on macOS does these steps:
+
+1. It unmounts all volumes of the disc through Disk Arbitration. A disc with no mounted volume, or a drive with no disc, is not an error.
+2. It gets exclusive access to the drive (`ObtainExclusiveAccess`). Until the transport is released, other programs, the Finder included, cannot use the drive.
+3. When the transport is released, it releases exclusive access and mounts the disc again, if it unmounted it.
+
+If another program does not let the disc unmount, or holds the drive, the open fails with `conflict`. The user needs no administrator rights.
 
 `list_cd_drives()` gives the device names. `Drive` sends the MMC commands and decodes the responses:
 
@@ -275,11 +286,12 @@ The implementation follows public documents. No code was copied.
 - AccurateRip checksums, disc IDs, URL and file format: the AccurateRip page of the Hydrogenaudio wiki (https://wiki.hydrogenaudio.org/index.php?title=AccurateRip) and the public source code of whipper and ARver, read for the algorithm only.
 - freedb disc ID: the CDDB disc ID description of freedb.
 - Track at once: the layout of the READ TRACK INFORMATION data (`struct track_information`) in the Linux header `include/uapi/linux/cdrom.h`, the Write Parameters page (`write_param_page`) in the Linux header `include/linux/cdrom.h` (tag v6.4), and the CLOSE TRACK/SESSION command, the MCN and ISRC fields and the audio pause length in the public source code of libburn (`libburn/mmc.c`), read for the formats only.
+- macOS drive access: the public headers of the IOSCSIArchitectureModelFamily project of Apple (`SCSITaskLib.h`, `SCSITask.h` and `SCSICmds_REQUEST_SENSE_Defs.h`, https://github.com/apple-oss-distributions/IOSCSIArchitectureModelFamily) and the Disk Arbitration reference of Apple.
 - Disc writing (cue sheet entries, data forms, the Write Parameters page, the CD-TEXT lead-in and the busy sense codes): the MMC-3 draft of T10. The T10 drafts were not available online during the work, so the byte layouts were checked against the public source code of cdrdao (https://github.com/cdrdao/cdrdao, files `dao/GenericMMC.cc`, `dao/CdTextSubChannelEncoder.cc`, `dao/PWSubChannel96.cc` and `trackdb/Msf.cc`) and the Linux header `include/uapi/linux/cdrom.h`, read for the formats only.
 
 ## Tests
 
-The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session. The copy tests (`libs/cd/tests/copy_test.cpp`) use a disc model that gives the Q sub-channel of each sector (positions, ISRCs, a catalogue number and bad CRCs) for the layout scan, the emulated disc for the rip, and an emulated source drive with BCD Q data and a writer for the whole copy. The verification tests (`libs/cd/tests/verify_test.cpp`) use the emulated disc with shifts of -1300 to 700 samples, a read offset, silence at the start, a sector that reads wrong once, a sector that always reads wrong, and audio that is not on the disc.
+The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. On macOS, a test checks the device names of the IOKit transport: a bad name, an unknown registry entry and an unknown disk. The transport itself needs a real drive, so CI does not test it. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session. The copy tests (`libs/cd/tests/copy_test.cpp`) use a disc model that gives the Q sub-channel of each sector (positions, ISRCs, a catalogue number and bad CRCs) for the layout scan, the emulated disc for the rip, and an emulated source drive with BCD Q data and a writer for the whole copy. The verification tests (`libs/cd/tests/verify_test.cpp`) use the emulated disc with shifts of -1300 to 700 samples, a read offset, silence at the start, a sector that reads wrong once, a sector that always reads wrong, and audio that is not on the disc.
 
 ## Benchmarks
 
