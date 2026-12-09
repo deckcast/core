@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phase A1 is implemented in `dc_assets`. Phases A2 to A4 are planned.
+Status: draft. Phase A1 is implemented in `dc_assets`. Phases A2 to A6 are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -15,6 +15,8 @@ This document specifies how DeckCast keeps audio, video and other asset files on
 5. TV needs more than one file for each asset: the original, a house-format conversion for CasparCG, and a small proxy for preview in the web front end.
 6. Assets are not only audio: video clips, images (logos, cover art), HTML graphics templates, captions and documents.
 
+7. A station must keep a copy of its database and its assets in a different place, for example in object storage (S3), so that it can recover after a fire, a theft or ransomware.
+
 Section 15 shows the three deployments: local, hybrid and fully networked.
 
 ### 1.2 Goals
@@ -27,10 +29,12 @@ Section 15 shows the three deployments: local, hybrid and fully networked.
 6. Copy files to the cache of a playout engine before the rundown needs them, and verify each copy.
 7. Find new, changed, moved and missing files with a scan.
 8. Work on all `dc_db` back ends, in the shared database, with the change log.
+9. Keep replicas in S3 and S3-compatible object storage (section 16).
+10. Back up the database and the assets on a schedule, to local storage or to S3 (section 17).
 
 ### 1.3 Non-goals
 
-1. Object storage (S3 and compatible). The data model keeps a storage kind for it. A later phase can add it.
+1. Playout from object storage. A playout engine plays only files on a disk. It copies a file from object storage to its cache first.
 2. A distributed file system. DeckCast does not replace the replication of the NAS.
 3. Media conversion. `dc_media` converts files. `dc_assets` only records the result as a file of the asset.
 4. Rights management and metadata of the content. The library and the station server keep these.
@@ -40,7 +44,7 @@ Section 15 shows the three deployments: local, hybrid and fully networked.
 | Term | Meaning |
 | --- | --- |
 | Host | A computer that reads or writes assets: a station server, a playout engine, a studio client or an ingest computer. |
-| Storage | A place that holds asset files, with one root folder. Examples: a share on a NAS, a folder on the disk of a playout server, the cache of an engine. |
+| Storage | A place that holds asset files, with one root folder, or one bucket and key prefix in object storage. Examples: a share on a NAS, a folder on the disk of a playout server, the cache of an engine. |
 | Mount | How one host reaches one storage: the root path of the storage on that host. |
 | Marker | The file `.deckcast-storage.json` in the root of a storage. It holds the storage UUID. |
 | Asset | One item of content, for example a song, a video clip, a logo or a graphics template. |
@@ -48,6 +52,8 @@ Section 15 shows the three deployments: local, hybrid and fully networked.
 | Replica | One copy of a file on one storage, at one relative path. |
 | Relative path | The path of a replica below the root of its storage. It uses "/" separators and UTF-8. |
 | Resolve | Find the absolute path of a readable replica of a file, for one host. |
+| Object storage | A storage that keeps objects (named by keys) in buckets, through the S3 HTTP API: AWS S3, MinIO, Ceph RGW, Backblaze B2, Wasabi, Cloudflare R2 and others. |
+| Backup plan | A schedule, a target storage and the rules that say what to copy and how long to keep it. |
 
 ## 3 Data model
 
@@ -72,8 +78,8 @@ host 1───* mount *───1 storage 1───* replica *───1 file 
 | `id` | integer | The database key. |
 | `uuid` | text | The storage identity. It is unique. The marker holds the same UUID. |
 | `name` | text | A name for people, for example "NAS media". |
-| `kind` | integer | `local` (a disk in one host), `network` (a share that many hosts can mount), `removable` or `object` (reserved). |
-| `purposes` | integer | A set of flags: `library`, `ingest`, `cache`, `archive`, `proxy`. |
+| `kind` | integer | `local` (a disk in one host), `network` (a share that many hosts can mount), `removable` or `object` (S3 and compatible, section 16). |
+| `purposes` | integer | A set of flags: `library`, `ingest`, `cache`, `archive`, `proxy`, `backup` (section 17). |
 | `priority` | integer | A lower number is a better source. The default is 100. |
 | `read_only` | 0 or 1 | When 1, no program writes to the storage. |
 | `owner_host_id` | integer or NULL | The host that holds a `local` storage. NULL for a `network` storage. When the host is removed, the value becomes NULL. |
@@ -285,6 +291,8 @@ Keep does these tasks:
 2. **Downloads.** It sends the content of a file. A host that cannot mount a storage (for example an engine in a different building) gets its files here. Keep resolves the file for its own host and sends it, with HTTP range requests and the hash in the `Digest` header. The host writes the file to its cache with the copy steps of 7.2.
 3. **Uploads.** It receives new files, writes them to an `ingest` storage with the copy steps of 7.2, and makes the asset, the `original` file and the replica.
 4. **Cataloguing.** It scans storages (section 8), registers new files, and runs the copy plans of the engines (section 7).
+5. **Object storage.** It reads and writes the replicas on `object` storages (section 16), so that hosts without S3 credentials get those files through Keep.
+6. **Backups.** It runs the backup plans of section 17.
 
 The management client shows the storages, mounts and their states, the assets and their replicas, and the copy jobs.
 
@@ -308,11 +316,13 @@ Phase A4 builds Keep. It needs an HTTP server. The repository `deckcast/keep` ha
 | A2 | Scan and reconcile, BLAKE3 hashes, verify, `track_asset` and `adopt_tracks()` | A1, `dc_library` |
 | A3 | Copy plans, the copier, bundles, cache policy | A2 |
 | A4 | DeckCast Keep: the asset server and its management client (queries, downloads, uploads, cataloguing) | A3, an HTTP server |
+| A5 | Object storage: the `asset_object_store` table, the S3 client `dc_object`, object mounts and checks, scan, copies to and from object storage | A3 |
+| A6 | Backups: the portable database export and import of `dc_db`, backup plans, runs, retention, encryption, restore | A5, Keep |
 
 ## 14 Open points
 
 1. Unicode form: macOS can give names in NFD and other systems in NFC. Phase A2 decides if the scan changes names to NFC.
-2. Object storage (S3): a later phase. The `object` kind is reserved.
+2. Object storage: specified in section 16. Phase A5 builds it.
 3. Copies between two NAS units (replication for backup): the NAS can do this. DeckCast can record the result with a scan of the second unit.
 
 ## 15 Deployments
@@ -436,3 +446,152 @@ flowchart TB
 - The web front end shows the `proxy` files from the proxy store, so that browsers do not read the large originals.
 - New uploads go to the ingest drop folder. The station server registers them, converts them with `dc_media`, and writes the `house` and `proxy` files.
 - All programs see changes of storages, mounts, assets and replicas through the change log (section 10).
+
+## 16 Object storage (S3)
+
+Phase A5 implements this section.
+
+### 16.1 Model
+
+A storage of kind `object` is one bucket and one key prefix in an object store that has the S3 API. The table `asset_object_store` keeps its location:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `storage_id` | integer | The key. The storage must be of kind `object`. |
+| `endpoint` | text | The HTTPS URL of the service, for example `https://s3.eu-west-1.amazonaws.com` or `https://minio.example.net:9000`. |
+| `region` | text | The signing region, for example `eu-west-1`. MinIO and most other services accept `us-east-1`. |
+| `bucket` | text | The bucket name. |
+| `prefix` | text | The key prefix of the storage, for example `deckcast/media/`. Empty, or ends with `/`. |
+| `path_style` | 0 or 1 | When 1, the requests use `https://endpoint/bucket/key`. When 0, `https://bucket.endpoint/key`. MinIO and Ceph usually need 1. |
+| `storage_class` | text | The storage class of new objects, for example `STANDARD` or `GLACIER_IR`. Empty gives the default of the bucket. |
+| `encryption` | text | The server-side encryption of new objects: empty, `AES256` or `aws:kms:<key id>`. |
+
+The key of a replica is `prefix + rel_path`. The relative path rules of section 4 stay the same. The marker is the object `prefix + ".deckcast-storage.json"`.
+
+The default `priority` of an object storage is 500, so that a host uses a disk replica first. Object storage often costs money for each request and for each byte that leaves it.
+
+### 16.2 Credentials
+
+The database never holds an access key. A host that can reach an object storage has a mount of it. For an object storage, the `root` of the mount is the name of a credential profile on that host. The host gets the keys of the profile from, in this order:
+
+1. The variables `DECKCAST_S3_<PROFILE>_ACCESS_KEY_ID` and `DECKCAST_S3_<PROFILE>_SECRET_ACCESS_KEY` (the profile name in upper case, with `_` for other characters).
+2. The file `object-credentials.json` in the system settings folder, then in the user settings folder. The file has one object for each profile: `{"media": {"access_key_id": "...", "secret_access_key": "..."}}`. Only the account of the program can read the file.
+3. The instance role of the cloud computer, when the profile is `instance`.
+
+Give each host the smallest permissions that it needs. A host that only reads has no write or delete permission. The backup profile of section 17 has no delete permission when the bucket uses object lock.
+
+### 16.3 Mount check
+
+The mount check (5.2) of an object storage reads the marker object with `HEAD` and `GET`:
+
+| Result | Condition | State |
+| --- | --- | --- |
+| Online | The marker object exists and has the UUID of the storage. | `online` |
+| Offline | The service cannot be reached, the credentials are refused, or the marker does not exist. | `offline` |
+| Mismatch | The marker has a different UUID. | `mismatch` |
+
+`prepare_root()` writes the marker object. It does not replace a marker with a different UUID.
+
+### 16.4 Resolve and sources
+
+`resolve()` gives a path on a disk. An object replica has no path, so resolve does not use it. `sources()` gives object replicas, after the disk replicas. A host that needs a file that is only in object storage copies it to its cache first (section 7), or gets it from Keep. Keep can also answer a download with a redirect to a presigned URL that is valid for 15 minutes, when the storage permits it, so that the bytes do not go through Keep.
+
+### 16.5 Read, write and verify
+
+1. **Read.** A copy from object storage uses `GET` with ranges of 8 MiB, so that a stopped copy continues at the last good range.
+2. **Write.** A file smaller than 64 MiB uses one `PUT`. A larger file uses a multipart upload with parts of 64 MiB (at most 10,000 parts, so at most 625 GiB). An upload that stops is continued with the same upload ID. A clean-up aborts multipart uploads that are older than 24 hours.
+3. **Verify in transit.** Each `PUT` and each part has the `x-amz-checksum-sha256` header, so that the service refuses a damaged part.
+4. **Verify the content.** The object has the metadata `x-amz-meta-deckcast-blake3` with the BLAKE3 hash of the file. The copier computes the hash while it reads or writes, as in 7.2.
+5. **No rename.** Object storage has no rename. A copy writes the final key directly: the object is not visible until the `PUT` or the multipart upload completes. A move is a copy and a delete.
+
+### 16.6 Scan
+
+The scan (section 8) of an object storage lists the keys below the prefix with `ListObjectsV2`, 1000 keys for each request. It compares the size and the `Last-Modified` time of each object with the replica. It does not read the objects, except to compute a hash that is missing. The rule of 5.2 stays: a scan of an `offline` object storage does not mark replicas missing.
+
+### 16.7 The S3 client
+
+The library `dc_object` (layer 3, phase A5) has the S3 client. It uses the HTTP client of `dc_net` (libcurl) and OpenSSL for AWS Signature Version 4. It supports only the operations above: `HeadObject`, `GetObject` with a range, `PutObject`, the multipart operations, `ListObjectsV2`, `DeleteObject`, `CopyObject` and presigned `GET` URLs. It does not use the AWS SDK, which is large and is not necessary for these operations. The tests run against MinIO in CI.
+
+## 17 Backups
+
+Phase A6 implements this section. Keep runs the backups, so that one program does it for the station. The playout and station plan specifies the station side: when the station server starts a backup, and how a person restores the station.
+
+### 17.1 What a backup holds
+
+| Part | Contents |
+| --- | --- |
+| Database | All the tables of all modules of the DeckCast database: library, schedule, logs, assets, Keep (users and token hashes) and others. |
+| Assets | The files of the assets that the plan selects. |
+| Settings | The settings files of Keep and of the station server that the plan names. Not the credential files of 16.2. |
+
+### 17.2 Backup storage
+
+The target of a backup plan is a storage with the purpose `backup`. It can be of each kind: `local`, `network`, `removable` or `object`. Use a target in a different place from the database and the library, for example a bucket in a different region or a removable drive that goes off site.
+
+For a target of kind `object`, enable versioning on the bucket, and object lock (compliance mode) for the retention time of the plan. Then a program or a person with stolen keys cannot delete or replace the backups (ransomware). Keep never needs delete permission on a bucket with object lock: the lifecycle rules of the bucket remove the old versions.
+
+### 17.3 The database backup
+
+`dc_db` exports the database to a portable archive. The archive restores to each back end, so that it can also move a station from SQLite to PostgreSQL.
+
+1. The archive is `deckcast-db-<host>-<yyyymmddThhmmssZ>.dcbak`: a tar file, compressed with zlib (gzip).
+2. It has `manifest.json` (the format version, the time, the back end, the schema version of each module, and the row count and SHA-256 hash of each table file), then one file for each table with one JSON object for each row (JSON Lines).
+3. The export reads all tables in one read-only transaction with a snapshot (repeatable read or serializable), so that the archive is consistent. SQLite reads with a read transaction while other programs write in WAL mode.
+4. Binary values are base64 text. Times stay as integers. The export keeps the IDs, so that the references between tables stay correct.
+5. The import goes to an empty database only. It makes the schema with the migrations of each module, then inserts the rows in the order of the foreign keys, then sets the identity counters after the highest ID.
+6. When the plan has a key file, Keep encrypts the archive with AES-256-GCM before it leaves the computer. The archive name then ends with `.dcbak.enc`. The key file is 32 random bytes; keep a copy of it away from the backups. Without the key, nobody can restore the archive.
+
+A large server database can also use the tools of its back end (`pg_dump`, `mariadb-dump`, SQL Server backups). The portable archive is still the format that DeckCast tests and can restore.
+
+### 17.4 The asset backup
+
+An asset backup makes sure that each selected file has a `present` replica on the backup storage. It is incremental: it copies only the files that have no replica there, or whose hash changed.
+
+1. The plan selects assets by kind, by state (`active` by default; `archived` too when the plan says so) and by storage (for example, all files on the library storage).
+2. The copy uses the steps of 7.2 and 16.5, with the hash check. The source is the best replica for the Keep host.
+3. The key of a backup replica is the relative path of its source. When two sources have the same relative path, the second gets `<asset uuid>/<file name>`.
+4. A backup replica is never removed by the cache policy (7.4). When an asset is deleted, its backup replicas stay for the retention time of the plan, then the clean-up removes them.
+5. Each week, the plan verifies a sample of its backup replicas (1 % by default, at least 100 files): it reads them and compares the hash. A replica with a different hash becomes `corrupt`, and the next run copies it again.
+
+### 17.5 Backup plans and runs
+
+Keep keeps the plans in the table `keep_backup_plan`:
+
+| Field | Rule |
+| --- | --- |
+| `name` | A name for people, for example "Nightly to S3". |
+| `parts` | A set of flags: `database`, `assets`, `settings`. |
+| `target_storage_id` | The backup storage. |
+| `schedule` | A cron expression with five fields (minute, hour, day of month, month, day of week), in the time zone of the plan. Example: `30 2 * * *` is each day at 02:30. |
+| `time_zone` | An IANA time zone, for example `Europe/London`. A time that does not exist on the day that the clocks go forward runs at the next valid minute. A time that occurs two times runs one time. |
+| `selection` | JSON: the asset filters of 17.4. |
+| `retention` | JSON: how many database archives to keep. The default is the last 7 daily, the last 4 weekly (the first of each week) and the last 12 monthly. Asset replicas of deleted assets stay for 30 days by default. |
+| `key_file` | The path of the encryption key on the Keep host, or empty. |
+| `enabled` | 0 or 1. |
+| `next_run_ms` | The time of the next run. |
+
+Each run is a row in `keep_backup_run`: the plan, the start and end times, the state (`running`, `succeeded`, `failed`, `cancelled`), the number and size of the copied files, the archive name and a message. A run takes a row lock on its plan, so that two Keep servers do not run the same plan. A run that was missed while Keep was stopped runs when Keep starts, one time.
+
+A failed run is retried after 15 minutes, at most 3 times. When the last retry fails, Keep records an error in the log of the station, so that the station server can alert a person.
+
+### 17.6 Restore
+
+1. **Database.** `keepctl restore-db <archive> --to <database profile>` imports an archive into an empty database (17.3). It refuses a database that has tables.
+2. **Assets.** The backup replicas are normal replicas. After a restore of the database, the backup storage is a source: a copy plan with the library storage as the target copies the files back. A host can also mount the backup storage and play from it when it is a disk.
+3. **Test.** A plan can have a monthly restore test: Keep imports the newest archive into a temporary SQLite database and compares the row counts with the manifest.
+
+### 17.7 Example: nightly backup to S3 and a removable drive
+
+```mermaid
+flowchart LR
+    DB[("Central database")]
+    NAS[/"NAS media<br/>network, library"/]
+    KEEP["DeckCast Keep<br/>backup plans"]
+    S3[/"S3 bucket, other region<br/>object, backup<br/>versioning and object lock"/]
+    USB[/"Removable drive<br/>removable, backup<br/>taken off site each week"/]
+
+    DB -- "portable export<br/>(encrypted)" --> KEEP
+    NAS -- "new and changed files" --> KEEP
+    KEEP -- "plan 'Nightly to S3'<br/>02:30 each day" --> S3
+    KEEP -- "plan 'Weekly drive'<br/>Sunday 04:00" --> USB
+```
