@@ -92,6 +92,20 @@ void draw_icon(Painter& painter, Icon icon, const Rect& r, Color color) {
             p.move_to(g(6, 4)).line_to(g(10, 8)).line_to(g(6, 12));
             painter.stroke_path(p, Stroke{color, 1.6f * k, LineCap::round});
             return;
+        case Icon::folder:
+            p.move_to(g(2, 3.5f)).line_to(g(6, 3.5f)).line_to(g(7.5f, 5)).line_to(g(14, 5));
+            p.line_to(g(14, 13)).line_to(g(2, 13)).close();
+            p.move_to(g(2, 7)).line_to(g(14, 7));
+            break;
+        case Icon::file:
+            p.move_to(g(3.5f, 1.5f)).line_to(g(9.5f, 1.5f)).line_to(g(12.5f, 4.5f)).line_to(g(12.5f, 14.5f));
+            p.line_to(g(3.5f, 14.5f)).close();
+            p.move_to(g(9.5f, 1.5f)).line_to(g(9.5f, 4.5f)).line_to(g(12.5f, 4.5f));
+            break;
+        case Icon::arrow_up:
+            p.move_to(g(8, 13.5f)).line_to(g(8, 3)).move_to(g(3.5f, 7.5f)).line_to(g(8, 3)).line_to(g(12.5f, 7.5f));
+            painter.stroke_path(p, Stroke{color, 1.6f * k, LineCap::round});
+            return;
     }
     painter.stroke_path(p, line);
 }
@@ -113,6 +127,9 @@ const char* to_string(Icon icon) noexcept {
         case Icon::chevron_right: return "More";
         case Icon::chevron_left: return "Back";
         case Icon::calendar: return "Calendar";
+        case Icon::folder: return "Folder";
+        case Icon::file: return "File";
+        case Icon::arrow_up: return "Up";
     }
     return "";
 }

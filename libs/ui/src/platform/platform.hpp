@@ -9,10 +9,12 @@
 #include <deckcast/base/result.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
 #include <deckcast/ui/event.hpp>
+#include <deckcast/ui/file_dialog.hpp>
 #include <deckcast/ui/window.hpp>
 
 #include "access_channel.hpp"
@@ -85,6 +87,13 @@ public:
     /// Sends a full tree or the changes of the tree to the adapter. The window calls it only while the channel is
     /// active. The default does nothing.
     virtual void update_access(const AccessUpdate& update) { (void)update; }
+    /// Shows the file dialog of the system for this window. The window calls it on the main thread, outside of event
+    /// handling. The backend calls done once, from any thread, also with FileDialogStatus::unavailable when it has no
+    /// dialog. The default has no dialog.
+    virtual void show_file_dialog(const FileDialogOptions& options, std::function<void(FileDialogResult)> done) {
+        (void)options;
+        done({FileDialogStatus::unavailable, {}, {}});
+    }
     /// Makes an OpenGL 3.3 core context for the window. Fails with ErrorCode::unsupported when the backend or the
     /// driver has no such context. After a failure, present must still work.
     [[nodiscard]] virtual Result<std::unique_ptr<GlContext>> create_gl_context() {

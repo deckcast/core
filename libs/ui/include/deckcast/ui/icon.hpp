@@ -25,6 +25,9 @@ enum class Icon {
     chevron_right,  ///< An open arrow that points right, for submenus.
     chevron_left,   ///< An open arrow that points left, for the previous month.
     calendar,       ///< A calendar page with two rings, for date fields.
+    folder,         ///< A closed folder, for folders in a file list.
+    file,           ///< A page with a folded corner, for files in a file list.
+    arrow_up,       ///< An arrow that points up, for the parent folder.
 };
 
 /// Draws an icon centered in a rectangle. The 16-unit grid is scaled to the smaller side of the rectangle.

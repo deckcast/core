@@ -36,6 +36,7 @@ The `dc_ui` toolkit uses these libraries. All of them are permitted in the GPL b
 - stb_image and stb_image_write (public domain or MIT) read and write PNG files.
 - Xlib (libX11, MIT) is the X11 window backend on Linux. It comes with the operating system.
 - The Archivo font (SIL Open Font License 1.1) is built into `dc_ui`. Keep `libs/ui/fonts/OFL.txt` with the program. Do not sell the font by itself, and do not give a changed version of the font the name "Archivo".
+- libdbus (Academic Free License 2.1 or GPL 2.0 or later) gives the file dialogs of the Linux desktop through the FileChooser portal. `dc_ui` loads it at run time. It comes with the operating system.
 - AccessKit (MIT or Apache-2.0) connects the windows to the screen readers. CMake downloads its prebuilt static library. Keep its copyright notice with the program.
 
 The server back ends of `dc_db` are OFF by default. Their client libraries:

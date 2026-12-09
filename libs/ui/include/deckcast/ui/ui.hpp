@@ -13,6 +13,7 @@
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/deck.hpp>
 #include <deckcast/ui/event.hpp>
+#include <deckcast/ui/file_dialog.hpp>
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/geometry.hpp>
 #include <deckcast/ui/icon.hpp>

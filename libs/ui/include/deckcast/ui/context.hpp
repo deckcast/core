@@ -22,6 +22,13 @@ struct ClipboardHandlers {
 };
 
 class Root;
+struct FileDialogOptions;
+struct FileDialogResult;
+
+/// The function that shows the file dialog of the system. A Window sets it. It calls the done function once, on the
+/// main thread, also with FileDialogStatus::unavailable when the system has no dialog.
+using NativeFileDialog =
+    std::function<void(const FileDialogOptions& options, std::function<void(FileDialogResult)> done)>;
 
 /// The state that Root gives to every widget call.
 class Context {
@@ -82,6 +89,13 @@ public:
         }
     }
 
+    /// Sets the function that shows the file dialog of the system. With no function, show_file_dialog uses the
+    /// dc_ui dialog.
+    void set_native_file_dialog(NativeFileDialog fn) { native_file_dialog_ = std::move(fn); }
+
+    /// Gives the function that shows the file dialog of the system, or an empty function.
+    [[nodiscard]] const NativeFileDialog& native_file_dialog() const noexcept { return native_file_dialog_; }
+
     /// Gives the Root that owns this context. Widgets use it to open popups.
     [[nodiscard]] Root& root() const noexcept { return *root_; }
 
@@ -91,6 +105,7 @@ private:
     Theme theme_;
     std::shared_ptr<Font> font_;
     ClipboardHandlers clipboard_;
+    NativeFileDialog native_file_dialog_;
     std::string local_clipboard_;
     double now_{0};
     double tick_at_{std::numeric_limits<double>::infinity()};

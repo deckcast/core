@@ -87,7 +87,7 @@ public:
     void set_window_bounds(Rect outer, Rect inner);
 
 private:
-    AccessKitHandlers handlers_;
+    std::shared_ptr<AccessKitHandlers> handlers_;
     void* adapter_{nullptr};
 };
 

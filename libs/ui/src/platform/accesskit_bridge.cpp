@@ -3,7 +3,10 @@
 
 #include "accesskit_bridge.hpp"
 
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <vector>
 
 #include <deckcast/ui/widget.hpp>
 
@@ -223,17 +226,17 @@ using Adapter = accesskit_unix_adapter;
 
 /// Makes the adapter of the system for a window.
 AccessKitAdapter::AccessKitAdapter(void* native, std::shared_ptr<AccessChannel> channel)
-    : handlers_{std::move(channel)} {
+    : handlers_(std::make_shared<AccessKitHandlers>(AccessKitHandlers{std::move(channel)})) {
 #if defined(_WIN32)
-    adapter_ = accesskit_windows_subclassing_adapter_new(static_cast<HWND>(native), accesskit_on_activate, &handlers_,
-                                                         accesskit_on_action, &handlers_);
+    adapter_ = accesskit_windows_subclassing_adapter_new(static_cast<HWND>(native), accesskit_on_activate,
+                                                         handlers_.get(), accesskit_on_action, handlers_.get());
 #elif defined(ACCESSKIT_MACOS)
-    adapter_ = accesskit_macos_subclassing_adapter_for_window(native, accesskit_on_activate, &handlers_,
-                                                              accesskit_on_action, &handlers_);
+    adapter_ = accesskit_macos_subclassing_adapter_for_window(native, accesskit_on_activate, handlers_.get(),
+                                                              accesskit_on_action, handlers_.get());
 #else
     (void)native;
-    adapter_ = accesskit_unix_adapter_new(accesskit_on_activate, &handlers_, accesskit_on_action, &handlers_,
-                                          accesskit_on_deactivate, &handlers_);
+    adapter_ = accesskit_unix_adapter_new(accesskit_on_activate, handlers_.get(), accesskit_on_action, handlers_.get(),
+                                          accesskit_on_deactivate, handlers_.get());
 #endif
 }
 
@@ -249,6 +252,12 @@ AccessKitAdapter::~AccessKitAdapter() {
     accesskit_macos_subclassing_adapter_free(a);
 #else
     accesskit_unix_adapter_free(a);
+    // The AT-SPI thread of AccessKit can still run a queued activation with the handler data after the free, so the
+    // data stays in memory until the program ends. It is a few bytes for each closed window.
+    static std::mutex mutex;
+    static std::vector<std::shared_ptr<AccessKitHandlers> > retired;
+    std::lock_guard lock(mutex);
+    retired.push_back(std::move(handlers_));
 #endif
 }
 
@@ -258,7 +267,7 @@ void AccessKitAdapter::update(const AccessUpdate& update, float scale) {
     if (a == nullptr) {
         return;
     }
-    AccessKitFactoryData data{&update, scale, handlers_.channel->title()};
+    AccessKitFactoryData data{&update, scale, handlers_->channel->title()};
 #if defined(_WIN32)
     if (accesskit_windows_queued_events* events =
             accesskit_windows_subclassing_adapter_update_if_active(a, accesskit_make_update, &data)) {
