@@ -10,6 +10,7 @@
 #include <deckcast/exchange/exchange.hpp>
 #include <deckcast/library/library.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -38,6 +39,10 @@ namespace dc::exchange::detail {
 /// backslash) or with two backslashes (a network path). Thus the path is the same on all systems,
 /// and a path map can match it. Other text stays.
 [[nodiscard]] std::string windows_separators(std::string text);
+
+/// Reads a local date and time, "YYYY-MM-DD HH:MM:SS" or "YYYY-MM-DDTHH:MM:SS" (more digits after
+/// it are ignored), and gives milliseconds since 1970 (UTC). Gives no value for other text.
+[[nodiscard]] std::optional<std::int64_t> local_time_ms(std::string_view text);
 
 /// Decodes "%XX" escapes. Invalid escapes stay as they are.
 [[nodiscard]] std::string percent_decode(std::string_view text);

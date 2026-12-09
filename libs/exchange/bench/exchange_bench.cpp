@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/exchange/karma.hpp>
 #include <deckcast/exchange/playlist_file.hpp>
 #include <deckcast/exchange/rekordbox.hpp>
 #include <deckcast/exchange/sam_broadcaster.hpp>
@@ -117,6 +118,31 @@ void BM_ImportSam1000(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 1000);
 }
 BENCHMARK(BM_ImportSam1000)->Unit(benchmark::kMillisecond);
+
+/// Measures the parse and the import of a Karma table dump of 1000 songs in 10 categories with 2000
+/// plays.
+void BM_ImportKarma1000(benchmark::State& state) {
+    std::string dump = "#TABLE\tMedia\tPath\tTitle\tArtist\tDiscID\tMediaCategory\n";
+    for (int i = 0; i < 1000; ++i) {
+        dump += "D:\\Karaoke\\" + std::to_string(i) + ".zip\tTitle " + std::to_string(i) + "\tArtist\tSC" +
+                std::to_string(i) + "\tCategory " + std::to_string(i % 10) + "\n";
+    }
+    dump += "#TABLE\tSingerHistory\tTimeStamp\tSinger\tMediaPath\n";
+    for (int i = 0; i < 2000; ++i) {
+        dump += "2026-05-0" + std::to_string(i % 2 + 1) + "T21:00:00\tAnn\tD:\\Karaoke\\" + std::to_string(i / 2) +
+                ".zip\n";
+    }
+    for (auto _ : state) {
+        state.PauseTiming();
+        auto lib = make_library();
+        state.ResumeTiming();
+        auto tables = dc::exchange::parse_karma_tables(dump);
+        auto report = dc::exchange::import_karma(*lib, tables.value());
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetItemsProcessed(state.iterations() * 1000);
+}
+BENCHMARK(BM_ImportKarma1000)->Unit(benchmark::kMillisecond);
 
 /// Measures the parse of an M3U8 playlist of 5000 entries.
 void BM_ParseM3u5000(benchmark::State& state) {
