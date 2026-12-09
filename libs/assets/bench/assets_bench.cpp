@@ -89,6 +89,19 @@ void BM_ResolveMany(benchmark::State& state) {
 }
 BENCHMARK(BM_ResolveMany);
 
+/// Measures find_assets() with two words and a page of 100 in 100,000 assets, as a client searches.
+void BM_FindAssets(benchmark::State& state) {
+    auto f = make_fixture(100000);
+    AssetQuery query;
+    query.text = "song 12";
+    for (auto _ : state) {
+        auto r = f.store->find_assets(query);
+        benchmark::DoNotOptimize(r);
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_FindAssets);
+
 /// Measures add_asset(), add_file() and add_replica() for 1000 assets in one transaction, as an
 /// import or a scan does.
 void BM_AddAssets(benchmark::State& state) {

@@ -881,6 +881,98 @@ Result<std::int64_t> AssetStore::asset_count() {
     return as_int(rows.value().rows.at(0).at(0));
 }
 
+/// Changes the text to a LIKE pattern with "!" as the escape character: "%word%".
+std::string like_pattern(std::string_view word) {
+    std::string out = "%";
+    for (const char c : word) {
+        if (c == '%' || c == '_' || c == '!' || c == '[') {
+            out += '!';
+        }
+        out += c;
+    }
+    out += '%';
+    return out;
+}
+
+/// Builds the WHERE clause from the filters, with one LOWER(title) LIKE for each word, and reads
+/// one page. LOWER() changes ASCII letters on all back ends; other letters depend on the back end.
+Result<std::vector<Asset>> AssetStore::find_assets(const AssetQuery& query) {
+    if (query.limit < 1 || query.limit > 500) {
+        return Error{ErrorCode::invalid_argument, "The page size must be from 1 to 500."};
+    }
+    std::string sql = select(asset_columns, "asset", "WHERE id > ?");
+    std::vector<Value> values{std::int64_t{query.after}};
+    if (query.kind) {
+        sql += " AND kind = ?";
+        values.emplace_back(enum_value(*query.kind));
+    }
+    if (query.state) {
+        sql += " AND state = ?";
+        values.emplace_back(enum_value(*query.state));
+    }
+    if (query.on_storage) {
+        sql +=
+            " AND EXISTS (SELECT 1 FROM asset_file f JOIN asset_replica r ON r.file_id = f.id "
+            "WHERE f.asset_id = asset.id AND r.storage_id = ?)";
+        values.emplace_back(std::int64_t{*query.on_storage});
+    }
+    std::size_t start = 0;
+    const std::string_view text = query.text;
+    while (start < text.size()) {
+        std::size_t end = text.find(' ', start);
+        if (end == std::string_view::npos) {
+            end = text.size();
+        }
+        if (end > start) {
+            std::string word(text.substr(start, end - start));
+            for (char& c : word) {
+                if (c >= 'A' && c <= 'Z') {
+                    c = static_cast<char>(c - 'A' + 'a');
+                }
+            }
+            sql += " AND LOWER(title) LIKE ? ESCAPE '!'";
+            values.emplace_back(like_pattern(word));
+        }
+        start = end + 1;
+    }
+    sql += " ORDER BY id";
+    // The page size is a checked integer, so it is safe in the text. FETCH FIRST is standard SQL;
+    // MySQL and SQL Server need their own forms.
+    const std::string n = std::to_string(query.limit);
+    switch (db_->backend()) {
+        case db::Backend::mysql:
+        case db::Backend::sqlite:
+        case db::Backend::postgresql: sql += " LIMIT " + n; break;
+        case db::Backend::sqlserver: sql += " OFFSET 0 ROWS FETCH NEXT " + n + " ROWS ONLY"; break;
+        case db::Backend::firebird: sql += " ROWS " + n; break;
+    }
+    auto statement = db_->prepare(sql);
+    if (!statement) {
+        return statement.error();
+    }
+    db::Statement& s = *statement.value();
+    if (auto bound = s.bind_all(values); !bound) {
+        return bound.error();
+    }
+    std::vector<Asset> out;
+    const int columns = s.column_count();
+    std::vector<Value> row(static_cast<std::size_t>(columns));
+    while (true) {
+        auto stepped = s.step();
+        if (!stepped) {
+            return stepped.error();
+        }
+        if (!stepped.value()) {
+            break;
+        }
+        for (int i = 0; i < columns; ++i) {
+            row[static_cast<std::size_t>(i)] = s.column(i);
+        }
+        out.push_back(read_asset(row));
+    }
+    return out;
+}
+
 // Files
 
 /// Checks the fields and inserts the row. The change is an update of the asset.

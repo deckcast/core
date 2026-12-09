@@ -73,6 +73,7 @@ A change of the root makes the state `unknown` until the next check.
 | `set_replica_state()` | Sets the state, and optionally the size, time and verified time. |
 | `move_replica()` | Changes the relative path. |
 | `touch_replica()`, `pin_replica()` | Set the last use and the pin. They record no change in the change log. |
+| `find_assets()` | Gives one page of assets, ordered by ID. `AssetQuery` filters by the words of the title (case of ASCII letters ignored), kind, state and storage. `after` is the last ID of the previous page; `limit` is 1 to 500. |
 | `remove_asset()` | Removes the asset, its files and their replicas from the database. The files on the storages stay. |
 
 A file has at most one replica on a storage. Two replicas of a storage cannot have the same path.
@@ -120,7 +121,7 @@ Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Ser
 
 ## Benchmarks
 
-`dc_assets_bench` measures `resolve()` of one file in 100,000 files with three storages, `resolve_many()` of 500 files, `add_asset()` with a file and a replica for 1000 assets in one transaction, and `normalize_rel_path()`. On a 2024 x86-64 CPU with SQLite in memory, `resolve()` takes about 3 µs.
+`dc_assets_bench` measures `resolve()` of one file in 100,000 files with three storages, `resolve_many()` of 500 files, `find_assets()` with two words and a page of 100 in 100,000 assets, `add_asset()` with a file and a replica for 1000 assets in one transaction, and `normalize_rel_path()`. On a 2024 x86-64 CPU with SQLite in memory, `resolve()` takes about 3 µs.
 
 ## Tests
 

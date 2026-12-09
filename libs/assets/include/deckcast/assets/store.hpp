@@ -53,6 +53,16 @@ struct Resolved {
     friend bool operator==(const Resolved&, const Resolved&) = default;
 };
 
+/// The filters and the page of find_assets().
+struct AssetQuery {
+    std::string text;                     ///< Words that the title must contain, case ignored. Empty: all.
+    std::optional<AssetKind> kind;        ///< Only this kind.
+    std::optional<AssetState> state;      ///< Only this state.
+    std::optional<StorageId> on_storage;  ///< Only assets with a replica on this storage.
+    AssetId after{0};                     ///< The last ID of the previous page, or 0 for the first page.
+    int limit{100};                       ///< The page size, from 1 to 500.
+};
+
 /// The result of the check of one mount.
 struct MountCheck {
     StorageId storage{0};                   ///< The storage.
@@ -162,6 +172,10 @@ public:
 
     /// Gives the number of assets.
     [[nodiscard]] Result<std::int64_t> asset_count();
+
+    /// Gives one page of the assets that match the query, ordered by ID. A limit out of range gives
+    /// ErrorCode::invalid_argument.
+    [[nodiscard]] Result<std::vector<Asset>> find_assets(const AssetQuery& query);
 
     // Files
 

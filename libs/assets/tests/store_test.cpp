@@ -317,6 +317,73 @@ TEST_P(Store, Replicas) {
     EXPECT_FALSE(gone.value());
 }
 
+/// find_assets() filters by words, kind, state and storage, and gives pages in the order of the IDs.
+TEST_P(Store, FindAssets) {
+    auto store = open_store();
+    ASSERT_TRUE(store);
+    const StorageId nas = add_storage(*store, "NAS");
+    std::vector<AssetId> ids;
+    const char* titles[] = {"Morning Show Intro", "Evening News Bed", "Morning News Sting", "100% Hits_Jingle",
+                            "Station Logo"};
+    for (int i = 0; i < 5; ++i) {
+        auto id = store->add_asset(Asset{0,
+                                         {},
+                                         i == 4 ? AssetKind::image : AssetKind::audio,
+                                         titles[i],
+                                         i == 2 ? AssetState::archived : AssetState::active,
+                                         0,
+                                         0});
+        ASSERT_TRUE(id.ok()) << id.error().message;
+        ids.push_back(id.value());
+    }
+    AssetFile file;
+    file.asset = ids[1];
+    auto file_id = store->add_file(file);
+    ASSERT_TRUE(file_id.ok());
+    add_replica(*store, file_id.value(), nas, "bed.wav");
+
+    /// Gives the IDs of a query.
+    auto find = [&](const AssetQuery& q) {
+        std::vector<AssetId> out;
+        auto found = store->find_assets(q);
+        EXPECT_TRUE(found.ok()) << (found.ok() ? "" : found.error().message);
+        if (found.ok()) {
+            for (const auto& a : found.value()) {
+                out.push_back(a.id);
+            }
+        }
+        return out;
+    };
+    AssetQuery q;
+    EXPECT_EQ(find(q).size(), 5U);
+    q.text = "morning";
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[0], ids[2]}));
+    q.text = "NEWS morn";
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[2]}));
+    q.text = "100%";
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[3]}));
+    q.text = "s_j";
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[3]}));
+    q.text = "0_";
+    EXPECT_TRUE(find(q).empty());
+    q = {};
+    q.kind = AssetKind::image;
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[4]}));
+    q = {};
+    q.state = AssetState::archived;
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[2]}));
+    q = {};
+    q.on_storage = nas;
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[1]}));
+    q = {};
+    q.limit = 2;
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[0], ids[1]}));
+    q.after = ids[1];
+    EXPECT_EQ(find(q), (std::vector<AssetId>{ids[2], ids[3]}));
+    q.limit = 0;
+    EXPECT_EQ(store->find_assets(q).error().code, ErrorCode::invalid_argument);
+}
+
 /// The store records its changes in the change log of the module "assets".
 TEST_P(Store, ChangeLog) {
     auto store = open_store();
