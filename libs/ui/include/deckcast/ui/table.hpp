@@ -48,6 +48,10 @@ public:
     [[nodiscard]] virtual std::string_view cell(std::size_t row, std::size_t column) const = 0;
     /// Gives a special text color for a cell, for example the color of a musical key. The default is none.
     [[nodiscard]] virtual std::optional<Color> cell_color(std::size_t row, std::size_t column) const;
+    /// Gives a progress from 0 to 1 for a cell, for example the rip progress of a track. The table then paints a
+    /// progress bar in the cell, with the cell text on its right, and the fill in the cell color when there is one.
+    /// The default is none.
+    [[nodiscard]] virtual std::optional<float> cell_progress(std::size_t row, std::size_t column) const;
     /// Sorts the rows by a column. The default does nothing.
     virtual void sort(std::size_t column, bool ascending);
 };
@@ -64,6 +68,9 @@ public:
     void set_rows(std::vector<std::vector<std::string>> rows) { rows_ = std::move(rows); }
     /// Sets one text color for all cells of a column.
     void set_column_color(std::size_t column, Color color);
+    /// Shows the cells of a column as progress bars. A cell text such as "42%" or "42" gives 0.42. An empty cell, or
+    /// a text that is not a number, shows only the text.
+    void set_progress_column(std::size_t column, bool progress = true);
 
     /// Gives the number of rows.
     [[nodiscard]] std::size_t row_count() const override { return rows_.size(); }
@@ -71,12 +78,15 @@ public:
     [[nodiscard]] std::string_view cell(std::size_t row, std::size_t column) const override;
     /// Gives the color of the column, if it has one.
     [[nodiscard]] std::optional<Color> cell_color(std::size_t row, std::size_t column) const override;
+    /// Gives the progress of a cell in a progress column, from its text.
+    [[nodiscard]] std::optional<float> cell_progress(std::size_t row, std::size_t column) const override;
     /// Sorts the rows by a column. The sort is stable, so equal cells keep their order.
     void sort(std::size_t column, bool ascending) override;
 
 private:
     std::vector<std::vector<std::string>> rows_;
     std::vector<std::optional<Color>> colors_;
+    std::vector<bool> progress_;
 };
 
 /// A table with a header, from a TableModel. Rows are selected as in RowList. A click on a sortable header sorts
@@ -132,6 +142,9 @@ private:
     [[nodiscard]] std::optional<std::size_t> edge_at(float x) const;
     /// Paints a vertical line at the right edge of each column but the last, from top to bottom.
     void paint_column_lines(Painter& painter, const Palette& colors, float top, float bottom) const;
+    /// Paints a progress bar and the cell text in a cell.
+    void paint_progress_cell(Painter& painter, Context& ctx, std::size_t row, std::size_t column, const Rect& cell,
+                             float progress) const;
 
     std::vector<Column> columns_;
     std::shared_ptr<TableModel> model_;

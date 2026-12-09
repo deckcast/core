@@ -408,6 +408,26 @@ std::vector<DBusValue> read_dbus_args(const DBusApi& api, DBusMessage* message) 
     return args;
 }
 
+/// Gives the local files of a text/uri-list.
+std::vector<std::filesystem::path> paths_from_uri_list(std::string_view list) {
+    std::vector<std::filesystem::path> out;
+    while (!list.empty()) {
+        const std::size_t end = std::min(list.find('\n'), list.size());
+        std::string_view line = list.substr(0, end);
+        list.remove_prefix(std::min(end + 1, list.size()));
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\0' || line.back() == ' ')) {
+            line.remove_suffix(1);
+        }
+        if (line.empty() || line.front() == '#') {
+            continue;
+        }
+        if (auto p = path_from_file_uri(line); !p.empty()) {
+            out.push_back(std::move(p));
+        }
+    }
+    return out;
+}
+
 /// Decodes a file URI.
 std::filesystem::path path_from_file_uri(std::string_view uri) {
     constexpr std::string_view scheme = "file://";

@@ -34,7 +34,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/image.hpp` | `Image`, `decode_image`, `scale_image`, `read_png`, `write_png`, `compare_images` |
 | `deckcast/ui/image_view.hpp` | `ImageView` and `ImageFit`: a picture, such as an album cover |
 | `deckcast/ui/access.hpp` | `AccessNode`, `AccessUpdate`, `AccessTracker`, `AccessRequest`, `make_access_tree` |
-| `deckcast/ui/event.hpp` | `PointerEvent`, `KeyEvent`, `CompositionEvent`, `Key`, `Modifiers` |
+| `deckcast/ui/event.hpp` | `PointerEvent`, `KeyEvent`, `CompositionEvent`, `FileDropEvent`, `Key`, `Modifiers` |
 | `deckcast/ui/context.hpp` | `Context`: the theme, the font, the frame time and the repaint flags |
 | `deckcast/ui/widget.hpp` | `Widget`: the base class, and `Role` for screen readers |
 | `deckcast/ui/root.hpp` | `Root`: the top of a widget tree. It sends the events and owns the focus and the popups |
@@ -330,11 +330,24 @@ The view clips its content. Widgets outside the visible area are not painted, at
 - Up, Down, Page Up, Page Down, Home and End move the cursor. With Shift they select a range. Ctrl+A selects all rows.
 - A double click or Enter calls the `on_activate` function, for example to load a track.
 
-`Table` gets its rows from a `TableModel`. The table asks only for the cells in view, so the model can hold a whole library. `StringTableModel` holds rows of strings. It sorts numbers and times such as 6:12 by value, and text without case. A click on a sortable header sorts by that column, and a second click reverses the order. Flex columns share the free width. Drag the right edge of a fixed column to change its width. A cell that is too wide ends with an ellipsis.
+`Table` gets its rows from a `TableModel`. The table asks only for the cells in view, so the model can hold a whole library. `StringTableModel` holds rows of strings. It sorts numbers, percentages such as 42% and times such as 6:12 by value, and text without case. A click on a sortable header sorts by that column, and a second click reverses the order. Flex columns share the free width. Drag the right edge of a fixed column to change its width. A cell that is too wide ends with an ellipsis.
 
 By default, a table has no grid lines. Call `set_grid_lines` to add them. `GridLines::horizontal` paints a line below each row. `GridLines::vertical` paints a line between each two columns, in the header and the rows. `GridLines::both` paints the two. The lines use the `line` color of the theme.
 
+A cell can show a progress bar, for example the rip progress of each track in Ripper. When `TableModel::cell_progress` gives a value from 0 to 1, the table paints a track and a fill in the cell, with the cell text, such as "64%", on the right. The fill uses the cell color from `cell_color` when there is one, for example green for a track that is done, and the product color when there is none. `StringTableModel::set_progress_column` shows a column of percentages as progress bars.
+
 `Tree` shows `TreeNode` values, such as the crates of a library. Left collapses a node or goes to its parent. Right expands a node or goes to its first child.
+
+## Dropping files
+
+`Widget::on_drop_files` sets the function that gets the files that the user drags from a file manager or another program and drops on the widget or on a child. Root gives a drag to the nearest widget, from the widget under the pointer up, that has such a function and is enabled. While a drag is over that widget, `Widget::drop_hovered` is true and Root paints a ring of the product color around it. Set the function on the content widget to take files anywhere in the window. The function gets the paths of the files and folders. Check the types in the function: the drag does not tell the file names before the drop.
+
+| Window system | Support |
+| --- | --- |
+| X11 | XDND version 5, with text/uri-list. The ring follows the pointer. The other program sees if a drop is possible. |
+| Wayland | wl_data_device with text/uri-list and the copy action. The ring follows the pointer. |
+| macOS | NSPasteboardTypeFileURL. The ring follows the pointer. |
+| Windows | WM_DROPFILES. Windows sends no positions before the drop, so there is no ring, and Explorer shows that every place in the window takes files. |
 
 ## Popups
 

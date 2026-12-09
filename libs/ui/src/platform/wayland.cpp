@@ -244,6 +244,15 @@ public:
     /// Gives the text of the selection.
     [[nodiscard]] std::string clipboard_text() override;
 
+    /// Reads the data of an offer in a type through a pipe, and waits up to paste_timeout_ms for it.
+    [[nodiscard]] std::string read_offer(wl_data_offer* offer, const char* type);
+
+    /// Tells the compositor if the window takes the dragged files at the last position.
+    void answer_drag();
+
+    /// Destroys the offer of the drag and forgets the drag.
+    void end_drag();
+
     /// Offers text as the selection.
     void set_clipboard_text(const std::string& text) override;
 
@@ -440,6 +449,13 @@ private:
     // Clipboard: the offer of the current selection, if it has text, and the source of our own selection.
     wl_data_offer* selection_{nullptr};
     std::vector<std::pair<wl_data_offer*, std::string>> offer_types_;
+    // Drags of files: the offers with text/uri-list, and the offer, window and state of the current drag.
+    std::vector<wl_data_offer*> uri_offers_;
+    wl_data_offer* drag_offer_{nullptr};
+    WaylandWindow* drag_window_{nullptr};
+    uint32_t drag_serial_{0};
+    Point drag_position_{};
+    bool drag_accept_{false};
     wl_data_source* source_{nullptr};
     std::string clip_text_;
     // Input method: the state between the events and the done event.
@@ -969,6 +985,9 @@ void WaylandPlatform::forget(WaylandWindow* window) {
     if (text_focus_ == window) {
         text_focus_ = nullptr;
     }
+    if (drag_window_ == window) {
+        drag_window_ = nullptr;
+    }
 }
 
 /// Reads compositor events with the prepare-read protocol, so that the poll also sees the wake pipe and the next
@@ -1256,6 +1275,9 @@ void WaylandPlatform::keyboard_repeat_info(void* data, wl_keyboard*, int32_t rat
 void WaylandPlatform::offer_type(void* data, wl_data_offer* offer, const char* mime_type) {
     auto* p = static_cast<WaylandPlatform*>(data);
     const std::string_view type = mime_type;
+    if (type == "text/uri-list") {
+        p->uri_offers_.push_back(offer);
+    }
     for (auto& [o, best] : p->offer_types_) {
         if (o != offer) {
             continue;
@@ -1293,24 +1315,109 @@ void WaylandPlatform::device_data_offer(void* data, wl_data_device*, wl_data_off
     wl_data_offer_add_listener(offer, &offer_listener, p);
 }
 
-/// Ignores a drag.
-void WaylandPlatform::device_enter(void*, wl_data_device*, uint32_t, wl_surface*, wl_fixed_t, wl_fixed_t,
-                                   wl_data_offer*) {}
+/// Starts a drag over a window: asks the widgets at the position and answers the compositor.
+void WaylandPlatform::device_enter(void* data, wl_data_device*, uint32_t serial, wl_surface* surface, wl_fixed_t x,
+                                   wl_fixed_t y, wl_data_offer* offer) {
+    auto* p = static_cast<WaylandPlatform*>(data);
+    p->end_drag();
+    p->drag_offer_ = offer;
+    p->drag_window_ = p->window_of(surface);
+    p->drag_serial_ = serial;
+    p->drag_position_ = {static_cast<float>(wl_fixed_to_double(x)), static_cast<float>(wl_fixed_to_double(y))};
+    p->drag_accept_ = false;
+    const bool files =
+        offer != nullptr && std::find(p->uri_offers_.begin(), p->uri_offers_.end(), offer) != p->uri_offers_.end();
+    if (files && p->drag_window_ != nullptr) {
+        p->drag_accept_ =
+            p->drag_window_->events().on_file_drop(FileDropEvent{DropPhase::enter, p->drag_position_, {}});
+    } else {
+        p->drag_window_ = nullptr;  // Not files: the widgets do not see the drag.
+    }
+    p->answer_drag();
+}
 
-/// Ignores the end of a drag.
-void WaylandPlatform::device_leave(void*, wl_data_device*) {}
+/// Ends a drag that left the window or stopped.
+void WaylandPlatform::device_leave(void* data, wl_data_device*) {
+    auto* p = static_cast<WaylandPlatform*>(data);
+    if (p->drag_window_ != nullptr) {
+        p->drag_window_->events().on_file_drop(FileDropEvent{DropPhase::leave, p->drag_position_, {}});
+    }
+    p->end_drag();
+}
 
-/// Ignores a drag move.
-void WaylandPlatform::device_motion(void*, wl_data_device*, uint32_t, wl_fixed_t, wl_fixed_t) {}
+/// Asks the widgets at the new position, and answers the compositor.
+void WaylandPlatform::device_motion(void* data, wl_data_device*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
+    auto* p = static_cast<WaylandPlatform*>(data);
+    p->drag_position_ = {static_cast<float>(wl_fixed_to_double(x)), static_cast<float>(wl_fixed_to_double(y))};
+    if (p->drag_window_ == nullptr) {
+        return;
+    }
+    p->drag_accept_ = p->drag_window_->events().on_file_drop(FileDropEvent{DropPhase::move, p->drag_position_, {}});
+    p->answer_drag();
+}
 
-/// Ignores a drop.
-void WaylandPlatform::device_drop(void*, wl_data_device*) {}
+/// Reads the dropped files and gives them to the widgets, then tells the compositor that the drop is done.
+void WaylandPlatform::device_drop(void* data, wl_data_device*) {
+    auto* p = static_cast<WaylandPlatform*>(data);
+    if (p->drag_window_ == nullptr || p->drag_offer_ == nullptr) {
+        p->end_drag();
+        return;
+    }
+    WaylandWindow* window = p->drag_window_;
+    FileDropEvent e;
+    e.phase = DropPhase::drop;
+    e.position = p->drag_position_;
+    if (p->drag_accept_) {
+        e.files = paths_from_uri_list(p->read_offer(p->drag_offer_, "text/uri-list"));
+        if (wl_data_offer_get_version(p->drag_offer_) >= WL_DATA_OFFER_FINISH_SINCE_VERSION) {
+            wl_data_offer_finish(p->drag_offer_);
+        }
+    }
+    // The leave event that follows the drop must not send a leave after the drop.
+    p->drag_window_ = nullptr;
+    p->end_drag();
+    if (e.files.empty()) {
+        window->events().on_file_drop(FileDropEvent{DropPhase::leave, e.position, {}});
+    } else {
+        window->events().on_file_drop(e);
+    }
+}
+
+/// Tells the compositor if the window takes the dragged files at the last position, with the copy action.
+void WaylandPlatform::answer_drag() {
+    if (drag_offer_ == nullptr) {
+        return;
+    }
+    wl_data_offer_accept(drag_offer_, drag_serial_, drag_accept_ ? "text/uri-list" : nullptr);
+    if (wl_data_offer_get_version(drag_offer_) >= WL_DATA_OFFER_SET_ACTIONS_SINCE_VERSION) {
+        const uint32_t copy = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+        wl_data_offer_set_actions(drag_offer_, drag_accept_ ? copy : 0, drag_accept_ ? copy : 0);
+    }
+    wl_display_flush(display_);
+}
+
+/// Destroys the offer of the drag, unless it is also the selection, and forgets the drag.
+void WaylandPlatform::end_drag() {
+    if (drag_offer_ != nullptr && drag_offer_ != selection_) {
+        wl_data_offer* offer = drag_offer_;
+        /// Tells if an entry is the offer of the drag.
+        const auto is_drag = [offer](const auto& entry) { return entry.first == offer; };
+        std::erase_if(offer_types_, is_drag);
+        std::erase(uri_offers_, offer);
+        wl_data_offer_destroy(offer);
+    }
+    drag_offer_ = nullptr;
+    drag_window_ = nullptr;
+    drag_accept_ = false;
+}
 
 /// Replaces the selection offer and destroys the offers that are no longer needed.
 void WaylandPlatform::device_selection(void* data, wl_data_device*, wl_data_offer* offer) {
     auto* p = static_cast<WaylandPlatform*>(data);
     for (auto it = p->offer_types_.begin(); it != p->offer_types_.end();) {
-        if (it->first != offer) {
+        // Keep the offer of a drag that is still over a window.
+        if (it->first != offer && it->first != p->drag_offer_) {
+            std::erase(p->uri_offers_, it->first);
             wl_data_offer_destroy(it->first);
             it = p->offer_types_.erase(it);
         } else {
@@ -1335,11 +1442,16 @@ std::string WaylandPlatform::clipboard_text() {
     if (type.empty()) {
         return {};
     }
+    return read_offer(selection_, type.c_str());
+}
+
+/// Reads the data of an offer in a type through a pipe, and waits up to paste_timeout_ms for it.
+std::string WaylandPlatform::read_offer(wl_data_offer* offer, const char* type) {
     std::array<int, 2> fds{};
     if (pipe2(fds.data(), O_CLOEXEC) != 0) {
         return {};
     }
-    wl_data_offer_receive(selection_, type.c_str(), fds[1]);
+    wl_data_offer_receive(offer, type, fds[1]);
     close(fds[1]);
     wl_display_flush(display_);
     std::string text;

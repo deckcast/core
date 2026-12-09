@@ -225,6 +225,44 @@ TEST(Table, CutsLongCells) {
     EXPECT_GT(root.context().font().shape(cut, {root.context().theme().metrics.body_size}).width, 100.0f);
 }
 
+/// Checks the progress of the cells of a progress column, and that percentages sort by their numbers.
+TEST(StringTableModel, ProgressColumn) {
+    StringTableModel m({{"a", "42%"}, {"b", "100"}, {"c", ""}, {"d", "n/a"}, {"e", "250%"}, {"f", "9%"}});
+    EXPECT_FALSE(m.cell_progress(0, 1).has_value());
+    m.set_progress_column(1);
+    EXPECT_FLOAT_EQ(*m.cell_progress(0, 1), 0.42f);
+    EXPECT_FLOAT_EQ(*m.cell_progress(1, 1), 1.0f);
+    EXPECT_FALSE(m.cell_progress(2, 1).has_value());
+    EXPECT_FALSE(m.cell_progress(3, 1).has_value());
+    EXPECT_FLOAT_EQ(*m.cell_progress(4, 1), 1.0f);
+    EXPECT_FALSE(m.cell_progress(0, 0).has_value());
+    EXPECT_FALSE(m.cell_progress(0, 5).has_value());
+    m.sort(1, true);
+    EXPECT_EQ(m.cell(0, 0), "f");  // 9% before 42%, not after it as text.
+    EXPECT_EQ(m.cell(1, 0), "a");
+    m.set_progress_column(1, false);
+    EXPECT_FALSE(m.cell_progress(0, 1).has_value());
+}
+
+/// Checks that a progress cell paints the fill to the progress and the track after it.
+TEST(Table, PaintsProgressCells) {
+    auto model = std::make_shared<StringTableModel>(std::vector<std::vector<std::string>>{{"50%"}});
+    model->set_progress_column(0);
+    Root root(test::floor_dark());
+    auto& table = root.set_content(std::make_unique<Table>(std::vector<Column>{{"Progress", 200}}, model));
+    root.layout({200, 100});
+    SoftwareSurface s({200, 100});
+    root.paint(s.begin());
+    s.end();
+    const Image img = s.to_image();
+    const Rect area = table.view().bounds();
+    const float rh = std::round(root.context().theme().metrics.body_size * 1.2f + 16);
+    const auto y = static_cast<int>(area.y + rh / 2);
+    const Palette& c = root.context().theme().colors;
+    EXPECT_EQ(img.at(14, y), c.accent);
+    EXPECT_EQ(img.at(100, y), c.control);
+}
+
 /// Makes the tree of the mockup.
 std::vector<TreeNode> library() {
     std::vector<TreeNode> crates{TreeNode("Friday warm-up"), TreeNode("Peak hour"), TreeNode("Closing")};

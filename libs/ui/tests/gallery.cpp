@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -303,6 +304,39 @@ std::unique_ptr<Widget> grid_table() {
     table->set_grid_lines(GridLines::both);
     table->preselect(2);
     return card("Grid table", "Ripper, Label", std::move(table));
+}
+
+/// A rip queue: the progress column is green for the tracks that are done.
+class RipModel final : public StringTableModel {
+public:
+    using StringTableModel::StringTableModel;
+
+    /// Gives green for the progress of a track that is done.
+    [[nodiscard]] std::optional<Color> cell_color(std::size_t row, std::size_t column) const override {
+        if (column == 2 && cell(row, column) == "100%") {
+            return Color::hex(0x2EB872);
+        }
+        return StringTableModel::cell_color(row, column);
+    }
+};
+
+/// Makes the Rip progress card: a table with a progress bar in a cell of each track, as Ripper shows a rip.
+std::unique_ptr<Widget> rip_progress() {
+    auto model = std::make_shared<RipModel>(std::vector<std::vector<std::string>>{
+        {"1", "Midnight Drive", "100%", "Accurate"},
+        {"2", "Static Bloom", "100%", "Accurate"},
+        {"3", "Harbor Lights", "64%", "Ripping"},
+        {"4", "Second Wind", "0%", "Waiting"},
+        {"5", "Low Orbit", "", "Skipped"},
+    });
+    model->set_progress_column(2);
+    std::vector<Column> cols{{"#", 44, 0, TextAlign::right, true, false},
+                             {"Title", 150, 1, TextAlign::left, false, false},
+                             {"Progress", 170, 0, TextAlign::left, true, false},
+                             {"Status", 100, 0, TextAlign::left, false, false}};
+    auto table = make_unique<Table>(std::move(cols), model);
+    table->set_grid_lines(GridLines::horizontal);
+    return card("Rip progress", "Ripper", std::move(table));
 }
 
 /// Makes the Tree card: the library side bar with the crates open and Peak hour selected.
@@ -897,6 +931,7 @@ std::vector<Entry> entries() {
         {"text_fields", text_fields},
         {"scroll", scroll},
         {"table", track_table, 700},
+        {"rip_progress", rip_progress, 560},
         {"grid_table", grid_table, 620},
         {"tree", tree},
         {"menus", menus, 560, open_menus},

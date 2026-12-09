@@ -5,6 +5,7 @@
 /// @file
 /// The base class of all widgets: the widget tree, layout, painting, input and accessibility.
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <span>
@@ -153,6 +154,16 @@ public:
     /// Menu key or Shift+F10 while the widget or a child has the focus. The point is in window coordinates.
     void set_context_menu(std::function<void(Context&, Point)> open) { context_menu_ = std::move(open); }
 
+    /// Sets the function that gets files that the user drops on the widget or on a child, from a file manager or
+    /// another program. While a drag of files is over the widget, Root draws a ring around it.
+    void on_drop_files(std::function<void(Context&, const std::vector<std::filesystem::path>&)> fn) {
+        drop_files_ = std::move(fn);
+    }
+    /// Tells if the widget takes dropped files.
+    [[nodiscard]] bool accepts_drop() const noexcept { return static_cast<bool>(drop_files_); }
+    /// Tells if a drag of files is over the widget now.
+    [[nodiscard]] bool drop_hovered() const noexcept { return drop_hovered_; }
+
     /// Tells if a pointer button went down on the widget and is still down.
     [[nodiscard]] bool pressed() const noexcept { return pressed_; }
 
@@ -266,11 +277,13 @@ private:
     AccessId access_id_;
     std::string tooltip_;
     std::function<void(Context&, Point)> context_menu_;
+    std::function<void(Context&, const std::vector<std::filesystem::path>&)> drop_files_;
     bool visible_{true};
     bool enabled_{true};
     bool hovered_{false};
     bool pressed_{false};
     bool focused_{false};
+    bool drop_hovered_{false};
 };
 
 }  // namespace dc::ui

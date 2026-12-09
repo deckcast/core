@@ -32,6 +32,12 @@ public:
     virtual void on_key(const KeyEvent& event) = 0;
     /// Receives text that the input method composes. Empty text ends the composition.
     virtual void on_composition(const CompositionEvent& event) = 0;
+    /// Sends a drag of files from another program. Returns true when a widget at the position takes files, so that
+    /// the window can tell the other program if a drop is possible. The default takes no files.
+    virtual bool on_file_drop(const FileDropEvent& event) {
+        (void)event;
+        return false;
+    }
     /// Receives a new size of the content area in logical pixels, or a new scale. dc_ui paints at once, because some
     /// window systems run their own loop while the user changes the size.
     virtual void on_resize(Size size, float scale) = 0;

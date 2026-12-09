@@ -79,6 +79,10 @@ void Root::forget(Widget* widget) noexcept {
     if (captured_ == widget) {
         captured_ = nullptr;
     }
+    if (drop_target_ == widget) {
+        widget->drop_hovered_ = false;
+        drop_target_ = nullptr;
+    }
     if (tooltip_for_ == widget) {
         tooltip_for_ = nullptr;
         close_tooltip();
@@ -137,6 +141,12 @@ void Root::paint(Painter& painter) {
         if (focus_layer == static_cast<std::ptrdiff_t>(i)) {
             paint_focus_ring(painter);
         }
+    }
+    if (drop_target_ != nullptr) {
+        // The ring of a drop target: the product color, outside the widget.
+        const float w = t.metrics.focus_width;
+        painter.stroke_rect(drop_target_->bounds().inset(-(w + 1)), Stroke{t.colors.accent, w},
+                            t.metrics.radius + w + 1);
     }
     ctx_.repaint_ = false;
 }
@@ -575,6 +585,46 @@ Widget* Root::hit(Point p, std::ptrdiff_t& layer) const noexcept {
     }
     layer = -1;
     return content_ ? content_->hit_test(p) : nullptr;
+}
+
+/// Changes the widget that a drag of files is over, and its flag. Asks for a repaint when it changes.
+void Root::set_drop_target(Widget* widget) noexcept {
+    if (widget == drop_target_) {
+        return;
+    }
+    if (drop_target_ != nullptr) {
+        drop_target_->drop_hovered_ = false;
+    }
+    drop_target_ = widget;
+    if (widget != nullptr) {
+        widget->drop_hovered_ = true;
+    }
+    ctx_.invalidate();
+}
+
+/// Sends a drag of files to the nearest widget under the position that takes dropped files.
+bool Root::dispatch(const FileDropEvent& event) {
+    free_closed();
+    if (event.phase == DropPhase::leave) {
+        set_drop_target(nullptr);
+        return false;
+    }
+    std::ptrdiff_t layer = -1;
+    Widget* target = hit(event.position, layer);
+    while (target != nullptr && (!target->accepts_drop() || !target->enabled())) {
+        target = target->parent();
+    }
+    if (event.phase != DropPhase::drop) {
+        set_drop_target(target);
+        return target != nullptr;
+    }
+    set_drop_target(nullptr);
+    if (target == nullptr) {
+        return false;
+    }
+    const auto fn = target->drop_files_;  // A copy: the function can free the widget.
+    fn(ctx_, event.files);
+    return true;
 }
 
 /// Closes a popup and all popups above it.

@@ -93,6 +93,14 @@ public:
     /// Sends text that an input method composes to the focused widget. Returns true when the widget used it.
     bool dispatch(const CompositionEvent& event);
 
+    /// Sends a drag of files to the nearest widget under the position, from the widget at the point up, that takes
+    /// dropped files. On the drop, that widget gets the files. Returns true when a widget takes the files at this
+    /// position, so that the window can tell the other program if a drop is possible.
+    bool dispatch(const FileDropEvent& event);
+
+    /// Gives the widget that a drag of files is over now and that takes the files, or nullptr.
+    [[nodiscard]] Widget* drop_target() const noexcept { return drop_target_; }
+
     /// Gives the state of text input: if the focused widget takes text, and where its caret is.
     [[nodiscard]] TextInputState text_input();
 
@@ -192,6 +200,8 @@ private:
     void close_tooltip();
     /// Paints the focus ring around the focused widget.
     void paint_focus_ring(Painter& painter) const;
+    /// Changes the widget that a drag of files is over, and its flag.
+    void set_drop_target(Widget* widget) noexcept;
     /// Frees the popups that closed during the last event.
     void free_closed() noexcept;
     /// Starts the tooltip timer for the hovered widget, or closes the shown tooltip.
@@ -205,6 +215,7 @@ private:
     Widget* focused_{nullptr};
     Widget* hovered_{nullptr};
     Widget* captured_{nullptr};
+    Widget* drop_target_{nullptr};
     bool focus_visible_{false};
     std::vector<Popup> popups_;
     std::vector<std::unique_ptr<Widget>> closed_;

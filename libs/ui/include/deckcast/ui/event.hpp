@@ -7,7 +7,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
+#include <vector>
 
 #include <deckcast/ui/geometry.hpp>
 
@@ -93,6 +95,21 @@ struct KeyEvent {
 struct CompositionEvent {
     std::string text;      ///< The UTF-8 text that the input method composes. Empty ends the composition.
     std::size_t caret{0};  ///< The caret in the composed text, as a byte offset.
+};
+
+/// The step of a drag of files from another program over a window.
+enum class DropPhase {
+    enter,  ///< The drag came into the window.
+    move,   ///< The drag moved in the window.
+    leave,  ///< The drag left the window, or the user cancelled it.
+    drop,   ///< The user released the files. Only this step has the files.
+};
+
+/// A drag of files from another program, such as a file manager, over a window.
+struct FileDropEvent {
+    DropPhase phase{DropPhase::move};          ///< The step.
+    Point position;                            ///< The pointer, in logical pixels from the top-left of the window.
+    std::vector<std::filesystem::path> files;  ///< The dropped files and folders. Empty before the drop.
 };
 
 }  // namespace dc::ui
