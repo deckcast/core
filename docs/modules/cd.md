@@ -1,6 +1,6 @@
 # dc_cd
 
-`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, disc-at-once and track-at-once writing, the read-back verification of a written disc, and disc copies. It uses `dc_base` and no other library.
+`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, disc-at-once and track-at-once writing, the read-back verification of a written disc, disc copies, raw sectors of any type, the disc type (CD-i and CD-ROM XA) and CD+G graphics in the R-W sub-channel. It uses `dc_base` and no other library.
 
 Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the SCSITask user client of IOKit). Disc writing uses the same transports.
 
@@ -8,8 +8,9 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/cd/mmc.hpp` | `Cdb`, the command builders (`test_unit_ready_cdb`, `inquiry_cdb`, `request_sense_cdb`, `read_toc_cdb`, `read_cd_cdb`, `set_cd_speed_cdb`, `eject_cdb`, and for writing `mode_sense10_cdb`, `mode_select10_cdb`, `send_cue_sheet_cdb`, `write10_cdb`, `synchronize_cache_cdb`, `read_disc_information_cdb`, `blank_cdb`, `read_track_information_cdb`, `close_track_session_cdb`), `parse_inquiry`, `parse_sense`, `parse_disc_information`, `parse_track_information`, `apply_write_parameters`, `msf_to_lba`, `atip_msf_to_lba` and the sector sizes |
-| `deckcast/cd/toc.hpp` | `TocTrack`, `Toc`, `parse_toc` and `parse_full_toc` |
+| `deckcast/cd/mmc.hpp` | `Cdb`, the command builders (`test_unit_ready_cdb`, `inquiry_cdb`, `request_sense_cdb`, `read_toc_cdb`, `read_cd_cdb`, `read_cd_raw_cdb`, `set_cd_speed_cdb`, `eject_cdb`, and for writing `mode_sense10_cdb`, `mode_select10_cdb`, `send_cue_sheet_cdb`, `write10_cdb`, `synchronize_cache_cdb`, `read_disc_information_cdb`, `blank_cdb`, `read_track_information_cdb`, `close_track_session_cdb`), `parse_inquiry`, `parse_sense`, `parse_disc_information`, `parse_track_information`, `apply_write_parameters`, `msf_to_lba`, `atip_msf_to_lba` and the sector sizes |
+| `deckcast/cd/toc.hpp` | `TocTrack`, `DiscType`, `Toc`, `parse_toc` and `parse_full_toc` |
+| `deckcast/cd/cdg.hpp` | `RwLayout`, `cdg_parity_ok`, `is_cdg_pack`, `cdg_add_parity`, `channels_to_symbols`, `symbols_to_channels`, `RwDecoder`, `decode_rw`, `encode_rw`, `RwDetection` and `detect_rw_layout` |
 | `deckcast/cd/subchannel.hpp` | `QSubchannel`, `decode_q` and `q_from_raw` |
 | `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry`, `parse_cd_text`, `encode_cd_text` and `cd_text_lead_in` |
 | `deckcast/cd/accuraterip.hpp` | `freedb_disc_id`, `AccurateRipId`, `accuraterip_disc_id`, `AccurateRipChecksum`, `parse_accuraterip` and `match_accuraterip` |
@@ -33,6 +34,8 @@ The MusicBrainz disc ID of `dc_net` uses offsets that include the lead-in of 150
 ## Commands
 
 The command builders make the command block (CDB) only. The drive back ends of the next part send it. `read_cd_cdb()` asks for CD-DA user data. It can add C2 error pointers (294 bytes, or 296 bytes with the block error byte) and sub-channel data (96 raw bytes, or 16 bytes of formatted Q) after each sector. `read_cd_sector_size()` gives the size of each sector in the response.
+
+`read_cd_raw_cdb()` asks for the full 2352 bytes of each sector, of any sector type: audio, mode 1, mode 2 form 1 or form 2 (CD-i and CD-ROM XA). It sets the expected sector type to 0 and the field flags to F8h (sync, all headers, user data and EDC/ECC). It can add the sub-channel data: 96 raw P-W bytes (`SubchannelMode::raw`), 16 bytes of Q, or 96 bytes of R-W that the drive de-interleaves and corrects (`SubchannelMode::rw`). Not all drives support `rw`. `Drive::read_raw()` sends this command. Use it for a disc image (BIN and CUE) and for CD+G.
 
 ## Drives
 
@@ -89,6 +92,21 @@ A track includes the pregap of the next track ("gaps appended"). `TrackRip` give
 `parse_full_toc()` reads READ TOC format 2. It gives the session of each track and the lead-out of each session (point A2h). Use it when the drive supports it, because it does not need the 11400-sector rule.
 
 `Toc::audio_leadout()` gives the end of the audio. The AccurateRip disc ID uses it.
+
+`parse_full_toc()` also reads the disc type from point A0h of session 1 (the PSEC byte) into `Toc::disc_type`: `cd_da_or_rom` (00h), `cd_i` (10h) or `cd_rom_xa` (20h). `parse_toc()` cannot read it, so it sets `unknown`. A CD-i disc has its data in mode 2 sectors. Rip it as a disc image with `Drive::read_raw()`, because the audio rip reads CD-DA only.
+
+## CD+G
+
+A CD+G disc keeps graphics in the R-W sub-channel: six bits (R to W) of each of the 96 sub-channel bytes of a sector. One sector holds 4 packs of 24 symbols. A pack is a graphics pack when its command symbol has the mode 1 and item 1 (value 9). Symbols 2 and 3 are the Q parity of symbols 0 to 3. Symbols 20 to 23 are the P parity of the full pack. The parity is a Reed-Solomon code over GF(64) with the polynomial x^6+x+1.
+
+On the disc, the packs are interleaved. Symbol n of a pack is sent n mod 8 packs later, and symbols 1 and 18, 2 and 5, and 3 and 23 change position. Drives give the data in different forms: raw (interleaved) or de-interleaved, and with one 6-bit symbol in each byte or as 8 channels of 12 bytes (the form of a `.sub` file). `RwLayout` names the six forms that `dc_cd` knows.
+
+- `detect_rw_layout()` decodes some sectors in each form and counts the graphics packs with good parity. It gives the form with the most packs. When it finds fewer packs than `min_cdg_packs`, the disc has no CD+G.
+- `decode_rw()` gives the packs of a range of sectors. `RwDecoder` does the same work sector by sector, for a rip that streams. `finish()` gives the packs that are still in the interleave delay.
+- `encode_rw()` does the opposite of `decode_rw()`. `cdg_add_parity()` sets the Q and P parity of a pack. The tests use them to make test discs.
+- `channels_to_symbols()` and `symbols_to_channels()` change between the channel form and one symbol in each byte.
+
+A `.cdg` file is the packs of the program area, 24 bytes each, with one 6-bit symbol in each byte. A player of MP3+G or FLAC+G files reads the file with the same name as the audio file.
 
 ## Q sub-channel
 
@@ -286,13 +304,15 @@ The implementation follows public documents. No code was copied.
 - AccurateRip checksums, disc IDs, URL and file format: the AccurateRip page of the Hydrogenaudio wiki (https://wiki.hydrogenaudio.org/index.php?title=AccurateRip) and the public source code of whipper and ARver, read for the algorithm only.
 - freedb disc ID: the CDDB disc ID description of freedb.
 - Track at once: the layout of the READ TRACK INFORMATION data (`struct track_information`) in the Linux header `include/uapi/linux/cdrom.h`, the Write Parameters page (`write_param_page`) in the Linux header `include/linux/cdrom.h` (tag v6.4), and the CLOSE TRACK/SESSION command, the MCN and ISRC fields and the audio pause length in the public source code of libburn (`libburn/mmc.c`), read for the formats only.
+- CD+G packs, interleave and parity: the CD+G description of Wikipedia (https://en.wikipedia.org/wiki/CD%2BG), "CD+G Revealed" by Jim Bumgardner (jbum.com), and the public source code of the CD+G reader of FatzAudio (`disc_cdg.c`), read for the algorithm only. These sources do not agree on the order of the symbol swap and the delay, or on the form of the raw data of a drive. For this reason `detect_rw_layout()` tries all forms and accepts both orders of the parity weights.
+- Disc type: the point A0h description of the full TOC in the MMC-3 draft of T10.
 - macOS drive access: the public headers of the IOSCSIArchitectureModelFamily project of Apple (`SCSITaskLib.h`, `SCSITask.h` and `SCSICmds_REQUEST_SENSE_Defs.h`, https://github.com/apple-oss-distributions/IOSCSIArchitectureModelFamily) and the Disk Arbitration reference of Apple.
 - Disc writing (cue sheet entries, data forms, the Write Parameters page, the CD-TEXT lead-in and the busy sense codes): the MMC-3 draft of T10. The T10 drafts were not available online during the work, so the byte layouts were checked against the public source code of cdrdao (https://github.com/cdrdao/cdrdao, files `dao/GenericMMC.cc`, `dao/CdTextSubChannelEncoder.cc`, `dao/PWSubChannel96.cc` and `trackdb/Msf.cc`) and the Linux header `include/uapi/linux/cdrom.h`, read for the formats only.
 
 ## Tests
 
-The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. On macOS, a test checks the device names of the IOKit transport: a bad name, an unknown registry entry and an unknown disk. The transport itself needs a real drive, so CI does not test it. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session. The copy tests (`libs/cd/tests/copy_test.cpp`) use a disc model that gives the Q sub-channel of each sector (positions, ISRCs, a catalogue number and bad CRCs) for the layout scan, the emulated disc for the rip, and an emulated source drive with BCD Q data and a writer for the whole copy. The verification tests (`libs/cd/tests/verify_test.cpp`) use the emulated disc with shifts of -1300 to 700 samples, a read offset, silence at the start, a sector that reads wrong once, a sector that always reads wrong, and audio that is not on the disc.
+The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. On macOS, a test checks the device names of the IOKit transport: a bad name, an unknown registry entry and an unknown disk. The transport itself needs a real drive, so CI does not test it. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session. The copy tests (`libs/cd/tests/copy_test.cpp`) use a disc model that gives the Q sub-channel of each sector (positions, ISRCs, a catalogue number and bad CRCs) for the layout scan, the emulated disc for the rip, and an emulated source drive with BCD Q data and a writer for the whole copy. The verification tests (`libs/cd/tests/verify_test.cpp`) use the emulated disc with shifts of -1300 to 700 samples, a read offset, silence at the start, a sector that reads wrong once, a sector that always reads wrong, and audio that is not on the disc. The CD+G tests (`libs/cd/tests/cdg_test.cpp`) make graphics packs with correct parity, encode them in each of the six forms, and check that the decode and the detection give the same packs. They also check that the parity finds a changed symbol, that the streaming decode gives the same packs as the full decode, and that sectors with no CD+G give no detection. The command tests check the raw READ CD command and the size of the R-W data. The TOC tests read the disc type from point A0h.
 
 ## Benchmarks
 
-`dc_cd_bench` measures the AccurateRip checksums and the CRC-32 of one second of audio, the decoding of the Q sub-channel of 75 sectors, a secure rip of 10 s of an emulated disc, and the verification of 10 s of an emulated disc with a shift of 30 samples.
+`dc_cd_bench` measures the AccurateRip checksums and the CRC-32 of one second of audio, the decoding of the Q sub-channel of 75 sectors, a secure rip of 10 s of an emulated disc, and the verification of 10 s of an emulated disc with a shift of 30 samples. It also measures the CD+G decode of one minute of R-W data (`BM_DecodeRwMinute`) and the layout detection over the same data (`BM_DetectRwLayout`).

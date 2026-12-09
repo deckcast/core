@@ -96,6 +96,24 @@ TEST(Toc, ParsesFullToc) {
     EXPECT_EQ(toc.value().track_sectors(2), 60000 - 51400);
 }
 
+/// The PSEC field of point A0h gives the disc type: 10h is a CD-i disc.
+TEST(Toc, ReadsTheDiscType) {
+    const auto toc_of_type = [](int psec) {
+        std::vector<std::uint8_t> response{0, 0, 1, 1};
+        full_entry(response, 1, 0x0, 0xA0, psec * 75 - 150);  // PMIN 0, PSEC = the type, PFRAME 0.
+        full_entry(response, 1, 0x4, 1, 0);
+        full_entry(response, 1, 0x4, 0xA2, 30000);
+        set_length(response);
+        return parse_full_toc(response).value().disc_type;
+    };
+    EXPECT_EQ(toc_of_type(0x10), DiscType::cd_i);
+    EXPECT_EQ(toc_of_type(0x20), DiscType::cd_rom_xa);
+    EXPECT_EQ(toc_of_type(0x00), DiscType::cd_da_or_rom);
+    EXPECT_EQ(toc_of_type(0x05), DiscType::unknown);
+    EXPECT_STREQ(to_string(DiscType::cd_i), "CD-i");
+    EXPECT_EQ(parse_toc(toc_response({0, 1000}, 2000)).value().disc_type, DiscType::unknown);
+}
+
 /// A full TOC without a lead-out for a session is refused.
 TEST(Toc, FullTocNeedsLeadouts) {
     std::vector<std::uint8_t> response{0, 0, 1, 1};

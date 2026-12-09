@@ -48,6 +48,14 @@ TEST(Mmc, ReadCd) {
     EXPECT_EQ(block.bytes[5], 0x6A);
     EXPECT_EQ(block.bytes[9], 0x14);
     EXPECT_EQ(block.bytes[10], 0x01);
+    EXPECT_EQ(read_cd_cdb(0, 1, C2Mode::none, SubchannelMode::rw).bytes[10], 0x04);
+}
+
+/// Checks the raw read: all sector types, all fields of the sector, and the sub-channel selection.
+TEST(Mmc, BuildsRawReadCd) {
+    EXPECT_EQ(bytes(read_cd_raw_cdb(16, 2, SubchannelMode::raw)),
+              (std::vector<std::uint8_t>{0xBE, 0x00, 0, 0, 0, 16, 0, 0, 2, 0xF8, 0x01, 0}));
+    EXPECT_EQ(read_cd_raw_cdb(0, 1).bytes[10], 0x00);
 }
 
 /// The sector size adds the C2 and sub-channel bytes.
@@ -56,6 +64,7 @@ TEST(Mmc, SectorSizes) {
     EXPECT_EQ(read_cd_sector_size(C2Mode::pointers, SubchannelMode::none), 2646U);
     EXPECT_EQ(read_cd_sector_size(C2Mode::pointers_and_block, SubchannelMode::q), 2664U);
     EXPECT_EQ(read_cd_sector_size(C2Mode::none, SubchannelMode::raw), 2448U);
+    EXPECT_EQ(read_cd_sector_size(C2Mode::none, SubchannelMode::rw), 2448U);
 }
 
 /// INQUIRY gives the vendor, product and revision without the spaces at the end.

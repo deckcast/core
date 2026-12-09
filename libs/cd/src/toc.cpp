@@ -137,6 +137,17 @@ Result<Toc> parse_toc(std::span<const std::uint8_t> response) {
     return toc;
 }
 
+/// Names the types of the A0h entry.
+const char* to_string(DiscType type) noexcept {
+    switch (type) {
+        case DiscType::cd_da_or_rom: return "CD-DA or CD-ROM";
+        case DiscType::cd_i: return "CD-i";
+        case DiscType::cd_rom_xa: return "CD-ROM XA";
+        case DiscType::unknown: break;
+    }
+    return "unknown";
+}
+
 /// Reads the response of READ TOC format 2.
 Result<Toc> parse_full_toc(std::span<const std::uint8_t> response) {
     auto data = body(response, 11);
@@ -160,6 +171,10 @@ Result<Toc> parse_full_toc(std::span<const std::uint8_t> response) {
             track.lba = lba;
             set_control(track, d[1]);
             toc.tracks.push_back(track);
+        } else if (point == 0xA0 && session == 1) {
+            const auto type = d[9];
+            toc.disc_type =
+                type == 0x00 || type == 0x10 || type == 0x20 ? static_cast<DiscType>(type) : DiscType::unknown;
         } else if (point == 0xA2) {
             const auto s = static_cast<std::size_t>(session);
             if (toc.session_leadouts.size() < s) {
