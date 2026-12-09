@@ -43,6 +43,7 @@ accesskit_role accesskit_role_of(Role role, AccessId id) noexcept {
         case Role::alert: return ACCESSKIT_ROLE_ALERT;
         case Role::splitter: return ACCESSKIT_ROLE_SPLITTER;
         case Role::grid: return ACCESSKIT_ROLE_GRID;
+        case Role::image: return ACCESSKIT_ROLE_IMAGE;
     }
     return ACCESSKIT_ROLE_UNKNOWN;
 }

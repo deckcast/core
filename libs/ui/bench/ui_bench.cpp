@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-// Benchmarks of the dc_ui hot paths: text shaping, glyph outlines, layout, input, meters and rendering.
+// Benchmarks of the dc_ui hot paths: text shaping, glyph outlines, layout, input, meters, images and rendering.
 
 #include <benchmark/benchmark.h>
 
@@ -16,6 +16,7 @@
 #include <deckcast/ui/ui.hpp>
 
 #include "../tests/gallery.hpp"
+#include "../tests/test_images.hpp"
 #include "thorvg_painter.hpp"
 
 namespace dc::ui {
@@ -576,6 +577,57 @@ void BM_WindowFrame(benchmark::State& state) {
     state.SetLabel(to_string(window.renderer()));
 }
 BENCHMARK(BM_WindowFrame)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Decodes a 1000 × 1000 JPEG cover, as Ripper and Label do for each album on a worker thread.
+void BM_DecodeJpeg1000(benchmark::State& state) {
+    const std::vector<std::byte> jpeg = test::encode_jpeg(gallery::make_cover(1000, 1000), 90);
+    for (auto _ : state) {
+        auto img = decode_image(jpeg);
+        benchmark::DoNotOptimize(img.value().pixels.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(jpeg.size()));
+}
+BENCHMARK(BM_DecodeJpeg1000)->Unit(benchmark::kMillisecond);
+
+/// Decodes a 1000 × 1000 PNG cover.
+void BM_DecodePng1000(benchmark::State& state) {
+    const std::vector<std::byte> png = test::encode_png(gallery::make_cover(1000, 1000));
+    for (auto _ : state) {
+        auto img = decode_image(png);
+        benchmark::DoNotOptimize(img.value().pixels.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(png.size()));
+}
+BENCHMARK(BM_DecodePng1000)->Unit(benchmark::kMillisecond);
+
+/// Draws a 1000 × 1000 cover in a 160-pixel box at 200% when the cache does not have it: the cost of the first
+/// frame after a new cover, or after a resize.
+void BM_DrawImageMiss(benchmark::State& state) {
+    auto img = std::make_shared<const Image>(gallery::make_cover(1000, 1000));
+    detail::ImageCache& cache = detail::ImageCache::for_this_thread();
+    SoftwareSurface surface({180, 180}, 2.0f);
+    for (auto _ : state) {
+        cache.clear();
+        Painter& p = surface.begin();
+        p.draw_image(img, {10, 10, 160, 160}, {.radius = 6});
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_DrawImageMiss)->Unit(benchmark::kMicrosecond);
+
+/// Draws the same cover on the next frames: the cached pixels go to the screen with no scaling.
+void BM_DrawImageCached(benchmark::State& state) {
+    auto img = std::make_shared<const Image>(gallery::make_cover(1000, 1000));
+    SoftwareSurface surface({180, 180}, 2.0f);
+    for (auto _ : state) {
+        Painter& p = surface.begin();
+        p.draw_image(img, {10, 10, 160, 160}, {.radius = 6});
+        surface.end();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_DrawImageCached)->Unit(benchmark::kMicrosecond);
 
 }  // namespace
 }  // namespace dc::ui

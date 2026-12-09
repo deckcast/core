@@ -10,6 +10,8 @@
 #include <limits>
 #include <mutex>
 
+#include "image_scale.hpp"
+
 namespace dc::ui::detail {
 
 namespace {
@@ -51,6 +53,7 @@ void ThorvgPainter::begin(float scale) {
     if (text_cache_ != nullptr) {
         text_cache_->begin_frame();
     }
+    image_cache_->begin_frame();
     tvg::Scene* root = tvg::Scene::gen();
     root->scale(scale);
     stack_.push_back(root);
@@ -258,6 +261,37 @@ void ThorvgPainter::draw_text_outlines(const TextRun& run, Point origin, Color c
     add(s);
 }
 
+/// Draws an image from the image cache. The corners of dest are rounded to whole physical pixels, so ThorVG copies the
+/// cached pixels without resampling.
+void ThorvgPainter::draw_image(const std::shared_ptr<const Image>& image, const Rect& dest, const ImageStyle& style) {
+    if (!image || image->width <= 0 || image->height <= 0 ||
+        image->pixels.size() != static_cast<std::size_t>(image->width) * static_cast<std::size_t>(image->height) ||
+        dest.empty()) {
+        return;
+    }
+    const float x0 = std::round(dest.x * scale_);
+    const float y0 = std::round(dest.y * scale_);
+    const float x1 = std::round(dest.right() * scale_);
+    const float y1 = std::round(dest.bottom() * scale_);
+    // 8192 physical pixels is more than any screen. The limit stops a wrong size from using gigabytes.
+    constexpr float max_side = 8192;
+    if (x1 - x0 < 1 || y1 - y0 < 1 || x1 - x0 > max_side || y1 - y0 > max_side) {
+        return;
+    }
+    const int w = static_cast<int>(x1 - x0);
+    const int h = static_cast<int>(y1 - y0);
+    const ImageCache::Bitmap& bitmap = image_cache_->get(image, w, h, style, std::max(0.0f, style.radius) * scale_);
+    auto* picture = tvg::Picture::gen();
+    picture->load(bitmap.pixels.data(), static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(w),
+                  static_cast<std::uint32_t>(h), tvg::ColorSpace::ARGB8888, true);
+    // The pixels are at the final size, so the nearest pixel is the exact pixel.
+    picture->filter(tvg::FilterMethod::Nearest);
+    // The root scene scales by scale_, so these logical sizes come out as whole physical pixels.
+    picture->size(static_cast<float>(w) / scale_, static_cast<float>(h) / scale_);
+    picture->translate(x0 / scale_, y0 / scale_);
+    add(picture);
+}
+
 /// Limits the drawing to a rectangle.
 void ThorvgPainter::push_clip(const Rect& r) {
     auto* scene = tvg::Scene::gen();
@@ -272,6 +306,114 @@ void ThorvgPainter::push_clip(const Rect& r) {
 void ThorvgPainter::pop_clip() {
     if (stack_.size() > 1) {
         stack_.pop_back();
+    }
+}
+
+// --- ImageCache --------------------------------------------------------------------------
+
+/// Gives the cache of the calling thread. It is made at the first call.
+ImageCache& ImageCache::for_this_thread() {
+    thread_local ImageCache cache;
+    return cache;
+}
+
+/// Gives the hash of a key with FNV-1a over its fields.
+std::size_t ImageCache::KeyHash::operator()(const Key& k) const noexcept {
+    std::uint64_t h = 14695981039346656037ull;
+    /// Mixes one value into the hash.
+    const auto mix = [&h](std::uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ull;
+    };
+    mix(reinterpret_cast<std::uintptr_t>(k.image));
+    mix(static_cast<std::uint64_t>(k.width));
+    mix(static_cast<std::uint64_t>(k.height));
+    mix(std::bit_cast<std::uint32_t>(k.x));
+    mix(std::bit_cast<std::uint32_t>(k.y));
+    mix(std::bit_cast<std::uint32_t>(k.area_width));
+    mix(std::bit_cast<std::uint32_t>(k.area_height));
+    mix(std::bit_cast<std::uint32_t>(k.radius));
+    mix(static_cast<std::uint64_t>(k.sampling));
+    return static_cast<std::size_t>(h);
+}
+
+/// Starts a frame, and removes bitmaps that are not needed.
+void ImageCache::begin_frame() {
+    ++frame_;
+    /// Tells if a bitmap is old enough that no scene that is not rendered yet can use it.
+    const auto old = [this](const Bitmap& b) { return b.last_frame + 2 < frame_; };
+    std::erase_if(retired_, old);
+    for (auto it = entries_.begin(); it != entries_.end();) {
+        Bitmap& b = it->second.bitmap;
+        if (old(b) && (it->second.source.expired() || bytes_ > max_bytes)) {
+            bytes_ -= b.pixels.size() * sizeof(std::uint32_t);
+            it = entries_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+/// Removes all bitmaps.
+void ImageCache::clear() {
+    entries_.clear();
+    retired_.clear();
+    bytes_ = 0;
+}
+
+/// Gives the bitmap of an image at a physical size, and scales the image the first time.
+const ImageCache::Bitmap& ImageCache::get(const std::shared_ptr<const Image>& image, int width, int height,
+                                          const ImageStyle& style, float radius) {
+    const Key key{image.get(),         width,  height,        style.source.x, style.source.y, style.source.width,
+                  style.source.height, radius, style.sampling};
+    auto [it, added] = entries_.try_emplace(key);
+    Entry& e = it->second;
+    if (!added && e.source.lock() != image) {
+        // The old image was freed, and a new one has the same address. A recent scene can still use the old pixels.
+        bytes_ -= e.bitmap.pixels.size() * sizeof(std::uint32_t);
+        retired_.push_back(std::move(e.bitmap));
+        e.bitmap = Bitmap{};
+        added = true;
+    }
+    if (added) {
+        e.source = image;
+        draw(*image, width, height, style, radius, e.bitmap);
+        bytes_ += e.bitmap.pixels.size() * sizeof(std::uint32_t);
+    }
+    e.bitmap.last_frame = frame_;
+    return e.bitmap;
+}
+
+/// Scales the image into a bitmap, and makes the pixels outside the round corners transparent.
+void ImageCache::draw(const Image& image, int width, int height, const ImageStyle& style, float radius, Bitmap& out) {
+    ++scales_;
+    detail::scale_premultiplied(image, width, height, style.sampling, style.source, scratch_);
+    out.width = width;
+    out.height = height;
+    out.pixels.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    const float r = std::min(radius, static_cast<float>(std::min(width, height)) / 2);
+    for (int y = 0; y < height; ++y) {
+        // The distance of the pixel center from the center of the corner circle, on the y axis. 0 outside a corner.
+        const float cy = static_cast<float>(y) + 0.5f;
+        const float dy = std::max({0.0f, r - cy, cy - (static_cast<float>(height) - r)});
+        for (int x = 0; x < width; ++x) {
+            const std::size_t i =
+                static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+            const float* p = scratch_.data() + i * 4;
+            float cover = 1;
+            if (dy > 0) {
+                const float cx = static_cast<float>(x) + 0.5f;
+                const float dx = std::max({0.0f, r - cx, cx - (static_cast<float>(width) - r)});
+                if (dx > 0) {
+                    cover = std::clamp(r - std::sqrt(dx * dx + dy * dy) + 0.5f, 0.0f, 1.0f);
+                }
+            }
+            /// Rounds a premultiplied channel to 0 to 255.
+            const auto channel = [cover](float v) {
+                return static_cast<std::uint32_t>(std::clamp(v * cover + 0.5f, 0.0f, 255.0f));
+            };
+            out.pixels[i] = (channel(p[3]) << 24) | (channel(p[0]) << 16) | (channel(p[1]) << 8) | channel(p[2]);
+        }
     }
 }
 

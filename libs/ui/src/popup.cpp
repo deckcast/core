@@ -485,13 +485,35 @@ int MenuBar::title_at(Point p) const noexcept {
     return -1;
 }
 
-/// Opens a menu below its title. The menu that was open closes.
+/// Enables or disables an item of a menu.
+bool MenuBar::set_item_enabled(std::size_t menu, std::size_t item, bool enabled) noexcept {
+    if (menu >= menus_.size() || item >= menus_[menu].items.size()) {
+        return false;
+    }
+    menus_[menu].items[item].enabled = enabled;
+    return true;
+}
+
+/// Shows or hides the check mark of an item of a menu.
+bool MenuBar::set_item_checked(std::size_t menu, std::size_t item, bool checked) noexcept {
+    if (menu >= menus_.size() || item >= menus_[menu].items.size()) {
+        return false;
+    }
+    menus_[menu].items[item].checked = checked;
+    return true;
+}
+
+/// Opens a menu below its title. The menu that was open closes. The before-open function runs first.
 void MenuBar::open_menu(Context& ctx, std::size_t index, bool keyboard) {
     if (index >= menus_.size()) {
         return;
     }
     if (menu_ != nullptr) {
         ctx.root().close_popup(menu_);
+    }
+    if (before_open_) {
+        const auto fn = before_open_;  // A copy: the function can change the callback.
+        fn(index);
     }
     PopupOptions options;
     options.anchor = rects_[index];
@@ -733,6 +755,7 @@ Button& Dialog::add_button(std::string text, std::function<void()> action, Dialo
     buttons_.push_back(&b);
     if (job == DialogButton::accept) {
         accept_ = std::move(run);
+        accept_button_ = &b;
     } else if (job == DialogButton::cancel) {
         cancel_ = std::move(run);
     }
@@ -754,6 +777,7 @@ Button& Dialog::add_checked_button(std::string text, std::function<bool()> check
     buttons_.push_back(&b);
     if (job == DialogButton::accept) {
         accept_ = std::move(run);
+        accept_button_ = &b;
     } else if (job == DialogButton::cancel) {
         cancel_ = std::move(run);
     }
@@ -827,11 +851,15 @@ void Dialog::paint(Painter& painter, Context& ctx) const {
 }
 
 /// Clicks the accept button on Enter and the cancel button on Esc. Esc with no cancel button closes the dialog.
+/// Enter does nothing while the accept button is not enabled.
 bool Dialog::on_key(Context&, const KeyEvent& e) {
     if (e.type != KeyType::down) {
         return false;
     }
     if (e.key == Key::enter && accept_) {
+        if (accept_button_ != nullptr && !accept_button_->enabled()) {
+            return true;
+        }
         const auto run = accept_;
         run();
         return true;

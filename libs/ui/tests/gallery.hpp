@@ -24,6 +24,9 @@ struct Entry {
     std::function<void(Root&)> open{};              ///< Opens the popups of the card after the layout, or empty.
 };
 
+/// Makes a cover-like image: a diagonal color ramp, a ring and a bar. The same size always gives the same pixels.
+[[nodiscard]] Image make_cover(int width, int height);
+
 /// Gives all cards, in the order of the boards.
 [[nodiscard]] std::vector<Entry> entries();
 

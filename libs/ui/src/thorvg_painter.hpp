@@ -146,6 +146,89 @@ private:
     std::uint64_t frame_{0};
 };
 
+/// Keeps images scaled to the physical size at which they were drawn, as premultiplied ARGB pixels with the round
+/// corners already applied. A frame then gives ThorVG pixels that it copies 1:1. The GL engine keeps one texture for
+/// each pixel buffer while a scene uses it, so the GPU surface does not upload a cached image again on each frame.
+/// Each thread has one cache, which all surfaces of the thread share.
+class ImageCache {
+public:
+    /// Gives the cache of the calling thread.
+    static ImageCache& for_this_thread();
+
+    /// The most bytes of bitmaps that the cache keeps between frames.
+    static constexpr std::size_t max_bytes = 64u << 20;
+
+    /// A scaled image: premultiplied ARGB pixels, width * height.
+    struct Bitmap {
+        std::vector<std::uint32_t> pixels;
+        int width{0};
+        int height{0};
+        std::uint64_t last_frame{0};
+    };
+
+    /// Starts a frame. It removes the bitmaps of images that no longer exist, and, when the bitmaps take more than
+    /// max_bytes, the ones that the last two frames did not use. A scene must be rendered before two more frames
+    /// start, because its pictures use the pixel memory.
+    void begin_frame();
+
+    /// Gives the bitmap of an image at a physical size, and scales the image the first time. radius is in physical
+    /// pixels. The image must have pixels, and width and height must be more than 0.
+    const Bitmap& get(const std::shared_ptr<const Image>& image, int width, int height, const ImageStyle& style,
+                      float radius);
+
+    /// Gives the number of bitmaps in the cache.
+    [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
+
+    /// Gives the number of bytes of all bitmaps in the cache.
+    [[nodiscard]] std::size_t bytes() const noexcept { return bytes_; }
+
+    /// Gives the number of times that the cache scaled an image, for tests and benchmarks.
+    [[nodiscard]] std::size_t scale_count() const noexcept { return scales_; }
+
+    /// Removes all bitmaps. Only for tests and benchmarks: a scene that is not rendered yet must not use them.
+    void clear();
+
+private:
+    /// The identity of a bitmap.
+    struct Key {
+        const Image* image{nullptr};
+        int width{0};
+        int height{0};
+        float x{0};
+        float y{0};
+        float area_width{0};
+        float area_height{0};
+        float radius{0};
+        ImageSampling sampling{ImageSampling::smooth};
+
+        /// Tells if two keys are equal.
+        bool operator==(const Key& o) const = default;
+    };
+
+    /// Hashes a key with FNV-1a over its fields.
+    struct KeyHash {
+        /// Gives the hash of a key.
+        std::size_t operator()(const Key& k) const noexcept;
+    };
+
+    /// A bitmap and the image that it came from. The weak pointer tells if the image still exists, so that a new
+    /// image at the same address does not get the bitmap of an old one.
+    struct Entry {
+        std::weak_ptr<const Image> source;
+        Bitmap bitmap;
+    };
+
+    /// Scales the image into a bitmap of width * height pixels, with round corners of radius physical pixels.
+    void draw(const Image& image, int width, int height, const ImageStyle& style, float radius, Bitmap& out);
+
+    std::unordered_map<Key, Entry, KeyHash> entries_;
+    std::vector<Bitmap> retired_;  ///< Bitmaps of freed images that a recent scene can still use.
+    std::vector<float> scratch_;
+    std::size_t bytes_{0};
+    std::size_t scales_{0};
+    std::uint64_t frame_{0};
+};
+
 /// A Painter that adds ThorVG shapes to a scene.
 class ThorvgPainter final : public Painter {
 public:
@@ -179,6 +262,8 @@ public:
     void stroke_path(const Path& path, const Stroke& stroke) override;
     /// Draws shaped text.
     void draw_text(const TextRun& run, Point origin, Color color) override;
+    /// Draws an image from the image cache, on whole physical pixels.
+    void draw_image(const std::shared_ptr<const Image>& image, const Rect& dest, const ImageStyle& style) override;
     /// Limits the drawing to a rectangle.
     void push_clip(const Rect& r) override;
     /// Removes the last clip rectangle.
@@ -199,6 +284,7 @@ private:
 
     std::vector<tvg::Scene*> stack_;
     TextCache* text_cache_{nullptr};
+    ImageCache* image_cache_{&ImageCache::for_this_thread()};
     float scale_{1};
     std::vector<tvg::PathCommand> cmds_;
     std::vector<tvg::Point> pts_;

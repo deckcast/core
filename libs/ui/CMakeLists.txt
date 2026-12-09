@@ -84,6 +84,7 @@ dc_add_library(ui
     src/gl_surface.cpp
     src/icon.cpp
     src/image.cpp
+    src/image_view.cpp
     src/label.cpp
     src/layout.cpp
     src/meter.cpp
@@ -133,13 +134,16 @@ dc_add_library(ui
     tests/scroll_test.cpp
     tests/text_cache_test.cpp
     tests/text_field_test.cpp
+    tests/test_images.cpp
     tests/text_test.cpp
     tests/theme_test.cpp
+    tests/image_view_test.cpp
     tests/widgets_test.cpp
     tests/window_test.cpp
   BENCHMARKS
     bench/ui_bench.cpp
-    tests/gallery.cpp)
+    tests/gallery.cpp
+    tests/test_images.cpp)
 
 if(_dc_ui_backend STREQUAL "win32")
   target_sources(dc_ui PRIVATE src/platform/win32.cpp src/platform/win32_file_dialog.cpp)
@@ -219,7 +223,8 @@ endif()
 if(TARGET dc_ui_bench)
   # BM_TextCacheMiss uses the private text cache.
   target_include_directories(dc_ui_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_link_libraries(dc_ui_bench PRIVATE deckcast::thorvg)
+  # The image benchmarks encode their JPEG data with stb_image_write.
+  target_link_libraries(dc_ui_bench PRIVATE deckcast::thorvg deckcast::stb)
 endif()
 
 if(TARGET dc_ui_tests)
@@ -227,5 +232,6 @@ if(TARGET dc_ui_tests)
   # The window tests use the private platform interface to make a fake window system.
   target_include_directories(dc_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   # The text cache tests use the ThorVG painter header.
-  target_link_libraries(dc_ui_tests PRIVATE deckcast::thorvg)
+  # The image tests encode their JPEG and PNG data with stb_image_write.
+  target_link_libraries(dc_ui_tests PRIVATE deckcast::thorvg deckcast::stb)
 endif()

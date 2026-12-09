@@ -49,6 +49,9 @@ struct GlSurface::Impl {
     ThorvgEngine engine;
     std::unique_ptr<tvg::GlCanvas> canvas;
     ThorvgPainter painter;
+    /// The scene of the last frame. It stays until the next frame is updated, so that the GL engine keeps the
+    /// textures of the images that both frames show, and does not upload them again.
+    tvg::Scene* last{nullptr};
     ReadPixelsFn read_pixels{nullptr};
     PixelStoreiFn pixel_storei{nullptr};
     BindFramebufferFn bind_framebuffer{nullptr};
@@ -101,6 +104,9 @@ GlSurface::~GlSurface() {
     if (tvg::Scene* left = impl_->painter.finish()) {
         tvg::Paint::rel(left);
     }
+    if (impl_->last != nullptr) {
+        impl_->last->unref();
+    }
     impl_->canvas.reset();
 }
 
@@ -133,9 +139,14 @@ void GlSurface::end(bool present) {
     c.remove();
     c.add(scene);
     c.update();
+    if (impl_->last != nullptr) {
+        impl_->last->unref();  // Frees the last scene now: the update above took the textures that it still needs.
+    }
     c.draw(true);
     c.sync();
+    scene->ref();
     c.remove();
+    impl_->last = scene;
     if (present) {
         impl_->context->swap_buffers();
     }

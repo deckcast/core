@@ -5,6 +5,7 @@
 
 #include <deckcast/ui/ui.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -482,6 +483,31 @@ void open_file_dialog(Root& root) {
     browser.table().select(ctx, 3);
 }
 
+/// Makes the Images card: covers in image views with the contain and cover fits, and the placeholder.
+std::unique_ptr<Widget> images() {
+    auto body = row(16);
+    body->set_align(Align::start);
+    auto square = std::make_shared<const Image>(make_cover(300, 300));
+    auto wide = std::make_shared<const Image>(make_cover(400, 220));
+    /// Adds a 120-pixel image view with a caption below it.
+    const auto add = [&body](std::shared_ptr<const Image> image, ImageFit fit, const char* caption) {
+        auto c = column(6, Align::center);
+        auto& v = c->emplace<ImageView>(120.0f);
+        v.set_fit(fit);
+        if (image) {
+            v.set_image(std::move(image));
+            v.set_accessible_name(caption);
+        }
+        c->emplace<Label>(caption, TextRole::caption);
+        body->add(std::move(c));
+    };
+    add(square, ImageFit::contain, "Square cover");
+    add(wide, ImageFit::contain, "Contain");
+    add(wide, ImageFit::cover, "Cover");
+    add(nullptr, ImageFit::contain, "No image");
+    return card("Images", "Ripper \u00B7 Label", std::move(body));
+}
+
 /// Makes a row of a label on the left and a value on the right, for the group box and the panel.
 std::unique_ptr<Stack> label_value(const char* label, const char* value, TextRole role = TextRole::caption) {
     auto r = row(8);
@@ -824,6 +850,35 @@ std::unique_ptr<Widget> desk_buttons() {
 
 }  // namespace
 
+/// Makes a cover-like image.
+Image make_cover(int width, int height) {
+    Image img;
+    img.width = width;
+    img.height = height;
+    img.pixels.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    const float cx = static_cast<float>(width) * 0.5f;
+    const float cy = static_cast<float>(height) * 0.45f;
+    const float ring = static_cast<float>(std::min(width, height)) * 0.3f;
+    const float thick = static_cast<float>(std::min(width, height)) * 0.06f;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(std::max(1, width - 1));
+            const float v = static_cast<float>(y) / static_cast<float>(std::max(1, height - 1));
+            Color c{static_cast<std::uint8_t>(30 + 200 * u), static_cast<std::uint8_t>(40 + 80 * v),
+                    static_cast<std::uint8_t>(200 - 150 * u * v), 255};
+            const float d = std::hypot(static_cast<float>(x) + 0.5f - cx, static_cast<float>(y) + 0.5f - cy);
+            if (std::abs(d - ring) < thick) {
+                c = {250, 240, 220, 255};
+            }
+            if (v > 0.82f && v < 0.9f && u > 0.15f && u < 0.85f) {
+                c = {20, 20, 24, 255};
+            }
+            img.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = c;
+        }
+    }
+    return img;
+}
+
 /// Gives all cards, in the order of the boards.
 std::vector<Entry> entries() {
     return {
@@ -849,6 +904,7 @@ std::vector<Entry> entries() {
         {"tooltip", tooltip, 340, open_tooltip},
         {"dialog", dialog, 520, open_dialog},
         {"file_dialog", file_dialog, 820, open_file_dialog},
+        {"images", images, 600},
         {"window", window_frame, 600},
         {"panel", panel},
         {"group_box", group_box},

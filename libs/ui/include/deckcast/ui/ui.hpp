@@ -18,6 +18,7 @@
 #include <deckcast/ui/geometry.hpp>
 #include <deckcast/ui/icon.hpp>
 #include <deckcast/ui/image.hpp>
+#include <deckcast/ui/image_view.hpp>
 #include <deckcast/ui/label.hpp>
 #include <deckcast/ui/layout.hpp>
 #include <deckcast/ui/list.hpp>

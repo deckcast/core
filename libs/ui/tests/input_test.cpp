@@ -154,6 +154,8 @@ TEST(Input, RepaintFlag) {
         /// Does nothing.
         void draw_text(const TextRun&, Point, Color) override {}
         /// Does nothing.
+        void draw_image(const std::shared_ptr<const Image>&, const Rect&, const ImageStyle&) override {}
+        /// Does nothing.
         void push_clip(const Rect&) override {}
         /// Does nothing.
         void pop_clip() override {}
