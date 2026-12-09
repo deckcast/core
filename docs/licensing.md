@@ -35,7 +35,7 @@ The `dc_ui` toolkit uses these libraries. All of them are permitted in the GPL b
 - ThorVG (MIT) draws the shapes. Keep its copyright notice with the program.
 - FreeType (FreeType Licence, a BSD-style licence) reads the fonts. The documentation of the product must say that the program uses FreeType.
 - HarfBuzz (MIT) shapes the text. Keep its copyright notice with the program.
-- stb_image and stb_image_write (public domain or MIT) read and write PNG files.
+- stb_image and stb_image_write (public domain or MIT) decode JPEG and PNG images, such as album covers, and write PNG files.
 - Xlib (libX11, MIT) is the X11 window backend on Linux. It comes with the operating system.
 - The Archivo font (SIL Open Font License 1.1) is built into `dc_ui`. Keep `libs/ui/fonts/OFL.txt` with the program. Do not sell the font by itself, and do not give a changed version of the font the name "Archivo".
 - libdbus (Academic Free License 2.1 or GPL 2.0 or later) gives the file dialogs of the Linux desktop through the FileChooser portal. `dc_ui` loads it at run time. It comes with the operating system.

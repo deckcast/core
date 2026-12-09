@@ -3,10 +3,13 @@
 #pragma once
 
 /// @file
-/// RGBA images, PNG files and image comparison, for screenshots and the golden-image tests.
+/// RGBA images: decoding of JPEG and PNG data, scaling, PNG files, and image comparison for the golden-image tests.
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
+#include <string_view>
 #include <vector>
 
 #include <deckcast/base/result.hpp>
@@ -25,6 +28,49 @@ struct Image {
         return pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)];
     }
 };
+
+/// A file format that decode_image can read.
+enum class ImageFormat {
+    unknown,  ///< Not JPEG and not PNG.
+    jpeg,     ///< JPEG (JFIF or Exif).
+    png,      ///< PNG.
+};
+
+/// Finds the format of image data from its first bytes. The function does not read the rest of the data.
+[[nodiscard]] ImageFormat sniff_image_format(std::span<const std::byte> data) noexcept;
+
+/// The limits that decode_image applies, so that bad data cannot make it use too much memory.
+struct DecodeLimits {
+    int max_side{16384};                 ///< The largest width or height, in pixels.
+    std::size_t max_pixels{40'000'000};  ///< The largest width * height. 40 million pixels use 160 MB.
+};
+
+/// Decodes JPEG or PNG data in memory into an RGBA image.
+/// The function finds the format from the data. mime_type is optional: when the data is not JPEG or PNG, the error
+/// message names it. The function is safe on any thread, and many threads can decode at the same time.
+/// It gives ErrorCode::unsupported for other formats, ErrorCode::parse for damaged data, and
+/// ErrorCode::invalid_argument for an image larger than the limits.
+[[nodiscard]] Result<Image> decode_image(std::span<const std::byte> data, std::string_view mime_type = {},
+                                         const DecodeLimits& limits = {});
+
+/// How scale_image finds the color of an output pixel.
+enum class ImageSampling {
+    smooth,   ///< The average of the source area when the image gets smaller, linear blend when it gets larger.
+    nearest,  ///< The color of the nearest source pixel, for pixel art.
+};
+
+/// A part of an image, in source pixels. x and y can have fractions.
+struct ImageArea {
+    float x{0};       ///< The left side.
+    float y{0};       ///< The top side.
+    float width{0};   ///< The width. 0 means the full image.
+    float height{0};  ///< The height. 0 means the full image.
+};
+
+/// Scales an area of an image to width * height pixels. The result is not premultiplied, as all images are.
+/// Gives an empty image when a size is 0 or less, or when the source has no pixels.
+[[nodiscard]] Image scale_image(const Image& source, int width, int height,
+                                ImageSampling sampling = ImageSampling::smooth, const ImageArea& area = {});
 
 /// Writes an image to a PNG file.
 Result<void> write_png(const Image& image, const std::filesystem::path& file);

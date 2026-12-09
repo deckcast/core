@@ -175,6 +175,17 @@ public:
     /// Opens a menu by index. keyboard highlights its first item.
     void open_menu(Context& ctx, std::size_t index, bool keyboard = false);
 
+    /// Enables or disables an item of a menu, such as Edit > Undo when there is nothing to undo. Gives false when
+    /// there is no such item. The change shows the next time that the menu opens.
+    bool set_item_enabled(std::size_t menu, std::size_t item, bool enabled) noexcept;
+
+    /// Shows or hides the check mark of an item of a menu. Gives false when there is no such item.
+    bool set_item_checked(std::size_t menu, std::size_t item, bool checked) noexcept;
+
+    /// Sets a function that the bar calls with the index of a menu just before the menu opens, so that the app can
+    /// update the items with set_item_enabled and set_item_checked.
+    void on_before_open(std::function<void(std::size_t menu)> fn) { before_open_ = std::move(fn); }
+
     /// Gives the index of the open menu, or -1.
     [[nodiscard]] int open_index() const noexcept { return open_; }
 
@@ -207,6 +218,7 @@ private:
 
     std::vector<MenuTitle> menus_;
     std::vector<Rect> rects_;
+    std::function<void(std::size_t)> before_open_;
     Menu* menu_{nullptr};
     int open_{-1};
     int hot_{0};
@@ -334,6 +346,7 @@ private:
     Widget* body_{nullptr};
     std::vector<Button*> buttons_;
     std::function<void()> accept_;
+    Button* accept_button_{nullptr};  ///< The accept button. Enter does nothing while it is not enabled.
     std::function<void()> cancel_;
     float width_;
 };

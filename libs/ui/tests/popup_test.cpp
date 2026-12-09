@@ -237,6 +237,39 @@ TEST(MenuBar, OpensAndSwitches) {
     EXPECT_EQ(root.popup_count(), 0u);
 }
 
+/// Checks that the app can disable and check menu items, also from the function that runs before a menu opens.
+TEST(MenuBar, UpdatesItemsBeforeOpen) {
+    Root root{test::floor_dark()};
+    auto& col = root.set_content(std::make_unique<Stack>(Axis::vertical));
+    std::vector<MenuTitle> menus;
+    menus.emplace_back("File", std::vector<MenuItem>{MenuItem{"Save"}, MenuItem{"Quit"}});
+    menus.emplace_back("Edit", std::vector<MenuItem>{MenuItem{"Undo"}, MenuItem{"Show tags"}});
+    auto& bar = col.emplace<MenuBar>(std::move(menus));
+    root.layout({600, 400});
+    EXPECT_FALSE(bar.set_item_enabled(2, 0, false));
+    EXPECT_FALSE(bar.set_item_checked(0, 5, true));
+    EXPECT_TRUE(bar.set_item_enabled(0, 0, false));
+    bool can_undo = false;
+    std::vector<std::size_t> opened;
+    /// Updates the Edit menu from the state of the app.
+    bar.on_before_open([&](std::size_t menu) {
+        opened.push_back(menu);
+        bar.set_item_enabled(1, 0, can_undo);
+        bar.set_item_checked(1, 1, true);
+    });
+    bar.open_menu(root.context(), 0, true);
+    ASSERT_NE(bar.menu(), nullptr);
+    EXPECT_FALSE(bar.menu()->items()[0].enabled);
+    EXPECT_EQ(bar.menu()->highlighted(), 1);  // Keyboard opening skips the disabled Save.
+    bar.open_menu(root.context(), 1);
+    EXPECT_FALSE(bar.menu()->items()[0].enabled);
+    EXPECT_TRUE(bar.menu()->items()[1].checked);
+    can_undo = true;
+    bar.open_menu(root.context(), 1);
+    EXPECT_TRUE(bar.menu()->items()[0].enabled);
+    EXPECT_EQ(opened, (std::vector<std::size_t>{0, 1, 1}));
+}
+
 /// Checks the drop-down: a click opens the list with the selected option lit, and a click in it selects.
 TEST(Dropdown, PicksAnOption) {
     Root root{test::floor_dark()};
@@ -318,6 +351,26 @@ TEST(Dialog, ModalKeysAndButtons) {
     Dialog::show(f.root.context(), make());
     key(f.root, Key::escape);
     EXPECT_EQ(log, (std::vector<std::string>{"delete", "cancel"}));
+    EXPECT_EQ(f.root.popup_count(), 0u);
+}
+
+/// Checks that Enter does nothing while the accept button is not enabled, and clicks it again once it is.
+/// The body is a slider, which takes the focus and does not use Enter, so that Enter goes to the dialog.
+TEST(Dialog, EnterSkipsADisabledAcceptButton) {
+    Fixture f;
+    std::vector<std::string> log;
+    auto d = std::make_unique<Dialog>("Rip disc", 400.0f);
+    d->set_body(std::make_unique<Slider>(0.5f));
+    d->add_button("Cancel", [&log] { log.push_back("cancel"); }, DialogButton::cancel);
+    Button& rip = d->add_button("Rip", [&log] { log.push_back("rip"); }, DialogButton::accept);
+    rip.set_enabled(false);
+    Dialog::show(f.root.context(), std::move(d));
+    EXPECT_TRUE(key(f.root, Key::enter));
+    EXPECT_TRUE(log.empty());
+    EXPECT_EQ(f.root.popup_count(), 1u);
+    rip.set_enabled(true);
+    key(f.root, Key::enter);
+    EXPECT_EQ(log, std::vector<std::string>{"rip"});
     EXPECT_EQ(f.root.popup_count(), 0u);
 }
 

@@ -31,7 +31,8 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/font.hpp` | `Font`, `TextStyle`, `TextRun`: fonts and shaped text |
 | `deckcast/ui/painter.hpp` | `Painter`: the drawing interface of the widgets |
 | `deckcast/ui/surface.hpp` | `SoftwareSurface`: renders with the CPU into memory |
-| `deckcast/ui/image.hpp` | `Image`, `read_png`, `write_png`, `compare_images` |
+| `deckcast/ui/image.hpp` | `Image`, `decode_image`, `scale_image`, `read_png`, `write_png`, `compare_images` |
+| `deckcast/ui/image_view.hpp` | `ImageView` and `ImageFit`: a picture, such as an album cover |
 | `deckcast/ui/access.hpp` | `AccessNode`, `AccessUpdate`, `AccessTracker`, `AccessRequest`, `make_access_tree` |
 | `deckcast/ui/event.hpp` | `PointerEvent`, `KeyEvent`, `CompositionEvent`, `Key`, `Modifiers` |
 | `deckcast/ui/context.hpp` | `Context`: the theme, the font, the frame time and the repaint flags |
@@ -198,6 +199,7 @@ Line breaking is in [Several lines of text](#several-lines-of-text). Input metho
 | `TransportButton` | Transport | Click, Space, Enter |
 | `LevelMeter` | Level meter | None |
 | `ProgressBar` | Progress list | None |
+| `ImageView` | Images | None |
 | `TextField` | Text field | Click, drag, double click (word), triple click (all), keys, clipboard |
 | `ScrollView` | Scroll view | Wheel, scroll bar, Page Up, Page Down, Home, End, arrow keys |
 | `Table` | Track table | Click, Shift+click, Ctrl+click, double click, keys, header click to sort, drag a header edge |
@@ -352,7 +354,27 @@ For a context menu, call `Widget::set_context_menu` and open a menu with `Menu::
 
 `Widget::set_tooltip` gives a widget a tooltip. It shows below the widget after the pointer rests on it for 0.6 seconds, and it closes when the pointer moves to another widget, on a press and on a key.
 
-`Dialog::show` shows a `Dialog` in the middle of the window. A dialog has a title, a body widget and a row of buttons. Each button closes the dialog and then calls its action. Enter clicks the `DialogButton::accept` button and Esc clicks the `DialogButton::cancel` button.
+`MenuBar::set_item_enabled` and `MenuBar::set_item_checked` change an item of a menu. `MenuBar::on_before_open` sets a function that the bar calls just before a menu opens, so that the app can update the items from its state. For example, disable Edit > Undo when there is nothing to undo.
+
+`Dialog::show` shows a `Dialog` in the middle of the window. A dialog has a title, a body widget and a row of buttons. Each button closes the dialog and then calls its action. Enter clicks the `DialogButton::accept` button and Esc clicks the `DialogButton::cancel` button. Enter does nothing while the accept button is not enabled.
+
+## Images
+
+`decode_image` decodes JPEG and PNG data in memory, such as the cover picture of a tag, into an `Image` of RGBA pixels. It finds the format from the first bytes of the data. It gives an `ErrorCode::unsupported` error for other formats, `ErrorCode::parse` for damaged data, and `ErrorCode::invalid_argument` for an image larger than its `DecodeLimits` (16384 pixels on a side and 40 million pixels). The function is safe on any thread: decode on a worker thread, and give the image to the UI thread.
+
+`ImageView` shows an image in a box with round corners from the theme. `ImageFit::contain` shows all of the image and fills the rest of the box with bars of the control color. `ImageFit::cover` fills the box and cuts the parts of the image outside it. The box has a fixed size, a square size, or a square as wide as the layout space. With no image, the view shows a placeholder: an icon and a text, "No cover" by default. The role is `Role::image`. Set the name for screen readers with `set_accessible_name`. With no image and no name, the name is the placeholder text.
+
+```cpp
+// On a worker thread:
+auto decoded = dc::ui::decode_image(picture.data, picture.mime_type);
+// On the UI thread:
+if (decoded.ok()) {
+    cover.set_image(std::move(decoded).value());
+    cover.set_accessible_name("Cover of " + album);
+}
+```
+
+`Painter::draw_image` draws an image scaled to a rectangle, with an optional part of the image, round corners and smooth or nearest sampling. The painter keeps the image scaled to the physical size in a cache, so the next frames copy the pixels and do not scale again. The GPU renderer keeps one texture for each cached image while frames show it, so it does not upload the image again on each frame. A smooth scale to less than half the size of an opaque image first halves the image with fast integer means. Do not change the pixels of an image after a draw: make a new image.
 
 ## Containers
 
@@ -462,3 +484,6 @@ Look at each new PNG file before you commit it.
 | `BM_MenuFrame` | Opening a menu of 30 items over the gallery, one highlight move, one paint and the close |
 | `BM_TextCacheMiss` | Putting a 32-character run together from cached glyph masks |
 | `BM_ScrollFrame/100`, `/2000` | One smooth-scroll frame of a list with 100 and 2000 rows, with painting |
+| `BM_DecodeJpeg1000`, `BM_DecodePng1000` | Decoding a 1000 × 1000 cover from JPEG and PNG data |
+| `BM_DrawImageMiss` | Drawing a 1000 × 1000 cover in a 160-pixel box at 200% when the cache does not have it: scaling, round corners and rendering |
+| `BM_DrawImageCached` | Drawing the same cover again from the cache |

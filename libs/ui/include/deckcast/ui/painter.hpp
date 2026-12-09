@@ -6,9 +6,12 @@
 /// The drawing interface that widgets use. All positions are in logical pixels.
 /// A Painter collects the drawing of one frame; the surface then renders it.
 
+#include <memory>
+
 #include <deckcast/ui/color.hpp>
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/geometry.hpp>
+#include <deckcast/ui/image.hpp>
 #include <deckcast/ui/path.hpp>
 
 namespace dc::ui {
@@ -25,6 +28,13 @@ struct Stroke {
     float width{1};              ///< Stroke width.
     LineCap cap{LineCap::butt};  ///< End shape.
     float dash{0};               ///< Length of the dashes and the gaps. 0 gives a solid line.
+};
+
+/// How Painter::draw_image draws an image.
+struct ImageStyle {
+    ImageArea source{};                             ///< The part of the image to draw. The default is all of it.
+    ImageSampling sampling{ImageSampling::smooth};  ///< How the image is scaled.
+    float radius{0};                                ///< The corner radius of the drawn rectangle.
 };
 
 /// The drawing interface for one frame.
@@ -59,6 +69,12 @@ public:
 
     /// Draws shaped text. origin is the start of the baseline.
     virtual void draw_text(const TextRun& run, Point origin, Color color) = 0;
+
+    /// Draws an image, scaled to fill the rectangle dest. The painter keeps the scaled pixels between frames, so an
+    /// image that does not change is not scaled again on each frame. Do not change the pixels of an image after
+    /// it was drawn: make a new image.
+    virtual void draw_image(const std::shared_ptr<const Image>& image, const Rect& dest,
+                            const ImageStyle& style = {}) = 0;
 
     /// Limits the drawing to a rectangle, until the matching pop_clip. Clips nest.
     virtual void push_clip(const Rect& r) = 0;
