@@ -36,6 +36,7 @@
 #include <deckcast/ui/text_field.hpp>
 #include <deckcast/ui/text_wrap.hpp>
 #include <deckcast/ui/theme.hpp>
+#include <deckcast/ui/theme_file.hpp>
 #include <deckcast/ui/value.hpp>
 #include <deckcast/ui/widget.hpp>
 #include <deckcast/ui/window.hpp>
