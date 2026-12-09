@@ -237,7 +237,19 @@ void Table::paint_header(Painter& p, Context& ctx, const Rect& r) const {
             p.stroke_path(tri, Stroke{c.text, 1.5f, LineCap::round});
         }
     }
+    if (grid_lines_ == GridLines::vertical || grid_lines_ == GridLines::both) {
+        paint_column_lines(p, c, r.y, r.bottom() - 1);
+    }
     p.fill_rect({r.x, r.bottom() - 1, r.width, 1}, c.line_strong, 0);
+}
+
+/// Paints a 1-pixel line in the line color at the right edge of each column but the last.
+void Table::paint_column_lines(Painter& p, const Palette& c, float top, float bottom) const {
+    const auto spans = column_spans();
+    for (std::size_t i = 0; i + 1 < spans.size(); ++i) {
+        const float edge = std::round(spans[i].first + spans[i].second) - 1;
+        p.fill_rect({edge, top, 1, bottom - top}, c.line, 0);
+    }
 }
 
 /// Gives the fixed-width column whose right edge is within a few pixels of x.
@@ -289,7 +301,8 @@ bool Table::on_header_pointer(Context& ctx, const PointerEvent& e, const Rect&) 
     return true;
 }
 
-/// Paints the row background and the cells. A selected row gets the accent tint and a bar on the left.
+/// Paints the row background, the grid lines and the cells. A selected row gets the accent tint and a bar on the
+/// left.
 void Table::paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, RowState s) const {
     const Theme& t = ctx.theme();
     const Palette& c = t.colors;
@@ -299,6 +312,12 @@ void Table::paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, 
         p.fill_rect({r.x, r.y, kSelectBar, r.height}, on ? c.accent : c.line_strong, 0);
     } else if (s.hovered && on) {
         p.fill_rect(r, c.control, 0);
+    }
+    if (grid_lines_ == GridLines::horizontal || grid_lines_ == GridLines::both) {
+        p.fill_rect({r.x, r.bottom() - 1, r.width, 1}, c.line, 0);
+    }
+    if (grid_lines_ == GridLines::vertical || grid_lines_ == GridLines::both) {
+        paint_column_lines(p, c, r.y, r.bottom());
     }
     if (s.cursor) {
         p.stroke_rect(r, Stroke{c.focus, 1}, 0);

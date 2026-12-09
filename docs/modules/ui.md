@@ -330,6 +330,8 @@ The view clips its content. Widgets outside the visible area are not painted, at
 
 `Table` gets its rows from a `TableModel`. The table asks only for the cells in view, so the model can hold a whole library. `StringTableModel` holds rows of strings. It sorts numbers and times such as 6:12 by value, and text without case. A click on a sortable header sorts by that column, and a second click reverses the order. Flex columns share the free width. Drag the right edge of a fixed column to change its width. A cell that is too wide ends with an ellipsis.
 
+By default, a table has no grid lines. Call `set_grid_lines` to add them. `GridLines::horizontal` paints a line below each row. `GridLines::vertical` paints a line between each two columns, in the header and the rows. `GridLines::both` paints the two. The lines use the `line` color of the theme.
+
 `Tree` shows `TreeNode` values, such as the crates of a library. Left collapses a node or goes to its parent. Right expands a node or goes to its first child.
 
 ## Popups

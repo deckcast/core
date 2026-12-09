@@ -284,6 +284,26 @@ std::unique_ptr<Widget> track_table() {
     return card("Track table", "All products", std::move(table));
 }
 
+/// Makes the Grid table card: the CD tracks of Ripper with horizontal and vertical grid lines, the third one
+/// selected.
+std::unique_ptr<Widget> grid_table() {
+    auto model = std::make_shared<StringTableModel>(std::vector<std::vector<std::string>>{
+        {"1", "Midnight Drive", "0:00.00", "6:12.40", "1F3A9C20"},
+        {"2", "Static Bloom", "6:12.40", "5:48.15", "88D0E471"},
+        {"3", "Harbor Lights", "12:00.55", "7:03.02", "03B7AA5E"},
+        {"4", "Second Wind", "19:03.57", "4:55.70", "C41D9F08"},
+    });
+    std::vector<Column> cols{{"#", 44, 0, TextAlign::right, true, false},
+                             {"Title", 160, 1, TextAlign::left, false, false},
+                             {"Start", 90, 0, TextAlign::right, true, false},
+                             {"Length", 90, 0, TextAlign::right, true, false},
+                             {"Copy CRC", 100, 0, TextAlign::left, true, false}};
+    auto table = make_unique<Table>(std::move(cols), model);
+    table->set_grid_lines(GridLines::both);
+    table->preselect(2);
+    return card("Grid table", "Ripper, Label", std::move(table));
+}
+
 /// Makes the Tree card: the library side bar with the crates open and Peak hour selected.
 std::unique_ptr<Widget> tree() {
     std::vector<TreeNode> crates{TreeNode("Friday warm-up"), TreeNode("Peak hour"), TreeNode("Closing")};
@@ -822,6 +842,7 @@ std::vector<Entry> entries() {
         {"text_fields", text_fields},
         {"scroll", scroll},
         {"table", track_table, 700},
+        {"grid_table", grid_table, 620},
         {"tree", tree},
         {"menus", menus, 560, open_menus},
         {"dropdown", dropdowns, 400, open_dropdowns},

@@ -5,6 +5,7 @@
 // widths, and expanding tree nodes.
 
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -171,6 +172,43 @@ TEST(Table, ResizesColumns) {
     EXPECT_FLOAT_EQ(spans[2].second, 100);
     EXPECT_FLOAT_EQ(spans[1].second, 500 - 40 - 100 - 70);
     EXPECT_FALSE(f.table->sort_column().has_value());
+}
+
+/// Gives the pixel at a logical position of a 500 × 300 paint of a fixture, as 0xAARRGGBB.
+std::uint32_t pixel_at(Fixture& f, Point at) {
+    SoftwareSurface s({500, 300});
+    f.root.paint(s.begin());
+    s.end();
+    const auto x = static_cast<std::size_t>(at.x);
+    const auto y = static_cast<std::size_t>(at.y);
+    return s.pixels()[y * static_cast<std::size_t>(s.width()) + x];
+}
+
+/// Checks that the grid lines are off by default, and paint a line below each row and between columns when on.
+TEST(Table, PaintsGridLines) {
+    Fixture f(5);
+    EXPECT_EQ(f.table->grid_lines(), GridLines::none);
+    const Rect area = f.table->view().bounds();
+    const float rh = f.row_height();
+    const auto spans = f.table->column_spans();
+    // A point on the right edge of the # column, in the second row, and a point on the bottom edge of that row
+    // in empty space of the title column.
+    const Point column_edge{std::round(spans[0].first + spans[0].second) - 1, area.y + 1.5f * rh};
+    const Point row_edge{spans[1].first + spans[1].second - 20, area.y + 2 * rh - 1};
+    const std::uint32_t plain_column = pixel_at(f, column_edge);
+    const std::uint32_t plain_row = pixel_at(f, row_edge);
+
+    f.table->set_grid_lines(GridLines::horizontal);
+    EXPECT_EQ(pixel_at(f, column_edge), plain_column);
+    EXPECT_NE(pixel_at(f, row_edge), plain_row);
+
+    f.table->set_grid_lines(GridLines::vertical);
+    EXPECT_NE(pixel_at(f, column_edge), plain_column);
+    EXPECT_EQ(pixel_at(f, row_edge), plain_row);
+
+    f.table->set_grid_lines(GridLines::both);
+    EXPECT_NE(pixel_at(f, column_edge), plain_column);
+    EXPECT_NE(pixel_at(f, row_edge), plain_row);
 }
 
 /// Checks that a long cell is cut with an ellipsis to fit the column.

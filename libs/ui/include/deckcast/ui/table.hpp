@@ -28,6 +28,14 @@ struct Column {
     bool sortable{true};               ///< A click on the header sorts by this column.
 };
 
+/// The grid lines that a Table paints between its cells.
+enum class GridLines {
+    none,        ///< No lines. Rows are separated by space only. This is the default.
+    horizontal,  ///< A line below each row.
+    vertical,    ///< A line between each two columns, in the header and the rows.
+    both,        ///< Horizontal and vertical lines.
+};
+
 /// The data of a Table. The table asks only for the rows in view, so a model can hold a whole library.
 /// Call Table::rows_changed after the rows change.
 class TableModel {
@@ -94,6 +102,11 @@ public:
     /// Sets the function to call after the table sorts, with the column and the order.
     void on_sort(std::function<void(std::size_t, bool)> fn) { on_sort_ = std::move(fn); }
 
+    /// Sets the grid lines. The lines use the line color of the theme.
+    void set_grid_lines(GridLines lines) noexcept { grid_lines_ = lines; }
+    /// Gives the grid lines.
+    [[nodiscard]] GridLines grid_lines() const noexcept { return grid_lines_; }
+
     /// Gives the left edge and the width of each column at the present width.
     [[nodiscard]] std::vector<std::pair<float, float>> column_spans() const;
 
@@ -117,11 +130,14 @@ protected:
 private:
     /// Gives the column whose right edge is near an x position, for resizing.
     [[nodiscard]] std::optional<std::size_t> edge_at(float x) const;
+    /// Paints a vertical line at the right edge of each column but the last, from top to bottom.
+    void paint_column_lines(Painter& painter, const Palette& colors, float top, float bottom) const;
 
     std::vector<Column> columns_;
     std::shared_ptr<TableModel> model_;
     std::optional<std::size_t> sort_column_;
     bool sort_ascending_{true};
+    GridLines grid_lines_{GridLines::none};
     std::optional<std::size_t> resizing_;
     float resize_start_x_{0};
     float resize_start_width_{0};
