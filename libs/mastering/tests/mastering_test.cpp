@@ -102,6 +102,70 @@ TEST(Mastering, PassThroughKeepsTheAudio) {
     EXPECT_NEAR(report.peak_reduction_db, 0.0, 1e-9);
 }
 
+/// Gives pass-through settings with one EQ band: no target, no high-pass, no dither, and a limiter
+/// that does not act on quiet audio.
+MasteringSettings eq_only(dc::mastering::EqPhase phase) {
+    MasteringSettings settings;
+    settings.high_pass_hz.reset();
+    settings.target_lufs.reset();
+    settings.dither_bits.reset();
+    settings.limiter.ceiling_db = 0.0;
+    settings.true_peak_ceiling_db.reset();
+    settings.eq.push_back({dc::dsp::BiquadType::peaking, 1000.0, 1.0, 6.0});
+    settings.eq_phase = phase;
+    return settings;
+}
+
+/// Checks that linear-phase EQ keeps the timing of an impulse and has a symmetric response around
+/// it, while the minimum-phase EQ does not. Both have the same gain on a sine at the band centre.
+TEST(Mastering, LinearPhaseEq) {
+    PcmAudio impulse;
+    impulse.sample_rate = 44100;
+    impulse.channels = 2;
+    impulse.samples.assign(44100 * 2, 0.0F);
+    const std::size_t at = 22050;
+    impulse.samples[at * 2] = 0.1F;
+    impulse.samples[at * 2 + 1] = 0.1F;
+
+    auto linear = dc::mastering::master_track(impulse, eq_only(dc::mastering::EqPhase::linear));
+    ASSERT_TRUE(linear.ok());
+    ASSERT_EQ(linear.value().samples.size(), impulse.samples.size());
+    const auto& y = linear.value().samples;
+    double asymmetry = 0.0;
+    for (std::size_t d = 1; d < 2000; ++d) {
+        asymmetry = std::max(asymmetry, static_cast<double>(std::abs(y[(at - d) * 2] - y[(at + d) * 2])));
+    }
+    EXPECT_LT(asymmetry, 1e-6);
+    EXPECT_GT(y[at * 2], 0.1F);
+
+    auto minimum = dc::mastering::master_track(impulse, eq_only(dc::mastering::EqPhase::minimum));
+    ASSERT_TRUE(minimum.ok());
+    EXPECT_EQ(minimum.value().samples[(at - 1) * 2], 0.0F);  // A causal filter: nothing before the impulse.
+    EXPECT_NE(minimum.value().samples[(at + 1) * 2], 0.0F);
+
+    PcmAudio tone;
+    tone.sample_rate = 44100;
+    tone.channels = 1;
+    tone.samples.resize(44100);
+    for (std::size_t f = 0; f < tone.samples.size(); ++f) {
+        tone.samples[f] =
+            static_cast<float>(0.1 * std::sin(2.0 * std::numbers::pi * 1000.0 * static_cast<double>(f) / 44100.0));
+    }
+    for (const auto phase : {dc::mastering::EqPhase::linear, dc::mastering::EqPhase::minimum}) {
+        auto settings = eq_only(phase);
+        settings.linear_phase_taps = 4096;  // Even: the chain uses 4097.
+        auto out = dc::mastering::master_track(tone, settings);
+        ASSERT_TRUE(out.ok());
+        double in_sum = 0.0;
+        double out_sum = 0.0;
+        for (std::size_t f = 8192; f < 44100 - 8192; ++f) {
+            in_sum += static_cast<double>(tone.samples[f]) * tone.samples[f];
+            out_sum += static_cast<double>(out.value().samples[f]) * out.value().samples[f];
+        }
+        EXPECT_NEAR(10.0 * std::log10(out_sum / in_sum), 6.0, 0.05);
+    }
+}
+
 /// Checks that an album keeps the loudness difference of its tracks, and reaches the album target.
 TEST(Mastering, AlbumKeepsTrackDifferences) {
     const std::vector<PcmAudio> tracks{music(6.0, -24.0, 1), music(6.0, -30.0, 2)};

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/dsp/linear_phase.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/mastering/mastering.hpp>
 
@@ -56,8 +57,48 @@ Result<Measurement> measure(std::span<const formats::PcmAudio> tracks) {
     return out;
 }
 
-/// Runs the filters, the EQ and the three-band compressor of the settings over a track.
-formats::PcmAudio pre_process(const formats::PcmAudio& input, const MasteringSettings& settings) {
+/// Runs biquad filters and the three-band compressor over a track, one block at a time.
+void run_blocks(formats::PcmAudio& audio, std::vector<dsp::Biquad>& filters, dsp::MultibandCompressor* multiband) {
+    std::span<float> samples(audio.samples.data(), audio.frames() * audio.channels);
+    for (std::size_t at = 0; at < samples.size(); at += block_frames * audio.channels) {
+        auto block = samples.subspan(at, std::min(block_frames * audio.channels, samples.size() - at));
+        for (auto& filter : filters) {
+            filter.process(block, audio.channels);
+        }
+        if (multiband != nullptr) {
+            multiband->process(block, audio.channels);
+        }
+    }
+}
+
+/// Designs the linear-phase FIR filter that has the magnitude response of the EQ bands.
+Result<std::vector<float>> design_linear_eq(const MasteringSettings& settings, double rate) {
+    std::vector<dsp::BiquadCoeffs> bands;
+    double lowest = rate / 2.0;
+    for (const EqBand& band : settings.eq) {
+        bands.push_back(dsp::make_biquad(band.type, rate, band.freq_hz, band.q, band.gain_db));
+        lowest = std::min(lowest, band.freq_hz);
+    }
+    std::size_t taps = settings.linear_phase_taps;
+    if (taps == 0) {
+        taps = dsp::linear_phase_taps_for(rate, lowest);
+    } else if (taps % 2 == 0) {
+        ++taps;
+    }
+    const dsp::GainFunction gain = [&bands, rate](double freq_hz) {
+        double db = 0.0;
+        for (const auto& c : bands) {
+            db += dsp::magnitude_db(c, rate, freq_hz);
+        }
+        return std::pow(10.0, db / 20.0);
+    };
+    return dsp::design_linear_phase_fir(gain, rate, std::max<std::size_t>(taps, 3));
+}
+
+/// Runs the filters, the EQ and the three-band compressor of the settings over a track. With linear-phase
+/// EQ, the high-pass filter runs first, then the EQ as one FIR filter over the whole track, then the compressor.
+Result<formats::PcmAudio> pre_process(const formats::PcmAudio& input, const MasteringSettings& settings,
+                                      std::span<const float> linear_eq) {
     formats::PcmAudio out = input;
     const double rate = input.sample_rate;
     std::vector<dsp::Biquad> filters;
@@ -65,24 +106,26 @@ formats::PcmAudio pre_process(const formats::PcmAudio& input, const MasteringSet
         filters.emplace_back().set(
             dsp::make_biquad(dsp::BiquadType::highpass, rate, *settings.high_pass_hz, 0.7071067811865476));
     }
-    for (const EqBand& band : settings.eq) {
-        filters.emplace_back().set(dsp::make_biquad(band.type, rate, band.freq_hz, band.q, band.gain_db));
-    }
     std::unique_ptr<dsp::MultibandCompressor> multiband;
     if (settings.multiband) {
         multiband = std::make_unique<dsp::MultibandCompressor>(rate, input.channels, block_frames);
         multiband->set(*settings.multiband);
     }
-    std::span<float> samples(out.samples.data(), out.frames() * out.channels);
-    for (std::size_t at = 0; at < samples.size(); at += block_frames * out.channels) {
-        auto block = samples.subspan(at, std::min(block_frames * out.channels, samples.size() - at));
-        for (auto& filter : filters) {
-            filter.process(block, out.channels);
+    if (linear_eq.empty()) {
+        for (const EqBand& band : settings.eq) {
+            filters.emplace_back().set(dsp::make_biquad(band.type, rate, band.freq_hz, band.q, band.gain_db));
         }
-        if (multiband) {
-            multiband->process(block, out.channels);
-        }
+        run_blocks(out, filters, multiband.get());
+        return out;
     }
+    run_blocks(out, filters, nullptr);
+    auto filtered = dsp::filter_linear_phase(std::span<float>(out.samples.data(), out.frames() * out.channels),
+                                             out.channels, linear_eq);
+    if (!filtered.ok()) {
+        return filtered.error();
+    }
+    std::vector<dsp::Biquad> none;
+    run_blocks(out, none, multiband.get());
     return out;
 }
 
@@ -157,8 +200,20 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
 
     std::vector<formats::PcmAudio> pre;
     pre.reserve(tracks.size());
+    std::vector<float> linear_eq;
+    if (settings.eq_phase == EqPhase::linear && !settings.eq.empty()) {
+        auto designed = design_linear_eq(settings, tracks.front().sample_rate);
+        if (!designed.ok()) {
+            return designed.error();
+        }
+        linear_eq = std::move(designed).value();
+    }
     for (const auto& track : tracks) {
-        pre.push_back(pre_process(track, settings));
+        auto processed = pre_process(track, settings, linear_eq);
+        if (!processed.ok()) {
+            return processed.error();
+        }
+        pre.push_back(std::move(processed).value());
     }
     auto pre_measure = measure(pre);
     if (!pre_measure.ok()) {
