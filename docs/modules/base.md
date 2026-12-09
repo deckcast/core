@@ -13,6 +13,7 @@
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path` |
 | `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
+| `deckcast/base/folders.hpp` | The settings and data folders of the DeckCast programs, and `dc::environment_variable()` |
 
 ## Real-time use
 
@@ -43,6 +44,18 @@ if (!settings.ok()) {
 ## Settings keys
 
 A key is a path of names with dots between them, for example `audio.buffer_ms`. An empty key, or a key with an empty name, is not valid. `set` makes missing parent objects. `get_*` gives the fallback when the key is missing or the value has a different type.
+
+## Folders
+
+All DeckCast programs use the same folders. Thus they can share files, for example the database profile (see [db.md](db.md#shared-database)). The functions do not make the folders.
+
+| Function | Windows | macOS | Linux and others |
+| --- | --- | --- | --- |
+| `user_settings_folder()` | `%APPDATA%\DeckCast` | `~/Library/Application Support/DeckCast` | `$XDG_CONFIG_HOME/deckcast` or `~/.config/deckcast` |
+| `user_data_folder()` | `%LOCALAPPDATA%\DeckCast`, or `%APPDATA%\DeckCast` | `~/Library/Application Support/DeckCast` | `$XDG_DATA_HOME/deckcast` or `~/.local/share/deckcast` |
+| `system_settings_folder()` | `%ProgramData%\DeckCast` | `/Library/Application Support/DeckCast` | `/etc/deckcast` |
+
+A function gives an empty path when the folder is not known, for example when `HOME` is not set. On Windows, the functions read the variables with the wide API, so that a user name with characters outside the code page is correct.
 
 ## Dependencies
 

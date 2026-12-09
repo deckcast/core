@@ -78,8 +78,8 @@ protected:
         config_ = db::test::parse_config(GetParam(), *text);
         auto connection = db::Connection::open(config_);
         ASSERT_TRUE(connection.ok()) << connection.error().message;
-        for (const char* table :
-             {"playlist_entry", "crate_track", "play_history", "playlist", "crate", "track", "dc_schema_version"}) {
+        for (const char* table : {"playlist_entry", "crate_track", "play_history", "playlist", "crate", "track",
+                                  "dc_schema_version", "dc_module_version", "dc_change"}) {
             auto dropped = connection.value()->execute(db::test::drop_sql(GetParam(), table));
             ASSERT_TRUE(dropped.ok()) << table << ": " << dropped.error().message;
         }

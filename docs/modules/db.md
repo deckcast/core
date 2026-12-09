@@ -21,6 +21,8 @@ Windows 9x builds have SQLite only.
 | `deckcast/db/connection.hpp` | `Value`, `Blob`, `Backend`, `Config`, `Connection`, `Statement`, `Rows` and `Transaction` |
 | `deckcast/db/migrate.hpp` | `Migration`, `migrate` and `schema_version` |
 | `deckcast/db/pool.hpp` | `ConnectionPool` and its `Lease` |
+| `deckcast/db/profile.hpp` | `Profile`, `find_profile`, `open_profile` and the connection strings |
+| `deckcast/db/changes.hpp` | `ChangeLog`, `ChangeReader` and `Change` |
 
 These classes are not for the audio thread, because they allocate and do file or network I/O.
 
@@ -95,6 +97,78 @@ The version is in the table `dc_schema_version`. When the database has a higher 
 
 Each back end needs its own steps, because the SQL dialects are different.
 
+### Modules
+
+One database can hold the tables of many modules: the music library and the tables of each DeckCast program. `migrate(connection, module, steps)` keeps a version for each module in the table `dc_module_version`. Thus a new version of Air does not change the version of the tables of Floor. `schema_version(connection, module)` gives the version of a module, or 0.
+
+- A module name has 1 to 100 characters: `a` to `z`, `0` to `9`, `.`, `_` and `-`. Use the name of the program or library, for example `library`, `air` or `floor.cues`. `is_valid_module()` checks a name.
+- Many programs can migrate the same database at the same time. Each step updates the version of its module first, with a condition on the old version. The row lock stops a second program, which then finds the step done and continues. On MySQL and MariaDB, a DDL statement ends the transaction, so the module migration also takes a named lock (`GET_LOCK`) for each module.
+- `LegacyVersion::adopt` starts a new module from the version in `dc_schema_version`. Only `dc_library` uses it, for databases of older programs.
+
+The functions without a module still use `dc_schema_version`.
+
+## Shared database
+
+All DeckCast programs (Air, Floor, Ripper, Label and Vox) can use one database. A station or a venue sets one database profile, and all the programs use it. Without a profile, the programs share one SQLite file of the user.
+
+### Profile
+
+`find_profile()` gives the profile of the program. It uses the first of these that exists:
+
+1. The connection string in the environment variable `DECKCAST_DATABASE`.
+2. The profile file in the environment variable `DECKCAST_DATABASE_PROFILE`. The file must exist.
+3. `database.json` in the settings folder of the user (`user_profile_path()`).
+4. `database.json` in the settings folder for all users (`system_profile_path()`).
+5. The SQLite file `deckcast.sqlite` in the data folder of the user (`default_database_file()`).
+
+A file that exists but is not correct gives an error. Thus a program does not use a different database without a message. `Profile::origin` tells which one was used. See [base.md](base.md#folders) for the folders.
+
+A profile file is JSON:
+
+```json
+{
+  "name": "Studio A",
+  "backend": "postgresql",
+  "host": "db.example.org",
+  "database": "deckcast",
+  "user": "studio_a",
+  "password_env": "DECKCAST_DB_PASSWORD"
+}
+```
+
+| Key | Value |
+| --- | --- |
+| `name` | A name for people. |
+| `backend` | `sqlite`, `mysql` (or `mariadb`), `postgresql` (or `postgres`), `sqlserver` (or `mssql`) or `firebird`. |
+| `file`, `host`, `port`, `database`, `user` | As in `Config`. |
+| `driver`, `trust`, `client` | `odbc_driver`, `trust_server_certificate` and `firebird_client` of `Config`. |
+| `wal`, `read_only`, `busy_timeout_ms`, `connect_timeout_s` | As in `Config`. |
+| `password_env` | The environment variable with the password. |
+| `password_file` | A file with the password on its first line. Only the user must be able to read it. |
+
+A profile file does not keep a password: a `password` key gives `invalid_argument`. `save_profile()` does not write the password. Keys that the program does not know are ignored, for newer programs.
+
+A connection string has the same keys as `key=value;` pairs, and it can have `password`. Example: `DECKCAST_DATABASE="backend=mariadb;host=10.0.0.5;database=deckcast;user=air;password=secret"`. `parse_connection_string()` reads it.
+
+`resolve(profile)` gives the `Config` with the password. `open_profile(profile)` resolves the profile, makes the folder of a SQLite or embedded Firebird file, and opens the connection.
+
+### Change log
+
+When one program changes a row of the shared database, the other programs must show the change. The change log does this. It is the table `dc_change`, which the module `dc.changes` makes on all back ends.
+
+- `ChangeLog::open(connection, origin)` makes the table when it is missing and prepares the insert. `record(module, entity, id, type)` records a change at the current time. Record the change in the transaction of the change of the row, so that both are permanent or neither is. A change does not hold the data of the row: a reader reads the row again.
+- `ChangeReader` reads the new changes. Make it with `latest_change_id()` after the program reads its data, then call `poll()` from time to time, for example each second. `poll()` gives the changes in the order of their IDs, also the changes of this program: skip them by their origin.
+- On a server, two transactions can commit in a different order than their IDs. Thus `ChangeReader` keeps each missing ID below the newest ID that it read (a gap), and reads the gaps again until they are older than `gap_timeout` (10 s). A gap that does not fill is a transaction that rolled back.
+- `ChangeLog::prune(before_ms)` removes the changes that are older than the time, and records a prune mark. A reader that did not read the removed changes gets `ChangeBatch::reload`: the program must then read all its data again.
+
+| Column | Contents |
+| --- | --- |
+| `id` | The automatic key. It increases with each change. |
+| `module`, `entity`, `entity_id` | The row that changed, for example `library`, `track`, 42. |
+| `change_type` | 1: insert, 2: update, 3: remove. |
+| `changed_at_ms` | The time of the change, in ms since 1970 (UTC). |
+| `origin` | The program that made the change, for example `ripper`. |
+
 ## Server back ends
 
 All back ends use `?` for parameters. The back ends change the SQL text where the server needs it. The schema SQL is different for each back end, but the API is the same.
@@ -155,6 +229,10 @@ A SQLite database in memory is private to one connection. Thus its pool has a ma
 | `unsupported` | The back end is not in this build, or the schema is newer than the program. | The same. |
 | `internal` | | An error that has no other code. The message has the text of the server. |
 
+## Benchmarks
+
+`dc_db_bench` measures inserts and lookups of tracks, the SQL text changes of the server back ends, `ChangeLog::record()` for 1000 changes in one transaction, `ChangeReader::poll()` with no new changes and with 1000 new changes, and `migrate()` of a module that is up to date. Each program polls about once a second, and migrates each module when it starts.
+
 ## Tests
 
 `dc_db_tests` has the tests `Backends/Server.*`. They run on each server back end that the build has, when an environment variable names a test server. Otherwise they are skipped.
@@ -176,7 +254,7 @@ DC_TEST_POSTGRESQL="host=127.0.0.1;port=5432;database=deckcast_test;user=deckcas
 DC_TEST_SQLSERVER="host=127.0.0.1;port=1433;database=master;user=sa;password=DeckCast-Test-1;driver=FreeTDS;trust=1"
 ```
 
-The tests make and remove tables with names that start with `dc_test_`, and the table `dc_schema_version`. Use a database for tests only. The `linux-servers` CI job runs MariaDB 11, PostgreSQL 16, SQL Server 2022 and Firebird 5 in service containers. It uses the FreeTDS ODBC driver for SQL Server, and fbclient and the embedded engine of Ubuntu for Firebird.
+The tests make and remove tables with names that start with `dc_test_`, and the tables `dc_schema_version`, `dc_module_version` and `dc_change`. Use a database for tests only. The `linux-servers` CI job runs MariaDB 11, PostgreSQL 16, SQL Server 2022 and Firebird 5 in service containers. It uses the FreeTDS ODBC driver for SQL Server, and fbclient and the embedded engine of Ubuntu for Firebird.
 
 The ThreadSanitizer builds use `tools/tsan.supp`. SQLite reads the WAL index header without a lock and checks it with a checksum. ThreadSanitizer reports this as a data race, but it is the design of WAL mode.
 
