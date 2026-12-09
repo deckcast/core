@@ -7,6 +7,7 @@
 | [building.md](building.md) | How to build core and run the tests |
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
+| [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
 | [modules/analysis.md](modules/analysis.md) | The `dc_analysis` library: loudness, ReplayGain, waveform data, tempo, beat grid and key of tracks and albums |
 | [modules/audio.md](modules/audio.md) | The `dc_audio` library: playback devices, the player and the mixer |
