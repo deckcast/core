@@ -14,6 +14,7 @@ These functions are not for the audio thread, because they read and write files 
 | `deckcast/exchange/serato.hpp` | The Serato `database V2` and crate files |
 | `deckcast/exchange/sam_broadcaster.hpp` | The database of SAM Broadcaster |
 | `deckcast/exchange/karma.hpp` | The database and playlist files of Karma |
+| `deckcast/exchange/mp3tag.hpp` | The CSV files of Mp3tag |
 
 ## Formats
 
@@ -25,6 +26,7 @@ These functions are not for the audio thread, because they read and write files 
 | SAM Broadcaster database | Songs, categories and play history | No | SAM Broadcaster (for Air) |
 | Karma `KDB.mdb` | Songs, categories and play history | No | Karma (for Vox) |
 | Karma playlist (`.kpl`) | One playlist | One playlist | Karma (for Vox) |
+| Mp3tag CSV | Tracks with their tags | Tracks with their tags | Mp3tag (for Label) |
 
 Not in this version: the binary rekordbox database (`master.db`) and its device export (`export.pdb`), the cue points of Serato (they are in the tags of the audio files), the iTunes library XML, and Traktor.
 
@@ -147,10 +149,31 @@ The table dump has one line `#TABLE`, the table name and the column names for ea
 
 The singers, the singer lists, the media folders and the show (`DataShow.xml`) are not in the library. They come with the tables of Vox.
 
+## Mp3tag
+
+Mp3tag keeps no library: the tags are in the files. Its "Export" command writes a list of files with their tags, and its "Text file - Tag" converter reads one. Thus a CSV file moves tags between Mp3tag and the library.
+
+- `import_mp3tag_csv()` reads a CSV file and adds each track, or copies its tags into the track with the same path.
+- `export_mp3tag_csv()` writes tracks of the library as a CSV file.
+- `mp3tag_export_template()` gives an export configuration for Mp3tag. Save it as `DeckCast.mte` in `%APPDATA%\Mp3tag\export`. It writes all the columns that the import knows. The default `csv` configuration of Mp3tag also works.
+
+The first line of the file gives the column names, as Mp3tag names its fields. Case, spaces, `_` and `%` do not count. The separator is the one of `;`, `,` and tab that the first line has most often. A field in double quotes can hold separators, line ends and doubled quotes. The file can be UTF-8, UTF-16 with a byte order mark, or Latin-1.
+
+| Column | Library |
+| --- | --- |
+| `Title`, `Artist`, `Album`, `Album Artist` (or `Band`), `Genre`, `Composer`, `Comment` | The text fields. |
+| `Year` (or `Date`) | The date, as written. |
+| `Track`, `Disc` (or `Discnumber`) | The number and the total: `3` or `3/12`. |
+| `Publisher` (or `Label`), `ISRC`, `Catalog Number`, `Barcode` (or `UPC`), `Initial Key`, `BPM` | The release fields, the key and the tempo. |
+| `Length` | The length: `m:ss`, `h:mm:ss` or seconds. |
+| `Path` | The file. When the file has a `Filename` column, `Path` (or `Folderpath`) is the folder, as in the default `csv` configuration. |
+
+The export writes the columns `Title;Artist;Album;Album Artist;Track;Disc;Year;Genre;Composer;Comment;Publisher;ISRC;Catalog Number;Barcode;Initial Key;BPM;Length;Path`, with a UTF-8 byte order mark and CRLF line ends. A path with a drive letter gets backslashes.
+
 ## Benchmarks
 
-`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, the import of a SAM database of 1000 songs with 2000 plays, the parse and the import of a Karma table dump of 1000 songs with 2000 plays, and the parse of an M3U8 file of 5000 entries.
+`dc_exchange_bench` measures the import and the export of 1000 rekordbox tracks with grids and cues, the parse of a Serato database of 10,000 tracks, the import of a SAM database of 1000 songs with 2000 plays, the parse and the import of a Karma table dump of 1000 songs with 2000 plays, the parse of an Mp3tag CSV file of 5000 files, and the parse of an M3U8 file of 5000 entries.
 
 ## Tests
 
-`dc_exchange_tests` uses a library in memory and files in the temporary folder. The SAM Broadcaster test also runs with the SAM tables on each test server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The Karma test reads a sample table dump and `.kpl` files. The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.
+`dc_exchange_tests` uses a library in memory and files in the temporary folder. The SAM Broadcaster test also runs with the SAM tables on each test server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The Karma test reads a sample table dump and `.kpl` files. The Mp3tag test reads the default export (UTF-16) and quoted fields. The rekordbox and Serato tests also export, import the result into a new library and compare the two libraries.

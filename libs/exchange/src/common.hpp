@@ -27,6 +27,14 @@ namespace dc::exchange::detail {
 /// Gives the text as UTF-8: valid UTF-8 stays, other text is read as Latin-1.
 [[nodiscard]] std::string to_utf8(std::string_view text);
 
+/// Converts UTF-16 bytes (big or little endian, without a byte order mark) to UTF-8. Unpaired
+/// surrogates become U+FFFD.
+[[nodiscard]] std::string utf16_to_utf8(std::string_view bytes, bool big_endian);
+
+/// Gives the text of a file as UTF-8: a byte order mark selects UTF-16LE, UTF-16BE or UTF-8; text
+/// without one goes through to_utf8().
+[[nodiscard]] std::string decode_text(std::string_view bytes);
+
 /// Removes spaces, tabs, CR and LF at the start and the end.
 [[nodiscard]] std::string_view trim(std::string_view text) noexcept;
 
@@ -39,6 +47,10 @@ namespace dc::exchange::detail {
 /// backslash) or with two backslashes (a network path). Thus the path is the same on all systems,
 /// and a path map can match it. Other text stays.
 [[nodiscard]] std::string windows_separators(std::string text);
+
+/// Changes "/" to backslashes in a path that starts with a drive letter ("D:/"), as Windows
+/// programs write it. Other text stays.
+[[nodiscard]] std::string windows_backslashes(std::string text);
 
 /// Reads a local date and time, "YYYY-MM-DD HH:MM:SS" or "YYYY-MM-DDTHH:MM:SS" (more digits after
 /// it are ignored), and gives milliseconds since 1970 (UTC). Gives no value for other text.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/exchange/karma.hpp>
+#include <deckcast/exchange/mp3tag.hpp>
 #include <deckcast/exchange/playlist_file.hpp>
 #include <deckcast/exchange/rekordbox.hpp>
 #include <deckcast/exchange/sam_broadcaster.hpp>
@@ -10,6 +11,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -143,6 +145,28 @@ void BM_ImportKarma1000(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 1000);
 }
 BENCHMARK(BM_ImportKarma1000)->Unit(benchmark::kMillisecond);
+
+/// Measures the parse of an Mp3tag CSV export of 5000 files.
+void BM_ParseMp3tagCsv5000(benchmark::State& state) {
+    std::vector<dc::library::Track> tracks(5000);
+    for (int i = 0; i < 5000; ++i) {
+        auto& t = tracks[static_cast<std::size_t>(i)];
+        t.path = "D:/Music/Album " + std::to_string(i / 10) + "/" + std::to_string(i) + ".mp3";
+        t.title = "Title " + std::to_string(i);
+        t.artist = "Artist";
+        t.album = "Album " + std::to_string(i / 10);
+        t.track_number = i % 10 + 1;
+        t.date = "2001";
+        t.length_ms = 215000;
+    }
+    const std::string csv = dc::exchange::format_mp3tag_csv(tracks);
+    for (auto _ : state) {
+        auto parsed = dc::exchange::parse_mp3tag_csv(csv);
+        benchmark::DoNotOptimize(parsed);
+    }
+    state.SetItemsProcessed(state.iterations() * 5000);
+}
+BENCHMARK(BM_ParseMp3tagCsv5000)->Unit(benchmark::kMillisecond);
 
 /// Measures the parse of an M3U8 playlist of 5000 entries.
 void BM_ParseM3u5000(benchmark::State& state) {

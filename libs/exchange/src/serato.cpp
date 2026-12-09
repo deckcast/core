@@ -40,46 +40,6 @@ void write_u32(std::string& out, std::uint32_t v) {
     out.push_back(static_cast<char>(v & 0xFFU));
 }
 
-/// Converts UTF-16BE bytes to UTF-8. Unpaired surrogates become U+FFFD.
-std::string utf16be_to_utf8(std::string_view b) {
-    std::string out;
-    out.reserve(b.size() / 2);
-    const auto unit = [&](std::size_t i) {
-        return static_cast<std::uint32_t>((static_cast<unsigned char>(b[i]) << 8U) |
-                                          static_cast<unsigned char>(b[i + 1]));
-    };
-    for (std::size_t i = 0; i + 1 < b.size(); i += 2) {
-        std::uint32_t c = unit(i);
-        if (c >= 0xD800U && c <= 0xDBFFU && i + 3 < b.size()) {
-            const std::uint32_t low = unit(i + 2);
-            if (low >= 0xDC00U && low <= 0xDFFFU) {
-                c = 0x10000U + ((c - 0xD800U) << 10U) + (low - 0xDC00U);
-                i += 2;
-            } else {
-                c = 0xFFFDU;
-            }
-        } else if (c >= 0xD800U && c <= 0xDFFFU) {
-            c = 0xFFFDU;
-        }
-        if (c < 0x80U) {
-            out.push_back(static_cast<char>(c));
-        } else if (c < 0x800U) {
-            out.push_back(static_cast<char>(0xC0U | (c >> 6U)));
-            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
-        } else if (c < 0x10000U) {
-            out.push_back(static_cast<char>(0xE0U | (c >> 12U)));
-            out.push_back(static_cast<char>(0x80U | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
-        } else {
-            out.push_back(static_cast<char>(0xF0U | (c >> 18U)));
-            out.push_back(static_cast<char>(0x80U | ((c >> 12U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80U | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
-        }
-    }
-    return out;
-}
-
 /// Converts UTF-8 to UTF-16BE bytes. Invalid bytes become U+FFFD.
 std::string utf8_to_utf16be(std::string_view s) {
     std::string out;
@@ -140,7 +100,7 @@ Result<std::vector<SeratoRecord>> parse_records(std::string_view b, int depth) {
         switch (r.tag[0]) {
             case 't':
             case 'p':
-            case 'v': r.text = utf16be_to_utf8(data); break;
+            case 'v': r.text = detail::utf16_to_utf8(data, true); break;
             case 'u':
                 if (data.size() >= 4) {
                     r.number = read_u32(data, 0);
