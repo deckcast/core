@@ -3,7 +3,7 @@
 #pragma once
 
 /// @file
-/// The mastering chain for tracks and albums in memory: a high-pass filter, EQ, a three-band
+/// The mastering chain for tracks and albums in memory: a high-pass filter, EQ (minimum or linear phase), a three-band
 /// compressor, a gain to a loudness target, a look-ahead limiter and dither. It runs offline (not on
 /// the audio thread): it allocates and processes the audio more than once.
 
@@ -13,6 +13,7 @@
 #include <deckcast/dsp/dynamics.hpp>
 #include <deckcast/formats/pcm.hpp>
 
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <span>
@@ -28,10 +29,19 @@ struct EqBand {
     double gain_db{0.0};                             ///< The gain, for peaking and shelf filters.
 };
 
+/// How the chain applies the EQ filters.
+enum class EqPhase {
+    minimum,  ///< The biquad filters themselves: no delay, but the phase changes near each band.
+    linear,   ///< One linear-phase FIR filter with the same magnitude response: no phase change, and no
+              ///< delay in the output, but pre-ringing before sharp transients at strong, narrow bands.
+};
+
 /// The settings of the chain. The steps run in the order of the fields.
 struct MasteringSettings {
-    std::optional<double> high_pass_hz{30.0};         ///< A 2nd-order high-pass against rumble, or none.
-    std::vector<EqBand> eq;                           ///< The EQ filters, in order.
+    std::optional<double> high_pass_hz{30.0};  ///< A 2nd-order high-pass against rumble, or none.
+    std::vector<EqBand> eq;                    ///< The EQ filters, in order.
+    EqPhase eq_phase{EqPhase::minimum};        ///< How the chain applies the EQ filters.
+    std::size_t linear_phase_taps{0};  ///< The length of the linear-phase EQ filter; 0 chooses from the lowest band.
     std::optional<dsp::MultibandSettings> multiband;  ///< The three-band compressor, or none.
     std::optional<double> target_lufs{-14.0};  ///< The integrated loudness of the output, or none for no gain change.
     double gain_db{0.0};                       ///< A fixed gain, used when target_lufs is none.

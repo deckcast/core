@@ -13,10 +13,10 @@
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification and disc copies |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
-| [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser, meters, loudness, FFT, dynamics and dither |
+| [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither |
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, history and search |
-| [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums |
+| [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums, with minimum-phase or linear-phase EQ |
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg, and the encode queue |
 | [modules/tags.md](modules/tags.md) | The `dc_tags` library: read and write the tags of audio files with TagLib |
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |

@@ -15,11 +15,22 @@ The chain runs offline. It allocates and goes through the audio more than once, 
 The steps run in this order:
 
 1. A 2nd-order high-pass filter against rumble (`high_pass_hz`, 30 Hz by default).
-2. The EQ filters (`eq`): peaking, shelf and other biquad filters from `dc_dsp`.
+2. The EQ filters (`eq`): peaking, shelf and other biquad filters from `dc_dsp`. Set `eq_phase` to `linear` for linear-phase EQ (see below).
 3. The three-band compressor (`multiband`), when it is set.
 4. A gain to the loudness target (`target_lufs`, -14 LUFS by default), or the fixed `gain_db`.
 5. The look-ahead limiter (`limiter`). The chain removes its delay, so the output has the same length and timing as the input.
 6. Dither to `dither_bits` (16 by default) with `noise_shaping` (Lipshitz by default). Set `dither_bits` to none to keep float output.
+
+## Linear-phase EQ
+
+With `eq_phase` set to `EqPhase::linear`, the chain applies the EQ bands as one linear-phase FIR filter with the same magnitude response as the biquads. The phase relations of the audio do not change, and the chain removes the delay of the filter, so the output keeps the timing of the input.
+
+- The high-pass filter stays a biquad. It runs before the EQ.
+- `linear_phase_taps` sets the length of the filter. 0 (the default) chooses it from the lowest band frequency with `dsp::linear_phase_taps_for`. An even value gets one more tap.
+- A strong, narrow band causes pre-ringing before sharp transients. Use wide bands with linear-phase EQ.
+- The chain designs the filter once for a track or an album. In the benchmark, a filter of 3841 taps (100 Hz at 48 kHz) takes about 1.3 ms for each second of stereo audio.
+
+See "Linear-phase filters" in [dsp.md](dsp.md).
 
 ## Loudness and true peak
 
@@ -60,6 +71,7 @@ The tests use test music with drum-like peaks. They check these results:
 
 - the loudness target, the true peak ceiling and the 16-bit grid
 - a pass-through without a change
+- linear-phase EQ: an impulse keeps its place with a symmetric response, the minimum-phase EQ does not, and both give +6 dB at the centre of a +6 dB band
 - an album that keeps the difference between its tracks
 - a target that cannot be reached
 - the refusals, silence and a cancel

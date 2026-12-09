@@ -7,6 +7,7 @@
 #include <deckcast/dsp/eq.hpp>
 #include <deckcast/dsp/fft.hpp>
 #include <deckcast/dsp/gain.hpp>
+#include <deckcast/dsp/linear_phase.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
 
@@ -223,5 +224,49 @@ void BM_Dither(benchmark::State& state) {
     set_frames(state);
 }
 BENCHMARK(BM_Dither)->Arg(512);
+
+/// Makes a linear-phase filter for a peaking band at 100 Hz, with the tap count of the mastering chain.
+std::vector<float> make_linear_eq() {
+    const auto band = dc::dsp::make_biquad(dc::dsp::BiquadType::peaking, rate, 100.0, 1.0, 4.0);
+    const auto taps = dc::dsp::design_linear_phase_fir(
+        [&band](double hz) { return std::pow(10.0, dc::dsp::magnitude_db(band, rate, hz) / 20.0); }, rate,
+        dc::dsp::linear_phase_taps_for(rate, 100.0));
+    return taps.ok() ? taps.value() : std::vector<float>{1.0F};
+}
+
+/// Measures the design of a linear-phase EQ filter (3841 taps at 48 kHz).
+void BM_LinearPhaseDesign(benchmark::State& state) {
+    for (auto _ : state) {
+        auto taps = make_linear_eq();
+        benchmark::DoNotOptimize(taps.data());
+    }
+}
+BENCHMARK(BM_LinearPhaseDesign);
+
+/// Measures the streaming FFT convolver with the linear-phase EQ filter, on one channel.
+void BM_FirConvolver(benchmark::State& state) {
+    const auto taps = make_linear_eq();
+    auto conv = dc::dsp::FirConvolver::create(taps, frames_of(state));
+    std::vector<float> block(frames_of(state), 0.25F);
+    for (auto _ : state) {
+        conv.value().process(block);
+        benchmark::ClobberMemory();
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_FirConvolver)->Arg(1024)->Arg(8192);
+
+/// Measures the offline linear-phase filter on one second of stereo audio.
+void BM_FilterLinearPhase(benchmark::State& state) {
+    const auto taps = make_linear_eq();
+    auto audio = make_audio(frames_of(state));
+    for (auto _ : state) {
+        auto status = dc::dsp::filter_linear_phase(audio, 2, taps);
+        benchmark::DoNotOptimize(status);
+        benchmark::ClobberMemory();
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_FilterLinearPhase)->Arg(48000);
 
 }  // namespace

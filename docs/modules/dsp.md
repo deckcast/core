@@ -13,6 +13,7 @@
 | `deckcast/dsp/meter.hpp` | `peak`, `rms` and `PeakMeter` |
 | `deckcast/dsp/loudness.hpp` | `LoudnessMeter`: loudness (LUFS), loudness range and true peak |
 | `deckcast/dsp/fft.hpp` | `RealFft` (FFT of real signals) and `hann_window` |
+| `deckcast/dsp/linear_phase.hpp` | `design_linear_phase_fir`, `linear_phase_taps_for`, `FirConvolver` and `filter_linear_phase` |
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
@@ -173,3 +174,25 @@ python3 tools/make_dsp_golden.py libs/dsp/tests/golden
 `create` allocates all memory. After that, the transforms do not allocate. One object must not transform on two threads at the same time.
 
 `hann_window(n)` gives a periodic Hann window for frames that overlap.
+
+## Linear-phase filters
+
+A linear-phase FIR filter delays all frequencies by the same time, so it changes the magnitude of the audio but not the phase relations. The mastering chain uses it for linear-phase EQ.
+
+`design_linear_phase_fir(gain, sample_rate, taps)` makes a filter from a gain function (linear gain at a frequency in Hz):
+
+1. It samples the gain on a grid with at least four times the taps, from 0 Hz to the Nyquist frequency.
+2. It makes the zero-phase impulse response with an inverse FFT.
+3. It moves the centre of the response to the middle of the filter and applies a Blackman window.
+
+The filter has an odd number of taps and is exactly symmetric. Its delay is `(taps - 1) / 2` samples. More taps give a better match at low frequencies. `linear_phase_taps_for(sample_rate, lowest_hz)` gives about eight periods of the lowest frequency, from 1025 to 65537 taps (3841 taps for 100 Hz at 48 kHz). With that count, the test filter (a peaking band, a low shelf and a high shelf) is within 0.25 dB of the biquad response from 40 Hz to 16 kHz.
+
+To make a gain function from biquads, add their `magnitude_db` values and convert the sum to a linear gain.
+
+`FirConvolver` convolves one channel with a long filter by FFT (overlap-add). Each call to `process` takes one block of the size that `create` received. The output is the full convolution, with the delay of the filter. `create` allocates all memory, so `process` is safe on the audio thread. The FFT size is the next valid size of `block + taps - 1`.
+
+`filter_linear_phase(interleaved, channels, taps)` filters audio in memory and removes the delay of the filter. The output has the same length and timing as the input. The filter sees silence before the start and after the end of the audio.
+
+A strong, narrow band in a linear-phase filter causes pre-ringing: a small echo of the band before a sharp transient. Use wide bands, or the minimum-phase biquads, for drums with sharp attacks.
+
+The tests compare the convolver with direct convolution for block sizes 1, 64, 100 and 4096. They check that an impulse stays at its place with a symmetric response, and that a sine at the centre of a +6 dB band gets +6 dB. `dc_dsp_bench` measures the design, the convolver and the offline filter (`BM_LinearPhaseDesign`, `BM_FirConvolver` and `BM_FilterLinearPhase`).

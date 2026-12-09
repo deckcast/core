@@ -6,6 +6,7 @@
 #include <deckcast/dsp/eq.hpp>
 #include <deckcast/dsp/fade.hpp>
 #include <deckcast/dsp/gain.hpp>
+#include <deckcast/dsp/linear_phase.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
 #include <deckcast/testing/alloc_guard.hpp>
@@ -34,6 +35,10 @@ TEST(DspRealtime, NoAllocationInProcess) {
     dc::dsp::MultibandCompressor multiband(sr, 2, 128);
     dc::dsp::Limiter limiter(sr, 2);
     dc::dsp::Dither dither(16, dc::dsp::NoiseShaping::lipshitz);
+    const std::vector<float> taps(255, 0.01F);
+    auto convolver = dc::dsp::FirConvolver::create(taps, 256);
+    ASSERT_TRUE(convolver.ok());
+    std::vector<float> mono(256, 0.1F);
 
     const dc::testing::AllocGuard guard;
     for (int i = 0; i < 8; ++i) {
@@ -58,6 +63,7 @@ TEST(DspRealtime, NoAllocationInProcess) {
         limiter.set(dc::dsp::LimiterSettings{});
         limiter.process(audio);
         dither.process(audio, 2);
+        convolver.value().process(mono);
     }
     EXPECT_EQ(guard.count(), 0U);
 }
