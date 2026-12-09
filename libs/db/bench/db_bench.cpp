@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
+#include <deckcast/db/migrate.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -43,6 +45,77 @@ void BM_InsertTracks(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 1000);
 }
 BENCHMARK(BM_InsertTracks);
+
+/// Measures the recording of 1000 changes in one transaction, as a library import with the change
+/// log does.
+void BM_RecordChanges(benchmark::State& state) {
+    for (auto _ : state) {
+        state.PauseTiming();
+        auto db = make_db();
+        auto log = std::move(dc::db::ChangeLog::open(*db, "bench")).value();
+        state.ResumeTiming();
+        auto t = dc::db::Transaction::begin(*db);
+        for (std::int64_t i = 0; i < 1000; ++i) {
+            (void)log.record("library", "track", i, dc::db::ChangeType::insert);
+        }
+        (void)t.value().commit();
+    }
+    state.SetItemsProcessed(state.iterations() * 1000);
+}
+BENCHMARK(BM_RecordChanges);
+
+/// Measures a poll of a reader that is up to date, as each program does about once a second. The
+/// log holds 10000 changes.
+void BM_PollNoChanges(benchmark::State& state) {
+    auto db = make_db();
+    auto log = std::move(dc::db::ChangeLog::open(*db, "bench")).value();
+    {
+        auto t = dc::db::Transaction::begin(*db);
+        for (std::int64_t i = 0; i < 10000; ++i) {
+            (void)log.record("library", "track", i, dc::db::ChangeType::update);
+        }
+        (void)t.value().commit();
+    }
+    dc::db::ChangeReader reader(dc::db::latest_change_id(*db).value());
+    for (auto _ : state) {
+        auto batch = reader.poll(*db);
+        benchmark::DoNotOptimize(batch);
+    }
+}
+BENCHMARK(BM_PollNoChanges);
+
+/// Measures a poll that reads 1000 new changes.
+void BM_Poll1000Changes(benchmark::State& state) {
+    auto db = make_db();
+    auto log = std::move(dc::db::ChangeLog::open(*db, "bench")).value();
+    {
+        auto t = dc::db::Transaction::begin(*db);
+        for (std::int64_t i = 0; i < 1000; ++i) {
+            (void)log.record("library", "track", i, dc::db::ChangeType::update);
+        }
+        (void)t.value().commit();
+    }
+    for (auto _ : state) {
+        dc::db::ChangeReader reader;
+        auto batch = reader.poll(*db, 1000);
+        benchmark::DoNotOptimize(batch);
+    }
+    state.SetItemsProcessed(state.iterations() * 1000);
+}
+BENCHMARK(BM_Poll1000Changes);
+
+/// Measures a migrate() of a module that is up to date, as each program does when it starts.
+void BM_MigrateUpToDate(benchmark::State& state) {
+    auto db = make_db();
+    constexpr dc::db::Migration steps[] = {{1, "a", "CREATE TABLE bench_a (id INTEGER PRIMARY KEY);"},
+                                           {2, "b", "CREATE TABLE bench_b (id INTEGER PRIMARY KEY);"}};
+    (void)dc::db::migrate(*db, "bench", steps);
+    for (auto _ : state) {
+        auto version = dc::db::migrate(*db, "bench", steps);
+        benchmark::DoNotOptimize(version);
+    }
+}
+BENCHMARK(BM_MigrateUpToDate);
 
 /// Measures a lookup of one track by its path, with a prepared statement that runs again.
 void BM_SelectByPath(benchmark::State& state) {

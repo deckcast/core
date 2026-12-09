@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/db/changes.hpp>
 #include <deckcast/db/migrate.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/library/library.hpp>
@@ -228,6 +229,57 @@ TEST(Library, MigrateVersion1) {
         ASSERT_EQ(lists.value().size(), 1U);
         EXPECT_EQ(lists.value()[0].name, "Old");
         EXPECT_EQ(lists.value()[0].position, 7);
+    }
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+        std::filesystem::remove(file.string() + suffix, ec);
+    }
+}
+
+/// Checks that two programs that share one database file see the changes of each other through the
+/// change log, and that the library has its own module version.
+TEST(Library, SharedDatabaseChanges) {
+    const auto file = std::filesystem::temp_directory_path() / "dc_library_test_shared.sqlite";
+    std::error_code ec;
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+        std::filesystem::remove(file.string() + suffix, ec);
+    }
+    dc::db::Config config;
+    config.file = file;
+    {
+        auto ripper = Library::open(config, "ripper");
+        ASSERT_TRUE(ripper.ok()) << ripper.error().message;
+        auto floor = Library::open(config, "floor");
+        ASSERT_TRUE(floor.ok()) << floor.error().message;
+        EXPECT_EQ(dc::db::schema_version(floor.value()->connection(), dc::library::module).value(),
+                  dc::library::schema_version);
+
+        dc::db::ChangeReader reader(dc::db::latest_change_id(floor.value()->connection()).value());
+        auto id = ripper.value()->add_track(make_track("/music/new.flac", "New", "Artist"));
+        ASSERT_TRUE(id.ok()) << id.error().message;
+        auto playlist = ripper.value()->create_playlist("Tonight");
+        ASSERT_TRUE(playlist.ok());
+        const dc::library::TrackId ids[] = {id.value()};
+        ASSERT_TRUE(ripper.value()->insert_into_playlist(playlist.value(), ids).ok());
+        ASSERT_TRUE(ripper.value()->remove_track(id.value()).ok());
+
+        auto batch = reader.poll(floor.value()->connection());
+        ASSERT_TRUE(batch.ok()) << batch.error().message;
+        const auto& c = batch.value().changes;
+        ASSERT_EQ(c.size(), 4U);
+        EXPECT_EQ(c[0].entity, "track");
+        EXPECT_EQ(c[0].entity_id, id.value());
+        EXPECT_EQ(c[0].type, dc::db::ChangeType::insert);
+        EXPECT_EQ(c[0].origin, "ripper");
+        EXPECT_EQ(c[0].module, "library");
+        EXPECT_EQ(c[1].entity, "playlist");
+        EXPECT_EQ(c[1].type, dc::db::ChangeType::insert);
+        EXPECT_EQ(c[2].entity, "playlist");
+        EXPECT_EQ(c[2].type, dc::db::ChangeType::update);
+        EXPECT_EQ(c[3].type, dc::db::ChangeType::remove);
+
+        // A failed change records nothing.
+        EXPECT_FALSE(ripper.value()->remove_track(id.value()).ok());
+        EXPECT_TRUE(reader.poll(floor.value()->connection()).value().changes.empty());
     }
     for (const char* suffix : {"", "-wal", "-shm"}) {
         std::filesystem::remove(file.string() + suffix, ec);

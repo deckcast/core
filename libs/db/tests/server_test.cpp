@@ -12,6 +12,7 @@
 // The value is "key=value;" pairs with the keys host, port, database, user, password, driver (the
 // ODBC driver), trust (1 accepts a self-signed certificate) and client (the fbclient library). The tests make tables
 // with names that start with "dc_test_" and remove them. Use a database for tests only.
+#include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/db/migrate.hpp>
 
@@ -26,6 +27,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include "server_env.hpp"
@@ -389,6 +391,84 @@ TEST_P(Server, Migrate) {
     ASSERT_TRUE(rows.ok());
     EXPECT_EQ(rows.value().rows.size(), 1U);
     EXPECT_TRUE(db_->execute("DROP TABLE dc_schema_version").ok());
+}
+
+/// Checks the module migrations on a server: two connections migrate the same module at the same
+/// time, and each step runs once.
+TEST_P(Server, MigrateModule) {
+    // A module name from the test table name: lower case, with "-" for "_".
+    std::string lower = table_;
+    auto cleared = db_->execute(drop_sql(GetParam(), "dc_module_version"));
+    ASSERT_TRUE(cleared.ok()) << cleared.error().message;
+    const std::string create = "CREATE TABLE " + table_ + " (i BIGINT)";
+    const std::string insert = "INSERT INTO " + table_ + " (i) VALUES (7)";
+    const dc::db::Migration steps[] = {{1, "table", create}, {2, "row", insert}};
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (c == '_') {
+            c = '-';
+        }
+    }
+
+    auto second = open();
+    ASSERT_TRUE(second);
+    dc::Result<int> other = dc::Error{ErrorCode::internal, "not run"};
+    std::thread thread([&] { other = dc::db::migrate(*second, lower, steps); });
+    auto version = dc::db::migrate(*db_, lower, steps);
+    thread.join();
+    ASSERT_TRUE(version.ok()) << version.error().message;
+    ASSERT_TRUE(other.ok()) << other.error().message;
+    EXPECT_EQ(version.value(), 2);
+    EXPECT_EQ(other.value(), 2);
+    EXPECT_EQ(dc::db::schema_version(*db_, lower).value(), 2);
+    auto rows = db_->query("SELECT i FROM " + table_);
+    ASSERT_TRUE(rows.ok());
+    EXPECT_EQ(rows.value().rows.size(), 1U);
+    second.reset();
+    EXPECT_TRUE(db_->execute(drop_sql(GetParam(), "dc_module_version")).ok());
+}
+
+/// Checks the change log on a server: record, poll with a limit, prune and the reload mark.
+TEST_P(Server, ChangeLog) {
+    for (const char* table : {"dc_change", "dc_module_version"}) {
+        ASSERT_TRUE(db_->execute(drop_sql(GetParam(), table)).ok());
+    }
+    auto log = dc::db::ChangeLog::open(*db_, "test");
+    ASSERT_TRUE(log.ok()) << log.error().message;
+    dc::db::ChangeReader behind;
+    for (int i = 1; i <= 3; ++i) {
+        ASSERT_TRUE(log.value().record("library", "track", i, dc::db::ChangeType::update).ok());
+    }
+    auto second = open();
+    ASSERT_TRUE(second);
+    dc::db::ChangeReader reader;
+    auto first = reader.poll(*second, 2);
+    ASSERT_TRUE(first.ok()) << first.error().message;
+    ASSERT_EQ(first.value().changes.size(), 2U);
+    EXPECT_EQ(first.value().changes[0].entity_id, 1);
+    EXPECT_EQ(first.value().changes[0].origin, "test");
+    EXPECT_EQ(first.value().changes[0].type, dc::db::ChangeType::update);
+    auto rest = reader.poll(*second, 2);
+    ASSERT_TRUE(rest.ok()) << rest.error().message;
+    ASSERT_EQ(rest.value().changes.size(), 1U);
+    EXPECT_EQ(rest.value().changes[0].entity_id, 3);
+
+    auto removed = log.value().prune(std::numeric_limits<std::int64_t>::max());
+    ASSERT_TRUE(removed.ok()) << removed.error().message;
+    EXPECT_EQ(removed.value(), 3);
+    auto late = behind.poll(*second);
+    ASSERT_TRUE(late.ok()) << late.error().message;
+    EXPECT_TRUE(late.value().reload);
+    auto current = reader.poll(*second);
+    ASSERT_TRUE(current.ok());
+    EXPECT_FALSE(current.value().reload);
+    second.reset();
+    log = dc::Error{ErrorCode::internal, "closed"};
+    for (const char* table : {"dc_change", "dc_module_version"}) {
+        EXPECT_TRUE(db_->execute(drop_sql(GetParam(), table)).ok());
+    }
 }
 
 /// Checks that a user that the server does not know gives an error and no connection. A wrong

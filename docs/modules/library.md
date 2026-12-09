@@ -16,7 +16,29 @@ A `Library` is for one thread at a time, as its connection is. It is not for the
 
 On a server, the library makes its tables in the database of the configuration. Make an empty database for the library, with a UTF-8 character set (MySQL: `utf8mb4`; Firebird: `UTF8`).
 
+`Library::open(config, origin)` and `Library::open(connection, origin)` also give the origin of the changes, for example `"ripper"`. Use the second form with `dc::db::open_profile()`, so that the program uses the shared database (see [db.md](db.md#shared-database)):
+
+```cpp
+auto profile = dc::db::find_profile();
+auto connection = dc::db::open_profile(profile.value());
+auto library = dc::library::Library::open(std::move(connection).value(), "ripper");
+```
+
 `connection()` gives the database connection. Use it for a transaction around many changes (see "Transactions").
+
+## Shared database
+
+The library is the module `library` of the database (`dc::library::module`). Its schema version is in `dc_module_version`, so the tables of other modules do not change it. A database of an older program has the version in `dc_schema_version`. The library starts from that version (`LegacyVersion::adopt`), so its steps do not run again.
+
+Each change records a row in the change log of the database (see [db.md](db.md#change-log)), in the same transaction as the change. The module is `library`. The entities are:
+
+| Entity | Changes |
+| --- | --- |
+| `track` | `insert`: `add_track()` and a new file of `scan_file()`. `update`: `update_track()`, a changed file of `scan_file()` and `record_play()`. `remove`: `remove_track()`. |
+| `playlist` | `insert`: `create_playlist()`. `update`: `rename_playlist()` and each change of the entries. `remove`: `remove_playlist()`. The change names the top playlist only: read the playlist tree again. |
+| `crate` | `insert`: `create_crate()`. `update`: `rename_crate()`, `add_to_crate()` and `remove_from_crate()`. `remove`: `remove_crate()`, as for playlists. |
+
+A function that fails records no change.
 
 ## Tracks
 
@@ -106,10 +128,12 @@ SQL Server does not permit a cascading delete through a key that refers to its o
 | `playlist`, `playlist_entry` | Playlists, folders and their ordered entries |
 | `crate`, `crate_track` | Crates and their tracks |
 | `play_history` | One row for each play |
+| `dc_module_version` | The schema versions of the modules (from `dc_db`) |
+| `dc_change` | The change log (from `dc_db`) |
 
 ## Benchmarks
 
-`dc_library_bench` measures `add_track()` in one transaction, a two-word search in 20,000 tracks and `find_track()`. The library keeps the prepared statements of the frequent operations, so that it does not prepare them again for each call.
+`dc_library_bench` measures `add_track()` in one transaction, a two-word search in 20,000 tracks and `find_track()`. `add_track()` also writes one change log row, which adds about a quarter to its time. The library keeps the prepared statements of the frequent operations, so that it does not prepare them again for each call.
 
 ## Tests
 
@@ -117,4 +141,4 @@ The tests of tracks, playlists, crates and search run on each back end: SQLite i
 
 ## Not in this version
 
-Smart crates (rule queries), import and export of other formats, and the analysis cache come in later PRs.
+Smart crates (rule queries), import and export of the libraries of other programs, and the analysis cache come in later PRs.

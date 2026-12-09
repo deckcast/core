@@ -8,10 +8,12 @@
 /// A Library is for one thread at a time, as its connection is. It is not for the audio thread.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
@@ -31,7 +33,11 @@ using PlaylistId = std::int64_t;
 using CrateId = std::int64_t;
 
 /// The schema version that this library code writes.
-inline constexpr int schema_version = 1;
+inline constexpr int schema_version = 2;
+
+/// The name of the schema module of the library in a shared database, and the module of its
+/// changes in the change log.
+inline constexpr std::string_view module = "library";
 
 /// One track: a file, its tags and the data that the library adds.
 struct Track {
@@ -128,7 +134,15 @@ public:
     /// Opens or makes the library database, and changes its schema to the current version.
     /// Gives ErrorCode::unsupported for a back end that has no library schema yet, or for a database
     /// that a newer program made.
-    [[nodiscard]] static Result<std::unique_ptr<Library>> open(const db::Config& config);
+    ///
+    /// The library records each change in the change log of the database (see
+    /// deckcast/db/changes.hpp), with the origin, for example "ripper". Thus the other programs that
+    /// use the same database see the change.
+    [[nodiscard]] static Result<std::unique_ptr<Library>> open(const db::Config& config, std::string_view origin = {});
+
+    /// Uses a connection that is already open, for example from db::open_profile().
+    [[nodiscard]] static Result<std::unique_ptr<Library>> open(std::unique_ptr<db::Connection> connection,
+                                                               std::string_view origin = {});
 
     /// Closes the database.
     ~Library();
@@ -232,8 +246,19 @@ public:
     [[nodiscard]] Result<std::vector<TrackId>> search(std::string_view text, const SearchOptions& options = {});
 
 private:
-    /// Takes the open connection. Use open().
-    explicit Library(std::unique_ptr<db::Connection> db);
+    /// Takes the open connection and its change log. Use open().
+    Library(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeLog> changes);
+
+    /// Records a change of a row of the library in the change log.
+    [[nodiscard]] Result<void> changed(std::string_view entity, std::int64_t id, db::ChangeType type);
+
+    /// Runs a statement that must change one row, and records the change, in one transaction.
+    [[nodiscard]] Result<void> logged_one(std::string_view sql, std::initializer_list<db::Value> values,
+                                          const char* not_found, std::string_view entity, std::int64_t id,
+                                          db::ChangeType type);
+
+    /// Removes a playlist or crate with the rows below it, and records the change, in one transaction.
+    [[nodiscard]] Result<void> logged_tree(std::string_view table, std::int64_t id, const char* not_found);
 
     /// The prepared statements that the library keeps for the frequent operations.
     struct Statements;
@@ -243,6 +268,7 @@ private:
                                                         const db::Value& value);
 
     std::unique_ptr<db::Connection> db_;
+    std::unique_ptr<db::ChangeLog> changes_;  // After db_, so that it is destroyed first.
     std::unique_ptr<Statements> statements_;  // After db_, so that it is destroyed first.
 };
 

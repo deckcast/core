@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/library/library.hpp>
 
+#include <deckcast/db/changes.hpp>
 #include <deckcast/db/migrate.hpp>
 #include <deckcast/tags/tags.hpp>
 
@@ -536,21 +537,74 @@ struct Library::Statements {
     std::unique_ptr<db::Statement> track_by_path;  ///< SELECT of a track by path.
 };
 
-/// Opens the connection, checks the back end and runs the migrations.
-Result<std::unique_ptr<Library>> Library::open(const db::Config& config) {
+/// Opens the connection, then uses it.
+Result<std::unique_ptr<Library>> Library::open(const db::Config& config, std::string_view origin) {
     auto connection = db::Connection::open(config);
     if (!connection) {
         return connection.error();
     }
-    if (auto migrated = db::migrate(*connection.value(), detail::schema_of(config.backend)); !migrated) {
-        return migrated.error();
-    }
-    return std::unique_ptr<Library>(new Library(std::move(connection).value()));
+    return open(std::move(connection).value(), origin);
 }
 
-/// Keeps the connection and makes the empty statement cache.
-Library::Library(std::unique_ptr<db::Connection> db)
-    : db_(std::move(db)), statements_(std::make_unique<Statements>()) {}
+/// Runs the migrations of the module "library" and opens the change log. A database of an older
+/// program has its version in dc_schema_version: the module starts from that version.
+Result<std::unique_ptr<Library>> Library::open(std::unique_ptr<db::Connection> connection, std::string_view origin) {
+    if (!connection) {
+        return Error{ErrorCode::invalid_argument, "The library needs an open connection."};
+    }
+    if (auto migrated =
+            db::migrate(*connection, module, detail::schema_of(connection->backend()), db::LegacyVersion::adopt);
+        !migrated) {
+        return migrated.error();
+    }
+    auto log = db::ChangeLog::open(*connection, origin);
+    if (!log) {
+        return log.error();
+    }
+    auto changes = std::make_unique<db::ChangeLog>(std::move(log).value());
+    return std::unique_ptr<Library>(new Library(std::move(connection), std::move(changes)));
+}
+
+/// Keeps the connection and the change log, and makes the empty statement cache.
+Library::Library(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeLog> changes)
+    : db_(std::move(db)), changes_(std::move(changes)), statements_(std::make_unique<Statements>()) {}
+
+/// Records a change of a row of the library in the change log.
+Result<void> Library::changed(std::string_view entity, std::int64_t id, db::ChangeType type) {
+    return changes_->record(module, entity, id, type);
+}
+
+/// Runs a statement that must change one row, and records the change, in one transaction.
+Result<void> Library::logged_one(std::string_view sql, std::initializer_list<db::Value> values, const char* not_found,
+                                 std::string_view entity, std::int64_t id, db::ChangeType type) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto ran = run_one(*db_, sql, values, not_found); !ran) {
+        return ran;
+    }
+    if (auto logged = changed(entity, id, type); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
+}
+
+/// Removes a playlist or crate and the rows below it, and records the removal of the top row, in
+/// one transaction. A reader reads the tree again.
+Result<void> Library::logged_tree(std::string_view table, std::int64_t id, const char* not_found) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto removed = remove_tree(*db_, table, id, not_found); !removed) {
+        return removed;
+    }
+    if (auto logged = changed(table, id, db::ChangeType::remove); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
+}
 
 /// The connection closes with the unique_ptr.
 Library::~Library() = default;
@@ -560,6 +614,10 @@ Result<TrackId> Library::add_track(const Track& track) {
     Track t = track;
     if (t.date_added_ms == 0) {
         t.date_added_ms = now_ms();
+    }
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
     }
     auto statement = kept(*db_, statements_->insert_track, insert_track_sql());
     if (!statement) {
@@ -573,11 +631,22 @@ Result<TrackId> Library::add_track(const Track& track) {
     if (auto ran = s.step(); !ran) {
         return ran.error();
     }
-    return db_->last_insert_id();
+    const TrackId id = db_->last_insert_id();
+    if (auto logged = changed("track", id, db::ChangeType::insert); !logged) {
+        return logged.error();
+    }
+    if (auto committed = batch.value().commit(); !committed) {
+        return committed.error();
+    }
+    return id;
 }
 
 /// Updates all the columns of the row with the ID.
 Result<void> Library::update_track(const Track& track) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
     auto statement = kept(*db_, statements_->update_track, update_track_sql());
     if (!statement) {
         return statement.error();
@@ -595,12 +664,16 @@ Result<void> Library::update_track(const Track& track) {
     if (db_->changes() == 0) {
         return Error{ErrorCode::not_found, "The track is not in the library."};
     }
-    return {};
+    if (auto logged = changed("track", track.id, db::ChangeType::update); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
 }
 
 /// Deletes the row. The foreign keys remove the entries in playlists, crates and history.
 Result<void> Library::remove_track(TrackId id) {
-    return run_one(*db_, "DELETE FROM track WHERE id = ?", {id}, "The track is not in the library.");
+    return logged_one("DELETE FROM track WHERE id = ?", {id}, "The track is not in the library.", "track", id,
+                      db::ChangeType::remove);
 }
 
 /// Selects the row with the ID.
@@ -711,6 +784,9 @@ Result<void> Library::record_play(TrackId id, std::int64_t played_at_ms, std::st
         !inserted) {
         return inserted.error();
     }
+    if (auto logged = changed("track", id, db::ChangeType::update); !logged) {
+        return logged;
+    }
     return batch.value().commit();
 }
 
@@ -761,6 +837,9 @@ Result<PlaylistId> Library::create_playlist(std::string_view name, std::optional
         return inserted.error();
     }
     const PlaylistId id = db_->last_insert_id();
+    if (auto logged = changed("playlist", id, db::ChangeType::insert); !logged) {
+        return logged.error();
+    }
     if (auto committed = batch.value().commit(); !committed) {
         return committed.error();
     }
@@ -769,13 +848,13 @@ Result<PlaylistId> Library::create_playlist(std::string_view name, std::optional
 
 /// Updates the name.
 Result<void> Library::rename_playlist(PlaylistId id, std::string_view name) {
-    return run_one(*db_, "UPDATE playlist SET name = ? WHERE id = ?", {std::string(name), id},
-                   "The playlist does not exist.");
+    return logged_one("UPDATE playlist SET name = ? WHERE id = ?", {std::string(name), id},
+                      "The playlist does not exist.", "playlist", id, db::ChangeType::update);
 }
 
 /// Deletes the playlists in a folder, then the playlist. The foreign keys remove the entries.
 Result<void> Library::remove_playlist(PlaylistId id) {
-    return remove_tree(*db_, "playlist", id, "The playlist does not exist.");
+    return logged_tree("playlist", id, "The playlist does not exist.");
 }
 
 /// Selects all playlists.
@@ -847,6 +926,9 @@ Result<void> Library::insert_into_playlist(PlaylistId id, std::span<const TrackI
     if (auto written = write_entry_positions(*db_, list); !written) {
         return written;
     }
+    if (auto logged = changed("playlist", id, db::ChangeType::update); !logged) {
+        return logged;
+    }
     return batch.value().commit();
 }
 
@@ -872,6 +954,9 @@ Result<void> Library::remove_from_playlist(PlaylistId id, int index) {
     if (auto written = write_entry_positions(*db_, list); !written) {
         return written;
     }
+    if (auto logged = changed("playlist", id, db::ChangeType::update); !logged) {
+        return logged;
+    }
     return batch.value().commit();
 }
 
@@ -896,28 +981,42 @@ Result<void> Library::move_in_playlist(PlaylistId id, int from, int to) {
     if (auto written = write_entry_positions(*db_, list); !written) {
         return written;
     }
+    if (auto logged = changed("playlist", id, db::ChangeType::update); !logged) {
+        return logged;
+    }
     return batch.value().commit();
 }
 
 /// Inserts the crate.
 Result<CrateId> Library::create_crate(std::string_view name, std::optional<CrateId> parent) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
     auto inserted = db_->run("INSERT INTO crate (name, parent_id) VALUES (?, ?)",
                              {std::string(name), parent ? Value{*parent} : Value{nullptr}});
     if (!inserted) {
         return inserted.error();
     }
-    return db_->last_insert_id();
+    const CrateId id = db_->last_insert_id();
+    if (auto logged = changed("crate", id, db::ChangeType::insert); !logged) {
+        return logged.error();
+    }
+    if (auto committed = batch.value().commit(); !committed) {
+        return committed.error();
+    }
+    return id;
 }
 
 /// Updates the name.
 Result<void> Library::rename_crate(CrateId id, std::string_view name) {
-    return run_one(*db_, "UPDATE crate SET name = ? WHERE id = ?", {std::string(name), id},
-                   "The crate does not exist.");
+    return logged_one("UPDATE crate SET name = ? WHERE id = ?", {std::string(name), id}, "The crate does not exist.",
+                      "crate", id, db::ChangeType::update);
 }
 
 /// Deletes the child crates, then the crate. The foreign keys remove the entries.
 Result<void> Library::remove_crate(CrateId id) {
-    return remove_tree(*db_, "crate", id, "The crate does not exist.");
+    return logged_tree("crate", id, "The crate does not exist.");
 }
 
 /// Selects all crates.
@@ -992,6 +1091,9 @@ Result<void> Library::add_to_crate(CrateId id, std::span<const TrackId> tracks) 
             return reset;
         }
     }
+    if (auto logged = changed("crate", id, db::ChangeType::update); !logged) {
+        return logged;
+    }
     return batch.value().commit();
 }
 
@@ -1016,6 +1118,9 @@ Result<void> Library::remove_from_crate(CrateId id, std::span<const TrackId> tra
         if (auto reset = remove.value()->reset(); !reset) {
             return reset;
         }
+    }
+    if (auto logged = changed("crate", id, db::ChangeType::update); !logged) {
+        return logged;
     }
     return batch.value().commit();
 }
