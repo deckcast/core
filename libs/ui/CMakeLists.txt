@@ -78,6 +78,7 @@ add_custom_command(
 dc_add_library(ui
   SOURCES
     src/about.cpp
+    src/brand.cpp
     src/button.cpp
     src/choice.cpp
     src/containers.cpp
@@ -120,6 +121,7 @@ dc_add_library(ui
     harfbuzz::harfbuzz
   TESTS
     tests/about_test.cpp
+    tests/brand_test.cpp
     tests/containers_test.cpp
     tests/font_test.cpp
     tests/geometry_test.cpp

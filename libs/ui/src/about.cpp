@@ -25,7 +25,11 @@ constexpr float kLibrariesWidth = 920;
 constexpr float kListWidth = 280;
 constexpr float kLibrariesHeight = 460;
 constexpr int kTextRows = 22;
-constexpr float kLogoSide = 72;
+constexpr float kLogoSide = 120;
+/// The part of the square of a mark that has drawing in it, from top to bottom. The arcs of Air are the tallest.
+constexpr float kMarkHeight = 0.7f;
+constexpr float kWordMarkSize = 26;
+constexpr float kSymbolSide = 22;
 
 /// Gives the text of the right pane for a component: the name, the licence, the web page and the licence text.
 std::string component_text(const AboutComponent& c) {
@@ -65,42 +69,43 @@ void add_space(Stack& column, float height) {
 
 // --- AboutLogo ---------------------------------------------------------------------------
 
-/// Makes a logo with a side length and an optional image.
-AboutLogo::AboutLogo(float side, std::shared_ptr<const Image> image) : side_(side), image_(std::move(image)) {
-    set_accessible_name("DeckCast logo");
+/// Makes a logo with a side length, an optional image and an optional mark.
+AboutLogo::AboutLogo(float side, std::shared_ptr<const Image> image, std::optional<Mark> mark)
+    : side_(side), image_(std::move(image)), mark_(mark) {
+    set_accessible_name(mark_.has_value() && *mark_ != Mark::deckcast
+                            ? std::string("DeckCast ") + to_string(*mark_) + " logo"
+                            : std::string("DeckCast logo"));
 }
 
-/// Gives the side length in both dimensions.
+/// Gives the side length as the width. The marks leave the top and the bottom of their square empty, so the height
+/// is kMarkHeight of the side. An image uses the full square.
 Size AboutLogo::measure_content(Context&, Size) {
-    return {side_, side_};
+    return {side_, image_ != nullptr ? side_ : side_ * kMarkHeight};
 }
 
-/// Paints the image, or the DeckCast mark: a rounded square in the product color with a record.
+/// Paints the image, or the brand mark of the program.
 void AboutLogo::paint(Painter& p, Context& ctx) const {
     const Rect& b = bounds();
-    const float side = std::min(b.width, b.height);
-    const Rect box{b.x + (b.width - side) / 2, b.y + (b.height - side) / 2, side, side};
     if (image_ != nullptr) {
-        p.draw_image(image_, box);
+        const float side = std::min(b.width, b.height);
+        p.draw_image(image_, Rect{b.x + (b.width - side) / 2, b.y + (b.height - side) / 2, side, side});
         return;
     }
+    // The square of the mark is taller than the bounds. Its empty top and bottom go outside the bounds.
+    const float side = std::min(b.width, b.height / kMarkHeight);
+    const Rect box{b.x + (b.width - side) / 2, b.y + (b.height - side) / 2, side, side};
     const Theme& t = ctx.theme();
-    p.fill_rect(box, t.colors.accent, side * 0.24f);
-    const Point c{box.x + side / 2, box.y + side / 2};
-    const Color ink = t.colors.on_accent;
-    p.stroke_circle(c, side * 0.30f, Stroke{ink, side * 0.06f});
-    p.stroke_arc(c, side * 0.19f, 200, 100, Stroke{ink, side * 0.035f, LineCap::round});
-    p.fill_circle(c, side * 0.07f, ink);
+    draw_mark(p, mark_.value_or(mark_for(t.product)), box, t.mode);
 }
 
 // --- AboutView ---------------------------------------------------------------------------
 
-/// Builds the centered column: the logo, the name, the version lines and the credit line.
+/// Builds the centered column: the product mark, the word mark, the version lines and the credit line with the
+/// DeckCast symbol.
 AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Image> logo) : Stack(Axis::vertical, 6.0f) {
     set_align(Align::center);
-    emplace<AboutLogo>(kLogoSide, std::move(logo));
-    add_space(*this, 6.0f);
-    emplace<Label>(info.product, TextRole::heading, TextAlign::center);
+    emplace<AboutLogo>(kLogoSide, std::move(logo), mark_for_name(info.product));
+    emplace<WordMark>(info.product, kWordMarkSize);
     if (!info.description.empty()) {
         emplace<Label>(info.description, TextRole::caption, TextAlign::center);
     }
@@ -108,7 +113,10 @@ AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Imag
     emplace<Label>(about_version_line(info), TextRole::body, TextAlign::center);
     emplace<Label>(about_core_line(info), TextRole::body, TextAlign::center);
     add_space(*this, 6.0f);
-    emplace<Label>(about_credit_line(info, year), TextRole::caption, TextAlign::center);
+    auto& credit = emplace<Stack>(Axis::horizontal, 8.0f);
+    credit.set_align(Align::center);
+    credit.emplace<BrandMark>(Mark::deckcast, kSymbolSide);
+    credit.emplace<Label>(about_credit_line(info, year), TextRole::caption, TextAlign::left);
     if (!info.repository.empty()) {
         emplace<Label>(info.repository, TextRole::caption, TextAlign::center).set_accent(true);
     }

@@ -7,6 +7,7 @@
 
 #include <deckcast/ui/about.hpp>
 #include <deckcast/ui/access.hpp>
+#include <deckcast/ui/brand.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/choice.hpp>
 #include <deckcast/ui/color.hpp>

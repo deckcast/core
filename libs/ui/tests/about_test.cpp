@@ -122,13 +122,17 @@ TEST(About, CreditLine) {
     EXPECT_EQ(about_credit_line(info, 2028), "Built by the DeckCast authors, 2026–2028");
 }
 
-/// Checks the About box: the title, the logo, the name, the two version lines and the credit line.
+/// Checks the About box: the title, the product mark, the word mark, the two version lines, and the credit line with
+/// the DeckCast symbol.
 TEST(About, ShowsNameVersionsAndCredit) {
     Fixture f;
     Dialog& d = f.open();
     EXPECT_EQ(d.title(), "About DeckCast Label");
-    EXPECT_NE(find_widget<AboutLogo>(d, [](const AboutLogo&) { return true; }), nullptr);
-    EXPECT_TRUE(has_label(d, "DeckCast Label"));
+    const AboutLogo* logo = find_widget<AboutLogo>(d, [](const AboutLogo&) { return true; });
+    ASSERT_NE(logo, nullptr);
+    EXPECT_EQ(logo->mark(), Mark::label);
+    EXPECT_NE(find_widget<WordMark>(d, [](const WordMark& w) { return w.name() == "DeckCast Label"; }), nullptr);
+    EXPECT_NE(find_widget<BrandMark>(d, [](const BrandMark& m) { return m.mark() == Mark::deckcast; }), nullptr);
     EXPECT_TRUE(has_label(d, "Version 0.1.0 (52c03c5)"));
     EXPECT_TRUE(has_label(d, "Core version 0.1.0 (42acd4b)"));
     EXPECT_TRUE(has_label(d, about_credit_line(sample_info(), current_year())));

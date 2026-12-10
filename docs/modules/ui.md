@@ -404,7 +404,22 @@ A cell can show a progress bar, for example the rip progress of each track in Ri
 
 ## About box
 
-`show_about` shows the About box of a program: the logo, the name, the version, the core version and the credit line. Its **Open source libraries** button opens `show_libraries`: a list of the libraries and the licence text of each library. `Dialog::add_left_button` puts a button on the left of a dialog footer. See [about.md](../about.md).
+`show_about` shows the About box of a program: the product mark, the word mark, the version, the core version and the credit line with the DeckCast symbol. Its **Open source libraries** button opens `show_libraries`: a list of the libraries and the licence text of each library. `Dialog::add_left_button` puts a button on the left of a dialog footer. See [about.md](../about.md).
+
+## Brand marks
+
+`brand.hpp` draws the marks of the DeckCast brand with vectors, so they need no image files and are sharp at all sizes. The shapes and colors come from the DeckCast brand canvas.
+
+- `draw_symbol` draws the DeckCast symbol: a record in the middle of an on-air sign.
+- `draw_mark` draws a product mark: a record with a label in the product color and three shapes on its right that show what the product does. `Mark` has the symbol, Air, Floor, Ripper, Label, Vox, Roll, Keep and core. Roll is a film can with a film strip, and Keep is a vault door.
+- `draw_app_icon` draws a mark on a dark tile with round corners.
+- `mark_color` gives the color of a mark for a mode. On light grounds the record stays dark and the color is the darker ink color.
+- `mark_for` gives the mark of a theme product. `mark_for_name` finds the mark in a program name such as "DeckCast Ripper" or "deckcast-keep".
+- The `BrandMark` widget shows one mark. The `WordMark` widget shows "DeckCast" in the text color and the product name in the product color.
+
+![All brand marks and app icons, dark](../images/brand-marks-dark.png)
+
+![All brand marks and app icons, light](../images/brand-marks-light.png)
 
 ## Popups
 

@@ -2,7 +2,7 @@
 
 Each DeckCast program has an About box. The About box shows:
 
-- The logo.
+- The product mark and the word mark, from the DeckCast brand.
 - The name of the program.
 - The version and the source revision of the program.
 - The version and the source revision of DeckCast core.
@@ -11,7 +11,9 @@ Each DeckCast program has an About box. The About box shows:
 
 The **Open source libraries** button on the left opens a second dialog. The second dialog has a list of the libraries on the left and the licence text of the selected library on the right. The first item of the list is always the program itself, and the second item is always DeckCast core, each with its full licence text. The other items are the third-party components: libraries, fonts and models.
 
-![The About box](images/about-box-dark.png)
+![The About box of DeckCast Label, dark](images/about-box-dark.png)
+
+![The About box of DeckCast Ripper, light](images/about-box-light.png)
 
 ![The open source libraries dialog](images/about-libraries-dark.png)
 
@@ -103,8 +105,9 @@ dc_about_add_component(NAME my-model KIND model VERSION 2 LICENSE CC-BY-4.0
 
 `dc::ui::show_about(ctx, info, logo)` shows the About box: a modal dialog with the title "About <product>".
 
-- The body is a centered column: the logo, the name, the description, the version line, the core version line, the credit line and the repository URL.
-- Without a logo image, `AboutLogo` draws the DeckCast mark in the product color. Give an image in `logo` to use a different logo.
+- The body is a centered column: the product mark, the word mark, the description, the version line, the core version line, the DeckCast symbol with the credit line, and the repository URL.
+- Without a logo image, `AboutLogo` draws the brand mark of the product. `mark_for_name` finds the mark from the product name, for example "DeckCast Label" gives the Label mark. Give an image in `logo` to use a different logo.
+- The word mark shows "DeckCast" in heavy, wide letters and the product name in the product color. See "Brand marks" in [modules/ui.md](modules/ui.md#brand-marks).
 - The footer has **Open source libraries** on the left and **Close** on the right. **Open source libraries** opens the second dialog above the About box. The About box stays open.
 - The focus starts on **Close**. Enter or Esc closes the dialog.
 

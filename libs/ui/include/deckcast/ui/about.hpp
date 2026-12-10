@@ -14,9 +14,11 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include <deckcast/base/about.hpp>
+#include <deckcast/ui/brand.hpp>
 #include <deckcast/ui/layout.hpp>
 #include <deckcast/ui/popup.hpp>
 
@@ -26,15 +28,18 @@ struct Image;
 class Table;
 class TextArea;
 
-/// The logo of the About box. Without an image, it draws the DeckCast mark in the product color: a rounded square
-/// with a record.
+/// The logo of the About box. Without an image, it draws the brand mark of the program (see brand.hpp).
 class AboutLogo : public Widget {
 public:
-    /// Makes a logo with a side length in logical pixels, and an optional image that replaces the mark.
-    explicit AboutLogo(float side = 72, std::shared_ptr<const Image> image = nullptr);
+    /// Makes a logo with a side length in logical pixels, an optional image that replaces the mark, and the mark to
+    /// draw. Without a mark, the logo draws the mark of the theme product.
+    explicit AboutLogo(float side = 96, std::shared_ptr<const Image> image = nullptr,
+                       std::optional<Mark> mark = std::nullopt);
 
     /// Gives the image, or nullptr when the logo draws the mark.
     [[nodiscard]] const std::shared_ptr<const Image>& image() const noexcept { return image_; }
+    /// Gives the mark, or no value when the logo uses the mark of the theme product.
+    [[nodiscard]] std::optional<Mark> mark() const noexcept { return mark_; }
 
     /// Gives Role::image.
     [[nodiscard]] Role role() const noexcept override { return Role::image; }
@@ -48,10 +53,11 @@ protected:
 private:
     float side_;
     std::shared_ptr<const Image> image_;
+    std::optional<Mark> mark_;
 };
 
-/// The body of the About box: the logo, the name, the version line, the core version line and the credit line, in a
-/// centered column.
+/// The body of the About box, in a centered column: the product mark, the word mark, the description, the version
+/// line, the core version line, the DeckCast symbol with the credit line, and the repository.
 class AboutView : public Stack {
 public:
     /// Makes the view for the data, a year for the credit line, and an optional logo image.
