@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phase A1 is implemented in `dc_assets`. Phases A2 to A7 are planned.
+Status: draft. Phases A1 and A2 are implemented in `dc_assets`. Phases A3 to A7 are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -262,7 +262,14 @@ Phase A2 implements this section.
 | A missing replica and a new file with the same size and hash | The scan moves the replica to the new path (a rename). |
 | A part file older than one hour | The scan removes it, unless the storage is read-only. |
 
-The scan runs in batches of 1000 rows in one transaction each, so that other programs can write between batches. It records one change for each replica that changes state. A scan of 100,000 files without hashes must take less than 10 s on a local SSD; `dc_assets_bench` measures the compare step.
+The scan runs in batches of 1000 rows in one transaction each, so that other programs can write between batches. It records one change for each replica that changes state. A scan of 100,000 files without hashes must take less than 10 s on a local SSD; `dc_assets_bench` measures the walk and the compare step.
+
+Rules of the scan that phase A2 adds:
+
+1. The scan decides all changes before it writes, with no transaction open, because hashes take time. Before it marks replicas as missing, it reads the marker again.
+2. The scan does not change `pending` and `copying` replicas, because a copier owns them.
+3. With `options.hash`, the scan also reads a `changed` or `corrupt` replica of the same size and time. The same hash makes it `present`, a different hash makes it `corrupt`.
+4. For a rename, the scan reads only new files with the size of a missing replica whose file has a hash.
 
 ### 8.1 Hash
 
@@ -272,7 +279,7 @@ The hash algorithm is BLAKE3 (public domain or Apache-2.0), with a 256-bit resul
 
 The library keeps `track.path` as before. A program that does not use `dc_assets` works as before.
 
-Phase A2 adds the link table `track_asset` (`track_id` unique, `asset_id`) in the module `assets`, and `adopt_tracks(library, store, host)`. For each track whose path is below the root of an online mount of the host, adopt makes an asset (kind `audio`), an `original` file and a replica with the relative path. A program that has the asset of a track then resolves the file for its own host, and uses `track.path` only when it has no asset.
+Phase A2 adds the link table `track_asset` (`track_id` unique, `asset_id`) in the module `assets`, and `adopt_tracks(store, host)`. The table `track` of `dc_library` must be in the same database. `dc_assets` reads its columns `id`, `path`, `title` and `length_ms` with SQL, so that a program such as Keep does not link `dc_library` and TagLib. For each track whose path is below the root of an online mount of the host, adopt makes an asset (kind `audio`), an `original` file and a replica with the relative path. A program that has the asset of a track then resolves the file for its own host, and uses `track.path` only when it has no asset.
 
 The importers of `dc_exchange` keep their path prefix maps. A path prefix map can then become a mount of the host of the other program.
 
@@ -287,6 +294,7 @@ The importers of `dc_exchange` keep their path prefix maps. A path prefix map ca
 | `mount` | insert, update (also a change of `state`), remove. The entity ID is the host ID: read all the mounts of the host again. |
 | `asset` | insert, update, remove. A change of a file of the asset is an update of the asset. |
 | `replica` | insert, a change of `state` or `rel_path`, remove. Not for `last_used_ms` or `pinned_until_ms`, which change often. |
+| `track_asset` | update (a new link), remove. The entity ID is the track ID. |
 | `volume` | insert, update, remove. A change of a prefix or of the members of the volume is an update of the volume. |
 
 ## 11 DeckCast Keep: the asset server
@@ -330,7 +338,7 @@ Phase A4 builds Keep. It needs an HTTP server. The repository `deckcast/keep` ha
 
 ## 14 Open points
 
-1. Unicode form: macOS can give names in NFD and other systems in NFC. Phase A2 decides if the scan changes names to NFC.
+1. Unicode form: macOS can give names in NFD and other systems in NFC. Decided in phase A2: the scan keeps the form that the file system gives, and a copy keeps the form of its source. A host that gives a different form finds no file at the path, and resolve with `Verify::exists` then tries the next replica.
 2. Object storage: specified in section 16. Phase A5 builds it.
 3. Copies between two NAS units (replication for backup): the NAS can do this. DeckCast can record the result with a scan of the second unit. A volume (section 18) with `min_copies` 0 records this replication as one volume with two members.
 4. Channel keys: the station server defines the channels. Until it exists, `channel` in 18.2 is a short text key, for example `fm` or `tv1`. When the station server has a channel table, the key becomes its UUID.

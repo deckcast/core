@@ -1,10 +1,10 @@
 # dc_assets
 
-`dc_assets` is layer 3 of core. It keeps the locations of asset files (audio, video, images, graphics templates and documents) on more than one storage: disks of playout servers, NAS shares, removable drives and engine caches. It finds the copy of a file that a host can read. It uses `dc_base` and `dc_db`.
+`dc_assets` is layer 3 of core. It keeps the locations of asset files (audio, video, images, graphics templates and documents) on more than one storage: disks of playout servers, NAS shares, removable drives and engine caches. It finds the copy of a file that a host can read. It uses `dc_base`, `dc_db` and BLAKE3 (CC0).
 
-[specs/asset-storage.md](../specs/asset-storage.md) is the specification. This document is the reference of the API of phase A1.
+[specs/asset-storage.md](../specs/asset-storage.md) is the specification. This document is the reference of the API of phases A1 and A2.
 
-An `AssetStore` is for one thread at a time, as its connection is. It is not for the audio thread.
+An `AssetStore` is for one thread at a time, as its connection is. It is not for the audio thread. The scan, the check of the hashes and the adoption read files and can take a long time: run them on a worker thread.
 
 ## Contents
 
@@ -14,6 +14,8 @@ An `AssetStore` is for one thread at a time, as its connection is. It is not for
 | `deckcast/assets/paths.hpp` | `normalize_rel_path`, `is_valid_rel_path`, `portable_problems`, `join_root` and `relative_to_root` |
 | `deckcast/assets/identity.hpp` | `make_uuid`, `load_host_identity`, `save_host_identity`, `read_marker` and `write_marker` |
 | `deckcast/assets/store.hpp` | `AssetStore`, `ResolveOptions`, `Resolved` and `MountCheck` |
+| `deckcast/assets/hash.hpp` | `Blake3`, `hash_file` and `is_blake3_text` |
+| `deckcast/assets/scan.hpp` | `scan_storage`, `verify_storage`, `verify_replica`, `adopt_tracks`, `kind_of_path` and their options and reports |
 
 ## Open
 
@@ -101,6 +103,74 @@ With `Verify::exists`, resolve checks that the file exists and tries the next ca
 
 The store keeps the mounts of each host in memory for resolve. A change of a mount or a storage through the store reads them again. When the change log has a change of the entity `storage` or `mount` from a different program, call `reload_mounts()`.
 
+## Hashes
+
+The content hash of a file is BLAKE3 with a 256-bit result, as text: `blake3:` and 64 lower-case hex digits. `is_blake3_text()` checks this form.
+
+- `Blake3` computes the hash of data that comes in parts: `update()`, then `text()` or `digest()`.
+- `hash_file(path, options)` reads a file in parts of 1 MiB. A cancel flag in the options stops it with `ErrorCode::conflict`. A file that does not exist gives `ErrorCode::not_found`.
+
+BLAKE3 uses SIMD code (SSE4.1, AVX2 and AVX-512 on x86, NEON on Arm) when the processor has it. On one core of a 2024 x86-64 CPU, it hashes about 5 GB/s from memory. A scan is thus limited by the disk or the network.
+
+## Scan a storage
+
+`scan_storage(store, storage, host, options)` walks the root of the mount of the host and compares the files with the replicas of the storage (spec section 8). Run it on the host that has the mount.
+
+1. The mount must be enabled, and its root must have the marker of the storage. Otherwise the scan gives `ErrorCode::io` and changes nothing.
+2. The walk skips names that start with `.deckcast` (the marker) and does not follow links to folders. An error in the walk stops the scan before it changes anything.
+3. The scan decides the changes with no transaction open, because hashes can take a long time.
+4. When replicas must become missing, the scan reads the marker again. A mount that went offline during the walk thus does not make replicas missing.
+5. The scan writes the changes in transactions of `batch_rows` changes (1000 by default), so that other programs can write between them.
+
+| Found | Result |
+| --- | --- |
+| Same size and time | No change. A `missing` replica becomes `present`. |
+| Different size or time | The replica becomes `changed`, with the new size and time. With `hash`, a file with a hash is read: the same hash makes the replica `present`, a different hash makes it `corrupt`. With `hash`, a `changed` or `corrupt` replica is also read again. |
+| No file for a `present`, `changed` or `corrupt` replica | The replica becomes `missing`. |
+| A new file with the size and hash of a missing replica | The replica moves to the new path and becomes `present` (a rename). The scan reads only new files with the size of a missing replica. |
+| A new file | With `register_new`, an asset (the kind and title come from the name), an `original` file and a `present` replica. Otherwise the path is in `new_files`. |
+| A part file (`.deckcast-part`) older than `part_age_s` | The scan removes it, unless the storage is read-only or `remove_part_files` is false. |
+
+The scan does not change `pending` and `copying` replicas, because a copier owns them. It does not look into the folder of a bundle.
+
+The report counts each result, and `warnings` has the paths that Windows cannot open (see `portable_problems()`), the paths that are not valid relative paths, and the paths that differ only in case. The `progress` callback is called each 1000 files of the walk (with a total of 0) and after each batch of changes. When it gives false, the scan stops and `cancelled` is true. A stop in the walk changes nothing.
+
+The scan keeps the Unicode form of the names as the file system gives them (open point 1 of the specification). A copy keeps the form of its source.
+
+`kind_of_path(rel_path)` gives the asset kind and the MIME type of the extension, for example `audio` and `audio/flac` for `.flac`. An unknown extension gives `other` and `application/octet-stream`.
+
+## Check the hashes
+
+`verify_storage(store, storage, host, options)` reads each `present`, `changed` and `corrupt` replica of the storage and compares its hash with the hash of its file. It skips bundles, `pending` and `copying` replicas, and replicas that were verified at or after `older_than_ms`.
+
+| Result | State |
+| --- | --- |
+| The same hash | `present`, with the new size, time and `verified_ms` |
+| A different hash | `corrupt` |
+| No file | `missing` |
+| The file has no hash | With `fill_missing_hash` (the default), the file gets the hash, and the replica becomes `present`. |
+
+Each replica is written in its own transaction, after its hash. `verify_replica(store, replica, host)` checks one replica and gives its new state. A bundle gives `ErrorCode::unsupported` until phase A3.
+
+## Tracks of the music library
+
+The table `track_asset` links a track of `dc_library` to an asset. A track has at most one asset.
+
+- `link_track(track, asset)` adds or replaces the link of a track. `unlink_track(track)` removes it.
+- `track_asset(track)` gives the asset of a track. `asset_tracks(asset)` gives the tracks of an asset.
+- When an asset is removed, its links go too.
+
+`adopt_tracks(store, host, options)` links the tracks of the library (spec section 9). It needs the table `track` of `dc_library` in the database of the store. `dc_assets` does not link `dc_library`: it reads only the columns `id`, `path`, `title` and `length_ms`.
+
+1. It checks the mounts of the host. Only online mounts are used. When a root is below a different root, the deeper root is used.
+2. It removes the links of tracks that are no longer in the library.
+3. For each track with no link whose path is below an online root:
+   - When a replica is at the path, the track gets the asset of that replica (for example from a scan with `register_new`).
+   - Otherwise it makes an asset with the title of the track, an `original` file with the length of the track, and a `present` replica. With `hash`, it reads the file for its hash.
+4. A track whose file does not exist gives a warning and stays without a link. A track below no online root counts as `outside`.
+
+Run it again after a scan or an import: tracks that have a link are not changed. A program that has the asset of a track resolves the file for its own host, and uses `track.path` only when the track has no asset.
+
 ## Shared database
 
 The module is `assets`. Each change records a row in the change log, in the same transaction:
@@ -112,21 +182,22 @@ The module is `assets`. Each change records a row in the change log, in the same
 | `mount` | host | All changes of the mounts of the host, and a change of a state in `check_mounts()` |
 | `asset` | asset | `insert`, `update`, `remove`. A change of a file is an `update` of its asset. |
 | `replica` | replica | `insert`, `update` (state or path), `remove` |
+| `track_asset` | track | `update` of `link_track()`, `remove` of `unlink_track()` |
 
 ## Schema
 
-All back ends have the same tables and columns: `asset_host`, `asset_storage`, `asset_mount`, `asset`, `asset_file` and `asset_replica`. The schemas are in `libs/assets/src/schema.cpp`. The foreign keys cascade only from `asset` to `asset_file` to `asset_replica`, because SQL Server refuses two cascade paths to one table. The store removes the mounts of a host or storage first.
+All back ends have the same tables and columns: `asset_host`, `asset_storage`, `asset_mount`, `asset`, `asset_file`, `asset_replica` and (from version 2) `track_asset`. The schemas are in `libs/assets/src/schema.cpp`. The foreign keys cascade only from `asset` to `asset_file` to `asset_replica`, because SQL Server refuses two cascade paths to one table. The store removes the mounts of a host or storage first. `track_asset` cascades from `asset`. Its `track_id` has no foreign key, because the table `track` is in a different module and can be absent.
 
 Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Server, so that case counts on all back ends.
 
 ## Benchmarks
 
-`dc_assets_bench` measures `resolve()` of one file in 100,000 files with three storages, `resolve_many()` of 500 files, `find_assets()` with two words and a page of 100 in 100,000 assets, `add_asset()` with a file and a replica for 1000 assets in one transaction, and `normalize_rel_path()`. On a 2024 x86-64 CPU with SQLite in memory, `resolve()` takes about 3 µs.
+`dc_assets_bench` measures `resolve()` of one file in 100,000 files with three storages, `resolve_many()` of 500 files, `find_assets()` with two words and a page of 100 in 100,000 assets, `add_asset()` with a file and a replica for 1000 assets in one transaction, `normalize_rel_path()`, the BLAKE3 hash of 1 MiB, and a scan with no hashes of 2000 files that did not change. On a 2024 x86-64 CPU with SQLite in memory, `resolve()` takes about 3 µs, and the scan handles about 50,000 files each second: 100,000 files take about 2 s.
 
 ## Tests
 
-The store and resolve tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`.
+The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
 
 ## Not in this version
 
-Scan and reconcile, hashes, the library link, copy plans, the copier and the cache policy come in phases A2 and A3. See section 13 of the specification.
+Copy plans, the copier, bundles and the cache policy come in phase A3. See section 13 of the specification.

@@ -1159,6 +1159,72 @@ Result<std::int64_t> AssetStore::replica_count(StorageId storage) {
     return as_int(rows.value().rows.at(0).at(0));
 }
 
+// Tracks of the music library
+
+/// Removes the old link and inserts the new one in one transaction.
+Result<void> AssetStore::link_track(TrackId track, AssetId asset) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto found = find_asset(asset);
+    if (!found) {
+        return found.error();
+    }
+    if (!found.value()) {
+        return Error{ErrorCode::not_found, "The asset does not exist."};
+    }
+    if (auto ran = db_->run("DELETE FROM track_asset WHERE track_id = ?", {track}); !ran) {
+        return ran.error();
+    }
+    if (auto ran = db_->run("INSERT INTO track_asset (track_id, asset_id) VALUES (?, ?)", {track, asset}); !ran) {
+        return ran.error();
+    }
+    if (auto logged = changed("track_asset", track, db::ChangeType::update); !logged) {
+        return logged.error();
+    }
+    return batch.value().commit();
+}
+
+/// Deletes the link, and records a change only when a link was there.
+Result<void> AssetStore::unlink_track(TrackId track) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto ran = db_->run("DELETE FROM track_asset WHERE track_id = ?", {track});
+    if (!ran) {
+        return ran.error();
+    }
+    if (ran.value() > 0) {
+        if (auto logged = changed("track_asset", track, db::ChangeType::remove); !logged) {
+            return logged.error();
+        }
+    }
+    return batch.value().commit();
+}
+
+/// Selects the asset of the track.
+Result<std::optional<AssetId>> AssetStore::track_asset(TrackId track) {
+    return read_first<AssetId>(*db_, "SELECT asset_id FROM track_asset WHERE track_id = ?", {track},
+                               [](const std::vector<Value>& row) { return as_int(row[0]); });
+}
+
+/// Selects the tracks of the asset.
+Result<std::vector<TrackId>> AssetStore::asset_tracks(AssetId asset) {
+    return read_all<TrackId>(*db_, "SELECT track_id FROM track_asset WHERE asset_id = ? ORDER BY track_id", {asset},
+                             [](const std::vector<Value>& row) { return as_int(row[0]); });
+}
+
+/// Counts the links.
+Result<std::int64_t> AssetStore::linked_track_count() {
+    auto rows = db_->query("SELECT COUNT(*) FROM track_asset", {});
+    if (!rows) {
+        return rows.error();
+    }
+    return as_int(rows.value().rows.at(0).at(0));
+}
+
 // Resolve
 
 /// Gives the resolve view of a host: its enabled mounts, with the rank of each storage. The view

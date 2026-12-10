@@ -22,6 +22,8 @@ SQLite (`dc_db`) is in the public domain. It has no licence conditions.
 
 libebur128 (`dc_dsp`) has the MIT licence. Keep its copyright notice with the program.
 
+BLAKE3 (`dc_assets`) has the choice of CC0 1.0, Apache-2.0, or Apache-2.0 with the LLVM exception. Core uses it under CC0, which has no conditions.
+
 pugixml (`dc_exchange`) has the MIT licence. Keep its copyright notice with the program.
 
 libcurl (`dc_net`) has the curl licence, which is like the MIT licence. Keep its copyright notice with the program. libcurl uses a TLS library. The vcpkg port selects it for each platform; on Linux it is OpenSSL (Apache-2.0). Check the licence of the TLS library of each platform before the commercial release.

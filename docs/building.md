@@ -67,6 +67,8 @@ To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` and `dc_object` a
 
 `FetchContent` gets libebur128 for `dc_dsp` with `git`, at version 1.2.6, and builds its one C file as a static library.
 
+`FetchContent` gets BLAKE3 for `dc_assets` with `git`, at version 1.8.2, and builds its C library with the SIMD code for the processor.
+
 PFFFT for `dc_dsp` is in the repository (`ports/pffft/src`), because its Bitbucket repository is deactivated. The vcpkg presets build it with the overlay port in `ports/pffft`. Other builds compile its one C file as a static library.
 
 ## Database server back ends
@@ -143,7 +145,7 @@ To run one label: `ctest --preset <preset> -L hardware`.
 
 ## Build only some libraries
 
-An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`. `dc_base` and `dc_formats` are always built, because they need no third-party library. CMake finds only the third-party libraries of the libraries that it builds:
+An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`, and `dc_mastering` adds `dc_dsp` and `dc_cd`. `dc_base` and `dc_formats` are always built, because they need no third-party library. CMake finds only the third-party libraries of the libraries that it builds:
 
 | Library | Third-party libraries |
 | --- | --- |
@@ -153,6 +155,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_db` (also `dc_library` and `dc_exchange`) | SQLite, and the clients of the server back ends that are ON |
 | `dc_tags` (also `dc_library` and `dc_exchange`) | TagLib |
 | `dc_exchange` | pugixml |
+| `dc_assets` | BLAKE3 |
 | `dc_net` (also `dc_object`) | libcurl |
 | `dc_object` | nlohmann/json |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
