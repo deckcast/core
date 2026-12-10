@@ -10,6 +10,7 @@ dc_add_library(base
     src/path.cpp
     src/result.cpp
     src/settings.cpp
+    src/sha1.cpp
     src/thread_pool.cpp
   DEPS
     Threads::Threads
