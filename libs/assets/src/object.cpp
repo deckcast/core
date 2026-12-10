@@ -6,6 +6,7 @@
 #include <deckcast/assets/identity.hpp>
 #include <deckcast/assets/object.hpp>
 #include <deckcast/assets/paths.hpp>
+#include <deckcast/assets/storage_files.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/object/credentials.hpp>
 #include <deckcast/object/crypto.hpp>
@@ -1094,5 +1095,154 @@ Result<std::string> presign_replica(AssetStore& store, ObjectAccess& access, Rep
     }
     return client.value()->presign_get(ObjectAccess::key_of(location.value(), found.value()->rel_path), expires);
 }
+
+namespace detail {
+
+/// Hashes the file, then uploads it with the steps of a copy.
+Result<std::int64_t> put_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                     const std::string& rel_path, const std::filesystem::path& source,
+                                     const CopyOptions& options) {
+    auto online = online_object(store, access, storage);
+    if (!online) {
+        return online.error();
+    }
+    const auto stat = stat_file(source);
+    if (!stat) {
+        return Error{ErrorCode::not_found, "The file \"" + path_to_utf8(source) + "\" does not exist."};
+    }
+    HashOptions hash_options;
+    hash_options.cancel = options.cancel;
+    auto expected = hash_file(source, hash_options);
+    if (!expected) {
+        return expected.error();
+    }
+    AssetFile file;
+    file.media_type = "application/octet-stream";
+    const std::int64_t part_bytes = std::max<std::int64_t>(access.options().part_bytes, std::int64_t{5} << 20U);
+    const std::string key = ObjectAccess::key_of(online.value().location, rel_path);
+    auto upload = upload_file(*online.value().client, online.value().location, key, source, stat->first,
+                              expected.value(), file, options, part_bytes);
+    switch (upload.outcome) {
+        case Outcome::done: return upload.bytes > 0 ? upload.bytes : stat->first;
+        case Outcome::cancelled: return Error{ErrorCode::conflict, "The copy was stopped."};
+        case Outcome::corrupt: return Error{ErrorCode::io, upload.message};
+        case Outcome::failed: break;
+    }
+    return Error{ErrorCode::io, upload.message};
+}
+
+/// Downloads the object to a part file, compares the hash of its metadata, then renames the part.
+Result<std::int64_t> get_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                     const std::string& rel_path, const std::filesystem::path& destination,
+                                     const CopyOptions& options) {
+    auto online = online_object(store, access, storage);
+    if (!online) {
+        return online.error();
+    }
+    const std::string key = ObjectAccess::key_of(online.value().location, rel_path);
+    auto info = online.value().client->head_object(key);
+    if (!info) {
+        return info.error();
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(destination.parent_path(), ec);
+    const auto part = part_of(destination);
+    std::filesystem::remove(part, ec);
+    auto download = download_object(*online.value().client, key, part, options);
+    if (download.outcome == Outcome::cancelled) {
+        std::filesystem::remove(part, ec);
+        return Error{ErrorCode::conflict, "The copy was stopped."};
+    }
+    if (download.outcome != Outcome::done) {
+        std::filesystem::remove(part, ec);
+        return Error{ErrorCode::io, download.message};
+    }
+    const auto expected = metadata_hash(info.value());
+    if (!expected.empty() && expected != download.hash) {
+        std::filesystem::remove(part, ec);
+        return Error{ErrorCode::parse, "The object \"" + key + "\" has a different hash."};
+    }
+    std::filesystem::remove(destination, ec);
+    std::filesystem::rename(part, destination, ec);
+    if (ec) {
+        std::filesystem::remove(part, ec);
+        return Error{ErrorCode::io, "Cannot rename the part file of \"" + path_to_utf8(destination) + "\"."};
+    }
+    return download.bytes;
+}
+
+/// Lists the keys below the folder, page by page, and gives their relative paths.
+Result<std::vector<StorageFile>> list_object_files(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                                   const std::string& folder) {
+    auto online = online_object(store, access, storage);
+    if (!online) {
+        return online.error();
+    }
+    const std::string base = ObjectAccess::key_of(online.value().location, "");
+    const std::string prefix = base + (folder.empty() ? std::string{} : folder + "/");
+    std::vector<StorageFile> out;
+    std::string token;
+    do {
+        auto page = online.value().client->list_objects(prefix, token);
+        if (!page) {
+            return page.error();
+        }
+        for (const auto& o : page.value().objects) {
+            if (!o.key.starts_with(base)) {
+                continue;
+            }
+            std::string rel = o.key.substr(base.size());
+            const auto slash = rel.rfind('/');
+            const std::string name = slash == std::string::npos ? rel : rel.substr(slash + 1);
+            if (name.starts_with(".deckcast") || name.ends_with(part_suffix)) {
+                continue;
+            }
+            out.push_back({std::move(rel), o.size, o.modified_ms});
+        }
+        token = page.value().truncated ? page.value().next_token : std::string{};
+    } while (!token.empty());
+    std::sort(out.begin(), out.end(),
+              [](const StorageFile& a, const StorageFile& b) { return a.rel_path < b.rel_path; });
+    return out;
+}
+
+/// Deletes the object.
+Result<void> remove_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                const std::string& rel_path) {
+    auto online = online_object(store, access, storage);
+    if (!online) {
+        return online.error();
+    }
+    return online.value().client->delete_object(ObjectAccess::key_of(online.value().location, rel_path));
+}
+
+/// Reads the head of the object. A missing object gives no value.
+Result<std::optional<StorageFile>> stat_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                                    const std::string& rel_path) {
+    auto online = online_object(store, access, storage);
+    if (!online) {
+        return online.error();
+    }
+    auto info = online.value().client->head_object(ObjectAccess::key_of(online.value().location, rel_path));
+    if (!info) {
+        if (info.error().code == ErrorCode::not_found) {
+            return std::optional<StorageFile>{};
+        }
+        return info.error();
+    }
+    return std::optional<StorageFile>{StorageFile{rel_path, info.value().size, info.value().modified_ms}};
+}
+
+/// Reads a range of the object with one GET.
+Result<std::string> read_object_range(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                      const std::string& rel_path, std::int64_t offset, std::int64_t length) {
+    auto online = online_object(store, access, storage);
+    if (!online) {
+        return online.error();
+    }
+    return online.value().client->get_object(ObjectAccess::key_of(online.value().location, rel_path), offset, length);
+}
+
+}  // namespace detail
 
 }  // namespace dc::assets

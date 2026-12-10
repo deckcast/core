@@ -18,6 +18,10 @@ An `AssetStore` is for one thread at a time, as its connection is. It is not for
 | `deckcast/assets/copy.hpp` | `plan_copies`, `run_copy`, `run_copies`, `make_room`, `bundle_hash`, `bundle_manifest`, and their options and reports |
 | `deckcast/assets/scan.hpp` | `scan_storage`, `verify_storage`, `verify_replica`, `adopt_tracks`, `kind_of_path` and their options and reports |
 | `deckcast/assets/object.hpp` | `ObjectAccess`, `check_object_mounts`, `prepare_object_root`, `scan_object_storage`, `run_object_copy`, `run_object_copies`, `clean_object_uploads` and `presign_replica`. Only when `DC_ASSETS_WITH_OBJECT` is 1. |
+| `deckcast/assets/storage_files.hpp` | `StorageFile`, `put_storage_file`, `get_storage_file`, `list_storage_files`, `remove_storage_file`, `stat_storage_file` and `read_storage_range` |
+| `deckcast/assets/ingest.hpp` | `IngestRequest`, `IngestResult` and `ingest_file` |
+| `deckcast/assets/content.hpp` | `FileContent`, `find_content`, `ByteRange`, `parse_range_header`, `content_range_value`, `digest_header_value` and `parse_digest_header` |
+| `deckcast/assets/remote.hpp` | `RemoteSource` and `run_remote_copy`. Only when `DC_ASSETS_WITH_NET` is 1. |
 
 ## Open
 
@@ -261,6 +265,52 @@ Plan the copies with `plan_copies()`, as for disks, then run them with `run_obje
 
 `scan_object_storage()` lists the keys below the prefix, 1000 for each request, and compares the size and the `Last-Modified` time with the replicas. A different size or time makes the replica `changed`, or, with `ScanOptions::hash`, `present` or `corrupt` after a read of the object. A new object becomes an asset with `register_new`; its hash comes from its metadata, or from a read with `hash`. A replica whose key is not in the list becomes `missing`, but only after a complete list and a second read of the marker. Names that start with `.deckcast` are skipped. The scan does not find moves.
 
+## Storage files
+
+`storage_files.hpp` reads and writes files on a storage that are not assets, for example the database archives and settings files of a backup. The same functions work on a disk storage and on an object storage. For an object storage, give the `ObjectAccess` of the host.
+
+- `put_storage_file(store, host, storage, rel_path, source)` writes a local file. On a disk storage, the copy goes to a part file and is then renamed. On an object storage, it is one PUT or a multipart upload, with the BLAKE3 hash in the metadata. A file that exists is replaced. A read-only storage gives invalid_argument.
+- `get_storage_file(store, host, storage, rel_path, destination)` reads a file to a local file, through a part file. On an object storage, the hash of the data must be the hash in the metadata.
+- `list_storage_files(store, host, storage, folder)` lists the files below a folder, in the order of their relative paths. It does not give the marker, the other files of DeckCast or the part files.
+- `remove_storage_file(store, host, storage, rel_path)` removes a file. A file that does not exist is not an error.
+- `stat_storage_file(store, host, storage, rel_path)` gives the size and the time of a file, or no value when it does not exist.
+- `read_storage_range(store, host, storage, rel_path, offset, length)` reads a range of a file. On an object storage it is one ranged GET.
+
+These files have no rows in the asset tables.
+
+## Keep: uploads and downloads
+
+DeckCast Keep (spec section 11) uses these functions. Keep has its own HTTP server and API. Core does not define the URLs.
+
+### Uploads
+
+`ingest_file(store, host, storage, source, request)` adds a local file as a new asset on an ingest storage:
+
+1. It checks the storage (purpose `ingest`, not read-only) and the relative path. A path that a replica or a file has already gives `conflict`.
+2. It computes the BLAKE3 hash of the source. When `IngestRequest::expected_hash` is set, it must be the same, else `parse`.
+3. It writes the file with `put_storage_file()`: through a part file on a disk, or as an upload on an object storage.
+4. In one transaction, it adds the asset, the original file and a present, verified replica. The kind, the MIME type and the title come from the request, or from the path as a scan does.
+
+When step 4 fails, it removes the file again.
+
+### Downloads on Keep
+
+1. `find_content(store, file, host, object)` finds a present replica that Keep can read: first a disk replica in the order of `resolve_all()`, then a replica on an object storage that the host mounts. A bundle gives `unsupported`. Keep can also redirect to `presign_replica()` for an object replica.
+2. `parse_range_header(header, size)` reads one range of the `Range` header. No value: send the whole file (200). `invalid_argument`: send the whole file. `conflict`: answer 416.
+3. `read_storage_range()` reads the bytes. `content_range_value()` gives the `Content-Range` header.
+4. `digest_header_value(hash)` gives the `Digest` header: `blake3=<Base64 of the 32 bytes>`.
+
+### Copies from Keep
+
+A host that cannot mount the storages of a file gets it from Keep. `run_remote_copy(store, replica, host, http, source)` copies the file to a pending replica on a storage of the host, for example a cache:
+
+1. On a cache, `make_room()` makes room with the cache policy.
+2. It requests the URL in ranges of 8 MiB (`RemoteSource::range_bytes`) with the `Range` header, and appends each range to the part file. A part file of a stopped copy is continued. A server that sends the whole file (200) is also accepted.
+3. When the response has a `Digest` header with a BLAKE3 hash, it must be the hash of the file, else `parse`. The hash of the data must also be the hash of the file.
+4. It renames the part file, and sets the replica present and verified. A file with no size or no hash gets them from the copy.
+
+On failure the replica is pending again. HTTP 404 gives `not_found`, and other errors give `io`. `RemoteSource::headers` holds the authorization of the host.
+
 ## Tracks of the music library
 
 The table `track_asset` links a track of `dc_library` to an asset. A track has at most one asset.
@@ -298,6 +348,8 @@ The module is `assets`. Each change records a row in the change log, in the same
 
 All back ends have the same tables and columns: `asset_host`, `asset_storage`, `asset_mount`, `asset`, `asset_file`, `asset_replica` (from version 2) `track_asset`, and (from version 3) `asset_object_store`. The schemas are in `libs/assets/src/schema.cpp`. The foreign keys cascade only from `asset` to `asset_file` to `asset_replica`, because SQL Server refuses two cascade paths to one table. The store removes the mounts of a host or storage first. `track_asset` cascades from `asset`. Its `track_id` has no foreign key, because the table `track` is in a different module and can be absent.
 
+`assets_schema(backend)` gives the schema of these tables for `db::import_archive()` and `db::test_restore()`.
+
 Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Server, so that case counts on all back ends.
 
 ## Benchmarks
@@ -306,8 +358,8 @@ Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Ser
 
 ## Tests
 
-The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The copy tests run on each back end, and cover the paths of a plan, a corrupt source, a stop, the cache quota and bundles. The object storage tests (`object_test.cpp`) run on each back end against an S3 service in memory (`fake_s3.hpp`): the location, the mount states, an upload and a download, a corrupt source and object, a stopped download, a multipart upload that continues after a stop, the scan, and the clean-up of uploads. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
+The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The copy tests run on each back end, and cover the paths of a plan, a corrupt source, a stop, the cache quota and bundles. The object storage tests (`object_test.cpp`) run on each back end against an S3 service in memory (`fake_s3.hpp`): the location, the mount states, an upload and a download, a corrupt source and object, a stopped download, a multipart upload that continues after a stop, the scan, the clean-up of uploads, the storage files, and an upload to an object ingest storage with its ranges. The ingest tests (`ingest_test.cpp`) cover the rows of an upload and the requests that it refuses. The content tests (`content_test.cpp`) cover the forms of the `Range` and `Digest` headers, `find_content()` and the reads of ranges. The remote copy tests (`remote_test.cpp`) use a Keep server in memory: copies in ranges, a copy that continues after a failure, a server that sends the whole file, a file with no size or hash, and the failures. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
 
 ## Not in this version
 
-Backups (phase A6) and volumes (phase A7) are not in this version. Bundles on object storages, copies between two object storages, and the keys of the role of a cloud computer come later. See section 13 of the specification.
+The Keep server itself (phase A4) is in the Keep repository. Volumes (phase A7) are not in this version. The backups (phase A6) are in `dc_backup` (see [backup.md](backup.md)). Bundles on object storages, copies between two object storages, and the keys of the role of a cloud computer come later. See section 13 of the specification.

@@ -5,6 +5,8 @@
 dc_add_library(backup
   SOURCES
     src/assets.cpp
+    src/plans.cpp
+    src/runner.cpp
     src/encrypt.cpp
     src/retention.cpp
     src/schedule.cpp
@@ -17,6 +19,8 @@ dc_add_library(backup
     nlohmann_json::nlohmann_json
   TESTS
     tests/assets_test.cpp
+    tests/plans_test.cpp
+    tests/runner_test.cpp
     tests/encrypt_test.cpp
     tests/retention_test.cpp
     tests/schedule_test.cpp

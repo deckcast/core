@@ -8,6 +8,8 @@ A commercial licence is also available. It permits use of core in a closed-sourc
 
 ## Dependencies
 
+The About box of each program shows the licence and the notice text of each dependency. The build makes the list from the vcpkg packages. See [about.md](about.md).
+
 The default build uses only libraries with permissive or LGPL licences. The commercial build can then use the same set.
 
 1. Put each GPL-only library behind a CMake option that is OFF by default.

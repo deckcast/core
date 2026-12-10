@@ -5,11 +5,14 @@
 
 dc_add_library(assets
   SOURCES
+    src/content.cpp
     src/copy.cpp
     src/hash.cpp
     src/identity.cpp
+    src/ingest.cpp
     src/paths.cpp
     src/scan.cpp
+    src/storage_files.cpp
     src/schema.cpp
     src/store.cpp
   DEPS
@@ -19,13 +22,16 @@ dc_add_library(assets
     deckcast::blake3
   TESTS
     tests/adopt_test.cpp
+    tests/content_test.cpp
     tests/copy_test.cpp
     tests/hash_test.cpp
     tests/identity_test.cpp
+    tests/ingest_test.cpp
     tests/paths_test.cpp
     tests/resolve_test.cpp
     tests/scan_test.cpp
     tests/store_test.cpp
+    tests/storage_files_test.cpp
   TEST_LOCK database_servers
   BENCHMARKS
     bench/assets_bench.cpp)
@@ -43,6 +49,15 @@ endif()
 
 # Object storages (spec section 16) need the S3 client of dc_object. A build without dc_net has no
 # dc_object, and then dc_assets has no object.hpp functions.
+if(TARGET deckcast::net)
+  target_sources(dc_assets PRIVATE src/remote.cpp)
+  target_link_libraries(dc_assets PUBLIC deckcast::net)
+  target_compile_definitions(dc_assets PUBLIC DC_ASSETS_WITH_NET=1)
+  if(TARGET dc_assets_tests)
+    target_sources(dc_assets_tests PRIVATE tests/remote_test.cpp)
+  endif()
+endif()
+
 if(TARGET deckcast::object)
   target_sources(dc_assets PRIVATE src/object.cpp)
   target_link_libraries(dc_assets PUBLIC deckcast::object)
