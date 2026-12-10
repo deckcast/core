@@ -178,14 +178,26 @@ Result<void> save_host_identity(const std::filesystem::path& file, std::string_v
     return settings.save(file);
 }
 
-/// Gives the JSON text of the marker of a storage.
-std::string marker_json(std::string_view storage_uuid, std::string_view name) {
+namespace {
+
+/// Gives the settings of a marker: format 1, or format 2 with the volume.
+Settings marker_settings(std::string_view storage_uuid, std::string_view name, std::string_view volume_uuid) {
     Settings settings;
-    settings.set("format", 1);
+    settings.set("format", volume_uuid.empty() ? 1 : 2);
     settings.set("storage", storage_uuid);
+    if (!volume_uuid.empty()) {
+        settings.set("volume", volume_uuid);
+    }
     settings.set("name", name);
     settings.set("created_ms", now_ms());
-    return settings.to_json();
+    return settings;
+}
+
+}  // namespace
+
+/// Gives the JSON text of the marker of a storage.
+std::string marker_json(std::string_view storage_uuid, std::string_view name, std::string_view volume_uuid) {
+    return marker_settings(storage_uuid, name, volume_uuid).to_json();
 }
 
 namespace {
@@ -196,6 +208,7 @@ Result<Marker> marker_of(const Settings& settings, std::string_view where) {
     marker.storage_uuid = settings.get_string("storage", "");
     marker.name = settings.get_string("name", "");
     marker.created_ms = settings.get_int("created_ms", 0);
+    marker.volume_uuid = settings.get_string("volume", "");
     if (!is_valid_uuid(marker.storage_uuid)) {
         return Error{ErrorCode::parse, "The marker in \"" + std::string(where) + "\" has no correct storage UUID."};
     }
@@ -231,9 +244,10 @@ Result<Marker> read_marker(const std::filesystem::path& root) {
 }
 
 /// Keeps a marker of the same storage, refuses a different one, and writes a new one.
-Result<void> write_marker(const std::filesystem::path& root, std::string_view storage_uuid, std::string_view name) {
-    if (!is_valid_uuid(storage_uuid)) {
-        return Error{ErrorCode::invalid_argument, "The storage UUID is not correct."};
+Result<void> write_marker(const std::filesystem::path& root, std::string_view storage_uuid, std::string_view name,
+                          std::string_view volume_uuid) {
+    if (!is_valid_uuid(storage_uuid) || (!volume_uuid.empty() && !is_valid_uuid(volume_uuid))) {
+        return Error{ErrorCode::invalid_argument, "The storage or volume UUID is not correct."};
     }
     std::error_code ec;
     if (!std::filesystem::is_directory(root, ec)) {
@@ -242,7 +256,10 @@ Result<void> write_marker(const std::filesystem::path& root, std::string_view st
     auto existing = read_marker(root);
     if (existing) {
         if (existing.value().storage_uuid == storage_uuid) {
-            return {};
+            if (existing.value().volume_uuid == volume_uuid) {
+                return {};
+            }
+            return marker_settings(storage_uuid, name, volume_uuid).save(root / std::string(marker_file_name));
         }
         return Error{ErrorCode::conflict, "The root \"" + path_to_utf8(root) + "\" has the marker of the storage " +
                                               existing.value().storage_uuid + "."};
@@ -250,12 +267,7 @@ Result<void> write_marker(const std::filesystem::path& root, std::string_view st
     if (existing.error().code != ErrorCode::not_found) {
         return existing.error();
     }
-    Settings settings;
-    settings.set("format", 1);
-    settings.set("storage", storage_uuid);
-    settings.set("name", name);
-    settings.set("created_ms", now_ms());
-    return settings.save(root / std::string(marker_file_name));
+    return marker_settings(storage_uuid, name, volume_uuid).save(root / std::string(marker_file_name));
 }
 
 }  // namespace dc::assets
