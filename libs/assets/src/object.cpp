@@ -1216,6 +1216,33 @@ Result<void> remove_object_file(AssetStore& store, ObjectAccess& access, Storage
     return online.value().client->delete_object(ObjectAccess::key_of(online.value().location, rel_path));
 }
 
+/// Reads the head of the object. A missing object gives no value.
+Result<std::optional<StorageFile>> stat_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                                    const std::string& rel_path) {
+    auto online = online_object(store, access, storage);
+    if (!online) {
+        return online.error();
+    }
+    auto info = online.value().client->head_object(ObjectAccess::key_of(online.value().location, rel_path));
+    if (!info) {
+        if (info.error().code == ErrorCode::not_found) {
+            return std::optional<StorageFile>{};
+        }
+        return info.error();
+    }
+    return std::optional<StorageFile>{StorageFile{rel_path, info.value().size, info.value().modified_ms}};
+}
+
+/// Reads a range of the object with one GET.
+Result<std::string> read_object_range(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                      const std::string& rel_path, std::int64_t offset, std::int64_t length) {
+    auto online = online_object(store, access, storage);
+    if (!online) {
+        return online.error();
+    }
+    return online.value().client->get_object(ObjectAccess::key_of(online.value().location, rel_path), offset, length);
+}
+
 }  // namespace detail
 
 }  // namespace dc::assets

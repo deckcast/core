@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/assets/content.hpp>
 #include <deckcast/assets/copy.hpp>
 #include <deckcast/assets/hash.hpp>
 #include <deckcast/assets/identity.hpp>
+#include <deckcast/assets/ingest.hpp>
 #include <deckcast/assets/object.hpp>
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/scan.hpp>
@@ -475,6 +477,54 @@ TEST_P(ObjectStorage, StorageFiles) {
     EXPECT_TRUE(remove_storage_file(*store_, host_, bucket_, "backup/db/a.dcbak", access_.get()).ok());
     EXPECT_EQ(put_storage_file(*store_, host_, bucket_, "x.bin", local.path() / "small.bin").error().code,
               ErrorCode::invalid_argument);
+}
+
+/// Adds an upload on an object storage, finds it for a host without a disk replica, and reads its
+/// ranges and its size.
+TEST_P(ObjectStorage, IngestAndContent) {
+    go_online();
+    Storage bucket = *store_->find_storage(bucket_).value();
+    bucket.purposes |= purpose_ingest;
+    ASSERT_TRUE(store_->update_storage(bucket).ok());
+    TempFolder local;
+    write_file(local.path(), "upload.tmp", "uploaded content");
+    IngestRequest request;
+    request.rel_path = "in/clip.mp4";
+    auto added = ingest_file(*store_, host_, bucket_, local.path() / "upload.tmp", request, access_.get());
+    ASSERT_TRUE(added.ok()) << added.error().message;
+    ASSERT_EQ(s3_.objects.count("media/in/clip.mp4"), 1U);
+    EXPECT_EQ(s3_.objects["media/in/clip.mp4"].body, "uploaded content");
+    const auto replica = store_->find_replica(added.value().replica).value();
+    ASSERT_TRUE(replica);
+    EXPECT_EQ(replica->state, ReplicaState::present);
+    EXPECT_EQ(replica->size, 16);
+    EXPECT_EQ(ingest_file(*store_, host_, bucket_, local.path() / "upload.tmp", request, access_.get()).error().code,
+              ErrorCode::conflict);
+    request.rel_path = "in/other.mp4";
+    EXPECT_EQ(ingest_file(*store_, host_, bucket_, local.path() / "upload.tmp", request).error().code,
+              ErrorCode::invalid_argument);
+
+    EXPECT_EQ(find_content(*store_, added.value().file, host_).error().code, ErrorCode::not_found);
+    auto content = find_content(*store_, added.value().file, host_, access_.get());
+    ASSERT_TRUE(content.ok()) << content.error().message;
+    EXPECT_TRUE(content.value().object);
+    EXPECT_EQ(content.value().storage, bucket_);
+    EXPECT_EQ(content.value().rel_path, "in/clip.mp4");
+    EXPECT_EQ(content.value().size, 16);
+    auto range = read_storage_range(*store_, host_, bucket_, "in/clip.mp4", 9, 100, access_.get());
+    ASSERT_TRUE(range.ok()) << range.error().message;
+    EXPECT_EQ(range.value(), "content");
+    auto stat = stat_storage_file(*store_, host_, bucket_, "in/clip.mp4", access_.get());
+    ASSERT_TRUE(stat.ok() && stat.value());
+    EXPECT_EQ(stat.value()->size, 16);
+    EXPECT_FALSE(stat_storage_file(*store_, host_, bucket_, "in/none.mp4", access_.get()).value());
+
+    // A disk replica comes first.
+    const auto on_nas = add_on_nas("clip.mp4", "uploaded content");
+    auto disk = find_content(*store_, on_nas, host_, access_.get());
+    ASSERT_TRUE(disk.ok()) << disk.error().message;
+    EXPECT_FALSE(disk.value().object);
+    EXPECT_EQ(disk.value().storage, nas_);
 }
 
 INSTANTIATE_TEST_SUITE_P(Backends, ObjectStorage, dc::assets::test::all_backends(), dc::assets::test::backend_name);
