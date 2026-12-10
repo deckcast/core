@@ -28,8 +28,11 @@ using FileId = std::int64_t;
 /// The ID of a replica (one copy of a file on one storage).
 using ReplicaId = std::int64_t;
 
-/// The schema version that this code writes.
-inline constexpr int schema_version = 1;
+/// The ID of a track in the table "track" of dc_library, in the same database.
+using TrackId = std::int64_t;
+
+/// The schema version that this code writes. Version 2 adds the links of library tracks.
+inline constexpr int schema_version = 2;
 
 /// The name of the schema module in a shared database, and the module of its changes in the
 /// change log.
