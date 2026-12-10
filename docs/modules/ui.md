@@ -26,7 +26,8 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | --- | --- |
 | `deckcast/ui/geometry.hpp` | `Point`, `Size`, `Rect` and `Insets`, in logical pixels |
 | `deckcast/ui/color.hpp` | `Color`: sRGB with alpha |
-| `deckcast/ui/theme.hpp` | `Theme`, `Palette`, `Metrics`, `Product` and `Mode`: the design tokens |
+| `deckcast/ui/theme.hpp` | `Theme`, `Palette`, `Metrics`, `Product` and `Mode`: the design tokens. `ColorToken` and `ColorOverrides`: colors that replace theme colors |
+| `deckcast/ui/theme_file.hpp` | Theme color files: read, write and load the colors that a user chose, for all apps or for one app |
 | `deckcast/ui/path.hpp` | `Path`: lines, cubic curves, rectangles, circles and arcs |
 | `deckcast/ui/font.hpp` | `Font`, `TextStyle`, `TextRun`: fonts and shaped text |
 | `deckcast/ui/painter.hpp` | `Painter`: the drawing interface of the widgets |
@@ -166,6 +167,58 @@ All positions and sizes are in logical pixels. At 100% scale, one logical pixel 
 - The level meter colors (mint, amber, red) are the same in both modes.
 
 The values come from the Widget set boards. `tests/theme_test.cpp` checks them.
+
+### Custom theme colors
+
+A user can change the colors of all DeckCast apps, or of one app. `ColorOverrides` holds the colors to change. `Theme::make(product, mode, overrides)` applies them.
+
+The colors come in layers. A higher layer wins:
+
+1. The built-in theme of the product.
+2. The colors that the app code gives.
+3. The system file `theme.ini`, for all users and all apps.
+4. The user file `theme.ini`, for all apps of the user.
+5. The user file `theme-<app>.ini`, for one app, for example `theme-label.ini`.
+
+| Folder | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| System | `%ProgramData%\DeckCast` | `/Library/Application Support/DeckCast` | `/etc/deckcast` |
+| User | `%APPDATA%\DeckCast` | `~/Library/Application Support/DeckCast` | `$XDG_CONFIG_HOME/deckcast` or `~/.config/deckcast` |
+
+To load and use the colors:
+
+```cpp
+const dc::ui::ThemeColors colors = dc::ui::load_theme_colors(dc::ui::Product::label);
+for (const auto& p : colors.problems) {
+    std::fprintf(stderr, "%s:%d: %s\n", p.file.string().c_str(), p.line, p.message.c_str());
+}
+dc::ui::Root root(dc::ui::Theme::make(dc::ui::Product::label, dc::ui::Mode::dark, colors.colors));
+```
+
+The file format:
+
+```ini
+# Lines before a section are for both modes.
+accent = #8844FF
+
+[dark]
+page = #050505
+text = #EEE
+
+[light]
+page = #FAFAFA
+```
+
+- A line is `token = color`. The token names are the names of the `Palette` members, for example `text_muted`.
+- A color is `#RGB`, `#RRGGBB` or `#RRGGBBAA`.
+- Lines that start with `#` or `;` are comments.
+- `[dark]` and `[light]` start the colors for one mode. `[all]` goes back to both modes. A color for one mode wins over the color for both modes in the same layer.
+- In a higher layer, a color for both modes replaces the colors for both modes and for one mode below it.
+- The reader ignores a bad line and adds it to `ThemeColors::problems`. A missing file is not a problem.
+
+Two colors follow the accent. When a layer changes the accent and no layer changes `focus`, the focus ring takes the new accent. When no layer changes `on_accent`, the text on the accent becomes black or white, whichever has more contrast (WCAG 2).
+
+`write_theme_colors` writes a file for a settings page. It writes a temporary file first and then renames it. `tests/theme_file_test.cpp` checks the format and the layers.
 
 ## Text
 

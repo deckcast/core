@@ -6,6 +6,11 @@
 /// The design tokens of the DeckCast widget set: colors, sizes and type, in dark and light modes.
 /// The values come from the Widget set boards on the DeckCast brand canvas.
 
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string_view>
+
 #include <deckcast/ui/color.hpp>
 
 namespace dc::ui {
@@ -63,6 +68,83 @@ struct Metrics {
     float display_size{26};    ///< Font size of large readouts, such as the deck time.
 };
 
+/// The name of each color of a Palette, to change one color of a theme.
+enum class ColorToken {
+    page,           ///< Palette::page.
+    surface,        ///< Palette::surface.
+    control,        ///< Palette::control.
+    field,          ///< Palette::field.
+    line,           ///< Palette::line.
+    line_strong,    ///< Palette::line_strong.
+    cap,            ///< Palette::cap.
+    cap_line,       ///< Palette::cap_line.
+    text,           ///< Palette::text.
+    text_muted,     ///< Palette::text_muted.
+    text_disabled,  ///< Palette::text_disabled.
+    accent,         ///< Palette::accent.
+    on_accent,      ///< Palette::on_accent.
+    meter_low,      ///< Palette::meter_low.
+    meter_mid,      ///< Palette::meter_mid.
+    meter_high,     ///< Palette::meter_high.
+    focus,          ///< Palette::focus.
+};
+
+/// The number of color tokens.
+inline constexpr std::size_t color_token_count = 17;
+
+/// Gives the name of a token as the theme files write it, for example "text_muted".
+[[nodiscard]] const char* to_string(ColorToken token) noexcept;
+
+/// Finds a token by its name, for example "text_muted". Gives no value for an unknown name.
+[[nodiscard]] std::optional<ColorToken> color_token(std::string_view name) noexcept;
+
+/// Gives the color of a token in a palette.
+[[nodiscard]] Color& color_of(Palette& palette, ColorToken token) noexcept;
+
+/// Gives the color of a token in a palette.
+[[nodiscard]] Color color_of(const Palette& palette, ColorToken token) noexcept;
+
+/// Gives the contrast ratio of two colors as WCAG 2 defines it, from 1 (the same) to 21 (black on white). Alpha is
+/// not used.
+[[nodiscard]] double contrast_ratio(Color a, Color b) noexcept;
+
+/// Colors that replace the colors of a theme. Each token can have a color for both modes, and a color for one
+/// mode, which wins over the color for both. A token with no color keeps the color of the layer below.
+class ColorOverrides {
+public:
+    /// Sets the color of a token, for one mode or, with no mode, for both.
+    void set(ColorToken token, Color color, std::optional<Mode> mode = std::nullopt) noexcept;
+
+    /// Removes the color of a token, for one mode or, with no mode, the color for both modes.
+    void clear(ColorToken token, std::optional<Mode> mode = std::nullopt) noexcept;
+
+    /// Gives the color of a token in a mode: the color for the mode, else the color for both, else no value.
+    [[nodiscard]] std::optional<Color> get(ColorToken token, Mode mode) const noexcept;
+
+    /// Gives the color that was set for a token for one mode or, with no mode, for both. No fallback.
+    [[nodiscard]] std::optional<Color> stored(ColorToken token, std::optional<Mode> mode) const noexcept;
+
+    /// Tells if no token has a color.
+    [[nodiscard]] bool empty() const noexcept;
+
+    /// Puts the colors of a layer above this one: each color that the layer has replaces the color here.
+    void merge(const ColorOverrides& above) noexcept;
+
+    /// Replaces the colors of a palette in a mode. When the accent changes and the focus does not, the focus
+    /// follows the accent. When the accent changes and on_accent does not, on_accent becomes black or white,
+    /// whichever has more contrast with the new accent.
+    void apply(Palette& palette, Mode mode) const noexcept;
+
+    /// Compares all colors.
+    friend bool operator==(const ColorOverrides& a, const ColorOverrides& b) noexcept = default;
+
+private:
+    /// Gives the index of a mode in the arrays: 0 for both, 1 for dark, 2 for light.
+    [[nodiscard]] static std::size_t slot(std::optional<Mode> mode) noexcept;
+
+    std::array<std::array<std::optional<Color>, color_token_count>, 3> colors_{};
+};
+
 /// A full theme: the colors, the sizes and the product and mode that made it.
 struct Theme {
     Product product{Product::deckcast};  ///< The product whose accent the theme uses.
@@ -72,6 +154,10 @@ struct Theme {
 
     /// Makes the theme for a product and a mode.
     static Theme make(Product product, Mode mode) noexcept;
+
+    /// Makes the theme for a product and a mode, with colors that replace some colors of the theme. Use
+    /// load_theme_colors for the colors that the user chose.
+    static Theme make(Product product, Mode mode, const ColorOverrides& overrides) noexcept;
 };
 
 /// Gives the product color: the bright color for dark mode, or the ink color for light mode.

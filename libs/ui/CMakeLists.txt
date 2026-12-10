@@ -102,6 +102,7 @@ dc_add_library(ui
     src/text_field.cpp
     src/text_wrap.cpp
     src/theme.cpp
+    src/theme_file.cpp
     src/thorvg_painter.cpp
     src/value.cpp
     src/widget.cpp
@@ -136,6 +137,7 @@ dc_add_library(ui
     tests/text_field_test.cpp
     tests/test_images.cpp
     tests/text_test.cpp
+    tests/theme_file_test.cpp
     tests/theme_test.cpp
     tests/image_view_test.cpp
     tests/widgets_test.cpp
