@@ -18,6 +18,7 @@ An `AssetStore` is for one thread at a time, as its connection is. It is not for
 | `deckcast/assets/copy.hpp` | `plan_copies`, `run_copy`, `run_copies`, `make_room`, `bundle_hash`, `bundle_manifest`, and their options and reports |
 | `deckcast/assets/scan.hpp` | `scan_storage`, `verify_storage`, `verify_replica`, `adopt_tracks`, `kind_of_path` and their options and reports |
 | `deckcast/assets/object.hpp` | `ObjectAccess`, `check_object_mounts`, `prepare_object_root`, `scan_object_storage`, `run_object_copy`, `run_object_copies`, `clean_object_uploads` and `presign_replica`. Only when `DC_ASSETS_WITH_OBJECT` is 1. |
+| `deckcast/assets/storage_files.hpp` | `StorageFile`, `put_storage_file`, `get_storage_file`, `list_storage_files` and `remove_storage_file` |
 
 ## Open
 
@@ -261,6 +262,17 @@ Plan the copies with `plan_copies()`, as for disks, then run them with `run_obje
 
 `scan_object_storage()` lists the keys below the prefix, 1000 for each request, and compares the size and the `Last-Modified` time with the replicas. A different size or time makes the replica `changed`, or, with `ScanOptions::hash`, `present` or `corrupt` after a read of the object. A new object becomes an asset with `register_new`; its hash comes from its metadata, or from a read with `hash`. A replica whose key is not in the list becomes `missing`, but only after a complete list and a second read of the marker. Names that start with `.deckcast` are skipped. The scan does not find moves.
 
+## Storage files
+
+`storage_files.hpp` reads and writes files on a storage that are not assets, for example the database archives and settings files of a backup. The same functions work on a disk storage and on an object storage. For an object storage, give the `ObjectAccess` of the host.
+
+- `put_storage_file(store, host, storage, rel_path, source)` writes a local file. On a disk storage, the copy goes to a part file and is then renamed. On an object storage, it is one PUT or a multipart upload, with the BLAKE3 hash in the metadata. A file that exists is replaced. A read-only storage gives invalid_argument.
+- `get_storage_file(store, host, storage, rel_path, destination)` reads a file to a local file, through a part file. On an object storage, the hash of the data must be the hash in the metadata.
+- `list_storage_files(store, host, storage, folder)` lists the files below a folder, in the order of their relative paths. It does not give the marker, the other files of DeckCast or the part files.
+- `remove_storage_file(store, host, storage, rel_path)` removes a file. A file that does not exist is not an error.
+
+These files have no rows in the asset tables.
+
 ## Tracks of the music library
 
 The table `track_asset` links a track of `dc_library` to an asset. A track has at most one asset.
@@ -298,6 +310,8 @@ The module is `assets`. Each change records a row in the change log, in the same
 
 All back ends have the same tables and columns: `asset_host`, `asset_storage`, `asset_mount`, `asset`, `asset_file`, `asset_replica` (from version 2) `track_asset`, and (from version 3) `asset_object_store`. The schemas are in `libs/assets/src/schema.cpp`. The foreign keys cascade only from `asset` to `asset_file` to `asset_replica`, because SQL Server refuses two cascade paths to one table. The store removes the mounts of a host or storage first. `track_asset` cascades from `asset`. Its `track_id` has no foreign key, because the table `track` is in a different module and can be absent.
 
+`assets_schema(backend)` gives the schema of these tables for `db::import_archive()` and `db::test_restore()`.
+
 Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Server, so that case counts on all back ends.
 
 ## Benchmarks
@@ -310,4 +324,4 @@ The store, resolve and scan tests run on each back end: SQLite in memory, and ea
 
 ## Not in this version
 
-Backups (phase A6) and volumes (phase A7) are not in this version. Bundles on object storages, copies between two object storages, and the keys of the role of a cloud computer come later. See section 13 of the specification.
+Volumes (phase A7) are not in this version. The backups (phase A6) are in `dc_backup` (see [backup.md](backup.md)). Bundles on object storages, copies between two object storages, and the keys of the role of a cloud computer come later. See section 13 of the specification.
