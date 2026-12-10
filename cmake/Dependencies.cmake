@@ -220,6 +220,33 @@ if(DC_LIB_dsp)
   endif()
 endif()
 
+# BLAKE3 (CC0 or Apache-2.0): the content hash of dc_assets, with SIMD code for x86 and Arm. vcpkg
+# installs it. Without vcpkg, FetchContent gets version 1.8.2 and builds its C library.
+if(DC_LIB_assets)
+  find_package(BLAKE3 CONFIG QUIET)
+  add_library(dc_blake3 INTERFACE)
+  add_library(deckcast::blake3 ALIAS dc_blake3)
+  if(BLAKE3_FOUND)
+    target_link_libraries(dc_blake3 INTERFACE BLAKE3::blake3)
+  else()
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "BLAKE3 not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    enable_language(C)
+    FetchContent_Declare(blake3
+      GIT_REPOSITORY https://github.com/BLAKE3-team/BLAKE3.git
+      GIT_TAG df610ddc3b93841ffc59a87e3da659a15910eb46 # 1.8.2
+      GIT_SHALLOW FALSE
+      SOURCE_SUBDIR c
+      EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(blake3)
+    set_target_properties(blake3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # Third-party code: do not show its warnings.
+    target_compile_options(blake3 PRIVATE $<$<C_COMPILER_ID:MSVC>:/w> $<$<NOT:$<C_COMPILER_ID:MSVC>>:-w>)
+    target_link_libraries(dc_blake3 INTERFACE BLAKE3::blake3)
+  endif()
+endif()
+
 # SQLite (public domain): the default database of dc_db. vcpkg installs it with FTS5 (full-text search).
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
 if(DC_LIB_db)

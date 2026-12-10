@@ -233,6 +233,24 @@ public:
     /// Gives the number of replicas of a storage.
     [[nodiscard]] Result<std::int64_t> replica_count(StorageId storage);
 
+    // Tracks of the music library
+
+    /// Links a track of the library to an asset. A track has at most one asset: a new link replaces
+    /// the old one. The store does not check that the track exists.
+    [[nodiscard]] Result<void> link_track(TrackId track, AssetId asset);
+
+    /// Removes the link of a track. A track with no link is not an error.
+    [[nodiscard]] Result<void> unlink_track(TrackId track);
+
+    /// Gives the asset of a track, or no value.
+    [[nodiscard]] Result<std::optional<AssetId>> track_asset(TrackId track);
+
+    /// Gives the tracks that link to an asset, ordered by ID.
+    [[nodiscard]] Result<std::vector<TrackId>> asset_tracks(AssetId asset);
+
+    /// Gives the number of linked tracks.
+    [[nodiscard]] Result<std::int64_t> linked_track_count();
+
     // Resolve
 
     /// Gives the best replica of a file that the host can read: a storage that the host owns first,

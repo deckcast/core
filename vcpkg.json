@@ -12,6 +12,7 @@
     "miniaudio",
     "libebur128",
     "pffft",
+    "blake3",
     "curl",
     {
       "name": "sqlite3",
