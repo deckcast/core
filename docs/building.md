@@ -128,6 +128,18 @@ A change that touches only documentation (`docs/`, Markdown files and `LICENSE`)
 
 The `asan` preset adds AddressSanitizer and UndefinedBehaviorSanitizer. The `tsan` preset adds ThreadSanitizer. Both use clang on Linux.
 
+## ONNX Runtime
+
+`dc_stems` (`DC_WITH_STEMS=ON`) needs ONNX Runtime. CMake gets it in this order:
+
+1. `DC_ONNXRUNTIME_ROOT`: the folder of an ONNX Runtime package, with `include/` and `lib/`.
+2. `find_package(onnxruntime)`: an ONNX Runtime that CMake can find, for example from the system.
+3. The release package of Microsoft (version 1.32.0, with a SHA-256 check). CMake downloads it with `FetchContent`, also without `DC_FETCH_DEPS`, because the vcpkg port builds ONNX Runtime from source, which takes hours.
+
+There are release packages for Windows x64 and ARM64, macOS ARM64 and Linux x64 and ARM64. For 32-bit Windows and Intel macOS, set `DC_ONNXRUNTIME_ROOT` to your own ONNX Runtime build.
+
+The build copies `onnxruntime.dll` next to the Windows test and example programs. A product must also ship the ONNX Runtime library next to the program.
+
 ## Test labels
 
 CTest labels select groups of tests:
@@ -155,9 +167,10 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_exchange` | pugixml |
 | `dc_net` | libcurl |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
+| `dc_stems` (only with `DC_WITH_STEMS=ON`) | ONNX Runtime |
 | `dc_base`, `dc_formats`, `dc_cd` | None |
 
-`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` and `dc_ui`. The configure step writes the list of libraries that it builds.
+`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` and `dc_ui`. `dc_stems` is built only when `DC_WITH_STEMS` is ON. The configure step writes the list of libraries that it builds.
 
 ## Options
 
@@ -167,7 +180,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `DC_BUILD_TESTS` | ON | Builds the test executables |
 | `DC_BUILD_UI` | ON | Builds `dc_ui` (when it exists) |
 | `DC_WITH_LINK` | OFF | Builds Ableton Link support. GPL-only: keep it OFF in the commercial build |
-| `DC_WITH_STEMS` | OFF | Builds AI stem separation |
+| `DC_WITH_STEMS` | OFF | Builds `dc_stems`: AI stem separation with ONNX Runtime. See [ONNX Runtime](#onnx-runtime) |
 | `DC_WITH_ASIO` | OFF | Builds the ASIO audio backend |
 | `DC_WITH_FFMPEG` | ON | Builds `dc_media`. It needs FFmpeg 6.0 or later |
 | `DC_WITH_MYSQL` | OFF | Builds the MySQL and MariaDB back end of `dc_db` |

@@ -16,3 +16,15 @@ if(TARGET dc_ui)
   target_link_libraries(dc_ui_demo PRIVATE deckcast::ui)
   dc_set_warnings(dc_ui_demo)
 endif()
+
+if(TARGET dc_stems)
+  add_executable(dc_stems_separate stems/main.cpp)
+  target_link_libraries(dc_stems_separate PRIVATE deckcast::stems deckcast::formats)
+  dc_set_warnings(dc_stems_separate)
+  # Windows finds a DLL only next to the program or on PATH. Copy onnxruntime.dll.
+  if(WIN32)
+    add_custom_command(TARGET dc_stems_separate POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:dc_stems_separate> $<TARGET_FILE_DIR:dc_stems_separate>
+      COMMAND_EXPAND_LISTS)
+  endif()
+endif()

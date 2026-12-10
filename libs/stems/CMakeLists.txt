@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# dc_stems: AI stem separation (HT-Demucs and MDX-Net) with ONNX Runtime. Built with DC_WITH_STEMS=ON.
+
+dc_add_library(stems
+  SOURCES
+    src/demucs.cpp
+    src/mdx.cpp
+    src/onnx_model.cpp
+    src/spectrogram.cpp
+    src/stems.cpp
+  DEPS
+    deckcast::base
+    deckcast::dsp
+  PRIVATE_DEPS
+    deckcast::onnxruntime
+  TESTS
+    tests/separator_test.cpp
+    tests/spectrogram_test.cpp
+    tests/stems_test.cpp
+  BENCHMARKS
+    bench/stems_bench.cpp)
+
+# The tests and the benchmarks read the small test models in tests/models.
+set(_dc_stems_models "${CMAKE_CURRENT_SOURCE_DIR}/tests/models")
+foreach(_dc_target IN ITEMS dc_stems_tests dc_stems_bench)
+  if(TARGET ${_dc_target})
+    target_compile_definitions(${_dc_target} PRIVATE DC_STEMS_TEST_MODELS="${_dc_stems_models}")
+    # Windows finds a DLL only next to the program or on PATH. Copy onnxruntime.dll.
+    if(WIN32)
+      add_custom_command(TARGET ${_dc_target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:${_dc_target}> $<TARGET_FILE_DIR:${_dc_target}>
+        COMMAND_EXPAND_LISTS)
+    endif()
+  endif()
+endforeach()
