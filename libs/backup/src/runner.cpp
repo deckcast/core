@@ -9,9 +9,7 @@
 #include <deckcast/base/path.hpp>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
-#include <cstdio>
 #include <map>
 #include <random>
 #include <set>
@@ -25,17 +23,23 @@ namespace {
 
 constexpr std::int64_t kDayMs = 24LL * 3600 * 1000;
 
+/// Gives a number as decimal digits, with zeros in front to the width.
+std::string padded(std::int64_t value, std::size_t width) {
+    std::string text = std::to_string(value);
+    if (text.size() < width) {
+        text.insert(0, width - text.size(), '0');
+    }
+    return text;
+}
+
 /// Gives a time as "yyyymmddThhmmssZ" (UTC).
 std::string stamp(std::int64_t time_ms) {
     const std::int64_t s = detail::floor_div(time_ms, 1000);
     const std::int64_t day = detail::floor_div(s, 86400);
     const std::int64_t rest = s - day * 86400;
     const auto c = detail::civil_of_day(day);
-    std::array<char, 32> text{};
-    (void)std::snprintf(text.data(), text.size(), "%04lld%02d%02dT%02lld%02lld%02lldZ", static_cast<long long>(c.year),
-                        c.month, c.day, static_cast<long long>(rest / 3600), static_cast<long long>(rest / 60 % 60),
-                        static_cast<long long>(rest % 60));
-    return text.data();
+    return padded(c.year, 4) + padded(c.month, 2) + padded(c.day, 2) + "T" + padded(rest / 3600, 2) +
+           padded(rest / 60 % 60, 2) + padded(rest % 60, 2) + "Z";
 }
 
 /// Reads "yyyymmddThhmmssZ" at the start of a text. Gives no value for another form.
@@ -79,10 +83,17 @@ public:
     /// Makes the folder below the base (or the temporary folder).
     explicit WorkFolder(const std::filesystem::path& base) {
         std::random_device device;
-        std::array<char, 24> name{};
-        (void)std::snprintf(name.data(), name.size(), "deckcast-backup-%08x", device());
+        constexpr std::string_view digits = "0123456789abcdef";
+        std::string name = "deckcast-backup-";
+        for (int i = 0; i < 2; ++i) {
+            auto value = device();
+            for (int d = 0; d < 8; ++d) {
+                name += digits[value & 0xFU];
+                value >>= 4U;
+            }
+        }
         std::error_code ec;
-        path_ = (base.empty() ? std::filesystem::temp_directory_path(ec) : base) / name.data();
+        path_ = (base.empty() ? std::filesystem::temp_directory_path(ec) : base) / name;
         std::filesystem::create_directories(path_, ec);
         ok_ = !ec;
     }
