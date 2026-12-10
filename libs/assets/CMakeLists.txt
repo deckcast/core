@@ -10,6 +10,7 @@ dc_add_library(assets
     src/identity.cpp
     src/paths.cpp
     src/scan.cpp
+    src/storage_files.cpp
     src/schema.cpp
     src/store.cpp
   DEPS
@@ -26,6 +27,7 @@ dc_add_library(assets
     tests/resolve_test.cpp
     tests/scan_test.cpp
     tests/store_test.cpp
+    tests/storage_files_test.cpp
   TEST_LOCK database_servers
   BENCHMARKS
     bench/assets_bench.cpp)

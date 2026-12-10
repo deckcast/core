@@ -54,10 +54,11 @@ enum Purpose : std::uint32_t {
     purpose_cache = 1U << 2U,    ///< Holds copies for playout. A copier can remove them.
     purpose_archive = 1U << 3U,  ///< Holds files that are not in use.
     purpose_proxy = 1U << 4U,    ///< Holds small proxies for preview.
+    purpose_backup = 1U << 5U,   ///< Holds backup replicas (spec 17.2). The cache policy never removes them.
 };
 
 /// All the purpose flags together.
-inline constexpr std::uint32_t all_purposes = 0x1FU;
+inline constexpr std::uint32_t all_purposes = 0x3FU;
 
 /// The state of a mount, from the last mount check of its host.
 enum class MountState : std::uint8_t {

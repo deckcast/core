@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3, items 1 to 5) is implemented in `dc_db`. Phases A4, the rest of A6, and A7 are planned.
+Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention, the encryption of archives, the asset backup, the plan and run tables, the runner and the restore (17.3 to 17.6) in `dc_backup`. The Keep program itself (its scheduler, its UI and `keepctl restore-db`) is in the Keep repository. Phases A4 and A7 are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -559,7 +559,7 @@ For a target of kind `object`, enable versioning on the bucket, and object lock 
 3. The export reads all tables in one read-only transaction with a snapshot (repeatable read or serializable), so that the archive is consistent. SQLite reads with a read transaction while other programs write in WAL mode.
 4. Binary values are base64 text. Times stay as integers. The export keeps the IDs, so that the references between tables stay correct.
 5. The import goes to an empty database only. It makes the schema with the migrations of each module, then inserts the rows in the order of the foreign keys, then sets the identity counters after the highest ID.
-6. When the plan has a key file, Keep encrypts the archive with AES-256-GCM before it leaves the computer. The archive name then ends with `.dcbak.enc`. The key file is 32 random bytes; keep a copy of it away from the backups. Without the key, nobody can restore the archive.
+6. When the plan has a key file, Keep encrypts the archive with AES-256-GCM before it leaves the computer. The archive name then ends with `.dcbak.enc`. The key file is 32 random bytes; keep a copy of it away from the backups. Without the key, nobody can restore the archive. The library `dc_backup` does the encryption with the crypto library of OpenSSL 3 (a vetted implementation; core does not have its own AES). The file is cut into chunks of 1 MiB, each with its own tag, so that a damaged, reordered or short file is found (`docs/modules/backup.md`).
 
 A large server database can also use the tools of its back end (`pg_dump`, `mariadb-dump`, SQL Server backups). The portable archive is still the format that DeckCast tests and can restore.
 

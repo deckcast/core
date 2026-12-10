@@ -1,6 +1,6 @@
 # dc_cd
 
-`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, disc-at-once and track-at-once writing, the read-back verification of a written disc, disc copies, the CUETools database (CTDB) checksums, raw sectors of any type, the disc type (CD-i and CD-ROM XA) and CD+G graphics in the R-W sub-channel, and DDP filesets for CD replication. It uses `dc_base` and no other library.
+`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, the read offset of a drive, CRCs, secure ripping, the rip log, disc-at-once and track-at-once writing, the read-back verification of a written disc, disc copies, the CUETools database (CTDB) checksums, repair and submission, raw sectors of any type, the disc type (CD-i and CD-ROM XA) and CD+G graphics in the R-W sub-channel, and DDP filesets for CD replication. It uses `dc_base` and no other library.
 
 Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the SCSITask user client of IOKit). Disc writing uses the same transports.
 
@@ -15,9 +15,10 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry`, `parse_cd_text`, `encode_cd_text` and `cd_text_lead_in` |
 | `deckcast/cd/accuraterip.hpp` | `freedb_disc_id`, `AccurateRipId`, `accuraterip_disc_id`, `AccurateRipChecksum`, `parse_accuraterip` and `match_accuraterip` |
 | `deckcast/cd/crc.hpp` | `Crc32`, `Crc32SkipZero`, `crc16_ccitt` and `Md5` |
-| `deckcast/cd/ctdb.hpp` | `CtdbEntry`, `CtdbData`, `ctdb_toc`, `ctdb_lookup_url`, `parse_ctdb_response`, `CtdbTrackMatch` and `CtdbAccumulator` |
+| `deckcast/cd/ctdb.hpp` | `CtdbEntry`, `CtdbData`, `ctdb_toc`, `ctdb_lookup_url`, `parse_ctdb_response`, `CtdbTrackMatch`, `CtdbAccumulator`, the repair (`CtdbCheck`, `CtdbRepair`, `CtdbFix`, `ctdb_parity_bytes`) and the submission (`CtdbSubmitInfo`, `CtdbSubmission`, `ctdb_submit_url`, `ctdb_reduce_submission`, `ctdb_submit_body`, `parse_ctdb_submit_response`) |
 | `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
 | `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
+| `deckcast/cd/offset.hpp` | The read offset of a drive: `frame_checksum`, `find_read_offsets`, `detect_read_offset`, `merge_offset_votes`, `OffsetFinder`, and the AccurateRip drive offset list (`accuraterip_drive_name`, `drive_offsets_url`, `parse_drive_offsets`, `find_drive_offset`) |
 | `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
 | `deckcast/cd/burn.hpp` | `BurnTrack`, `DiscLayout`, `validate_layout`, `make_cue_sheet`, `BurnOptions`, `write_disc`, `validate_tao_layout`, `write_disc_tao` and `blank_disc` |
 | `deckcast/cd/copy.hpp` | `QSource`, `drive_q_source`, `ScanOptions`, `scan_layout`, `DiscRip`, `rip_disc`, `CopyOptions`, `CopyReport` and `copy_disc` |
@@ -82,6 +83,21 @@ For each batch of sectors (`batch_sectors`, 16 by default):
 The read offset correction (`read_offset`) is in samples, with the sign of the AccurateRip drive offset list. The rip of a track starts at its first sector plus the offset. Audio before LBA 0 or after the audio lead-out is silence: core does not read the lead-in or the lead-out ("overread").
 
 A track includes the pregap of the next track ("gaps appended"). `TrackRip` gives the CRC-32, the CRC-32 without zero samples, the AccurateRip v1 and v2 checksums, the peak level, the extra reads and the suspicious sectors. Compare the checksums with the AccurateRip database with `match_accuraterip()`.
+
+## Read offset detection
+
+The read offset correction of a drive (`RipOptions::read_offset`) must be correct before a rip can be accurate. `dc_cd` gives two methods. Use the first, and check it with the second.
+
+**The drive offset list.** AccurateRip keeps a list of drives and their offsets at `drive_offsets_url()` (`DriveOffsets.bin`). Get it with a GET request and keep it for some days. `parse_drive_offsets()` reads it: records of 69 bytes, each with the offset (16-bit little-endian), the drive name (33 bytes, padded with 0) and 34 other bytes. `accuraterip_drive_name()` makes the name of the drive from its INQUIRY data: the vendor, padded with spaces to 8 characters, then ` - ` and the product. `find_drive_offset()` finds the name in the list and ignores the case of the letters.
+
+**Key discs.** A key disc is a disc in the AccurateRip database. The database keeps the checksum of frame 450 of each track: the sum of (i + 1) times sample i of the sector 450 sectors after the start of the track, for i from 0 to 587 (32-bit, with wrap). `frame_checksum()` calculates it.
+
+1. Read the TOC, then get the database file of the disc (`AccurateRipId::url()`), and read it with `parse_accuraterip()`.
+2. `detect_read_offset()` reads the sectors from 450 - m to 451 + m of each track that is long enough, with no offset correction. m is `offset_margin_sectors(range)`: 6 sectors for the default range of 3000 samples, and at most 10 sectors (5880 samples). Give it a `SectorReader` that does not correct the offset (`DriveSectorReader`).
+3. `find_read_offsets()` calculates the checksum of the raw frame at each shift from -range to range. When the frame moves by one sample, the checksum changes by -(the sum of the frame) + 588 times the new sample, so each shift costs a few operations. Each shift whose checksum is the frame 450 checksum of an entry is a vote: the tracks that match and the sum of their confidence. A drive that needs the correction R gives the correct audio at the raw position j + R, so the vote of the main pressing is at R.
+4. A different pressing of the disc gives a second vote at R plus the shift of the pressing. Thus use more than one disc. `OffsetFinder` adds the votes of each disc. Its decision is found when the best offset matches at least 3 tracks on at least 2 discs, and no other offset has as many tracks.
+
+The search reads 13 sectors for each track and takes about 0.4 ms for 12 tracks in a Release build (`BM_FindReadOffsets`). `dc_cd` sends no request: the program gets the files with its HTTP client.
 
 ## Rip log
 
@@ -157,7 +173,7 @@ A ripper finds the pregaps and index marks from the position frames, and the ISR
 The CUETools database (CTDB) keeps checksums of rips that users sent. `dc_cd` makes the lookup URL and reads the answer. It sends no request: the program sends the GET request with its HTTP client. HTTP 404 means that the database does not have the disc.
 
 - `ctdb_toc()` gives the TOC as CTDB writes it: the LBA of each track, with `-` before a data track, then the lead-out, with `:` between the values. For example `0:15213:32164:46442`.
-- `parse_ctdb_response()` reads the XML answer: an `entry` element for each pressing, with the attributes `id`, `crc32`, `confidence`, `toc`, `trackcrcs` and `hasparity`.
+- `parse_ctdb_response()` reads the XML answer: an `entry` element for each pressing, with the attributes `id`, `crc32`, `confidence`, `toc`, `trackcrcs`, `hasparity` (the address of the repair data), `npar`, `stride` and `syndrome`. An old answer can have `parity` in place of `syndrome`. Then `dc_cd` calculates the syndromes from the parity.
 - `CtdbAccumulator` calculates the checksum of each audio track during a rip. Give it the audio of all audio tracks of the first session in order. It keeps only the checksums and 11760 samples at the edges of each track.
 - `CtdbAccumulator::match()` compares the checksums with the entries.
 
@@ -165,7 +181,51 @@ The checksum of a track is the CRC-32 (the zlib form) of its audio bytes. The fi
 
 A pressing can have its audio at a different offset. Thus `match()` also calculates the checksum of each track with the audio shifted by -5880 to 5880 samples. A sliding CRC makes each shift cost a few operations: when the window moves by one byte, the first byte goes out with a table of x^(8L) mod P, and the next byte comes in. `match()` uses shift 0 when an entry matches there. Otherwise it uses the shift with the most confidence.
 
-`dc_cd` does not repair a rip with the CTDB parity data, and does not send rips to CTDB.
+`CtdbAccumulator::disc_crc()` gives the checksum of the whole disc (the `crc32` of an entry) at a shift. Its range is the range of the track checksums from the first track to the last track.
+
+## CTDB repair
+
+CTDB keeps repair data for most entries. With it, `dc_cd` can find the offset of the pressing from one entry and correct a rip that has errors. Make the accumulator with `CtdbAccumulator(toc, true)`: then it also calculates the syndromes during the rip. This adds about 0.5 MB of memory. In a Release build it adds about 60 ms for each minute of audio (`BM_CtdbSyndromesMinute`).
+
+The format:
+
+- The words are the 16-bit little-endian values of the audio, from the start of the first audio track. A row is 11760 words (5880 samples). Row 0 and the words after row K are not in the code, where K is the number of words divided by 11760, minus 2. Thus each column y has K data words: the words (k + 1) * 11760 + y, for k from 0 to K - 1.
+- Each column is a Reed-Solomon code over GF(2^16), with the field polynomial x^16 + x^12 + x^3 + x + 1 (0x1100B) and the primitive element x (a). The code has the roots a^0 to a^(n-1).
+- The syndrome S_i of a column is the value of the data polynomial at a^i: S_i = d_0 a^(i(K-1)) + d_1 a^(i(K-2)) + ... + d_(K-1).
+- The repair data at `hasparity` is n rows of 11760 syndromes (16-bit little-endian): first S_0 of each column, then S_1 of each column, and so on. The lookup answer gives the first n syndromes of column 0 in `syndrome` (Base64).
+- The old `parity` attribute is the 8 parity words of column 0: the remainder of d(x) x^8 divided by the generator (x + a^0)...(x + a^7), highest coefficient first. Then S_i is the sum of p_k a^(-i(k+1)).
+
+The steps:
+
+1. `check()` compares column 0 of the rip with the `syndrome` of an entry at each shift from -5879 to 5879 samples. At each shift, the difference of the syndromes gives the error locator (Berlekamp-Massey). `check()` takes the shift with the fewest errors, and shift 0 or the smallest shift first. It then compares the checksum of the disc at that shift. `has_errors` is false when the column has no errors and the checksum is the same.
+2. When `has_errors` is true and the entry has `hasparity`, get the first rows of the repair data with a GET request and a `Range` header: bytes 0 to `ctdb_parity_bytes(n)` - 1. CUETools gets 4 rows first, then 8 and 16 when they are necessary.
+3. `repair()` subtracts the syndromes of the rip from the repair data in each column. Then it finds the locator (Berlekamp-Massey), the error positions (Chien search) and the error values (Forney). Each column can have up to n/2 wrong words. `can_recover` is false when a column has more. `repair()` fails with `conflict` when the first column of the data is not the `syndrome` of the entry.
+4. `crc_ok` tells if the rip with the fixes has the checksum of the entry. `repair()` calculates it from the fixes, because the CRC is linear: it needs no second pass over the audio.
+5. `CtdbRepair::apply()` adds the fixes to the audio. Give it the audio in parts in any order, each with its first byte. `sectors()` gives the changed sectors for the rip log.
+
+The shift of a repair moves the columns: column y at shift s is the words (k + 1) * 11760 + y + 2s of the rip. When y + 2s is outside the row, it is the next or the previous column with one word taken out at one end and one word put in at the other end. The accumulator keeps the first two rows and the words after row K - 1 for this.
+
+`dc_cd` sends no request. The program gets the repair data with its HTTP client.
+
+## CTDB submission
+
+`CtdbAccumulator::submission()` makes the form of a submission to `ctdb_submit_url()`, as the CUETools client sends it:
+
+- `parity`: the 8 parity words of column 0 (Base64). `syndrome`: the first `npar` syndromes of column 0 (Base64).
+- `confirmid` when the rip confirms an entry. Then the syndromes and the checksums are at the shift of that entry (`CtdbSubmitInfo::shift`, from `check()`).
+- `ctdb` (2), `npar`, `maxid` (the largest entry `id` of the lookup), `toc`, `crc32` (the disc checksum as a signed decimal number), `trackcrcs` (8 hexadecimal digits for each track) and `confidence`.
+- `userid`, `quality`, and `drivename`, `barcode`, `artist` and `title` when they are not empty.
+
+`ctdb_submit_body()` writes the form as `multipart/form-data`. Send it with a POST request and the header `Content-Type: multipart/form-data; boundary=` and the boundary. `parse_ctdb_submit_response()` reads the answer. When `parity_needed()` is true, make the submission again with `parity_file` true and `npar` from the answer, and send it again. Then the body also has the file `data.bin`: `npar` rows of syndromes, as the repair data. A program that does not keep the accumulator can make the submission once with `npar` 16 and `parity_file` true, and keep it. `ctdb_reduce_submission()` then gives the first send (`parity_file` false) and the send with the rows that CTDB asks for.
+
+Rules for the program:
+
+- Send a rip only when it is good: for example when AccurateRip or CTDB found it accurate, or when the rip had no errors. CUETools sends `quality` 100 for a rip with no failed sectors.
+- `userid` identifies the installation. Use a random value that the program keeps, not personal data or a hardware serial number.
+- Send a rip only when the user agrees. The submission sends the TOC, the checksums and the metadata to the service.
+- A track under 20 sectors has no checksum, so `submission()` fails with `unsupported` for such a disc.
+
+The tests do not send data to CTDB.
 
 ## CRCs
 
@@ -333,7 +393,7 @@ The PQ file has the ISRC of a track in the first packet of the track, and the UP
 
 ### Read
 
-`read_ddp()` opens `DDPID` and `DDPMS`, finds the other files from the map stream and accepts file names in any case. `parse_ddp_pq()` reads the PQ file into a `DiscLayout` and checks the rules of the specification. It accepts the variants of other writers: two lead-out packets, lead-out `A2`, the TOC points `A0` and `A1`, an ISRC in each packet of a track, and index 0 and index 1 at the same time. A data track or four-channel audio gives `unsupported`. `DdpImage::warnings` holds the problems that do not stop the read, for example a UPC/EAN that is only in `DDPID`, SCMS, a track shorter than 4 s or a CD-TEXT pack with a bad CRC.
+`read_ddp()` opens `DDPID` and `DDPMS`, finds the other files from the map stream and accepts file names in any case. `parse_ddp_pq()` reads the PQ file into a `DiscLayout` and checks the rules of the specification. It accepts the variants of other writers: two lead-out packets, lead-out `A2`, the TOC points `A0` and `A1`, an ISRC in each packet of a track, and index 0 and index 1 at the same time. A data track or four-channel audio gives `unsupported`. `DdpImage::warnings` holds the problems that do not stop the read, for example a UPC/EAN that is only in `DDPID`, SCMS, a track shorter than 4 s or a CD-TEXT pack with a bad CRC. The readers keep an ISRC or a UPC/EAN that breaks a rule of `validate_layout()`, and add the message of the check to the warnings. Thus a layout with no warnings is always valid. A file name from the map stream or a checksum file must be 1 to 255 printable ASCII characters with no path separator; the readers do not open another name, so a damaged fileset cannot name a file outside its directory.
 
 `DdpImage::first_pregap` is the time of index 1 of track 1 in the main data. `ddp_audio_source()` gives the audio from that point, the stream that `write_disc()` needs. Audio in a pregap of track 1 that is longer than 2 s is not in the `DiscLayout`.
 
@@ -351,7 +411,8 @@ The implementation follows public documents. No code was copied.
 - freedb disc ID: the CDDB disc ID description of freedb.
 - Track at once: the layout of the READ TRACK INFORMATION data (`struct track_information`) in the Linux header `include/uapi/linux/cdrom.h`, the Write Parameters page (`write_param_page`) in the Linux header `include/linux/cdrom.h` (tag v6.4), and the CLOSE TRACK/SESSION command, the MCN and ISRC fields and the audio pause length in the public source code of libburn (`libburn/mmc.c`), read for the formats only.
 - CD+G packs, interleave and parity: the CD+G description of Wikipedia (https://en.wikipedia.org/wiki/CD%2BG), "CD+G Revealed" by Jim Bumgardner (jbum.com), and the public source code of the CD+G reader of FatzAudio (`disc_cdg.c`), read for the algorithm only. These sources do not agree on the order of the symbol swap and the delay, or on the form of the raw data of a drive. For this reason `detect_rw_layout()` tries all forms and accepts both orders of the parity weights.
-- CTDB: the lookup, the answer format and the checksum were found in the public source code of CUETools (https://github.com/gchudov/cuetools.net, GPL 2.0 or later) and of Rip Rip Hooray! and cdtoc by Blobfolio (WTFPL), read for the method only, and checked against the live lookup service. The sliding CRC uses the polynomial arithmetic of the CRC-32 combine method (x^(8n) mod P).
+- Read offsets: the frame 450 checksum and the format of the drive offset list (`DriveOffsets.bin`) were found in the public source code of CUETools, read for the method only. The key disc method is the method of other rippers: read a disc of the database with no correction and find the shift.
+- CTDB: the lookup, the answer format and the checksum were found in the public source code of CUETools (https://github.com/gchudov/cuetools.net, GPL 2.0 or later) and of Rip Rip Hooray! and cdtoc by Blobfolio (WTFPL), read for the method only, and checked against the live lookup service. The repair data format and the submission form were found in the same CUETools source, also for the method only. The Reed-Solomon decode (Berlekamp-Massey, Chien search and Forney) is the textbook method. The tests check the format against the expected values of the CUETools tests: the syndromes at shifts of 0, 48 and -48 samples, the parity and the checksum of noise from the .NET random generator. The sliding CRC uses the polynomial arithmetic of the CRC-32 combine method (x^(8n) mod P).
 - Disc type: the point A0h description of the full TOC in the MMC-3 draft of T10.
 - macOS drive access: the public headers of the IOSCSIArchitectureModelFamily project of Apple (`SCSITaskLib.h`, `SCSITask.h` and `SCSICmds_REQUEST_SENSE_Defs.h`, https://github.com/apple-oss-distributions/IOSCSIArchitectureModelFamily) and the Disk Arbitration reference of Apple.
 - DDP filesets: the open specification `docs/specs/ddp.md` of this repository. MD5: RFC 1321.
@@ -359,10 +420,14 @@ The implementation follows public documents. No code was copied.
 
 ## Tests
 
-The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. On macOS, a test checks the device names of the IOKit transport: a bad name, an unknown registry entry and an unknown disk. The transport itself needs a real drive, so CI does not test it. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session. The copy tests (`libs/cd/tests/copy_test.cpp`) use a disc model that gives the Q sub-channel of each sector (positions, ISRCs, a catalogue number and bad CRCs) for the layout scan, the emulated disc for the rip, and an emulated source drive with BCD Q data and a writer for the whole copy. The verification tests (`libs/cd/tests/verify_test.cpp`) use the emulated disc with shifts of -1300 to 700 samples, a read offset, silence at the start, a sector that reads wrong once, a sector that always reads wrong, and audio that is not on the disc. The CD+G tests (`libs/cd/tests/cdg_test.cpp`) make graphics packs with correct parity, encode them in each of the six forms, and check that the decode and the detection give the same packs. They also check that the parity finds a changed symbol, that the streaming decode gives the same packs as the full decode, and that sectors with no CD+G give no detection. The command tests check the raw READ CD command and the size of the R-W data. The TOC tests read the disc type from point A0h. The CTDB tests read an answer of the live service, and compare the checksum at shifts of -5880, -1, 0, 7 and 5880 samples with a slow CRC of each window.
+The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. On macOS, a test checks the device names of the IOKit transport: a bad name, an unknown registry entry and an unknown disk. The transport itself needs a real drive, so CI does not test it. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session. The copy tests (`libs/cd/tests/copy_test.cpp`) use a disc model that gives the Q sub-channel of each sector (positions, ISRCs, a catalogue number and bad CRCs) for the layout scan, the emulated disc for the rip, and an emulated source drive with BCD Q data and a writer for the whole copy. The verification tests (`libs/cd/tests/verify_test.cpp`) use the emulated disc with shifts of -1300 to 700 samples, a read offset, silence at the start, a sector that reads wrong once, a sector that always reads wrong, and audio that is not on the disc. The CD+G tests (`libs/cd/tests/cdg_test.cpp`) make graphics packs with correct parity, encode them in each of the six forms, and check that the decode and the detection give the same packs. They also check that the parity finds a changed symbol, that the streaming decode gives the same packs as the full decode, and that sectors with no CD+G give no detection. The command tests check the raw READ CD command and the size of the R-W data. The TOC tests read the disc type from point A0h. The read offset tests (`libs/cd/tests/offset_test.cpp`) emulate drives that need corrections from -3000 to 3000 samples, a second pressing, entries of another disc, short tracks, read errors and a drive offset list. The CTDB tests read an answer of the live service, and compare the checksum at shifts of -5880, -1, 0, 7 and 5880 samples with a slow CRC of each window. The CTDB repair tests (`libs/cd/tests/ctdb_repair_test.cpp`) check the format against the CUETools test values, find the shift of rips at -5879 to 5000 samples, repair a burst over one sector and single wrong words with 4 and 8 rows, refuse too many errors in one column, and check the submission form and its body.
 
 The DDP tests (`libs/cd/tests/ddp_test.cpp`) check the DDPID record and each PQ packet of a two-track layout byte by byte, read the PQ variants of other writers and the PQ files that break a rule, and write a fileset to a temporary directory. They then read it back, compare the layout, the CD-TEXT and the audio, and check both checksum files. They also damage the main data, rename the files in lower case, remove the UPC/EAN from the PQ file, change the lead-out, and cancel a write. The MD5 tests use the test values of RFC 1321.
 
+The DDP fuzz tests (`libs/cd/tests/ddp_fuzz_test.cpp`) damage a PQ file 20000 times and the files of a fileset 300 times, with a fixed seed. The changes are random bytes, bytes of the format, cuts, added bytes and copied parts. Each read must give a result or an error. A result with a layout that is not valid must have a warning. A further test names files outside the directory and names that are not UTF-8 in a checksum file. The CI job with AddressSanitizer runs these tests, so it also finds reads out of range.
+
 ## Benchmarks
 
-`dc_cd_bench` measures the AccurateRip checksums and the CRC-32 of one second of audio, the decoding of the Q sub-channel of 75 sectors, a secure rip of 10 s of an emulated disc, and the verification of 10 s of an emulated disc with a shift of 30 samples. It also measures the CD+G decode of one minute of R-W data (`BM_DecodeRwMinute`) and the layout detection over the same data (`BM_DetectRwLayout`). It measures the CTDB checksums of one minute of audio (`BM_CtdbAccumulateMinute`) and the CTDB check of three tracks at all 11761 shifts (`BM_CtdbMatchThreeTracks`).
+`dc_cd_bench` measures the AccurateRip checksums and the CRC-32 of one second of audio, the decoding of the Q sub-channel of 75 sectors, a secure rip of 10 s of an emulated disc, and the verification of 10 s of an emulated disc with a shift of 30 samples. It also measures the CD+G decode of one minute of R-W data (`BM_DecodeRwMinute`) and the layout detection over the same data (`BM_DetectRwLayout`). It measures the CTDB checksums of one minute of audio (`BM_CtdbAccumulateMinute`) and the CTDB check of three tracks at all 11761 shifts (`BM_CtdbMatchThreeTracks`). `BM_CtdbSyndromesMinute` measures the checksums with the syndromes of the repair data, and `BM_CtdbCheckAndRepair` measures the shift search and the repair of one minute. `BM_FindReadOffsets` measures the key disc search over 12 tracks at all 6001 shifts. For DDP, it measures the MD5 of one second of audio (`BM_Md5`), the PQ file of 99 tracks (`BM_DdpMakePq` and `BM_DdpParsePq`), and the write of a fileset of one minute with its checksum files (`BM_DdpWriteMinute`).
+
+Results on the development container (GCC, Release): MD5 about 108 MiB/s (about 600 times the speed of a CD), the PQ file of 99 tracks 0.13 ms to make and 0.86 ms to read, and a one-minute fileset 245 ms (about 43 MiB/s, with the disk).
