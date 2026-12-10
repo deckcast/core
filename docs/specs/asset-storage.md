@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phases A1 and A2 are implemented in `dc_assets`. Phases A3 to A7 are planned.
+Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention, the encryption of archives and the asset backup (17.3 to 17.5) in `dc_backup`. Phases A4 and A7, and the Keep side of A6 (the plan and run tables, the settings files and `keepctl restore-db`), are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -231,7 +231,7 @@ Phase A3 implements this section.
 
 ### 7.3 Bundles
 
-A bundle is a file that is a folder, for example an HTML graphics template for CasparCG with its scripts and images. The hash of a bundle is the hash of a manifest: the sorted list of the relative paths, sizes and hashes of its files. A copy of a bundle copies the folder to `<rel_path>.deckcast-part/` and renames the folder.
+A bundle is a file that is a folder, for example an HTML graphics template for CasparCG with its scripts and images. The hash of a bundle is the hash of a manifest: the sorted list of the relative paths, sizes and hashes of its files. The manifest has one line for each regular file, sorted by relative path in byte order: the relative path, a tab (0x09), the size in decimal, a tab, the content hash of the file, and a line feed (0x0A). A relative path has no control characters (section 4), so the tab and the line feed are not ambiguous. Names that start with `.deckcast` are not in the manifest. A copy of a bundle copies the folder to `<rel_path>.deckcast-part/` and renames the folder.
 
 ### 7.4 Cache policy
 
@@ -467,11 +467,11 @@ flowchart TB
 
 ## 16 Object storage (S3)
 
-Phase A5 implements this section.
+Phase A5 implements this section: the S3 client in `dc_object`, and the object storages in `dc_assets` (`deckcast/assets/object.hpp`). Bundles on object storages, copies between two object storages, and the profile `instance` (16.2) come later.
 
 ### 16.1 Model
 
-A storage of kind `object` is one bucket and one key prefix in an object store that has the S3 API. The table `asset_object_store` keeps its location:
+A storage of kind `object` is one bucket and one key prefix in an object store that has the S3 API. Each service with the S3 API can be used, not only AWS: for example MinIO or Ceph on a local network, or another cloud provider. The table `asset_object_store` keeps its location:
 
 | Field | Type | Rule |
 | --- | --- | --- |
@@ -483,6 +483,8 @@ A storage of kind `object` is one bucket and one key prefix in an object store t
 | `path_style` | 0 or 1 | When 1, the requests use `https://endpoint/bucket/key`. When 0, `https://bucket.endpoint/key`. MinIO and Ceph usually need 1. |
 | `storage_class` | text | The storage class of new objects, for example `STANDARD` or `GLACIER_IR`. Empty gives the default of the bucket. |
 | `encryption` | text | The server-side encryption of new objects: empty, `AES256` or `aws:kms:<key id>`. |
+| `checksums` | 0 or 1 | When 1 (the default), each write sends `x-amz-checksum-sha256`. Use 0 for a service that refuses these headers. |
+| `conditional_writes` | 0 or 1 | When 1 (the default), a write that must not replace an object sends `If-None-Match: *`. Use 0 for a service without it; then the writer reads the key first. |
 
 The key of a replica is `prefix + rel_path`. The relative path rules of section 4 stay the same. The marker is the object `prefix + ".deckcast-storage.json"`.
 
@@ -518,7 +520,7 @@ The mount check (5.2) of an object storage reads the marker object with `HEAD` a
 
 1. **Read.** A copy from object storage uses `GET` with ranges of 8 MiB, so that a stopped copy continues at the last good range.
 2. **Write.** A file smaller than 64 MiB uses one `PUT`. A larger file uses a multipart upload with parts of 64 MiB (at most 10,000 parts, so at most 625 GiB). An upload that stops is continued with the same upload ID. A clean-up aborts multipart uploads that are older than 24 hours.
-3. **Verify in transit.** Each `PUT` and each part has the `x-amz-checksum-sha256` header, so that the service refuses a damaged part.
+3. **Verify in transit.** Each `PUT` and each part has the `x-amz-checksum-sha256` header, so that the service refuses a damaged part. When `checksums` is 0, the signed `x-amz-content-sha256` header does the same check.
 4. **Verify the content.** The object has the metadata `x-amz-meta-deckcast-blake3` with the BLAKE3 hash of the file. The copier computes the hash while it reads or writes, as in 7.2.
 5. **No rename.** Object storage has no rename. A copy writes the final key directly: the object is not visible until the `PUT` or the multipart upload completes. A move is a copy and a delete.
 
@@ -528,7 +530,7 @@ The scan (section 8) of an object storage lists the keys below the prefix with `
 
 ### 16.7 The S3 client
 
-The library `dc_object` (layer 3, phase A5) has the S3 client. It uses the HTTP client of `dc_net` (libcurl) and OpenSSL for AWS Signature Version 4. It supports only the operations above: `HeadObject`, `GetObject` with a range, `PutObject`, the multipart operations, `ListObjectsV2`, `DeleteObject`, `CopyObject` and presigned `GET` URLs. It does not use the AWS SDK, which is large and is not necessary for these operations. The tests run against MinIO in CI.
+The library `dc_object` (layer 3, phase A5) has the S3 client. It uses the HTTP client of `dc_net` (libcurl). It has its own SHA-256 and HMAC-SHA-256 for AWS Signature Version 4, so it does not need OpenSSL. It supports only the operations above: `HeadObject`, `GetObject` with a range, `PutObject`, the multipart operations, `ListObjectsV2`, `DeleteObject`, `CopyObject` and presigned `GET` URLs. It does not use the AWS SDK, which is large and is not necessary for these operations. The tests run against MinIO in CI. `docs/modules/object.md` describes the API.
 
 ## 17 Backups
 
@@ -557,7 +559,7 @@ For a target of kind `object`, enable versioning on the bucket, and object lock 
 3. The export reads all tables in one read-only transaction with a snapshot (repeatable read or serializable), so that the archive is consistent. SQLite reads with a read transaction while other programs write in WAL mode.
 4. Binary values are base64 text. Times stay as integers. The export keeps the IDs, so that the references between tables stay correct.
 5. The import goes to an empty database only. It makes the schema with the migrations of each module, then inserts the rows in the order of the foreign keys, then sets the identity counters after the highest ID.
-6. When the plan has a key file, Keep encrypts the archive with AES-256-GCM before it leaves the computer. The archive name then ends with `.dcbak.enc`. The key file is 32 random bytes; keep a copy of it away from the backups. Without the key, nobody can restore the archive.
+6. When the plan has a key file, Keep encrypts the archive with AES-256-GCM before it leaves the computer. The archive name then ends with `.dcbak.enc`. The key file is 32 random bytes; keep a copy of it away from the backups. Without the key, nobody can restore the archive. The library `dc_backup` does the encryption with the crypto library of OpenSSL 3 (a vetted implementation; core does not have its own AES). The file is cut into chunks of 1 MiB, each with its own tag, so that a damaged, reordered or short file is found (`docs/modules/backup.md`).
 
 A large server database can also use the tools of its back end (`pg_dump`, `mariadb-dump`, SQL Server backups). The portable archive is still the format that DeckCast tests and can restore.
 

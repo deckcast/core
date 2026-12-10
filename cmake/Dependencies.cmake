@@ -254,6 +254,30 @@ endif()
 
 # SQLite (public domain): the default database of dc_db. vcpkg installs it with FTS5 (full-text search).
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
+# zlib (zlib licence): the gzip compression of the database archive of dc_db. vcpkg installs it. A
+# build without vcpkg uses the zlib of the system (zlib1g-dev on Debian and Ubuntu; macOS has it).
+# OpenSSL (Apache-2.0): only its crypto library, for AES-256-GCM and random keys in dc_backup. vcpkg
+# installs it. A build without vcpkg uses the OpenSSL of the system (libssl-dev on Debian and Ubuntu).
+if(DC_LIB_backup)
+  find_package(OpenSSL 3.0 QUIET COMPONENTS Crypto)
+  if(NOT OpenSSL_FOUND)
+    message(FATAL_ERROR "OpenSSL not found. Use a vcpkg preset, or install the OpenSSL development files.")
+  endif()
+  add_library(dc_openssl_crypto INTERFACE)
+  add_library(deckcast::openssl_crypto ALIAS dc_openssl_crypto)
+  target_link_libraries(dc_openssl_crypto INTERFACE OpenSSL::Crypto)
+endif()
+
+if(DC_LIB_db)
+  find_package(ZLIB QUIET)
+  if(NOT ZLIB_FOUND)
+    message(FATAL_ERROR "zlib not found. Use a vcpkg preset, or install the zlib development files.")
+  endif()
+  add_library(dc_zlib INTERFACE)
+  add_library(deckcast::zlib ALIAS dc_zlib)
+  target_link_libraries(dc_zlib INTERFACE ZLIB::ZLIB)
+endif()
+
 if(DC_LIB_db)
   find_package(unofficial-sqlite3 CONFIG QUIET)
   add_library(dc_sqlite3 INTERFACE)

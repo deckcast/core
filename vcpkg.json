@@ -42,7 +42,9 @@
       "name": "harfbuzz",
       "default-features": false
     },
-    "stb"
+    "openssl",
+    "stb",
+    "zlib"
   ],
   "features": {
     "mysql": {

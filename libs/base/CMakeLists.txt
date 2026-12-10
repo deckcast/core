@@ -4,6 +4,7 @@
 dc_add_library(base
   SOURCES
     src/clock.cpp
+    src/crypto.cpp
     src/folders.cpp
     src/log.cpp
     src/path.cpp
@@ -16,6 +17,7 @@ dc_add_library(base
     nlohmann_json::nlohmann_json
   TESTS
     tests/clock_test.cpp
+    tests/crypto_test.cpp
     tests/folders_test.cpp
     tests/log_test.cpp
     tests/path_test.cpp

@@ -45,7 +45,7 @@ endif()
 add_subdirectory(libs/base)
 add_subdirectory(libs/formats)
 # The order puts each library after the libraries that it uses.
-foreach(_dc_name IN ITEMS dsp media audio db tags library assets exchange analysis cd mastering net ui)
+foreach(_dc_name IN ITEMS dsp media audio db net object tags library assets backup exchange analysis cd mastering ui)
   if(DC_LIB_${_dc_name})
     add_subdirectory(libs/${_dc_name})
   endif()

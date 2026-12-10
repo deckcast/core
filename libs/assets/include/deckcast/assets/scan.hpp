@@ -75,12 +75,12 @@ struct VerifyReport {
     std::int64_t corrupt{0};  ///< Replicas whose hash differs. They became corrupt.
     std::int64_t missing{0};  ///< Replicas with no file. They became missing.
     std::int64_t filled{0};   ///< Files that had no hash and got the hash of the replica.
-    std::int64_t skipped{0};  ///< Bundles, and replicas that are pending or copying.
+    std::int64_t skipped{0};  ///< Replicas that are missing, pending or copying.
     bool cancelled{false};    ///< True when the progress callback or the cancel flag stopped the check.
 };
 
 /// Computes the hash of one replica on the host and compares it with the hash of its file. Gives
-/// the new state of the replica. A bundle gives ErrorCode::unsupported in this version.
+/// the new state of the replica. The hash of a bundle is the hash of its manifest (see bundle_hash()).
 [[nodiscard]] Result<ReplicaState> verify_replica(AssetStore& store, ReplicaId replica, HostId host,
                                                   const VerifyOptions& options = {});
 

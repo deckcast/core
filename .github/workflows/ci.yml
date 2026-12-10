@@ -242,7 +242,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache g++-multilib pkg-config zlib1g-dev:i386 \
             libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386 \
-            libcurl4-openssl-dev:i386
+            libcurl4-openssl-dev:i386 libssl-dev:i386
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
@@ -352,13 +352,26 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache pkg-config zlib1g-dev \
-            libavcodec-dev libavformat-dev libswresample-dev libavutil-dev libcurl4-openssl-dev \
+            libavcodec-dev libavformat-dev libswresample-dev libavutil-dev libcurl4-openssl-dev libssl-dev \
             libpq-dev libmariadb-dev unixodbc-dev tdsodbc libfbclient2 firebird3.0-server-core
           # The tdsodbc package registers the driver as "FreeTDS". Register it when it did not.
           if ! odbcinst -q -d -n FreeTDS > /dev/null 2>&1; then
             printf '[FreeTDS]\nDriver = /usr/lib/x86_64-linux-gnu/odbc/libtdsodbc.so\n' > freetds.ini
             sudo odbcinst -i -d -f freetds.ini
           fi
+      # The S3 tests of dc_object need an S3 service. A service container cannot get the "server"
+      # argument of MinIO, so the step starts the container. The MinIO project stopped its own
+      # images in 2025; Chainguard builds the same server from the source.
+      - name: Start the S3 test service
+        run: |
+          docker run -d --name s3 -p 9000:9000 -e MINIO_ROOT_USER=deckcast -e MINIO_ROOT_PASSWORD=deckcast-test \
+            cgr.dev/chainguard/minio:latest server /data
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:9000/minio/health/live
+          echo "DC_TEST_S3=endpoint=http://127.0.0.1:9000;bucket=deckcast-test;access_key_id=deckcast;secret_access_key=deckcast-test;region=us-east-1" >> "$GITHUB_ENV"
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
