@@ -1,0 +1,1 @@
+{"spdxVersion":"SPDX-2.2","packages":[{"name":"vcpkg-cmake","SPDXID":"SPDXRef-port","versionInfo":"2024-04-23","licenseConcluded":"MIT"},{"name":"vcpkg-cmake:x64-linux","SPDXID":"SPDXRef-binary","versionInfo":"abc","licenseConcluded":"MIT"}]}
