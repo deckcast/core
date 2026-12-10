@@ -212,6 +212,9 @@ public:
     /// not both fail later on a lock upgrade.
     Result<void> begin() override { return execute("BEGIN IMMEDIATE"); }
 
+    /// Starts a DEFERRED transaction. Its first read takes the snapshot, and writers continue in WAL mode.
+    Result<void> begin_read() override { return execute("BEGIN DEFERRED"); }
+
     /// Runs COMMIT.
     Result<void> commit() override { return execute("COMMIT"); }
 

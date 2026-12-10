@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include <deckcast/object/crypto.hpp>
+#include <deckcast/base/crypto.hpp>
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
-namespace dc::object {
+namespace dc {
 namespace {
 
 /// SHA-256 gives the test values of FIPS 180-4 (the examples of NIST), also when the data arrives in parts.
@@ -55,5 +56,30 @@ TEST(Sha256, Base64Rfc4648) {
     EXPECT_EQ(to_base64(sha256("Welcome to Amazon S3.")), "RM591nyVng01JP+sF3Hfu6h9K2tLTpnkIDSouAP4sHI=");
 }
 
+/// Base64 text reads back to its bytes, and invalid text gives no value.
+TEST(Sha256, Base64Read) {
+    const auto decode = [](std::string_view text) -> std::optional<std::string> {
+        auto bytes = from_base64(text);
+        if (!bytes) {
+            return std::nullopt;
+        }
+        return std::string(bytes->begin(), bytes->end());
+    };
+    EXPECT_EQ(decode(""), "");
+    EXPECT_EQ(decode("Zg=="), "f");
+    EXPECT_EQ(decode("Zm8="), "fo");
+    EXPECT_EQ(decode("Zm9vYmFy"), "foobar");
+    std::vector<std::uint8_t> all(256);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        all[i] = static_cast<std::uint8_t>(i);
+    }
+    EXPECT_EQ(from_base64(to_base64(all)), all);
+    EXPECT_FALSE(decode("Zg="));   // Not a multiple of 4.
+    EXPECT_FALSE(decode("Zh=="));  // Bits after the data.
+    EXPECT_FALSE(decode("Z==="));  // Too much padding.
+    EXPECT_FALSE(decode("Zg==Zg=="));
+    EXPECT_FALSE(decode("Zm9-"));
+}
+
 }  // namespace
-}  // namespace dc::object
+}  // namespace dc
