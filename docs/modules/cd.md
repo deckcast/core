@@ -1,6 +1,6 @@
 # dc_cd
 
-`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, disc-at-once and track-at-once writing, the read-back verification of a written disc, disc copies, the CUETools database (CTDB) checksums, raw sectors of any type, the disc type (CD-i and CD-ROM XA) and CD+G graphics in the R-W sub-channel. It uses `dc_base` and no other library.
+`dc_cd` is layer 3 of core. It reads and writes audio CDs: the SCSI Multimedia Commands (MMC) for CD drives, drive access, the table of contents (TOC), the Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, the rip log, disc-at-once and track-at-once writing, the read-back verification of a written disc, disc copies, the CUETools database (CTDB) checksums, raw sectors of any type, the disc type (CD-i and CD-ROM XA) and CD+G graphics in the R-W sub-channel, and DDP filesets for CD replication. It uses `dc_base` and no other library.
 
 Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the SCSITask user client of IOKit). Disc writing uses the same transports.
 
@@ -14,7 +14,7 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | `deckcast/cd/subchannel.hpp` | `QSubchannel`, `decode_q` and `q_from_raw` |
 | `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry`, `parse_cd_text`, `encode_cd_text` and `cd_text_lead_in` |
 | `deckcast/cd/accuraterip.hpp` | `freedb_disc_id`, `AccurateRipId`, `accuraterip_disc_id`, `AccurateRipChecksum`, `parse_accuraterip` and `match_accuraterip` |
-| `deckcast/cd/crc.hpp` | `Crc32`, `Crc32SkipZero` and `crc16_ccitt` |
+| `deckcast/cd/crc.hpp` | `Crc32`, `Crc32SkipZero`, `crc16_ccitt` and `Md5` |
 | `deckcast/cd/ctdb.hpp` | `CtdbEntry`, `CtdbData`, `ctdb_toc`, `ctdb_lookup_url`, `parse_ctdb_response`, `CtdbTrackMatch` and `CtdbAccumulator` |
 | `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
 | `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
@@ -22,6 +22,7 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | `deckcast/cd/burn.hpp` | `BurnTrack`, `DiscLayout`, `validate_layout`, `make_cue_sheet`, `BurnOptions`, `write_disc`, `validate_tao_layout`, `write_disc_tao` and `blank_disc` |
 | `deckcast/cd/copy.hpp` | `QSource`, `drive_q_source`, `ScanOptions`, `scan_layout`, `DiscRip`, `rip_disc`, `CopyOptions`, `CopyReport` and `copy_disc` |
 | `deckcast/cd/pq_sheet.hpp` | `format_pq_sheet`, `format_pq_csv`, `format_absolute_msf` and `format_length_msf` |
+| `deckcast/cd/ddp.hpp` | `DdpWriteOptions`, `DdpPq`, `DdpImage`, `DdpChecksum`, `make_ddp_id`, `make_ddp_pq`, `parse_ddp_pq`, `write_ddp`, `read_ddp`, `ddp_audio_source` and `verify_ddp_checksums` |
 | `deckcast/cd/verify.hpp` | `VerifyOptions`, `TrackVerify`, `VerifyReport` and `verify_disc` |
 
 Drive access and ripping are not for the audio thread. Use a worker thread. One `Drive` must be used by one thread at a time.
@@ -168,7 +169,7 @@ A pressing can have its audio at a different offset. Thus `match()` also calcula
 
 ## CRCs
 
-`Crc32` is the CRC-32 of zlib. Rip logs give it for the audio of each track ("copy CRC"). `Crc32SkipZero` skips the 16-bit samples that are zero. `crc16_ccitt()` is the CRC of the Q sub-channel and of CD-TEXT packs; the disc stores it inverted.
+`Crc32` is the CRC-32 of zlib. Rip logs give it for the audio of each track ("copy CRC"). `Crc32SkipZero` skips the 16-bit samples that are zero. `crc16_ccitt()` is the CRC of the Q sub-channel and of CD-TEXT packs; the disc stores it inverted. `Md5` is the MD5 digest of RFC 1321, for the checksum files of DDP filesets. Do not use it for security.
 
 ## Disc writing
 
@@ -311,6 +312,35 @@ A copy has three steps. `copy_disc()` does all of them for a source drive and a 
 
 `copy_disc()` also copies the CD-TEXT, when the source has CD-TEXT that fits the layout. It copies the audio of the first session only: a data track (for example of an enhanced CD) is not copied. A disc with audio before track 1 (a hidden track) or with a data track 1 gives `unsupported`.
 
+## DDP filesets
+
+A DDP fileset is the master that a CD replication plant reads. `dc_cd` writes and reads the audio CD form of DDP 2.00, as the open specification `docs/specs/ddp.md` describes it. The DDP functions use the same `DiscLayout` and `BurnSource` as disc writing. Thus a program can write a layout to a disc or to a fileset with the same data, and burn a reference CD from a fileset.
+
+### Write
+
+`write_ddp()` writes these files into a directory:
+
+| File | Contents |
+| --- | --- |
+| `DDPID` | Level `DDP 2.00`, the UPC/EAN, the master identifier and type `CD` |
+| `DDPMS` | One map packet for the main data, one for the PQ file and one for the CD-TEXT file |
+| `PQDESCR` | The lead-in packet with the UPC/EAN, each index of each track, and one lead-out packet |
+| `IMAGE.DAT` | 150 sectors of silence (the pregap of track 1), then the audio stream of the layout |
+| `CDTEXT.BIN` | The CD-TEXT packs of `encode_cd_text()`, when the layout has CD-TEXT |
+| `CHECKSUM.MD5`, `CHECKSUM.TXT` | The MD5 and the CRC-32 of each other file, when `DdpWriteOptions::checksums` is true |
+
+The PQ file has the ISRC of a track in the first packet of the track, and the UPC/EAN in the lead-in packet. The control flags are `01` (no flags), `11` (pre-emphasis), `21` (digital copy permitted) or `31`. The map packet of the main data has SSM `7`, SCR `1` and PRE2 `150`. `make_ddp_id()` and `make_ddp_pq()` give the records without a file.
+
+### Read
+
+`read_ddp()` opens `DDPID` and `DDPMS`, finds the other files from the map stream and accepts file names in any case. `parse_ddp_pq()` reads the PQ file into a `DiscLayout` and checks the rules of the specification. It accepts the variants of other writers: two lead-out packets, lead-out `A2`, the TOC points `A0` and `A1`, an ISRC in each packet of a track, and index 0 and index 1 at the same time. A data track or four-channel audio gives `unsupported`. `DdpImage::warnings` holds the problems that do not stop the read, for example a UPC/EAN that is only in `DDPID`, SCMS, a track shorter than 4 s or a CD-TEXT pack with a bad CRC.
+
+`DdpImage::first_pregap` is the time of index 1 of track 1 in the main data. `ddp_audio_source()` gives the audio from that point, the stream that `write_disc()` needs. Audio in a pregap of track 1 that is longer than 2 s is not in the `DiscLayout`.
+
+### Checksums
+
+`verify_ddp_checksums()` checks each file with the extension `.md5` and each small text file that starts with `[CRC32 Checksum]`. It reads the MD5 forms `hash  name`, `hash *name` and `hash -name`, and a file with only one MD5 (the MD5 of the main data). A missing file gives a `DdpChecksum` with an empty `actual`.
+
 ## Sources
 
 The implementation follows public documents. No code was copied.
@@ -324,11 +354,14 @@ The implementation follows public documents. No code was copied.
 - CTDB: the lookup, the answer format and the checksum were found in the public source code of CUETools (https://github.com/gchudov/cuetools.net, GPL 2.0 or later) and of Rip Rip Hooray! and cdtoc by Blobfolio (WTFPL), read for the method only, and checked against the live lookup service. The sliding CRC uses the polynomial arithmetic of the CRC-32 combine method (x^(8n) mod P).
 - Disc type: the point A0h description of the full TOC in the MMC-3 draft of T10.
 - macOS drive access: the public headers of the IOSCSIArchitectureModelFamily project of Apple (`SCSITaskLib.h`, `SCSITask.h` and `SCSICmds_REQUEST_SENSE_Defs.h`, https://github.com/apple-oss-distributions/IOSCSIArchitectureModelFamily) and the Disk Arbitration reference of Apple.
+- DDP filesets: the open specification `docs/specs/ddp.md` of this repository. MD5: RFC 1321.
 - Disc writing (cue sheet entries, data forms, the Write Parameters page, the CD-TEXT lead-in and the busy sense codes): the MMC-3 draft of T10. The T10 drafts were not available online during the work, so the byte layouts were checked against the public source code of cdrdao (https://github.com/cdrdao/cdrdao, files `dao/GenericMMC.cc`, `dao/CdTextSubChannelEncoder.cc`, `dao/PWSubChannel96.cc` and `trackdb/Msf.cc`) and the Linux header `include/uapi/linux/cdrom.h`, read for the formats only.
 
 ## Tests
 
 The tests make drive responses byte by byte (`libs/cd/tests/cd_test_util.hpp`). They need no drive. On macOS, a test checks the device names of the IOKit transport: a bad name, an unknown registry entry and an unknown disk. The transport itself needs a real drive, so CI does not test it. `libs/cd/tests/emulated_disc.hpp` emulates a disc with sectors that give wrong reads, C2 errors or read failures a set number of times. The drive tests use it behind an emulated SCSI transport. The ripper tests check the offset correction, silence at the edges of the disc, re-reads, C2 errors, suspicious sectors and read failures. The disc ID tests use the six-track example disc of the MusicBrainz documentation. The checksum tests compare with a slow reference loop, and check the edges of the disc and updates in parts of any size. The writing tests use an emulated writer (`libs/cd/tests/burn_test.cpp`) that checks the order and the size of each WRITE, keeps the cue sheet and the mode page, and reports a full buffer and a busy drive. For track at once, it also answers READ TRACK INFORMATION with link sectors between the tracks, keeps each mode page and checks the close of the session. The copy tests (`libs/cd/tests/copy_test.cpp`) use a disc model that gives the Q sub-channel of each sector (positions, ISRCs, a catalogue number and bad CRCs) for the layout scan, the emulated disc for the rip, and an emulated source drive with BCD Q data and a writer for the whole copy. The verification tests (`libs/cd/tests/verify_test.cpp`) use the emulated disc with shifts of -1300 to 700 samples, a read offset, silence at the start, a sector that reads wrong once, a sector that always reads wrong, and audio that is not on the disc. The CD+G tests (`libs/cd/tests/cdg_test.cpp`) make graphics packs with correct parity, encode them in each of the six forms, and check that the decode and the detection give the same packs. They also check that the parity finds a changed symbol, that the streaming decode gives the same packs as the full decode, and that sectors with no CD+G give no detection. The command tests check the raw READ CD command and the size of the R-W data. The TOC tests read the disc type from point A0h. The CTDB tests read an answer of the live service, and compare the checksum at shifts of -5880, -1, 0, 7 and 5880 samples with a slow CRC of each window.
+
+The DDP tests (`libs/cd/tests/ddp_test.cpp`) check the DDPID record and each PQ packet of a two-track layout byte by byte, read the PQ variants of other writers and the PQ files that break a rule, and write a fileset to a temporary directory. They then read it back, compare the layout, the CD-TEXT and the audio, and check both checksum files. They also damage the main data, rename the files in lower case, remove the UPC/EAN from the PQ file, change the lead-out, and cancel a write. The MD5 tests use the test values of RFC 1321.
 
 ## Benchmarks
 
