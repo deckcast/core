@@ -2,10 +2,14 @@
 // Copyright (C) 2026 The DeckCast authors
 
 // dc_stems_separate: divides a WAV file (44.1 kHz, mono or stereo) into stem WAV files.
-//   dc_stems_separate [--fast] [--demucs <file>]... [--mdx <file>] [--only <stem>]... <in.wav> <out-folder>
+//   dc_stems_separate [--fast] [--download] [--demucs <file>]... [--mdx <file>] [--only <stem>]... <in.wav>
+//   <out-folder>
+// --download gets the default models (htdemucs and UVR-MDX-NET-Inst_HQ_3) from the DeckCast
+// release into the user data folder first, when they are not there.
 // The stems are written as <out-folder>/<stem>.wav in 32-bit float.
 
 #include <deckcast/formats/wav.hpp>
+#include <deckcast/stems/models.hpp>
 #include <deckcast/stems/stems.hpp>
 
 #include <chrono>
@@ -38,10 +42,13 @@ int main(int argc, char** argv) {
     auto quality = dc::stems::Quality::best;
     std::vector<dc::stems::Stem> only;
     std::vector<std::string> rest;
+    bool download = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--fast") {
             quality = dc::stems::Quality::fast;
+        } else if (arg == "--download") {
+            download = true;
         } else if ((arg == "--demucs" || arg == "--mdx" || arg == "--only") && i + 1 < argc) {
             const std::string value = argv[++i];
             if (arg == "--demucs") {
@@ -69,6 +76,21 @@ int main(int argc, char** argv) {
     if (!audio) {
         std::fprintf(stderr, "dc_stems_separate: %s\n", audio.error().message.c_str());
         return 1;
+    }
+    if (download) {
+        std::fprintf(stderr, "models: %s\n", dc::stems::default_model_folder().string().c_str());
+        auto downloaded = dc::stems::ensure_default_models({}, dc::stems::http_fetch());
+        if (!downloaded) {
+            std::fprintf(stderr, "dc_stems_separate: %s\n", downloaded.error().message.c_str());
+            return 1;
+        }
+        if (files.demucs.empty()) {
+            files.demucs = downloaded.value().demucs;
+        }
+        if (files.mdx.empty()) {
+            files.mdx = downloaded.value().mdx;
+            files.mdx_options = downloaded.value().mdx_options;
+        }
     }
     auto separator = dc::stems::open_separator(files, quality);
     if (!separator) {

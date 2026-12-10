@@ -4,23 +4,24 @@
 
 CMake builds `dc_stems` only when `DC_WITH_STEMS` is ON. The default is OFF.
 
-The model files do not come with core. The program gives the paths of the model files. See [Model files](#model-files) and [Licences of the model weights](#licences-of-the-model-weights).
+The model files are not in the source code. `dc_stems` can download the default models from a GitHub release of core, or the program can give the paths of other model files. See [Download the models](#download-the-models), [Model files](#model-files) and [Licences of the model weights](#licences-of-the-model-weights).
 
 ## Contents
 
 | Header | Contents |
 | --- | --- |
 | `deckcast/stems/stems.hpp` | `Stem`, `StemSet`, `Separator`, `open_demucs`, `open_mdx`, `open_separator`, `mdx_preset` and `without_vocals` |
+| `deckcast/stems/models.hpp` | `model_downloads`, `ensure_model`, `ensure_default_models`, `http_fetch` and `default_model_folder` |
 | `deckcast/stems/spectrogram.hpp` | `DemucsSpectrogram` and `MdxSpectrogram`: the STFT of each model family |
 
 ## Model families
 
 | Family | Stems | Speed | Use |
 | --- | --- | --- | --- |
-| HT-Demucs v4 (`htdemucs_ft`) | drums, bass, other, vocals | Slow | The main model. Run it as a library pre-pass. |
+| HT-Demucs v4 (`htdemucs`, or the bag `htdemucs_ft`) | drums, bass, other, vocals | Slow | The main model. Run it as a library pre-pass. |
 | MDX-Net of Ultimate Vocal Remover | instrumental and vocals | Faster | The fallback, and quick vocal removal. |
 
-`htdemucs_ft` is a bag of 4 models. Each model gives one stem. When the program asks for some stems only, `dc_stems` runs only the models of those stems. Thus a vocal stem costs one model, not four.
+`htdemucs` is one model for all 4 stems. It is the default download. `htdemucs_ft` is a bag of 4 fine-tuned models, with a little better quality and 4 times the time. In the bag, each model gives one stem. When the program asks for some stems only, `dc_stems` runs only the models of those stems. Thus a vocal stem costs one model, not four.
 
 Two MDX-Net models have presets (`mdx_preset`):
 
@@ -30,6 +31,56 @@ Two MDX-Net models have presets (`mdx_preset`):
 | `UVR_MDXNET_KARA_2.onnx` (karaoke) | instrumental, with the backing voices | vocals: the lead voice only |
 
 The model gives the primary stem. The secondary stem is the mix minus the primary stem. For other MDX-Net models, set the `MdxOptions` values from the model data of Ultimate Vocal Remover.
+
+## Download the models
+
+The default models are assets of the GitHub release [`stems-models-v1`](https://github.com/deckcast/core/releases/tag/stems-models-v1) of core:
+
+| File | Model | Size |
+| --- | --- | --- |
+| `htdemucs.onnx` | HT-Demucs v4, 4 stems | 174 MB |
+| `UVR-MDX-NET-Inst_HQ_3.onnx` | MDX-Net, instrumental and vocals | 67 MB |
+
+`ensure_default_models(folder, http_fetch())` makes sure that both files are in the folder, and gives the `ModelFiles` for `open_separator`. An empty folder uses `default_model_folder()`: `models/stems` in the data folder of the user. For each file:
+
+1. When the file is in the folder with the correct size and SHA-256, the function does not download it.
+2. Otherwise it downloads the file to `<name>.part`, checks the size and the SHA-256, and renames the file.
+3. A file with the wrong size or SHA-256 is deleted, and the function fails with `parse`.
+
+`http_fetch()` uses `dc_net` (libcurl). In a build without `dc_net`, it fails with `unsupported`. A program can give its own `Fetch`, for example to show the progress.
+
+```cpp
+auto files = dc::stems::ensure_default_models({}, dc::stems::http_fetch());
+if (!files) { /* no network, or a bad download */ }
+auto separator = dc::stems::open_separator(files.value(), dc::stems::Quality::best);
+```
+
+`tools/stems/models.json` lists the files, their SHA-256 and their sources. `libs/stems/src/models.cpp` has the same values; a unit test compares them.
+
+### How the release is made
+
+The workflow `stem-models` (`.github/workflows/stem-models.yml`) makes the release. It runs on a push to `main` that changes `models.json` or the export script, and by hand:
+
+1. It finds the files that the release does not have yet.
+2. `tools/stems/build_models.py` makes them: it exports `htdemucs` with `export_demucs_onnx.py` and the pinned Python packages of `models.json`, and it downloads the UVR file without change.
+3. It checks the size and the SHA-256 of each file against `models.json`. When a file is different, the workflow stops and publishes nothing.
+4. It uploads the files to the release. The release is not marked as the latest release of core.
+
+### Check for newer models
+
+`tools/stems/check_model_updates.py` checks the upstream sources:
+
+- HT-Demucs: the latest `demucs` version on PyPI, new model signatures in `demucs/remote/files.txt` of the maintained Demucs repository, and the signature of `htdemucs`.
+- MDX-Net: the next files of the series, for example `UVR-MDX-NET-Inst_HQ_4.onnx` after `UVR-MDX-NET-Inst_HQ_3.onnx`.
+- Each pinned upstream file: a change of size.
+
+The `stem-models` workflow runs the check each Monday. When an upstream model is newer, it opens the issue "Newer stem separation models upstream", or updates the open issue. To stop a report about a model that you do not want, add its name to `acknowledged` (MDX-Net) or its signature to `known_signatures` (Demucs) in `models.json`.
+
+To use a newer model:
+
+1. Check its licence and its quality.
+2. Change `models.json` and `libs/stems/src/models.cpp`: a new `release` name (for example `stems-models-v2`), the file, the size and the SHA-256. For an MDX-Net model, also add a preset in `stems.cpp`. Use `build_models.py` to get the size and the SHA-256.
+3. Merge. The workflow publishes the new release. Old releases stay, so old programs can still download their models.
 
 ## Separate stems
 
@@ -41,8 +92,7 @@ The model gives the primary stem. The secondary stem is the mix minus the primar
 
 ```cpp
 dc::stems::ModelFiles files;
-files.demucs = {dir / "htdemucs_ft-drums.onnx", dir / "htdemucs_ft-bass.onnx",
-                dir / "htdemucs_ft-other.onnx", dir / "htdemucs_ft-vocals.onnx"};
+files.demucs = {dir / "htdemucs.onnx"};  // Or the 4 htdemucs_ft-*.onnx files of the bag.
 files.mdx = dir / "UVR-MDX-NET-Inst_HQ_3.onnx";
 auto separator = dc::stems::open_separator(files, dc::stems::Quality::best);
 if (!separator) { /* no model opens */ }
@@ -139,7 +189,8 @@ The results were compared with the reference programs on a 20 s test mix:
 
 | Model | Reference | Difference (signal-to-difference ratio) |
 | --- | --- | --- |
-| `htdemucs_ft`, 4 stems | PyTorch `apply_model` (Demucs 4.1.0 from PyPI) | 59 dB to 92 dB for each stem |
+| `htdemucs`, 4 stems | PyTorch `apply_model` (Demucs 4.1.0 from PyPI) | 76 dB to 92 dB for each stem |
+| `htdemucs_ft`, 4 stems | The same | 59 dB to 92 dB for each stem |
 | `UVR-MDX-NET-Inst_HQ_3` | The `demix` steps of UVR 5.6 with `torch.stft` | 123 dB |
 | `UVR_MDXNET_KARA_2` | The same | 132 dB |
 
@@ -151,6 +202,7 @@ On a cloud computer with 4 CPU cores (ONNX Runtime 1.32, CPU only). The time is 
 
 | Model | Time | Peak memory |
 | --- | --- | --- |
+| `htdemucs`, 4 stems | about 5 s | about 2.7 GB |
 | `htdemucs_ft`, 4 stems | about 21 s | about 4.0 GB |
 | `htdemucs_ft`, vocals only | about 5 s | about 2.7 GB |
 | `UVR-MDX-NET-Inst_HQ_3` | about 6.6 s | about 1.5 GB |
@@ -162,21 +214,22 @@ ONNX Runtime keeps no memory arena between runs, so the 4 models of a bag do not
 
 The tests use small test models in `libs/stems/tests/models`. `tools/stems/make_test_models.py` makes them. Each output of a test model is its input times a constant, so the tests can calculate the expected stems.
 
-To test with real models, set `DC_TEST_STEMS_MODELS` to a folder with the `htdemucs_ft-*.onnx` files and `UVR-MDX-NET-Inst_HQ_3.onnx`. Without the variable, the test `RealModels.StemsAddUpToTheMix` is skipped.
+To test with real models, set `DC_TEST_STEMS_MODELS` to a folder with `htdemucs.onnx` (or the `htdemucs_ft-*.onnx` files) and `UVR-MDX-NET-Inst_HQ_3.onnx`. Without the variable, the test `RealModels.StemsAddUpToTheMix` is skipped. The `linux-gcc` CI job downloads the files of the release with `build_models.py --from-release` and keeps them in a cache, so it runs this test.
 
-`dc_stems_bench` measures the STFTs and the separation with the test models. Set `DC_BENCH_STEMS_MODELS` to a folder with real models to add `BM_RealModel`. CI has no real models.
+`dc_stems_bench` measures the STFTs and the separation with the test models. Set `DC_BENCH_STEMS_MODELS` to a folder with real models to add `BM_RealModel` (`htdemucs.onnx` and `UVR-MDX-NET-Inst_HQ_3.onnx`). The CI benchmarks job gets the files of the release, so it measures the real models too.
 
 The example program `dc_stems_separate` writes the stems of a WAV file:
 
 ```sh
+dc_stems_separate --download --only vocals mix.wav stems/
 dc_stems_separate --demucs out/htdemucs_ft-vocals.onnx --mdx UVR-MDX-NET-Inst_HQ_3.onnx --only vocals mix.wav stems/
 ```
 
 ## Licences of the model weights
 
-Core does not include, download or redistribute model weights. The licence of the weights is not clear:
+The source code of core does not include model weights. The `stem-models` release of core redistributes `htdemucs` and `UVR-MDX-NET-Inst_HQ_3`, and `dc_stems` downloads them from there. The licence of the weights is not clear:
 
 - HT-Demucs: the code is MIT. The Demucs repository does not give a licence for the pretrained weights. A request about the licence on the Hugging Face page of HTDemucs has no answer from the author.
 - MDX-Net (Ultimate Vocal Remover): the UVR code is MIT. The UVR README asks developers who use the models to "honor the MIT license by providing credit to UVR and its developers". The model files have no licence file of their own.
 
-Before a product ships or downloads weights, get a clear licence. This is necessary for the commercial build. See [licensing.md](../licensing.md).
+The release gives credit to Demucs and to UVR. Before the commercial build uses the weights, get a clear licence from the owners. See [licensing.md](../licensing.md).

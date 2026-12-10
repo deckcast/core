@@ -269,9 +269,10 @@ TEST(OpenSeparator, FallsBack) {
     EXPECT_EQ(none.error().code, ErrorCode::not_found);
 }
 
-/// With real models in the folder of DC_TEST_STEMS_MODELS (htdemucs_ft-*.onnx from
-/// tools/stems/export_demucs_onnx.py, and UVR-MDX-NET-Inst_HQ_3.onnx), the stems of a test mix
-/// add up to the mix. The test is skipped without the variable.
+/// With real models in the folder of DC_TEST_STEMS_MODELS (htdemucs.onnx, or the 4
+/// htdemucs_ft-*.onnx files, and UVR-MDX-NET-Inst_HQ_3.onnx), the stems of a test mix add up to
+/// the mix. The test is skipped without the variable. CI gets the files from the stem-models
+/// release.
 TEST(RealModels, StemsAddUpToTheMix) {
     const auto dir = dc::stems::test::environment("DC_TEST_STEMS_MODELS");
     if (!dir) {
@@ -280,13 +281,16 @@ TEST(RealModels, StemsAddUpToTheMix) {
     const std::filesystem::path folder(*dir);
     const auto mix = dc::stems::test::music(44100 * 10, 2);
     std::vector<std::filesystem::path> demucs;
+    if (std::filesystem::exists(folder / "htdemucs.onnx")) {
+        demucs.push_back(folder / "htdemucs.onnx");
+    }
     for (const char* name :
          {"htdemucs_ft-drums.onnx", "htdemucs_ft-bass.onnx", "htdemucs_ft-other.onnx", "htdemucs_ft-vocals.onnx"}) {
         if (std::filesystem::exists(folder / name)) {
             demucs.push_back(folder / name);
         }
     }
-    if (demucs.size() == 4) {
+    if (demucs.size() == 1 || demucs.size() == 4) {
         auto sep = dc::stems::open_demucs(demucs);
         ASSERT_TRUE(sep.ok()) << sep.error().message;
         auto r = sep.value()->separate(mix, 2, 44100);

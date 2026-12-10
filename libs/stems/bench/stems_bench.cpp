@@ -89,7 +89,7 @@ void BM_MdxSeparateTestModel(benchmark::State& state) {
 BENCHMARK(BM_MdxSeparateTestModel)->Unit(benchmark::kMillisecond);
 
 /// Separates 10 s of stereo with a real model from DC_BENCH_STEMS_MODELS: argument 0 is the
-/// Demucs vocals model only (htdemucs_ft-vocals.onnx), 1 is UVR-MDX-NET-Inst_HQ_3.onnx.
+/// htdemucs.onnx (Demucs, 4 stems), 1 is UVR-MDX-NET-Inst_HQ_3.onnx.
 void BM_RealModel(benchmark::State& state, const std::filesystem::path& file) {
     std::unique_ptr<dc::stems::Separator> sep;
     if (state.range(0) == 0) {
@@ -114,7 +114,7 @@ bool register_real_models() {
         return false;
     }
     const std::filesystem::path folder(*dir);
-    const std::filesystem::path files[] = {folder / "htdemucs_ft-vocals.onnx", folder / "UVR-MDX-NET-Inst_HQ_3.onnx"};
+    const std::filesystem::path files[] = {folder / "htdemucs.onnx", folder / "UVR-MDX-NET-Inst_HQ_3.onnx"};
     for (std::int64_t i = 0; i < 2; ++i) {
         const auto& file = files[i];
         if (std::filesystem::exists(file)) {
