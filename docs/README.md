@@ -2,6 +2,7 @@
 
 | Document | Contents |
 | --- | --- |
+| [about.md](about.md) | The About box of the programs: the components, the licences and the notices, made at build time |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |
@@ -27,6 +28,7 @@
 | [modules/tags.md](modules/tags.md) | The `dc_tags` library: read and write the tags of audio files with TagLib |
 | [modules/obs.md](modules/obs.md) | The `dc_obs` library: control OBS Studio over obs-websocket 5 (scenes, stream, record, inputs, text sources and events), and a WebSocket client |
 | [modules/object.md](modules/object.md) | The `dc_object` library: the S3 client (AWS Signature Version 4, objects, multipart uploads, lists, presigned URLs) and credential profiles |
+| [modules/ndi.md](modules/ndi.md) | The `dc_ndi` library: NDI senders, finders and receivers, the program output and input (audio, video and now playing), loaded at run time |
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |
 | [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |
 | [modules/ui.md](modules/ui.md) | The `dc_ui` toolkit: theme, text, widget tree, layout, input, focus, widgets and golden-image tests |

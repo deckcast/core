@@ -333,7 +333,7 @@ Each window connects its widgets to the clipboard of the system: the CLIPBOARD s
 `wrap_text` breaks a text into lines that fit in a width. A line feed always starts a new line. Other lines break after a space or a hyphen, and a word that is too wide breaks between two glyph clusters. Spaces at the end of a line do not count in its width. `line_height` gives the distance between two baselines.
 
 - `Label::set_wrap(true)` wraps a label in the width that its parent gives. Tooltips wrap at 280 logical pixels.
-- `TextArea` is a field for several lines, such as the notes of an event. It has the keys of `TextField`, plus Up, Down, Page Up and Page Down. Enter adds a line break, and Ctrl+Enter calls the submit function. The field scrolls to keep the caret in view, and the wheel scrolls it. `set_rows` sets its height in lines.
+- `TextArea` is a field for several lines, such as the notes of an event. It has the keys of `TextField`, plus Up, Down, Page Up and Page Down. Enter adds a line break, and Ctrl+Enter calls the submit function. The field scrolls to keep the caret in view, and the wheel scrolls it. `set_rows` sets its height in lines. `set_read_only(true)` keeps the text: the field scrolls, selects and copies, and Enter goes to the parents.
 - `LyricsView` shows the lyrics of Vox. Give it `LyricLine` values with timed words, and call `set_time` on each frame with the play position. The current line is large, and the sung words are in the product color. The next line is below it. Before a line that comes after a pause of 6 seconds or more, four dots count down the last 4 seconds.
 
 ## Input methods and dead keys
@@ -401,6 +401,26 @@ A cell can show a progress bar, for example the rip progress of each track in Ri
 | Wayland | wl_data_device with text/uri-list and the copy action. The ring follows the pointer. |
 | macOS | NSPasteboardTypeFileURL. The ring follows the pointer. |
 | Windows | WM_DROPFILES. Windows sends no positions before the drop, so there is no ring, and Explorer shows that every place in the window takes files. |
+
+## About box
+
+`show_about` shows the About box of a program: the product mark, the word mark, the version, the core version and the credit line with the DeckCast symbol. Its **Open source libraries** button opens `show_libraries`: a list of the libraries and the licence text of each library. `Dialog::add_left_button` puts a button on the left of a dialog footer. See [about.md](../about.md).
+
+## Brand marks
+
+`brand.hpp` draws the marks of the DeckCast brand with vectors, so they need no image files and are sharp at all sizes. The shapes and colors come from the DeckCast brand canvas.
+
+- `draw_symbol` draws the DeckCast symbol: a record in the middle of an on-air sign.
+- `draw_mark` draws a product mark: a record with a label in the product color and three shapes on its right that show what the product does. `Mark` has the symbol, Air, Floor, Ripper, Label, Vox, Roll, Keep and core. Roll is a film can with a film strip, and Keep is a vault door.
+- `draw_app_icon` draws a mark on a dark tile with round corners.
+- `draw_flourish` draws only the three shapes of a mark, at any size and strength, for example as a faint background. `mark_center` gives the center of the record of a drawn mark.
+- `mark_color` gives the color of a mark for a mode. On light grounds the record stays dark and the color is the darker ink color.
+- `mark_for` gives the mark of a theme product. `mark_for_name` finds the mark in a program name such as "DeckCast Ripper" or "deckcast-keep".
+- The `BrandMark` widget shows one mark. The `WordMark` widget shows "DeckCast" in the text color and the product name in the product color.
+
+![All brand marks and app icons, dark](../images/brand-marks-dark.png)
+
+![All brand marks and app icons, light](../images/brand-marks-light.png)
 
 ## Popups
 
