@@ -28,7 +28,7 @@ bool has_voice(const SuggestedLoop& loop) {
     return in(20, 32) || in(44, 56);
 }
 
-/// The default loops are 4 bars on bar lines, do not overlap, and have no vocals.
+/// The default loops are 4 bars (or shorter) on bar lines, do not overlap, and have no vocals.
 TEST(LoopPoints, DefaultLoopsAvoidVocals) {
     const auto song = standard_song();
     const auto& a = standard_analysis();
@@ -44,11 +44,13 @@ TEST(LoopPoints, DefaultLoopsAvoidVocals) {
         EXPECT_FALSE(l.needs_vocal_removal);
         EXPECT_LE(l.vocal, 0.3F);
         EXPECT_GE(l.score, 0.6);
-        EXPECT_EQ(l.bars, 4) << l.start_s;
+        // allow_shorter is on by default: a loop has the target length, or half of it where the
+        // target does not fit (for example at the end of a section).
+        EXPECT_TRUE(l.bars == 4 || l.bars == 2 || l.bars == 1) << l.start_s;
         // The loop starts on a bar line of the song.
         const double bar = (l.start_s - song.first_beat_s) / (4.0 * 60.0 / song.bpm);
         EXPECT_NEAR(bar, std::round(bar), 0.01) << l.start_s;
-        EXPECT_NEAR(l.end_s - l.start_s, 4 * 4 * 60.0 / song.bpm, 0.01);
+        EXPECT_NEAR(l.end_s - l.start_s, l.bars * 4 * 60.0 / song.bpm, 0.01);
         if (i > 0) {
             EXPECT_GE(l.start_s, loops[i - 1].end_s - 1e-6);
         }
@@ -57,6 +59,9 @@ TEST(LoopPoints, DefaultLoopsAvoidVocals) {
     }
     EXPECT_TRUE(intro);
     EXPECT_TRUE(outro);
+    // Most loops have the target length.
+    const auto full = std::count_if(loops.begin(), loops.end(), [](const SuggestedLoop& l) { return l.bars == 4; });
+    EXPECT_GE(2 * full, static_cast<std::ptrdiff_t>(loops.size()));
 }
 
 /// The target length is configurable.
