@@ -49,7 +49,7 @@ auto checks = store->check_mounts(host.value());
 
 ## Storages and mounts
 
-`add_storage()` adds a storage. An empty UUID gives a new UUID. The kinds are `local`, `network` and `removable`. The kind `object` is reserved and gives `invalid_argument`. `purposes` is a set of `Purpose` flags.
+`add_storage()` adds a storage. An empty UUID gives a new UUID. The kinds are `local`, `network`, `removable` and `object`. `purposes` is a set of `Purpose` flags: `library`, `ingest`, `cache`, `archive`, `proxy` and `backup`.
 
 `set_mount()` tells where a host finds a storage. The root is a path on that host, in UTF-8: `/mnt/media`, `D:\Media` or `\\nas\media`.
 

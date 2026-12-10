@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention and the encryption of archives (17.3 and 17.5) in `dc_backup`. Phases A4, the rest of A6, and A7 are planned.
+Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention, the encryption of archives and the asset backup (17.3 to 17.5) in `dc_backup`. Phases A4 and A7, and the Keep side of A6 (the plan and run tables, the settings files and `keepctl restore-db`), are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
