@@ -10,12 +10,14 @@
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
 | [specs/ddp.md](specs/ddp.md) | An open description of DDP 2.00 compatible filesets for audio CD replication: DDPID, map stream, PQ, main data, CD-TEXT and checksum files |
+| [specs/visuals.md](specs/visuals.md) | The visual output specification: layers, audio features, browser layers with a JavaScript API, MilkDrop layers, FFGL plugins, Vox crowd displays, themes, outputs and engine licences |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
 | [modules/analysis.md](modules/analysis.md) | The `dc_analysis` library: loudness, ReplayGain, waveform data, tempo, beat grid and key of tracks and albums |
 | [modules/assets.md](modules/assets.md) | The `dc_assets` library: hosts, storages, mounts, assets, files, replicas, resolve, hashes, scans, copies, the cache policy and the links of library tracks |
 | [modules/audio.md](modules/audio.md) | The `dc_audio` library: playback devices, the player and the mixer |
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
+| [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, mapping presets, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn and controller lights |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
 | [modules/db-archive.md](modules/db-archive.md) | The portable database archive of `dc_db`: format, export, import and restore test |

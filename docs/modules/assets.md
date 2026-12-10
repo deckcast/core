@@ -21,6 +21,7 @@ An `AssetStore` is for one thread at a time, as its connection is. It is not for
 | `deckcast/assets/storage_files.hpp` | `StorageFile`, `put_storage_file`, `get_storage_file`, `list_storage_files`, `remove_storage_file`, `stat_storage_file` and `read_storage_range` |
 | `deckcast/assets/ingest.hpp` | `IngestRequest`, `IngestResult` and `ingest_file` |
 | `deckcast/assets/content.hpp` | `FileContent`, `find_content`, `ByteRange`, `parse_range_header`, `content_range_value`, `digest_header_value` and `parse_digest_header` |
+| `deckcast/assets/volume.hpp` | `VolumeHealth`, `VolumeCheck`, `check_volume`, `VolumeSyncPlan` and `plan_volume_sync` |
 | `deckcast/assets/remote.hpp` | `RemoteSource` and `run_remote_copy`. Only when `DC_ASSETS_WITH_NET` is 1. |
 
 ## Open
@@ -278,6 +279,28 @@ Plan the copies with `plan_copies()`, as for disks, then run them with `run_obje
 
 These files have no rows in the asset tables.
 
+## Volumes
+
+A volume is one name for content on more than one storage, its members (spec section 18). The store keeps the volumes:
+
+- `add_volume()`, `update_volume()`, `remove_volume()`, `find_volume()`, `find_volume_by_name()` and `volumes()`. A volume with members cannot be removed. `min_copies` 0 means that each member must have each file (a mirror).
+- `set_volume_member(storage, volume)` adds a storage to a volume, or removes it with no value. A storage is a member of at most one volume. A cache cannot be a member. `volume_of()` and `volume_members()` read the members. Call `prepare_root()` (or `prepare_object_root()`) again after a change: the marker of a member has format 2 and the UUID of its volume.
+- `set_volume_prefix(volume, channel, prefix)` sets the prefix of a channel. The empty channel is the shared prefix. A prefix that is below or above the prefix of a different channel gives `conflict`. A change of a prefix does not move files. `channel_of(volume, rel_path)` and `prefix_of(volume, channel)` read them.
+
+`ResolveOptions::volume` limits `resolve()`, `resolve_all()` and `resolve_many()` to the members of one volume.
+
+`check_volume(store, volume)` counts the present replicas of each file on the members:
+
+| Health | Condition |
+| --- | --- |
+| `complete` | Each file has the copies that it needs. |
+| `degraded` | A file has fewer copies but at least one, or its only copies are on members that are offline on all hosts (`unknown`). |
+| `at_risk` | A file has no present copy, and a missing, changed or corrupt one. |
+
+The report also counts the files that are below no channel prefix.
+
+`plan_volume_sync(store, volume, host)` makes the copy jobs that bring each file to its copies. The targets are the members that the host mounts, online and writable, that have no present or planned replica of the file. Disk members come first, the one with the most free space first. Object members come after them. The jobs keep the relative path of the source. Run them with `run_copies()`, or with `run_object_copies()` for an object target.
+
 ## Keep: uploads and downloads
 
 DeckCast Keep (spec section 11) uses these functions. Keep has its own HTTP server and API. Core does not define the URLs.
@@ -346,7 +369,7 @@ The module is `assets`. Each change records a row in the change log, in the same
 
 ## Schema
 
-All back ends have the same tables and columns: `asset_host`, `asset_storage`, `asset_mount`, `asset`, `asset_file`, `asset_replica` (from version 2) `track_asset`, and (from version 3) `asset_object_store`. The schemas are in `libs/assets/src/schema.cpp`. The foreign keys cascade only from `asset` to `asset_file` to `asset_replica`, because SQL Server refuses two cascade paths to one table. The store removes the mounts of a host or storage first. `track_asset` cascades from `asset`. Its `track_id` has no foreign key, because the table `track` is in a different module and can be absent.
+All back ends have the same tables and columns: `asset_host`, `asset_storage`, `asset_mount`, `asset`, `asset_file`, `asset_replica` (from version 2) `track_asset`, (from version 3) `asset_object_store`, and (from version 4) `asset_volume`, `asset_volume_member` and `asset_volume_prefix`. The schemas are in `libs/assets/src/schema.cpp`. The foreign keys cascade only from `asset` to `asset_file` to `asset_replica`, because SQL Server refuses two cascade paths to one table. The store removes the mounts of a host or storage first. `track_asset` cascades from `asset`. Its `track_id` has no foreign key, because the table `track` is in a different module and can be absent.
 
 `assets_schema(backend)` gives the schema of these tables for `db::import_archive()` and `db::test_restore()`.
 
@@ -358,8 +381,8 @@ Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Ser
 
 ## Tests
 
-The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The copy tests run on each back end, and cover the paths of a plan, a corrupt source, a stop, the cache quota and bundles. The object storage tests (`object_test.cpp`) run on each back end against an S3 service in memory (`fake_s3.hpp`): the location, the mount states, an upload and a download, a corrupt source and object, a stopped download, a multipart upload that continues after a stop, the scan, the clean-up of uploads, the storage files, and an upload to an object ingest storage with its ranges. The ingest tests (`ingest_test.cpp`) cover the rows of an upload and the requests that it refuses. The content tests (`content_test.cpp`) cover the forms of the `Range` and `Digest` headers, `find_content()` and the reads of ranges. The remote copy tests (`remote_test.cpp`) use a Keep server in memory: copies in ranges, a copy that continues after a failure, a server that sends the whole file, a file with no size or hash, and the failures. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
+The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The copy tests run on each back end, and cover the paths of a plan, a corrupt source, a stop, the cache quota and bundles. The object storage tests (`object_test.cpp`) run on each back end against an S3 service in memory (`fake_s3.hpp`): the location, the mount states, an upload and a download, a corrupt source and object, a stopped download, a multipart upload that continues after a stop, the scan, the clean-up of uploads, the storage files, and an upload to an object ingest storage with its ranges. The ingest tests (`ingest_test.cpp`) cover the rows of an upload and the requests that it refuses. The content tests (`content_test.cpp`) cover the forms of the `Range` and `Digest` headers, `find_content()` and the reads of ranges. The volume tests (`volume_test.cpp`) cover the volumes and members, the channel prefixes, the markers, resolve in a volume, the check and the sync of a mirror, and a member that is offline. The remote copy tests (`remote_test.cpp`) use a Keep server in memory: copies in ranges, a copy that continues after a failure, a server that sends the whole file, a file with no size or hash, and the failures. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
 
 ## Not in this version
 
-The Keep server itself (phase A4) is in the Keep repository. Volumes (phase A7) are not in this version. The backups (phase A6) are in `dc_backup` (see [backup.md](backup.md)). Bundles on object storages, copies between two object storages, and the keys of the role of a cloud computer come later. See section 13 of the specification.
+The Keep server itself (phase A4) is in the Keep repository. The backups (phase A6) are in `dc_backup` (see [backup.md](backup.md)). Bundles on object storages, copies between two object storages, and the keys of the role of a cloud computer come later. See section 13 of the specification.
