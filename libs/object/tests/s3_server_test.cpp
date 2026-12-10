@@ -171,7 +171,8 @@ TEST_F(S3ServerTest, Multipart) {
     ASSERT_TRUE(listed.ok()) << listed.error().message;
     ASSERT_EQ(listed.value().size(), 2U);
     EXPECT_EQ(listed.value()[0].size, static_cast<std::int64_t>(first.size()));
-    auto uploads = client_->list_multipart_uploads(prefix_);
+    // MinIO lists the uploads only when the prefix is the full key.
+    auto uploads = client_->list_multipart_uploads(key);
     ASSERT_TRUE(uploads.ok()) << uploads.error().message;
     ASSERT_EQ(uploads.value().size(), 1U);
     EXPECT_EQ(uploads.value()[0].upload_id, id.value());

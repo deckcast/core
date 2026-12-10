@@ -255,7 +255,7 @@ Plan the copies with `plan_copies()`, as for disks, then run them with `run_obje
 - **From an object storage.** When the host can read no disk replica, the copier reads the object in ranges of 8 MiB into the part file. A part file of a stopped copy is kept and continued. The copier checks the hash, renames the part, and sets the time of the file to the time of the object. A cache target uses the cache policy, as `run_copy()` does.
 - A bundle, and a copy between two object storages, give `unsupported` in this version.
 
-`clean_object_uploads()` stops the multipart uploads below the prefix that started before a time. Run it each day with a time 24 hours ago (spec 16.5).
+`clean_object_uploads()` stops the multipart uploads below the prefix that started before a time. Run it each day with a time 24 hours ago (spec 16.5). On MinIO and other services that list uploads only by the full key, the list is empty. These services remove the old uploads themselves.
 
 ### Scan
 
