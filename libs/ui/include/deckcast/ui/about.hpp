@@ -22,7 +22,7 @@
 
 namespace dc::ui {
 
-class Image;
+struct Image;
 class Table;
 class TextArea;
 

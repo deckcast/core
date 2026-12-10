@@ -96,18 +96,18 @@ void AboutLogo::paint(Painter& p, Context& ctx) const {
 // --- AboutView ---------------------------------------------------------------------------
 
 /// Builds the centered column: the logo, the name, the version lines and the credit line.
-AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Image> logo) : Stack(Axis::vertical, 6) {
+AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Image> logo) : Stack(Axis::vertical, 6.0f) {
     set_align(Align::center);
     emplace<AboutLogo>(kLogoSide, std::move(logo));
-    add_space(*this, 6);
+    add_space(*this, 6.0f);
     emplace<Label>(info.product, TextRole::heading, TextAlign::center);
     if (!info.description.empty()) {
         emplace<Label>(info.description, TextRole::caption, TextAlign::center);
     }
-    add_space(*this, 6);
+    add_space(*this, 6.0f);
     emplace<Label>(about_version_line(info), TextRole::body, TextAlign::center);
     emplace<Label>(about_core_line(info), TextRole::body, TextAlign::center);
-    add_space(*this, 6);
+    add_space(*this, 6.0f);
     emplace<Label>(about_credit_line(info, year), TextRole::caption, TextAlign::center);
     if (!info.repository.empty()) {
         emplace<Label>(info.repository, TextRole::caption, TextAlign::center).set_accent(true);
@@ -117,7 +117,7 @@ AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Imag
 // --- LibrariesView -----------------------------------------------------------------------
 
 /// Builds the list of the libraries and the licence text field, and selects the program.
-LibrariesView::LibrariesView(AboutInfo info) : Stack(Axis::horizontal, 16), info_(std::move(info)) {
+LibrariesView::LibrariesView(AboutInfo info) : Stack(Axis::horizontal, 16.0f), info_(std::move(info)) {
     set_align(Align::stretch);
     std::vector<std::vector<std::string>> rows;
     rows.reserve(info_.components.size() + 2);
