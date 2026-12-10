@@ -1,6 +1,6 @@
 # Visual output specification
 
-Status: draft. Nothing in this document is implemented. Phases V1 to V6 are planned (section 14).
+Status: draft. Nothing in this document is implemented. Phases V1 to V7 are planned (section 15).
 
 This document specifies the visual output of Floor, Vox and Air. The visual output is one picture that a program sends to a screen, a projector, an NDI receiver or OBS Studio. The picture is a stack of layers. Some layers are web pages that react to the audio, like MilkDrop but in HTML, CSS and JavaScript. Other layers play MilkDrop presets. The planned library `dc_visual` implements this specification.
 
@@ -13,30 +13,31 @@ This document specifies the visual output of Floor, Vox and Air. The visual outp
 3. Many users have MilkDrop presets (`.milk` files). They want to use them in DeckCast.
 4. A visual needs exact audio data: levels, spectrum, waveform, beat and tempo. A web page cannot get the audio of the DeckCast mixer by itself.
 5. Floor, Vox and Air must not each write their own layer system.
-6. Core has a GPL build and a commercial build. Each engine that this specification uses must have a licence that permits both builds, or it must be optional (section 12).
+6. Core has a GPL build and a commercial build. Each engine that this specification uses must have a licence that permits both builds, or it must be optional (section 13).
 
 ### 1.2 Goals
 
 1. One layer model for the three programs: an ordered stack of layers, with opacity, blend mode, position, size and crop for each layer.
-2. Layer types for color, image, `dc_ui` widgets, web pages (browser layers), MilkDrop presets and NDI inputs.
+2. Layer types for color, image, `dc_ui` widgets, web pages (browser layers), MilkDrop presets, FFGL plugins and NDI inputs.
 3. One set of audio features for all layers, made from the program audio, at the frame rate of the output.
 4. A JavaScript API (`window.deckcast`) that gives the audio features, the now-playing data and the parameters of the layer to a web page.
 5. A visual package format (`.dcvis`) that holds a web visual and its files, so that users can share visuals.
 6. MilkDrop presets through libprojectM, and through butterchurn in a browser layer.
-7. Outputs to a full-screen window on a display, to NDI and to OBS Studio (through NDI and `dc_obs`).
-8. Scenes (saved layer stacks) and transitions between scenes.
-9. Control of layer parameters from the UI, from MIDI (`dc_control`) and from the program logic.
-10. Benchmarks for the audio feature path and for the compositor.
-11. Crowd displays of Vox (lyrics, singer rotation, requests) as browser packages, so that each install can change and theme them (section 16).
-12. Theme packages that change the look of all display packages of an install, without a change to the display packages.
+7. FFGL (FreeFrame GL) plugins as sources, as effects on a layer or on the output, and as transitions between scenes (section 11).
+8. Outputs to a full-screen window on a display, to NDI and to OBS Studio (through NDI and `dc_obs`).
+9. Scenes (saved layer stacks) and transitions between scenes.
+10. Control of layer parameters from the UI, from MIDI (`dc_control`) and from the program logic.
+11. Benchmarks for the audio feature path and for the compositor.
+12. Crowd displays of Vox (lyrics, singer rotation, requests) as browser packages, so that each install can change and theme them (section 17).
+13. Theme packages that change the look of all display packages of an install, without a change to the display packages.
 
 ### 1.3 Non-goals
 
 1. A full VJ program. DeckCast does not replace Resolume, TouchDesigner or similar programs. It sends its picture to them through NDI.
-2. Video playback of music videos. Video decode is a separate part of `dc_media`. When it exists, a video layer uses it (section 4.8).
+2. Video playback of music videos. Video decode is a separate part of `dc_media`. When it exists, a video layer uses it (section 4.9).
 3. A visual editor for web visuals. Designers use their own editor and browser tools.
 4. Audio from web pages. The browser layer does not play audio into the mixer.
-5. Remote web content by default. A browser layer shows local packages. Remote URLs are an option that is OFF by default (section 11).
+5. Remote web content by default. A browser layer shows local packages. Remote URLs are an option that is OFF by default (section 12).
 
 ## 2 Terms
 
@@ -51,12 +52,15 @@ This document specifies the visual output of Floor, Vox and Air. The visual outp
 | Audio features | The data about the audio that layers use: levels, bands, spectrum, waveform, beat, tempo and loudness (section 5). |
 | Feature tap | The point in the audio graph where the visual output gets its audio. |
 | Browser layer | A layer that shows a web page with an embedded browser engine. |
-| Browser engine | The library that renders HTML, CSS and JavaScript: CEF in the first version (section 12). |
+| Browser engine | The library that renders HTML, CSS and JavaScript: CEF in the first version (section 13). |
 | Visual package | A `.dcvis` file or folder that holds one web visual: a manifest, an HTML entry page and its files (section 7). |
 | Package kind | `visual` (an audio-reactive picture), `display` (a screen with program data, for example the Vox lyrics) or `theme` (colors, fonts and pictures for the display packages). |
 | Crowd display | A screen that the audience sees in a Vox venue: lyrics, the singer rotation, the request QR code and messages. |
 | Theme | The colors, fonts, logos and backgrounds of one install or venue. |
 | MilkDrop preset | A `.milk` file with the equations and shaders of one MilkDrop visual. |
+| FFGL plugin | A shared library (`.dll` on Windows, `.bundle` on macOS, `.so` on Linux) that follows the FreeFrame GL 2 interface. Resolume and other VJ programs use these plugins. |
+| Effect | A plugin that changes a picture: it takes one input texture and gives one output texture. |
+| Effect chain | The ordered list of effects of one layer or of one output. |
 | Parameter | A named value of a layer that a user, a MIDI control or the program can change, for example "speed" or "hue". |
 | Output target | Where a frame goes: a window on a display, an NDI sender, or memory for a test. |
 
@@ -73,8 +77,8 @@ This document specifies the visual output of Floor, Vox and Air. The visual outp
          ┌─────────────┘   │   └──────────────┐
       dc_ui           dc_ndi, dc_obs     plug-in modules (loaded at run time)
    (GL context,       (NDI output,       ├─ dc_visual_cef      browser layers
-    widgets,           OBS control)      └─ dc_visual_projectm MilkDrop layers
-    images)
+    widgets,           OBS control)      ├─ dc_visual_projectm MilkDrop layers
+    images)                              └─ FFGL plugins       sources, effects, mixers
                            │
                dc_dsp (FFT, meters, loudness), dc_analysis (beat grid), dc_base
 ```
@@ -82,7 +86,8 @@ This document specifies the visual output of Floor, Vox and Air. The visual outp
 1. `dc_visual` is a new library in layer 4, beside `dc_ui`. It can use `dc_ui` and the libraries of layers 1 to 3. Rule 4 of [architecture.md](../architecture.md) does not change: `dc_ui` still uses only `dc_base`.
 2. The audio feature code (section 5) is in `dc_visual`, in its own source folder `src/features/`. It uses only `dc_base` and `dc_dsp`, so that a later move to layer 3 is easy.
 3. The browser engine and libprojectM are in two plug-in modules. `dc_visual` loads each module when the program runs, as `dc_ndi` loads the NDI runtime. When a module is not installed, the program runs. It shows the layer as "not available".
-4. The public headers of `dc_visual` do not include CEF or libprojectM headers.
+4. The public headers of `dc_visual` do not include CEF, libprojectM or FFGL headers.
+5. The FFGL host is in `dc_visual` (`src/ffgl/`), behind the build option `DC_WITH_FFGL`. It needs no library. It loads each FFGL plugin when the program runs (section 11).
 
 ### 3.2 Threads
 
@@ -120,7 +125,7 @@ Each layer has these fields:
 | --- | --- | --- |
 | `id` | text | A UUID. It is unique in the scene. |
 | `name` | text | A name for people. |
-| `type` | text | `color`, `image`, `ui`, `browser`, `milkdrop`, `ndi` or `video` (later). |
+| `type` | text | `color`, `image`, `ui`, `browser`, `milkdrop`, `ffgl`, `ndi` or `video` (later). |
 | `enabled` | bool | When false, the compositor does not draw the layer and the layer does not render. |
 | `opacity` | float | 0 to 1. The default is 1. |
 | `blend` | text | `normal`, `add`, `screen`, `multiply`, `overlay` or `lighten`. The default is `normal`. |
@@ -130,6 +135,7 @@ Each layer has these fields:
 | `render_size` | 2 integers or `auto` | The size in pixels that the source renders at. `auto` is the pixel size of `rect`. A smaller size makes a heavy layer faster. |
 | `max_fps` | integer or `auto` | The highest frame rate of the source. `auto` is the output frame rate. The compositor draws the last source frame again when no new frame is ready. |
 | `params` | map | Parameter values (section 6). |
+| `effects` | list | The effect chain of the layer (section 11.4). The default is empty. |
 
 The compositor uses premultiplied alpha. Each source gives premultiplied RGBA pixels. A layer with `opacity` 0 does not render, as when `enabled` is false.
 
@@ -143,7 +149,7 @@ A PNG or JPEG image from an asset (`dc_assets`) or a file. `dc_ui` decodes it wi
 
 ### 4.4 UI
 
-A `dc_ui` widget tree that the program builds. Examples: a clock, a logo, and the fallback lyrics and rotation of Vox when the browser module is not installed (section 16.1). The layer renders the tree with a `SoftwareSurface`, or with the GPU renderer of `dc_ui` into a texture (phase V4). The widgets use the theme of the program. The background of the surface is transparent.
+A `dc_ui` widget tree that the program builds. Examples: a clock, a logo, and the fallback lyrics and rotation of Vox when the browser module is not installed (section 17.1). The layer renders the tree with a `SoftwareSurface`, or with the GPU renderer of `dc_ui` into a texture (phase V4). The widgets use the theme of the program. The background of the surface is transparent.
 
 ### 4.5 Browser
 
@@ -153,11 +159,15 @@ A web page from a visual package (section 7), shown with the browser engine (sec
 
 One MilkDrop preset, or a playlist of presets, shown with libprojectM (section 10). The layer feeds the audio of the feature tap to libprojectM.
 
-### 4.7 NDI
+### 4.7 FFGL
+
+One FFGL source plugin, for example a generator of shapes, particles or text. Section 11 specifies the FFGL host.
+
+### 4.8 NDI
 
 One NDI source as a layer, through `dc::ndi::ProgramInput`. Examples: a camera, the output of a VJ program, or the program of OBS. The layer can key the source with its alpha channel.
 
-### 4.8 Video (later)
+### 4.9 Video (later)
 
 A video file, when `dc_media` can decode video. This specification only reserves the type.
 
@@ -207,7 +217,7 @@ The three MilkDrop bands use these ranges: bass 20 Hz to 250 Hz, mid 250 Hz to 4
 2. Use `dc::dsp::RealFft` with 2048 points and a Hann window on the newest samples. The FFT size is fixed, so the frequency resolution does not change with the frame rate.
 3. Map the FFT bins to the 256 spectrum bins and the 8 bands with tables. Make the tables once when the sample rate changes.
 4. Smooth each spectrum bin with an attack of 10 ms and a release of 150 ms, so that the picture does not flicker.
-5. Keep the work of one tap below 0.1 ms for each frame on the reference computer (section 13).
+5. Keep the work of one tap below 0.1 ms for each frame on the reference computer (section 14).
 
 ### 5.4 Beat and tempo
 
@@ -285,7 +295,7 @@ thumbnail.png      a 320 × 180 picture for the package list
 | `taps` | The feature taps that the page uses (section 5.1). The default is `["program"]`. |
 | `features` | The feature fields that the page uses. The program sends only these fields. The default is all fields except `waveform` and `spectrum`. |
 | `render.transparent` | When true, the page has a transparent background. |
-| `network` | The origins that the page can connect to. The default is none (section 11). |
+| `network` | The origins that the page can connect to. The default is none (section 12). |
 
 ### 7.3 Storage
 
@@ -378,7 +388,7 @@ The first browser engine is the Chromium Embedded Framework (CEF). Section 12 co
 
 The module `dc_visual_projectm` uses libprojectM 4. libprojectM reads MilkDrop presets (`.milk`) and renders them with OpenGL 3.3 or OpenGL ES 3.
 
-1. The module loads libprojectM as a shared library when the program runs (section 12.3).
+1. The module loads libprojectM as a shared library when the program runs (section 13.4).
 2. The visual thread gives the samples of the tap to libprojectM with `projectm_pcm_add_float` once for each frame. libprojectM calculates its own MilkDrop bands from these samples.
 3. libprojectM renders into a framebuffer object of the GL context of the visual thread. The compositor uses the texture of the framebuffer. There is no copy.
 4. The layer has a playlist of presets. It changes the preset after `preset_duration_s`, on a beat when `beat_source` is not `none`, with a soft cut of `soft_cut_s`.
@@ -394,7 +404,84 @@ butterchurn is a WebGL 2 implementation of MilkDrop with the MIT licence. A visu
 2. The user imports a folder of `.milk` files. The program keeps the folder path in the settings and does not copy the files.
 3. DeckCast can ship a small set of presets that the project makes, under CC0 or MIT.
 
-## 11 Security
+## 11 FFGL plugins
+
+### 11.1 Interface
+
+FFGL (FreeFrame GL) is an open plugin interface for real-time video. A plugin is a shared library with one entry function, `plugMain`. The host calls it with a function code (`FF_INSTANTIATE_GL`, `FF_PROCESS_OPENGL`, `FF_SET_PARAMETER` and others) and a pointer to the data of the call. The plugin draws with OpenGL into the framebuffer that the host binds.
+
+The FFGL host of `dc_visual` uses version 2 of the interface (the FFGL 2 SDK of Resolume). It does not load FreeFrame 1 plugins (CPU only) or FFGL 1.x plugins (fixed-function OpenGL).
+
+| Plugin type | FFGL constant | Use in DeckCast |
+| --- | --- | --- |
+| Source | `FF_SOURCE` | A layer of type `ffgl` (section 4.7) |
+| Effect | `FF_EFFECT` | An effect in the effect chain of a layer or of an output (section 11.4) |
+| Mixer | `FF_MIXER` | A transition between two scenes. The host gives the old scene and the new scene as two input textures, and moves a parameter from 0 to 1. |
+
+### 11.2 OpenGL context
+
+1. FFGL plugins need an OpenGL core-profile context. Thus FFGL works only with the GPU compositor (section 14.2). The CPU compositor shows FFGL layers as "not available" and skips FFGL effects.
+2. When `DC_WITH_FFGL` is ON, the visual thread asks for the highest core-profile context of the driver: OpenGL 4.6 on Windows and Linux when the driver has it, and OpenGL 4.1 on macOS. A plugin that needs more than the context gives fails in `FF_INSTANTIATE_GL`. The host then shows the layer as "not available" and writes the cause to the log.
+3. The visual thread has its own context, which shares textures with the `dc_ui` context. A plugin can change the GL state. This must not change the state of the `dc_ui` windows.
+4. Before each call, the host binds the framebuffer of the output texture and gives its handle in `HostFBO`. After each call, the host sets the state that the compositor uses again: the framebuffer, the viewport, the program, the bound textures and vertex arrays, blend, depth and scissor.
+5. The host calls all plugins on the visual thread only. It never calls a plugin from the audio callback or the UI thread.
+
+### 11.3 Data into the plugin
+
+| FFGL call | Value from DeckCast |
+| --- | --- |
+| `FF_SET_TIME` | `time_s` of the features (section 5.2), when the plugin has the capability `FF_CAP_SET_TIME` |
+| `FF_SET_BEATINFO` | `bpm` and `bar_phase` of the features. When `beat_source` is `none`, `bpm` is 0. |
+| `FF_SET_SAMPLERATE` | The sample rate of the feature tap |
+| `FF_SET_HOSTINFO` | The program name (`DeckCast Floor`, `DeckCast Vox` or `DeckCast Air`) and its version |
+| A buffer parameter with the usage `FF_USAGE_FFT` | The `spectrum` of the features, mapped to the number of elements that the plugin asks for |
+
+The host makes these calls before `FF_PROCESS_OPENGL` in each frame. They use the features of the tap of the layer, with the latency alignment of section 3.3.
+
+### 11.4 Effect chains
+
+1. Each layer has an effect chain (`effects` in section 4.1). Each output has an effect chain too. It changes the full frame after the compositor.
+2. An effect entry has the plugin ID, `enabled`, a `mix` value from 0 to 1 and its parameter values. With `mix` less than 1, the compositor blends the input and the output of the effect.
+3. The host renders the layer, then each effect in the order of the chain. It uses two textures of the render size of the layer and swaps them after each effect. It allocates the textures when the layer starts or changes size, not in each frame.
+4. An effect chain works on each layer type, also on browser and MilkDrop layers.
+
+### 11.5 Parameters
+
+The host reads the parameters of the plugin and shows them as parameters of section 6:
+
+| FFGL type | DeckCast type |
+| --- | --- |
+| `FF_TYPE_STANDARD` and the ranges of `FF_GET_RANGE` | `float` |
+| `FF_TYPE_INTEGER` | `int` |
+| `FF_TYPE_BOOLEAN` | `bool` |
+| `FF_TYPE_EVENT` | `trigger` |
+| `FF_TYPE_OPTION` | `choice` |
+| `FF_TYPE_TEXT` | `text` |
+| `FF_TYPE_FILE` | `text`, with a file dialog that uses the extensions of the plugin |
+| `FF_TYPE_RED`, `FF_TYPE_GREEN`, `FF_TYPE_BLUE`, or `FF_TYPE_HUE`, `FF_TYPE_SATURATION`, `FF_TYPE_BRIGHTNESS` and `FF_TYPE_ALPHA` in sequence | One `color` |
+| `FF_TYPE_XPOS`, `FF_TYPE_YPOS` | `float`, shown as one 2D position |
+| `FF_TYPE_BUFFER` with `FF_USAGE_FFT` | No control. The host fills it (section 11.3). |
+
+1. The parameter names of the plugin are the keys in a scene. The display names (`FF_GET_PARAM_DISPLAY_NAME`) are the labels in the UI.
+2. MIDI learn and the parameter rules of section 6 work on FFGL parameters as on other parameters.
+3. When a plugin changes its own parameter values or option lists, the host reads the change and updates the UI.
+
+### 11.6 Plugin folders and scan
+
+1. The program loads plugins from the folder `visuals/ffgl/` in the user data folder, and from folders that the user adds, for example the "Extra Effects" folder of Resolume.
+2. The host scans a new or changed plugin in a separate scan process. The scan process loads the plugin, calls `FF_GET_INFO`, `FF_GET_PLUGIN_CAPS` and the parameter functions, and makes one instance in a hidden context. When the scan process stops or does not answer in 10 s, the host marks the plugin as "failed" and does not load it in the program.
+3. The host keeps the scan results (name, type, parameters, thumbnail from `FF_GET_THUMBNAIL`, file size and time) in a cache, and scans a plugin again only when its file changes.
+4. The program loads only plugins for its own CPU. A 64-bit program loads only 64-bit plugins. On Apple silicon, a plugin must be built for arm64 or as a universal binary.
+5. Most published FFGL plugins are for Windows and macOS. The Linux host works, but few Linux plugins exist.
+
+### 11.7 Faults and budgets
+
+1. A plugin runs in the process of the program. A crash in a plugin stops the program. The scan process (section 11.6) finds most bad plugins before they go on screen. The program also writes the plugin in use to a crash marker file before each call, so that it can disable that plugin after a crash and tell the user.
+2. The host measures the GPU time of each plugin with OpenGL timer queries (`GL_TIME_ELAPSED`), and its CPU time. It reads the timer results one frame late, so that it does not wait for the GPU.
+3. The default budget of one plugin is 2 ms of GPU time at 1920 × 1080. When a plugin uses more than its budget for 30 frames, the program shows a warning on the layer. When `max_fps` of the layer is `auto`, it halves the frame rate of the layer.
+4. A later phase can move plugins into a separate plugin process that shares textures with the program (D3D11 shared handles, IOSurface or dma-buf), so that a crash does not stop the output. Section 18 lists this as an open question.
+
+## 12 Security
 
 A web page is code from outside the program. The browser layer limits it:
 
@@ -405,9 +492,9 @@ A web page is code from outside the program. The browser layer limits it:
 5. The `deckcast` object gives only the data of section 8. It gives no file, library or settings access.
 6. The browser layer uses a separate browser profile with no stored passwords. It deletes its cache when the program stops, except the cache of the package files.
 
-## 12 Engines and licences
+## 13 Engines and licences
 
-### 12.1 Browser engines
+### 13.1 Browser engines
 
 | Engine | Licence | Off-screen frames | Platforms | GPL build | Commercial build | Decision |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -420,7 +507,7 @@ A web page is code from outside the program. The browser layer limits it:
 
 CEF builds do not decode H.264 and AAC by default, because of patent licences. DeckCast uses the default CEF builds. A visual package must use free formats for video and audio: WebM (VP8, VP9, AV1), Ogg, Opus and PNG or WebP images.
 
-### 12.2 MilkDrop implementations
+### 13.2 MilkDrop implementations
 
 | Implementation | Licence | GPL build | Commercial build | Decision |
 | --- | --- | --- | --- | --- |
@@ -429,18 +516,32 @@ CEF builds do not decode H.264 and AAC by default, because of patent licences. D
 | MilkDrop 2 (original) | BSD-3-Clause (2.25c) | - | - | No: it needs Windows and DirectX 9 |
 | Presets | The licence of each author. Often not stated. | Not shipped | Not shipped | The user imports them (section 10.3) |
 
-### 12.3 Build rules
+### 13.3 FFGL
 
-1. The CMake option `DC_WITH_CEF` builds `dc_visual_cef`. The option `DC_WITH_PROJECTM` builds `dc_visual_projectm`. Both are OFF by default. The presets set them ON for the platforms in the tables.
-2. Both options are permitted in the GPL build and in the commercial build. They are not GPL-only options.
+| Part | Licence | GPL build | Commercial build | Decision |
+| --- | --- | --- | --- | --- |
+| FFGL SDK (headers and helper library of Resolume) | BSD-3-Clause | Yes | Yes. Keep the copyright notice and licence text with the program. | The host uses only `FFGL.h`. The host can declare the part of the interface that it uses, as `dc_ndi` declares the NDI API, with the BSD notice in the file. |
+| FFGL plugins of other authors | The licence of each author. Many are proprietary. | See the notes below | Yes | The user installs them. Core does not ship them. |
+| The example plugins of the SDK | BSD-3-Clause | Yes | Yes | The tests build some of them as test plugins. |
+
+Notes:
+
+1. The commercial build can load proprietary plugins with no condition.
+2. A GPL program that loads a non-free plugin into its process can make one combined work. Some lawyers think that the GPL then does not permit the distribution of the combination. The FSF recommends a licence exception in this case. Before a release of the GPL build with FFGL, the copyright holder adds a GPL exception that permits the GPL build to load FFGL plugins with any licence. This is the same type of exception as the NDI exception of [licensing.md](../licensing.md).
+3. "FreeFrame" and "Resolume" are names of other projects and companies. The product can say "supports FFGL plugins". It must not use their logos without permission.
+
+### 13.4 Build rules
+
+1. The CMake option `DC_WITH_CEF` builds `dc_visual_cef`. The option `DC_WITH_PROJECTM` builds `dc_visual_projectm`. The option `DC_WITH_FFGL` builds the FFGL host. All three are OFF by default. The presets set them ON for the platforms in the tables.
+2. The three options are permitted in the GPL build and in the commercial build. They are not GPL-only options.
 3. The modules link CEF and libprojectM as shared libraries. libprojectM comes from vcpkg with a dynamic triplet, or from the operating system. This follows the LGPL rule of [licensing.md](../licensing.md).
 4. CEF and libprojectM are BSD-3-Clause and LGPL-2.1-or-later. Both are compatible with GPL-3.0-or-later, so the GPL build needs no licence exception for them. This is different from the NDI runtime.
 5. The About box lists CEF, the Chromium credits, libprojectM and the packages that the user installed, with their licences. See [about.md](../about.md).
-6. When the implementation starts, add CEF and libprojectM to [licensing.md](../licensing.md).
+6. When the implementation starts, add CEF, libprojectM and FFGL to [licensing.md](../licensing.md).
 
-## 13 Outputs and performance
+## 14 Outputs and performance
 
-### 13.1 Output targets
+### 14.1 Output targets
 
 | Target | Use | Notes |
 | --- | --- | --- |
@@ -451,13 +552,13 @@ CEF builds do not decode H.264 and AAC by default, because of patent licences. D
 
 One stack can go to more than one target. A program can have more than one stack, for example one for the main screen and one for the DJ booth.
 
-### 13.2 Compositors
+### 14.2 Compositors
 
-1. The CPU compositor draws with ThorVG into a `SoftwareSurface`. It works on every computer. It cannot show MilkDrop layers, because libprojectM needs OpenGL.
-2. The GPU compositor draws with OpenGL 3.3 in the context of the visual thread. It shares textures with the `dc_ui` GL context. On macOS it uses OpenGL 4.1 until the WebGPU (Metal) part of `dc_ui` exists.
+1. The CPU compositor draws with ThorVG into a `SoftwareSurface`. It works on every computer. It cannot show MilkDrop layers or FFGL plugins, because libprojectM and FFGL need OpenGL.
+2. The GPU compositor draws with OpenGL 3.3 or higher in the context of the visual thread. It shares textures with the `dc_ui` GL context. With FFGL, the context is the highest core profile of the driver (section 11.2). On macOS it uses OpenGL 4.1 until the WebGPU (Metal) part of `dc_ui` exists. When `dc_ui` moves to WebGPU, FFGL and libprojectM stay on an OpenGL context of the visual thread, and the compositor imports their textures.
 3. The visual thread selects the compositor with the rules of the `dc_ui` renderer: the GPU when the driver renders with hardware, the CPU in other cases.
 
-### 13.3 Budgets
+### 14.3 Budgets
 
 The reference computer is the computer of the `dc_ui` benchmarks. At 1920 × 1080 and 60 frames per second:
 
@@ -468,10 +569,12 @@ The reference computer is the computer of the `dc_ui` benchmarks. At 1920 × 108
 | GPU compositor, 6 layers | 1 ms on the visual thread |
 | CPU compositor, 4 layers, no MilkDrop | 8 ms |
 | NDI read-back and send | 2 ms on the visual thread |
+| FFGL host overhead for one plugin (calls, parameter and FFT updates, state reset), without the work of the plugin | 0.05 ms on the visual thread |
+| One FFGL plugin, its own work | 2 ms of GPU time (default budget, section 11.7) |
 
 The audio callback adds only the ring-buffer write. It must stay below 1 µs for a block of 256 frames.
 
-### 13.4 Benchmarks
+### 14.4 Benchmarks
 
 `libs/visual/bench/` has these Google Benchmark benchmarks. CI runs them on each pull request and compares them with main (see [benchmarks.md](../benchmarks.md)).
 
@@ -487,11 +590,14 @@ The audio callback adds only the ring-buffer write. It must stay below 1 µs for
 | `BM_CompositeGpu/<layers>` | The GPU compositor with 2, 6 and 12 layers (skipped with no GPU) |
 | `BM_BrowserUpload` | The copy of a 1920 × 1080 `OnPaint` buffer into a texture, full and with dirty rectangles |
 | `BM_ProjectmFrame` | One libprojectM frame of a fixed test preset at 1920 × 1080 (skipped when the module is not installed) |
+| `BM_FfglCall` | The host overhead of one `FF_PROCESS_OPENGL` call with a test plugin that does no work: time, beat, parameters and the GL state reset |
+| `BM_FfglFftFill/<elements>` | The map of the 256-bin spectrum to an FFT buffer parameter of 64, 512 and 1024 elements |
+| `BM_FfglChain/<effects>` | An effect chain of 1, 4 and 8 SDK example effects at 1920 × 1080 (skipped with no GPU) |
 | `BM_ParamRules/<rules>` | The parameter rules of section 6 for 10 and 100 rules |
 
 Each benchmark gives the throughput with `SetItemsProcessed` (frames). The `BM_TapWrite` benchmark runs under `dc::testing::AllocGuard` in its test twin, to prove that it does not allocate.
 
-## 14 Phases
+## 15 Phases
 
 | Phase | Contents |
 | --- | --- |
@@ -499,26 +605,27 @@ Each benchmark gives the throughput with `SetItemsProcessed` (frames). The `BM_T
 | V2 | `dc_visual_cef`: browser layers with `OnPaint`, visual packages, the `window.deckcast` API, the test page, security rules and faults |
 | V3 | `dc_visual_projectm`: MilkDrop layers and playlists. The butterchurn example package |
 | V4 | The GPU compositor, the shared textures of CEF, the PBO read-back for NDI, transitions between scenes |
-| V5 | Parameters that follow features, MIDI learn of parameters, `dc_obs` scene links, the NDI input layer |
-| V6 | The programs: the visuals panel and output settings in Floor, Vox and Air (section 15). The Vox display packages, the display data API, themes and the default theme (section 16) |
+| V5 | The FFGL host: source layers, effect chains on layers and outputs, mixers as transitions, the scan process, timer queries and budgets |
+| V6 | Parameters that follow features, MIDI learn of parameters, `dc_obs` scene links, the NDI input layer |
+| V7 | The programs: the visuals panel and output settings in Floor, Vox and Air (section 16). The Vox display packages, the display data API, themes and the default theme (section 17) |
 
-## 15 Use in the programs
+## 16 Use in the programs
 
 | Program | Default stack | Special parts |
 | --- | --- | --- |
-| Floor | A MilkDrop or browser background, a logo image, an optional now-playing `ui` layer | Taps for each deck. The beat comes from the beat grid. The crossfader and the deck events go to the pages. MIDI controls the opacity of layers. |
-| Vox | A browser or MilkDrop background, the lyrics display, the singer rotation display | The crowd displays are browser layers with `display` packages (section 16). The lyrics display is always on top. `lyric_line` and `singer_up` events go to the background pages too, so that a background can react to the song. CD+G pictures become a layer when Vox can decode them. |
+| Floor | A MilkDrop or browser background, a logo image, an optional now-playing `ui` layer | FFGL effects on the background, mapped to MIDI. Taps for each deck. The beat comes from the beat grid. The crossfader and the deck events go to the pages. MIDI controls the opacity of layers. |
+| Vox | A browser or MilkDrop background, the lyrics display, the singer rotation display | The crowd displays are browser layers with `display` packages (section 17). The lyrics display is always on top. `lyric_line` and `singer_up` events go to the background pages too, so that a background can react to the song. CD+G pictures become a layer when Vox can decode them. |
 | Air | A browser background, a now-playing lower third (browser layer), a station logo | The output goes to NDI and OBS for video radio. The `segue`, `jingle` and `mic_open` events go to the pages. The graphics packages can be assets of the station (section 7.3). |
 
-## 16 Crowd displays and themes
+## 17 Crowd displays and themes
 
-### 16.1 Rules
+### 17.1 Rules
 
 1. Vox builds each crowd display as a browser layer with a `display` package. Vox has no crowd display that is only in C++.
-2. Vox ships a default package for each display (section 16.2). An install can replace a default package with a different package of the same display type, or change its look with a theme (section 16.4).
+2. Vox ships a default package for each display (section 17.2). An install can replace a default package with a different package of the same display type, or change its look with a theme (section 17.4).
 3. When the browser module is not installed, Vox shows simple `ui` layers for the lyrics and the rotation, and a warning in the output settings. These fallback layers do not use themes.
 
-### 16.2 Display types
+### 17.2 Display types
 
 | Display type | Data | Default package |
 | --- | --- | --- |
@@ -531,7 +638,7 @@ Each benchmark gives the throughput with `SetItemsProcessed` (frames). The `BM_T
 
 A `display` package names its display type in the manifest key `display`. One package can show more than one type: then `display` is a list, and the page reads `deckcast.display.type`.
 
-### 16.3 Display data API
+### 17.3 Display data API
 
 A `display` package gets the data of its type through `deckcast.display`, in addition to the API of section 8:
 
@@ -547,13 +654,13 @@ deckcast.display.position();           // the song position in seconds, for the 
 3. The rotation data has only the display names that the singers gave. It has no other personal data.
 4. The QR code comes as an SVG data URL from Vox, so that the page needs no QR library.
 
-### 16.4 Themes
+### 17.4 Themes
 
 A `theme` package changes the look of all `display` packages of an install. It has no HTML page:
 
 ```
 manifest.json      "kind": "theme"
-theme.css          values for the custom properties of section 16.5
+theme.css          values for the custom properties of section 17.5
 fonts/             fonts with their licence files
 images/            logo, backgrounds
 LICENSE
@@ -565,7 +672,7 @@ LICENSE
 4. A theme can also set the background layers of a scene: a visual package, a MilkDrop preset or an image. The user can keep or replace these layers.
 5. Vox ships a default theme that matches the DeckCast brand, in light and dark forms.
 
-### 16.5 Theme properties
+### 17.5 Theme properties
 
 Each `display` package must use these CSS custom properties for its look, so that each theme works with each display package:
 
@@ -581,16 +688,18 @@ Each `display` package must use these CSS custom properties for its look, so tha
 
 A package can define more properties with its own prefix. A theme that does not set a property gets the value of the default theme.
 
-### 16.6 Install and update
+### 17.6 Install and update
 
 1. The user installs a `.dcvis` file from the visuals panel, or the station server deploys it as an asset (section 7.3).
 2. The program checks the manifest, the `kind`, the `display` types and the `network` origins before it installs the package. It shows the licence.
 3. The program keeps each installed version. The user can go back to an older version.
 4. The default packages and the default theme are in the program and cannot be removed. A user package with the same `id` cannot replace them. The user selects a different package in place of them.
 
-## 17 Open questions
+## 18 Open questions
 
 1. Must `dc_visual` render the `dc_ui` control window and the visual output in one GL context, or in two contexts that share textures? Two contexts are safer. One context is faster.
 2. Does Vox need a separate CD+G layer type, or can the lyrics display package draw CD+G pictures that Vox decodes?
 3. Must the program let a visual package read the artwork pixels, for example to take colors from the cover? This needs a cross-origin rule for `deckcast://artwork/`.
 4. When Servo has a stable embedding API, must core add a second browser module for a smaller download?
+5. Must FFGL plugins run in a separate plugin process from the start, so that a plugin crash does not stop the output? This costs a texture share across processes on each platform.
+6. Must the host also load ISF shaders (Interactive Shader Format, JSON and GLSL), which many VJ programs share? An ISF layer needs no binary plugin, so it has no crash risk.
