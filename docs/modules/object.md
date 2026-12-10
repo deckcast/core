@@ -10,7 +10,7 @@ The asset storage specification (`docs/specs/asset-storage.md`, section 16) give
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/object/crypto.hpp` | `Sha256`, `sha256`, `hmac_sha256`, `to_hex` and `to_base64` |
+| `deckcast/object/crypto.hpp` | `Sha256`, `sha256`, `hmac_sha256`, `to_hex` and `to_base64` from `deckcast/base/crypto.hpp`, with the names of `dc_object` |
 | `deckcast/object/sigv4.hpp` | `Credentials`, `split_url`, `encode_path`, `amz_date`, `canonical_query`, `sign_request` and `presign_url` |
 | `deckcast/object/s3.hpp` | `S3Location`, `S3Options`, `ObjectInfo`, `PutOptions`, `ListPage`, `UploadedPart`, `MultipartUpload` and `S3Client` |
 | `deckcast/object/credentials.hpp` | `profile_variable_prefix`, `credentials_from_environment`, `credentials_from_file` and `load_credentials` |
@@ -93,7 +93,7 @@ On Linux and macOS, the file must not be readable or writable by other accounts 
 
 ## Tests
 
-- `crypto_test.cpp`: the SHA-256 examples of NIST (also one million bytes in parts of different sizes), the HMAC-SHA-256 examples of RFC 4231, and the Base64 examples of RFC 4648.
+- `crypto_test.cpp` (in `dc_base`): the SHA-256 examples of NIST (also one million bytes in parts of different sizes), the HMAC-SHA-256 examples of RFC 4231, and the Base64 examples of RFC 4648.
 - `sigv4_test.cpp`: the signature examples of the S3 API documentation (a GET with a range, a PUT with a storage class, a list, a query with an empty value) and its presigned URL example. The signatures must be the same. Also temporary keys, the URL parts and the canonical query.
 - `s3_test.cpp`: each operation against a fake HTTP client. It checks the URLs, the headers, the signed header list, the XML answers, the error codes, and the settings for services without checksum headers or conditional writes.
 - `xml_test.cpp`: the XML reader and the two time forms of the API.
