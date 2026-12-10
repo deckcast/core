@@ -774,6 +774,43 @@ Result<CtdbSubmission> CtdbAccumulator::submission(const CtdbData& lookup, const
     return out;
 }
 
+/// Copies the fields, sets npar, takes the first word of each row as the syndromes of the first
+/// column, and keeps the first rows of the repair data when it is sent.
+Result<CtdbSubmission> ctdb_reduce_submission(const CtdbSubmission& full, int npar, bool parity_file) {
+    const auto row_bytes = static_cast<std::size_t>(2 * kStride);
+    const auto rows = full.parity_file.size() / row_bytes;
+    if (full.parity_file.empty() || full.parity_file.size() % row_bytes != 0) {
+        return fail(ErrorCode::invalid_argument, "The CTDB submission has no repair data");
+    }
+    if (npar < 1 || static_cast<std::size_t>(npar) > rows) {
+        return fail(ErrorCode::invalid_argument, "The CTDB submission does not have the rows of npar");
+    }
+    std::vector<std::uint8_t> syndrome;
+    for (std::size_t r = 0; r < static_cast<std::size_t>(npar); ++r) {
+        syndrome.push_back(full.parity_file[r * row_bytes]);
+        syndrome.push_back(full.parity_file[r * row_bytes + 1]);
+    }
+    CtdbSubmission out;
+    if (parity_file) {
+        out.fields.emplace_back("parityfile", "1");
+        out.parity_file.assign(full.parity_file.begin(),
+                               full.parity_file.begin() + static_cast<std::ptrdiff_t>(npar * row_bytes));
+    }
+    for (const auto& [name, value] : full.fields) {
+        if (name == "parityfile") {
+            continue;
+        }
+        if (name == "syndrome") {
+            out.fields.emplace_back(name, to_base64(syndrome));
+        } else if (name == "npar") {
+            out.fields.emplace_back(name, std::to_string(npar));
+        } else {
+            out.fields.emplace_back(name, value);
+        }
+    }
+    return out;
+}
+
 /// Gives 2 bytes for each of the 11760 columns of each row.
 std::int64_t ctdb_parity_bytes(int npar) noexcept {
     return std::int64_t{std::clamp(npar, 1, ctdb_max_parity)} * 2 * kStride;

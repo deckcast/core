@@ -457,6 +457,24 @@ TEST_F(CtdbRepairTest, Submission) {
     EXPECT_EQ(answer.value().npar, 16);
     EXPECT_EQ(parse_ctdb_submit_response("<html>").error().code, ErrorCode::parse);
 
+    // A smaller submission from the full one: the same as a submission made with that npar.
+    info.npar = 4;
+    info.parity_file = false;
+    const auto four = acc.submission(lookup, info);
+    ASSERT_TRUE(four.ok());
+    const auto reduced = ctdb_reduce_submission(sub.value(), 4, false);
+    ASSERT_TRUE(reduced.ok());
+    EXPECT_EQ(reduced.value().fields, four.value().fields);
+    EXPECT_TRUE(reduced.value().parity_file.empty());
+    info.parity_file = true;
+    const auto four_file = acc.submission(lookup, info);
+    const auto reduced_file = ctdb_reduce_submission(sub.value(), 4, true);
+    ASSERT_TRUE(reduced_file.ok());
+    EXPECT_EQ(reduced_file.value().fields, four_file.value().fields);
+    EXPECT_EQ(reduced_file.value().parity_file, four_file.value().parity_file);
+    EXPECT_EQ(ctdb_reduce_submission(sub.value(), 17, true).error().code, ErrorCode::invalid_argument);
+    EXPECT_EQ(ctdb_reduce_submission(four.value(), 1, false).error().code, ErrorCode::invalid_argument);
+
     // A track under 20 sectors has no checksum, so the rip cannot be sent.
     CtdbAccumulator short_track(make_toc({0, 300, 310}, 700), true);
     feed(short_track, reference_);
