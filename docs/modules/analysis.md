@@ -2,7 +2,7 @@
 
 `dc_analysis` is layer 3 of core. It analyses tracks for the library, the players and the taggers. It uses `dc_base`, `dc_dsp` and `dc_formats`. When the build has `dc_media` (FFmpeg), it also decodes files.
 
-It finds loudness, ReplayGain, waveform data, tempo, the beat grid and the key.
+It finds loudness, ReplayGain, waveform data, tempo, the beat grid, the key and the vocal activity. From these results, it finds the structure of a track and suggests cue points and loops. It also has the beat matching functions that Air and Floor use to synchronise two decks.
 
 ## Contents
 
@@ -13,6 +13,11 @@ It finds loudness, ReplayGain, waveform data, tempo, the beat grid and the key.
 | `deckcast/analysis/tempo.hpp` | `TempoAnalyzer`, `BeatGrid` and `fit_grid` |
 | `deckcast/analysis/key.hpp` | `Key`, key names (standard, Camelot, Open Key), `parse_key` and the rules of harmonic mixing |
 | `deckcast/analysis/key_detection.hpp` | `KeyAnalyzer` and `key_of_chroma` |
+| `deckcast/analysis/vocals.hpp` | `VocalAnalyzer`, `VocalActivity`, `vocal_level` and `vocal_activity_from_stem` |
+| `deckcast/analysis/structure.hpp` | `analyze_structure`, `TrackStructure`, `Section` and `beat_features` |
+| `deckcast/analysis/cue_points.hpp` | `suggest_cues`, `SuggestedCue` and `SuggestedCueKind` |
+| `deckcast/analysis/loop_points.hpp` | `suggest_loops`, `SuggestedLoop`, `LoopOptions` and `VocalPolicy` |
+| `deckcast/analysis/beat_match.hpp` | `match_tempo`, `align_phase`, `bar_grid`, `beat_loop` and `PhaseLock` |
 | `deckcast/analysis/track.hpp` | `TrackAnalyzer`, `analyze`, `analyze_file` and `analyze_album` |
 
 ## Track analysis
@@ -24,6 +29,9 @@ It finds loudness, ReplayGain, waveform data, tempo, the beat grid and the key.
 - The waveform data.
 - The tempo, the beats and the beat grid.
 - The key.
+- The vocal activity.
+- The structure: the downbeat and the sections.
+- The suggested cue points and loops.
 
 `TrackAnalysisOptions` turns off the parts that are not necessary. The true peak takes approximately 40 % of the analysis time.
 
@@ -155,3 +163,114 @@ The standard names use the spelling of DJ software: Db, Eb, F#, Ab and Bb for ma
 | Key only | 3 ms |
 
 Thus a track of 5 minutes takes approximately 3.5 s with all parts, without the decoding time.
+
+`BM_TrackAnalysis/5` measures the vocal analysis only. `suggestions_bench.cpp` measures the structure, the cue and loop suggestions (for a track of 5 minutes), the vocal analysis (10 s of audio) and one `PhaseLock::update`. On a cloud computer (release build, not the benchmark computer):
+
+| Benchmark | Time |
+| --- | --- |
+| Vocals only, 10 s of audio (`BM_TrackAnalysis/5`) | 2 ms |
+| `BM_AnalyzeStructure`, 5 minutes | 0.08 ms |
+| `BM_SuggestCues`, 5 minutes | 0.4 ms |
+| `BM_SuggestLoops`, 5 minutes | 0.06 ms |
+| `BM_PhaseLockUpdate` | 5 ns |
+
+The structure and the suggestions use the waveform data and the beat grid. They do not decode the audio again, so they add almost no time to the analysis.
+
+## Vocal activity
+
+`VocalActivity` tells how much singing or rapping there is at each time of a track. The values are from 0 (no vocals) to 1 (vocals), at a fixed rate (`values_per_second`). The loop suggestions use it to find loops without vocals. The cue suggestions use it to find where the vocals start.
+
+The curve comes from one of two sources:
+
+| Source | Function | Result |
+| --- | --- | --- |
+| The mix | `VocalAnalyzer` | Finds vocals with a pitch tracker. No stems are necessary. |
+| A vocal stem | `vocal_activity_from_stem` | Measures the level of the vocal stem from a stem separator. This result is more accurate. |
+
+`VocalAnalyzer` uses frames of about 85 ms, with a new frame each 21 ms. It does these steps:
+
+1. It removes the held sounds. Each frequency bin keeps only the part of its magnitude above the lowest magnitude of the bin in the last 0.5 s. Thus a pad or a long synth note goes away. A voice moves its pitch, so most of it stays.
+2. It finds the strongest pitch from 100 to 900 Hz with a harmonic sum (10 harmonics up to 4 kHz). It also calculates how much this pitch stands out from the other pitches (the harmonicity). Drums and noise have no clear pitch.
+3. In a window of about 0.4 s, most frames must have a pitch near the pitch of the frame before. Drum hits and noise have a pitch that jumps.
+4. It measures the median pitch change in the window. A voice has vibrato and slides. A bass note or a held note does not move.
+5. It smooths the result with a moving mean of 0.3 s.
+
+A lead instrument that bends its notes, for example a saxophone or a guitar with vibrato, can also get a high value. Do not use the analyser as a speech detector.
+
+`vocal_activity_from_stem` gives 50 values each second. An RMS level of -45 dBFS or less gives 0. An RMS level of -30 dBFS or more gives 1.
+
+`vocal_level(activity, from, to)` gives the 90th percentile of the values in a time range. Thus one short sound does not count, but a sung phrase does.
+
+## Structure
+
+`analyze_structure(waveform, grid)` finds the bars and the sections of a track. It uses the waveform data and the beat grid of the analysis.
+
+1. **Beat features.** `beat_features` gives the mean RMS, low, mid and high levels of each beat. The structure scales each level by its 95th percentile, so the loud parts of the track are about 1.
+2. **Downbeat.** For each beat position in the bar, the analysis adds the squared change of the levels from the previous beat. Sections start on bar lines, so the downbeat is the position with the largest sum. `downbeat_confidence` is low for a track without changes of sound. `downbeat_grid()` gives the grid with beat 0 on a downbeat.
+3. **Sections.** At each bar line, the analysis compares the mean levels of the 2 bars before the line with the 2 bars after it (`window_bars`). A peak of this change that is more than `threshold` (0.12) starts a section. Sections are at least 4 bars long (`min_section_bars`).
+
+Each `Section` has its first beat, its times, its mean energy and low level (0 to about 1), and the change at its start.
+
+The analysis supposes 4 beats in each bar (`beats_per_bar`) and one tempo for the track.
+
+## Suggested cue points
+
+`suggest_cues(waveform, structure, vocals)` gives cue points in time order. `structure` and `vocals` can be null.
+
+| Kind | Name | Position | Needs |
+| --- | --- | --- | --- |
+| `start` | Start | The first time with an RMS level above -48 dBFS (`start_dbfs`) | Waveform |
+| `mix_in` | Mix in | The first bar line at or after the start. Pad 0. | Structure |
+| `intro_end` | Intro end | The first section, after a quieter intro | Structure |
+| `vocal_in` | Vocals | The bar line nearest to the start of the vocals (activity above 0.5 for 2 s) | Structure and vocals |
+| `breakdown` | Breakdown | A section where the low level falls to less than half | Structure |
+| `drop` | Drop | A section where the low level comes back (more than two times) | Structure |
+| `section` | Section | Another section | Structure |
+| `outro` | Outro | The last section, when it starts after 60 % of the track and is quieter | Structure |
+| `mix_out` | Mix out | The outro, or 16 bars (`mix_out_bars`) before the last bar line of the beats | Structure |
+| `fade_out` | Fade out | The level stays 10 dB (`fade_drop_db`) below the median level until the end, in the last 30 % of the track | Waveform |
+| `end` | End | The last time with an RMS level above -48 dBFS (`end_dbfs`) | Waveform |
+
+The section cues get pads 1 to 7 (`hot_cues` is 8). When there are more section cues than pads, the cues with the largest change get pads. The other cues stay memory cues (`hot_cue` is -1). `cue_kind_name` gives the English name, for the cue name in the library.
+
+To keep a suggestion in the library, use these `library::CueKind` values:
+
+| Suggested kind | Library kind |
+| --- | --- |
+| `start` | `load` |
+| `mix_in` | `fade_in` |
+| `mix_out`, `fade_out` | `fade_out` |
+| Kinds with a pad | `hot`, with `slot` set to the pad |
+| Other kinds | `memory` |
+
+## Suggested loops
+
+`suggest_loops(structure, vocals, options)` gives loops in time order. Each loop starts on a bar line and has a length in bars.
+
+1. A candidate starts on each bar line, with the target length (`target_bars`, default 4). With `allow_shorter`, the candidates also have half the target, a quarter of the target and so on, down to `min_bars`.
+2. A candidate that crosses the start of a section is not used. A candidate with a mean RMS level below 0.1 of the loud level is not used.
+3. The score compares each beat of the loop with the beat one loop length later. At the end of a section, it compares with the beat one loop length before. The score is 1 for a part that repeats exactly and 0 for a mean distance of 0.5. A length that is not the target loses 10 % of the score for each halving.
+4. With vocal data, a candidate with a vocal level above `max_vocal` (0.3) has vocals. With `VocalPolicy::avoid` (the default), it is not used. With `VocalPolicy::allow_removed`, it is used with `needs_vocal_removal` set and 10 % less score. The player must then play the loop without the vocal stem.
+5. The result has the best loop of the intro and the best loop of the outro first, then the best other loops. The loops do not overlap. The result has at most `max_loops` (8) loops with a score of at least `min_score` (0.6).
+
+Without vocal data (a null pointer), the loops are not checked for vocals. `TrackAnalyzer` gives vocal data by default.
+
+`role` tells if a loop is in the intro, the body or the outro. Intro and outro loops are good for mixes.
+
+## Beat matching
+
+`beat_match.hpp` synchronises the tempo and the phase of one deck (the follower) with another deck (the leader). These functions do not use the audio. They use the beat grids and the play positions.
+
+| Function | Result |
+| --- | --- |
+| `match_tempo(leader_bpm, follower_bpm)` | The play rate of the follower. It also tries half and double tempo (`beat_ratio` 0.5 or 2), and uses the ratio with the smallest rate change. `in_range` is false when the change is more than 8 % (`max_pitch_percent`). |
+| `align_phase(leader, t, follower, t, ratio, span)` | The phase error, in leader beats, and the seek that removes it. `span` 1 aligns beats, 4 aligns bars and 16 aligns phrases of 4 bars. The seek is the shortest move, so it is never more than half a span. For bars, give grids that start on a downbeat. |
+| `bar_grid(grid, downbeat)` | A grid with beat 0 on a downbeat. |
+| `beat_loop(grid, t, beats)` | A loop of a number of beats that starts on the beat nearest to a time, for an "auto loop" button. |
+
+`PhaseLock` keeps the beats aligned while two decks play. Call `update` once for each audio block with the beat positions of the two decks. It gives the rate of the follower: the base rate from `match_tempo`, with a small correction ("nudge"). The correction has two parts:
+
+- A proportional part removes most of a phase error in `response_s` (2 s).
+- An integral part learns a constant tempo error, for example when the beat grid is 0.2 BPM wrong (`drift_gain`).
+
+The correction is never more than `max_nudge` (2 %). A phase error below `deadband_s` (0.5 ms) gets no new correction. `update` does not allocate, lock or throw, so it is real-time safe. Call `reset` after a load or a seek.
