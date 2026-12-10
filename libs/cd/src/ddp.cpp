@@ -403,6 +403,13 @@ std::string main_data_name(const std::filesystem::path& directory) {
     return std::string(ddp_main_data_name);
 }
 
+/// Adds a warning to a list when the list does not have the same warning.
+void add_warning(std::vector<std::string>& warnings, std::string warning) {
+    if (std::find(warnings.begin(), warnings.end(), warning) == warnings.end()) {
+        warnings.push_back(std::move(warning));
+    }
+}
+
 }  // namespace
 
 /// Makes the DDPID record of a fileset.
@@ -583,6 +590,11 @@ Result<DdpPq> parse_ddp_pq(std::span<const std::uint8_t> pq) {
         out.warnings.push_back("The pregap of track 1 is shorter than 2 seconds");
     }
     out.lead_out = *lead_out;
+    // A reader keeps a bad value, for example an ISRC with a bad character, and tells the user.
+    auto valid = validate_layout(out.layout);
+    if (!valid.ok()) {
+        add_warning(out.warnings, valid.error().message);
+    }
     return out;
 }
 
@@ -808,7 +820,7 @@ Result<DdpImage> read_ddp(const std::filesystem::path& directory) {
 
     auto valid = validate_layout(image.layout);
     if (!valid.ok()) {
-        image.warnings.push_back(valid.error().message);
+        add_warning(image.warnings, valid.error().message);
     }
     return image;
 }
