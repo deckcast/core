@@ -333,7 +333,7 @@ Each window connects its widgets to the clipboard of the system: the CLIPBOARD s
 `wrap_text` breaks a text into lines that fit in a width. A line feed always starts a new line. Other lines break after a space or a hyphen, and a word that is too wide breaks between two glyph clusters. Spaces at the end of a line do not count in its width. `line_height` gives the distance between two baselines.
 
 - `Label::set_wrap(true)` wraps a label in the width that its parent gives. Tooltips wrap at 280 logical pixels.
-- `TextArea` is a field for several lines, such as the notes of an event. It has the keys of `TextField`, plus Up, Down, Page Up and Page Down. Enter adds a line break, and Ctrl+Enter calls the submit function. The field scrolls to keep the caret in view, and the wheel scrolls it. `set_rows` sets its height in lines.
+- `TextArea` is a field for several lines, such as the notes of an event. It has the keys of `TextField`, plus Up, Down, Page Up and Page Down. Enter adds a line break, and Ctrl+Enter calls the submit function. The field scrolls to keep the caret in view, and the wheel scrolls it. `set_rows` sets its height in lines. `set_read_only(true)` keeps the text: the field scrolls, selects and copies, and Enter goes to the parents.
 - `LyricsView` shows the lyrics of Vox. Give it `LyricLine` values with timed words, and call `set_time` on each frame with the play position. The current line is large, and the sung words are in the product color. The next line is below it. Before a line that comes after a pause of 6 seconds or more, four dots count down the last 4 seconds.
 
 ## Input methods and dead keys
@@ -401,6 +401,10 @@ A cell can show a progress bar, for example the rip progress of each track in Ri
 | Wayland | wl_data_device with text/uri-list and the copy action. The ring follows the pointer. |
 | macOS | NSPasteboardTypeFileURL. The ring follows the pointer. |
 | Windows | WM_DROPFILES. Windows sends no positions before the drop, so there is no ring, and Explorer shows that every place in the window takes files. |
+
+## About box
+
+`show_about` shows the About box of a program: the version, the source code URL, the third-party components with their notices, and the full licence text. See [about.md](../about.md).
 
 ## Popups
 

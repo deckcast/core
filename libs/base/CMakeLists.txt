@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_base: error type, logging, paths, program folders, settings, threads and lock-free buffers.
+# dc_base: About data, error type, logging, paths, program folders, settings, threads and lock-free buffers.
 
 dc_add_library(base
   SOURCES
+    src/about.cpp
     src/clock.cpp
     src/folders.cpp
     src/log.cpp
@@ -15,6 +16,7 @@ dc_add_library(base
   PRIVATE_DEPS
     nlohmann_json::nlohmann_json
   TESTS
+    tests/about_test.cpp
     tests/clock_test.cpp
     tests/folders_test.cpp
     tests/log_test.cpp
@@ -25,3 +27,19 @@ dc_add_library(base
     tests/thread_pool_test.cpp
   BENCHMARKS
     bench/ring_buffer_bench.cpp)
+
+if(TARGET dc_base_tests)
+  # The About data of the tests comes from a fake vcpkg share folder, so that the tests do not depend on the
+  # packages of the build. See cmake/About.cmake.
+  dc_about_add_component(NAME test-model KIND model VERSION 3 LICENSE CC-BY-4.0
+                         LICENSE_FILE "${CMAKE_CURRENT_SOURCE_DIR}/tests/about_fixture/model-licence.txt")
+  dc_add_about(dc_base_tests
+    FUNCTION dc::test::about_fixture
+    PRODUCT "DeckCast Test"
+    VERSION 1.2.3
+    DESCRIPTION "The test program of dc_base"
+    REPOSITORY https://github.com/deckcast/core
+    LICENSE GPL-3.0-or-later
+    LICENSE_FILE "${PROJECT_SOURCE_DIR}/LICENSE"
+    VCPKG_SHARE "${CMAKE_CURRENT_SOURCE_DIR}/tests/about_fixture/share")
+endif()

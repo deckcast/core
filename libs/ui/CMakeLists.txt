@@ -62,7 +62,9 @@ if(_dc_ui_backend STREQUAL "cocoa")
 endif()
 message(STATUS "dc_ui window backend: ${_dc_ui_backend} (X11: ${_dc_ui_x11}, Wayland: ${_dc_ui_wayland})")
 
-# The built-in font becomes a C++ array at build time.
+# The built-in font becomes a C++ array at build time. The About box of each program lists it. See cmake/About.cmake.
+dc_about_add_component(NAME Archivo KIND font LICENSE OFL-1.1 HOMEPAGE https://github.com/Omnibus-Type/Archivo
+                       LICENSE_FILE "${CMAKE_CURRENT_SOURCE_DIR}/fonts/OFL.txt")
 set(DC_UI_FONT ${CMAKE_CURRENT_SOURCE_DIR}/fonts/Archivo-Variable.ttf)
 set(DC_UI_FONT_CPP ${CMAKE_CURRENT_BINARY_DIR}/archivo_font.cpp)
 add_custom_command(
@@ -75,6 +77,7 @@ add_custom_command(
 
 dc_add_library(ui
   SOURCES
+    src/about.cpp
     src/button.cpp
     src/choice.cpp
     src/containers.cpp
@@ -116,6 +119,7 @@ dc_add_library(ui
     Freetype::Freetype
     harfbuzz::harfbuzz
   TESTS
+    tests/about_test.cpp
     tests/containers_test.cpp
     tests/font_test.cpp
     tests/geometry_test.cpp

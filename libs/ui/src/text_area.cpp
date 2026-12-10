@@ -262,6 +262,9 @@ void TextArea::move_lines(Context& ctx, int delta, bool extend) {
 
 /// Replaces the selection with text, wraps again, puts the caret after the text and calls the change function.
 void TextArea::replace_selection(Context& ctx, std::string_view text) {
+    if (read_only_) {
+        return;
+    }
     const std::size_t a = std::min(anchor_, caret_);
     const std::size_t b = std::max(anchor_, caret_);
     text_.replace(a, b - a, text);
@@ -274,6 +277,9 @@ void TextArea::replace_selection(Context& ctx, std::string_view text) {
 
 /// Removes the text between two offsets, wraps again and calls the change function.
 void TextArea::erase(Context& ctx, std::size_t from, std::size_t to) {
+    if (read_only_) {
+        return;
+    }
     const std::size_t a = std::min(from, to);
     const std::size_t b = std::max(from, to);
     if (a == b) {
@@ -299,6 +305,9 @@ void TextArea::drop_composition(Context& ctx) {
 /// Stores the composed text and wraps the text with it. The first composed text removes the selection, as typed
 /// text does. Empty text ends the composition.
 bool TextArea::on_composition(Context& ctx, const CompositionEvent& e) {
+    if (read_only_) {
+        return false;
+    }
     if (e.text.empty()) {
         if (!preedit_.empty()) {
             drop_composition(ctx);
@@ -529,6 +538,9 @@ bool TextArea::on_key(Context& ctx, const KeyEvent& e) {
             }
             return true;
         case Key::enter:
+            if (read_only_) {
+                return false;  // The dialog or the page uses Enter.
+            }
             if (command) {
                 if (on_submit_) {
                     on_submit_(text_);
@@ -540,7 +552,7 @@ bool TextArea::on_key(Context& ctx, const KeyEvent& e) {
         default: break;
     }
 
-    if (!e.text.empty() && !command) {
+    if (!e.text.empty() && !command && !read_only_) {
         replace_selection(ctx, e.text);
         return true;
     }

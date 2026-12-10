@@ -2,6 +2,7 @@
 
 | Document | Contents |
 | --- | --- |
+| [about.md](about.md) | The About box of the programs: the components, the licences and the notices, made at build time |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |

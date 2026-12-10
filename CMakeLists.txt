@@ -31,6 +31,7 @@ option(DC_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Warnings)
 include(Components)
+include(About)
 include(Dependencies)
 include(DeckcastLibrary)
 
