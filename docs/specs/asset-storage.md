@@ -467,11 +467,11 @@ flowchart TB
 
 ## 16 Object storage (S3)
 
-Phase A5 implements this section.
+Phase A5 implements this section. Status: the S3 client (`dc_object`, 16.2 and 16.7) is done; the object storages of `dc_assets` (16.1 and 16.3 to 16.6) follow.
 
 ### 16.1 Model
 
-A storage of kind `object` is one bucket and one key prefix in an object store that has the S3 API. The table `asset_object_store` keeps its location:
+A storage of kind `object` is one bucket and one key prefix in an object store that has the S3 API. Each service with the S3 API can be used, not only AWS: for example MinIO or Ceph on a local network, or another cloud provider. The table `asset_object_store` keeps its location:
 
 | Field | Type | Rule |
 | --- | --- | --- |
@@ -483,6 +483,8 @@ A storage of kind `object` is one bucket and one key prefix in an object store t
 | `path_style` | 0 or 1 | When 1, the requests use `https://endpoint/bucket/key`. When 0, `https://bucket.endpoint/key`. MinIO and Ceph usually need 1. |
 | `storage_class` | text | The storage class of new objects, for example `STANDARD` or `GLACIER_IR`. Empty gives the default of the bucket. |
 | `encryption` | text | The server-side encryption of new objects: empty, `AES256` or `aws:kms:<key id>`. |
+| `checksums` | 0 or 1 | When 1 (the default), each write sends `x-amz-checksum-sha256`. Use 0 for a service that refuses these headers. |
+| `conditional_writes` | 0 or 1 | When 1 (the default), a write that must not replace an object sends `If-None-Match: *`. Use 0 for a service without it; then the writer reads the key first. |
 
 The key of a replica is `prefix + rel_path`. The relative path rules of section 4 stay the same. The marker is the object `prefix + ".deckcast-storage.json"`.
 
@@ -518,7 +520,7 @@ The mount check (5.2) of an object storage reads the marker object with `HEAD` a
 
 1. **Read.** A copy from object storage uses `GET` with ranges of 8 MiB, so that a stopped copy continues at the last good range.
 2. **Write.** A file smaller than 64 MiB uses one `PUT`. A larger file uses a multipart upload with parts of 64 MiB (at most 10,000 parts, so at most 625 GiB). An upload that stops is continued with the same upload ID. A clean-up aborts multipart uploads that are older than 24 hours.
-3. **Verify in transit.** Each `PUT` and each part has the `x-amz-checksum-sha256` header, so that the service refuses a damaged part.
+3. **Verify in transit.** Each `PUT` and each part has the `x-amz-checksum-sha256` header, so that the service refuses a damaged part. When `checksums` is 0, the signed `x-amz-content-sha256` header does the same check.
 4. **Verify the content.** The object has the metadata `x-amz-meta-deckcast-blake3` with the BLAKE3 hash of the file. The copier computes the hash while it reads or writes, as in 7.2.
 5. **No rename.** Object storage has no rename. A copy writes the final key directly: the object is not visible until the `PUT` or the multipart upload completes. A move is a copy and a delete.
 
@@ -528,7 +530,7 @@ The scan (section 8) of an object storage lists the keys below the prefix with `
 
 ### 16.7 The S3 client
 
-The library `dc_object` (layer 3, phase A5) has the S3 client. It uses the HTTP client of `dc_net` (libcurl) and OpenSSL for AWS Signature Version 4. It supports only the operations above: `HeadObject`, `GetObject` with a range, `PutObject`, the multipart operations, `ListObjectsV2`, `DeleteObject`, `CopyObject` and presigned `GET` URLs. It does not use the AWS SDK, which is large and is not necessary for these operations. The tests run against MinIO in CI.
+The library `dc_object` (layer 3, phase A5) has the S3 client. It uses the HTTP client of `dc_net` (libcurl). It has its own SHA-256 and HMAC-SHA-256 for AWS Signature Version 4, so it does not need OpenSSL. It supports only the operations above: `HeadObject`, `GetObject` with a range, `PutObject`, the multipart operations, `ListObjectsV2`, `DeleteObject`, `CopyObject` and presigned `GET` URLs. It does not use the AWS SDK, which is large and is not necessary for these operations. The tests run against MinIO in CI. `docs/modules/object.md` describes the API.
 
 ## 17 Backups
 
