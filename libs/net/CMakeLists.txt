@@ -11,7 +11,6 @@ dc_add_library(net
     src/metadata.cpp
     src/musicbrainz.cpp
     src/service.cpp
-    src/sha1.cpp
   DEPS
     deckcast::base
   PRIVATE_DEPS
