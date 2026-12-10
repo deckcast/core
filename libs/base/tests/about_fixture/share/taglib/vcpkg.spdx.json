@@ -1,0 +1,1 @@
+{"spdxVersion":"SPDX-2.2","packages":[{"name":"taglib","SPDXID":"SPDXRef-port","versionInfo":"2.0.2#1","licenseConcluded":"LGPL-2.1-only OR MPL-1.1"},{"name":"taglib:x64-linux","SPDXID":"SPDXRef-binary","versionInfo":"abc","licenseConcluded":"LGPL-2.1-only OR MPL-1.1"}]}

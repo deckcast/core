@@ -739,6 +739,14 @@ void Dialog::set_body_widget(std::unique_ptr<Widget> body) {
     body_ = &add(std::move(body));
 }
 
+/// Adds a button at the left end of the button row. The button does not close the dialog.
+Button& Dialog::add_left_button(std::string text, std::function<void()> action) {
+    Button& b = emplace<Button>(std::move(text), ButtonKind::secondary);
+    b.on_click(std::move(action));
+    left_buttons_.push_back(&b);
+    return b;
+}
+
 /// Adds a button at the right end of the button row.
 Button& Dialog::add_button(std::string text, std::function<void()> action, DialogButton job) {
     Button& b =
@@ -804,17 +812,19 @@ Size Dialog::measure_content(Context& ctx, Size available) {
     if (body_ != nullptr) {
         h += body_->measure(ctx, {w - 2 * dialog_padding, available.height}).height + 2 * dialog_padding;
     }
-    if (!buttons_.empty()) {
+    if (!buttons_.empty() || !left_buttons_.empty()) {
         h += t.metrics.control_height + 2 * 14;
     }
     return {w, h};
 }
 
-/// Puts the body below the title bar, and the buttons in a row on the right of the footer.
+/// Puts the body below the title bar, the buttons in a row on the right of the footer, and the left buttons on the
+/// left of the footer.
 void Dialog::arrange_content(Context& ctx) {
     const Theme& t = ctx.theme();
     const Rect& b = bounds();
-    const float footer = buttons_.empty() ? 0 : t.metrics.control_height + 2 * 14;
+    const bool has_footer = !buttons_.empty() || !left_buttons_.empty();
+    const float footer = has_footer ? t.metrics.control_height + 2 * 14 : 0;
     if (body_ != nullptr) {
         const float top = b.y + title_height(t) + dialog_padding;
         body_->arrange(ctx, Rect{b.x + dialog_padding, top, b.width - 2 * dialog_padding,
@@ -827,6 +837,12 @@ void Dialog::arrange_content(Context& ctx) {
         x -= s.width;
         (*it)->arrange(ctx, Rect{x, y, s.width, s.height});
         x -= button_gap;
+    }
+    float left = b.x + dialog_padding;
+    for (Button* button : left_buttons_) {
+        const Size s = button->measure(ctx, {b.width, t.metrics.control_height});
+        button->arrange(ctx, Rect{left, y, s.width, s.height});
+        left += s.width + button_gap;
     }
 }
 
@@ -844,7 +860,7 @@ void Dialog::paint(Painter& painter, Context& ctx) const {
                       t.colors.text);
     const float y1 = b.y + th - 0.5f;
     painter.stroke_line({b.x + 1, y1}, {b.right() - 1, y1}, Stroke{t.colors.line, 1});
-    if (!buttons_.empty()) {
+    if (!buttons_.empty() || !left_buttons_.empty()) {
         const float y2 = b.bottom() - t.metrics.control_height - 2 * 14 + 0.5f;
         painter.stroke_line({b.x + 1, y2}, {b.right() - 1, y2}, Stroke{t.colors.line, 1});
     }
