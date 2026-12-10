@@ -426,6 +426,11 @@ Result<std::unique_ptr<AssetStore>> AssetStore::open(const db::Config& config, s
     return open(std::move(connection).value(), origin);
 }
 
+/// Gives the module name and the steps of the back end.
+db::ModuleSchema assets_schema(db::Backend backend) noexcept {
+    return db::ModuleSchema{module, detail::schema_of(backend)};
+}
+
 /// Runs the migrations of the module "assets" and opens the change log.
 Result<std::unique_ptr<AssetStore>> AssetStore::open(std::unique_ptr<db::Connection> connection,
                                                      std::string_view origin) {

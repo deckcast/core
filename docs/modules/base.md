@@ -6,6 +6,7 @@
 
 | Header | Contents |
 | --- | --- |
+| `deckcast/base/about.hpp` | `dc::AboutInfo`: the data of the About box, and `dc::format_about()` and `dc::format_notices()` for command line programs. See [about.md](../about.md) |
 | `deckcast/base/result.hpp` | `dc::Error`, `dc::ErrorCode`, `dc::Result<T>`, `dc::fail()` |
 | `deckcast/base/log.hpp` | `dc::log`: a thread-safe log with levels and a replaceable sink |
 | `deckcast/base/ring_buffer.hpp` | `dc::RingBuffer<T>`: a lock-free queue for one producer thread and one consumer thread |

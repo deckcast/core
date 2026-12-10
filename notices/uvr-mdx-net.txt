@@ -1,0 +1,14 @@
+UVR-MDX-NET-Inst_HQ_3
+by the developers of Ultimate Vocal Remover (UVR): Anjok07, aufr33 and the
+UVR contributors.
+
+Project: https://github.com/Anjok07/ultimatevocalremovergui
+Model file: https://github.com/TRvlvr/model_repo/releases/tag/all_public_uvr_models
+
+DeckCast uses the model file without change.
+
+Licence of the weights: The model file has no licence of its own. The UVR
+code has the MIT licence. The UVR README asks "all third-party application
+developers who wish to use our models" to "honor the MIT license by providing
+credit to UVR and its developers". This notice gives that credit. Thank you
+to the UVR developers for training and publishing the models.

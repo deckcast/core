@@ -1,6 +1,6 @@
 # dc_backup
 
-`dc_backup` is layer 3 of core. It has the parts of the backups of asset storage phase A6 (spec section 17) that Keep uses: backup schedules with time zones, the retention of database archives, the encryption of archives, and the asset backup. It uses `dc_base`, `dc_db` and `dc_assets`, OpenSSL 3 (only its crypto library) and nlohmann/json. `dc_db` makes the archives themselves (see [db-archive.md](db-archive.md)).
+`dc_backup` is layer 3 of core. It has the parts of the backups of asset storage phase A6 (spec section 17) that Keep uses: backup schedules with time zones, the retention of database archives, the encryption of archives, the asset backup, the backup plans and runs, and the restore of a database. It uses `dc_base`, `dc_db` and `dc_assets`, OpenSSL 3 (only its crypto library) and nlohmann/json. `dc_db` makes the archives themselves (see [db-archive.md](db-archive.md)).
 
 ## Contents
 
@@ -10,6 +10,8 @@
 | `deckcast/backup/retention.hpp` | `RetentionPolicy`, `parse_retention`, `retention_json`, `archives_to_keep` and `deleted_asset_expired` |
 | `deckcast/backup/encrypt.hpp` | `BackupKey`, `make_key_file`, `read_key_file`, `encrypt_file`, `decrypt_file` and `encrypted_key_id` |
 | `deckcast/backup/assets.hpp` | `BackupSelection`, `parse_selection`, `select_backup_files`, `run_asset_backup`, `verify_backup_sample` and `clean_backup` |
+| `deckcast/backup/plans.hpp` | `BackupPlan`, `BackupRun`, `migrate_plans`, `plans_schema`, the plan functions, `due_plans`, `start_run`, `finish_run` and `list_runs` |
+| `deckcast/backup/runner.hpp` | `PlanRunOptions`, `PlanRunReport`, `run_backup_plan`, `run_plan_now`, `list_archives` and `restore_database` |
 
 ## Schedules
 
@@ -103,6 +105,36 @@ The report has the selected, already present, copied and failed files, the bytes
 
 `clean_backup(store, target, host, policy, now_ms, options)` removes the backup replicas of assets that were deleted more than `deleted_asset_days` ago. The time of the deletion is the last update of the asset. The file (or the object) is removed first, then the row. Thus a failed removal stays in the database, and the next clean-up tries again. For a bucket with object lock, set `CleanOptions::remove_files` to false: then only the rows go, and the lifecycle rules of the bucket remove the objects.
 
+## Plans and runs
+
+`plans.hpp` keeps the backup plans of Keep and their runs in the DeckCast database. The module is `keep.backup`. `migrate_plans()` makes the tables `keep_backup_plan` and `keep_backup_run` on each back end. `plans_schema()` gives the schema for `db::import_archive()` and `db::test_restore()`.
+
+A `BackupPlan` has a name, the parts (`part_database`, `part_assets`, `part_settings`), a target storage, a cron schedule with a time zone, the selection and retention JSON, an optional key file, the settings files, and the restore test flag. `validate_plan()` checks the values. `add_plan()`, `update_plan()`, `find_plan()`, `list_plans()` and `remove_plan()` change and read the plans. `remove_plan()` does not remove the backups on the storage.
+
+Keep runs the plans with these steps:
+
+1. `due_plans(now)` gives the enabled plans whose next run is due and that no host claims. A run that was missed while Keep was stopped is due one time.
+2. `start_run(plan, host, now)` claims the plan and adds a run in the state `running`. The claim is one conditional UPDATE, thus only one Keep host gets it. The claim ends after 6 hours when Keep stops during the run.
+3. `finish_run(run, now)` writes the result, releases the claim and sets the next run. After a failed run, Keep tries again after 15 minutes, at most 3 times. When the last retry fails, the run has `alert = true`: the station must tell a person. Then the plan waits for the next time of its schedule.
+
+`list_runs()` gives the runs of a plan, the newest first.
+
+## Run a plan
+
+`runner.hpp` runs a plan. `run_plan_now(database, store, plan_id, host, now, options)` does steps 2 and 3 above around `run_backup_plan()`. It gives no value when a different host has the claim.
+
+`run_backup_plan()` runs the parts in this order. A part that fails does not stop the other parts. The report gives the error of each part.
+
+1. Database: export the database to an archive in the work folder, encrypt it when the plan has a key file, and copy it to `deckcast-backup/<plan id>/database/` on the target storage. Then remove the archives that the retention does not keep. Each 30 days, when the plan has the restore test and `PlanRunOptions::test_modules` is not empty, restore the new archive into a temporary SQLite database (spec 17.6, item 3).
+2. Settings: copy the settings files of the plan to `deckcast-backup/<plan id>/settings/<yyyymmddThhmmssZ>/`. The retention also removes the old settings folders.
+3. Assets: `run_asset_backup()`, then each 7 days `verify_backup_sample()`, then `clean_backup()`.
+
+For a bucket with object lock, set `PlanRunOptions::remove_old` to false. Then the lifecycle rules of the bucket remove the old objects.
+
+`list_archives(store, plan, host)` lists the archives of a plan on its storage, the oldest first. `restore_database(target, archive, modules, key_file)` restores an archive file into an empty database (spec 17.6, item 1). It decrypts an `.enc` archive with the key file first. `keepctl restore-db` uses it with the schemas of all modules, for example `assets_schema()` and `plans_schema()`.
+
+The target storage can be a disk storage or an object storage. The runner uses the storage files of `dc_assets` (see [assets.md](assets.md#storage-files)).
+
 ## Benchmarks
 
 `dc_backup_bench` measures the encryption of 16 MiB, `next_run_ms()` of a daily schedule, and `archives_to_keep()` of two years of daily archives. In a Release build on a 2024 x86-64 CPU with AES-NI, the encryption does about 2 GB/s, `next_run_ms()` takes about 0.15 µs, and `archives_to_keep()` of 730 archives takes about 9 µs.
@@ -112,6 +144,8 @@ The report has the selected, already present, copied and failed files, the bytes
 - `schedule_test.cpp`: the fields, ranges, steps, lists, names and macros; the expressions that are not valid; a fixed offset; and the changes of the clocks in `Europe/London` (skipped without the time zone database).
 - `retention_test.cpp`: the JSON, 400 days of daily archives, the first and the last archive of a period, a time zone, and the deleted assets.
 - `assets_test.cpp` (on each back end, as the `dc_assets` tests): the selection JSON and filters; a run, a second run, a corrupt backup replica that the sample check finds and the next run copies again; the clean-up after the retention days; and a backup to an object storage in memory, with the sample check and a clean-up that keeps the objects.
+- `plans_test.cpp` (on each back end): the values of a plan; add, change and remove; the due plans, the claim of one host, the end of a claim, and the next run; a missed run, the retries and the alert.
+- `runner_test.cpp` (on each back end): the archive names; a run with all parts and a restore of the archive (the restore only on SQLite); the retention of the archives and settings folders; without removal; and a target that is not a backup storage, a missing key file, a missing settings file and a cancelled run.
 - `encrypt_test.cpp`: files of each size around the chunk size, the random nonce, a wrong key, changed bytes, a lost chunk, a short file, chunks in a different order, and the key files.
 
 ## Build
