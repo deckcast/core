@@ -159,6 +159,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_net` (also `dc_object`) | libcurl |
 | `dc_object` | nlohmann/json |
 | `dc_backup` | OpenSSL (crypto only), nlohmann/json |
+| `dc_control` | nlohmann/json |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
 | `dc_ndi` | None. It loads the NDI runtime when the program runs |
 | `dc_base`, `dc_formats`, `dc_cd` | None |
