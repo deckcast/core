@@ -31,7 +31,9 @@ TEST(About, GeneratedProgramFields) {
     EXPECT_EQ(info.repository, "https://github.com/deckcast/core");
     EXPECT_EQ(info.license, "GPL-3.0-or-later");
     EXPECT_NE(info.license_text.find("GNU GENERAL PUBLIC LICENSE"), std::string_view::npos);
-    EXPECT_NE(info.copyright.find("DeckCast authors"), std::string::npos);
+    EXPECT_EQ(info.authors, "the DeckCast authors");
+    EXPECT_EQ(info.first_year, 2026);
+    EXPECT_EQ(info.core_version, "0.1.0");
 }
 
 /// Checks that the vcpkg ports become components with the version, the licence and the notice of their files.
@@ -85,6 +87,15 @@ TEST(About, ComponentsAreSorted) {
     }
 }
 
+/// Checks the core version line, and that the current year is a real year.
+TEST(About, CoreLineAndYear) {
+    dc::AboutInfo info;
+    info.core_version = "0.1.0";
+    info.core_build = "42acd4b";
+    EXPECT_EQ(dc::about_core_line(info), "Core version 0.1.0 (42acd4b)");
+    EXPECT_GE(dc::current_year(), 2024);
+}
+
 /// Checks the version line with and without a source revision.
 TEST(About, VersionLine) {
     dc::AboutInfo info;
@@ -106,6 +117,8 @@ TEST(About, FormatAbout) {
     info.components.push_back({"taglib", "2.0.2", "LGPL-2.1-only OR MPL-1.1", "", "library", {}});
     const std::string text = dc::format_about(info);
     EXPECT_NE(text.find("DeckCast Label Version 0.1.0\n"), std::string::npos);
+    EXPECT_NE(text.find("Core version unknown\n"), std::string::npos);
+    EXPECT_NE(text.find("Built by the DeckCast authors, 2026"), std::string::npos);
     EXPECT_NE(text.find("Source code: https://github.com/deckcast/label\n"), std::string::npos);
     EXPECT_NE(text.find("Licence: GPL-3.0-or-later\n"), std::string::npos);
     EXPECT_NE(text.find("  taglib 2.0.2 (LGPL-2.1-only OR MPL-1.1)\n"), std::string::npos);

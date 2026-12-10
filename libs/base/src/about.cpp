@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/about.hpp>
 
+#include <chrono>
+
 namespace dc {
 
 namespace {
@@ -33,15 +35,38 @@ std::string about_version_line(const AboutInfo& info) {
     return line;
 }
 
+/// Gives the core version line, for example "Core version 0.1.0 (42acd4b)".
+std::string about_core_line(const AboutInfo& info) {
+    std::string line = "Core version " + (info.core_version.empty() ? std::string("unknown") : info.core_version);
+    if (!info.core_build.empty()) {
+        line += " (" + info.core_build + ")";
+    }
+    return line;
+}
+
+/// Gives the credit line for a year, for example "Built by the DeckCast authors, 2026-2028".
+std::string about_credit_line(const AboutInfo& info, int year) {
+    std::string line = "Built by " + info.authors + ", " + std::to_string(info.first_year);
+    if (year > info.first_year) {
+        line += "\u2013" + std::to_string(year);
+    }
+    return line;
+}
+
+/// Gives the current year of the system clock, in UTC.
+int current_year() {
+    const auto today = std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now());
+    return static_cast<int>(std::chrono::year_month_day{today}.year());
+}
+
 /// Gives a short text for a command line --version option.
 std::string format_about(const AboutInfo& info) {
     std::string out = info.product + " " + about_version_line(info) + "\n";
+    out += about_core_line(info) + "\n";
     if (!info.description.empty()) {
         out += info.description + "\n";
     }
-    if (!info.copyright.empty()) {
-        out += info.copyright + "\n";
-    }
+    out += about_credit_line(info, current_year()) + "\n";
     if (!info.repository.empty()) {
         out += "Source code: " + info.repository + "\n";
     }

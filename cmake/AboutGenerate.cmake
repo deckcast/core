@@ -61,7 +61,7 @@ if(COMPONENT_COUNT GREATER 0)
   endforeach()
 endif()
 
-foreach(field PRODUCT VERSION BUILD DESCRIPTION COPYRIGHT REPOSITORY LICENSE)
+foreach(field PRODUCT VERSION BUILD CORE_VERSION CORE_BUILD DESCRIPTION AUTHORS REPOSITORY LICENSE)
   _dc_quote(q_${field} "${${field}}")
 endforeach()
 
@@ -92,7 +92,10 @@ string(CONCAT text "// Made by cmake/AboutGenerate.cmake. Do not edit.\n"
          "    info.version = ${q_VERSION};\n"
          "    info.build = ${q_BUILD};\n"
          "    info.description = ${q_DESCRIPTION};\n"
-         "    info.copyright = ${q_COPYRIGHT};\n"
+         "    info.core_version = ${q_CORE_VERSION};\n"
+         "    info.core_build = ${q_CORE_BUILD};\n"
+         "    info.authors = ${q_AUTHORS};\n"
+         "    info.first_year = ${FIRST_YEAR};\n"
          "    info.repository = ${q_REPOSITORY};\n"
          "    info.license = ${q_LICENSE};\n"
          "    info.license_text = ${license_view};\n"

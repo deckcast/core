@@ -28,26 +28,39 @@ struct AboutComponent {
 
 /// All the data of the About box of a program.
 struct AboutInfo {
-    std::string product;                     ///< The name of the program, for example "DeckCast Ripper".
-    std::string version;                     ///< The version of the program, for example "0.1.0".
-    std::string build;                       ///< The source revision, for example "51e67db". Can be empty.
-    std::string description;                 ///< One line about the program.
-    std::string copyright;                   ///< The copyright line of the program.
-    std::string repository;                  ///< The URL of the source code repository.
-    std::string license;                     ///< The SPDX licence of the program, for example "GPL-3.0-or-later".
-    std::string_view license_text;           ///< The full licence text of the program.
-    std::vector<AboutComponent> components;  ///< The third-party components, sorted by name.
+    std::string product;                          ///< The name of the program, for example "DeckCast Ripper".
+    std::string version;                          ///< The version of the program, for example "0.1.0".
+    std::string build;                            ///< The source revision, for example "51e67db". Can be empty.
+    std::string core_version;                     ///< The version of DeckCast core, for example "0.1.0".
+    std::string core_build;                       ///< The source revision of core, for example "42acd4b". Can be empty.
+    std::string description;                      ///< One line about the program.
+    std::string authors{"the DeckCast authors"};  ///< Who built the program, for the credit line.
+    int first_year{2026};                         ///< The first year of the program, for the credit line.
+    std::string repository;                       ///< The URL of the source code repository.
+    std::string license;                          ///< The SPDX licence of the program, for example "GPL-3.0-or-later".
+    std::string_view license_text;                ///< The full licence text of the program.
+    std::vector<AboutComponent> components;       ///< The third-party components, sorted by name.
 };
 
 /// Gives the version line, for example "Version 0.1.0 (51e67db)".
 [[nodiscard]] std::string about_version_line(const AboutInfo& info);
 
-/// Gives a short text for a command line --version option: the name, the version, the repository, the licence and
-/// one line for each component.
+/// Gives the core version line, for example "Core version 0.1.0 (42acd4b)".
+[[nodiscard]] std::string about_core_line(const AboutInfo& info);
+
+/// Gives the credit line for a year, for example "Built by the DeckCast authors, 2026-2028". When year is not
+/// after first_year, the line has one year: "Built by the DeckCast authors, 2026".
+[[nodiscard]] std::string about_credit_line(const AboutInfo& info, int year);
+
+/// Gives the current year of the system clock, in UTC.
+[[nodiscard]] int current_year();
+
+/// Gives a short text for a command line --version option: the name, the versions, the credit line, the repository,
+/// the licence and one line for each component.
 [[nodiscard]] std::string format_about(const AboutInfo& info);
 
 /// Gives the full notices text: the licence text of the program, then the notice of each component. A command line
-/// --licenses option writes it. The "Copy all" button of the About box puts it on the clipboard.
+/// --licenses option writes it. The "Copy all" button of the open source libraries dialog puts it on the clipboard.
 [[nodiscard]] std::string format_notices(const AboutInfo& info);
 
 }  // namespace dc

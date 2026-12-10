@@ -8,7 +8,8 @@
 #   models when dc_stems is built (their notices are in notices/). A program can call it for its own parts. dc_add_about adds all components that were added before it runs.
 #
 # dc_add_about(<target> FUNCTION <qualified name> PRODUCT <name> VERSION <version> REPOSITORY <url>
-#              LICENSE <spdx> LICENSE_FILE <file> [DESCRIPTION <text>] [COPYRIGHT <text>] [EXCLUDE <ports...>]
+#              LICENSE <spdx> LICENSE_FILE <file> [DESCRIPTION <text>] [AUTHORS <text>] [FIRST_YEAR <year>]
+#              [EXCLUDE <ports...>]
 #              [VCPKG_SHARE <folder>])
 #   Adds a generated C++ source file to <target>. The file defines the function
 #   "dc::AboutInfo <FUNCTION>()". Declare the function in a header of the program. The data has the licence text
@@ -104,26 +105,40 @@ endfunction()
 
 # Adds the generated About data to a target. See the top of this file.
 function(dc_add_about target)
-  cmake_parse_arguments(ARG "" "FUNCTION;PRODUCT;VERSION;REPOSITORY;LICENSE;LICENSE_FILE;DESCRIPTION;COPYRIGHT;VCPKG_SHARE"
+  cmake_parse_arguments(ARG "" "FUNCTION;PRODUCT;VERSION;REPOSITORY;LICENSE;LICENSE_FILE;DESCRIPTION;AUTHORS;FIRST_YEAR;VCPKG_SHARE"
                         "EXCLUDE" ${ARGN})
   foreach(required FUNCTION PRODUCT VERSION REPOSITORY LICENSE LICENSE_FILE)
     if(NOT ARG_${required})
       message(FATAL_ERROR "dc_add_about(${target}): ${required} is necessary.")
     endif()
   endforeach()
-  if(NOT ARG_COPYRIGHT)
-    set(ARG_COPYRIGHT "Copyright (C) 2026 The DeckCast authors")
+  if(NOT ARG_AUTHORS)
+    set(ARG_AUTHORS "the DeckCast authors")
+  endif()
+  if(NOT ARG_FIRST_YEAR)
+    set(ARG_FIRST_YEAR 2026)
+  endif()
+
+  # The version of core comes from the project() call of core, and its revision from git.
+  set(core_version "")
+  file(STRINGS "${DC_ABOUT_CORE_DIR}/CMakeLists.txt" core_lines REGEX "^  VERSION [0-9]")
+  if(core_lines MATCHES "VERSION ([0-9.]+)")
+    set(core_version "${CMAKE_MATCH_1}")
   endif()
   set(exclude ${DC_ABOUT_DEFAULT_EXCLUDE} ${ARG_EXCLUDE})
   _dc_about_add_core_components()
 
   # The source revision, for the version line. It is set when CMake configures.
   set(build "")
+  set(core_build "")
   find_package(Git QUIET)
   if(GIT_FOUND)
     execute_process(COMMAND "${GIT_EXECUTABLE}" describe --always --dirty --exclude "*"
                     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                     OUTPUT_VARIABLE build OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" describe --always --dirty --exclude "*"
+                    WORKING_DIRECTORY "${DC_ABOUT_CORE_DIR}"
+                    OUTPUT_VARIABLE core_build OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
   endif()
 
   set(manifest "# Made by cmake/About.cmake for ${target}. Do not edit.\n")
@@ -132,7 +147,10 @@ function(dc_add_about target)
   _dc_about_set(manifest VERSION "${ARG_VERSION}")
   _dc_about_set(manifest BUILD "${build}")
   _dc_about_set(manifest DESCRIPTION "${ARG_DESCRIPTION}")
-  _dc_about_set(manifest COPYRIGHT "${ARG_COPYRIGHT}")
+  _dc_about_set(manifest CORE_VERSION "${core_version}")
+  _dc_about_set(manifest CORE_BUILD "${core_build}")
+  _dc_about_set(manifest AUTHORS "${ARG_AUTHORS}")
+  _dc_about_set(manifest FIRST_YEAR "${ARG_FIRST_YEAR}")
   _dc_about_set(manifest REPOSITORY "${ARG_REPOSITORY}")
   _dc_about_set(manifest LICENSE "${ARG_LICENSE}")
   _dc_about_set(manifest LICENSE_FILE "${ARG_LICENSE_FILE}")

@@ -404,7 +404,7 @@ A cell can show a progress bar, for example the rip progress of each track in Ri
 
 ## About box
 
-`show_about` shows the About box of a program: the version, the source code URL, the third-party components with their notices, and the full licence text. See [about.md](../about.md).
+`show_about` shows the About box of a program: the logo, the name, the version, the core version and the credit line. Its **Open source libraries** button opens `show_libraries`: a list of the libraries and the licence text of each library. `Dialog::add_left_button` puts a button on the left of a dialog footer. See [about.md](../about.md).
 
 ## Popups
 

@@ -2,14 +2,20 @@
 
 Each DeckCast program has an About box. The About box shows:
 
-- The name, the version and the source revision of the program.
+- The logo.
+- The name of the program.
+- The version and the source revision of the program.
+- The version and the source revision of DeckCast core.
+- The credit line, for example "Built by the DeckCast authors, 2026–2028". The second year is the current year. In 2026, the line has one year.
 - The URL of the source code repository.
-- The full licence text of the program.
-- The third-party components of the program: libraries, fonts and models. For each component, the About box shows the name, the version, the licence and the notice text.
 
-![The components page of the About box](images/about-components-dark.png)
+The **Open source libraries** button on the left opens a second dialog. The second dialog has a list of the libraries on the left and the licence text of the selected library on the right. The first item of the list is the program itself, with its full licence text. The other items are the third-party components: libraries, fonts and models.
 
-![The licence page of the About box](images/about-licence-light.png)
+![The About box](images/about-box-dark.png)
+
+![The open source libraries dialog](images/about-libraries-dark.png)
+
+![The open source libraries dialog with the HT-Demucs model selected](images/about-libraries-light.png)
 
 ## Parts
 
@@ -17,7 +23,7 @@ Each DeckCast program has an About box. The About box shows:
 | --- | --- | --- |
 | `dc::AboutInfo` | `libs/base/include/deckcast/base/about.hpp` | The data of the About box. |
 | `dc::format_about`, `dc::format_notices` | `libs/base/include/deckcast/base/about.hpp` | The text for the `--version` and `--licenses` options of command line programs. |
-| `dc::ui::show_about`, `dc::ui::AboutView` | `libs/ui/include/deckcast/ui/about.hpp` | The About dialog of the window programs. |
+| `dc::ui::show_about`, `dc::ui::show_libraries` | `libs/ui/include/deckcast/ui/about.hpp` | The About box and the open source libraries dialog of the window programs. |
 | `dc_add_about` | `cmake/About.cmake` | Makes the data at build time. |
 | `dc_about_add_component` | `cmake/About.cmake` | Adds a component that vcpkg does not install. |
 | Notice texts | `notices/` | The notices of components that have no licence file in their download. |
@@ -67,6 +73,8 @@ Add the data to one target only, for example the executable. Give the data to th
 
 A commercial build gives the commercial licence file in `LICENSE_FILE` and the licence name in `LICENSE`.
 
+`AUTHORS` (default: "the DeckCast authors") and `FIRST_YEAR` (default: 2026) set the credit line. `dc_add_about` reads the version of core from the `project()` call of core, and the source revisions with `git describe`.
+
 ### Step 2: Show the data
 
 A window program adds "About <product>" to its Help menu:
@@ -91,17 +99,21 @@ dc_about_add_component(NAME my-model KIND model VERSION 2 LICENSE CC-BY-4.0
 
 `KIND` is `library`, `font`, `data` or `model`. `LICENSE_FILE` can have more than one file. A component with the same name as a vcpkg port replaces the port.
 
-## The dialog
+## The dialogs
 
-`dc::ui::show_about` shows a modal dialog with the title "About <product>". The dialog has:
+`dc::ui::show_about(ctx, info, logo)` shows the About box: a modal dialog with the title "About <product>".
 
-- A header with the name, the version line, the description and the copyright.
-- The source code URL and a "Copy link" button.
-- Two pages:
-  - "Components": a table of the components, and the notice of the selected component in a read-only text field.
-  - "Licence": the full licence text of the program in a read-only text field.
-- The buttons "Copy all notices" and "Close". "Copy all notices" puts the text of `dc::format_notices` on the clipboard. The dialog stays open.
+- The body is a centered column: the logo, the name, the description, the version line, the core version line, the credit line and the repository URL.
+- Without a logo image, `AboutLogo` draws the DeckCast mark in the product color. Give an image in `logo` to use a different logo.
+- The footer has **Open source libraries** on the left and **Close** on the right. **Open source libraries** opens the second dialog above the About box. The About box stays open.
+- The focus starts on **Close**. Enter or Esc closes the dialog.
 
-The focus starts on "Close". Enter or Esc closes the dialog.
+`dc::ui::show_libraries(ctx, info)` shows the open source libraries dialog:
 
-The text fields use `TextArea::set_read_only(true)`. A read-only field scrolls, selects and copies. It does not change the text. Enter and typed characters go to the dialog.
+- The left side is a list with a scroll bar. The list has the name and the version of each library. The first row is the program.
+- The right side is a read-only text field with the name, the version, the licence, the web page and the licence text of the selected library.
+- **Copy all** on the left puts the text of `dc::format_notices` on the clipboard. **Close** on the right closes the dialog and goes back to the About box.
+
+`Dialog::add_left_button` puts a button on the left of the footer. A left button does not close the dialog.
+
+The text field uses `TextArea::set_read_only(true)`. A read-only field scrolls, selects and copies. It does not change the text. Enter and typed characters go to the dialog.

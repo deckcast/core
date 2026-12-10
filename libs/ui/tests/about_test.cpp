@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-// Tests of the About box: the header, the pages, the components table, the notices, the clipboard buttons, and the
-// read-only text fields.
+// Tests of the About box and of the "Open source libraries" dialog, and of the read-only text area.
 
 #include <memory>
 #include <string>
@@ -28,8 +27,9 @@ AboutInfo sample_info() {
     info.product = "DeckCast Label";
     info.version = "0.1.0";
     info.build = "52c03c5";
-    info.description = "Tag editor";
-    info.copyright = "Copyright (C) 2026 The DeckCast authors";
+    info.core_version = "0.1.0";
+    info.core_build = "42acd4b";
+    info.description = "Music tag editor";
     info.repository = "https://github.com/deckcast/label";
     info.license = "GPL-3.0-or-later";
     info.license_text = kLicence;
@@ -63,6 +63,11 @@ Button* find_button(Dialog& d, std::string_view text) {
     return find_widget<Button>(d, [text](const Button& b) { return b.text() == text; });
 }
 
+/// Tells if a widget tree has a label with a text.
+bool has_label(Widget& w, std::string_view text) {
+    return find_widget<Label>(w, [text](const Label& l) { return l.text() == text; }) != nullptr;
+}
+
 /// Sends Ctrl and a letter key, such as Ctrl+C.
 bool ctrl_key(Root& root, char letter) {
     KeyEvent e;
@@ -77,105 +82,119 @@ struct Fixture {
     /// Makes the root.
     Fixture() {
         root.set_content(std::make_unique<Button>("Page"));
-        root.layout({1000, 900});
+        root.layout(kSize);
     }
 
-    /// Shows the About box of the sample data, lays out the window and gives the view.
-    AboutView& open() {
-        dialog = &show_about(root.context(), sample_info());
-        root.layout({1000, 900});
-        AboutView* v = find_widget<AboutView>(*dialog, [](const AboutView&) { return true; });
+    /// Shows the About box of the sample data and lays out the window.
+    Dialog& open() {
+        Dialog& d = show_about(root.context(), sample_info());
+        root.layout(kSize);
+        return d;
+    }
+
+    /// Opens the libraries dialog with the button of the About box, and gives its view.
+    LibrariesView& open_libraries() {
+        Dialog& about = open();
+        Button* button = find_button(about, "Open source libraries");
+        EXPECT_NE(button, nullptr);
+        click(root, mid(button->bounds()));
+        root.layout(kSize);
+        LibrariesView* v = nullptr;
+        for (std::size_t i = 0; i < root.popup_count() && v == nullptr; ++i) {
+            v = find_widget<LibrariesView>(root.popup(i), [](const LibrariesView&) { return true; });
+        }
         EXPECT_NE(v, nullptr);
         return *v;
     }
 
+    static constexpr Size kSize{1000, 900};
     Root root{test::floor_dark()};
-    Dialog* dialog{nullptr};
 };
 
-/// Checks the title of the dialog and the first state: the components page with the notice of the first component.
-TEST(About, OpensOnTheComponentsPage) {
-    Fixture f;
-    AboutView& v = f.open();
-    EXPECT_EQ(f.dialog->title(), "About DeckCast Label");
-    EXPECT_EQ(v.page(), AboutView::Page::components);
-    EXPECT_EQ(v.shown_component(), 0u);
-    EXPECT_EQ(v.components_table().row_count(), 2u);
-    EXPECT_EQ(v.components_table().model().cell(0, 0), "zlib");
-    EXPECT_EQ(v.components_table().model().cell(0, 1), "1.3.1");
-    EXPECT_EQ(v.components_table().model().cell(1, 3), "Font");
-    EXPECT_NE(v.notice_area().text().find("Licence: Zlib"), std::string::npos);
-    EXPECT_NE(v.notice_area().text().find(kZlibNotice), std::string::npos);
-    EXPECT_TRUE(v.notice_area().parent()->visible());
-    EXPECT_FALSE(v.license_area().visible());
+/// Checks the credit line with one year and with a range of years.
+TEST(About, CreditLine) {
+    AboutInfo info;
+    EXPECT_EQ(about_credit_line(info, 2026), "Built by the DeckCast authors, 2026");
+    EXPECT_EQ(about_credit_line(info, 2025), "Built by the DeckCast authors, 2026");
+    EXPECT_EQ(about_credit_line(info, 2028), "Built by the DeckCast authors, 2026–2028");
 }
 
-/// Checks that a component with no notice says so, and that an index out of range changes nothing.
-TEST(About, ShowsTheSelectedComponent) {
+/// Checks the About box: the title, the logo, the name, the two version lines and the credit line.
+TEST(About, ShowsNameVersionsAndCredit) {
     Fixture f;
-    AboutView& v = f.open();
-    v.show_component(1);
-    EXPECT_EQ(v.shown_component(), 1u);
-    EXPECT_NE(v.notice_area().text().find("No notice text is available."), std::string::npos);
-    v.show_component(7);
-    EXPECT_EQ(v.shown_component(), 1u);
+    Dialog& d = f.open();
+    EXPECT_EQ(d.title(), "About DeckCast Label");
+    EXPECT_NE(find_widget<AboutLogo>(d, [](const AboutLogo&) { return true; }), nullptr);
+    EXPECT_TRUE(has_label(d, "DeckCast Label"));
+    EXPECT_TRUE(has_label(d, "Version 0.1.0 (52c03c5)"));
+    EXPECT_TRUE(has_label(d, "Core version 0.1.0 (42acd4b)"));
+    EXPECT_TRUE(has_label(d, about_credit_line(sample_info(), current_year())));
 }
 
-/// Checks that the licence page shows the full licence text in a read-only field.
-TEST(About, LicencePage) {
+/// Checks that "Open source libraries" is on the left of the footer and "Close" on the right, and that the focus
+/// starts on Close, so that Enter closes the box.
+TEST(About, ButtonsAndFocus) {
     Fixture f;
-    AboutView& v = f.open();
-    v.show_page(AboutView::Page::license);
-    f.root.layout({1000, 900});
-    EXPECT_EQ(v.page(), AboutView::Page::license);
-    EXPECT_TRUE(v.license_area().visible());
-    EXPECT_FALSE(v.notice_area().parent()->visible());
-    EXPECT_EQ(v.license_area().text(), kLicence);
-    EXPECT_TRUE(v.license_area().read_only());
-    EXPECT_GT(v.license_area().bounds().height, 0.0f);
-}
-
-/// Checks that "Copy all notices" puts the notices on the clipboard and keeps the dialog open, and that "Close"
-/// closes it.
-TEST(About, CopyAllNoticesAndClose) {
-    Fixture f;
-    f.open();
-    Button* copy = find_button(*f.dialog, "Copy all notices");
-    ASSERT_NE(copy, nullptr);
-    click(f.root, mid(copy->bounds()));
-    const std::string clip = f.root.context().clipboard_text();
-    EXPECT_EQ(clip, format_notices(sample_info()));
-    EXPECT_EQ(f.root.popup_count(), 1u);
-    Button* close = find_button(*f.dialog, "Close");
+    Dialog& d = f.open();
+    Button* libraries = find_button(d, "Open source libraries");
+    Button* close = find_button(d, "Close");
+    ASSERT_NE(libraries, nullptr);
     ASSERT_NE(close, nullptr);
-    click(f.root, mid(close->bounds()));
-    EXPECT_EQ(f.root.popup_count(), 0u);
-}
-
-/// Checks that the focus starts on "Close", so that Enter closes the dialog, and that Esc closes it too.
-TEST(About, EnterAndEscClose) {
-    Fixture f;
-    f.open();
-    ASSERT_NE(dynamic_cast<Button*>(f.root.focused()), nullptr);
-    EXPECT_EQ(static_cast<Button*>(f.root.focused())->text(), "Close");
+    EXPECT_LT(libraries->bounds().x, d.bounds().x + d.bounds().width / 2);
+    EXPECT_GT(close->bounds().x, d.bounds().x + d.bounds().width / 2);
+    EXPECT_FLOAT_EQ(libraries->bounds().y, close->bounds().y);
+    EXPECT_EQ(f.root.focused(), close);
     key(f.root, Key::enter);
     EXPECT_EQ(f.root.popup_count(), 0u);
-    f.open();
-    key(f.root, Key::escape);
-    EXPECT_EQ(f.root.popup_count(), 0u);
 }
 
-/// Checks that "Copy link" puts the repository URL on the clipboard.
-TEST(About, CopyLink) {
+/// Checks that the libraries dialog opens above the About box, lists the program first, and shows its licence text.
+TEST(About, LibrariesListsTheProgramFirst) {
     Fixture f;
-    f.open();
-    Button* copy = find_button(*f.dialog, "Copy link");
+    LibrariesView& v = f.open_libraries();
+    EXPECT_EQ(f.root.popup_count(), 2u);
+    EXPECT_EQ(v.list().row_count(), 3u);
+    EXPECT_EQ(v.list().model().cell(0, 0), "DeckCast Label");
+    EXPECT_EQ(v.list().model().cell(1, 0), "zlib");
+    EXPECT_EQ(v.list().model().cell(1, 1), "1.3.1");
+    EXPECT_EQ(v.shown_row(), 0u);
+    EXPECT_NE(v.text_area().text().find(kLicence), std::string::npos);
+    EXPECT_NE(v.text_area().text().find("Web page: https://github.com/deckcast/label"), std::string::npos);
+    EXPECT_TRUE(v.text_area().read_only());
+    // The list is on the left of the text.
+    EXPECT_LT(v.list().bounds().right(), v.text_area().bounds().x);
+}
+
+/// Checks that a row shows the licence text of its library, and that a library with no text says so.
+TEST(About, LibrariesShowsTheSelectedLibrary) {
+    Fixture f;
+    LibrariesView& v = f.open_libraries();
+    v.show_row(1);
+    EXPECT_EQ(v.shown_row(), 1u);
+    EXPECT_NE(v.text_area().text().find("Licence: Zlib"), std::string::npos);
+    EXPECT_NE(v.text_area().text().find(kZlibNotice), std::string::npos);
+    v.show_row(2);
+    EXPECT_NE(v.text_area().text().find("No licence text is available."), std::string::npos);
+    v.show_row(9);
+    EXPECT_EQ(v.shown_row(), 2u);
+}
+
+/// Checks that "Copy all" puts all notices on the clipboard, and that Close goes back to the About box.
+TEST(About, LibrariesCopyAllAndClose) {
+    Fixture f;
+    f.open_libraries();
+    Dialog& top = static_cast<Dialog&>(f.root.popup(f.root.popup_count() - 1));
+    Button* copy = find_button(top, "Copy all");
     ASSERT_NE(copy, nullptr);
     click(f.root, mid(copy->bounds()));
-    EXPECT_EQ(f.root.context().clipboard_text(), "https://github.com/deckcast/label");
+    EXPECT_EQ(f.root.context().clipboard_text(), format_notices(sample_info()));
+    EXPECT_EQ(f.root.popup_count(), 2u);
+    key(f.root, Key::escape);
+    EXPECT_EQ(f.root.popup_count(), 1u);
 }
 
-/// Checks that a read-only text area does not change on typed text, Backspace, Enter or paste, and still copies.
+/// Checks that a read-only text area does not change on typed text, Backspace, Enter, cut or paste, and still
+/// copies.
 TEST(TextAreaReadOnly, KeepsTheText) {
     Root root{test::floor_dark()};
     auto& area = root.set_content(std::make_unique<TextArea>("Fixed text"));

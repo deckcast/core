@@ -3,13 +3,16 @@
 #include <deckcast/ui/about.hpp>
 
 #include <deckcast/ui/button.hpp>
-#include <deckcast/ui/choice.hpp>
 #include <deckcast/ui/context.hpp>
+#include <deckcast/ui/image.hpp>
 #include <deckcast/ui/label.hpp>
+#include <deckcast/ui/painter.hpp>
 #include <deckcast/ui/root.hpp>
 #include <deckcast/ui/table.hpp>
 #include <deckcast/ui/text_area.hpp>
+#include <deckcast/ui/theme.hpp>
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -17,27 +20,15 @@ namespace dc::ui {
 
 namespace {
 
-constexpr float kDialogWidth = 720;
-constexpr float kTableHeight = 190;
-constexpr int kNoticeRows = 9;
-constexpr int kLicenseRows = 20;
+constexpr float kAboutWidth = 440;
+constexpr float kLibrariesWidth = 920;
+constexpr float kListWidth = 280;
+constexpr float kLibrariesHeight = 460;
+constexpr int kTextRows = 22;
+constexpr float kLogoSide = 72;
 
-/// Gives the name of a component kind for the table, for example "Library" for "library".
-std::string kind_name(const std::string& kind) {
-    if (kind == "font") {
-        return "Font";
-    }
-    if (kind == "model") {
-        return "Model";
-    }
-    if (kind == "data") {
-        return "Data";
-    }
-    return "Library";
-}
-
-/// Gives the text of the notice field for a component: the licence, the web page and the notice.
-std::string notice_text(const AboutComponent& c) {
+/// Gives the text of the right pane for a component: the name, the licence, the web page and the licence text.
+std::string component_text(const AboutComponent& c) {
     std::string text = c.name;
     if (!c.version.empty()) {
         text += " " + c.version;
@@ -51,132 +42,145 @@ std::string notice_text(const AboutComponent& c) {
     }
     text += "\n";
     if (c.notice.empty()) {
-        text += "No notice text is available.";
+        text += "No licence text is available.";
     } else {
         text.append(c.notice);
     }
     return text;
 }
 
-/// Gives the tab text of the components page, with the number of components.
-std::string components_tab(const AboutInfo& info) {
-    return "Components (" + std::to_string(info.components.size()) + ")";
+/// Gives the text of the right pane for the program itself: the name, the licence, the source code URL and the
+/// full licence text.
+std::string program_text(const AboutInfo& info) {
+    const AboutComponent self{info.product, info.version, info.license, info.repository, "library", info.license_text};
+    return component_text(self);
+}
+
+/// Adds an empty widget of a height to a column, as extra space between two groups of lines.
+void add_space(Stack& column, float height) {
+    column.emplace<Spacer>(0.0f).set_fixed_size({1, height});
 }
 
 }  // namespace
 
-/// Builds the header, the source code row, the page switch and the two pages.
-AboutView::AboutView(AboutInfo info, std::function<void(const std::string&)> copy)
-    : Stack(Axis::vertical, 10), info_(std::move(info)), copy_(std::move(copy)) {
-    set_align(Align::stretch);
+// --- AboutLogo ---------------------------------------------------------------------------
 
-    emplace<Label>(info_.product, TextRole::heading);
-    emplace<Label>(about_version_line(info_), TextRole::caption);
-    if (!info_.description.empty()) {
-        emplace<Label>(info_.description).set_wrap(true);
-    }
-    if (!info_.copyright.empty()) {
-        emplace<Label>(info_.copyright, TextRole::caption);
-    }
-
-    auto& source = emplace<Stack>(Axis::horizontal, 8);
-    source.set_align(Align::center);
-    source.emplace<Label>("Source code:", TextRole::caption);
-    auto& url = source.emplace<Label>(info_.repository.empty() ? std::string("Not given") : info_.repository);
-    url.set_accent(!info_.repository.empty());
-    url.set_flex(1);
-    auto& copy_link = source.emplace<Button>("Copy link", ButtonKind::secondary);
-    copy_link.set_enabled(!info_.repository.empty());
-    copy_link.on_click([this] {
-        if (copy_) {
-            copy_(info_.repository);
-        }
-    });
-    if (!info_.license.empty()) {
-        emplace<Label>("Licence: " + info_.license, TextRole::caption);
-    }
-
-    pages_ = &emplace<SegmentedControl>(std::vector<std::string>{components_tab(info_), "Licence"});
-    pages_->set_accessible_name("Page");
-    pages_->on_change([this](int index) { show_page(index == 1 ? Page::license : Page::components); });
-
-    // The components page: the table and the notice of the selected row.
-    auto& components = emplace<Stack>(Axis::vertical, 8);
-    components.set_align(Align::stretch);
-    components_page_ = &components;
-    std::vector<std::vector<std::string>> rows;
-    rows.reserve(info_.components.size());
-    for (const AboutComponent& c : info_.components) {
-        rows.push_back({c.name, c.version, c.license, kind_name(c.kind)});
-    }
-    // The rows keep the order of info().components, so the columns do not sort.
-    std::vector<Column> columns{{"Name", 160, 1, TextAlign::left, false, false},
-                                {"Version", 110, 0, TextAlign::left, false, false},
-                                {"Licence", 220, 1, TextAlign::left, false, false},
-                                {"Kind", 80, 0, TextAlign::left, false, false}};
-    table_ = &components.emplace<Table>(std::move(columns), std::make_shared<StringTableModel>(std::move(rows)),
-                                        SelectionMode::single);
-    table_->set_fixed_size({0, kTableHeight});
-    table_->set_accessible_name("Third-party components");
-    table_->on_selection_change([this] {
-        const auto rows_selected = table_->selected_rows();
-        if (!rows_selected.empty()) {
-            show_component(rows_selected.front());
-        }
-    });
-    notice_ = &components.emplace<TextArea>();
-    notice_->set_read_only(true);
-    notice_->set_rows(kNoticeRows);
-    notice_->set_accessible_name("Notice of the component");
-
-    // The licence page.
-    license_ = &emplace<TextArea>(std::string(info_.license_text));
-    license_->set_read_only(true);
-    license_->set_rows(kLicenseRows);
-    license_->select(0, 0);
-    license_->set_accessible_name("Licence text");
-    license_page_ = license_;
-
-    if (!info_.components.empty()) {
-        table_->preselect(0);
-        show_component(0);
-    }
-    show_page(Page::components);
+/// Makes a logo with a side length and an optional image.
+AboutLogo::AboutLogo(float side, std::shared_ptr<const Image> image) : side_(side), image_(std::move(image)) {
+    set_accessible_name("DeckCast logo");
 }
 
-/// Shows a page and hides the other page.
-void AboutView::show_page(Page page) {
-    page_ = page;
-    pages_->set_selected(page == Page::license ? 1 : 0);
-    components_page_->set_visible(page == Page::components);
-    license_page_->set_visible(page == Page::license);
+/// Gives the side length in both dimensions.
+Size AboutLogo::measure_content(Context&, Size) {
+    return {side_, side_};
 }
 
-/// Shows the notice of a component in the notice field.
-void AboutView::show_component(std::size_t index) {
-    if (index >= info_.components.size()) {
+/// Paints the image, or the DeckCast mark: a rounded square in the product color with a record.
+void AboutLogo::paint(Painter& p, Context& ctx) const {
+    const Rect& b = bounds();
+    const float side = std::min(b.width, b.height);
+    const Rect box{b.x + (b.width - side) / 2, b.y + (b.height - side) / 2, side, side};
+    if (image_ != nullptr) {
+        p.draw_image(image_, box);
         return;
     }
-    shown_ = index;
-    table_->preselect(index);
-    notice_->set_text(notice_text(info_.components[index]));
-    notice_->select(0, 0);
+    const Theme& t = ctx.theme();
+    p.fill_rect(box, t.colors.accent, side * 0.24f);
+    const Point c{box.x + side / 2, box.y + side / 2};
+    const Color ink = t.colors.on_accent;
+    p.stroke_circle(c, side * 0.30f, Stroke{ink, side * 0.06f});
+    p.stroke_arc(c, side * 0.19f, 200, 100, Stroke{ink, side * 0.035f, LineCap::round});
+    p.fill_circle(c, side * 0.07f, ink);
 }
 
-/// Shows the About box of a program as a modal dialog.
-Dialog& show_about(Context& ctx, AboutInfo info) {
-    auto dialog = std::make_unique<Dialog>("About " + info.product, kDialogWidth);
-    Context* context = &ctx;
-    const auto copy = [context](const std::string& text) { context->set_clipboard_text(text); };
-    AboutView& view = dialog->set_body(std::make_unique<AboutView>(std::move(info), copy));
-    dialog->add_checked_button("Copy all notices", [&view, copy] {
-        copy(format_notices(view.info()));
-        return false;  // The dialog stays open.
+// --- AboutView ---------------------------------------------------------------------------
+
+/// Builds the centered column: the logo, the name, the version lines and the credit line.
+AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Image> logo) : Stack(Axis::vertical, 6) {
+    set_align(Align::center);
+    emplace<AboutLogo>(kLogoSide, std::move(logo));
+    add_space(*this, 6);
+    emplace<Label>(info.product, TextRole::heading, TextAlign::center);
+    if (!info.description.empty()) {
+        emplace<Label>(info.description, TextRole::caption, TextAlign::center);
+    }
+    add_space(*this, 6);
+    emplace<Label>(about_version_line(info), TextRole::body, TextAlign::center);
+    emplace<Label>(about_core_line(info), TextRole::body, TextAlign::center);
+    add_space(*this, 6);
+    emplace<Label>(about_credit_line(info, year), TextRole::caption, TextAlign::center);
+    if (!info.repository.empty()) {
+        emplace<Label>(info.repository, TextRole::caption, TextAlign::center).set_accent(true);
+    }
+}
+
+// --- LibrariesView -----------------------------------------------------------------------
+
+/// Builds the list of the libraries and the licence text field, and selects the program.
+LibrariesView::LibrariesView(AboutInfo info) : Stack(Axis::horizontal, 16), info_(std::move(info)) {
+    set_align(Align::stretch);
+    std::vector<std::vector<std::string>> rows;
+    rows.reserve(info_.components.size() + 1);
+    rows.push_back({info_.product, info_.version});
+    for (const AboutComponent& c : info_.components) {
+        rows.push_back({c.name, c.version});
+    }
+    // The rows keep the order of the data, so the columns do not sort.
+    std::vector<Column> columns{{"Library", 150, 1, TextAlign::left, false, false},
+                                {"Version", 90, 0, TextAlign::left, false, false}};
+    list_ =
+        &emplace<Table>(std::move(columns), std::make_shared<StringTableModel>(std::move(rows)), SelectionMode::single);
+    list_->set_fixed_size({kListWidth, kLibrariesHeight});
+    list_->set_accessible_name("Open source libraries");
+    list_->on_selection_change([this] {
+        const auto selected = list_->selected_rows();
+        if (!selected.empty()) {
+            show_row(selected.front());
+        }
     });
+    text_ = &emplace<TextArea>();
+    text_->set_read_only(true);
+    text_->set_rows(kTextRows);
+    text_->set_flex(1);
+    text_->set_accessible_name("Licence text");
+    show_row(0);
+}
+
+/// Shows the licence text of a row. Row 0 is the program; row i + 1 is component i.
+void LibrariesView::show_row(std::size_t row) {
+    if (row > info_.components.size()) {
+        return;
+    }
+    shown_ = row;
+    list_->preselect(row);
+    text_->set_text(row == 0 ? program_text(info_) : component_text(info_.components[row - 1]));
+    text_->select(0, 0);
+}
+
+// --- Dialogs -----------------------------------------------------------------------------
+
+/// Shows the About box of a program as a modal dialog.
+Dialog& show_about(Context& ctx, AboutInfo info, std::shared_ptr<const Image> logo) {
+    auto dialog = std::make_unique<Dialog>("About " + info.product, kAboutWidth);
+    dialog->set_body(std::make_unique<AboutView>(info, current_year(), std::move(logo)));
+    Context* context = &ctx;
+    auto shared = std::make_shared<const AboutInfo>(std::move(info));
+    dialog->add_left_button("Open source libraries", [context, shared] { show_libraries(*context, *shared); });
     Button& close = dialog->add_button("Close", {}, DialogButton::accept);
     Dialog& shown = Dialog::show(ctx, std::move(dialog));
-    // The focus starts on Close, so that Enter closes the box. "Copy link" is the first button, and would otherwise
-    // take the focus and the Enter key.
+    // The focus starts on Close, so that Enter closes the box.
+    ctx.root().set_focus(&close, false);
+    return shown;
+}
+
+/// Shows the "Open source libraries" dialog.
+Dialog& show_libraries(Context& ctx, AboutInfo info) {
+    auto dialog = std::make_unique<Dialog>("Open source libraries", kLibrariesWidth);
+    LibrariesView& view = dialog->set_body(std::make_unique<LibrariesView>(std::move(info)));
+    Context* context = &ctx;
+    dialog->add_left_button("Copy all", [context, &view] { context->set_clipboard_text(format_notices(view.info())); });
+    Button& close = dialog->add_button("Close", {}, DialogButton::accept);
+    Dialog& shown = Dialog::show(ctx, std::move(dialog));
     ctx.root().set_focus(&close, false);
     return shown;
 }
