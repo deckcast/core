@@ -42,6 +42,7 @@
       "name": "harfbuzz",
       "default-features": false
     },
+    "openssl",
     "stb",
     "zlib"
   ],
