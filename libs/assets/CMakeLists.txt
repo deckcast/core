@@ -5,6 +5,7 @@
 
 dc_add_library(assets
   SOURCES
+    src/copy.cpp
     src/hash.cpp
     src/identity.cpp
     src/paths.cpp
@@ -18,6 +19,7 @@ dc_add_library(assets
     deckcast::blake3
   TESTS
     tests/adopt_test.cpp
+    tests/copy_test.cpp
     tests/hash_test.cpp
     tests/identity_test.cpp
     tests/paths_test.cpp

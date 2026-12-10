@@ -2,7 +2,7 @@
 
 `dc_assets` is layer 3 of core. It keeps the locations of asset files (audio, video, images, graphics templates and documents) on more than one storage: disks of playout servers, NAS shares, removable drives and engine caches. It finds the copy of a file that a host can read. It uses `dc_base`, `dc_db` and BLAKE3 (CC0).
 
-[specs/asset-storage.md](../specs/asset-storage.md) is the specification. This document is the reference of the API of phases A1 and A2.
+[specs/asset-storage.md](../specs/asset-storage.md) is the specification. This document is the reference of the API of phases A1, A2 and A3.
 
 An `AssetStore` is for one thread at a time, as its connection is. It is not for the audio thread. The scan, the check of the hashes and the adoption read files and can take a long time: run them on a worker thread.
 
@@ -15,6 +15,7 @@ An `AssetStore` is for one thread at a time, as its connection is. It is not for
 | `deckcast/assets/identity.hpp` | `make_uuid`, `load_host_identity`, `save_host_identity`, `read_marker` and `write_marker` |
 | `deckcast/assets/store.hpp` | `AssetStore`, `ResolveOptions`, `Resolved` and `MountCheck` |
 | `deckcast/assets/hash.hpp` | `Blake3`, `hash_file` and `is_blake3_text` |
+| `deckcast/assets/copy.hpp` | `plan_copies`, `run_copy`, `run_copies`, `make_room`, `bundle_hash`, `bundle_manifest`, and their options and reports |
 | `deckcast/assets/scan.hpp` | `scan_storage`, `verify_storage`, `verify_replica`, `adopt_tracks`, `kind_of_path` and their options and reports |
 
 ## Open
@@ -152,6 +153,59 @@ The scan keeps the Unicode form of the names as the file system gives them (open
 
 Each replica is written in its own transaction, after its hash. `verify_replica(store, replica, host)` checks one replica and gives its new state. A bundle gives `ErrorCode::unsupported` until phase A3.
 
+## Copies and caches
+
+A copy has two steps: a plan, then the copier. A playout engine plans the files of its rundown window for its cache, so that the rundown plays from the cache when the NAS fails.
+
+### Plan
+
+`plan_copies(store, target, files, options)` gives a `CopyPlan` (spec 7.1):
+
+| List | Contents |
+| --- | --- |
+| `jobs` | One `CopyJob` for each file that has no present replica on the target: a `pending` replica, its path, the size and the bundle flag. A replica on the target in a different state (for example `missing` or `corrupt`) becomes `pending` again. |
+| `present` | Files that already have a present replica on the target. |
+| `no_source` | Files with no present or changed replica on a different storage. |
+
+The plan is written in one transaction. A read-only target gives `ErrorCode::invalid_argument`. With `pin_until_ms`, the plan pins each replica on the target, also the present ones.
+
+The path of a new replica comes from `options.path`:
+
+| `CopyPath` | Path |
+| --- | --- |
+| `automatic` (default) | `asset` for a cache storage, else `source`. |
+| `source` | The relative path of the best source (the order of `sources()`). When a different file has that path on the target, the asset form. |
+| `asset` | `<asset uuid>/<role>`, then `-<name>` for a named file, then the extension of the source. A bundle has no extension. These paths are unique without case and without extension, as CasparCG needs (spec 7.5). |
+
+### Copier
+
+`run_copy(store, replica, host, options)` copies a file to its pending (or `copying`) replica on the host (spec 7.2):
+
+1. The target mount must be online with the correct marker, and the target must not be read-only.
+2. The sources are the readable replicas of the file that the host can read, in the resolve order (`AssetStore::resolve_all()`), without the target.
+3. On a cache storage, the copier calls `make_room()` first. When the cache has no room, the copy gives `ErrorCode::conflict`. On a different storage, the disk must have the free space.
+4. The replica becomes `copying`. The copier writes `<rel_path>.deckcast-part`, and computes the BLAKE3 hash while it copies.
+5. When the file has a hash and the copy has a different hash, the copier removes the part, sets the source `corrupt`, and tries the next source. A read or write error also tries the next source, and adds a warning.
+6. The copier sets the time of the source on the part, and renames the part to the final name. The replica becomes `present`, with `verified_ms` and `last_used_ms` set. A file that had no hash gets the hash of the copy.
+7. When no source succeeds, or the copy stops, the part goes and the replica is `pending` again. A stop (the cancel flag, or a progress callback that gives false) gives `ErrorCode::conflict`.
+
+`run_copies(store, jobs, host, options)` runs the jobs of a plan in order. A failed job does not stop the others. The report counts the copies, the failures, the bytes and the removed cache replicas.
+
+### Bundles
+
+A bundle is a file that is a folder, for example an HTML graphics template. The copier copies the folder to `<rel_path>.deckcast-part/` and renames the folder.
+
+The hash of a bundle is the BLAKE3 hash of its manifest. `bundle_manifest(folder)` gives the manifest: one line for each regular file below the folder, sorted by relative path (byte order). Each line is the relative path, a tab, the size in decimal, a tab, the content hash of the file, and a line feed. Names that start with `.deckcast` are not in the manifest. `bundle_hash(folder)` gives the hash. `verify_replica()` and `verify_storage()` check bundles with this hash.
+
+### Cache policy
+
+`make_room(store, storage, host, bytes, policy)` removes replicas of a cache storage until it has room for the bytes (spec 7.4):
+
+- The replicas of the storage (`present`, `copying`, `changed` and `corrupt`) plus the bytes must be at most `quota_bytes`, when the quota is not 0.
+- The free space of the disk minus the bytes must be at least `min_free_fraction` of the disk (5 % by default), or `min_free_bytes` when that is more.
+
+It never removes a pinned replica, or a `present` or `changed` replica when the file has no other `present` replica. It removes `corrupt` replicas first, then the replica with the oldest `last_used_ms`. Each replica row is removed (with a change in the change log) before its file is deleted, so that no host resolves a file that is about to go. When it cannot make the room, `enough` is false.
+
 ## Tracks of the music library
 
 The table `track_asset` links a track of `dc_library` to an asset. A track has at most one asset.
@@ -196,8 +250,8 @@ Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Ser
 
 ## Tests
 
-The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
+The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The copy tests run on each back end, and cover the paths of a plan, a corrupt source, a stop, the cache quota and bundles. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
 
 ## Not in this version
 
-Copy plans, the copier, bundles and the cache policy come in phase A3. See section 13 of the specification.
+Object storage (phase A5), backups (phase A6) and volumes (phase A7) are not in this version. See section 13 of the specification.

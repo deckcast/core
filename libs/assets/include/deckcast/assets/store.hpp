@@ -261,6 +261,11 @@ public:
     [[nodiscard]] Result<std::vector<std::optional<Resolved>>> resolve_many(std::span<const FileId> files, HostId host,
                                                                             const ResolveOptions& options = {});
 
+    /// Gives all the replicas of a file that the host can read, best first, in the order of
+    /// resolve(). Empty when no replica is readable. The copier uses it to try each source.
+    [[nodiscard]] Result<std::vector<Resolved>> resolve_all(FileId file, HostId host,
+                                                            const ResolveOptions& options = {});
+
     /// Gives the replicas of a file that are present on any storage, in the resolve order of no host.
     /// Use it to plan a copy when resolve() gives ErrorCode::not_found.
     [[nodiscard]] Result<std::vector<Replica>> sources(FileId file);
