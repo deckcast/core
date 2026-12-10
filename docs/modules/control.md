@@ -2,7 +2,7 @@
 
 `dc_control` is layer 3 of core. It connects MIDI controllers to the actions of an application: MIDI 1.0 messages, mapping presets, the mapper, MIDI learn and the lights of a controller. It also finds the MIDI devices of the system and connects them. It uses `dc_base` and nlohmann/json. On macOS it uses Core MIDI, and on Windows the multimedia API (winmm). On Linux it uses the raw MIDI device files of the kernel and needs no library.
 
-MIDI clock and HID controllers come in a later part (C3).
+It also follows and sends MIDI clock, and reads MIDI time code. Controllers that use USB HID and not MIDI are not supported yet.
 
 ## Contents
 
@@ -13,6 +13,7 @@ MIDI clock and HID controllers come in a later part (C3).
 | `deckcast/control/mapper.hpp` | `EventKind`, `ControlEvent` and `ControlMapper` |
 | `deckcast/control/learn.hpp` | `LearnedControl` and `ControlLearner` |
 | `deckcast/control/device.hpp` | `PortDirection`, `MidiPort`, `MidiReceiver`, `MidiConnection`, `MidiBackend`, `make_system_backend`, `device_name`, `find_paired_output` and `is_system_port` |
+| `deckcast/control/clock.hpp` | `clock_pulses_per_beat`, `ClockFollower`, `ClockGenerator`, `FrameRate`, `TimeCode`, `time_code_seconds` and `TimeCodeReader` |
 | `deckcast/control/hub.hpp` | `HubEvent`, `HubDevice`, `HubChange`, `HubLearned`, `HubOptions` and `ControllerHub` |
 
 ## MIDI messages
@@ -187,6 +188,32 @@ A controller with no matching preset does not open, except with `open_unmatched`
 
 All functions of the hub are thread safe. The receivers of the back end lock the hub for each part of the MIDI stream.
 
+## MIDI clock
+
+MIDI clock has 24 pulses (F8) for each quarter note. Start (FA), continue (FB) and stop (FC) control the transport. Song position (F2) gives the position in sixteenth notes.
+
+`ClockFollower` follows the clock of another device. Give it each clock, start, continue, stop and song position message, with the time when it came (nanoseconds of a steady clock).
+
+- `tempo()` gives the tempo in beats per minute. It is the slope of a line through the times of the last 48 pulses (the window), so the jitter of each pulse has little effect. It needs 6 pulses. A gap of more than 1 second starts the measurement again.
+- `running()` tells if the transport runs.
+- `position()` gives the position in pulses, and `beats()` in quarter notes. The position moves only while the transport runs. As MIDI 1.0 specifies, the first pulse after start or continue is at the position itself, and the next pulses move it.
+
+`ClockGenerator` makes the clock of the application:
+
+1. `begin()` starts the pulses at a time. The pulses also run while the transport is stopped, because most devices expect this.
+2. Call `advance()` often, for example every millisecond or in each audio buffer. It gives the pulses that are due, each with its exact time. Each time is the start time plus a whole number of intervals, so the pulses do not drift. After a pause of more than one beat, it skips the old pulses.
+3. `start()` and `continue_from()` give the transport messages at the time of the next pulse. `stop()` gives a stop message.
+4. `set_tempo()` changes the tempo (20 to 999 beats per minute). The next pulse comes one new interval after the last pulse.
+
+## MIDI time code
+
+`TimeCodeReader` reads MIDI time code:
+
+- `quarter_frame()` reads the quarter frame messages (F1). Eight pieces give one position. The position is the time of the first piece, so the reader adds two frames. The reader uses only a full forward sequence that starts at piece 0.
+- `full_frame()` reads the data of a full frame message (F0 7F id 01 01 hh mm ss ff F7).
+
+`time_code_seconds()` gives the time of a position. For 29.97 drop frame, it removes frames 0 and 1 of each minute that is not a multiple of 10.
+
 ## Tests
 
 The MIDI tests read channel messages, running status, real-time bytes in other messages, system common messages, bytes with no status and system exclusive data. They encode messages of each type and read them back.
@@ -196,6 +223,8 @@ The preset tests read and write a preset with each kind of control, and check ea
 The mapper tests check momentary and toggle buttons, absolute values of each kind, the three encoder encodings, NRPN with increment and decrement, momentary and toggle layers, soft takeover (crossing, the threshold, and a value that does not change), and lights.
 
 The learn tests check notes, pitch bend, buttons, faders, the three encoder encodings, 14-bit controls and NRPN.
+
+The clock tests follow a clock with a random jitter of up to 1 ms, a tempo change and a gap. They check the transport and the song position. They make one minute of clock at 174 beats per minute with calls at times that are not pulse times, and a follower reads the same tempo. They check a tempo change, a long pause, quarter frames with the carry of drop frame time code, full frames and the times of positions.
 
 The hub tests use a back end in memory. They check the choice of the preset, the paired output, the system ports, messages in two parts, the lights, a removed device, a busy device, a failed device that opens again with its lights, MIDI learn, a new preset and the event limit. The device tests check the device names and the pairs of ports.
 
