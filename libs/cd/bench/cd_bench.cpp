@@ -4,6 +4,7 @@
 #include <deckcast/cd/cdg.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/ctdb.hpp>
+#include <deckcast/cd/ddp.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/ripper.hpp>
 #include <deckcast/cd/subchannel.hpp>
@@ -13,6 +14,11 @@
 
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -197,5 +203,78 @@ void BM_CtdbMatchThreeTracks(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_CtdbMatchThreeTracks)->Unit(benchmark::kMillisecond);
+
+/// The MD5 digest of one second of audio, as the DDP checksum files need it.
+void BM_Md5(benchmark::State& state) {
+    const auto audio = one_second();
+    for (auto _ : state) {
+        dc::cd::Md5 md5;
+        md5.update(audio);
+        benchmark::DoNotOptimize(md5.finish());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(audio.size()));
+}
+BENCHMARK(BM_Md5);
+
+/// Gives a layout with 99 tracks of 5 seconds, each with an ISRC and a pregap after track 1.
+dc::cd::DiscLayout ninety_nine_tracks() {
+    dc::cd::DiscLayout layout;
+    for (int i = 0; i < 99; ++i) {
+        dc::cd::BurnTrack track;
+        track.sectors = 375;
+        track.pregap = i == 0 ? 0 : 150;
+        track.isrc = "USABC26" + std::to_string(10000 + i).substr(0, 5);
+        layout.tracks.push_back(track);
+    }
+    layout.mcn = "0123456789012";
+    return layout;
+}
+
+/// Makes the PQ file of a disc with 99 tracks.
+void BM_DdpMakePq(benchmark::State& state) {
+    const auto layout = ninety_nine_tracks();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::cd::make_ddp_pq(layout));
+    }
+}
+BENCHMARK(BM_DdpMakePq);
+
+/// Reads the PQ file of a disc with 99 tracks.
+void BM_DdpParsePq(benchmark::State& state) {
+    const auto pq = dc::cd::make_ddp_pq(ninety_nine_tracks());
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::cd::parse_ddp_pq(pq));
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(pq.size()));
+}
+BENCHMARK(BM_DdpParsePq);
+
+/// Writes a DDP fileset of one minute of audio with the checksum files to a temporary directory.
+void BM_DdpWriteMinute(benchmark::State& state) {
+    dc::cd::DiscLayout layout;
+    dc::cd::BurnTrack track;
+    track.sectors = 60 * 75;
+    layout.tracks = {track};
+    const auto audio = one_second();
+    auto source = [&audio](std::span<std::uint8_t> part) -> dc::Result<void> {
+        for (std::size_t i = 0; i < part.size(); i += audio.size()) {
+            const std::size_t n = std::min(audio.size(), part.size() - i);
+            std::copy_n(audio.begin(), n, part.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+        return {};
+    };
+    const auto dir = std::filesystem::temp_directory_path() / "dc_cd_bench_ddp";
+    for (auto _ : state) {
+        if (!dc::cd::write_ddp(dir, layout, source).ok()) {
+            state.SkipWithError("write_ddp failed");
+            break;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(60 * 75) *
+                            static_cast<std::int64_t>(dc::cd::sector_bytes));
+}
+BENCHMARK(BM_DdpWriteMinute)->Unit(benchmark::kMillisecond);
 
 }  // namespace
