@@ -71,6 +71,8 @@ The client uses only the basic operations of the API: no SDK-only features, no c
 
 CompleteMultipartUpload and CopyObject can fail after the service sent the status 200. The client reads the body and gives the error.
 
+Some services (for example MinIO and Seagate Lyve Cloud) give the stopped uploads of `list_multipart_uploads` only when the prefix is the full key of the object. Thus, to continue an upload, give the full key. On these services, a list with a shorter prefix can be empty. These services also remove old stopped uploads themselves (MinIO does this after 24 hours by default).
+
 The response body of a read is in memory, so read a large object in ranges. The specification uses ranges of 8 MiB (`s3_range_bytes`) and parts of 64 MiB (`s3_part_bytes`). Make the curl client with a `max_body` that is larger than the range.
 
 ## Credentials

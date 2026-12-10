@@ -145,7 +145,8 @@ public:
     /// Stops a multipart upload, and removes its parts.
     [[nodiscard]] Result<void> abort_multipart_upload(std::string_view key, std::string_view upload_id);
 
-    /// Gives the multipart uploads that did not complete, for the keys with a prefix.
+    /// Gives the multipart uploads that did not complete, for the keys with a prefix. Some services
+    /// (for example MinIO) use the prefix only as a full key.
     [[nodiscard]] Result<std::vector<MultipartUpload>> list_multipart_uploads(std::string_view prefix);
 
     /// Gives one page of the objects with a prefix (ListObjectsV2). Give the next_token of the last
