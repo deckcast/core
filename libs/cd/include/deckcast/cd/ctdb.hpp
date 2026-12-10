@@ -133,6 +133,14 @@ struct CtdbSubmission {
     std::vector<std::uint8_t> parity_file;                    ///< The repair data, or empty.
 };
 
+/// Gives a submission with fewer syndromes from a submission with all 16 rows of repair data
+/// (CtdbSubmitInfo::npar 16 and parity_file true). Make the full submission once, keep it, and use
+/// this function for the first send (parity_file false) and for the send that CTDB asks for (its
+/// CtdbSubmitResult::npar). The function changes the fields npar, syndrome and parityfile, and keeps
+/// the first `npar` rows of the repair data when `parity_file` is true. It fails with
+/// invalid_argument when `npar` is not from 1 to the rows of `full`, or `full` has no repair data.
+[[nodiscard]] Result<CtdbSubmission> ctdb_reduce_submission(const CtdbSubmission& full, int npar, bool parity_file);
+
 /// Gives the body of the POST request of a submission, as multipart/form-data with a boundary. The
 /// boundary must not be in the data: use a random text of 20 or more characters. The Content-Type
 /// header is "multipart/form-data; boundary=" and the boundary.

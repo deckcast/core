@@ -15,7 +15,7 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry`, `parse_cd_text`, `encode_cd_text` and `cd_text_lead_in` |
 | `deckcast/cd/accuraterip.hpp` | `freedb_disc_id`, `AccurateRipId`, `accuraterip_disc_id`, `AccurateRipChecksum`, `parse_accuraterip` and `match_accuraterip` |
 | `deckcast/cd/crc.hpp` | `Crc32`, `Crc32SkipZero`, `crc16_ccitt` and `Md5` |
-| `deckcast/cd/ctdb.hpp` | `CtdbEntry`, `CtdbData`, `ctdb_toc`, `ctdb_lookup_url`, `parse_ctdb_response`, `CtdbTrackMatch`, `CtdbAccumulator`, the repair (`CtdbCheck`, `CtdbRepair`, `CtdbFix`, `ctdb_parity_bytes`) and the submission (`CtdbSubmitInfo`, `CtdbSubmission`, `ctdb_submit_url`, `ctdb_submit_body`, `parse_ctdb_submit_response`) |
+| `deckcast/cd/ctdb.hpp` | `CtdbEntry`, `CtdbData`, `ctdb_toc`, `ctdb_lookup_url`, `parse_ctdb_response`, `CtdbTrackMatch`, `CtdbAccumulator`, the repair (`CtdbCheck`, `CtdbRepair`, `CtdbFix`, `ctdb_parity_bytes`) and the submission (`CtdbSubmitInfo`, `CtdbSubmission`, `ctdb_submit_url`, `ctdb_reduce_submission`, `ctdb_submit_body`, `parse_ctdb_submit_response`) |
 | `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
 | `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
 | `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
@@ -200,7 +200,7 @@ The shift of a repair moves the columns: column y at shift s is the words (k + 1
 - `ctdb` (2), `npar`, `maxid` (the largest entry `id` of the lookup), `toc`, `crc32` (the disc checksum as a signed decimal number), `trackcrcs` (8 hexadecimal digits for each track) and `confidence`.
 - `userid`, `quality`, and `drivename`, `barcode`, `artist` and `title` when they are not empty.
 
-`ctdb_submit_body()` writes the form as `multipart/form-data`. Send it with a POST request and the header `Content-Type: multipart/form-data; boundary=` and the boundary. `parse_ctdb_submit_response()` reads the answer. When `parity_needed()` is true, make the submission again with `parity_file` true and `npar` from the answer, and send it again. Then the body also has the file `data.bin`: `npar` rows of syndromes, as the repair data.
+`ctdb_submit_body()` writes the form as `multipart/form-data`. Send it with a POST request and the header `Content-Type: multipart/form-data; boundary=` and the boundary. `parse_ctdb_submit_response()` reads the answer. When `parity_needed()` is true, make the submission again with `parity_file` true and `npar` from the answer, and send it again. Then the body also has the file `data.bin`: `npar` rows of syndromes, as the repair data. A program that does not keep the accumulator can make the submission once with `npar` 16 and `parity_file` true, and keep it. `ctdb_reduce_submission()` then gives the first send (`parity_file` false) and the send with the rows that CTDB asks for.
 
 Rules for the program:
 
