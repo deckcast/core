@@ -138,6 +138,12 @@ jobs:
           restore-keys: |
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-
+      # A partial cache can hold a tool folder that vcpkg extracted but did not finish (for example
+      # Strawberry Perl for OpenSSL). vcpkg refuses to extract over it. The archives stay cached, so
+      # vcpkg extracts the tools again when a port needs them.
+      - name: Remove extracted vcpkg tools
+        shell: bash
+        run: rm -rf vcpkg-downloads/tools
       - name: Count vcpkg cache files
         id: vcpkg-before
         shell: bash
