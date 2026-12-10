@@ -162,7 +162,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_control` | nlohmann/json |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
 | `dc_ndi` | None. It loads the NDI runtime when the program runs |
-| `dc_base`, `dc_formats`, `dc_cd` | None |
+| `dc_base`, `dc_formats`, `dc_cd`, `dc_fx` | None |
 
 `DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF`, `DC_WITH_NDI=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object`), `dc_ndi` and `dc_ui`. The configure step writes the list of libraries that it builds.
 
