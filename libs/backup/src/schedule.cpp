@@ -329,6 +329,8 @@ std::int64_t TimeZone::offset_s(std::int64_t utc_s) const {
         const auto* zone = static_cast<const std::chrono::time_zone*>(zone_);
         return zone->get_info(std::chrono::sys_seconds{std::chrono::seconds{utc_s}}).offset.count();
     }
+#else
+    (void)zone_;  // Always null in a build with no time zone database.
 #endif
     (void)utc_s;
     return fixed_offset_s_;
