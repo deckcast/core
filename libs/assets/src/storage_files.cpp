@@ -257,4 +257,88 @@ Result<void> remove_storage_file(AssetStore& store, HostId host, StorageId stora
     return {};
 }
 
+/// Reads the size and time of the file below the root of the mount, or the head of the object.
+Result<std::optional<StorageFile>> stat_storage_file(AssetStore& store, HostId host, StorageId storage,
+                                                     std::string_view rel_path, ObjectAccess* object) {
+    auto path = checked_path(rel_path);
+    if (!path) {
+        return path.error();
+    }
+    auto found = storage_of(store, storage);
+    if (!found) {
+        return found.error();
+    }
+    if (found.value().kind == StorageKind::object) {
+#if defined(DC_ASSETS_WITH_OBJECT)
+        if (object == nullptr) {
+            return Error{ErrorCode::invalid_argument, "An object storage needs the object access of the host."};
+        }
+        return detail::stat_object_file(store, *object, storage, path.value());
+#else
+        (void)object;
+        return Error{ErrorCode::unsupported, "This build has no object storage."};
+#endif
+    }
+    auto root = detail::online_root(store, storage, host);
+    if (!root) {
+        return root.error();
+    }
+    const auto stat = detail::stat_file(join_root(root.value(), path.value()));
+    if (!stat) {
+        return std::optional<StorageFile>{};
+    }
+    return std::optional<StorageFile>{StorageFile{path.value(), stat->first, stat->second * 1000}};
+}
+
+/// Reads the range from the file below the root of the mount, or with a ranged GET of the object.
+Result<std::string> read_storage_range(AssetStore& store, HostId host, StorageId storage, std::string_view rel_path,
+                                       std::int64_t offset, std::int64_t length, ObjectAccess* object) {
+    if (offset < 0 || length < 0) {
+        return Error{ErrorCode::invalid_argument, "The offset and the length must not be negative."};
+    }
+    auto path = checked_path(rel_path);
+    if (!path) {
+        return path.error();
+    }
+    auto found = storage_of(store, storage);
+    if (!found) {
+        return found.error();
+    }
+    if (length == 0) {
+        return std::string{};
+    }
+    if (found.value().kind == StorageKind::object) {
+#if defined(DC_ASSETS_WITH_OBJECT)
+        if (object == nullptr) {
+            return Error{ErrorCode::invalid_argument, "An object storage needs the object access of the host."};
+        }
+        return detail::read_object_range(store, *object, storage, path.value(), offset, length);
+#else
+        (void)object;
+        return Error{ErrorCode::unsupported, "This build has no object storage."};
+#endif
+    }
+    auto root = detail::online_root(store, storage, host);
+    if (!root) {
+        return root.error();
+    }
+    const auto file = join_root(root.value(), path.value());
+    const auto stat = detail::stat_file(file);
+    if (!stat) {
+        return Error{ErrorCode::not_found, "The file \"" + path.value() + "\" does not exist."};
+    }
+    if (offset >= stat->first) {
+        return std::string{};
+    }
+    const std::int64_t count = std::min(length, stat->first - offset);
+    std::ifstream in(file, std::ios::binary);
+    std::string out(static_cast<std::size_t>(count), '\0');
+    in.seekg(offset);
+    in.read(out.data(), static_cast<std::streamsize>(count));
+    if (!in || in.gcount() != count) {
+        return Error{ErrorCode::io, "Cannot read \"" + path.value() + "\"."};
+    }
+    return out;
+}
+
 }  // namespace dc::assets

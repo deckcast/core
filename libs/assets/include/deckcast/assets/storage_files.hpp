@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +61,18 @@ struct StorageFile {
 [[nodiscard]] Result<void> remove_storage_file(AssetStore& store, HostId host, StorageId storage,
                                                std::string_view rel_path, ObjectAccess* object = nullptr);
 
+/// Gives the size and the time of a file of a storage, or no value when the file does not exist.
+[[nodiscard]] Result<std::optional<StorageFile>> stat_storage_file(AssetStore& store, HostId host, StorageId storage,
+                                                                   std::string_view rel_path,
+                                                                   ObjectAccess* object = nullptr);
+
+/// Reads at most `length` bytes of a file of a storage, from `offset`. At the end of the file it
+/// gives fewer bytes; after the end, none. On an object storage it is one ranged GET. A file that
+/// does not exist gives not_found. Keep uses it to send a range of a file (spec section 11, task 2).
+[[nodiscard]] Result<std::string> read_storage_range(AssetStore& store, HostId host, StorageId storage,
+                                                     std::string_view rel_path, std::int64_t offset,
+                                                     std::int64_t length, ObjectAccess* object = nullptr);
+
 namespace detail {
 
 #if defined(DC_ASSETS_WITH_OBJECT)
@@ -77,6 +90,12 @@ Result<std::vector<StorageFile>> list_object_files(AssetStore& store, ObjectAcce
 /// The object storage part of remove_storage_file().
 Result<void> remove_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
                                 const std::string& rel_path);
+/// The object storage part of stat_storage_file().
+Result<std::optional<StorageFile>> stat_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                                    const std::string& rel_path);
+/// The object storage part of read_storage_range().
+Result<std::string> read_object_range(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                      const std::string& rel_path, std::int64_t offset, std::int64_t length);
 #endif
 
 }  // namespace detail

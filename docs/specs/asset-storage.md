@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention, the encryption of archives, the asset backup, the plan and run tables, the runner and the restore (17.3 to 17.6) in `dc_backup`. The Keep program itself (its scheduler, its UI and `keepctl restore-db`) is in the Keep repository. Phases A4 and A7 are planned.
+Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention, the encryption of archives, the asset backup, the plan and run tables, the runner and the restore (17.3 to 17.6) in `dc_backup`. Of phase A4, the parts in core are implemented in `dc_assets`: uploads to an ingest storage, the reads of ranges with the `Range` and `Digest` headers, and the copies from Keep over HTTP. The Keep program itself (its server, scheduler, UI and `keepctl restore-db`) is in the Keep repository. Phase A7 is planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
