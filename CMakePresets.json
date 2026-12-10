@@ -13,7 +13,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "DC_WARNINGS_AS_ERRORS": "ON",
-        "DC_BUILD_BENCHMARKS": "ON"
+        "DC_BUILD_BENCHMARKS": "ON",
+        "DC_WITH_NDI": "ON"
       }
     },
     {
