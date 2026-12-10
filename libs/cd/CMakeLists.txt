@@ -10,6 +10,7 @@ dc_add_library(cd
     src/copy.cpp
     src/crc.cpp
     src/ctdb.cpp
+    src/ctdb_rs.cpp
     src/ddp.cpp
     src/drive.cpp
     src/mmc.cpp
@@ -28,6 +29,7 @@ dc_add_library(cd
     tests/cdtext_test.cpp
     tests/copy_test.cpp
     tests/crc_test.cpp
+    tests/ctdb_repair_test.cpp
     tests/ctdb_test.cpp
     tests/ddp_fuzz_test.cpp
     tests/ddp_test.cpp
