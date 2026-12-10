@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phase A1 is implemented in `dc_assets`. Phases A2 to A6 are planned.
+Status: draft. Phase A1 is implemented in `dc_assets`. Phases A2 to A7 are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -46,6 +46,8 @@ Section 15 shows the three deployments: local, hybrid and fully networked.
 | Host | A computer that reads or writes assets: a station server, a playout engine, a studio client or an ingest computer. |
 | Storage | A place that holds asset files, with one root folder, or one bucket and key prefix in object storage. Examples: a share on a NAS, a folder on the disk of a playout server, the cache of an engine. |
 | Mount | How one host reaches one storage: the root path of the storage on that host. |
+| Volume | One name and one ID for a content space that is kept on one or more storages: NAS shares on different servers, S3 buckets or both. The storages of a volume are its members. All channels can use a volume. Each channel has its own prefix in it. See section 18. |
+| Channel | One output of the station, for example FM, a web stream or TV 1. The station server defines the channels. |
 | Marker | The file `.deckcast-storage.json` in the root of a storage. It holds the storage UUID. |
 | Asset | One item of content, for example a song, a video clip, a logo or a graphics template. |
 | File | One rendition of an asset, with a role: original, house, proxy, thumbnail, waveform or sidecar. |
@@ -59,6 +61,10 @@ Section 15 shows the three deployments: local, hybrid and fully networked.
 
 ```
 host 1───* mount *───1 storage 1───* replica *───1 file *───1 asset
+                          *
+                          │ member of (0 or 1)
+                          1
+                        volume 1───* volume prefix (one for each channel)
 ```
 
 ### 3.1 Host
@@ -84,6 +90,7 @@ host 1───* mount *───1 storage 1───* replica *───1 file 
 | `read_only` | 0 or 1 | When 1, no program writes to the storage. |
 | `owner_host_id` | integer or NULL | The host that holds a `local` storage. NULL for a `network` storage. When the host is removed, the value becomes NULL. |
 | `quota_bytes` | integer | The maximum size of the files of a `cache` storage. 0 is no limit. |
+| `volume_id` | integer or NULL | The volume that the storage is a member of (section 18). NULL when the storage is not in a volume. |
 
 A storage that has replicas cannot be removed. Remove or move its replicas first.
 
@@ -280,6 +287,7 @@ The importers of `dc_exchange` keep their path prefix maps. A path prefix map ca
 | `mount` | insert, update (also a change of `state`), remove. The entity ID is the host ID: read all the mounts of the host again. |
 | `asset` | insert, update, remove. A change of a file of the asset is an update of the asset. |
 | `replica` | insert, a change of `state` or `rel_path`, remove. Not for `last_used_ms` or `pinned_until_ms`, which change often. |
+| `volume` | insert, update, remove. A change of a prefix or of the members of the volume is an update of the volume. |
 
 ## 11 DeckCast Keep: the asset server
 
@@ -318,12 +326,14 @@ Phase A4 builds Keep. It needs an HTTP server. The repository `deckcast/keep` ha
 | A4 | DeckCast Keep: the asset server and its management client (queries, downloads, uploads, cataloguing) | A3, an HTTP server |
 | A5 | Object storage: the `asset_object_store` table, the S3 client `dc_object`, object mounts and checks, scan, copies to and from object storage | A3 |
 | A6 | Backups: the portable database export and import of `dc_db`, backup plans, runs, retention, encryption, restore | A5, Keep |
+| A7 | Volumes: the `asset_volume` and `asset_volume_prefix` tables, `storage.volume_id`, channel prefixes, the volume check, the sync copy plan (section 18) | A3; A5 for object members |
 
 ## 14 Open points
 
 1. Unicode form: macOS can give names in NFD and other systems in NFC. Phase A2 decides if the scan changes names to NFC.
 2. Object storage: specified in section 16. Phase A5 builds it.
-3. Copies between two NAS units (replication for backup): the NAS can do this. DeckCast can record the result with a scan of the second unit.
+3. Copies between two NAS units (replication for backup): the NAS can do this. DeckCast can record the result with a scan of the second unit. A volume (section 18) with `min_copies` 0 records this replication as one volume with two members.
+4. Channel keys: the station server defines the channels. Until it exists, `channel` in 18.2 is a short text key, for example `fm` or `tv1`. When the station server has a channel table, the key becomes its UUID.
 
 ## 15 Deployments
 
@@ -595,3 +605,93 @@ flowchart LR
     KEEP -- "plan 'Nightly to S3'<br/>02:30 each day" --> S3
     KEEP -- "plan 'Weekly drive'<br/>Sunday 04:00" --> USB
 ```
+
+## 18 Volumes
+
+A volume is one name and one ID for a content space. The content can be on more than one storage: two NAS units in different racks, a NAS and an S3 bucket, or three buckets in different regions. People and programs refer to the volume. They do not need to know which server or bucket holds a file. The volume is not the property of one channel: all channels can use it, and each channel has its own prefix in it.
+
+A volume does not replace a storage. A storage stays one root folder or one bucket and prefix, with its marker, mounts and replicas. A volume is a group of storages, its *members*. Resolve, scan and copy still work on storages.
+
+### 18.1 Volume
+
+Table `asset_volume`:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `id` | integer | The database key. |
+| `uuid` | text | The volume identity. It is unique. |
+| `name` | text | A name for people, for example "media". It is unique. |
+| `purposes` | integer | The same flags as a storage (3.2). The members of the volume use these purposes. |
+| `min_copies` | integer | The number of members that must have a `present` replica of each file. 0 means all members (a mirror). The default is 0. |
+
+A storage is a member of at most one volume (`storage.volume_id`). A `cache` storage is not a member of a volume: it holds copies for one host only. A storage with `volume_id` NULL works as before this section.
+
+Rules:
+
+1. All members of a volume use the same relative paths. A file has the same `rel_path` on each member that holds it.
+2. The marker of a member (5.1) also holds the volume UUID: `{"format": 2, "storage": "...", "volume": "...", ...}`. A program that reads format 1 ignores the volume.
+3. A volume that has members cannot be removed. Remove the members from the volume first. A member that is removed from the volume keeps its replicas.
+
+### 18.2 Channel prefixes
+
+Table `asset_volume_prefix`:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `volume_id` | integer | The volume. |
+| `channel` | text | The key of the channel (open point 4 of section 14). The empty text is the shared prefix: files that all channels use. |
+| `prefix` | text | A relative path (section 4) that ends with "/", for example `radio/fm/`. |
+
+(`volume_id`, `channel`) is unique, and (`volume_id`, `prefix`) is unique.
+
+Rules:
+
+1. A prefix is not below another prefix of the same volume. For example, `radio/` and `radio/fm/` cannot both be prefixes of one volume. This rule makes the channel of each file clear.
+2. One volume can have different prefixes for different channels. The same channel can have a different prefix in each volume.
+3. A new file for a channel goes below the prefix of that channel. An upload to Keep (11) sets the channel. A file with no channel goes below the shared prefix.
+4. A file that is below no prefix belongs to no channel. A scan reports it, and does not move it.
+5. A change of a prefix does not move files. To move the files of a channel, a copy job copies them to the new prefix on each member, and then removes the old replicas.
+
+`channel_of(volume, rel_path)` gives the channel of a path, and `prefix_of(volume, channel)` gives the prefix. A query for the assets of one channel on a volume is a query on the replicas of the members whose `rel_path` starts with the prefix of that channel.
+
+### 18.3 Resolve and volumes
+
+Resolve (section 6) does not change: it looks at the replicas of a file on all storages, and members are storages. Thus when one member is offline on a host, resolve gives the path on the next member that the host can read, in the order of section 6. The `priority` of each member sets which member a host reads first.
+
+`resolve(file, host, volume)` limits the result to the members of one volume. `sources()` also gives the volume of each storage.
+
+### 18.4 Volume check and sync
+
+`check_volume(volume)` counts, for each file that has a replica on a member, the members that have a `present` replica:
+
+| Result | Condition |
+| --- | --- |
+| Complete | Each file has at least `min_copies` present replicas (or one on each member when `min_copies` is 0). |
+| Degraded | At least one file has fewer, but each file has one present replica. |
+| At risk | At least one file has no present replica on a member, only `missing`, `changed` or `corrupt` ones. |
+
+The rule of 5.2 stays: a replica on a member that is offline on all hosts is not counted as missing. The check reports it as unknown.
+
+`plan_volume_sync(volume)` makes the copy jobs (section 7.1) that bring each file to `min_copies` members. For a source it uses the resolve order of the host that runs the copies. For a target it picks the member with the most free space that does not have the file. Keep runs it after an upload, after a scan of a member, and on a schedule.
+
+### 18.5 Example
+
+```mermaid
+flowchart LR
+    subgraph VOL["Volume 'media' (min_copies 0: mirror)"]
+        N1[/"nas-01 media share<br/>priority 10"/]
+        N2[/"nas-02 media share<br/>priority 20"/]
+        S3[/"s3://dc-media<br/>priority 90"/]
+    end
+    FM["Channel FM<br/>prefix radio/fm/"]
+    WEB["Channel web stream<br/>prefix radio/web/"]
+    TV["Channel TV 1<br/>prefix tv/ch1/"]
+    SH["Shared<br/>prefix shared/"]
+    FM --- VOL
+    WEB --- VOL
+    TV --- VOL
+    SH --- VOL
+```
+
+When nas-01 is offline on a TV engine, the engine resolves its files on nas-02. When both NAS units fail, Keep sends the files from the S3 member (section 16.4).
+
