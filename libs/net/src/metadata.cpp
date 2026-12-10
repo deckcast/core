@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/net/metadata.hpp>
 
-#include "sha1.hpp"
+#include <deckcast/base/crypto.hpp>
 
 #include <algorithm>
 #include <array>
@@ -74,8 +74,8 @@ Result<std::string> musicbrainz_disc_id(const DiscToc& toc) {
         std::snprintf(buffer, sizeof buffer, "%08X", static_cast<unsigned>(frame));
         text += buffer;
     }
-    const auto digest = detail::sha1(text);
-    std::string id = detail::base64(digest.data(), digest.size());
+    const auto digest = dc::sha1(text);
+    std::string id = dc::to_base64(digest);
     for (char& c : id) {
         if (c == '+') {
             c = '.';

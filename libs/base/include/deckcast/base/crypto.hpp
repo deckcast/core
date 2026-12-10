@@ -3,8 +3,10 @@
 #pragma once
 
 /// @file
-/// SHA-256 (FIPS 180-4), HMAC-SHA-256 (RFC 2104), hexadecimal and Base64 text. dc_object uses them
-/// for the signatures and the checksums of the S3 API, and dc_db for the hashes of a database archive.
+/// SHA-256 and SHA-1 (FIPS 180-4), HMAC-SHA-256 (RFC 2104), hexadecimal and Base64 text. dc_object uses
+/// them for the signatures and the checksums of the S3 API, and dc_db for the hashes of a database archive.
+/// SHA-1 is not for security: dc_net uses it for the MusicBrainz disc ID, and dc_obs for the WebSocket
+/// handshake.
 
 #include <array>
 #include <cstdint>
@@ -43,6 +45,12 @@ private:
 
 /// Gives the SHA-256 digest of bytes.
 [[nodiscard]] Sha256Digest sha256(std::string_view data) noexcept;
+
+/// A SHA-1 digest: 20 bytes.
+using Sha1Digest = std::array<std::uint8_t, 20>;
+
+/// Gives the SHA-1 digest of bytes. Do not use SHA-1 for security.
+[[nodiscard]] Sha1Digest sha1(std::string_view data) noexcept;
 
 /// Gives the HMAC-SHA-256 of data with a key.
 [[nodiscard]] Sha256Digest hmac_sha256(std::span<const std::uint8_t> key, std::string_view data) noexcept;
