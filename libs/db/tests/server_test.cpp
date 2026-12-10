@@ -548,14 +548,17 @@ TEST_P(Server, Archive) {
     }
     const Dialect d = dialect_of(b);
     const std::string create =
-        "CREATE TABLE dc_test_arch_group (id " + std::string(d.id) + ", name " + std::string(d.text) + ", value " +
+        "CREATE TABLE dc_test_arch_group (id " + std::string(d.id) + ", name " + std::string(d.text) + ", score " +
         std::string(d.number) + ", data " + std::string(d.blob) + ");\n" + "CREATE TABLE dc_test_arch_item (id " +
         std::string(d.id) + ", group_id BIGINT NOT NULL REFERENCES dc_test_arch_group (id), note " +
         std::string(d.text) + ")";
     const dc::db::Migration steps[] = {{1, "tables", create}};
-    ASSERT_TRUE(dc::db::migrate(*db_, "test.archive", steps).ok());
+    {
+        auto migrated = dc::db::migrate(*db_, "test.archive", steps);
+        ASSERT_TRUE(migrated.ok()) << migrated.error().message;
+    }
     for (const char* name : {"one", "two", "three"}) {
-        ASSERT_TRUE(db_->run("INSERT INTO dc_test_arch_group (name, value, data) VALUES (?, ?, ?)",
+        ASSERT_TRUE(db_->run("INSERT INTO dc_test_arch_group (name, score, data) VALUES (?, ?, ?)",
                              {std::string(name), 0.25, Blob{std::byte{0}, std::byte{0xff}}})
                         .ok());
     }
@@ -566,7 +569,7 @@ TEST_P(Server, Archive) {
     ASSERT_TRUE(
         db_->run("INSERT INTO dc_test_arch_item (group_id, note) VALUES (?, ?)", {last, std::string("é\nx")}).ok());
     ASSERT_TRUE(db_->run("DELETE FROM dc_test_arch_group WHERE id = ?", {first}).ok());
-    const std::string groups = "SELECT id, name, value, data FROM dc_test_arch_group ORDER BY id";
+    const std::string groups = "SELECT id, name, score, data FROM dc_test_arch_group ORDER BY id";
     const std::string items = "SELECT id, group_id, note FROM dc_test_arch_item ORDER BY id";
     const auto before_groups = db_->query(groups);
     const auto before_items = db_->query(items);
@@ -597,7 +600,7 @@ TEST_P(Server, Archive) {
     // The same archive restores to SQLite, with the SQLite steps of the module.
     const dc::db::Migration sqlite_steps[] = {
         {1, "tables",
-         "CREATE TABLE dc_test_arch_group (id INTEGER PRIMARY KEY, name TEXT, value REAL, data BLOB);"
+         "CREATE TABLE dc_test_arch_group (id INTEGER PRIMARY KEY, name TEXT, score REAL, data BLOB);"
          "CREATE TABLE dc_test_arch_item (id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES "
          "dc_test_arch_group (id), note TEXT)"}};
     const dc::db::ModuleSchema sqlite_modules[] = {{"test.archive", sqlite_steps}};
