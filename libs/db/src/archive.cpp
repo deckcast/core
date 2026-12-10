@@ -1079,7 +1079,7 @@ std::string archive_file_name(std::string_view host, std::int64_t time_ms) {
     const std::int64_t day = doy - (153 * mp + 2) / 5 + 1;
     const std::int64_t month = mp < 10 ? mp + 3 : mp - 9;
     const std::int64_t year = yoe + era * 400 + (month <= 2 ? 1 : 0);
-    std::array<char, 40> stamp{};
+    std::array<char, 128> stamp{};
     std::snprintf(stamp.data(), stamp.size(), "%04lld%02lld%02lldT%02lld%02lld%02lldZ", static_cast<long long>(year),
                   static_cast<long long>(month), static_cast<long long>(day), static_cast<long long>(rest / 3600),
                   static_cast<long long>(rest / 60 % 60), static_cast<long long>(rest % 60));
