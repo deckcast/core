@@ -6,6 +6,7 @@
 #include <deckcast/assets/object.hpp>
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/scan.hpp>
+#include <deckcast/assets/storage_files.hpp>
 #include <deckcast/assets/store.hpp>
 
 #include <gtest/gtest.h>
@@ -422,6 +423,58 @@ TEST_P(ObjectStorage, CleanUploads) {
     EXPECT_EQ(client.value()->list_multipart_uploads("media/").value().size(), 0U);
     EXPECT_EQ(client.value()->list_multipart_uploads("elsewhere/").value().size(), 1U);
     EXPECT_EQ(access_->client(nas_).error().code, ErrorCode::invalid_argument);
+}
+
+/// Writes, lists, reads and removes files that are not assets on the object storage: one PUT, a
+/// multipart upload, a hash that is different, and a storage with no object access.
+TEST_P(ObjectStorage, StorageFiles) {
+    go_online();
+    TempFolder local;
+    write_file(local.path(), "small.bin", "archive");
+    const std::string big(static_cast<std::size_t>(part_bytes + 1000), 'b');
+    write_file(local.path(), "big.bin", big);
+    auto put =
+        put_storage_file(*store_, host_, bucket_, "backup/db/a.dcbak", local.path() / "small.bin", access_.get());
+    ASSERT_TRUE(put.ok()) << put.error().message;
+    EXPECT_EQ(put.value(), 7);
+    ASSERT_EQ(s3_.objects.count("media/backup/db/a.dcbak"), 1U);
+    EXPECT_EQ(s3_.objects["media/backup/db/a.dcbak"].body, "archive");
+    EXPECT_FALSE(meta(s3_.objects["media/backup/db/a.dcbak"], std::string(blake3_metadata)).empty());
+    auto multipart =
+        put_storage_file(*store_, host_, bucket_, "backup/db/b.dcbak", local.path() / "big.bin", access_.get());
+    ASSERT_TRUE(multipart.ok()) << multipart.error().message;
+    EXPECT_EQ(s3_.objects["media/backup/db/b.dcbak"].body, big);
+    ASSERT_TRUE(
+        put_storage_file(*store_, host_, bucket_, "backup/settings/s.json", local.path() / "small.bin", access_.get())
+            .ok());
+
+    auto listed = list_storage_files(*store_, host_, bucket_, "backup/db", access_.get());
+    ASSERT_TRUE(listed.ok()) << listed.error().message;
+    ASSERT_EQ(listed.value().size(), 2U);
+    EXPECT_EQ(listed.value()[0].rel_path, "backup/db/a.dcbak");
+    EXPECT_EQ(listed.value()[0].size, 7);
+    EXPECT_EQ(listed.value()[1].rel_path, "backup/db/b.dcbak");
+    EXPECT_EQ(list_storage_files(*store_, host_, bucket_, "", access_.get()).value().size(), 3U);
+
+    auto got =
+        get_storage_file(*store_, host_, bucket_, "backup/db/b.dcbak", local.path() / "out" / "b.bin", access_.get());
+    ASSERT_TRUE(got.ok()) << got.error().message;
+    EXPECT_EQ(read_text(local.path() / "out" / "b.bin"), big);
+    s3_.objects["media/backup/db/a.dcbak"].body = "changed";
+    EXPECT_EQ(get_storage_file(*store_, host_, bucket_, "backup/db/a.dcbak", local.path() / "a.bin", access_.get())
+                  .error()
+                  .code,
+              ErrorCode::parse);
+    EXPECT_FALSE(std::filesystem::exists(local.path() / "a.bin"));
+    EXPECT_EQ(
+        get_storage_file(*store_, host_, bucket_, "backup/db/none", local.path() / "n.bin", access_.get()).error().code,
+        ErrorCode::not_found);
+
+    ASSERT_TRUE(remove_storage_file(*store_, host_, bucket_, "backup/db/a.dcbak", access_.get()).ok());
+    EXPECT_EQ(s3_.objects.count("media/backup/db/a.dcbak"), 0U);
+    EXPECT_TRUE(remove_storage_file(*store_, host_, bucket_, "backup/db/a.dcbak", access_.get()).ok());
+    EXPECT_EQ(put_storage_file(*store_, host_, bucket_, "x.bin", local.path() / "small.bin").error().code,
+              ErrorCode::invalid_argument);
 }
 
 INSTANTIATE_TEST_SUITE_P(Backends, ObjectStorage, dc::assets::test::all_backends(), dc::assets::test::backend_name);

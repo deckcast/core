@@ -10,6 +10,7 @@
 
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 
@@ -69,6 +70,10 @@ struct MountCheck {
     MountState state{MountState::unknown};  ///< The new state.
     std::string message;                    ///< Why the mount is not online, or empty.
 };
+
+/// Gives the schema of the asset tables (the module `module`) for a back end, for db::import_archive() and
+/// db::test_restore().
+[[nodiscard]] db::ModuleSchema assets_schema(db::Backend backend) noexcept;
 
 /// The asset store in one database.
 class AssetStore {
