@@ -21,8 +21,6 @@ namespace dc::backup {
 
 namespace {
 
-constexpr std::int64_t kDayMs = 24LL * 3600 * 1000;
-
 /// Gives a number as decimal digits, with zeros in front to the width.
 std::string padded(std::int64_t value, std::size_t width) {
     std::string text = std::to_string(value);
