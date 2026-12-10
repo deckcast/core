@@ -158,6 +158,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_assets` | BLAKE3, and libcurl through `dc_object` when `DC_WITH_NET` is ON |
 | `dc_net` (also `dc_object`) | libcurl |
 | `dc_object` | nlohmann/json |
+| `dc_obs` | nlohmann/json |
 | `dc_backup` | OpenSSL (crypto only), nlohmann/json |
 | `dc_control` | nlohmann/json |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
