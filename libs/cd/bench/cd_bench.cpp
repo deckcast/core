@@ -6,6 +6,7 @@
 #include <deckcast/cd/ctdb.hpp>
 #include <deckcast/cd/ddp.hpp>
 #include <deckcast/cd/mmc.hpp>
+#include <deckcast/cd/offset.hpp>
 #include <deckcast/cd/ripper.hpp>
 #include <deckcast/cd/subchannel.hpp>
 #include <deckcast/cd/verify.hpp>
@@ -203,6 +204,72 @@ void BM_CtdbMatchThreeTracks(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_CtdbMatchThreeTracks)->Unit(benchmark::kMillisecond);
+
+/// Measures the key disc search of the read offset over 12 tracks at all 6001 shifts.
+void BM_FindReadOffsets(benchmark::State& state) {
+    const std::int32_t range = dc::cd::offset_search_range;
+    const auto sectors = static_cast<std::size_t>(2 * dc::cd::offset_margin_sectors(range) + 1);
+    std::vector<std::vector<std::uint8_t>> raw(12, std::vector<std::uint8_t>(sectors * dc::cd::sector_bytes));
+    for (std::size_t t = 0; t < raw.size(); ++t) {
+        for (std::size_t i = 0; i < raw[t].size(); ++i) {
+            raw[t][i] = static_cast<std::uint8_t>(i * 31U + t);
+        }
+    }
+    dc::cd::AccurateRipEntry entry;
+    entry.tracks.assign(12, {5, 1, 0x12345678U});
+    const std::vector<dc::cd::AccurateRipEntry> entries = {entry};
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::cd::find_read_offsets(entries, entry.id, raw, range));
+    }
+}
+BENCHMARK(BM_FindReadOffsets)->Unit(benchmark::kMicrosecond);
+
+/// Measures the CTDB checksums and the syndromes of the repair data of one minute of audio.
+void BM_CtdbSyndromesMinute(benchmark::State& state) {
+    const auto toc = ctdb_minute_toc();
+    std::vector<std::uint8_t> block(26 * dc::cd::sector_bytes);
+    for (std::size_t i = 0; i < block.size(); ++i) {
+        block[i] = static_cast<std::uint8_t>(i * 7U);
+    }
+    for (auto _ : state) {
+        dc::cd::CtdbAccumulator acc(toc, true);
+        while (!acc.complete()) {
+            acc.add(block);
+        }
+        benchmark::DoNotOptimize(acc.complete());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 4500 *
+                            static_cast<std::int64_t>(dc::cd::sector_bytes));
+}
+BENCHMARK(BM_CtdbSyndromesMinute)->Unit(benchmark::kMillisecond);
+
+/// Measures the search for the shift of an entry over the 11759 shifts, and the repair of a minute
+/// of audio with 16 rows of repair data and no errors.
+void BM_CtdbCheckAndRepair(benchmark::State& state) {
+    const auto toc = ctdb_minute_toc();
+    std::vector<std::uint8_t> block(26 * dc::cd::sector_bytes);
+    for (std::size_t i = 0; i < block.size(); ++i) {
+        block[i] = static_cast<std::uint8_t>(i * 13U + i / 4093U);
+    }
+    dc::cd::CtdbAccumulator acc(toc, true);
+    while (!acc.complete()) {
+        acc.add(block);
+    }
+    dc::cd::CtdbEntry entry;
+    entry.toc = dc::cd::ctdb_toc(toc);
+    entry.crc32 = acc.disc_crc(0);
+    const auto first = acc.syndrome_bytes(16, 1, 0);
+    for (std::size_t i = 0; i + 1 < first.size(); i += 2) {
+        entry.syndrome.push_back(static_cast<std::uint16_t>(first[i] | (first[i + 1] << 8U)));
+    }
+    entry.syndrome[3] ^= 1;  // No shift has zero errors, so the search looks at all shifts.
+    const auto parity = acc.syndrome_bytes(16, dc::cd::ctdb_stride_words, 0);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(acc.check(entry));
+        benchmark::DoNotOptimize(acc.repair(entry, 0, parity));
+    }
+}
+BENCHMARK(BM_CtdbCheckAndRepair)->Unit(benchmark::kMillisecond);
 
 /// The MD5 digest of one second of audio, as the DDP checksum files need it.
 void BM_Md5(benchmark::State& state) {

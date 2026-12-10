@@ -5,7 +5,6 @@
 dc_add_library(object
   SOURCES
     src/credentials.cpp
-    src/crypto.cpp
     src/s3.cpp
     src/sigv4.cpp
     src/xml.cpp
@@ -15,7 +14,6 @@ dc_add_library(object
   PRIVATE_DEPS
     nlohmann_json::nlohmann_json
   TESTS
-    tests/crypto_test.cpp
     tests/credentials_test.cpp
     tests/s3_test.cpp
     tests/s3_server_test.cpp

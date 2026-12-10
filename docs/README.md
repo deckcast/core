@@ -11,11 +11,13 @@
 | [specs/ddp.md](specs/ddp.md) | An open description of DDP 2.00 compatible filesets for audio CD replication: DDPID, map stream, PQ, main data, CD-TEXT and checksum files |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
 | [modules/analysis.md](modules/analysis.md) | The `dc_analysis` library: loudness, ReplayGain, waveform data, tempo, beat grid and key of tracks and albums |
-| [modules/assets.md](modules/assets.md) | The `dc_assets` library: hosts, storages, mounts, assets, files, replicas, resolve, hashes, scans and the links of library tracks |
+| [modules/assets.md](modules/assets.md) | The `dc_assets` library: hosts, storages, mounts, assets, files, replicas, resolve, hashes, scans, copies, the cache policy and the links of library tracks |
 | [modules/audio.md](modules/audio.md) | The `dc_audio` library: playback devices, the player and the mixer |
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
+| [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
+| [modules/db-archive.md](modules/db-archive.md) | The portable database archive of `dc_db`: format, export, import and restore test |
 | [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither |
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |

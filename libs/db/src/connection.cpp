@@ -58,6 +58,11 @@ Result<void> Statement::bind_all(std::span<const Value> values) {
 /// Releases nothing: each back end closes its own handle.
 Connection::~Connection() = default;
 
+/// Starts a normal transaction. Back ends with a snapshot mode replace this function.
+Result<void> Connection::begin_read() {
+    return begin();
+}
+
 /// Opens the back end that the configuration names.
 Result<std::unique_ptr<Connection>> Connection::open(const Config& config) {
     switch (config.backend) {
@@ -141,6 +146,14 @@ Result<Rows> Connection::query(std::string_view sql, std::initializer_list<Value
 /// Starts the transaction, and keeps the connection only when the start succeeded.
 Result<Transaction> Transaction::begin(Connection& connection) {
     if (auto started = connection.begin(); !started) {
+        return started.error();
+    }
+    return Transaction(connection);
+}
+
+/// Starts a read-only snapshot transaction, and gives the guard that ends it.
+Result<Transaction> Transaction::begin_read(Connection& connection) {
+    if (auto started = connection.begin_read(); !started) {
         return started.error();
     }
     return Transaction(connection);

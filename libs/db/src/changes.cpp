@@ -3,6 +3,8 @@
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/migrate.hpp>
 
+#include "common.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -166,6 +168,15 @@ bool is_prune(const Change& c) noexcept {
 }
 
 }  // namespace
+
+namespace detail {
+
+/// Gives the steps of the change log for a back end, for an archive import.
+std::span<const Migration> change_log_steps(Backend backend) noexcept {
+    return steps_of(backend);
+}
+
+}  // namespace detail
 
 /// Runs the migration of the module dc.changes.
 Result<void> install_change_log(Connection& connection) {

@@ -228,6 +228,14 @@ public:
         return execute("BEGIN");
     }
 
+    /// Starts a REPEATABLE READ, READ ONLY transaction: all its reads see one snapshot.
+    Result<void> begin_read() override {
+        if (in_transaction()) {
+            return Error{ErrorCode::invalid_argument, "A transaction is already open on this connection."};
+        }
+        return execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    }
+
     /// Runs COMMIT. After an error in the transaction, PostgreSQL rolls back and reports ROLLBACK.
     Result<void> commit() override {
         const bool failed = PQtransactionStatus(conn_) == PQTRANS_INERROR;
