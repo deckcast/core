@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include "sha1.hpp"
 
 #include <cstring>
+#include <deckcast/base/crypto.hpp>
 
-namespace dc::net::detail {
+namespace dc {
 
 namespace {
 
@@ -61,7 +61,7 @@ void sha1_block(std::array<std::uint32_t, 5>& h, const std::uint8_t* block) noex
 }  // namespace
 
 /// Calculates the SHA-1 digest of bytes.
-std::array<std::uint8_t, 20> sha1(std::string_view data) {
+Sha1Digest sha1(std::string_view data) noexcept {
     std::array<std::uint32_t, 5> h{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U};
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(data.data());
     std::size_t full = data.size() / 64 * 64;
@@ -83,7 +83,7 @@ std::array<std::uint8_t, 20> sha1(std::string_view data) {
     for (std::size_t i = 0; i < tail_size; i += 64) {
         sha1_block(h, tail.data() + i);
     }
-    std::array<std::uint8_t, 20> out{};
+    Sha1Digest out{};
     for (std::size_t i = 0; i < 5; ++i) {
         out[i * 4] = static_cast<std::uint8_t>(h[i] >> 24U);
         out[i * 4 + 1] = static_cast<std::uint8_t>(h[i] >> 16U);
@@ -93,22 +93,4 @@ std::array<std::uint8_t, 20> sha1(std::string_view data) {
     return out;
 }
 
-/// Encodes bytes as Base64.
-std::string base64(const std::uint8_t* data, std::size_t size) {
-    static constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve((size + 2) / 3 * 4);
-    for (std::size_t i = 0; i < size; i += 3) {
-        const std::uint32_t b0 = data[i];
-        const std::uint32_t b1 = i + 1 < size ? data[i + 1] : 0U;
-        const std::uint32_t b2 = i + 2 < size ? data[i + 2] : 0U;
-        const std::uint32_t v = (b0 << 16U) | (b1 << 8U) | b2;
-        out += alphabet[(v >> 18U) & 63U];
-        out += alphabet[(v >> 12U) & 63U];
-        out += i + 1 < size ? alphabet[(v >> 6U) & 63U] : '=';
-        out += i + 2 < size ? alphabet[v & 63U] : '=';
-    }
-    return out;
-}
-
-}  // namespace dc::net::detail
+}  // namespace dc
