@@ -7,8 +7,8 @@
 ///
 /// The About box shows the logo, the name of the program, the version of the program, the version of core and the
 /// credit line. Its "Open source libraries" button opens the second dialog: a list of the libraries on the left,
-/// and the licence text of the selected library on the right. The first item of the list is the program itself,
-/// with its full licence text.
+/// and the licence text of the selected library on the right. The first two items of the list are the program and
+/// DeckCast core, with their full licence texts.
 ///
 /// The data comes from dc::AboutInfo. The CMake function dc_add_about makes it at build time. See docs/about.md.
 
@@ -60,9 +60,12 @@ public:
 
 /// The body of the "Open source libraries" dialog: the list of the libraries on the left, and the name, the
 /// version, the licence, the web page and the licence text of the selected library on the right. Row 0 is the program
-/// itself. Row i + 1 is info().components[i].
+/// itself, row 1 is DeckCast core, and row i + 2 is info().components[i].
 class LibrariesView : public Stack {
 public:
+    /// The row of the first third-party component. Rows 0 and 1 are the program and core.
+    static constexpr std::size_t kFirstComponentRow = 2;
+
     /// Makes the view and selects the program.
     explicit LibrariesView(AboutInfo info);
 

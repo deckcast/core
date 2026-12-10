@@ -39,7 +39,9 @@ struct AboutInfo {
     std::string repository;                       ///< The URL of the source code repository.
     std::string license;                          ///< The SPDX licence of the program, for example "GPL-3.0-or-later".
     std::string_view license_text;                ///< The full licence text of the program.
-    std::vector<AboutComponent> components;       ///< The third-party components, sorted by name.
+    std::string core_license;                ///< The SPDX licence of DeckCast core, for example "GPL-3.0-or-later".
+    std::string_view core_license_text;      ///< The full licence text of DeckCast core.
+    std::vector<AboutComponent> components;  ///< The third-party components, sorted by name.
 };
 
 /// Gives the version line, for example "Version 0.1.0 (51e67db)".
@@ -59,7 +61,12 @@ struct AboutInfo {
 /// the licence and one line for each component.
 [[nodiscard]] std::string format_about(const AboutInfo& info);
 
-/// Gives the full notices text: the licence text of the program, then the notice of each component. A command line
+/// Gives DeckCast core as a component: the name "DeckCast core", the core version, the core licence, the core
+/// repository and the core licence text. The libraries dialog and format_notices put it after the program.
+[[nodiscard]] AboutComponent about_core_component(const AboutInfo& info);
+
+/// Gives the full notices text: the licence text of the program, then the licence text of core, then the notice of
+/// each component. A command line
 /// --licenses option writes it. The "Copy all" button of the open source libraries dialog puts it on the clipboard.
 [[nodiscard]] std::string format_notices(const AboutInfo& info);
 

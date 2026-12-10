@@ -9,7 +9,7 @@
 #
 # dc_add_about(<target> FUNCTION <qualified name> PRODUCT <name> VERSION <version> REPOSITORY <url>
 #              LICENSE <spdx> LICENSE_FILE <file> [DESCRIPTION <text>] [AUTHORS <text>] [FIRST_YEAR <year>]
-#              [EXCLUDE <ports...>]
+#              [CORE_LICENSE <spdx>] [CORE_LICENSE_FILE <file>] [EXCLUDE <ports...>]
 #              [VCPKG_SHARE <folder>])
 #   Adds a generated C++ source file to <target>. The file defines the function
 #   "dc::AboutInfo <FUNCTION>()". Declare the function in a header of the program. The data has the licence text
@@ -105,7 +105,7 @@ endfunction()
 
 # Adds the generated About data to a target. See the top of this file.
 function(dc_add_about target)
-  cmake_parse_arguments(ARG "" "FUNCTION;PRODUCT;VERSION;REPOSITORY;LICENSE;LICENSE_FILE;DESCRIPTION;AUTHORS;FIRST_YEAR;VCPKG_SHARE"
+  cmake_parse_arguments(ARG "" "FUNCTION;PRODUCT;VERSION;REPOSITORY;LICENSE;LICENSE_FILE;DESCRIPTION;AUTHORS;FIRST_YEAR;VCPKG_SHARE;CORE_LICENSE;CORE_LICENSE_FILE"
                         "EXCLUDE" ${ARGN})
   foreach(required FUNCTION PRODUCT VERSION REPOSITORY LICENSE LICENSE_FILE)
     if(NOT ARG_${required})
@@ -117,6 +117,13 @@ function(dc_add_about target)
   endif()
   if(NOT ARG_FIRST_YEAR)
     set(ARG_FIRST_YEAR 2026)
+  endif()
+  # The licence of core. A commercial build gives the commercial licence of core here.
+  if(NOT ARG_CORE_LICENSE)
+    set(ARG_CORE_LICENSE GPL-3.0-or-later)
+  endif()
+  if(NOT ARG_CORE_LICENSE_FILE)
+    set(ARG_CORE_LICENSE_FILE "${DC_ABOUT_CORE_DIR}/LICENSE")
   endif()
 
   # The version of core comes from the project() call of core, and its revision from git.
@@ -154,7 +161,9 @@ function(dc_add_about target)
   _dc_about_set(manifest REPOSITORY "${ARG_REPOSITORY}")
   _dc_about_set(manifest LICENSE "${ARG_LICENSE}")
   _dc_about_set(manifest LICENSE_FILE "${ARG_LICENSE_FILE}")
-  set(depends "${ARG_LICENSE_FILE}")
+  _dc_about_set(manifest CORE_LICENSE "${ARG_CORE_LICENSE}")
+  _dc_about_set(manifest CORE_LICENSE_FILE "${ARG_CORE_LICENSE_FILE}")
+  set(depends "${ARG_LICENSE_FILE}" "${ARG_CORE_LICENSE_FILE}")
   set(names "")
 
   # The vcpkg packages. vcpkg installs them when CMake configures, so the list is known now.

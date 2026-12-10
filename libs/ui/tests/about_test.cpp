@@ -19,6 +19,7 @@ using test::click;
 using test::key;
 
 constexpr std::string_view kLicence = "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n";
+constexpr std::string_view kCoreLicence = "Core licence text: GNU GENERAL PUBLIC LICENSE\n";
 constexpr std::string_view kZlibNotice = "Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler\n";
 
 /// Gives About data with two components. The second component has no notice.
@@ -33,6 +34,8 @@ AboutInfo sample_info() {
     info.repository = "https://github.com/deckcast/label";
     info.license = "GPL-3.0-or-later";
     info.license_text = kLicence;
+    info.core_license = "GPL-3.0-or-later";
+    info.core_license_text = kCoreLicence;
     info.components.push_back({"zlib", "1.3.1", "Zlib", "https://www.zlib.net/", "library", kZlibNotice});
     info.components.push_back({"Archivo", "", "OFL-1.1", "", "font", {}});
     return info;
@@ -148,15 +151,18 @@ TEST(About, ButtonsAndFocus) {
     EXPECT_EQ(f.root.popup_count(), 0u);
 }
 
-/// Checks that the libraries dialog opens above the About box, lists the program first, and shows its licence text.
-TEST(About, LibrariesListsTheProgramFirst) {
+/// Checks that the libraries dialog opens above the About box, lists the program first and core second, and shows
+/// the licence text of the program.
+TEST(About, LibrariesListsTheProgramThenCore) {
     Fixture f;
     LibrariesView& v = f.open_libraries();
     EXPECT_EQ(f.root.popup_count(), 2u);
-    EXPECT_EQ(v.list().row_count(), 3u);
+    EXPECT_EQ(v.list().row_count(), 4u);
     EXPECT_EQ(v.list().model().cell(0, 0), "DeckCast Label");
-    EXPECT_EQ(v.list().model().cell(1, 0), "zlib");
-    EXPECT_EQ(v.list().model().cell(1, 1), "1.3.1");
+    EXPECT_EQ(v.list().model().cell(1, 0), "DeckCast core");
+    EXPECT_EQ(v.list().model().cell(1, 1), "0.1.0");
+    EXPECT_EQ(v.list().model().cell(2, 0), "zlib");
+    EXPECT_EQ(v.list().model().cell(2, 1), "1.3.1");
     EXPECT_EQ(v.shown_row(), 0u);
     EXPECT_NE(v.text_area().text().find(kLicence), std::string::npos);
     EXPECT_NE(v.text_area().text().find("Web page: https://github.com/deckcast/label"), std::string::npos);
@@ -171,12 +177,15 @@ TEST(About, LibrariesShowsTheSelectedLibrary) {
     LibrariesView& v = f.open_libraries();
     v.show_row(1);
     EXPECT_EQ(v.shown_row(), 1u);
+    EXPECT_NE(v.text_area().text().find("DeckCast core 0.1.0"), std::string::npos);
+    EXPECT_NE(v.text_area().text().find(kCoreLicence), std::string::npos);
+    v.show_row(2);
     EXPECT_NE(v.text_area().text().find("Licence: Zlib"), std::string::npos);
     EXPECT_NE(v.text_area().text().find(kZlibNotice), std::string::npos);
-    v.show_row(2);
+    v.show_row(3);
     EXPECT_NE(v.text_area().text().find("No licence text is available."), std::string::npos);
     v.show_row(9);
-    EXPECT_EQ(v.shown_row(), 2u);
+    EXPECT_EQ(v.shown_row(), 3u);
 }
 
 /// Checks that "Copy all" puts all notices on the clipboard, and that Close goes back to the About box.

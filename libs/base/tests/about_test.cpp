@@ -34,6 +34,8 @@ TEST(About, GeneratedProgramFields) {
     EXPECT_EQ(info.authors, "the DeckCast authors");
     EXPECT_EQ(info.first_year, 2026);
     EXPECT_EQ(info.core_version, "0.1.0");
+    EXPECT_EQ(info.core_license, "GPL-3.0-or-later");
+    EXPECT_NE(info.core_license_text.find("GNU GENERAL PUBLIC LICENSE"), std::string_view::npos);
 }
 
 /// Checks that the vcpkg ports become components with the version, the licence and the notice of their files.
@@ -130,7 +132,12 @@ TEST(About, FormatNotices) {
     const std::string text = dc::format_notices(info);
     EXPECT_EQ(text.rfind("DeckCast Test Version 1.2.3", 0), 0u);
     EXPECT_NE(text.find("GNU GENERAL PUBLIC LICENSE"), std::string::npos);
-    EXPECT_NE(text.find("zlib 1.3.1\n==========\n"), std::string::npos);
+    // The program first, then core, then the components.
+    const auto core = text.find("DeckCast core 0.1.0\n===================\n");
+    const auto zlib = text.find("zlib 1.3.1\n==========\n");
+    EXPECT_NE(core, std::string::npos);
+    EXPECT_NE(zlib, std::string::npos);
+    EXPECT_LT(core, zlib);
     EXPECT_NE(text.find("zlib test licence text."), std::string::npos);
     EXPECT_NE(text.find("No notice text is available."), std::string::npos);  // taglib
 }

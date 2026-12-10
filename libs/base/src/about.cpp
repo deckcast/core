@@ -59,6 +59,12 @@ int current_year() {
     return static_cast<int>(std::chrono::year_month_day{today}.year());
 }
 
+/// Gives DeckCast core as a component, with its version, licence and licence text.
+AboutComponent about_core_component(const AboutInfo& info) {
+    return {"DeckCast core", info.core_version,     info.core_license, "https://github.com/deckcast/core",
+            "library",       info.core_license_text};
+}
+
 /// Gives a short text for a command line --version option.
 std::string format_about(const AboutInfo& info) {
     std::string out = info.product + " " + about_version_line(info) + "\n";
@@ -101,7 +107,11 @@ std::string format_notices(const AboutInfo& info) {
     }
     out += "\n";
     append_block(out, info.license_text);
-    for (const AboutComponent& c : info.components) {
+    std::vector<AboutComponent> all;
+    all.reserve(info.components.size() + 1);
+    all.push_back(about_core_component(info));
+    all.insert(all.end(), info.components.begin(), info.components.end());
+    for (const AboutComponent& c : all) {
         out += "\n";
         std::string title = c.name;
         if (!c.version.empty()) {

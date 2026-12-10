@@ -120,8 +120,9 @@ AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Imag
 LibrariesView::LibrariesView(AboutInfo info) : Stack(Axis::horizontal, 16), info_(std::move(info)) {
     set_align(Align::stretch);
     std::vector<std::vector<std::string>> rows;
-    rows.reserve(info_.components.size() + 1);
+    rows.reserve(info_.components.size() + 2);
     rows.push_back({info_.product, info_.version});
+    rows.push_back({"DeckCast core", info_.core_version});
     for (const AboutComponent& c : info_.components) {
         rows.push_back({c.name, c.version});
     }
@@ -146,14 +147,20 @@ LibrariesView::LibrariesView(AboutInfo info) : Stack(Axis::horizontal, 16), info
     show_row(0);
 }
 
-/// Shows the licence text of a row. Row 0 is the program; row i + 1 is component i.
+/// Shows the licence text of a row. Row 0 is the program, row 1 is core, and row i + 2 is component i.
 void LibrariesView::show_row(std::size_t row) {
-    if (row > info_.components.size()) {
+    if (row >= info_.components.size() + kFirstComponentRow) {
         return;
     }
     shown_ = row;
     list_->preselect(row);
-    text_->set_text(row == 0 ? program_text(info_) : component_text(info_.components[row - 1]));
+    if (row == 0) {
+        text_->set_text(program_text(info_));
+    } else if (row == 1) {
+        text_->set_text(component_text(about_core_component(info_)));
+    } else {
+        text_->set_text(component_text(info_.components[row - kFirstComponentRow]));
+    }
     text_->select(0, 0);
 }
 

@@ -9,13 +9,13 @@ Each DeckCast program has an About box. The About box shows:
 - The credit line, for example "Built by the DeckCast authors, 2026–2028". The second year is the current year. In 2026, the line has one year.
 - The URL of the source code repository.
 
-The **Open source libraries** button on the left opens a second dialog. The second dialog has a list of the libraries on the left and the licence text of the selected library on the right. The first item of the list is the program itself, with its full licence text. The other items are the third-party components: libraries, fonts and models.
+The **Open source libraries** button on the left opens a second dialog. The second dialog has a list of the libraries on the left and the licence text of the selected library on the right. The first item of the list is always the program itself, and the second item is always DeckCast core, each with its full licence text. The other items are the third-party components: libraries, fonts and models.
 
 ![The About box](images/about-box-dark.png)
 
 ![The open source libraries dialog](images/about-libraries-dark.png)
 
-![The open source libraries dialog with the HT-Demucs model selected](images/about-libraries-light.png)
+![The open source libraries dialog with DeckCast core selected](images/about-libraries-light.png)
 
 ## Parts
 
@@ -73,7 +73,7 @@ Add the data to one target only, for example the executable. Give the data to th
 
 A commercial build gives the commercial licence file in `LICENSE_FILE` and the licence name in `LICENSE`.
 
-`AUTHORS` (default: "the DeckCast authors") and `FIRST_YEAR` (default: 2026) set the credit line. `dc_add_about` reads the version of core from the `project()` call of core, and the source revisions with `git describe`.
+`AUTHORS` (default: "the DeckCast authors") and `FIRST_YEAR` (default: 2026) set the credit line. `CORE_LICENSE` (default: `GPL-3.0-or-later`) and `CORE_LICENSE_FILE` (default: the `LICENSE` file of core) set the licence of core. A commercial build gives the commercial licence of core here. `dc_add_about` reads the version of core from the `project()` call of core, and the source revisions with `git describe`.
 
 ### Step 2: Show the data
 
@@ -110,7 +110,7 @@ dc_about_add_component(NAME my-model KIND model VERSION 2 LICENSE CC-BY-4.0
 
 `dc::ui::show_libraries(ctx, info)` shows the open source libraries dialog:
 
-- The left side is a list with a scroll bar. The list has the name and the version of each library. The first row is the program.
+- The left side is a list with a scroll bar. The list has the name and the version of each library. The first row is the program. The second row is DeckCast core.
 - The right side is a read-only text field with the name, the version, the licence, the web page and the licence text of the selected library.
 - **Copy all** on the left puts the text of `dc::format_notices` on the clipboard. **Close** on the right closes the dialog and goes back to the About box.
 

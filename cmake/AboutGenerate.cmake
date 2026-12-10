@@ -47,6 +47,7 @@ endfunction()
 
 set(arrays "")
 _dc_embed(license_view license_text "${LICENSE_FILE}")
+_dc_embed(core_license_view core_license_text "${CORE_LICENSE_FILE}")
 
 set(components "")
 if(COMPONENT_COUNT GREATER 0)
@@ -61,7 +62,7 @@ if(COMPONENT_COUNT GREATER 0)
   endforeach()
 endif()
 
-foreach(field PRODUCT VERSION BUILD CORE_VERSION CORE_BUILD DESCRIPTION AUTHORS REPOSITORY LICENSE)
+foreach(field PRODUCT VERSION BUILD CORE_VERSION CORE_BUILD DESCRIPTION AUTHORS REPOSITORY LICENSE CORE_LICENSE)
   _dc_quote(q_${field} "${${field}}")
 endforeach()
 
@@ -99,6 +100,8 @@ string(CONCAT text "// Made by cmake/AboutGenerate.cmake. Do not edit.\n"
          "    info.repository = ${q_REPOSITORY};\n"
          "    info.license = ${q_LICENSE};\n"
          "    info.license_text = ${license_view};\n"
+         "    info.core_license = ${q_CORE_LICENSE};\n"
+         "    info.core_license_text = ${core_license_view};\n"
          "    info.components.reserve(${COMPONENT_COUNT});\n"
          "${components}"
          "    return info;\n"
