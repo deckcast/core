@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phases A1 to A3 are implemented in `dc_assets`. Phases A4 to A7 are planned.
+Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Phases A4, A6 and A7 are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -467,7 +467,7 @@ flowchart TB
 
 ## 16 Object storage (S3)
 
-Phase A5 implements this section. Status: the S3 client (`dc_object`, 16.2 and 16.7) is done; the object storages of `dc_assets` (16.1 and 16.3 to 16.6) follow.
+Phase A5 implements this section: the S3 client in `dc_object`, and the object storages in `dc_assets` (`deckcast/assets/object.hpp`). Bundles on object storages, copies between two object storages, and the profile `instance` (16.2) come later.
 
 ### 16.1 Model
 

@@ -128,6 +128,14 @@ public:
     /// Gives all storages, ordered by priority and ID.
     [[nodiscard]] Result<std::vector<Storage>> storages();
 
+    /// Writes the location of an object storage (spec 16.1). The storage must exist and be of kind
+    /// object, the endpoint must be an http or https URL, the bucket must not be empty, and the prefix
+    /// must be empty or end with "/". Else it gives ErrorCode::invalid_argument.
+    [[nodiscard]] Result<void> set_object_store(const ObjectStore& location);
+
+    /// Gives the location of an object storage, or no value.
+    [[nodiscard]] Result<std::optional<ObjectStore>> find_object_store(StorageId storage);
+
     // Mounts
 
     /// Adds or replaces the mount of a host for a storage. The state becomes unknown until the next
@@ -145,8 +153,13 @@ public:
 
     /// Checks the marker of each enabled mount of the host, writes the states and sets the last
     /// seen time of the host. Run it on the host itself, when the program starts and then from time
-    /// to time.
+    /// to time. It does not check the mounts of object storages: check_object_mounts() of
+    /// deckcast/assets/object.hpp does.
     [[nodiscard]] Result<std::vector<MountCheck>> check_mounts(HostId host);
+
+    /// Writes the results of mount checks that a program made itself, for example the checks of
+    /// object storages, with the check time and the last seen time of the host.
+    [[nodiscard]] Result<void> record_mount_checks(HostId host, std::span<const MountCheck> checks);
 
     /// Makes the root of a mount ready: writes the marker of the storage when the root has none.
     /// The root must exist. A marker of a different storage gives ErrorCode::conflict.
@@ -255,6 +268,7 @@ public:
 
     /// Gives the best replica of a file that the host can read: a storage that the host owns first,
     /// then a cache, then the lower priority. Gives ErrorCode::not_found when no replica is readable.
+    /// A replica on an object storage has no path, so resolve does not use it (spec 16.4).
     [[nodiscard]] Result<Resolved> resolve(FileId file, HostId host, const ResolveOptions& options = {});
 
     /// Resolves many files with few queries. Each result has no value when no replica is readable.
@@ -266,8 +280,9 @@ public:
     [[nodiscard]] Result<std::vector<Resolved>> resolve_all(FileId file, HostId host,
                                                             const ResolveOptions& options = {});
 
-    /// Gives the replicas of a file that are present on any storage, in the resolve order of no host.
-    /// Use it to plan a copy when resolve() gives ErrorCode::not_found.
+    /// Gives the replicas of a file that are present on any storage, in the resolve order of no host,
+    /// with the replicas of object storages after the others (spec 16.4). Use it to plan a copy when
+    /// resolve() gives ErrorCode::not_found.
     [[nodiscard]] Result<std::vector<Replica>> sources(FileId file);
 
     /// Reads the mounts and storages again on the next resolve. Call it when the change log has a

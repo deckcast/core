@@ -155,7 +155,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_db` (also `dc_library` and `dc_exchange`) | SQLite, and the clients of the server back ends that are ON |
 | `dc_tags` (also `dc_library` and `dc_exchange`) | TagLib |
 | `dc_exchange` | pugixml |
-| `dc_assets` | BLAKE3 |
+| `dc_assets` | BLAKE3, and libcurl through `dc_object` when `DC_WITH_NET` is ON |
 | `dc_net` (also `dc_object`) | libcurl |
 | `dc_object` | nlohmann/json |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |

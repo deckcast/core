@@ -40,3 +40,14 @@ if(TARGET dc_assets_tests)
     target_compile_definitions(dc_assets_tests PRIVATE DC_ASSETS_TEST_WITH_LIBRARY=1)
   endif()
 endif()
+
+# Object storages (spec section 16) need the S3 client of dc_object. A build without dc_net has no
+# dc_object, and then dc_assets has no object.hpp functions.
+if(TARGET deckcast::object)
+  target_sources(dc_assets PRIVATE src/object.cpp)
+  target_link_libraries(dc_assets PUBLIC deckcast::object)
+  target_compile_definitions(dc_assets PUBLIC DC_ASSETS_WITH_OBJECT=1)
+  if(TARGET dc_assets_tests)
+    target_sources(dc_assets_tests PRIVATE tests/object_test.cpp)
+  endif()
+endif()

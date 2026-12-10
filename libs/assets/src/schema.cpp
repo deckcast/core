@@ -441,17 +441,104 @@ CREATE TABLE track_asset (
 CREATE INDEX track_asset_asset ON track_asset (asset_id);
 )sql";
 
+/// Version 3 for SQLite.
+constexpr std::string_view sqlite_v3 = R"sql(
+CREATE TABLE asset_object_store (
+    storage_id INTEGER PRIMARY KEY REFERENCES asset_storage (id),
+    endpoint TEXT NOT NULL,
+    region TEXT NOT NULL DEFAULT 'us-east-1',
+    bucket TEXT NOT NULL,
+    key_prefix TEXT NOT NULL DEFAULT '',
+    path_style INTEGER NOT NULL DEFAULT 1,
+    storage_class TEXT NOT NULL DEFAULT '',
+    encryption TEXT NOT NULL DEFAULT '',
+    checksums INTEGER NOT NULL DEFAULT 1,
+    conditional_writes INTEGER NOT NULL DEFAULT 1
+);
+)sql";
+
+/// Version 3 for MySQL and MariaDB. The statement is safe to run again.
+constexpr std::string_view mysql_v3 = R"sql(
+CREATE TABLE IF NOT EXISTS asset_object_store (
+    storage_id BIGINT NOT NULL PRIMARY KEY,
+    endpoint VARCHAR(1000) NOT NULL,
+    region VARCHAR(100) NOT NULL DEFAULT 'us-east-1',
+    bucket VARCHAR(255) NOT NULL,
+    key_prefix VARCHAR(1000) NOT NULL DEFAULT '',
+    path_style INT NOT NULL DEFAULT 1,
+    storage_class VARCHAR(100) NOT NULL DEFAULT '',
+    encryption VARCHAR(1000) NOT NULL DEFAULT '',
+    checksums INT NOT NULL DEFAULT 1,
+    conditional_writes INT NOT NULL DEFAULT 1,
+    FOREIGN KEY (storage_id) REFERENCES asset_storage (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+)sql";
+
+/// Version 3 for PostgreSQL.
+constexpr std::string_view postgresql_v3 = R"sql(
+CREATE TABLE asset_object_store (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    endpoint TEXT NOT NULL,
+    region TEXT NOT NULL DEFAULT 'us-east-1',
+    bucket TEXT NOT NULL,
+    key_prefix TEXT NOT NULL DEFAULT '',
+    path_style INTEGER NOT NULL DEFAULT 1,
+    storage_class TEXT NOT NULL DEFAULT '',
+    encryption TEXT NOT NULL DEFAULT '',
+    checksums INTEGER NOT NULL DEFAULT 1,
+    conditional_writes INTEGER NOT NULL DEFAULT 1
+);
+)sql";
+
+/// Version 3 for SQL Server.
+constexpr std::string_view sqlserver_v3 = R"sql(
+CREATE TABLE asset_object_store (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    endpoint NVARCHAR(1000) NOT NULL,
+    region NVARCHAR(100) NOT NULL DEFAULT 'us-east-1',
+    bucket NVARCHAR(255) NOT NULL,
+    key_prefix NVARCHAR(1000) NOT NULL DEFAULT '',
+    path_style INT NOT NULL DEFAULT 1,
+    storage_class NVARCHAR(100) NOT NULL DEFAULT '',
+    encryption NVARCHAR(1000) NOT NULL DEFAULT '',
+    checksums INT NOT NULL DEFAULT 1,
+    conditional_writes INT NOT NULL DEFAULT 1
+);
+)sql";
+
+/// Version 3 for Firebird.
+constexpr std::string_view firebird_v3 = R"sql(
+CREATE TABLE asset_object_store (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    endpoint VARCHAR(1000) NOT NULL,
+    region VARCHAR(100) DEFAULT 'us-east-1' NOT NULL,
+    bucket VARCHAR(255) NOT NULL,
+    key_prefix VARCHAR(1000) DEFAULT '' NOT NULL,
+    path_style INTEGER DEFAULT 1 NOT NULL,
+    storage_class VARCHAR(100) DEFAULT '' NOT NULL,
+    encryption VARCHAR(1000) DEFAULT '' NOT NULL,
+    checksums INTEGER DEFAULT 1 NOT NULL,
+    conditional_writes INTEGER DEFAULT 1 NOT NULL
+);
+)sql";
+
 /// The description of version 1.
 constexpr std::string_view v1_text = "hosts, storages, mounts, assets, files and replicas";
 
 /// The description of version 2.
 constexpr std::string_view v2_text = "links of library tracks to assets";
 
-constexpr db::Migration sqlite_steps[] = {{1, v1_text, sqlite_v1}, {2, v2_text, sqlite_v2}};
-constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}, {2, v2_text, mysql_v2}};
-constexpr db::Migration postgresql_steps[] = {{1, v1_text, postgresql_v1}, {2, v2_text, postgresql_v2}};
-constexpr db::Migration sqlserver_steps[] = {{1, v1_text, sqlserver_v1}, {2, v2_text, sqlserver_v2}};
-constexpr db::Migration firebird_steps[] = {{1, v1_text, firebird_v1}, {2, v2_text, firebird_v2}};
+/// The description of version 3.
+constexpr std::string_view v3_text = "the locations of object storages";
+
+constexpr db::Migration sqlite_steps[] = {{1, v1_text, sqlite_v1}, {2, v2_text, sqlite_v2}, {3, v3_text, sqlite_v3}};
+constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}, {2, v2_text, mysql_v2}, {3, v3_text, mysql_v3}};
+constexpr db::Migration postgresql_steps[] = {
+    {1, v1_text, postgresql_v1}, {2, v2_text, postgresql_v2}, {3, v3_text, postgresql_v3}};
+constexpr db::Migration sqlserver_steps[] = {
+    {1, v1_text, sqlserver_v1}, {2, v2_text, sqlserver_v2}, {3, v3_text, sqlserver_v3}};
+constexpr db::Migration firebird_steps[] = {
+    {1, v1_text, firebird_v1}, {2, v2_text, firebird_v2}, {3, v3_text, firebird_v3}};
 
 }  // namespace
 
