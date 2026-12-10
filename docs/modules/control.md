@@ -1,8 +1,8 @@
 # dc_control
 
-`dc_control` is layer 3 of core. It connects MIDI controllers to the actions of an application: MIDI 1.0 messages, mapping presets, the mapper, MIDI learn and the lights of a controller. It uses `dc_base` and nlohmann/json.
+`dc_control` is layer 3 of core. It connects MIDI controllers to the actions of an application: MIDI 1.0 messages, mapping presets, the mapper, MIDI learn and the lights of a controller. It also finds the MIDI devices of the system and connects them. It uses `dc_base` and nlohmann/json. On macOS it uses Core MIDI, and on Windows the multimedia API (winmm). On Linux it uses the raw MIDI device files of the kernel and needs no library.
 
-This part (C1) has no device access. The application reads the bytes of the device and sends the bytes of the lights. Device access on Linux, macOS and Windows comes in part C2. MIDI clock and HID controllers come in part C3.
+MIDI clock and HID controllers come in a later part (C3).
 
 ## Contents
 
@@ -12,6 +12,8 @@ This part (C1) has no device access. The application reads the bytes of the devi
 | `deckcast/control/preset.hpp` | `ControlKind`, `ControlId`, `Encoding`, `ButtonMode`, `Binding`, `Modifier`, `Light`, `Preset`, `validate_preset`, `parse_preset`, `preset_json`, `preset_matches` and `choose_preset` |
 | `deckcast/control/mapper.hpp` | `EventKind`, `ControlEvent` and `ControlMapper` |
 | `deckcast/control/learn.hpp` | `LearnedControl` and `ControlLearner` |
+| `deckcast/control/device.hpp` | `PortDirection`, `MidiPort`, `MidiReceiver`, `MidiConnection`, `MidiBackend`, `make_system_backend`, `device_name`, `find_paired_output` and `is_system_port` |
+| `deckcast/control/hub.hpp` | `HubEvent`, `HubDevice`, `HubChange`, `HubLearned`, `HubOptions` and `ControllerHub` |
 
 ## MIDI messages
 
@@ -152,6 +154,39 @@ The default threshold is 3/127. `set_takeover_threshold()` changes it. A control
 
 After the first control, the learner ignores the messages of other controls.
 
+## Devices
+
+`make_system_backend()` gives the MIDI back end of the operating system:
+
+| System | Back end | Port identifier |
+| --- | --- | --- |
+| Linux | The raw MIDI device files of ALSA (`/dev/snd/midiCxDy`). The names and the directions come from `/proc/asound/cardX/midiY`. | `rawmidi:midiCxDy` |
+| macOS | Core MIDI sources (inputs) and destinations (outputs), with the packet list API of MIDI 1.0 | `coremidi:` and the unique ID of the endpoint |
+| Windows | The multimedia API: `midiIn` and `midiOut`. System exclusive input uses 4 buffers of 4096 bytes. | `winmm:in:` or `winmm:out:`, the index and the name |
+| Other | None: `ports()` gives `unsupported` | |
+
+`ports()` gives the ports that are connected now. `open_input()` starts to read a port: the back end calls the receiver on its own thread with parts of the MIDI stream. `open_output()` opens a port for `send()`. Destroy a connection to close it. `alive()` becomes false when the device is removed or fails.
+
+On Linux, the raw MIDI back end sees hardware devices only, not the ports of other programs (the ALSA sequencer). A raw MIDI device can be open in one program at a time: `open_input()` gives `conflict` when another program has it.
+
+`device_name()` removes the direction words at the end of a port name (" in", " out", " input" and " output"). `find_paired_output()` finds the output of the same device as an input: first an output with the same name, then an output with the same device name. `is_system_port()` tells if a port is not a controller: "Midi Through" on Linux and "Microsoft GS Wavetable Synth" on Windows.
+
+## The hub
+
+`ControllerHub` finds the controllers, opens them with their presets and connects them to the application. Make it with `ControllerHub::make()`, a back end and the presets.
+
+1. Call `scan()` from time to time, for example every 2 seconds. It closes the controllers that were removed or that failed, and opens the new ones. A new controller gets the preset with the longest matching `device` text (see `choose_preset()`). The hub also opens the paired output for the lights. `scan()` gives the changes.
+2. Call `take_events()` from the thread of the application, for example once per frame. It gives the events of all controllers since the last call. Each event has the identifier of its input port. When the application does not take the events, the hub keeps at most `max_events` (4096 by default) and drops the oldest.
+3. Call `feedback()` when a state of the application changes, and `set_value()` when a value changes. The hub sends them to all controllers. It also keeps them: a controller that is connected later, or again, gets them and sets its lights.
+
+A controller with no matching preset does not open, except with `open_unmatched`. Then it opens with no preset, for MIDI learn:
+
+1. `start_learn()` starts MIDI learn. The controllers give no events while it runs. The first controller that sends a channel message is the controller that the hub learns from.
+2. `learn_result()` gives the control when the learner is sure. `finish_learn()` stops and gives the best guess.
+3. `set_preset()` gives an open controller a new preset, for example with the learned control.
+
+All functions of the hub are thread safe. The receivers of the back end lock the hub for each part of the MIDI stream.
+
 ## Tests
 
 The MIDI tests read channel messages, running status, real-time bytes in other messages, system common messages, bytes with no status and system exclusive data. They encode messages of each type and read them back.
@@ -161,6 +196,10 @@ The preset tests read and write a preset with each kind of control, and check ea
 The mapper tests check momentary and toggle buttons, absolute values of each kind, the three encoder encodings, NRPN with increment and decrement, momentary and toggle layers, soft takeover (crossing, the threshold, and a value that does not change), and lights.
 
 The learn tests check notes, pitch bend, buttons, faders, the three encoder encodings, 14-bit controls and NRPN.
+
+The hub tests use a back end in memory. They check the choice of the preset, the paired output, the system ports, messages in two parts, the lights, a removed device, a busy device, a failed device that opens again with its lights, MIDI learn, a new preset and the event limit. The device tests check the device names and the pairs of ports.
+
+On Linux, the raw MIDI tests use folders of their own in place of `/dev/snd` and `/proc/asound`. They check the list of ports, the names and the directions. A FIFO stands in for a device file: bytes that the output writes come to the input, and the input stops when the writer closes. CI builds the macOS and Windows back ends, but it has no MIDI devices to test them with.
 
 ## Benchmarks
 
