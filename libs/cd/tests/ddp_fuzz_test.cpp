@@ -133,7 +133,8 @@ TEST(DdpFuzz, PqReader) {
 }
 
 /// The fileset reader and the checksum check give a result or an error for each damaged DDPID,
-/// DDPMS, PQ, CD-TEXT or checksum file, and never crash.
+/// DDPMS, PQ, CD-TEXT or checksum file, and never crash or throw. A damaged file name, for example
+/// with bytes that are not UTF-8, once threw on Windows.
 TEST(DdpFuzz, FilesetReader) {
     const auto dir = std::filesystem::temp_directory_path() / "dc_cd_ddp_fuzz_test";
     std::error_code ec;
@@ -170,6 +171,35 @@ TEST(DdpFuzz, FilesetReader) {
         }
         write_file(dir / names[which], originals[which]);
     }
+    std::filesystem::remove_all(dir, ec);
+}
+
+/// A checksum file that names a file outside the directory, or a name that is not UTF-8, gives a
+/// failed check and reads no file.
+TEST(DdpFuzz, ChecksumFileNames) {
+    const auto dir = std::filesystem::temp_directory_path() / "dc_cd_ddp_names_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    auto silence = [](std::span<std::uint8_t> part) -> Result<void> {
+        std::fill(part.begin(), part.end(), std::uint8_t{0});
+        return {};
+    };
+    ASSERT_TRUE(write_ddp(dir, three_tracks(), silence).ok());
+    const std::string zero(32, '0');
+    const std::string text = zero + " *../" + std::string(ddp_id_name) + "\n" + zero + " *\xff\xfe.DAT\n" + zero +
+                             " *sub/" + std::string(ddp_id_name) + "\n";
+    write_file(dir / ddp_md5_name, std::vector<std::uint8_t>(text.begin(), text.end()));
+    auto checks = verify_ddp_checksums(dir);
+    ASSERT_TRUE(checks.ok()) << checks.error().message;
+    int named = 0;
+    for (const auto& check : checks.value()) {
+        if (check.checksum_file == ddp_md5_name) {
+            ++named;
+            EXPECT_FALSE(check.ok) << check.file;
+            EXPECT_TRUE(check.actual.empty()) << check.file;
+        }
+    }
+    EXPECT_EQ(named, 3);
     std::filesystem::remove_all(dir, ec);
 }
 

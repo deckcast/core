@@ -90,8 +90,24 @@ bool is_hex(std::string_view text) {
     return !text.empty() && std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isxdigit(c); });
 }
 
-/// Finds a file in a directory by its name, in any case. The exact name is tried first.
+/// Tells if a name from a fileset can be the name of a file in the directory: 1 to 255 printable
+/// ASCII characters, with no path separator, and not "." or "..". A damaged map stream or checksum
+/// file can have other names, which must not reach a file outside the directory or a text
+/// conversion that fails.
+bool is_plain_file_name(std::string_view name) {
+    if (name.empty() || name.size() > 255 || name == "." || name == "..") {
+        return false;
+    }
+    return std::all_of(name.begin(), name.end(),
+                       [](char c) { return c >= 0x20 && c <= 0x7E && c != '/' && c != '\\' && c != ':'; });
+}
+
+/// Finds a file in a directory by its name, in any case. The exact name is tried first. A name that
+/// is not a plain file name is not found.
 std::optional<std::filesystem::path> find_file(const std::filesystem::path& directory, std::string_view name) {
+    if (!is_plain_file_name(name)) {
+        return std::nullopt;
+    }
     std::error_code ec;
     const std::filesystem::path exact = directory / path_from_utf8(name);
     if (std::filesystem::is_regular_file(exact, ec)) {
