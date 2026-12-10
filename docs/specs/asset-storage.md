@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phases A1 and A2 are implemented in `dc_assets`. Phases A3 to A7 are planned.
+Status: draft. Phases A1 to A3 are implemented in `dc_assets`. Phases A4 to A7 are planned.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -231,7 +231,7 @@ Phase A3 implements this section.
 
 ### 7.3 Bundles
 
-A bundle is a file that is a folder, for example an HTML graphics template for CasparCG with its scripts and images. The hash of a bundle is the hash of a manifest: the sorted list of the relative paths, sizes and hashes of its files. A copy of a bundle copies the folder to `<rel_path>.deckcast-part/` and renames the folder.
+A bundle is a file that is a folder, for example an HTML graphics template for CasparCG with its scripts and images. The hash of a bundle is the hash of a manifest: the sorted list of the relative paths, sizes and hashes of its files. The manifest has one line for each regular file, sorted by relative path in byte order: the relative path, a tab (0x09), the size in decimal, a tab, the content hash of the file, and a line feed (0x0A). A relative path has no control characters (section 4), so the tab and the line feed are not ambiguous. Names that start with `.deckcast` are not in the manifest. A copy of a bundle copies the folder to `<rel_path>.deckcast-part/` and renames the folder.
 
 ### 7.4 Cache policy
 

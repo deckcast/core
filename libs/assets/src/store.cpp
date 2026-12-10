@@ -1309,6 +1309,48 @@ Result<Resolved> AssetStore::resolve(FileId file, HostId host, const ResolveOpti
                                            std::to_string(host) + "."};
 }
 
+/// Reads the replicas of the file, keeps those on usable mounts of the host, and sorts them by rank.
+Result<std::vector<Resolved>> AssetStore::resolve_all(FileId file, HostId host, const ResolveOptions& options) {
+    auto view = view_of(host);
+    if (!view) {
+        return view.error();
+    }
+    auto rows = db_->query("SELECT id, storage_id, rel_path, state FROM asset_replica WHERE file_id = ?", {file});
+    if (!rows) {
+        return rows.error();
+    }
+    std::vector<Candidate> candidates;
+    for (const auto& row : rows.value().rows) {
+        if (!readable(static_cast<ReplicaState>(as_int(row[3])))) {
+            continue;
+        }
+        const StorageId storage = as_int(row[1]);
+        const auto it = view.value()->find(storage);
+        if (it == view.value()->end()) {
+            continue;
+        }
+        const MountState state = it->second.state;
+        if (state != MountState::online && !(options.allow_unknown && state == MountState::unknown)) {
+            continue;
+        }
+        candidates.push_back(Candidate{as_int(row[0]), storage, as_text(row[2]), &it->second});
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Candidate& a, const Candidate& b) { return a.view->rank < b.view->rank; });
+    std::vector<Resolved> out;
+    for (const auto& c : candidates) {
+        Resolved r{join_root(c.view->root, c.rel_path), c.replica, c.storage};
+        if (options.verify == Verify::exists) {
+            std::error_code ec;
+            if (!std::filesystem::exists(r.path, ec)) {
+                continue;
+            }
+        }
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
 /// Reads the replicas of up to 100 files in each query, groups them by file, and picks the best of
 /// each file.
 Result<std::vector<std::optional<Resolved>>> AssetStore::resolve_many(std::span<const FileId> files, HostId host,
