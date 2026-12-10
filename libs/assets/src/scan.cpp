@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/assets/copy.hpp>
 #include <deckcast/assets/hash.hpp>
 #include <deckcast/assets/identity.hpp>
 #include <deckcast/assets/paths.hpp>
@@ -15,11 +16,22 @@
 #include <unordered_set>
 #include <utility>
 
+#include "util.hpp"
+
 namespace dc::assets {
 
 namespace {
 
 using db::Value;
+using detail::as_int;
+using detail::as_text;
+using detail::ascii_lower;
+using detail::Batcher;
+using detail::now_ms;
+using detail::online_root;
+using detail::stat_file;
+using detail::stem_of;
+using detail::to_unix_seconds;
 
 /// The suffix of the part file of a copy that is not complete (spec 7.2).
 constexpr std::string_view part_suffix = ".deckcast-part";
@@ -29,166 +41,6 @@ constexpr std::string_view reserved_prefix = ".deckcast";
 
 /// The number of files between two calls of the progress callback while the scan walks.
 constexpr std::int64_t walk_progress_files = 1000;
-
-/// Gives the time now in milliseconds since 1970.
-std::int64_t now_ms() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
-/// Gives an integer value, or 0 for NULL. Reals are truncated.
-std::int64_t as_int(const Value& value) noexcept {
-    if (const auto* i = std::get_if<std::int64_t>(&value)) {
-        return *i;
-    }
-    if (const auto* d = std::get_if<double>(&value)) {
-        return static_cast<std::int64_t>(*d);
-    }
-    return 0;
-}
-
-/// Gives a text value, or empty for NULL and other types.
-std::string as_text(const Value& value) {
-    if (const auto* s = std::get_if<std::string>(&value)) {
-        return *s;
-    }
-    return {};
-}
-
-/// Converts the time of a file to seconds since 1970. The epoch of the file clock is different on
-/// each system.
-std::int64_t to_unix_seconds(std::filesystem::file_time_type time) {
-#if defined(_MSC_VER)
-    const auto system = std::chrono::clock_cast<std::chrono::system_clock>(time);
-#else
-    const auto system = std::chrono::file_clock::to_sys(time);
-#endif
-    return std::chrono::duration_cast<std::chrono::seconds>(system.time_since_epoch()).count();
-}
-
-/// Gives the size and the time (seconds since 1970) of a regular file, or no value when the file
-/// does not exist or is not a regular file.
-std::optional<std::pair<std::int64_t, std::int64_t>> stat_file(const std::filesystem::path& path) {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec) || ec) {
-        return std::nullopt;
-    }
-    const auto size = std::filesystem::file_size(path, ec);
-    if (ec) {
-        return std::nullopt;
-    }
-    const auto time = std::filesystem::last_write_time(path, ec);
-    if (ec) {
-        return std::nullopt;
-    }
-    return std::pair{static_cast<std::int64_t>(size), to_unix_seconds(time)};
-}
-
-/// Gives the text in lower case, for ASCII letters only.
-std::string ascii_lower(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-    return out;
-}
-
-/// Gives the last name of a relative path without its extension, for a title.
-std::string stem_of(std::string_view rel_path) {
-    const auto slash = rel_path.rfind('/');
-    std::string_view name = slash == std::string_view::npos ? rel_path : rel_path.substr(slash + 1);
-    const auto dot = name.rfind('.');
-    if (dot != std::string_view::npos && dot > 0) {
-        name = name.substr(0, dot);
-    }
-    return std::string(name);
-}
-
-/// Gives the root of the mount of the host for the storage, after a check of its marker. A mount
-/// that is not enabled, or a marker that is missing or of a different storage, gives ErrorCode::io.
-Result<std::string> online_root(AssetStore& store, StorageId storage, HostId host) {
-    auto found = store.find_storage(storage);
-    if (!found) {
-        return found.error();
-    }
-    if (!found.value()) {
-        return Error{ErrorCode::not_found, "The storage does not exist."};
-    }
-    auto mounts = store.mounts(host);
-    if (!mounts) {
-        return mounts.error();
-    }
-    const auto it = std::find_if(mounts.value().begin(), mounts.value().end(),
-                                 [&](const Mount& m) { return m.storage == storage; });
-    if (it == mounts.value().end()) {
-        return Error{ErrorCode::not_found, "The host has no mount of the storage."};
-    }
-    if (!it->enabled) {
-        return Error{ErrorCode::io, "The mount of the storage is not enabled on the host."};
-    }
-    auto marker = read_marker(path_from_utf8(it->root));
-    if (!marker) {
-        return Error{ErrorCode::io, "The mount \"" + it->root + "\" is offline: " + marker.error().message};
-    }
-    if (marker.value().storage_uuid != found.value()->uuid) {
-        return Error{ErrorCode::io, "The mount \"" + it->root + "\" has the marker of a different storage."};
-    }
-    return it->root;
-}
-
-/// Runs the changes of a scan or an adoption in transactions of a maximum number of changes, so
-/// that other programs can write between two transactions. When the caller has a transaction open,
-/// the changes go into it.
-class Batcher {
-public:
-    /// Uses the connection of the store, with the maximum number of changes in one transaction.
-    Batcher(AssetStore& store, int limit) : db_(store.connection()), limit_(std::max(limit, 1)) {}
-
-    /// Starts a transaction when none is open. Call it before each change.
-    [[nodiscard]] Result<void> before() {
-        if (transaction_ || db_.in_transaction()) {
-            return {};
-        }
-        auto t = db::Transaction::begin(db_);
-        if (!t) {
-            return t.error();
-        }
-        transaction_.emplace(std::move(t).value());
-        return {};
-    }
-
-    /// Counts one change, and commits when the transaction has the maximum number of changes. Gives
-    /// true when it committed.
-    [[nodiscard]] Result<bool> after() {
-        ++count_;
-        if (count_ < limit_) {
-            return false;
-        }
-        if (auto done = finish(); !done) {
-            return done.error();
-        }
-        return true;
-    }
-
-    /// Commits the open transaction of the batcher.
-    [[nodiscard]] Result<void> finish() {
-        count_ = 0;
-        if (!transaction_) {
-            return {};
-        }
-        auto committed = transaction_->commit();
-        transaction_.reset();
-        return committed;
-    }
-
-private:
-    db::Connection& db_;
-    int limit_;
-    int count_{0};
-    std::optional<db::Transaction> transaction_;
-};
 
 /// A replica of the storage, with the values of its file.
 struct Known {
@@ -328,11 +180,28 @@ struct Checked {
     bool filled{false};                         ///< True when the file got the hash of the replica.
 };
 
-/// Hashes one replica below a root and writes the result. The replica must not be a bundle.
+/// Hashes one replica below a root and writes the result. A bundle is hashed with its manifest.
 Result<Checked> check_replica(AssetStore& store, const Replica& replica, const std::string& root,
                               const VerifyOptions& options) {
+    auto file = store.find_file(replica.file);
+    if (!file) {
+        return file.error();
+    }
+    if (!file.value()) {
+        return Error{ErrorCode::not_found, "The file of the replica does not exist."};
+    }
+    const bool bundle = file.value()->is_bundle;
     const auto path = join_root(root, replica.rel_path);
-    const auto stat = stat_file(path);
+    std::optional<std::pair<std::int64_t, std::int64_t>> stat;
+    if (bundle) {
+        std::error_code ec;
+        if (std::filesystem::is_directory(path, ec)) {
+            const auto time = std::filesystem::last_write_time(path, ec);
+            stat = std::pair{std::int64_t{0}, ec ? std::int64_t{0} : to_unix_seconds(time)};
+        }
+    } else {
+        stat = stat_file(path);
+    }
     if (!stat) {
         if (auto set = store.set_replica_state(replica.id, ReplicaState::missing); !set) {
             return set.error();
@@ -341,16 +210,12 @@ Result<Checked> check_replica(AssetStore& store, const Replica& replica, const s
     }
     HashOptions hash_options;
     hash_options.cancel = options.cancel;
-    auto hash = hash_file(path, hash_options);
+    auto hash = bundle ? bundle_hash(path, hash_options) : hash_file(path, hash_options);
     if (!hash) {
         return hash.error();
     }
-    auto file = store.find_file(replica.file);
-    if (!file) {
-        return file.error();
-    }
-    if (!file.value()) {
-        return Error{ErrorCode::not_found, "The file of the replica does not exist."};
+    if (bundle) {
+        stat->first = file.value()->size;
     }
     const std::int64_t now = now_ms();
     Checked out;
@@ -726,13 +591,6 @@ Result<ReplicaState> verify_replica(AssetStore& store, ReplicaId replica, HostId
     if (!scan_owns(r.state)) {
         return Error{ErrorCode::conflict, "A copy of the replica is planned or running."};
     }
-    auto file = store.find_file(r.file);
-    if (!file) {
-        return file.error();
-    }
-    if (file.value() && file.value()->is_bundle) {
-        return Error{ErrorCode::unsupported, "The check of a bundle comes in phase A3."};
-    }
     auto root = online_root(store, r.storage, host);
     if (!root) {
         return root.error();
@@ -758,7 +616,7 @@ Result<VerifyReport> verify_storage(AssetStore& store, StorageId storage, HostId
     std::vector<const Known*> targets;
     for (const auto& entry : known.value()) {
         const auto state = entry.replica.state;
-        if (entry.bundle || !scan_owns(state) || state == ReplicaState::missing) {
+        if (!scan_owns(state) || state == ReplicaState::missing) {
             ++report.skipped;
             continue;
         }

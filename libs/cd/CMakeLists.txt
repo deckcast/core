@@ -29,7 +29,6 @@ dc_add_library(cd
     tests/copy_test.cpp
     tests/crc_test.cpp
     tests/ctdb_test.cpp
-    tests/ddp_fuzz_test.cpp
     tests/ddp_test.cpp
     tests/drive_test.cpp
     tests/mmc_test.cpp

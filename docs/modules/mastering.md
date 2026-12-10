@@ -1,6 +1,6 @@
 # dc_mastering
 
-`dc_mastering` is layer 3 of core. It masters tracks and albums that are in memory, for example before Ripper writes a CD, or after Air or Floor records a set. It uses `dc_base`, `dc_dsp`, `dc_formats` and `dc_cd`. It also exports a mastered album as a DDP master for CD replication.
+`dc_mastering` is layer 3 of core. It masters tracks and albums that are in memory, for example before Ripper writes a CD, or after Air or Floor records a set. It uses `dc_base`, `dc_dsp` and `dc_formats`.
 
 The chain runs offline. It allocates and goes through the audio more than once, so do not use it on the audio thread. Use a worker thread.
 
@@ -9,7 +9,6 @@ The chain runs offline. It allocates and goes through the audio more than once, 
 | Header | Contents |
 | --- | --- |
 | `deckcast/mastering/mastering.hpp` | `EqBand`, `MasteringSettings`, `MasteringReport`, `master_track` and `master_album` |
-| `deckcast/mastering/disc.hpp` | `DiscTrack`, `DiscInfo`, `DiscPlan`, `disc_layout`, `disc_audio_source` and `export_ddp` |
 
 ## The chain
 
@@ -66,35 +65,6 @@ The progress function receives values from 0 to 1. Return false to cancel. The c
 
 The chain keeps the sample rate. For a CD, decode the audio at 44.1 kHz (`DecoderOptions::sample_rate` of `dc_media`), so that FFmpeg resamples it before mastering.
 
-## Export to a CD master
-
-`export_ddp(directory, tracks, info, options, progress)` writes the album as a DDP 2.00 fileset (see [cd.md](cd.md#ddp-filesets)), and the PQ sheet next to it as `PQSHEET.TXT` and `PQSHEET.CSV`. A replication plant reads the fileset. A CD writer can also write it with `cd::read_ddp()`, `cd::ddp_audio_source()` and `cd::write_disc()`.
-
-```cpp
-auto album = dc::mastering::master_album(tracks, settings);  // dither_bits = 16
-dc::mastering::DiscInfo info;
-info.title = "Album";
-info.performer = "Artist";
-info.upc = "0123456789012";
-info.tracks = {{.title = "Intro"}, {.title = "Song", .pause_s = 0.0}};
-auto report = dc::mastering::export_ddp("D:/Masters/Album", album.value(), info);
-```
-
-The tracks must be 44.1 kHz, mono or stereo. `DiscInfo` has one `DiscTrack` for each track: the CD-TEXT (title, performer, songwriter, composer), the ISRC, the pause before the track, more indexes, and the flags.
-
-`disc_layout(tracks, info)` makes the disc:
-
-1. The tracks are one stream. `pause_s` (2 s by default) is silence before a track. A pause of 0 makes the track follow the previous track sample by sample (gapless). The pause of track 1 is not used: the fileset adds the 2-second pregap of track 1.
-2. Index 1 of a track is at the start of the sector (588 frames) that has its first frame. A track thus starts up to 13 ms early. Index 0 is at the start of the sector that has the first frame of the pause.
-3. The stream ends with silence to a full sector.
-4. The layout must obey the Red Book rules of `cd::validate_layout()`: for example 4 s or more for each track. Otherwise it fails with `invalid_argument`.
-
-The DDP master identifier is `options.master_id`, else the UPC, else `DECKCAST`. CD-TEXT goes on the disc when `info.cd_text` is true and the disc has a text.
-
-The conversion to 16 bits rounds each sample. When `master_album()` already dithered to 16 bits (`dither_bits = 16`, the default), the samples are on the 16-bit grid and the rounding changes nothing. For a float master, set `options.audio.dither` to dither with noise shaping. `report.clipped` counts the samples that were out of range. A mastered album has 0.
-
-`disc_audio_source(tracks, plan)` gives the same 16-bit stream to `cd::write_disc()`, to write a CD-R directly. It keeps references to the tracks.
-
 ## Tests and benchmark
 
 The tests use test music with drum-like peaks. They check these results:
@@ -105,8 +75,5 @@ The tests use test music with drum-like peaks. They check these results:
 - an album that keeps the difference between its tracks
 - a target that cannot be reached
 - the refusals, silence and a cancel
-- the disc layout: pauses, gapless tracks, sector boundaries, indexes and CD-TEXT, and the layouts that a CD cannot hold
-- the 16-bit stream: track positions, silence, mono tracks and repeatable dither
-- a DDP export that `cd::read_ddp()` reads back with the same layout and audio, good checksums, the PQ sheets, the count of clipped samples and a cancel
 
 `dc_mastering_bench` measures the whole chain with the three-band compressor on 10 s of stereo audio.

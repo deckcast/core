@@ -5,6 +5,7 @@ dc_add_library(base
   SOURCES
     src/about.cpp
     src/clock.cpp
+    src/crypto.cpp
     src/folders.cpp
     src/log.cpp
     src/path.cpp
@@ -18,6 +19,7 @@ dc_add_library(base
   TESTS
     tests/about_test.cpp
     tests/clock_test.cpp
+    tests/crypto_test.cpp
     tests/folders_test.cpp
     tests/log_test.cpp
     tests/path_test.cpp

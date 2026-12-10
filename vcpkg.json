@@ -42,7 +42,8 @@
       "name": "harfbuzz",
       "default-features": false
     },
-    "stb"
+    "stb",
+    "zlib"
   ],
   "features": {
     "mysql": {

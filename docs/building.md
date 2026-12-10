@@ -57,7 +57,7 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 sudo apt-get install libcurl4-openssl-dev
 ```
 
-To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` is not built.
+To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` and `dc_object` are not built.
 
 `FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
 
@@ -145,22 +145,23 @@ To run one label: `ctest --preset <preset> -L hardware`.
 
 ## Build only some libraries
 
-An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`, and `dc_mastering` adds `dc_dsp` and `dc_cd`. `dc_base` and `dc_formats` are always built, because they need no third-party library. CMake finds only the third-party libraries of the libraries that it builds:
+An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`. `dc_base` and `dc_formats` are always built, because they need no third-party library. CMake finds only the third-party libraries of the libraries that it builds:
 
 | Library | Third-party libraries |
 | --- | --- |
 | `dc_dsp` (also `dc_audio`, `dc_analysis` and `dc_mastering`) | libebur128, PFFFT |
 | `dc_audio` | miniaudio |
 | `dc_media` | FFmpeg |
-| `dc_db` (also `dc_library` and `dc_exchange`) | SQLite, and the clients of the server back ends that are ON |
+| `dc_db` (also `dc_library` and `dc_exchange`) | SQLite, zlib, nlohmann/json, and the clients of the server back ends that are ON |
 | `dc_tags` (also `dc_library` and `dc_exchange`) | TagLib |
 | `dc_exchange` | pugixml |
-| `dc_assets` | BLAKE3 |
-| `dc_net` | libcurl |
+| `dc_assets` | BLAKE3, and libcurl through `dc_object` when `DC_WITH_NET` is ON |
+| `dc_net` (also `dc_object`) | libcurl |
+| `dc_object` | nlohmann/json |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
 | `dc_base`, `dc_formats`, `dc_cd` | None |
 
-`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` and `dc_ui`. The configure step writes the list of libraries that it builds.
+`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object`) and `dc_ui`. The configure step writes the list of libraries that it builds.
 
 ## Options
 
