@@ -29,6 +29,13 @@ constexpr float kLogoSide = 120;
 /// The part of the square of a mark that has drawing in it, from top to bottom. The arcs of Air are the tallest.
 constexpr float kMarkHeight = 0.7f;
 constexpr float kWordMarkSize = 26;
+/// The strength of the background flourish on dark and on light grounds.
+constexpr float kFlourishDark = 0.07f;
+constexpr float kFlourishLight = 0.09f;
+/// The design-grid distance from the record center that the flourish puts at the right edge of the body.
+constexpr float kFlourishReach = 230;
+/// The space between the body of a dialog and its frame and dividers, less one pixel for the lines.
+constexpr float kBodyMargin = 19;
 constexpr float kSymbolSide = 22;
 
 /// Gives the text of the right pane for a component: the name, the licence, the web page and the licence text.
@@ -83,6 +90,13 @@ Size AboutLogo::measure_content(Context&, Size) {
     return {side_, image_ != nullptr ? side_ : side_ * kMarkHeight};
 }
 
+/// Gives the square of the mark: as wide as the bounds, and centered on them.
+Rect AboutLogo::mark_box() const noexcept {
+    const Rect& b = bounds();
+    const float side = std::min(b.width, b.height / kMarkHeight);
+    return Rect{b.x + (b.width - side) / 2, b.y + (b.height - side) / 2, side, side};
+}
+
 /// Paints the image, or the brand mark of the program.
 void AboutLogo::paint(Painter& p, Context& ctx) const {
     const Rect& b = bounds();
@@ -92,8 +106,7 @@ void AboutLogo::paint(Painter& p, Context& ctx) const {
         return;
     }
     // The square of the mark is taller than the bounds. Its empty top and bottom go outside the bounds.
-    const float side = std::min(b.width, b.height / kMarkHeight);
-    const Rect box{b.x + (b.width - side) / 2, b.y + (b.height - side) / 2, side, side};
+    const Rect box = mark_box();
     const Theme& t = ctx.theme();
     draw_mark(p, mark_.value_or(mark_for(t.product)), box, t.mode);
 }
@@ -104,7 +117,7 @@ void AboutLogo::paint(Painter& p, Context& ctx) const {
 /// DeckCast symbol.
 AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Image> logo) : Stack(Axis::vertical, 6.0f) {
     set_align(Align::center);
-    emplace<AboutLogo>(kLogoSide, std::move(logo), mark_for_name(info.product));
+    logo_ = &emplace<AboutLogo>(kLogoSide, std::move(logo), mark_for_name(info.product));
     emplace<WordMark>(info.product, kWordMarkSize);
     if (!info.description.empty()) {
         emplace<Label>(info.description, TextRole::caption, TextAlign::center);
@@ -120,6 +133,26 @@ AboutView::AboutView(const AboutInfo& info, int year, std::shared_ptr<const Imag
     if (!info.repository.empty()) {
         emplace<Label>(info.repository, TextRole::caption, TextAlign::center).set_accent(true);
     }
+}
+
+/// Paints the emission shapes of the product mark, large and faint, clipped to the dialog body. A logo image gets no
+/// flourish.
+void AboutView::paint(Painter& p, Context& ctx) const {
+    if (logo_ == nullptr || logo_->image() != nullptr) {
+        return;
+    }
+    const Theme& t = ctx.theme();
+    const Mark mark = logo_->mark().value_or(mark_for(t.product));
+    const Rect box = logo_->mark_box();
+    const Rect& b = bounds();
+    // The flourish starts at the record of the logo, and sits in the middle of the body from top to bottom.
+    const Point center{mark_center(mark, box).x, b.y + b.height / 2};
+    // The shapes reach past the right edge of the body.
+    const float scale = (b.right() - center.x) / kFlourishReach;
+    const Rect body{b.x - kBodyMargin, b.y - kBodyMargin, b.width + 2 * kBodyMargin, b.height + 2 * kBodyMargin};
+    p.push_clip(body);
+    draw_flourish(p, mark, center, scale, t.mode, t.mode == Mode::dark ? kFlourishDark : kFlourishLight);
+    p.pop_clip();
 }
 
 // --- LibrariesView -----------------------------------------------------------------------

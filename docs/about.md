@@ -107,6 +107,7 @@ dc_about_add_component(NAME my-model KIND model VERSION 2 LICENSE CC-BY-4.0
 
 - The body is a centered column: the product mark, the word mark, the description, the version line, the core version line, the DeckCast symbol with the credit line, and the repository URL.
 - Without a logo image, `AboutLogo` draws the brand mark of the product. `mark_for_name` finds the mark from the product name, for example "DeckCast Label" gives the Label mark. Give an image in `logo` to use a different logo.
+- Behind the column, `AboutView` draws the three shapes from the right side of the product mark, large and faint, as a background flourish. The shapes start at the record of the logo and go past the right edge of the body. A logo image gets no flourish.
 - The word mark shows "DeckCast" in heavy, wide letters and the product name in the product color. See "Brand marks" in [modules/ui.md](modules/ui.md#brand-marks).
 - The footer has **Open source libraries** on the left and **Close** on the right. **Open source libraries** opens the second dialog above the About box. The About box stays open.
 - The focus starts on **Close**. Enter or Esc closes the dialog.

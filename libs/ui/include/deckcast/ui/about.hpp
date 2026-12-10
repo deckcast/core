@@ -40,6 +40,8 @@ public:
     [[nodiscard]] const std::shared_ptr<const Image>& image() const noexcept { return image_; }
     /// Gives the mark, or no value when the logo uses the mark of the theme product.
     [[nodiscard]] std::optional<Mark> mark() const noexcept { return mark_; }
+    /// Gives the square in which the logo draws its mark. The square can be taller than the bounds.
+    [[nodiscard]] Rect mark_box() const noexcept;
 
     /// Gives Role::image.
     [[nodiscard]] Role role() const noexcept override { return Role::image; }
@@ -57,11 +59,23 @@ private:
 };
 
 /// The body of the About box, in a centered column: the product mark, the word mark, the description, the version
-/// line, the core version line, the DeckCast symbol with the credit line, and the repository.
+/// line, the core version line, the DeckCast symbol with the credit line, and the repository. Behind the column, the
+/// emission shapes of the product mark make a faint background flourish.
 class AboutView : public Stack {
 public:
     /// Makes the view for the data, a year for the credit line, and an optional logo image.
     AboutView(const AboutInfo& info, int year, std::shared_ptr<const Image> logo = nullptr);
+
+    /// Gives the logo.
+    [[nodiscard]] const AboutLogo& logo() const noexcept { return *logo_; }
+
+protected:
+    /// Paints the background flourish: the emission shapes of the product mark, large and faint, from the record of
+    /// the logo to the right edge of the dialog body.
+    void paint(Painter& painter, Context& ctx) const override;
+
+private:
+    AboutLogo* logo_{nullptr};
 };
 
 /// The body of the "Open source libraries" dialog: the list of the libraries on the left, and the name, the

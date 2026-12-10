@@ -413,6 +413,7 @@ A cell can show a progress bar, for example the rip progress of each track in Ri
 - `draw_symbol` draws the DeckCast symbol: a record in the middle of an on-air sign.
 - `draw_mark` draws a product mark: a record with a label in the product color and three shapes on its right that show what the product does. `Mark` has the symbol, Air, Floor, Ripper, Label, Vox, Roll, Keep and core. Roll is a film can with a film strip, and Keep is a vault door.
 - `draw_app_icon` draws a mark on a dark tile with round corners.
+- `draw_flourish` draws only the three shapes of a mark, at any size and strength, for example as a faint background. `mark_center` gives the center of the record of a drawn mark.
 - `mark_color` gives the color of a mark for a mode. On light grounds the record stays dark and the color is the darker ink color.
 - `mark_for` gives the mark of a theme product. `mark_for_name` finds the mark in a program name such as "DeckCast Ripper" or "deckcast-keep".
 - The `BrandMark` widget shows one mark. The `WordMark` widget shows "DeckCast" in the text color and the product name in the product color.

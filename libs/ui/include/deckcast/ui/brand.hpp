@@ -58,6 +58,14 @@ void draw_symbol(Painter& painter, const Rect& box, Mode mode);
 /// Draws a mark in the middle of a square box, without the app icon tile. Mark::deckcast draws the symbol.
 void draw_mark(Painter& painter, Mark mark, const Rect& box, Mode mode);
 
+/// Draws the three emission shapes of a mark as a background flourish: scale logical pixels per unit of the 500 by
+/// 500 design grid, with the record center at center, at a strength from 0 to 1. The DeckCast symbol and core have
+/// no emission and draw nothing.
+void draw_flourish(Painter& painter, Mark mark, Point center, float scale, Mode mode, float strength);
+
+/// Gives the center of the record of a mark that draw_mark draws in a square box.
+[[nodiscard]] Point mark_center(Mark mark, const Rect& box);
+
 /// Draws the app icon of a mark: the mark on a dark tile with round corners.
 void draw_app_icon(Painter& painter, Mark mark, const Rect& box, Mode mode);
 

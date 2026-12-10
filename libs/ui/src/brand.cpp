@@ -93,6 +93,37 @@ void draw_record(Painter& p, const Grid& g, float cx, Color label) {
     p.fill_circle(c, g.len(7), kNight);
 }
 
+/// Draws the three emission shapes of a mark, on the right of the record, at a strength from 0 to 1.
+void draw_emission(Painter& p, const Grid& g, Mark mark, Color color, float strength = 1.0f) {
+    for (std::size_t i = 0; i < kStrength.size(); ++i) {
+        const Color c = faded(color, kStrength[i] * strength);
+        const float n = static_cast<float>(i);
+        switch (mark) {
+            case Mark::air: p.stroke_arc(g.at(200, 250), g.len(175 + 35 * n), -45, 90, round_stroke(g, c, 18)); break;
+            case Mark::floor: {
+                constexpr std::array<Pair, 3> bars{{{165.0f, 170.0f}, {125.0f, 250.0f}, {155.0f, 190.0f}}};
+                p.fill_rect(g.rect(350 + 44 * n, bars[i].a, 24, bars[i].b), c, g.len(12));
+                break;
+            }
+            case Mark::ripper: {
+                const float x = 356 + 42 * n;
+                p.stroke_line(g.at(x, 196), g.at(x + 36, 250), round_stroke(g, c, 18));
+                p.stroke_line(g.at(x + 36, 250), g.at(x, 304), round_stroke(g, c, 18));
+                break;
+            }
+            case Mark::label: {
+                const float y = 196 + 54 * n;
+                p.stroke_line(g.at(358, y), g.at(470 - 28 * n, y), round_stroke(g, c, 18));
+                break;
+            }
+            case Mark::vox: p.fill_circle(g.at(372 + 44 * n, 300 - 62 * n), g.len(19), c); break;
+            case Mark::roll: p.fill_rect(g.rect(350 + 38 * n, 230, 32, 40), c, g.len(4)); break;
+            case Mark::keep: p.fill_rect(g.rect(322, 177 + 58 * n, 108, 30), c, g.len(15)); break;
+            default: return;
+        }
+    }
+}
+
 /// Draws the film can of Roll, with the film strip, its tail, its sprocket holes and the three frames.
 void draw_roll(Painter& p, const Grid& g, Color color, Mode mode) {
     const Color strip = mode == Mode::dark ? kCream : kDeck;
@@ -122,17 +153,12 @@ void draw_roll(Painter& p, const Grid& g, Color color, Mode mode) {
     }
     p.fill_circle(c, g.len(34), color);
     p.fill_circle(c, g.len(7), kNight);
-    for (std::size_t i = 0; i < kStrength.size(); ++i) {
-        p.fill_rect(g.rect(350.0f + 38.0f * static_cast<float>(i), 230, 32, 40), faded(color, kStrength[i]), g.len(4));
-    }
+    draw_emission(p, g, Mark::roll, color);
 }
 
 /// Draws the vault door of Keep, with its three shelves.
 void draw_keep(Painter& p, const Grid& g, Color color) {
-    for (std::size_t i = 0; i < kStrength.size(); ++i) {
-        p.fill_rect(g.rect(322, 177.0f + 58.0f * static_cast<float>(i), 108, 30), faded(color, kStrength[i]),
-                    g.len(15));
-    }
+    draw_emission(p, g, Mark::keep, color);
     const Point c = g.at(200, 250);
     p.fill_circle(c, g.len(140), kVinyl);
     p.stroke_circle(c, g.len(140), Stroke{kRim, g.len(3)});
@@ -150,35 +176,6 @@ void draw_keep(Painter& p, const Grid& g, Color color) {
     }
     p.fill_circle(c, g.len(38), color);
     p.fill_circle(c, g.len(7), kNight);
-}
-
-/// Draws the three emission shapes of a record mark, on the right of the record.
-void draw_emission(Painter& p, const Grid& g, Mark mark, Color color) {
-    for (std::size_t i = 0; i < kStrength.size(); ++i) {
-        const Color c = faded(color, kStrength[i]);
-        const float n = static_cast<float>(i);
-        switch (mark) {
-            case Mark::air: p.stroke_arc(g.at(200, 250), g.len(175 + 35 * n), -45, 90, round_stroke(g, c, 18)); break;
-            case Mark::floor: {
-                constexpr std::array<Pair, 3> bars{{{165.0f, 170.0f}, {125.0f, 250.0f}, {155.0f, 190.0f}}};
-                p.fill_rect(g.rect(350 + 44 * n, bars[i].a, 24, bars[i].b), c, g.len(12));
-                break;
-            }
-            case Mark::ripper: {
-                const float x = 356 + 42 * n;
-                p.stroke_line(g.at(x, 196), g.at(x + 36, 250), round_stroke(g, c, 18));
-                p.stroke_line(g.at(x + 36, 250), g.at(x, 304), round_stroke(g, c, 18));
-                break;
-            }
-            case Mark::label: {
-                const float y = 196 + 54 * n;
-                p.stroke_line(g.at(358, y), g.at(470 - 28 * n, y), round_stroke(g, c, 18));
-                break;
-            }
-            case Mark::vox: p.fill_circle(g.at(372 + 44 * n, 300 - 62 * n), g.len(19), c); break;
-            default: return;
-        }
-    }
 }
 
 /// Lowers the case of an ASCII string.
@@ -323,6 +320,21 @@ void draw_mark(Painter& p, Mark mark, const Rect& box, Mode mode) {
             draw_emission(p, g, mark, color);
             break;
     }
+}
+
+/// Draws the emission shapes of a mark, large and faint, from a record center.
+void draw_flourish(Painter& p, Mark mark, Point center, float scale, Mode mode, float strength) {
+    const Grid g{center.x - 200 * scale, center.y - 250 * scale, scale};
+    draw_emission(p, g, mark, mark_color(mark, mode), strength);
+}
+
+/// Gives the record center of a mark drawn in a square box.
+Point mark_center(Mark mark, const Rect& box) {
+    const Grid outer = grid_for(box);
+    if (mark == Mark::deckcast || mark == Mark::core) {
+        return outer.at(250, 250);
+    }
+    return outer.inner(0.9f, 266, 250).at(200, 250);
 }
 
 /// Draws the app icon: the mark at 86 % on a dark tile with round corners.

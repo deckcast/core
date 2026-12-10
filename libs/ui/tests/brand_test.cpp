@@ -104,6 +104,31 @@ TEST(Brand, AppIconTile) {
     EXPECT_EQ(img.at(1, 1), Color::hex(0x0E0F13));  // outside the round corner
 }
 
+/// Checks the flourish: faint emission shapes from a record center, and nothing for core.
+TEST(Brand, Flourish) {
+    const Color night = Color::hex(0x0E0F13);
+    for (const Mark m : {Mark::floor, Mark::core}) {
+        SoftwareSurface s({kSide, kSide});
+        Painter& p = s.begin();
+        p.fill_rect({0, 0, kSide, kSide}, night);
+        // One grid unit is one pixel, with the record center at (0, 100): the first bar is at x 150 to 174.
+        draw_flourish(p, m, {0, 100}, 1.0f, Mode::dark, 0.5f);
+        s.end();
+        const Color c = s.to_image().at(162, 100);
+        if (m == Mark::core) {
+            EXPECT_EQ(c, night);
+        } else {
+            EXPECT_NE(c, night);
+            EXPECT_GT(c.g, night.g);
+            EXPECT_LT(c.g, 0xE6);  // fainter than the full color
+        }
+    }
+    EXPECT_EQ(mark_center(Mark::core, {0, 0, 500, 500}), (Point{250, 250}));
+    const Point label = mark_center(Mark::label, {0, 0, 500, 500});
+    EXPECT_NEAR(label.x, 190.6f, 0.01f);
+    EXPECT_NEAR(label.y, 250.0f, 0.01f);
+}
+
 /// Checks that the word mark is as wide as its text and that it gives its name to screen readers.
 TEST(Brand, WordMark) {
     Root root(test::floor_dark());
