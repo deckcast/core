@@ -47,8 +47,7 @@ void ProgramOutput::send_audio(std::span<const float> interleaved, int channels,
 }
 
 /// Sends a picture of 0xAARRGGBB pixels.
-void ProgramOutput::send_picture(std::span<const std::uint32_t> argb, int width, int height,
-                                 std::int64_t timecode) {
+void ProgramOutput::send_picture(std::span<const std::uint32_t> argb, int width, int height, std::int64_t timecode) {
     VideoFrame frame = frame_from_argb(argb, width, height, scratch_);
     if (frame.data == nullptr) {
         return;
@@ -68,10 +67,14 @@ void ProgramOutput::set_now_playing(const NowPlaying& track) {
 }
 
 /// Gives the number of connected receivers.
-int ProgramOutput::connections() { return sender_->connections(0); }
+int ProgramOutput::connections() {
+    return sender_->connections(0);
+}
 
 /// Gives the tally state.
-Tally ProgramOutput::tally() { return sender_->tally(0); }
+Tally ProgramOutput::tally() {
+    return sender_->tally(0);
+}
 
 /// Makes the receiver of an input.
 Result<ProgramInput> ProgramInput::make(Runtime& runtime, InputOptions options) {
@@ -94,44 +97,50 @@ ProgramInput::ProgramInput(std::unique_ptr<Receiver> receiver) : receiver_(std::
 FrameKind ProgramInput::poll(std::uint32_t timeout_ms) {
     const Capture item = receiver_->capture(timeout_ms);
     switch (item.kind) {
-    case FrameKind::video:
-        if (to_argb(item.video, video_.argb)) {
-            video_.width = item.video.width;
-            video_.height = item.video.height;
-            video_.frame_rate_n = item.video.frame_rate_n;
-            video_.frame_rate_d = item.video.frame_rate_d;
-            video_.timecode = item.video.timecode;
-        } else {
-            ++unconverted_;
-            video_.width = 0;
-            video_.height = 0;
-        }
-        break;
-    case FrameKind::audio:
-        interleave(item.audio, audio_.interleaved);
-        audio_.sample_rate = item.audio.sample_rate;
-        audio_.channels = item.audio.channels;
-        audio_.timecode = item.audio.timecode;
-        break;
-    case FrameKind::metadata:
-        metadata_.assign(item.metadata);
-        if (auto track = parse_now_playing(metadata_)) {
-            now_playing_ = std::move(track);
-        }
-        break;
-    default: break;
+        case FrameKind::video:
+            if (to_argb(item.video, video_.argb)) {
+                video_.width = item.video.width;
+                video_.height = item.video.height;
+                video_.frame_rate_n = item.video.frame_rate_n;
+                video_.frame_rate_d = item.video.frame_rate_d;
+                video_.timecode = item.video.timecode;
+            } else {
+                ++unconverted_;
+                video_.width = 0;
+                video_.height = 0;
+            }
+            break;
+        case FrameKind::audio:
+            interleave(item.audio, audio_.interleaved);
+            audio_.sample_rate = item.audio.sample_rate;
+            audio_.channels = item.audio.channels;
+            audio_.timecode = item.audio.timecode;
+            break;
+        case FrameKind::metadata:
+            metadata_.assign(item.metadata);
+            if (auto track = parse_now_playing(metadata_)) {
+                now_playing_ = std::move(track);
+            }
+            break;
+        default: break;
     }
     receiver_->release();
     return item.kind;
 }
 
 /// Connects to another source.
-void ProgramInput::connect(const Source& source) { receiver_->connect(source); }
+void ProgramInput::connect(const Source& source) {
+    receiver_->connect(source);
+}
 
 /// Sets the tally state.
-void ProgramInput::set_tally(Tally tally) { receiver_->set_tally(tally); }
+void ProgramInput::set_tally(Tally tally) {
+    receiver_->set_tally(tally);
+}
 
 /// Gives the number of connections.
-int ProgramInput::connections() { return receiver_->connections(); }
+int ProgramInput::connections() {
+    return receiver_->connections();
+}
 
 }  // namespace dc::ndi

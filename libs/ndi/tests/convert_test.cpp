@@ -72,8 +72,7 @@ TEST(NdiConvert, RoundTrip) {
 
 /// BGRA bytes become 0xAARRGGBB values, and the stride skips the padding.
 TEST(NdiConvert, BgraToArgb) {
-    const std::vector<std::uint8_t> bytes{0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0,
-                                          0x55, 0x66, 0x77, 0x88, 0, 0, 0, 0};
+    const std::vector<std::uint8_t> bytes{0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0, 0x55, 0x66, 0x77, 0x88, 0, 0, 0, 0};
     std::vector<std::uint32_t> argb;
     ASSERT_TRUE(dc::ndi::to_argb(make_frame(bytes, 1, 2, PixelFormat::bgra, 8), argb));
     EXPECT_EQ(argb, (std::vector<std::uint32_t>{0x44332211u, 0x88776655u}));

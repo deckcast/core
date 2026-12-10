@@ -22,7 +22,9 @@ std::shared_ptr<Runtime> fake_runtime() {
 }
 
 /// The runtime gives the version text of the library.
-TEST(NdiRuntime, GivesTheVersion) { EXPECT_EQ(fake_runtime()->version(), "NDI SDK FAKE 6.0"); }
+TEST(NdiRuntime, GivesTheVersion) {
+    EXPECT_EQ(fake_runtime()->version(), "NDI SDK FAKE 6.0");
+}
 
 /// A sender needs a name, and passes its settings to NDI.
 TEST(NdiRuntime, SenderPassesTheSettings) {

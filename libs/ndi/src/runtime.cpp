@@ -31,13 +31,13 @@ namespace {
 /// Converts a pixel layout to the FourCC of NDI. Gives false for a layout that NDI cannot send.
 bool to_fourcc(PixelFormat format, api::VideoFourCC& fourcc) noexcept {
     switch (format) {
-    case PixelFormat::bgra: fourcc = api::video_bgra; return true;
-    case PixelFormat::bgrx: fourcc = api::video_bgrx; return true;
-    case PixelFormat::rgba: fourcc = api::video_rgba; return true;
-    case PixelFormat::rgbx: fourcc = api::video_rgbx; return true;
-    case PixelFormat::uyvy: fourcc = api::video_uyvy; return true;
-    case PixelFormat::uyva: fourcc = api::video_uyva; return true;
-    case PixelFormat::other: return false;
+        case PixelFormat::bgra: fourcc = api::video_bgra; return true;
+        case PixelFormat::bgrx: fourcc = api::video_bgrx; return true;
+        case PixelFormat::rgba: fourcc = api::video_rgba; return true;
+        case PixelFormat::rgbx: fourcc = api::video_rgbx; return true;
+        case PixelFormat::uyvy: fourcc = api::video_uyvy; return true;
+        case PixelFormat::uyva: fourcc = api::video_uyva; return true;
+        case PixelFormat::other: return false;
     }
     return false;
 }
@@ -45,36 +45,36 @@ bool to_fourcc(PixelFormat format, api::VideoFourCC& fourcc) noexcept {
 /// Converts the FourCC of NDI to a pixel layout.
 PixelFormat from_fourcc(api::VideoFourCC fourcc) noexcept {
     switch (fourcc) {
-    case api::video_bgra: return PixelFormat::bgra;
-    case api::video_bgrx: return PixelFormat::bgrx;
-    case api::video_rgba: return PixelFormat::rgba;
-    case api::video_rgbx: return PixelFormat::rgbx;
-    case api::video_uyvy: return PixelFormat::uyvy;
-    case api::video_uyva: return PixelFormat::uyva;
-    default: return PixelFormat::other;
+        case api::video_bgra: return PixelFormat::bgra;
+        case api::video_bgrx: return PixelFormat::bgrx;
+        case api::video_rgba: return PixelFormat::rgba;
+        case api::video_rgbx: return PixelFormat::rgbx;
+        case api::video_uyvy: return PixelFormat::uyvy;
+        case api::video_uyva: return PixelFormat::uyva;
+        default: return PixelFormat::other;
     }
 }
 
 /// Converts a frame kind of NDI.
 FrameKind from_frame_type(api::FrameType type) noexcept {
     switch (type) {
-    case api::frame_video: return FrameKind::video;
-    case api::frame_audio: return FrameKind::audio;
-    case api::frame_metadata: return FrameKind::metadata;
-    case api::frame_error: return FrameKind::error;
-    case api::frame_status_change: return FrameKind::status_change;
-    case api::frame_source_change: return FrameKind::source_change;
-    default: return FrameKind::none;
+        case api::frame_video: return FrameKind::video;
+        case api::frame_audio: return FrameKind::audio;
+        case api::frame_metadata: return FrameKind::metadata;
+        case api::frame_error: return FrameKind::error;
+        case api::frame_status_change: return FrameKind::status_change;
+        case api::frame_source_change: return FrameKind::source_change;
+        default: return FrameKind::none;
     }
 }
 
 /// Converts a bandwidth setting.
 api::RecvBandwidth to_bandwidth(Bandwidth bandwidth) noexcept {
     switch (bandwidth) {
-    case Bandwidth::metadata_only: return api::bandwidth_metadata_only;
-    case Bandwidth::audio_only: return api::bandwidth_audio_only;
-    case Bandwidth::lowest: return api::bandwidth_lowest;
-    case Bandwidth::highest: return api::bandwidth_highest;
+        case Bandwidth::metadata_only: return api::bandwidth_metadata_only;
+        case Bandwidth::audio_only: return api::bandwidth_audio_only;
+        case Bandwidth::lowest: return api::bandwidth_lowest;
+        case Bandwidth::highest: return api::bandwidth_highest;
     }
     return api::bandwidth_highest;
 }
@@ -82,25 +82,27 @@ api::RecvBandwidth to_bandwidth(Bandwidth bandwidth) noexcept {
 /// Converts a receive color setting.
 api::RecvColor to_color(ReceiveColor color) noexcept {
     switch (color) {
-    case ReceiveColor::bgra: return api::color_bgrx_bgra;
-    case ReceiveColor::rgba: return api::color_rgbx_rgba;
-    case ReceiveColor::fastest: return api::color_fastest;
+        case ReceiveColor::bgra: return api::color_bgrx_bgra;
+        case ReceiveColor::rgba: return api::color_rgbx_rgba;
+        case ReceiveColor::fastest: return api::color_fastest;
     }
     return api::color_bgrx_bgra;
 }
 
 /// Gives the text as a C string, or nullptr when it is empty.
-const char* c_or_null(const std::string& text) noexcept { return text.empty() ? nullptr : text.c_str(); }
+const char* c_or_null(const std::string& text) noexcept {
+    return text.empty() ? nullptr : text.c_str();
+}
 
 /// Gives the bytes in one pixel of a layout that NDI packs, or 0 for a planar layout.
 int bytes_per_pixel(PixelFormat format) noexcept {
     switch (format) {
-    case PixelFormat::bgra:
-    case PixelFormat::bgrx:
-    case PixelFormat::rgba:
-    case PixelFormat::rgbx: return 4;
-    case PixelFormat::uyvy: return 2;
-    default: return 0;
+        case PixelFormat::bgra:
+        case PixelFormat::bgrx:
+        case PixelFormat::rgba:
+        case PixelFormat::rgbx: return 4;
+        case PixelFormat::uyvy: return 2;
+        default: return 0;
     }
 }
 
@@ -263,32 +265,32 @@ public:
         out.kind = from_frame_type(type);
         held_ = out.kind;
         switch (out.kind) {
-        case FrameKind::video:
-            out.video.width = video_.xres;
-            out.video.height = video_.yres;
-            out.video.format = from_fourcc(video_.fourcc);
-            out.video.frame_rate_n = video_.frame_rate_n;
-            out.video.frame_rate_d = video_.frame_rate_d;
-            out.video.aspect = video_.picture_aspect_ratio;
-            out.video.progressive = video_.frame_format_type == api::format_progressive;
-            out.video.timecode = video_.timecode;
-            out.video.data = video_.p_data;
-            out.video.stride = video_.line_stride_in_bytes;
-            break;
-        case FrameKind::audio:
-            out.audio.sample_rate = audio_.sample_rate;
-            out.audio.channels = audio_.no_channels;
-            out.audio.samples = audio_.no_samples;
-            out.audio.timecode = audio_.timecode;
-            out.audio.planar = reinterpret_cast<const float*>(audio_.p_data);
-            out.audio.channel_stride = audio_.channel_stride_in_bytes / static_cast<int>(sizeof(float));
-            break;
-        case FrameKind::metadata:
-            if (metadata_.p_data != nullptr) {
-                out.metadata = std::string_view(metadata_.p_data);
-            }
-            break;
-        default: held_ = FrameKind::none; break;
+            case FrameKind::video:
+                out.video.width = video_.xres;
+                out.video.height = video_.yres;
+                out.video.format = from_fourcc(video_.fourcc);
+                out.video.frame_rate_n = video_.frame_rate_n;
+                out.video.frame_rate_d = video_.frame_rate_d;
+                out.video.aspect = video_.picture_aspect_ratio;
+                out.video.progressive = video_.frame_format_type == api::format_progressive;
+                out.video.timecode = video_.timecode;
+                out.video.data = video_.p_data;
+                out.video.stride = video_.line_stride_in_bytes;
+                break;
+            case FrameKind::audio:
+                out.audio.sample_rate = audio_.sample_rate;
+                out.audio.channels = audio_.no_channels;
+                out.audio.samples = audio_.no_samples;
+                out.audio.timecode = audio_.timecode;
+                out.audio.planar = reinterpret_cast<const float*>(audio_.p_data);
+                out.audio.channel_stride = audio_.channel_stride_in_bytes / static_cast<int>(sizeof(float));
+                break;
+            case FrameKind::metadata:
+                if (metadata_.p_data != nullptr) {
+                    out.metadata = std::string_view(metadata_.p_data);
+                }
+                break;
+            default: held_ = FrameKind::none; break;
         }
         return out;
     }
@@ -296,10 +298,10 @@ public:
     /// Frees the last item.
     void release() override {
         switch (held_) {
-        case FrameKind::video: f_.recv_free_video_v2(instance_, &video_); break;
-        case FrameKind::audio: f_.recv_free_audio_v3(instance_, &audio_); break;
-        case FrameKind::metadata: f_.recv_free_metadata(instance_, &metadata_); break;
-        default: break;
+            case FrameKind::video: f_.recv_free_video_v2(instance_, &video_); break;
+            case FrameKind::audio: f_.recv_free_audio_v3(instance_, &audio_); break;
+            case FrameKind::metadata: f_.recv_free_metadata(instance_, &metadata_); break;
+            default: break;
         }
         held_ = FrameKind::none;
     }
@@ -447,7 +449,8 @@ const char* find_functions(void* library, api::Functions& f) {
         {"NDIlib_find_destroy", find_function(library, "NDIlib_find_destroy", f.find_destroy)},
         {"NDIlib_find_get_current_sources",
          find_function(library, "NDIlib_find_get_current_sources", f.find_get_current_sources)},
-        {"NDIlib_find_wait_for_sources", find_function(library, "NDIlib_find_wait_for_sources", f.find_wait_for_sources)},
+        {"NDIlib_find_wait_for_sources",
+         find_function(library, "NDIlib_find_wait_for_sources", f.find_wait_for_sources)},
         {"NDIlib_recv_create_v3", find_function(library, "NDIlib_recv_create_v3", f.recv_create_v3)},
         {"NDIlib_recv_destroy", find_function(library, "NDIlib_recv_destroy", f.recv_destroy)},
         {"NDIlib_recv_connect", find_function(library, "NDIlib_recv_connect", f.recv_connect)},

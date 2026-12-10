@@ -25,35 +25,35 @@ struct Item {
 
 /// What the fake functions saw, and what they give.
 struct State {
-    bool create_fails{false};                      ///< The create functions give nullptr.
-    std::string send_name;                         ///< The name of the last sender.
-    std::string send_groups;                       ///< The groups of the last sender.
-    bool clock_video{false};                       ///< The clock_video of the last sender.
-    bool clock_audio{true};                        ///< The clock_audio of the last sender.
-    int senders{0};                                ///< Live senders.
-    int finders{0};                                ///< Live finders.
-    int receivers{0};                              ///< Live receivers.
-    std::vector<api::VideoFrameV2> videos;         ///< The video frames sent.
+    bool create_fails{false};                            ///< The create functions give nullptr.
+    std::string send_name;                               ///< The name of the last sender.
+    std::string send_groups;                             ///< The groups of the last sender.
+    bool clock_video{false};                             ///< The clock_video of the last sender.
+    bool clock_audio{true};                              ///< The clock_audio of the last sender.
+    int senders{0};                                      ///< Live senders.
+    int finders{0};                                      ///< Live finders.
+    int receivers{0};                                    ///< Live receivers.
+    std::vector<api::VideoFrameV2> videos;               ///< The video frames sent.
     std::vector<std::vector<std::uint8_t>> video_bytes;  ///< The first row of each video frame sent.
-    std::vector<api::AudioFrameV3> audios;         ///< The audio blocks sent.
-    std::vector<std::vector<float>> audio_samples;  ///< The samples of each audio block sent, plane by plane.
-    std::vector<std::string> metadata_sent;        ///< The metadata texts sent.
-    std::vector<int> metadata_lengths;             ///< The length field of each metadata text sent.
-    std::vector<std::string> connection_metadata;  ///< The connection metadata now.
-    int connections{0};                            ///< The value of get_no_connections.
-    api::TallyT tally{};                           ///< The tally that the sender gives.
-    std::vector<std::string> source_names;         ///< The sources that the finder gives.
-    std::vector<std::string> source_urls;          ///< The addresses of the sources.
-    std::vector<api::SourceT> source_list;         ///< The list that the finder gives.
-    api::RecvCreateV3 recv_create{};               ///< The settings of the last receiver.
-    std::string recv_source;                       ///< The source of the last receiver or connect.
-    std::string recv_name;                         ///< The name of the last receiver.
-    std::deque<Item> items;                        ///< The items that capture gives, in order.
-    Item current;                                  ///< The item that capture gave last.
-    int frees{0};                                  ///< Calls of the free functions.
-    int free_errors{0};                            ///< Free calls for an item that was not given.
-    api::TallyT recv_tally{};                      ///< The tally that the receiver set.
-    std::vector<std::string> recv_metadata;        ///< The metadata that the receiver sent.
+    std::vector<api::AudioFrameV3> audios;               ///< The audio blocks sent.
+    std::vector<std::vector<float>> audio_samples;       ///< The samples of each audio block sent, plane by plane.
+    std::vector<std::string> metadata_sent;              ///< The metadata texts sent.
+    std::vector<int> metadata_lengths;                   ///< The length field of each metadata text sent.
+    std::vector<std::string> connection_metadata;        ///< The connection metadata now.
+    int connections{0};                                  ///< The value of get_no_connections.
+    api::TallyT tally{};                                 ///< The tally that the sender gives.
+    std::vector<std::string> source_names;               ///< The sources that the finder gives.
+    std::vector<std::string> source_urls;                ///< The addresses of the sources.
+    std::vector<api::SourceT> source_list;               ///< The list that the finder gives.
+    api::RecvCreateV3 recv_create{};                     ///< The settings of the last receiver.
+    std::string recv_source;                             ///< The source of the last receiver or connect.
+    std::string recv_name;                               ///< The name of the last receiver.
+    std::deque<Item> items;                              ///< The items that capture gives, in order.
+    Item current;                                        ///< The item that capture gave last.
+    int frees{0};                                        ///< Calls of the free functions.
+    int free_errors{0};                                  ///< Free calls for an item that was not given.
+    api::TallyT recv_tally{};                            ///< The tally that the receiver set.
+    std::vector<std::string> recv_metadata;              ///< The metadata that the receiver sent.
 };
 
 /// Gives the global state.
@@ -63,7 +63,9 @@ inline State& state() {
 }
 
 /// Clears the global state.
-inline void reset() { state() = State{}; }
+inline void reset() {
+    state() = State{};
+}
 
 /// A non-null handle.
 inline api::Instance handle() {
@@ -72,11 +74,17 @@ inline api::Instance handle() {
 }
 
 /// Fakes NDIlib_initialize.
-inline bool initialize() { return true; }
+inline bool initialize() {
+    return true;
+}
 /// Fakes NDIlib_version.
-inline const char* version() { return "NDI SDK FAKE 6.0"; }
+inline const char* version() {
+    return "NDI SDK FAKE 6.0";
+}
 /// Fakes NDIlib_is_supported_CPU.
-inline bool is_supported_cpu() { return true; }
+inline bool is_supported_cpu() {
+    return true;
+}
 
 /// Fakes NDIlib_send_create.
 inline api::Instance send_create(const api::SendCreate* create) {
@@ -92,7 +100,9 @@ inline api::Instance send_create(const api::SendCreate* create) {
     return handle();
 }
 /// Fakes NDIlib_send_destroy.
-inline void send_destroy(api::Instance) { --state().senders; }
+inline void send_destroy(api::Instance) {
+    --state().senders;
+}
 /// Fakes NDIlib_send_send_video_v2. It keeps the first row of bytes.
 inline void send_video(api::Instance, const api::VideoFrameV2* frame) {
     State& s = state();
@@ -123,9 +133,13 @@ inline bool send_get_tally(api::Instance, api::TallyT* tally, std::uint32_t) {
     return true;
 }
 /// Fakes NDIlib_send_get_no_connections.
-inline int send_get_no_connections(api::Instance, std::uint32_t) { return state().connections; }
+inline int send_get_no_connections(api::Instance, std::uint32_t) {
+    return state().connections;
+}
 /// Fakes NDIlib_send_clear_connection_metadata.
-inline void send_clear_connection_metadata(api::Instance) { state().connection_metadata.clear(); }
+inline void send_clear_connection_metadata(api::Instance) {
+    state().connection_metadata.clear();
+}
 /// Fakes NDIlib_send_add_connection_metadata.
 inline void send_add_connection_metadata(api::Instance, const api::MetadataFrame* frame) {
     state().connection_metadata.emplace_back(frame->p_data);
@@ -140,7 +154,9 @@ inline api::Instance find_create(const api::FindCreate*) {
     return handle();
 }
 /// Fakes NDIlib_find_destroy.
-inline void find_destroy(api::Instance) { --state().finders; }
+inline void find_destroy(api::Instance) {
+    --state().finders;
+}
 /// Fakes NDIlib_find_get_current_sources.
 inline const api::SourceT* find_sources(api::Instance, std::uint32_t* count) {
     State& s = state();
@@ -152,7 +168,9 @@ inline const api::SourceT* find_sources(api::Instance, std::uint32_t* count) {
     return s.source_list.data();
 }
 /// Fakes NDIlib_find_wait_for_sources.
-inline bool find_wait(api::Instance, std::uint32_t) { return !state().source_names.empty(); }
+inline bool find_wait(api::Instance, std::uint32_t) {
+    return !state().source_names.empty();
+}
 
 /// Fakes NDIlib_recv_create_v3.
 inline api::Instance recv_create(const api::RecvCreateV3* create) {
@@ -169,7 +187,9 @@ inline api::Instance recv_create(const api::RecvCreateV3* create) {
     return handle();
 }
 /// Fakes NDIlib_recv_destroy.
-inline void recv_destroy(api::Instance) { --state().receivers; }
+inline void recv_destroy(api::Instance) {
+    --state().receivers;
+}
 /// Fakes NDIlib_recv_connect.
 inline void recv_connect(api::Instance, const api::SourceT* source) {
     state().recv_source = source != nullptr && source->p_ndi_name != nullptr ? source->p_ndi_name : "";
@@ -184,13 +204,13 @@ inline api::FrameType recv_capture(api::Instance, api::VideoFrameV2* video, api:
     s.current = std::move(s.items.front());
     s.items.pop_front();
     switch (s.current.type) {
-    case api::frame_video: *video = s.current.video; break;
-    case api::frame_audio: *audio = s.current.audio; break;
-    case api::frame_metadata:
-        metadata->p_data = s.current.metadata.data();
-        metadata->length = static_cast<int>(s.current.metadata.size()) + 1;
-        break;
-    default: break;
+        case api::frame_video: *video = s.current.video; break;
+        case api::frame_audio: *audio = s.current.audio; break;
+        case api::frame_metadata:
+            metadata->p_data = s.current.metadata.data();
+            metadata->length = static_cast<int>(s.current.metadata.size()) + 1;
+            break;
+        default: break;
     }
     return s.current.type;
 }
@@ -226,7 +246,9 @@ inline bool recv_set_tally(api::Instance, const api::TallyT* tally) {
     return true;
 }
 /// Fakes NDIlib_recv_get_no_connections.
-inline int recv_get_no_connections(api::Instance) { return state().connections; }
+inline int recv_get_no_connections(api::Instance) {
+    return state().connections;
+}
 
 /// Gives the table of fake functions.
 inline const api::Functions& functions() {

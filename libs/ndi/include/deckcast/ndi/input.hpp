@@ -26,20 +26,20 @@ struct InputOptions {
 
 /// The last audio block of an input.
 struct InputAudio {
-    int sample_rate{0};                   ///< The samples per second.
-    int channels{0};                      ///< The number of channels.
-    std::vector<float> interleaved;       ///< The samples (L R L R ...).
-    std::int64_t timecode{0};             ///< The timecode in units of 100 ns.
+    int sample_rate{0};              ///< The samples per second.
+    int channels{0};                 ///< The number of channels.
+    std::vector<float> interleaved;  ///< The samples (L R L R ...).
+    std::int64_t timecode{0};        ///< The timecode in units of 100 ns.
 };
 
 /// The last picture of an input.
 struct InputVideo {
-    int width{0};                         ///< The width in pixels.
-    int height{0};                        ///< The height in pixels.
-    int frame_rate_n{0};                  ///< The numerator of the frame rate.
-    int frame_rate_d{1};                  ///< The denominator of the frame rate.
-    std::vector<std::uint32_t> argb;      ///< The pixels as 0xAARRGGBB values, row by row from the top.
-    std::int64_t timecode{0};             ///< The timecode in units of 100 ns.
+    int width{0};                     ///< The width in pixels.
+    int height{0};                    ///< The height in pixels.
+    int frame_rate_n{0};              ///< The numerator of the frame rate.
+    int frame_rate_d{1};              ///< The denominator of the frame rate.
+    std::vector<std::uint32_t> argb;  ///< The pixels as 0xAARRGGBB values, row by row from the top.
+    std::int64_t timecode{0};         ///< The timecode in units of 100 ns.
 };
 
 /// Receives one NDI source. Call its functions from one thread.

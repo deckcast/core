@@ -45,8 +45,9 @@ TEST(NdiMetadata, ReadsInsideAGroup) {
         "<ndi_metadata_group><other/><deckcast_now_playing  title = 'A&#233;&#x42;' artist=\"B\"/>"
         "</ndi_metadata_group>");
     ASSERT_TRUE(track.has_value());
-    EXPECT_EQ(track->title, "A\xC3\xA9"
-                            "B");
+    EXPECT_EQ(track->title,
+              "A\xC3\xA9"
+              "B");
     EXPECT_EQ(track->artist, "B");
 }
 

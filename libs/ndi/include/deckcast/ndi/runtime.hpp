@@ -97,10 +97,10 @@ enum class FrameKind {
 
 /// The settings of a sender.
 struct SenderOptions {
-    std::string name;          ///< The name of the source. NDI adds the computer name.
-    std::string groups;        ///< The groups, separated by commas. Empty means the default group.
-    bool clock_video{true};    ///< send_video waits so that frames go at the frame rate.
-    bool clock_audio{false};   ///< send_audio waits so that audio goes at the sample rate.
+    std::string name;         ///< The name of the source. NDI adds the computer name.
+    std::string groups;       ///< The groups, separated by commas. Empty means the default group.
+    bool clock_video{true};   ///< send_video waits so that frames go at the frame rate.
+    bool clock_audio{false};  ///< send_audio waits so that audio goes at the sample rate.
 };
 
 /// The settings of a finder.
