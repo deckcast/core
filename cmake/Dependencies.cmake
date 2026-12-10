@@ -223,6 +223,8 @@ endif()
 # BLAKE3 (CC0 or Apache-2.0): the content hash of dc_assets, with SIMD code for x86 and Arm. vcpkg
 # installs it. Without vcpkg, FetchContent gets version 1.8.2 and builds its C library.
 if(DC_LIB_assets)
+  # The BLAKE3 target asks for a C standard, so C must be on in this scope also with vcpkg.
+  enable_language(C)
   find_package(BLAKE3 CONFIG QUIET)
   add_library(dc_blake3 INTERFACE)
   add_library(deckcast::blake3 ALIAS dc_blake3)
@@ -232,7 +234,10 @@ if(DC_LIB_assets)
     if(NOT DC_FETCH_DEPS)
       message(FATAL_ERROR "BLAKE3 not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
     endif()
-    enable_language(C)
+    # A 32-bit build on an x86-64 host (linux-i686) must not use the x86-64 assembly.
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+      set(BLAKE3_SIMD_TYPE "x86-intrinsics" CACHE STRING "The SIMD code of BLAKE3")
+    endif()
     FetchContent_Declare(blake3
       GIT_REPOSITORY https://github.com/BLAKE3-team/BLAKE3.git
       GIT_TAG df610ddc3b93841ffc59a87e3da659a15910eb46 # 1.8.2
