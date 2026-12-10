@@ -28,8 +28,15 @@ using FileId = std::int64_t;
 /// The ID of a replica (one copy of a file on one storage).
 using ReplicaId = std::int64_t;
 
-/// The schema version that this code writes.
-inline constexpr int schema_version = 1;
+/// The ID of a track in the table "track" of dc_library, in the same database.
+using TrackId = std::int64_t;
+
+/// The database key of a volume.
+using VolumeId = std::int64_t;
+
+/// The schema version that this code writes. Version 2 adds the links of library tracks, and
+/// version 3 the locations of object storages.
+inline constexpr int schema_version = 4;
 
 /// The name of the schema module in a shared database, and the module of its changes in the
 /// change log.
@@ -40,7 +47,7 @@ enum class StorageKind : std::uint8_t {
     local = 1,      ///< A disk in one host.
     network = 2,    ///< A share that many hosts can mount, for example on a NAS.
     removable = 3,  ///< A removable drive.
-    object = 4,     ///< Reserved for object storage. Not in this version.
+    object = 4,     ///< A bucket and a key prefix in a service with the S3 API. See ObjectStore.
 };
 
 /// The purposes of a storage, as flags. A storage can have more than one.
@@ -50,10 +57,11 @@ enum Purpose : std::uint32_t {
     purpose_cache = 1U << 2U,    ///< Holds copies for playout. A copier can remove them.
     purpose_archive = 1U << 3U,  ///< Holds files that are not in use.
     purpose_proxy = 1U << 4U,    ///< Holds small proxies for preview.
+    purpose_backup = 1U << 5U,   ///< Holds backup replicas (spec 17.2). The cache policy never removes them.
 };
 
 /// All the purpose flags together.
-inline constexpr std::uint32_t all_purposes = 0x1FU;
+inline constexpr std::uint32_t all_purposes = 0x3FU;
 
 /// The state of a mount, from the last mount check of its host.
 enum class MountState : std::uint8_t {
@@ -147,6 +155,25 @@ struct Storage {
     friend bool operator==(const Storage&, const Storage&) = default;
 };
 
+/// The location of a storage of kind object: one bucket and one key prefix in a service with the
+/// S3 API (spec 16.1). The database holds no key: the root of a mount of the storage is the name of
+/// a credential profile on the host (spec 16.2).
+struct ObjectStore {
+    StorageId storage{0};             ///< The storage. It must be of kind object.
+    std::string endpoint;             ///< The URL of the service, for example "https://s3.eu-west-1.amazonaws.com".
+    std::string region{"us-east-1"};  ///< The signing region.
+    std::string bucket;               ///< The bucket name.
+    std::string prefix;               ///< The key prefix: empty, or ends with "/".
+    bool path_style{true};            ///< Use endpoint/bucket/key. When false, bucket.endpoint/key.
+    std::string storage_class;        ///< The storage class of new objects. Empty: the default of the bucket.
+    std::string encryption;           ///< Empty, "AES256" or "aws:kms:<key id>".
+    bool checksums{true};             ///< Send the x-amz-checksum-sha256 headers.
+    bool conditional_writes{true};    ///< The service supports If-None-Match on a write.
+
+    /// Compares all the fields.
+    friend bool operator==(const ObjectStore&, const ObjectStore&) = default;
+};
+
 /// How one host reaches one storage.
 struct Mount {
     HostId host{0};                         ///< The host.
@@ -205,6 +232,29 @@ struct Replica {
 
     /// Compares all the fields.
     friend bool operator==(const Replica&, const Replica&) = default;
+};
+
+/// A volume: one name and one ID for a content space on more than one storage (spec 18.1). The
+/// storages of a volume are its members.
+struct Volume {
+    VolumeId id{0};                           ///< 0 until the store keeps the volume.
+    std::string uuid;                         ///< The identity. Empty gives a new UUID.
+    std::string name;                         ///< A unique name for people, for example "media".
+    std::uint32_t purposes{purpose_library};  ///< The Purpose flags of the members.
+    int min_copies{0};                        ///< The members that must have each file. 0: all members.
+
+    /// Compares all the fields.
+    friend bool operator==(const Volume&, const Volume&) = default;
+};
+
+/// The prefix of a channel in a volume (spec 18.2).
+struct VolumePrefix {
+    VolumeId volume{0};   ///< The volume.
+    std::string channel;  ///< The key of the channel. Empty: the shared prefix.
+    std::string prefix;   ///< A relative path that ends with "/", for example "radio/fm/".
+
+    /// Compares all the fields.
+    friend bool operator==(const VolumePrefix&, const VolumePrefix&) = default;
 };
 
 }  // namespace dc::assets

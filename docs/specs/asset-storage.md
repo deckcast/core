@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phase A1 is implemented in `dc_assets`. Phases A2 to A7 are planned.
+Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention, the encryption of archives, the asset backup, the plan and run tables, the runner and the restore (17.3 to 17.6) in `dc_backup`. Of phase A4, the parts in core are implemented in `dc_assets`: uploads to an ingest storage, the reads of ranges with the `Range` and `Digest` headers, and the copies from Keep over HTTP. The Keep program itself (its server, scheduler, UI and `keepctl restore-db`) is in the Keep repository. Phase A7 is implemented in `dc_assets`.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -231,7 +231,7 @@ Phase A3 implements this section.
 
 ### 7.3 Bundles
 
-A bundle is a file that is a folder, for example an HTML graphics template for CasparCG with its scripts and images. The hash of a bundle is the hash of a manifest: the sorted list of the relative paths, sizes and hashes of its files. A copy of a bundle copies the folder to `<rel_path>.deckcast-part/` and renames the folder.
+A bundle is a file that is a folder, for example an HTML graphics template for CasparCG with its scripts and images. The hash of a bundle is the hash of a manifest: the sorted list of the relative paths, sizes and hashes of its files. The manifest has one line for each regular file, sorted by relative path in byte order: the relative path, a tab (0x09), the size in decimal, a tab, the content hash of the file, and a line feed (0x0A). A relative path has no control characters (section 4), so the tab and the line feed are not ambiguous. Names that start with `.deckcast` are not in the manifest. A copy of a bundle copies the folder to `<rel_path>.deckcast-part/` and renames the folder.
 
 ### 7.4 Cache policy
 
@@ -262,7 +262,14 @@ Phase A2 implements this section.
 | A missing replica and a new file with the same size and hash | The scan moves the replica to the new path (a rename). |
 | A part file older than one hour | The scan removes it, unless the storage is read-only. |
 
-The scan runs in batches of 1000 rows in one transaction each, so that other programs can write between batches. It records one change for each replica that changes state. A scan of 100,000 files without hashes must take less than 10 s on a local SSD; `dc_assets_bench` measures the compare step.
+The scan runs in batches of 1000 rows in one transaction each, so that other programs can write between batches. It records one change for each replica that changes state. A scan of 100,000 files without hashes must take less than 10 s on a local SSD; `dc_assets_bench` measures the walk and the compare step.
+
+Rules of the scan that phase A2 adds:
+
+1. The scan decides all changes before it writes, with no transaction open, because hashes take time. Before it marks replicas as missing, it reads the marker again.
+2. The scan does not change `pending` and `copying` replicas, because a copier owns them.
+3. With `options.hash`, the scan also reads a `changed` or `corrupt` replica of the same size and time. The same hash makes it `present`, a different hash makes it `corrupt`.
+4. For a rename, the scan reads only new files with the size of a missing replica whose file has a hash.
 
 ### 8.1 Hash
 
@@ -272,7 +279,7 @@ The hash algorithm is BLAKE3 (public domain or Apache-2.0), with a 256-bit resul
 
 The library keeps `track.path` as before. A program that does not use `dc_assets` works as before.
 
-Phase A2 adds the link table `track_asset` (`track_id` unique, `asset_id`) in the module `assets`, and `adopt_tracks(library, store, host)`. For each track whose path is below the root of an online mount of the host, adopt makes an asset (kind `audio`), an `original` file and a replica with the relative path. A program that has the asset of a track then resolves the file for its own host, and uses `track.path` only when it has no asset.
+Phase A2 adds the link table `track_asset` (`track_id` unique, `asset_id`) in the module `assets`, and `adopt_tracks(store, host)`. The table `track` of `dc_library` must be in the same database. `dc_assets` reads its columns `id`, `path`, `title` and `length_ms` with SQL, so that a program such as Keep does not link `dc_library` and TagLib. For each track whose path is below the root of an online mount of the host, adopt makes an asset (kind `audio`), an `original` file and a replica with the relative path. A program that has the asset of a track then resolves the file for its own host, and uses `track.path` only when it has no asset.
 
 The importers of `dc_exchange` keep their path prefix maps. A path prefix map can then become a mount of the host of the other program.
 
@@ -287,6 +294,7 @@ The importers of `dc_exchange` keep their path prefix maps. A path prefix map ca
 | `mount` | insert, update (also a change of `state`), remove. The entity ID is the host ID: read all the mounts of the host again. |
 | `asset` | insert, update, remove. A change of a file of the asset is an update of the asset. |
 | `replica` | insert, a change of `state` or `rel_path`, remove. Not for `last_used_ms` or `pinned_until_ms`, which change often. |
+| `track_asset` | update (a new link), remove. The entity ID is the track ID. |
 | `volume` | insert, update, remove. A change of a prefix or of the members of the volume is an update of the volume. |
 
 ## 11 DeckCast Keep: the asset server
@@ -326,11 +334,11 @@ Phase A4 builds Keep. It needs an HTTP server. The repository `deckcast/keep` ha
 | A4 | DeckCast Keep: the asset server and its management client (queries, downloads, uploads, cataloguing) | A3, an HTTP server |
 | A5 | Object storage: the `asset_object_store` table, the S3 client `dc_object`, object mounts and checks, scan, copies to and from object storage | A3 |
 | A6 | Backups: the portable database export and import of `dc_db`, backup plans, runs, retention, encryption, restore | A5, Keep |
-| A7 | Volumes: the `asset_volume` and `asset_volume_prefix` tables, `storage.volume_id`, channel prefixes, the volume check, the sync copy plan (section 18) | A3; A5 for object members |
+| A7 | Volumes: the `asset_volume`, `asset_volume_member` and `asset_volume_prefix` tables, channel prefixes, the volume check, the sync copy plan (section 18) | A3; A5 for object members |
 
 ## 14 Open points
 
-1. Unicode form: macOS can give names in NFD and other systems in NFC. Phase A2 decides if the scan changes names to NFC.
+1. Unicode form: macOS can give names in NFD and other systems in NFC. Decided in phase A2: the scan keeps the form that the file system gives, and a copy keeps the form of its source. A host that gives a different form finds no file at the path, and resolve with `Verify::exists` then tries the next replica.
 2. Object storage: specified in section 16. Phase A5 builds it.
 3. Copies between two NAS units (replication for backup): the NAS can do this. DeckCast can record the result with a scan of the second unit. A volume (section 18) with `min_copies` 0 records this replication as one volume with two members.
 4. Channel keys: the station server defines the channels. Until it exists, `channel` in 18.2 is a short text key, for example `fm` or `tv1`. When the station server has a channel table, the key becomes its UUID.
@@ -459,11 +467,11 @@ flowchart TB
 
 ## 16 Object storage (S3)
 
-Phase A5 implements this section.
+Phase A5 implements this section: the S3 client in `dc_object`, and the object storages in `dc_assets` (`deckcast/assets/object.hpp`). Bundles on object storages, copies between two object storages, and the profile `instance` (16.2) come later.
 
 ### 16.1 Model
 
-A storage of kind `object` is one bucket and one key prefix in an object store that has the S3 API. The table `asset_object_store` keeps its location:
+A storage of kind `object` is one bucket and one key prefix in an object store that has the S3 API. Each service with the S3 API can be used, not only AWS: for example MinIO or Ceph on a local network, or another cloud provider. The table `asset_object_store` keeps its location:
 
 | Field | Type | Rule |
 | --- | --- | --- |
@@ -475,6 +483,8 @@ A storage of kind `object` is one bucket and one key prefix in an object store t
 | `path_style` | 0 or 1 | When 1, the requests use `https://endpoint/bucket/key`. When 0, `https://bucket.endpoint/key`. MinIO and Ceph usually need 1. |
 | `storage_class` | text | The storage class of new objects, for example `STANDARD` or `GLACIER_IR`. Empty gives the default of the bucket. |
 | `encryption` | text | The server-side encryption of new objects: empty, `AES256` or `aws:kms:<key id>`. |
+| `checksums` | 0 or 1 | When 1 (the default), each write sends `x-amz-checksum-sha256`. Use 0 for a service that refuses these headers. |
+| `conditional_writes` | 0 or 1 | When 1 (the default), a write that must not replace an object sends `If-None-Match: *`. Use 0 for a service without it; then the writer reads the key first. |
 
 The key of a replica is `prefix + rel_path`. The relative path rules of section 4 stay the same. The marker is the object `prefix + ".deckcast-storage.json"`.
 
@@ -510,7 +520,7 @@ The mount check (5.2) of an object storage reads the marker object with `HEAD` a
 
 1. **Read.** A copy from object storage uses `GET` with ranges of 8 MiB, so that a stopped copy continues at the last good range.
 2. **Write.** A file smaller than 64 MiB uses one `PUT`. A larger file uses a multipart upload with parts of 64 MiB (at most 10,000 parts, so at most 625 GiB). An upload that stops is continued with the same upload ID. A clean-up aborts multipart uploads that are older than 24 hours.
-3. **Verify in transit.** Each `PUT` and each part has the `x-amz-checksum-sha256` header, so that the service refuses a damaged part.
+3. **Verify in transit.** Each `PUT` and each part has the `x-amz-checksum-sha256` header, so that the service refuses a damaged part. When `checksums` is 0, the signed `x-amz-content-sha256` header does the same check.
 4. **Verify the content.** The object has the metadata `x-amz-meta-deckcast-blake3` with the BLAKE3 hash of the file. The copier computes the hash while it reads or writes, as in 7.2.
 5. **No rename.** Object storage has no rename. A copy writes the final key directly: the object is not visible until the `PUT` or the multipart upload completes. A move is a copy and a delete.
 
@@ -520,7 +530,7 @@ The scan (section 8) of an object storage lists the keys below the prefix with `
 
 ### 16.7 The S3 client
 
-The library `dc_object` (layer 3, phase A5) has the S3 client. It uses the HTTP client of `dc_net` (libcurl) and OpenSSL for AWS Signature Version 4. It supports only the operations above: `HeadObject`, `GetObject` with a range, `PutObject`, the multipart operations, `ListObjectsV2`, `DeleteObject`, `CopyObject` and presigned `GET` URLs. It does not use the AWS SDK, which is large and is not necessary for these operations. The tests run against MinIO in CI.
+The library `dc_object` (layer 3, phase A5) has the S3 client. It uses the HTTP client of `dc_net` (libcurl). It has its own SHA-256 and HMAC-SHA-256 for AWS Signature Version 4, so it does not need OpenSSL. It supports only the operations above: `HeadObject`, `GetObject` with a range, `PutObject`, the multipart operations, `ListObjectsV2`, `DeleteObject`, `CopyObject` and presigned `GET` URLs. It does not use the AWS SDK, which is large and is not necessary for these operations. The tests run against MinIO in CI. `docs/modules/object.md` describes the API.
 
 ## 17 Backups
 
@@ -549,7 +559,7 @@ For a target of kind `object`, enable versioning on the bucket, and object lock 
 3. The export reads all tables in one read-only transaction with a snapshot (repeatable read or serializable), so that the archive is consistent. SQLite reads with a read transaction while other programs write in WAL mode.
 4. Binary values are base64 text. Times stay as integers. The export keeps the IDs, so that the references between tables stay correct.
 5. The import goes to an empty database only. It makes the schema with the migrations of each module, then inserts the rows in the order of the foreign keys, then sets the identity counters after the highest ID.
-6. When the plan has a key file, Keep encrypts the archive with AES-256-GCM before it leaves the computer. The archive name then ends with `.dcbak.enc`. The key file is 32 random bytes; keep a copy of it away from the backups. Without the key, nobody can restore the archive.
+6. When the plan has a key file, Keep encrypts the archive with AES-256-GCM before it leaves the computer. The archive name then ends with `.dcbak.enc`. The key file is 32 random bytes; keep a copy of it away from the backups. Without the key, nobody can restore the archive. The library `dc_backup` does the encryption with the crypto library of OpenSSL 3 (a vetted implementation; core does not have its own AES). The file is cut into chunks of 1 MiB, each with its own tag, so that a damaged, reordered or short file is found (`docs/modules/backup.md`).
 
 A large server database can also use the tools of its back end (`pg_dump`, `mariadb-dump`, SQL Server backups). The portable archive is still the format that DeckCast tests and can restore.
 
@@ -624,7 +634,14 @@ Table `asset_volume`:
 | `purposes` | integer | The same flags as a storage (3.2). The members of the volume use these purposes. |
 | `min_copies` | integer | The number of members that must have a `present` replica of each file. 0 means all members (a mirror). The default is 0. |
 
-A storage is a member of at most one volume (`storage.volume_id`). A `cache` storage is not a member of a volume: it holds copies for one host only. A storage with `volume_id` NULL works as before this section.
+Table `asset_volume_member`:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `storage_id` | integer | The storage. It is the key: a storage is a member of at most one volume. |
+| `volume_id` | integer | The volume. |
+
+A `cache` storage is not a member of a volume: it holds copies for one host only. A storage with no member row works as before this section. (A table, and not a column of `asset_storage`, keeps the migration to new tables only, which MySQL can run again safely.)
 
 Rules:
 
@@ -658,7 +675,7 @@ Rules:
 
 Resolve (section 6) does not change: it looks at the replicas of a file on all storages, and members are storages. Thus when one member is offline on a host, resolve gives the path on the next member that the host can read, in the order of section 6. The `priority` of each member sets which member a host reads first.
 
-`resolve(file, host, volume)` limits the result to the members of one volume. `sources()` also gives the volume of each storage.
+`resolve(file, host, volume)` limits the result to the members of one volume (`ResolveOptions::volume`). `volume_of(storage)` gives the volume of a storage.
 
 ### 18.4 Volume check and sync
 

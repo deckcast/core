@@ -8,6 +8,8 @@ A commercial licence is also available. It permits use of core in a closed-sourc
 
 ## Dependencies
 
+The About box of each program shows the licence and the notice text of each dependency. The build makes the list from the vcpkg packages. See [about.md](about.md).
+
 The default build uses only libraries with permissive or LGPL licences. The commercial build can then use the same set.
 
 1. Put each GPL-only library behind a CMake option that is OFF by default.
@@ -22,7 +24,13 @@ SQLite (`dc_db`) is in the public domain. It has no licence conditions.
 
 libebur128 (`dc_dsp`) has the MIT licence. Keep its copyright notice with the program.
 
+BLAKE3 (`dc_assets`) has the choice of CC0 1.0, Apache-2.0, or Apache-2.0 with the LLVM exception. Core uses it under CC0, which has no conditions.
+
 pugixml (`dc_exchange`) has the MIT licence. Keep its copyright notice with the program.
+
+OpenSSL 3 (`dc_backup`, only its crypto library) has the Apache-2.0 licence, which is compatible with GPL-3.0. Keep its licence and notices with the program.
+
+zlib (`dc_db`, for the database archive) has the zlib licence. It has no conditions for a binary program; do not show a changed copy as the original.
 
 libcurl (`dc_net`) has the curl licence, which is like the MIT licence. Keep its copyright notice with the program. libcurl uses a TLS library. The vcpkg port selects it for each platform; on Linux it is OpenSSL (Apache-2.0). Check the licence of the TLS library of each platform before the commercial release.
 
@@ -56,5 +64,12 @@ The server back ends of `dc_db` are OFF by default. Their client libraries:
 - libpq (`DC_WITH_POSTGRESQL`) has the PostgreSQL licence, which is permissive.
 - Firebird (`DC_WITH_FIREBIRD`): dc_db does not link fbclient and contains no Firebird code. It declares the documented C API itself and loads fbclient when the program runs. fbclient and the embedded engine have the Initial Developer's Public License and the InterBase Public License, which are like MPL-1.1. A product can ship the unchanged Firebird files next to the program, with their licence texts, or tell the user to install the Firebird client.
 - ODBC (`DC_WITH_SQLSERVER`) is part of Windows. On Linux and macOS, unixODBC is LGPL-2.1: link it as a shared library in the commercial build. The SQL Server ODBC driver of Microsoft has its own licence. The user installs it; products do not ship it.
+
+NDI (`dc_ndi`, `DC_WITH_NDI`): the NDI SDK and the NDI runtime have the NDI licence of Vizrt NDI AB. They are royalty-free for commercial products, but they are not open source. Core contains no NDI binary and no NDI SDK file. `libs/ndi/src/ndi_api.hpp` declares the part of the NDI C API that `dc_ndi` uses. These declarations follow the NDI SDK headers, which have the MIT licence; keep the notice in that file. `dc_ndi` loads the NDI runtime when the program runs. Before a release with NDI:
+
+1. The copyright holder adds a GPL exception that permits the GPL build to load the NDI runtime, because the runtime is not free software.
+2. The product follows the NDI licence and the NDI brand guidelines, for example the notice "NDI® is a registered trademark of Vizrt NDI AB" in the product and its documentation.
+3. The product tells the user to install the NDI Runtime, or ships the unchanged runtime files as the NDI licence permits.
+4. The NDI Advanced SDK needs a vendor ID from NDI. `dc_ndi` uses only the standard SDK.
 
 Current GPL-only option: `DC_WITH_LINK` (Ableton Link).

@@ -57,7 +57,7 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 sudo apt-get install libcurl4-openssl-dev
 ```
 
-To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` is not built.
+To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` and `dc_object` are not built.
 
 `FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
 
@@ -66,6 +66,8 @@ To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` is not built.
 `FetchContent` gets the SQLite 3.53.4 amalgamation for `dc_db` from sqlite.org and builds it as a static library.
 
 `FetchContent` gets libebur128 for `dc_dsp` with `git`, at version 1.2.6, and builds its one C file as a static library.
+
+`FetchContent` gets BLAKE3 for `dc_assets` with `git`, at version 1.8.2, and builds its C library with the SIMD code for the processor.
 
 PFFFT for `dc_dsp` is in the repository (`ports/pffft/src`), because its Bitbucket repository is deactivated. The vcpkg presets build it with the overlay port in `ports/pffft`. Other builds compile its one C file as a static library.
 
@@ -155,22 +157,26 @@ To run one label: `ctest --preset <preset> -L hardware`.
 
 ## Build only some libraries
 
-An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`. `dc_base` and `dc_formats` are always built, because they need no third-party library. CMake finds only the third-party libraries of the libraries that it builds:
+An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`, and `dc_mastering` adds `dc_dsp` and `dc_cd`. `dc_base` and `dc_formats` are always built, because they need no third-party library. CMake finds only the third-party libraries of the libraries that it builds:
 
 | Library | Third-party libraries |
 | --- | --- |
 | `dc_dsp` (also `dc_audio`, `dc_analysis` and `dc_mastering`) | libebur128, PFFFT |
 | `dc_audio` | miniaudio |
 | `dc_media` | FFmpeg |
-| `dc_db` (also `dc_library` and `dc_exchange`) | SQLite, and the clients of the server back ends that are ON |
+| `dc_db` (also `dc_library` and `dc_exchange`) | SQLite, zlib, nlohmann/json, and the clients of the server back ends that are ON |
 | `dc_tags` (also `dc_library` and `dc_exchange`) | TagLib |
 | `dc_exchange` | pugixml |
-| `dc_net` | libcurl |
+| `dc_assets` | BLAKE3, and libcurl through `dc_object` when `DC_WITH_NET` is ON |
+| `dc_net` (also `dc_object`) | libcurl |
+| `dc_object` | nlohmann/json |
+| `dc_backup` | OpenSSL (crypto only), nlohmann/json |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
+| `dc_ndi` | None. It loads the NDI runtime when the program runs |
 | `dc_stems` (only with `DC_WITH_STEMS=ON`) | ONNX Runtime |
 | `dc_base`, `dc_formats`, `dc_cd` | None |
 
-`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` and `dc_ui`. `dc_stems` is built only when `DC_WITH_STEMS` is ON. The configure step writes the list of libraries that it builds.
+`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF`, `DC_WITH_NDI=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object`), `dc_ndi` and `dc_ui`. `dc_stems` is built only when `DC_WITH_STEMS` is ON. The configure step writes the list of libraries that it builds.
 
 ## Options
 
@@ -187,6 +193,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `DC_WITH_POSTGRESQL` | OFF | Builds the PostgreSQL back end of `dc_db` |
 | `DC_WITH_SQLSERVER` | OFF | Builds the SQL Server back end of `dc_db` |
 | `DC_WITH_FIREBIRD` | OFF | Builds the Firebird back end of `dc_db` |
+| `DC_WITH_NDI` | OFF (the presets set ON) | Builds `dc_ndi`. See [modules/ndi.md](modules/ndi.md) |
 | `DC_BUILD_BENCHMARKS` | OFF (the presets set ON) | Builds the Google Benchmark executables. See [benchmarks.md](benchmarks.md) |
 | `DC_BUILD_EXAMPLES` | ON | Builds the example programs, for example `dc_play` |
 | `DC_FETCH_DEPS` | OFF | Downloads missing libraries with `FetchContent` |

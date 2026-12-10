@@ -10,6 +10,7 @@
 
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 
@@ -39,8 +40,9 @@ enum class Verify : std::uint8_t {
 
 /// The settings of resolve().
 struct ResolveOptions {
-    Verify verify{Verify::none};  ///< The check of the file.
-    bool allow_unknown{false};    ///< Also uses mounts that the host did not check yet.
+    Verify verify{Verify::none};     ///< The check of the file.
+    bool allow_unknown{false};       ///< Also uses mounts that the host did not check yet.
+    std::optional<VolumeId> volume;  ///< Only the members of this volume (spec 18.3).
 };
 
 /// A replica that a host can read.
@@ -69,6 +71,10 @@ struct MountCheck {
     MountState state{MountState::unknown};  ///< The new state.
     std::string message;                    ///< Why the mount is not online, or empty.
 };
+
+/// Gives the schema of the asset tables (the module `module`) for a back end, for db::import_archive() and
+/// db::test_restore().
+[[nodiscard]] db::ModuleSchema assets_schema(db::Backend backend) noexcept;
 
 /// The asset store in one database.
 class AssetStore {
@@ -128,6 +134,14 @@ public:
     /// Gives all storages, ordered by priority and ID.
     [[nodiscard]] Result<std::vector<Storage>> storages();
 
+    /// Writes the location of an object storage (spec 16.1). The storage must exist and be of kind
+    /// object, the endpoint must be an http or https URL, the bucket must not be empty, and the prefix
+    /// must be empty or end with "/". Else it gives ErrorCode::invalid_argument.
+    [[nodiscard]] Result<void> set_object_store(const ObjectStore& location);
+
+    /// Gives the location of an object storage, or no value.
+    [[nodiscard]] Result<std::optional<ObjectStore>> find_object_store(StorageId storage);
+
     // Mounts
 
     /// Adds or replaces the mount of a host for a storage. The state becomes unknown until the next
@@ -145,8 +159,13 @@ public:
 
     /// Checks the marker of each enabled mount of the host, writes the states and sets the last
     /// seen time of the host. Run it on the host itself, when the program starts and then from time
-    /// to time.
+    /// to time. It does not check the mounts of object storages: check_object_mounts() of
+    /// deckcast/assets/object.hpp does.
     [[nodiscard]] Result<std::vector<MountCheck>> check_mounts(HostId host);
+
+    /// Writes the results of mount checks that a program made itself, for example the checks of
+    /// object storages, with the check time and the last seen time of the host.
+    [[nodiscard]] Result<void> record_mount_checks(HostId host, std::span<const MountCheck> checks);
 
     /// Makes the root of a mount ready: writes the marker of the storage when the root has none.
     /// The root must exist. A marker of a different storage gives ErrorCode::conflict.
@@ -233,18 +252,95 @@ public:
     /// Gives the number of replicas of a storage.
     [[nodiscard]] Result<std::int64_t> replica_count(StorageId storage);
 
+    // Tracks of the music library
+
+    /// Links a track of the library to an asset. A track has at most one asset: a new link replaces
+    /// the old one. The store does not check that the track exists.
+    [[nodiscard]] Result<void> link_track(TrackId track, AssetId asset);
+
+    /// Removes the link of a track. A track with no link is not an error.
+    [[nodiscard]] Result<void> unlink_track(TrackId track);
+
+    /// Gives the asset of a track, or no value.
+    [[nodiscard]] Result<std::optional<AssetId>> track_asset(TrackId track);
+
+    /// Gives the tracks that link to an asset, ordered by ID.
+    [[nodiscard]] Result<std::vector<TrackId>> asset_tracks(AssetId asset);
+
+    /// Gives the number of linked tracks.
+    [[nodiscard]] Result<std::int64_t> linked_track_count();
+
+    // Volumes (spec section 18)
+
+    /// Adds a volume and gives its ID. The name must be unique and not empty. min_copies must not be
+    /// negative. A name or UUID in use gives conflict.
+    [[nodiscard]] Result<VolumeId> add_volume(const Volume& volume);
+
+    /// Changes the name, the purposes and min_copies of a volume. The UUID does not change.
+    [[nodiscard]] Result<void> update_volume(const Volume& volume);
+
+    /// Removes a volume and its prefixes. A volume that has members gives conflict.
+    [[nodiscard]] Result<void> remove_volume(VolumeId id);
+
+    /// Gives a volume, or no value.
+    [[nodiscard]] Result<std::optional<Volume>> find_volume(VolumeId id);
+
+    /// Gives the volume with a name, or no value.
+    [[nodiscard]] Result<std::optional<Volume>> find_volume_by_name(std::string_view name);
+
+    /// Gives all volumes, ordered by ID.
+    [[nodiscard]] Result<std::vector<Volume>> volumes();
+
+    /// Makes a storage a member of a volume, or (with no value) removes it from its volume. A storage
+    /// is a member of at most one volume. A cache storage gives invalid_argument. The replicas stay.
+    /// Write the marker again (prepare_root()) to put the volume in it.
+    [[nodiscard]] Result<void> set_volume_member(StorageId storage, std::optional<VolumeId> volume);
+
+    /// Gives the volume of a storage, or no value.
+    [[nodiscard]] Result<std::optional<VolumeId>> volume_of(StorageId storage);
+
+    /// Gives the UUID of the volume of a storage, or an empty text. The marker holds it.
+    [[nodiscard]] Result<std::string> volume_uuid_of(StorageId storage);
+
+    /// Gives the members of a volume, ordered by priority, then by ID.
+    [[nodiscard]] Result<std::vector<Storage>> volume_members(VolumeId volume);
+
+    /// Sets the prefix of a channel in a volume (spec 18.2). The empty channel is the shared prefix.
+    /// The prefix is a relative path; a "/" is added at its end. A prefix that is below a prefix of a
+    /// different channel, or above one, gives conflict. It does not move files.
+    [[nodiscard]] Result<void> set_volume_prefix(VolumeId volume, std::string_view channel, std::string_view prefix);
+
+    /// Removes the prefix of a channel. A channel with no prefix is not an error.
+    [[nodiscard]] Result<void> remove_volume_prefix(VolumeId volume, std::string_view channel);
+
+    /// Gives the prefixes of a volume, ordered by prefix.
+    [[nodiscard]] Result<std::vector<VolumePrefix>> volume_prefixes(VolumeId volume);
+
+    /// Gives the channel of a relative path in a volume, or no value when it is below no prefix.
+    [[nodiscard]] Result<std::optional<std::string>> channel_of(VolumeId volume, std::string_view rel_path);
+
+    /// Gives the prefix of a channel in a volume, or no value.
+    [[nodiscard]] Result<std::optional<std::string>> prefix_of(VolumeId volume, std::string_view channel);
+
     // Resolve
 
     /// Gives the best replica of a file that the host can read: a storage that the host owns first,
     /// then a cache, then the lower priority. Gives ErrorCode::not_found when no replica is readable.
+    /// A replica on an object storage has no path, so resolve does not use it (spec 16.4).
     [[nodiscard]] Result<Resolved> resolve(FileId file, HostId host, const ResolveOptions& options = {});
 
     /// Resolves many files with few queries. Each result has no value when no replica is readable.
     [[nodiscard]] Result<std::vector<std::optional<Resolved>>> resolve_many(std::span<const FileId> files, HostId host,
                                                                             const ResolveOptions& options = {});
 
-    /// Gives the replicas of a file that are present on any storage, in the resolve order of no host.
-    /// Use it to plan a copy when resolve() gives ErrorCode::not_found.
+    /// Gives all the replicas of a file that the host can read, best first, in the order of
+    /// resolve(). Empty when no replica is readable. The copier uses it to try each source.
+    [[nodiscard]] Result<std::vector<Resolved>> resolve_all(FileId file, HostId host,
+                                                            const ResolveOptions& options = {});
+
+    /// Gives the replicas of a file that are present on any storage, in the resolve order of no host,
+    /// with the replicas of object storages after the others (spec 16.4). Use it to plan a copy when
+    /// resolve() gives ErrorCode::not_found.
     [[nodiscard]] Result<std::vector<Replica>> sources(FileId file);
 
     /// Reads the mounts and storages again on the next resolve. Call it when the change log has a

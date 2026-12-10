@@ -41,6 +41,12 @@ public:
     /// Sets the number of lines that the field shows without a scroll. The default is 4.
     void set_rows(int rows) noexcept { rows_ = rows < 1 ? 1 : rows; }
 
+    /// Makes the field read-only, or editable again. A read-only field shows the text, scrolls, selects and copies,
+    /// but the user cannot change the text. Enter and typed characters go to the parents, for example to a dialog.
+    void set_read_only(bool read_only) noexcept { read_only_ = read_only; }
+    /// Tells if the field is read-only.
+    [[nodiscard]] bool read_only() const noexcept { return read_only_; }
+
     /// Sets the function that gets the new text after each change by the user.
     void on_change(std::function<void(const std::string&)> fn) { on_change_ = std::move(fn); }
     /// Sets the function that gets the text when the user presses Ctrl+Enter.
@@ -67,8 +73,8 @@ public:
 
     /// Gives true: the field takes the keyboard focus.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
-    /// Gives true: the field takes text and the input method.
-    [[nodiscard]] bool takes_text() const noexcept override { return true; }
+    /// Gives true when the field is not read-only: then it takes text and the input method.
+    [[nodiscard]] bool takes_text() const noexcept override { return !read_only_; }
     /// Gives the caret in window coordinates, after the composed text.
     [[nodiscard]] Rect caret_rect(Context& ctx) const override;
     /// Gives Role::text_area.
@@ -151,6 +157,7 @@ private:
     int rows_{4};
     bool caret_visible_{true};
     bool dragging_{false};
+    bool read_only_{false};
     bool reveal_pending_{true};
 };
 

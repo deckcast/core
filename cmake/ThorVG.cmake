@@ -130,3 +130,7 @@ if(DC_UI_GL)
   target_compile_definitions(dc_thorvg PUBLIC DC_THORVG_GL=1)
   target_link_libraries(dc_thorvg PRIVATE ${CMAKE_DL_LIBS})
 endif()
+
+# The About box of each program lists ThorVG with its licence. See cmake/About.cmake.
+dc_about_add_component(NAME thorvg VERSION 1.1.4 LICENSE MIT HOMEPAGE https://www.thorvg.org
+                       LICENSE_FILE "${_tvg}/LICENSE")
