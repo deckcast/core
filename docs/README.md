@@ -2,6 +2,7 @@
 
 | Document | Contents |
 | --- | --- |
+| [about.md](about.md) | The About box of the programs: the components, the licences and the notices, made at build time |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |
@@ -9,6 +10,7 @@
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
 | [specs/ddp.md](specs/ddp.md) | An open description of DDP 2.00 compatible filesets for audio CD replication: DDPID, map stream, PQ, main data, CD-TEXT and checksum files |
+| [specs/visuals.md](specs/visuals.md) | The visual output specification: layers, audio features, browser layers with a JavaScript API, MilkDrop layers, FFGL plugins, Vox crowd displays, themes, outputs and engine licences |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
 | [modules/analysis.md](modules/analysis.md) | The `dc_analysis` library: loudness, ReplayGain, waveform data, tempo, beat grid and key of tracks and albums |
 | [modules/assets.md](modules/assets.md) | The `dc_assets` library: hosts, storages, mounts, assets, files, replicas, resolve, hashes, scans, copies, the cache policy and the links of library tracks |
@@ -27,6 +29,7 @@
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg, and the encode queue |
 | [modules/tags.md](modules/tags.md) | The `dc_tags` library: read and write the tags of audio files with TagLib |
 | [modules/object.md](modules/object.md) | The `dc_object` library: the S3 client (AWS Signature Version 4, objects, multipart uploads, lists, presigned URLs) and credential profiles |
+| [modules/ndi.md](modules/ndi.md) | The `dc_ndi` library: NDI senders, finders and receivers, the program output and input (audio, video and now playing), loaded at run time |
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |
 | [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |
 | [modules/ui.md](modules/ui.md) | The `dc_ui` toolkit: theme, text, widget tree, layout, input, focus, widgets and golden-image tests |

@@ -10,6 +10,7 @@
 
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 
@@ -39,8 +40,9 @@ enum class Verify : std::uint8_t {
 
 /// The settings of resolve().
 struct ResolveOptions {
-    Verify verify{Verify::none};  ///< The check of the file.
-    bool allow_unknown{false};    ///< Also uses mounts that the host did not check yet.
+    Verify verify{Verify::none};     ///< The check of the file.
+    bool allow_unknown{false};       ///< Also uses mounts that the host did not check yet.
+    std::optional<VolumeId> volume;  ///< Only the members of this volume (spec 18.3).
 };
 
 /// A replica that a host can read.
@@ -69,6 +71,10 @@ struct MountCheck {
     MountState state{MountState::unknown};  ///< The new state.
     std::string message;                    ///< Why the mount is not online, or empty.
 };
+
+/// Gives the schema of the asset tables (the module `module`) for a back end, for db::import_archive() and
+/// db::test_restore().
+[[nodiscard]] db::ModuleSchema assets_schema(db::Backend backend) noexcept;
 
 /// The asset store in one database.
 class AssetStore {
@@ -263,6 +269,58 @@ public:
 
     /// Gives the number of linked tracks.
     [[nodiscard]] Result<std::int64_t> linked_track_count();
+
+    // Volumes (spec section 18)
+
+    /// Adds a volume and gives its ID. The name must be unique and not empty. min_copies must not be
+    /// negative. A name or UUID in use gives conflict.
+    [[nodiscard]] Result<VolumeId> add_volume(const Volume& volume);
+
+    /// Changes the name, the purposes and min_copies of a volume. The UUID does not change.
+    [[nodiscard]] Result<void> update_volume(const Volume& volume);
+
+    /// Removes a volume and its prefixes. A volume that has members gives conflict.
+    [[nodiscard]] Result<void> remove_volume(VolumeId id);
+
+    /// Gives a volume, or no value.
+    [[nodiscard]] Result<std::optional<Volume>> find_volume(VolumeId id);
+
+    /// Gives the volume with a name, or no value.
+    [[nodiscard]] Result<std::optional<Volume>> find_volume_by_name(std::string_view name);
+
+    /// Gives all volumes, ordered by ID.
+    [[nodiscard]] Result<std::vector<Volume>> volumes();
+
+    /// Makes a storage a member of a volume, or (with no value) removes it from its volume. A storage
+    /// is a member of at most one volume. A cache storage gives invalid_argument. The replicas stay.
+    /// Write the marker again (prepare_root()) to put the volume in it.
+    [[nodiscard]] Result<void> set_volume_member(StorageId storage, std::optional<VolumeId> volume);
+
+    /// Gives the volume of a storage, or no value.
+    [[nodiscard]] Result<std::optional<VolumeId>> volume_of(StorageId storage);
+
+    /// Gives the UUID of the volume of a storage, or an empty text. The marker holds it.
+    [[nodiscard]] Result<std::string> volume_uuid_of(StorageId storage);
+
+    /// Gives the members of a volume, ordered by priority, then by ID.
+    [[nodiscard]] Result<std::vector<Storage>> volume_members(VolumeId volume);
+
+    /// Sets the prefix of a channel in a volume (spec 18.2). The empty channel is the shared prefix.
+    /// The prefix is a relative path; a "/" is added at its end. A prefix that is below a prefix of a
+    /// different channel, or above one, gives conflict. It does not move files.
+    [[nodiscard]] Result<void> set_volume_prefix(VolumeId volume, std::string_view channel, std::string_view prefix);
+
+    /// Removes the prefix of a channel. A channel with no prefix is not an error.
+    [[nodiscard]] Result<void> remove_volume_prefix(VolumeId volume, std::string_view channel);
+
+    /// Gives the prefixes of a volume, ordered by prefix.
+    [[nodiscard]] Result<std::vector<VolumePrefix>> volume_prefixes(VolumeId volume);
+
+    /// Gives the channel of a relative path in a volume, or no value when it is below no prefix.
+    [[nodiscard]] Result<std::optional<std::string>> channel_of(VolumeId volume, std::string_view rel_path);
+
+    /// Gives the prefix of a channel in a volume, or no value.
+    [[nodiscard]] Result<std::optional<std::string>> prefix_of(VolumeId volume, std::string_view channel);
 
     // Resolve
 

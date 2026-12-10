@@ -10,9 +10,11 @@ dc_add_library(cd
     src/copy.cpp
     src/crc.cpp
     src/ctdb.cpp
+    src/ctdb_rs.cpp
     src/ddp.cpp
     src/drive.cpp
     src/mmc.cpp
+    src/offset.cpp
     src/pq_sheet.cpp
     src/subchannel.cpp
     src/rip_log.cpp
@@ -28,11 +30,13 @@ dc_add_library(cd
     tests/cdtext_test.cpp
     tests/copy_test.cpp
     tests/crc_test.cpp
+    tests/ctdb_repair_test.cpp
     tests/ctdb_test.cpp
     tests/ddp_fuzz_test.cpp
     tests/ddp_test.cpp
     tests/drive_test.cpp
     tests/mmc_test.cpp
+    tests/offset_test.cpp
     tests/pq_sheet_test.cpp
     tests/rip_log_test.cpp
     tests/ripper_test.cpp

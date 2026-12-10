@@ -1,6 +1,6 @@
 # Asset storage specification
 
-Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention, the encryption of archives and the asset backup (17.3 to 17.5) in `dc_backup`. Phases A4 and A7, and the Keep side of A6 (the plan and run tables, the settings files and `keepctl restore-db`), are planned.
+Status: draft. Phases A1 to A3 and A5 are implemented in `dc_assets` and `dc_object`. Of phase A6, the database archive (17.3) is implemented in `dc_db`, and the schedules, the retention, the encryption of archives, the asset backup, the plan and run tables, the runner and the restore (17.3 to 17.6) in `dc_backup`. Of phase A4, the parts in core are implemented in `dc_assets`: uploads to an ingest storage, the reads of ranges with the `Range` and `Digest` headers, and the copies from Keep over HTTP. The Keep program itself (its server, scheduler, UI and `keepctl restore-db`) is in the Keep repository. Phase A7 is implemented in `dc_assets`.
 
 This document specifies how DeckCast keeps audio, video and other asset files on more than one storage location, and how each computer finds a copy that it can read. A storage location can be a disk in a playout server, a network share on a NAS, a removable drive, or a cache folder of a playout engine. The library `dc_assets` implements this specification. [modules/assets.md](../modules/assets.md) is the reference of its API.
 
@@ -334,7 +334,7 @@ Phase A4 builds Keep. It needs an HTTP server. The repository `deckcast/keep` ha
 | A4 | DeckCast Keep: the asset server and its management client (queries, downloads, uploads, cataloguing) | A3, an HTTP server |
 | A5 | Object storage: the `asset_object_store` table, the S3 client `dc_object`, object mounts and checks, scan, copies to and from object storage | A3 |
 | A6 | Backups: the portable database export and import of `dc_db`, backup plans, runs, retention, encryption, restore | A5, Keep |
-| A7 | Volumes: the `asset_volume` and `asset_volume_prefix` tables, `storage.volume_id`, channel prefixes, the volume check, the sync copy plan (section 18) | A3; A5 for object members |
+| A7 | Volumes: the `asset_volume`, `asset_volume_member` and `asset_volume_prefix` tables, channel prefixes, the volume check, the sync copy plan (section 18) | A3; A5 for object members |
 
 ## 14 Open points
 
@@ -634,7 +634,14 @@ Table `asset_volume`:
 | `purposes` | integer | The same flags as a storage (3.2). The members of the volume use these purposes. |
 | `min_copies` | integer | The number of members that must have a `present` replica of each file. 0 means all members (a mirror). The default is 0. |
 
-A storage is a member of at most one volume (`storage.volume_id`). A `cache` storage is not a member of a volume: it holds copies for one host only. A storage with `volume_id` NULL works as before this section.
+Table `asset_volume_member`:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `storage_id` | integer | The storage. It is the key: a storage is a member of at most one volume. |
+| `volume_id` | integer | The volume. |
+
+A `cache` storage is not a member of a volume: it holds copies for one host only. A storage with no member row works as before this section. (A table, and not a column of `asset_storage`, keeps the migration to new tables only, which MySQL can run again safely.)
 
 Rules:
 
@@ -668,7 +675,7 @@ Rules:
 
 Resolve (section 6) does not change: it looks at the replicas of a file on all storages, and members are storages. Thus when one member is offline on a host, resolve gives the path on the next member that the host can read, in the order of section 6. The `priority` of each member sets which member a host reads first.
 
-`resolve(file, host, volume)` limits the result to the members of one volume. `sources()` also gives the volume of each storage.
+`resolve(file, host, volume)` limits the result to the members of one volume (`ResolveOptions::volume`). `volume_of(storage)` gives the volume of a storage.
 
 ### 18.4 Volume check and sync
 

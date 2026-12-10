@@ -161,9 +161,10 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_backup` | OpenSSL (crypto only), nlohmann/json |
 | `dc_control` | nlohmann/json, and Core MIDI on macOS and winmm on Windows (parts of the system) |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
+| `dc_ndi` | None. It loads the NDI runtime when the program runs |
 | `dc_base`, `dc_formats`, `dc_cd` | None |
 
-`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object`) and `dc_ui`. The configure step writes the list of libraries that it builds.
+`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF`, `DC_WITH_NDI=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object`), `dc_ndi` and `dc_ui`. The configure step writes the list of libraries that it builds.
 
 ## Options
 
@@ -180,6 +181,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `DC_WITH_POSTGRESQL` | OFF | Builds the PostgreSQL back end of `dc_db` |
 | `DC_WITH_SQLSERVER` | OFF | Builds the SQL Server back end of `dc_db` |
 | `DC_WITH_FIREBIRD` | OFF | Builds the Firebird back end of `dc_db` |
+| `DC_WITH_NDI` | OFF (the presets set ON) | Builds `dc_ndi`. See [modules/ndi.md](modules/ndi.md) |
 | `DC_BUILD_BENCHMARKS` | OFF (the presets set ON) | Builds the Google Benchmark executables. See [benchmarks.md](benchmarks.md) |
 | `DC_BUILD_EXAMPLES` | ON | Builds the example programs, for example `dc_play` |
 | `DC_FETCH_DEPS` | OFF | Downloads missing libraries with `FetchContent` |

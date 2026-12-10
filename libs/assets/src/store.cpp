@@ -25,6 +25,7 @@ struct StorageView {
     std::string root;                           ///< The root of the mount.
     MountState state{MountState::unknown};      ///< The state of the mount.
     std::tuple<int, int, int, StorageId> rank;  ///< The resolve order: lower is better.
+    VolumeId volume{0};                         ///< The volume of the storage, or 0.
 };
 
 }  // namespace detail
@@ -426,6 +427,11 @@ Result<std::unique_ptr<AssetStore>> AssetStore::open(const db::Config& config, s
     return open(std::move(connection).value(), origin);
 }
 
+/// Gives the module name and the steps of the back end.
+db::ModuleSchema assets_schema(db::Backend backend) noexcept {
+    return db::ModuleSchema{module, detail::schema_of(backend)};
+}
+
 /// Runs the migrations of the module "assets" and opens the change log.
 Result<std::unique_ptr<AssetStore>> AssetStore::open(std::unique_ptr<db::Connection> connection,
                                                      std::string_view origin) {
@@ -592,6 +598,15 @@ Result<void> AssetStore::update_storage(const Storage& storage) {
     if (auto checked = check_storage(storage); !checked) {
         return checked;
     }
+    if ((storage.purposes & purpose_cache) != 0U) {
+        auto member = volume_of(storage.id);
+        if (!member) {
+            return member.error();
+        }
+        if (member.value()) {
+            return Error{ErrorCode::invalid_argument, "A member of a volume cannot be a cache storage."};
+        }
+    }
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
@@ -632,6 +647,9 @@ Result<void> AssetStore::remove_storage(StorageId id) {
         return hosts_of.error();
     }
     if (auto ran = db_->run("DELETE FROM asset_mount WHERE storage_id = ?", {id}); !ran) {
+        return ran.error();
+    }
+    if (auto ran = db_->run("DELETE FROM asset_volume_member WHERE storage_id = ?", {id}); !ran) {
         return ran.error();
     }
     if (auto ran = db_->run("DELETE FROM asset_object_store WHERE storage_id = ?", {id}); !ran) {
@@ -904,7 +922,23 @@ Result<void> AssetStore::prepare_root(StorageId storage, const std::filesystem::
     if (!found.value()) {
         return Error{ErrorCode::not_found, "The storage does not exist."};
     }
-    return write_marker(root, found.value()->uuid, found.value()->name);
+    auto volume = volume_uuid_of(storage);
+    if (!volume) {
+        return volume.error();
+    }
+    return write_marker(root, found.value()->uuid, found.value()->name, volume.value());
+}
+
+/// Gives the UUID of the volume of the storage, or an empty text.
+Result<std::string> AssetStore::volume_uuid_of(StorageId storage) {
+    auto rows = db_->query(
+        "SELECT v.uuid FROM asset_volume_member m JOIN asset_volume v ON v.id = m.volume_id "
+        "WHERE m.storage_id = ?",
+        {storage});
+    if (!rows) {
+        return rows.error();
+    }
+    return rows.value().rows.empty() ? std::string{} : as_text(rows.value().rows.front().at(0));
 }
 
 // Assets
@@ -1319,6 +1353,302 @@ Result<std::int64_t> AssetStore::linked_track_count() {
     return as_int(rows.value().rows.at(0).at(0));
 }
 
+// Volumes
+
+namespace {
+
+/// The columns of asset_volume, in the order of read_volume().
+constexpr std::string_view volume_columns = "id, uuid, name, purposes, min_copies";
+
+/// Reads a volume row.
+Volume read_volume(const std::vector<Value>& row) {
+    Volume v;
+    v.id = as_int(row[0]);
+    v.uuid = as_text(row[1]);
+    v.name = as_text(row[2]);
+    v.purposes = static_cast<std::uint32_t>(as_int(row[3]));
+    v.min_copies = static_cast<int>(as_int(row[4]));
+    return v;
+}
+
+/// Checks the fields of a volume that a program can set.
+Result<void> check_volume_fields(const Volume& volume) {
+    if (volume.name.empty() || volume.name.size() > 200) {
+        return Error{ErrorCode::invalid_argument, "The name of a volume must have 1 to 200 characters."};
+    }
+    if (volume.min_copies < 0) {
+        return Error{ErrorCode::invalid_argument, "min_copies must not be negative."};
+    }
+    if ((volume.purposes & ~all_purposes) != 0U || (volume.purposes & purpose_cache) != 0U) {
+        return Error{ErrorCode::invalid_argument, "The purposes of a volume are not correct. A volume is not a cache."};
+    }
+    if (!volume.uuid.empty() && !is_valid_uuid(volume.uuid)) {
+        return Error{ErrorCode::invalid_argument, "The volume UUID is not correct."};
+    }
+    return {};
+}
+
+/// Gives the normal form of a prefix: a relative path with "/" at its end.
+Result<std::string> normal_prefix(std::string_view prefix) {
+    while (!prefix.empty() && prefix.back() == '/') {
+        prefix.remove_suffix(1);
+    }
+    auto normal = normalize_rel_path(prefix);
+    if (prefix.empty() || !normal) {
+        return Error{ErrorCode::invalid_argument, "The prefix \"" + std::string(prefix) + "\" is not a relative path."};
+    }
+    return normal.value() + "/";
+}
+
+}  // namespace
+
+/// Checks the fields, fills the UUID and inserts the row.
+Result<VolumeId> AssetStore::add_volume(const Volume& volume) {
+    if (auto checked = check_volume_fields(volume); !checked) {
+        return checked.error();
+    }
+    const std::string uuid = volume.uuid.empty() ? make_uuid() : volume.uuid;
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto ran = db_->run("INSERT INTO asset_volume (uuid, name, purposes, min_copies) VALUES (?, ?, ?, ?)",
+                            {uuid, volume.name, std::int64_t{volume.purposes}, std::int64_t{volume.min_copies}});
+        !ran) {
+        return ran.error();
+    }
+    const VolumeId id = db_->last_insert_id();
+    if (auto logged = changed("volume", id, db::ChangeType::insert); !logged) {
+        return logged.error();
+    }
+    if (auto committed = batch.value().commit(); !committed) {
+        return committed.error();
+    }
+    return id;
+}
+
+/// Updates the name, the purposes and min_copies.
+Result<void> AssetStore::update_volume(const Volume& volume) {
+    if (auto checked = check_volume_fields(volume); !checked) {
+        return checked;
+    }
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto ran = run_one(*db_, "UPDATE asset_volume SET name = ?, purposes = ?, min_copies = ? WHERE id = ?",
+                           {volume.name, std::int64_t{volume.purposes}, std::int64_t{volume.min_copies}, volume.id},
+                           "The volume does not exist.");
+        !ran) {
+        return ran;
+    }
+    if (auto logged = changed("volume", volume.id, db::ChangeType::update); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
+}
+
+/// Refuses a volume with members, then removes its prefixes and the row.
+Result<void> AssetStore::remove_volume(VolumeId id) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto members = db_->query("SELECT COUNT(*) FROM asset_volume_member WHERE volume_id = ?", {id});
+    if (!members) {
+        return members.error();
+    }
+    if (as_int(members.value().rows.at(0).at(0)) > 0) {
+        return Error{ErrorCode::conflict, "The volume has members. Remove them from the volume first."};
+    }
+    if (auto ran = db_->run("DELETE FROM asset_volume_prefix WHERE volume_id = ?", {id}); !ran) {
+        return ran.error();
+    }
+    if (auto removed = run_one(*db_, "DELETE FROM asset_volume WHERE id = ?", {id}, "The volume does not exist.");
+        !removed) {
+        return removed;
+    }
+    if (auto logged = changed("volume", id, db::ChangeType::remove); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
+}
+
+/// Selects the volume by ID.
+Result<std::optional<Volume>> AssetStore::find_volume(VolumeId id) {
+    return read_first<Volume>(*db_, select(volume_columns, "asset_volume", "WHERE id = ?"), {id}, read_volume);
+}
+
+/// Selects the volume by name.
+Result<std::optional<Volume>> AssetStore::find_volume_by_name(std::string_view name) {
+    return read_first<Volume>(*db_, select(volume_columns, "asset_volume", "WHERE name = ?"), {std::string(name)},
+                              read_volume);
+}
+
+/// Selects all volumes.
+Result<std::vector<Volume>> AssetStore::volumes() {
+    return read_all<Volume>(*db_, select(volume_columns, "asset_volume", "ORDER BY id"), {}, read_volume);
+}
+
+/// Checks the storage and the volume, then replaces the member row.
+Result<void> AssetStore::set_volume_member(StorageId storage, std::optional<VolumeId> volume) {
+    auto found = find_storage(storage);
+    if (!found) {
+        return found.error();
+    }
+    if (!found.value()) {
+        return Error{ErrorCode::not_found, "The storage does not exist."};
+    }
+    if (volume) {
+        if ((found.value()->purposes & purpose_cache) != 0U) {
+            return Error{ErrorCode::invalid_argument, "A cache storage cannot be a member of a volume."};
+        }
+        auto v = find_volume(*volume);
+        if (!v) {
+            return v.error();
+        }
+        if (!v.value()) {
+            return Error{ErrorCode::not_found, "The volume does not exist."};
+        }
+    }
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto ran = db_->run("DELETE FROM asset_volume_member WHERE storage_id = ?", {storage}); !ran) {
+        return ran.error();
+    }
+    if (volume) {
+        if (auto ran =
+                db_->run("INSERT INTO asset_volume_member (storage_id, volume_id) VALUES (?, ?)", {storage, *volume});
+            !ran) {
+            return ran.error();
+        }
+    }
+    if (auto logged = changed("storage", storage, db::ChangeType::update); !logged) {
+        return logged;
+    }
+    if (auto committed = batch.value().commit(); !committed) {
+        return committed;
+    }
+    reload_mounts();
+    return {};
+}
+
+/// Selects the volume of the storage.
+Result<std::optional<VolumeId>> AssetStore::volume_of(StorageId storage) {
+    return read_first<VolumeId>(*db_, "SELECT volume_id FROM asset_volume_member WHERE storage_id = ?", {storage},
+                                [](const std::vector<Value>& row) { return as_int(row[0]); });
+}
+
+/// Selects the storages of the member rows.
+Result<std::vector<Storage>> AssetStore::volume_members(VolumeId volume) {
+    return read_all<Storage>(
+        *db_,
+        select(storage_columns, "asset_storage",
+               "WHERE id IN (SELECT storage_id FROM asset_volume_member WHERE volume_id = ?) ORDER BY priority, id"),
+        {volume}, read_storage);
+}
+
+/// Checks the prefix against the prefixes of the other channels, then replaces the row.
+Result<void> AssetStore::set_volume_prefix(VolumeId volume, std::string_view channel, std::string_view prefix) {
+    if (channel.size() > 200) {
+        return Error{ErrorCode::invalid_argument, "The key of a channel must have at most 200 characters."};
+    }
+    auto normal = normal_prefix(prefix);
+    if (!normal) {
+        return normal.error();
+    }
+    auto v = find_volume(volume);
+    if (!v) {
+        return v.error();
+    }
+    if (!v.value()) {
+        return Error{ErrorCode::not_found, "The volume does not exist."};
+    }
+    auto existing = volume_prefixes(volume);
+    if (!existing) {
+        return existing.error();
+    }
+    for (const auto& p : existing.value()) {
+        if (p.channel == channel) {
+            continue;
+        }
+        if (p.prefix.starts_with(normal.value()) || normal.value().starts_with(p.prefix)) {
+            return Error{ErrorCode::conflict, "The prefix \"" + normal.value() + "\" overlaps the prefix \"" +
+                                                  p.prefix + "\" of the channel \"" + p.channel + "\"."};
+        }
+    }
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto ran = db_->run("DELETE FROM asset_volume_prefix WHERE volume_id = ? AND channel = ?",
+                            {volume, std::string(channel)});
+        !ran) {
+        return ran.error();
+    }
+    if (auto ran = db_->run("INSERT INTO asset_volume_prefix (volume_id, channel, prefix) VALUES (?, ?, ?)",
+                            {volume, std::string(channel), normal.value()});
+        !ran) {
+        return ran.error();
+    }
+    if (auto logged = changed("volume", volume, db::ChangeType::update); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
+}
+
+/// Deletes the row of the channel.
+Result<void> AssetStore::remove_volume_prefix(VolumeId volume, std::string_view channel) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto ran =
+        db_->run("DELETE FROM asset_volume_prefix WHERE volume_id = ? AND channel = ?", {volume, std::string(channel)});
+    if (!ran) {
+        return ran.error();
+    }
+    if (ran.value() > 0) {
+        if (auto logged = changed("volume", volume, db::ChangeType::update); !logged) {
+            return logged;
+        }
+    }
+    return batch.value().commit();
+}
+
+/// Selects the prefixes of the volume.
+Result<std::vector<VolumePrefix>> AssetStore::volume_prefixes(VolumeId volume) {
+    return read_all<VolumePrefix>(*db_,
+                                  "SELECT volume_id, channel, prefix FROM asset_volume_prefix WHERE volume_id = ? "
+                                  "ORDER BY prefix",
+                                  {volume}, [](const std::vector<Value>& row) {
+                                      return VolumePrefix{as_int(row[0]), as_text(row[1]), as_text(row[2])};
+                                  });
+}
+
+/// Finds the prefix that the path is below.
+Result<std::optional<std::string>> AssetStore::channel_of(VolumeId volume, std::string_view rel_path) {
+    auto prefixes = volume_prefixes(volume);
+    if (!prefixes) {
+        return prefixes.error();
+    }
+    for (const auto& p : prefixes.value()) {
+        if (rel_path.starts_with(p.prefix)) {
+            return std::optional<std::string>{p.channel};
+        }
+    }
+    return std::optional<std::string>{};
+}
+
+/// Selects the prefix of the channel.
+Result<std::optional<std::string>> AssetStore::prefix_of(VolumeId volume, std::string_view channel) {
+    return read_first<std::string>(*db_, "SELECT prefix FROM asset_volume_prefix WHERE volume_id = ? AND channel = ?",
+                                   {volume, std::string(channel)},
+                                   [](const std::vector<Value>& row) { return as_text(row[0]); });
+}
+
 // Resolve
 
 /// Gives the resolve view of a host: its enabled mounts, with the rank of each storage. The view
@@ -1328,8 +1658,9 @@ Result<const AssetStore::HostView*> AssetStore::view_of(HostId host) {
         return &it->second;
     }
     auto rows = db_->query(
-        "SELECT m.storage_id, m.root_path, m.state, s.kind, s.purposes, s.priority, s.owner_host_id "
+        "SELECT m.storage_id, m.root_path, m.state, s.kind, s.purposes, s.priority, s.owner_host_id, vm.volume_id "
         "FROM asset_mount m JOIN asset_storage s ON s.id = m.storage_id "
+        "LEFT JOIN asset_volume_member vm ON vm.storage_id = m.storage_id "
         "WHERE m.host_id = ? AND m.enabled = 1 AND s.kind <> 4",
         {host});
     if (!rows) {
@@ -1344,7 +1675,8 @@ Result<const AssetStore::HostView*> AssetStore::view_of(HostId host) {
         const bool cache = (static_cast<std::uint32_t>(as_int(row[4])) & purpose_cache) != 0;
         view[storage] = StorageView{as_text(row[1]),
                                     static_cast<MountState>(as_int(row[2])),
-                                    {owned ? 0 : 1, cache ? 0 : 1, static_cast<int>(as_int(row[5])), storage}};
+                                    {owned ? 0 : 1, cache ? 0 : 1, static_cast<int>(as_int(row[5])), storage},
+                                    as_int(row[7])};
     }
     auto [it, inserted] = state_->views.emplace(host, std::move(view));
     return &it->second;
@@ -1391,6 +1723,9 @@ Result<Resolved> AssetStore::resolve(FileId file, HostId host, const ResolveOpti
             if (state != MountState::online && !(options.allow_unknown && state == MountState::unknown)) {
                 continue;
             }
+            if (options.volume && it->second.volume != *options.volume) {
+                continue;
+            }
             candidates.push_back(Candidate{s.column_int(0), storage, s.column_text(2), &it->second});
         }
         if (auto reset = s.reset(); !reset) {
@@ -1426,6 +1761,9 @@ Result<std::vector<Resolved>> AssetStore::resolve_all(FileId file, HostId host, 
         }
         const MountState state = it->second.state;
         if (state != MountState::online && !(options.allow_unknown && state == MountState::unknown)) {
+            continue;
+        }
+        if (options.volume && it->second.volume != *options.volume) {
             continue;
         }
         candidates.push_back(Candidate{as_int(row[0]), storage, as_text(row[2]), &it->second});
@@ -1509,6 +1847,9 @@ Result<std::vector<std::optional<Resolved>>> AssetStore::resolve_many(std::span<
             }
             const MountState state = it->second.state;
             if (state != MountState::online && !(options.allow_unknown && state == MountState::unknown)) {
+                continue;
+            }
+            if (options.volume && it->second.volume != *options.volume) {
                 continue;
             }
             by_file[s->column_int(0)].push_back(Candidate{s->column_int(1), storage, s->column_text(3), &it->second});
