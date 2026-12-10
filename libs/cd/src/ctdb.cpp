@@ -793,8 +793,9 @@ Result<CtdbSubmission> ctdb_reduce_submission(const CtdbSubmission& full, int np
     CtdbSubmission out;
     if (parity_file) {
         out.fields.emplace_back("parityfile", "1");
-        out.parity_file.assign(full.parity_file.begin(),
-                               full.parity_file.begin() + static_cast<std::ptrdiff_t>(npar * row_bytes));
+        out.parity_file.assign(
+            full.parity_file.begin(),
+            full.parity_file.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(npar) * row_bytes));
     }
     for (const auto& [name, value] : full.fields) {
         if (name == "parityfile") {
