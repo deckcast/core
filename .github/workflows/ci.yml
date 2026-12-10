@@ -359,6 +359,19 @@ jobs:
             printf '[FreeTDS]\nDriver = /usr/lib/x86_64-linux-gnu/odbc/libtdsodbc.so\n' > freetds.ini
             sudo odbcinst -i -d -f freetds.ini
           fi
+      # The S3 tests of dc_object need an S3 service. A service container cannot get the "server"
+      # argument of MinIO, so the step starts the container. The MinIO project stopped its own
+      # images in 2025; Chainguard builds the same server from the source.
+      - name: Start the S3 test service
+        run: |
+          docker run -d --name s3 -p 9000:9000 -e MINIO_ROOT_USER=deckcast -e MINIO_ROOT_PASSWORD=deckcast-test \
+            cgr.dev/chainguard/minio:latest server /data
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:9000/minio/health/live
+          echo "DC_TEST_S3=endpoint=http://127.0.0.1:9000;bucket=deckcast-test;access_key_id=deckcast;secret_access_key=deckcast-test;region=us-east-1" >> "$GITHUB_ENV"
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
