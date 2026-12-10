@@ -12,6 +12,7 @@
 // The value is "key=value;" pairs with the keys host, port, database, user, password, driver (the
 // ODBC driver), trust (1 accepts a self-signed certificate) and client (the fbclient library). The tests make tables
 // with names that start with "dc_test_" and remove them. Use a database for tests only.
+#include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/db/migrate.hpp>
@@ -526,6 +527,87 @@ TEST(FirebirdEmbedded, CreateAndOpen) {
         EXPECT_EQ(rows.value().columns, (std::vector<std::string>{"id", "title"}));
         EXPECT_EQ(rows.value().rows[0][1], Value{std::string("Caf\xC3\xA9")});
     }
+    std::filesystem::remove(file, ec);
+}
+
+/// Exports a database to an archive, imports it into the same server and into SQLite, and checks
+/// the rows and the identity counter. The database must have no tables of other tests.
+TEST_P(Server, Archive) {
+    const Backend b = GetParam();
+    const auto clear = [&] {
+        for (const char* table :
+             {"dc_test_arch_item", "dc_test_arch_group", "dc_module_version", "dc_schema_version", "dc_change"}) {
+            EXPECT_TRUE(db_->execute(drop_sql(b, table)).ok());
+        }
+    };
+    clear();
+    auto others = dc::db::list_tables(*db_);
+    ASSERT_TRUE(others.ok()) << others.error().message;
+    if (!others.value().empty()) {
+        GTEST_SKIP() << "The test database has other tables, for example " << others.value().front() << ".";
+    }
+    const Dialect d = dialect_of(b);
+    const std::string create =
+        "CREATE TABLE dc_test_arch_group (id " + std::string(d.id) + ", name " + std::string(d.text) + ", score " +
+        std::string(d.number) + ", data " + std::string(d.blob) + ");\n" + "CREATE TABLE dc_test_arch_item (id " +
+        std::string(d.id) + ", group_id BIGINT NOT NULL REFERENCES dc_test_arch_group (id), note " +
+        std::string(d.text) + ")";
+    const dc::db::Migration steps[] = {{1, "tables", create}};
+    {
+        auto migrated = dc::db::migrate(*db_, "test.archive", steps);
+        ASSERT_TRUE(migrated.ok()) << migrated.error().message;
+    }
+    for (const char* name : {"one", "two", "three"}) {
+        ASSERT_TRUE(db_->run("INSERT INTO dc_test_arch_group (name, score, data) VALUES (?, ?, ?)",
+                             {std::string(name), 0.25, Blob{std::byte{0}, std::byte{0xff}}})
+                        .ok());
+    }
+    auto ids = db_->query("SELECT id FROM dc_test_arch_group ORDER BY id");
+    ASSERT_TRUE(ids.ok());
+    const auto first = std::get<std::int64_t>(ids.value().rows.at(0).at(0));
+    const auto last = std::get<std::int64_t>(ids.value().rows.at(2).at(0));
+    ASSERT_TRUE(
+        db_->run("INSERT INTO dc_test_arch_item (group_id, note) VALUES (?, ?)", {last, std::string("é\nx")}).ok());
+    ASSERT_TRUE(db_->run("DELETE FROM dc_test_arch_group WHERE id = ?", {first}).ok());
+    const std::string groups = "SELECT id, name, score, data FROM dc_test_arch_group ORDER BY id";
+    const std::string items = "SELECT id, group_id, note FROM dc_test_arch_item ORDER BY id";
+    const auto before_groups = db_->query(groups);
+    const auto before_items = db_->query(items);
+    ASSERT_TRUE(before_groups.ok() && before_items.ok());
+
+    const auto file =
+        std::filesystem::temp_directory_path() / ("dc_db_test_archive_" + std::string(dc::db::to_string(b)) + ".dcbak");
+    auto exported = dc::db::export_archive(*db_, file);
+    ASSERT_TRUE(exported.ok()) << exported.error().message;
+    ASSERT_EQ(exported.value().tables.size(), 2U);
+    EXPECT_EQ(exported.value().tables[0].name, "dc_test_arch_group");
+    EXPECT_EQ(exported.value().tables[0].rows, 2);
+    EXPECT_EQ(exported.value().backend, b);
+    EXPECT_TRUE(dc::db::verify_archive(file).ok());
+
+    clear();
+    const dc::db::ModuleSchema modules[] = {{"test.archive", steps}};
+    auto imported = dc::db::import_archive(*db_, file, modules);
+    ASSERT_TRUE(imported.ok()) << imported.error().message;
+    EXPECT_EQ(db_->query(groups).value().rows, before_groups.value().rows);
+    EXPECT_EQ(db_->query(items).value().rows, before_items.value().rows);
+    ASSERT_TRUE(db_->run("INSERT INTO dc_test_arch_group (name) VALUES ('new')").ok());
+    auto top = db_->query("SELECT MAX(id) FROM dc_test_arch_group");
+    ASSERT_TRUE(top.ok());
+    EXPECT_GT(std::get<std::int64_t>(top.value().rows.at(0).at(0)), last);
+    EXPECT_EQ(dc::db::import_archive(*db_, file, modules).error().code, ErrorCode::conflict);
+
+    // The same archive restores to SQLite, with the SQLite steps of the module.
+    const dc::db::Migration sqlite_steps[] = {
+        {1, "tables",
+         "CREATE TABLE dc_test_arch_group (id INTEGER PRIMARY KEY, name TEXT, score REAL, data BLOB);"
+         "CREATE TABLE dc_test_arch_item (id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES "
+         "dc_test_arch_group (id), note TEXT)"}};
+    const dc::db::ModuleSchema sqlite_modules[] = {{"test.archive", sqlite_steps}};
+    auto restored = dc::db::test_restore(file, sqlite_modules);
+    EXPECT_TRUE(restored.ok()) << restored.error().message;
+    clear();
+    std::error_code ec;
     std::filesystem::remove(file, ec);
 }
 

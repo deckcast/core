@@ -269,16 +269,54 @@ public:
         return r;
     }
 
+    /// Starts a SNAPSHOT transaction when the database allows it, else a SERIALIZABLE one. The
+    /// isolation level goes back to READ COMMITTED when the transaction ends.
+    Result<void> begin_read() override {
+        if (in_transaction()) {
+            return Error{ErrorCode::invalid_argument, "A transaction is already open on this connection."};
+        }
+        auto state = query("SELECT snapshot_isolation_state FROM sys.databases WHERE name = DB_NAME()");
+        if (!state) {
+            return state.error();
+        }
+        const bool snapshot = !state.value().rows.empty() &&
+                              std::holds_alternative<std::int64_t>(state.value().rows[0][0]) &&
+                              std::get<std::int64_t>(state.value().rows[0][0]) == 1;
+        if (auto level = execute(snapshot ? "SET TRANSACTION ISOLATION LEVEL SNAPSHOT"
+                                          : "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+            !level) {
+            return level;
+        }
+        reset_isolation_ = true;
+        auto started = begin();
+        if (!started) {
+            end_read();
+        }
+        return started;
+    }
+
     /// Runs COMMIT. The flag ends in all cases: after a failed COMMIT, the transaction is not usable.
     Result<void> commit() override {
         in_transaction_ = false;
-        return execute("IF @@TRANCOUNT > 0 COMMIT TRANSACTION");
+        auto r = execute("IF @@TRANCOUNT > 0 COMMIT TRANSACTION");
+        end_read();
+        return r;
     }
 
     /// Runs ROLLBACK when a transaction is open.
     Result<void> rollback() override {
         in_transaction_ = false;
-        return execute("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION");
+        auto r = execute("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION");
+        end_read();
+        return r;
+    }
+
+    /// Sets the isolation level back to READ COMMITTED after a transaction of begin_read().
+    void end_read() {
+        if (reset_isolation_) {
+            reset_isolation_ = false;
+            (void)execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+        }
     }
 
     /// Keeps the row count of a statement.
@@ -293,6 +331,7 @@ private:
     SQLHDBC dbc_;
     std::int64_t changes_{0};
     bool in_transaction_{false};
+    bool reset_isolation_{false};
 };
 
 /// Reads the number of parameters and the names and types of the columns.

@@ -253,7 +253,8 @@ Result<void> run_one(db::Connection& db, std::string_view sql, std::initializer_
 
 /// Tells if the value is a storage kind of this version. The object kind is reserved.
 bool valid(StorageKind kind) noexcept {
-    return kind == StorageKind::local || kind == StorageKind::network || kind == StorageKind::removable;
+    return kind == StorageKind::local || kind == StorageKind::network || kind == StorageKind::removable ||
+           kind == StorageKind::object;
 }
 
 /// Tells if the value is an asset kind.
@@ -633,6 +634,9 @@ Result<void> AssetStore::remove_storage(StorageId id) {
     if (auto ran = db_->run("DELETE FROM asset_mount WHERE storage_id = ?", {id}); !ran) {
         return ran.error();
     }
+    if (auto ran = db_->run("DELETE FROM asset_object_store WHERE storage_id = ?", {id}); !ran) {
+        return ran.error();
+    }
     if (auto removed = run_one(*db_, "DELETE FROM asset_storage WHERE id = ?", {id}, "The storage does not exist.");
         !removed) {
         return removed;
@@ -663,6 +667,69 @@ Result<std::optional<Storage>> AssetStore::find_storage_by_uuid(std::string_view
 /// Selects all storage rows.
 Result<std::vector<Storage>> AssetStore::storages() {
     return read_all<Storage>(*db_, select(storage_columns, "asset_storage", "ORDER BY priority, id"), {}, read_storage);
+}
+
+/// Checks the storage and the fields, then replaces the row of the location in one transaction.
+Result<void> AssetStore::set_object_store(const ObjectStore& location) {
+    auto storage = find_storage(location.storage);
+    if (!storage) {
+        return storage.error();
+    }
+    if (!storage.value() || storage.value()->kind != StorageKind::object) {
+        return Error{ErrorCode::invalid_argument, "The storage does not exist or is not of kind object."};
+    }
+    if (!location.endpoint.starts_with("http://") && !location.endpoint.starts_with("https://")) {
+        return Error{ErrorCode::invalid_argument, "The endpoint of an object storage must be an http or https URL."};
+    }
+    if (location.bucket.empty() || location.region.empty()) {
+        return Error{ErrorCode::invalid_argument, "An object storage needs a bucket and a region."};
+    }
+    if (!location.prefix.empty() && (location.prefix.back() != '/' || location.prefix.front() == '/')) {
+        return Error{ErrorCode::invalid_argument,
+                     "The key prefix of an object storage must be empty, or end with \"/\" and not start with it."};
+    }
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto ran = db_->run("DELETE FROM asset_object_store WHERE storage_id = ?", {location.storage}); !ran) {
+        return ran.error();
+    }
+    if (auto ran = db_->run("INSERT INTO asset_object_store (storage_id, endpoint, region, bucket, key_prefix, "
+                            "path_style, storage_class, encryption, checksums, conditional_writes) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            {location.storage, location.endpoint, location.region, location.bucket, location.prefix,
+                             flag(location.path_style), location.storage_class, location.encryption,
+                             flag(location.checksums), flag(location.conditional_writes)});
+        !ran) {
+        return ran.error();
+    }
+    if (auto logged = changed("object_store", location.storage, db::ChangeType::update); !logged) {
+        return logged;
+    }
+    return batch.value().commit();
+}
+
+/// Reads the row of the location.
+Result<std::optional<ObjectStore>> AssetStore::find_object_store(StorageId storage) {
+    return read_first<ObjectStore>(
+        *db_,
+        "SELECT storage_id, endpoint, region, bucket, key_prefix, path_style, storage_class, encryption, checksums, "
+        "conditional_writes FROM asset_object_store WHERE storage_id = ?",
+        {storage}, [](const std::vector<Value>& row) {
+            ObjectStore location;
+            location.storage = as_int(row[0]);
+            location.endpoint = as_text(row[1]);
+            location.region = as_text(row[2]);
+            location.bucket = as_text(row[3]);
+            location.prefix = as_text(row[4]);
+            location.path_style = as_int(row[5]) != 0;
+            location.storage_class = as_text(row[6]);
+            location.encryption = as_text(row[7]);
+            location.checksums = as_int(row[8]) != 0;
+            location.conditional_writes = as_int(row[9]) != 0;
+            return location;
+        });
 }
 
 // Mounts
@@ -745,13 +812,13 @@ Result<std::vector<Mount>> AssetStore::storage_mounts(StorageId storage) {
 Result<std::vector<MountCheck>> AssetStore::check_mounts(HostId host) {
     auto rows = db_->query(
         "SELECT m.storage_id, m.root_path, m.state, s.uuid FROM asset_mount m "
-        "JOIN asset_storage s ON s.id = m.storage_id WHERE m.host_id = ? AND m.enabled = 1 ORDER BY m.storage_id",
+        "JOIN asset_storage s ON s.id = m.storage_id WHERE m.host_id = ? AND m.enabled = 1 AND s.kind <> 4 "
+        "ORDER BY m.storage_id",
         {host});
     if (!rows) {
         return rows.error();
     }
     std::vector<MountCheck> checks;
-    bool any_changed = false;
     for (const auto& row : rows.value().rows) {
         MountCheck check;
         check.storage = as_int(row[0]);
@@ -769,8 +836,35 @@ Result<std::vector<MountCheck>> AssetStore::check_mounts(HostId host) {
         } else {
             check.state = MountState::online;
         }
-        any_changed = any_changed || check.state != old_state;
+        (void)old_state;
         checks.push_back(std::move(check));
+    }
+    if (auto recorded = record_mount_checks(host, checks); !recorded) {
+        return recorded.error();
+    }
+    return checks;
+}
+
+/// Compares the states with the stored ones, then writes the states, the check time and the last
+/// seen time of the host in one transaction.
+Result<void> AssetStore::record_mount_checks(HostId host, std::span<const MountCheck> checks) {
+    auto old_rows = db_->query("SELECT storage_id, state FROM asset_mount WHERE host_id = ?", {host});
+    if (!old_rows) {
+        return old_rows.error();
+    }
+    bool any_changed = false;
+    for (const auto& check : checks) {
+        bool found = false;
+        for (const auto& row : old_rows.value().rows) {
+            if (as_int(row[0]) == check.storage) {
+                found = true;
+                any_changed = any_changed || static_cast<MountState>(as_int(row[1])) != check.state;
+            }
+        }
+        if (!found) {
+            return Error{ErrorCode::not_found,
+                         "The host has no mount of the storage " + std::to_string(check.storage) + "."};
+        }
     }
     const std::int64_t now = now_ms();
     auto batch = Batch::begin(*db_);
@@ -798,7 +892,7 @@ Result<std::vector<MountCheck>> AssetStore::check_mounts(HostId host) {
         return committed.error();
     }
     reload_mounts();
-    return checks;
+    return {};
 }
 
 /// Finds the storage, then writes its marker.
@@ -1235,7 +1329,8 @@ Result<const AssetStore::HostView*> AssetStore::view_of(HostId host) {
     }
     auto rows = db_->query(
         "SELECT m.storage_id, m.root_path, m.state, s.kind, s.purposes, s.priority, s.owner_host_id "
-        "FROM asset_mount m JOIN asset_storage s ON s.id = m.storage_id WHERE m.host_id = ? AND m.enabled = 1",
+        "FROM asset_mount m JOIN asset_storage s ON s.id = m.storage_id "
+        "WHERE m.host_id = ? AND m.enabled = 1 AND s.kind <> 4",
         {host});
     if (!rows) {
         return rows.error();
@@ -1307,6 +1402,48 @@ Result<Resolved> AssetStore::resolve(FileId file, HostId host, const ResolveOpti
     }
     return Error{ErrorCode::not_found, "No replica of the file " + std::to_string(file) + " is readable on the host " +
                                            std::to_string(host) + "."};
+}
+
+/// Reads the replicas of the file, keeps those on usable mounts of the host, and sorts them by rank.
+Result<std::vector<Resolved>> AssetStore::resolve_all(FileId file, HostId host, const ResolveOptions& options) {
+    auto view = view_of(host);
+    if (!view) {
+        return view.error();
+    }
+    auto rows = db_->query("SELECT id, storage_id, rel_path, state FROM asset_replica WHERE file_id = ?", {file});
+    if (!rows) {
+        return rows.error();
+    }
+    std::vector<Candidate> candidates;
+    for (const auto& row : rows.value().rows) {
+        if (!readable(static_cast<ReplicaState>(as_int(row[3])))) {
+            continue;
+        }
+        const StorageId storage = as_int(row[1]);
+        const auto it = view.value()->find(storage);
+        if (it == view.value()->end()) {
+            continue;
+        }
+        const MountState state = it->second.state;
+        if (state != MountState::online && !(options.allow_unknown && state == MountState::unknown)) {
+            continue;
+        }
+        candidates.push_back(Candidate{as_int(row[0]), storage, as_text(row[2]), &it->second});
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Candidate& a, const Candidate& b) { return a.view->rank < b.view->rank; });
+    std::vector<Resolved> out;
+    for (const auto& c : candidates) {
+        Resolved r{join_root(c.view->root, c.rel_path), c.replica, c.storage};
+        if (options.verify == Verify::exists) {
+            std::error_code ec;
+            if (!std::filesystem::exists(r.path, ec)) {
+                continue;
+            }
+        }
+        out.push_back(std::move(r));
+    }
+    return out;
 }
 
 /// Reads the replicas of up to 100 files in each query, groups them by file, and picks the best of
@@ -1394,7 +1531,8 @@ Result<std::vector<Replica>> AssetStore::sources(FileId file) {
         *db_,
         "SELECT r.id, r.file_id, r.storage_id, r.rel_path, r.file_size, r.file_mtime, r.state, r.verified_ms, "
         "r.last_used_ms, r.pinned_until_ms FROM asset_replica r JOIN asset_storage s ON s.id = r.storage_id "
-        "WHERE r.file_id = ? AND r.state IN (1, 5) ORDER BY s.priority, s.id",
+        "WHERE r.file_id = ? AND r.state IN (1, 5) "
+        "ORDER BY CASE WHEN s.kind = 4 THEN 1 ELSE 0 END, s.priority, s.id",
         {file}, read_replica);
 }
 
