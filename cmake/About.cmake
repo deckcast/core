@@ -245,6 +245,11 @@ function(dc_add_about target)
     DEPENDS "${dir}/manifest.cmake" "${DC_ABOUT_GENERATOR}" ${depends}
     COMMENT "Making the About data of ${target}"
     VERBATIM)
+  # A custom command only runs for targets in the same directory. The program can be in another directory, so a
+  # custom target in this directory runs the command, and the source is marked as made in the directory of the program.
+  add_custom_target(${target}_about DEPENDS "${output}")
+  add_dependencies(${target} ${target}_about)
+  set_source_files_properties("${output}" TARGET_DIRECTORY ${target} PROPERTIES GENERATED TRUE)
   target_sources(${target} PRIVATE "${output}")
   if(TARGET deckcast::base)
     target_link_libraries(${target} PRIVATE deckcast::base)
