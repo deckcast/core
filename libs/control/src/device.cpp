@@ -33,7 +33,7 @@ std::string device_name(std::string_view port_name) {
     for (const char* suffix : {" input", " output", " in", " out"}) {
         const std::string_view s(suffix);
         if (name.size() > s.size() && lower(std::string_view(name).substr(name.size() - s.size())) == s) {
-            name.resize(name.size() - s.size());
+            name.erase(name.size() - s.size());
             trim_end(name);
             break;
         }
