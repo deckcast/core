@@ -107,8 +107,11 @@ void draw_emission(Painter& p, const Grid& g, Mark mark, Color color, float stre
             }
             case Mark::ripper: {
                 const float x = 356 + 42 * n;
-                p.stroke_line(g.at(x, 196), g.at(x + 36, 250), round_stroke(g, c, 18));
-                p.stroke_line(g.at(x + 36, 250), g.at(x, 304), round_stroke(g, c, 18));
+                // One path with a round join, so that the two halves do not overlap at the tip. Two lines would
+                // paint the tip twice, which makes a brighter dot on the faded chevrons.
+                Path chevron;
+                chevron.move_to(g.at(x, 196)).line_to(g.at(x + 36, 250)).line_to(g.at(x, 304));
+                p.stroke_path(chevron, round_stroke(g, c, 18));
                 break;
             }
             case Mark::label: {

@@ -76,6 +76,19 @@ TEST(Brand, ProductMarkPixels) {
     EXPECT_EQ(mark_pixel(light, 230, 250), Color::hex(0x8A5E00));
 }
 
+/// Checks that a faded Ripper chevron has the same color at its tip as on its arm: the two halves do not paint the
+/// tip twice.
+TEST(Brand, RipperChevronTipIsNotDoubled) {
+    const Image img = render(Mark::ripper, Mode::dark);
+    for (const float x0 : {398.0f, 440.0f}) {
+        const Color tip = mark_pixel(img, x0 + 34, 250);
+        const Color arm = mark_pixel(img, x0 + 18, 223);
+        EXPECT_NEAR(tip.r, arm.r, 2);
+        EXPECT_NEAR(tip.g, arm.g, 2);
+        EXPECT_NEAR(tip.b, arm.b, 2);
+    }
+}
+
 /// Checks the pixels of the Keep and Roll marks, which do not use the record.
 TEST(Brand, KeepAndRollPixels) {
     const Image keep = render(Mark::keep, Mode::dark);
