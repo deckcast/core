@@ -57,7 +57,7 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 sudo apt-get install libcurl4-openssl-dev
 ```
 
-To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` is not built.
+To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` and `dc_object` are not built.
 
 `FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
 
@@ -153,11 +153,12 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_db` (also `dc_library` and `dc_exchange`) | SQLite, and the clients of the server back ends that are ON |
 | `dc_tags` (also `dc_library` and `dc_exchange`) | TagLib |
 | `dc_exchange` | pugixml |
-| `dc_net` | libcurl |
+| `dc_net` (also `dc_object`) | libcurl |
+| `dc_object` | nlohmann/json |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
 | `dc_base`, `dc_formats`, `dc_cd` | None |
 
-`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` and `dc_ui`. The configure step writes the list of libraries that it builds.
+`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object`) and `dc_ui`. The configure step writes the list of libraries that it builds.
 
 ## Options
 
