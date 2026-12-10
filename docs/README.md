@@ -16,6 +16,7 @@
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
+| [modules/db-archive.md](modules/db-archive.md) | The portable database archive of `dc_db`: format, export, import and restore test |
 | [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither |
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |

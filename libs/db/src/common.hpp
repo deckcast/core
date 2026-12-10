@@ -7,6 +7,9 @@
 /// class that keeps the current row as values. Internal to dc_db.
 
 #include <deckcast/db/connection.hpp>
+#include <deckcast/db/migrate.hpp>
+
+#include <span>
 
 #include <memory>
 #include <string>
@@ -93,6 +96,9 @@ private:
     std::vector<std::string> names_;
     std::vector<Value> row_;
 };
+
+/// Gives the migration steps of the change log (dc.changes) for a back end.
+[[nodiscard]] std::span<const Migration> change_log_steps(Backend backend) noexcept;
 
 #if defined(DC_DB_WITH_FIREBIRD)
 /// Opens a Firebird connection, to a server or to a database file with the embedded engine.

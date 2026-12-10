@@ -254,6 +254,18 @@ endif()
 
 # SQLite (public domain): the default database of dc_db. vcpkg installs it with FTS5 (full-text search).
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
+# zlib (zlib licence): the gzip compression of the database archive of dc_db. vcpkg installs it. A
+# build without vcpkg uses the zlib of the system (zlib1g-dev on Debian and Ubuntu; macOS has it).
+if(DC_LIB_db)
+  find_package(ZLIB QUIET)
+  if(NOT ZLIB_FOUND)
+    message(FATAL_ERROR "zlib not found. Use a vcpkg preset, or install the zlib development files.")
+  endif()
+  add_library(dc_zlib INTERFACE)
+  add_library(deckcast::zlib ALIAS dc_zlib)
+  target_link_libraries(dc_zlib INTERFACE ZLIB::ZLIB)
+endif()
+
 if(DC_LIB_db)
   find_package(unofficial-sqlite3 CONFIG QUIET)
   add_library(dc_sqlite3 INTERFACE)

@@ -1,6 +1,6 @@
 # dc_db
 
-`dc_db` is layer 3 of core. It gives one database API for all back ends: connections, prepared statements with bound values, transactions, schema migrations and a connection pool. It uses `dc_base`. `dc_library` keeps the music library in it.
+`dc_db` is layer 3 of core. It gives one database API for all back ends: connections, prepared statements with bound values, transactions, schema migrations and a connection pool. It uses `dc_base`, and zlib for the database archive. `dc_library` keeps the music library in it.
 
 SQLite is the default back end. MySQL and MariaDB, PostgreSQL, SQL Server and Firebird are optional back ends behind the same API. The database clients are private dependencies: the public headers do not include their headers.
 
@@ -23,6 +23,7 @@ Windows 9x builds have SQLite only.
 | `deckcast/db/pool.hpp` | `ConnectionPool` and its `Lease` |
 | `deckcast/db/profile.hpp` | `Profile`, `find_profile`, `open_profile` and the connection strings |
 | `deckcast/db/changes.hpp` | `ChangeLog`, `ChangeReader` and `Change` |
+| `deckcast/db/archive.hpp` | `export_archive`, `import_archive`, `verify_archive`, `read_archive_manifest`, `test_restore`, `list_tables` and `archive_file_name` |
 
 These classes are not for the audio thread, because they allocate and do file or network I/O.
 
@@ -89,6 +90,16 @@ insert.value()->reset();
 
 A SQLite transaction is `BEGIN IMMEDIATE`: it takes the write lock at the start. Thus two writers do not both fail later when each tries to get the write lock.
 
+`Transaction::begin_read(connection)` starts a read-only transaction that sees one snapshot of the database. Use it for a long read that must be consistent, for example an export. Other connections can write during the transaction.
+
+| Back end | Read transaction |
+| --- | --- |
+| SQLite | `BEGIN DEFERRED`. The first read takes the snapshot. Writers continue in WAL mode. |
+| PostgreSQL | `REPEATABLE READ READ ONLY` |
+| MySQL and MariaDB | `REPEATABLE READ` with `START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY` |
+| SQL Server | `SNAPSHOT` when the database has `ALLOW_SNAPSHOT_ISOLATION ON`. Otherwise `SERIALIZABLE`: then writers wait until the transaction ends. The level goes back to `READ COMMITTED` after the transaction. |
+| Firebird | A read-only snapshot transaction (`isc_tpb_concurrency`) |
+
 ## Migrations
 
 A schema is a list of `Migration` steps. Each step has a version (1, 2, 3 and so on), a description and SQL. `migrate()` runs the steps that the database does not have yet. Each step runs in a transaction with the update of the version, so a failed step changes nothing.
@@ -106,6 +117,10 @@ One database can hold the tables of many modules: the music library and the tabl
 - `LegacyVersion::adopt` starts a new module from the version in `dc_schema_version`. Only `dc_library` uses it, for databases of older programs.
 
 The functions without a module still use `dc_schema_version`.
+
+## Database archive
+
+`archive.hpp` exports a database to a portable archive and imports it again (asset storage spec, section 17.3). The archive restores to each back end. Thus it is a backup, and it can also move a database from SQLite to PostgreSQL. Keep makes the backups with it. For the steps and the format, see [db-archive.md](db-archive.md).
 
 ## Shared database
 
@@ -235,6 +250,8 @@ A SQLite database in memory is private to one connection. Thus its pool has a ma
 
 ## Tests
 
+`archive_test.cpp` tests the archive on SQLite: a round trip with all value types, a full-text table and a newer schema, the refusals, and damaged archives. `Backends/Server.Archive` exports from each server back end, imports into the same server and into SQLite, and checks the identity counters. It runs only when the test database has no other tables.
+
 `dc_db_tests` has the tests `Backends/Server.*`. They run on each server back end that the build has, when an environment variable names a test server. Otherwise they are skipped.
 
 ### Test servers
@@ -259,6 +276,8 @@ The tests make and remove tables with names that start with `dc_test_`, and the 
 The ThreadSanitizer builds use `tools/tsan.supp`. SQLite reads the WAL index header without a lock and checks it with a checksum. ThreadSanitizer reports this as a data race, but it is the design of WAL mode.
 
 ## Build
+
+vcpkg installs zlib. Without vcpkg, the build uses the zlib of the system (`zlib1g-dev` on Debian and Ubuntu; macOS has it). zlib has the zlib licence.
 
 vcpkg installs SQLite with the `fts5` feature (full-text search), which `dc_library` uses. Without vcpkg (`DC_FETCH_DEPS=ON`), `FetchContent` gets the SQLite amalgamation and builds it with `SQLITE_ENABLE_FTS5`. SQLite is in the public domain.
 

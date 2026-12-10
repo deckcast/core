@@ -173,6 +173,14 @@ public:
     /// Starts a transaction. Use Transaction instead, which ends the transaction on all paths.
     [[nodiscard]] virtual Result<void> begin() = 0;
 
+    /// Starts a read-only transaction that sees one snapshot of the database, so that a long read
+    /// (for example an export) is consistent while other connections write. The default runs begin().
+    ///
+    /// SQLite: a deferred transaction, which does not stop writers in WAL mode. PostgreSQL:
+    /// REPEATABLE READ. MySQL and MariaDB: a consistent snapshot. SQL Server: SNAPSHOT when the
+    /// database allows it, else SERIALIZABLE (writers wait). Firebird: a snapshot transaction.
+    [[nodiscard]] virtual Result<void> begin_read();
+
     /// Commits the open transaction.
     [[nodiscard]] virtual Result<void> commit() = 0;
 
@@ -195,6 +203,9 @@ class Transaction {
 public:
     /// Starts a transaction on the connection. The connection must live longer than the Transaction.
     [[nodiscard]] static Result<Transaction> begin(Connection& connection);
+
+    /// Starts a read-only snapshot transaction on the connection (Connection::begin_read()).
+    [[nodiscard]] static Result<Transaction> begin_read(Connection& connection);
 
     /// Rolls back when the transaction is still open.
     ~Transaction();

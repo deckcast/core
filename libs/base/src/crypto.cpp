@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include <deckcast/object/crypto.hpp>
+#include <deckcast/base/crypto.hpp>
 
 #include <algorithm>
 #include <cstring>
 
-namespace dc::object {
+namespace dc {
 
 namespace {
 
@@ -198,4 +198,62 @@ std::string to_base64(std::span<const std::uint8_t> data) {
     return out;
 }
 
-}  // namespace dc::object
+/// Reads Base64 text with the standard alphabet and "=" padding.
+std::optional<std::vector<std::uint8_t>> from_base64(std::string_view text) {
+    if (text.size() % 4 != 0) {
+        return std::nullopt;
+    }
+    /// Gives the 6-bit value of a Base64 character, or -1.
+    const auto value_of = [](char c) -> int {
+        if (c >= 'A' && c <= 'Z') {
+            return c - 'A';
+        }
+        if (c >= 'a' && c <= 'z') {
+            return c - 'a' + 26;
+        }
+        if (c >= '0' && c <= '9') {
+            return c - '0' + 52;
+        }
+        if (c == '+') {
+            return 62;
+        }
+        if (c == '/') {
+            return 63;
+        }
+        return -1;
+    };
+    std::vector<std::uint8_t> out;
+    out.reserve(text.size() / 4 * 3);
+    for (std::size_t i = 0; i < text.size(); i += 4) {
+        const bool last = i + 4 == text.size();
+        int pad = 0;
+        if (last && text[i + 3] == '=') {
+            pad = text[i + 2] == '=' ? 2 : 1;
+        }
+        std::uint32_t v = 0;
+        for (std::size_t j = 0; j < 4; ++j) {
+            int d = 0;
+            if (j < 4U - static_cast<std::size_t>(pad)) {
+                d = value_of(text[i + j]);
+                if (d < 0) {
+                    return std::nullopt;
+                }
+            }
+            v = (v << 6U) | static_cast<std::uint32_t>(d);
+        }
+        out.push_back(static_cast<std::uint8_t>(v >> 16U));
+        if (pad < 2) {
+            out.push_back(static_cast<std::uint8_t>(v >> 8U));
+        }
+        if (pad < 1) {
+            out.push_back(static_cast<std::uint8_t>(v));
+        }
+        // The bits after the data must be 0 (RFC 4648, 3.5), so that each text is the only one for its bytes.
+        if ((pad == 1 && (v & 0xffU) != 0) || (pad == 2 && (v & 0xffffU) != 0)) {
+            return std::nullopt;
+        }
+    }
+    return out;
+}
+
+}  // namespace dc

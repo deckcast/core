@@ -201,6 +201,17 @@ public:
         return execute("START TRANSACTION");
     }
 
+    /// Starts a read-only transaction with a consistent snapshot (InnoDB).
+    Result<void> begin_read() override {
+        if (in_transaction()) {
+            return Error{ErrorCode::invalid_argument, "A transaction is already open on this connection."};
+        }
+        if (auto level = execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"); !level) {
+            return level;
+        }
+        return execute("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+    }
+
     /// Runs COMMIT.
     Result<void> commit() override { return execute("COMMIT"); }
 
