@@ -1,8 +1,8 @@
 # dc_assets
 
-`dc_assets` is layer 3 of core. It keeps the locations of asset files (audio, video, images, graphics templates and documents) on more than one storage: disks of playout servers, NAS shares, removable drives and engine caches. It finds the copy of a file that a host can read. It uses `dc_base`, `dc_db` and BLAKE3 (CC0).
+`dc_assets` is layer 3 of core. It keeps the locations of asset files (audio, video, images, graphics templates and documents) on more than one storage: disks of playout servers, NAS shares, removable drives and engine caches. It finds the copy of a file that a host can read. It uses `dc_base`, `dc_db`, `dc_object` (when the build has `dc_net`) and BLAKE3 (CC0).
 
-[specs/asset-storage.md](../specs/asset-storage.md) is the specification. This document is the reference of the API of phases A1, A2 and A3.
+[specs/asset-storage.md](../specs/asset-storage.md) is the specification. This document is the reference of the API of phases A1, A2, A3 and A5.
 
 An `AssetStore` is for one thread at a time, as its connection is. It is not for the audio thread. The scan, the check of the hashes and the adoption read files and can take a long time: run them on a worker thread.
 
@@ -17,6 +17,7 @@ An `AssetStore` is for one thread at a time, as its connection is. It is not for
 | `deckcast/assets/hash.hpp` | `Blake3`, `hash_file` and `is_blake3_text` |
 | `deckcast/assets/copy.hpp` | `plan_copies`, `run_copy`, `run_copies`, `make_room`, `bundle_hash`, `bundle_manifest`, and their options and reports |
 | `deckcast/assets/scan.hpp` | `scan_storage`, `verify_storage`, `verify_replica`, `adopt_tracks`, `kind_of_path` and their options and reports |
+| `deckcast/assets/object.hpp` | `ObjectAccess`, `check_object_mounts`, `prepare_object_root`, `scan_object_storage`, `run_object_copy`, `run_object_copies`, `clean_object_uploads` and `presign_replica`. Only when `DC_ASSETS_WITH_OBJECT` is 1. |
 
 ## Open
 
@@ -206,6 +207,60 @@ The hash of a bundle is the BLAKE3 hash of its manifest. `bundle_manifest(folder
 
 It never removes a pinned replica, or a `present` or `changed` replica when the file has no other `present` replica. It removes `corrupt` replicas first, then the replica with the oldest `last_used_ms`. Each replica row is removed (with a change in the change log) before its file is deleted, so that no host resolves a file that is about to go. When it cannot make the room, `enough` is false.
 
+## Object storages
+
+A storage of kind `object` is one bucket and one key prefix in a service with the S3 API (spec section 16): AWS S3, MinIO, Ceph, a NAS with an S3 service, or another provider. The client is in [object.md](object.md). The functions are in `deckcast/assets/object.hpp`; the build has them when it has `dc_object` (`DC_ASSETS_WITH_OBJECT` is 1).
+
+### Set up
+
+```cpp
+dc::assets::Storage s;
+s.name = "Off-site media";
+s.kind = dc::assets::StorageKind::object;
+s.purposes = dc::assets::purpose_archive;
+s.priority = dc::assets::object_storage_priority;  // 500: a host uses a disk replica first.
+const auto storage = store->add_storage(s).value();
+
+dc::assets::ObjectStore location;
+location.storage = storage;
+location.endpoint = "https://nas.local:9000";  // Any S3 service.
+location.bucket = "deckcast";
+location.prefix = "media/";
+(void)store->set_object_store(location);
+
+// The root of the mount is the credential profile of the host (object.md, Credentials).
+(void)store->set_mount({host, storage, "media"});
+
+auto http = dc::net::make_curl_client({"DeckCast-Keep/1.0", {}, 5, 16U << 20U});
+dc::assets::ObjectAccess access(*store, *http, host);
+(void)dc::assets::prepare_object_root(*store, access, storage);  // Writes the marker object.
+(void)dc::assets::check_object_mounts(*store, access);          // The mount becomes online.
+```
+
+`AssetStore::set_object_store()` keeps the location in the table `asset_object_store`: the endpoint, the region, the bucket, the key prefix (empty, or ends with `/`), the URL style, the storage class, the server-side encryption, and the two settings for services without checksum headers or conditional writes. The database holds no key. `ObjectAccess` makes one S3 client for each object storage that the host mounts, with the keys of the profile in the root of the mount. `ObjectAccessOptions::credentials` can give the keys from another place.
+
+### Mounts
+
+`AssetStore::check_mounts()` does not check the mounts of object storages. `check_object_mounts()` reads the marker object (`<prefix>.deckcast-storage.json`) of each one and writes the states with `AssetStore::record_mount_checks()`. A service that does not answer, keys that the service refuses, a missing profile and a missing marker give `offline`. The marker of another storage gives `mismatch`. `prepare_object_root()` writes the marker only when no object has its key.
+
+### Resolve
+
+A replica on an object storage has no path, so `resolve()`, `resolve_many()` and `resolve_all()` do not use it. `sources()` gives the replicas of object storages after the others. A host that needs a file that is only in object storage copies it to a disk first. `presign_replica()` gives a read URL of 15 minutes, for a redirect of Keep.
+
+### Copies
+
+Plan the copies with `plan_copies()`, as for disks, then run them with `run_object_copy()` or `run_object_copies()`. These functions call `run_copy()` for a copy between disks.
+
+- **To an object storage.** The copier reads a disk replica that the host can read. A file of at most one part (64 MiB) is one PUT. A larger file is a multipart upload with parts of 64 MiB (`ObjectAccessOptions::part_bytes`). A stopped upload continues: the copier finds the upload of the key, and sends only the parts that the service does not have. The object gets the BLAKE3 hash in `x-amz-meta-deckcast-blake3`. The copier compares the hash of what it read before the upload completes. A different hash makes the source `corrupt`, and the copier stops the upload. A large file with no hash is hashed first, because the metadata goes with the start of the upload. The replica gets the size and the `Last-Modified` time of the object.
+- **From an object storage.** When the host can read no disk replica, the copier reads the object in ranges of 8 MiB into the part file. A part file of a stopped copy is kept and continued. The copier checks the hash, renames the part, and sets the time of the file to the time of the object. A cache target uses the cache policy, as `run_copy()` does.
+- A bundle, and a copy between two object storages, give `unsupported` in this version.
+
+`clean_object_uploads()` stops the multipart uploads below the prefix that started before a time. Run it each day with a time 24 hours ago (spec 16.5). On MinIO and other services that list uploads only by the full key, the list is empty. These services remove the old uploads themselves.
+
+### Scan
+
+`scan_object_storage()` lists the keys below the prefix, 1000 for each request, and compares the size and the `Last-Modified` time with the replicas. A different size or time makes the replica `changed`, or, with `ScanOptions::hash`, `present` or `corrupt` after a read of the object. A new object becomes an asset with `register_new`; its hash comes from its metadata, or from a read with `hash`. A replica whose key is not in the list becomes `missing`, but only after a complete list and a second read of the marker. Names that start with `.deckcast` are skipped. The scan does not find moves.
+
 ## Tracks of the music library
 
 The table `track_asset` links a track of `dc_library` to an asset. A track has at most one asset.
@@ -237,10 +292,11 @@ The module is `assets`. Each change records a row in the change log, in the same
 | `asset` | asset | `insert`, `update`, `remove`. A change of a file is an `update` of its asset. |
 | `replica` | replica | `insert`, `update` (state or path), `remove` |
 | `track_asset` | track | `update` of `link_track()`, `remove` of `unlink_track()` |
+| `object_store` | storage | `update` of `set_object_store()` |
 
 ## Schema
 
-All back ends have the same tables and columns: `asset_host`, `asset_storage`, `asset_mount`, `asset`, `asset_file`, `asset_replica` and (from version 2) `track_asset`. The schemas are in `libs/assets/src/schema.cpp`. The foreign keys cascade only from `asset` to `asset_file` to `asset_replica`, because SQL Server refuses two cascade paths to one table. The store removes the mounts of a host or storage first. `track_asset` cascades from `asset`. Its `track_id` has no foreign key, because the table `track` is in a different module and can be absent.
+All back ends have the same tables and columns: `asset_host`, `asset_storage`, `asset_mount`, `asset`, `asset_file`, `asset_replica` (from version 2) `track_asset`, and (from version 3) `asset_object_store`. The schemas are in `libs/assets/src/schema.cpp`. The foreign keys cascade only from `asset` to `asset_file` to `asset_replica`, because SQL Server refuses two cascade paths to one table. The store removes the mounts of a host or storage first. `track_asset` cascades from `asset`. Its `track_id` has no foreign key, because the table `track` is in a different module and can be absent.
 
 Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Server, so that case counts on all back ends.
 
@@ -250,8 +306,8 @@ Relative paths, UUIDs and file names use a binary collation on MySQL and SQL Ser
 
 ## Tests
 
-The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The copy tests run on each back end, and cover the paths of a plan, a corrupt source, a stop, the cache quota and bundles. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
+The store, resolve and scan tests run on each back end: SQLite in memory, and each server that a `DC_TEST_*` variable names (see [db.md](db.md#test-servers)). The tests have the ctest resource lock `database_servers`. The copy tests run on each back end, and cover the paths of a plan, a corrupt source, a stop, the cache quota and bundles. The object storage tests (`object_test.cpp`) run on each back end against an S3 service in memory (`fake_s3.hpp`): the location, the mount states, an upload and a download, a corrupt source and object, a stopped download, a multipart upload that continues after a stop, the scan, and the clean-up of uploads. The adoption tests use a SQLite file that the store and the library share. They make their tracks with `dc_library` when the build has it, and otherwise with a table that has the columns that `adopt_tracks()` reads. The hash tests use the official BLAKE3 test vectors.
 
 ## Not in this version
 
-Object storage (phase A5), backups (phase A6) and volumes (phase A7) are not in this version. See section 13 of the specification.
+Backups (phase A6) and volumes (phase A7) are not in this version. Bundles on object storages, copies between two object storages, and the keys of the role of a cloud computer come later. See section 13 of the specification.

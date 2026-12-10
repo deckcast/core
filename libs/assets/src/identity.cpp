@@ -178,6 +178,41 @@ Result<void> save_host_identity(const std::filesystem::path& file, std::string_v
     return settings.save(file);
 }
 
+/// Gives the JSON text of the marker of a storage.
+std::string marker_json(std::string_view storage_uuid, std::string_view name) {
+    Settings settings;
+    settings.set("format", 1);
+    settings.set("storage", storage_uuid);
+    settings.set("name", name);
+    settings.set("created_ms", now_ms());
+    return settings.to_json();
+}
+
+namespace {
+
+/// Reads the fields of a marker from settings.
+Result<Marker> marker_of(const Settings& settings, std::string_view where) {
+    Marker marker;
+    marker.storage_uuid = settings.get_string("storage", "");
+    marker.name = settings.get_string("name", "");
+    marker.created_ms = settings.get_int("created_ms", 0);
+    if (!is_valid_uuid(marker.storage_uuid)) {
+        return Error{ErrorCode::parse, "The marker in \"" + std::string(where) + "\" has no correct storage UUID."};
+    }
+    return marker;
+}
+
+}  // namespace
+
+/// Reads the JSON text of a marker.
+Result<Marker> parse_marker(std::string_view json) {
+    auto settings = Settings::parse(json);
+    if (!settings) {
+        return Error{ErrorCode::parse, settings.error().message};
+    }
+    return marker_of(settings.value(), "the marker object");
+}
+
 /// Loads the marker file of the root.
 Result<Marker> read_marker(const std::filesystem::path& root) {
     const std::filesystem::path file = root / std::string(marker_file_name);
@@ -192,14 +227,7 @@ Result<Marker> read_marker(const std::filesystem::path& root) {
         }
         return Error{ErrorCode::parse, settings.error().message};
     }
-    Marker marker;
-    marker.storage_uuid = settings.value().get_string("storage", "");
-    marker.name = settings.value().get_string("name", "");
-    marker.created_ms = settings.value().get_int("created_ms", 0);
-    if (!is_valid_uuid(marker.storage_uuid)) {
-        return Error{ErrorCode::parse, "The marker in \"" + path_to_utf8(root) + "\" has no correct storage UUID."};
-    }
-    return marker;
+    return marker_of(settings.value(), path_to_utf8(root));
 }
 
 /// Keeps a marker of the same storage, refuses a different one, and writes a new one.

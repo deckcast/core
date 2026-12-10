@@ -82,7 +82,7 @@ TEST_P(Store, Storages) {
     ASSERT_TRUE(by_uuid.ok() && by_uuid.value());
     EXPECT_EQ(*by_uuid.value(), s);
 
-    s.kind = StorageKind::object;
+    s.kind = static_cast<StorageKind>(9);
     EXPECT_EQ(store->update_storage(s).error().code, ErrorCode::invalid_argument);
     s.kind = StorageKind::network;
     s.purposes = 0x100;

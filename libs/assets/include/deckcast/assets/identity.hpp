@@ -66,6 +66,13 @@ struct Marker {
     std::int64_t created_ms{0};  ///< When the marker was written, in ms since 1970.
 };
 
+/// Gives the JSON text of the marker of a storage, as write_marker() writes it. The marker object of
+/// an object storage has the same text.
+[[nodiscard]] std::string marker_json(std::string_view storage_uuid, std::string_view name);
+
+/// Reads the JSON text of a marker. A marker that is not correct gives ErrorCode::parse.
+[[nodiscard]] Result<Marker> parse_marker(std::string_view json);
+
 /// Reads the marker in a root folder. A missing root or marker gives ErrorCode::not_found. A marker
 /// that is not correct gives ErrorCode::parse.
 [[nodiscard]] Result<Marker> read_marker(const std::filesystem::path& root);
