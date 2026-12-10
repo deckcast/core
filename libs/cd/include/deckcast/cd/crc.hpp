@@ -3,11 +3,14 @@
 #pragma once
 
 /// @file
-/// Checksums of CD data: CRC-32 of the audio (as in rip logs) and CRC-16 of the Q sub-channel and CD-TEXT.
+/// Checksums of CD data: CRC-32 of the audio (as in rip logs), CRC-16 of the Q sub-channel and CD-TEXT, and
+/// MD5 of the files of a DDP fileset.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace dc::cd {
 
@@ -41,5 +44,27 @@ private:
 /// Calculates the CRC-16 of the Q sub-channel and CD-TEXT packs: polynomial 1021h, initial value 0,
 /// not reflected. The disc stores the inverted value, high byte first.
 [[nodiscard]] std::uint16_t crc16_ccitt(std::span<const std::uint8_t> data) noexcept;
+
+/// Calculates an MD5 digest (RFC 1321) in parts. MD5 is not secure against attacks: use it only to find
+/// changed or damaged files.
+class Md5 {
+public:
+    /// Adds bytes to the digest.
+    void update(std::span<const std::uint8_t> data) noexcept;
+
+    /// Ends the digest and gives its 16 bytes. Call it one time, after the last update().
+    [[nodiscard]] std::array<std::uint8_t, 16> finish() noexcept;
+
+    /// Ends the digest and gives it as 32 lower-case hexadecimal digits.
+    [[nodiscard]] std::string finish_hex();
+
+private:
+    /// Processes one block of 64 bytes.
+    void block(const std::uint8_t* data) noexcept;
+
+    std::array<std::uint32_t, 4> state_{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U};
+    std::array<std::uint8_t, 64> buffer_{};
+    std::uint64_t length_{0};
+};
 
 }  // namespace dc::cd
