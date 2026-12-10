@@ -12,6 +12,7 @@
     "miniaudio",
     "libebur128",
     "pffft",
+    "blake3",
     "curl",
     {
       "name": "sqlite3",
@@ -41,7 +42,9 @@
       "name": "harfbuzz",
       "default-features": false
     },
-    "stb"
+    "openssl",
+    "stb",
+    "zlib"
   ],
   "features": {
     "mysql": {

@@ -66,4 +66,9 @@ else()
 endif()
 add_library(deckcast::accesskit ALIAS dc_accesskit)
 set(DC_UI_HAS_ACCESSKIT ON)
+# The About box of each program lists AccessKit with its licences. See cmake/About.cmake.
+dc_about_add_component(NAME accesskit-c VERSION ${_ak_version} LICENSE "MIT OR Apache-2.0"
+                       HOMEPAGE https://accesskit.dev
+                       LICENSE_FILE "${accesskit_c_SOURCE_DIR}/LICENSE-MIT" "${accesskit_c_SOURCE_DIR}/LICENSE-APACHE"
+                                    "${accesskit_c_SOURCE_DIR}/LICENSE.chromium")
 message(STATUS "dc_ui accessibility: AccessKit ${_ak_version} (${_ak_static})")

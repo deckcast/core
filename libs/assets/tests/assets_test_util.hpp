@@ -98,8 +98,10 @@ protected:
         config_ = db::test::parse_config(GetParam(), *text);
         auto connection = db::Connection::open(config_);
         ASSERT_TRUE(connection.ok()) << connection.error().message;
-        for (const char* table : {"asset_replica", "asset_file", "asset", "asset_mount", "asset_storage", "asset_host",
-                                  "dc_schema_version", "dc_module_version", "dc_change"}) {
+        for (const char* table :
+             {"track_asset", "asset_volume_prefix", "asset_volume_member", "asset_volume", "asset_object_store",
+              "asset_replica", "asset_file", "asset", "asset_mount", "asset_storage", "asset_host", "dc_schema_version",
+              "dc_module_version", "dc_change"}) {
             auto dropped = connection.value()->execute(db::test::drop_sql(GetParam(), table));
             ASSERT_TRUE(dropped.ok()) << table << ": " << dropped.error().message;
         }

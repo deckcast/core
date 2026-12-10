@@ -220,8 +220,64 @@ if(DC_LIB_dsp)
   endif()
 endif()
 
+# BLAKE3 (CC0 or Apache-2.0): the content hash of dc_assets, with SIMD code for x86 and Arm. vcpkg
+# installs it. Without vcpkg, FetchContent gets version 1.8.2 and builds its C library.
+if(DC_LIB_assets)
+  # The BLAKE3 target asks for a C standard, so C must be on in this scope also with vcpkg.
+  enable_language(C)
+  find_package(BLAKE3 CONFIG QUIET)
+  add_library(dc_blake3 INTERFACE)
+  add_library(deckcast::blake3 ALIAS dc_blake3)
+  if(BLAKE3_FOUND)
+    target_link_libraries(dc_blake3 INTERFACE BLAKE3::blake3)
+  else()
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "BLAKE3 not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    # A 32-bit build on an x86-64 host (linux-i686) must not use the x86-64 assembly.
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+      set(BLAKE3_SIMD_TYPE "x86-intrinsics" CACHE STRING "The SIMD code of BLAKE3")
+    endif()
+    FetchContent_Declare(blake3
+      GIT_REPOSITORY https://github.com/BLAKE3-team/BLAKE3.git
+      GIT_TAG df610ddc3b93841ffc59a87e3da659a15910eb46 # 1.8.2
+      GIT_SHALLOW FALSE
+      SOURCE_SUBDIR c
+      EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(blake3)
+    set_target_properties(blake3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # Third-party code: do not show its warnings.
+    target_compile_options(blake3 PRIVATE $<$<C_COMPILER_ID:MSVC>:/w> $<$<NOT:$<C_COMPILER_ID:MSVC>>:-w>)
+    target_link_libraries(dc_blake3 INTERFACE BLAKE3::blake3)
+  endif()
+endif()
+
 # SQLite (public domain): the default database of dc_db. vcpkg installs it with FTS5 (full-text search).
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
+# zlib (zlib licence): the gzip compression of the database archive of dc_db. vcpkg installs it. A
+# build without vcpkg uses the zlib of the system (zlib1g-dev on Debian and Ubuntu; macOS has it).
+# OpenSSL (Apache-2.0): only its crypto library, for AES-256-GCM and random keys in dc_backup. vcpkg
+# installs it. A build without vcpkg uses the OpenSSL of the system (libssl-dev on Debian and Ubuntu).
+if(DC_LIB_backup)
+  find_package(OpenSSL 3.0 QUIET COMPONENTS Crypto)
+  if(NOT OpenSSL_FOUND)
+    message(FATAL_ERROR "OpenSSL not found. Use a vcpkg preset, or install the OpenSSL development files.")
+  endif()
+  add_library(dc_openssl_crypto INTERFACE)
+  add_library(deckcast::openssl_crypto ALIAS dc_openssl_crypto)
+  target_link_libraries(dc_openssl_crypto INTERFACE OpenSSL::Crypto)
+endif()
+
+if(DC_LIB_db)
+  find_package(ZLIB QUIET)
+  if(NOT ZLIB_FOUND)
+    message(FATAL_ERROR "zlib not found. Use a vcpkg preset, or install the zlib development files.")
+  endif()
+  add_library(dc_zlib INTERFACE)
+  add_library(deckcast::zlib ALIAS dc_zlib)
+  target_link_libraries(dc_zlib INTERFACE ZLIB::ZLIB)
+endif()
+
 if(DC_LIB_db)
   find_package(unofficial-sqlite3 CONFIG QUIET)
   add_library(dc_sqlite3 INTERFACE)

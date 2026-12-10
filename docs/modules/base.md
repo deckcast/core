@@ -6,12 +6,14 @@
 
 | Header | Contents |
 | --- | --- |
+| `deckcast/base/about.hpp` | `dc::AboutInfo`: the data of the About box, and `dc::format_about()` and `dc::format_notices()` for command line programs. See [about.md](../about.md) |
 | `deckcast/base/result.hpp` | `dc::Error`, `dc::ErrorCode`, `dc::Result<T>`, `dc::fail()` |
 | `deckcast/base/log.hpp` | `dc::log`: a thread-safe log with levels and a replaceable sink |
 | `deckcast/base/ring_buffer.hpp` | `dc::RingBuffer<T>`: a lock-free queue for one producer thread and one consumer thread |
 | `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path` |
 | `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
+| `deckcast/base/crypto.hpp` | `dc::Sha256`, `dc::sha256()`, `dc::hmac_sha256()`, `dc::to_hex()`, `dc::to_base64()` and `dc::from_base64()`. `dc_object` uses them for the S3 API, and `dc_db` for the database archive. |
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
 | `deckcast/base/folders.hpp` | The settings and data folders of the DeckCast programs, and `dc::environment_variable()` |
 

@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/assets/hash.hpp>
 #include <deckcast/assets/identity.hpp>
 #include <deckcast/assets/paths.hpp>
+#include <deckcast/assets/scan.hpp>
 #include <deckcast/assets/store.hpp>
+#include <deckcast/base/path.hpp>
 
 #include <benchmark/benchmark.h>
 
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -134,5 +141,46 @@ void BM_NormalizePath(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_NormalizePath);
+
+/// Measures the BLAKE3 hash of 1 MiB in memory. The scan and the copier hash each file.
+void BM_Blake3(benchmark::State& state) {
+    const std::vector<std::byte> data(std::size_t{1} << 20U, std::byte{0x5A});
+    for (auto _ : state) {
+        Blake3 hash;
+        hash.update(data);
+        benchmark::DoNotOptimize(hash.digest());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
+}
+BENCHMARK(BM_Blake3);
+
+/// Measures a scan with no hashes of a storage with 2000 small files that have replicas and did
+/// not change: the walk and the compare step.
+void BM_ScanUnchanged(benchmark::State& state) {
+    const auto root = std::filesystem::temp_directory_path() / ("dc_assets_bench_" + make_uuid().substr(0, 8));
+    std::filesystem::create_directories(root);
+    auto store = std::move(AssetStore::open(dc::db::Config{})).value();
+    const HostId host = store->register_host(Host{0, make_uuid(), "Ingest", "ingest", 0}).value();
+    const StorageId nas =
+        store->add_storage(Storage{0, {}, "NAS", StorageKind::network, purpose_library, 10, false, {}}).value();
+    (void)store->prepare_root(nas, root);
+    (void)store->set_mount(Mount{host, nas, dc::path_to_utf8(root)});
+    for (int i = 0; i < 2000; ++i) {
+        const auto folder = root / std::to_string(i % 50);
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / (std::to_string(i) + ".flac")) << i;
+    }
+    ScanOptions register_new;
+    register_new.register_new = true;
+    (void)scan_storage(*store, nas, host, register_new);
+    for (auto _ : state) {
+        auto r = scan_storage(*store, nas, host);
+        benchmark::DoNotOptimize(r);
+    }
+    state.SetItemsProcessed(state.iterations() * 2000);
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+}
+BENCHMARK(BM_ScanUnchanged)->Unit(benchmark::kMillisecond);
 
 }  // namespace

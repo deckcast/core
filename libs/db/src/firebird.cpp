@@ -541,6 +541,33 @@ public:
         return {};
     }
 
+    /// Starts a read-only snapshot transaction (isc_tpb_concurrency).
+    Result<void> begin_read() override {
+        if (explicit_) {
+            return Error{ErrorCode::invalid_argument, "A transaction is already open on this connection."};
+        }
+        if (tr_ != 0) {
+            // A statement outside a transaction of the API left its transaction open: end it.
+            Status status{};
+            if (api_.commit_transaction(status, &tr_) != 0) {
+                return error_of(api_, status, "The commit failed");
+            }
+            end_transaction();
+        }
+        std::string tpb(1, fb::tpb_version3);
+        tpb += fb::tpb_read;
+        tpb += fb::tpb_concurrency;
+        tpb += fb::tpb_wait;
+        fb::TransactionBlock block{&db_, static_cast<int>(tpb.size()), tpb.data()};
+        Status status{};
+        if (api_.start_multiple(status, &tr_, 1, &block) != 0) {
+            tr_ = 0;
+            return error_of(api_, status, "Cannot start a transaction");
+        }
+        explicit_ = true;
+        return {};
+    }
+
     /// Commits the transaction of the API. Open cursors close.
     Result<void> commit() override {
         if (!explicit_) {

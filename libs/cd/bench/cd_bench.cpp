@@ -4,7 +4,9 @@
 #include <deckcast/cd/cdg.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/ctdb.hpp>
+#include <deckcast/cd/ddp.hpp>
 #include <deckcast/cd/mmc.hpp>
+#include <deckcast/cd/offset.hpp>
 #include <deckcast/cd/ripper.hpp>
 #include <deckcast/cd/subchannel.hpp>
 #include <deckcast/cd/verify.hpp>
@@ -13,6 +15,11 @@
 
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -197,5 +204,144 @@ void BM_CtdbMatchThreeTracks(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_CtdbMatchThreeTracks)->Unit(benchmark::kMillisecond);
+
+/// Measures the key disc search of the read offset over 12 tracks at all 6001 shifts.
+void BM_FindReadOffsets(benchmark::State& state) {
+    const std::int32_t range = dc::cd::offset_search_range;
+    const auto sectors = static_cast<std::size_t>(2 * dc::cd::offset_margin_sectors(range) + 1);
+    std::vector<std::vector<std::uint8_t>> raw(12, std::vector<std::uint8_t>(sectors * dc::cd::sector_bytes));
+    for (std::size_t t = 0; t < raw.size(); ++t) {
+        for (std::size_t i = 0; i < raw[t].size(); ++i) {
+            raw[t][i] = static_cast<std::uint8_t>(i * 31U + t);
+        }
+    }
+    dc::cd::AccurateRipEntry entry;
+    entry.tracks.assign(12, {5, 1, 0x12345678U});
+    const std::vector<dc::cd::AccurateRipEntry> entries = {entry};
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::cd::find_read_offsets(entries, entry.id, raw, range));
+    }
+}
+BENCHMARK(BM_FindReadOffsets)->Unit(benchmark::kMicrosecond);
+
+/// Measures the CTDB checksums and the syndromes of the repair data of one minute of audio.
+void BM_CtdbSyndromesMinute(benchmark::State& state) {
+    const auto toc = ctdb_minute_toc();
+    std::vector<std::uint8_t> block(26 * dc::cd::sector_bytes);
+    for (std::size_t i = 0; i < block.size(); ++i) {
+        block[i] = static_cast<std::uint8_t>(i * 7U);
+    }
+    for (auto _ : state) {
+        dc::cd::CtdbAccumulator acc(toc, true);
+        while (!acc.complete()) {
+            acc.add(block);
+        }
+        benchmark::DoNotOptimize(acc.complete());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 4500 *
+                            static_cast<std::int64_t>(dc::cd::sector_bytes));
+}
+BENCHMARK(BM_CtdbSyndromesMinute)->Unit(benchmark::kMillisecond);
+
+/// Measures the search for the shift of an entry over the 11759 shifts, and the repair of a minute
+/// of audio with 16 rows of repair data and no errors.
+void BM_CtdbCheckAndRepair(benchmark::State& state) {
+    const auto toc = ctdb_minute_toc();
+    std::vector<std::uint8_t> block(26 * dc::cd::sector_bytes);
+    for (std::size_t i = 0; i < block.size(); ++i) {
+        block[i] = static_cast<std::uint8_t>(i * 13U + i / 4093U);
+    }
+    dc::cd::CtdbAccumulator acc(toc, true);
+    while (!acc.complete()) {
+        acc.add(block);
+    }
+    dc::cd::CtdbEntry entry;
+    entry.toc = dc::cd::ctdb_toc(toc);
+    entry.crc32 = acc.disc_crc(0);
+    const auto first = acc.syndrome_bytes(16, 1, 0);
+    for (std::size_t i = 0; i + 1 < first.size(); i += 2) {
+        entry.syndrome.push_back(static_cast<std::uint16_t>(first[i] | (first[i + 1] << 8U)));
+    }
+    entry.syndrome[3] ^= 1;  // No shift has zero errors, so the search looks at all shifts.
+    const auto parity = acc.syndrome_bytes(16, dc::cd::ctdb_stride_words, 0);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(acc.check(entry));
+        benchmark::DoNotOptimize(acc.repair(entry, 0, parity));
+    }
+}
+BENCHMARK(BM_CtdbCheckAndRepair)->Unit(benchmark::kMillisecond);
+
+/// The MD5 digest of one second of audio, as the DDP checksum files need it.
+void BM_Md5(benchmark::State& state) {
+    const auto audio = one_second();
+    for (auto _ : state) {
+        dc::cd::Md5 md5;
+        md5.update(audio);
+        benchmark::DoNotOptimize(md5.finish());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(audio.size()));
+}
+BENCHMARK(BM_Md5);
+
+/// Gives a layout with 99 tracks of 5 seconds, each with an ISRC and a pregap after track 1.
+dc::cd::DiscLayout ninety_nine_tracks() {
+    dc::cd::DiscLayout layout;
+    for (int i = 0; i < 99; ++i) {
+        dc::cd::BurnTrack track;
+        track.sectors = 375;
+        track.pregap = i == 0 ? 0 : 150;
+        track.isrc = "USABC26" + std::to_string(10000 + i).substr(0, 5);
+        layout.tracks.push_back(track);
+    }
+    layout.mcn = "0123456789012";
+    return layout;
+}
+
+/// Makes the PQ file of a disc with 99 tracks.
+void BM_DdpMakePq(benchmark::State& state) {
+    const auto layout = ninety_nine_tracks();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::cd::make_ddp_pq(layout));
+    }
+}
+BENCHMARK(BM_DdpMakePq);
+
+/// Reads the PQ file of a disc with 99 tracks.
+void BM_DdpParsePq(benchmark::State& state) {
+    const auto pq = dc::cd::make_ddp_pq(ninety_nine_tracks());
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::cd::parse_ddp_pq(pq));
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(pq.size()));
+}
+BENCHMARK(BM_DdpParsePq);
+
+/// Writes a DDP fileset of one minute of audio with the checksum files to a temporary directory.
+void BM_DdpWriteMinute(benchmark::State& state) {
+    dc::cd::DiscLayout layout;
+    dc::cd::BurnTrack track;
+    track.sectors = 60 * 75;
+    layout.tracks = {track};
+    const auto audio = one_second();
+    auto source = [&audio](std::span<std::uint8_t> part) -> dc::Result<void> {
+        for (std::size_t i = 0; i < part.size(); i += audio.size()) {
+            const std::size_t n = std::min(audio.size(), part.size() - i);
+            std::copy_n(audio.begin(), n, part.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+        return {};
+    };
+    const auto dir = std::filesystem::temp_directory_path() / "dc_cd_bench_ddp";
+    for (auto _ : state) {
+        if (!dc::cd::write_ddp(dir, layout, source).ok()) {
+            state.SkipWithError("write_ddp failed");
+            break;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(60 * 75) *
+                            static_cast<std::int64_t>(dc::cd::sector_bytes));
+}
+BENCHMARK(BM_DdpWriteMinute)->Unit(benchmark::kMillisecond);
 
 }  // namespace

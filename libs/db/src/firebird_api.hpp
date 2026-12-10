@@ -115,7 +115,9 @@ constexpr char dpb_sql_dialect = 63;
 constexpr char dpb_utf8_filename = 77;
 
 constexpr char tpb_version3 = 3;
+constexpr char tpb_concurrency = 2;
 constexpr char tpb_wait = 6;
+constexpr char tpb_read = 8;
 constexpr char tpb_write = 9;
 constexpr char tpb_read_committed = 15;
 constexpr char tpb_rec_version = 17;

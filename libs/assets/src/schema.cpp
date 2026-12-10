@@ -391,14 +391,291 @@ CREATE TABLE asset_replica (
 );
 )sql";
 
+// Version 2 adds the links of the tracks of dc_library. track_id has no foreign key, because the
+// table "track" is in a different module and can be absent. adopt_tracks() removes links of tracks
+// that are gone.
+
+/// Version 2 for SQLite.
+constexpr std::string_view sqlite_v2 = R"sql(
+CREATE TABLE track_asset (
+    track_id INTEGER PRIMARY KEY,
+    asset_id INTEGER NOT NULL REFERENCES asset (id) ON DELETE CASCADE
+);
+CREATE INDEX track_asset_asset ON track_asset (asset_id);
+)sql";
+
+/// Version 2 for MySQL and MariaDB. The statement is safe to run again.
+constexpr std::string_view mysql_v2 = R"sql(
+CREATE TABLE IF NOT EXISTS track_asset (
+    track_id BIGINT NOT NULL PRIMARY KEY,
+    asset_id BIGINT NOT NULL,
+    KEY track_asset_asset (asset_id),
+    FOREIGN KEY (asset_id) REFERENCES asset (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+)sql";
+
+/// Version 2 for PostgreSQL.
+constexpr std::string_view postgresql_v2 = R"sql(
+CREATE TABLE track_asset (
+    track_id BIGINT NOT NULL PRIMARY KEY,
+    asset_id BIGINT NOT NULL REFERENCES asset (id) ON DELETE CASCADE
+);
+CREATE INDEX track_asset_asset ON track_asset (asset_id);
+)sql";
+
+/// Version 2 for SQL Server.
+constexpr std::string_view sqlserver_v2 = R"sql(
+CREATE TABLE track_asset (
+    track_id BIGINT NOT NULL PRIMARY KEY,
+    asset_id BIGINT NOT NULL REFERENCES asset (id) ON DELETE CASCADE
+);
+CREATE INDEX track_asset_asset ON track_asset (asset_id);
+)sql";
+
+/// Version 2 for Firebird.
+constexpr std::string_view firebird_v2 = R"sql(
+CREATE TABLE track_asset (
+    track_id BIGINT NOT NULL PRIMARY KEY,
+    asset_id BIGINT NOT NULL REFERENCES asset (id) ON DELETE CASCADE
+);
+CREATE INDEX track_asset_asset ON track_asset (asset_id);
+)sql";
+
+/// Version 3 for SQLite.
+constexpr std::string_view sqlite_v3 = R"sql(
+CREATE TABLE asset_object_store (
+    storage_id INTEGER PRIMARY KEY REFERENCES asset_storage (id),
+    endpoint TEXT NOT NULL,
+    region TEXT NOT NULL DEFAULT 'us-east-1',
+    bucket TEXT NOT NULL,
+    key_prefix TEXT NOT NULL DEFAULT '',
+    path_style INTEGER NOT NULL DEFAULT 1,
+    storage_class TEXT NOT NULL DEFAULT '',
+    encryption TEXT NOT NULL DEFAULT '',
+    checksums INTEGER NOT NULL DEFAULT 1,
+    conditional_writes INTEGER NOT NULL DEFAULT 1
+);
+)sql";
+
+/// Version 3 for MySQL and MariaDB. The statement is safe to run again.
+constexpr std::string_view mysql_v3 = R"sql(
+CREATE TABLE IF NOT EXISTS asset_object_store (
+    storage_id BIGINT NOT NULL PRIMARY KEY,
+    endpoint VARCHAR(1000) NOT NULL,
+    region VARCHAR(100) NOT NULL DEFAULT 'us-east-1',
+    bucket VARCHAR(255) NOT NULL,
+    key_prefix VARCHAR(1000) NOT NULL DEFAULT '',
+    path_style INT NOT NULL DEFAULT 1,
+    storage_class VARCHAR(100) NOT NULL DEFAULT '',
+    encryption VARCHAR(1000) NOT NULL DEFAULT '',
+    checksums INT NOT NULL DEFAULT 1,
+    conditional_writes INT NOT NULL DEFAULT 1,
+    FOREIGN KEY (storage_id) REFERENCES asset_storage (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+)sql";
+
+/// Version 3 for PostgreSQL.
+constexpr std::string_view postgresql_v3 = R"sql(
+CREATE TABLE asset_object_store (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    endpoint TEXT NOT NULL,
+    region TEXT NOT NULL DEFAULT 'us-east-1',
+    bucket TEXT NOT NULL,
+    key_prefix TEXT NOT NULL DEFAULT '',
+    path_style INTEGER NOT NULL DEFAULT 1,
+    storage_class TEXT NOT NULL DEFAULT '',
+    encryption TEXT NOT NULL DEFAULT '',
+    checksums INTEGER NOT NULL DEFAULT 1,
+    conditional_writes INTEGER NOT NULL DEFAULT 1
+);
+)sql";
+
+/// Version 3 for SQL Server.
+constexpr std::string_view sqlserver_v3 = R"sql(
+CREATE TABLE asset_object_store (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    endpoint NVARCHAR(1000) NOT NULL,
+    region NVARCHAR(100) NOT NULL DEFAULT 'us-east-1',
+    bucket NVARCHAR(255) NOT NULL,
+    key_prefix NVARCHAR(1000) NOT NULL DEFAULT '',
+    path_style INT NOT NULL DEFAULT 1,
+    storage_class NVARCHAR(100) NOT NULL DEFAULT '',
+    encryption NVARCHAR(1000) NOT NULL DEFAULT '',
+    checksums INT NOT NULL DEFAULT 1,
+    conditional_writes INT NOT NULL DEFAULT 1
+);
+)sql";
+
+/// Version 3 for Firebird.
+constexpr std::string_view firebird_v3 = R"sql(
+CREATE TABLE asset_object_store (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    endpoint VARCHAR(1000) NOT NULL,
+    region VARCHAR(100) DEFAULT 'us-east-1' NOT NULL,
+    bucket VARCHAR(255) NOT NULL,
+    key_prefix VARCHAR(1000) DEFAULT '' NOT NULL,
+    path_style INTEGER DEFAULT 1 NOT NULL,
+    storage_class VARCHAR(100) DEFAULT '' NOT NULL,
+    encryption VARCHAR(1000) DEFAULT '' NOT NULL,
+    checksums INTEGER DEFAULT 1 NOT NULL,
+    conditional_writes INTEGER DEFAULT 1 NOT NULL
+);
+)sql";
+
+/// Version 4 for SQLite: volumes, their members and their channel prefixes (spec section 18).
+constexpr std::string_view sqlite_v4 = R"sql(
+CREATE TABLE asset_volume (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL UNIQUE,
+    purposes INTEGER NOT NULL DEFAULT 1,
+    min_copies INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE asset_volume_member (
+    storage_id INTEGER PRIMARY KEY REFERENCES asset_storage (id),
+    volume_id INTEGER NOT NULL REFERENCES asset_volume (id)
+);
+CREATE INDEX asset_volume_member_volume ON asset_volume_member (volume_id);
+
+CREATE TABLE asset_volume_prefix (
+    volume_id INTEGER NOT NULL REFERENCES asset_volume (id),
+    channel TEXT NOT NULL,
+    prefix TEXT NOT NULL,
+    PRIMARY KEY (volume_id, channel),
+    UNIQUE (volume_id, prefix)
+);
+)sql";
+
+/// Version 4 for MySQL and MariaDB. The statements are safe to run again.
+constexpr std::string_view mysql_v4 = R"sql(
+CREATE TABLE IF NOT EXISTS asset_volume (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    uuid VARCHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    name VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    purposes BIGINT NOT NULL DEFAULT 1,
+    min_copies INT NOT NULL DEFAULT 0,
+    UNIQUE KEY asset_volume_uuid (uuid),
+    UNIQUE KEY asset_volume_name (name)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS asset_volume_member (
+    storage_id BIGINT NOT NULL PRIMARY KEY,
+    volume_id BIGINT NOT NULL,
+    KEY asset_volume_member_volume (volume_id),
+    FOREIGN KEY (storage_id) REFERENCES asset_storage (id),
+    FOREIGN KEY (volume_id) REFERENCES asset_volume (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS asset_volume_prefix (
+    volume_id BIGINT NOT NULL,
+    channel VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    prefix VARCHAR(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    PRIMARY KEY (volume_id, channel),
+    UNIQUE KEY asset_volume_prefix_path (volume_id, prefix),
+    FOREIGN KEY (volume_id) REFERENCES asset_volume (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+)sql";
+
+/// Version 4 for PostgreSQL.
+constexpr std::string_view postgresql_v4 = R"sql(
+CREATE TABLE asset_volume (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    uuid VARCHAR(36) NOT NULL UNIQUE,
+    name VARCHAR(200) NOT NULL UNIQUE,
+    purposes BIGINT NOT NULL DEFAULT 1,
+    min_copies INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE asset_volume_member (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    volume_id BIGINT NOT NULL REFERENCES asset_volume (id)
+);
+CREATE INDEX asset_volume_member_volume ON asset_volume_member (volume_id);
+
+CREATE TABLE asset_volume_prefix (
+    volume_id BIGINT NOT NULL REFERENCES asset_volume (id),
+    channel VARCHAR(200) NOT NULL,
+    prefix VARCHAR(400) NOT NULL,
+    PRIMARY KEY (volume_id, channel),
+    CONSTRAINT asset_volume_prefix_path UNIQUE (volume_id, prefix)
+);
+)sql";
+
+/// Version 4 for SQL Server.
+constexpr std::string_view sqlserver_v4 = R"sql(
+CREATE TABLE asset_volume (
+    id BIGINT IDENTITY(1,1) PRIMARY KEY,
+    uuid VARCHAR(36) COLLATE Latin1_General_BIN2 NOT NULL,
+    name NVARCHAR(200) COLLATE Latin1_General_BIN2 NOT NULL,
+    purposes BIGINT NOT NULL DEFAULT 1,
+    min_copies INT NOT NULL DEFAULT 0,
+    CONSTRAINT asset_volume_uuid UNIQUE (uuid),
+    CONSTRAINT asset_volume_name UNIQUE (name)
+);
+
+CREATE TABLE asset_volume_member (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    volume_id BIGINT NOT NULL REFERENCES asset_volume (id)
+);
+CREATE INDEX asset_volume_member_volume ON asset_volume_member (volume_id);
+
+CREATE TABLE asset_volume_prefix (
+    volume_id BIGINT NOT NULL REFERENCES asset_volume (id),
+    channel NVARCHAR(200) COLLATE Latin1_General_BIN2 NOT NULL,
+    prefix NVARCHAR(400) COLLATE Latin1_General_BIN2 NOT NULL,
+    PRIMARY KEY (volume_id, channel),
+    CONSTRAINT asset_volume_prefix_path UNIQUE (volume_id, prefix)
+);
+)sql";
+
+/// Version 4 for Firebird.
+constexpr std::string_view firebird_v4 = R"sql(
+CREATE TABLE asset_volume (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    uuid VARCHAR(36) NOT NULL UNIQUE,
+    name VARCHAR(200) NOT NULL UNIQUE,
+    purposes BIGINT DEFAULT 1 NOT NULL,
+    min_copies INTEGER DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE asset_volume_member (
+    storage_id BIGINT NOT NULL PRIMARY KEY REFERENCES asset_storage (id),
+    volume_id BIGINT NOT NULL REFERENCES asset_volume (id)
+);
+CREATE INDEX asset_volume_member_volume ON asset_volume_member (volume_id);
+
+CREATE TABLE asset_volume_prefix (
+    volume_id BIGINT NOT NULL REFERENCES asset_volume (id),
+    channel VARCHAR(200) NOT NULL,
+    prefix VARCHAR(400) NOT NULL,
+    PRIMARY KEY (volume_id, channel),
+    CONSTRAINT asset_volume_prefix_path UNIQUE (volume_id, prefix)
+);
+)sql";
+
 /// The description of version 1.
 constexpr std::string_view v1_text = "hosts, storages, mounts, assets, files and replicas";
 
-constexpr db::Migration sqlite_steps[] = {{1, v1_text, sqlite_v1}};
-constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}};
-constexpr db::Migration postgresql_steps[] = {{1, v1_text, postgresql_v1}};
-constexpr db::Migration sqlserver_steps[] = {{1, v1_text, sqlserver_v1}};
-constexpr db::Migration firebird_steps[] = {{1, v1_text, firebird_v1}};
+/// The description of version 2.
+constexpr std::string_view v2_text = "links of library tracks to assets";
+
+/// The description of version 3.
+constexpr std::string_view v3_text = "the locations of object storages";
+
+/// The description of version 4.
+constexpr std::string_view v4_text = "volumes, their members and their channel prefixes";
+
+constexpr db::Migration sqlite_steps[] = {
+    {1, v1_text, sqlite_v1}, {2, v2_text, sqlite_v2}, {3, v3_text, sqlite_v3}, {4, v4_text, sqlite_v4}};
+constexpr db::Migration mysql_steps[] = {
+    {1, v1_text, mysql_v1}, {2, v2_text, mysql_v2}, {3, v3_text, mysql_v3}, {4, v4_text, mysql_v4}};
+constexpr db::Migration postgresql_steps[] = {
+    {1, v1_text, postgresql_v1}, {2, v2_text, postgresql_v2}, {3, v3_text, postgresql_v3}, {4, v4_text, postgresql_v4}};
+constexpr db::Migration sqlserver_steps[] = {
+    {1, v1_text, sqlserver_v1}, {2, v2_text, sqlserver_v2}, {3, v3_text, sqlserver_v3}, {4, v4_text, sqlserver_v4}};
+constexpr db::Migration firebird_steps[] = {
+    {1, v1_text, firebird_v1}, {2, v2_text, firebird_v2}, {3, v3_text, firebird_v3}, {4, v4_text, firebird_v4}};
 
 }  // namespace
 

@@ -313,6 +313,10 @@ public:
     /// Open button that first opens a folder. With DialogButton::accept, Enter clicks it.
     Button& add_checked_button(std::string text, std::function<bool()> check, DialogButton job = DialogButton::normal);
 
+    /// Adds a button at the left end of the button row and gives a reference to it, for example "Open source
+    /// libraries" in the About box. The button does not close the dialog: it only calls its action.
+    Button& add_left_button(std::string text, std::function<void()> action);
+
     /// Closes the dialog without a button action.
     void close();
 
@@ -345,6 +349,7 @@ private:
     std::string title_;
     Widget* body_{nullptr};
     std::vector<Button*> buttons_;
+    std::vector<Button*> left_buttons_;
     std::function<void()> accept_;
     Button* accept_button_{nullptr};  ///< The accept button. Enter does nothing while it is not enabled.
     std::function<void()> cancel_;

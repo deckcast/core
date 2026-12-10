@@ -64,15 +64,26 @@ struct Marker {
     std::string storage_uuid;    ///< The UUID of the storage.
     std::string name;            ///< The name of the storage when the marker was written.
     std::int64_t created_ms{0};  ///< When the marker was written, in ms since 1970.
+    std::string volume_uuid;     ///< The UUID of the volume of the storage (format 2), or empty.
 };
+
+/// Gives the JSON text of the marker of a storage, as write_marker() writes it. The marker object of
+/// an object storage has the same text. With a volume UUID, the marker has format 2 and the field
+/// "volume" (spec 18.1); else it has format 1.
+[[nodiscard]] std::string marker_json(std::string_view storage_uuid, std::string_view name,
+                                      std::string_view volume_uuid = {});
+
+/// Reads the JSON text of a marker. A marker that is not correct gives ErrorCode::parse.
+[[nodiscard]] Result<Marker> parse_marker(std::string_view json);
 
 /// Reads the marker in a root folder. A missing root or marker gives ErrorCode::not_found. A marker
 /// that is not correct gives ErrorCode::parse.
 [[nodiscard]] Result<Marker> read_marker(const std::filesystem::path& root);
 
 /// Writes the marker of a storage to a root folder that exists. When the root already has the marker
-/// of the same storage, nothing changes. A marker of a different storage gives ErrorCode::conflict.
+/// of the same storage and the same volume, nothing changes; with a different volume, the marker is
+/// written again. A marker of a different storage gives ErrorCode::conflict.
 [[nodiscard]] Result<void> write_marker(const std::filesystem::path& root, std::string_view storage_uuid,
-                                        std::string_view name);
+                                        std::string_view name, std::string_view volume_uuid = {});
 
 }  // namespace dc::assets

@@ -4,14 +4,14 @@
 # Dependencies.cmake finds only the third-party libraries of the selected libraries.
 #
 # For each library <name>, this file sets DC_LIB_<name> to ON or OFF. dc_base and dc_formats
-# are always ON, because they need no third-party library. DC_WITH_FFMPEG, DC_WITH_NET and
-# DC_BUILD_UI still turn off dc_media, dc_net and dc_ui.
+# are always ON, because they need no third-party library. DC_WITH_FFMPEG, DC_WITH_NET,
+# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi and dc_ui.
 
 set(DC_LIBRARIES "all" CACHE STRING
   "The core libraries to build: \"all\", or a list such as \"tags;ui\". CMake adds the libraries that they need.")
 
 # The libraries, and the libraries that each one needs.
-set(_dc_all_libraries base formats dsp media audio db tags library assets exchange analysis cd mastering net ui)
+set(_dc_all_libraries base formats dsp media audio db tags library assets exchange analysis cd mastering net object backup ndi ui)
 set(_dc_needs_dsp base)
 set(_dc_needs_media base formats)
 set(_dc_needs_audio base dsp formats)
@@ -22,8 +22,11 @@ set(_dc_needs_assets base db)
 set(_dc_needs_exchange base db library)
 set(_dc_needs_analysis base dsp formats)
 set(_dc_needs_cd base)
-set(_dc_needs_mastering base dsp formats)
+set(_dc_needs_mastering base dsp formats cd)
 set(_dc_needs_net base)
+set(_dc_needs_object base net)
+set(_dc_needs_backup base db assets)
+set(_dc_needs_ndi base)
 set(_dc_needs_ui base)
 
 if(DC_LIBRARIES STREQUAL "all" OR DC_LIBRARIES STREQUAL "")
@@ -63,6 +66,10 @@ if(NOT DC_WITH_FFMPEG)
 endif()
 if(NOT DC_WITH_NET)
   set(DC_LIB_net OFF)
+  set(DC_LIB_object OFF)
+endif()
+if(NOT DC_WITH_NDI)
+  set(DC_LIB_ndi OFF)
 endif()
 if(NOT DC_BUILD_UI)
   set(DC_LIB_ui OFF)
