@@ -33,6 +33,12 @@ constexpr Color kSymbolShine = Color::hex(0x40434E);
 // The strengths of the three emission shapes.
 constexpr std::array<float, 3> kStrength{1.0f, 0.65f, 0.35f};
 
+/// Two numbers of the design, such as the top and the height of a bar.
+struct Pair {
+    float a{0};  ///< The first number.
+    float b{0};  ///< The second number.
+};
+
 /// The size of the design grid of the brand canvas. All marks use a 500 by 500 grid.
 constexpr float kGrid = 500;
 
@@ -138,7 +144,7 @@ void draw_keep(Painter& p, const Grid& g, Color color) {
     }
     p.stroke_circle(c, g.len(116), Stroke{kGroove, g.len(6)});
     // Four handle spokes, with a knob at the end of each.
-    for (const auto& [dx, dy] : std::array<std::pair<float, float>, 4>{{{1, -1}, {1, 1}, {-1, 1}, {-1, -1}}}) {
+    for (const auto& [dx, dy] : std::array<Pair, 4>{{{1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}, {-1.0f, -1.0f}}}) {
         p.stroke_line(c, g.at(200 + 58 * dx, 250 + 58 * dy), round_stroke(g, kSteel, 12));
         p.fill_circle(g.at(200 + 60.8f * dx, 250 + 60.8f * dy), g.len(12), kSteel);
     }
@@ -154,8 +160,8 @@ void draw_emission(Painter& p, const Grid& g, Mark mark, Color color) {
         switch (mark) {
             case Mark::air: p.stroke_arc(g.at(200, 250), g.len(175 + 35 * n), -45, 90, round_stroke(g, c, 18)); break;
             case Mark::floor: {
-                constexpr std::array<std::pair<float, float>, 3> bars{{{165, 170}, {125, 250}, {155, 190}}};
-                p.fill_rect(g.rect(350 + 44 * n, bars[i].first, 24, bars[i].second), c, g.len(12));
+                constexpr std::array<Pair, 3> bars{{{165.0f, 170.0f}, {125.0f, 250.0f}, {155.0f, 190.0f}}};
+                p.fill_rect(g.rect(350 + 44 * n, bars[i].a, 24, bars[i].b), c, g.len(12));
                 break;
             }
             case Mark::ripper: {
@@ -279,7 +285,7 @@ void draw_symbol(Painter& p, const Rect& box, Mode mode) {
     const Color color = mark_color(Mark::deckcast, mode);
     const Point c = g.at(250, 250);
     // The inner arcs at full strength, and the outer arcs at half strength.
-    for (const auto& [radius, strength] : std::array<std::pair<float, float>, 2>{{{155, 1.0f}, {195, 0.5f}}}) {
+    for (const auto& [radius, strength] : std::array<Pair, 2>{{{155.0f, 1.0f}, {195.0f, 0.5f}}}) {
         const Stroke s = round_stroke(g, faded(color, strength), 20);
         p.stroke_arc(c, g.len(radius), 140, 80, s);
         p.stroke_arc(c, g.len(radius), -40, 80, s);
