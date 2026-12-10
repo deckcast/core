@@ -31,9 +31,12 @@ using ReplicaId = std::int64_t;
 /// The ID of a track in the table "track" of dc_library, in the same database.
 using TrackId = std::int64_t;
 
+/// The database key of a volume.
+using VolumeId = std::int64_t;
+
 /// The schema version that this code writes. Version 2 adds the links of library tracks, and
 /// version 3 the locations of object storages.
-inline constexpr int schema_version = 3;
+inline constexpr int schema_version = 4;
 
 /// The name of the schema module in a shared database, and the module of its changes in the
 /// change log.
@@ -229,6 +232,29 @@ struct Replica {
 
     /// Compares all the fields.
     friend bool operator==(const Replica&, const Replica&) = default;
+};
+
+/// A volume: one name and one ID for a content space on more than one storage (spec 18.1). The
+/// storages of a volume are its members.
+struct Volume {
+    VolumeId id{0};                           ///< 0 until the store keeps the volume.
+    std::string uuid;                         ///< The identity. Empty gives a new UUID.
+    std::string name;                         ///< A unique name for people, for example "media".
+    std::uint32_t purposes{purpose_library};  ///< The Purpose flags of the members.
+    int min_copies{0};                        ///< The members that must have each file. 0: all members.
+
+    /// Compares all the fields.
+    friend bool operator==(const Volume&, const Volume&) = default;
+};
+
+/// The prefix of a channel in a volume (spec 18.2).
+struct VolumePrefix {
+    VolumeId volume{0};   ///< The volume.
+    std::string channel;  ///< The key of the channel. Empty: the shared prefix.
+    std::string prefix;   ///< A relative path that ends with "/", for example "radio/fm/".
+
+    /// Compares all the fields.
+    friend bool operator==(const VolumePrefix&, const VolumePrefix&) = default;
 };
 
 }  // namespace dc::assets

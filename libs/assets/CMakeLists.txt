@@ -15,6 +15,7 @@ dc_add_library(assets
     src/storage_files.cpp
     src/schema.cpp
     src/store.cpp
+    src/volume.cpp
   DEPS
     deckcast::base
     deckcast::db
@@ -32,6 +33,7 @@ dc_add_library(assets
     tests/scan_test.cpp
     tests/store_test.cpp
     tests/storage_files_test.cpp
+    tests/volume_test.cpp
   TEST_LOCK database_servers
   BENCHMARKS
     bench/assets_bench.cpp)

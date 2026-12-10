@@ -767,11 +767,16 @@ Result<void> prepare_object_root(AssetStore& store, ObjectAccess& access, Storag
     if (!location) {
         return location.error();
     }
+    auto volume = store.volume_uuid_of(storage);
+    if (!volume) {
+        return volume.error();
+    }
     const std::string key = ObjectAccess::key_of(location.value(), marker_file_name);
+    const std::string json = marker_json(found.value()->uuid, found.value()->name, volume.value());
     object::PutOptions put;
     put.content_type = "application/json";
     put.if_none_match = true;
-    auto written = client.value()->put_object(key, marker_json(found.value()->uuid, found.value()->name), put);
+    auto written = client.value()->put_object(key, json, put);
     if (written) {
         return {};
     }
@@ -789,6 +794,14 @@ Result<void> prepare_object_root(AssetStore& store, ObjectAccess& access, Storag
     if (marker.value().storage_uuid != found.value()->uuid) {
         return Error{ErrorCode::conflict,
                      "The bucket has the marker of the storage " + marker.value().storage_uuid + "."};
+    }
+    if (marker.value().volume_uuid != volume.value()) {
+        // The same storage in a different volume: write the marker again with the volume.
+        put.if_none_match = false;
+        auto again = client.value()->put_object(key, json, put);
+        if (!again) {
+            return again.error();
+        }
     }
     return {};
 }
