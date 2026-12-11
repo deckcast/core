@@ -179,6 +179,11 @@ Each file has these tensors:
 
 L is the segment length (343,980), T is `ceil(L / 1024)` (336) and P is the stem count of the file. The metadata of the file (`deckcast.layout`, `deckcast.sources`, `deckcast.segment` and others) tells `open_demucs` the stems and the segment.
 
+The export gives the same bytes on each computer when the Python packages are the same. This is necessary, because the release workflow compares the SHA-256 of the file with `models.json`. To get this result, the script does two things:
+
+- It does not fold constants. Constant folding calculates parts of the graph with the vector code of the CPU, and the last bit of a value can change between CPUs.
+- It replaces the 2D sine embedding of Demucs with `stable_2d_sin_embedding`. The tracer stores this embedding as a constant. The function calculates `exp`, `sin` and `cos` with the scalar math library in float64, and rounds the result to float32. The values are different from the Demucs values by less than 2e-5, and the accuracy of the separation does not change.
+
 ### MDX-Net
 
 The MDX-Net models of Ultimate Vocal Remover are ONNX files. Use them without change. The input and the output are [batch, 4, dim_f, dim_t].

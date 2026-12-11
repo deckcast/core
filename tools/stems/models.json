@@ -6,8 +6,8 @@
     {
       "file": "htdemucs.onnx",
       "engine": "demucs",
-      "sha256": "de82bce8a403044b86c9dce3984badb6f99ccb5a98cb5d63b1b4c237ceeddebd",
-      "size": 174265230,
+      "sha256": "07e46fbc02e390e8923c05cf7134d82d15a9b0c22144b35f20f75337cd4712a0",
+      "size": 174206320,
       "build": {
         "kind": "demucs-export",
         "model": "htdemucs",
