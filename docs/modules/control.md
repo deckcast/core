@@ -1,8 +1,8 @@
 # dc_control
 
-`dc_control` is layer 3 of core. It connects MIDI controllers to the actions of an application: MIDI 1.0 messages, mapping presets, the mapper, MIDI learn and the lights of a controller. It also finds the MIDI devices of the system and connects them. It uses `dc_base` and nlohmann/json. On macOS it uses Core MIDI, and on Windows the multimedia API (winmm). On Linux it uses the raw MIDI device files of the kernel and needs no library.
+`dc_control` is layer 3 of core. It connects MIDI controllers and USB HID controllers to the actions of an application: MIDI 1.0 messages, HID reports, mapping presets, the mapper, MIDI learn and the lights of a controller. It also finds the MIDI and HID devices of the system and connects them. It uses `dc_base` and nlohmann/json. On macOS it uses Core MIDI and IOKit, and on Windows the multimedia API (winmm) and the HID API (hid and setupapi). On Linux it uses the raw MIDI and hidraw device files of the kernel and needs no library.
 
-It also follows and sends MIDI clock, and reads MIDI time code. Controllers that use USB HID and not MIDI are not supported yet.
+It also follows and sends MIDI clock, and reads MIDI time code.
 
 ## Contents
 
@@ -14,6 +14,7 @@ It also follows and sends MIDI clock, and reads MIDI time code. Controllers that
 | `deckcast/control/learn.hpp` | `LearnedControl` and `ControlLearner` |
 | `deckcast/control/device.hpp` | `PortDirection`, `MidiPort`, `MidiReceiver`, `MidiConnection`, `MidiBackend`, `make_system_backend`, `device_name`, `find_paired_output` and `is_system_port` |
 | `deckcast/control/clock.hpp` | `clock_pulses_per_beat`, `ClockFollower`, `ClockGenerator`, `FrameRate`, `TimeCode`, `time_code_seconds` and `TimeCodeReader` |
+| `deckcast/control/hid.hpp` | `HidDeviceInfo`, `HidReport`, `HidReceiver`, `HidConnection`, `HidBackend`, `make_system_hid_backend`, `hid_device_name`, `HidDescriptorInfo`, `parse_hid_descriptor`, `hid_field`, `hid_signed` and `set_hid_field` |
 | `deckcast/control/hub.hpp` | `HubEvent`, `HubDevice`, `HubChange`, `HubLearned`, `HubOptions` and `ControllerHub` |
 
 ## MIDI messages
@@ -42,6 +43,7 @@ A control is one of these kinds:
 | `pitch_bend` | The 14-bit pitch bend of a channel |
 | `nrpn` | A non-registered parameter number: CC 99 and 98 select the parameter, CC 6 and 38 give the value, CC 96 and 97 add 1 or subtract 1 |
 | `channel_pressure` | The channel pressure |
+| `hid` | A bit field of a HID input report. See [HID controllers](#hid-controllers) |
 
 The encoding tells how the values become events:
 
@@ -52,6 +54,7 @@ The encoding tells how the values become events:
 | `relative_twos` | 1 to 63 is +1 to +63. 127 to 65 is -1 to -63 | `cc`, `nrpn` |
 | `relative_offset` | 65 to 127 is +1 to +63. 63 to 1 is -1 to -63. 64 is 0 | `cc`, `nrpn` |
 | `relative_sign` | 1 to 63 is +1 to +63. 65 to 127 is -1 to -63 | `cc`, `nrpn` |
+| `counter` | A counter that wraps, for example a jog wheel. The delta is the change since the last report, as a signed number of the field size | `hid` |
 
 A binding can also have these settings:
 
@@ -172,9 +175,91 @@ On Linux, the raw MIDI back end sees hardware devices only, not the ports of oth
 
 `device_name()` removes the direction words at the end of a port name (" in", " out", " input" and " output"). `find_paired_output()` finds the output of the same device as an input: first an output with the same name, then an output with the same device name. `is_system_port()` tells if a port is not a controller: "Midi Through" on Linux and "Microsoft GS Wavetable Synth" on Windows.
 
+## HID controllers
+
+Some controllers use USB HID and not MIDI. A HID controller sends input reports and gets output reports. A report has a report ID (0 when the device has no IDs) and data bytes.
+
+### HID controls
+
+A `hid` control is a bit field of an input report. The fields of `ControlId` are:
+
+| Field | In the file | Value |
+| --- | --- | --- |
+| `channel` | `report` | The report ID, 0 to 255 |
+| `number` | `byte` | The byte of the first bit, after the report ID: 0 to 4095 |
+| `bit` | `bit` | The first bit in the byte, 0 to 7. Bit 0 is the least significant bit |
+| `size` | `size` | The number of bits, 1 to 32. The default is 1 |
+
+A field can go over a byte boundary. The bits are least significant bit first, as HID sends them. `hid_field()` reads a field and `set_hid_field()` writes a field.
+
+The encodings of a HID control are:
+
+- `absolute`: the field value divided by the largest value of the field.
+- `button`: a value that is not 0 is a press.
+- `relative_twos`: the field is a signed number (two's complement). Each report with a value that is not 0 gives a delta.
+- `counter`: the field is a counter that wraps. The delta is the change since the last report.
+
+The first report of a field sets its start value and gives no event. Two HID controls of a preset must not use the same bits of the same report. A modifier can also be a HID control.
+
+### HID presets
+
+A preset has MIDI controls or HID controls, not the two. A HID preset can also have:
+
+- `hid_usage_page`: the usage page of the top-level collection that the preset uses, for example 65280 (0xFF00, vendor). 0 (the default) is any usage page. A device with more than one collection has one HID device for each collection.
+- `output_reports`: the output reports of the device, each with its `id` (0 to 255) and its `size` in bytes after the ID (1 to 4096). The IDs must be different.
+
+A HID light is a field of 1 to 8 bits in an output report of the preset. The light gives the report ID in `report` and the field in `byte`, `bit` and `size`. The `on` and `off` values must fit in the field.
+
+```json
+{
+  "format": 1,
+  "name": "HID decks",
+  "device": "(17cc:1710)",
+  "hid_usage_page": 65280,
+  "output_reports": [{"id": 128, "size": 32}],
+  "bindings": [
+    {"action": "deck.play", "target": 0, "control": {"type": "hid", "report": 1, "byte": 0, "bit": 2},
+     "encoding": "button"},
+    {"action": "deck.jog", "target": 0, "control": {"type": "hid", "report": 1, "byte": 4, "size": 8},
+     "encoding": "counter"},
+    {"action": "deck.tempo", "target": 0, "control": {"type": "hid", "report": 1, "byte": 6, "size": 12}}
+  ],
+  "lights": [
+    {"action": "deck.play", "target": 0, "control": {"type": "hid", "report": 128, "byte": 3, "size": 8},
+     "on": 127, "off": 0}
+  ]
+}
+```
+
+### The mapper and HID
+
+`process_report()` reads one input report and gives the events of its fields. `feedback()` writes the HID lights into the buffers of the output reports. `take_reports()` gives the output reports that changed. `refresh_reports()` gives all output reports, for example after the device was connected again.
+
+### HID devices
+
+`make_system_hid_backend()` gives the HID back end of the operating system:
+
+| System | Back end | Device identifier |
+| --- | --- | --- |
+| Linux | The hidraw device files (`/dev/hidrawN`). The IDs and the name come from `/sys/class/hidraw/hidrawN/device/uevent`, and the usage page from the report descriptor | `hidraw:hidrawN` |
+| macOS | IOKit: an `IOHIDManager` finds the devices, and an `IOHIDDevice` reads and writes the reports. Each connection has a thread with a run loop | `iokit:` and the registry entry ID |
+| Windows | SetupAPI and the HID API (`hid.dll`), with overlapped reads and writes | `winhid:` and the device path |
+| Other | None: `devices()` gives `unsupported` | |
+
+The name of a HID device is the product text, then the vendor ID and the product ID in lower-case hexadecimal, for example "DJ Controller (17cc:1710)". Thus the `device` text of a preset can be the product name or the IDs.
+
+The system must let the application open the device:
+
+- On Linux, a udev rule gives access to the hidraw device file. For example, in `/etc/udev/rules.d/70-deckcast.rules`: `KERNEL=="hidraw*", ATTRS{idVendor}=="17cc", MODE="0660", TAG+="uaccess"`.
+- On macOS, the person must give the application Input Monitoring access in the system settings. Without it, `open()` gives `conflict`.
+
+`open()` gives `conflict` when the system refuses access or another program has the device, and `not_found` when the device was removed.
+
 ## The hub
 
-`ControllerHub` finds the controllers, opens them with their presets and connects them to the application. Make it with `ControllerHub::make()`, a back end and the presets.
+`ControllerHub` finds the controllers, opens them with their presets and connects them to the application. Make it with `ControllerHub::make()`, a MIDI back end, a HID back end and the presets. One of the two back ends can be null.
+
+The hub opens a HID device only when a HID preset matches its name and its usage page. Thus it does not open keyboards, mice or other HID devices. MIDI ports use only the presets with MIDI controls. MIDI learn is for MIDI controllers only: the hub ignores HID reports while it learns.
 
 1. Call `scan()` from time to time, for example every 2 seconds. It closes the controllers that were removed or that failed, and opens the new ones. A new controller gets the preset with the longest matching `device` text (see `choose_preset()`). The hub also opens the paired output for the lights. `scan()` gives the changes.
 2. Call `take_events()` from the thread of the application, for example once per frame. It gives the events of all controllers since the last call. Each event has the identifier of its input port. When the application does not take the events, the hub keeps at most `max_events` (4096 by default) and drops the oldest.
@@ -186,7 +271,7 @@ A controller with no matching preset does not open, except with `open_unmatched`
 2. `learn_result()` gives the control when the learner is sure. `finish_learn()` stops and gives the best guess.
 3. `set_preset()` gives an open controller a new preset, for example with the learned control.
 
-All functions of the hub are thread safe. The receivers of the back end lock the hub for each part of the MIDI stream.
+All functions of the hub are thread safe. The receivers of the back ends lock the hub for each part of the MIDI stream and for each HID report.
 
 ## MIDI clock
 
@@ -226,9 +311,13 @@ The learn tests check notes, pitch bend, buttons, faders, the three encoder enco
 
 The clock tests follow a clock with a random jitter of up to 1 ms, a tempo change and a gap. They check the transport and the song position. They make one minute of clock at 174 beats per minute with calls at times that are not pulse times, and a follower reads the same tempo. They check a tempo change, a long pause, quarter frames with the carry of drop frame time code, full frames and the times of positions.
 
+The HID tests read and write fields over byte boundaries, signed fields, report descriptors and device names. They check HID presets and their errors, buttons, absolute fields, jog counters that wrap, HID modifiers and HID lights in output reports. A HID back end in memory checks that the hub opens only the devices with a matching HID preset, sends the output reports, and continues when a device refuses access.
+
+On Linux, the hidraw tests use a folder of their own in place of `/sys/class/hidraw`, with uevent files and report descriptors. A FIFO stands in for a device file and gives reports with a report ID.
+
 The hub tests use a back end in memory. They check the choice of the preset, the paired output, the system ports, messages in two parts, the lights, a removed device, a busy device, a failed device that opens again with its lights, MIDI learn, a new preset and the event limit. The device tests check the device names and the pairs of ports.
 
-On Linux, the raw MIDI tests use folders of their own in place of `/dev/snd` and `/proc/asound`. They check the list of ports, the names and the directions. A FIFO stands in for a device file: bytes that the output writes come to the input, and the input stops when the writer closes. CI builds the macOS and Windows back ends, but it has no MIDI devices to test them with.
+On Linux, the raw MIDI tests use folders of their own in place of `/dev/snd` and `/proc/asound`. They check the list of ports, the names and the directions. A FIFO stands in for a device file: bytes that the output writes come to the input, and the input stops when the writer closes. CI builds the macOS and Windows back ends, MIDI and HID, but it has no devices to test them with.
 
 ## Benchmarks
 
