@@ -136,9 +136,10 @@ if(DC_LIB_tags)
   endif()
 endif()
 
-# pugixml (MIT): the XML parser of dc_exchange (rekordbox XML). vcpkg installs it.
+# pugixml (MIT): the XML parser of dc_exchange (rekordbox XML) and dc_control (Serato MIDI
+# presets). vcpkg installs it.
 # Without vcpkg, FetchContent downloads version 1.14 and builds it as a static library.
-if(DC_LIB_exchange)
+if(DC_LIB_exchange OR DC_LIB_control)
   find_package(pugixml 1.11 CONFIG QUIET)
   add_library(dc_pugixml INTERFACE)
   add_library(deckcast::pugixml ALIAS dc_pugixml)
