@@ -36,10 +36,24 @@ ControlMapper::ControlMapper(Preset preset) : preset_(std::move(preset)) {
     states_.resize(preset_.bindings.size());
     light_values_.assign(preset_.lights.size(), -1);
     modifier_toggled_.assign(preset_.modifiers.size(), false);
+    /// Adds a HID field to the inputs once.
+    const auto add_hid = [this](const ControlId& c) {
+        if (c.kind == ControlKind::hid &&
+            std::none_of(hid_inputs_.begin(), hid_inputs_.end(), [&](const HidInput& h) { return h.control == c; })) {
+            hid_inputs_.push_back({c, 0, false});
+        }
+    };
     for (const auto& b : preset_.bindings) {
         if (b.control.kind == ControlKind::nrpn) {
             nrpn_channel_[b.control.channel] = true;
         }
+        add_hid(b.control);
+    }
+    for (const auto& m : preset_.modifiers) {
+        add_hid(m.control);
+    }
+    for (const auto& r : preset_.output_reports) {
+        hid_outputs_.push_back({r.id, std::vector<std::uint8_t>(r.size, 0), false});
     }
 }
 
@@ -82,11 +96,11 @@ int ControlMapper::find_binding(const ControlId& control) const noexcept {
     return find_in({});
 }
 
-/// Updates the active layers for a modifier message. Tells if the message was for a modifier.
-bool ControlMapper::handle_modifier(ControlKind kind, std::uint8_t channel, std::uint16_t number, bool pressed) {
+/// Updates the active layers for a modifier control. Tells if the control is a modifier.
+bool ControlMapper::handle_modifier(const ControlId& control, bool pressed) {
     for (std::size_t i = 0; i < preset_.modifiers.size(); ++i) {
         const auto& m = preset_.modifiers[i];
-        if (m.control.kind != kind || m.control.channel != channel || m.control.number != number) {
+        if (!(m.control == control)) {
             continue;
         }
         const auto it = std::find(layers_.begin(), layers_.end(), m.layer);
@@ -243,7 +257,7 @@ std::size_t ControlMapper::handle_cc(std::uint8_t channel, std::uint8_t number, 
             default: break;
         }
     }
-    if (handle_modifier(ControlKind::cc, channel, number, value >= 64)) {
+    if (handle_modifier({ControlKind::cc, channel, number}, value >= 64)) {
         return 0;
     }
     const int index = find_binding({ControlKind::cc, channel, number});
@@ -267,7 +281,7 @@ std::size_t ControlMapper::process(const MidiMessage& message, std::vector<Contr
         case MessageType::note_on:
         case MessageType::note_off: {
             const bool pressed = message.type == MessageType::note_on && message.data2 > 0;
-            if (handle_modifier(ControlKind::note, channel, message.data1, pressed)) {
+            if (handle_modifier({ControlKind::note, channel, message.data1}, pressed)) {
                 return 0;
             }
             const int index = find_binding({ControlKind::note, channel, message.data1});
@@ -288,6 +302,89 @@ std::size_t ControlMapper::process(const MidiMessage& message, std::vector<Contr
             return index < 0 ? 0 : emit_absolute(index, static_cast<double>(message.data1) / max7, events);
         }
         default: return 0;
+    }
+}
+
+/// Gives the events of one HID field. The first value of a field only sets its start value, except
+/// for a relative field, whose value is already a change.
+std::size_t ControlMapper::handle_hid(HidInput& input, std::uint32_t value, bool first,
+                                      std::vector<ControlEvent>& events) {
+    const ControlId& c = input.control;
+    const std::uint32_t previous = input.last;
+    input.last = value;
+    input.seen = true;
+    const bool changed = !first && value != previous;
+    if (changed && handle_modifier(c, value != 0)) {
+        return 0;
+    }
+    const int index = find_binding(c);
+    if (index < 0) {
+        return 0;
+    }
+    const auto& b = preset_.bindings[static_cast<std::size_t>(index)];
+    const double top = c.size >= 32 ? 4294967295.0 : static_cast<double>((std::uint64_t{1} << c.size) - 1U);
+    switch (b.encoding) {
+        case Encoding::relative_twos: return value == 0 ? 0 : emit_delta(index, hid_signed(value, c.size), events);
+        case Encoding::counter: return changed ? emit_delta(index, hid_signed(value - previous, c.size), events) : 0;
+        case Encoding::button: return changed ? emit_button(index, value != 0, 1.0, events) : 0;
+        case Encoding::absolute:
+            if (first) {
+                const double v = static_cast<double>(value) / top;
+                states_[static_cast<std::size_t>(index)].last = b.invert ? 1.0 - v : v;
+                return 0;
+            }
+            return changed ? emit_absolute(index, static_cast<double>(value) / top, events) : 0;
+        default: return 0;
+    }
+}
+
+/// Reads the fields of one HID input report. A field after the end of the report is not read.
+std::size_t ControlMapper::process_report(std::uint8_t report_id, std::span<const std::uint8_t> data,
+                                          std::vector<ControlEvent>& events) {
+    std::size_t added = 0;
+    for (auto& input : hid_inputs_) {
+        const ControlId& c = input.control;
+        if (c.channel != report_id || static_cast<std::size_t>(c.number) * 8U + c.bit + c.size > data.size() * 8U) {
+            continue;
+        }
+        added += handle_hid(input, hid_field(data, c.number, c.bit, c.size), !input.seen, events);
+    }
+    return added;
+}
+
+/// Writes the value of a HID light into its output report, and marks the report as changed.
+void ControlMapper::write_hid_light(std::size_t light, int value) {
+    const auto& l = preset_.lights[light];
+    for (auto& out : hid_outputs_) {
+        if (out.id == l.control.channel) {
+            set_hid_field(out.data, l.control.number, l.control.bit, l.control.size, static_cast<std::uint32_t>(value));
+            out.dirty = true;
+            return;
+        }
+    }
+}
+
+/// Gives the output reports that changed, and marks them as given.
+void ControlMapper::take_reports(std::vector<HidReport>& out) {
+    for (auto& r : hid_outputs_) {
+        if (r.dirty) {
+            out.push_back({r.id, r.data});
+            r.dirty = false;
+        }
+    }
+}
+
+/// Writes every HID light and gives all output reports.
+void ControlMapper::refresh_reports(std::vector<HidReport>& out) {
+    for (std::size_t i = 0; i < preset_.lights.size(); ++i) {
+        const auto& l = preset_.lights[i];
+        if (l.control.kind == ControlKind::hid) {
+            write_hid_light(i, light_values_[i] < 0 ? l.off : light_values_[i]);
+        }
+    }
+    for (auto& r : hid_outputs_) {
+        out.push_back({r.id, r.data});
+        r.dirty = false;
     }
 }
 
@@ -325,6 +422,10 @@ void ControlMapper::feedback(std::string_view action, int target, double value, 
             continue;
         }
         light_values_[i] = byte;
+        if (l.control.kind == ControlKind::hid) {
+            write_hid_light(i, byte);
+            continue;
+        }
         const auto data = static_cast<std::uint8_t>(byte);
         const auto number = static_cast<std::uint8_t>(l.control.number);
         out.push_back(l.control.kind == ControlKind::note ? note_on(l.control.channel, number, data)
@@ -336,6 +437,9 @@ void ControlMapper::feedback(std::string_view action, int target, double value, 
 void ControlMapper::refresh(std::vector<MidiMessage>& out) const {
     for (std::size_t i = 0; i < preset_.lights.size(); ++i) {
         const auto& l = preset_.lights[i];
+        if (l.control.kind == ControlKind::hid) {
+            continue;
+        }
         const auto data = static_cast<std::uint8_t>(light_values_[i] < 0 ? l.off : light_values_[i]);
         const auto number = static_cast<std::uint8_t>(l.control.number);
         out.push_back(l.control.kind == ControlKind::note ? note_on(l.control.channel, number, data)
