@@ -5,6 +5,7 @@
 
 dc_add_library(control
   SOURCES
+    src/clock.cpp
     src/device.cpp
     src/hub.cpp
     src/learn.cpp
@@ -17,6 +18,7 @@ dc_add_library(control
   PRIVATE_DEPS
     nlohmann_json::nlohmann_json
   TESTS
+    tests/clock_test.cpp
     tests/hub_test.cpp
     tests/learn_test.cpp
     tests/mapper_test.cpp
