@@ -17,7 +17,7 @@
 | [modules/audio.md](modules/audio.md) | The `dc_audio` library: playback devices, the player and the mixer |
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
-| [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, mapping presets, the import of rekordbox mapping files, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI devices, the controller hub, MIDI clock and MIDI time code |
+| [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, HID controllers, mapping presets, the import of rekordbox mapping files, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI and HID devices, the controller hub, MIDI clock and MIDI time code |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
 | [modules/db-archive.md](modules/db-archive.md) | The portable database archive of `dc_db`: format, export, import and restore test |

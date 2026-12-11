@@ -8,6 +8,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/control/device.hpp>
+#include <deckcast/control/hid.hpp>
 #include <deckcast/control/learn.hpp>
 #include <deckcast/control/mapper.hpp>
 #include <deckcast/control/preset.hpp>
@@ -24,7 +25,7 @@ namespace dc::control {
 
 /// An event of a controller, for the application.
 struct HubEvent {
-    std::string device;                ///< The identifier of the input port of the controller.
+    std::string device;                ///< The identifier of the controller: its input port or its HID device.
     std::string action;                ///< The action name.
     int target{-1};                    ///< The deck, channel or slot, or -1.
     EventKind kind{EventKind::value};  ///< The kind of event.
@@ -34,10 +35,11 @@ struct HubEvent {
 
 /// A controller that the hub has open.
 struct HubDevice {
-    std::string id;          ///< The identifier of the input port.
+    std::string id;          ///< The identifier of the input port or of the HID device.
     std::string name;        ///< The device name, without the direction words of the port.
     std::string preset;      ///< The name of the preset, or empty text when the device has no preset.
     bool has_output{false};  ///< The device has an output for its lights.
+    bool hid{false};         ///< The device is a HID controller.
 };
 
 /// A change that scan() found.
@@ -59,11 +61,22 @@ struct HubOptions {
 };
 
 /// Finds and opens controllers, and connects them to the application. All functions are thread
-/// safe. The back end calls the hub on its own threads.
+/// safe. The back ends call the hub on their own threads.
+///
+/// A MIDI controller uses a preset with MIDI controls. A HID controller uses a preset with HID
+/// controls (see is_hid_preset()). The hub opens a HID device only when a HID preset matches it,
+/// so it does not open keyboards and mice. MIDI learn is only for MIDI controllers.
 class ControllerHub {
 public:
-    /// Makes a hub. Gives the error of validate_preset() for a preset that is not valid.
+    /// Makes a hub for MIDI controllers. Gives the error of validate_preset() for a preset that is
+    /// not valid.
     [[nodiscard]] static Result<std::unique_ptr<ControllerHub>> make(std::unique_ptr<MidiBackend> backend,
+                                                                     std::vector<Preset> presets,
+                                                                     HubOptions options = {});
+
+    /// Makes a hub for MIDI and HID controllers. One back end can be null, but not both.
+    [[nodiscard]] static Result<std::unique_ptr<ControllerHub>> make(std::unique_ptr<MidiBackend> backend,
+                                                                     std::unique_ptr<HidBackend> hid_backend,
                                                                      std::vector<Preset> presets,
                                                                      HubOptions options = {});
 
@@ -99,8 +112,8 @@ public:
     void set_value(std::string_view action, int target, double value);
 
     /// Changes the preset of an open controller, for example after MIDI learn. Gives not_found
-    /// for a device that is not open, and the error of validate_preset() for a preset that is not
-    /// valid.
+    /// for a device that is not open, the error of validate_preset() for a preset that is not
+    /// valid, and invalid_argument for a MIDI preset on a HID controller or the opposite.
     [[nodiscard]] Result<void> set_preset(std::string_view device, Preset preset);
 
     /// Starts MIDI learn. While it runs, the controllers give no events.
@@ -116,19 +129,38 @@ private:
     struct Device;
 
     /// Makes a hub. Use make().
-    ControllerHub(std::unique_ptr<MidiBackend> backend, std::vector<Preset> presets, HubOptions options);
+    ControllerHub(std::unique_ptr<MidiBackend> backend, std::unique_ptr<HidBackend> hid_backend,
+                  std::vector<Preset> presets, HubOptions options);
 
     /// Reads bytes of a device. The back end calls it on its thread.
     void receive(Device& device, std::span<const std::uint8_t> bytes);
 
+    /// Reads one input report of a HID device. The back end calls it on its thread.
+    void receive_report(Device& device, std::uint8_t report_id, std::span<const std::uint8_t> data);
+
+    /// Adds the events of a mapper to the queue. The mutex must be locked.
+    void queue_events(const Device& device);
+
     /// Sends messages to the output of a device. The mutex must be locked.
     static void send_messages(Device& device, const std::vector<MidiMessage>& messages);
+
+    /// Sends the changed HID output reports of a device. The mutex must be locked.
+    static void send_reports(Device& device, bool all);
+
+    /// Gives the index of the preset for a device name, among the MIDI or the HID presets, or -1.
+    [[nodiscard]] int find_preset(std::string_view name, bool hid, std::uint16_t usage_page) const noexcept;
+
+    /// Opens the HID controllers that have a preset and are not open yet. The scan mutex must be
+    /// locked.
+    void scan_hid(const std::vector<HidDeviceInfo>& found, const std::vector<std::string>& open_ids,
+                  std::vector<HubChange>& changes);
 
     /// Gives a new mapper the states and values that the application gave, and sends all its
     /// lights. The mutex must be locked.
     void prepare_mapper(Device& device);
 
     std::unique_ptr<MidiBackend> backend_;
+    std::unique_ptr<HidBackend> hid_backend_;
     std::vector<Preset> presets_;
     HubOptions options_;
     std::mutex scan_mutex_;  ///< Only one scan runs at a time.

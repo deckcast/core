@@ -3,15 +3,18 @@
 #pragma once
 
 /// @file
-/// The mapper: it changes MIDI messages into the events of the actions of a preset, and the states
-/// of the application into the MIDI messages of the lights.
+/// The mapper: it changes MIDI messages and HID input reports into the events of the actions of a
+/// preset, and the states of the application into the MIDI messages or HID output reports of the
+/// lights.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/control/hid.hpp>
 #include <deckcast/control/midi.hpp>
 #include <deckcast/control/preset.hpp>
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,6 +51,13 @@ public:
     /// added. Messages for no binding give no event.
     std::size_t process(const MidiMessage& message, std::vector<ControlEvent>& events);
 
+    /// Reads one HID input report, and adds the events of its fields to events. Gives the number of
+    /// events that were added. The first report of a field only sets its start value. Then a
+    /// button, an absolute control or a counter gives an event when its field changes; a relative
+    /// field gives an event for each report that is not 0.
+    std::size_t process_report(std::uint8_t report_id, std::span<const std::uint8_t> data,
+                               std::vector<ControlEvent>& events);
+
     /// Tells the mapper the value of an action in the application, 0 to 1. The soft takeover of
     /// the absolute controls of the action uses it: when the value changes by more than the
     /// threshold from the last value of the control, the control waits until it reaches the value.
@@ -63,6 +73,12 @@ public:
     /// Gives the MIDI messages that set every light to its last value, for example after the
     /// device was connected again. A light with no value yet gets its off value.
     void refresh(std::vector<MidiMessage>& out) const;
+
+    /// Gives the HID output reports that feedback() changed since the last call.
+    void take_reports(std::vector<HidReport>& out);
+
+    /// Gives all HID output reports, with every HID light at its last value or its off value.
+    void refresh_reports(std::vector<HidReport>& out);
 
     /// Gives the active layers, the most recent first.
     [[nodiscard]] const std::vector<std::string>& active_layers() const noexcept { return layers_; }
@@ -96,8 +112,28 @@ private:
     /// Gives the binding for a control in the active layers, or -1.
     [[nodiscard]] int find_binding(const ControlId& control) const noexcept;
 
-    /// Handles a modifier message. Tells if the message was for a modifier.
-    bool handle_modifier(ControlKind kind, std::uint8_t channel, std::uint16_t number, bool pressed);
+    /// The last value of one HID input field.
+    struct HidInput {
+        ControlId control;      ///< The field.
+        std::uint32_t last{0};  ///< The last value.
+        bool seen{false};       ///< A report with the field came.
+    };
+
+    /// The bytes of one HID output report.
+    struct HidOutput {
+        std::uint8_t id{0};              ///< The report ID.
+        std::vector<std::uint8_t> data;  ///< The report data.
+        bool dirty{false};               ///< A light changed since the report was last given.
+    };
+
+    /// Handles a modifier control. Tells if the control is a modifier.
+    bool handle_modifier(const ControlId& control, bool pressed);
+
+    /// Writes the value of a HID light into its output report.
+    void write_hid_light(std::size_t light, int value);
+
+    /// Gives the events of one HID field that has a new value.
+    std::size_t handle_hid(HidInput& input, std::uint32_t value, bool first, std::vector<ControlEvent>& events);
 
     /// Gives the event of an absolute value of a binding, with the soft takeover.
     std::size_t emit_absolute(int index, double value, std::vector<ControlEvent>& events);
@@ -120,6 +156,8 @@ private:
     std::array<NrpnState, 16> nrpn_{};
     std::array<std::array<std::uint8_t, 32>, 16> cc_msb_{};  ///< The last MSB of each 14-bit CC.
     std::array<bool, 16> nrpn_channel_{};                    ///< A channel has NRPN bindings.
+    std::vector<HidInput> hid_inputs_;                       ///< The HID fields of the bindings and modifiers.
+    std::vector<HidOutput> hid_outputs_;                     ///< The HID output reports of the lights.
     double threshold_{3.0 / 127.0};
 };
 
