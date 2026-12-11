@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_control: MIDI controllers. MIDI 1.0 messages, mapping presets, the mapper (layers, soft
 # takeover, 14-bit controls, NRPN and encoders), MIDI learn, the lights of a controller, the MIDI
-# devices of each operating system and the controller hub.
+# devices of each operating system, the controller hub and the importer of rekordbox mapping files.
 
 dc_add_library(control
   SOURCES
@@ -12,6 +12,7 @@ dc_add_library(control
     src/mapper.cpp
     src/midi.cpp
     src/preset.cpp
+    src/rekordbox_import.cpp
   DEPS
     deckcast::base
     Threads::Threads
@@ -24,6 +25,7 @@ dc_add_library(control
     tests/mapper_test.cpp
     tests/midi_test.cpp
     tests/preset_test.cpp
+    tests/rekordbox_import_test.cpp
   BENCHMARKS
     bench/control_bench.cpp)
 
