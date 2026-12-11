@@ -27,8 +27,9 @@ std::vector<float> make_audio() {
     return audio;
 }
 
-/// Analyses 10 s of stereo audio with the options of the argument: 0 is all, 1 is loudness
-/// without true peak, 2 is waveform only, 3 is tempo only and 4 is key only.
+/// Analyses 10 s of stereo audio with the options of the argument: 0 is all (with the vocals and
+/// the suggestions), 1 is loudness without true peak, 2 is waveform only, 3 is tempo only, 4 is
+/// key only and 5 is vocals only.
 void BM_TrackAnalysis(benchmark::State& state) {
     const auto audio = make_audio();
     dc::analysis::TrackAnalysisOptions options;
@@ -38,6 +39,8 @@ void BM_TrackAnalysis(benchmark::State& state) {
     options.waveform = mode == 0 || mode == 2;
     options.tempo = mode == 0 || mode == 3;
     options.key = mode == 0 || mode == 4;
+    options.vocals = mode == 0 || mode == 5;
+    options.suggestions = mode == 0;
     for (auto _ : state) {
         auto analyzer = dc::analysis::TrackAnalyzer::create(rate, 2, options);
         for (std::size_t at = 0; at < audio.size(); at += 8192) {
@@ -48,7 +51,7 @@ void BM_TrackAnalysis(benchmark::State& state) {
     }
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(audio.size() / 2));
 }
-BENCHMARK(BM_TrackAnalysis)->DenseRange(0, 4)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_TrackAnalysis)->DenseRange(0, 5)->Unit(benchmark::kMillisecond);
 
 /// Encodes a waveform of 5 minutes (30000 bins).
 void BM_EncodeWaveform(benchmark::State& state) {
