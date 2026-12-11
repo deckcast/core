@@ -20,7 +20,8 @@
 #   embed debug data in the object files (/Z7), which ccache can cache.
 # - FetchContent: only the "-src" and "-subbuild" folders, one entry for each job and each
 #   version of cmake/Dependencies.cmake and cmake/ThorVG.cmake. The "-build" folders are not
-#   kept, because ccache makes them again quickly.
+#   kept, because ccache makes them again quickly. The ONNX Runtime package of dc_stems
+#   (DC_WITH_STEMS=ON) is a FetchContent download, so this cache keeps it too.
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -75,14 +76,15 @@ jobs:
       matrix:
         include:
           # save_vcpkg: this job saves the vcpkg packages of its triplet. One job for each triplet.
-          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: true, configure_args: "-DDC_WITH_SQLSERVER=ON -DDC_WITH_FIREBIRD=ON" }
+          # DC_WITH_STEMS: dc_stems needs an ONNX Runtime release package. There is none for 32-bit Windows.
+          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: true, configure_args: "-DDC_WITH_SQLSERVER=ON -DDC_WITH_FIREBIRD=ON -DDC_WITH_STEMS=ON" }
           - { os: windows-2022, preset: windows-msvc-x86-ninja, triplet: x86-windows, msvc_arch: amd64_x86, save_vcpkg: true, configure_args: -DDC_WITH_FIREBIRD=ON }
-          - { os: windows-2022, preset: windows-clang-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: false }
-          - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux, save_vcpkg: true }
-          - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux, save_vcpkg: false }
-          - { os: ubuntu-24.04, preset: asan, triplet: x64-linux, save_vcpkg: false }
-          - { os: ubuntu-24.04, preset: tsan, triplet: x64-linux, save_vcpkg: false }
-          - { os: macos-latest, preset: macos-clang, triplet: arm64-osx, save_vcpkg: true }
+          - { os: windows-2022, preset: windows-clang-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
+          - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux, save_vcpkg: true, configure_args: -DDC_WITH_STEMS=ON }
+          - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
+          - { os: ubuntu-24.04, preset: asan, triplet: x64-linux, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
+          - { os: ubuntu-24.04, preset: tsan, triplet: x64-linux, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
+          - { os: macos-latest, preset: macos-clang, triplet: arm64-osx, save_vcpkg: true, configure_args: -DDC_WITH_STEMS=ON }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -171,6 +173,38 @@ jobs:
             build/${{ matrix.preset }}/_deps/*-src
             build/${{ matrix.preset }}/_deps/*-subbuild
           key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
+
+      # The real stem models (about 240 MB) from the stem-models release, for the real-model tests of
+      # dc_stems. One cache entry for each version of tools/stems/models.json. Before the release
+      # exists, the tests skip.
+      - name: Restore the stem models
+        if: matrix.preset == 'linux-gcc'
+        id: stem-models
+        uses: actions/cache/restore@v4
+        with:
+          path: stem-models
+          key: stem-models-${{ hashFiles('tools/stems/models.json') }}
+      - name: Get the stem models
+        if: matrix.preset == 'linux-gcc'
+        shell: bash
+        run: |
+          set +e
+          python3 -I tools/stems/build_models.py --from-release stem-models
+          rc=$?
+          set -e
+          if [ "$rc" = "0" ]; then
+            echo "DC_TEST_STEMS_MODELS=$GITHUB_WORKSPACE/stem-models" >> "$GITHUB_ENV"
+          elif [ "$rc" = "3" ]; then
+            echo "::notice::The stem-models release does not exist yet. The real-model tests skip."
+          else
+            exit "$rc"
+          fi
+      - name: Save the stem models
+        if: always() && matrix.preset == 'linux-gcc' && steps.stem-models.outputs.cache-hit != 'true' && env.DC_TEST_STEMS_MODELS != ''
+        uses: actions/cache/save@v4
+        with:
+          path: stem-models
+          key: stem-models-${{ hashFiles('tools/stems/models.json') }}
 
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} ${{ matrix.configure_args }}
@@ -461,8 +495,35 @@ jobs:
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
 
+      - name: Restore FetchContent sources
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/linux-bench/_deps/*-src
+            build/linux-bench/_deps/*-subbuild
+          key: deps-linux-bench-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
+
+      - name: Restore the stem models
+        uses: actions/cache/restore@v4
+        with:
+          path: stem-models
+          key: stem-models-${{ hashFiles('tools/stems/models.json') }}
+      - name: Get the stem models
+        # BM_RealModel measures the real models when they exist. See the build job.
+        run: |
+          set +e
+          python3 -I tools/stems/build_models.py --from-release stem-models
+          rc=$?
+          set -e
+          if [ "$rc" = "0" ]; then
+            echo "DC_BENCH_STEMS_MODELS=$GITHUB_WORKSPACE/stem-models" >> "$GITHUB_ENV"
+          elif [ "$rc" != "3" ]; then
+            exit "$rc"
+          fi
+
       - name: Configure
-        run: cmake --preset linux-bench
+        run: cmake --preset linux-bench -DDC_WITH_STEMS=ON
       - name: Build
         run: cmake --build --preset linux-bench
       - name: Run benchmarks
@@ -509,3 +570,11 @@ jobs:
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-bench-${{ github.sha }}
+      - name: Save FetchContent sources
+        if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/linux-bench/_deps/*-src
+            build/linux-bench/_deps/*-subbuild
+          key: deps-linux-bench-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}

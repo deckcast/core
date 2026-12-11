@@ -29,6 +29,7 @@
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
 | [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums, with minimum-phase or linear-phase EQ, and the export of an album to a DDP master |
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg, and the encode queue |
+| [modules/stems.md](modules/stems.md) | The `dc_stems` library: AI stem separation with HT-Demucs and MDX-Net models on ONNX Runtime |
 | [modules/tags.md](modules/tags.md) | The `dc_tags` library: read and write the tags of audio files with TagLib |
 | [modules/obs.md](modules/obs.md) | The `dc_obs` library: control OBS Studio over obs-websocket 5 (scenes, stream, record, inputs, text sources and events), and a WebSocket client |
 | [modules/object.md](modules/object.md) | The `dc_object` library: the S3 client (AWS Signature Version 4, objects, multipart uploads, lists, presigned URLs) and credential profiles |

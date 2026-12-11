@@ -49,6 +49,15 @@ The `dc_ui` toolkit uses these libraries. All of them are permitted in the GPL b
 - libdbus (Academic Free License 2.1 or GPL 2.0 or later) gives the file dialogs of the Linux desktop through the FileChooser portal. `dc_ui` loads it at run time. It comes with the operating system.
 - AccessKit (MIT or Apache-2.0) connects the windows to the screen readers. CMake downloads its prebuilt static library. Keep its copyright notice with the program.
 
+`dc_stems` (`DC_WITH_STEMS`, OFF by default) uses ONNX Runtime (MIT). Keep its copyright notice and `ThirdPartyNotices.txt` from the ONNX Runtime package with the program.
+
+The model weights of `dc_stems` are not in the source code of core. The `stem-models` release of core redistributes `htdemucs.onnx` and `UVR-MDX-NET-Inst_HQ_3.onnx`, and `dc_stems` downloads them from there (see [modules/stems.md](modules/stems.md)):
+
+- HT-Demucs: the Demucs code is MIT. The Demucs repository gives no licence for the pretrained weights. Users of the Hugging Face page of HTDemucs ask if the weights are for research only. The author has not answered.
+- MDX-Net of Ultimate Vocal Remover: the UVR code is MIT. The UVR README asks developers who use the models to honour the MIT licence and to give credit to UVR and its developers. The model files have no licence file of their own.
+
+The release notes and the product must give credit to Demucs (Meta AI Research) and to Ultimate Vocal Remover. The commercial build must not use the weights without a licence that permits commercial use. Get a clear licence from the owners first.
+
 The server back ends of `dc_db` are OFF by default. Their client libraries:
 
 - MariaDB Connector/C (`DC_WITH_MYSQL`) is LGPL-2.1. The commercial build must link it as a shared library. Do not use the MySQL client library (libmysqlclient): it is GPL-only.

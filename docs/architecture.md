@@ -1,6 +1,6 @@
 # Architecture
 
-Core has 16 libraries in three layers, and the `dc_ui` toolkit in a fourth layer. A library can use only libraries in its own layer or a lower layer. Each library is a CMake target with the name `deckcast::<name>`.
+Core has 17 libraries in three layers, and the `dc_ui` toolkit in a fourth layer. A library can use only libraries in its own layer or a lower layer. Each library is a CMake target with the name `deckcast::<name>`.
 
 ## Layers
 
@@ -8,10 +8,10 @@ Core has 16 libraries in three layers, and the `dc_ui` toolkit in a fourth layer
 | --- | --- |
 | 1 Base | `dc_base` |
 | 2 Signal | `dc_audio`, `dc_dsp`, `dc_media`, `dc_formats` |
-| 3 Feature | `dc_fx`, `dc_analysis`, `dc_tags`, `dc_db`, `dc_library`, `dc_assets`, `dc_backup`, `dc_exchange`, `dc_cd`, `dc_mastering`, `dc_net`, `dc_object`, `dc_ndi`, `dc_obs`, `dc_control` |
+| 3 Feature | `dc_fx`, `dc_analysis`, `dc_stems`, `dc_tags`, `dc_db`, `dc_library`, `dc_assets`, `dc_backup`, `dc_exchange`, `dc_cd`, `dc_mastering`, `dc_net`, `dc_object`, `dc_ndi`, `dc_obs`, `dc_control` |
 | 4 UI | `dc_ui` |
 
-These libraries exist now: `dc_base`, `dc_audio`, `dc_dsp`, `dc_fx`, `dc_media`, `dc_formats`, `dc_analysis`, `dc_tags`, `dc_db`, `dc_library`, `dc_assets`, `dc_backup`, `dc_exchange`, `dc_net`, `dc_object`, `dc_ndi`, `dc_obs`, `dc_cd`, `dc_mastering`, `dc_control` and `dc_ui`. The other libraries come in the later phases of the roadmap.
+These libraries exist now: `dc_base`, `dc_audio`, `dc_dsp`, `dc_fx`, `dc_media`, `dc_formats`, `dc_analysis`, `dc_tags`, `dc_db`, `dc_library`, `dc_assets`, `dc_backup`, `dc_exchange`, `dc_net`, `dc_object`, `dc_ndi`, `dc_obs`, `dc_cd`, `dc_mastering`, `dc_control`, `dc_stems` and `dc_ui`. The other libraries come in the later phases of the roadmap.
 
 ## Rules
 

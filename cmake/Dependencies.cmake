@@ -443,3 +443,82 @@ if(DC_LIB_ui)
   add_library(deckcast::stb ALIAS dc_stb)
   target_include_directories(dc_stb SYSTEM INTERFACE "${DC_STB_INCLUDE_DIR}")
 endif()
+
+# ONNX Runtime (MIT): the inference engine of dc_stems. A package that CMake can find
+# (find_package(onnxruntime), for example from a system install or a vcpkg overlay) is used first.
+# Otherwise CMake downloads the pinned release package of Microsoft for the target platform. The
+# vcpkg port builds ONNX Runtime from source, which takes hours, so the presets do not use it.
+# The release packages do not include 32-bit Windows or Intel macOS (from 1.32): give those builds
+# onnxruntime_DIR, or DC_ONNXRUNTIME_ROOT, the folder of an ONNX Runtime package with include/ and lib/.
+if(DC_LIB_stems)
+  set(DC_ONNXRUNTIME_VERSION "1.32.0")
+  set(DC_ONNXRUNTIME_ROOT "" CACHE PATH "The folder of an ONNX Runtime package (include/ and lib/). Empty: find or download it.")
+  add_library(dc_onnxruntime INTERFACE)
+  add_library(deckcast::onnxruntime ALIAS dc_onnxruntime)
+  if(NOT DC_ONNXRUNTIME_ROOT)
+    find_package(onnxruntime CONFIG QUIET)
+  endif()
+  if(onnxruntime_FOUND AND TARGET onnxruntime::onnxruntime)
+    target_link_libraries(dc_onnxruntime INTERFACE onnxruntime::onnxruntime)
+    message(STATUS "dc_stems: ONNX Runtime from ${onnxruntime_DIR}")
+  else()
+    if(NOT DC_ONNXRUNTIME_ROOT)
+      # The release package for the target. The hashes are those of the files of release v1.32.0.
+      string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _dc_cpu)
+      if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+        set(_dc_cpu "${CMAKE_OSX_ARCHITECTURES}")
+      endif()
+      if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND _dc_cpu MATCHES "^(amd64|x86_64)$")
+        set(_dc_ort_file "onnxruntime-win-x64-${DC_ONNXRUNTIME_VERSION}.zip")
+        set(_dc_ort_hash "aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127")
+      elseif(WIN32 AND _dc_cpu MATCHES "^(arm64|aarch64)$")
+        set(_dc_ort_file "onnxruntime-win-arm64-${DC_ONNXRUNTIME_VERSION}.zip")
+        set(_dc_ort_hash "5eacf4eb3bee0cc99e280ddef563c90c561de61b1e08809fe648922326e3ce50")
+      elseif(APPLE AND _dc_cpu STREQUAL "arm64")
+        set(_dc_ort_file "onnxruntime-osx-arm64-${DC_ONNXRUNTIME_VERSION}.tgz")
+        set(_dc_ort_hash "8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043")
+      elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND _dc_cpu MATCHES "^(x86_64|amd64)$")
+        set(_dc_ort_file "onnxruntime-linux-x64-${DC_ONNXRUNTIME_VERSION}.tgz")
+        set(_dc_ort_hash "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503")
+      elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND _dc_cpu MATCHES "^(aarch64|arm64)$")
+        set(_dc_ort_file "onnxruntime-linux-aarch64-${DC_ONNXRUNTIME_VERSION}.tgz")
+        set(_dc_ort_hash "81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939")
+      else()
+        message(FATAL_ERROR "DC_WITH_STEMS: ONNX Runtime ${DC_ONNXRUNTIME_VERSION} has no release package for "
+                            "${CMAKE_SYSTEM_NAME} ${_dc_cpu} (${CMAKE_SIZEOF_VOID_P}-byte pointers). Set DC_ONNXRUNTIME_ROOT "
+                            "to an ONNX Runtime build, or set DC_WITH_STEMS=OFF.")
+      endif()
+      FetchContent_Declare(onnxruntime
+        URL "https://github.com/microsoft/onnxruntime/releases/download/v${DC_ONNXRUNTIME_VERSION}/${_dc_ort_file}"
+        URL_HASH SHA256=${_dc_ort_hash}
+        SOURCE_SUBDIR do-not-add-subdirectory)
+      FetchContent_MakeAvailable(onnxruntime)
+      set(_dc_ort_root "${onnxruntime_SOURCE_DIR}")
+    else()
+      set(_dc_ort_root "${DC_ONNXRUNTIME_ROOT}")
+    endif()
+    # The CMake files in the release packages point to folders that do not exist (lib64 and
+    # include/onnxruntime), so this file makes the imported target itself.
+    find_path(DC_ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h
+      PATHS "${_dc_ort_root}/include" "${_dc_ort_root}/include/onnxruntime" NO_DEFAULT_PATH NO_CACHE)
+    if(WIN32)
+      find_file(_dc_ort_dll onnxruntime.dll PATHS "${_dc_ort_root}/lib" "${_dc_ort_root}/bin" NO_DEFAULT_PATH NO_CACHE)
+      find_file(_dc_ort_implib onnxruntime.lib PATHS "${_dc_ort_root}/lib" NO_DEFAULT_PATH NO_CACHE)
+      set(_dc_ort_lib "${_dc_ort_dll}")
+    else()
+      find_library(_dc_ort_lib onnxruntime PATHS "${_dc_ort_root}/lib" "${_dc_ort_root}/lib64" NO_DEFAULT_PATH NO_CACHE)
+    endif()
+    if(NOT DC_ONNXRUNTIME_INCLUDE_DIR OR NOT _dc_ort_lib OR (WIN32 AND NOT _dc_ort_implib))
+      message(FATAL_ERROR "DC_WITH_STEMS: no ONNX Runtime headers and library in ${_dc_ort_root}.")
+    endif()
+    add_library(dc_onnxruntime_shared SHARED IMPORTED GLOBAL)
+    set_target_properties(dc_onnxruntime_shared PROPERTIES
+      IMPORTED_LOCATION "${_dc_ort_lib}"
+      INTERFACE_INCLUDE_DIRECTORIES "${DC_ONNXRUNTIME_INCLUDE_DIR}")
+    if(WIN32)
+      set_target_properties(dc_onnxruntime_shared PROPERTIES IMPORTED_IMPLIB "${_dc_ort_implib}")
+    endif()
+    target_link_libraries(dc_onnxruntime INTERFACE dc_onnxruntime_shared)
+    message(STATUS "dc_stems: ONNX Runtime from ${_dc_ort_root}")
+  endif()
+endif()

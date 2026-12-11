@@ -32,3 +32,9 @@ race:polling
 # follow. The reports have only libdbus frames on top.
 deadlock:libdbus-1.so
 race:libdbus-1.so
+
+# The prebuilt ONNX Runtime library of dc_stems is not built with ThreadSanitizer. Its thread pool shares
+# memory between threads through synchronization that ThreadSanitizer cannot see, so it reports races
+# between operator new and operator delete inside the library. The stacks have only ONNX Runtime frames
+# below the allocator.
+race:libonnxruntime.so

@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The model files of dc_stems.
+#
+# publish: makes the files of tools/stems/models.json and publishes them as assets of the GitHub
+#   release that models.json names (for example stems-models-v1). dc_stems downloads them from
+#   there. It runs on a push to main that changes models.json or the export script, and by hand.
+#   It uploads only the files that the release does not have yet, and it fails without publishing
+#   when a file does not have the size and SHA-256 of models.json. The release is not marked as the
+#   latest release of core.
+# check-updates: runs tools/stems/check_model_updates.py each Monday. When an upstream model is newer,
+#   it opens an issue, or updates the open issue, with the report.
+#
+# Caches: pip downloads, the Demucs weights (torch hub) and the made model files, one entry for each
+# version of models.json. The caches are saved also when a job fails.
+name: stem-models
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/stems/models.json"
+      - "tools/stems/export_demucs_onnx.py"
+      - "tools/stems/build_models.py"
+      - ".github/workflows/stem-models.yml"
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "publish or check-updates"
+        default: publish
+        type: choice
+        options: [publish, check-updates]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stem-models-${{ github.event_name == 'schedule' && 'check' || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.job == 'publish')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find the missing release files
+        id: missing
+        run: |
+          tag=$(python3 -c "import json;print(json.load(open('tools/stems/models.json'))['release'])")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          have=$(gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          missing=""
+          for f in $(python3 -c "import json;print(' '.join(m['file'] for m in json.load(open('tools/stems/models.json'))['models']))"); do
+            echo "$have" | grep -qx "$f" || missing="$missing $f"
+          done
+          echo "files=${missing# }" >> "$GITHUB_OUTPUT"
+          echo "Release $tag. Missing files: ${missing:-none}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-python@v5
+        if: steps.missing.outputs.files != ''
+        with:
+          python-version: "3.13"
+      - name: Restore the model caches
+        if: steps.missing.outputs.files != ''
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/torch/hub/checkpoints
+            stem-models
+          key: stem-models-build-${{ hashFiles('tools/stems/models.json') }}
+      - name: Install the export packages
+        if: steps.missing.outputs.files != ''
+        run: |
+          packages=$(python3 -I tools/stems/build_models.py --requirements | tr ' ' '\n')
+          python3 -m pip install --index-url https://download.pytorch.org/whl/cpu $(echo "$packages" | grep '^torch==')
+          python3 -m pip install $(echo "$packages" | grep -v '^torch==')
+      - name: Make and check the files
+        if: steps.missing.outputs.files != ''
+        run: |
+          only=""
+          for f in ${{ steps.missing.outputs.files }}; do only="$only --only $f"; done
+          python3 -I tools/stems/build_models.py $only --notes notes.md stem-models
+      - name: Save the model caches
+        if: always() && steps.missing.outputs.files != '' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/torch/hub/checkpoints
+            stem-models
+          key: stem-models-build-${{ hashFiles('tools/stems/models.json') }}
+      - name: Publish the release
+        if: steps.missing.outputs.files != ''
+        run: |
+          tag="${{ steps.missing.outputs.tag }}"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --title "Stem separation models (${tag})" --notes-file notes.md \
+              --latest=false --target "$GITHUB_SHA"
+          fi
+          for f in ${{ steps.missing.outputs.files }}; do
+            gh release upload "$tag" "stem-models/$f"
+          done
+
+  check-updates:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'check-updates')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: "Newer stem separation models upstream"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the upstream models
+        id: check
+        run: |
+          set +e
+          python3 -I tools/stems/check_model_updates.py --report report.md
+          rc=$?
+          set -e
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = "1" ]; then exit 1; fi
+      - name: Open or update the issue
+        if: steps.check.outputs.rc == '10'
+        run: |
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq ".[] | select(.title == env.TITLE) | .number" | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file report.md
+          else
+            gh issue create --title "$TITLE" --body-file report.md
+          fi
