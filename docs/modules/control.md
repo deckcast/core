@@ -1,6 +1,6 @@
 # dc_control
 
-`dc_control` is layer 3 of core. It connects MIDI controllers and USB HID controllers to the actions of an application: MIDI 1.0 messages, HID reports, mapping presets, the mapper, MIDI learn and the lights of a controller. It also finds the MIDI and HID devices of the system and connects them. It uses `dc_base` and nlohmann/json. On macOS it uses Core MIDI and IOKit, and on Windows the multimedia API (winmm) and the HID API (hid and setupapi). On Linux it uses the raw MIDI and hidraw device files of the kernel and needs no library.
+`dc_control` is layer 3 of core. It connects MIDI controllers and USB HID controllers to the actions of an application: MIDI 1.0 messages, HID reports, mapping presets, the mapper, MIDI learn and the lights of a controller. It also finds the MIDI and HID devices of the system and connects them. It uses `dc_base`, nlohmann/json and pugixml. On macOS it uses Core MIDI and IOKit, and on Windows the multimedia API (winmm) and the HID API (hid and setupapi). On Linux it uses the raw MIDI and hidraw device files of the kernel and needs no library.
 
 It also follows and sends MIDI clock, and reads MIDI time code.
 
@@ -15,6 +15,7 @@ It also follows and sends MIDI clock, and reads MIDI time code.
 | `deckcast/control/device.hpp` | `PortDirection`, `MidiPort`, `MidiReceiver`, `MidiConnection`, `MidiBackend`, `make_system_backend`, `device_name`, `find_paired_output` and `is_system_port` |
 | `deckcast/control/clock.hpp` | `clock_pulses_per_beat`, `ClockFollower`, `ClockGenerator`, `FrameRate`, `TimeCode`, `time_code_seconds` and `TimeCodeReader` |
 | `deckcast/control/hid.hpp` | `HidDeviceInfo`, `HidReport`, `HidReceiver`, `HidConnection`, `HidBackend`, `make_system_hid_backend`, `hid_device_name`, `HidDescriptorInfo`, `parse_hid_descriptor`, `hid_field`, `hid_signed` and `set_hid_field` |
+| `deckcast/control/serato_import.hpp` | `SeratoImportOptions`, `SeratoImport`, `SeratoFileImport`, `import_serato_xml`, `import_serato_file` and `import_serato_folder` |
 | `deckcast/control/rekordbox_import.hpp` | `RekordboxImportOptions`, `RekordboxImport`, `RekordboxFileImport`, `import_rekordbox_csv`, `import_rekordbox_file` and `import_rekordbox_folder` |
 | `deckcast/control/hub.hpp` | `HubEvent`, `HubDevice`, `HubChange`, `HubLearned`, `HubOptions` and `ControllerHub` |
 
@@ -109,6 +110,25 @@ A preset file is JSON. Channels are 1 to 16 in the file. A missing field has its
 `parse_preset()` reads a preset file and checks it. A file with a newer `format` gives `unsupported`. `preset_json()` writes a preset file with all fields.
 
 `preset_matches()` tells if the `device` text of a preset is part of a device name, without case. `choose_preset()` gives the preset with the longest matching `device` text. A preset with no `device` text matches no device.
+
+### Import of Serato MIDI presets
+
+Serato DJ keeps the MIDI presets that a person saves as XML files in `_Serato_/MIDI/Xml` in the music folder. The importer reads these files from the computer of the person and makes presets. Serato keeps the mappings of the controllers that it supports in its own encrypted resources. The importer does not read them. Core contains no Serato files.
+
+- `import_serato_xml()` reads the text of a file. The name that the application gives becomes the name and the device text of the preset.
+- `import_serato_file()` reads a file. The file name without `.xml` is the name of the preset.
+- `import_serato_folder()` reads each `.xml` file of a folder. Each file has its preset or its error.
+
+A file has a `midi` element with one `control` element for each control:
+
+- `channel` is 1 to 16, `control` is the note or the controller number, and `event_type` is `Note On` (a note) or `Control Change` (a 7-bit CC).
+- A `userio` element with `event="click"` gives a button binding for each function element in it. A `translation` with `behaviour="toggle"` gives a toggle button.
+- A `userio` element with `event="output"` gives a light for each function element in it. The `on` and `off` aliases of the `translation` give the values of the light (127 and 0 by default). The importer keeps one light of equal lights.
+- The name of a function element is the Serato function, for example `censor`. `deck_id` gives the target. A `slot_id` that is not 0 comes after a dot, for example `cue_point.3`.
+
+The `actions` of the options give the action of the application for each Serato function. A function that is not in `actions` gets the action `serato.` and the function name, or the importer skips it when `keep_unmapped` is false.
+
+The importer skips the parts that it cannot use and adds a note: another event type, another `userio` event, a channel or a number that is not valid, or a control that an earlier control uses for another function. Serato can save the same control more than once. The importer skips an equal repeat with no note. The preset always passes `validate_preset()`.
 
 ### Import of rekordbox mapping files
 
@@ -343,7 +363,9 @@ The MIDI tests read channel messages, running status, real-time bytes in other m
 
 The preset tests read and write a preset with each kind of control, and check each error and each conflict. They check the choice of a preset for a device name.
 
-The import tests read mapping files that the tests write, with each type, deck columns with channels and with messages, rows with no deck values, lights with a range, settings, spacers, and rows that the importer skips. They check the options, text that is not a mapping file, and the import of a folder.
+The Serato import tests read a preset that the tests write, with buttons, toggles, slots, lights, repeated controls and the parts that the importer skips. They check the options, text that is not a preset, and the import of a folder.
+
+The rekordbox import tests read mapping files that the tests write, with each type, deck columns with channels and with messages, rows with no deck values, lights with a range, settings, spacers, and rows that the importer skips. They check the options, text that is not a mapping file, and the import of a folder.
 
 The mapper tests check momentary and toggle buttons, absolute values of each kind, the three encoder encodings, NRPN with increment and decrement, momentary and toggle layers, soft takeover (crossing, the threshold, and a value that does not change), and lights.
 

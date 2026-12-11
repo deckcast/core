@@ -2,7 +2,7 @@
 # dc_control: MIDI and HID controllers. MIDI 1.0 messages, HID report fields, mapping presets, the
 # mapper (layers, soft takeover, 14-bit controls, NRPN, encoders and jog counters), MIDI learn, the
 # lights of a controller, the MIDI and HID devices of each operating system, the controller hub
-# and the importer of rekordbox mapping files.
+# and the importers of rekordbox mapping files and Serato MIDI presets.
 
 dc_add_library(control
   SOURCES
@@ -15,11 +15,13 @@ dc_add_library(control
     src/midi.cpp
     src/preset.cpp
     src/rekordbox_import.cpp
+    src/serato_import.cpp
   DEPS
     deckcast::base
     Threads::Threads
   PRIVATE_DEPS
     nlohmann_json::nlohmann_json
+    deckcast::pugixml
   TESTS
     tests/clock_test.cpp
     tests/hid_test.cpp
@@ -29,6 +31,7 @@ dc_add_library(control
     tests/midi_test.cpp
     tests/preset_test.cpp
     tests/rekordbox_import_test.cpp
+    tests/serato_import_test.cpp
   BENCHMARKS
     bench/control_bench.cpp)
 
