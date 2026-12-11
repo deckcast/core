@@ -22,7 +22,7 @@ namespace {
 /// The downloadable models. tools/stems/models.json has the same values; a unit test compares them.
 constexpr std::array<ModelDownload, 2> downloads = {{
     {"htdemucs.onnx", "https://github.com/deckcast/core/releases/download/stems-models-v1/htdemucs.onnx",
-     "de82bce8a403044b86c9dce3984badb6f99ccb5a98cb5d63b1b4c237ceeddebd", 174265230, Engine::demucs},
+     "07e46fbc02e390e8923c05cf7134d82d15a9b0c22144b35f20f75337cd4712a0", 174206320, Engine::demucs},
     {"UVR-MDX-NET-Inst_HQ_3.onnx",
      "https://github.com/deckcast/core/releases/download/stems-models-v1/UVR-MDX-NET-Inst_HQ_3.onnx",
      "317554b07fe1ea5279a77f2b1520a41ea4b93432560c4ffd08792c30fddf9adc", 66759214, Engine::mdx},

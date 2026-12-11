@@ -30,9 +30,12 @@ Each file has these metadata properties:
   deckcast.nfft         "4096"
   deckcast.hop          "1024"
 
+The export is reproducible: the same packages give the same bytes on each
+computer. The graph has no constants that the CPU calculates in a different
+way on different computers (see stable_2d_sin_embedding).
+
 Licence: the Demucs code is MIT. The licence of the pretrained weights is not
-stated by the Demucs repository. Do not distribute the files that this script
-writes until the licence of the weights is clear. See docs/licensing.md.
+stated by the Demucs repository. See docs/licensing.md.
 
 It needs torch, demucs and onnx (pip install torch demucs onnx).
 
@@ -44,12 +47,49 @@ import math
 import pathlib
 import sys
 
+import numpy as np
 import onnx
 import torch
+import demucs.transformer
 from einops import rearrange
 from demucs.apply import BagOfModels
 from demucs.htdemucs import HTDemucs
 from demucs.pretrained import get_model
+
+
+def stable_2d_sin_embedding(d_model, height, width, device="cpu", max_period=10000):
+    """Calculates the 2D sine embedding of Demucs with the same bytes on each computer.
+
+    The tracer stores this embedding in the graph as a constant. torch.exp,
+    torch.sin and torch.cos use vector code that is different on different
+    CPUs, and thus the last bit of some values changes. This function does the
+    same float32 operations as demucs.transformer.create_2d_sin_embedding, but
+    it calculates exp, sin and cos with the scalar math library in float64 and
+    rounds the result to float32. The values are different from the Demucs
+    values by less than 2e-5 (torch.sin is less accurate for large phases).
+    """
+    if d_model % 4 != 0:
+        raise ValueError(f"Cannot use sin/cos positional encoding with odd dimension (got dim={d_model})")
+    half = d_model // 2
+    scale = np.float32(-(math.log(max_period) / half))
+    steps = np.arange(0, half, 2, dtype=np.float32) * scale
+    div_term = np.array([math.exp(float(v)) for v in steps], dtype=np.float32)
+
+    def table(count):
+        """Returns sin and cos of position * div_term, shape [len(div_term), count]."""
+        phase = np.arange(count, dtype=np.float32)[:, None] * div_term[None, :]
+        sin = np.array([[math.sin(float(v)) for v in row] for row in phase], dtype=np.float32)
+        cos = np.array([[math.cos(float(v)) for v in row] for row in phase], dtype=np.float32)
+        return sin.T, cos.T
+
+    sin_w, cos_w = table(width)
+    sin_h, cos_h = table(height)
+    pe = np.zeros((d_model, height, width), dtype=np.float32)
+    pe[0:half:2] = sin_w[:, None, :]
+    pe[1:half:2] = cos_w[:, None, :]
+    pe[half::2] = sin_h[:, :, None]
+    pe[half + 1::2] = cos_h[:, :, None]
+    return torch.from_numpy(pe)[None].to(device)
 
 
 class CoreNet(torch.nn.Module):
@@ -147,6 +187,9 @@ def export(model_name: str, out_dir: pathlib.Path, opset: int) -> None:
     """Writes the ONNX files of a pretrained model into out_dir."""
     # The fused attention kernel of PyTorch has no ONNX form. Use the plain operators.
     torch.backends.mha.set_fastpath_enabled(False)
+    # Keep the file the same on each computer: no folded constants, and an
+    # embedding that does not depend on the vector code of the CPU.
+    demucs.transformer.create_2d_sin_embedding = stable_2d_sin_embedding
     model = get_model(model_name)
     model.eval()
     parts = split_bag(model)
@@ -167,7 +210,8 @@ def export(model_name: str, out_dir: pathlib.Path, opset: int) -> None:
         path = out_dir / f"{model_name}{suffix}.onnx"
         with torch.no_grad():
             torch.onnx.export(net, (mix, spec), str(path), input_names=["mix", "spec"],
-                              output_names=["spec_out", "wave_out"], opset_version=opset, dynamo=False)
+                              output_names=["spec_out", "wave_out"], opset_version=opset, dynamo=False,
+                              do_constant_folding=False)
         proto = onnx.load(str(path))
         meta = {
             "deckcast.layout": "demucs-cac-v1",
