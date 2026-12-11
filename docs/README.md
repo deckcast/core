@@ -22,6 +22,7 @@
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
 | [modules/db-archive.md](modules/db-archive.md) | The portable database archive of `dc_db`: format, export, import and restore test |
 | [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither |
+| [modules/fx.md](modules/fx.md) | The `dc_fx` library: DJ effects (filter, echo, reverb, flanger, phaser, gate, bitcrusher and beat roll) with tempo sync, and the effect unit |
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
