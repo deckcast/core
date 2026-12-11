@@ -102,7 +102,7 @@ std::uint32_t hid_field(std::span<const std::uint8_t> data, std::uint16_t byte, 
         if (index >= data.size()) {
             break;
         }
-        if (((data[index] >> (at % 8U)) & 1U) != 0) {
+        if (((static_cast<unsigned>(data[index]) >> (at % 8U)) & 1U) != 0) {
             value |= 1U << k;
         }
     }
