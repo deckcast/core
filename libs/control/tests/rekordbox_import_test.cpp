@@ -93,7 +93,7 @@ TEST(RekordboxImport, ReadsRows) {
     ASSERT_EQ(notes.size(), 3U);
     EXPECT_NE(notes[0].find("Twice"), std::string::npos);
     EXPECT_NE(notes[1].find("Strange"), std::string::npos);
-    EXPECT_NE(notes[2].find("ZZZZ"), std::string::npos);
+    EXPECT_NE(notes[2].find("Bad"), std::string::npos);
 }
 
 /// Skips unmapped functions, uses other encoder encodings, and refuses text that is not a mapping.
@@ -126,6 +126,40 @@ TEST(RekordboxImport, OptionsAndErrors) {
     ASSERT_TRUE(deck);
     EXPECT_EQ(deck.value().preset.bindings.size(), 1U);
     EXPECT_EQ(deck.value().notes.size(), 1U);
+}
+
+/// Reads deck columns with messages of their own, light ranges, settings and empty rows.
+TEST(RekordboxImport, DeckMessagesAndLights) {
+    const auto result = import_rekordbox_csv(
+        "@file,1,X,,,\n"
+        ",,,,,,,,,,,,,,\n"
+        "Load,Load,Button,,9646,9647,,,,,,,,,\n"
+        "Mono,Mono,Value,9F47,,,,,,,,,,RO,\n"
+        "Level,Level,Value,B604,,,,,,,,,,RO,\n"
+        "Interval,Interval,Parameter,FFF2,,,,,,,,,,Value=4,\n"
+        "Ring,Ring,JogIndicator,,,,,,,BD00,BD01,,,RO;Min=1;Max=72,\n"
+        "Fine,Fine,JogIndicatorHiRes,,,,,,,BB00,BB01,,,RO;Min=1;Max=135,\n");
+    ASSERT_TRUE(result) << result.error().message;
+    const auto& p = result.value().preset;
+    EXPECT_EQ(p.name, "X");
+    const auto* load2 = find(p, "rekordbox.Load", 1);
+    ASSERT_NE(load2, nullptr);
+    EXPECT_EQ(load2->control, (ControlId{ControlKind::note, 6, 0x47}));
+    ASSERT_NE(find(p, "rekordbox.Mono", -1), nullptr);
+    EXPECT_EQ(find(p, "rekordbox.Mono", -1)->encoding, Encoding::button);
+    EXPECT_EQ(find(p, "rekordbox.Level", -1)->encoding, Encoding::absolute);
+    EXPECT_EQ(p.bindings.size(), 4U);
+
+    ASSERT_EQ(p.lights.size(), 2U);
+    EXPECT_EQ(p.lights[1].control, (ControlId{ControlKind::cc, 13, 1}));
+    EXPECT_EQ(p.lights[1].target, 1);
+    EXPECT_TRUE(p.lights[1].scaled);
+    EXPECT_EQ(p.lights[1].off, 1);
+    EXPECT_EQ(p.lights[1].on, 72);
+
+    // Only the 14-bit output is a note: the empty row and the setting are skipped with no note.
+    ASSERT_EQ(result.value().notes.size(), 1U);
+    EXPECT_NE(result.value().notes[0].find("14-bit"), std::string::npos);
 }
 
 /// Reads the files of a folder and names a preset with no device after its file.

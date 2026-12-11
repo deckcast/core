@@ -121,23 +121,28 @@ The importer reads these parts of a file:
 - Lines that start with `#` are comments.
 - Each other line is a row: the name, the function, the type, the input message, four deck columns, the output message, four deck columns, the options and a comment.
 - A message is four hexadecimal digits: the status byte and the first data byte, for example `900B` (note 11).
-- A deck column gives the MIDI channel of the deck, 0 to 15 (channel 1 is 0). Each deck column with a channel gives a binding with the deck as its target (0 to 3). A row with no deck channels uses the channel of the message, with target -1.
+- A deck column gives the MIDI channel of the deck for the message of the row, 0 to 15 (channel 1 is 0), or a message of its own, for example `9646`. Each deck column with a value gives a binding or a light with the deck as its target (0 to 3). A row with no deck values uses the channel of the message, with target -1.
+- Rows with no name and no message, for example `,,,,`, are spacers.
 
 The type of a row gives the control:
 
 | Type | Control |
 | --- | --- |
-| `Button`, `JogTouch` and types that end in `Pad` | A note or CC button |
-| `KnobSlider` | An absolute CC or pitch bend |
+| `Button`, `JogTouch`, `Pad` and types that end in `Pad` | A note or CC button |
+| `KnobSlider`, `Slider`, `RotaryAsKnob` and `JogRotateAbsPos` | An absolute CC or pitch bend |
+| `Value` and `RawValue` | A note button, or an absolute CC |
 | `KnobSliderHiRes` | An absolute 14-bit CC (controller 0 to 31) |
 | `Rotary` | A CC encoder with the `rotary` encoding of the options (`relative_twos` by default) |
-| `JogRotate` and `JogScratch` | A CC encoder with the `jog` encoding of the options (`relative_offset` by default) |
+| `JogRotate`, `JogScratch` and `Difference` | A CC encoder with the `jog` encoding of the options (`relative_offset` by default) |
+| `Indicator` and `JogIndicator` | Only a light |
+| `IndicatorHiRes` and `JogIndicatorHiRes` | Not supported: lights are 7-bit. The row gets a note |
+| `Parameter` | A setting of the device. The importer skips it with no note |
 
-The output message of a row gives a light with the same action, on 127 and off 0. The importer ignores the options column.
+The output message of a row gives a light with the same action, on 127 and off 0. When the options column has `Min=` or `Max=`, the light is scaled from `Min` (default 0) to `Max` (default 127). The importer ignores the other options.
 
 The `actions` of the options give the action of the application for each rekordbox function, for example `{"PlayPause", "deck.play"}`. A function that is not in `actions` gets the action `rekordbox.` and the function name, or the importer skips it when `keep_unmapped` is false.
 
-The importer skips a row that it cannot use and adds a note: an unknown type, a message that does not fit the type, a deck column that is not a channel, or a control that an earlier row already uses. The preset always passes `validate_preset()`. Write it with `preset_json()` to keep it as a preset file.
+The importer skips a row that it cannot use and adds a note: an unknown type, a message that does not fit the type, a deck column that it cannot read, or a control that an earlier row already uses. For example, some files give the same jog CC to `JogScratch` and `JogPitchBend`: the preset keeps the first row. The preset always passes `validate_preset()`. Write it with `preset_json()` to keep it as a preset file.
 
 ## The mapper
 
@@ -253,7 +258,7 @@ The MIDI tests read channel messages, running status, real-time bytes in other m
 
 The preset tests read and write a preset with each kind of control, and check each error and each conflict. They check the choice of a preset for a device name.
 
-The import tests read a mapping file that the tests write, with each type, deck columns, rows with no deck channels, lights, and rows that the importer skips. They check the options, text that is not a mapping file, and the import of a folder.
+The import tests read mapping files that the tests write, with each type, deck columns with channels and with messages, rows with no deck values, lights with a range, settings, spacers, and rows that the importer skips. They check the options, text that is not a mapping file, and the import of a folder.
 
 The mapper tests check momentary and toggle buttons, absolute values of each kind, the three encoder encodings, NRPN with increment and decrement, momentary and toggle layers, soft takeover (crossing, the threshold, and a value that does not change), and lights.
 

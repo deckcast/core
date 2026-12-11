@@ -22,6 +22,7 @@ enum Column : std::size_t {
     col_input_deck = 4,  ///< The first of the four deck columns of the input.
     col_output = 8,
     col_output_deck = 9,  ///< The first of the four deck columns of the output.
+    col_option = 13,
 };
 
 /// The number of deck columns.
@@ -138,38 +139,60 @@ bool overlaps(const ControlId& a, const ControlId& b) noexcept {
     return a1 == b1 || a1 == b2 || (a2 >= 0 && (a2 == b1 || a2 == b2));
 }
 
+/// What the importer does with the rows of a type.
+enum class Use : std::uint8_t {
+    unknown,  ///< The type is not known: the row gets a note.
+    ignore,   ///< A setting of the device, not a control: the importer skips it with no note.
+    input,    ///< A control: a binding, and a light for an output message.
+    light,    ///< Only an output: a light.
+};
+
 /// How the type of a row becomes a control.
 struct Shape {
-    bool known{false};                      ///< The importer knows the type.
-    Encoding encoding{Encoding::absolute};  ///< The encoding of the binding.
-    bool high_resolution{false};            ///< A 14-bit control change.
+    Use use{Use::unknown};                  ///< What the importer does with the row.
+    Encoding encoding{Encoding::absolute};  ///< The encoding of a CC or pitch bend.
+    bool notes{false};                      ///< A note is a button.
+    bool high_resolution{false};            ///< A 14-bit control change, or a 14-bit output.
 };
 
 /// Gives the shape of a row type.
 Shape shape_of(std::string_view type, const RekordboxImportOptions& options) noexcept {
     if (type == "KnobSliderHiRes") {
-        return {true, Encoding::absolute, true};
+        return {Use::input, Encoding::absolute, false, true};
     }
-    if (type == "KnobSlider") {
-        return {true, Encoding::absolute, false};
+    if (type == "KnobSlider" || type == "Slider" || type == "RotaryAsKnob" || type == "JogRotateAbsPos") {
+        return {Use::input, Encoding::absolute, false, false};
+    }
+    if (type == "Value" || type == "RawValue") {
+        return {Use::input, Encoding::absolute, true, false};
     }
     if (type == "Rotary") {
-        return {true, options.rotary, false};
+        return {Use::input, options.rotary, false, false};
     }
-    if (type == "JogRotate" || type == "JogScratch") {
-        return {true, options.jog, false};
+    if (type == "JogRotate" || type == "JogScratch" || type == "Difference") {
+        return {Use::input, options.jog, false, false};
     }
     if (type == "Button" || type == "JogTouch" || ends_with(type, "Pad")) {
-        return {true, Encoding::button, false};
+        return {Use::input, Encoding::button, true, false};
+    }
+    if (type == "Indicator" || type == "JogIndicator") {
+        return {Use::light, Encoding::absolute, true, false};
+    }
+    if (type == "IndicatorHiRes" || type == "JogIndicatorHiRes") {
+        return {Use::light, Encoding::absolute, true, true};
+    }
+    if (type == "Parameter") {
+        return {Use::ignore, Encoding::absolute, false, false};
     }
     return {};
 }
 
-/// Gives the control of an input message on a channel, or nothing when the shape cannot use it.
-std::optional<ControlId> input_control(const Message& m, std::uint8_t channel, const Shape& shape) noexcept {
+/// Gives the control of an input message, or nothing when the shape cannot use it.
+std::optional<ControlId> input_control(const Message& m, const Shape& shape) noexcept {
     const int kind = m.status >> 4;
+    const auto channel = static_cast<std::uint8_t>(m.status & 0x0F);
     if (kind == 0x8 || kind == 0x9) {
-        if (shape.encoding != Encoding::button) {
+        if (!shape.notes) {
             return std::nullopt;
         }
         return ControlId{ControlKind::note, channel, m.data};
@@ -183,31 +206,78 @@ std::optional<ControlId> input_control(const Message& m, std::uint8_t channel, c
         }
         return ControlId{ControlKind::cc, channel, m.data};
     }
-    if (kind == 0xE && shape.encoding == Encoding::absolute) {
+    if (kind == 0xE && shape.encoding == Encoding::absolute && !shape.notes) {
         return ControlId{ControlKind::pitch_bend, channel, 0};
     }
     return std::nullopt;
 }
 
-/// Gives the channels and targets of a row: one for each deck column that has a channel, or the
-/// channel of the message with target -1 when no deck column has one.
-std::vector<std::pair<std::uint8_t, int>> channels(const std::vector<std::string>& row, std::size_t first_deck,
-                                                   const Message& m, bool& bad) {
-    std::vector<std::pair<std::uint8_t, int>> out;
+/// One message of a row for one deck.
+struct DeckMessage {
+    Message message;  ///< The MIDI message, with the channel of the deck.
+    int target{-1};   ///< The deck (0 to 3), or -1 when the row has no deck columns.
+};
+
+/// Gives the messages of the input or the output of a row. A deck column has a channel (0 to 15)
+/// for the main message, or a message of its own. When no deck column has a value, the main
+/// message is for target -1. bad becomes true for a value that the importer cannot read.
+std::vector<DeckMessage> row_messages(const std::vector<std::string>& row, std::size_t main, std::size_t first_deck,
+                                      bool& bad) {
+    std::vector<DeckMessage> out;
     bad = false;
-    for (std::size_t d = 0; d < deck_count; ++d) {
-        const auto index = first_deck + d;
-        const int channel = index < row.size() ? parse_channel(row[index]) : -1;
-        if (channel == -2) {
-            bad = true;
-        } else if (channel >= 0) {
-            out.emplace_back(static_cast<std::uint8_t>(channel), static_cast<int>(d));
-        }
+    const auto cell = [&row](std::size_t i) { return i < row.size() ? std::string_view(row[i]) : std::string_view(); };
+    std::optional<Message> message;
+    if (!cell(main).empty()) {
+        message = parse_message(cell(main));
+        bad = !message;
     }
-    if (out.empty() && !bad) {
-        out.emplace_back(static_cast<std::uint8_t>(m.status & 0x0F), -1);
+    for (std::size_t d = 0; d < deck_count; ++d) {
+        const auto value = cell(first_deck + d);
+        if (value.empty()) {
+            continue;
+        }
+        if (const auto own = parse_message(value)) {
+            out.push_back({*own, static_cast<int>(d)});
+            continue;
+        }
+        const int channel = parse_channel(value);
+        if (channel < 0 || !message) {
+            bad = true;
+            continue;
+        }
+        const auto status = static_cast<std::uint8_t>((message->status & 0xF0) | channel);
+        out.push_back({Message{status, message->data}, static_cast<int>(d)});
+    }
+    if (out.empty() && message) {
+        out.push_back({*message, -1});
     }
     return out;
+}
+
+/// Reads an option of a row, for example "Max=72" in "RO;Min=1;Max=72". Gives -1 when the row has
+/// no such option.
+int option_value(std::string_view options, std::string_view key) noexcept {
+    std::size_t start = 0;
+    while (start <= options.size()) {
+        const auto end = options.find(';', start);
+        const auto item =
+            trim(options.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start));
+        if (item.size() > key.size() && item.substr(0, key.size()) == key && item[key.size()] == '=') {
+            int value = 0;
+            for (const char c : item.substr(key.size() + 1)) {
+                if (c < '0' || c > '9' || value > 100000) {
+                    return -1;
+                }
+                value = value * 10 + (c - '0');
+            }
+            return value;
+        }
+        if (end == std::string_view::npos) {
+            break;
+        }
+        start = end + 1;
+    }
+    return -1;
 }
 
 /// Gives the text of a file name for a row note.
@@ -257,7 +327,11 @@ Result<RekordboxImport> import_rekordbox_csv(std::string_view text, const Rekord
         const std::string function = get(col_function).empty() ? name : get(col_function);
         const auto label = row_label(line_number, name);
         if (function.empty()) {
-            out.notes.push_back(label + ": the row has no name.");
+            const bool has_message = std::any_of(row.begin() + std::min<std::ptrdiff_t>(col_input, std::ssize(row)),
+                                                 row.end(), [](const std::string& v) { return !v.empty(); });
+            if (has_message) {
+                out.notes.push_back(label + ": the row has no name.");
+            }
             continue;
         }
         std::string action;
@@ -271,58 +345,67 @@ Result<RekordboxImport> import_rekordbox_csv(std::string_view text, const Rekord
         }
         const auto& type = get(col_type);
         const auto shape = shape_of(type, options);
-        if (!get(col_input).empty()) {
-            const auto message = parse_message(get(col_input));
-            if (!shape.known) {
-                out.notes.push_back(label + ": the type " + type + " is not supported.");
-            } else if (!message) {
-                out.notes.push_back(label + ": the input " + get(col_input) + " is not a MIDI message.");
-            } else {
-                bool bad = false;
-                for (const auto& [channel, target] : channels(row, col_input_deck, *message, bad)) {
-                    const auto control = input_control(*message, channel, shape);
-                    if (!control) {
-                        out.notes.push_back(label + ": the input " + get(col_input) + " does not fit the type " + type +
-                                            ".");
-                        break;
-                    }
-                    const bool used = std::any_of(out.preset.bindings.begin(), out.preset.bindings.end(),
-                                                  [&](const Binding& b) { return overlaps(b.control, *control); });
-                    if (used) {
-                        out.notes.push_back(label + ": another row already uses its control on channel " +
-                                            std::to_string(channel + 1) + ".");
-                        continue;
-                    }
-                    Binding binding;
-                    binding.action = action;
-                    binding.target = target;
-                    binding.control = *control;
-                    binding.encoding = shape.encoding;
-                    out.preset.bindings.push_back(std::move(binding));
+        if (shape.use == Use::ignore) {
+            continue;
+        }
+        if (shape.use == Use::unknown) {
+            out.notes.push_back(label + ": the type " + type + " is not supported.");
+            continue;
+        }
+        bool bad = false;
+        if (shape.use == Use::input) {
+            const auto inputs = row_messages(row, col_input, col_input_deck, bad);
+            if (bad) {
+                out.notes.push_back(label + ": an input value is not a MIDI message or a channel from 0 to 15.");
+            }
+            for (const auto& [message, target] : inputs) {
+                const auto control = input_control(message, shape);
+                if (!control) {
+                    out.notes.push_back(label + ": an input message does not fit the type " + type + ".");
+                    break;
                 }
-                if (bad) {
-                    out.notes.push_back(label + ": an input deck column is not a channel from 0 to 15.");
+                const bool used = std::any_of(out.preset.bindings.begin(), out.preset.bindings.end(),
+                                              [&](const Binding& b) { return overlaps(b.control, *control); });
+                if (used) {
+                    out.notes.push_back(label + ": another row already uses its control on channel " +
+                                        std::to_string(control->channel + 1) + ".");
+                    continue;
                 }
+                Binding binding;
+                binding.action = action;
+                binding.target = target;
+                binding.control = *control;
+                binding.encoding = control->kind == ControlKind::note ? Encoding::button : shape.encoding;
+                out.preset.bindings.push_back(std::move(binding));
             }
         }
-        if (!get(col_output).empty()) {
-            const auto message = parse_message(get(col_output));
-            const int kind = message ? message->status >> 4 : 0;
-            if (!message || (kind != 0x8 && kind != 0x9 && kind != 0xB)) {
-                out.notes.push_back(label + ": the output " + get(col_output) + " is not a note or a CC.");
-            } else {
-                bool bad = false;
-                for (const auto& [channel, target] : channels(row, col_output_deck, *message, bad)) {
-                    Light light;
-                    light.action = action;
-                    light.target = target;
-                    light.control = {kind == 0xB ? ControlKind::cc : ControlKind::note, channel, message->data};
-                    out.preset.lights.push_back(std::move(light));
-                }
-                if (bad) {
-                    out.notes.push_back(label + ": an output deck column is not a channel from 0 to 15.");
-                }
+        const auto outputs = row_messages(row, col_output, col_output_deck, bad);
+        if (bad) {
+            out.notes.push_back(label + ": an output value is not a MIDI message or a channel from 0 to 15.");
+        }
+        if (!outputs.empty() && shape.use == Use::light && shape.high_resolution) {
+            out.notes.push_back(label + ": 14-bit outputs are not supported.");
+            continue;
+        }
+        const int min = option_value(get(col_option), "Min");
+        const int max = option_value(get(col_option), "Max");
+        for (const auto& [message, target] : outputs) {
+            const int kind = message.status >> 4;
+            if (kind != 0x8 && kind != 0x9 && kind != 0xB) {
+                out.notes.push_back(label + ": an output message is not a note or a CC.");
+                break;
             }
+            Light light;
+            light.action = action;
+            light.target = target;
+            light.control = {kind == 0xB ? ControlKind::cc : ControlKind::note,
+                             static_cast<std::uint8_t>(message.status & 0x0F), message.data};
+            if (min >= 0 || max >= 0) {
+                light.scaled = true;
+                light.off = static_cast<std::uint8_t>(std::clamp(min < 0 ? 0 : min, 0, 127));
+                light.on = static_cast<std::uint8_t>(std::clamp(max < 0 ? 127 : max, 0, 127));
+            }
+            out.preset.lights.push_back(std::move(light));
         }
     }
     if (!header && rows == 0) {
