@@ -82,20 +82,30 @@ Result<TrackAnalyzer> TrackAnalyzer::create(double sample_rate, std::size_t chan
     if (options.key) {
         key.emplace(sample_rate, channels, options.key_options);
     }
-    return TrackAnalyzer(sample_rate, channels, std::move(meter), std::move(waveform), std::move(tempo),
-                         std::move(key));
+    std::optional<VocalAnalyzer> vocals;
+    if (options.vocals) {
+        vocals.emplace(sample_rate, channels, options.vocal_options);
+    }
+    return TrackAnalyzer(sample_rate, channels, std::move(meter), std::move(waveform), std::move(tempo), std::move(key),
+                         std::move(vocals), options);
 }
 
 /// Makes an analyser from its parts.
 TrackAnalyzer::TrackAnalyzer(double sample_rate, std::size_t channels, std::optional<dsp::LoudnessMeter> meter,
                              std::optional<WaveformBuilder> waveform, std::optional<TempoAnalyzer> tempo,
-                             std::optional<KeyAnalyzer> key) noexcept
+                             std::optional<KeyAnalyzer> key, std::optional<VocalAnalyzer> vocals,
+                             const TrackAnalysisOptions& options)
     : sample_rate_(sample_rate),
       channels_(channels),
       meter_(std::move(meter)),
       waveform_(std::move(waveform)),
       tempo_(std::move(tempo)),
-      key_(std::move(key)) {}
+      key_(std::move(key)),
+      vocals_(std::move(vocals)),
+      suggestions_(options.suggestions),
+      structure_options_(options.structure_options),
+      cue_options_(options.cue_options),
+      loop_options_(options.loop_options) {}
 
 /// Reserves memory for audio of a known length.
 void TrackAnalyzer::reserve(std::uint64_t total_frames) {
@@ -120,6 +130,9 @@ void TrackAnalyzer::add(std::span<const float> interleaved) {
     }
     if (key_) {
         key_->add(whole);
+    }
+    if (vocals_) {
+        vocals_->add(whole);
     }
     frames_ += frames;
 }
@@ -147,6 +160,20 @@ TrackAnalysis TrackAnalyzer::finish() {
     }
     if (key_) {
         result.key = key_->finish();
+    }
+    if (vocals_) {
+        result.vocals = vocals_->finish();
+    }
+    if (suggestions_ && result.waveform) {
+        if (result.tempo) {
+            result.structure = analyze_structure(*result.waveform, result.tempo->grid, structure_options_);
+        }
+        const TrackStructure* structure = result.structure ? &*result.structure : nullptr;
+        const VocalActivity* vocals = result.vocals ? &*result.vocals : nullptr;
+        result.cues = suggest_cues(*result.waveform, structure, vocals, cue_options_);
+        if (structure != nullptr) {
+            result.loops = suggest_loops(*structure, vocals, loop_options_);
+        }
     }
     return result;
 }

@@ -170,11 +170,13 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_assets` | BLAKE3, and libcurl through `dc_object` when `DC_WITH_NET` is ON |
 | `dc_net` (also `dc_object`) | libcurl |
 | `dc_object` | nlohmann/json |
+| `dc_obs` | nlohmann/json |
 | `dc_backup` | OpenSSL (crypto only), nlohmann/json |
+| `dc_control` | nlohmann/json, and Core MIDI and IOKit on macOS, and winmm, hid and setupapi on Windows (parts of the system) |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
 | `dc_ndi` | None. It loads the NDI runtime when the program runs |
 | `dc_stems` (only with `DC_WITH_STEMS=ON`) | ONNX Runtime |
-| `dc_base`, `dc_formats`, `dc_cd` | None |
+| `dc_base`, `dc_formats`, `dc_cd`, `dc_fx` | None |
 
 `DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF`, `DC_WITH_NDI=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object`), `dc_ndi` and `dc_ui`. `dc_stems` is built only when `DC_WITH_STEMS` is ON. The configure step writes the list of libraries that it builds.
 

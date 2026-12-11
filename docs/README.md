@@ -9,17 +9,21 @@
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
+| [specs/mix-assist.md](specs/mix-assist.md) | Mix assist in Air and Floor: sync, phase lock, suggested cue points and loops without vocals |
 | [specs/ddp.md](specs/ddp.md) | An open description of DDP 2.00 compatible filesets for audio CD replication: DDPID, map stream, PQ, main data, CD-TEXT and checksum files |
+| [specs/visuals.md](specs/visuals.md) | The visual output specification: layers, audio features, browser layers with a JavaScript API, MilkDrop layers, FFGL plugins, Vox crowd displays, themes, outputs and engine licences |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
-| [modules/analysis.md](modules/analysis.md) | The `dc_analysis` library: loudness, ReplayGain, waveform data, tempo, beat grid and key of tracks and albums |
+| [modules/analysis.md](modules/analysis.md) | The `dc_analysis` library: loudness, ReplayGain, waveform data, tempo, beat grid, key, vocals, structure, cue and loop suggestions and beat matching |
 | [modules/assets.md](modules/assets.md) | The `dc_assets` library: hosts, storages, mounts, assets, files, replicas, resolve, hashes, scans, copies, the cache policy and the links of library tracks |
 | [modules/audio.md](modules/audio.md) | The `dc_audio` library: playback devices, the player and the mixer |
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
+| [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, HID controllers, mapping presets, the import of rekordbox mapping files, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI and HID devices, the controller hub, MIDI clock and MIDI time code |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
 | [modules/db-archive.md](modules/db-archive.md) | The portable database archive of `dc_db`: format, export, import and restore test |
 | [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither |
+| [modules/fx.md](modules/fx.md) | The `dc_fx` library: DJ effects (filter, echo, reverb, flanger, phaser, gate, bitcrusher and beat roll) with tempo sync, and the effect unit |
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
@@ -27,6 +31,7 @@
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg, and the encode queue |
 | [modules/stems.md](modules/stems.md) | The `dc_stems` library: AI stem separation with HT-Demucs and MDX-Net models on ONNX Runtime |
 | [modules/tags.md](modules/tags.md) | The `dc_tags` library: read and write the tags of audio files with TagLib |
+| [modules/obs.md](modules/obs.md) | The `dc_obs` library: control OBS Studio over obs-websocket 5 (scenes, stream, record, inputs, text sources and events), and a WebSocket client |
 | [modules/object.md](modules/object.md) | The `dc_object` library: the S3 client (AWS Signature Version 4, objects, multipart uploads, lists, presigned URLs) and credential profiles |
 | [modules/ndi.md](modules/ndi.md) | The `dc_ndi` library: NDI senders, finders and receivers, the program output and input (audio, video and now playing), loaded at run time |
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |

@@ -12,6 +12,7 @@
 
 #include "analysis_test_util.hpp"
 #include "drums.hpp"
+#include "song_util.hpp"
 
 namespace {
 
@@ -113,6 +114,29 @@ TEST(TrackAnalysis, TempoAndKey) {
     ASSERT_TRUE(none.ok());
     EXPECT_FALSE(none.value().tempo.has_value());
     EXPECT_FALSE(none.value().key.has_value());
+}
+
+/// The options turn off the vocal analysis and the suggestions.
+TEST(TrackAnalysis, SuggestionsCanBeOff) {
+    const auto song = dc::analysis::test::standard_song();
+    TrackAnalysisOptions options;
+    options.vocals = false;
+    options.suggestions = false;
+    const auto off = dc::analysis::test::analyse_song(song, options);
+    EXPECT_FALSE(off.vocals.has_value());
+    EXPECT_FALSE(off.structure.has_value());
+    EXPECT_TRUE(off.cues.empty());
+    EXPECT_TRUE(off.loops.empty());
+
+    // Without vocal data, the loops are not checked for vocals, and there is no vocal cue.
+    options.suggestions = true;
+    const auto no_vocals = dc::analysis::test::analyse_song(song, options);
+    ASSERT_TRUE(no_vocals.structure.has_value());
+    EXPECT_FALSE(no_vocals.cues.empty());
+    EXPECT_FALSE(no_vocals.loops.empty());
+    for (const auto& c : no_vocals.cues) {
+        EXPECT_NE(c.kind, dc::analysis::SuggestedCueKind::vocal_in);
+    }
 }
 
 #ifdef DC_ANALYSIS_HAS_MEDIA
