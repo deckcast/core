@@ -8,7 +8,7 @@ The chain runs offline. It allocates and goes through the audio more than once, 
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/mastering/mastering.hpp` | `EqBand`, `MasteringSettings`, `MasteringReport`, `master_track` and `master_album` |
+| `deckcast/mastering/mastering.hpp` | `EqBand`, `MasteringSettings`, `CdEncoding`, `HdcdCheck`, `MasteringReport`, `master_track`, `master_album` and `check_hdcd` |
 | `deckcast/mastering/disc.hpp` | `DiscTrack`, `DiscInfo`, `DiscPlan`, `disc_layout`, `disc_audio_source` and `export_ddp` |
 
 ## The chain
@@ -20,7 +20,27 @@ The steps run in this order:
 3. The three-band compressor (`multiband`), when it is set.
 4. A gain to the loudness target (`target_lufs`, -14 LUFS by default), or the fixed `gain_db`.
 5. The look-ahead limiter (`limiter`). The chain removes its delay, so the output has the same length and timing as the input.
-6. Dither to `dither_bits` (16 by default) with `noise_shaping` (Lipshitz by default). Set `dither_bits` to none to keep float output.
+6. Dither to `dither_bits` (16 by default) with `noise_shaping` (Lipshitz by default). Set `dither_bits` to none to keep float output. With `cd_encoding = CdEncoding::hdcd`, the chain makes HDCD in place of the dither (see below).
+
+## HDCD output
+
+Set `cd_encoding` to `CdEncoding::hdcd` to make an HDCD audio CD. The last step is then `dsp::HdcdEncoder` with the settings in `hdcd`, in place of the dither. The output is 16-bit audio, as with the dither. A player without a decoder plays it as a normal CD. A decoder gives about 20 bits of range. HDCD needs `dither_bits = 16` and 1 or 2 channels. Other settings fail with `invalid_argument`.
+
+The chain then checks each track: `dsp::HdcdDecoder` decodes the 16-bit audio, and the chain compares the decoder output with the float master. `report.hdcd` (`HdcdCheck`) gives:
+
+| Field | Meaning |
+| --- | --- |
+| `detected` | The decoder found HDCD in each track |
+| `codes`, `peak_extend`, `max_gain_db` | The control codes, the use of peak extension and the largest gain step |
+| `clipped` | Samples above the largest level that the codes give back. 0 for a correct master |
+| `decoder_errors` | Codes that the decoder rejected. 0 for a correct master |
+| `peak_error_db`, `rms_error_db` | The largest and the RMS difference of the decoder output from the master, in dBFS |
+
+The difference is not 0. It has three sources: the 20-bit noise floor, the samples before the first code (about 47 frames) and the gain ramps, and the top of the peak extension curve, where one 16-bit step is about 200 steps of 20 bits. Typical values for music: RMS about -105 dBFS, peak about -75 dBFS with peak extension.
+
+`check_hdcd(master, encoded)` makes the same check for audio that the chain did not make, for example a file that was encoded before.
+
+"HDCD" is a trademark. See the open item in `docs/specs/hi-res-mastering.md`.
 
 ## Linear-phase EQ
 
@@ -105,8 +125,9 @@ The tests use test music with drum-like peaks. They check these results:
 - an album that keeps the difference between its tracks
 - a target that cannot be reached
 - the refusals, silence and a cancel
+- HDCD output: the codes, the 16-bit grid, the decoder check against the float master, `check_hdcd()`, and the refusals
 - the disc layout: pauses, gapless tracks, sector boundaries, indexes and CD-TEXT, and the layouts that a CD cannot hold
 - the 16-bit stream: track positions, silence, mono tracks and repeatable dither
 - a DDP export that `cd::read_ddp()` reads back with the same layout and audio, good checksums, the PQ sheets, the count of clipped samples and a cancel
 
-`dc_mastering_bench` measures the whole chain with the three-band compressor on 10 s of stereo audio.
+`dc_mastering_bench` measures the whole chain with the three-band compressor on 10 s of stereo audio (`BM_MasterTrack`), the chain with HDCD output and its check (`BM_MasterTrackHdcd`), and `check_hdcd()` alone (`BM_CheckHdcd`).

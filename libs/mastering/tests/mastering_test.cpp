@@ -230,4 +230,59 @@ TEST(Mastering, RefusalsSilenceAndCancel) {
     EXPECT_EQ(cancelled.error().code, dc::ErrorCode::conflict);
 }
 
+/// Checks the HDCD output: 16-bit values with HDCD codes, and a decoder output near the float master. check_hdcd() on
+/// the float master gives the same result.
+TEST(Mastering, HdcdOutput) {
+    const std::vector<PcmAudio> tracks{music(6.0, -30.0, 3), music(4.0, -20.0, 4)};
+    MasteringSettings settings;
+    settings.target_lufs = -18.0;
+    settings.cd_encoding = dc::mastering::CdEncoding::hdcd;
+    MasteringReport report;
+    auto out = dc::mastering::master_album(tracks, settings, &report);
+    ASSERT_TRUE(out.ok()) << out.error().message;
+    ASSERT_TRUE(report.hdcd.has_value());
+    const auto& check = *report.hdcd;
+    EXPECT_TRUE(check.detected);
+    EXPECT_GT(check.codes, 20U);
+    EXPECT_EQ(check.decoder_errors, 0U);
+    EXPECT_LT(check.max_gain_db, 0.0F);
+    EXPECT_TRUE(check.peak_extend);
+    EXPECT_EQ(check.clipped, 0U);
+    // The 20-bit noise floor, plus the samples before the first code, the gain ramps and the steep top of the peak
+    // extension curve, where one 16-bit step is about 200 steps of 20 bits.
+    EXPECT_LT(check.rms_error_db, -100.0);
+    EXPECT_LT(check.peak_error_db, -66.0);
+    for (const auto& track : out.value()) {
+        for (const f32 v : track.samples) {
+            ASSERT_EQ(dc::formats::int_to_float(dc::formats::float_to_int(v, 16), 16), v);
+        }
+    }
+
+    settings.dither_bits.reset();
+    settings.cd_encoding = dc::mastering::CdEncoding::dither;
+    auto masters = dc::mastering::master_album(tracks, settings);
+    ASSERT_TRUE(masters.ok());
+    auto again = dc::mastering::check_hdcd(masters.value()[0], out.value()[0]);
+    ASSERT_TRUE(again.ok()) << again.error().message;
+    EXPECT_TRUE(again.value().detected);
+    EXPECT_LT(again.value().rms_error_db, -100.0);
+    EXPECT_EQ(again.value().codes, 0U);
+}
+
+/// Checks the HDCD refusals: no 16-bit output, more than two channels, and a check of audio that does not match.
+TEST(Mastering, HdcdRefusals) {
+    MasteringSettings settings;
+    settings.cd_encoding = dc::mastering::CdEncoding::hdcd;
+    settings.dither_bits = 24;
+    EXPECT_EQ(dc::mastering::master_track(music(1.0, -20.0), settings).error().code, dc::ErrorCode::invalid_argument);
+    settings.dither_bits = 16;
+    PcmAudio six;
+    six.channels = 6;
+    six.samples.assign(44100 * 6, 0.0F);
+    EXPECT_EQ(dc::mastering::master_track(six, settings).error().code, dc::ErrorCode::invalid_argument);
+    EXPECT_EQ(dc::mastering::check_hdcd(music(1.0, -20.0), music(2.0, -20.0)).error().code,
+              dc::ErrorCode::invalid_argument);
+    EXPECT_EQ(dc::mastering::check_hdcd(six, six).error().code, dc::ErrorCode::invalid_argument);
+}
+
 }  // namespace
