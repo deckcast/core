@@ -252,6 +252,9 @@ TEST(Mastering, HdcdOutput) {
     // extension curve, where one 16-bit step is about 200 steps of 20 bits.
     EXPECT_LT(check.rms_error_db, -100.0);
     EXPECT_LT(check.peak_error_db, -66.0);
+    // The loudness target is for the decoder output. A player without a decoder plays the quiet master louder.
+    EXPECT_NEAR(report.output_lufs, -18.0, 0.15);
+    EXPECT_GT(check.undecoded_lufs, report.output_lufs + 3.0);
     for (const auto& track : out.value()) {
         for (const f32 v : track.samples) {
             ASSERT_EQ(dc::formats::int_to_float(dc::formats::float_to_int(v, 16), 16), v);

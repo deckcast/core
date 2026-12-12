@@ -74,6 +74,7 @@ struct HdcdCheck {
     u32 decoder_errors{0};      ///< Codes that the decoder rejected. 0 for a correct encoding.
     f64 peak_error_db{-200.0};  ///< The largest difference of the decoder output from the master, in dBFS.
     f64 rms_error_db{-200.0};   ///< The RMS difference of the decoder output from the master, in dBFS.
+    f64 undecoded_lufs{0.0};    ///< The loudness on a player without a decoder. master_album() sets it.
 };
 
 /// The measurements of a mastering run.

@@ -35,6 +35,9 @@ The chain then checks each track: `dsp::HdcdDecoder` decodes the 16-bit audio, a
 | `clipped` | Samples above the largest level that the codes give back. 0 for a correct master |
 | `decoder_errors` | Codes that the decoder rejected. 0 for a correct master |
 | `peak_error_db`, `rms_error_db` | The largest and the RMS difference of the decoder output from the master, in dBFS |
+| `undecoded_lufs` | The loudness on a player without a decoder. It is higher than the target for a quiet master, because of the gain steps and the 6 dB of headroom of the decoder output |
+
+For HDCD, `output_lufs` and `output_true_peak_db` are for the decoder output: the loudness target applies to the decoded master.
 
 The difference is not 0. It has three sources: the 20-bit noise floor, the samples before the first code (about 47 frames) and the gain ramps, and the top of the peak extension curve, where one 16-bit step is about 200 steps of 20 bits. Typical values for music: RMS about -105 dBFS, peak about -75 dBFS with peak extension.
 

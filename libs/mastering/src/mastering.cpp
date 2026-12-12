@@ -334,20 +334,29 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
     result.peak_reduction_db = std::max(0.0, to_db(pre_measure.value().sample_peak) + gain - to_db(output.sample_peak));
     step = steps - 1.0;
 
-    if (settings.dither_bits && settings.cd_encoding == CdEncoding::hdcd) {
-        result.hdcd = encode_hdcd(out, settings.hdcd);
-    } else if (settings.dither_bits) {
+    const bool hdcd = settings.dither_bits && settings.cd_encoding == CdEncoding::hdcd;
+    if (settings.dither_bits && !hdcd) {
         for (usize t = 0; t < out.size(); ++t) {
             dsp::Dither dither(*settings.dither_bits, settings.noise_shaping, 0x5EED + t);
             dither.process(out[t].samples, out[t].channels);
         }
     }
+    // For HDCD, the output values are the master that a decoder gives back, so the chain measures
+    // the master before the encoder; the undecoded level goes into the HDCD check.
     auto final_measure = measure(out);
     if (!final_measure.ok()) {
         return final_measure.error();
     }
     result.output_lufs = final_measure.value().lufs;
     result.output_true_peak_db = to_db(final_measure.value().true_peak);
+    if (hdcd) {
+        result.hdcd = encode_hdcd(out, settings.hdcd);
+        auto undecoded = measure(out);
+        if (!undecoded.ok()) {
+            return undecoded.error();
+        }
+        result.hdcd->undecoded_lufs = undecoded.value().lufs;
+    }
     if (!advance()) {
         return cancelled();
     }
