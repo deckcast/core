@@ -1,6 +1,6 @@
 # dc_fs
 
-`dc_fs` is layer 3 of core. It reads and writes the file systems of discs, disks and image files. It uses `dc_base` and no other library. The plan for the full library is in [specs/disc-storage.md](../specs/disc-storage.md).
+`dc_fs` is layer 3 of core. It reads and writes the file systems of discs, disks and image files. It uses `dc_base`, and `dc_formats` for the DSD audio of SACD images. The plan for the full library is in [specs/disc-storage.md](../specs/disc-storage.md).
 
 ## Contents
 
@@ -10,6 +10,7 @@
 | `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
 | `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Block sources
@@ -61,6 +62,19 @@ The reader does not read Rock Ridge, UDF or El Torito at this time. They come in
 
 The reader gives back each field that the builder writes. The tests build volumes and read them with `open_iso9660`.
 
+## SACD images
+
+`read_sacd(source)` reads an SACD disc image (Scarlet Book) without encryption. The image can have 2048, 2054 or 2064 bytes in each stored sector. The reader finds the size from the place of the master TOC.
+
+- `SacdDisc` holds the master TOC: the version, the album set, the catalogue numbers, the genres, the date, the language and the album and disc text. It also holds the stereo area and the multi-channel area, when the disc has them.
+- `SacdArea` holds the area TOC: the frame format (plain DSD 3 in 14, 3 in 16, or DST), the channels, the play time, the audio sectors, the area text and the tracks.
+- `SacdTrack` holds the start and the length in frames (1/75 s), the start sector, the ISRC, the genre and the track text.
+- `read_sacd_frames(source, disc, area, first, count)` gives the audio frames from frame `first`. It selects the frames by the time codes in the audio sectors. The start sector of a track is only a seek hint.
+- `read_sacd_track(source, disc, area, track)` gives a track as `formats::DsdAudio`, which `formats::write_dsf` and `formats::write_dsdiff` can write. A DST-coded frame gives `ErrorCode::unsupported`, because core has no DST decoder yet. A missing frame becomes DSD silence.
+- Text in the Latin character sets becomes UTF-8. Other character sets are given back without a change.
+
+The reader is written from a clean-room description of the format, not from the code of other readers. The tests build images with `tests/sacd_image.hpp`. The reader also gives the same bytes as an independent test image of the clean-room work (the SHA-256 of each channel).
+
 ## Benchmarks
 
 `dc_fs_bench` has these benchmarks:
@@ -69,3 +83,4 @@ The reader gives back each field that the builder writes. The tests build volume
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
+- `BM_SacdReadTrack`: read a stereo SACD track of 10 seconds as DSD.

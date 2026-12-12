@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/sacd.hpp>
 
 #include <deckcast/base/types.hpp>
 
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "../tests/iso_builder.hpp"
+#include "../tests/sacd_image.hpp"
 
 using dc::s64;
 using dc::u64;
@@ -98,5 +100,21 @@ void BM_IsoBuildData(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(8U << 20));
 }
 BENCHMARK(BM_IsoBuildData);
+
+/// Reads a stereo SACD track of 10 seconds (750 frames, 6.7 MiB of DSD) from an image in memory. Copy and Explore do
+/// this for each track of an SACD image.
+void BM_SacdReadTrack(benchmark::State& state) {
+    dc::fs::test::SacdTestDisc d;
+    d.tracks = {dc::fs::test::SacdTestTrack{750, "Ten seconds", "", ""}};
+    dc::fs::MemorySource src(dc::fs::test::build_sacd(d), 2048);
+    const dc::fs::SacdDisc disc = dc::fs::read_sacd(src).value();
+    const dc::fs::SacdArea& area = *disc.stereo;
+    for (auto _ : state) {
+        auto audio = dc::fs::read_sacd_track(src, disc, area, area.tracks[0]);
+        benchmark::DoNotOptimize(audio.value().samples);
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(750U * 2U * dc::fs::kSacdFrameBytes));
+}
+BENCHMARK(BM_SacdReadTrack);
 
 }  // namespace

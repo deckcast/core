@@ -79,6 +79,8 @@ The benchmarks measure the encoder and the decoder for stereo and 5.1 DSD64.
 
 ### 3.4 Scarlet Book image
 
+Status: the reader is done (`dc_fs`, `read_sacd`, see `docs/modules/fs.md`). It reads unencrypted images and gives the tracks as DSD or as DST frames. The writer is not done.
+
 Core writes an SACD image without encryption: the master TOC, the area TOCs, the text, the ISRCs and the audio sectors (plain DSD or DST). The rule checker of `dub-re-psa` (MECHANICS.md, "Verifier") checks the project first.
 
 The image is for archives, for players that play SACD image files, and for the check of the reader. It is not a cutting master. A pressing plant needs a cutting master and the disc mark, which only licensed tools make. Thus for a pressed SACD, Dub gives the DSDIFF Edited Master (section 3.2) and the DDP fileset of the CD layer to the facility.
