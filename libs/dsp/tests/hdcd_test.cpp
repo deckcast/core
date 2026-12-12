@@ -309,11 +309,28 @@ bool read_wav(const std::filesystem::path& path, std::vector<s16>& samples, u32&
     return false;
 }
 
+/// Gives the value of an environment variable, or an empty string.
+std::string environment(const char* name) {
+#if defined(_MSC_VER)
+    char* buffer = nullptr;
+    usize size = 0;
+    if (_dupenv_s(&buffer, &size, name) != 0 || buffer == nullptr) {
+        return {};
+    }
+    std::string value(buffer);
+    std::free(buffer);
+    return value;
+#else
+    const char* value = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): read before the test runs threads.
+    return value != nullptr ? std::string(value) : std::string();
+#endif
+}
+
 /// Compares the decoder with the FFmpeg output of the clean-room test vectors, when DC_HDCD_VECTORS names their
 /// folder. The vectors are not in the repository, because they are large.
 TEST(Hdcd, MatchesFfmpegVectors) {
-    const char* dir = std::getenv("DC_HDCD_VECTORS");
-    if (dir == nullptr) {
+    const std::string dir = environment("DC_HDCD_VECTORS");
+    if (dir.empty()) {
         GTEST_SKIP() << "Set DC_HDCD_VECTORS to the folder of the HDCD test vectors.";
     }
     usize vectors = 0;
