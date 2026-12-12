@@ -10,6 +10,7 @@
 #include <deckcast/cd/offset.hpp>
 #include <deckcast/cd/ripper.hpp>
 #include <deckcast/cd/subchannel.hpp>
+#include <deckcast/cd/subcode_modes.hpp>
 #include <deckcast/cd/verify.hpp>
 
 #include "../tests/emulated_disc.hpp"
@@ -162,6 +163,91 @@ void BM_DetectRwLayout(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_DetectRwLayout)->Unit(benchmark::kMillisecond);
+
+/// Makes the packs of one minute of a CD+EG track (18 000 packs): the 1-plane state, a full
+/// 256-colour table, and fonts in both memories, as a rip of a CD+EG disc sees them.
+std::vector<u8> cdeg_minute() {
+    constexpr usize count = 60 * dc::cd::subcode_packs_per_second;
+    std::vector<u8> packs(count * dc::cd::cdg_pack_bytes, 0);
+    for (usize p = 0; p < count; ++p) {
+        auto pack = std::span(packs).subspan(p * dc::cd::cdg_pack_bytes, dc::cd::cdg_pack_bytes);
+        const usize step = p % 64;
+        if (step == 0) {
+            pack[0] = dc::cd::cdeg_command;
+            pack[1] = 3;     // Memory control: the 1-plane state.
+            pack[4] = 0x03;
+            pack[5] = 0x03;
+        } else if (step < 33) {
+            pack[0] = dc::cd::cdeg_command;
+            pack[1] = static_cast<u8>(15 + step);  // Load CLUT 16 to 47.
+        } else if (step % 2 == 0) {
+            pack[0] = dc::cd::cdg_command;
+            pack[1] = 38;  // XOR font into the primary memory.
+        } else {
+            pack[0] = dc::cd::cdeg_command;
+            pack[1] = 14;  // XOR font into the secondary memory.
+        }
+        if (step >= 33) {
+            pack[4] = static_cast<u8>(p % 16);
+            pack[5] = static_cast<u8>((p / 16) % 16);
+            pack[6] = static_cast<u8>(p % 18);
+            pack[7] = static_cast<u8>(p % 50);
+        }
+        for (usize i = (step == 0 ? 6 : 8); i < 20 && step != 0; ++i) {
+            pack[i] = static_cast<u8>((p * 7 + i) & 0x3FU);
+        }
+        dc::cd::cdg_add_parity(pack);
+    }
+    return packs;
+}
+
+/// Applies one minute of CD+EG packs to a screen, with the parity checks: the work of a CD+EG
+/// player or a CD+EG preview for each minute of a track.
+void BM_CdegScreenMinute(benchmark::State& state) {
+    const auto packs = cdeg_minute();
+    dc::cd::CdgScreen screen;
+    for (auto _ : state) {
+        screen.reset();
+        benchmark::DoNotOptimize(screen.apply_all(packs));
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(packs.size() / dc::cd::cdg_pack_bytes));
+}
+BENCHMARK(BM_CdegScreenMinute)->Unit(benchmark::kMillisecond);
+
+/// Draws one CD+EG frame as RGB (300 x 216 pixels) in the 1-plane state.
+void BM_CdegRender(benchmark::State& state) {
+    const auto packs = cdeg_minute();
+    dc::cd::CdgScreen screen;
+    screen.apply_all(packs);
+    std::vector<u8> rgb(dc::cd::cdg_width * dc::cd::cdg_height * 3);
+    for (auto _ : state) {
+        screen.render(rgb);
+        benchmark::DoNotOptimize(rgb.data());
+    }
+}
+BENCHMARK(BM_CdegRender)->Unit(benchmark::kMicrosecond);
+
+/// Scans one minute of packs for the kinds of data, then takes the MIDI bytes of a dense CD+MIDI
+/// stream (110 bytes in each 12 packs) and makes a Standard MIDI File: the work of a CD+MIDI rip
+/// for each minute of a track.
+void BM_CdMidiMinute(benchmark::State& state) {
+    constexpr u64 count = 60 * dc::cd::subcode_packs_per_second;
+    std::vector<dc::cd::MidiByte> bytes;
+    for (u64 p = 0; p < count; p += 2) {
+        bytes.push_back({p, static_cast<u8>(0x90 | (p % 16))});
+        bytes.push_back({p, static_cast<u8>(p % 128)});
+        bytes.push_back({p, static_cast<u8>((p / 3) % 128)});
+    }
+    const auto packs = dc::cd::pack_midi(bytes, count);
+    for (auto _ : state) {
+        const auto scan = dc::cd::scan_subcode(packs);
+        const auto midi = dc::cd::extract_midi(packs);
+        const auto smf = dc::cd::midi_to_smf(midi, scan.packs);
+        benchmark::DoNotOptimize(smf.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(count));
+}
+BENCHMARK(BM_CdMidiMinute)->Unit(benchmark::kMillisecond);
 
 /// Makes a TOC of one minute with three audio tracks, for the CTDB benchmarks.
 dc::cd::Toc ctdb_minute_toc() {

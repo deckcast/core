@@ -6,6 +6,7 @@ dc_add_library(cd
     src/accuraterip.cpp
     src/burn.cpp
     src/cdg.cpp
+    src/subcode_modes.cpp
     src/cdtext.cpp
     src/copy.cpp
     src/crc.cpp
@@ -27,6 +28,7 @@ dc_add_library(cd
     tests/accuraterip_test.cpp
     tests/burn_test.cpp
     tests/cdg_test.cpp
+    tests/subcode_modes_test.cpp
     tests/cdtext_test.cpp
     tests/copy_test.cpp
     tests/crc_test.cpp
@@ -56,4 +58,9 @@ elseif(APPLE)
   target_link_libraries(dc_cd PRIVATE "-framework CoreFoundation" "-framework IOKit" "-framework DiskArbitration")
 else()
   target_sources(dc_cd PRIVATE src/platform/other/no_transport.cpp)
+endif()
+
+# The CD+EG and CD+MIDI test vectors (see tests/subcode/README.md).
+if(TARGET dc_cd_tests)
+  target_compile_definitions(dc_cd_tests PRIVATE DC_CD_SUBCODE_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/subcode")
 endif()
