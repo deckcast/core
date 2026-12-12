@@ -134,6 +134,13 @@ struct PcdDiscImage {
     FileReader read;  ///< The bytes of the Image Pac.
 };
 
+/// A file that write_photo_cd_disc puts in the CDI folder, for example a CD-i program.
+struct PcdCdiFile {
+    std::string name;  ///< The ISO 9660 level 1 name, for example "CDI_DCPC.APP".
+    u64 size{0};       ///< The number of bytes in the file.
+    FileReader read;   ///< Reads the bytes of the file.
+};
+
 /// Options for write_photo_cd_disc.
 struct PhotoCdDiscOptions {
     std::string serial{"DECKCAST0001"};       ///< The disc serial number in INFO.PCD (12 characters).
@@ -142,6 +149,10 @@ struct PhotoCdDiscOptions {
                                               ///< date of created.
     std::string label{"PHOTO_CD"};            ///< The volume label.
     std::string system{"CD-RTOS CD-BRIDGE"};  ///< The system identifier of CD-i Bridge discs.
+    std::string application;                  ///< The application identifier. A CD-i player starts the
+                                              ///< program at this path, for example "CDI/CDI_DCPC.APP".
+                                              ///< Empty means none.
+    std::vector<PcdCdiFile> cdi_files;        ///< The files in the CDI folder, after the Image Pacs.
 };
 
 /// The result of write_photo_cd_disc.
@@ -156,9 +167,10 @@ struct PhotoCdDiscResult {
 /// Writes a new single-session Photo CD as raw Mode 2 Form 1 sectors (a BIN file for a CUE sheet
 /// with "MODE2/2352") to a sink of 2352-byte blocks, from logical sector 0. The volume is an ISO
 /// 9660 level 1 CD-ROM XA volume with PHOTO_CD/INFO.PCD, PHOTO_CD/OVERVIEW.PCD,
-/// PHOTO_CD/IMAGES/IMG0001.PCD and the next numbers, and an empty CDI folder. The Image Pacs are
-/// on the disc in order, one after the other. The disc has no CD-i application, so a CD-i player
-/// cannot show it. A disc holds at most 9999 pictures.
+/// PHOTO_CD/IMAGES/IMG0001.PCD and the next numbers, and a CDI folder with the files of
+/// options.cdi_files. The Image Pacs are on the disc in order, one after the other. A CD-i player
+/// can show the disc only if the CDI folder holds a CD-i program and options.application names it.
+/// A disc holds at most 9999 pictures.
 [[nodiscard]] Result<PhotoCdDiscResult> write_photo_cd_disc(std::span<const PcdDiscImage> images,
                                                             const PhotoCdDiscOptions& options, BlockSink& raw);
 

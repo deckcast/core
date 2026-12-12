@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -341,6 +342,48 @@ TEST(PhotoCdWriter, RebuildsTheVectorDisc) {
     auto found = dc::fs::find_photo_cd(volume.value());
     ASSERT_TRUE(found.ok()) << found.error().message;
     EXPECT_EQ(found.value().images.size(), 2U);
+}
+
+/// The CDI files go in the CDI folder after the Image Pacs, and the application identifier names
+/// the CD-i program.
+TEST(PhotoCdWriter, DiscHoldsCdiFiles) {
+    const std::vector<u8> pac = load("IMG_A_BASE.PCD.gz");
+    const std::vector<dc::fs::PcdDiscImage> images{{pac.size(), dc::fs::bytes_reader(pac)}};
+    std::vector<u8> program(5000);
+    for (usize i = 0; i < program.size(); ++i) {
+        program[i] = static_cast<u8>(i * 13);
+    }
+    dc::fs::PhotoCdDiscOptions options;
+    options.application = "CDI/CDI_TEST.APP";
+    options.cdi_files.push_back({"CDI_TEST.APP", program.size(), dc::fs::bytes_reader(program)});
+    dc::fs::MemorySink raw(dc::fs::kRawSectorBytes);
+    auto disc = dc::fs::write_photo_cd_disc(images, options, raw);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+
+    dc::fs::MemorySource source(raw.bytes(), dc::fs::kRawSectorBytes);
+    dc::fs::RawSectorSource sectors(source);
+    auto volume = dc::fs::open_iso9660(sectors);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    EXPECT_EQ(volume.value().info().application, "CDI/CDI_TEST.APP");
+    std::optional<dc::fs::Entry> app;
+    auto walked = volume.value().walk([&](const std::string& path, const dc::fs::Entry& entry) {
+        if (path.starts_with("/CDI/CDI_TEST.APP")) {
+            app = entry;
+        }
+        return true;
+    });
+    ASSERT_TRUE(walked.ok());
+    ASSERT_TRUE(app.has_value());
+    std::vector<u8> back(program.size());
+    auto got = volume.value().read(*app, 0, back);
+    ASSERT_TRUE(got.ok());
+    EXPECT_EQ(got.value(), program.size());
+    EXPECT_EQ(back, program);
+    ASSERT_EQ(disc.value().images.size(), 1U);
+    EXPECT_LT(disc.value().images[0].sector, app->extents.front().block);
+
+    options.cdi_files.front().name = "A/B.APP";
+    EXPECT_FALSE(dc::fs::write_photo_cd_disc(images, options, raw).ok());
 }
 
 /// The disc writer refuses bad input.

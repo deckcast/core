@@ -116,8 +116,10 @@ The reader is written from a clean-room description of the format, not from the 
 - `fit_pcd_picture(upright, level)` fits an RGB picture to the size of a level. It keeps the aspect ratio and adds black bars. It stores a portrait picture turned on its side and sets the rotation code to 1. `resize_rgb` changes the size of an RGB picture.
 - `rgb_to_ycc(picture, color)` changes RGB to PhotoYCC. It is the inverse of `pcd_to_rgb`. `make_image_pac` does all of these steps for one picture.
 - `make_info_pcd` makes INFO.PCD from the serial number, the dates and the start sector of each picture. `make_overview_pcd` makes OVERVIEW.PCD from the Image Pacs.
-- `write_photo_cd_disc(images, options, raw)` writes a full single-session Photo CD as raw Mode 2 Form 1 sectors. The volume is an ISO 9660 level 1 CD-ROM XA volume with PHOTO_CD/INFO.PCD, PHOTO_CD/OVERVIEW.PCD, PHOTO_CD/IMAGES/IMGnnnn.PCD and an empty CDI folder. The writer plans the volume first, to put the sector of each Image Pac into INFO.PCD. Each Image Pac comes from a `FileReader`, so the pictures do not have to be in memory together.
-- The disc has no CD-i application, because those programs belong to Philips and Kodak. Computers and Photo CD readers can read the disc. A CD-i player cannot show it. Burn the BIN file as a CD-ROM XA disc.
+- `write_photo_cd_disc(images, options, raw)` writes a full single-session Photo CD as raw Mode 2 Form 1 sectors. The volume is an ISO 9660 level 1 CD-ROM XA volume with PHOTO_CD/INFO.PCD, PHOTO_CD/OVERVIEW.PCD, PHOTO_CD/IMAGES/IMGnnnn.PCD and a CDI folder. The writer plans the volume first, to put the sector of each Image Pac into INFO.PCD. Each Image Pac comes from a `FileReader`, so the pictures do not have to be in memory together.
+- `PhotoCdDiscOptions::cdi_files` puts files in the CDI folder, after the Image Pacs. `PhotoCdDiscOptions::application` sets the application identifier of the volume. A CD-i player starts the program at that path, for example `CDI/CDI_DCPC.APP`. Without a program, the CDI folder is empty and a CD-i player cannot show the disc.
+- Do not put the CD-i programs of Philips or Kodak on a disc. Use an original program, for example the viewer of DeckCast Dub.
+- Computers and Photo CD readers can read the disc. Burn the BIN file as a CD-ROM XA disc.
 
 The writer does not make 64Base, ADPCM audio or multisession discs. The tests make the Image Pacs, INFO.PCD, OVERVIEW.PCD and the whole disc image of the clean-room vectors again and compare them byte for byte.
 
