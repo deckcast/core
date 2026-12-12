@@ -3,8 +3,9 @@
 #pragma once
 
 /// @file
-/// The HDCD decoder: it finds the HDCD control codes in the low bit of 16-bit CD audio, and applies the peak
-/// extension and the gain that they select. The output is 32-bit, 6 dB below the input level when no code is active.
+/// The HDCD decoder and encoder. The decoder: it finds the HDCD control codes in the low bit of 16-bit CD audio, and
+/// applies the peak extension and the gain that they select. The output is 32-bit, 6 dB below the input level when no
+/// code is active.
 ///
 /// The decoder is written from a clean-room description of the format, not from the code of other decoders (see
 /// docs/modules/dsp.md). Its output is the same, bit for bit, as the output of the FFmpeg hdcd filter on the test
@@ -14,6 +15,7 @@
 
 #include <array>
 #include <span>
+#include <vector>
 
 namespace dc::dsp {
 
@@ -111,6 +113,49 @@ private:
     HdcdOptions options_;
     u32 shared_target_{0};
     bool detected_{false};
+};
+
+/// The settings of an HdcdEncoder.
+struct HdcdEncoderOptions {
+    bool peak_extend{true};     ///< True: use peak extension when the master has peaks above -6 dBFS.
+    bool low_level_gain{true};  ///< True: raise quiet passages, so that the decoder lowers them again.
+    u32 max_gain_index{12};     ///< The largest gain step, in 0.5 dB steps: 12 is 6 dB, 15 is 7.5 dB.
+    u32 code_interval_ms{250};  ///< The time between two codes. It must be less than the decoder timer (2 s).
+    bool dither{true};          ///< True: add TPDF dither (±1 LSB) before the rounding to 16 bits.
+    u64 seed{1};                ///< The seed of the dither.
+};
+
+/// The result of HdcdEncoder::encode.
+struct HdcdEncodeResult {
+    std::vector<s16> samples;  ///< The 16-bit HDCD audio, interleaved.
+    u32 codes{0};              ///< The control codes in each channel.
+    bool peak_extend{false};   ///< True when the codes select peak extension.
+    f32 max_gain_db{0.0F};     ///< The largest gain step that a code selects, as a decoder attenuation (0 to -7.5 dB).
+    u64 clipped{0};            ///< The samples that were above the largest level that the codes can give back.
+    u32 sync_fixes{0};         ///< The low bits changed to remove a sync word that the audio made by chance.
+};
+
+/// Makes 16-bit HDCD audio from a float master, for an audio CD. A decoder gives the master back with about 20 bits
+/// of range. A player without a decoder plays the 16 bits: quiet passages are up to max_gain_index × 0.5 dB louder,
+/// and the loudest peaks are soft-limited.
+///
+/// The encoder puts a format B code in the low bit of each channel every code_interval_ms. Each code selects the gain
+/// step and peak extension for the time until the next code. The gain step is the largest that keeps the peaks of
+/// the code's time and of the two times next to it in range. The encoder copies the gain steps of the decoder (1/256
+/// dB each sample down, 1/32 dB up), so that the decoder output is correct also while the gain changes.
+class HdcdEncoder {
+public:
+    /// Makes an encoder for 1 or 2 channels at a sample rate.
+    HdcdEncoder(u32 sample_rate, u32 channels, HdcdEncoderOptions options = {}) noexcept;
+
+    /// Encodes a full track of interleaved float samples (full scale ±1.0). The track is processed at once, because
+    /// the gain plan looks ahead. The decoder output is the input times 2^31.
+    [[nodiscard]] HdcdEncodeResult encode(std::span<const f32> master) const;
+
+private:
+    u32 rate_;
+    u32 channels_;
+    HdcdEncoderOptions options_;
 };
 
 }  // namespace dc::dsp

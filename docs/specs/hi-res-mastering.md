@@ -38,6 +38,8 @@ FFmpeg has an HDCD filter (`af_hdcd`), but core's FFmpeg does not have `libavfil
 
 ### 2.3 Encoder (mastering)
 
+Status: done (`HdcdEncoder` in `dc_dsp`, see `docs/modules/dsp.md`). The null test with the core decoder is in CI. The FFmpeg filter gives the same output as the core decoder for an encoded file. The use in Dub and the trademark question are not done.
+
 `HdcdEncoder` takes a float master at 44.1 kHz and makes 16-bit HDCD PCM:
 
 1. Low-level gain: find the level of the master in blocks. Select a gain step for quiet blocks. Change the step slowly, as the decoder changes it.
