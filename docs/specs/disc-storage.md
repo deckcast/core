@@ -52,6 +52,32 @@ Do the readers in this order: ISO 9660 and Joliet, UDF, FAT, exFAT, NTFS, HFS+, 
 
 The builders write to a `BlockSink`, so that one builder writes an ISO file, a disc through `dc_cd`, or a USB drive.
 
+### 4.1 Changes to an existing volume
+
+The builders can also change a volume that is on a disc, in an image or on a drive. Each change starts from the existing volume and keeps the data that the user does not change.
+
+- **Add a session.** Write a new session on an open disc. The new folders refer to the files of the earlier session by their extents. Do not write these files again.
+- **Close a session or finalize a disc.** Close the open session, or close the disc so that no more sessions can be added.
+- **Blank RW media.** Quick blank (the table of contents only) or full blank (all sectors). Only for CD-RW, DVD-RW, DVD+RW and BD-RE, and only after the user agrees.
+- **Change an image or a drive.** Add, replace, rename and delete files in place when the file system permits it. Otherwise, write a new volume from the existing data.
+- **Extend or rewrite an open file.** Append to a file, or write it again from its existing data.
+
+### 4.2 Dates
+
+Keep the dates in all formats that have them. When a file is copied, moved, converted or carried over to a new session, keep its creation, modification, access and attribute dates and its time zone. When the target format cannot hold a date, keep the nearest date that it can hold, and log the change. A builder sets a date only when the source has no date.
+
+### 4.3 Volume headers
+
+`VolumeHeader` holds each header field of each file system: the ISO 9660 and Joliet identifiers (system, volume, volume set, publisher, preparer, application, copyright file, abstract file, bibliographic file) and dates (creation, modification, expiration, effective), and the matching UDF, FAT and other fields. A program can set each field.
+
+`dc_fs` does not know the name of the program. The program gives the defaults:
+
+- Application and preparer: the program name and its version, for example `DeckCast Dub 1.0`.
+- Creation, modification and effective dates: the current date and time, with the time zone.
+- Volume label: the name of the source folder or disc, in the characters that the format permits.
+
+When a builder changes an existing volume, it keeps the existing header and sets only the modification date, unless the user changes a field.
+
 ## 5 Image containers
 
 Read and write ISO, BIN and CUE (more than one file, track and session), CloneCD (CCD, IMG and SUB) and Alcohol (MDS and MDF). Read Nero (NRG), DiscJuggler (CDI), BlindWrite (B5T and B6T), GDI, PDI, GI, C2D and ISZ. Read and write the disk images VHD (fixed, dynamic and differencing), VHDX, VMDK, VDI, QCOW2, CSO, ZSO and DAX. Read the forensic images E01, Ex01, L01 and Lx01.
@@ -60,7 +86,7 @@ Each container gives a `BlockSource` for each track or each partition, and the s
 
 ## 6 Forensics
 
-Forensics is read only. It never writes to the source. Each recovered item has a kind (deleted, lost, earlier session), a confidence, and the extents that it was read from, so that a program can show where the data came from.
+The forensic scans are read only. They never write to the source. To change a volume, use section 4.1. Each recovered item has a kind (deleted, lost, earlier session), a confidence, and the extents that it was read from, so that a program can show where the data came from.
 
 ### 6.1 Deleted files
 
@@ -121,7 +147,7 @@ List the USB drives, the memory cards and the floppy drives, and tell when one i
 ## 10 Order of work
 
 1. `BlockSource`, the ISO 9660, Joliet and UDF readers, and the CUE, CloneCD and ISO containers.
-2. The ISO 9660, Joliet and UDF builders with El Torito, and folder detection.
+2. The ISO 9660, Joliet and UDF builders with El Torito, the volume headers (section 4.3), the changes to existing volumes (section 4.1), and folder detection.
 3. Hidden and overwritten sessions (section 6.2), because Dub needs them to copy multisession discs.
 4. FAT, exFAT and NTFS readers with deleted files (section 6.1), and the lost-file search (section 6.3).
 5. The other file systems and containers.
