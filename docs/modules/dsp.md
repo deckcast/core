@@ -16,7 +16,7 @@
 | `deckcast/dsp/linear_phase.hpp` | `design_linear_phase_fir`, `linear_phase_taps_for`, `FirConvolver` and `filter_linear_phase` |
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
-| `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `dop_pack` and `dop_unpack` |
+| `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `PcmToDsd` and `PcmToDsdOptions` (PCM to DSD conversion), `dop_pack` and `dop_unpack` |
 | `deckcast/dsp/hdcd.hpp` | `HdcdDecoder` (HDCD decoding), `HdcdOptions`, `HdcdChannelStats`, `HdcdReport`, `HdcdEncoder` (HDCD mastering), `HdcdEncoderOptions` and `HdcdEncodeResult` |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
 
@@ -155,6 +155,17 @@ The output rate is 1, 2, 4 or 8 times the base rate. The gain is +6 dB, so SACD 
 `dop_pack` puts 16 DSD bits and a marker (`0x05` and `0xFA` in turns) in each 24-bit sample (DoP 1.1). `dop_unpack` gives the DSD bytes back, and gives `ErrorCode::parse` when the markers are not there.
 
 The benchmark `BM_DsdToPcm` measures one second of stereo DSD64 to 44.1 kHz, and of DSD256 to 176.4 kHz. `docs/specs/dsd.md` gives the plan.
+
+### PCM to DSD
+
+`PcmToDsd` converts float PCM to DSD64 to DSD512, for DSD masters from PCM and for DSD edits. The PCM rate is 1, 2, 4 or 8 times the base rate of the DSD rate (44.1 or 48 kHz). `process()` appends the DSD bytes of each channel, and `finish()` gives the last bytes. DSD sample n is at input time n: the converter has no delay. The gain is -6 dB, so PCM full scale is SACD 0 dB (50 % modulation), and `DsdToPcm` gives the PCM back.
+
+1. A linear-phase FIR low-pass takes the PCM up to 8 times the base rate (352.8 or 384 kHz). The pass band ends at 0.4535 × the input rate (20 kHz at 44.1 kHz). A 3-tap boost cancels the droop of step 2.
+2. Linear interpolation takes the signal up to the DSD rate.
+3. A one-bit sigma-delta modulator of order 7 (or 5) makes the DSD. Its noise transfer function (NTF) has its zeros at the roots of the Legendre polynomial over 0 to 20 kHz, which give the least noise in the band, and Butterworth poles. A bisection selects the pole cut-off that makes the largest NTF gain 1.4 (`max_noise_gain`). `make()` designs the NTF, so no table of coefficients is necessary.
+4. The modulator input is limited to +1.5 dB (59 % modulation). With the default settings, the modulator stays stable also for input that is clipped 12 dB above full scale. A higher `max_noise_gain` gives less noise, but above about 1.45 the modulator can become unstable near the limit. When the state of the modulator becomes too large, the modulator resets it and counts it in `modulator_resets()`. This is 0 for normal audio.
+
+After a round trip through `DsdToPcm`, the noise below 20 kHz is about -122 dB below full scale for order 7 and -112 dB for order 5. The tests check the NTF, the byte counts for each rate, the round-trip noise, the stability at and above full scale, and the share of one bits. The benchmark `BM_PcmToDsd` converts one second of stereo 44.1 kHz to DSD64 and to DSD128: about 75 and 135 ms on the benchmark computer.
 
 ## HDCD
 

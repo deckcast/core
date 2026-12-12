@@ -49,7 +49,9 @@ DoP (DSD over PCM, version 1.1) puts 16 DSD bits and a marker byte (`0x05` and `
 
 ## 5 PCM to DSD
 
-A sigma-delta modulator (order 5 or 7, with stable limits) converts float PCM to DSD64 or DSD128, after resampling to an integer factor. It is for masters that are only in PCM. This is a later step.
+Status: done (`PcmToDsd` in `dc_dsp`, see `docs/modules/dsp.md`).
+
+A sigma-delta modulator (order 5 or 7, with stable limits) converts float PCM to DSD64 or DSD128, after resampling to an integer factor. It is for masters that are only in PCM. The converter takes PCM at 1, 2, 4 or 8 times the base rate, and gives DSD64 to DSD512.
 
 ## 6 SACD images
 

@@ -33,6 +33,7 @@ dc_add_library(dsp
     tests/gain_test.cpp
     tests/hdcd_test.cpp
     tests/linear_phase_test.cpp
+    tests/pcm_to_dsd_test.cpp
     tests/loudness_test.cpp
     tests/meter_test.cpp
     tests/realtime_test.cpp
