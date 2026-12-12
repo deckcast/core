@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_dsp: gain, fades, DSD to PCM, HDCD decoding, crossfader, biquad filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither.
+# dc_dsp: gain, fades, DSD to PCM, DST and HDCD decoding, crossfader, biquad filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither.
 
 dc_add_library(dsp
   SOURCES
@@ -8,6 +8,7 @@ dc_add_library(dsp
     src/dither.cpp
     src/dsd.cpp
     src/dsd_edit.cpp
+    src/dst.cpp
     src/dynamics.cpp
     src/eq.cpp
     src/fade.cpp
@@ -28,6 +29,7 @@ dc_add_library(dsp
     tests/dither_test.cpp
     tests/dsd_edit_test.cpp
     tests/dsd_test.cpp
+    tests/dst_test.cpp
     tests/dynamics_test.cpp
     tests/eq_test.cpp
     tests/fade_test.cpp
@@ -43,6 +45,14 @@ dc_add_library(dsp
     deckcast::testing
   BENCHMARKS
     bench/dsp_bench.cpp)
+
+# The DST test vectors.
+if(DC_BUILD_TESTS)
+  target_compile_definitions(dc_dsp_tests PRIVATE DC_DST_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/dst")
+endif()
+if(TARGET dc_dsp_bench)
+  target_compile_definitions(dc_dsp_bench PRIVATE DC_DST_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/dst")
+endif()
 
 # Golden tests: compare the output with reference files from tools/make_dsp_golden.py.
 if(DC_BUILD_TESTS)

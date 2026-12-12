@@ -15,7 +15,13 @@
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
 
+#include <deckcast/dsp/dst.hpp>
+
 #include <benchmark/benchmark.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 
 #include <algorithm>
 #include <cmath>
@@ -390,5 +396,26 @@ void BM_HdcdEncode(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kFrames));
 }
 BENCHMARK(BM_HdcdEncode)->Unit(benchmark::kMillisecond);
+
+/// Decodes one DST frame of the test vectors again and again: argument 0 is a stereo 1 kHz sine frame (3153
+/// bytes), 1 a five-channel frame (8528 bytes). Real time is 75 frames each second.
+void BM_DstDecodeFrame(benchmark::State& state) {
+    const bool five = state.range(0) == 1;
+    std::ifstream in(
+        std::filesystem::path(DC_DST_VECTORS) / (five ? "v08_sine1k_5ch.dst" : "v03_sine1k_2ch_3frames.dst"),
+        std::ios::binary);
+    std::vector<dc::u8> file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    file.resize(five ? 8528 : 3153);
+    dc::dsp::DstDecoder decoder(five ? 5 : 2);
+    std::vector<dc::u8> out(decoder.output_bytes());
+    for (auto _ : state) {
+        auto ok = decoder.decode(file, out);
+        benchmark::DoNotOptimize(ok.ok());
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetItemsProcessed(state.iterations());
+    state.SetLabel("frames");
+}
+BENCHMARK(BM_DstDecodeFrame)->Arg(0)->Arg(1);
 
 }  // namespace
