@@ -99,7 +99,7 @@ struct KeyAnalyzer::State {
         std::array<f64, 12> c{};
         for (usize k = 1; k < magnitudes.size(); ++k) {
             if (bin_pitch_class[k] >= 0) {
-                c[static_cast<usize>(bin_pitch_class[k])] += bin_weight[k] * magnitudes[k];
+                c[static_cast<usize>(bin_pitch_class[k])] += static_cast<f64>(bin_weight[k]) * magnitudes[k];
             }
         }
         const f64 peak = *std::max_element(c.begin(), c.end());
