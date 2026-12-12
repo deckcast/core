@@ -6,7 +6,9 @@
 
 #include <charconv>
 #include <cstddef>
+#include <optional>
 #include <span>
+#include <vector>
 
 #include "byte_io.hpp"
 #include "text_util.hpp"
@@ -165,6 +167,9 @@ Result<CueSheet> parse_cue(std::string_view text) {
     CueSheet sheet;
     CueFile* file = nullptr;
     CueTrack* track = nullptr;
+    usize track_file_index = 0;       // The FILE block of the track.
+    usize track_slot = 0;             // The position of the track in its FILE block.
+    std::optional<usize> index_file;  // The FILE block of the next INDEX lines, when not that of the track.
     const auto lines = detail::split_lines(detail::strip_bom(text));
     for (usize n = 0; n < lines.size(); ++n) {
         const usize line_no = n + 1;
@@ -186,9 +191,13 @@ Result<CueSheet> parse_cue(std::string_view text) {
             if (!has_arg) {
                 return line_error(line_no, "FILE has no file name.");
             }
+            // A FILE line in a track keeps the track: its next INDEX lines are positions in the new file.
+            const auto track_file = track != nullptr ? std::optional<usize>(track_file_index) : std::nullopt;
+            const auto track_number = track != nullptr ? std::optional<usize>(track_slot) : std::nullopt;
             sheet.files.push_back(CueFile{words[1], words.size() >= 3 ? words[2] : "WAVE", {}});
             file = &sheet.files.back();
-            track = nullptr;
+            track = track_file ? &sheet.files[*track_file].tracks[*track_number] : nullptr;
+            index_file = track != nullptr ? std::optional<usize>(sheet.files.size() - 1) : std::nullopt;
         } else if (iequals(cmd, "TRACK")) {
             if (file == nullptr) {
                 return line_error(line_no, "TRACK comes before FILE.");
@@ -204,6 +213,9 @@ Result<CueSheet> parse_cue(std::string_view text) {
             }
             file->tracks.push_back(std::move(t));
             track = &file->tracks.back();
+            track_file_index = sheet.files.size() - 1;
+            track_slot = file->tracks.size() - 1;
+            index_file.reset();
         } else if (iequals(cmd, "INDEX")) {
             if (track == nullptr) {
                 return line_error(line_no, "INDEX comes before TRACK.");
@@ -213,7 +225,7 @@ Result<CueSheet> parse_cue(std::string_view text) {
             if (!number || *number < 0 || *number > 99 || !frames) {
                 return line_error(line_no, "INDEX needs a number from 0 to 99 and a time mm:ss:ff.");
             }
-            track->indexes.push_back(CueIndex{*number, *frames});
+            track->indexes.push_back(CueIndex{*number, *frames, index_file});
         } else if (iequals(cmd, "PREGAP") || iequals(cmd, "POSTGAP")) {
             const auto frames = has_arg ? parse_msf(words[1]) : std::nullopt;
             if (track == nullptr || !frames) {
@@ -260,9 +272,19 @@ std::string format_cue(const CueSheet& sheet) {
     put_text(out, "", "PERFORMER", sheet.performer);
     put_text(out, "", "SONGWRITER", sheet.songwriter);
     put_text(out, "", "TITLE", sheet.title);
-    for (const auto& file : sheet.files) {
+    // A FILE block that an index of an earlier track opened already has its FILE line.
+    std::vector<bool> written(sheet.files.size(), false);
+    const auto put_file = [&](usize f) {
+        const auto& file = sheet.files[f];
         out.append("FILE ").append(quote(file.path)).append(" ").append(file.type).append("\r\n");
-        for (const auto& t : file.tracks) {
+        written[f] = true;
+    };
+    for (usize f = 0; f < sheet.files.size(); ++f) {
+        if (!written[f]) {
+            put_file(f);
+        }
+        usize current = f;
+        for (const auto& t : sheet.files[f].tracks) {
             out.append("  TRACK ").append(two_digits(t.number)).append(" ").append(t.type).append("\r\n");
             if (!t.flags.empty()) {
                 out.append("    FLAGS");
@@ -282,6 +304,10 @@ std::string format_cue(const CueSheet& sheet) {
                 out.append("    PREGAP ").append(format_msf(*t.pregap)).append("\r\n");
             }
             for (const auto& index : t.indexes) {
+                if (index.file && *index.file != current && *index.file < sheet.files.size()) {
+                    current = *index.file;
+                    put_file(current);
+                }
                 out.append("    INDEX ").append(two_digits(index.number)).append(" ");
                 out.append(format_msf(index.frames)).append("\r\n");
             }

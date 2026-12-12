@@ -79,6 +79,7 @@ A writer that is destroyed before `finish()` removes the part file. For plain DS
 - Unknown commands are ignored.
 - A `TRACK` before a `FILE`, or an `INDEX` before a `TRACK`, gives `ErrorCode::parse` with the line number.
 - Text in a legacy code page passes through as bytes. The caller converts it.
+- A `FILE` line in a track does not end the track. The next `INDEX` lines of the track are positions in the new file, and `CueIndex::file` gives that file. EAC writes such sheets when it puts the pregap of a track at the end of the file before it. `format_cue` writes the `FILE` line again before such an index.
 
 `format_cue` writes CRLF line ends, because most CD software expects them. A CUE sheet cannot escape a double quote, so a double quote in a value becomes a single quote.
 
