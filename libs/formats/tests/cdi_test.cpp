@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <numbers>
 #include <random>
 #include <vector>
 
@@ -32,8 +33,8 @@ double round_trip(CdiAudioFormat f) {
     for (usize i = 0; i < src.size() / ch; ++i) {
         const double t = static_cast<double>(i) / f.sample_rate();
         for (u32 c = 0; c < ch; ++c) {
-            src[i * ch + c] = static_cast<s16>(9000 * std::sin(2 * M_PI * (440 + 220 * c) * t) +
-                                               4000 * std::sin(2 * M_PI * 1500 * t));
+            src[i * ch + c] = static_cast<s16>(9000 * std::sin(2 * std::numbers::pi * (440 + 220 * c) * t) +
+                                               4000 * std::sin(2 * std::numbers::pi * 1500 * t));
         }
     }
     CdiAdpcmEncoder enc(f);
