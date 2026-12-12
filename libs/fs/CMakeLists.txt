@@ -5,6 +5,7 @@ dc_add_library(fs
   SOURCES
     src/block_sink.cpp
     src/block_source.cpp
+    src/cdi.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
     src/sacd.cpp
@@ -13,6 +14,7 @@ dc_add_library(fs
     deckcast::base
     deckcast::formats
   TESTS
+    tests/cdi_test.cpp
     tests/iso9660_test.cpp
     tests/iso9660_fuzz_test.cpp
     tests/iso_build_test.cpp
