@@ -96,7 +96,7 @@ TEST(Iso9660, JoinsTheExtentsOfALargeFile) {
     ASSERT_TRUE(big.ok()) << big.error().message;
     EXPECT_EQ(big.value().extents.size(), 4U);
     EXPECT_EQ(big.value().size, 3U * 2048U + 100U);
-    std::vector<std::uint8_t> out(big.value().size + 50);
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(big.value().size) + 50);
     auto n = volume.read(big.value(), 0, out);
     ASSERT_TRUE(n.ok());
     EXPECT_EQ(n.value(), big.value().size);
