@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/types.hpp>
+#include <deckcast/formats/cdi_image.hpp>
 #include <deckcast/formats/dsd.hpp>
+#include <deckcast/formats/os9_module.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -139,5 +141,66 @@ void BM_DsdFileWriter(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(audio.channels[0].size() * 2));
 }
 BENCHMARK(BM_DsdFileWriter)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Gives a 384 x 280 test picture with gradients.
+std::vector<dc::u8> cdi_picture() {
+    std::vector<dc::u8> rgb(384 * 280 * 3);
+    for (usize y = 0; y < 280; ++y) {
+        for (usize x = 0; x < 384; ++x) {
+            rgb[(y * 384 + x) * 3] = static_cast<dc::u8>(x * 255 / 383);
+            rgb[(y * 384 + x) * 3 + 1] = static_cast<dc::u8>(y * 255 / 279);
+            rgb[(y * 384 + x) * 3 + 2] = static_cast<dc::u8>((x + y) / 3);
+        }
+    }
+    return rgb;
+}
+
+/// Encodes a full-screen DYUV picture.
+void BM_CdiDyuvEncode(benchmark::State& state) {
+    const auto rgb = cdi_picture();
+    for (auto _ : state) {
+        auto img = dc::formats::encode_dyuv(rgb, 384, 280);
+        benchmark::DoNotOptimize(img.ok());
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_CdiDyuvEncode)->Unit(benchmark::kMillisecond);
+
+/// Decodes a full-screen DYUV picture, as the preview does.
+void BM_CdiDyuvDecode(benchmark::State& state) {
+    const auto img = dc::formats::encode_dyuv(cdi_picture(), 384, 280).value();
+    for (auto _ : state) {
+        auto rgb = dc::formats::decode_dyuv(img);
+        benchmark::DoNotOptimize(rgb.data());
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_CdiDyuvDecode)->Unit(benchmark::kMillisecond);
+
+/// Makes a 128-colour table, maps a full-screen picture to it and codes it as RL7.
+void BM_CdiPaletteRl7(benchmark::State& state) {
+    const auto rgb = cdi_picture();
+    for (auto _ : state) {
+        const auto pal = dc::formats::make_palette(rgb, 128);
+        const auto idx = dc::formats::map_to_palette(rgb, pal);
+        auto rl = dc::formats::encode_clut(idx, 384, 280, dc::formats::CdiClutCoding::rl7);
+        benchmark::DoNotOptimize(rl.ok());
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_CdiPaletteRl7)->Unit(benchmark::kMillisecond);
+
+/// Measures the CRC check of a 256 KiB OS-9 module (the size of a large CD-i program).
+void BM_Os9Crc(benchmark::State& state) {
+    std::vector<dc::u8> data(256 * 1024);
+    for (usize i = 0; i < data.size(); ++i) {
+        data[i] = static_cast<dc::u8>(i * 7);
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::formats::os9_crc(data));
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(data.size()));
+}
+BENCHMARK(BM_Os9Crc);
 
 }  // namespace

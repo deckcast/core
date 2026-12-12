@@ -12,6 +12,8 @@
 | `deckcast/formats/dsd.hpp` | Read and write DSD audio in DSF and DSDIFF files, and get DST frames |
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
+| `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
+| `deckcast/formats/os9_module.hpp` | OS-9/68000 memory modules for CD-i programs: `make_os9_program`, `make_os9_data_module`, `read_os9_module`, `os9_seal_module`, `os9_crc` and `os9_header_parity` |
 
 Each format has two levels of function:
 
@@ -91,6 +93,27 @@ Locations are text. Use these helpers to convert between locations and files:
 - `is_url` tells if a location is a URL.
 - `resolve_location` gives the file for a location, relative to the playlist folder. It reads a backslash as a folder separator on all platforms, so playlists from Windows operate on Linux and macOS.
 - `make_location` gives a relative location with forward slashes when the file is in the playlist folder or below it. Otherwise it gives the absolute path.
+
+## CD-i images and OS-9 modules
+
+Dub uses these parts to put a CD-i picture viewer on new Photo CDs. The format facts come from the clean-room description `dub/clean-room/cdi-format.md`. Do not copy code from other CD-i programs.
+
+**Images.**
+
+- `encode_dyuv` converts RGB to studio-range Y, U and V. It filters U and V with (1, 2, 1) / 4 and takes one U and V sample for each pixel pair. Then it delta-codes each line with the 16-step quantiser. Each code that it selects keeps the decoded value in the range 0 to 255. The start values of each line are in `CdiDyuvImage::starts`, because the program loads them into the player and not from the pixel data.
+- `decode_dyuv` interpolates U and V between pixel pairs and gives full-range RGB.
+- `make_palette` makes a colour table with the median-cut method. `map_to_palette` gives the nearest colour of the table for each pixel.
+- `encode_clut` and `decode_clut` support CLUT4 (two pixels in each byte), CLUT7, CLUT8, RL7 and RL3. A run-length line ends with a run of length 0. A run of length 1 is not permitted: a run longer than 255 is split so that no part has length 1.
+- `encode_rgb555` and `decode_rgb555` use the two image stores: the upper bytes, then the lower bytes. The 5-bit levels are studio range: 2 is black.
+
+**OS-9 modules.** The disc label names the program that a CD-i player starts. That program is an OS-9/68000 program module.
+
+- `make_os9_program` puts a 0x48-byte program header, the machine code, an empty initialized-data block, an empty reference table, the name and the CRC field together. CD-RTOS reads both tables when it starts a program, so the tables must be there. The code must be position independent. `Os9ProgramSpec::entry` is the offset of the first instruction in the code.
+- `make_os9_data_module` makes a data module, for example a table that the program links to by name.
+- `os9_seal_module` writes the header parity (offset 0x2E) and the 24-bit CRC (the last 3 bytes, complemented). Call it after each change to a module.
+- `read_os9_module` checks the sync bytes, the size, the parity and the CRC. A correct module gives the CRC accumulator value 0x800FE3.
+
+The benchmarks are `BM_CdiDyuvEncode`, `BM_CdiDyuvDecode`, `BM_CdiPaletteRl7` and `BM_Os9Crc`.
 
 ## Verification
 

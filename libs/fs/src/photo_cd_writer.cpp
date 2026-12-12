@@ -924,8 +924,18 @@ Result<PhotoCdDiscResult> write_photo_cd_disc(std::span<const PcdDiscImage> imag
         }
     }
 
+    for (const PcdCdiFile& file : options.cdi_files) {
+        if (!file.read || file.name.empty() || file.name.find('/') != std::string::npos) {
+            return fail(ErrorCode::invalid_argument, "A CDI file has a bad name or no reader");
+        }
+        if (auto ok = builder.add_file("/CDI/" + file.name, file.size, date, file.read); !ok.ok()) {
+            return ok.error();
+        }
+    }
+
     IsoBuildOptions iso;
     iso.header.label = options.label;
+    iso.header.application = options.application;
     iso.header.system = options.system;
     iso.header.created = date;
     iso.header.modified = date;
