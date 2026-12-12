@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/cdi.hpp>
+#include <deckcast/fs/cdi_plan.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/sacd.hpp>
@@ -180,3 +181,25 @@ void BM_CdiBuild(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_CdiBuild)->Unit(benchmark::kMillisecond);
+
+/// Plans one minute of level B stereo audio (one sector in 4) with a DYUV picture every second.
+void BM_CdiPlanRecord(benchmark::State& state) {
+    dc::fs::CdiAudioStream a;
+    a.coding = 0x01;
+    a.interleave = 4;
+    a.sectors.assign(4500 / 4, std::vector<u8>(2304, 1));
+    const std::vector<dc::fs::CdiAudioStream> audio{a};
+    std::vector<dc::fs::CdiPayload> pictures(60);
+    for (dc::u32 i = 0; i < pictures.size(); ++i) {
+        pictures[i].kind = dc::fs::CdiPayloadKind::video;
+        pictures[i].form2 = true;
+        pictures[i].deadline = (i + 1) * 75;
+        pictures[i].bytes.assign(384 * 280, static_cast<u8>(i));
+    }
+    for (auto _ : state) {
+        auto plan = dc::fs::plan_cdi_record(audio, pictures);
+        benchmark::DoNotOptimize(plan.ok());
+        state.SetItemsProcessed(state.items_processed() + static_cast<s64>(plan.value().record.subheaders.size()));
+    }
+}
+BENCHMARK(BM_CdiPlanRecord)->Unit(benchmark::kMillisecond);
