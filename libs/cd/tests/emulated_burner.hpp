@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// An emulated CD writer for the burn tests: it keeps the commands and the sectors that a program
+/// sends, and it records the first error in the order of the commands.
+
+#include <deckcast/base/types.hpp>
+#include <deckcast/cd/drive.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <map>
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace dc::cd::test {
+
+/// Gives a status with CHECK CONDITION and sense data.
+inline ScsiStatus check(int key, int asc, int ascq = 0) {
+    ScsiStatus status;
+    status.status = 2;
+    status.sense.key = key;
+    status.sense.asc = asc;
+    status.sense.ascq = ascq;
+    return status;
+}
+
+/// Reads a big-endian 32-bit LBA from a CDB.
+inline s32 cdb_lba(const Cdb& cdb) {
+    return static_cast<s32>((u32{cdb.bytes[2]} << 24U) | (u32{cdb.bytes[3]} << 16U) | (u32{cdb.bytes[4]} << 8U) |
+                            cdb.bytes[5]);
+}
+
+/// An emulated CD writer: it keeps what the program sends and checks the order of the writes.
+struct BurnerState {
+    bool blank{true};           ///< The disc is blank.
+    bool erasable{false};       ///< The disc is a CD-RW.
+    s32 lead_in_start{-11634};  ///< The lead-in start (ATIP 97:26:66).
+    s32 last_lead_out{359849};  ///< The capacity (79:59:74).
+    int busy_writes{0};         ///< Each n-th write reports "long write in progress" once.
+    int busy_polls{0};          ///< TEST UNIT READY reports "in progress" this many times after a sync or blank.
+    std::vector<u8> mode_page;  ///< The page of the last MODE SELECT.
+    std::vector<u8> cue_sheet;  ///< The last cue sheet.
+    u16 write_speed{0};         ///< The last write speed.
+    std::map<s32, std::vector<u8>> sectors;   ///< The written sectors by LBA.
+    s32 next_lba{0};                          ///< The LBA that the next write must have.
+    bool writing{false};                      ///< A write has started.
+    bool synced{false};                       ///< SYNCHRONIZE CACHE was received.
+    int blanked{-1};                          ///< The last blanking type, or -1.
+    int write_count{0};                       ///< The number of WRITE commands that were accepted or refused.
+    int pending_busy{0};                      ///< TEST UNIT READY answers left with "in progress".
+    std::string error;                        ///< The first protocol error that the emulator found.
+    std::vector<std::vector<u8>> mode_pages;  ///< The pages of all MODE SELECT commands.
+    std::vector<s32> track_nwas;              ///< The next writable addresses given for track at once.
+    s32 written_end{0};                       ///< The LBA after the last written sector.
+    int link_sectors{0};                      ///< Track at once: the link sectors between two tracks, after the pregap.
+    bool nwa_invalid{false};                  ///< READ TRACK INFORMATION gives NWA_V = 0.
+    int close_function{-1};                   ///< The close function of the last CLOSE TRACK/SESSION, or -1.
+};
+
+/// The SCSI transport of the emulated writer.
+class EmulatedBurner final : public ScsiTransport {
+public:
+    /// Makes a writer with a shared state.
+    explicit EmulatedBurner(std::shared_ptr<BurnerState> state) : state_(std::move(state)) {}
+
+    /// Answers one command.
+    Result<ScsiStatus> execute(const Cdb& cdb, std::span<u8> data, DataDirection direction,
+                               std::chrono::milliseconds) override {
+        BurnerState& s = *state_;
+        switch (cdb.bytes[0]) {
+            case 0x00:
+                if (s.pending_busy > 0) {
+                    --s.pending_busy;
+                    return check(2, 0x04, 0x08);
+                }
+                return ScsiStatus{};
+            case 0x51: {
+                std::vector<u8> info(34, 0);
+                info[1] = 32;
+                info[2] = static_cast<u8>((s.blank ? 0 : 2) | (s.erasable ? 0x10 : 0));
+                const auto put_msf = [&](usize at, s32 lba) {
+                    const s32 raw = lba < -150 ? lba + 450150 : lba + 150;
+                    info[at] = static_cast<u8>(raw / 4500);
+                    info[at + 1] = static_cast<u8>((raw / 75) % 60);
+                    info[at + 2] = static_cast<u8>(raw % 75);
+                };
+                put_msf(17, s.lead_in_start);
+                put_msf(21, s.last_lead_out);
+                std::copy_n(info.begin(), std::min(info.size(), data.size()), data.begin());
+                return ScsiStatus{};
+            }
+            case 0xBB: s.write_speed = static_cast<u16>((cdb.bytes[4] << 8) | cdb.bytes[5]); return ScsiStatus{};
+            case 0x5A: {
+                // Header (8 bytes, no block descriptors) and a Write Parameters page from the drive.
+                std::vector<u8> sense(8 + 0x34, 0);
+                sense[8] = 0x85;  // PS and page 05h.
+                sense[9] = 0x32;
+                sense[10] = 0x21;  // LS_V and TAO, as an old value.
+                sense[11] = 0xC4;
+                sense[12] = 0x08;
+                sense[16] = 0x20;
+                sense[22] = 0x00;
+                sense[23] = 0x96;  // Audio pause length 150.
+                std::copy_n(sense.begin(), std::min(sense.size(), data.size()), data.begin());
+                return ScsiStatus{};
+            }
+            case 0x55:
+                expect(direction == DataDirection::to_device, "MODE SELECT without data");
+                s.mode_page.assign(data.begin() + 8, data.end());
+                s.mode_pages.push_back(s.mode_page);
+                return ScsiStatus{};
+            case 0x52: return track_information(cdb, data);
+            case 0x5B:
+                s.close_function = cdb.bytes[2];
+                expect((cdb.bytes[1] & 0x01) != 0, "CLOSE TRACK/SESSION without IMMED");
+                if (s.close_function == 2) {
+                    s.blank = false;
+                }
+                s.pending_busy = s.busy_polls;
+                return ScsiStatus{};
+            case 0x5D: s.cue_sheet.assign(data.begin(), data.end()); return ScsiStatus{};
+            case 0x2A: return write(cdb, data);
+            case 0x35:
+                s.synced = true;
+                s.pending_busy = s.busy_polls;
+                if (s.writing) {
+                    s.blank = false;
+                }
+                return ScsiStatus{};
+            case 0xA1:
+                s.blanked = cdb.bytes[1] & 0x07;
+                expect((cdb.bytes[1] & 0x10) != 0, "BLANK without IMMED");
+                s.blank = true;
+                s.pending_busy = s.busy_polls;
+                return ScsiStatus{};
+            default: return check(5, 0x20);
+        }
+    }
+
+private:
+    /// Notes the first protocol error.
+    void expect(bool condition, const std::string& error) {
+        if (!condition && state_->error.empty()) {
+            state_->error = error;
+        }
+    }
+
+    /// Answers READ TRACK INFORMATION for the invisible track: the next writable address is after the
+    /// last track, its pregap of 150 sectors and the link sectors.
+    Result<ScsiStatus> track_information(const Cdb& cdb, std::span<u8> data) {
+        BurnerState& s = *state_;
+        expect(
+            cdb.bytes[1] == 0x01 && cdb.bytes[2] == 0 && cdb.bytes[3] == 0 && cdb.bytes[4] == 0 && cdb.bytes[5] == 0xFF,
+            "READ TRACK INFORMATION not for the invisible track");
+        const s32 nwa = s.track_nwas.empty() ? 0 : s.written_end + 150 + s.link_sectors;
+        s.track_nwas.push_back(nwa);
+        s.writing = true;
+        s.next_lba = nwa;
+        std::vector<u8> info(36, 0);
+        info[1] = 34;
+        info[2] = static_cast<u8>(s.track_nwas.size());
+        info[6] = 0x40;  // Blank.
+        info[7] = s.nwa_invalid ? 0x00 : 0x01;
+        const auto put = [&](usize at, s32 value) {
+            for (usize i = 0; i < 4; ++i) {
+                info[at + i] = static_cast<u8>(static_cast<u32>(value) >> (24U - 8U * i));
+            }
+        };
+        put(8, nwa);
+        put(12, nwa);
+        put(16, s.last_lead_out - nwa);
+        std::copy_n(info.begin(), std::min(info.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
+    /// Takes one WRITE (10): the lead-in is 96 bytes for each sector, the program area 2352 bytes.
+    Result<ScsiStatus> write(const Cdb& cdb, std::span<u8> data) {
+        BurnerState& s = *state_;
+        ++s.write_count;
+        if (s.busy_writes > 0 && s.write_count % s.busy_writes == 0) {
+            return check(2, 0x04, 0x08);  // The buffer is full: send the command again later.
+        }
+        const s32 lba = cdb_lba(cdb);
+        const int count = (cdb.bytes[7] << 8) | cdb.bytes[8];
+        const bool tao = s.mode_page.size() > 2 && (s.mode_page[2] & 0x0F) == 0x01;
+        expect(tao || !s.cue_sheet.empty(), "WRITE before SEND CUE SHEET");
+        expect(!tao || !s.track_nwas.empty(), "WRITE before READ TRACK INFORMATION");
+        if (!s.writing) {
+            s.writing = true;
+            s.next_lba = lba;
+        }
+        expect(lba == s.next_lba,
+               "WRITE at LBA " + std::to_string(lba) + " but expected " + std::to_string(s.next_lba));
+        bool rw = false;  // The tracks have R-W data when their cue sheet entries have data form 40h.
+        for (usize e = 0; e + 8 <= s.cue_sheet.size(); e += 8) {
+            const u8 tno = s.cue_sheet[e + 1];
+            if ((s.cue_sheet[e] & 0x0F) == 0x01 && tno >= 1 && tno <= 99) {
+                rw = rw || (s.cue_sheet[e + 3] & 0xC0) == 0x40;
+            }
+        }
+        const usize size = lba < -150 ? 96 : (rw ? 2448 : 2352);
+        expect(data.size() == size * static_cast<usize>(count), "WRITE with a bad data size");
+        for (int i = 0; i < count; ++i) {
+            s.sectors[lba + i].assign(data.begin() + static_cast<ssize>(static_cast<usize>(i) * size),
+                                      data.begin() + static_cast<ssize>(static_cast<usize>(i + 1) * size));
+        }
+        s.next_lba = lba + count;
+        s.written_end = s.next_lba;
+        return ScsiStatus{};
+    }
+
+    std::shared_ptr<BurnerState> state_;
+};
+
+/// Makes a drive with an emulated writer.
+inline Drive make_drive(const std::shared_ptr<BurnerState>& state) {
+    return Drive(std::make_unique<EmulatedBurner>(state));
+}
+
+}  // namespace dc::cd::test
