@@ -169,7 +169,7 @@ Color product_color(Product product, Mode mode) noexcept {
         case Product::deckcast: return Color::hex(dark ? 0xFF5A1F : 0xC23A0A);
         case Product::air: return Color::hex(dark ? 0xFF3B5C : 0xD11F45);
         case Product::floor: return Color::hex(dark ? 0x2EE6A6 : 0x0B7A57);
-        case Product::ripper: return Color::hex(dark ? 0x4D8DFF : 0x2457C8);
+        case Product::dub: return Color::hex(dark ? 0xFF7A45 : 0xB9420F);
         case Product::label: return Color::hex(dark ? 0xFFC21A : 0x8A5E00);
         case Product::vox: return Color::hex(dark ? 0xFF5CC8 : 0xB01E86);
     }
@@ -182,7 +182,7 @@ const char* to_string(Product product) noexcept {
         case Product::deckcast: return "DeckCast";
         case Product::air: return "Air";
         case Product::floor: return "Floor";
-        case Product::ripper: return "Ripper";
+        case Product::dub: return "Dub";
         case Product::label: return "Label";
         case Product::vox: return "Vox";
     }
