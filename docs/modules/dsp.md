@@ -17,7 +17,7 @@
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
 | `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `PcmToDsd` and `PcmToDsdOptions` (PCM to DSD conversion), `dop_pack` and `dop_unpack` |
-| `deckcast/dsp/hdcd.hpp` | `HdcdDecoder` (HDCD decoding), `HdcdOptions`, `HdcdChannelStats` and `HdcdReport` |
+| `deckcast/dsp/hdcd.hpp` | `HdcdDecoder` (HDCD decoding), `HdcdOptions`, `HdcdChannelStats`, `HdcdReport`, `HdcdEncoder` (HDCD mastering), `HdcdEncoderOptions` and `HdcdEncodeResult` |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
 
 ## Real-time use
@@ -178,6 +178,18 @@ After a round trip through `DsdToPcm`, the noise below 20 kHz is about -122 dB b
 - `stats(channel)` gives the counters of a channel, and `report()` gives the summary: HDCD found, the code formats, peak extension, the largest attenuation, the transient filter bit and the rejected codes. The transient filter bit has no effect, as in all open decoders.
 
 The decoder is written from a clean-room description of the format, not from the code of other decoders. The tests put codes in test signals and check the gain steps, the timer, the stereo rule, peak extension and the rejected codes. `Hdcd.MatchesFfmpegVectors` compares the output with the FFmpeg `hdcd` filter on the 14 vectors of the clean-room work, when `DC_HDCD_VECTORS` names their folder: all samples are the same. The benchmark `BM_HdcdDecode` decodes 10 seconds of stereo audio with codes.
+
+### HDCD encoder
+
+`HdcdEncoder` makes 16-bit HDCD audio from a float master, for an audio CD. `encode(master)` takes the full track, because the gain plan looks ahead, and gives `HdcdEncodeResult`: the samples and what the codes select.
+
+1. The encoder puts a format B code in the low bit of each channel every 250 ms (`code_interval_ms`). The first code ends on frame 47. Before it, the audio is plain 16-bit.
+2. Peak extension is on for the whole track when the master has peaks above -6 dBFS (`peak_extend`). The encoder applies the inverse of the decoder's curve.
+3. The gain step of each code is the largest that keeps the peaks of its time and of the two times next to it in range, up to `max_gain_index` (12 steps, 6 dB). Quiet passages are thus up to 6 dB louder on the 16-bit disc.
+4. The encoder follows the decoder's gain from sample to sample (1/256 dB down, 1/32 dB up), so that the decoder output is correct also while the gain changes.
+5. Each sample is rounded to 16 bits with TPDF dither. On the code samples, the encoder selects the nearest sample with the necessary low bit. Between the codes, the audio keeps its own low bits. When those bits make a sync word by chance, the encoder changes the last bit.
+
+The decoder output is the master times 2^31. The tests decode the encoder output with `HdcdDecoder` and compare it with the master: in quiet passages the error is below 9 LSBs of 20 bits. On the steep top of the peak extension curve one 16-bit step is larger, up to about 200 LSBs of 20 bits (-68 dB). A file from the encoder also decodes with the FFmpeg `hdcd` filter to the same samples as `HdcdDecoder` (checked outside CI). The benchmark `BM_HdcdEncode` encodes 10 seconds of stereo.
 
 ## Denormals
 
