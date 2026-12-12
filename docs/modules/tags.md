@@ -7,6 +7,7 @@
 | Header | Contents |
 | --- | --- |
 | `deckcast/tags/tags.hpp` | `TrackTags`, `Picture`, `AudioProperties`, `FileTags`, `WriteOptions`, `read_tags`, `read_properties`, `read_file`, `write_tags` and `is_supported_extension` |
+| `deckcast/tags/serato.hpp` | `SeratoData`, `SeratoCue`, `SeratoLoop`, `SeratoGridMarker`, `read_serato_data`, and the codecs of the two Serato tags |
 
 These functions are not for the audio thread, because they allocate and do file I/O. Use them on a loader thread or a scan thread.
 
@@ -76,11 +77,46 @@ Each field of `TrackTags` replaces the field in the file. An empty field removes
 | --- | --- |
 | `not_found` | The file does not exist. |
 | `unsupported` | TagLib does not know the format, or the file is damaged. |
+| `parse` | `read_serato_data()` only: a Serato tag of the file is damaged. |
 | `io` | The file is read-only, or TagLib cannot save it. |
 
-## Not in this version
+## Serato DJ data
 
-The DJ data that other programs keep in tags (cue points, loops and beat grids in `GEOB` frames and similar) comes in a later version. That work follows the clean-room rules in [contributing.md](../contributing.md).
+Serato DJ keeps the DJ data of a track in the tags of the audio file. `read_serato_data()` reads this data. It does not change the file. dc_exchange reads the cue points of rekordbox from its XML export, because rekordbox does not keep them in tags.
+
+The format is from the public serato-tags notes: https://github.com/Holzhaus/serato-tags (MIT). The code does not use Serato software or Serato data files. Refer to [contributing.md](../contributing.md), rule 6.
+
+| Data | Field | Tag |
+| --- | --- | --- |
+| Hot cues: pad, position, colour and name | `cues` | Markers2 |
+| Saved loops: slot, start, end, colour, lock and name | `loops` | Markers2 |
+| Track colour | `track_color` | Markers2 |
+| Beat grid lock | `beat_grid_locked` | Markers2 |
+| Beat grid markers and tempo | `beat_grid` | BeatGrid |
+
+Where the tags are:
+
+| Format | Markers2 | BeatGrid |
+| --- | --- | --- |
+| MP3, WAV and AIFF | ID3v2 `GEOB` frame "Serato Markers2" | ID3v2 `GEOB` frame "Serato BeatGrid" |
+| FLAC | Vorbis comment `SERATO_MARKERS_V2` | Vorbis comment `SERATO_BEATGRID` |
+| M4A | Atom `----:com.serato.dj:markersv2` | Atom `----:com.serato.dj:beatgrid` |
+
+Rules:
+
+1. Positions are in milliseconds from the start of the track. Beat grid positions are in seconds.
+2. Colours are 0xRRGGBB, as in the tag. Serato shows the track colour in the library column with a different value. Refer to the colour notes of serato-tags.
+3. In a beat grid, each marker except the last gives the number of beats to the next marker. The last marker gives the tempo to the end. `serato_grid_bpm()` gives the tempo at a marker.
+4. Entries of other kinds in Markers2, for example Flip, are skipped.
+5. For a file with no Serato tags, and for formats that are not in the table (for example Ogg), `read_serato_data()` gives empty data. `has_markers` tells if the file has the Markers2 tag.
+6. `encode_serato_markers2()` and `encode_serato_beatgrid()` make tag content for tests and for a later write function.
+
+Not in this version:
+
+- Write of the Serato tags to a file.
+- The older "Serato Markers_" tag. Serato reads it before Markers2, but the public notes do not fully document it.
+- The Overview, Analysis, Autotags and Offsets tags.
+- The Ogg Vorbis format of the Serato tags.
 
 ## Build
 

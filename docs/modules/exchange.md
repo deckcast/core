@@ -30,7 +30,7 @@ These functions are not for the audio thread, because they read and write files 
 | Mp3tag CSV | Tracks with their tags | Tracks with their tags | Mp3tag (for Label) |
 | EAC rip folder (`.log` and `.cue`) | The tracks of the rip with their tags | A playlist as a CUE sheet | Exact Audio Copy (for Ripper) |
 
-Not in this version: the binary rekordbox database (`master.db`) and its device export (`export.pdb`), the cue points of Serato (they are in the tags of the audio files), the iTunes library XML, and Traktor.
+Not in this version: the binary rekordbox database (`master.db`) and its device export (`export.pdb`), the cue points of Serato (they are in the tags of the audio files: `dc_tags` reads them, refer to [tags.md](tags.md)), the iTunes library XML, and Traktor.
 
 ## Tracks
 
