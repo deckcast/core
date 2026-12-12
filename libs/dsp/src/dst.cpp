@@ -489,7 +489,7 @@ Result<void> DstDecoder::decode_coded(std::span<const u8> frame, std::span<u8> o
             if (sum == 32768) {
                 sum = -32768;
             }
-            const u32 sign = sum < 0 ? 1 : 0;
+            const u32 sign = sum < 0 ? 1U : 0U;
             u32 p = 128;
             if (n >= half_bits[c]) {
                 const u32 q = table_map[c][tseg[c]];
