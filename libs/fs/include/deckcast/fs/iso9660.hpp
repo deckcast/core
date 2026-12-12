@@ -57,18 +57,23 @@ struct Entry {
 
 /// The facts of the volume, from the primary volume descriptor.
 struct VolumeInfo {
-    std::string label;             ///< The volume identifier, for example "BACKUP_2026". Joliet gives the long label.
-    std::string system;            ///< The system identifier.
-    std::string volume_set;        ///< The volume set identifier.
-    std::string publisher;         ///< The publisher identifier.
-    std::string preparer;          ///< The data preparer identifier, often the program that made the image.
-    std::string application;       ///< The application identifier.
-    std::uint64_t block_count{0};  ///< The volume space size in blocks.
-    std::uint32_t block_size{0};   ///< The logical block size, nearly always 2048.
-    DateTime created;              ///< The creation date of the volume.
-    DateTime modified;             ///< The modification date of the volume.
-    bool joliet{false};            ///< True when the reader uses the Joliet names.
-    int joliet_level{0};           ///< The Joliet level, 1 to 3, or 0 without Joliet.
+    std::string label;               ///< The volume identifier, for example "BACKUP_2026". Joliet gives the long label.
+    std::string system;              ///< The system identifier.
+    std::string volume_set;          ///< The volume set identifier.
+    std::string publisher;           ///< The publisher identifier.
+    std::string preparer;            ///< The data preparer identifier, often the program that made the image.
+    std::string application;         ///< The application identifier.
+    std::string copyright_file;      ///< The name of the copyright file in the root folder.
+    std::string abstract_file;       ///< The name of the abstract file in the root folder.
+    std::string bibliographic_file;  ///< The name of the bibliographic file in the root folder.
+    std::uint64_t block_count{0};    ///< The volume space size in blocks.
+    std::uint32_t block_size{0};     ///< The logical block size, nearly always 2048.
+    DateTime created;                ///< The creation date of the volume.
+    DateTime modified;               ///< The modification date of the volume.
+    DateTime expires;                ///< The date after which the volume is out of date. Not set on most volumes.
+    DateTime effective;              ///< The date from which the volume can be used.
+    bool joliet{false};              ///< True when the reader uses the Joliet names and identifiers.
+    int joliet_level{0};             ///< The Joliet level, 1 to 3, or 0 without Joliet.
 };
 
 /// The limits of the reader, against damaged or hostile images.

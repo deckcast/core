@@ -1,6 +1,6 @@
 # Disc storage, file systems and forensics
 
-This document is a plan. It gives the parts of core that DeckCast Dub needs for data discs, disc images and file system forensics, and that other DeckCast programs can also use. The first part is in core: `dc_fs` with the block sources and the ISO 9660 and Joliet reader (see [modules/fs.md](../modules/fs.md)). The other parts are not in core at this time.
+This document is a plan. It gives the parts of core that DeckCast Dub needs for data discs, disc images and file system forensics, and that other DeckCast programs can also use. These parts are in core: `dc_fs` with the block sources and sinks, the ISO 9660 and Joliet reader, the ISO 9660 and Joliet builder, and the volume headers (sections 4 and 4.3, see [modules/fs.md](../modules/fs.md)). The other parts are not in core at this time.
 
 The behaviour comes from the clean-room studies in the `deckcast/dub-re-*` repositories. Each study has a `MECHANICS.md` file with the rules and their sources. Use these files as the specification. Do not copy code from them.
 
