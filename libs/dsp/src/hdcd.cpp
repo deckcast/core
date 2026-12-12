@@ -273,4 +273,225 @@ HdcdReport HdcdDecoder::report() const noexcept {
     return r;
 }
 
+namespace {
+
+/// The largest 32-bit output of a 16-bit sample without peak extension: 32767 × 32768.
+constexpr f64 kLinearMax = 32767.0 * 32768.0;
+/// The scale of a gain coefficient: 2^23.
+constexpr f64 kCoefficientScale = 8388608.0;
+/// The scale of the decoder output: 2^31.
+constexpr f64 kOutputScale = 2147483648.0;
+
+/// Gives the 32-bit level of a 16-bit sample before the attenuation, with or without peak extension.
+f64 level_of(s32 sample, bool peak_extend) noexcept {
+    const u32 magnitude = static_cast<u32>(sample < 0 ? -sample : sample);
+    if (peak_extend && magnitude >= kPeakThreshold) {
+        const auto level = static_cast<f64>(peak_levels()[magnitude - kPeakThreshold]);
+        return sample < 0 ? -level : level;
+    }
+    return static_cast<f64>(sample) * 32768.0;
+}
+
+/// Gives the 16-bit sample on the peak extension curve whose level is nearest to a magnitude, from 22913 to
+/// largest.
+u32 curve_sample(f64 magnitude, u32 largest) noexcept {
+    const auto& t = peak_levels();
+    u32 lo = kPeakThreshold;
+    u32 hi = largest;
+    while (lo < hi) {
+        const u32 mid = lo + (hi - lo) / 2;
+        if (static_cast<f64>(t[mid - kPeakThreshold]) < magnitude) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo > kPeakThreshold && magnitude - static_cast<f64>(t[lo - 1 - kPeakThreshold]) <
+                                   static_cast<f64>(t[lo - kPeakThreshold]) - magnitude) {
+        return lo - 1;
+    }
+    return lo;
+}
+
+/// Gives the 16-bit sample whose level (before the attenuation) is nearest to a target level, after the dither.
+s32 quantize(f64 target, bool peak_extend, f64 dither) noexcept {
+    const f64 linear = std::floor(target / 32768.0 + dither + 0.5);
+    const f64 clamped = std::clamp(linear, -32768.0, 32767.0);
+    const auto s = static_cast<s32>(clamped);
+    if (!peak_extend || (s < 0 ? -s : s) < static_cast<s32>(kPeakThreshold)) {
+        return s;
+    }
+    const u32 m = curve_sample(std::fabs(target), target < 0 ? 32768U : 32767U);
+    return target < 0 ? -static_cast<s32>(m) : static_cast<s32>(m);
+}
+
+/// Gives the sample next to s with the low bit bit, whose level is nearest to the target level.
+s32 with_low_bit(s32 s, u32 bit, f64 target, bool peak_extend) noexcept {
+    if ((static_cast<u32>(s) & 1U) == bit) {
+        return s;
+    }
+    if (s == -32768) {
+        return -32767;
+    }
+    if (s == 32767) {
+        return 32766;
+    }
+    const f64 down = std::fabs(level_of(s - 1, peak_extend) - target);
+    const f64 up = std::fabs(level_of(s + 1, peak_extend) - target);
+    return down <= up ? s - 1 : s + 1;
+}
+
+/// A small random generator for the dither (xorshift64*).
+class DitherNoise {
+public:
+    /// Starts the sequence from a seed.
+    explicit DitherNoise(u64 seed) noexcept : state_(seed == 0 ? 0x9E3779B97F4A7C15ULL : seed) {}
+
+    /// Gives TPDF noise from -1 to 1 LSB.
+    f64 next() noexcept { return uniform() - uniform(); }
+
+private:
+    /// Gives a uniform value in [0, 1).
+    f64 uniform() noexcept {
+        state_ ^= state_ >> 12U;
+        state_ ^= state_ << 25U;
+        state_ ^= state_ >> 27U;
+        return static_cast<f64>((state_ * 0x2545F4914F6CDD1DULL) >> 11U) * (1.0 / 9007199254740992.0);
+    }
+
+    u64 state_;
+};
+
+}  // namespace
+
+/// Keeps the settings.
+HdcdEncoder::HdcdEncoder(u32 sample_rate, u32 channels, HdcdEncoderOptions options) noexcept
+    : rate_(sample_rate), channels_(std::clamp<u32>(channels, 1, HdcdDecoder::kMaxChannels)), options_(options) {}
+
+/// Plans one control for each code, then quantizes each sample with the decoder's gain at that sample, and puts the
+/// scrambled code bits in the low bits.
+HdcdEncodeResult HdcdEncoder::encode(std::span<const f32> master) const {
+    HdcdEncodeResult result;
+    const usize n = channels_;
+    const usize frames = master.size() / n;
+    result.samples.assign(frames * n, 0);
+    constexpr usize kCodeBits = 48;
+
+    // The codes end on frames first_end, first_end + interval, and so on.
+    const u32 interval_ms = std::clamp<u32>(options_.code_interval_ms, 100, 1900);
+    const usize interval = std::max<usize>(kCodeBits, static_cast<usize>(u64{rate_} * interval_ms / 1000U));
+    const usize first_end = kCodeBits - 1;
+    const usize codes = frames > first_end ? (frames - 1 - first_end) / interval + 1 : 0;
+    result.codes = static_cast<u32>(codes);
+
+    // The peak of the time of each code, and of the track.
+    std::vector<f64> peaks(codes, 0.0);
+    f64 track_peak = 0.0;
+    for (usize i = 0; i < frames; ++i) {
+        f64 p = 0.0;
+        for (usize c = 0; c < n; ++c) {
+            p = std::max(p, static_cast<f64>(std::fabs(master[i * n + c])));
+        }
+        track_peak = std::max(track_peak, p);
+        if (i >= first_end) {
+            f64& slot = peaks[(i - first_end) / interval];
+            slot = std::max(slot, p);
+        }
+    }
+    const f64 linear_limit = kLinearMax / kOutputScale;
+    const bool pe = options_.peak_extend && track_peak > linear_limit;
+    const f64 limit = pe ? static_cast<f64>(peak_levels()[32767 - kPeakThreshold]) / kOutputScale : linear_limit;
+    const u32 max_index = std::min<u32>(options_.max_gain_index, 15);
+
+    // The largest gain step for the peak of each time, then the smallest of each time and its neighbours.
+    std::vector<u32> raw(codes, 0);
+    for (usize k = 0; k < codes; ++k) {
+        if (!options_.low_level_gain) {
+            continue;
+        }
+        if (peaks[k] <= 0.0) {
+            raw[k] = max_index;
+            continue;
+        }
+        const f64 steps = std::floor(40.0 * std::log10(limit / peaks[k]));
+        raw[k] = static_cast<u32>(std::clamp(steps, 0.0, static_cast<f64>(max_index)));
+    }
+    std::vector<u8> control(codes, 0);
+    u32 max_used = 0;
+    for (usize k = 0; k < codes; ++k) {
+        u32 h = raw[k];
+        if (k > 0) {
+            h = std::min(h, raw[k - 1]);
+        }
+        if (k + 1 < codes) {
+            h = std::min(h, raw[k + 1]);
+        }
+        max_used = std::max(max_used, h);
+        control[k] = static_cast<u8>((pe ? 0x10U : 0U) | h);
+    }
+    result.peak_extend = pe && codes > 0;
+    result.max_gain_db = -0.5F * static_cast<f32>(max_used);
+
+    // Quantize in time order, as the decoder will read it.
+    DitherNoise noise(options_.seed);
+    std::array<u32, HdcdDecoder::kMaxChannels> history{};
+    std::array<u32, HdcdDecoder::kMaxChannels> window{};
+    u8 active = 0;
+    u32 attenuation = 0;
+    usize next = 0;  // The next code to start.
+    u64 bits = 0;    // The 48 bits of that code.
+    for (usize i = 0; i < frames; ++i) {
+        const usize next_end = first_end + next * interval;
+        const bool in_code = next < codes && i + kCodeBits > next_end;
+        if (in_code && i + kCodeBits == next_end + 1) {
+            const u32 byte = control[next];
+            bits = (u64{0x7E0FA006U} << 16U) | (u64{byte} << 8U) | (byte ^ 0xFFU);
+        }
+        if (in_code && i == next_end) {
+            active = control[next];
+            ++next;
+        }
+        const u32 target = (active & 0x0FU) * 128U;
+        if (attenuation < target) {
+            ++attenuation;
+        } else if (attenuation > target) {
+            attenuation = attenuation > target + 8 ? attenuation - 8 : target;
+        }
+        const bool pe_now = (active & 0x10U) != 0;
+        const f64 boost = kCoefficientScale / static_cast<f64>(coefficients()[attenuation]);
+        for (usize c = 0; c < n; ++c) {
+            const f64 wanted = static_cast<f64>(master[i * n + c]) * kOutputScale * boost;
+            const f64 largest =
+                pe_now ? (wanted < 0 ? kOutputScale : static_cast<f64>(peak_levels()[32767 - kPeakThreshold]))
+                       : (wanted < 0 ? 32768.0 * 32768.0 : kLinearMax);
+            result.clipped += std::fabs(wanted) > largest + 32768.0 ? 1U : 0U;
+            s32 s = quantize(wanted, pe_now, options_.dither ? noise.next() : 0.0);
+            const u32 b5 = (history[c] >> 4U) & 1U;
+            const u32 b23 = (history[c] >> 22U) & 1U;
+            u32 raw_bit = 0;
+            u32 bit = 0;
+            if (in_code) {
+                bit = static_cast<u32>(bits >> (next_end - i)) & 1U;
+                raw_bit = bit ^ b5 ^ b23;
+                s = with_low_bit(s, raw_bit, wanted, pe_now);
+            } else {
+                raw_bit = static_cast<u32>(s) & 1U;
+                bit = raw_bit ^ b5 ^ b23;
+                const u32 w = (window[c] << 1U) | bit;
+                if (w == 0x7E0FA005U || w == 0x7E0FA006U) {
+                    // The audio made a sync word by chance. Change its last bit, so that no decoder reads a code.
+                    s = s ^ 1;
+                    raw_bit ^= 1U;
+                    bit ^= 1U;
+                    ++result.sync_fixes;
+                }
+            }
+            window[c] = (window[c] << 1U) | bit;
+            history[c] = ((history[c] << 1U) | raw_bit) & 0x7FFFFFU;
+            result.samples[i * n + c] = static_cast<s16>(s);
+        }
+    }
+    return result;
+}
+
 }  // namespace dc::dsp

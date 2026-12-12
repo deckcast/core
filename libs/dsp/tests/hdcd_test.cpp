@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -358,6 +359,163 @@ TEST(Hdcd, MatchesFfmpegVectors) {
         ++vectors;
     }
     EXPECT_GT(vectors, 0U);
+}
+
+}  // namespace
+}  // namespace dc::dsp
+
+namespace dc::dsp {
+namespace {
+
+/// Gives a stereo master: a sine at a level in dBFS, with the level changed at the given frames.
+std::vector<f32> sine_master(usize frames, const std::vector<std::pair<usize, f64>>& levels, f64 rate = 44100.0) {
+    std::vector<f32> out(frames * 2);
+    usize at = 0;
+    for (usize i = 0; i < frames; ++i) {
+        while (at + 1 < levels.size() && levels[at + 1].first <= i) {
+            ++at;
+        }
+        const f64 amp = std::pow(10.0, levels[at].second / 20.0);
+        const f64 v = amp * std::sin(2.0 * 3.14159265358979 * 997.0 * static_cast<f64>(i) / rate);
+        out[i * 2] = static_cast<f32>(v);
+        out[i * 2 + 1] = static_cast<f32>(-v);
+    }
+    return out;
+}
+
+/// Gives the largest difference between the decoded audio and the master times 2^31, in LSBs of 20 bits, from frame
+/// first.
+f64 max_error_20_bits(const std::vector<f32>& master, const std::vector<s32>& decoded, usize first) {
+    f64 worst = 0.0;
+    for (usize i = first * 2; i < master.size(); ++i) {
+        const f64 want = static_cast<f64>(master[i]) * 2147483648.0;
+        worst = std::max(worst, std::fabs(static_cast<f64>(decoded[i]) - want));
+    }
+    return worst / 4096.0;  // One LSB of 20 bits is 2^12 in 32 bits.
+}
+
+/// A quiet master gets the largest gain step, and the decoder gives it back within the 20-bit range.
+TEST(HdcdEncoder, QuietMasterRoundTrip) {
+    const auto master = sine_master(44100 * 2, {{0, -30.0}});
+    HdcdEncoder enc(44100, 2, HdcdEncoderOptions{true, true, 12, 250, false, 1});
+    const HdcdEncodeResult r = enc.encode(master);
+    EXPECT_EQ(r.codes, 8U);
+    EXPECT_FALSE(r.peak_extend);
+    EXPECT_FLOAT_EQ(r.max_gain_db, -6.0F);
+    EXPECT_EQ(r.clipped, 0U);
+    HdcdDecoder dec(44100, 2);
+    std::vector<s32> out(r.samples.size());
+    dec.process(r.samples, out);
+    const HdcdReport rep = dec.report();
+    EXPECT_TRUE(rep.detected);
+    EXPECT_TRUE(rep.format_b);
+    EXPECT_EQ(rep.packets, 16U);
+    EXPECT_EQ(rep.errors, 0U);
+    EXPECT_FLOAT_EQ(rep.max_gain_db, -6.0F);
+    // After the first code and the gain ramp, the error is below one 20-bit LSB (the gain makes the 16-bit step
+    // 6 dB finer, and the code bits add at most one 16-bit step).
+    EXPECT_LT(max_error_20_bits(master, out, 47 + 1536), 9.0);
+    // A player without a decoder plays the quiet passage 12 dB louder: 6 dB of gain step, and the 6 dB of headroom
+    // that the decoder output has.
+    f64 plain = 0.0;
+    for (usize i = 44100 * 2; i < r.samples.size(); ++i) {
+        plain = std::max(plain, std::fabs(static_cast<f64>(r.samples[i])) / 32768.0);
+    }
+    EXPECT_NEAR(20.0 * std::log10(plain), -18.0, 0.1);
+}
+
+/// A loud master uses peak extension, and its peaks come back up to near 0 dBFS. A player without a decoder gets
+/// soft-limited peaks.
+TEST(HdcdEncoder, LoudMasterUsesPeakExtension) {
+    // The first code ends on frame 47, so the master is silent until then.
+    const auto master = sine_master(44100, {{0, -200.0}, {48, -0.5}});
+    HdcdEncoder enc(44100, 2);
+    const HdcdEncodeResult r = enc.encode(master);
+    EXPECT_TRUE(r.peak_extend);
+    EXPECT_FLOAT_EQ(r.max_gain_db, 0.0F);
+    EXPECT_EQ(r.clipped, 0U);
+    HdcdDecoder dec(44100, 2);
+    std::vector<s32> out(r.samples.size());
+    dec.process(r.samples, out);
+    EXPECT_EQ(dec.report().peak_extend, HdcdPeakExtend::permanent);
+    // On the steep top of the curve one 16-bit step is up to 3200 × 256 in 32 bits: about 200 LSBs of 20 bits.
+    EXPECT_LT(max_error_20_bits(master, out, 48), 210.0);
+    s32 peak = 0;
+    for (const s16 s : r.samples) {
+        peak = std::max(peak, std::abs(static_cast<s32>(s)));
+    }
+    EXPECT_LE(peak, 32768);
+    EXPECT_GT(peak, 30000);
+}
+
+/// The gain follows a master that changes from loud to quiet and back, and the decoder output stays correct while
+/// the gain moves.
+TEST(HdcdEncoder, GainFollowsTheLevel) {
+    const auto master = sine_master(44100 * 4, {{0, -8.0}, {44100, -40.0}, {44100 * 3, -8.0}});
+    HdcdEncoder enc(44100, 2, HdcdEncoderOptions{true, true, 12, 250, true, 7});
+    const HdcdEncodeResult r = enc.encode(master);
+    EXPECT_EQ(r.clipped, 0U);
+    HdcdDecoder dec(44100, 2);
+    std::vector<s32> out(r.samples.size());
+    dec.process(r.samples, out);
+    EXPECT_FLOAT_EQ(dec.report().max_gain_db, -6.0F);
+    EXPECT_LT(max_error_20_bits(master, out, 48), 20.0);
+    EXPECT_EQ(dec.stats(0).gains[12] + dec.stats(0).gains[0] + dec.stats(0).gains[3] + dec.stats(0).gains[4] +
+                  dec.stats(0).gains[1] + dec.stats(0).gains[2],
+              r.codes);
+}
+
+/// Without codes options the master is plain 16-bit audio with codes of gain 0, and a decoder only removes 6 dB.
+TEST(HdcdEncoder, NoGainNoPeakExtension) {
+    const auto master = sine_master(44100, {{0, -20.0}});
+    HdcdEncoder enc(44100, 2, HdcdEncoderOptions{false, false, 12, 500, false, 1});
+    const HdcdEncodeResult r = enc.encode(master);
+    EXPECT_FALSE(r.peak_extend);
+    EXPECT_FLOAT_EQ(r.max_gain_db, 0.0F);
+    EXPECT_EQ(r.codes, 2U);
+    HdcdDecoder dec(44100, 2);
+    std::vector<s32> out(r.samples.size());
+    dec.process(r.samples, out);
+    EXPECT_EQ(dec.report().packets, 4U);
+    EXPECT_LT(max_error_20_bits(master, out, 0), 17.0);
+}
+
+/// Low bits that make a sync word by chance are changed, so that a decoder reads only the real codes.
+TEST(HdcdEncoder, RemovesChanceSyncWords) {
+    // Random low bits give about 2^-31 sync words for each sample. Make one on purpose: a master whose 16-bit
+    // samples carry a sync word in their scrambled low bits, between two codes.
+    HdcdBits bits(2, 4000);
+    bits.put(0, 2000, 0x7E0FA006U, 32);
+    bits.put(1, 2000, 0x7E0FA006U, 32);
+    const auto marked = make_audio(bits, {0, 0});
+    std::vector<f32> master(marked.size());
+    for (usize i = 0; i < marked.size(); ++i) {
+        master[i] = static_cast<f32>(marked[i]) / 65536.0F;  // The decoder output is 6 dB down: s × 2^15 / 2^31.
+    }
+    HdcdEncoder enc(44100, 2, HdcdEncoderOptions{true, false, 12, 250, false, 1});
+    const HdcdEncodeResult r = enc.encode(master);
+    EXPECT_EQ(r.sync_fixes, 2U);
+    HdcdDecoder dec(44100, 2);
+    std::vector<s32> out(r.samples.size());
+    dec.process(r.samples, out);
+    EXPECT_EQ(dec.stats(0).syncs, dec.stats(0).packets_b);
+    EXPECT_EQ(dec.report().errors, 0U);
+}
+
+/// A mono master and a 48 kHz master give codes that the decoder reads.
+TEST(HdcdEncoder, MonoAnd48k) {
+    std::vector<f32> mono(48000);
+    for (usize i = 0; i < mono.size(); ++i) {
+        mono[i] = static_cast<f32>(0.01 * std::sin(static_cast<f64>(i) * 0.1));
+    }
+    HdcdEncoder enc(48000, 1);
+    const HdcdEncodeResult r = enc.encode(mono);
+    HdcdDecoder dec(48000, 1);
+    std::vector<s32> out(r.samples.size());
+    dec.process(r.samples, out);
+    EXPECT_TRUE(dec.report().detected);
+    EXPECT_EQ(dec.report().packets, r.codes);
+    EXPECT_TRUE(enc.encode({}).samples.empty());
 }
 
 }  // namespace

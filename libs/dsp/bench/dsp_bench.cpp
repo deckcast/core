@@ -328,4 +328,23 @@ void BM_HdcdDecode(benchmark::State& state) {
 }
 BENCHMARK(BM_HdcdDecode)->Unit(benchmark::kMillisecond);
 
+/// Encodes a 10-second stereo master at 44.1 kHz to HDCD: loud passages with peak extension and quiet passages with
+/// the largest gain step, with dither.
+void BM_HdcdEncode(benchmark::State& state) {
+    constexpr usize kFrames = 441'000;
+    std::vector<f32> master(kFrames * 2);
+    for (usize i = 0; i < kFrames; ++i) {
+        const f64 amp = (i / 44'100) % 2 == 0 ? 0.95 : 0.01;
+        master[i * 2] = static_cast<f32>(amp * std::sin(static_cast<f64>(i) * 0.0627));
+        master[i * 2 + 1] = static_cast<f32>(amp * std::sin(static_cast<f64>(i) * 0.0311));
+    }
+    const dc::dsp::HdcdEncoder enc(44'100, 2);
+    for (auto _ : state) {
+        auto result = enc.encode(master);
+        benchmark::DoNotOptimize(result.samples.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kFrames));
+}
+BENCHMARK(BM_HdcdEncode)->Unit(benchmark::kMillisecond);
+
 }  // namespace
