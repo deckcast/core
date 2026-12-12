@@ -11,6 +11,8 @@
 | [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
 | [specs/mix-assist.md](specs/mix-assist.md) | Mix assist in Air and Floor: sync, phase lock, suggested cue points and loops without vocals |
 | [specs/disc-storage.md](specs/disc-storage.md) | A plan: the `dc_fs` library for file system readers and builders, disc and disk images, file system forensics (deleted files, hidden and overwritten sessions, lost files), folder detection and removable drives, and window parts for Dub and the other programs |
+| [specs/dsd.md](specs/dsd.md) | A plan: DSD audio in core: DSF and DSDIFF files, DSD to PCM, DoP, PCM to DSD and SACD images |
+| [specs/hi-res-mastering.md](specs/hi-res-mastering.md) | A plan: HDCD decode and encode, DSD and SACD masters (DSDIFF Edited Master, DST, Scarlet Book images) and DVD-Audio discs |
 | [specs/ddp.md](specs/ddp.md) | An open description of DDP 2.00 compatible filesets for audio CD replication: DDPID, map stream, PQ, main data, CD-TEXT and checksum files |
 | [specs/visuals.md](specs/visuals.md) | The visual output specification: layers, audio features, browser layers with a JavaScript API, MilkDrop layers, FFGL plugins, Vox crowd displays, themes, outputs and engine licences |
 | [licensing.md](licensing.md) | The GPL licence, the commercial licence and the dependency rules |
