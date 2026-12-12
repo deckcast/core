@@ -3,6 +3,9 @@
 #include <deckcast/fs/photo_cd_writer.hpp>
 
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/iso9660.hpp>
 
 #include <gtest/gtest.h>
 
@@ -303,6 +306,78 @@ TEST(PhotoCdWriter, RebuildsInfoAndOverview) {
     EXPECT_FALSE(dc::fs::make_overview_pcd(junk).ok());
 }
 
+/// The whole vector disc image is made again byte for byte from the two Image Pacs.
+TEST(PhotoCdWriter, RebuildsTheVectorDisc) {
+    const std::vector<std::vector<u8>> pacs{load("IMG_A_BASE.PCD.gz"), load("IMG_B_16BASE.PCD.gz")};
+    std::vector<dc::fs::PcdDiscImage> images;
+    for (const auto& pac : pacs) {
+        images.push_back({pac.size(), dc::fs::bytes_reader(pac)});
+    }
+    dc::fs::PhotoCdDiscOptions options;
+    options.serial = "DUB000000001";
+    options.created = 0x31A7D3C0;
+    options.date = dc::fs::DateTime{1996, 6, 1, 12, 0, 0, 0};
+    dc::fs::MemorySink raw(dc::fs::kRawSectorBytes);
+    auto disc = dc::fs::write_photo_cd_disc(images, options, raw);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+    EXPECT_EQ(disc.value().sectors, 2210U);
+    ASSERT_EQ(disc.value().images.size(), 2U);
+    EXPECT_EQ(disc.value().images[0].sector, 68U);
+    EXPECT_EQ(disc.value().images[1].sector, 452U);
+    const auto expected = load("DISC.BIN.gz");
+    ASSERT_EQ(raw.bytes().size(), expected.size());
+    for (usize s = 0; s < expected.size() / dc::fs::kRawSectorBytes; ++s) {
+        const auto at = static_cast<std::ptrdiff_t>(s * dc::fs::kRawSectorBytes);
+        ASSERT_TRUE(std::equal(raw.bytes().begin() + at, raw.bytes().begin() + at + dc::fs::kRawSectorBytes,
+                               expected.begin() + at))
+            << "sector " << s;
+    }
+
+    // The disc reads back as a Photo CD.
+    dc::fs::MemorySource source(raw.bytes(), dc::fs::kRawSectorBytes);
+    dc::fs::RawSectorSource sectors(source);
+    auto volume = dc::fs::open_iso9660(sectors);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    auto found = dc::fs::find_photo_cd(volume.value());
+    ASSERT_TRUE(found.ok()) << found.error().message;
+    EXPECT_EQ(found.value().images.size(), 2U);
+}
+
+/// The disc writer refuses bad input.
+TEST(PhotoCdWriter, DiscRefusesBadInput) {
+    dc::fs::MemorySink raw(dc::fs::kRawSectorBytes);
+    EXPECT_FALSE(dc::fs::write_photo_cd_disc({}, {}, raw).ok());
+    const std::vector<dc::fs::PcdDiscImage> short_pac{{2048, dc::fs::bytes_reader(std::vector<u8>(2048))}};
+    EXPECT_FALSE(dc::fs::write_photo_cd_disc(short_pac, {}, raw).ok());
+    const std::vector<dc::fs::PcdDiscImage> junk{
+        {dc::fs::kPcdBasePacBytes, dc::fs::bytes_reader(std::vector<u8>(dc::fs::kPcdBasePacBytes))}};
+    EXPECT_FALSE(dc::fs::write_photo_cd_disc(junk, {}, raw).ok());
+    dc::fs::MemorySink cooked(2048);
+    const std::vector<u8> pac = load("IMG_A_BASE.PCD.gz");
+    const std::vector<dc::fs::PcdDiscImage> one{{pac.size(), dc::fs::bytes_reader(pac)}};
+    EXPECT_FALSE(dc::fs::write_photo_cd_disc(one, {}, cooked).ok());
+}
+
 #endif
+
+/// The UTC date of a time.
+TEST(PhotoCdWriter, UtcDate) {
+    const auto d = dc::fs::utc_date(0x31A7D3C0);  // 1996-05-26 03:45:04
+    EXPECT_EQ(d.year, 1996);
+    EXPECT_EQ(d.month, 5);
+    EXPECT_EQ(d.day, 26);
+    EXPECT_EQ(d.hour, 3);
+    EXPECT_EQ(d.minute, 45);
+    EXPECT_EQ(d.second, 4);
+    const auto leap = dc::fs::utc_date(951782400);  // 2000-02-29 00:00:00
+    EXPECT_EQ(leap.year, 2000);
+    EXPECT_EQ(leap.month, 2);
+    EXPECT_EQ(leap.day, 29);
+    const auto before = dc::fs::utc_date(-1);
+    EXPECT_EQ(before.year, 1969);
+    EXPECT_EQ(before.month, 12);
+    EXPECT_EQ(before.day, 31);
+    EXPECT_EQ(before.second, 59);
+}
 
 }  // namespace
