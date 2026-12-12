@@ -79,7 +79,7 @@ std::unique_ptr<Widget> icon_buttons() {
     r->emplace<IconButton>(Icon::open_folder);
     r->emplace<IconButton>(Icon::save);
     r->emplace<IconButton>(Icon::edit_tags);
-    return card("Icon button", "Floor, Ripper, Label", std::move(r));
+    return card("Icon button", "Floor, Dub, Label", std::move(r));
 }
 
 /// Makes the Checkbox and radio card.
@@ -217,7 +217,7 @@ std::unique_ptr<Widget> progress() {
     c->add(progress_row("02", 1.0f, "Accurate", true));
     c->add(progress_row("03", 0.64f, "64%", false));
     c->add(progress_row("04", 0.0f, "Waiting", false));
-    return card("Progress list", "Ripper, Label, Air", std::move(c));
+    return card("Progress list", "Dub, Label, Air", std::move(c));
 }
 
 /// Makes the Type card: each text role once.
@@ -245,7 +245,7 @@ std::unique_ptr<Widget> text_fields() {
     c->emplace<TextField>("One More Time", "Title").select(4, 8);
     c->emplace<TextField>("", "Search the library");
     c->emplace<TextField>("Locked by the rip", "").set_enabled(false);
-    return card("Text field", "Label, Ripper, Air, Floor", std::move(c));
+    return card("Text field", "Label, Dub, Air, Floor", std::move(c));
 }
 
 /// Makes the Scroll view card: a track list taller than the view, so that the scroll bar shows.
@@ -287,7 +287,7 @@ std::unique_ptr<Widget> track_table() {
     return card("Track table", "All products", std::move(table));
 }
 
-/// Makes the Grid table card: the CD tracks of Ripper with horizontal and vertical grid lines, the third one
+/// Makes the Grid table card: the CD tracks of Dub with horizontal and vertical grid lines, the third one
 /// selected.
 std::unique_ptr<Widget> grid_table() {
     auto model = std::make_shared<StringTableModel>(std::vector<std::vector<std::string>>{
@@ -304,7 +304,7 @@ std::unique_ptr<Widget> grid_table() {
     auto table = make_unique<Table>(std::move(cols), model);
     table->set_grid_lines(GridLines::both);
     table->preselect(2);
-    return card("Grid table", "Ripper, Label", std::move(table));
+    return card("Grid table", "Dub, Label", std::move(table));
 }
 
 /// A rip queue: the progress column is green for the tracks that are done.
@@ -321,7 +321,7 @@ public:
     }
 };
 
-/// Makes the Rip progress card: a table with a progress bar in a cell of each track, as Ripper shows a rip.
+/// Makes the Rip progress card: a table with a progress bar in a cell of each track, as Dub shows a rip.
 std::unique_ptr<Widget> rip_progress() {
     auto model = std::make_shared<RipModel>(std::vector<std::vector<std::string>>{
         {"1", "Midnight Drive", "100%", "Accurate"},
@@ -337,7 +337,7 @@ std::unique_ptr<Widget> rip_progress() {
                              {"Status", 100, 0, TextAlign::left, false, false}};
     auto table = make_unique<Table>(std::move(cols), model);
     table->set_grid_lines(GridLines::horizontal);
-    return card("Rip progress", "Ripper", std::move(table));
+    return card("Rip progress", "Dub", std::move(table));
 }
 
 /// Makes the Tree card: the library side bar with the crates open and Peak hour selected.
@@ -540,7 +540,7 @@ std::unique_ptr<Widget> images() {
     add(wide, ImageFit::contain, "Contain");
     add(wide, ImageFit::cover, "Cover");
     add(nullptr, ImageFit::contain, "No image");
-    return card("Images", "Ripper \u00B7 Label", std::move(body));
+    return card("Images", "Dub \u00B7 Label", std::move(body));
 }
 
 /// Makes a row of a label on the left and a value on the right, for the group box and the panel.
@@ -583,7 +583,7 @@ std::unique_ptr<Widget> window_frame() {
     }
     split.set_second(std::move(files));
     body->emplace<StatusBar>("Ready", "12 of 248 files selected \u00B7 1:04:12");
-    return card("Window", "Label, Ripper, Air", std::move(body));
+    return card("Window", "Label, Dub, Air", std::move(body));
 }
 
 /// Makes the Panel card: the singer rotation of Vox with a menu button.
@@ -616,7 +616,7 @@ std::unique_ptr<Widget> notices() {
     c->emplace<Notice>(NoticeKind::success, "Disc ripped",
                        "12 tracks, all accurate. Saved to Music/Sela/Night Shapes.");
     c->emplace<Notice>(NoticeKind::error, "Stream disconnected", "Trying again in 5 s.");
-    return card("Notice", "Ripper, Air", std::move(c));
+    return card("Notice", "Dub, Air", std::move(c));
 }
 
 /// Makes the Notes card: a multi-line field with wrapped text and a wrapped caption.
@@ -645,13 +645,13 @@ std::unique_ptr<Widget> lyrics() {
 std::vector<ScheduleEvent> gigs() {
     const Color air = product_color(Product::air, Mode::dark);
     const Color label = product_color(Product::label, Mode::dark);
-    const Color ripper = product_color(Product::ripper, Mode::dark);
+    const Color dub = product_color(Product::dub, Mode::dark);
     std::vector<ScheduleEvent> e;
     e.emplace_back("Prep crates", Date::of(2026, 12, 7), 18 * 60, 20 * 60);
     e.emplace_back("Radio show", Date::of(2026, 12, 8), 19 * 60, 21 * 60);
     e.back().color = air;
     e.emplace_back("Soundcheck", Date::of(2026, 12, 9), 18 * 60, 19 * 60);
-    e.back().color = ripper;
+    e.back().color = dub;
     e.emplace_back("Harbor Club", Date::of(2026, 12, 9), 21 * 60, 24 * 60);
     e.emplace_back("Promoter call", Date::of(2026, 12, 9), 18 * 60 + 30, 19 * 60 + 30);
     e.back().color = label;

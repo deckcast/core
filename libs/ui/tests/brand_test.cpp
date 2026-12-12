@@ -40,7 +40,7 @@ Color mark_pixel(const Image& img, f32 x, f32 y) {
 /// Checks that the product names give their marks, in any case and with any separator.
 TEST(Brand, MarkForName) {
     EXPECT_EQ(mark_for_name("DeckCast Label"), Mark::label);
-    EXPECT_EQ(mark_for_name("deckcast-ripper-cli"), Mark::ripper);
+    EXPECT_EQ(mark_for_name("deckcast-dub-cli"), Mark::dub);
     EXPECT_EQ(mark_for_name("DeckCast Keep server"), Mark::keep);
     EXPECT_EQ(mark_for_name("ROLL"), Mark::roll);
     EXPECT_EQ(mark_for_name("DeckCast core"), Mark::core);
@@ -57,7 +57,7 @@ TEST(Brand, Colors) {
     EXPECT_EQ(mark_color(Mark::keep, Mode::light), Color::hex(0x5B3FD1));
     EXPECT_EQ(mark_color(Mark::core, Mode::dark), Color::hex(0xF4EFE6));
     for (const Product p :
-         {Product::deckcast, Product::air, Product::floor, Product::ripper, Product::label, Product::vox}) {
+         {Product::deckcast, Product::air, Product::floor, Product::dub, Product::label, Product::vox}) {
         for (const Mode m : {Mode::dark, Mode::light}) {
             EXPECT_EQ(mark_color(mark_for(p), m), product_color(p, m));
         }
@@ -77,17 +77,17 @@ TEST(Brand, ProductMarkPixels) {
     EXPECT_EQ(mark_pixel(light, 230, 250), Color::hex(0x8A5E00));
 }
 
-/// Checks that a faded Ripper chevron has the same color at its tip as on its arm: the two halves do not paint the
-/// tip twice.
-TEST(Brand, RipperChevronTipIsNotDoubled) {
-    const Image img = render(Mark::ripper, Mode::dark);
-    for (const f32 x0 : {398.0f, 440.0f}) {
-        const Color tip = mark_pixel(img, x0 + 34, 250);
-        const Color arm = mark_pixel(img, x0 + 18, 223);
-        EXPECT_NEAR(tip.r, arm.r, 2);
-        EXPECT_NEAR(tip.g, arm.g, 2);
-        EXPECT_NEAR(tip.b, arm.b, 2);
-    }
+/// Checks the pixels of the Dub flames: the ember outer shape, the yellow core, and a faded third flame.
+TEST(Brand, DubFlamePixels) {
+    const Image img = render(Mark::dub, Mode::dark);
+    EXPECT_EQ(mark_pixel(img, 230, 250), Color::hex(0xFF7A45));  // the label
+    EXPECT_EQ(mark_pixel(img, 376, 235), Color::hex(0xFF7A45));  // the outer shape of the first flame
+    EXPECT_EQ(mark_pixel(img, 376, 290), Color::hex(0xFFD23F));  // the core of the first flame
+    const Color third = mark_pixel(img, 466, 230);               // the outer shape of the third flame, at 35 %
+    EXPECT_LT(third.r, 0xFF);
+    EXPECT_GT(third.r, third.b);
+    const Image light = render(Mark::dub, Mode::light);
+    EXPECT_EQ(mark_pixel(light, 230, 250), Color::hex(0xB9420F));
 }
 
 /// Checks the pixels of the Keep and Roll marks, which do not use the record.

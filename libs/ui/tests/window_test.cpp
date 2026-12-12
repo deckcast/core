@@ -425,7 +425,7 @@ TEST(Window, RealWindowShowsAFrame) {
         GTEST_SKIP() << "No window system: " << created.error().message;
     }
     auto app = std::move(created).value();
-    auto w = app->open_window({"dc_ui test", {120, 80}}, Theme::make(Product::ripper, Mode::light));
+    auto w = app->open_window({"dc_ui test", {120, 80}}, Theme::make(Product::dub, Mode::light));
     ASSERT_TRUE(w.ok()) << w.error().message;
     Window* window = w.value();
     window->root().set_content(std::make_unique<Button>("OK"));

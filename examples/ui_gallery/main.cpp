@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
     const f32 scale = argc > 2 ? std::stof(argv[2]) : 2.0f;
     std::filesystem::create_directories(out);
     int written = 0;
-    for (ui::Product p : {ui::Product::deckcast, ui::Product::air, ui::Product::floor, ui::Product::ripper,
+    for (ui::Product p : {ui::Product::deckcast, ui::Product::air, ui::Product::floor, ui::Product::dub,
                           ui::Product::label, ui::Product::vox}) {
         for (ui::Mode m : {ui::Mode::dark, ui::Mode::light}) {
             const ui::Theme theme = ui::Theme::make(p, m);

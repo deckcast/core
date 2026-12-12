@@ -94,6 +94,45 @@ void draw_record(Painter& p, const Grid& g, f32 cx, Color label) {
     p.fill_circle(c, g.len(7), kNight);
 }
 
+/// The outline of a flame of Dub: a start point and five cubic curves, as x and y pairs of the design grid.
+using Flame = std::array<f32, 32>;
+
+/// The three flames of Dub from the brand canvas. Each flame has an outer shape and then a core.
+constexpr std::array<Flame, 6> kFlames{{
+    {{376.0f, 312.0f, 340.8f, 312.0f, 336.3f, 256.2f, 361.9f, 225.2f, 372.8f, 210.3f, 363.2f,
+      196.7f, 368.3f, 188.0f, 400.3f, 210.3f, 390.1f, 235.1f, 395.2f, 250.0f, 400.3f, 237.6f,
+      405.4f, 232.6f, 409.3f, 225.2f, 418.2f, 257.4f, 411.8f, 312.0f, 376.0f, 312.0f}},
+    {{376.0f, 307.04f, 357.7f, 307.04f, 355.4f, 279.1f, 368.7f, 263.6f,  374.3f, 256.2f, 369.3f,
+      249.4f, 372.0f,  245.0f, 388.6f,  256.2f, 383.3f, 268.6f, 386.0f,  276.0f, 388.6f, 269.8f,
+      391.3f, 267.4f,  393.3f, 263.6f,  398.0f, 279.8f, 394.6f, 307.04f, 376.0f, 307.04f}},
+    {{422.0f, 325.0f, 386.8f, 325.0f, 382.3f, 257.5f, 407.9f, 220.0f, 418.8f, 202.0f, 409.2f,
+      185.5f, 414.3f, 175.0f, 446.3f, 202.0f, 436.1f, 232.0f, 441.2f, 250.0f, 446.3f, 235.0f,
+      451.4f, 229.0f, 455.3f, 220.0f, 464.2f, 259.0f, 457.8f, 325.0f, 422.0f, 325.0f}},
+    {{422.0f, 319.0f, 403.7f, 319.0f, 401.4f, 285.2f, 414.7f, 266.5f, 420.3f, 257.5f, 415.3f,
+      249.2f, 418.0f, 244.0f, 434.6f, 257.5f, 429.3f, 272.5f, 432.0f, 281.5f, 434.6f, 274.0f,
+      437.3f, 271.0f, 439.3f, 266.5f, 444.0f, 286.0f, 440.6f, 319.0f, 422.0f, 319.0f}},
+    {{466.0f, 306.0f, 430.8f, 306.0f, 426.3f, 255.6f, 451.9f, 227.6f, 462.8f, 214.2f, 453.2f,
+      201.8f, 458.3f, 194.0f, 490.3f, 214.2f, 480.1f, 236.6f, 485.2f, 250.0f, 490.3f, 238.8f,
+      495.4f, 234.3f, 499.3f, 227.6f, 508.2f, 256.7f, 501.8f, 306.0f, 466.0f, 306.0f}},
+    {{466.0f, 301.52f, 447.7f, 301.52f, 445.4f, 276.3f, 458.7f, 262.3f,  464.3f, 255.6f, 459.3f,
+      249.4f, 462.0f,  245.5f, 478.6f,  255.6f, 473.3f, 266.8f, 476.0f,  273.5f, 478.6f, 267.9f,
+      481.3f, 265.7f,  483.3f, 262.3f,  488.0f, 276.9f, 484.6f, 301.52f, 466.0f, 301.52f}},
+}};
+
+/// The color of the core of each flame of Dub. It does not change with the mode.
+constexpr Color kFlameCore = Color::hex(0xFFD23F);
+
+/// Fills one flame outline of Dub in a color.
+void draw_flame(Painter& p, const Grid& g, const Flame& f, Color color) {
+    Path path;
+    path.move_to(g.at(f[0], f[1]));
+    for (usize k = 2; k + 5 < f.size(); k += 6) {
+        path.cubic_to(g.at(f[k], f[k + 1]), g.at(f[k + 2], f[k + 3]), g.at(f[k + 4], f[k + 5]));
+    }
+    path.close();
+    p.fill_path(path, color);
+}
+
 /// Draws the three emission shapes of a mark, on the right of the record, at a strength from 0 to 1.
 void draw_emission(Painter& p, const Grid& g, Mark mark, Color color, f32 strength = 1.0f) {
     for (usize i = 0; i < kStrength.size(); ++i) {
@@ -106,13 +145,9 @@ void draw_emission(Painter& p, const Grid& g, Mark mark, Color color, f32 streng
                 p.fill_rect(g.rect(350 + 44 * n, bars[i].a, 24, bars[i].b), c, g.len(12));
                 break;
             }
-            case Mark::ripper: {
-                const f32 x = 356 + 42 * n;
-                // One path with a round join, so that the two halves do not overlap at the tip. Two lines would
-                // paint the tip twice, which makes a brighter dot on the faded chevrons.
-                Path chevron;
-                chevron.move_to(g.at(x, 196)).line_to(g.at(x + 36, 250)).line_to(g.at(x, 304));
-                p.stroke_path(chevron, round_stroke(g, c, 18));
+            case Mark::dub: {
+                draw_flame(p, g, kFlames[2 * i], c);
+                draw_flame(p, g, kFlames[2 * i + 1], faded(kFlameCore, kStrength[i] * strength));
                 break;
             }
             case Mark::label: {
@@ -211,7 +246,7 @@ Color mark_color(Mark mark, Mode mode) noexcept {
         case Mark::deckcast: return product_color(Product::deckcast, mode);
         case Mark::air: return product_color(Product::air, mode);
         case Mark::floor: return product_color(Product::floor, mode);
-        case Mark::ripper: return product_color(Product::ripper, mode);
+        case Mark::dub: return product_color(Product::dub, mode);
         case Mark::label: return product_color(Product::label, mode);
         case Mark::vox: return product_color(Product::vox, mode);
         case Mark::roll: return Color::hex(dark ? 0x1FC7D4 : 0x08717A);
@@ -227,7 +262,7 @@ const char* to_string(Mark mark) noexcept {
         case Mark::deckcast: return "DeckCast";
         case Mark::air: return "Air";
         case Mark::floor: return "Floor";
-        case Mark::ripper: return "Ripper";
+        case Mark::dub: return "Dub";
         case Mark::label: return "Label";
         case Mark::vox: return "Vox";
         case Mark::roll: return "Roll";
@@ -243,7 +278,7 @@ Mark mark_for(Product product) noexcept {
         case Product::deckcast: return Mark::deckcast;
         case Product::air: return Mark::air;
         case Product::floor: return Mark::floor;
-        case Product::ripper: return Mark::ripper;
+        case Product::dub: return Mark::dub;
         case Product::label: return Mark::label;
         case Product::vox: return Mark::vox;
     }
@@ -252,8 +287,8 @@ Mark mark_for(Product product) noexcept {
 
 /// Finds the mark of a program name. Each word of the name is compared with the product names.
 std::optional<Mark> mark_for_name(std::string_view name) noexcept {
-    constexpr std::array<Mark, 8> kProducts{Mark::air, Mark::floor, Mark::ripper, Mark::label,
-                                            Mark::vox, Mark::roll,  Mark::keep,   Mark::core};
+    constexpr std::array<Mark, 8> kProducts{Mark::air, Mark::floor, Mark::dub,  Mark::label,
+                                            Mark::vox, Mark::roll,  Mark::keep, Mark::core};
     const std::string text = lower(name);
     bool deckcast = false;
     usize i = 0;
