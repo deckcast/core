@@ -4,6 +4,8 @@
 // The Cocoa backend for macOS. Each window has a layer-backed view, and each frame becomes the contents of the layer
 // as a CGImage. The file uses automatic reference counting (ARC).
 
+#include <deckcast/base/types.hpp>
+
 #include "platform.hpp"
 
 #if defined(DC_UI_HAS_ACCESSKIT)
@@ -22,6 +24,9 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+using dc::f32;
+using dc::f64;
 
 namespace dc::ui::detail {
 class CocoaWindow;
@@ -60,7 +65,7 @@ namespace {
 constexpr short wake_subtype = 0x4443;
 
 /// Changes Cocoa modifier flags to Modifiers flags. Command is Control for shortcuts, and also Super.
-std::uint8_t map_modifiers(NSEventModifierFlags flags) {
+u8 map_modifiers(NSEventModifierFlags flags) {
     unsigned int m = mod_none;
     if ((flags & NSEventModifierFlagShift) != 0) {
         m |= mod_shift;
@@ -71,7 +76,7 @@ std::uint8_t map_modifiers(NSEventModifierFlags flags) {
     if ((flags & NSEventModifierFlagOption) != 0) {
         m |= mod_alt;
     }
-    return static_cast<std::uint8_t>(m);
+    return static_cast<u8>(m);
 }
 
 /// Changes a macOS virtual key code to a Key.
@@ -174,7 +179,7 @@ public:
         window_.delegate = delegate_;
         [window_ makeFirstResponder:view_];
         set_title(options.title);
-        scale_ = static_cast<float>(window_.backingScaleFactor);
+        scale_ = static_cast<f32>(window_.backingScaleFactor);
 #if defined(DC_UI_HAS_ACCESSKIT)
         // The NSAccessibility adapter subclasses the content view, so it comes before the window is shown.
         if (auto channel = events_.access_channel()) {
@@ -208,22 +213,22 @@ public:
     [[nodiscard]] Size size() const override { return size_; }
 
     /// Gives the backing scale factor.
-    [[nodiscard]] float scale() const override { return scale_; }
+    [[nodiscard]] f32 scale() const override { return scale_; }
 
     /// Sets the window title.
     void set_title(const std::string& title) override { window_.title = [NSString stringWithUTF8String:title.c_str()]; }
 
     /// Makes a CGImage from the frame and sets it as the contents of the view layer.
-    void present(const std::uint32_t* pixels, int width, int height) override {
-        const auto bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+    void present(const u32* pixels, int width, int height) override {
+        const auto bytes = static_cast<usize>(width) * static_cast<usize>(height) * 4;
         CFDataRef data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(pixels), static_cast<CFIndex>(bytes));
         CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
         CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         // 0xAARRGGBB in little-endian memory is B, G, R, A. The alpha byte is not used, because the frame is opaque.
         const CGBitmapInfo info = static_cast<CGBitmapInfo>(kCGBitmapByteOrder32Little) |
                                   static_cast<CGBitmapInfo>(kCGImageAlphaNoneSkipFirst);
-        CGImageRef image = CGImageCreate(static_cast<std::size_t>(width), static_cast<std::size_t>(height), 8, 32,
-                                         static_cast<std::size_t>(width) * 4, space, info, provider, nullptr, false,
+        CGImageRef image = CGImageCreate(static_cast<usize>(width), static_cast<usize>(height), 8, 32,
+                                         static_cast<usize>(width) * 4, space, info, provider, nullptr, false,
                                          kCGRenderingIntentDefault);
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
@@ -241,7 +246,7 @@ public:
         const NSPoint p = [view_ convertPoint:event.locationInWindow fromView:nil];
         PointerEvent e;
         e.type = type;
-        e.position = {static_cast<float>(p.x), static_cast<float>(p.y)};
+        e.position = {static_cast<f32>(p.x), static_cast<f32>(p.y)};
         e.button = button;
         e.modifiers = map_modifiers(event.modifierFlags);
         e.wheel = wheel;
@@ -392,8 +397,8 @@ public:
     /// Stores the new size and scale and tells the receiver.
     void resized() {
         const NSSize s = view_.bounds.size;
-        size_ = {static_cast<float>(s.width), static_cast<float>(s.height)};
-        scale_ = static_cast<float>(window_.backingScaleFactor);
+        size_ = {static_cast<f32>(s.width), static_cast<f32>(s.height)};
+        scale_ = static_cast<f32>(window_.backingScaleFactor);
         events_.on_resize(size_, scale_);
     }
 
@@ -407,7 +412,7 @@ public:
         e.phase = phase;
         if (info != nil) {
             const NSPoint p = [view_ convertPoint:info.draggingLocation fromView:nil];
-            e.position = {static_cast<float>(p.x), static_cast<float>(p.y)};
+            e.position = {static_cast<f32>(p.x), static_cast<f32>(p.y)};
         }
         if (phase == DropPhase::drop) {
             NSArray* urls = [info.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
@@ -431,7 +436,7 @@ public:
 private:
     WindowEvents& events_;
     Size size_;
-    float scale_{1};
+    f32 scale_{1};
     NSWindow* window_{nil};
     DCView* view_{nil};
     DCWindowDelegate* delegate_{nil};
@@ -465,7 +470,7 @@ public:
     }
 
     /// Waits for an event up to the timeout, then sends all events in the queue.
-    void wait(double timeout) override {
+    void wait(f64 timeout) override {
         @autoreleasepool {
             NSDate* until = timeout < 0 ? [NSDate distantFuture] : [NSDate dateWithTimeIntervalSinceNow:timeout];
             NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
@@ -675,10 +680,10 @@ using dc::ui::PointerType;
     if (self.owner == nullptr) {
         return;
     }
-    const double unit = event.hasPreciseScrollingDeltas ? 16.0 : 1.0;
+    const f64 unit = event.hasPreciseScrollingDeltas ? 16.0 : 1.0;
     // Cocoa gives positive y for up. dc_ui uses positive y for down.
-    const dc::ui::Point wheel{static_cast<float>(-event.scrollingDeltaX / unit),
-                              static_cast<float>(-event.scrollingDeltaY / unit)};
+    const dc::ui::Point wheel{static_cast<f32>(-event.scrollingDeltaX / unit),
+                              static_cast<f32>(-event.scrollingDeltaY / unit)};
     self.owner->mouse(event, PointerType::wheel, PointerButton::none, wheel);
 }
 

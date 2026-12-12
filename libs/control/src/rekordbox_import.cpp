@@ -3,6 +3,8 @@
 
 #include <deckcast/control/rekordbox_import.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -14,7 +16,7 @@ namespace dc::control {
 namespace {
 
 /// The columns of a mapping row.
-enum Column : std::size_t {
+enum Column : usize {
     col_name = 0,
     col_function = 1,
     col_type = 2,
@@ -26,7 +28,7 @@ enum Column : std::size_t {
 };
 
 /// The number of deck columns.
-constexpr std::size_t deck_count = 4;
+constexpr usize deck_count = 4;
 
 /// Gives text without spaces, tabs and line ends at the two ends.
 std::string_view trim(std::string_view text) noexcept {
@@ -41,7 +43,7 @@ std::string_view trim(std::string_view text) noexcept {
 /// Splits a row at the commas. The files have no quotes.
 std::vector<std::string> split(std::string_view line) {
     std::vector<std::string> out;
-    std::size_t start = 0;
+    usize start = 0;
     while (true) {
         const auto comma = line.find(',', start);
         out.emplace_back(
@@ -69,8 +71,8 @@ int hex_digit(char c) noexcept {
 
 /// A MIDI message of a row: the status byte and the first data byte.
 struct Message {
-    std::uint8_t status{0};
-    std::uint8_t data{0};
+    u8 status{0};
+    u8 data{0};
 };
 
 /// Reads four hexadecimal digits, for example "9058". Gives nothing for other text or a data byte
@@ -80,7 +82,7 @@ std::optional<Message> parse_message(std::string_view text) noexcept {
         return std::nullopt;
     }
     std::array<int, 4> digits{};
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (usize i = 0; i < 4; ++i) {
         digits[i] = hex_digit(text[i]);
         if (digits[i] < 0) {
             return std::nullopt;
@@ -91,7 +93,7 @@ std::optional<Message> parse_message(std::string_view text) noexcept {
     if (status < 0x80 || data > 127) {
         return std::nullopt;
     }
-    return Message{static_cast<std::uint8_t>(status), static_cast<std::uint8_t>(data)};
+    return Message{static_cast<u8>(status), static_cast<u8>(data)};
 }
 
 /// Reads a deck column: a channel of 0 to 15. Gives -1 for an empty column and -2 for other text.
@@ -140,7 +142,7 @@ bool overlaps(const ControlId& a, const ControlId& b) noexcept {
 }
 
 /// What the importer does with the rows of a type.
-enum class Use : std::uint8_t {
+enum class Use : u8 {
     unknown,  ///< The type is not known: the row gets a note.
     ignore,   ///< A setting of the device, not a control: the importer skips it with no note.
     input,    ///< A control: a binding, and a light for an output message.
@@ -190,7 +192,7 @@ Shape shape_of(std::string_view type, const RekordboxImportOptions& options) noe
 /// Gives the control of an input message, or nothing when the shape cannot use it.
 std::optional<ControlId> input_control(const Message& m, const Shape& shape) noexcept {
     const int kind = m.status >> 4;
-    const auto channel = static_cast<std::uint8_t>(m.status & 0x0F);
+    const auto channel = static_cast<u8>(m.status & 0x0F);
     if (kind == 0x8 || kind == 0x9) {
         if (!shape.notes) {
             return std::nullopt;
@@ -221,17 +223,16 @@ struct DeckMessage {
 /// Gives the messages of the input or the output of a row. A deck column has a channel (0 to 15)
 /// for the main message, or a message of its own. When no deck column has a value, the main
 /// message is for target -1. bad becomes true for a value that the importer cannot read.
-std::vector<DeckMessage> row_messages(const std::vector<std::string>& row, std::size_t main, std::size_t first_deck,
-                                      bool& bad) {
+std::vector<DeckMessage> row_messages(const std::vector<std::string>& row, usize main, usize first_deck, bool& bad) {
     std::vector<DeckMessage> out;
     bad = false;
-    const auto cell = [&row](std::size_t i) { return i < row.size() ? std::string_view(row[i]) : std::string_view(); };
+    const auto cell = [&row](usize i) { return i < row.size() ? std::string_view(row[i]) : std::string_view(); };
     std::optional<Message> message;
     if (!cell(main).empty()) {
         message = parse_message(cell(main));
         bad = !message;
     }
-    for (std::size_t d = 0; d < deck_count; ++d) {
+    for (usize d = 0; d < deck_count; ++d) {
         const auto value = cell(first_deck + d);
         if (value.empty()) {
             continue;
@@ -245,7 +246,7 @@ std::vector<DeckMessage> row_messages(const std::vector<std::string>& row, std::
             bad = true;
             continue;
         }
-        const auto status = static_cast<std::uint8_t>((message->status & 0xF0) | channel);
+        const auto status = static_cast<u8>((message->status & 0xF0) | channel);
         out.push_back({Message{status, message->data}, static_cast<int>(d)});
     }
     if (out.empty() && message) {
@@ -257,7 +258,7 @@ std::vector<DeckMessage> row_messages(const std::vector<std::string>& row, std::
 /// Reads an option of a row, for example "Max=72" in "RO;Min=1;Max=72". Gives -1 when the row has
 /// no such option.
 int option_value(std::string_view options, std::string_view key) noexcept {
-    std::size_t start = 0;
+    usize start = 0;
     while (start <= options.size()) {
         const auto end = options.find(';', start);
         const auto item =
@@ -281,7 +282,7 @@ int option_value(std::string_view options, std::string_view key) noexcept {
 }
 
 /// Gives the text of a file name for a row note.
-std::string row_label(std::size_t line, const std::string& name) {
+std::string row_label(usize line, const std::string& name) {
     return "Line " + std::to_string(line) + " (" + name + ")";
 }
 
@@ -294,9 +295,9 @@ Result<RekordboxImport> import_rekordbox_csv(std::string_view text, const Rekord
         text.remove_prefix(3);
     }
     bool header = false;
-    std::size_t rows = 0;
-    std::size_t line_number = 0;
-    std::size_t start = 0;
+    usize rows = 0;
+    usize line_number = 0;
+    usize start = 0;
     while (start <= text.size()) {
         const auto end = text.find('\n', start);
         const auto line =
@@ -319,7 +320,7 @@ Result<RekordboxImport> import_rekordbox_csv(std::string_view text, const Rekord
             continue;
         }
         ++rows;
-        const auto get = [&row](std::size_t i) -> const std::string& {
+        const auto get = [&row](usize i) -> const std::string& {
             static const std::string empty;
             return i < row.size() ? row[i] : empty;
         };
@@ -327,8 +328,8 @@ Result<RekordboxImport> import_rekordbox_csv(std::string_view text, const Rekord
         const std::string function = get(col_function).empty() ? name : get(col_function);
         const auto label = row_label(line_number, name);
         if (function.empty()) {
-            const bool has_message = std::any_of(row.begin() + std::min<std::ptrdiff_t>(col_input, std::ssize(row)),
-                                                 row.end(), [](const std::string& v) { return !v.empty(); });
+            const bool has_message = std::any_of(row.begin() + std::min<ssize>(col_input, std::ssize(row)), row.end(),
+                                                 [](const std::string& v) { return !v.empty(); });
             if (has_message) {
                 out.notes.push_back(label + ": the row has no name.");
             }
@@ -398,12 +399,12 @@ Result<RekordboxImport> import_rekordbox_csv(std::string_view text, const Rekord
             Light light;
             light.action = action;
             light.target = target;
-            light.control = {kind == 0xB ? ControlKind::cc : ControlKind::note,
-                             static_cast<std::uint8_t>(message.status & 0x0F), message.data};
+            light.control = {kind == 0xB ? ControlKind::cc : ControlKind::note, static_cast<u8>(message.status & 0x0F),
+                             message.data};
             if (min >= 0 || max >= 0) {
                 light.scaled = true;
-                light.off = static_cast<std::uint8_t>(std::clamp(min < 0 ? 0 : min, 0, 127));
-                light.on = static_cast<std::uint8_t>(std::clamp(max < 0 ? 127 : max, 0, 127));
+                light.off = static_cast<u8>(std::clamp(min < 0 ? 0 : min, 0, 127));
+                light.on = static_cast<u8>(std::clamp(max < 0 ? 127 : max, 0, 127));
             }
             out.preset.lights.push_back(std::move(light));
         }

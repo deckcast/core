@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/event.hpp>
 
 struct xkb_context;
@@ -50,13 +51,13 @@ public:
     [[nodiscard]] bool ready() const noexcept { return state_ != nullptr; }
 
     /// Stores the modifier state that the compositor sends.
-    void update_modifiers(std::uint32_t depressed, std::uint32_t latched, std::uint32_t locked, std::uint32_t group);
+    void update_modifiers(u32 depressed, u32 latched, u32 locked, u32 group);
 
     /// Gives the modifier keys that are held now.
-    [[nodiscard]] std::uint8_t modifiers() const noexcept;
+    [[nodiscard]] u8 modifiers() const noexcept;
 
     /// Gives the events for a press or a release of an evdev key code, as Wayland sends it.
-    [[nodiscard]] KeyOutput key(std::uint32_t evdev_code, bool down);
+    [[nodiscard]] KeyOutput key(u32 evdev_code, bool down);
 
     /// Drops a dead key or Compose sequence. Gives true when one was pending, so that the window can end the
     /// composition.

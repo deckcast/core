@@ -6,6 +6,8 @@
 /// A fixed-size pool of worker threads for background jobs, such as file analysis.
 /// Do not submit jobs from the audio thread: submit locks a mutex and allocates.
 
+#include <deckcast/base/types.hpp>
+
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
@@ -24,7 +26,7 @@ namespace dc {
 class ThreadPool {
 public:
     /// Starts the pool. A thread count of 0 uses the number of hardware threads.
-    explicit ThreadPool(std::size_t thread_count = 0);
+    explicit ThreadPool(usize thread_count = 0);
 
     /// Finishes the queued jobs, then stops the workers.
     ~ThreadPool();
@@ -33,7 +35,7 @@ public:
     ThreadPool& operator=(const ThreadPool&) = delete;
 
     /// Gives the number of worker threads.
-    [[nodiscard]] std::size_t thread_count() const noexcept { return workers_.size(); }
+    [[nodiscard]] usize thread_count() const noexcept { return workers_.size(); }
 
     /// Adds a job to the queue. The future gives the job's return value or its exception.
     template <class F>
@@ -60,7 +62,7 @@ private:
     std::mutex mutex_;
     std::condition_variable job_ready_;
     std::condition_variable idle_;
-    std::size_t busy_{0};
+    usize busy_{0};
     bool stopping_{false};
 };
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/playlist_file.hpp>
 
 #include <charconv>
@@ -25,17 +26,17 @@ std::string lower(std::string_view text) {
 }
 
 /// Reads a decimal number with a point. Gives no value for other text.
-std::optional<double> parse_number(std::string_view text) {
+std::optional<f64> parse_number(std::string_view text) {
     return detail::parse_double(text);
 }
 
 /// Tells if the text is a URL with a scheme, for example "http://".
 bool is_url(std::string_view text) {
-    const std::size_t colon = text.find("://");
+    const usize colon = text.find("://");
     if (colon == std::string_view::npos || colon < 2) {
         return false;
     }
-    for (std::size_t i = 0; i < colon; ++i) {
+    for (usize i = 0; i < colon; ++i) {
         const char c = text[i];
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '+' || c == '-' || c == '.')) {
             return false;
@@ -75,7 +76,7 @@ PlaylistFile parse_m3u(std::string_view text, const std::filesystem::path& base)
     PlaylistFile out;
     std::optional<PlaylistItem> pending;
     while (!text.empty()) {
-        const std::size_t end = text.find('\n');
+        const usize end = text.find('\n');
         const std::string_view line = detail::trim(text.substr(0, end));
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
         if (line.empty()) {
@@ -84,7 +85,7 @@ PlaylistFile parse_m3u(std::string_view text, const std::filesystem::path& base)
         if (line.starts_with("#EXTINF:")) {
             PlaylistItem item;
             const std::string_view info = line.substr(8);
-            const std::size_t comma = info.find(',');
+            const usize comma = info.find(',');
             const std::string_view seconds = info.substr(0, comma);
             // Attributes such as tvg-id="x" can come after the seconds, separated by a space.
             if (auto s = parse_number(seconds.substr(0, seconds.find(' '))); s && *s >= 0.0) {
@@ -117,7 +118,7 @@ Result<PlaylistFile> parse_pls(std::string_view text, const std::filesystem::pat
     bool in_playlist = false;
     bool seen_section = false;
     while (!text.empty()) {
-        const std::size_t end = text.find('\n');
+        const usize end = text.find('\n');
         const std::string_view line = detail::trim(text.substr(0, end));
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
         if (line.empty() || line.starts_with(';')) {
@@ -131,7 +132,7 @@ Result<PlaylistFile> parse_pls(std::string_view text, const std::filesystem::pat
         if (!in_playlist) {
             continue;
         }
-        const std::size_t eq = line.find('=');
+        const usize eq = line.find('=');
         if (eq == std::string_view::npos) {
             continue;
         }
@@ -183,7 +184,7 @@ std::string entry_text(const std::filesystem::path& path, const std::optional<st
 }
 
 /// Writes a length in whole seconds, as most players do. No value gives -1.
-std::string length_text(const std::optional<double>& length) {
+std::string length_text(const std::optional<f64>& length) {
     return length ? std::to_string(static_cast<long long>(std::llround(*length))) : std::string("-1");
 }
 
@@ -351,7 +352,7 @@ Result<Report> export_playlist(library::Library& library, library::PlaylistId pl
         item.path = map_path(t.path, options.path_prefixes);
         item.title = t.artist.empty() ? t.title : t.artist + " - " + t.title;
         if (t.length_ms > 0) {
-            item.length_s = static_cast<double>(t.length_ms) / 1000.0;
+            item.length_s = static_cast<f64>(t.length_ms) / 1000.0;
         }
         out.items.push_back(std::move(item));
         ++report.tracks_written;

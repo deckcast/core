@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/backup/retention.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include "civil.hpp"
 
 #include <nlohmann/json.hpp>
@@ -15,23 +17,23 @@ namespace dc::backup {
 namespace {
 
 /// Gives the local day number of a UTC time in milliseconds.
-std::int64_t local_day(std::int64_t time_ms, const TimeZone& zone) {
-    const std::int64_t s = detail::floor_div(time_ms, 1000);
+s64 local_day(s64 time_ms, const TimeZone& zone) {
+    const s64 s = detail::floor_div(time_ms, 1000);
     return detail::floor_div(s + zone.offset_s(s), 86400);
 }
 
 /// Keeps one archive for each of the newest periods. times is sorted newest first. pick_first
 /// selects the first (oldest) archive of a period, else the last (newest).
-void keep_by_period(const std::vector<std::int64_t>& times, int count, bool pick_first,
-                    const std::function<std::int64_t(std::int64_t)>& period_of, std::set<std::int64_t>& keep) {
+void keep_by_period(const std::vector<s64>& times, int count, bool pick_first, const std::function<s64(s64)>& period_of,
+                    std::set<s64>& keep) {
     if (count <= 0) {
         return;
     }
     int periods = 0;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < times.size() && periods < count) {
-        const std::int64_t period = period_of(times[i]);
-        std::size_t j = i;
+        const s64 period = period_of(times[i]);
+        usize j = i;
         while (j + 1 < times.size() && period_of(times[j + 1]) == period) {
             ++j;
         }
@@ -63,7 +65,7 @@ Result<RetentionPolicy> parse_retention(std::string_view json) {
         if (it == value.end()) {
             continue;
         }
-        if (!it->is_number_integer() || it->get<std::int64_t>() < 0 || it->get<std::int64_t>() > 100000) {
+        if (!it->is_number_integer() || it->get<s64>() < 0 || it->get<s64>() > 100000) {
             return fail(ErrorCode::invalid_argument,
                         std::string("The retention field \"") + name + "\" must be an integer from 0 to 100000.");
         }
@@ -82,20 +84,20 @@ std::string retention_json(const RetentionPolicy& policy) {
 }
 
 /// Applies the daily, weekly and monthly rules, and keeps the newest archive.
-std::vector<std::int64_t> archives_to_keep(std::span<const std::int64_t> archive_times_ms,
-                                           const RetentionPolicy& policy, const TimeZone& zone) {
-    std::vector<std::int64_t> times(archive_times_ms.begin(), archive_times_ms.end());
+std::vector<s64> archives_to_keep(std::span<const s64> archive_times_ms, const RetentionPolicy& policy,
+                                  const TimeZone& zone) {
+    std::vector<s64> times(archive_times_ms.begin(), archive_times_ms.end());
     std::sort(times.begin(), times.end(), std::greater<>());
     times.erase(std::unique(times.begin(), times.end()), times.end());
-    std::set<std::int64_t> keep;
+    std::set<s64> keep;
     if (times.empty()) {
         return {};
     }
     keep.insert(times.front());
-    const auto day = [&](std::int64_t t) { return local_day(t, zone); };
+    const auto day = [&](s64 t) { return local_day(t, zone); };
     // Day 0 (1970-01-01) was a Thursday, so day + 3 starts each week on a Monday.
-    const auto week = [&](std::int64_t t) { return detail::floor_div(local_day(t, zone) + 3, 7); };
-    const auto month = [&](std::int64_t t) {
+    const auto week = [&](s64 t) { return detail::floor_div(local_day(t, zone) + 3, 7); };
+    const auto month = [&](s64 t) {
         const auto date = detail::civil_of_day(local_day(t, zone));
         return date.year * 12 + date.month - 1;
     };
@@ -106,8 +108,8 @@ std::vector<std::int64_t> archives_to_keep(std::span<const std::int64_t> archive
 }
 
 /// Compares the age of the deletion with the days of the policy.
-bool deleted_asset_expired(std::int64_t deleted_ms, std::int64_t now_ms, const RetentionPolicy& policy) noexcept {
-    return now_ms - deleted_ms >= std::int64_t{policy.deleted_asset_days} * 86'400'000;
+bool deleted_asset_expired(s64 deleted_ms, s64 now_ms, const RetentionPolicy& policy) noexcept {
+    return now_ms - deleted_ms >= s64{policy.deleted_asset_days} * 86'400'000;
 }
 
 }  // namespace dc::backup

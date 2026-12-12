@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 #include <deckcast/ui/window.hpp>
 
@@ -38,7 +39,7 @@ struct FakeState {
     int presents{0};
     int last_width{0};
     int last_height{0};
-    std::uint32_t first_pixel{0};
+    u32 first_pixel{0};
     std::string title;
     detail::WindowEvents* events{nullptr};
     bool destroyed{false};
@@ -56,7 +57,7 @@ struct FakeState {
 class FakeWindow final : public detail::NativeWindow {
 public:
     /// Stores the state and the size.
-    FakeWindow(FakeState& state, Size size, float scale) : state_(state), size_(size), scale_(scale) {}
+    FakeWindow(FakeState& state, Size size, f32 scale) : state_(state), size_(size), scale_(scale) {}
     /// Marks the window as destroyed.
     ~FakeWindow() override { state_.destroyed = true; }
     /// Answers a file dialog from another thread, as a portal does, or reports that there is no dialog.
@@ -74,11 +75,11 @@ public:
     /// Gives the size.
     [[nodiscard]] Size size() const override { return size_; }
     /// Gives the scale.
-    [[nodiscard]] float scale() const override { return scale_; }
+    [[nodiscard]] f32 scale() const override { return scale_; }
     /// Records the title.
     void set_title(const std::string& title) override { state_.title = title; }
     /// Records the frame size and the first pixel.
-    void present(const std::uint32_t* pixels, int width, int height) override {
+    void present(const u32* pixels, int width, int height) override {
         ++state_.presents;
         state_.last_width = width;
         state_.last_height = height;
@@ -98,14 +99,14 @@ public:
 private:
     FakeState& state_;
     Size size_;
-    float scale_;
+    f32 scale_;
 };
 
 /// A window system that makes fake windows and records the wait calls.
 class FakePlatform final : public detail::Platform {
 public:
     /// Stores the state of the next window and the scale.
-    FakePlatform(FakeState& state, float scale) : state_(state), scale_(scale) {}
+    FakePlatform(FakeState& state, f32 scale) : state_(state), scale_(scale) {}
     /// Gives "fake".
     [[nodiscard]] const char* name() const noexcept override { return "fake"; }
     /// Makes a fake window.
@@ -117,7 +118,7 @@ public:
         return std::unique_ptr<detail::NativeWindow>(std::make_unique<FakeWindow>(state_, options.size, scale_));
     }
     /// Records the timeout and returns at once.
-    void wait(double timeout) override { timeouts.push_back(timeout); }
+    void wait(f64 timeout) override { timeouts.push_back(timeout); }
     /// Counts the wake calls.
     void wake() override { ++wakes; }
     /// Tells that the fake has a clipboard.
@@ -128,12 +129,12 @@ public:
     void set_clipboard_text(const std::string& text) override { clipboard = text; }
 
     std::string clipboard;
-    std::vector<double> timeouts;
+    std::vector<f64> timeouts;
     std::atomic<int> wakes{0};
 
 private:
     FakeState& state_;
-    float scale_;
+    f32 scale_;
 };
 
 /// A widget that records the pointer events that it gets.
@@ -152,7 +153,7 @@ protected:
 /// An App with a fake window system and one open window.
 struct FakeApp {
     /// Makes the App and opens a 200 × 100 window.
-    explicit FakeApp(float scale = 1.0f) {
+    explicit FakeApp(f32 scale = 1.0f) {
         auto p = std::make_unique<FakePlatform>(state, scale);
         platform = p.get();
         app = App::create(std::move(p));
@@ -402,7 +403,7 @@ TEST(Window, ContinuousWindowWaitsOneFrameAtMost) {
     FakeApp f;
     int frames = 0;
     f.window->set_continuous(true);
-    f.window->set_on_frame([&](double) { ++frames; });
+    f.window->set_on_frame([&](f64) { ++frames; });
     (void)f.app->run_once(-1);
     (void)f.app->run_once(-1);
     EXPECT_EQ(frames, 2);
@@ -733,9 +734,9 @@ TEST(Window, X11DropsFiles) {
         return (static_cast<long>(rx) << 16) | static_cast<long>(ry);
     };
 
-    const float scale = w.value()->scale();
+    const f32 scale = w.value()->scale();
     /// Gives a logical position in physical pixels.
-    const auto at = [scale](float v) { return static_cast<int>(v * scale); };
+    const auto at = [scale](f32 v) { return static_cast<int>(v * scale); };
     send_xdnd(d, win, "XdndEnter", static_cast<long>(src), 5L << 24, static_cast<long>(uri_list), 0, 0);
     // Outside the widget: no widget takes the files.
     send_xdnd(d, win, "XdndPosition", static_cast<long>(src), 0, packed(at(250), at(180)), CurrentTime,
@@ -799,7 +800,7 @@ TEST(Window, GpuFramesMatchTheCpuRenderer) {
     for (const auto& entry : gallery::entries()) {
         SCOPED_TRACE(entry.name);
         const Image cpu = gallery::render(entry, theme, 1.0f);
-        WindowOptions options{"dc_ui gpu test", {static_cast<float>(cpu.width), static_cast<float>(cpu.height)}};
+        WindowOptions options{"dc_ui gpu test", {static_cast<f32>(cpu.width), static_cast<f32>(cpu.height)}};
         options.min_size = {1, 1};
         options.renderer = Renderer::gpu;
         auto w = app->open_window(options, theme);
@@ -815,10 +816,10 @@ TEST(Window, GpuFramesMatchTheCpuRenderer) {
         auto& page = window->root().set_content(std::make_unique<Stack>(Axis::vertical));
         page.set_padding(Insets::all(16)).set_align(Align::start);
         auto& card = page.add(entry.make());
-        card.set_fixed_size({entry.width, static_cast<float>(cpu.height) - 32.0f});
+        card.set_fixed_size({entry.width, static_cast<f32>(cpu.height) - 32.0f});
         window->root().tick(0.0);
         if (entry.open) {
-            window->root().layout({static_cast<float>(cpu.width), static_cast<float>(cpu.height)});
+            window->root().layout({static_cast<f32>(cpu.width), static_cast<f32>(cpu.height)});
             entry.open(window->root());
         }
         const Image gpu = window->snapshot();

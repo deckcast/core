@@ -10,6 +10,7 @@
 
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
@@ -33,7 +34,7 @@ struct StorageView;
 }  // namespace detail
 
 /// How resolve() checks a replica before it gives its path.
-enum class Verify : std::uint8_t {
+enum class Verify : u8 {
     none = 0,    ///< Uses the database only. The fastest.
     exists = 1,  ///< Also checks that the file exists, and tries the next replica when it does not.
 };
@@ -190,7 +191,7 @@ public:
     [[nodiscard]] Result<std::optional<Asset>> find_asset_by_uuid(std::string_view uuid);
 
     /// Gives the number of assets.
-    [[nodiscard]] Result<std::int64_t> asset_count();
+    [[nodiscard]] Result<s64> asset_count();
 
     /// Gives one page of the assets that match the query, ordered by ID. A limit out of range gives
     /// ErrorCode::invalid_argument.
@@ -223,19 +224,17 @@ public:
     [[nodiscard]] Result<ReplicaId> add_replica(const Replica& replica);
 
     /// Sets the state of a replica. Also sets the size, time and verified time when they have values.
-    [[nodiscard]] Result<void> set_replica_state(ReplicaId id, ReplicaState state,
-                                                 std::optional<std::int64_t> size = {},
-                                                 std::optional<std::int64_t> mtime = {},
-                                                 std::optional<std::int64_t> verified_ms = {});
+    [[nodiscard]] Result<void> set_replica_state(ReplicaId id, ReplicaState state, std::optional<s64> size = {},
+                                                 std::optional<s64> mtime = {}, std::optional<s64> verified_ms = {});
 
     /// Changes the relative path of a replica, for example after a rename on the storage.
     [[nodiscard]] Result<void> move_replica(ReplicaId id, std::string_view rel_path);
 
     /// Sets the last use of a replica. Records no change in the change log.
-    [[nodiscard]] Result<void> touch_replica(ReplicaId id, std::int64_t used_ms);
+    [[nodiscard]] Result<void> touch_replica(ReplicaId id, s64 used_ms);
 
     /// Pins a replica of a cache until a time. 0 removes the pin. Records no change in the change log.
-    [[nodiscard]] Result<void> pin_replica(ReplicaId id, std::int64_t until_ms);
+    [[nodiscard]] Result<void> pin_replica(ReplicaId id, s64 until_ms);
 
     /// Removes a replica from the database. The file on the storage stays.
     [[nodiscard]] Result<void> remove_replica(ReplicaId id);
@@ -250,7 +249,7 @@ public:
     [[nodiscard]] Result<std::vector<Replica>> replicas(FileId file);
 
     /// Gives the number of replicas of a storage.
-    [[nodiscard]] Result<std::int64_t> replica_count(StorageId storage);
+    [[nodiscard]] Result<s64> replica_count(StorageId storage);
 
     // Tracks of the music library
 
@@ -268,7 +267,7 @@ public:
     [[nodiscard]] Result<std::vector<TrackId>> asset_tracks(AssetId asset);
 
     /// Gives the number of linked tracks.
-    [[nodiscard]] Result<std::int64_t> linked_track_count();
+    [[nodiscard]] Result<s64> linked_track_count();
 
     // Volumes (spec section 18)
 
@@ -352,11 +351,11 @@ private:
     AssetStore(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeLog> changes);
 
     /// Records a change in the change log.
-    [[nodiscard]] Result<void> changed(std::string_view entity, std::int64_t id, db::ChangeType type);
+    [[nodiscard]] Result<void> changed(std::string_view entity, s64 id, db::ChangeType type);
 
     /// Runs a statement that must change one row, and records the change, in one transaction.
     [[nodiscard]] Result<void> logged_update(std::string_view sql, std::initializer_list<db::Value> values,
-                                             const char* not_found, std::string_view entity, std::int64_t id,
+                                             const char* not_found, std::string_view entity, s64 id,
                                              db::ChangeType type);
 
     /// The storages that one host can reach, with their resolve order. Internal to the store.

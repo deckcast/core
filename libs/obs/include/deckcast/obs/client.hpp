@@ -15,33 +15,34 @@
 #include <vector>
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/obs/websocket.hpp>
 
 namespace dc::obs {
 
 /// The groups of events that the client asks for. Combine them with |.
 namespace events {
-inline constexpr std::uint32_t general = 1U << 0;       ///< General events, for example ExitStarted.
-inline constexpr std::uint32_t config = 1U << 1;        ///< Scene collections and profiles.
-inline constexpr std::uint32_t scenes = 1U << 2;        ///< Scenes, and the program and preview scene.
-inline constexpr std::uint32_t inputs = 1U << 3;        ///< Inputs, for example mute and volume.
-inline constexpr std::uint32_t transitions = 1U << 4;   ///< Transitions.
-inline constexpr std::uint32_t filters = 1U << 5;       ///< Filters.
-inline constexpr std::uint32_t outputs = 1U << 6;       ///< Stream, record and replay buffer.
-inline constexpr std::uint32_t scene_items = 1U << 7;   ///< Scene items.
-inline constexpr std::uint32_t media_inputs = 1U << 8;  ///< Media inputs.
-inline constexpr std::uint32_t vendors = 1U << 9;       ///< Events of plugins.
-inline constexpr std::uint32_t ui = 1U << 10;           ///< The user interface, for example studio mode.
-inline constexpr std::uint32_t all = (1U << 11) - 1U;   ///< All the groups above.
+inline constexpr u32 general = 1U << 0;       ///< General events, for example ExitStarted.
+inline constexpr u32 config = 1U << 1;        ///< Scene collections and profiles.
+inline constexpr u32 scenes = 1U << 2;        ///< Scenes, and the program and preview scene.
+inline constexpr u32 inputs = 1U << 3;        ///< Inputs, for example mute and volume.
+inline constexpr u32 transitions = 1U << 4;   ///< Transitions.
+inline constexpr u32 filters = 1U << 5;       ///< Filters.
+inline constexpr u32 outputs = 1U << 6;       ///< Stream, record and replay buffer.
+inline constexpr u32 scene_items = 1U << 7;   ///< Scene items.
+inline constexpr u32 media_inputs = 1U << 8;  ///< Media inputs.
+inline constexpr u32 vendors = 1U << 9;       ///< Events of plugins.
+inline constexpr u32 ui = 1U << 10;           ///< The user interface, for example studio mode.
+inline constexpr u32 all = (1U << 11) - 1U;   ///< All the groups above.
 }  // namespace events
 
 /// The settings of a connection to OBS.
 struct ObsOptions {
-    std::string host{"127.0.0.1"};   ///< The computer that runs OBS.
-    std::uint16_t port{4455};        ///< The port of the WebSocket server of OBS.
-    std::string password;            ///< The password. Empty when OBS asks for none.
-    std::uint32_t timeout_ms{3000};  ///< The time for the connection and for each request.
-    std::uint32_t events{events::general | events::scenes | events::outputs};  ///< The events to get.
+    std::string host{"127.0.0.1"};  ///< The computer that runs OBS.
+    u16 port{4455};                 ///< The port of the WebSocket server of OBS.
+    std::string password;           ///< The password. Empty when OBS asks for none.
+    u32 timeout_ms{3000};           ///< The time for the connection and for each request.
+    u32 events{events::general | events::scenes | events::outputs};  ///< The events to get.
 };
 
 /// The versions of OBS and of its WebSocket server.
@@ -61,12 +62,12 @@ struct SceneList {
 
 /// The state of the stream or the recording.
 struct OutputStatus {
-    bool active{false};           ///< The output runs.
-    bool paused{false};           ///< The recording is paused.
-    bool reconnecting{false};     ///< The stream connects again after a failure.
-    std::string timecode;         ///< The time since the start, for example "00:12:03.250".
-    std::int64_t duration_ms{0};  ///< The time since the start in milliseconds.
-    std::int64_t bytes{0};        ///< The bytes that the output wrote.
+    bool active{false};        ///< The output runs.
+    bool paused{false};        ///< The recording is paused.
+    bool reconnecting{false};  ///< The stream connects again after a failure.
+    std::string timecode;      ///< The time since the start, for example "00:12:03.250".
+    s64 duration_ms{0};        ///< The time since the start in milliseconds.
+    s64 bytes{0};              ///< The bytes that the output wrote.
 };
 
 /// One event of OBS.
@@ -124,23 +125,23 @@ public:
     [[nodiscard]] Result<void> set_text(std::string_view input, std::string_view text);
 
     /// Waits up to timeout_ms for events. Gives the events that arrived, maybe none.
-    [[nodiscard]] Result<std::vector<ObsEvent>> poll(std::uint32_t timeout_ms);
+    [[nodiscard]] Result<std::vector<ObsEvent>> poll(u32 timeout_ms);
 
     /// Gives the obs-websocket version from the hello message.
     [[nodiscard]] const std::string& server_version() const noexcept { return server_version_; }
 
 private:
     /// Takes the identified connection.
-    ObsClient(std::unique_ptr<WebSocket> socket, std::uint32_t timeout_ms, std::string server_version);
+    ObsClient(std::unique_ptr<WebSocket> socket, u32 timeout_ms, std::string server_version);
 
     /// Handles one message that is not the response that call() waits for.
     void keep_event(const std::string& message);
 
     std::unique_ptr<WebSocket> socket_;
-    std::uint32_t timeout_ms_;
+    u32 timeout_ms_;
     std::string server_version_;
     std::deque<ObsEvent> pending_;
-    std::uint64_t next_id_{1};
+    u64 next_id_{1};
 };
 
 /// Gives the authentication string of obs-websocket:

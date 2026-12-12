@@ -9,6 +9,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -18,7 +20,7 @@
 namespace dc::backup {
 
 /// The size of a key in bytes (AES-256).
-inline constexpr std::size_t key_bytes = 32;
+inline constexpr usize key_bytes = 32;
 
 /// The file name extension that encryption adds.
 inline constexpr std::string_view encrypted_extension = ".enc";
@@ -27,7 +29,7 @@ inline constexpr std::string_view encrypted_extension = ".enc";
 class BackupKey {
 public:
     /// Takes the 32 bytes of a key.
-    explicit BackupKey(const std::array<std::uint8_t, key_bytes>& bytes) noexcept : bytes_(bytes) {}
+    explicit BackupKey(const std::array<u8, key_bytes>& bytes) noexcept : bytes_(bytes) {}
 
     /// Clears the bytes.
     ~BackupKey();
@@ -39,7 +41,7 @@ public:
     BackupKey& operator=(const BackupKey&) = default;
 
     /// Gives the bytes.
-    [[nodiscard]] const std::array<std::uint8_t, key_bytes>& bytes() const noexcept { return bytes_; }
+    [[nodiscard]] const std::array<u8, key_bytes>& bytes() const noexcept { return bytes_; }
 
     /// Gives the key ID: the first 8 bytes of SHA-256 of the key, as 16 hexadecimal digits. An
     /// encrypted file holds it, so that a wrong key gives a clear error. The ID does not help to
@@ -47,7 +49,7 @@ public:
     [[nodiscard]] std::string id() const;
 
 private:
-    std::array<std::uint8_t, key_bytes> bytes_;
+    std::array<u8, key_bytes> bytes_;
 };
 
 /// Makes a key file with 32 random bytes from the random generator of the operating system

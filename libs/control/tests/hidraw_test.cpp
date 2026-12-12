@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "platform/linux/hidraw.hpp"
 
 #include <gtest/gtest.h>
@@ -13,6 +15,8 @@
 #include <fstream>
 #include <mutex>
 #include <vector>
+
+using dc::u8;
 
 namespace {
 
@@ -34,7 +38,7 @@ protected:
     void TearDown() override { std::filesystem::remove_all(root_); }
 
     /// Makes the sysfs folder of a device with a uevent file and a report descriptor.
-    void add_device(const std::string& file, const std::string& uevent, const std::vector<std::uint8_t>& descriptor) {
+    void add_device(const std::string& file, const std::string& uevent, const std::vector<u8>& descriptor) {
         const auto folder = root_ / "sys" / file / "device";
         std::filesystem::create_directories(folder);
         std::ofstream(folder / "uevent") << uevent;
@@ -46,7 +50,7 @@ protected:
 };
 
 /// A vendor descriptor with report IDs.
-const std::vector<std::uint8_t> vendor_descriptor{0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x01, 0xC0};
+const std::vector<u8> vendor_descriptor{0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x01, 0xC0};
 
 /// The back end lists each hidraw folder with its name, IDs and usage, in number order.
 TEST_F(HidrawTest, Devices) {
@@ -77,16 +81,16 @@ TEST_F(HidrawTest, ReadAndWrite) {
     const auto devices = backend->devices().value();
     std::mutex mutex;
     std::condition_variable changed;
-    std::uint8_t id = 0;
-    std::vector<std::uint8_t> received;
-    auto conn = backend->open(devices.at(0), [&](std::uint8_t report_id, std::span<const std::uint8_t> data) {
+    u8 id = 0;
+    std::vector<u8> received;
+    auto conn = backend->open(devices.at(0), [&](u8 report_id, std::span<const u8> data) {
         std::lock_guard lock(mutex);
         id = report_id;
         received.assign(data.begin(), data.end());
         changed.notify_all();
     });
     ASSERT_TRUE(conn.ok()) << conn.error().message;
-    const std::vector<std::uint8_t> data = {1, 2, 3, 4};
+    const std::vector<u8> data = {1, 2, 3, 4};
     ASSERT_TRUE(conn.value()->send(7, data).ok());
     {
         std::unique_lock lock(mutex);

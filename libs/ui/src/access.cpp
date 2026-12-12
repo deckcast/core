@@ -3,6 +3,7 @@
 
 #include <deckcast/ui/access.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/root.hpp>
 #include <deckcast/ui/widget.hpp>
 
@@ -17,11 +18,11 @@ bool has_node(const Widget& w) {
 
 /// Adds the visible widgets of a tree under a node. A widget without a node of its own gives its children to the
 /// parent node.
-void add(const Widget& w, std::vector<AccessNode>& nodes, std::size_t parent) {
+void add(const Widget& w, std::vector<AccessNode>& nodes, usize parent) {
     if (!w.visible()) {
         return;
     }
-    std::size_t index = parent;
+    usize index = parent;
     if (has_node(w)) {
         AccessNode n;
         w.describe(n);
@@ -48,8 +49,8 @@ AccessUpdate make_access_tree(Root& root) {
     if (Widget* content = root.content()) {
         add(*content, u.nodes, 0);
     }
-    for (std::size_t i = 0; i < root.popup_count(); ++i) {
-        const std::size_t before = u.nodes.size();
+    for (usize i = 0; i < root.popup_count(); ++i) {
+        const usize before = u.nodes.size();
         add(root.popup(i), u.nodes, 0);
         if (root.popup_modal(i) && u.nodes.size() > before) {
             u.nodes[before].modal = true;

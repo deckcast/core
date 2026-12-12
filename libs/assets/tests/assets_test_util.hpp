@@ -8,6 +8,7 @@
 #include <deckcast/assets/identity.hpp>
 #include <deckcast/assets/store.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -127,8 +128,7 @@ inline HostId add_host(AssetStore& store, const std::string& name) {
 
 /// Adds a storage, and fails the test when that fails.
 inline StorageId add_storage(AssetStore& store, const std::string& name, StorageKind kind = StorageKind::network,
-                             std::uint32_t purposes = purpose_library, int priority = 100,
-                             std::optional<HostId> owner = {}) {
+                             u32 purposes = purpose_library, int priority = 100, std::optional<HostId> owner = {}) {
     Storage s;
     s.name = name;
     s.kind = kind;

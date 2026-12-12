@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/net/metadata.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 namespace dc::net {
@@ -17,7 +19,7 @@ DiscToc six_track_disc() {
 /// A medium with tracks of the lengths of a TOC, each changed by an amount.
 MediumInfo medium_like(const DiscToc& toc, std::chrono::milliseconds change) {
     MediumInfo medium;
-    for (std::size_t i = 0; i < toc.offsets.size(); ++i) {
+    for (usize i = 0; i < toc.offsets.size(); ++i) {
         TrackInfo track;
         track.number = static_cast<int>(i) + 1;
         track.length = toc.track_length(i) + change;

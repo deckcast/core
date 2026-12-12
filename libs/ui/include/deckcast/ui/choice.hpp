@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/button.hpp>
 
 namespace dc::ui {
@@ -86,7 +87,7 @@ private:
     /// Selects an option from user input and calls the change function when it changed.
     void select(Context& ctx, int index);
     /// Gives the height of one option.
-    [[nodiscard]] float row_height(const Theme& theme) const noexcept;
+    [[nodiscard]] f32 row_height(const Theme& theme) const noexcept;
     std::vector<std::string> options_;
     int selected_;
     std::function<void(int)> on_change_;

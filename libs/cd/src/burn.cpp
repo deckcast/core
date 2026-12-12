@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/burn.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -14,34 +16,33 @@ namespace dc::cd {
 namespace {
 
 /// The sectors of the pregap of track 1, which the writer writes as silence.
-constexpr std::int32_t first_pregap = 150;
+constexpr s32 first_pregap = 150;
 
 /// The audio sectors in one WRITE command (61152 bytes, less than 64 KiB).
-constexpr std::int32_t audio_sectors_per_write = 26;
+constexpr s32 audio_sectors_per_write = 26;
 
 /// The lead-in sectors in one WRITE command (96 bytes each).
-constexpr std::int32_t lead_in_sectors_per_write = 600;
+constexpr s32 lead_in_sectors_per_write = 600;
 
 /// Gives the control bits of a track for the CTL/ADR byte: pre-emphasis and copy permitted.
-std::uint8_t control_of(const BurnTrack& track) noexcept {
-    std::uint8_t control = 0x00;
+u8 control_of(const BurnTrack& track) noexcept {
+    u8 control = 0x00;
     if (track.pre_emphasis) {
-        control = static_cast<std::uint8_t>(control | 0x10U);
+        control = static_cast<u8>(control | 0x10U);
     }
     if (track.copy_permitted) {
-        control = static_cast<std::uint8_t>(control | 0x20U);
+        control = static_cast<u8>(control | 0x20U);
     }
     return control;
 }
 
 /// Adds one 8-byte cue sheet entry with an absolute time from an LBA.
-void add_entry(std::vector<std::uint8_t>& out, std::uint8_t ctl_adr, std::uint8_t track, std::uint8_t index,
-               std::uint8_t data_form, std::int32_t lba) {
+void add_entry(std::vector<u8>& out, u8 ctl_adr, u8 track, u8 index, u8 data_form, s32 lba) {
     // The absolute time is binary minutes, seconds and frames. LBA 0 is 00:02:00; the lead-in
     // (negative LBAs) is from 90:00:00.
-    const std::int32_t raw = lba < -150 ? lba + 450150 : lba + 150;
-    out.insert(out.end(), {ctl_adr, track, index, data_form, 0x00, static_cast<std::uint8_t>(raw / 4500),
-                           static_cast<std::uint8_t>((raw / 75) % 60), static_cast<std::uint8_t>(raw % 75)});
+    const s32 raw = lba < -150 ? lba + 450150 : lba + 150;
+    out.insert(out.end(), {ctl_adr, track, index, data_form, 0x00, static_cast<u8>(raw / 4500),
+                           static_cast<u8>((raw / 75) % 60), static_cast<u8>(raw % 75)});
 }
 
 /// Tells if the text has only the characters of the predicate.
@@ -61,9 +62,9 @@ bool busy(const Sense& sense) noexcept {
 class OffsetSource {
 public:
     /// Makes the stream for a source, an offset in samples and the length of the stream in bytes.
-    OffsetSource(const BurnSource& source, int offset, std::size_t total)
+    OffsetSource(const BurnSource& source, int offset, usize total)
         : source_(source),
-          offset_bytes_(static_cast<std::size_t>(std::abs(offset)) * 4),
+          offset_bytes_(static_cast<usize>(std::abs(offset)) * 4),
           positive_(offset > 0),
           total_(total) {
         if (positive_) {
@@ -72,20 +73,20 @@ public:
     }
 
     /// Fills the next bytes of the stream.
-    Result<void> fill(std::span<std::uint8_t> out) {
+    Result<void> fill(std::span<u8> out) {
         if (positive_) {
             return fill_delayed(out);
         }
         if (!skipped_ && offset_bytes_ > 0) {
             skipped_ = true;
-            std::vector<std::uint8_t> skip(offset_bytes_);
+            std::vector<u8> skip(offset_bytes_);
             auto read = source_(skip);
             if (!read.ok()) {
                 return read;
             }
             read_ += offset_bytes_;
         }
-        const std::size_t available = total_ > read_ ? std::min(out.size(), total_ - read_) : 0;
+        const usize available = total_ > read_ ? std::min(out.size(), total_ - read_) : 0;
         if (available > 0) {
             auto read = source_(out.first(available));
             if (!read.ok()) {
@@ -93,13 +94,13 @@ public:
             }
             read_ += available;
         }
-        std::fill(out.begin() + static_cast<std::ptrdiff_t>(available), out.end(), std::uint8_t{0});
+        std::fill(out.begin() + static_cast<ssize>(available), out.end(), u8{0});
         return {};
     }
 
 private:
     /// Fills the next bytes for a positive offset: the pending bytes, then the new bytes.
-    Result<void> fill_delayed(std::span<std::uint8_t> out) {
+    Result<void> fill_delayed(std::span<u8> out) {
         buffer_.resize(out.size());
         auto read = source_(buffer_);
         if (!read.ok()) {
@@ -107,23 +108,22 @@ private:
         }
         pending_.insert(pending_.end(), buffer_.begin(), buffer_.end());
         std::copy_n(pending_.begin(), out.size(), out.begin());
-        pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(out.size()));
+        pending_.erase(pending_.begin(), pending_.begin() + static_cast<ssize>(out.size()));
         return {};
     }
 
     const BurnSource& source_;
-    std::size_t offset_bytes_;
+    usize offset_bytes_;
     bool positive_;
-    std::size_t total_;
-    std::size_t read_{0};
+    usize total_;
+    usize read_{0};
     bool skipped_{false};
-    std::vector<std::uint8_t> pending_;
-    std::vector<std::uint8_t> buffer_;
+    std::vector<u8> pending_;
+    std::vector<u8> buffer_;
 };
 
 /// Sends WRITE (10). While the drive is busy (its buffer is full), it waits and sends the command again.
-Result<void> write_sectors(Drive& drive, std::int32_t lba, std::uint16_t count, std::span<std::uint8_t> data,
-                           const BurnOptions& options) {
+Result<void> write_sectors(Drive& drive, s32 lba, u16 count, std::span<u8> data, const BurnOptions& options) {
     const auto start = std::chrono::steady_clock::now();
     for (;;) {
         auto status = drive.run(write10_cdb(lba, count), data, DataDirection::to_device, std::chrono::seconds(60));
@@ -157,26 +157,25 @@ Result<void> wait_until_ready(Drive& drive, const BurnOptions& options) {
 
 /// Reads the Write Parameters mode page, changes it and sends it back.
 Result<void> set_write_parameters(Drive& drive, const WriteParameters& parameters) {
-    std::vector<std::uint8_t> sense(8 + 8 + 64);
-    auto status =
-        drive.run(mode_sense10_cdb(0x05, static_cast<std::uint16_t>(sense.size())), sense, DataDirection::from_device);
+    std::vector<u8> sense(8 + 8 + 64);
+    auto status = drive.run(mode_sense10_cdb(0x05, static_cast<u16>(sense.size())), sense, DataDirection::from_device);
     if (!status.ok()) {
         return status.error();
     }
-    const std::size_t descriptors = (std::size_t{sense[6]} << 8U) | sense[7];
-    const std::size_t at = 8 + descriptors;
+    const usize descriptors = (usize{sense[6]} << 8U) | sense[7];
+    const usize at = 8 + descriptors;
     if (at + 2 > sense.size()) {
         return fail(ErrorCode::parse, "The Write Parameters mode page is missing");
     }
-    const std::size_t length = std::min<std::size_t>(sense[at + 1] + 2U, sense.size() - at);
-    std::vector<std::uint8_t> select(8, 0);  // The mode parameter header: all fields 0 for MODE SELECT.
-    select.insert(select.end(), sense.begin() + static_cast<std::ptrdiff_t>(at),
-                  sense.begin() + static_cast<std::ptrdiff_t>(at + length));
-    auto applied = apply_write_parameters(std::span<std::uint8_t>(select).subspan(8), parameters);
+    const usize length = std::min<usize>(sense[at + 1] + 2U, sense.size() - at);
+    std::vector<u8> select(8, 0);  // The mode parameter header: all fields 0 for MODE SELECT.
+    select.insert(select.end(), sense.begin() + static_cast<ssize>(at),
+                  sense.begin() + static_cast<ssize>(at + length));
+    auto applied = apply_write_parameters(std::span<u8>(select).subspan(8), parameters);
     if (!applied.ok()) {
         return applied;
     }
-    status = drive.run(mode_select10_cdb(static_cast<std::uint16_t>(select.size())), select, DataDirection::to_device);
+    status = drive.run(mode_select10_cdb(static_cast<u16>(select.size())), select, DataDirection::to_device);
     if (!status.ok()) {
         return status.error();
     }
@@ -184,31 +183,30 @@ Result<void> set_write_parameters(Drive& drive, const WriteParameters& parameter
 }
 
 /// Writes the parts of the disc after the cue sheet: the lead-in, the pregap of track 1 and the audio.
-Result<void> write_data(Drive& drive, const DiscLayout& layout, const std::vector<std::uint8_t>& lead_in,
-                        std::int32_t lead_in_start, const BurnSource& source, const BurnSource& subcode,
-                        const BurnOptions& options, const BurnProgress& progress) {
-    const std::size_t block = sector_bytes + (layout.rw_subcode ? subcode_bytes : 0);
-    const std::int32_t audio_sectors = layout_sectors(layout);
-    const std::int32_t lead_in_sectors = lead_in.empty() ? 0 : -first_pregap - lead_in_start;
-    const double total = static_cast<double>(lead_in_sectors + first_pregap + audio_sectors);
-    std::int32_t done = 0;
-    auto report = [&] { return !progress || progress(static_cast<double>(done) / total); };
+Result<void> write_data(Drive& drive, const DiscLayout& layout, const std::vector<u8>& lead_in, s32 lead_in_start,
+                        const BurnSource& source, const BurnSource& subcode, const BurnOptions& options,
+                        const BurnProgress& progress) {
+    const usize block = sector_bytes + (layout.rw_subcode ? subcode_bytes : 0);
+    const s32 audio_sectors = layout_sectors(layout);
+    const s32 lead_in_sectors = lead_in.empty() ? 0 : -first_pregap - lead_in_start;
+    const f64 total = static_cast<f64>(lead_in_sectors + first_pregap + audio_sectors);
+    s32 done = 0;
+    auto report = [&] { return !progress || progress(static_cast<f64>(done) / total); };
 
     // The CD-TEXT lead-in: 96 bytes of R-W sub-channel for each sector, repeated.
-    std::vector<std::uint8_t> buffer;
-    const std::size_t lead_in_count = lead_in.size() / 96;
-    for (std::int32_t s = 0; s < lead_in_sectors;) {
+    std::vector<u8> buffer;
+    const usize lead_in_count = lead_in.size() / 96;
+    for (s32 s = 0; s < lead_in_sectors;) {
         if (!report()) {
             return fail(ErrorCode::conflict, "The write was cancelled");
         }
-        const std::int32_t count = std::min(lead_in_sectors_per_write, lead_in_sectors - s);
-        buffer.resize(static_cast<std::size_t>(count) * 96);
-        for (std::int32_t i = 0; i < count; ++i) {
-            const std::size_t from = (static_cast<std::size_t>(s + i) % lead_in_count) * 96;
-            std::copy_n(lead_in.begin() + static_cast<std::ptrdiff_t>(from), 96,
-                        buffer.begin() + static_cast<std::ptrdiff_t>(i) * 96);
+        const s32 count = std::min(lead_in_sectors_per_write, lead_in_sectors - s);
+        buffer.resize(static_cast<usize>(count) * 96);
+        for (s32 i = 0; i < count; ++i) {
+            const usize from = (static_cast<usize>(s + i) % lead_in_count) * 96;
+            std::copy_n(lead_in.begin() + static_cast<ssize>(from), 96, buffer.begin() + static_cast<ssize>(i) * 96);
         }
-        auto written = write_sectors(drive, lead_in_start + s, static_cast<std::uint16_t>(count), buffer, options);
+        auto written = write_sectors(drive, lead_in_start + s, static_cast<u16>(count), buffer, options);
         if (!written.ok()) {
             return written;
         }
@@ -217,11 +215,11 @@ Result<void> write_data(Drive& drive, const DiscLayout& layout, const std::vecto
     }
 
     // The pregap of track 1: silence, and no sub-channel data.
-    buffer.assign(static_cast<std::size_t>(audio_sectors_per_write) * block, 0);
-    for (std::int32_t s = 0; s < first_pregap;) {
-        const std::int32_t count = std::min(audio_sectors_per_write, first_pregap - s);
-        auto part = std::span<std::uint8_t>(buffer).first(static_cast<std::size_t>(count) * block);
-        auto written = write_sectors(drive, -first_pregap + s, static_cast<std::uint16_t>(count), part, options);
+    buffer.assign(static_cast<usize>(audio_sectors_per_write) * block, 0);
+    for (s32 s = 0; s < first_pregap;) {
+        const s32 count = std::min(audio_sectors_per_write, first_pregap - s);
+        auto part = std::span<u8>(buffer).first(static_cast<usize>(count) * block);
+        auto written = write_sectors(drive, -first_pregap + s, static_cast<u16>(count), part, options);
         if (!written.ok()) {
             return written;
         }
@@ -230,16 +228,16 @@ Result<void> write_data(Drive& drive, const DiscLayout& layout, const std::vecto
     }
 
     // The audio stream from LBA 0. With R-W data, each sector is 2352 bytes of audio, then 96 bytes of R-W data.
-    OffsetSource stream(source, options.write_offset, static_cast<std::size_t>(audio_sectors) * sector_bytes);
-    std::vector<std::uint8_t> audio;
-    std::vector<std::uint8_t> sub;
-    for (std::int32_t lba = 0; lba < audio_sectors;) {
+    OffsetSource stream(source, options.write_offset, static_cast<usize>(audio_sectors) * sector_bytes);
+    std::vector<u8> audio;
+    std::vector<u8> sub;
+    for (s32 lba = 0; lba < audio_sectors;) {
         if (!report()) {
             return fail(ErrorCode::conflict, "The write was cancelled");
         }
-        const std::int32_t count = std::min(audio_sectors_per_write, audio_sectors - lba);
-        const auto sectors = static_cast<std::size_t>(count);
-        auto part = std::span<std::uint8_t>(buffer).first(sectors * block);
+        const s32 count = std::min(audio_sectors_per_write, audio_sectors - lba);
+        const auto sectors = static_cast<usize>(count);
+        auto part = std::span<u8>(buffer).first(sectors * block);
         if (layout.rw_subcode) {
             audio.resize(sectors * sector_bytes);
             sub.resize(sectors * subcode_bytes);
@@ -251,11 +249,11 @@ Result<void> write_data(Drive& drive, const DiscLayout& layout, const std::vecto
             if (!sub_filled.ok()) {
                 return sub_filled;
             }
-            for (std::size_t i = 0; i < sectors; ++i) {
-                std::copy_n(audio.begin() + static_cast<std::ptrdiff_t>(i * sector_bytes), sector_bytes,
-                            part.begin() + static_cast<std::ptrdiff_t>(i * block));
-                std::copy_n(sub.begin() + static_cast<std::ptrdiff_t>(i * subcode_bytes), subcode_bytes,
-                            part.begin() + static_cast<std::ptrdiff_t>(i * block + sector_bytes));
+            for (usize i = 0; i < sectors; ++i) {
+                std::copy_n(audio.begin() + static_cast<ssize>(i * sector_bytes), sector_bytes,
+                            part.begin() + static_cast<ssize>(i * block));
+                std::copy_n(sub.begin() + static_cast<ssize>(i * subcode_bytes), subcode_bytes,
+                            part.begin() + static_cast<ssize>(i * block + sector_bytes));
             }
         } else {
             auto filled = stream.fill(part);
@@ -263,7 +261,7 @@ Result<void> write_data(Drive& drive, const DiscLayout& layout, const std::vecto
                 return filled;
             }
         }
-        auto written = write_sectors(drive, lba, static_cast<std::uint16_t>(count), part, options);
+        auto written = write_sectors(drive, lba, static_cast<u16>(count), part, options);
         if (!written.ok()) {
             return written;
         }
@@ -302,9 +300,9 @@ Result<void> sync_and_wait(Drive& drive, const BurnOptions& options) {
 }
 
 /// Gives the next writable address of the invisible track.
-Result<std::int32_t> next_writable_address(Drive& drive) {
-    std::vector<std::uint8_t> data(36);
-    auto status = drive.run(read_track_information_cdb(invisible_track, static_cast<std::uint16_t>(data.size())), data,
+Result<s32> next_writable_address(Drive& drive) {
+    std::vector<u8> data(36);
+    auto status = drive.run(read_track_information_cdb(invisible_track, static_cast<u16>(data.size())), data,
                             DataDirection::from_device);
     if (!status.ok()) {
         return status.error();
@@ -330,7 +328,7 @@ Result<void> validate_layout(const DiscLayout& layout) {
         (layout.mcn.size() != 13 || !all_of_text(layout.mcn, [](unsigned char c) { return std::isdigit(c) != 0; }))) {
         return fail(ErrorCode::invalid_argument, "The catalogue number must have 13 digits");
     }
-    for (std::size_t t = 0; t < layout.tracks.size(); ++t) {
+    for (usize t = 0; t < layout.tracks.size(); ++t) {
         const BurnTrack& track = layout.tracks[t];
         const std::string name = "Track " + std::to_string(t + 1);
         if (track.sectors < 300) {
@@ -342,8 +340,8 @@ Result<void> validate_layout(const DiscLayout& layout) {
         if (track.indexes.size() > 98) {
             return fail(ErrorCode::invalid_argument, name + " has more than 99 indexes");
         }
-        std::int32_t previous = 0;
-        for (const std::int32_t index : track.indexes) {
+        s32 previous = 0;
+        for (const s32 index : track.indexes) {
             if (index <= previous || index >= track.sectors) {
                 return fail(ErrorCode::invalid_argument,
                             name + " has an index that is not in order or not in the track");
@@ -366,8 +364,8 @@ Result<void> validate_layout(const DiscLayout& layout) {
 }
 
 /// Gives the number of sectors of the audio stream.
-std::int32_t layout_sectors(const DiscLayout& layout) noexcept {
-    std::int32_t total = 0;
+s32 layout_sectors(const DiscLayout& layout) noexcept {
+    s32 total = 0;
     for (const BurnTrack& track : layout.tracks) {
         total += track.pregap + track.sectors;
     }
@@ -375,9 +373,9 @@ std::int32_t layout_sectors(const DiscLayout& layout) noexcept {
 }
 
 /// Gives the LBA of index 1 of each track.
-std::vector<std::int32_t> layout_track_starts(const DiscLayout& layout) {
-    std::vector<std::int32_t> starts;
-    std::int32_t lba = 0;
+std::vector<s32> layout_track_starts(const DiscLayout& layout) {
+    std::vector<s32> starts;
+    s32 lba = 0;
     for (const BurnTrack& track : layout.tracks) {
         lba += track.pregap;
         starts.push_back(lba);
@@ -387,15 +385,15 @@ std::vector<std::int32_t> layout_track_starts(const DiscLayout& layout) {
 }
 
 /// Makes the cue sheet of SEND CUE SHEET.
-std::vector<std::uint8_t> make_cue_sheet(const DiscLayout& layout, std::optional<std::int32_t> cd_text_lead_in) {
-    std::vector<std::uint8_t> out;
-    const std::uint8_t first_control = layout.tracks.empty() ? 0 : control_of(layout.tracks.front());
+std::vector<u8> make_cue_sheet(const DiscLayout& layout, std::optional<s32> cd_text_lead_in) {
+    std::vector<u8> out;
+    const u8 first_control = layout.tracks.empty() ? 0 : control_of(layout.tracks.front());
     // The lead-in. Data form 01h: the drive makes the audio data. With CD-TEXT, 41h: the program also
     // sends the R-W sub-channel data, from the start of the lead-in.
     if (cd_text_lead_in) {
-        add_entry(out, static_cast<std::uint8_t>(first_control | 0x01U), 0x00, 0x00, 0x41, *cd_text_lead_in);
+        add_entry(out, static_cast<u8>(first_control | 0x01U), 0x00, 0x00, 0x41, *cd_text_lead_in);
     } else {
-        out.insert(out.end(), {static_cast<std::uint8_t>(first_control | 0x01U), 0, 0, 0x01, 0, 0, 0, 0});
+        out.insert(out.end(), {static_cast<u8>(first_control | 0x01U), 0, 0, 0x01, 0, 0, 0, 0});
     }
     // The catalogue number: two entries with ADR 2, with the digits as ASCII.
     if (layout.mcn.size() == 13) {
@@ -407,36 +405,36 @@ std::vector<std::uint8_t> make_cue_sheet(const DiscLayout& layout, std::optional
     }
     // Data form 00h: the program sends 2352 bytes of audio for each sector. With R-W sub-channel
     // data, 40h: the program also sends 96 bytes of packed R-W data.
-    const std::uint8_t data_form = layout.rw_subcode ? 0x40 : 0x00;
+    const u8 data_form = layout.rw_subcode ? 0x40 : 0x00;
     const auto starts = layout_track_starts(layout);
-    for (std::size_t t = 0; t < layout.tracks.size(); ++t) {
+    for (usize t = 0; t < layout.tracks.size(); ++t) {
         const BurnTrack& track = layout.tracks[t];
-        const auto number = static_cast<std::uint8_t>(t + 1);
-        const std::uint8_t control = control_of(track);
+        const auto number = static_cast<u8>(t + 1);
+        const u8 control = control_of(track);
         // The ISRC: two entries with ADR 3, with the characters as ASCII.
         if (track.isrc.size() == 12) {
-            const auto isrc_entry = [&](std::size_t from) {
-                out.push_back(static_cast<std::uint8_t>(control | 0x03U));
+            const auto isrc_entry = [&](usize from) {
+                out.push_back(static_cast<u8>(control | 0x03U));
                 out.push_back(number);
-                out.insert(out.end(), track.isrc.begin() + static_cast<std::ptrdiff_t>(from),
-                           track.isrc.begin() + static_cast<std::ptrdiff_t>(from + 6));
+                out.insert(out.end(), track.isrc.begin() + static_cast<ssize>(from),
+                           track.isrc.begin() + static_cast<ssize>(from + 6));
             };
             isrc_entry(0);
             isrc_entry(6);
         }
-        const auto ctl_adr = static_cast<std::uint8_t>(control | 0x01U);
+        const auto ctl_adr = static_cast<u8>(control | 0x01U);
         if (t == 0) {
             add_entry(out, ctl_adr, number, 0x00, data_form, -first_pregap);
         } else if (track.pregap > 0) {
             add_entry(out, ctl_adr, number, 0x00, data_form, starts[t] - track.pregap);
         }
         add_entry(out, ctl_adr, number, 0x01, data_form, starts[t]);
-        for (std::size_t i = 0; i < track.indexes.size(); ++i) {
-            add_entry(out, ctl_adr, number, static_cast<std::uint8_t>(i + 2), data_form, starts[t] + track.indexes[i]);
+        for (usize i = 0; i < track.indexes.size(); ++i) {
+            add_entry(out, ctl_adr, number, static_cast<u8>(i + 2), data_form, starts[t] + track.indexes[i]);
         }
     }
-    const std::uint8_t last_control = layout.tracks.empty() ? 0 : control_of(layout.tracks.back());
-    add_entry(out, static_cast<std::uint8_t>(last_control | 0x01U), 0xAA, 0x01, 0x01, layout_sectors(layout));
+    const u8 last_control = layout.tracks.empty() ? 0 : control_of(layout.tracks.back());
+    add_entry(out, static_cast<u8>(last_control | 0x01U), 0xAA, 0x01, 0x01, layout_sectors(layout));
     return out;
 }
 
@@ -463,8 +461,8 @@ Result<void> write_disc(Drive& drive, const DiscLayout& layout, const BurnSource
     if (!info.ok()) {
         return info.error();
     }
-    std::vector<std::uint8_t> lead_in;
-    const std::int32_t lead_in_start = info.value().lead_in_start;
+    std::vector<u8> lead_in;
+    const s32 lead_in_start = info.value().lead_in_start;
     if (layout.cd_text) {
         if (lead_in_start >= -first_pregap) {
             return fail(ErrorCode::parse, "The drive gave no lead-in start for the CD-TEXT");
@@ -483,8 +481,8 @@ Result<void> write_disc(Drive& drive, const DiscLayout& layout, const BurnSource
     if (!set.ok()) {
         return set;
     }
-    auto cue = make_cue_sheet(layout, layout.cd_text ? std::optional<std::int32_t>(lead_in_start) : std::nullopt);
-    auto sent = drive.run(send_cue_sheet_cdb(static_cast<std::uint32_t>(cue.size())), cue, DataDirection::to_device);
+    auto cue = make_cue_sheet(layout, layout.cd_text ? std::optional<s32>(lead_in_start) : std::nullopt);
+    auto sent = drive.run(send_cue_sheet_cdb(static_cast<u32>(cue.size())), cue, DataDirection::to_device);
     if (!sent.ok()) {
         return sent.error();
     }
@@ -519,7 +517,7 @@ Result<void> validate_tao_layout(const DiscLayout& layout) {
     if (layout.cd_text || layout.rw_subcode) {
         return fail(ErrorCode::invalid_argument, "Track at once cannot write CD-TEXT or R-W subcode");
     }
-    for (std::size_t t = 0; t < layout.tracks.size(); ++t) {
+    for (usize t = 0; t < layout.tracks.size(); ++t) {
         const BurnTrack& track = layout.tracks[t];
         const std::string name = "Track " + std::to_string(t + 1);
         if (!track.indexes.empty()) {
@@ -549,11 +547,11 @@ Result<void> write_disc_tao(Drive& drive, const DiscLayout& layout, const BurnSo
     // Some drives do not support SET CD SPEED for writing. They then write at their own speed.
     (void)drive.run(set_cd_speed_cdb(0xFFFF, options.write_kbps), {}, DataDirection::none);
 
-    const std::int32_t audio_sectors = layout_sectors(layout);
-    OffsetSource stream(source, options.write_offset, static_cast<std::size_t>(audio_sectors) * sector_bytes);
-    std::vector<std::uint8_t> buffer(static_cast<std::size_t>(audio_sectors_per_write) * sector_bytes);
-    std::int32_t done = 0;
-    for (std::size_t t = 0; t < layout.tracks.size(); ++t) {
+    const s32 audio_sectors = layout_sectors(layout);
+    OffsetSource stream(source, options.write_offset, static_cast<usize>(audio_sectors) * sector_bytes);
+    std::vector<u8> buffer(static_cast<usize>(audio_sectors_per_write) * sector_bytes);
+    s32 done = 0;
+    for (usize t = 0; t < layout.tracks.size(); ++t) {
         const BurnTrack& track = layout.tracks[t];
         WriteParameters parameters;
         parameters.write_type = WriteType::track_at_once;
@@ -568,10 +566,9 @@ Result<void> write_disc_tao(Drive& drive, const DiscLayout& layout, const BurnSo
             return set;
         }
         // The drive writes the pregap as silence. Read the pregap of the stream and do not write it.
-        for (std::int32_t s = 0; s < track.pregap;) {
-            const std::int32_t count = std::min(audio_sectors_per_write, track.pregap - s);
-            auto skipped =
-                stream.fill(std::span<std::uint8_t>(buffer).first(static_cast<std::size_t>(count) * sector_bytes));
+        for (s32 s = 0; s < track.pregap;) {
+            const s32 count = std::min(audio_sectors_per_write, track.pregap - s);
+            auto skipped = stream.fill(std::span<u8>(buffer).first(static_cast<usize>(count) * sector_bytes));
             if (!skipped.ok()) {
                 return skipped;
             }
@@ -582,19 +579,19 @@ Result<void> write_disc_tao(Drive& drive, const DiscLayout& layout, const BurnSo
         if (!nwa.ok()) {
             return nwa.error();
         }
-        for (std::int32_t s = 0; s < track.sectors;) {
-            if (progress && !progress(static_cast<double>(done) / static_cast<double>(audio_sectors))) {
+        for (s32 s = 0; s < track.sectors;) {
+            if (progress && !progress(static_cast<f64>(done) / static_cast<f64>(audio_sectors))) {
                 (void)sync_and_wait(drive, options);
                 return fail(ErrorCode::conflict, "The write was cancelled");
             }
-            const std::int32_t count = std::min(audio_sectors_per_write, track.sectors - s);
-            auto part = std::span<std::uint8_t>(buffer).first(static_cast<std::size_t>(count) * sector_bytes);
+            const s32 count = std::min(audio_sectors_per_write, track.sectors - s);
+            auto part = std::span<u8>(buffer).first(static_cast<usize>(count) * sector_bytes);
             auto filled = stream.fill(part);
             if (!filled.ok()) {
                 (void)sync_and_wait(drive, options);
                 return filled;
             }
-            auto written = write_sectors(drive, nwa.value() + s, static_cast<std::uint16_t>(count), part, options);
+            auto written = write_sectors(drive, nwa.value() + s, static_cast<u16>(count), part, options);
             if (!written.ok()) {
                 (void)sync_and_wait(drive, options);
                 return written;

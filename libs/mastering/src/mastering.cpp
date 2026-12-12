@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/linear_phase.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/mastering/mastering.hpp>
@@ -13,21 +14,21 @@ namespace dc::mastering {
 namespace {
 
 /// The frames that each processing step takes at a time.
-constexpr std::size_t block_frames = 4096;
+constexpr usize block_frames = 4096;
 
 /// The largest gain that the loudness search uses, in dB.
-constexpr double max_gain_db = 40.0;
+constexpr f64 max_gain_db = 40.0;
 
 /// Gives decibels from a linear value, with a floor for silence.
-double to_db(double linear) noexcept {
+f64 to_db(f64 linear) noexcept {
     return 20.0 * std::log10(std::max(linear, 1e-12));
 }
 
 /// The loudness and the peaks of a set of tracks, measured together.
 struct Measurement {
-    double lufs{dsp::silence_lufs};  ///< The integrated loudness over all tracks.
-    double true_peak{0.0};           ///< The largest true peak, linear.
-    double sample_peak{0.0};         ///< The largest sample peak, linear.
+    f64 lufs{dsp::silence_lufs};  ///< The integrated loudness over all tracks.
+    f64 true_peak{0.0};           ///< The largest true peak, linear.
+    f64 sample_peak{0.0};         ///< The largest sample peak, linear.
 };
 
 /// Measures the integrated loudness of all tracks together, and the peaks.
@@ -59,8 +60,8 @@ Result<Measurement> measure(std::span<const formats::PcmAudio> tracks) {
 
 /// Runs biquad filters and the three-band compressor over a track, one block at a time.
 void run_blocks(formats::PcmAudio& audio, std::vector<dsp::Biquad>& filters, dsp::MultibandCompressor* multiband) {
-    std::span<float> samples(audio.samples.data(), audio.frames() * audio.channels);
-    for (std::size_t at = 0; at < samples.size(); at += block_frames * audio.channels) {
+    std::span<f32> samples(audio.samples.data(), audio.frames() * audio.channels);
+    for (usize at = 0; at < samples.size(); at += block_frames * audio.channels) {
         auto block = samples.subspan(at, std::min(block_frames * audio.channels, samples.size() - at));
         for (auto& filter : filters) {
             filter.process(block, audio.channels);
@@ -72,35 +73,35 @@ void run_blocks(formats::PcmAudio& audio, std::vector<dsp::Biquad>& filters, dsp
 }
 
 /// Designs the linear-phase FIR filter that has the magnitude response of the EQ bands.
-Result<std::vector<float>> design_linear_eq(const MasteringSettings& settings, double rate) {
+Result<std::vector<f32>> design_linear_eq(const MasteringSettings& settings, f64 rate) {
     std::vector<dsp::BiquadCoeffs> bands;
-    double lowest = rate / 2.0;
+    f64 lowest = rate / 2.0;
     for (const EqBand& band : settings.eq) {
         bands.push_back(dsp::make_biquad(band.type, rate, band.freq_hz, band.q, band.gain_db));
         lowest = std::min(lowest, band.freq_hz);
     }
-    std::size_t taps = settings.linear_phase_taps;
+    usize taps = settings.linear_phase_taps;
     if (taps == 0) {
         taps = dsp::linear_phase_taps_for(rate, lowest);
     } else if (taps % 2 == 0) {
         ++taps;
     }
-    const dsp::GainFunction gain = [&bands, rate](double freq_hz) {
-        double db = 0.0;
+    const dsp::GainFunction gain = [&bands, rate](f64 freq_hz) {
+        f64 db = 0.0;
         for (const auto& c : bands) {
             db += dsp::magnitude_db(c, rate, freq_hz);
         }
         return std::pow(10.0, db / 20.0);
     };
-    return dsp::design_linear_phase_fir(gain, rate, std::max<std::size_t>(taps, 3));
+    return dsp::design_linear_phase_fir(gain, rate, std::max<usize>(taps, 3));
 }
 
 /// Runs the filters, the EQ and the three-band compressor of the settings over a track. With linear-phase
 /// EQ, the high-pass filter runs first, then the EQ as one FIR filter over the whole track, then the compressor.
 Result<formats::PcmAudio> pre_process(const formats::PcmAudio& input, const MasteringSettings& settings,
-                                      std::span<const float> linear_eq) {
+                                      std::span<const f32> linear_eq) {
     formats::PcmAudio out = input;
-    const double rate = input.sample_rate;
+    const f64 rate = input.sample_rate;
     std::vector<dsp::Biquad> filters;
     if (settings.high_pass_hz) {
         filters.emplace_back().set(
@@ -119,7 +120,7 @@ Result<formats::PcmAudio> pre_process(const formats::PcmAudio& input, const Mast
         return out;
     }
     run_blocks(out, filters, nullptr);
-    auto filtered = dsp::filter_linear_phase(std::span<float>(out.samples.data(), out.frames() * out.channels),
+    auto filtered = dsp::filter_linear_phase(std::span<f32>(out.samples.data(), out.frames() * out.channels),
                                              out.channels, linear_eq);
     if (!filtered.ok()) {
         return filtered.error();
@@ -130,25 +131,23 @@ Result<formats::PcmAudio> pre_process(const formats::PcmAudio& input, const Mast
 }
 
 /// Applies the gain and the limiter to a track, and removes the delay of the limiter.
-formats::PcmAudio limit(const formats::PcmAudio& input, const MasteringSettings& settings, double gain_db,
-                        double ceiling_db) {
+formats::PcmAudio limit(const formats::PcmAudio& input, const MasteringSettings& settings, f64 gain_db,
+                        f64 ceiling_db) {
     dsp::Limiter limiter(input.sample_rate, input.channels);
     dsp::LimiterSettings limiter_settings = settings.limiter;
     limiter_settings.input_gain_db = gain_db;
     limiter_settings.ceiling_db = ceiling_db;
     limiter.set(limiter_settings);
-    const std::size_t latency = limiter.latency();
-    const std::size_t frames = input.frames();
-    std::vector<float> buffer(input.samples.begin(),
-                              input.samples.begin() + static_cast<std::ptrdiff_t>(frames * input.channels));
+    const usize latency = limiter.latency();
+    const usize frames = input.frames();
+    std::vector<f32> buffer(input.samples.begin(), input.samples.begin() + static_cast<ssize>(frames * input.channels));
     buffer.resize((frames + latency) * input.channels, 0.0F);
-    for (std::size_t at = 0; at < buffer.size(); at += block_frames * input.channels) {
+    for (usize at = 0; at < buffer.size(); at += block_frames * input.channels) {
         limiter.process(
-            std::span<float>(buffer).subspan(at, std::min(block_frames * input.channels, buffer.size() - at)));
+            std::span<f32>(buffer).subspan(at, std::min(block_frames * input.channels, buffer.size() - at)));
     }
     formats::PcmAudio out = input;
-    std::copy(buffer.begin() + static_cast<std::ptrdiff_t>(latency * input.channels), buffer.end(),
-              out.samples.begin());
+    std::copy(buffer.begin() + static_cast<ssize>(latency * input.channels), buffer.end(), out.samples.begin());
     return out;
 }
 
@@ -177,8 +176,8 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
         return valid.error();
     }
     const int passes = std::max(settings.max_passes, 1);
-    const double steps = 3.0 + passes;
-    double step = 0.0;
+    const f64 steps = 3.0 + passes;
+    f64 step = 0.0;
     auto advance = [&]() {
         step += 1.0;
         return !progress || progress(std::min(step / steps, 1.0));
@@ -200,7 +199,7 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
 
     std::vector<formats::PcmAudio> pre;
     pre.reserve(tracks.size());
-    std::vector<float> linear_eq;
+    std::vector<f32> linear_eq;
     if (settings.eq_phase == EqPhase::linear && !settings.eq.empty()) {
         auto designed = design_linear_eq(settings, tracks.front().sample_rate);
         if (!designed.ok()) {
@@ -226,11 +225,11 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
     // The gain search: the limiter lowers the loudness of loud audio, so measure the output and
     // correct the gain until the loudness is in the tolerance.
     const bool silent = !std::isfinite(pre_measure.value().lufs);
-    double gain = settings.gain_db;
+    f64 gain = settings.gain_db;
     if (settings.target_lufs && !silent) {
         gain = std::min(*settings.target_lufs - pre_measure.value().lufs, max_gain_db);
     }
-    double ceiling = std::min(settings.limiter.ceiling_db, 0.0);
+    f64 ceiling = std::min(settings.limiter.ceiling_db, 0.0);
     std::vector<formats::PcmAudio> out;
     Measurement output;
     for (int pass = 1; pass <= passes; ++pass) {
@@ -251,9 +250,9 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
             break;
         }
         // The true peak between samples can be above the sample peak ceiling: lower the ceiling by the excess.
-        const double excess =
+        const f64 excess =
             settings.true_peak_ceiling_db ? to_db(output.true_peak) - *settings.true_peak_ceiling_db : 0.0;
-        const double error = settings.target_lufs ? *settings.target_lufs - output.lufs : 0.0;
+        const f64 error = settings.target_lufs ? *settings.target_lufs - output.lufs : 0.0;
         const bool loudness_ok = std::abs(error) <= settings.tolerance_lu;
         if (excess <= 0.0 && loudness_ok) {
             break;
@@ -275,7 +274,7 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
     step = steps - 1.0;
 
     if (settings.dither_bits) {
-        for (std::size_t t = 0; t < out.size(); ++t) {
+        for (usize t = 0; t < out.size(); ++t) {
             dsp::Dither dither(*settings.dither_bits, settings.noise_shaping, 0x5EED + t);
             dither.process(out[t].samples, out[t].channels);
         }

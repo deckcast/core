@@ -33,7 +33,7 @@ A `Connection` and its statements are for one thread at a time. To use a databas
 
 ## Values
 
-`Value` holds one of: NULL (`nullptr`), a 64-bit integer, a `double`, UTF-8 text or a `Blob`. Use `std::int64_t{5}` for an integer literal, so that the type is clear.
+`Value` holds one of: NULL (`nullptr`), a 64-bit integer, an `f64`, UTF-8 text or a `Blob`. Use `s64{5}` for an integer literal, so that the type is clear.
 
 ## Connect
 
@@ -205,7 +205,7 @@ Important differences:
 - `prepare()` on SQL Server does not stop a batch of more than one statement. Give it one statement.
 - `begin()` fails when a transaction is open, on all back ends.
 - A statement can run while a query on the same connection still has rows to read, on all back ends.
-- Integer columns give `std::int64_t`. Floating-point columns give `double`. `DECIMAL` and `NUMERIC` give `double`. Date and time columns give text.
+- Integer columns give `s64`. Floating-point columns give `f64`. `DECIMAL` and `NUMERIC` give `f64`. Date and time columns give text.
 
 ## Firebird
 

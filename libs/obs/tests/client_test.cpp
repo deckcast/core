@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/obs/client.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -10,6 +12,10 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+using dc::u16;
+using dc::u32;
+using dc::usize;
 
 namespace {
 
@@ -21,7 +27,7 @@ struct Script {
     std::deque<std::string> incoming;                   ///< The messages that receive gives, in order.
     std::vector<json> sent;                             ///< The messages that the client sent.
     std::function<void(const json&, Script&)> respond;  ///< Called for each request that the client sends.
-    std::uint16_t close_code{0};                        ///< The close code that receive gives at the end.
+    u16 close_code{0};                                  ///< The close code that receive gives at the end.
     bool closed{false};                                 ///< The client closed the connection.
 };
 
@@ -42,7 +48,7 @@ public:
     }
 
     /// Gives the next message, or a close after the last message when a close code is set.
-    dc::Result<std::optional<std::string>> receive(std::uint32_t) override {
+    dc::Result<std::optional<std::string>> receive(u32) override {
         if (!script_.incoming.empty()) {
             std::string text = std::move(script_.incoming.front());
             script_.incoming.pop_front();
@@ -56,14 +62,14 @@ public:
     }
 
     /// Marks the script as closed.
-    void close(std::uint16_t) override { script_.closed = true; }
+    void close(u16) override { script_.closed = true; }
 
     /// Gives the close code.
-    std::uint16_t close_code() const noexcept override { return code_; }
+    u16 close_code() const noexcept override { return code_; }
 
 private:
     Script& script_;
-    std::uint16_t code_{0};
+    u16 code_{0};
 };
 
 /// Gives a hello message, with authentication when salt is not empty.
@@ -271,7 +277,7 @@ TEST(ObsClient, BadRequestData) {
     Script script;
     script.incoming = {hello(), identified()};
     auto client = std::move(start(script)).value();
-    const std::size_t before = script.sent.size();
+    const usize before = script.sent.size();
     EXPECT_EQ(client.call("GetVersion", "[1]").error().code, dc::ErrorCode::invalid_argument);
     EXPECT_EQ(script.sent.size(), before);
 }

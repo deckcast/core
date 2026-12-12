@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/key.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cctype>
 #include <cmath>
 #include <string>
@@ -28,7 +30,7 @@ Key from_camelot(int number, bool minor) noexcept {
 }
 
 /// Reads a number of one or two digits from 1 to 12 at the start of text. Gives 0 when there is none.
-int leading_number(std::string_view text, std::size_t& used) noexcept {
+int leading_number(std::string_view text, usize& used) noexcept {
     int value = 0;
     used = 0;
     while (used < text.size() && used < 2 && std::isdigit(static_cast<unsigned char>(text[used])) != 0) {
@@ -41,7 +43,7 @@ int leading_number(std::string_view text, std::size_t& used) noexcept {
 /// Gives the text without spaces, with "♯" as '#' and "♭" as 'b'.
 std::string compact(std::string_view text) {
     std::string out;
-    for (std::size_t i = 0; i < text.size(); ++i) {
+    for (usize i = 0; i < text.size(); ++i) {
         const std::string_view rest = text.substr(i);
         if (rest.starts_with("\xE2\x99\xAF")) {  // U+266F MUSIC SHARP SIGN
             out += '#';
@@ -87,7 +89,7 @@ std::optional<Key> parse_key(std::string_view text) {
         return std::nullopt;
     }
     // Camelot ("8A") or Open Key ("1m").
-    std::size_t used = 0;
+    usize used = 0;
     if (const int number = leading_number(s, used); number != 0 && used + 1 == s.size()) {
         switch (s[used]) {
             case 'A':
@@ -108,7 +110,7 @@ std::optional<Key> parse_key(std::string_view text) {
         return std::nullopt;
     }
     int tonic = letter_pitch[letter - 'A'];
-    std::size_t i = 1;
+    usize i = 1;
     for (; i < s.size(); ++i) {
         if (s[i] == '#') {
             ++tonic;
@@ -149,7 +151,7 @@ Key transpose(Key key, int semitones) noexcept {
 }
 
 /// Gives the key of a track that plays at a speed ratio.
-Key key_at_speed(Key key, double speed_ratio) noexcept {
+Key key_at_speed(Key key, f64 speed_ratio) noexcept {
     if (!(speed_ratio > 0.0)) {
         return key;
     }

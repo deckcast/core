@@ -7,6 +7,7 @@
 /// A FrameReader runs on the loader thread of the Player, not on the audio thread.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
 
 #include <cstddef>
@@ -23,19 +24,19 @@ public:
     virtual ~FrameReader() = default;
 
     /// Gives the sample rate of the audio that read() gives.
-    [[nodiscard]] virtual std::uint32_t sample_rate() const noexcept = 0;
+    [[nodiscard]] virtual u32 sample_rate() const noexcept = 0;
 
     /// Gives the channel count of the audio that read() gives.
-    [[nodiscard]] virtual std::uint16_t channels() const noexcept = 0;
+    [[nodiscard]] virtual u16 channels() const noexcept = 0;
 
     /// Gives the length in frames, when it is known.
-    [[nodiscard]] virtual std::optional<std::int64_t> length() const noexcept = 0;
+    [[nodiscard]] virtual std::optional<s64> length() const noexcept = 0;
 
     /// Reads whole frames into interleaved. Gives the number of frames. 0 frames means the end.
-    [[nodiscard]] virtual Result<std::size_t> read(std::span<float> interleaved) = 0;
+    [[nodiscard]] virtual Result<usize> read(std::span<f32> interleaved) = 0;
 
     /// Moves to a frame. The next read() starts at that frame.
-    [[nodiscard]] virtual Result<void> seek(std::int64_t frame) = 0;
+    [[nodiscard]] virtual Result<void> seek(s64 frame) = 0;
 
 protected:
     /// Makes the reader.
@@ -53,23 +54,23 @@ public:
     explicit PcmReader(formats::PcmAudio audio) noexcept;
 
     /// Gives the sample rate of the audio.
-    [[nodiscard]] std::uint32_t sample_rate() const noexcept override;
+    [[nodiscard]] u32 sample_rate() const noexcept override;
 
     /// Gives the channel count of the audio.
-    [[nodiscard]] std::uint16_t channels() const noexcept override;
+    [[nodiscard]] u16 channels() const noexcept override;
 
     /// Gives the number of frames of the audio.
-    [[nodiscard]] std::optional<std::int64_t> length() const noexcept override;
+    [[nodiscard]] std::optional<s64> length() const noexcept override;
 
     /// Copies the next frames into interleaved.
-    [[nodiscard]] Result<std::size_t> read(std::span<float> interleaved) override;
+    [[nodiscard]] Result<usize> read(std::span<f32> interleaved) override;
 
     /// Moves to a frame. A frame after the end moves to the end. A negative frame is an error.
-    [[nodiscard]] Result<void> seek(std::int64_t frame) override;
+    [[nodiscard]] Result<void> seek(s64 frame) override;
 
 private:
     formats::PcmAudio audio_;
-    std::size_t position_{0};
+    usize position_{0};
 };
 
 }  // namespace dc::audio

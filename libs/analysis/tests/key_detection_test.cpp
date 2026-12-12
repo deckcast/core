@@ -2,12 +2,18 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/key_detection.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <numbers>
 #include <span>
 #include <vector>
+
+using dc::f32;
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -17,28 +23,28 @@ using dc::analysis::KeyAnalyzer;
 using dc::analysis::Mode;
 
 /// Gives the frequency of a MIDI note, with A4 at a tuning frequency.
-double frequency(int note, double tuning_hz = 440.0) {
+f64 frequency(int note, f64 tuning_hz = 440.0) {
     return tuning_hz * std::pow(2.0, (note - 69) / 12.0);
 }
 
 /// Makes stereo audio of chords: each chord is a list of MIDI notes and plays for one second.
 /// Each note has six harmonics, so the chromagram also gets overtones, as with real instruments.
-std::vector<float> chords(const std::vector<std::vector<int>>& progression, int repeats, double rate,
-                          double tuning_hz = 440.0) {
-    const auto chord_frames = static_cast<std::size_t>(rate);
-    std::vector<float> audio;
-    audio.reserve(progression.size() * static_cast<std::size_t>(repeats) * chord_frames * 2);
+std::vector<f32> chords(const std::vector<std::vector<int>>& progression, int repeats, f64 rate,
+                        f64 tuning_hz = 440.0) {
+    const auto chord_frames = static_cast<usize>(rate);
+    std::vector<f32> audio;
+    audio.reserve(progression.size() * static_cast<usize>(repeats) * chord_frames * 2);
     for (int r = 0; r < repeats; ++r) {
         for (const auto& chord : progression) {
-            for (std::size_t i = 0; i < chord_frames; ++i) {
-                const double t = static_cast<double>(i) / rate;
-                double v = 0.0;
+            for (usize i = 0; i < chord_frames; ++i) {
+                const f64 t = static_cast<f64>(i) / rate;
+                f64 v = 0.0;
                 for (const int note : chord) {
                     for (int h = 1; h <= 6; ++h) {
                         v += std::sin(2.0 * std::numbers::pi * frequency(note, tuning_hz) * h * t) / h;
                     }
                 }
-                const auto s = static_cast<float>(0.05 * v * std::exp(-t * 2.0));
+                const auto s = static_cast<f32>(0.05 * v * std::exp(-t * 2.0));
                 audio.push_back(s);
                 audio.push_back(s);
             }
@@ -53,12 +59,12 @@ std::vector<int> triad(int root, bool minor) {
 }
 
 /// Detects the key of audio.
-std::optional<dc::analysis::KeyEstimate> detect(const std::vector<float>& audio, double rate,
+std::optional<dc::analysis::KeyEstimate> detect(const std::vector<f32>& audio, f64 rate,
                                                 const dc::analysis::KeyOptions& options = {}) {
     KeyAnalyzer analyzer(rate, 2, options);
-    const std::span<const float> all(audio);
-    for (std::size_t at = 0; at < all.size(); at += 8192) {
-        analyzer.add(all.subspan(at, std::min<std::size_t>(8192, all.size() - at)));
+    const std::span<const f32> all(audio);
+    for (usize at = 0; at < all.size(); at += 8192) {
+        analyzer.add(all.subspan(at, std::min<usize>(8192, all.size() - at)));
     }
     return analyzer.finish();
 }
@@ -92,7 +98,7 @@ TEST(KeyDetection, MinorKeys) {
 
 /// Music tuned a quarter tone flat is between two semitones of 440 Hz tuning: the tuning option corrects it.
 TEST(KeyDetection, TuningOption) {
-    const double tuning = 440.0 * std::pow(2.0, -0.5 / 12.0);  // A quarter tone flat.
+    const f64 tuning = 440.0 * std::pow(2.0, -0.5 / 12.0);  // A quarter tone flat.
     const auto audio =
         chords({triad(60, false), triad(65, false), triad(67, false), triad(60, false)}, 1, 44100.0, tuning);
     dc::analysis::KeyOptions options;
@@ -105,7 +111,7 @@ TEST(KeyDetection, TuningOption) {
 /// Silence gives no key; finish() starts again.
 TEST(KeyDetection, SilenceAndRestart) {
     KeyAnalyzer analyzer(44100.0, 2);
-    const std::vector<float> zeros(44100 * 2 * 2, 0.0F);
+    const std::vector<f32> zeros(44100 * 2 * 2, 0.0F);
     analyzer.add(zeros);
     EXPECT_FALSE(analyzer.finish().has_value());
 
@@ -119,12 +125,12 @@ TEST(KeyDetection, SilenceAndRestart) {
 /// key_of_chroma() scores all 24 keys; a flat chromagram has no key.
 TEST(KeyDetection, KeyOfChroma) {
     // The C major scale, with the tonic triad stronger.
-    const std::array<double, 12> c_major{1.0, 0.0, 0.5, 0.0, 0.8, 0.5, 0.0, 0.9, 0.0, 0.5, 0.0, 0.4};
+    const std::array<f64, 12> c_major{1.0, 0.0, 0.5, 0.0, 0.8, 0.5, 0.0, 0.9, 0.0, 0.5, 0.0, 0.4};
     const auto k = dc::analysis::key_of_chroma(c_major);
     ASSERT_TRUE(k.has_value());
     EXPECT_EQ(k->key, (Key{0, Mode::major}));
     EXPECT_GT(k->scores[0], k->scores[12 + 9]);  // C major more than A minor.
-    std::array<double, 12> flat{};
+    std::array<f64, 12> flat{};
     flat.fill(0.5);
     EXPECT_FALSE(dc::analysis::key_of_chroma(flat).has_value());
 }

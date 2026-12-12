@@ -8,6 +8,7 @@
 /// A Library is for one thread at a time, as its connection is. It is not for the audio thread.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 
@@ -24,13 +25,13 @@
 namespace dc::library {
 
 /// The ID of a track in the library. IDs start at 1.
-using TrackId = std::int64_t;
+using TrackId = s64;
 
 /// The ID of a playlist or a playlist folder.
-using PlaylistId = std::int64_t;
+using PlaylistId = s64;
 
 /// The ID of a crate.
-using CrateId = std::int64_t;
+using CrateId = s64;
 
 /// The schema version that this library code writes.
 inline constexpr int schema_version = 3;
@@ -43,42 +44,42 @@ inline constexpr std::string_view module = "library";
 struct Track {
     TrackId id{0};               ///< 0 until the library stores the track.
     std::filesystem::path path;  ///< The audio file. Unique in the library.
-    std::int64_t file_size{0};   ///< The size of the file in bytes, when it was read.
-    std::int64_t file_mtime{0};  ///< The modification time of the file, in seconds since 1970.
+    s64 file_size{0};            ///< The size of the file in bytes, when it was read.
+    s64 file_mtime{0};           ///< The modification time of the file, in seconds since 1970.
 
-    std::string title;                        ///< The title.
-    std::string artist;                       ///< The artist.
-    std::string album;                        ///< The album or release.
-    std::string album_artist;                 ///< The artist of the album.
-    std::string genre;                        ///< The genre.
-    std::string composer;                     ///< The composer.
-    std::string comment;                      ///< A comment.
-    std::string grouping;                     ///< The grouping.
-    std::string label;                        ///< The record label.
-    std::string isrc;                         ///< The ISRC.
-    std::string catalog_number;               ///< The catalogue number of the release.
-    std::string barcode;                      ///< The barcode of the release.
-    std::string key;                          ///< The musical key as text, for example "8A" or "Am".
-    std::string date;                         ///< The release date: "YYYY", "YYYY-MM" or "YYYY-MM-DD".
-    std::optional<int> track_number;          ///< The number of the track on its disc.
-    std::optional<int> track_total;           ///< The number of tracks on the disc.
-    std::optional<int> disc_number;           ///< The number of the disc.
-    std::optional<int> disc_total;            ///< The number of discs.
-    std::optional<double> bpm;                ///< The tempo in beats per minute.
-    std::optional<double> replay_gain_track;  ///< ReplayGain track gain in dB.
-    std::optional<double> replay_gain_album;  ///< ReplayGain album gain in dB.
+    std::string title;                     ///< The title.
+    std::string artist;                    ///< The artist.
+    std::string album;                     ///< The album or release.
+    std::string album_artist;              ///< The artist of the album.
+    std::string genre;                     ///< The genre.
+    std::string composer;                  ///< The composer.
+    std::string comment;                   ///< A comment.
+    std::string grouping;                  ///< The grouping.
+    std::string label;                     ///< The record label.
+    std::string isrc;                      ///< The ISRC.
+    std::string catalog_number;            ///< The catalogue number of the release.
+    std::string barcode;                   ///< The barcode of the release.
+    std::string key;                       ///< The musical key as text, for example "8A" or "Am".
+    std::string date;                      ///< The release date: "YYYY", "YYYY-MM" or "YYYY-MM-DD".
+    std::optional<int> track_number;       ///< The number of the track on its disc.
+    std::optional<int> track_total;        ///< The number of tracks on the disc.
+    std::optional<int> disc_number;        ///< The number of the disc.
+    std::optional<int> disc_total;         ///< The number of discs.
+    std::optional<f64> bpm;                ///< The tempo in beats per minute.
+    std::optional<f64> replay_gain_track;  ///< ReplayGain track gain in dB.
+    std::optional<f64> replay_gain_album;  ///< ReplayGain album gain in dB.
 
-    std::int64_t length_ms{0};  ///< The length in milliseconds.
-    int bitrate_kbps{0};        ///< The bit rate in kilobits per second.
-    int sample_rate{0};         ///< The sample rate in Hz.
-    int channels{0};            ///< The number of channels.
-    int bits_per_sample{0};     ///< The sample size of lossless formats, or 0.
+    s64 length_ms{0};        ///< The length in milliseconds.
+    int bitrate_kbps{0};     ///< The bit rate in kilobits per second.
+    int sample_rate{0};      ///< The sample rate in Hz.
+    int channels{0};         ///< The number of channels.
+    int bits_per_sample{0};  ///< The sample size of lossless formats, or 0.
 
-    int rating{0};                               ///< The rating from 0 (none) to 5 stars.
-    std::optional<std::uint32_t> color;          ///< A colour label as 0xRRGGBB.
-    std::int64_t play_count{0};                  ///< How many times the track was played. record_play() changes it.
-    std::optional<std::int64_t> last_played_ms;  ///< The last play, in milliseconds since 1970.
-    std::int64_t date_added_ms{0};               ///< When the track was added, in milliseconds since 1970.
+    int rating{0};                      ///< The rating from 0 (none) to 5 stars.
+    std::optional<u32> color;           ///< A colour label as 0xRRGGBB.
+    s64 play_count{0};                  ///< How many times the track was played. record_play() changes it.
+    std::optional<s64> last_played_ms;  ///< The last play, in milliseconds since 1970.
+    s64 date_added_ms{0};               ///< When the track was added, in milliseconds since 1970.
 
     /// Compares all the fields.
     friend bool operator==(const Track&, const Track&) = default;
@@ -114,7 +115,7 @@ struct Crate {
 };
 
 /// The kind of a cue point.
-enum class CueKind : std::uint8_t {
+enum class CueKind : u8 {
     memory = 0,    ///< A memory cue: a stored position in the list of the track.
     hot = 1,       ///< A hot cue: a position on a pad. slot is the pad, from 0.
     loop = 2,      ///< A stored loop from start_ms to end_ms. slot is the pad, or -1.
@@ -125,12 +126,12 @@ enum class CueKind : std::uint8_t {
 
 /// A cue point or a stored loop of a track.
 struct Cue {
-    CueKind kind{CueKind::memory};       ///< The kind.
-    int slot{-1};                        ///< The pad of a hot cue or loop, from 0, or -1.
-    double start_ms{0.0};                ///< The position, in milliseconds from the start of the file.
-    std::optional<double> end_ms;        ///< The end of a loop, or no value.
-    std::string name;                    ///< The name, or empty.
-    std::optional<std::uint32_t> color;  ///< The colour as 0xRRGGBB, or no value.
+    CueKind kind{CueKind::memory};  ///< The kind.
+    int slot{-1};                   ///< The pad of a hot cue or loop, from 0, or -1.
+    f64 start_ms{0.0};              ///< The position, in milliseconds from the start of the file.
+    std::optional<f64> end_ms;      ///< The end of a loop, or no value.
+    std::string name;               ///< The name, or empty.
+    std::optional<u32> color;       ///< The colour as 0xRRGGBB, or no value.
 
     /// Compares all the fields.
     friend bool operator==(const Cue&, const Cue&) = default;
@@ -139,9 +140,9 @@ struct Cue {
 /// A point of the beat grid: the position of a beat and the tempo from that beat to the next
 /// marker. A track with a constant tempo has one marker.
 struct BeatMarker {
-    double position_ms{0.0};  ///< The position of the beat, in milliseconds from the start of the file.
-    double bpm{0.0};          ///< The tempo from this beat on.
-    int beat_in_bar{1};       ///< The number of the beat in its bar, from 1 to 4.
+    f64 position_ms{0.0};  ///< The position of the beat, in milliseconds from the start of the file.
+    f64 bpm{0.0};          ///< The tempo from this beat on.
+    int beat_in_bar{1};    ///< The number of the beat in its bar, from 1 to 4.
 
     /// Compares all the fields.
     friend bool operator==(const BeatMarker&, const BeatMarker&) = default;
@@ -149,9 +150,9 @@ struct BeatMarker {
 
 /// One play of a track.
 struct HistoryEntry {
-    TrackId track{0};              ///< The track.
-    std::int64_t played_at_ms{0};  ///< When the play started, in milliseconds since 1970.
-    std::string source;            ///< Which program or deck played it, for example "floor:deck1".
+    TrackId track{0};     ///< The track.
+    s64 played_at_ms{0};  ///< When the play started, in milliseconds since 1970.
+    std::string source;   ///< Which program or deck played it, for example "floor:deck1".
 
     /// Compares all the fields.
     friend bool operator==(const HistoryEntry&, const HistoryEntry&) = default;
@@ -207,7 +208,7 @@ public:
     [[nodiscard]] Result<std::optional<Track>> find_track_by_path(const std::filesystem::path& path);
 
     /// Gives the number of tracks.
-    [[nodiscard]] Result<std::int64_t> track_count();
+    [[nodiscard]] Result<s64> track_count();
 
     /// Gives the IDs of all tracks, in the order of the IDs. For export.
     [[nodiscard]] Result<std::vector<TrackId>> track_ids();
@@ -219,7 +220,7 @@ public:
     // History
 
     /// Records a play: adds a history entry, adds 1 to the play count and sets the last play.
-    [[nodiscard]] Result<void> record_play(TrackId id, std::int64_t played_at_ms, std::string_view source = {});
+    [[nodiscard]] Result<void> record_play(TrackId id, s64 played_at_ms, std::string_view source = {});
 
     /// Gives the plays from the newest to the oldest, at most limit entries.
     [[nodiscard]] Result<std::vector<HistoryEntry>> history(int limit = 100);
@@ -301,15 +302,14 @@ private:
     Library(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeLog> changes);
 
     /// Records a change of a row of the library in the change log.
-    [[nodiscard]] Result<void> changed(std::string_view entity, std::int64_t id, db::ChangeType type);
+    [[nodiscard]] Result<void> changed(std::string_view entity, s64 id, db::ChangeType type);
 
     /// Runs a statement that must change one row, and records the change, in one transaction.
     [[nodiscard]] Result<void> logged_one(std::string_view sql, std::initializer_list<db::Value> values,
-                                          const char* not_found, std::string_view entity, std::int64_t id,
-                                          db::ChangeType type);
+                                          const char* not_found, std::string_view entity, s64 id, db::ChangeType type);
 
     /// Removes a playlist or crate with the rows below it, and records the change, in one transaction.
-    [[nodiscard]] Result<void> logged_tree(std::string_view table, std::int64_t id, const char* not_found);
+    [[nodiscard]] Result<void> logged_tree(std::string_view table, s64 id, const char* not_found);
 
     /// The prepared statements that the library keeps for the frequent operations.
     struct Statements;

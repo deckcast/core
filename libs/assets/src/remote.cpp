@@ -7,6 +7,7 @@
 #include <deckcast/assets/hash.hpp>
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -26,18 +27,18 @@ constexpr std::string_view kPartSuffix = ".deckcast-part";
 
 /// The first byte and the total size of a `Content-Range` header ("bytes a-b/total").
 struct ContentRange {
-    std::int64_t first{0};   ///< The first byte of the body.
-    std::int64_t total{-1};  ///< The size of the file, or -1 for "*".
+    s64 first{0};   ///< The first byte of the body.
+    s64 total{-1};  ///< The size of the file, or -1 for "*".
 };
 
 /// Reads a number from the start of a text and moves the text after it.
-std::optional<std::int64_t> take_number(std::string_view& text) noexcept {
-    std::int64_t value = 0;
+std::optional<s64> take_number(std::string_view& text) noexcept {
+    s64 value = 0;
     const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (ec != std::errc{} || value < 0) {
         return std::nullopt;
     }
-    text.remove_prefix(static_cast<std::size_t>(ptr - text.data()));
+    text.remove_prefix(static_cast<usize>(ptr - text.data()));
     return value;
 }
 
@@ -71,20 +72,20 @@ std::optional<ContentRange> parse_content_range(std::string_view header) {
 }
 
 /// Hashes the bytes that a part file has. Gives its size, or no value when it cannot be read.
-std::optional<std::int64_t> hash_part(const std::filesystem::path& part, Blake3& hash) {
+std::optional<s64> hash_part(const std::filesystem::path& part, Blake3& hash) {
     std::ifstream in(part, std::ios::binary);
     if (!in) {
         return std::nullopt;
     }
     std::vector<char> buffer(1U << 20U);
-    std::int64_t size = 0;
+    s64 size = 0;
     while (in) {
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
         const auto n = in.gcount();
         if (n <= 0) {
             break;
         }
-        hash.update(std::string_view(buffer.data(), static_cast<std::size_t>(n)));
+        hash.update(std::string_view(buffer.data(), static_cast<usize>(n)));
         size += n;
     }
     if (in.bad()) {
@@ -94,7 +95,7 @@ std::optional<std::int64_t> hash_part(const std::filesystem::path& part, Blake3&
 }
 
 /// Tells if the cancel flag or the progress callback stops the copy.
-bool stop_requested(const CopyOptions& options, std::int64_t done, std::int64_t total) {
+bool stop_requested(const CopyOptions& options, s64 done, s64 total) {
     if (options.cancel != nullptr && options.cancel->load()) {
         return true;
     }
@@ -145,7 +146,7 @@ Result<CopyResult> run_remote_copy(AssetStore& store, ReplicaId replica, HostId 
     std::filesystem::path part = destination;
     part += path_from_utf8(kPartSuffix);
     const std::string& expected = file.value()->content_hash;
-    std::int64_t total = file.value()->size > 0 ? file.value()->size : -1;
+    s64 total = file.value()->size > 0 ? file.value()->size : -1;
 
     CopyResult result;
     if ((storage.value()->purposes & purpose_cache) != 0U && total > 0) {
@@ -181,7 +182,7 @@ Result<CopyResult> run_remote_copy(AssetStore& store, ReplicaId replica, HostId 
 
     // Continue a part file of a stopped copy.
     Blake3 hash;
-    std::int64_t offset = 0;
+    s64 offset = 0;
     if (const auto stat = detail::stat_file(part); stat && (total < 0 || stat->first <= total)) {
         if (const auto had = hash_part(part, hash)) {
             offset = *had;
@@ -241,7 +242,7 @@ Result<CopyResult> run_remote_copy(AssetStore& store, ReplicaId replica, HostId 
             out.open(part, std::ios::binary | std::ios::trunc);
             hash.reset();
             offset = 0;
-            total = static_cast<std::int64_t>(r.body.size());
+            total = static_cast<s64>(r.body.size());
         } else {
             const auto range = parse_content_range(r.header("Content-Range"));
             if (!range || range->first != offset) {
@@ -262,7 +263,7 @@ Result<CopyResult> run_remote_copy(AssetStore& store, ReplicaId replica, HostId 
             return back_to_pending(Error{ErrorCode::io, "Cannot write \"" + path_to_utf8(part) + "\"."}, false);
         }
         hash.update(std::string_view(r.body));
-        offset += static_cast<std::int64_t>(r.body.size());
+        offset += static_cast<s64>(r.body.size());
         if (r.status == 200) {
             break;
         }
@@ -295,7 +296,7 @@ Result<CopyResult> run_remote_copy(AssetStore& store, ReplicaId replica, HostId 
         }
     }
     const auto stat = detail::stat_file(destination);
-    const std::int64_t mtime = stat ? stat->second : detail::now_ms() / 1000;
+    const s64 mtime = stat ? stat->second : detail::now_ms() / 1000;
     if (auto set = store.set_replica_state(replica, ReplicaState::present, offset, mtime, detail::now_ms()); !set) {
         return set.error();
     }

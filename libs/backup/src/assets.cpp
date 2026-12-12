@@ -4,6 +4,7 @@
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/scan.hpp>
 #include <deckcast/backup/assets.hpp>
+#include <deckcast/base/types.hpp>
 
 #if defined(DC_BACKUP_WITH_OBJECT)
 #include <deckcast/assets/object.hpp>
@@ -35,15 +36,15 @@ constexpr AssetKind all_kinds[] = {AssetKind::audio,    AssetKind::video, AssetK
                                    AssetKind::document, AssetKind::data,  AssetKind::other};
 
 /// Gives the time in milliseconds since 1970, from the system clock.
-std::int64_t now_ms() {
+s64 now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
 
 /// Gives n parameter marks: "?, ?, ?".
-std::string marks(std::size_t n) {
+std::string marks(usize n) {
     std::string text;
-    for (std::size_t i = 0; i < n; ++i) {
+    for (usize i = 0; i < n; ++i) {
         text += i == 0 ? "?" : ", ?";
     }
     return text;
@@ -79,12 +80,12 @@ Result<db::Rows> query_values(db::Connection& connection, const std::string& sql
 }
 
 /// Gives an integer column of a row.
-std::int64_t int_of(const db::Value& value) {
-    if (const auto* number = std::get_if<std::int64_t>(&value)) {
+s64 int_of(const db::Value& value) {
+    if (const auto* number = std::get_if<s64>(&value)) {
         return *number;
     }
-    if (const auto* real = std::get_if<double>(&value)) {
-        return static_cast<std::int64_t>(*real);
+    if (const auto* real = std::get_if<f64>(&value)) {
+        return static_cast<s64>(*real);
     }
     return 0;
 }
@@ -144,8 +145,8 @@ Result<std::string> hash_object(assets::ObjectAccess& access, StorageId storage,
         return info.error();
     }
     assets::Blake3 hash;
-    for (std::int64_t offset = 0; offset < info.value().size; offset += object::s3_range_bytes) {
-        const std::int64_t length = std::min<std::int64_t>(object::s3_range_bytes, info.value().size - offset);
+    for (s64 offset = 0; offset < info.value().size; offset += object::s3_range_bytes) {
+        const s64 length = std::min<s64>(object::s3_range_bytes, info.value().size - offset);
         auto part = client.value()->get_object(key, offset, length);
         if (!part) {
             return part.error();
@@ -216,7 +217,7 @@ Result<std::vector<FileId>> select_backup_files(AssetStore& store, const BackupS
     if (!selection.kinds.empty()) {
         sql += " AND a.kind IN (" + marks(selection.kinds.size()) + ")";
         for (const auto kind : selection.kinds) {
-            values.emplace_back(static_cast<std::int64_t>(kind));
+            values.emplace_back(static_cast<s64>(kind));
         }
     }
     if (!selection.storages.empty()) {
@@ -232,7 +233,7 @@ Result<std::vector<FileId>> select_backup_files(AssetStore& store, const BackupS
                 return fail(ErrorCode::not_found,
                             "The selection names the storage " + uuid + ", which does not exist.");
             }
-            values.emplace_back(std::int64_t{storage.value()->id});
+            values.emplace_back(s64{storage.value()->id});
         }
     }
     sql += " ORDER BY f.id";
@@ -260,14 +261,14 @@ Result<AssetBackupReport> run_asset_backup(AssetStore& store, StorageId target, 
         return files.error();
     }
     AssetBackupReport report;
-    report.selected = static_cast<std::int64_t>(files.value().size());
+    report.selected = static_cast<s64>(files.value().size());
     assets::PlanOptions plan_options;
     plan_options.path = assets::CopyPath::source;
     auto plan = assets::plan_copies(store, target, files.value(), plan_options);
     if (!plan) {
         return plan.error();
     }
-    report.already = static_cast<std::int64_t>(plan.value().present.size());
+    report.already = static_cast<s64>(plan.value().present.size());
     report.no_source = plan.value().no_source;
     if (plan.value().jobs.empty()) {
         return report;
@@ -310,16 +311,16 @@ Result<SampleReport> verify_backup_sample(AssetStore& store, StorageId target, H
     auto rows = query_values(store.connection(),
                              "SELECT r.id, r.rel_path, f.content_hash FROM asset_replica r JOIN asset_file f ON "
                              "f.id = r.file_id WHERE r.storage_id = ? AND r.state = 1 ORDER BY r.verified_ms, r.id",
-                             {std::int64_t{target}});
+                             {s64{target}});
     if (!rows) {
         return rows.error();
     }
     SampleReport report;
-    report.total = static_cast<std::int64_t>(rows.value().rows.size());
-    const auto wanted = static_cast<std::int64_t>(std::ceil(options.fraction * static_cast<double>(report.total)));
-    const std::int64_t count = std::min(report.total, std::max(options.minimum, wanted));
-    for (std::int64_t i = 0; i < count; ++i) {
-        const auto& row = rows.value().rows[static_cast<std::size_t>(i)];
+    report.total = static_cast<s64>(rows.value().rows.size());
+    const auto wanted = static_cast<s64>(std::ceil(options.fraction * static_cast<f64>(report.total)));
+    const s64 count = std::min(report.total, std::max(options.minimum, wanted));
+    for (s64 i = 0; i < count; ++i) {
+        const auto& row = rows.value().rows[static_cast<usize>(i)];
         const ReplicaId replica = int_of(row.at(0));
         const std::string rel_path = text_of(row.at(1));
         if (storage.value().kind != StorageKind::object) {
@@ -365,9 +366,9 @@ Result<SampleReport> verify_backup_sample(AssetStore& store, StorageId target, H
             ++report.ok;
         }
         ++report.checked;
-        auto set = store.set_replica_state(
-            replica, state, std::nullopt, std::nullopt,
-            state == ReplicaState::present ? std::optional<std::int64_t>(now_ms()) : std::nullopt);
+        auto set =
+            store.set_replica_state(replica, state, std::nullopt, std::nullopt,
+                                    state == ReplicaState::present ? std::optional<s64>(now_ms()) : std::nullopt);
         if (!set) {
             return set.error();
         }
@@ -380,7 +381,7 @@ Result<SampleReport> verify_backup_sample(AssetStore& store, StorageId target, H
 
 /// Removes the files and the rows of the backup replicas of assets that were deleted long enough ago.
 Result<CleanReport> clean_backup(AssetStore& store, StorageId target, HostId host, const RetentionPolicy& policy,
-                                 std::int64_t now, const CleanOptions& options) {
+                                 s64 now, const CleanOptions& options) {
     auto storage = backup_storage(store, target);
     if (!storage) {
         return storage.error();
@@ -390,7 +391,7 @@ Result<CleanReport> clean_backup(AssetStore& store, StorageId target, HostId hos
                      "SELECT r.id, r.rel_path, a.updated_ms, f.is_bundle FROM asset_replica r JOIN asset_file f "
                      "ON f.id = r.file_id JOIN asset a ON a.id = f.asset_id WHERE r.storage_id = ? AND a.state = 3 "
                      "ORDER BY r.id",
-                     {std::int64_t{target}});
+                     {s64{target}});
     if (!rows) {
         return rows.error();
     }

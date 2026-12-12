@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/layout.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <span>
 #include <vector>
@@ -12,17 +14,17 @@ namespace dc::ui {
 namespace {
 
 /// Gives the size along an axis.
-float along(Axis axis, Size s) noexcept {
+f32 along(Axis axis, Size s) noexcept {
     return axis == Axis::horizontal ? s.width : s.height;
 }
 
 /// Gives the size across an axis.
-float across(Axis axis, Size s) noexcept {
+f32 across(Axis axis, Size s) noexcept {
     return axis == Axis::horizontal ? s.height : s.width;
 }
 
 /// Makes a size from a value along an axis and a value across it.
-Size make_size(Axis axis, float main, float cross) noexcept {
+Size make_size(Axis axis, f32 main, f32 cross) noexcept {
     return axis == Axis::horizontal ? Size{main, cross} : Size{cross, main};
 }
 
@@ -31,10 +33,10 @@ Size make_size(Axis axis, float main, float cross) noexcept {
 // --- Stack ------------------------------------------------------------------------------
 
 /// Makes an empty row or column.
-Stack::Stack(Axis axis, float gap) : axis_(axis), gap_(gap) {}
+Stack::Stack(Axis axis, f32 gap) : axis_(axis), gap_(gap) {}
 
 /// Sets the space between children.
-Stack& Stack::set_gap(float gap) noexcept {
+Stack& Stack::set_gap(f32 gap) noexcept {
     gap_ = gap;
     return *this;
 }
@@ -61,8 +63,8 @@ Stack& Stack::set_justify(Justify justify) noexcept {
 Size Stack::measure_content(Context& ctx, Size available) {
     const Size inner{std::max(0.0f, available.width - padding_.horizontal()),
                      std::max(0.0f, available.height - padding_.vertical())};
-    float main = 0;
-    float cross = 0;
+    f32 main = 0;
+    f32 cross = 0;
     int count = 0;
     for (const auto& c : children()) {
         if (!c->visible()) {
@@ -74,7 +76,7 @@ Size Stack::measure_content(Context& ctx, Size available) {
         ++count;
     }
     if (count > 1) {
-        main += gap_ * static_cast<float>(count - 1);
+        main += gap_ * static_cast<f32>(count - 1);
     }
     const Size content = make_size(axis_, main, cross);
     return {content.width + padding_.horizontal(), content.height + padding_.vertical()};
@@ -83,13 +85,13 @@ Size Stack::measure_content(Context& ctx, Size available) {
 /// Places the children.
 void Stack::arrange_content(Context& ctx) {
     const Rect inner = bounds().inset(padding_);
-    const float main_total = axis_ == Axis::horizontal ? inner.width : inner.height;
-    const float cross_total = axis_ == Axis::horizontal ? inner.height : inner.width;
+    const f32 main_total = axis_ == Axis::horizontal ? inner.width : inner.height;
+    const f32 cross_total = axis_ == Axis::horizontal ? inner.height : inner.width;
 
     std::vector<Widget*> items;
     std::vector<Size> sizes;
-    float used = 0;
-    float flex_sum = 0;
+    f32 used = 0;
+    f32 flex_sum = 0;
     for (const auto& c : children()) {
         if (!c->visible()) {
             continue;
@@ -106,11 +108,11 @@ void Stack::arrange_content(Context& ctx) {
     if (items.empty()) {
         return;
     }
-    const float gaps = gap_ * static_cast<float>(items.size() - 1);
-    const float free_space = std::max(0.0f, main_total - used - gaps);
+    const f32 gaps = gap_ * static_cast<f32>(items.size() - 1);
+    const f32 free_space = std::max(0.0f, main_total - used - gaps);
 
-    float pos = 0;
-    float extra_gap = 0;
+    f32 pos = 0;
+    f32 extra_gap = 0;
     if (flex_sum <= 0) {
         switch (justify_) {
             case Justify::start: break;
@@ -118,17 +120,17 @@ void Stack::arrange_content(Context& ctx) {
             case Justify::end: pos = free_space; break;
             case Justify::space_between:
                 if (items.size() > 1) {
-                    extra_gap = free_space / static_cast<float>(items.size() - 1);
+                    extra_gap = free_space / static_cast<f32>(items.size() - 1);
                 }
                 break;
         }
     }
 
-    for (std::size_t i = 0; i < items.size(); ++i) {
+    for (usize i = 0; i < items.size(); ++i) {
         Widget* w = items[i];
-        float main = w->flex() > 0 ? free_space * w->flex() / flex_sum : along(axis_, sizes[i]);
-        float cross = align_ == Align::stretch ? cross_total : std::min(cross_total, across(axis_, sizes[i]));
-        float offset = 0;
+        f32 main = w->flex() > 0 ? free_space * w->flex() / flex_sum : along(axis_, sizes[i]);
+        f32 cross = align_ == Align::stretch ? cross_total : std::min(cross_total, across(axis_, sizes[i]));
+        f32 offset = 0;
         switch (align_) {
             case Align::start:
             case Align::stretch: break;
@@ -145,7 +147,7 @@ void Stack::arrange_content(Context& ctx) {
 // --- Grid -------------------------------------------------------------------------------
 
 /// Makes a grid with a number of columns and the space between cells.
-Grid::Grid(int columns, float gap) : columns_(std::max(1, columns)), gap_(gap) {}
+Grid::Grid(int columns, f32 gap) : columns_(std::max(1, columns)), gap_(gap) {}
 
 namespace {
 
@@ -165,11 +167,11 @@ std::vector<Widget*> shown(std::span<const std::unique_ptr<Widget>> children) {
 
 /// Gives the size of the grid: the tallest child of each row sets the row height.
 Size Grid::measure_content(Context& ctx, Size available) {
-    const auto cols = static_cast<float>(columns_);
-    const float cell_w = std::max(0.0f, (available.width - gap_ * (cols - 1)) / cols);
-    float widest = 0;
-    float height = 0;
-    float row_h = 0;
+    const auto cols = static_cast<f32>(columns_);
+    const f32 cell_w = std::max(0.0f, (available.width - gap_ * (cols - 1)) / cols);
+    f32 widest = 0;
+    f32 height = 0;
+    f32 row_h = 0;
     int col = 0;
     for (Widget* c : shown(children())) {
         const Size s = c->measure(ctx, {cell_w, available.height});
@@ -192,18 +194,18 @@ Size Grid::measure_content(Context& ctx, Size available) {
 /// Places the visible children in the cells, in order.
 void Grid::arrange_content(Context& ctx) {
     const Rect b = bounds();
-    const auto cols = static_cast<float>(columns_);
-    const float cell_w = std::max(0.0f, (b.width - gap_ * (cols - 1)) / cols);
+    const auto cols = static_cast<f32>(columns_);
+    const f32 cell_w = std::max(0.0f, (b.width - gap_ * (cols - 1)) / cols);
     const std::vector<Widget*> kids = shown(children());
-    float y = b.y;
-    for (std::size_t start = 0; start < kids.size(); start += static_cast<std::size_t>(columns_)) {
-        const std::size_t stop = std::min(kids.size(), start + static_cast<std::size_t>(columns_));
-        float row_h = 0;
-        for (std::size_t i = start; i < stop; ++i) {
+    f32 y = b.y;
+    for (usize start = 0; start < kids.size(); start += static_cast<usize>(columns_)) {
+        const usize stop = std::min(kids.size(), start + static_cast<usize>(columns_));
+        f32 row_h = 0;
+        for (usize i = start; i < stop; ++i) {
             row_h = std::max(row_h, kids[i]->measure(ctx, {cell_w, b.height}).height);
         }
-        for (std::size_t i = start; i < stop; ++i) {
-            const auto col = static_cast<float>(i - start);
+        for (usize i = start; i < stop; ++i) {
+            const auto col = static_cast<f32>(i - start);
             kids[i]->arrange(ctx, {b.x + col * (cell_w + gap_), y, cell_w, row_h});
         }
         y += row_h + gap_;
@@ -213,22 +215,22 @@ void Grid::arrange_content(Context& ctx) {
 // --- Spacer -----------------------------------------------------------------------------
 
 /// Makes a spacer with a flex value.
-Spacer::Spacer(float flex) {
+Spacer::Spacer(f32 flex) {
     set_flex(flex);
 }
 
 // --- Card -------------------------------------------------------------------------------
 
 namespace {
-constexpr float kCardPadding = 20;
-constexpr float kCardGap = 16;
+constexpr f32 kCardPadding = 20;
+constexpr f32 kCardGap = 16;
 }  // namespace
 
 /// Makes a card with a title and a caption.
 Card::Card(std::string title, std::string caption) : title_(std::move(title)), caption_(std::move(caption)) {}
 
 /// Gives the height of the title line.
-float Card::header_height(Context& ctx) const {
+f32 Card::header_height(Context& ctx) const {
     const auto& m = ctx.theme().metrics;
     const TextRun& run = ctx.font().shape(title_, {m.heading_size, 700});
     return run.height();
@@ -237,8 +239,8 @@ float Card::header_height(Context& ctx) const {
 /// Gives the size of the header and the body, with padding.
 Size Card::measure_content(Context& ctx, Size available) {
     const auto& m = ctx.theme().metrics;
-    const float title_w = ctx.font().shape(title_, {m.heading_size, 700}).width;
-    const float caption_w = caption_.empty() ? 0 : ctx.font().shape(caption_, {m.caption_size}).width + 12;
+    const f32 title_w = ctx.font().shape(title_, {m.heading_size, 700}).width;
+    const f32 caption_w = caption_.empty() ? 0 : ctx.font().shape(caption_, {m.caption_size}).width + 12;
     const Size inner{std::max(0.0f, available.width - 2 * kCardPadding),
                      std::max(0.0f, available.height - 2 * kCardPadding - header_height(ctx) - kCardGap)};
     const Size body = Widget::measure_content(ctx, inner);
@@ -249,11 +251,11 @@ Size Card::measure_content(Context& ctx, Size available) {
 /// Places the body below the header, centered in the free height.
 void Card::arrange_content(Context& ctx) {
     const Rect inner = bounds().inset(kCardPadding);
-    const float top = header_height(ctx) + kCardGap;
+    const f32 top = header_height(ctx) + kCardGap;
     const Rect area{inner.x, inner.y + top, inner.width, std::max(0.0f, inner.height - top)};
     for (const auto& c : children()) {
         const Size s = c->measure(ctx, area.size());
-        const float h = std::min(area.height, s.height);
+        const f32 h = std::min(area.height, s.height);
         c->arrange(ctx, {area.x, area.y + (area.height - h) / 2, area.width, h});
     }
 }

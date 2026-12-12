@@ -10,6 +10,8 @@
 // permanent at once, as in the other back ends. While a query has rows to read, it uses a
 // "commit retaining", which keeps the open cursors.
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -55,7 +57,7 @@ using Status = ISC_STATUS[fb::status_length];
 constexpr unsigned short blob_part = 32768;
 
 /// The longest text that a VARCHAR parameter can hold, in bytes.
-constexpr std::size_t max_varchar = 32765;
+constexpr usize max_varchar = 32765;
 
 /// A loaded fbclient and its functions. It stays loaded until the process ends.
 struct Library {
@@ -190,15 +192,15 @@ Error error_of(const Api& api, const Status& status, std::string_view what) {
 /// Adds an item with a text value to a parameter block. The length of the value is one byte.
 void add_text(std::string& block, char item, std::string_view value) {
     block += item;
-    block += static_cast<char>(std::min<std::size_t>(value.size(), 255));
+    block += static_cast<char>(std::min<usize>(value.size(), 255));
     block.append(value.substr(0, 255));
 }
 
 /// Adds an item with a 32-bit value to a parameter block, in little-endian order.
-void add_int(std::string& block, char item, std::int32_t value) {
+void add_int(std::string& block, char item, s32 value) {
     block += item;
     block += static_cast<char>(4);
-    const auto u = static_cast<std::uint32_t>(value);
+    const auto u = static_cast<u32>(value);
     for (int shift = 0; shift < 32; shift += 8) {
         block += static_cast<char>((u >> shift) & 0xFF);
     }
@@ -213,12 +215,12 @@ public:
     /// Makes room for count items and removes the old items.
     void resize(int count) {
         count = std::max(count, 1);
-        const std::size_t bytes = offsetof(XSQLDA, sqlvar) + sizeof(XSQLVAR) * static_cast<std::size_t>(count);
+        const usize bytes = offsetof(XSQLDA, sqlvar) + sizeof(XSQLVAR) * static_cast<usize>(count);
         storage_.assign((bytes + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t), std::max_align_t{});
         get()->version = fb::sqlda_version1;
         get()->sqln = static_cast<fb::ISC_SHORT>(count);
-        data_.assign(static_cast<std::size_t>(count), {});
-        indicators_.assign(static_cast<std::size_t>(count), 0);
+        data_.assign(static_cast<usize>(count), {});
+        indicators_.assign(static_cast<usize>(count), 0);
     }
 
     /// Gives the XSQLDA.
@@ -240,12 +242,12 @@ public:
     }
 
     /// Makes a data buffer of the size and connects the item to it and to its NULL indicator.
-    char* buffer(int index, std::size_t size) {
-        auto& data = data_[static_cast<std::size_t>(index)];
-        data.assign(std::max<std::size_t>(size, 8), 0);
+    char* buffer(int index, usize size) {
+        auto& data = data_[static_cast<usize>(index)];
+        data.assign(std::max<usize>(size, 8), 0);
         XSQLVAR& v = var(index);
         v.sqldata = data.data();
-        v.sqlind = &indicators_[static_cast<std::size_t>(index)];
+        v.sqlind = &indicators_[static_cast<usize>(index)];
         return data.data();
     }
 
@@ -254,13 +256,13 @@ public:
         for (int i = 0; i < count(); ++i) {
             XSQLVAR& v = var(i);
             const int type = v.sqltype & ~1;
-            const auto length = static_cast<std::size_t>(static_cast<std::uint16_t>(v.sqllen));
+            const auto length = static_cast<usize>(static_cast<u16>(v.sqllen));
             buffer(i, type == fb::sql_varying ? length + 2 : length);
         }
     }
 
     /// Gives the NULL indicator of an item.
-    [[nodiscard]] fb::ISC_SHORT& indicator(int index) noexcept { return indicators_[static_cast<std::size_t>(index)]; }
+    [[nodiscard]] fb::ISC_SHORT& indicator(int index) noexcept { return indicators_[static_cast<usize>(index)]; }
 
 private:
     std::vector<std::max_align_t> storage_;
@@ -269,16 +271,16 @@ private:
 };
 
 /// Gives the civil date of a day number, counted from 1970-01-01. The algorithm of Howard Hinnant.
-void civil_from_days(std::int64_t z, int& year, unsigned& month, unsigned& day) noexcept {
+void civil_from_days(s64 z, int& year, unsigned& month, unsigned& day) noexcept {
     z += 719468;
-    const std::int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
     const auto doe = static_cast<unsigned>(z - era * 146097);
     const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
     const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     const unsigned mp = (5 * doy + 2) / 153;
     day = doy - (153 * mp + 2) / 5 + 1;
     month = mp < 10 ? mp + 3 : mp - 9;
-    year = static_cast<int>(static_cast<std::int64_t>(yoe) + era * 400 + (month <= 2 ? 1 : 0));
+    year = static_cast<int>(static_cast<s64>(yoe) + era * 400 + (month <= 2 ? 1 : 0));
 }
 
 /// Writes a Firebird date as YYYY-MM-DD. Firebird counts days from 1858-11-17.
@@ -286,7 +288,7 @@ std::string format_date(fb::ISC_DATE date) {
     int year = 0;
     unsigned month = 0;
     unsigned day = 0;
-    civil_from_days(static_cast<std::int64_t>(date) - 40587, year, month, day);
+    civil_from_days(static_cast<s64>(date) - 40587, year, month, day);
     char text[32];
     std::snprintf(text, sizeof(text), "%04d-%02u-%02u", year, month, day);
     return text;
@@ -303,7 +305,7 @@ std::string format_time(fb::ISC_TIME time) {
 /// Gives the name of a column. A name with no lower-case letters becomes lower case, because
 /// Firebird gives unquoted names in upper case and the other back ends do not.
 std::string column_name_of(const XSQLVAR& v) {
-    std::string name(v.aliasname, static_cast<std::size_t>(std::clamp<int>(v.aliasname_length, 0, 31)));
+    std::string name(v.aliasname, static_cast<usize>(std::clamp<int>(v.aliasname_length, 0, 31)));
     if (std::none_of(name.begin(), name.end(), [](char c) { return c >= 'a' && c <= 'z'; })) {
         for (char& c : name) {
             if (c >= 'A' && c <= 'Z') {
@@ -317,16 +319,16 @@ std::string column_name_of(const XSQLVAR& v) {
 /// Finds the table of an "INSERT INTO table ... VALUES" statement that has no RETURNING clause.
 /// Gives the table name as Firebird stores it: upper case for an unquoted name.
 std::optional<std::string> insert_table_of(std::string_view sql) {
-    std::size_t i = 0;
+    usize i = 0;
     const auto skip_space = [&] {
         while (i < sql.size()) {
             if (sql[i] == ' ' || sql[i] == '\t' || sql[i] == '\r' || sql[i] == '\n') {
                 ++i;
             } else if (sql.substr(i, 2) == "--") {
-                const std::size_t end = sql.find('\n', i);
+                const usize end = sql.find('\n', i);
                 i = end == std::string_view::npos ? sql.size() : end;
             } else if (sql.substr(i, 2) == "/*") {
-                const std::size_t end = sql.find("*/", i + 2);
+                const usize end = sql.find("*/", i + 2);
                 i = end == std::string_view::npos ? sql.size() : end + 2;
             } else {
                 break;
@@ -356,7 +358,7 @@ std::optional<std::string> insert_table_of(std::string_view sql) {
     skip_space();
     std::string table;
     if (i < sql.size() && sql[i] == '"') {
-        const std::size_t end = sql.find('"', i + 1);
+        const usize end = sql.find('"', i + 1);
         if (end == std::string_view::npos) {
             return std::nullopt;
         }
@@ -374,7 +376,7 @@ std::optional<std::string> insert_table_of(std::string_view sql) {
     while (i < sql.size()) {
         const char c = sql[i];
         if (c == '\'' || c == '"') {
-            const std::size_t end = sql.find(c, i + 1);
+            const usize end = sql.find(c, i + 1);
             i = end == std::string_view::npos ? sql.size() : end + 1;
         } else if (c == '(') {
             ++depth;
@@ -419,7 +421,7 @@ public:
             return Error{ErrorCode::invalid_argument,
                          "The parameter index " + std::to_string(index) + " is out of range."};
         }
-        values_[static_cast<std::size_t>(index - 1)] = value;
+        values_[static_cast<usize>(index - 1)] = value;
         return {};
     }
 
@@ -454,7 +456,7 @@ private:
     Result<std::vector<Value>> read_row();
 
     /// Gives the number of rows that the last run inserted, changed or deleted.
-    std::int64_t records();
+    s64 records();
 
     /// Closes the open cursor and ends the statement in the transaction of the connection.
     void close_cursor();
@@ -471,7 +473,7 @@ private:
     std::vector<Value> values_;
     bool executed_{false};
     bool cursor_open_{false};
-    std::uint64_t generation_{0};
+    u64 generation_{0};
 };
 
 /// A connection to a Firebird database.
@@ -521,10 +523,10 @@ public:
     Result<std::unique_ptr<Statement>> prepare(std::string_view sql) override { return prepare_internal(sql, true); }
 
     /// Gives the identity value of the last INSERT ... VALUES.
-    std::int64_t last_insert_id() const override { return last_insert_id_; }
+    s64 last_insert_id() const override { return last_insert_id_; }
 
     /// Gives the row count of the last statement.
-    std::int64_t changes() const override { return changes_; }
+    s64 changes() const override { return changes_; }
 
     /// Tells if begin() started a transaction that is still open.
     bool in_transaction() const override { return explicit_; }
@@ -637,7 +639,7 @@ public:
     }
 
     /// Gives the number of the current transaction. A cursor of an older number is closed.
-    [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
+    [[nodiscard]] u64 generation() const noexcept { return generation_; }
 
     /// Counts a cursor that opened.
     void cursor_opened() noexcept { ++cursors_; }
@@ -650,10 +652,10 @@ public:
     }
 
     /// Keeps the row count of the last statement.
-    void set_changes(std::int64_t rows) noexcept { changes_ = rows; }
+    void set_changes(s64 rows) noexcept { changes_ = rows; }
 
     /// Keeps the identity value of the last INSERT.
-    void set_last_insert_id(std::int64_t id) noexcept { last_insert_id_ = id; }
+    void set_last_insert_id(s64 id) noexcept { last_insert_id_ = id; }
 
     /// Forgets the identity columns after a schema change.
     void schema_changed() { identity_columns_.clear(); }
@@ -747,9 +749,9 @@ private:
     std::string tpb_;
     bool explicit_{false};
     int cursors_{0};
-    std::uint64_t generation_{1};
-    std::int64_t changes_{0};
-    std::int64_t last_insert_id_{0};
+    u64 generation_{1};
+    s64 changes_{0};
+    s64 last_insert_id_{0};
     std::map<std::string, std::string> identity_columns_;
 };
 
@@ -803,7 +805,7 @@ Result<void> FbStatement::describe() {
     for (int i = 0; i < in_.count(); ++i) {
         described_.push_back(in_.var(i));
     }
-    values_.assign(static_cast<std::size_t>(in_.count()), nullptr);
+    values_.assign(static_cast<usize>(in_.count()), nullptr);
     return {};
 }
 
@@ -819,8 +821,8 @@ Result<fb::ISC_QUAD> FbStatement::write_blob(std::string_view bytes) {
     if (api_.create_blob2(status, owner_.database(), tr.value(), &blob, &id, 0, nullptr) != 0) {
         return error_of(api_, status, "Cannot make a BLOB");
     }
-    for (std::size_t done = 0; done < bytes.size(); done += blob_part) {
-        const auto part = static_cast<unsigned short>(std::min<std::size_t>(blob_part, bytes.size() - done));
+    for (usize done = 0; done < bytes.size(); done += blob_part) {
+        const auto part = static_cast<unsigned short>(std::min<usize>(blob_part, bytes.size() - done));
         if (api_.put_segment(status, &blob, part, bytes.data() + done) != 0) {
             Error error = error_of(api_, status, "Cannot write a BLOB");
             Status ignored{};
@@ -870,7 +872,7 @@ Result<std::string> FbStatement::read_blob(fb::ISC_QUAD id) {
 /// type of the parameter. BLOB parameters get a new BLOB.
 Result<void> FbStatement::bind_parameters() {
     for (int i = 0; i < in_.count(); ++i) {
-        const auto index = static_cast<std::size_t>(i);
+        const auto index = static_cast<usize>(i);
         XSQLVAR& v = in_.var(i);
         const XSQLVAR& d = described_[index];
         const int described_type = d.sqltype & ~1;
@@ -880,9 +882,9 @@ Result<void> FbStatement::bind_parameters() {
         // A number for a BLOB parameter goes as text.
         std::string number_text;
         if (described_type == fb::sql_blob) {
-            if (const auto* n = std::get_if<std::int64_t>(&value)) {
+            if (const auto* n = std::get_if<s64>(&value)) {
                 number_text = std::to_string(*n);
-            } else if (const auto* x = std::get_if<double>(&value)) {
+            } else if (const auto* x = std::get_if<f64>(&value)) {
                 number_text = format_double(*x);
             }
         }
@@ -890,7 +892,7 @@ Result<void> FbStatement::bind_parameters() {
             v.sqltype = static_cast<fb::ISC_SHORT>(d.sqltype | 1);
             v.sqlscale = d.sqlscale;
             v.sqllen = d.sqllen;
-            in_.buffer(i, static_cast<std::size_t>(static_cast<std::uint16_t>(d.sqllen)) + 2);
+            in_.buffer(i, static_cast<usize>(static_cast<u16>(d.sqllen)) + 2);
             in_.indicator(i) = -1;
             continue;
         }
@@ -911,20 +913,20 @@ Result<void> FbStatement::bind_parameters() {
             v.sqltype = fb::sql_blob | 1;
             v.sqllen = sizeof(fb::ISC_QUAD);
             std::memcpy(in_.buffer(i, sizeof(fb::ISC_QUAD)), &id.value(), sizeof(fb::ISC_QUAD));
-        } else if (const auto* n = std::get_if<std::int64_t>(&value)) {
+        } else if (const auto* n = std::get_if<s64>(&value)) {
             if (described_type == fb::sql_boolean) {
                 v.sqltype = fb::sql_boolean | 1;
                 v.sqllen = 1;
                 in_.buffer(i, 1)[0] = static_cast<char>(*n != 0 ? 1 : 0);
             } else {
                 v.sqltype = fb::sql_int64 | 1;
-                v.sqllen = sizeof(std::int64_t);
-                std::memcpy(in_.buffer(i, sizeof(std::int64_t)), n, sizeof(std::int64_t));
+                v.sqllen = sizeof(s64);
+                std::memcpy(in_.buffer(i, sizeof(s64)), n, sizeof(s64));
             }
-        } else if (const auto* x = std::get_if<double>(&value)) {
+        } else if (const auto* x = std::get_if<f64>(&value)) {
             v.sqltype = fb::sql_double | 1;
-            v.sqllen = sizeof(double);
-            std::memcpy(in_.buffer(i, sizeof(double)), x, sizeof(double));
+            v.sqllen = sizeof(f64);
+            std::memcpy(in_.buffer(i, sizeof(f64)), x, sizeof(f64));
         } else {
             const std::string_view bytes =
                 text != nullptr ? std::string_view(*text)
@@ -949,7 +951,7 @@ Result<void> FbStatement::bind_parameters() {
 /// Converts each column item to a Value.
 Result<std::vector<Value>> FbStatement::read_row() {
     std::vector<Value> row;
-    row.reserve(static_cast<std::size_t>(out_.count()));
+    row.reserve(static_cast<usize>(out_.count()));
     for (int i = 0; i < out_.count(); ++i) {
         const XSQLVAR& v = out_.var(i);
         if ((v.sqltype & 1) != 0 && v.sqlind != nullptr && *v.sqlind < 0) {
@@ -958,13 +960,13 @@ Result<std::vector<Value>> FbStatement::read_row() {
         }
         const char* data = v.sqldata;
         const int type = v.sqltype & ~1;
-        const auto exact = [&](std::int64_t n) -> Value {
+        const auto exact = [&](s64 n) -> Value {
             if (v.sqlscale >= 0) {
                 return n;
             }
-            return static_cast<double>(n) / std::pow(10.0, -v.sqlscale);
+            return static_cast<f64>(n) / std::pow(10.0, -v.sqlscale);
         };
-        const auto text_or_bytes = [&](const char* p, std::size_t n) -> Value {
+        const auto text_or_bytes = [&](const char* p, usize n) -> Value {
             if ((v.sqlsubtype & 0xFF) == fb::charset_octets) {
                 const auto* b = reinterpret_cast<const std::byte*>(p);
                 return Blob(b, b + n);
@@ -973,39 +975,39 @@ Result<std::vector<Value>> FbStatement::read_row() {
         };
         switch (type) {
             case fb::sql_short: {
-                std::int16_t n = 0;
+                s16 n = 0;
                 std::memcpy(&n, data, sizeof(n));
                 row.push_back(exact(n));
                 break;
             }
             case fb::sql_long: {
-                std::int32_t n = 0;
+                s32 n = 0;
                 std::memcpy(&n, data, sizeof(n));
                 row.push_back(exact(n));
                 break;
             }
             case fb::sql_int64: {
-                std::int64_t n = 0;
+                s64 n = 0;
                 std::memcpy(&n, data, sizeof(n));
                 row.push_back(exact(n));
                 break;
             }
             case fb::sql_float: {
-                float x = 0;
+                f32 x = 0;
                 std::memcpy(&x, data, sizeof(x));
-                row.emplace_back(static_cast<double>(x));
+                row.emplace_back(static_cast<f64>(x));
                 break;
             }
             case fb::sql_double:
             case fb::sql_d_float: {
-                double x = 0;
+                f64 x = 0;
                 std::memcpy(&x, data, sizeof(x));
                 row.emplace_back(x);
                 break;
             }
-            case fb::sql_text: row.push_back(text_or_bytes(data, static_cast<std::uint16_t>(v.sqllen))); break;
+            case fb::sql_text: row.push_back(text_or_bytes(data, static_cast<u16>(v.sqllen))); break;
             case fb::sql_varying: {
-                std::uint16_t n = 0;
+                u16 n = 0;
                 std::memcpy(&n, data, sizeof(n));
                 row.push_back(text_or_bytes(data + 2, n));
                 break;
@@ -1025,7 +1027,7 @@ Result<std::vector<Value>> FbStatement::read_row() {
                 }
                 break;
             }
-            case fb::sql_boolean: row.emplace_back(std::int64_t{data[0] != 0 ? 1 : 0}); break;
+            case fb::sql_boolean: row.emplace_back(s64{data[0] != 0 ? 1 : 0}); break;
             case fb::sql_type_date: {
                 fb::ISC_DATE d = 0;
                 std::memcpy(&d, data, sizeof(d));
@@ -1054,7 +1056,7 @@ Result<std::vector<Value>> FbStatement::read_row() {
 }
 
 /// Reads the counts of isc_info_sql_records and adds the inserted, changed and deleted rows.
-std::int64_t FbStatement::records() {
+s64 FbStatement::records() {
     Status status{};
     const char items[] = {fb::info_sql_records};
     char buffer[64] = {};
@@ -1062,7 +1064,7 @@ std::int64_t FbStatement::records() {
         buffer[0] != fb::info_sql_records) {
         return 0;
     }
-    std::int64_t total = 0;
+    s64 total = 0;
     const short length = static_cast<short>(api_.vax_integer(buffer + 1, 2));
     const char* p = buffer + 3;
     const char* end = p + std::min<short>(length, static_cast<short>(sizeof(buffer) - 3));
@@ -1070,7 +1072,7 @@ std::int64_t FbStatement::records() {
         const char item = *p++;
         const short n = static_cast<short>(api_.vax_integer(p, 2));
         p += 2;
-        const std::int64_t count = api_.vax_integer(p, n);
+        const s64 count = api_.vax_integer(p, n);
         p += n;
         if (item == fb::info_req_insert_count || item == fb::info_req_update_count ||
             item == fb::info_req_delete_count) {
@@ -1149,7 +1151,7 @@ Result<bool> FbStatement::step() {
                 return row.error();
             }
             if (hidden_returning_) {
-                if (const auto* id = std::get_if<std::int64_t>(&row.value()[0])) {
+                if (const auto* id = std::get_if<s64>(&row.value()[0])) {
                     owner_.set_last_insert_id(*id);
                 }
                 clear_row();
@@ -1242,7 +1244,7 @@ Result<std::unique_ptr<Connection>> open_firebird(const Config& config) {
     add_text(dpb, fb::dpb_lc_ctype, "UTF8");
     add_int(dpb, fb::dpb_sql_dialect, fb::dialect_v6);
     if (!embedded) {
-        add_int(dpb, fb::dpb_connect_timeout, static_cast<std::int32_t>(config.connect_timeout.count()));
+        add_int(dpb, fb::dpb_connect_timeout, static_cast<s32>(config.connect_timeout.count()));
     }
 
     Status status{};
@@ -1280,8 +1282,8 @@ Result<std::unique_ptr<Connection>> open_firebird(const Config& config) {
     tpb += fb::tpb_read_committed;
     tpb += fb::tpb_rec_version;
     tpb += fb::tpb_wait;
-    const auto seconds = std::max<std::int64_t>(1, (config.busy_timeout.count() + 999) / 1000);
-    add_int(tpb, fb::tpb_lock_timeout, static_cast<std::int32_t>(seconds));
+    const auto seconds = std::max<s64>(1, (config.busy_timeout.count() + 999) / 1000);
+    add_int(tpb, fb::tpb_lock_timeout, static_cast<s32>(seconds));
 
     auto connection = std::make_unique<FbConnection>(api, db, std::move(tpb));
     // Firebird 4 and later have types that the other back ends do not have. These statements give

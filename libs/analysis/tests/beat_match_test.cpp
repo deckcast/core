@@ -2,9 +2,13 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/beat_match.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
+
+using dc::f64;
 
 namespace {
 
@@ -88,7 +92,7 @@ TEST(BeatMatch, AlignBarsAndRatio) {
     const BeatGrid follower{64.0, 0.25};
     // The leader is at beat 5 (beat 2 of bar 2). The follower is on its beat 0 (a downbeat):
     // one follower beat is two leader beats.
-    const double t = leader.beat_time_s(5);
+    const f64 t = leader.beat_time_s(5);
     const auto a = align_phase(leader, t, follower, 0.25, 2.0, 4.0);
     ASSERT_TRUE(a.has_value());
     EXPECT_NEAR(a->error_beats, 1.0, 1e-9);
@@ -115,18 +119,18 @@ TEST(BeatMatch, BeatLoop) {
 /// removes the phase error, learns the tempo error, and never changes the rate by more than the
 /// limit.
 TEST(BeatMatch, PhaseLockConverges) {
-    const double leader_bpm = 128.0;
-    const double follower_bpm = 127.8;  // The analysed tempo is 0.2 BPM wrong.
+    const f64 leader_bpm = 128.0;
+    const f64 follower_bpm = 127.8;  // The analysed tempo is 0.2 BPM wrong.
     PhaseLockOptions options;
     PhaseLock lock(options);
     const auto match = match_tempo(leader_bpm, 128.0);  // The rate from the (wrong) analysis.
     lock.set_match(*match);
-    double leader_beat = 0.0;
-    double follower_beat = -0.3;
-    const double block_s = 512.0 / 48000.0;
-    double max_rate_change = 0.0;
+    f64 leader_beat = 0.0;
+    f64 follower_beat = -0.3;
+    const f64 block_s = 512.0 / 48000.0;
+    f64 max_rate_change = 0.0;
     for (int i = 0; i < 20 * 94; ++i) {  // 20 s.
-        const double rate = lock.update(leader_beat, follower_beat, 60.0 / leader_bpm, block_s);
+        const f64 rate = lock.update(leader_beat, follower_beat, 60.0 / leader_bpm, block_s);
         max_rate_change = std::max(max_rate_change, std::fabs(rate - match->rate));
         leader_beat += block_s * leader_bpm / 60.0;
         follower_beat += block_s * follower_bpm / 60.0 * rate;
@@ -138,9 +142,9 @@ TEST(BeatMatch, PhaseLockConverges) {
 /// The lock does not change the rate in the deadband, and reset() clears what it learned.
 TEST(BeatMatch, PhaseLockDeadband) {
     PhaseLock lock;
-    const double rate = lock.update(10.0, 10.0 - 0.0005, 0.5, 0.01);  // 0.25 ms.
+    const f64 rate = lock.update(10.0, 10.0 - 0.0005, 0.5, 0.01);  // 0.25 ms.
     EXPECT_DOUBLE_EQ(rate, 1.0);
-    const double late = lock.update(10.0, 9.9, 0.5, 0.01);
+    const f64 late = lock.update(10.0, 9.9, 0.5, 0.01);
     EXPECT_GT(late, 1.0);
     EXPECT_NEAR(lock.error_beats(), 0.1, 1e-9);
     lock.reset();

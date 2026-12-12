@@ -2,9 +2,13 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dsp/fade.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <array>
+
+using dc::f32;
 
 namespace {
 
@@ -17,9 +21,9 @@ TEST(Fade, CurvesAreMonotonic) {
     for (const auto curve : all_curves) {
         EXPECT_FLOAT_EQ(dc::dsp::fade_in_gain(curve, 0.0F), 0.0F);
         EXPECT_FLOAT_EQ(dc::dsp::fade_in_gain(curve, 1.0F), 1.0F);
-        float last = 0.0F;
+        f32 last = 0.0F;
         for (int i = 0; i <= 100; ++i) {
-            const float g = dc::dsp::fade_in_gain(curve, static_cast<float>(i) / 100.0F);
+            const f32 g = dc::dsp::fade_in_gain(curve, static_cast<f32>(i) / 100.0F);
             EXPECT_GE(g, last);
             last = g;
         }
@@ -39,7 +43,7 @@ TEST(Fade, ClampsPosition) {
 TEST(Fade, OutMirrorsIn) {
     for (const auto curve : all_curves) {
         for (int i = 0; i <= 10; ++i) {
-            const float t = static_cast<float>(i) / 10.0F;
+            const f32 t = static_cast<f32>(i) / 10.0F;
             EXPECT_FLOAT_EQ(dc::dsp::fade_out_gain(curve, t), dc::dsp::fade_in_gain(curve, 1.0F - t));
         }
     }
@@ -48,7 +52,7 @@ TEST(Fade, OutMirrorsIn) {
 /// Checks that an equal-power crossfade keeps the total power at 1.
 TEST(Fade, EqualPowerKeepsPower) {
     for (int i = 0; i <= 20; ++i) {
-        const auto [out, in] = dc::dsp::crossfade_gains(FadeCurve::equal_power, static_cast<float>(i) / 20.0F);
+        const auto [out, in] = dc::dsp::crossfade_gains(FadeCurve::equal_power, static_cast<f32>(i) / 20.0F);
         EXPECT_NEAR(out * out + in * in, 1.0F, 1e-5F);
     }
 }
@@ -67,7 +71,7 @@ TEST(Fade, LogarithmicMidpoint) {
 /// Checks that a smooth crossfader keeps constant power over the full travel.
 TEST(Crossfader, SmoothContourKeepsPower) {
     for (int i = -10; i <= 10; ++i) {
-        const auto [l, r] = dc::dsp::crossfader_gains(static_cast<float>(i) / 10.0F, 0.0F);
+        const auto [l, r] = dc::dsp::crossfader_gains(static_cast<f32>(i) / 10.0F, 0.0F);
         EXPECT_NEAR(l * l + r * r, 1.0F, 1e-5F) << i;
     }
     const auto [l, r] = dc::dsp::crossfader_gains(-1.0F, 0.0F);
@@ -90,7 +94,7 @@ TEST(Crossfader, SharpContourCutsAtEdges) {
 
 /// Checks that the crossfader is symmetric about the centre.
 TEST(Crossfader, Symmetric) {
-    for (const float contour : {0.0F, 0.5F, 1.0F}) {
+    for (const f32 contour : {0.0F, 0.5F, 1.0F}) {
         const auto [l, r] = dc::dsp::crossfader_gains(0.4F, contour);
         const auto [l2, r2] = dc::dsp::crossfader_gains(-0.4F, contour);
         EXPECT_FLOAT_EQ(l, r2);

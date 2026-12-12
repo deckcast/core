@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/surface.hpp>
 
@@ -76,7 +77,7 @@ TEST(Image, Compare) {
 
 /// Checks that the software surface renders a filled rectangle with the right colors at 100% and 200%.
 TEST(SoftwareSurface, FillsPixels) {
-    for (float scale : {1.0f, 2.0f}) {
+    for (f32 scale : {1.0f, 2.0f}) {
         SoftwareSurface s({20, 10}, scale);
         EXPECT_EQ(s.width(), static_cast<int>(20 * scale));
         EXPECT_EQ(s.height(), static_cast<int>(10 * scale));
@@ -179,7 +180,7 @@ TEST(DecodeImage, ManyThreads) {
     const std::vector<std::byte> png = test::encode_png(gallery::make_cover(50, 30));
     std::vector<std::thread> threads;
     std::vector<int> good(8, 0);
-    for (std::size_t t = 0; t < good.size(); ++t) {
+    for (usize t = 0; t < good.size(); ++t) {
         /// Decodes the two images some times, and counts the good results.
         threads.emplace_back([&, t] {
             for (int i = 0; i < 10; ++i) {
@@ -229,8 +230,8 @@ TEST(ScaleImage, FastPathMatchesTheAreaMean) {
     ramp.height = 301;
     for (int y = 0; y < ramp.height; ++y) {
         for (int x = 0; x < ramp.width; ++x) {
-            ramp.pixels.push_back({static_cast<std::uint8_t>(x * 255 / 332), static_cast<std::uint8_t>(y * 255 / 300),
-                                   static_cast<std::uint8_t>((x + y) / 3), 255});
+            ramp.pixels.push_back(
+                {static_cast<u8>(x * 255 / 332), static_cast<u8>(y * 255 / 300), static_cast<u8>((x + y) / 3), 255});
         }
     }
     Image ramp_exact = ramp;
@@ -280,7 +281,7 @@ TEST(ScaleImage, AreaAndBadSizes) {
 /// Checks that draw_image fills the destination with the image, at 100% and 200%.
 TEST(DrawImage, FillsTheDestination) {
     auto img = std::make_shared<const Image>(gallery::make_cover(16, 16));
-    for (float scale : {1.0f, 2.0f}) {
+    for (f32 scale : {1.0f, 2.0f}) {
         SoftwareSurface s({40, 40}, scale);
         Painter& p = s.begin();
         p.fill_rect({0, 0, 40, 40}, Color::hex(0x000000));
@@ -288,9 +289,7 @@ TEST(DrawImage, FillsTheDestination) {
         s.end();
         const Image out = s.to_image();
         /// Gives the output pixel at a logical position.
-        const auto at = [&](float x, float y) {
-            return out.at(static_cast<int>(x * scale), static_cast<int>(y * scale));
-        };
+        const auto at = [&](f32 x, f32 y) { return out.at(static_cast<int>(x * scale), static_cast<int>(y * scale)); };
         EXPECT_EQ(at(5, 5), Color::hex(0x000000));
         EXPECT_EQ(at(10, 10), img->at(0, 0));
         EXPECT_EQ(at(25, 25), img->at(15, 15));
@@ -326,7 +325,7 @@ TEST(DrawImage, CacheScalesOnce) {
     cache.clear();
     auto img = std::make_shared<const Image>(gallery::make_cover(100, 100));
     SoftwareSurface s({60, 60});
-    const std::size_t start = cache.scale_count();
+    const usize start = cache.scale_count();
     for (int frame = 0; frame < 5; ++frame) {
         Painter& p = s.begin();
         p.draw_image(img, {0, 0, 50, 50});

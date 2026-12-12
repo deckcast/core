@@ -5,6 +5,8 @@
 
 #include <deckcast/control/hid.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -33,7 +35,7 @@ std::string utf8(const wchar_t* text) {
     if (size <= 1) {
         return {};
     }
-    std::string out(static_cast<std::size_t>(size - 1), '\0');
+    std::string out(static_cast<usize>(size - 1), '\0');
     ::WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), size, nullptr, nullptr);
     return out;
 }
@@ -44,7 +46,7 @@ std::wstring wide(const std::string& text) {
     if (size <= 1) {
         return {};
     }
-    std::wstring out(static_cast<std::size_t>(size - 1), L'\0');
+    std::wstring out(static_cast<usize>(size - 1), L'\0');
     ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), size);
     return out;
 }
@@ -84,13 +86,13 @@ private:
 
 /// The facts of an open HID handle.
 struct Caps {
-    std::uint16_t vendor{0};
-    std::uint16_t product{0};
+    u16 vendor{0};
+    u16 product{0};
     std::string name;
-    std::uint16_t usage_page{0};
-    std::uint16_t usage{0};
-    std::size_t input_length{0};
-    std::size_t output_length{0};
+    u16 usage_page{0};
+    u16 usage{0};
+    usize input_length{0};
+    usize output_length{0};
 };
 
 /// Reads the attributes, the product text and the capabilities of a handle.
@@ -125,7 +127,7 @@ bool read_caps(HANDLE h, Caps& caps) {
 class WinHidConnection final : public HidConnection {
 public:
     /// Uses an open handle with its report lengths, and starts the reader thread.
-    WinHidConnection(HANDLE device, std::size_t input_length, std::size_t output_length, HidReceiver receiver)
+    WinHidConnection(HANDLE device, usize input_length, usize output_length, HidReceiver receiver)
         : device_(device),
           input_length_(input_length),
           output_length_(output_length),
@@ -146,11 +148,11 @@ public:
     WinHidConnection& operator=(const WinHidConnection&) = delete;
 
     /// Writes one output report: the report ID, the data, and zeros to the output report length.
-    Result<void> send(std::uint8_t report_id, std::span<const std::uint8_t> data) override {
+    Result<void> send(u8 report_id, std::span<const u8> data) override {
         if (output_length_ == 0) {
             return fail(ErrorCode::unsupported, "The HID device has no output reports.");
         }
-        std::vector<std::uint8_t> bytes(std::max(output_length_, data.size() + 1), 0);
+        std::vector<u8> bytes(std::max(output_length_, data.size() + 1), 0);
         bytes[0] = report_id;
         std::copy(data.begin(), data.end(), bytes.begin() + 1);
         std::lock_guard lock(write_mutex_);
@@ -182,7 +184,7 @@ private:
     /// Reads reports until the stop event is set or a read fails. Windows puts the report ID, or
     /// 0, before each report.
     void run() {
-        std::vector<std::uint8_t> buffer(std::max<std::size_t>(input_length_, 2), 0);
+        std::vector<u8> buffer(std::max<usize>(input_length_, 2), 0);
         while (true) {
             OVERLAPPED ov{};
             ov.hEvent = read_event_.get();
@@ -205,15 +207,14 @@ private:
                 return;
             }
             if (got >= 1) {
-                receiver_(buffer[0],
-                          std::span<const std::uint8_t>(buffer.data() + 1, static_cast<std::size_t>(got) - 1));
+                receiver_(buffer[0], std::span<const u8>(buffer.data() + 1, static_cast<usize>(got) - 1));
             }
         }
     }
 
     Handle device_;
-    std::size_t input_length_;
-    std::size_t output_length_;
+    usize input_length_;
+    usize output_length_;
     HidReceiver receiver_;
     Handle stop_;
     Handle read_event_;
@@ -243,7 +244,7 @@ public:
             if (needed < sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)) {
                 continue;
             }
-            std::vector<std::uint8_t> storage(needed, 0);
+            std::vector<u8> storage(needed, 0);
             auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(storage.data());
             detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
             if (!::SetupDiGetDeviceInterfaceDetailW(set, &iface, detail, needed, nullptr, nullptr)) {

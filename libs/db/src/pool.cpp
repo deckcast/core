@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/db/pool.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <utility>
 
 namespace dc::db {
@@ -24,7 +26,7 @@ ConnectionPool::Lease::~Lease() {
 }
 
 /// Keeps the settings and reserves the idle list. A SQLite database in memory has a maximum of 1.
-ConnectionPool::ConnectionPool(Config config, std::size_t max_connections)
+ConnectionPool::ConnectionPool(Config config, usize max_connections)
     : config_(std::move(config)),
       max_(config_.backend == Backend::sqlite && config_.file.empty() ? 1 : max_connections) {
     // release() is noexcept: with this capacity, its push_back() does not allocate.
@@ -32,7 +34,7 @@ ConnectionPool::ConnectionPool(Config config, std::size_t max_connections)
 }
 
 /// Opens the first connection to check the settings.
-Result<std::unique_ptr<ConnectionPool>> ConnectionPool::create(const Config& config, std::size_t max_connections) {
+Result<std::unique_ptr<ConnectionPool>> ConnectionPool::create(const Config& config, usize max_connections) {
     if (max_connections == 0) {
         return Error{ErrorCode::invalid_argument, "A pool needs at least one connection."};
     }
@@ -77,7 +79,7 @@ Result<ConnectionPool::Lease> ConnectionPool::acquire(std::chrono::milliseconds 
 }
 
 /// Gives the count under the lock.
-std::size_t ConnectionPool::open_connections() const {
+usize ConnectionPool::open_connections() const {
     const std::lock_guard lock(mutex_);
     return open_;
 }

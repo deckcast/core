@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "cd_test_util.hpp"
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/subchannel.hpp>
 
 #include <gtest/gtest.h>
@@ -12,23 +13,23 @@ namespace dc::cd {
 namespace {
 
 /// Makes 12 bytes of Q from the control/ADR byte and 9 data bytes, with a correct CRC.
-std::array<std::uint8_t, 12> make_q(std::uint8_t control_adr, std::array<std::uint8_t, 9> data) {
-    std::vector<std::uint8_t> q{control_adr};
+std::array<u8, 12> make_q(u8 control_adr, std::array<u8, 9> data) {
+    std::vector<u8> q{control_adr};
     q.insert(q.end(), data.begin(), data.end());
     test::put_crc(q);
-    std::array<std::uint8_t, 12> out{};
+    std::array<u8, 12> out{};
     std::copy(q.begin(), q.end(), out.begin());
     return out;
 }
 
 /// Packs 4-bit and 6-bit values into the 72 data bits, most significant bit first.
-std::array<std::uint8_t, 9> pack_bits(const std::vector<std::pair<unsigned, unsigned>>& fields) {
-    std::array<std::uint8_t, 9> out{};
+std::array<u8, 9> pack_bits(const std::vector<std::pair<unsigned, unsigned>>& fields) {
+    std::array<u8, 9> out{};
     unsigned bit = 0;
     for (const auto& [value, width] : fields) {
         for (unsigned i = 0; i < width; ++i, ++bit) {
             if (((value >> (width - 1 - i)) & 1U) != 0) {
-                out[bit / 8] = static_cast<std::uint8_t>(out[bit / 8] | (0x80U >> (bit % 8)));
+                out[bit / 8] = static_cast<u8>(out[bit / 8] | (0x80U >> (bit % 8)));
             }
         }
     }
@@ -100,11 +101,11 @@ TEST(Subchannel, RefusesBadData) {
 /// The Q bits are bit 6 of each of the 96 raw bytes.
 TEST(Subchannel, ExtractsQFromRaw) {
     const auto q = make_q(0x01, {0x07, 0x01, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00});
-    std::array<std::uint8_t, 96> raw{};
-    for (std::size_t i = 0; i < 96; ++i) {
+    std::array<u8, 96> raw{};
+    for (usize i = 0; i < 96; ++i) {
         raw[i] = 0x80;  // P bit, to check that it is ignored.
         if (((unsigned{q[i / 8]} >> (7U - i % 8U)) & 1U) != 0) {
-            raw[i] = static_cast<std::uint8_t>(raw[i] | 0x40U);
+            raw[i] = static_cast<u8>(raw[i] | 0x40U);
         }
     }
     EXPECT_EQ(q_from_raw(raw), q);

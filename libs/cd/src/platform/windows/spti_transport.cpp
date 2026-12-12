@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/drive.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -43,7 +45,7 @@ public:
     SptiTransport& operator=(const SptiTransport&) = delete;
 
     /// Sends a command with SPTI.
-    Result<ScsiStatus> execute(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
+    Result<ScsiStatus> execute(const Cdb& cdb, std::span<u8> data, DataDirection direction,
                                std::chrono::milliseconds timeout) override {
         if (data.size() > std::numeric_limits<ULONG>::max()) {
             return fail(ErrorCode::invalid_argument, "The SCSI data buffer is too large");
@@ -72,8 +74,8 @@ public:
         status.status = request.header.ScsiStatus;
         status.transferred = request.header.DataTransferLength;
         if (status.status != 0) {
-            const auto* sense = reinterpret_cast<const std::uint8_t*>(request.sense);
-            if (auto parsed = parse_sense(std::span<const std::uint8_t>(sense, sizeof(request.sense))); parsed.ok()) {
+            const auto* sense = reinterpret_cast<const u8*>(request.sense);
+            if (auto parsed = parse_sense(std::span<const u8>(sense, sizeof(request.sense))); parsed.ok()) {
                 status.sense = parsed.value();
             }
         }

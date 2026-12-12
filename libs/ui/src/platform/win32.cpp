@@ -6,6 +6,8 @@
 // have are loaded at run time, so the same build runs on old versions too.
 
 // The dc_ui headers come first, because windows.h defines many macros.
+#include <deckcast/base/types.hpp>
+
 #include "code_point_entry.hpp"
 #include "platform.hpp"
 #include "win32_file_dialog.hpp"
@@ -170,7 +172,7 @@ std::wstring widen(const std::string& text) {
         return {};
     }
     const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring wide(static_cast<std::size_t>(n), L'\0');
+    std::wstring wide(static_cast<usize>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), n);
     return wide;
 }
@@ -178,13 +180,13 @@ std::wstring widen(const std::string& text) {
 /// Changes UTF-16 to UTF-8.
 std::string narrow(const wchar_t* text, int length) {
     const int n = WideCharToMultiByte(CP_UTF8, 0, text, length, nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(n), '\0');
+    std::string out(static_cast<usize>(n), '\0');
     WideCharToMultiByte(CP_UTF8, 0, text, length, out.data(), n, nullptr, nullptr);
     return out;
 }
 
 /// Gives the modifier keys that are held now.
-std::uint8_t current_modifiers() {
+u8 current_modifiers() {
     unsigned int m = mod_none;
     if (GetKeyState(VK_SHIFT) < 0) {
         m |= mod_shift;
@@ -198,7 +200,7 @@ std::uint8_t current_modifiers() {
     if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) {
         m |= mod_super;
     }
-    return static_cast<std::uint8_t>(m);
+    return static_cast<u8>(m);
 }
 
 /// Changes a virtual-key code to a Key.
@@ -249,13 +251,13 @@ public:
     [[nodiscard]] Size size() const override { return size_; }
 
     /// Gives the scale.
-    [[nodiscard]] float scale() const override { return scale_; }
+    [[nodiscard]] f32 scale() const override { return scale_; }
 
     /// Sets the window title.
     void set_title(const std::string& title) override { SetWindowTextW(hwnd_, widen(title).c_str()); }
 
     /// Copies the frame to the window with SetDIBitsToDevice.
-    void present(const std::uint32_t* pixels, int width, int height) override;
+    void present(const u32* pixels, int width, int height) override;
 
     /// Turns the input method on or off and moves its windows to the caret.
     void set_text_input(bool active, Rect caret) override;
@@ -323,7 +325,7 @@ private:
     WindowEvents& events_;
     Size size_;
     Size min_size_;
-    float scale_{1};
+    f32 scale_{1};
     bool tracking_{false};
     bool ready_{false};
     wchar_t high_surrogate_{0};
@@ -347,7 +349,7 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
         return false;
     }
     const UINT dpi = window_dpi(hwnd_);
-    scale_ = static_cast<float>(dpi) / 96.0f;
+    scale_ = static_cast<f32>(dpi) / 96.0f;
     const SIZE outer = outer_size(static_cast<int>(std::lround(options.size.width * scale_)),
                                   static_cast<int>(std::lround(options.size.height * scale_)), style_, dpi);
     SetWindowPos(hwnd_, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -369,7 +371,7 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
 }
 
 /// Copies the frame to the client area. The pixels are top-down 32-bit BGRA, which is the DIB format.
-void Win32Window::present(const std::uint32_t* pixels, int width, int height) {
+void Win32Window::present(const u32* pixels, int width, int height) {
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = width;
@@ -428,7 +430,7 @@ void Win32Window::update_size() {
     if (r.right <= 0 || r.bottom <= 0) {
         return;  // The window is minimized.
     }
-    size_ = {static_cast<float>(r.right) / scale_, static_cast<float>(r.bottom) / scale_};
+    size_ = {static_cast<f32>(r.right) / scale_, static_cast<f32>(r.bottom) / scale_};
     if (ready_) {
         events_.on_resize(size_, scale_);
     }
@@ -438,7 +440,7 @@ void Win32Window::update_size() {
 void Win32Window::pointer(PointerType type, int x, int y, PointerButton button, Point wheel) {
     PointerEvent e;
     e.type = type;
-    e.position = {static_cast<float>(x) / scale_, static_cast<float>(y) / scale_};
+    e.position = {static_cast<f32>(x) / scale_, static_cast<f32>(y) / scale_};
     e.button = button;
     e.modifiers = current_modifiers();
     e.wheel = wheel;
@@ -467,7 +469,7 @@ void Win32Window::drop_files(HDROP drop) {
     DragQueryPoint(drop, &at);
     FileDropEvent e;
     e.phase = DropPhase::drop;
-    e.position = {static_cast<float>(at.x) / scale_, static_cast<float>(at.y) / scale_};
+    e.position = {static_cast<f32>(at.x) / scale_, static_cast<f32>(at.y) / scale_};
     const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
     for (UINT i = 0; i < count; ++i) {
         const UINT length = DragQueryFileW(drop, i, nullptr, 0);
@@ -503,7 +505,7 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
             }
             return 0;
         case msg_dpi_changed: {
-            scale_ = static_cast<float>(HIWORD(wparam)) / 96.0f;
+            scale_ = static_cast<f32>(HIWORD(wparam)) / 96.0f;
             const auto* r = reinterpret_cast<const RECT*>(lparam);
             SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
@@ -559,7 +561,7 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
             // The wheel position is in screen coordinates.
             POINT p{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
             ScreenToClient(hwnd_, &p);
-            const float lines = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
+            const f32 lines = static_cast<f32>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<f32>(WHEEL_DELTA);
             // Windows gives positive values for up and for right. dc_ui uses positive y for down.
             const Point wheel = msg == WM_MOUSEWHEEL ? Point{0, -lines} : Point{lines, 0};
             pointer(PointerType::wheel, p.x, p.y, PointerButton::none, wheel);
@@ -685,7 +687,7 @@ void Win32Window::place_ime() {
         return;
     }
     /// Changes a logical length to physical pixels.
-    const auto px = [this](float v) { return static_cast<LONG>(std::lround(v * scale_)); };
+    const auto px = [this](f32 v) { return static_cast<LONG>(std::lround(v * scale_)); };
     const LONG left = px(caret_.x);
     const LONG top = px(caret_.y);
     const LONG right = px(caret_.right());
@@ -715,7 +717,7 @@ void Win32Window::ime_composition(LPARAM changes) {
         const LONG bytes = ImmGetCompositionStringW(imc, kind, nullptr, 0);
         std::wstring text;
         if (bytes > 0) {
-            text.resize(static_cast<std::size_t>(bytes) / sizeof(wchar_t));
+            text.resize(static_cast<usize>(bytes) / sizeof(wchar_t));
             ImmGetCompositionStringW(imc, kind, text.data(), static_cast<DWORD>(bytes));
         }
         return text;
@@ -870,7 +872,7 @@ public:
         CloseClipboard();
         std::string out;
         out.reserve(text.size());
-        for (std::size_t i = 0; i < text.size(); ++i) {
+        for (usize i = 0; i < text.size(); ++i) {
             if (!(text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')) {
                 out += text[i];
             }
@@ -882,14 +884,14 @@ public:
     void set_clipboard_text(const std::string& text) override {
         std::string crlf;
         crlf.reserve(text.size());
-        for (std::size_t i = 0; i < text.size(); ++i) {
+        for (usize i = 0; i < text.size(); ++i) {
             if (text[i] == '\n' && (i == 0 || text[i - 1] != '\r')) {
                 crlf += '\r';
             }
             crlf += text[i];
         }
         const std::wstring wide = widen(crlf);
-        const std::size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+        const usize bytes = (wide.size() + 1) * sizeof(wchar_t);
         HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
         if (memory == nullptr) {
             return;
@@ -922,7 +924,7 @@ public:
     }
 
     /// Waits for a message or the wake event, then sends all messages in the queue to their windows.
-    void wait(double timeout) override {
+    void wait(f64 timeout) override {
         MSG msg{};
         if (PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE) == FALSE) {
             const DWORD ms = timeout < 0 ? INFINITE : static_cast<DWORD>(std::ceil(timeout * 1000.0));

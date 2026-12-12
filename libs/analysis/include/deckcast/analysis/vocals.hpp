@@ -11,6 +11,8 @@
 /// - vocal_activity_from_stem() measures the level of a vocal stem from a stem separator. This
 ///   result is more accurate, and the player can also remove the vocals from a loop.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -20,26 +22,26 @@ namespace dc::analysis {
 
 /// The vocal activity of a track: values from 0 (no vocals) to 1 (vocals), at a fixed rate.
 struct VocalActivity {
-    double values_per_second{0.0};  ///< The count of values for each second.
-    std::vector<float> values;      ///< The values, in time order. Value 0 starts at time 0.
+    f64 values_per_second{0.0};  ///< The count of values for each second.
+    std::vector<f32> values;     ///< The values, in time order. Value 0 starts at time 0.
 
     /// Gives the length of the curve in seconds.
-    [[nodiscard]] double duration_s() const noexcept {
-        return values_per_second > 0.0 ? static_cast<double>(values.size()) / values_per_second : 0.0;
+    [[nodiscard]] f64 duration_s() const noexcept {
+        return values_per_second > 0.0 ? static_cast<f64>(values.size()) / values_per_second : 0.0;
     }
 };
 
 /// Gives a high value of the vocal activity in a time range: the value that 90 % of the values in
 /// the range are not more than. Thus one short sound does not count, but a sung phrase does.
 /// Gives 0 for an empty range or a range outside the curve.
-[[nodiscard]] float vocal_level(const VocalActivity& activity, double from_s, double to_s);
+[[nodiscard]] f32 vocal_level(const VocalActivity& activity, f64 from_s, f64 to_s);
 
 /// The settings of a VocalAnalyzer.
 struct VocalOptions {
-    double min_f0_hz{100.0};     ///< The lowest voice pitch to look for.
-    double max_f0_hz{900.0};     ///< The highest voice pitch to look for.
-    double silence_dbfs{-50.0};  ///< Frames below this RMS level have no vocals.
-    double smoothing_s{0.3};     ///< The length of the moving mean on the result.
+    f64 min_f0_hz{100.0};     ///< The lowest voice pitch to look for.
+    f64 max_f0_hz{900.0};     ///< The highest voice pitch to look for.
+    f64 silence_dbfs{-50.0};  ///< Frames below this RMS level have no vocals.
+    f64 smoothing_s{0.3};     ///< The length of the moving mean on the result.
 };
 
 /// Finds vocals in a mix that comes in blocks of interleaved audio. Not real-time safe.
@@ -63,7 +65,7 @@ struct VocalOptions {
 class VocalAnalyzer {
 public:
     /// Makes an analyser for interleaved audio.
-    VocalAnalyzer(double sample_rate, std::size_t channels, const VocalOptions& options = {});
+    VocalAnalyzer(f64 sample_rate, usize channels, const VocalOptions& options = {});
 
     /// Releases the analyser.
     ~VocalAnalyzer();
@@ -78,7 +80,7 @@ public:
     VocalAnalyzer& operator=(const VocalAnalyzer&) = delete;
 
     /// Adds interleaved audio. A partial frame at the end is ignored.
-    void add(std::span<const float> interleaved);
+    void add(std::span<const f32> interleaved);
 
     /// Gives the vocal activity and starts again.
     [[nodiscard]] VocalActivity finish();
@@ -90,7 +92,6 @@ private:
 
 /// Gives the vocal activity from a vocal stem (interleaved audio of the vocals only), at 50
 /// values each second. An RMS level of -45 dBFS or less gives 0 and -30 dBFS or more gives 1.
-[[nodiscard]] VocalActivity vocal_activity_from_stem(std::span<const float> interleaved, double sample_rate,
-                                                     std::size_t channels);
+[[nodiscard]] VocalActivity vocal_activity_from_stem(std::span<const f32> interleaved, f64 sample_rate, usize channels);
 
 }  // namespace dc::analysis

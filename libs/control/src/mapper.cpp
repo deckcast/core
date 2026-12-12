@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/mapper.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -9,11 +11,11 @@ namespace dc::control {
 
 namespace {
 
-constexpr double max7 = 127.0;
-constexpr double max14 = 16383.0;
+constexpr f64 max7 = 127.0;
+constexpr f64 max14 = 16383.0;
 
 /// Gives the steps of a 7-bit encoder value.
-int relative_steps(Encoding encoding, std::uint8_t value) noexcept {
+int relative_steps(Encoding encoding, u8 value) noexcept {
     const int v = value & 0x7F;
     switch (encoding) {
         case Encoding::relative_twos: return v < 64 ? v : v - 128;
@@ -53,7 +55,7 @@ ControlMapper::ControlMapper(Preset preset) : preset_(std::move(preset)) {
         add_hid(m.control);
     }
     for (const auto& r : preset_.output_reports) {
-        hid_outputs_.push_back({r.id, std::vector<std::uint8_t>(r.size, 0), false});
+        hid_outputs_.push_back({r.id, std::vector<u8>(r.size, 0), false});
     }
 }
 
@@ -66,7 +68,7 @@ Result<ControlMapper> ControlMapper::make(Preset preset) {
 }
 
 /// Sets the soft takeover threshold, limited to 0 to 1.
-void ControlMapper::set_takeover_threshold(double threshold) noexcept {
+void ControlMapper::set_takeover_threshold(f64 threshold) noexcept {
     threshold_ = std::clamp(threshold, 0.0, 1.0);
 }
 
@@ -80,7 +82,7 @@ void ControlMapper::clear_layers() noexcept {
 int ControlMapper::find_binding(const ControlId& control) const noexcept {
     /// Gives the binding of the control in one layer, or -1.
     const auto find_in = [&](std::string_view layer) {
-        for (std::size_t i = 0; i < preset_.bindings.size(); ++i) {
+        for (usize i = 0; i < preset_.bindings.size(); ++i) {
             const auto& b = preset_.bindings[i];
             if (b.layer == layer && b.control == control) {
                 return static_cast<int>(i);
@@ -98,7 +100,7 @@ int ControlMapper::find_binding(const ControlId& control) const noexcept {
 
 /// Updates the active layers for a modifier control. Tells if the control is a modifier.
 bool ControlMapper::handle_modifier(const ControlId& control, bool pressed) {
-    for (std::size_t i = 0; i < preset_.modifiers.size(); ++i) {
+    for (usize i = 0; i < preset_.modifiers.size(); ++i) {
         const auto& m = preset_.modifiers[i];
         if (!(m.control == control)) {
             continue;
@@ -128,9 +130,9 @@ bool ControlMapper::handle_modifier(const ControlId& control, bool pressed) {
 }
 
 /// Adds the event of an absolute value, after the invert and the soft takeover.
-std::size_t ControlMapper::emit_absolute(int index, double value, std::vector<ControlEvent>& events) {
-    const auto& b = preset_.bindings[static_cast<std::size_t>(index)];
-    auto& s = states_[static_cast<std::size_t>(index)];
+usize ControlMapper::emit_absolute(int index, f64 value, std::vector<ControlEvent>& events) {
+    const auto& b = preset_.bindings[static_cast<usize>(index)];
+    auto& s = states_[static_cast<usize>(index)];
     value = std::clamp(value, 0.0, 1.0);
     if (b.invert) {
         value = 1.0 - value;
@@ -151,9 +153,9 @@ std::size_t ControlMapper::emit_absolute(int index, double value, std::vector<Co
 }
 
 /// Adds the event of a button press or release.
-std::size_t ControlMapper::emit_button(int index, bool pressed, double velocity, std::vector<ControlEvent>& events) {
-    const auto& b = preset_.bindings[static_cast<std::size_t>(index)];
-    auto& s = states_[static_cast<std::size_t>(index)];
+usize ControlMapper::emit_button(int index, bool pressed, f64 velocity, std::vector<ControlEvent>& events) {
+    const auto& b = preset_.bindings[static_cast<usize>(index)];
+    auto& s = states_[static_cast<usize>(index)];
     if (b.encoding == Encoding::absolute) {
         return emit_absolute(index, pressed ? velocity : 0.0, events);
     }
@@ -175,32 +177,31 @@ std::size_t ControlMapper::emit_button(int index, bool pressed, double velocity,
 }
 
 /// Adds the event of an encoder delta, with the sensitivity and the invert.
-std::size_t ControlMapper::emit_delta(int index, double steps, std::vector<ControlEvent>& events) {
-    const auto& b = preset_.bindings[static_cast<std::size_t>(index)];
+usize ControlMapper::emit_delta(int index, f64 steps, std::vector<ControlEvent>& events) {
+    const auto& b = preset_.bindings[static_cast<usize>(index)];
     if (steps == 0.0) {
         return 0;
     }
-    const double delta = steps * b.sensitivity * (b.invert ? -1.0 : 1.0);
+    const f64 delta = steps * b.sensitivity * (b.invert ? -1.0 : 1.0);
     events.push_back({b.action, b.target, EventKind::delta, delta, b.layer});
     return 1;
 }
 
 /// Handles a control change: 14-bit controls, NRPN, modifiers and 7-bit bindings.
-std::size_t ControlMapper::handle_cc(std::uint8_t channel, std::uint8_t number, std::uint8_t value,
-                                     std::vector<ControlEvent>& events) {
+usize ControlMapper::handle_cc(u8 channel, u8 number, u8 value, std::vector<ControlEvent>& events) {
     // A 14-bit control: the MSB sets the value with an LSB of 0, the LSB then makes it exact.
     if (number < 32) {
         const int index = find_binding({ControlKind::cc14, channel, number});
         if (index >= 0) {
             cc_msb_[channel][number] = value;
-            return emit_absolute(index, static_cast<double>(value << 7U) / max14, events);
+            return emit_absolute(index, static_cast<f64>(value << 7U) / max14, events);
         }
     } else if (number < 64) {
-        const auto msb_number = static_cast<std::uint8_t>(number - 32);
+        const auto msb_number = static_cast<u8>(number - 32);
         const int index = find_binding({ControlKind::cc14, channel, msb_number});
         if (index >= 0) {
             const auto msb = cc_msb_[channel][msb_number];
-            return emit_absolute(index, static_cast<double>((msb << 7U) | value) / max14, events);
+            return emit_absolute(index, static_cast<f64>((msb << 7U) | value) / max14, events);
         }
     }
     if (nrpn_channel_[channel]) {
@@ -234,11 +235,11 @@ std::size_t ControlMapper::handle_cc(std::uint8_t channel, std::uint8_t number, 
                 if (p < 0) {
                     return 0;
                 }
-                const int index = find_binding({ControlKind::nrpn, channel, static_cast<std::uint16_t>(p)});
+                const int index = find_binding({ControlKind::nrpn, channel, static_cast<u16>(p)});
                 if (index < 0) {
                     return 0;
                 }
-                const auto encoding = preset_.bindings[static_cast<std::size_t>(index)].encoding;
+                const auto encoding = preset_.bindings[static_cast<usize>(index)].encoding;
                 if (number == 96 || number == 97) {
                     return is_relative(encoding) ? emit_delta(index, number == 96 ? 1.0 : -1.0, events) : 0;
                 }
@@ -247,12 +248,12 @@ std::size_t ControlMapper::handle_cc(std::uint8_t channel, std::uint8_t number, 
                 }
                 if (number == 6) {
                     n.data_msb = value;
-                    return emit_absolute(index, static_cast<double>(value << 7U) / max14, events);
+                    return emit_absolute(index, static_cast<f64>(value << 7U) / max14, events);
                 }
                 if (n.data_msb < 0) {
                     return 0;
                 }
-                return emit_absolute(index, static_cast<double>((n.data_msb << 7) | value) / max14, events);
+                return emit_absolute(index, static_cast<f64>((n.data_msb << 7) | value) / max14, events);
             }
             default: break;
         }
@@ -264,19 +265,19 @@ std::size_t ControlMapper::handle_cc(std::uint8_t channel, std::uint8_t number, 
     if (index < 0) {
         return 0;
     }
-    const auto encoding = preset_.bindings[static_cast<std::size_t>(index)].encoding;
+    const auto encoding = preset_.bindings[static_cast<usize>(index)].encoding;
     if (encoding == Encoding::button) {
-        return emit_button(index, value >= 64, static_cast<double>(value) / max7, events);
+        return emit_button(index, value >= 64, static_cast<f64>(value) / max7, events);
     }
     if (is_relative(encoding)) {
         return emit_delta(index, relative_steps(encoding, value), events);
     }
-    return emit_absolute(index, static_cast<double>(value) / max7, events);
+    return emit_absolute(index, static_cast<f64>(value) / max7, events);
 }
 
 /// Reads one message and adds its events.
-std::size_t ControlMapper::process(const MidiMessage& message, std::vector<ControlEvent>& events) {
-    const auto channel = static_cast<std::uint8_t>(message.channel & 0x0FU);
+usize ControlMapper::process(const MidiMessage& message, std::vector<ControlEvent>& events) {
+    const auto channel = static_cast<u8>(message.channel & 0x0FU);
     switch (message.type) {
         case MessageType::note_on:
         case MessageType::note_off: {
@@ -288,18 +289,18 @@ std::size_t ControlMapper::process(const MidiMessage& message, std::vector<Contr
             if (index < 0) {
                 return 0;
             }
-            return emit_button(index, pressed, static_cast<double>(message.data2) / max7, events);
+            return emit_button(index, pressed, static_cast<f64>(message.data2) / max7, events);
         }
         case MessageType::control_change:
-            return handle_cc(channel, static_cast<std::uint8_t>(message.data1 & 0x7FU),
-                             static_cast<std::uint8_t>(message.data2 & 0x7FU), events);
+            return handle_cc(channel, static_cast<u8>(message.data1 & 0x7FU), static_cast<u8>(message.data2 & 0x7FU),
+                             events);
         case MessageType::pitch_bend: {
             const int index = find_binding({ControlKind::pitch_bend, channel, 0});
-            return index < 0 ? 0 : emit_absolute(index, static_cast<double>(message.value14()) / max14, events);
+            return index < 0 ? 0 : emit_absolute(index, static_cast<f64>(message.value14()) / max14, events);
         }
         case MessageType::channel_pressure: {
             const int index = find_binding({ControlKind::channel_pressure, channel, 0});
-            return index < 0 ? 0 : emit_absolute(index, static_cast<double>(message.data1) / max7, events);
+            return index < 0 ? 0 : emit_absolute(index, static_cast<f64>(message.data1) / max7, events);
         }
         default: return 0;
     }
@@ -307,10 +308,9 @@ std::size_t ControlMapper::process(const MidiMessage& message, std::vector<Contr
 
 /// Gives the events of one HID field. The first value of a field only sets its start value, except
 /// for a relative field, whose value is already a change.
-std::size_t ControlMapper::handle_hid(HidInput& input, std::uint32_t value, bool first,
-                                      std::vector<ControlEvent>& events) {
+usize ControlMapper::handle_hid(HidInput& input, u32 value, bool first, std::vector<ControlEvent>& events) {
     const ControlId& c = input.control;
-    const std::uint32_t previous = input.last;
+    const u32 previous = input.last;
     input.last = value;
     input.seen = true;
     const bool changed = !first && value != previous;
@@ -321,30 +321,29 @@ std::size_t ControlMapper::handle_hid(HidInput& input, std::uint32_t value, bool
     if (index < 0) {
         return 0;
     }
-    const auto& b = preset_.bindings[static_cast<std::size_t>(index)];
-    const double top = c.size >= 32 ? 4294967295.0 : static_cast<double>((std::uint64_t{1} << c.size) - 1U);
+    const auto& b = preset_.bindings[static_cast<usize>(index)];
+    const f64 top = c.size >= 32 ? 4294967295.0 : static_cast<f64>((u64{1} << c.size) - 1U);
     switch (b.encoding) {
         case Encoding::relative_twos: return value == 0 ? 0 : emit_delta(index, hid_signed(value, c.size), events);
         case Encoding::counter: return changed ? emit_delta(index, hid_signed(value - previous, c.size), events) : 0;
         case Encoding::button: return changed ? emit_button(index, value != 0, 1.0, events) : 0;
         case Encoding::absolute:
             if (first) {
-                const double v = static_cast<double>(value) / top;
-                states_[static_cast<std::size_t>(index)].last = b.invert ? 1.0 - v : v;
+                const f64 v = static_cast<f64>(value) / top;
+                states_[static_cast<usize>(index)].last = b.invert ? 1.0 - v : v;
                 return 0;
             }
-            return changed ? emit_absolute(index, static_cast<double>(value) / top, events) : 0;
+            return changed ? emit_absolute(index, static_cast<f64>(value) / top, events) : 0;
         default: return 0;
     }
 }
 
 /// Reads the fields of one HID input report. A field after the end of the report is not read.
-std::size_t ControlMapper::process_report(std::uint8_t report_id, std::span<const std::uint8_t> data,
-                                          std::vector<ControlEvent>& events) {
-    std::size_t added = 0;
+usize ControlMapper::process_report(u8 report_id, std::span<const u8> data, std::vector<ControlEvent>& events) {
+    usize added = 0;
     for (auto& input : hid_inputs_) {
         const ControlId& c = input.control;
-        if (c.channel != report_id || static_cast<std::size_t>(c.number) * 8U + c.bit + c.size > data.size() * 8U) {
+        if (c.channel != report_id || static_cast<usize>(c.number) * 8U + c.bit + c.size > data.size() * 8U) {
             continue;
         }
         added += handle_hid(input, hid_field(data, c.number, c.bit, c.size), !input.seen, events);
@@ -353,11 +352,11 @@ std::size_t ControlMapper::process_report(std::uint8_t report_id, std::span<cons
 }
 
 /// Writes the value of a HID light into its output report, and marks the report as changed.
-void ControlMapper::write_hid_light(std::size_t light, int value) {
+void ControlMapper::write_hid_light(usize light, int value) {
     const auto& l = preset_.lights[light];
     for (auto& out : hid_outputs_) {
         if (out.id == l.control.channel) {
-            set_hid_field(out.data, l.control.number, l.control.bit, l.control.size, static_cast<std::uint32_t>(value));
+            set_hid_field(out.data, l.control.number, l.control.bit, l.control.size, static_cast<u32>(value));
             out.dirty = true;
             return;
         }
@@ -376,7 +375,7 @@ void ControlMapper::take_reports(std::vector<HidReport>& out) {
 
 /// Writes every HID light and gives all output reports.
 void ControlMapper::refresh_reports(std::vector<HidReport>& out) {
-    for (std::size_t i = 0; i < preset_.lights.size(); ++i) {
+    for (usize i = 0; i < preset_.lights.size(); ++i) {
         const auto& l = preset_.lights[i];
         if (l.control.kind == ControlKind::hid) {
             write_hid_light(i, light_values_[i] < 0 ? l.off : light_values_[i]);
@@ -389,9 +388,9 @@ void ControlMapper::refresh_reports(std::vector<HidReport>& out) {
 }
 
 /// Keeps the value of the application for the soft takeover of an action.
-void ControlMapper::set_value(std::string_view action, int target, double value) {
+void ControlMapper::set_value(std::string_view action, int target, f64 value) {
     value = std::clamp(value, 0.0, 1.0);
-    for (std::size_t i = 0; i < preset_.bindings.size(); ++i) {
+    for (usize i = 0; i < preset_.bindings.size(); ++i) {
         const auto& b = preset_.bindings[i];
         if (b.action != action || b.target != target || b.encoding != Encoding::absolute) {
             continue;
@@ -405,16 +404,16 @@ void ControlMapper::set_value(std::string_view action, int target, double value)
 }
 
 /// Adds the messages of the lights of a state whose value changes.
-void ControlMapper::feedback(std::string_view action, int target, double value, std::vector<MidiMessage>& out) {
+void ControlMapper::feedback(std::string_view action, int target, f64 value, std::vector<MidiMessage>& out) {
     value = std::clamp(value, 0.0, 1.0);
-    for (std::size_t i = 0; i < preset_.lights.size(); ++i) {
+    for (usize i = 0; i < preset_.lights.size(); ++i) {
         const auto& l = preset_.lights[i];
         if (l.action != action || l.target != target) {
             continue;
         }
         int byte = 0;
         if (l.scaled) {
-            byte = static_cast<int>(std::lround(l.off + value * (static_cast<double>(l.on) - l.off)));
+            byte = static_cast<int>(std::lround(l.off + value * (static_cast<f64>(l.on) - l.off)));
         } else {
             byte = value >= 0.5 ? l.on : l.off;
         }
@@ -426,8 +425,8 @@ void ControlMapper::feedback(std::string_view action, int target, double value, 
             write_hid_light(i, byte);
             continue;
         }
-        const auto data = static_cast<std::uint8_t>(byte);
-        const auto number = static_cast<std::uint8_t>(l.control.number);
+        const auto data = static_cast<u8>(byte);
+        const auto number = static_cast<u8>(l.control.number);
         out.push_back(l.control.kind == ControlKind::note ? note_on(l.control.channel, number, data)
                                                           : control_change(l.control.channel, number, data));
     }
@@ -435,13 +434,13 @@ void ControlMapper::feedback(std::string_view action, int target, double value, 
 
 /// Adds a message for each light with its last value.
 void ControlMapper::refresh(std::vector<MidiMessage>& out) const {
-    for (std::size_t i = 0; i < preset_.lights.size(); ++i) {
+    for (usize i = 0; i < preset_.lights.size(); ++i) {
         const auto& l = preset_.lights[i];
         if (l.control.kind == ControlKind::hid) {
             continue;
         }
-        const auto data = static_cast<std::uint8_t>(light_values_[i] < 0 ? l.off : light_values_[i]);
-        const auto number = static_cast<std::uint8_t>(l.control.number);
+        const auto data = static_cast<u8>(light_values_[i] < 0 ? l.off : light_values_[i]);
+        const auto number = static_cast<u8>(l.control.number);
         out.push_back(l.control.kind == ControlKind::note ? note_on(l.control.channel, number, data)
                                                           : control_change(l.control.channel, number, data));
     }

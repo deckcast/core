@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/event.hpp>
 
 namespace dc::ui::detail {
@@ -28,7 +29,7 @@ public:
     };
 
     /// The most hexadecimal digits: U+10FFFF has six.
-    static constexpr std::size_t max_digits = 6;
+    static constexpr usize max_digits = 6;
 
     /// Tells if an entry is in progress.
     [[nodiscard]] bool active() const noexcept { return active_; }
@@ -64,7 +65,7 @@ public:
     /// Ends the entry and gives the character of the digits. Digits that are not a character give no text.
     Step finish() {
         Step s = cancel();
-        const std::uint32_t value = parse(digits_);
+        const u32 value = parse(digits_);
         if (value != 0 && value <= 0x10FFFF && !(value >= 0xD800 && value <= 0xDFFF)) {
             s.commit = utf8(value);
         }
@@ -143,16 +144,16 @@ private:
     }
 
     /// Gives the value of hexadecimal digits, or 0 for none.
-    static std::uint32_t parse(const std::string& digits) noexcept {
-        std::uint32_t v = 0;
+    static u32 parse(const std::string& digits) noexcept {
+        u32 v = 0;
         for (char c : digits) {
-            v = v * 16 + static_cast<std::uint32_t>(hex_value(c));
+            v = v * 16 + static_cast<u32>(hex_value(c));
         }
         return v;
     }
 
     /// Gives the UTF-8 form of a code point.
-    static std::string utf8(std::uint32_t c) {
+    static std::string utf8(u32 c) {
         std::string out;
         if (c < 0x80) {
             out += static_cast<char>(c);

@@ -9,6 +9,7 @@
 
 #include <deckcast/audio/source.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -40,10 +41,10 @@ struct DeviceInfo {
 struct OutputConfig {
     Backend backend{Backend::automatic};  ///< The audio API.
     std::string device_id;                ///< A DeviceInfo::id, or empty for the default device.
-    std::uint32_t sample_rate{0};         ///< The rate of the source. 0 uses the rate of the device.
-    std::uint16_t channels{2};            ///< The channel count of the source. 0 uses that of the device.
-    std::uint32_t period_frames{256};     ///< The frames in each render() call. 0 lets the API select.
-    std::uint32_t periods{0};             ///< The number of periods in the device buffer. 0 lets the API select.
+    u32 sample_rate{0};                   ///< The rate of the source. 0 uses the rate of the device.
+    u16 channels{2};                      ///< The channel count of the source. 0 uses that of the device.
+    u32 period_frames{256};               ///< The frames in each render() call. 0 lets the API select.
+    u32 periods{0};                       ///< The number of periods in the device buffer. 0 lets the API select.
     Latency latency{Latency::low};        ///< The latency profile, used when the API selects the sizes.
 };
 
@@ -71,16 +72,16 @@ public:
     [[nodiscard]] bool running() const noexcept;
 
     /// Gives the sample rate that the source gets.
-    [[nodiscard]] std::uint32_t sample_rate() const noexcept;
+    [[nodiscard]] u32 sample_rate() const noexcept;
 
     /// Gives the channel count that the source gets.
-    [[nodiscard]] std::uint16_t channels() const noexcept;
+    [[nodiscard]] u16 channels() const noexcept;
 
     /// Gives the number of periods in the device buffer.
-    [[nodiscard]] std::uint32_t periods() const noexcept;
+    [[nodiscard]] u32 periods() const noexcept;
 
     /// Gives the period of the device in frames.
-    [[nodiscard]] std::uint32_t period_frames() const noexcept;
+    [[nodiscard]] u32 period_frames() const noexcept;
 
     /// Gives the name of the audio API, for example "WASAPI" or "PulseAudio".
     [[nodiscard]] std::string backend_name() const;

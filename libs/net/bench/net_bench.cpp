@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/net/discogs.hpp>
 #include <deckcast/net/lyrics.hpp>
 #include <deckcast/net/metadata.hpp>
@@ -10,12 +11,15 @@
 #include <string>
 #include <vector>
 
+using dc::s32;
+using dc::s64;
+
 namespace {
 
 /// Makes a TOC of 20 tracks of 3 to 5 minutes.
 dc::net::DiscToc make_toc() {
     dc::net::DiscToc toc;
-    std::int32_t sector = 150;
+    s32 sector = 150;
     for (int i = 0; i < 20; ++i) {
         toc.offsets.push_back(sector);
         sector += (180 + (i * 37) % 120) * 75;
@@ -56,7 +60,7 @@ void BM_ParseMusicBrainzRelease(benchmark::State& state) {
     for (auto _ : state) {
         benchmark::DoNotOptimize(dc::net::parse_musicbrainz_release(json));
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(json.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(json.size()));
 }
 BENCHMARK(BM_ParseMusicBrainzRelease);
 

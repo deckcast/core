@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/root.hpp>
 #include <deckcast/ui/widget.hpp>
@@ -90,20 +91,20 @@ public:
     void set_highlighted(int index);
 
     /// Sets the smallest width, for example the width of a drop-down field.
-    void set_min_width(float width) noexcept { min_width_ = width; }
+    void set_min_width(f32 width) noexcept { min_width_ = width; }
 
     /// Gives the open submenu, or nullptr.
     [[nodiscard]] Menu* submenu() const noexcept { return sub_; }
 
     /// Gives the rectangle of an item, in window coordinates.
-    [[nodiscard]] Rect item_rect(std::size_t index) const noexcept { return rows_[index]; }
+    [[nodiscard]] Rect item_rect(usize index) const noexcept { return rows_[index]; }
 
     /// Sets the function that the left and right arrows call when they cannot go into or out of a submenu. The
     /// menu bar uses it to go to the next menu. The value is -1 for left and 1 for right.
     void on_side_key(std::function<void(int)> fn) { on_side_ = std::move(fn); }
 
     /// Does the action of an item: it opens a submenu, or closes all menus and calls the action.
-    void activate(Context& ctx, std::size_t index);
+    void activate(Context& ctx, usize index);
 
     /// Gives true: the menu takes the keys.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
@@ -145,7 +146,7 @@ private:
     Menu* sub_{nullptr};
     int sub_index_{-1};
     int highlighted_{-1};
-    float min_width_{0};
+    f32 min_width_{0};
     bool armed_{false};
 };
 
@@ -173,18 +174,18 @@ public:
     [[nodiscard]] const std::vector<MenuTitle>& menus() const noexcept { return menus_; }
 
     /// Opens a menu by index. keyboard highlights its first item.
-    void open_menu(Context& ctx, std::size_t index, bool keyboard = false);
+    void open_menu(Context& ctx, usize index, bool keyboard = false);
 
     /// Enables or disables an item of a menu, such as Edit > Undo when there is nothing to undo. Gives false when
     /// there is no such item. The change shows the next time that the menu opens.
-    bool set_item_enabled(std::size_t menu, std::size_t item, bool enabled) noexcept;
+    bool set_item_enabled(usize menu, usize item, bool enabled) noexcept;
 
     /// Shows or hides the check mark of an item of a menu. Gives false when there is no such item.
-    bool set_item_checked(std::size_t menu, std::size_t item, bool checked) noexcept;
+    bool set_item_checked(usize menu, usize item, bool checked) noexcept;
 
     /// Sets a function that the bar calls with the index of a menu just before the menu opens, so that the app can
     /// update the items with set_item_enabled and set_item_checked.
-    void on_before_open(std::function<void(std::size_t menu)> fn) { before_open_ = std::move(fn); }
+    void on_before_open(std::function<void(usize menu)> fn) { before_open_ = std::move(fn); }
 
     /// Gives the index of the open menu, or -1.
     [[nodiscard]] int open_index() const noexcept { return open_; }
@@ -193,7 +194,7 @@ public:
     [[nodiscard]] Menu* menu() const noexcept { return menu_; }
 
     /// Gives the rectangle of a title, in window coordinates.
-    [[nodiscard]] Rect title_rect(std::size_t index) const noexcept { return rects_[index]; }
+    [[nodiscard]] Rect title_rect(usize index) const noexcept { return rects_[index]; }
 
     /// Gives true: Tab can reach the bar, and the arrows move between the titles.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
@@ -218,7 +219,7 @@ private:
 
     std::vector<MenuTitle> menus_;
     std::vector<Rect> rects_;
-    std::function<void(std::size_t)> before_open_;
+    std::function<void(usize)> before_open_;
     Menu* menu_{nullptr};
     int open_{-1};
     int hot_{0};
@@ -229,7 +230,7 @@ private:
 class Dropdown : public Widget {
 public:
     /// Makes a drop-down with options and the index of the selected option.
-    explicit Dropdown(std::vector<std::string> options, std::size_t selected = 0);
+    explicit Dropdown(std::vector<std::string> options, usize selected = 0);
     /// Closes the open list.
     ~Dropdown() override;
     Dropdown(const Dropdown&) = delete;
@@ -241,12 +242,12 @@ public:
     void set_options(std::vector<std::string> options);
 
     /// Gives the index of the selected option.
-    [[nodiscard]] std::size_t selected() const noexcept { return selected_; }
+    [[nodiscard]] usize selected() const noexcept { return selected_; }
     /// Selects an option. The change function is not called.
-    void set_selected(std::size_t index) noexcept;
+    void set_selected(usize index) noexcept;
 
     /// Sets the function that is called when the user selects another option.
-    void on_change(std::function<void(std::size_t)> fn) { on_change_ = std::move(fn); }
+    void on_change(std::function<void(usize)> fn) { on_change_ = std::move(fn); }
 
     /// Opens the list.
     void open_list(Context& ctx);
@@ -273,12 +274,12 @@ protected:
 
 private:
     /// Selects an option and calls the change function when the option changed.
-    void choose(Context& ctx, std::size_t index);
+    void choose(Context& ctx, usize index);
 
     std::vector<std::string> options_;
-    std::function<void(std::size_t)> on_change_;
+    std::function<void(usize)> on_change_;
     Menu* menu_{nullptr};
-    std::size_t selected_{0};
+    usize selected_{0};
 };
 
 /// The job of a dialog button.
@@ -293,7 +294,7 @@ enum class DialogButton {
 class Dialog : public Widget {
 public:
     /// Makes a dialog with a title and a width in logical pixels.
-    explicit Dialog(std::string title, float width = 420);
+    explicit Dialog(std::string title, f32 width = 420);
 
     /// Shows a dialog in the middle of the window and gives a reference to it.
     static Dialog& show(Context& ctx, std::unique_ptr<Dialog> dialog);
@@ -344,7 +345,7 @@ private:
     /// Puts the body widget first in the children.
     void set_body_widget(std::unique_ptr<Widget> body);
     /// Gives the height of the title bar.
-    [[nodiscard]] static float title_height(const Theme& t) noexcept;
+    [[nodiscard]] static f32 title_height(const Theme& t) noexcept;
 
     std::string title_;
     Widget* body_{nullptr};
@@ -353,7 +354,7 @@ private:
     std::function<void()> accept_;
     Button* accept_button_{nullptr};  ///< The accept button. Enter does nothing while it is not enabled.
     std::function<void()> cancel_;
-    float width_;
+    f32 width_;
 };
 
 }  // namespace dc::ui

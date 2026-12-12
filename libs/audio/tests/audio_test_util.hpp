@@ -8,6 +8,7 @@
 #include <deckcast/audio/frame_reader.hpp>
 #include <deckcast/audio/player.hpp>
 #include <deckcast/audio/source.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
 
 #include <algorithm>
@@ -22,23 +23,22 @@ namespace dc::audio::test {
 
 /// Makes audio where each sample tells its frame: channel c of frame f has the value f + c / 4.
 /// The values are exact in float for less than 2^22 frames.
-inline formats::PcmAudio make_counter(std::uint32_t sample_rate, std::uint16_t channels, std::size_t frames) {
+inline formats::PcmAudio make_counter(u32 sample_rate, u16 channels, usize frames) {
     formats::PcmAudio audio;
     audio.sample_rate = sample_rate;
     audio.channels = channels;
     audio.source_format = formats::SampleFormat::float32;
     audio.samples.resize(frames * channels);
-    for (std::size_t f = 0; f < frames; ++f) {
-        for (std::size_t c = 0; c < channels; ++c) {
-            audio.samples[f * channels + c] = static_cast<float>(f) + static_cast<float>(c) / 4.0F;
+    for (usize f = 0; f < frames; ++f) {
+        for (usize c = 0; c < channels; ++c) {
+            audio.samples[f * channels + c] = static_cast<f32>(f) + static_cast<f32>(c) / 4.0F;
         }
     }
     return audio;
 }
 
 /// Makes a PcmReader with counter audio.
-inline std::unique_ptr<FrameReader> counter_reader(std::uint32_t sample_rate, std::uint16_t channels,
-                                                   std::size_t frames) {
+inline std::unique_ptr<FrameReader> counter_reader(u32 sample_rate, u16 channels, usize frames) {
     return std::make_unique<PcmReader>(make_counter(sample_rate, channels, frames));
 }
 
@@ -46,7 +46,7 @@ inline std::unique_ptr<FrameReader> counter_reader(std::uint32_t sample_rate, st
 /// device does after a seek. Gives false after 5 seconds.
 inline bool settle(Player& player) {
     for (int i = 0; i < 5000; ++i) {
-        player.render(std::span<float>{}, player.config().channels);
+        player.render(std::span<f32>{}, player.config().channels);
         if (player.wait_until_buffered(std::chrono::milliseconds(1))) {
             return true;
         }
@@ -58,20 +58,20 @@ inline bool settle(Player& player) {
 class ConstantSource final : public AudioSource {
 public:
     /// Makes a source that writes value.
-    explicit ConstantSource(float value) noexcept : value_(value) {}
+    explicit ConstantSource(f32 value) noexcept : value_(value) {}
 
     /// Writes the value to all samples.
-    void render(std::span<float> interleaved, std::size_t /*channels*/) noexcept override {
+    void render(std::span<f32> interleaved, usize /*channels*/) noexcept override {
         std::fill(interleaved.begin(), interleaved.end(), value_);
         calls_.fetch_add(1, std::memory_order_relaxed);
     }
 
     /// Gives the number of render() calls.
-    [[nodiscard]] std::uint64_t calls() const noexcept { return calls_.load(std::memory_order_relaxed); }
+    [[nodiscard]] u64 calls() const noexcept { return calls_.load(std::memory_order_relaxed); }
 
 private:
-    float value_;
-    std::atomic<std::uint64_t> calls_{0};
+    f32 value_;
+    std::atomic<u64> calls_{0};
 };
 
 }  // namespace dc::audio::test

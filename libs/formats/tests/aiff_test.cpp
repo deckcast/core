@@ -2,12 +2,19 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/aiff.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cmath>
 
 #include "bytes.hpp"
+
+using dc::f32;
+using dc::f64;
+using dc::u16;
+using dc::usize;
 
 namespace {
 
@@ -28,13 +35,13 @@ Bytes& add_rate(Bytes& b) {
 }
 
 /// Makes test audio: a short sine on each channel.
-PcmAudio make_audio(std::uint16_t channels, std::size_t frames) {
+PcmAudio make_audio(u16 channels, usize frames) {
     PcmAudio audio;
     audio.sample_rate = 44100;
     audio.channels = channels;
-    for (std::size_t f = 0; f < frames; ++f) {
-        for (std::uint16_t c = 0; c < channels; ++c) {
-            audio.samples.push_back(std::sin(static_cast<float>(f * (c + 2)) * 0.07F) * 0.8F);
+    for (usize f = 0; f < frames; ++f) {
+        for (u16 c = 0; c < channels; ++c) {
+            audio.samples.push_back(std::sin(static_cast<f32>(f * (c + 2)) * 0.07F) * 0.8F);
         }
     }
     return audio;
@@ -43,12 +50,12 @@ PcmAudio make_audio(std::uint16_t channels, std::size_t frames) {
 /// Checks the 80-bit extended conversion with known values.
 TEST(Aiff, ExtendedConversion) {
     std::array<std::byte, 10> bytes{};
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    for (usize i = 0; i < bytes.size(); ++i) {
         bytes[i] = static_cast<std::byte>(rate_44100[i]);
     }
     EXPECT_DOUBLE_EQ(dc::formats::extended_to_double(bytes), 44100.0);
     EXPECT_EQ(dc::formats::double_to_extended(44100.0), bytes);
-    for (const double rate : {8000.0, 22050.0, 48000.0, 88200.0, 96000.0, 192000.0, 0.5}) {
+    for (const f64 rate : {8000.0, 22050.0, 48000.0, 88200.0, 96000.0, 192000.0, 0.5}) {
         EXPECT_DOUBLE_EQ(dc::formats::extended_to_double(dc::formats::double_to_extended(rate)), rate);
     }
     EXPECT_DOUBLE_EQ(dc::formats::extended_to_double(dc::formats::double_to_extended(0.0)), 0.0);
@@ -94,14 +101,14 @@ TEST(Aiff, DecodesSowt) {
 TEST(Aiff, RoundTripsEachFormat) {
     struct Case {
         SampleFormat format;
-        float tolerance;
+        f32 tolerance;
     };
     for (const auto [format, tolerance] : std::array<Case, 5>{{{SampleFormat::int8, 1.0F / 128.0F},
                                                                {SampleFormat::int16, 1.0F / 32768.0F},
                                                                {SampleFormat::int24, 1.0F / 8388608.0F},
                                                                {SampleFormat::int32, 1e-7F},
                                                                {SampleFormat::float32, 0.0F}}}) {
-        for (const std::uint16_t channels : {std::uint16_t{1}, std::uint16_t{2}, std::uint16_t{3}}) {
+        for (const u16 channels : {u16{1}, u16{2}, u16{3}}) {
             const auto in = make_audio(channels, 77);
             const auto bytes = dc::formats::encode_aiff(in, format);
             ASSERT_TRUE(bytes.ok());
@@ -111,7 +118,7 @@ TEST(Aiff, RoundTripsEachFormat) {
             EXPECT_EQ(out.value().channels, channels);
             EXPECT_EQ(out.value().sample_rate, 44100U);
             ASSERT_EQ(out.value().samples.size(), in.samples.size());
-            for (std::size_t i = 0; i < in.samples.size(); ++i) {
+            for (usize i = 0; i < in.samples.size(); ++i) {
                 ASSERT_NEAR(out.value().samples[i], in.samples[i], tolerance);
             }
         }
@@ -123,7 +130,7 @@ TEST(Aiff, RejectsBadData) {
     EXPECT_EQ(dc::formats::decode_aiff({}).error().code, ErrorCode::parse);
     const auto good = dc::formats::encode_aiff(make_audio(2, 10), SampleFormat::float32);
     ASSERT_TRUE(good.ok());
-    for (std::size_t n = 0; n < good.value().size(); ++n) {
+    for (usize n = 0; n < good.value().size(); ++n) {
         const auto result = dc::formats::decode_aiff(std::span(good.value()).first(n));
         static_cast<void>(result);
     }

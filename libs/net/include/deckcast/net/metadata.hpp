@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -19,15 +21,15 @@ namespace dc::net {
 /// The table of contents of an audio CD. Offsets are in sectors (1/75 second) and include the
 /// 150-sector lead-in, as MusicBrainz expects. Give only the audio tracks of the first session.
 struct DiscToc {
-    int first_track{1};                 ///< The number of the first track, normally 1.
-    std::vector<std::int32_t> offsets;  ///< The start sector of each track, in track order.
-    std::int32_t leadout{0};            ///< The sector after the last audio track.
+    int first_track{1};        ///< The number of the first track, normally 1.
+    std::vector<s32> offsets;  ///< The start sector of each track, in track order.
+    s32 leadout{0};            ///< The sector after the last audio track.
 
     /// Gives the number of the last track.
     [[nodiscard]] int last_track() const noexcept { return first_track + static_cast<int>(offsets.size()) - 1; }
 
     /// Gives the length of a track (an index into offsets), from the sector counts.
-    [[nodiscard]] std::chrono::milliseconds track_length(std::size_t index) const;
+    [[nodiscard]] std::chrono::milliseconds track_length(usize index) const;
 
     /// Tells if the TOC is usable: 1 to 99 tracks, offsets that increase, and a leadout after the last track.
     [[nodiscard]] bool valid() const noexcept;
@@ -74,7 +76,7 @@ struct ReleaseInfo {
     std::string catalog_number;     ///< The first catalogue number.
     std::string barcode;            ///< The barcode (UPC or EAN).
     std::vector<MediumInfo> media;  ///< The media of the release.
-    double score{0.0};              ///< The match quality, 0 to 1. The search and rank functions set it.
+    f64 score{0.0};                 ///< The match quality, 0 to 1. The search and rank functions set it.
     int matched_medium{-1};         ///< The index of the medium that best matches a TOC, or -1.
 
     /// Gives the total number of tracks on all media.
@@ -84,7 +86,7 @@ struct ReleaseInfo {
 /// Calculates how well a medium matches a TOC, from 0 (no match) to 1. The same track count gives
 /// at least 0.5; each track length within a few seconds adds to the score. A medium that holds the
 /// disc ID of the TOC gives 1.
-[[nodiscard]] double toc_match(const MediumInfo& medium, const DiscToc& toc, std::string_view disc_id = {});
+[[nodiscard]] f64 toc_match(const MediumInfo& medium, const DiscToc& toc, std::string_view disc_id = {});
 
 /// Sets score and matched_medium of each release from its best medium, then sorts the releases
 /// from the best match to the worst. Releases with the same score keep their order.

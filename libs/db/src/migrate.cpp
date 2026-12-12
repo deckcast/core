@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/db/migrate.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <optional>
 #include <string>
 #include <utility>
@@ -34,7 +36,7 @@ Result<void> ensure_version_table(Connection& connection) {
     if (!rows) {
         return rows.error();
     }
-    const auto* count = std::get_if<std::int64_t>(&rows.value().rows.at(0).at(0));
+    const auto* count = std::get_if<s64>(&rows.value().rows.at(0).at(0));
     if (count == nullptr || *count == 0) {
         if (auto inserted = connection.run("INSERT INTO dc_schema_version (version) VALUES (0)"); !inserted) {
             return inserted.error();
@@ -81,7 +83,7 @@ Result<bool> table_exists(Connection& connection, std::string_view name) {
     if (!rows) {
         return rows.error();
     }
-    const auto* count = std::get_if<std::int64_t>(&rows.value().rows.at(0).at(0));
+    const auto* count = std::get_if<s64>(&rows.value().rows.at(0).at(0));
     return count != nullptr && *count > 0;
 }
 
@@ -109,7 +111,7 @@ Result<std::optional<int>> read_module_version(Connection& connection, std::stri
     if (rows.value().rows.empty()) {
         return std::optional<int>{};
     }
-    const auto* version = std::get_if<std::int64_t>(&rows.value().rows.front().at(0));
+    const auto* version = std::get_if<s64>(&rows.value().rows.front().at(0));
     return std::optional<int>(version != nullptr ? static_cast<int>(*version) : 0);
 }
 
@@ -141,7 +143,7 @@ Result<int> ensure_module_row(Connection& connection, std::string_view module, L
         }
     }
     auto inserted = connection.run("INSERT INTO dc_module_version (module, version) VALUES (?, ?)",
-                                   {std::string(module), std::int64_t{start}});
+                                   {std::string(module), s64{start}});
     if (!inserted && inserted.error().code != ErrorCode::conflict) {
         return inserted.error();
     }
@@ -170,7 +172,7 @@ public:
         if (!rows) {
             return rows.error();
         }
-        const auto* got = std::get_if<std::int64_t>(&rows.value().rows.at(0).at(0));
+        const auto* got = std::get_if<s64>(&rows.value().rows.at(0).at(0));
         if (got == nullptr || *got != 1) {
             return Error{ErrorCode::conflict,
                          "A different program migrates the module " + std::string(module) + " for too long."};
@@ -204,7 +206,7 @@ private:
 
 /// Checks that the versions of the steps are 1, 2, 3 and so on.
 Result<void> check_steps(std::span<const Migration> steps) {
-    for (std::size_t i = 0; i < steps.size(); ++i) {
+    for (usize i = 0; i < steps.size(); ++i) {
         if (steps[i].version != static_cast<int>(i) + 1) {
             return Error{ErrorCode::invalid_argument, "The migration versions must be 1, 2, 3 and so on."};
         }
@@ -251,7 +253,7 @@ Result<StepOutcome> run_module_step(Connection& connection, std::string_view mod
         }
     }
     auto updated = connection.run("UPDATE dc_module_version SET version = ? WHERE module = ? AND version = ?",
-                                  {std::int64_t{step.version}, std::string(module), std::int64_t{from}});
+                                  {s64{step.version}, std::string(module), s64{from}});
     if (!updated) {
         if (updated.error().code == ErrorCode::conflict) {
             return StepOutcome::skipped;  // Firebird: a different program updated the row.
@@ -283,7 +285,7 @@ Result<int> schema_version(Connection& connection) {
     if (!rows) {
         return rows.error();
     }
-    const auto* version = std::get_if<std::int64_t>(&rows.value().rows.at(0).at(0));
+    const auto* version = std::get_if<s64>(&rows.value().rows.at(0).at(0));
     return version != nullptr ? static_cast<int>(*version) : 0;
 }
 
@@ -302,7 +304,7 @@ Result<int> migrate(Connection& connection, std::span<const Migration> steps) {
     if (version > latest) {
         return newer_error("The database", version, latest);
     }
-    for (const Migration& step : steps.subspan(static_cast<std::size_t>(version))) {
+    for (const Migration& step : steps.subspan(static_cast<usize>(version))) {
         auto transaction = Transaction::begin(connection);
         if (!transaction) {
             return transaction.error();
@@ -312,8 +314,7 @@ Result<int> migrate(Connection& connection, std::span<const Migration> steps) {
             return Error{ran.error().code, "Migration " + std::to_string(step.version) + " (" +
                                                std::string(step.description) + ") failed. " + ran.error().message};
         }
-        if (auto updated = connection.run("UPDATE dc_schema_version SET version = ?", {std::int64_t{step.version}});
-            !updated) {
+        if (auto updated = connection.run("UPDATE dc_schema_version SET version = ?", {s64{step.version}}); !updated) {
             return updated.error();
         }
         if (auto committed = transaction.value().commit(); !committed) {
@@ -383,7 +384,7 @@ Result<int> migrate(Connection& connection, std::string_view module, std::span<c
         if (version == latest) {
             return version;
         }
-        auto outcome = run_module_step(connection, module, steps[static_cast<std::size_t>(version)], version);
+        auto outcome = run_module_step(connection, module, steps[static_cast<usize>(version)], version);
         if (!outcome) {
             return outcome.error();
         }

@@ -3,6 +3,8 @@
 
 #include <deckcast/audio/frame_reader.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <utility>
 
@@ -12,40 +14,40 @@ namespace dc::audio {
 PcmReader::PcmReader(formats::PcmAudio audio) noexcept : audio_(std::move(audio)) {}
 
 /// Gives the sample rate of the audio.
-std::uint32_t PcmReader::sample_rate() const noexcept {
+u32 PcmReader::sample_rate() const noexcept {
     return audio_.sample_rate;
 }
 
 /// Gives the channel count of the audio.
-std::uint16_t PcmReader::channels() const noexcept {
+u16 PcmReader::channels() const noexcept {
     return audio_.channels;
 }
 
 /// Gives the number of frames of the audio.
-std::optional<std::int64_t> PcmReader::length() const noexcept {
-    return static_cast<std::int64_t>(audio_.frames());
+std::optional<s64> PcmReader::length() const noexcept {
+    return static_cast<s64>(audio_.frames());
 }
 
 /// Copies the next frames into interleaved.
-Result<std::size_t> PcmReader::read(std::span<float> interleaved) {
+Result<usize> PcmReader::read(std::span<f32> interleaved) {
     if (audio_.channels == 0) {
-        return std::size_t{0};
+        return usize{0};
     }
-    const std::size_t want = interleaved.size() / audio_.channels;
-    const std::size_t count = std::min(want, audio_.frames() - position_);
-    const auto first = audio_.samples.begin() + static_cast<std::ptrdiff_t>(position_ * audio_.channels);
-    std::copy(first, first + static_cast<std::ptrdiff_t>(count * audio_.channels), interleaved.begin());
+    const usize want = interleaved.size() / audio_.channels;
+    const usize count = std::min(want, audio_.frames() - position_);
+    const auto first = audio_.samples.begin() + static_cast<ssize>(position_ * audio_.channels);
+    std::copy(first, first + static_cast<ssize>(count * audio_.channels), interleaved.begin());
     position_ += count;
     return count;
 }
 
 /// Moves to a frame. A frame after the end moves to the end.
-Result<void> PcmReader::seek(std::int64_t frame) {
+Result<void> PcmReader::seek(s64 frame) {
     if (frame < 0) {
         return fail(ErrorCode::invalid_argument, "The seek position is negative");
     }
-    const auto end = static_cast<std::uint64_t>(audio_.frames());
-    position_ = static_cast<std::size_t>(std::min(static_cast<std::uint64_t>(frame), end));
+    const auto end = static_cast<u64>(audio_.frames());
+    position_ = static_cast<usize>(std::min(static_cast<u64>(frame), end));
     return {};
 }
 

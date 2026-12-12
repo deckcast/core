@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/cue.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <charconv>
 #include <cstddef>
 #include <span>
@@ -18,7 +20,7 @@ using detail::trim;
 /// Splits a CUE line into words. Text in double quotes is one word, without the quotes.
 std::vector<std::string> tokenize(std::string_view line) {
     std::vector<std::string> words;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < line.size()) {
         while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
             ++i;
@@ -42,9 +44,9 @@ std::vector<std::string> tokenize(std::string_view line) {
 }
 
 /// Gives the text after the first word of a line, without surrounding quotes.
-std::string rest_after_word(std::string_view line, std::size_t word_count) {
-    std::size_t i = 0;
-    for (std::size_t w = 0; w < word_count; ++w) {
+std::string rest_after_word(std::string_view line, usize word_count) {
+    usize i = 0;
+    for (usize w = 0; w < word_count; ++w) {
         while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
             ++i;
         }
@@ -74,7 +76,7 @@ std::optional<int> parse_int(std::string_view text) noexcept {
 }
 
 /// Makes a parse error that names the line.
-Error line_error(std::size_t line, const std::string& what) {
+Error line_error(usize line, const std::string& what) {
     return fail(ErrorCode::parse, "CUE line " + std::to_string(line) + ": " + what);
 }
 
@@ -116,7 +118,7 @@ std::string two_digits(int n) {
 }  // namespace
 
 /// Gives the frames of INDEX 01, or of the first index.
-std::optional<std::uint32_t> CueTrack::start() const noexcept {
+std::optional<u32> CueTrack::start() const noexcept {
     for (const auto& index : indexes) {
         if (index.number == 1) {
             return index.frames;
@@ -129,7 +131,7 @@ std::optional<std::uint32_t> CueTrack::start() const noexcept {
 }
 
 /// Parses "mm:ss:ff" to CD frames.
-std::optional<std::uint32_t> parse_msf(std::string_view text) noexcept {
+std::optional<u32> parse_msf(std::string_view text) noexcept {
     const auto c1 = text.find(':');
     const auto c2 = c1 == std::string_view::npos ? c1 : text.find(':', c1 + 1);
     if (c2 == std::string_view::npos) {
@@ -141,16 +143,15 @@ std::optional<std::uint32_t> parse_msf(std::string_view text) noexcept {
     if (!m || !s || !f || *m < 0 || *s < 0 || *s > 59 || *f < 0 || *f >= static_cast<int>(cd_frames_per_second)) {
         return std::nullopt;
     }
-    return (static_cast<std::uint32_t>(*m) * 60 + static_cast<std::uint32_t>(*s)) * cd_frames_per_second +
-           static_cast<std::uint32_t>(*f);
+    return (static_cast<u32>(*m) * 60 + static_cast<u32>(*s)) * cd_frames_per_second + static_cast<u32>(*f);
 }
 
 /// Formats CD frames as "mm:ss:ff".
-std::string format_msf(std::uint32_t frames) {
-    const std::uint32_t f = frames % cd_frames_per_second;
-    const std::uint32_t total_s = frames / cd_frames_per_second;
-    const std::uint32_t s = total_s % 60;
-    const std::uint32_t m = total_s / 60;
+std::string format_msf(u32 frames) {
+    const u32 f = frames % cd_frames_per_second;
+    const u32 total_s = frames / cd_frames_per_second;
+    const u32 s = total_s % 60;
+    const u32 m = total_s / 60;
     std::string out = m < 10 ? "0" + std::to_string(m) : std::to_string(m);
     out += s < 10 ? ":0" : ":";
     out += std::to_string(s);
@@ -165,8 +166,8 @@ Result<CueSheet> parse_cue(std::string_view text) {
     CueFile* file = nullptr;
     CueTrack* track = nullptr;
     const auto lines = detail::split_lines(detail::strip_bom(text));
-    for (std::size_t n = 0; n < lines.size(); ++n) {
-        const std::size_t line_no = n + 1;
+    for (usize n = 0; n < lines.size(); ++n) {
+        const usize line_no = n + 1;
         const std::string_view line = trim(lines[n]);
         const auto words = tokenize(line);
         if (words.empty()) {

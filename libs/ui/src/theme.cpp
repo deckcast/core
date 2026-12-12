@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/theme.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -17,10 +19,10 @@ constexpr std::array<const char*, color_token_count> token_names{
     "text_muted", "text_disabled", "accent",  "on_accent", "meter_low", "meter_mid",   "meter_high", "focus"};
 
 /// Gives the relative luminance of a color as WCAG 2 defines it, from 0 to 1.
-double luminance(Color c) noexcept {
+f64 luminance(Color c) noexcept {
     /// Gives the linear value of one sRGB channel.
-    const auto linear = [](std::uint8_t v) {
-        const double s = static_cast<double>(v) / 255.0;
+    const auto linear = [](u8 v) {
+        const f64 s = static_cast<f64>(v) / 255.0;
         return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
     };
     return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
@@ -30,13 +32,13 @@ double luminance(Color c) noexcept {
 
 /// Gives the name of a token.
 const char* to_string(ColorToken token) noexcept {
-    const auto i = static_cast<std::size_t>(token);
+    const auto i = static_cast<usize>(token);
     return i < token_names.size() ? token_names[i] : "";
 }
 
 /// Finds a token by its name.
 std::optional<ColorToken> color_token(std::string_view name) noexcept {
-    for (std::size_t i = 0; i < token_names.size(); ++i) {
+    for (usize i = 0; i < token_names.size(); ++i) {
         if (name == token_names[i]) {
             return static_cast<ColorToken>(i);
         }
@@ -74,14 +76,14 @@ Color color_of(const Palette& p, ColorToken token) noexcept {
 }
 
 /// Gives the contrast ratio of two colors.
-double contrast_ratio(Color a, Color b) noexcept {
-    const double la = luminance(a);
-    const double lb = luminance(b);
+f64 contrast_ratio(Color a, Color b) noexcept {
+    const f64 la = luminance(a);
+    const f64 lb = luminance(b);
     return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
 }
 
 /// Gives the index of a mode in the arrays.
-std::size_t ColorOverrides::slot(std::optional<Mode> mode) noexcept {
+usize ColorOverrides::slot(std::optional<Mode> mode) noexcept {
     if (!mode) {
         return 0;
     }
@@ -90,17 +92,17 @@ std::size_t ColorOverrides::slot(std::optional<Mode> mode) noexcept {
 
 /// Sets the color of a token.
 void ColorOverrides::set(ColorToken token, Color color, std::optional<Mode> mode) noexcept {
-    colors_[slot(mode)][static_cast<std::size_t>(token)] = color;
+    colors_[slot(mode)][static_cast<usize>(token)] = color;
 }
 
 /// Removes the color of a token.
 void ColorOverrides::clear(ColorToken token, std::optional<Mode> mode) noexcept {
-    colors_[slot(mode)][static_cast<std::size_t>(token)].reset();
+    colors_[slot(mode)][static_cast<usize>(token)].reset();
 }
 
 /// Gives the color of a token in a mode.
 std::optional<Color> ColorOverrides::get(ColorToken token, Mode mode) const noexcept {
-    const auto i = static_cast<std::size_t>(token);
+    const auto i = static_cast<usize>(token);
     if (const auto& c = colors_[slot(mode)][i]) {
         return c;
     }
@@ -109,7 +111,7 @@ std::optional<Color> ColorOverrides::get(ColorToken token, Mode mode) const noex
 
 /// Gives the color that was set for a token.
 std::optional<Color> ColorOverrides::stored(ColorToken token, std::optional<Mode> mode) const noexcept {
-    return colors_[slot(mode)][static_cast<std::size_t>(token)];
+    return colors_[slot(mode)][static_cast<usize>(token)];
 }
 
 /// Tells if no token has a color.
@@ -127,13 +129,13 @@ bool ColorOverrides::empty() const noexcept {
 /// Puts the colors of a layer above this one. A color for both modes in the layer above also replaces the colors
 /// for one mode here, so that the upper layer wins in both modes.
 void ColorOverrides::merge(const ColorOverrides& above) noexcept {
-    for (std::size_t i = 0; i < color_token_count; ++i) {
+    for (usize i = 0; i < color_token_count; ++i) {
         if (above.colors_[0][i]) {
             colors_[0][i] = above.colors_[0][i];
             colors_[1][i].reset();
             colors_[2][i].reset();
         }
-        for (std::size_t m = 1; m < 3; ++m) {
+        for (usize m = 1; m < 3; ++m) {
             if (above.colors_[m][i]) {
                 colors_[m][i] = above.colors_[m][i];
             }
@@ -143,7 +145,7 @@ void ColorOverrides::merge(const ColorOverrides& above) noexcept {
 
 /// Replaces the colors of a palette in a mode.
 void ColorOverrides::apply(Palette& palette, Mode mode) const noexcept {
-    for (std::size_t i = 0; i < color_token_count; ++i) {
+    for (usize i = 0; i < color_token_count; ++i) {
         const auto token = static_cast<ColorToken>(i);
         if (const auto c = get(token, mode)) {
             color_of(palette, token) = *c;

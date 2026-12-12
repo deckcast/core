@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/eac.hpp>
 
 #include <algorithm>
@@ -24,9 +25,9 @@ constexpr std::array<std::string_view, 10> audio_extensions{".flac", ".wav", ".m
 /// Splits the text into lines without CR and LF.
 std::vector<std::string_view> lines_of(std::string_view text) {
     std::vector<std::string_view> out;
-    std::size_t start = 0;
+    usize start = 0;
     while (start <= text.size()) {
-        std::size_t end = text.find('\n', start);
+        usize end = text.find('\n', start);
         if (end == std::string_view::npos) {
             end = text.size();
         }
@@ -43,7 +44,7 @@ std::vector<std::string_view> lines_of(std::string_view text) {
 /// Gives the words of a CUE line. Text in double quotes is one word, without the quotes.
 std::vector<std::string> cue_words(std::string_view line) {
     std::vector<std::string> words;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < line.size()) {
         while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
             ++i;
@@ -53,12 +54,12 @@ std::vector<std::string> cue_words(std::string_view line) {
         }
         std::string word;
         if (line[i] == '"') {
-            const std::size_t close = line.find('"', i + 1);
-            const std::size_t end = close == std::string_view::npos ? line.size() : close;
+            const usize close = line.find('"', i + 1);
+            const usize end = close == std::string_view::npos ? line.size() : close;
             word = line.substr(i + 1, end - i - 1);
             i = end + 1;
         } else {
-            const std::size_t end = line.find_first_of(" \t", i);
+            const usize end = line.find_first_of(" \t", i);
             word = line.substr(i, end == std::string_view::npos ? std::string_view::npos : end - i);
             i = end == std::string_view::npos ? line.size() : end;
         }
@@ -71,7 +72,7 @@ std::vector<std::string> cue_words(std::string_view line) {
 std::string rest_of(std::string_view line, int n) {
     line = detail::trim(line);
     for (int k = 0; k < n; ++k) {
-        const std::size_t space = line.find_first_of(" \t");
+        const usize space = line.find_first_of(" \t");
         line = space == std::string_view::npos ? std::string_view{} : detail::trim(line.substr(space));
     }
     if (line.size() >= 2 && line.front() == '"' && line.back() == '"') {
@@ -90,11 +91,11 @@ std::string upper(std::string_view text) {
 }
 
 /// Reads "mm:ss:ff" as CD frames. Gives no value for other text.
-std::optional<std::int64_t> frames_of(std::string_view text) {
-    std::array<std::int64_t, 3> parts{};
-    std::size_t start = 0;
-    for (std::size_t k = 0; k < 3; ++k) {
-        const std::size_t colon = k < 2 ? text.find(':', start) : text.size();
+std::optional<s64> frames_of(std::string_view text) {
+    std::array<s64, 3> parts{};
+    usize start = 0;
+    for (usize k = 0; k < 3; ++k) {
+        const usize colon = k < 2 ? text.find(':', start) : text.size();
         if (colon == std::string_view::npos) {
             return std::nullopt;
         }
@@ -108,8 +109,8 @@ std::optional<std::int64_t> frames_of(std::string_view text) {
 }
 
 /// Gives CD frames as "mm:ss:ff".
-std::string frames_text(std::int64_t frames) {
-    frames = std::max<std::int64_t>(0, frames);
+std::string frames_text(s64 frames) {
+    frames = std::max<s64>(0, frames);
     char text[32];
     std::snprintf(text, sizeof text, "%02lld:%02lld:%02lld", static_cast<long long>(frames / 75 / 60),
                   static_cast<long long>(frames / 75 % 60), static_cast<long long>(frames % 75));
@@ -146,15 +147,15 @@ std::string cue_quoted(std::string_view text) {
 
 /// Gives the value after the first ":" of a "Name : value" line of a log.
 std::string_view value_after_colon(std::string_view line) {
-    const std::size_t colon = line.find(':');
+    const usize colon = line.find(':');
     return colon == std::string_view::npos ? std::string_view{} : detail::trim(line.substr(colon + 1));
 }
 
 /// Reads eight hexadecimal digits at the start of the text.
-std::optional<std::uint32_t> crc_of(std::string_view text) {
+std::optional<u32> crc_of(std::string_view text) {
     text = detail::trim(text);
-    std::uint32_t v = 0;
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + std::min<std::size_t>(text.size(), 8), v, 16);
+    u32 v = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + std::min<usize>(text.size(), 8), v, 16);
     if (ec != std::errc{} || end == text.data()) {
         return std::nullopt;
     }
@@ -177,7 +178,7 @@ std::optional<int> track_line(std::string_view line) {
 
 /// Gives the last part of a Windows or POSIX path.
 std::string_view file_name_of(std::string_view path) {
-    const std::size_t slash = path.find_last_of("/\\");
+    const usize slash = path.find_last_of("/\\");
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
@@ -321,7 +322,7 @@ Result<EacLog> parse_eac_log(std::string_view bytes) {
             std::string_view program = line;
             for (const std::string_view cut :
                  {std::string_view(" extraction logfile from"), std::string_view(" from ")}) {
-                if (const std::size_t at = program.find(cut); at != std::string_view::npos) {
+                if (const usize at = program.find(cut); at != std::string_view::npos) {
                     program = program.substr(0, at);
                     break;
                 }
@@ -336,7 +337,7 @@ Result<EacLog> parse_eac_log(std::string_view bytes) {
             continue;
         }
         if (log.artist.empty() && log.album.empty() && log.drive.empty()) {
-            if (const std::size_t at = line.find(" / "); at != std::string_view::npos) {
+            if (const usize at = line.find(" / "); at != std::string_view::npos) {
                 log.artist = detail::trim(line.substr(0, at));
                 log.album = detail::trim(line.substr(at + 3));
                 continue;
@@ -371,7 +372,7 @@ Result<EacLog> parse_eac_log(std::string_view bytes) {
         } else if (track != nullptr && line.starts_with("Copy CRC ")) {
             track->copy_crc = crc_of(line.substr(9));
         } else if (track != nullptr && line.starts_with("Accurately ripped")) {
-            if (const std::size_t at = line.find("confidence "); at != std::string_view::npos) {
+            if (const usize at = line.find("confidence "); at != std::string_view::npos) {
                 const std::string_view v = line.substr(at + 11);
                 int confidence = 0;
                 if (std::from_chars(v.data(), v.data() + v.size(), confidence).ec != std::errc{}) {

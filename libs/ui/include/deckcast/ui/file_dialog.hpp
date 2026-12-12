@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/widget.hpp>
 
 namespace dc::ui {
@@ -93,8 +94,8 @@ struct FolderEntry {
     std::string name;            ///< The file name, in UTF-8.
     std::filesystem::path path;  ///< The full path.
     bool folder{false};          ///< True for a folder, or a link to a folder.
-    std::uint64_t size{0};       ///< The size in bytes, for a file.
-    std::int64_t modified{0};    ///< The time of the last change, in seconds since 1970-01-01 UTC.
+    u64 size{0};                 ///< The size in bytes, for a file.
+    s64 modified{0};             ///< The time of the last change, in seconds since 1970-01-01 UTC.
 };
 
 /// What list_folder includes.
@@ -177,7 +178,7 @@ private:
     /// Gives the active filter, or nullptr.
     [[nodiscard]] const FileFilter* active_filter() const noexcept;
     /// Opens the row on a double click: a folder opens, a file accepts.
-    void activate_row(Context& ctx, std::size_t row);
+    void activate_row(Context& ctx, usize row);
 
     FileDialogOptions options_;
     std::filesystem::path folder_;

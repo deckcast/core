@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -19,9 +21,9 @@ namespace dc::fx {
 
 /// The settings that an effect gets before real-time use.
 struct ProcessSpec {
-    double sample_rate{48000.0};   ///< The sample rate in Hz. It must be from 8000 to 384000.
-    std::size_t max_frames{1024};  ///< The largest block, in frames, that one process call gets.
-    std::size_t channels{2};       ///< The channel count: 1 (mono) or 2 (stereo).
+    f64 sample_rate{48000.0};  ///< The sample rate in Hz. It must be from 8000 to 384000.
+    usize max_frames{1024};    ///< The largest block, in frames, that one process call gets.
+    usize channels{2};         ///< The channel count: 1 (mono) or 2 (stereo).
 };
 
 /// The unit of a parameter value, for display.
@@ -39,9 +41,9 @@ enum class ParamUnit {
 struct ParamInfo {
     std::string_view id;              ///< A stable identifier for presets and mappings, for example "feedback".
     std::string_view name;            ///< The English name for people.
-    float min{0.0F};                  ///< The smallest value.
-    float max{1.0F};                  ///< The largest value.
-    float initial{0.0F};              ///< The value of a new effect.
+    f32 min{0.0F};                    ///< The smallest value.
+    f32 max{1.0F};                    ///< The largest value.
+    f32 initial{0.0F};                ///< The value of a new effect.
     ParamUnit unit{ParamUnit::none};  ///< The unit of the value.
     bool integer{false};              ///< True when only whole numbers are valid. Other values are rounded.
 };
@@ -50,36 +52,36 @@ struct ParamInfo {
 class BeatClock {
 public:
     /// The tempo of a new clock, in beats per minute.
-    static constexpr double default_bpm = 120.0;
+    static constexpr f64 default_bpm = 120.0;
 
     /// Sets the sample rate. Values at or below 0 are ignored.
-    void set_sample_rate(double sample_rate) noexcept;
+    void set_sample_rate(f64 sample_rate) noexcept;
 
     /// Sets the tempo. Values outside 20 to 999 BPM are clamped.
-    void set_tempo(double bpm) noexcept;
+    void set_tempo(f64 bpm) noexcept;
 
     /// Sets the beat position of the next frame, for example from the beat grid of the deck.
-    void sync(double beat) noexcept { beat_ = beat; }
+    void sync(f64 beat) noexcept { beat_ = beat; }
 
     /// Moves the beat position forward by a number of frames.
-    void advance(std::size_t frames) noexcept;
+    void advance(usize frames) noexcept;
 
     /// Gives the tempo in beats per minute.
-    [[nodiscard]] double bpm() const noexcept { return bpm_; }
+    [[nodiscard]] f64 bpm() const noexcept { return bpm_; }
 
     /// Gives the beat position of the next frame.
-    [[nodiscard]] double beat() const noexcept { return beat_; }
+    [[nodiscard]] f64 beat() const noexcept { return beat_; }
 
     /// Gives the number of beats in one frame.
-    [[nodiscard]] double beats_per_frame() const noexcept { return bpm_ / 60.0 / sample_rate_; }
+    [[nodiscard]] f64 beats_per_frame() const noexcept { return bpm_ / 60.0 / sample_rate_; }
 
     /// Gives the number of frames in a number of beats.
-    [[nodiscard]] double frames_for(double beats) const noexcept { return beats * 60.0 / bpm_ * sample_rate_; }
+    [[nodiscard]] f64 frames_for(f64 beats) const noexcept { return beats * 60.0 / bpm_ * sample_rate_; }
 
 private:
-    double sample_rate_{48000.0};
-    double bpm_{default_bpm};
-    double beat_{0.0};
+    f64 sample_rate_{48000.0};
+    f64 bpm_{default_bpm};
+    f64 beat_{0.0};
 };
 
 /// The kinds of effect that make_effect() can make.
@@ -92,10 +94,10 @@ enum class EffectKind { filter, echo, reverb, flanger, phaser, gate, bitcrusher,
 class Effect {
 public:
     /// The largest channel count that an effect can process.
-    static constexpr std::size_t max_channels = 2;
+    static constexpr usize max_channels = 2;
 
     /// The largest parameter count of one effect.
-    static constexpr std::size_t max_params = 8;
+    static constexpr usize max_params = 8;
 
     /// Releases the effect.
     virtual ~Effect();
@@ -110,14 +112,14 @@ public:
     [[nodiscard]] virtual std::span<const ParamInfo> params() const noexcept = 0;
 
     /// Gives the index of the parameter with an identifier, if the effect has it.
-    [[nodiscard]] std::optional<std::size_t> find_param(std::string_view id) const noexcept;
+    [[nodiscard]] std::optional<usize> find_param(std::string_view id) const noexcept;
 
     /// Gives the current value of a parameter. An index that is not valid gives 0.
-    [[nodiscard]] float param(std::size_t index) const noexcept;
+    [[nodiscard]] f32 param(usize index) const noexcept;
 
     /// Sets a parameter. The value is clamped to the range of the parameter, and rounded when the
     /// parameter is an integer. An index that is not valid is ignored. Changes are smoothed.
-    void set_param(std::size_t index, float value) noexcept;
+    void set_param(usize index, f32 value) noexcept;
 
     /// Allocates the buffers for the settings and clears the state. This is not real-time safe.
     /// It fails when the sample rate, the block size or the channel count is not valid.
@@ -133,20 +135,20 @@ public:
     void reset() noexcept;
 
     /// Sets the tempo for beat-synced parameters, in beats per minute.
-    void set_tempo(double bpm) noexcept;
+    void set_tempo(f64 bpm) noexcept;
 
     /// Sets the beat position of the next frame, so that the effect locks to the beat grid.
-    void sync_beat(double beat) noexcept { clock_.sync(beat); }
+    void sync_beat(f64 beat) noexcept { clock_.sync(beat); }
 
     /// Gives the beat clock of the effect.
     [[nodiscard]] const BeatClock& clock() const noexcept { return clock_; }
 
     /// Processes interleaved audio in place. Audio with a channel count that is not the prepared
     /// count, or audio before prepare(), is not changed. Blocks of any size are permitted.
-    void process(std::span<float> interleaved, std::size_t channels) noexcept;
+    void process(std::span<f32> interleaved, usize channels) noexcept;
 
     /// Moves the beat clock forward without processing, when the effect is bypassed.
-    void skip(std::size_t frames) noexcept { clock_.advance(frames); }
+    void skip(usize frames) noexcept { clock_.advance(frames); }
 
 protected:
     /// Makes an effect with the initial values of its parameters. Subclasses call init_params().
@@ -159,7 +161,7 @@ protected:
     [[nodiscard]] virtual Result<void> on_prepare(const ProcessSpec& spec);
 
     /// Applies a parameter change. Called only after prepare().
-    virtual void on_param(std::size_t index, float value) noexcept = 0;
+    virtual void on_param(usize index, f32 value) noexcept = 0;
 
     /// Applies a tempo change. The default does nothing.
     virtual void on_tempo() noexcept {}
@@ -168,10 +170,10 @@ protected:
     virtual void on_reset() noexcept = 0;
 
     /// Processes one block. The channel count is the prepared count.
-    virtual void on_process(std::span<float> interleaved, std::size_t channels) noexcept = 0;
+    virtual void on_process(std::span<f32> interleaved, usize channels) noexcept = 0;
 
 private:
-    std::array<float, max_params> values_{};
+    std::array<f32, max_params> values_{};
     ProcessSpec spec_{};
     BeatClock clock_{};
     bool prepared_{false};

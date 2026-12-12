@@ -2,12 +2,14 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/pcm.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cmath>
 
 namespace dc::formats {
 
 /// Gives the number of bytes of one sample in the format.
-std::size_t bytes_per_sample(SampleFormat format) noexcept {
+usize bytes_per_sample(SampleFormat format) noexcept {
     switch (format) {
         case SampleFormat::uint8:
         case SampleFormat::int8: return 1;
@@ -21,15 +23,15 @@ std::size_t bytes_per_sample(SampleFormat format) noexcept {
 }
 
 /// Converts one integer sample to float.
-float int_to_float(std::int32_t value, unsigned bits) noexcept {
-    const double full_scale = std::ldexp(1.0, static_cast<int>(bits) - 1);
-    return static_cast<float>(static_cast<double>(value) / full_scale);
+f32 int_to_float(s32 value, unsigned bits) noexcept {
+    const f64 full_scale = std::ldexp(1.0, static_cast<int>(bits) - 1);
+    return static_cast<f32>(static_cast<f64>(value) / full_scale);
 }
 
 /// Converts one float sample to an integer with the given bit depth.
-std::int32_t float_to_int(float value, unsigned bits) noexcept {
-    const double full_scale = std::ldexp(1.0, static_cast<int>(bits) - 1);
-    double scaled = std::nearbyint(static_cast<double>(value) * full_scale);
+s32 float_to_int(f32 value, unsigned bits) noexcept {
+    const f64 full_scale = std::ldexp(1.0, static_cast<int>(bits) - 1);
+    f64 scaled = std::nearbyint(static_cast<f64>(value) * full_scale);
     if (std::isnan(scaled)) {
         scaled = 0.0;
     }
@@ -38,7 +40,7 @@ std::int32_t float_to_int(float value, unsigned bits) noexcept {
     } else if (scaled < -full_scale) {
         scaled = -full_scale;
     }
-    return static_cast<std::int32_t>(scaled);
+    return static_cast<s32>(scaled);
 }
 
 }  // namespace dc::formats

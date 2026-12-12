@@ -2,19 +2,21 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/hid.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 
 namespace dc::control {
 
 /// Gives the product text with the vendor and product IDs.
-std::string hid_device_name(std::string_view product, std::uint16_t vendor_id, std::uint16_t product_id) {
+std::string hid_device_name(std::string_view product, u16 vendor_id, u16 product_id) {
     constexpr std::string_view digits = "0123456789abcdef";
     /// Gives four lower-case hexadecimal digits.
-    const auto hex4 = [&](std::uint16_t v) {
+    const auto hex4 = [&](u16 v) {
         std::string out(4, '0');
         for (int i = 3; i >= 0; --i) {
-            out[static_cast<std::size_t>(i)] = digits[v & 0xFU];
-            v = static_cast<std::uint16_t>(v >> 4U);
+            out[static_cast<usize>(i)] = digits[v & 0xFU];
+            v = static_cast<u16>(v >> 4U);
         }
         return out;
     };
@@ -29,15 +31,15 @@ std::string hid_device_name(std::string_view product, std::uint16_t vendor_id, s
 }
 
 /// Reads the short items of a report descriptor: Usage Page, Usage, Report ID and Collection.
-HidDescriptorInfo parse_hid_descriptor(std::span<const std::uint8_t> descriptor) noexcept {
+HidDescriptorInfo parse_hid_descriptor(std::span<const u8> descriptor) noexcept {
     HidDescriptorInfo info;
-    std::uint16_t page = 0;
-    std::uint16_t usage = 0;
+    u16 page = 0;
+    u16 usage = 0;
     bool have_usage = false;
     bool have_top = false;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < descriptor.size()) {
-        const std::uint8_t prefix = descriptor[i];
+        const u8 prefix = descriptor[i];
         if (prefix == 0xFE) {  // A long item: size, tag, then the data.
             if (i + 1 >= descriptor.size()) {
                 break;
@@ -45,24 +47,24 @@ HidDescriptorInfo parse_hid_descriptor(std::span<const std::uint8_t> descriptor)
             i += 3U + descriptor[i + 1];
             continue;
         }
-        constexpr std::array<std::size_t, 4> sizes{0, 1, 2, 4};
-        const std::size_t size = sizes[prefix & 0x03U];
+        constexpr std::array<usize, 4> sizes{0, 1, 2, 4};
+        const usize size = sizes[prefix & 0x03U];
         if (i + 1 + size > descriptor.size()) {
             break;
         }
-        std::uint32_t value = 0;
-        for (std::size_t k = 0; k < size; ++k) {
-            value |= static_cast<std::uint32_t>(descriptor[i + 1 + k]) << (8U * k);
+        u32 value = 0;
+        for (usize k = 0; k < size; ++k) {
+            value |= static_cast<u32>(descriptor[i + 1 + k]) << (8U * k);
         }
         switch (prefix & 0xFCU) {
             case 0x04:  // Usage Page (global).
-                page = static_cast<std::uint16_t>(value);
+                page = static_cast<u16>(value);
                 break;
             case 0x08:  // Usage (local). A 4-byte usage has the page in its high half.
                 if (!have_usage) {
-                    usage = static_cast<std::uint16_t>(value);
+                    usage = static_cast<u16>(value);
                     if (size == 4) {
-                        page = static_cast<std::uint16_t>(value >> 16U);
+                        page = static_cast<u16>(value >> 16U);
                     }
                     have_usage = true;
                 }
@@ -92,13 +94,12 @@ HidDescriptorInfo parse_hid_descriptor(std::span<const std::uint8_t> descriptor)
 }
 
 /// Gives a bit field, least significant bit first.
-std::uint32_t hid_field(std::span<const std::uint8_t> data, std::uint16_t byte, std::uint8_t bit,
-                        std::uint8_t size) noexcept {
-    std::uint32_t value = 0;
-    const std::size_t first = static_cast<std::size_t>(byte) * 8U + bit;
-    for (std::size_t k = 0; k < size && k < 32; ++k) {
-        const std::size_t at = first + k;
-        const std::size_t index = at / 8U;
+u32 hid_field(std::span<const u8> data, u16 byte, u8 bit, u8 size) noexcept {
+    u32 value = 0;
+    const usize first = static_cast<usize>(byte) * 8U + bit;
+    for (usize k = 0; k < size && k < 32; ++k) {
+        const usize at = first + k;
+        const usize index = at / 8U;
         if (index >= data.size()) {
             break;
         }
@@ -110,32 +111,30 @@ std::uint32_t hid_field(std::span<const std::uint8_t> data, std::uint16_t byte, 
 }
 
 /// Gives a field value as a signed number of size bits.
-std::int32_t hid_signed(std::uint32_t value, std::uint8_t size) noexcept {
+s32 hid_signed(u32 value, u8 size) noexcept {
     if (size == 0 || size >= 32) {
-        return static_cast<std::int32_t>(value);
+        return static_cast<s32>(value);
     }
-    const std::uint32_t sign = 1U << (size - 1U);
-    const std::uint32_t mask = (1U << size) - 1U;
+    const u32 sign = 1U << (size - 1U);
+    const u32 mask = (1U << size) - 1U;
     value &= mask;
-    return (value & sign) != 0 ? static_cast<std::int32_t>(value) - static_cast<std::int32_t>(mask) - 1
-                               : static_cast<std::int32_t>(value);
+    return (value & sign) != 0 ? static_cast<s32>(value) - static_cast<s32>(mask) - 1 : static_cast<s32>(value);
 }
 
 /// Writes a bit field, least significant bit first.
-void set_hid_field(std::span<std::uint8_t> data, std::uint16_t byte, std::uint8_t bit, std::uint8_t size,
-                   std::uint32_t value) noexcept {
-    const std::size_t first = static_cast<std::size_t>(byte) * 8U + bit;
-    for (std::size_t k = 0; k < size && k < 32; ++k) {
-        const std::size_t at = first + k;
-        const std::size_t index = at / 8U;
+void set_hid_field(std::span<u8> data, u16 byte, u8 bit, u8 size, u32 value) noexcept {
+    const usize first = static_cast<usize>(byte) * 8U + bit;
+    for (usize k = 0; k < size && k < 32; ++k) {
+        const usize at = first + k;
+        const usize index = at / 8U;
         if (index >= data.size()) {
             break;
         }
-        const auto mask = static_cast<std::uint8_t>(1U << (at % 8U));
+        const auto mask = static_cast<u8>(1U << (at % 8U));
         if (((value >> k) & 1U) != 0) {
-            data[index] = static_cast<std::uint8_t>(data[index] | mask);
+            data[index] = static_cast<u8>(data[index] | mask);
         } else {
-            data[index] = static_cast<std::uint8_t>(data[index] & ~mask);
+            data[index] = static_cast<u8>(data[index] & ~mask);
         }
     }
 }

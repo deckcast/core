@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/ndi/metadata.hpp>
 #include <deckcast/ndi/runtime.hpp>
 
@@ -26,20 +27,20 @@ struct InputOptions {
 
 /// The last audio block of an input.
 struct InputAudio {
-    int sample_rate{0};              ///< The samples per second.
-    int channels{0};                 ///< The number of channels.
-    std::vector<float> interleaved;  ///< The samples (L R L R ...).
-    std::int64_t timecode{0};        ///< The timecode in units of 100 ns.
+    int sample_rate{0};            ///< The samples per second.
+    int channels{0};               ///< The number of channels.
+    std::vector<f32> interleaved;  ///< The samples (L R L R ...).
+    s64 timecode{0};               ///< The timecode in units of 100 ns.
 };
 
 /// The last picture of an input.
 struct InputVideo {
-    int width{0};                     ///< The width in pixels.
-    int height{0};                    ///< The height in pixels.
-    int frame_rate_n{0};              ///< The numerator of the frame rate.
-    int frame_rate_d{1};              ///< The denominator of the frame rate.
-    std::vector<std::uint32_t> argb;  ///< The pixels as 0xAARRGGBB values, row by row from the top.
-    std::int64_t timecode{0};         ///< The timecode in units of 100 ns.
+    int width{0};           ///< The width in pixels.
+    int height{0};          ///< The height in pixels.
+    int frame_rate_n{0};    ///< The numerator of the frame rate.
+    int frame_rate_d{1};    ///< The denominator of the frame rate.
+    std::vector<u32> argb;  ///< The pixels as 0xAARRGGBB values, row by row from the top.
+    s64 timecode{0};        ///< The timecode in units of 100 ns.
 };
 
 /// Receives one NDI source. Call its functions from one thread.
@@ -50,7 +51,7 @@ public:
 
     /// Waits up to timeout_ms for one item and converts it. Gives the kind of the item.
     /// After video, audio or metadata, video(), audio() or metadata() has the new item.
-    FrameKind poll(std::uint32_t timeout_ms);
+    FrameKind poll(u32 timeout_ms);
 
     /// Gives the last audio block.
     [[nodiscard]] const InputAudio& audio() const noexcept { return audio_; }
@@ -74,7 +75,7 @@ public:
     [[nodiscard]] int connections();
 
     /// Gives the number of video frames that had a layout that the input cannot convert.
-    [[nodiscard]] std::uint64_t unconverted_frames() const noexcept { return unconverted_; }
+    [[nodiscard]] u64 unconverted_frames() const noexcept { return unconverted_; }
 
 private:
     /// Takes the receiver.
@@ -85,7 +86,7 @@ private:
     InputVideo video_;
     std::string metadata_;
     std::optional<NowPlaying> now_playing_;
-    std::uint64_t unconverted_{0};
+    u64 unconverted_{0};
 };
 
 }  // namespace dc::ndi

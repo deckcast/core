@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/serato.hpp>
 
 #include <algorithm>
@@ -25,15 +26,15 @@ constexpr std::string_view crate_separator = "%%";
 constexpr int max_depth = 16;
 
 /// Reads a 32-bit big-endian integer.
-std::uint32_t read_u32(std::string_view b, std::size_t at) noexcept {
-    return (static_cast<std::uint32_t>(static_cast<unsigned char>(b[at])) << 24U) |
-           (static_cast<std::uint32_t>(static_cast<unsigned char>(b[at + 1])) << 16U) |
-           (static_cast<std::uint32_t>(static_cast<unsigned char>(b[at + 2])) << 8U) |
-           static_cast<std::uint32_t>(static_cast<unsigned char>(b[at + 3]));
+u32 read_u32(std::string_view b, usize at) noexcept {
+    return (static_cast<u32>(static_cast<unsigned char>(b[at])) << 24U) |
+           (static_cast<u32>(static_cast<unsigned char>(b[at + 1])) << 16U) |
+           (static_cast<u32>(static_cast<unsigned char>(b[at + 2])) << 8U) |
+           static_cast<u32>(static_cast<unsigned char>(b[at + 3]));
 }
 
 /// Appends a 32-bit big-endian integer.
-void write_u32(std::string& out, std::uint32_t v) {
+void write_u32(std::string& out, u32 v) {
     out.push_back(static_cast<char>((v >> 24U) & 0xFFU));
     out.push_back(static_cast<char>((v >> 16U) & 0xFFU));
     out.push_back(static_cast<char>((v >> 8U) & 0xFFU));
@@ -44,15 +45,15 @@ void write_u32(std::string& out, std::uint32_t v) {
 std::string utf8_to_utf16be(std::string_view s) {
     std::string out;
     out.reserve(s.size() * 2);
-    const auto put = [&](std::uint32_t u) {
+    const auto put = [&](u32 u) {
         out.push_back(static_cast<char>((u >> 8U) & 0xFFU));
         out.push_back(static_cast<char>(u & 0xFFU));
     };
-    std::size_t i = 0;
+    usize i = 0;
     while (i < s.size()) {
         const auto c = static_cast<unsigned char>(s[i]);
-        std::uint32_t code = 0xFFFDU;
-        std::size_t len = 1;
+        u32 code = 0xFFFDU;
+        usize len = 1;
         if (c < 0x80U) {
             code = c;
         } else if ((c & 0xE0U) == 0xC0U && i + 1 < s.size()) {
@@ -83,14 +84,14 @@ std::string utf8_to_utf16be(std::string_view s) {
 /// Reads the records in the bytes, to the given depth.
 Result<std::vector<SeratoRecord>> parse_records(std::string_view b, int depth) {
     std::vector<SeratoRecord> out;
-    std::size_t at = 0;
+    usize at = 0;
     while (at < b.size()) {
         if (b.size() - at < 8) {
             return Error{ErrorCode::parse, "A Serato record is cut at its header."};
         }
         SeratoRecord r;
         r.tag = std::string(b.substr(at, 4));
-        const std::uint32_t length = read_u32(b, at + 4);
+        const u32 length = read_u32(b, at + 4);
         at += 8;
         if (length > b.size() - at) {
             return Error{ErrorCode::parse, "The Serato record " + r.tag + " goes past the end of the file."};
@@ -108,7 +109,7 @@ Result<std::vector<SeratoRecord>> parse_records(std::string_view b, int depth) {
                 break;
             case 's':
                 if (data.size() >= 2) {
-                    r.number = (static_cast<std::uint32_t>(static_cast<unsigned char>(data[0])) << 8U) |
+                    r.number = (static_cast<u32>(static_cast<unsigned char>(data[0])) << 8U) |
                                static_cast<unsigned char>(data[1]);
                 }
                 break;
@@ -147,7 +148,7 @@ std::string child_text(const SeratoRecord& r, std::string_view tag) {
 }
 
 /// Gives the number of the first child record with the tag, or no value.
-std::optional<std::uint32_t> child_number(const SeratoRecord& r, std::string_view tag) {
+std::optional<u32> child_number(const SeratoRecord& r, std::string_view tag) {
     for (const SeratoRecord& c : r.children) {
         if (c.tag == tag) {
             return c.number;
@@ -157,16 +158,16 @@ std::optional<std::uint32_t> child_number(const SeratoRecord& r, std::string_vie
 }
 
 /// Reads a decimal number at the start of the text, for example "128.00" or "320.0kbps".
-std::optional<double> leading_number(std::string_view text) {
+std::optional<f64> leading_number(std::string_view text) {
     return detail::parse_double(text, false);
 }
 
 /// Reads a length "mm:ss.cc" or "hh:mm:ss" as milliseconds.
-std::int64_t parse_length(std::string_view text) {
-    double total = 0.0;
+s64 parse_length(std::string_view text) {
+    f64 total = 0.0;
     bool any = false;
     while (!text.empty()) {
-        const std::size_t colon = text.find(':');
+        const usize colon = text.find(':');
         auto part = leading_number(text.substr(0, colon));
         if (!part) {
             return 0;
@@ -227,7 +228,7 @@ library::Track read_track(const SeratoRecord& r, const std::filesystem::path& pa
         t.sample_rate = static_cast<int>(std::lround(*khz < 1000.0 ? *khz * 1000.0 : *khz));
     }
     if (auto added = child_number(r, "uadd"); added && *added > 0) {
-        t.date_added_ms = static_cast<std::int64_t>(*added) * 1000;
+        t.date_added_ms = static_cast<s64>(*added) * 1000;
     }
     return t;
 }
@@ -253,7 +254,7 @@ Result<library::CrateId> crate_for(library::Library& library, std::vector<librar
 /// systems do not permit changed to "-".
 std::string crate_file_name(const std::vector<std::string>& names) {
     std::string out;
-    for (std::size_t i = 0; i < names.size(); ++i) {
+    for (usize i = 0; i < names.size(); ++i) {
         if (i > 0) {
             out += crate_separator;
         }
@@ -284,10 +285,9 @@ std::string crate_bytes(const std::vector<std::string>& entries) {
 }
 
 /// Gives the names from the top crate down to the crate.
-std::vector<std::string> crate_names(
-    const std::map<std::int64_t, std::pair<std::string, std::optional<std::int64_t>>>& all, std::int64_t id) {
+std::vector<std::string> crate_names(const std::map<s64, std::pair<std::string, std::optional<s64>>>& all, s64 id) {
     std::vector<std::string> names;
-    std::optional<std::int64_t> at = id;
+    std::optional<s64> at = id;
     for (int guard = 0; at && guard < 64; ++guard) {
         const auto found = all.find(*at);
         if (found == all.end()) {
@@ -327,7 +327,7 @@ std::string format_serato_records(const std::vector<SeratoRecord>& records) {
         std::string tag = r.tag;
         tag.resize(4, ' ');
         out += tag;
-        write_u32(out, static_cast<std::uint32_t>(data.size()));
+        write_u32(out, static_cast<u32>(data.size()));
         out += data;
     }
     return out;
@@ -404,10 +404,10 @@ Result<Report> import_serato(library::Library& library, const std::filesystem::p
         }
         std::optional<library::CrateId> parent;
         std::string name = path_to_utf8(file.stem());
-        std::size_t start = 0;
+        usize start = 0;
         library::CrateId crate = 0;
         while (true) {
-            const std::size_t sep = name.find(crate_separator, start);
+            const usize sep = name.find(crate_separator, start);
             auto id = crate_for(library, known, name.substr(start, sep - start), parent, report);
             if (!id) {
                 return id.error();
@@ -493,7 +493,7 @@ Result<Report> export_serato_crates(library::Library& library, const std::filesy
     if (!crates) {
         return crates.error();
     }
-    std::map<std::int64_t, std::pair<std::string, std::optional<std::int64_t>>> crate_tree;
+    std::map<s64, std::pair<std::string, std::optional<s64>>> crate_tree;
     for (const library::Crate& c : crates.value()) {
         crate_tree[c.id] = {c.name, c.parent};
     }
@@ -512,7 +512,7 @@ Result<Report> export_serato_crates(library::Library& library, const std::filesy
         if (!lists) {
             return lists.error();
         }
-        std::map<std::int64_t, std::pair<std::string, std::optional<std::int64_t>>> tree;
+        std::map<s64, std::pair<std::string, std::optional<s64>>> tree;
         for (const library::Playlist& p : lists.value()) {
             tree[p.id] = {p.name, p.parent};
         }

@@ -6,6 +6,7 @@
 #include <deckcast/backup/assets.hpp>
 #include <deckcast/backup/retention.hpp>
 #include <deckcast/backup/schedule.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -241,12 +242,12 @@ constexpr std::string_view run_columns =
     "run_message, alert";
 
 /// Gives an integer value, or 0 for NULL and other types.
-std::int64_t as_int(const db::Value& value) noexcept {
-    if (const auto* i = std::get_if<std::int64_t>(&value)) {
+s64 as_int(const db::Value& value) noexcept {
+    if (const auto* i = std::get_if<s64>(&value)) {
         return *i;
     }
-    if (const auto* d = std::get_if<double>(&value)) {
-        return static_cast<std::int64_t>(*d);
+    if (const auto* d = std::get_if<f64>(&value)) {
+        return static_cast<s64>(*d);
     }
     return 0;
 }
@@ -321,7 +322,7 @@ BackupRun read_run(const std::vector<db::Value>& r) {
 }
 
 /// Gives the next time of the schedule of a plan after a time.
-Result<std::int64_t> next_time(const BackupPlan& plan, std::int64_t after_ms) {
+Result<s64> next_time(const BackupPlan& plan, s64 after_ms) {
     auto schedule = parse_cron(plan.schedule);
     if (!schedule) {
         return schedule.error();
@@ -334,7 +335,7 @@ Result<std::int64_t> next_time(const BackupPlan& plan, std::int64_t after_ms) {
 }
 
 /// Cuts a message to the length that each back end keeps.
-std::string short_text(std::string text, std::size_t most = 3900) {
+std::string short_text(std::string text, usize most = 3900) {
     if (text.size() > most) {
         text.resize(most);
         while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0U) == 0x80U) {
@@ -425,7 +426,7 @@ Result<void> validate_plan(const BackupPlan& plan) {
 }
 
 /// Checks the plan, sets its first run, and inserts it.
-Result<std::int64_t> add_plan(db::Connection& connection, BackupPlan plan, std::int64_t now_ms) {
+Result<s64> add_plan(db::Connection& connection, BackupPlan plan, s64 now_ms) {
     if (auto ok = validate_plan(plan); !ok) {
         return ok.error();
     }
@@ -439,9 +440,9 @@ Result<std::int64_t> add_plan(db::Connection& connection, BackupPlan plan, std::
     auto inserted = connection.run(
         "INSERT INTO keep_backup_plan (name, parts, target_storage_id, schedule, time_zone, selection, retention, "
         "key_file, settings_files, restore_test, enabled, next_run_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        {plan.name, static_cast<std::int64_t>(plan.parts), plan.target_storage_id, plan.schedule, plan.time_zone,
-         plan.selection, plan.retention, plan.key_file, files_json(plan.settings_files),
-         std::int64_t{plan.restore_test ? 1 : 0}, std::int64_t{plan.enabled ? 1 : 0}, plan.next_run_ms});
+        {plan.name, static_cast<s64>(plan.parts), plan.target_storage_id, plan.schedule, plan.time_zone, plan.selection,
+         plan.retention, plan.key_file, files_json(plan.settings_files), s64{plan.restore_test ? 1 : 0},
+         s64{plan.enabled ? 1 : 0}, plan.next_run_ms});
     if (!inserted) {
         return inserted.error();
     }
@@ -449,7 +450,7 @@ Result<std::int64_t> add_plan(db::Connection& connection, BackupPlan plan, std::
 }
 
 /// Checks the plan, finds the next run when the schedule changed, and writes the values.
-Result<void> update_plan(db::Connection& connection, const BackupPlan& plan, std::int64_t now_ms) {
+Result<void> update_plan(db::Connection& connection, const BackupPlan& plan, s64 now_ms) {
     if (auto ok = validate_plan(plan); !ok) {
         return ok.error();
     }
@@ -460,7 +461,7 @@ Result<void> update_plan(db::Connection& connection, const BackupPlan& plan, std
     if (!old.value()) {
         return fail(ErrorCode::not_found, "The backup plan does not exist");
     }
-    std::int64_t next = plan.next_run_ms;
+    s64 next = plan.next_run_ms;
     if (plan.schedule != old.value()->schedule || plan.time_zone != old.value()->time_zone || next == 0) {
         auto n = next_time(plan, now_ms);
         if (!n) {
@@ -472,9 +473,9 @@ Result<void> update_plan(db::Connection& connection, const BackupPlan& plan, std
         "UPDATE keep_backup_plan SET name = ?, parts = ?, target_storage_id = ?, schedule = ?, time_zone = ?, "
         "selection = ?, retention = ?, key_file = ?, settings_files = ?, restore_test = ?, enabled = ?, "
         "next_run_ms = ? WHERE id = ?",
-        {plan.name, static_cast<std::int64_t>(plan.parts), plan.target_storage_id, plan.schedule, plan.time_zone,
-         plan.selection, plan.retention, plan.key_file, files_json(plan.settings_files),
-         std::int64_t{plan.restore_test ? 1 : 0}, std::int64_t{plan.enabled ? 1 : 0}, next, plan.id});
+        {plan.name, static_cast<s64>(plan.parts), plan.target_storage_id, plan.schedule, plan.time_zone, plan.selection,
+         plan.retention, plan.key_file, files_json(plan.settings_files), s64{plan.restore_test ? 1 : 0},
+         s64{plan.enabled ? 1 : 0}, next, plan.id});
     if (!updated) {
         return updated.error();
     }
@@ -482,7 +483,7 @@ Result<void> update_plan(db::Connection& connection, const BackupPlan& plan, std
 }
 
 /// Reads the row of the plan.
-Result<std::optional<BackupPlan>> find_plan(db::Connection& connection, std::int64_t id) {
+Result<std::optional<BackupPlan>> find_plan(db::Connection& connection, s64 id) {
     auto rows = connection.query("SELECT " + std::string(plan_columns) + " FROM keep_backup_plan WHERE id = ?", {id});
     if (!rows) {
         return rows.error();
@@ -507,7 +508,7 @@ Result<std::vector<BackupPlan>> list_plans(db::Connection& connection) {
 }
 
 /// Removes the runs, then the plan, in one transaction.
-Result<void> remove_plan(db::Connection& connection, std::int64_t id) {
+Result<void> remove_plan(db::Connection& connection, s64 id) {
     auto tx = db::Transaction::begin(connection);
     if (!tx) {
         return tx.error();
@@ -522,7 +523,7 @@ Result<void> remove_plan(db::Connection& connection, std::int64_t id) {
 }
 
 /// Reads the enabled plans that are due and not claimed.
-Result<std::vector<BackupPlan>> due_plans(db::Connection& connection, std::int64_t now_ms) {
+Result<std::vector<BackupPlan>> due_plans(db::Connection& connection, s64 now_ms) {
     auto rows = connection.query("SELECT " + std::string(plan_columns) +
                                      " FROM keep_backup_plan WHERE enabled = 1 AND next_run_ms <= ? AND "
                                      "claim_until_ms < ? ORDER BY next_run_ms, id",
@@ -538,15 +539,15 @@ Result<std::vector<BackupPlan>> due_plans(db::Connection& connection, std::int64
 }
 
 /// Claims the row of the plan with one conditional UPDATE, then inserts the run, in one transaction.
-Result<std::optional<BackupRun>> start_run(db::Connection& connection, std::int64_t plan_id, std::string_view host,
-                                           std::int64_t now_ms, std::int64_t claim_ms) {
+Result<std::optional<BackupRun>> start_run(db::Connection& connection, s64 plan_id, std::string_view host, s64 now_ms,
+                                           s64 claim_ms) {
     auto tx = db::Transaction::begin(connection);
     if (!tx) {
         return tx.error();
     }
     auto claimed = connection.run(
         "UPDATE keep_backup_plan SET claim_host = ?, claim_until_ms = ? WHERE id = ? AND claim_until_ms < ?",
-        {std::string(host), now_ms + std::max<std::int64_t>(claim_ms, 1), plan_id, now_ms});
+        {std::string(host), now_ms + std::max<s64>(claim_ms, 1), plan_id, now_ms});
     if (!claimed) {
         return claimed.error();
     }
@@ -565,8 +566,7 @@ Result<std::optional<BackupRun>> start_run(db::Connection& connection, std::int6
     auto inserted = connection.run(
         "INSERT INTO keep_backup_run (plan_id, host_name, start_ms, run_state, attempt, run_message) VALUES (?, ?, "
         "?, ?, ?, ?)",
-        {plan_id, run.host, now_ms, std::string(to_string(RunState::running)), std::int64_t{run.attempt},
-         std::string{}});
+        {plan_id, run.host, now_ms, std::string(to_string(RunState::running)), s64{run.attempt}, std::string{}});
     if (!inserted) {
         return inserted.error();
     }
@@ -578,8 +578,7 @@ Result<std::optional<BackupRun>> start_run(db::Connection& connection, std::int6
 }
 
 /// Writes the run, then the next run, the retry count and the end of the claim of the plan.
-Result<BackupRun> finish_run(db::Connection& connection, BackupRun run, std::int64_t now_ms, std::int64_t sample_ms,
-                             std::int64_t test_ms) {
+Result<BackupRun> finish_run(db::Connection& connection, BackupRun run, s64 now_ms, s64 sample_ms, s64 test_ms) {
     auto plan = find_plan(connection, run.plan_id);
     if (!plan) {
         return plan.error();
@@ -592,7 +591,7 @@ Result<BackupRun> finish_run(db::Connection& connection, BackupRun run, std::int
         run.state = RunState::failed;
     }
     run.end_ms = now_ms;
-    std::int64_t next = 0;
+    s64 next = 0;
     int attempt = 0;
     if (run.state == RunState::failed && p.attempt < max_retries) {
         attempt = p.attempt + 1;
@@ -617,14 +616,14 @@ Result<BackupRun> finish_run(db::Connection& connection, BackupRun run, std::int
         "UPDATE keep_backup_run SET end_ms = ?, run_state = ?, file_count = ?, byte_count = ?, archive_path = ?, "
         "run_message = ?, alert = ? WHERE id = ?",
         {run.end_ms, std::string(to_string(run.state)), run.files, run.bytes, run.archive, run.message,
-         std::int64_t{run.alert ? 1 : 0}, run.id});
+         s64{run.alert ? 1 : 0}, run.id});
     if (!written) {
         return written.error();
     }
     auto released = connection.run(
         "UPDATE keep_backup_plan SET next_run_ms = ?, attempt = ?, claim_host = ?, claim_until_ms = ?, "
         "last_sample_ms = ?, last_test_ms = ? WHERE id = ?",
-        {next, std::int64_t{attempt}, std::string{}, std::int64_t{0}, sample_ms != 0 ? sample_ms : p.last_sample_ms,
+        {next, s64{attempt}, std::string{}, s64{0}, sample_ms != 0 ? sample_ms : p.last_sample_ms,
          test_ms != 0 ? test_ms : p.last_test_ms, run.plan_id});
     if (!released) {
         return released.error();
@@ -636,7 +635,7 @@ Result<BackupRun> finish_run(db::Connection& connection, BackupRun run, std::int
 }
 
 /// Reads the runs of the plan, the newest first.
-Result<std::vector<BackupRun>> list_runs(db::Connection& connection, std::int64_t plan_id, std::size_t limit) {
+Result<std::vector<BackupRun>> list_runs(db::Connection& connection, s64 plan_id, usize limit) {
     auto rows = connection.query("SELECT " + std::string(run_columns) +
                                      " FROM keep_backup_run WHERE plan_id = ? ORDER BY start_ms DESC, id DESC",
                                  {plan_id});

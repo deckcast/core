@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/icon.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 
 namespace dc::ui {
@@ -11,20 +13,20 @@ namespace {
 
 /// Maps points on the 16-unit icon grid into a rectangle.
 struct Grid16 {
-    float x0;
-    float y0;
-    float k;
+    f32 x0;
+    f32 y0;
+    f32 k;
 
     /// Gives the point for grid position (x, y).
-    [[nodiscard]] Point operator()(float x, float y) const noexcept { return {x0 + x * k, y0 + y * k}; }
+    [[nodiscard]] Point operator()(f32 x, f32 y) const noexcept { return {x0 + x * k, y0 + y * k}; }
 };
 
 }  // namespace
 
 /// Draws an icon centered in a rectangle.
 void draw_icon(Painter& painter, Icon icon, const Rect& r, Color color) {
-    const float side = std::min(r.width, r.height);
-    const float k = side / 16.0f;
+    const f32 side = std::min(r.width, r.height);
+    const f32 k = side / 16.0f;
     const Grid16 g{r.x + (r.width - side) / 2, r.y + (r.height - side) / 2, k};
     Path p;
     const Stroke line{color, 1.6f * k, LineCap::round};

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fx/effects.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -47,7 +49,7 @@ Result<void> Gate::on_prepare(const ProcessSpec& spec) {
 }
 
 /// Applies a parameter change.
-void Gate::on_param(std::size_t index, float value) noexcept {
+void Gate::on_param(usize index, f32 value) noexcept {
     switch (index) {
         case step: step_ = value; break;
         case duty: duty_ = value; break;
@@ -64,24 +66,24 @@ void Gate::on_reset() noexcept {
 }
 
 /// Gives the gain that a beat position gets, with no smoothing.
-float Gate::gain_at(double beat) const noexcept {
-    const double s = beat / step_;
-    const double whole = std::floor(s);
+f32 Gate::gain_at(f64 beat) const noexcept {
+    const f64 s = beat / step_;
+    const f64 whole = std::floor(s);
     const auto index = static_cast<long long>(whole) % pattern_steps;
     const auto bit = static_cast<unsigned>(index < 0 ? index + pattern_steps : index);
     const bool open = ((pattern_ >> bit) & 1U) != 0 && (s - whole) < duty_;
-    return static_cast<float>(open ? 1.0 : 1.0 - depth_);
+    return static_cast<f32>(open ? 1.0 : 1.0 - depth_);
 }
 
 /// Processes one block: each frame gets the smoothed gain of its beat position.
-void Gate::on_process(std::span<float> interleaved, std::size_t channels) noexcept {
-    const std::size_t frames = interleaved.size() / channels;
-    const double beat0 = clock().beat();
-    const double per_frame = clock().beats_per_frame();
-    for (std::size_t f = 0; f < frames; ++f) {
-        gain_.set_target(gain_at(beat0 + static_cast<double>(f) * per_frame));
-        const auto g = static_cast<float>(gain_.next());
-        for (std::size_t c = 0; c < channels; ++c) {
+void Gate::on_process(std::span<f32> interleaved, usize channels) noexcept {
+    const usize frames = interleaved.size() / channels;
+    const f64 beat0 = clock().beat();
+    const f64 per_frame = clock().beats_per_frame();
+    for (usize f = 0; f < frames; ++f) {
+        gain_.set_target(gain_at(beat0 + static_cast<f64>(f) * per_frame));
+        const auto g = static_cast<f32>(gain_.next());
+        for (usize c = 0; c < channels; ++c) {
             interleaved[f * channels + c] *= g;
         }
     }
@@ -104,10 +106,10 @@ Result<void> Bitcrusher::on_prepare(const ProcessSpec& spec) {
 }
 
 /// Applies a parameter change.
-void Bitcrusher::on_param(std::size_t index, float value) noexcept {
+void Bitcrusher::on_param(usize index, f32 value) noexcept {
     switch (index) {
         case bits: levels_ = std::ldexp(1.0F, static_cast<int>(value) - 1); break;
-        case downsample: hold_ = std::max<std::size_t>(1, static_cast<std::size_t>(value)); break;
+        case downsample: hold_ = std::max<usize>(1, static_cast<usize>(value)); break;
         case mix: mix_.set_target(value); break;
         default: break;
     }
@@ -121,19 +123,19 @@ void Bitcrusher::on_reset() noexcept {
 }
 
 /// Processes one block: it takes a new sample each hold_ frames and rounds it to the bit depth.
-void Bitcrusher::on_process(std::span<float> interleaved, std::size_t channels) noexcept {
-    const std::size_t frames = interleaved.size() / channels;
-    for (std::size_t f = 0; f < frames; ++f) {
-        const auto m = static_cast<float>(mix_.next());
-        float* frame = &interleaved[f * channels];
+void Bitcrusher::on_process(std::span<f32> interleaved, usize channels) noexcept {
+    const usize frames = interleaved.size() / channels;
+    for (usize f = 0; f < frames; ++f) {
+        const auto m = static_cast<f32>(mix_.next());
+        f32* frame = &interleaved[f * channels];
         if (counter_ == 0) {
-            for (std::size_t c = 0; c < channels; ++c) {
-                const float x = std::clamp(frame[c], -1.0F, 1.0F);
+            for (usize c = 0; c < channels; ++c) {
+                const f32 x = std::clamp(frame[c], -1.0F, 1.0F);
                 held_[c] = std::round(x * levels_) / levels_;
             }
         }
         counter_ = counter_ + 1 < hold_ ? counter_ + 1 : 0;
-        for (std::size_t c = 0; c < channels; ++c) {
+        for (usize c = 0; c < channels; ++c) {
             frame[c] += m * (held_[c] - frame[c]);
         }
     }

@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -24,7 +26,7 @@ namespace dc::assets {
 inline constexpr std::string_view blake3_prefix = "blake3:";
 
 /// The length of a BLAKE3 content hash as text: the prefix and 64 hex digits.
-inline constexpr std::size_t blake3_text_size = 71;
+inline constexpr usize blake3_text_size = 71;
 
 /// Computes a BLAKE3 hash of data that comes in parts. For one thread at a time.
 class Blake3 {
@@ -51,7 +53,7 @@ public:
     void update(std::string_view text) noexcept;
 
     /// Gives the 32-byte result. More data can come after it: the result is then of all the data.
-    [[nodiscard]] std::array<std::uint8_t, 32> digest() const noexcept;
+    [[nodiscard]] std::array<u8, 32> digest() const noexcept;
 
     /// Gives the result as text: "blake3:" and 64 lower-case hex digits.
     [[nodiscard]] std::string text() const;
@@ -68,7 +70,7 @@ private:
 
 /// The settings of hash_file().
 struct HashOptions {
-    std::size_t buffer_bytes{1U << 20U};       ///< The size of one read. The default is 1 MiB.
+    usize buffer_bytes{1U << 20U};             ///< The size of one read. The default is 1 MiB.
     const std::atomic<bool>* cancel{nullptr};  ///< When it becomes true, the hash stops with ErrorCode::conflict.
 };
 

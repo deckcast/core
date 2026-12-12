@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/drive.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <fcntl.h>
 #include <scsi/sg.h>
 #include <sys/ioctl.h>
@@ -31,12 +33,12 @@ public:
     SgTransport& operator=(const SgTransport&) = delete;
 
     /// Sends a command with SG_IO.
-    Result<ScsiStatus> execute(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
+    Result<ScsiStatus> execute(const Cdb& cdb, std::span<u8> data, DataDirection direction,
                                std::chrono::milliseconds timeout) override {
         if (data.size() > std::numeric_limits<unsigned int>::max()) {
             return fail(ErrorCode::invalid_argument, "The SCSI data buffer is too large");
         }
-        std::array<std::uint8_t, 64> sense{};
+        std::array<u8, 64> sense{};
         std::array<unsigned char, 16> command{};
         std::memcpy(command.data(), cdb.bytes.data(), cdb.size);
         sg_io_hdr_t io{};
@@ -60,9 +62,9 @@ public:
         }
         ScsiStatus status;
         status.status = io.status;
-        status.transferred = data.size() - static_cast<std::size_t>(std::max(io.resid, 0));
+        status.transferred = data.size() - static_cast<usize>(std::max(io.resid, 0));
         if (io.status != 0 && io.sb_len_wr > 0) {
-            if (auto parsed = parse_sense(std::span<const std::uint8_t>(sense.data(), io.sb_len_wr)); parsed.ok()) {
+            if (auto parsed = parse_sense(std::span<const u8>(sense.data(), io.sb_len_wr)); parsed.ok()) {
                 status.sense = parsed.value();
             }
         }

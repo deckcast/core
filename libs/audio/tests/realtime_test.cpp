@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/audio/mixer.hpp>
 #include <deckcast/audio/player.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/testing/alloc_guard.hpp>
 
 #include <gtest/gtest.h>
@@ -10,6 +11,8 @@
 #include <vector>
 
 #include "audio_test_util.hpp"
+
+using dc::f32;
 
 namespace {
 
@@ -29,7 +32,7 @@ TEST(AudioRealtime, NoAllocationInRender) {
     Mixer mixer(1024);
     ASSERT_TRUE(mixer.add(a));
     ASSERT_TRUE(mixer.add(b));
-    std::vector<float> out(512 * 2);
+    std::vector<f32> out(512 * 2);
 
     const dc::testing::AllocGuard guard;
     a.play();

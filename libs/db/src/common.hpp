@@ -6,6 +6,7 @@
 /// Helpers that the server back ends share: text conversions, SQL text changes and a statement base
 /// class that keeps the current row as values. Internal to dc_db.
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/db/migrate.hpp>
 
@@ -31,13 +32,13 @@ namespace dc::db::detail {
 [[nodiscard]] std::vector<std::string_view> split_statements(std::string_view sql);
 
 /// Writes a double with all its digits and a point as the decimal sign, in all locales.
-[[nodiscard]] std::string format_double(double value);
+[[nodiscard]] std::string format_double(f64 value);
 
 /// Reads a whole decimal number. Gives 0 for text that is not a number.
-[[nodiscard]] std::int64_t parse_int(std::string_view text) noexcept;
+[[nodiscard]] s64 parse_int(std::string_view text) noexcept;
 
 /// Reads a decimal number with a point as the decimal sign. Gives 0.0 for text that is not a number.
-[[nodiscard]] double parse_double(std::string_view text) noexcept;
+[[nodiscard]] f64 parse_double(std::string_view text) noexcept;
 
 /// Converts UTF-8 to UTF-16. Bytes that are not valid UTF-8 become U+FFFD.
 [[nodiscard]] std::u16string utf8_to_utf16(std::string_view text);
@@ -62,10 +63,10 @@ public:
     [[nodiscard]] Value column(int column) const override;
 
     /// Converts the value of a column to an integer.
-    [[nodiscard]] std::int64_t column_int(int column) const override;
+    [[nodiscard]] s64 column_int(int column) const override;
 
     /// Converts the value of a column to a double.
-    [[nodiscard]] double column_double(int column) const override;
+    [[nodiscard]] f64 column_double(int column) const override;
 
     /// Converts the value of a column to text.
     [[nodiscard]] std::string column_text(int column) const override;

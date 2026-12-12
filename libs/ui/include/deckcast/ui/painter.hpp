@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/color.hpp>
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/geometry.hpp>
@@ -25,16 +26,16 @@ enum class LineCap {
 /// How to draw the outline of a shape.
 struct Stroke {
     Color color;                 ///< Stroke color.
-    float width{1};              ///< Stroke width.
+    f32 width{1};                ///< Stroke width.
     LineCap cap{LineCap::butt};  ///< End shape.
-    float dash{0};               ///< Length of the dashes and the gaps. 0 gives a solid line.
+    f32 dash{0};                 ///< Length of the dashes and the gaps. 0 gives a solid line.
 };
 
 /// How Painter::draw_image draws an image.
 struct ImageStyle {
     ImageArea source{};                             ///< The part of the image to draw. The default is all of it.
     ImageSampling sampling{ImageSampling::smooth};  ///< How the image is scaled.
-    float radius{0};                                ///< The corner radius of the drawn rectangle.
+    f32 radius{0};                                  ///< The corner radius of the drawn rectangle.
 };
 
 /// The drawing interface for one frame.
@@ -44,19 +45,19 @@ public:
     virtual ~Painter() = default;
 
     /// Fills a rectangle. A radius above 0 gives round corners.
-    virtual void fill_rect(const Rect& r, Color color, float radius = 0) = 0;
+    virtual void fill_rect(const Rect& r, Color color, f32 radius = 0) = 0;
 
     /// Draws the border of a rectangle, inside the rectangle. A radius above 0 gives round corners.
-    virtual void stroke_rect(const Rect& r, const Stroke& stroke, float radius = 0) = 0;
+    virtual void stroke_rect(const Rect& r, const Stroke& stroke, f32 radius = 0) = 0;
 
     /// Fills a circle.
-    virtual void fill_circle(Point center, float radius, Color color) = 0;
+    virtual void fill_circle(Point center, f32 radius, Color color) = 0;
 
     /// Draws the outline of a circle, centered on the radius.
-    virtual void stroke_circle(Point center, float radius, const Stroke& stroke) = 0;
+    virtual void stroke_circle(Point center, f32 radius, const Stroke& stroke) = 0;
 
     /// Draws an arc. Angles are in degrees: 0 points right, positive angles turn clockwise.
-    virtual void stroke_arc(Point center, float radius, float start_deg, float sweep_deg, const Stroke& stroke) = 0;
+    virtual void stroke_arc(Point center, f32 radius, f32 start_deg, f32 sweep_deg, const Stroke& stroke) = 0;
 
     /// Draws a straight line.
     virtual void stroke_line(Point a, Point b, const Stroke& stroke) = 0;
@@ -83,7 +84,7 @@ public:
     virtual void pop_clip() = 0;
 
     /// Gives the number of draw calls since the start of the frame, for tests and benchmarks.
-    [[nodiscard]] virtual std::size_t draw_count() const noexcept = 0;
+    [[nodiscard]] virtual usize draw_count() const noexcept = 0;
 };
 
 }  // namespace dc::ui

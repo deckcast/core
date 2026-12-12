@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/ddp.hpp>
 
@@ -17,7 +18,7 @@
 namespace dc::cd {
 namespace {
 
-constexpr std::size_t sector = 2352;
+constexpr usize sector = 2352;
 
 /// A directory for one test. It is removed at the end of the test.
 class TempDirectory {
@@ -74,14 +75,14 @@ DiscLayout two_tracks() {
 }
 
 /// Gives the byte of the audio stream at a position.
-std::uint8_t pattern(std::size_t pos) {
-    return static_cast<std::uint8_t>((pos * 31U + pos / 2352U) & 0xFFU);
+u8 pattern(usize pos) {
+    return static_cast<u8>((pos * 31U + pos / 2352U) & 0xFFU);
 }
 
 /// Gives a source of the pattern audio.
 BurnSource pattern_source() {
-    auto pos = std::make_shared<std::size_t>(0);
-    return [pos](std::span<std::uint8_t> part) -> Result<void> {
+    auto pos = std::make_shared<usize>(0);
+    return [pos](std::span<u8> part) -> Result<void> {
         for (auto& b : part) {
             b = pattern((*pos)++);
         }
@@ -90,13 +91,12 @@ BurnSource pattern_source() {
 }
 
 /// Gives a packet of a file as text.
-std::string packet(const std::vector<std::uint8_t>& data, std::size_t index, std::size_t size) {
-    return {data.begin() + static_cast<std::ptrdiff_t>(index * size),
-            data.begin() + static_cast<std::ptrdiff_t>((index + 1) * size)};
+std::string packet(const std::vector<u8>& data, usize index, usize size) {
+    return {data.begin() + static_cast<ssize>(index * size), data.begin() + static_cast<ssize>((index + 1) * size)};
 }
 
 /// Gives the bytes of a file.
-std::vector<std::uint8_t> read_all(const std::filesystem::path& file) {
+std::vector<u8> read_all(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
@@ -116,7 +116,7 @@ std::string pq(const std::string& track, const std::string& index, const std::st
 }
 
 /// Gives the bytes of a text.
-std::vector<std::uint8_t> bytes(const std::string& text) {
+std::vector<u8> bytes(const std::string& text) {
     return {text.begin(), text.end()};
 }
 
@@ -159,7 +159,7 @@ TEST(Ddp, PqRoundTrip) {
     EXPECT_TRUE(out.warnings.empty());
     EXPECT_EQ(out.layout.mcn, layout.mcn);
     ASSERT_EQ(out.layout.tracks.size(), 2U);
-    for (std::size_t t = 0; t < 2; ++t) {
+    for (usize t = 0; t < 2; ++t) {
         EXPECT_EQ(out.layout.tracks[t].sectors, layout.tracks[t].sectors);
         EXPECT_EQ(out.layout.tracks[t].pregap, layout.tracks[t].pregap);
         EXPECT_EQ(out.layout.tracks[t].indexes, layout.tracks[t].indexes);
@@ -216,10 +216,10 @@ TEST(Ddp, PqErrors) {
 TEST(Ddp, WriteAndRead) {
     TempDirectory dir("write_read");
     const DiscLayout layout = two_tracks();
-    double last_progress = 0;
+    f64 last_progress = 0;
     DdpWriteOptions options;
     options.master_id = "TEST MASTER";
-    auto written = write_ddp(dir.path(), layout, pattern_source(), options, [&](double p) {
+    auto written = write_ddp(dir.path(), layout, pattern_source(), options, [&](f64 p) {
         last_progress = p;
         return true;
     });
@@ -258,16 +258,16 @@ TEST(Ddp, WriteAndRead) {
     // The audio stream from LBA 0, and the silent pregap before it.
     auto source = ddp_audio_source(image.value());
     ASSERT_TRUE(source.ok());
-    std::vector<std::uint8_t> audio(static_cast<std::size_t>(layout_sectors(layout)) * sector);
+    std::vector<u8> audio(static_cast<usize>(layout_sectors(layout)) * sector);
     ASSERT_TRUE(source.value()(audio).ok());
     bool same = true;
-    for (std::size_t i = 0; i < audio.size() && same; ++i) {
+    for (usize i = 0; i < audio.size() && same; ++i) {
         same = audio[i] == pattern(i);
     }
     EXPECT_TRUE(same);
     const auto data = read_all(dir.path() / "IMAGE.DAT");
-    EXPECT_TRUE(std::all_of(data.begin(), data.begin() + 150 * static_cast<std::ptrdiff_t>(sector),
-                            [](std::uint8_t b) { return b == 0; }));
+    EXPECT_TRUE(
+        std::all_of(data.begin(), data.begin() + 150 * static_cast<ssize>(sector), [](u8 b) { return b == 0; }));
 
     // The checksum files.
     const auto md5_lines = read_all(dir.path() / "CHECKSUM.MD5");
@@ -370,7 +370,7 @@ TEST(Ddp, ReaderChecks) {
 /// A cancelled write fails with conflict, and a bad layout fails before any file is written.
 TEST(Ddp, WriteFailures) {
     TempDirectory dir("failures");
-    auto cancelled = write_ddp(dir.path(), two_tracks(), pattern_source(), {}, [](double) { return false; });
+    auto cancelled = write_ddp(dir.path(), two_tracks(), pattern_source(), {}, [](f64) { return false; });
     EXPECT_EQ(cancelled.error().code, ErrorCode::conflict);
     TempDirectory empty("failures_empty");
     DiscLayout bad = two_tracks();

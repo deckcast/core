@@ -3,6 +3,7 @@
 // Benchmarks of dc_stems. The test models multiply by constants, so the separator benchmarks
 // measure the work around the network (STFT, segments, weights), not the network. Set
 // DC_BENCH_STEMS_MODELS to a folder with real models to measure the full separation too.
+#include <deckcast/base/types.hpp>
 #include <deckcast/stems/spectrogram.hpp>
 #include <deckcast/stems/stems.hpp>
 
@@ -13,13 +14,16 @@
 
 #include "../tests/stems_test_util.hpp"
 
+using dc::f32;
+using dc::s64;
+
 namespace {
 
 /// Transforms one Demucs segment (7.8 s of stereo) into its spectrogram.
 void BM_DemucsSpectrogramForward(benchmark::State& state) {
     auto spec = dc::stems::DemucsSpectrogram::create(343980).value();
     const auto audio = dc::stems::test::music(343980, 2);  // Used as planar: the values do not matter.
-    std::vector<float> z(spec.spectrogram_size());
+    std::vector<f32> z(spec.spectrogram_size());
     for (auto _ : state) {
         spec.forward(audio, z);
         benchmark::DoNotOptimize(z.data());
@@ -32,9 +36,9 @@ BENCHMARK(BM_DemucsSpectrogramForward)->Unit(benchmark::kMillisecond);
 void BM_DemucsSpectrogramInverse(benchmark::State& state) {
     auto spec = dc::stems::DemucsSpectrogram::create(343980).value();
     const auto audio = dc::stems::test::music(343980, 2);
-    std::vector<float> z(spec.spectrogram_size());
+    std::vector<f32> z(spec.spectrogram_size());
     spec.forward(audio, z);
-    std::vector<float> out(2 * 343980);
+    std::vector<f32> out(2 * 343980);
     for (auto _ : state) {
         std::fill(out.begin(), out.end(), 0.0F);
         spec.inverse_add(z, out);
@@ -48,14 +52,14 @@ BENCHMARK(BM_DemucsSpectrogramInverse)->Unit(benchmark::kMillisecond);
 void BM_MdxSpectrogramRoundTrip(benchmark::State& state) {
     auto spec = dc::stems::MdxSpectrogram::create(6144, 1024, 3072, 256).value();
     const auto audio = dc::stems::test::music(spec.chunk(), 2);
-    std::vector<float> z(spec.spectrogram_size());
-    std::vector<float> out(2 * spec.chunk());
+    std::vector<f32> z(spec.spectrogram_size());
+    std::vector<f32> out(2 * spec.chunk());
     for (auto _ : state) {
         spec.forward(audio, z);
         spec.inverse(z, out);
         benchmark::DoNotOptimize(out.data());
     }
-    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(spec.chunk()));
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(spec.chunk()));
 }
 BENCHMARK(BM_MdxSpectrogramRoundTrip)->Unit(benchmark::kMillisecond);
 
@@ -115,7 +119,7 @@ bool register_real_models() {
     }
     const std::filesystem::path folder(*dir);
     const std::filesystem::path files[] = {folder / "htdemucs.onnx", folder / "UVR-MDX-NET-Inst_HQ_3.onnx"};
-    for (std::int64_t i = 0; i < 2; ++i) {
+    for (s64 i = 0; i < 2; ++i) {
         const auto& file = files[i];
         if (std::filesystem::exists(file)) {
             benchmark::RegisterBenchmark("BM_RealModel", BM_RealModel, file)

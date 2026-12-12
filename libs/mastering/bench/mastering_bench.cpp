@@ -2,10 +2,16 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/mastering/mastering.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <benchmark/benchmark.h>
 
 #include <cmath>
 #include <cstdint>
+
+using dc::f32;
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -16,8 +22,8 @@ void BM_MasterTrack(benchmark::State& state) {
     audio.sample_rate = 44100;
     audio.channels = 2;
     audio.samples.resize(441000 * 2);
-    for (std::size_t i = 0; i < audio.samples.size(); ++i) {
-        audio.samples[i] = 0.1F * static_cast<float>(std::sin(static_cast<double>(i) * 0.0123));
+    for (usize i = 0; i < audio.samples.size(); ++i) {
+        audio.samples[i] = 0.1F * static_cast<f32>(std::sin(static_cast<f64>(i) * 0.0123));
     }
     dc::mastering::MasteringSettings settings;
     settings.multiband = dc::dsp::MultibandSettings{};

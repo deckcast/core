@@ -3,6 +3,7 @@
 
 #include <deckcast/ui/schedule.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/icon.hpp>
 #include <deckcast/ui/painter.hpp>
 #include <deckcast/ui/path.hpp>
@@ -130,7 +131,7 @@ void paint_pill(Painter& painter, Context& ctx, const Rect& r, const ScheduleEve
                 bool show_time) {
     const Theme& t = ctx.theme();
     const Color c = event_color(t, event);
-    const float radius = std::min(4.0f, r.height / 2);
+    const f32 radius = std::min(4.0f, r.height / 2);
     painter.fill_rect(r, c.with_alpha(selected ? 0.4f : 0.22f), radius);
     painter.push_clip(Rect{r.x, r.y, 3, r.height});
     painter.fill_rect(r, c, radius);
@@ -140,12 +141,12 @@ void paint_pill(Painter& painter, Context& ctx, const Rect& r, const ScheduleEve
     }
     const TextStyle style = pill_style(t);
     const TextStyle bold{style.size, 700};
-    const float room = std::max(0.0f, r.width - 8 - 4);
-    const float x = r.x + 8;
+    const f32 room = std::max(0.0f, r.width - 8 - 4);
+    const f32 x = r.x + 8;
     painter.push_clip(r);
     if (r.height >= 34 && !event.all_day) {
         const TextRun& title = detail::shape_fitted(ctx.font(), event.title, bold, room);
-        const float a = title.ascent;
+        const f32 a = title.ascent;
         painter.draw_text(title, {x, r.y + 4 + a}, t.colors.text);
         const std::string range = time_text(event.start) + "–" + time_text(event.end);
         const TextRun& time = detail::shape_fitted(ctx.font(), range, style, room);
@@ -165,13 +166,13 @@ void paint_pill(Painter& painter, Context& ctx, const Rect& r, const ScheduleEve
 
 namespace {
 
-constexpr float cell_height = 92;   ///< Height of a day cell.
-constexpr float compact_cell = 34;  ///< Width and height of a compact day cell.
-constexpr float compact_pad = 10;   ///< Space round a compact calendar, which is a popup.
-constexpr float pill_height = 18;   ///< Height of a pill in a day cell.
-constexpr float pill_gap = 3;       ///< Space between two pills.
-constexpr float pill_top = 28;      ///< Space from the top of a cell to the first pill.
-constexpr float nav_size = 28;      ///< Size of the month buttons.
+constexpr f32 cell_height = 92;   ///< Height of a day cell.
+constexpr f32 compact_cell = 34;  ///< Width and height of a compact day cell.
+constexpr f32 compact_pad = 10;   ///< Space round a compact calendar, which is a popup.
+constexpr f32 pill_height = 18;   ///< Height of a pill in a day cell.
+constexpr f32 pill_gap = 3;       ///< Space between two pills.
+constexpr f32 pill_top = 28;      ///< Space from the top of a cell to the first pill.
+constexpr f32 nav_size = 28;      ///< Size of the month buttons.
 
 /// Gives the background of popups: a raised control color in dark mode, and white in light mode.
 Color raised_fill(const Theme& t) noexcept {
@@ -214,14 +215,14 @@ Date MonthCalendar::grid_start() const noexcept {
 }
 
 /// Gives the height of the header: the month name row and the weekday names.
-float MonthCalendar::header_height() const noexcept {
+f32 MonthCalendar::header_height() const noexcept {
     return compact_ ? 56.0f : 64.0f;  // The title row and the weekday row.
 }
 
 /// Gives the area of the day cells.
 Rect MonthCalendar::grid_area() const noexcept {
     const Rect inner = compact_ ? bounds().inset(compact_pad) : bounds();
-    const float top = header_height();
+    const f32 top = header_height();
     return Rect{inner.x, inner.y + top, inner.width, std::max(0.0f, inner.height - top)};
 }
 
@@ -244,24 +245,24 @@ Rect MonthCalendar::cell_rect(Date date) const noexcept {
         return Rect{};
     }
     const Rect g = grid_area();
-    const float w = g.width / 7;
-    const float h = g.height / 6;
-    const auto col = static_cast<float>(index % 7);
-    const auto row = static_cast<float>(index / 7);
+    const f32 w = g.width / 7;
+    const f32 h = g.height / 6;
+    const auto col = static_cast<f32>(index % 7);
+    const auto row = static_cast<f32>(index / 7);
     return Rect{std::round(g.x + col * w), std::round(g.y + row * h),
                 std::round(g.x + (col + 1) * w) - std::round(g.x + col * w),
                 std::round(g.y + (row + 1) * h) - std::round(g.y + row * h)};
 }
 
 /// Gives the indexes of the events on a date: all-day events first, then by start time.
-std::vector<std::size_t> MonthCalendar::events_on(Date date) const {
-    std::vector<std::size_t> out;
-    for (std::size_t i = 0; i < events_.size(); ++i) {
+std::vector<usize> MonthCalendar::events_on(Date date) const {
+    std::vector<usize> out;
+    for (usize i = 0; i < events_.size(); ++i) {
         if (events_[i].date == date) {
             out.push_back(i);
         }
     }
-    std::stable_sort(out.begin(), out.end(), [this](std::size_t a, std::size_t b) {
+    std::stable_sort(out.begin(), out.end(), [this](usize a, usize b) {
         const ScheduleEvent& x = events_[a];
         const ScheduleEvent& y = events_[b];
         if (x.all_day != y.all_day) {
@@ -273,17 +274,17 @@ std::vector<std::size_t> MonthCalendar::events_on(Date date) const {
 }
 
 /// Gives the indexes of the events on each of the 42 days of the grid, in time order.
-std::vector<std::vector<std::size_t>> MonthCalendar::events_by_cell() const {
-    std::vector<std::vector<std::size_t>> cells(42);
+std::vector<std::vector<usize>> MonthCalendar::events_by_cell() const {
+    std::vector<std::vector<usize>> cells(42);
     const long long start = grid_start().to_days();
-    for (std::size_t i = 0; i < events_.size(); ++i) {
+    for (usize i = 0; i < events_.size(); ++i) {
         const long long index = events_[i].date.to_days() - start;
         if (index >= 0 && index < 42) {
-            cells[static_cast<std::size_t>(index)].push_back(i);
+            cells[static_cast<usize>(index)].push_back(i);
         }
     }
     for (auto& list : cells) {
-        std::stable_sort(list.begin(), list.end(), [this](std::size_t a, std::size_t b) {
+        std::stable_sort(list.begin(), list.end(), [this](usize a, usize b) {
             const ScheduleEvent& x = events_[a];
             const ScheduleEvent& y = events_[b];
             if (x.all_day != y.all_day) {
@@ -296,15 +297,15 @@ std::vector<std::vector<std::size_t>> MonthCalendar::events_by_cell() const {
 }
 
 /// Gives the number of pill rows that fit in a cell.
-std::size_t MonthCalendar::pill_rows(const Rect& cell) const noexcept {
-    const float room = cell.height - pill_top - 4;
+usize MonthCalendar::pill_rows(const Rect& cell) const noexcept {
+    const f32 room = cell.height - pill_top - 4;
     return room <= pill_height ? (room >= pill_height ? 1 : 0)
-                               : static_cast<std::size_t>((room + pill_gap) / (pill_height + pill_gap));
+                               : static_cast<usize>((room + pill_gap) / (pill_height + pill_gap));
 }
 
 /// Gives the rectangle of the pill at a row of a cell.
-Rect MonthCalendar::pill_rect(const Rect& cell, std::size_t row) const noexcept {
-    return Rect{cell.x + 4, cell.y + pill_top + static_cast<float>(row) * (pill_height + pill_gap), cell.width - 8,
+Rect MonthCalendar::pill_rect(const Rect& cell, usize row) const noexcept {
+    return Rect{cell.x + 4, cell.y + pill_top + static_cast<f32>(row) * (pill_height + pill_gap), cell.width - 8,
                 pill_height};
 }
 
@@ -313,7 +314,7 @@ Size MonthCalendar::measure_content(Context&, Size available) {
     if (compact_) {
         return {7 * compact_cell + 2 * compact_pad, header_height() + 6 * compact_cell + 2 * compact_pad};
     }
-    const float w = available.width > 0 ? std::max(available.width, 7 * 60.0f) : 7 * 100.0f;
+    const f32 w = available.width > 0 ? std::max(available.width, 7 * 60.0f) : 7 * 100.0f;
     return {w, header_height() + 6 * cell_height};
 }
 
@@ -349,7 +350,7 @@ void MonthCalendar::paint(Painter& painter, Context& ctx) const {
     for (int d = 0; d < 7; ++d) {
         const Rect cell = cell_rect(grid_start().add_days(d));
         const TextRun& run = ctx.font().shape(weekday_name(d), small);
-        const float x = compact_ ? cell.x + (cell.width - run.width) / 2 : cell.x + 8;
+        const f32 x = compact_ ? cell.x + (cell.width - run.width) / 2 : cell.x + 8;
         painter.draw_text(run, {x, g.y - 8}, c.text_muted);
     }
 
@@ -382,7 +383,7 @@ void MonthCalendar::paint(Painter& painter, Context& ctx) const {
         const Color fg = !in_month ? c.text_disabled : c.text;
         if (compact_) {
             const Point center = cell.center();
-            const float radius = compact_cell / 2 - 3;
+            const f32 radius = compact_cell / 2 - 3;
             Color color = fg;
             if (is_selected) {
                 painter.fill_circle(center, radius, c.accent);
@@ -391,7 +392,7 @@ void MonthCalendar::paint(Painter& painter, Context& ctx) const {
                 painter.stroke_circle(center, radius - 0.5f, Stroke{c.accent, 1});
             }
             painter.draw_text(run, {center.x - run.width / 2, detail::baseline_in(cell, run)}, color);
-            if (!by_cell[static_cast<std::size_t>(i)].empty() && !is_selected) {
+            if (!by_cell[static_cast<usize>(i)].empty() && !is_selected) {
                 painter.fill_circle({center.x, cell.bottom() - 5}, 1.8f, c.accent);
             }
             continue;
@@ -399,17 +400,17 @@ void MonthCalendar::paint(Painter& painter, Context& ctx) const {
         // A large cell: the number in the top-left corner, in a circle for today.
         const Point at{cell.x + 8, cell.y + 6};
         if (is_today) {
-            const float d = std::max(run.width + 10, run.height() + 4);
+            const f32 d = std::max(run.width + 10, run.height() + 4);
             painter.fill_rect(Rect{at.x - 4, at.y - 2, d, run.height() + 4}, c.accent, (run.height() + 4) / 2);
             painter.draw_text(run, {at.x - 4 + (d - run.width) / 2, at.y + run.ascent}, c.on_accent);
         } else {
             painter.draw_text(run, {at.x, at.y + run.ascent}, fg);
         }
-        const auto& list = by_cell[static_cast<std::size_t>(i)];
-        const std::size_t rows = pill_rows(cell);
+        const auto& list = by_cell[static_cast<usize>(i)];
+        const usize rows = pill_rows(cell);
         const bool more = list.size() > rows;
-        const std::size_t shown = more ? (rows > 0 ? rows - 1 : 0) : list.size();
-        for (std::size_t k = 0; k < shown; ++k) {
+        const usize shown = more ? (rows > 0 ? rows - 1 : 0) : list.size();
+        for (usize k = 0; k < shown; ++k) {
             paint_pill(painter, ctx, pill_rect(cell, k), events_[list[k]], false, true);
         }
         if (more && rows > 0) {
@@ -456,9 +457,9 @@ bool MonthCalendar::on_pointer(Context& ctx, const PointerEvent& e) {
         }
         if (!compact_) {
             const auto list = events_on(day);
-            const std::size_t rows = pill_rows(cell);
-            const std::size_t shown = list.size() > rows ? (rows > 0 ? rows - 1 : 0) : list.size();
-            for (std::size_t k = 0; k < shown; ++k) {
+            const usize rows = pill_rows(cell);
+            const usize shown = list.size() > rows ? (rows > 0 ? rows - 1 : 0) : list.size();
+            for (usize k = 0; k < shown; ++k) {
                 if (pill_rect(cell, k).contains(e.position)) {
                     selected_ = day;
                     ctx.invalidate();
@@ -566,7 +567,7 @@ void DatePicker::open_calendar(Context& ctx) {
 /// Gives the size of the longest date text plus the icon, and the field height.
 Size DatePicker::measure_content(Context& ctx, Size) {
     const Theme& t = ctx.theme();
-    const float w = ctx.font().shape("Wed 30 September 2026", TextStyle{t.metrics.body_size, 400}).width;
+    const f32 w = ctx.font().shape("Wed 30 September 2026", TextStyle{t.metrics.body_size, 400}).width;
     return {std::ceil(w + 12 + 12 + 24), t.metrics.field_height};
 }
 
@@ -617,8 +618,8 @@ bool DatePicker::on_key(Context& ctx, const KeyEvent& e) {
 
 namespace {
 
-constexpr float hour_height = 44;  ///< The height of one hour in the measured size.
-constexpr float day_width = 120;   ///< The width of one day in the measured size.
+constexpr f32 hour_height = 44;  ///< The height of one hour in the measured size.
+constexpr f32 day_width = 120;   ///< The width of one day in the measured size.
 
 }  // namespace
 
@@ -663,31 +664,31 @@ void TimeGrid::set_now(std::optional<Date> day, int minute) noexcept {
 }
 
 /// Gives the y position of a minute.
-float TimeGrid::y_of(int minute) const noexcept {
+f32 TimeGrid::y_of(int minute) const noexcept {
     const Rect& b = bounds();
-    const float hours = static_cast<float>(last_hour_ - first_hour_);
-    const float hh = (b.height - head()) / hours;
-    return b.y + head() + (static_cast<float>(minute) / 60.0f - static_cast<float>(first_hour_)) * hh;
+    const f32 hours = static_cast<f32>(last_hour_ - first_hour_);
+    const f32 hh = (b.height - head()) / hours;
+    return b.y + head() + (static_cast<f32>(minute) / 60.0f - static_cast<f32>(first_hour_)) * hh;
 }
 
 /// Gives the rectangle of a day column.
 Rect TimeGrid::day_rect(int column) const noexcept {
     const Rect& b = bounds();
-    const float w = (b.width - gutter()) / static_cast<float>(days_);
-    const float x0 = std::round(b.x + gutter() + static_cast<float>(column) * w);
-    const float x1 = std::round(b.x + gutter() + static_cast<float>(column + 1) * w);
+    const f32 w = (b.width - gutter()) / static_cast<f32>(days_);
+    const f32 x0 = std::round(b.x + gutter() + static_cast<f32>(column) * w);
+    const f32 x1 = std::round(b.x + gutter() + static_cast<f32>(column + 1) * w);
     return Rect{x0, b.y + head(), x1 - x0, b.height - head()};
 }
 
 /// Gives the rectangle of the block of an event.
-Rect TimeGrid::event_rect(std::size_t index) const noexcept {
+Rect TimeGrid::event_rect(usize index) const noexcept {
     return index < blocks_.size() ? blocks_[index] : Rect{};
 }
 
 /// Gives a height of 44 logical pixels for each hour and a width of 120 for each day.
 Size TimeGrid::measure_content(Context&, Size available) {
-    const float w = gutter() + day_width * static_cast<float>(days_);
-    return {std::max(w, available.width), head() + hour_height * static_cast<float>(last_hour_ - first_hour_)};
+    const f32 w = gutter() + day_width * static_cast<f32>(days_);
+    return {std::max(w, available.width), head() + hour_height * static_cast<f32>(last_hour_ - first_hour_)};
 }
 
 /// Puts the event blocks.
@@ -704,32 +705,32 @@ void TimeGrid::place_blocks() {
     }
     for (int col = 0; col < days_; ++col) {
         const Date day = first_.add_days(col);
-        std::vector<std::size_t> list;
-        for (std::size_t i = 0; i < events_.size(); ++i) {
+        std::vector<usize> list;
+        for (usize i = 0; i < events_.size(); ++i) {
             const ScheduleEvent& e = events_[i];
             if (e.date == day && !e.all_day && e.end > first_hour_ * 60 && e.start < last_hour_ * 60) {
                 list.push_back(i);
             }
         }
-        std::stable_sort(list.begin(), list.end(), [this](std::size_t a, std::size_t b) {
+        std::stable_sort(list.begin(), list.end(), [this](usize a, usize b) {
             return events_[a].start != events_[b].start ? events_[a].start < events_[b].start
                                                         : events_[a].end > events_[b].end;
         });
         const Rect column = day_rect(col);
-        std::size_t g = 0;
+        usize g = 0;
         while (g < list.size()) {
             // Find the group: the events until one starts after all before it ended.
             std::vector<int> lane_end;
-            std::vector<std::size_t> lane_of;
+            std::vector<usize> lane_of;
             int group_end = 0;
-            std::size_t k = g;
+            usize k = g;
             for (; k < list.size(); ++k) {
                 const ScheduleEvent& e = events_[list[k]];
                 if (k > g && e.start >= group_end) {
                     break;
                 }
                 group_end = std::max(group_end, e.end);
-                std::size_t lane = 0;
+                usize lane = 0;
                 while (lane < lane_end.size() && lane_end[lane] > e.start) {
                     ++lane;
                 }
@@ -740,13 +741,13 @@ void TimeGrid::place_blocks() {
                 }
                 lane_of.push_back(lane);
             }
-            const auto lanes = static_cast<float>(lane_end.size());
-            const float w = (column.width - 6) / lanes;
-            for (std::size_t j = g; j < k; ++j) {
+            const auto lanes = static_cast<f32>(lane_end.size());
+            const f32 w = (column.width - 6) / lanes;
+            for (usize j = g; j < k; ++j) {
                 const ScheduleEvent& e = events_[list[j]];
-                const float x = column.x + 3 + static_cast<float>(lane_of[j - g]) * w;
-                const float y0 = std::round(y_of(std::max(e.start, first_hour_ * 60))) + 1;
-                const float y1 = std::round(y_of(std::min(e.end, last_hour_ * 60))) - 1;
+                const f32 x = column.x + 3 + static_cast<f32>(lane_of[j - g]) * w;
+                const f32 y0 = std::round(y_of(std::max(e.start, first_hour_ * 60))) + 1;
+                const f32 y1 = std::round(y_of(std::min(e.end, last_hour_ * 60))) - 1;
                 blocks_[list[j]] = Rect{std::round(x), y0, std::round(w) - 2, std::max(18.0f, y1 - y0)};
             }
             g = k;
@@ -773,12 +774,12 @@ void TimeGrid::paint(Painter& painter, Context& ctx) const {
                           today ? c.accent : c.text);
         painter.stroke_line({r.x + 0.5f, b.y + head()}, {r.x + 0.5f, b.bottom()}, Stroke{c.line, 1});
     }
-    const float right = b.right() - 0.5f;
+    const f32 right = b.right() - 0.5f;
     painter.stroke_line({right, b.y + head()}, {right, b.bottom()}, Stroke{c.line, 1});
 
     // The hour lines and labels.
     for (int h = first_hour_; h <= last_hour_; ++h) {
-        const float y = std::round(y_of(h * 60)) + 0.5f;
+        const f32 y = std::round(y_of(h * 60)) + 0.5f;
         painter.stroke_line({b.x + gutter() - 4, y}, {b.right(), y}, Stroke{c.line, 1});
         if (h < last_hour_) {
             const TextRun& run = ctx.font().shape(time_text(h * 60), small);
@@ -787,7 +788,7 @@ void TimeGrid::paint(Painter& painter, Context& ctx) const {
     }
 
     // The blocks.
-    for (std::size_t i = 0; i < events_.size(); ++i) {
+    for (usize i = 0; i < events_.size(); ++i) {
         if (!blocks_[i].empty()) {
             paint_pill(painter, ctx, blocks_[i], events_[i], static_cast<int>(i) == selected_, true);
         }
@@ -798,7 +799,7 @@ void TimeGrid::paint(Painter& painter, Context& ctx) const {
         const long long col = now_day_->to_days() - first_.to_days();
         if (col >= 0 && col < days_ && now_minute_ >= first_hour_ * 60 && now_minute_ <= last_hour_ * 60) {
             const Rect r = day_rect(static_cast<int>(col));
-            const float y = std::round(y_of(now_minute_)) + 0.5f;
+            const f32 y = std::round(y_of(now_minute_)) + 0.5f;
             painter.stroke_line({r.x, y}, {r.right(), y}, Stroke{c.meter_high, 2});
             painter.fill_circle({r.x + 1, y}, 4, c.meter_high);
         }
@@ -810,7 +811,7 @@ bool TimeGrid::on_pointer(Context& ctx, const PointerEvent& e) {
     if (e.type != PointerType::down || e.button != PointerButton::left) {
         return e.type == PointerType::up;
     }
-    for (std::size_t i = events_.size(); i-- > 0;) {
+    for (usize i = events_.size(); i-- > 0;) {
         if (blocks_[i].contains(e.position)) {
             selected_ = static_cast<int>(i);
             ctx.invalidate();
@@ -823,8 +824,8 @@ bool TimeGrid::on_pointer(Context& ctx, const PointerEvent& e) {
     for (int col = 0; col < days_; ++col) {
         const Rect r = day_rect(col);
         if (r.contains(e.position)) {
-            const float hh = r.height / static_cast<float>(last_hour_ - first_hour_);
-            const float minutes = (e.position.y - r.y) / hh * 60.0f;
+            const f32 hh = r.height / static_cast<f32>(last_hour_ - first_hour_);
+            const f32 minutes = (e.position.y - r.y) / hh * 60.0f;
             const int slot = first_hour_ * 60 + static_cast<int>(std::floor(minutes / 30.0f)) * 30;
             selected_ = -1;
             ctx.invalidate();
@@ -841,8 +842,8 @@ bool TimeGrid::on_pointer(Context& ctx, const PointerEvent& e) {
 
 namespace {
 
-constexpr float heading_height = 30;  ///< The height of a day heading.
-constexpr float agenda_row = 30;      ///< The height of an event row.
+constexpr f32 heading_height = 30;  ///< The height of a day heading.
+constexpr f32 agenda_row = 30;      ///< The height of an event row.
 
 }  // namespace
 
@@ -880,8 +881,8 @@ std::string AgendaList::heading(Date date) const {
 
 /// Gives the height of the headings and the rows.
 Size AgendaList::measure_content(Context&, Size available) {
-    float h = 0;
-    for (std::size_t i = 0; i < events_.size(); ++i) {
+    f32 h = 0;
+    for (usize i = 0; i < events_.size(); ++i) {
         if (i == 0 || events_[i].date != events_[i - 1].date) {
             h += heading_height;
         }
@@ -895,8 +896,8 @@ void AgendaList::arrange_content(Context&) {
     rows_.clear();
     headings_.clear();
     const Rect& b = bounds();
-    float y = b.y;
-    for (std::size_t i = 0; i < events_.size(); ++i) {
+    f32 y = b.y;
+    for (usize i = 0; i < events_.size(); ++i) {
         if (i == 0 || events_[i].date != events_[i - 1].date) {
             headings_.emplace_back(events_[i].date, y);
             y += heading_height;
@@ -920,8 +921,8 @@ void AgendaList::paint(Painter& painter, Context& ctx) const {
         const TextRun& run = ctx.font().shape(heading(date), head_style);
         painter.draw_text(run, {b.x + 4, r.bottom() - 9}, today ? c.accent : c.text_muted);
     }
-    const float time_w = ctx.font().shape("00:00–00:00", time_style).width;
-    for (std::size_t i = 0; i < events_.size(); ++i) {
+    const f32 time_w = ctx.font().shape("00:00–00:00", time_style).width;
+    for (usize i = 0; i < events_.size(); ++i) {
         const ScheduleEvent& e = events_[i];
         const Rect& r = rows_[i];
         if (hovered() && static_cast<int>(i) == hover_) {
@@ -930,9 +931,9 @@ void AgendaList::paint(Painter& painter, Context& ctx) const {
         const std::string when = e.all_day ? "All day" : time_text(e.start) + "–" + time_text(e.end);
         const TextRun& tr = ctx.font().shape(when, time_style);
         painter.draw_text(tr, {r.x + 8, detail::baseline_in(r, tr)}, c.text_muted);
-        const float dot_x = r.x + 8 + time_w + 14;
+        const f32 dot_x = r.x + 8 + time_w + 14;
         painter.fill_circle({dot_x, r.center().y}, 4, event_color(t, e));
-        const float x = dot_x + 12;
+        const f32 x = dot_x + 12;
         const TextRun& title = detail::shape_fitted(ctx.font(), e.title, body, std::max(0.0f, r.right() - 8 - x));
         painter.draw_text(title, {x, detail::baseline_in(r, title)}, c.text);
     }
@@ -941,7 +942,7 @@ void AgendaList::paint(Painter& painter, Context& ctx) const {
 /// Lights the row under the pointer, and clicks a row on a press.
 bool AgendaList::on_pointer(Context& ctx, const PointerEvent& e) {
     int at = -1;
-    for (std::size_t i = 0; i < rows_.size(); ++i) {
+    for (usize i = 0; i < rows_.size(); ++i) {
         if (rows_[i].contains(e.position)) {
             at = static_cast<int>(i);
         }
@@ -956,7 +957,7 @@ bool AgendaList::on_pointer(Context& ctx, const PointerEvent& e) {
     }
     if (e.type == PointerType::down && e.button == PointerButton::left && at >= 0) {
         if (on_event_) {
-            on_event_(static_cast<std::size_t>(at));
+            on_event_(static_cast<usize>(at));
         }
         return true;
     }

@@ -8,6 +8,8 @@
 /// Firebird headers or an import library. The types, numbers and function signatures agree with
 /// the public ibase.h of Firebird 3 and later. Internal to dc_db.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 
 namespace dc::db::detail::fb {
@@ -19,12 +21,12 @@ namespace dc::db::detail::fb {
 #endif
 
 using ISC_STATUS = std::intptr_t;  ///< One item of a status vector.
-using ISC_LONG = std::int32_t;     ///< A 32-bit signed integer.
-using ISC_ULONG = std::uint32_t;   ///< A 32-bit unsigned integer.
-using ISC_SHORT = std::int16_t;    ///< A 16-bit signed integer.
-using ISC_USHORT = std::uint16_t;  ///< A 16-bit unsigned integer.
-using ISC_DATE = std::int32_t;     ///< Days since 17 November 1858.
-using ISC_TIME = std::uint32_t;    ///< Time of day in units of 100 microseconds.
+using ISC_LONG = s32;              ///< A 32-bit signed integer.
+using ISC_ULONG = u32;             ///< A 32-bit unsigned integer.
+using ISC_SHORT = s16;             ///< A 16-bit signed integer.
+using ISC_USHORT = u16;            ///< A 16-bit unsigned integer.
+using ISC_DATE = s32;              ///< Days since 17 November 1858.
+using ISC_TIME = u32;              ///< Time of day in units of 100 microseconds.
 
 #if defined(_LP64) || defined(__LP64__) || defined(__arch64__) || defined(_WIN64)
 using Handle = unsigned int;  ///< A handle of an attachment, transaction, statement or BLOB.

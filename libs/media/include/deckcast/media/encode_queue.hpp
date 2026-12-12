@@ -7,6 +7,7 @@
 /// Do not use it from the audio thread: it allocates, locks a mutex and does file I/O.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/media/encoder.hpp>
 
@@ -37,7 +38,7 @@ struct EncodeJob {
 };
 
 /// Gives the progress of a job, 0 to 1. Return false to cancel the job.
-using EncodeProgress = std::function<bool(double)>;
+using EncodeProgress = std::function<bool(f64)>;
 
 /// Encodes one job on the thread that calls it. It fails with conflict when the output exists and
 /// overwrite is false, or when progress cancels the job. A failed or cancelled job leaves no output file.
@@ -52,7 +53,7 @@ using EncodeProgress = std::function<bool(double)>;
     std::string_view pattern, const std::vector<std::pair<std::string, std::string>>& tags, Codec codec);
 
 /// The identifier of a job in an EncodeQueue. The first job has the value 1.
-using JobId = std::uint64_t;
+using JobId = u64;
 
 /// The state of a job in an EncodeQueue.
 enum class JobState {
@@ -75,7 +76,7 @@ enum class JobState {
 struct JobStatus {
     JobId id{0};                       ///< The job.
     JobState state{JobState::queued};  ///< The state of the job.
-    double progress{0.0};              ///< 0 to 1. A file input without a duration gives 0 until the end.
+    f64 progress{0.0};                 ///< 0 to 1. A file input without a duration gives 0 until the end.
     std::filesystem::path output;      ///< The file that the job writes.
     std::string error;                 ///< The failure, when state is failed.
 };
@@ -88,7 +89,7 @@ using JobCallback = std::function<void(const JobStatus&)>;
 class EncodeQueue {
 public:
     /// Starts the workers. A thread count of 0 uses the number of hardware threads.
-    explicit EncodeQueue(std::size_t thread_count = 0, JobCallback on_change = {});
+    explicit EncodeQueue(usize thread_count = 0, JobCallback on_change = {});
 
     /// Cancels the jobs, and waits until the running jobs stop.
     ~EncodeQueue();
@@ -120,7 +121,7 @@ public:
     void wait_all();
 
     /// Forgets the finished jobs, and gives their number.
-    std::size_t clear_finished();
+    usize clear_finished();
 
 private:
     struct Impl;

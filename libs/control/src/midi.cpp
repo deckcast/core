@@ -2,18 +2,20 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/midi.hpp>
 
+#include <deckcast/base/types.hpp>
+
 namespace dc::control {
 
 namespace {
 
 /// Gives the number of data bytes of a channel status (0x80 to 0xEF).
-int channel_data_bytes(std::uint8_t status) noexcept {
+int channel_data_bytes(u8 status) noexcept {
     const auto kind = status & 0xF0U;
     return kind == 0xC0U || kind == 0xD0U ? 1 : 2;
 }
 
 /// Gives the message type of a channel status (0x80 to 0xEF).
-MessageType channel_type(std::uint8_t status) noexcept {
+MessageType channel_type(u8 status) noexcept {
     switch (status & 0xF0U) {
         case 0x80U: return MessageType::note_off;
         case 0x90U: return MessageType::note_on;
@@ -26,7 +28,7 @@ MessageType channel_type(std::uint8_t status) noexcept {
 }
 
 /// Gives the status nibble of a channel message type, or 0 for a system message type.
-std::uint8_t channel_status(MessageType type) noexcept {
+u8 channel_status(MessageType type) noexcept {
     switch (type) {
         case MessageType::note_off: return 0x80U;
         case MessageType::note_on: return 0x90U;
@@ -69,13 +71,13 @@ const char* to_string(MessageType type) noexcept {
 /// Encodes a message with its full status byte.
 EncodedMessage encode(const MidiMessage& message) noexcept {
     EncodedMessage out;
-    const auto d1 = static_cast<std::uint8_t>(message.data1 & 0x7FU);
-    const auto d2 = static_cast<std::uint8_t>(message.data2 & 0x7FU);
+    const auto d1 = static_cast<u8>(message.data1 & 0x7FU);
+    const auto d2 = static_cast<u8>(message.data2 & 0x7FU);
     if (const auto status = channel_status(message.type); status != 0) {
-        out.bytes[0] = static_cast<std::uint8_t>(status | (message.channel & 0x0FU));
+        out.bytes[0] = static_cast<u8>(status | (message.channel & 0x0FU));
         out.bytes[1] = d1;
         out.bytes[2] = d2;
-        out.size = static_cast<std::size_t>(1 + channel_data_bytes(status));
+        out.size = static_cast<usize>(1 + channel_data_bytes(status));
         return out;
     }
     switch (message.type) {
@@ -125,19 +127,19 @@ EncodedMessage encode(const MidiMessage& message) noexcept {
 }
 
 /// Encodes a system exclusive message: F0, the data and F7.
-std::vector<std::uint8_t> encode_sysex(std::span<const std::uint8_t> data) {
-    std::vector<std::uint8_t> out;
+std::vector<u8> encode_sysex(std::span<const u8> data) {
+    std::vector<u8> out;
     out.reserve(data.size() + 2);
     out.push_back(0xF0U);
     for (const auto byte : data) {
-        out.push_back(static_cast<std::uint8_t>(byte & 0x7FU));
+        out.push_back(static_cast<u8>(byte & 0x7FU));
     }
     out.push_back(0xF7U);
     return out;
 }
 
 /// Makes a parser with a limit for system exclusive data.
-MidiParser::MidiParser(std::size_t max_sysex) : max_sysex_(max_sysex) {
+MidiParser::MidiParser(usize max_sysex) : max_sysex_(max_sysex) {
     sysex_.reserve(max_sysex);
 }
 
@@ -152,7 +154,7 @@ void MidiParser::reset() noexcept {
 }
 
 /// Reads one byte, and tells if a message is complete.
-bool MidiParser::push(std::uint8_t byte) {
+bool MidiParser::push(u8 byte) {
     if (byte >= 0xF8U) {
         // A real-time message can come between any two bytes. It does not change the state.
         switch (byte) {
@@ -235,10 +237,10 @@ bool MidiParser::push(std::uint8_t byte) {
         return false;
     }
     const auto d1 = needed_ == 2 ? first_ : byte;
-    const auto d2 = needed_ == 2 ? byte : std::uint8_t{0};
+    const auto d2 = needed_ == 2 ? byte : u8{0};
     have_ = 0;
     if (status_ < 0xF0U) {
-        message_ = {channel_type(status_), static_cast<std::uint8_t>(status_ & 0x0FU), d1, d2};
+        message_ = {channel_type(status_), static_cast<u8>(status_ & 0x0FU), d1, d2};
         return true;
     }
     // System common messages cancel the running status.

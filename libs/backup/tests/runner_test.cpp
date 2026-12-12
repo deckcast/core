@@ -6,6 +6,7 @@
 #include <deckcast/assets/store.hpp>
 #include <deckcast/backup/encrypt.hpp>
 #include <deckcast/backup/runner.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -20,6 +21,8 @@
 #include "assets_test_util.hpp"
 #include "server_env.hpp"
 
+using dc::s64;
+
 namespace {
 
 using dc::ErrorCode;
@@ -30,8 +33,8 @@ using dc::assets::test::TempFolder;
 using dc::assets::test::write_file;
 
 /// 2027-01-04 12:00:00 UTC.
-constexpr std::int64_t start_ms = 1799020800000 + 12LL * 3600 * 1000;
-constexpr std::int64_t day_ms = 24LL * 3600 * 1000;
+constexpr s64 start_ms = 1799020800000 + 12LL * 3600 * 1000;
+constexpr s64 day_ms = 24LL * 3600 * 1000;
 
 /// Gives the content of a file.
 std::string read_text(const std::filesystem::path& path) {
@@ -183,7 +186,7 @@ TEST_P(Runner, RunAndRestore) {
     EXPECT_EQ(plans.value()[0].name, "Nightly to the drive");
     auto rows = target.value()->query("SELECT COUNT(*) FROM asset_replica");
     ASSERT_TRUE(rows.ok());
-    EXPECT_GE(std::get<std::int64_t>(rows.value().rows[0][0]), 1);
+    EXPECT_GE(std::get<s64>(rows.value().rows[0][0]), 1);
     // A database that has tables is refused.
     EXPECT_EQ(restore_database(*target.value(), local, modules_, keys_.path() / "backup.key").error().code,
               ErrorCode::conflict);

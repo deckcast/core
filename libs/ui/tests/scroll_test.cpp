@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -37,7 +38,7 @@ struct List {
     Root root{test::floor_dark()};
     ScrollView* view{nullptr};
     std::vector<Button*> buttons;
-    double t{0};
+    f64 t{0};
 };
 
 /// Checks the scroll range: 20 rows of 32 pixels and 19 gaps of 8 pixels, less the view height.
@@ -112,7 +113,7 @@ TEST(ScrollView, PaintsOnlyVisibleRows) {
     tall.layout({300, 2000});
     Painter& p1 = all.begin();
     tall.paint(p1);
-    const std::size_t full = p1.draw_count();
+    const usize full = p1.draw_count();
     all.end();
     SoftwareSurface view({300, 200});
     Painter& p2 = view.begin();

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/stems/models.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -10,6 +12,9 @@
 #include <string>
 
 #include "../src/sha256.hpp"
+
+using dc::u64;
+using dc::usize;
 
 namespace {
 
@@ -68,12 +73,12 @@ TEST(Models, TableMatchesModelsJson) {
     const std::string base = json.at("release_url");
     const auto table = dc::stems::model_downloads();
     ASSERT_EQ(json.at("models").size(), table.size());
-    for (std::size_t i = 0; i < table.size(); ++i) {
+    for (usize i = 0; i < table.size(); ++i) {
         const auto& m = json.at("models")[i];
         EXPECT_EQ(m.at("file").get<std::string>(), table[i].file_name);
         EXPECT_EQ(base + m.at("file").get<std::string>(), table[i].url);
         EXPECT_EQ(m.at("sha256").get<std::string>(), table[i].sha256);
-        EXPECT_EQ(m.at("size").get<std::uint64_t>(), table[i].size);
+        EXPECT_EQ(m.at("size").get<u64>(), table[i].size);
         EXPECT_EQ(m.at("engine").get<std::string>(), table[i].engine == dc::stems::Engine::demucs ? "demucs" : "mdx");
     }
     ASSERT_NE(dc::stems::find_model_download("htdemucs.onnx"), nullptr);

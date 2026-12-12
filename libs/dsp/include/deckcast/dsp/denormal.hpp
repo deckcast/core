@@ -7,6 +7,8 @@
 /// become very small numbers (denormals). On most CPUs, arithmetic on denormals is 10 to 100 times
 /// slower. The audio thread must set the CPU to flush them to zero.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 
 namespace dc::dsp {
@@ -29,7 +31,7 @@ public:
     DenormalGuard& operator=(const DenormalGuard&) = delete;
 
 private:
-    std::uint64_t saved_{0};
+    u64 saved_{0};
 };
 
 }  // namespace dc::dsp

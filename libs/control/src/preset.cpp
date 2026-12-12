@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/preset.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -211,9 +213,8 @@ Result<ControlId> get_control(const json& object) {
             bit.value() < 0 || bit.value() > 7 || size.value() < 1 || size.value() > 32) {
             return fail(ErrorCode::invalid_argument, "A HID field is out of range.");
         }
-        return ControlId{ControlKind::hid, static_cast<std::uint8_t>(report.value()),
-                         static_cast<std::uint16_t>(byte.value()), static_cast<std::uint8_t>(bit.value()),
-                         static_cast<std::uint8_t>(size.value())};
+        return ControlId{ControlKind::hid, static_cast<u8>(report.value()), static_cast<u16>(byte.value()),
+                         static_cast<u8>(bit.value()), static_cast<u8>(size.value())};
     }
     auto channel = get_int(*it, "channel", 1);
     auto number = get_int(*it, "number", 0);
@@ -229,7 +230,7 @@ Result<ControlId> get_control(const json& object) {
     if (number.value() < 0 || number.value() > 16383) {
         return fail(ErrorCode::invalid_argument, "The number of a control is out of range.");
     }
-    return ControlId{*kind, static_cast<std::uint8_t>(channel.value() - 1), static_cast<std::uint16_t>(number.value())};
+    return ControlId{*kind, static_cast<u8>(channel.value() - 1), static_cast<u16>(number.value())};
 }
 
 /// Gives the JSON object of a control, with the channel from 1.
@@ -290,7 +291,7 @@ Result<Binding> get_binding(const json& item) {
         if (!it->is_number()) {
             return fail(ErrorCode::parse, "The field \"sensitivity\" must be a number.");
         }
-        b.sensitivity = it->get<double>();
+        b.sensitivity = it->get<f64>();
     }
     return b;
 }
@@ -342,8 +343,8 @@ Result<Light> get_light(const json& item) {
     return Light{action.value(),
                  static_cast<int>(target.value()),
                  control.value(),
-                 static_cast<std::uint8_t>(on.value()),
-                 static_cast<std::uint8_t>(off.value()),
+                 static_cast<u8>(on.value()),
+                 static_cast<u8>(off.value()),
                  scaled.value()};
 }
 
@@ -364,7 +365,7 @@ Result<HidOutputReport> get_output_report(const json& item) {
         return fail(ErrorCode::invalid_argument,
                     "A HID output report needs an ID of 0 to 255 and a size of 1 to 4096.");
     }
-    return HidOutputReport{static_cast<std::uint8_t>(id.value()), static_cast<std::uint16_t>(size.value())};
+    return HidOutputReport{static_cast<u8>(id.value()), static_cast<u16>(size.value())};
 }
 
 }  // namespace
@@ -414,12 +415,12 @@ Result<void> validate_preset(const Preset& preset) {
     if (midi && hid) {
         return fail(ErrorCode::invalid_argument, "A preset cannot have both MIDI and HID controls.");
     }
-    for (std::size_t i = 0; i < preset.output_reports.size(); ++i) {
+    for (usize i = 0; i < preset.output_reports.size(); ++i) {
         const auto& r = preset.output_reports[i];
         if (r.size < 1 || r.size > 4096) {
             return fail(ErrorCode::invalid_argument, "The size of a HID output report must be 1 to 4096 bytes.");
         }
-        for (std::size_t j = 0; j < i; ++j) {
+        for (usize j = 0; j < i; ++j) {
             if (preset.output_reports[j].id == r.id) {
                 return fail(ErrorCode::conflict, "Two HID output reports have the ID " + std::to_string(r.id) + ".");
             }
@@ -437,7 +438,7 @@ Result<void> validate_preset(const Preset& preset) {
             return fail(ErrorCode::invalid_argument, "A modifier must be a note, a 7-bit CC or a HID field.");
         }
     }
-    for (std::size_t i = 0; i < preset.bindings.size(); ++i) {
+    for (usize i = 0; i < preset.bindings.size(); ++i) {
         const auto& b = preset.bindings[i];
         if (auto ok = check_control(b.control); !ok) {
             return ok;
@@ -455,7 +456,7 @@ Result<void> validate_preset(const Preset& preset) {
         if (b.soft_takeover && b.encoding != Encoding::absolute) {
             return fail(ErrorCode::invalid_argument, "Soft takeover is only for absolute controls.");
         }
-        for (std::size_t j = 0; j < i; ++j) {
+        for (usize j = 0; j < i; ++j) {
             const auto& other = preset.bindings[j];
             if (other.layer == b.layer && overlaps(other.control, b.control)) {
                 return fail(ErrorCode::conflict, "Two bindings use " + describe(b.control) + " in the same layer.");
@@ -467,8 +468,8 @@ Result<void> validate_preset(const Preset& preset) {
             }
         }
     }
-    for (std::size_t i = 0; i < preset.modifiers.size(); ++i) {
-        for (std::size_t j = 0; j < i; ++j) {
+    for (usize i = 0; i < preset.modifiers.size(); ++i) {
+        for (usize j = 0; j < i; ++j) {
             if (overlaps(preset.modifiers[i].control, preset.modifiers[j].control)) {
                 return fail(ErrorCode::conflict, "Two modifiers use " + describe(preset.modifiers[i].control) + ".");
             }
@@ -546,7 +547,7 @@ Result<Preset> parse_preset(std::string_view text) {
     if (usage_page.value() < 0 || usage_page.value() > 0xFFFF) {
         return fail(ErrorCode::invalid_argument, "The HID usage page must be 0 to 65535.");
     }
-    preset.hid_usage_page = static_cast<std::uint16_t>(usage_page.value());
+    preset.hid_usage_page = static_cast<u16>(usage_page.value());
     /// Reads each item of an array field with a reader function.
     const auto read_array = [&doc](const char* key, auto reader, auto& out) -> Result<void> {
         const auto it = doc.find(key);
@@ -651,8 +652,8 @@ bool preset_matches(const Preset& preset, std::string_view device_name) noexcept
 /// Gives the index of the preset with the longest matching device text, or -1.
 int choose_preset(std::span<const Preset> presets, std::string_view device_name) noexcept {
     int best = -1;
-    std::size_t best_size = 0;
-    for (std::size_t i = 0; i < presets.size(); ++i) {
+    usize best_size = 0;
+    for (usize i = 0; i < presets.size(); ++i) {
         if (preset_matches(presets[i], device_name) && presets[i].device.size() > best_size) {
             best = static_cast<int>(i);
             best_size = presets[i].device.size();

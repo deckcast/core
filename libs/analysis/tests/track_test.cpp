@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/track.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/wav.hpp>
 
 #include <gtest/gtest.h>
@@ -13,6 +14,10 @@
 #include "analysis_test_util.hpp"
 #include "drums.hpp"
 #include "song_util.hpp"
+
+using dc::f32;
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -88,16 +93,16 @@ TEST(TrackAnalysis, TempoAndKey) {
     audio.samples = dc::analysis::test::drums(pattern);
     // A minor chords (A, D, E and A again), two seconds each, under the drums.
     const int chords[4][3] = {{57, 60, 64}, {62, 65, 69}, {64, 68, 71}, {57, 60, 64}};
-    for (std::size_t f = 0; f < audio.frames(); ++f) {
-        const double t = static_cast<double>(f) / 44100.0;
-        const auto& chord = chords[static_cast<std::size_t>(t / 2.0) % 4];
-        double v = 0.0;
+    for (usize f = 0; f < audio.frames(); ++f) {
+        const f64 t = static_cast<f64>(f) / 44100.0;
+        const auto& chord = chords[static_cast<usize>(t / 2.0) % 4];
+        f64 v = 0.0;
         for (const int note : chord) {
-            const double hz = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+            const f64 hz = 440.0 * std::pow(2.0, (note - 69) / 12.0);
             v += std::sin(2.0 * std::numbers::pi * hz * t) + 0.5 * std::sin(4.0 * std::numbers::pi * hz * t);
         }
-        audio.samples[2 * f] += static_cast<float>(0.06 * v);
-        audio.samples[2 * f + 1] += static_cast<float>(0.06 * v);
+        audio.samples[2 * f] += static_cast<f32>(0.06 * v);
+        audio.samples[2 * f + 1] += static_cast<f32>(0.06 * v);
     }
     const auto result = analyze(audio);
     ASSERT_TRUE(result.ok());

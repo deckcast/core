@@ -8,6 +8,7 @@
 /// write offset, and the erasure of CD-RW discs.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdtext.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/cd/mmc.hpp>
@@ -25,12 +26,12 @@ namespace dc::cd {
 
 /// One audio track of a disc to write.
 struct BurnTrack {
-    std::int32_t sectors{0};            ///< The length from index 1, in sectors. Red Book needs 300 (4 s) or more.
-    std::int32_t pregap{0};             ///< Sectors of index 0 before index 1. Must be 0 for track 1 (see DiscLayout).
-    std::vector<std::int32_t> indexes;  ///< Index 2 and up: the sectors from index 1, in increasing order.
-    std::string isrc;                   ///< The ISRC: 12 characters (A-Z and 0-9), or empty.
-    bool pre_emphasis{false};           ///< The audio has 50/15 µs pre-emphasis.
-    bool copy_permitted{false};         ///< Set the "digital copy permitted" flag.
+    s32 sectors{0};              ///< The length from index 1, in sectors. Red Book needs 300 (4 s) or more.
+    s32 pregap{0};               ///< Sectors of index 0 before index 1. Must be 0 for track 1 (see DiscLayout).
+    std::vector<s32> indexes;    ///< Index 2 and up: the sectors from index 1, in increasing order.
+    std::string isrc;            ///< The ISRC: 12 characters (A-Z and 0-9), or empty.
+    bool pre_emphasis{false};    ///< The audio has 50/15 µs pre-emphasis.
+    bool copy_permitted{false};  ///< Set the "digital copy permitted" flag.
 };
 
 /// The layout of an audio disc. Track 1 always starts at LBA 0 after the 2-second pregap, which the
@@ -47,34 +48,34 @@ struct DiscLayout {
 [[nodiscard]] Result<void> validate_layout(const DiscLayout& layout);
 
 /// Gives the number of sectors of the audio stream: from LBA 0 to the lead-out.
-[[nodiscard]] std::int32_t layout_sectors(const DiscLayout& layout) noexcept;
+[[nodiscard]] s32 layout_sectors(const DiscLayout& layout) noexcept;
 
 /// Gives the LBA of index 1 of each track.
-[[nodiscard]] std::vector<std::int32_t> layout_track_starts(const DiscLayout& layout);
+[[nodiscard]] std::vector<s32> layout_track_starts(const DiscLayout& layout);
 
 /// Makes the cue sheet of SEND CUE SHEET for a valid layout: 8 bytes for each entry. With CD-TEXT,
 /// give the first LBA of the lead-in (from READ DISC INFORMATION); the lead-in entry then tells the
 /// drive that the program sends the R-W sub-channel of the lead-in.
-[[nodiscard]] std::vector<std::uint8_t> make_cue_sheet(const DiscLayout& layout,
-                                                       std::optional<std::int32_t> cd_text_lead_in = std::nullopt);
+[[nodiscard]] std::vector<u8> make_cue_sheet(const DiscLayout& layout,
+                                             std::optional<s32> cd_text_lead_in = std::nullopt);
 
 /// The bytes of R-W sub-channel data in each sector.
-inline constexpr std::size_t subcode_bytes = 96;
+inline constexpr usize subcode_bytes = 96;
 
 /// Gives the next bytes of the audio stream (16-bit little-endian stereo), in order. The writer asks
 /// for the whole stream, layout_sectors() * 2352 bytes, in parts. A failure stops the write.
-using BurnSource = std::function<Result<void>(std::span<std::uint8_t>)>;
+using BurnSource = std::function<Result<void>(std::span<u8>)>;
 
 /// Receives the progress of a write, 0 to 1. Return false to cancel. A cancelled write
 /// leaves a CD-R that cannot be used.
-using BurnProgress = std::function<bool(double)>;
+using BurnProgress = std::function<bool(f64)>;
 
 /// The settings of a write.
 struct BurnOptions {
-    std::uint16_t write_kbps{0xFFFF};  ///< The write speed in kB/s (176 kB/s is 1x). 0xFFFF is the maximum.
-    bool test_write{false};            ///< Simulate the write: the drive does all steps with the laser at read power.
-    bool underrun_protection{true};    ///< Let the drive stop and continue when its buffer becomes empty.
-    int write_offset{0};               ///< Samples to move the audio on the disc. Positive values move it later.
+    u16 write_kbps{0xFFFF};          ///< The write speed in kB/s (176 kB/s is 1x). 0xFFFF is the maximum.
+    bool test_write{false};          ///< Simulate the write: the drive does all steps with the laser at read power.
+    bool underrun_protection{true};  ///< Let the drive stop and continue when its buffer becomes empty.
+    int write_offset{0};             ///< Samples to move the audio on the disc. Positive values move it later.
     std::chrono::milliseconds poll_interval{250};       ///< The wait between two checks of a busy drive.
     std::chrono::milliseconds busy_timeout{120000};     ///< The longest wait for one write while the drive is busy.
     std::chrono::milliseconds finish_timeout{1800000};  ///< The longest wait for the end of a write or an erasure.

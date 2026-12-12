@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "platform/code_point_entry.hpp"
@@ -132,7 +133,7 @@ TEST(Ime, TextInputState) {
     EXPECT_EQ(s.owner, f.field);
     EXPECT_TRUE(f.field->bounds().contains({s.caret.x, s.caret.y + 1}));
     f.compose("ka");
-    const std::uint32_t resets = f.root.text_input().resets;
+    const u32 resets = f.root.text_input().resets;
     click(f.root, f.field->bounds().center());
     EXPECT_EQ(f.field->composition(), "");
     EXPECT_EQ(f.root.text_input().resets, resets + 1);
@@ -147,7 +148,7 @@ TEST(Ime, AreaWrapsComposition) {
     ImeFixture f;
     f.root.set_focus(f.area);
     f.commit("Load the crates into the van");
-    const std::size_t lines = f.area->lines().size();
+    const usize lines = f.area->lines().size();
     f.compose(" before the soundcheck at six");
     EXPECT_GT(f.area->lines().size(), lines);
     EXPECT_EQ(f.area->text(), "Load the crates into the van");
@@ -158,7 +159,7 @@ TEST(Ime, AreaWrapsComposition) {
 }
 
 /// Makes a key press with a shortcut character, text and modifiers.
-KeyEvent press(char character, std::string text = {}, std::uint8_t mods = mod_none, Key k = Key::other) {
+KeyEvent press(char character, std::string text = {}, u8 mods = mod_none, Key k = Key::other) {
     KeyEvent e;
     e.key = k;
     e.character = character;

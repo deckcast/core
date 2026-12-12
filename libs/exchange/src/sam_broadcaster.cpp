@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/sam_broadcaster.hpp>
 
 #include <algorithm>
@@ -19,21 +20,21 @@ std::string text_of(const db::Value& v) {
     if (const auto* s = std::get_if<std::string>(&v)) {
         return std::string(detail::trim(*s));
     }
-    if (const auto* i = std::get_if<std::int64_t>(&v)) {
+    if (const auto* i = std::get_if<s64>(&v)) {
         return std::to_string(*i);
     }
-    if (const auto* d = std::get_if<double>(&v)) {
+    if (const auto* d = std::get_if<f64>(&v)) {
         return std::to_string(std::llround(*d));
     }
     return {};
 }
 
 /// Gives a value as an integer. Text is converted. Other values give 0.
-std::int64_t int_of(const db::Value& v) {
-    if (const auto* i = std::get_if<std::int64_t>(&v)) {
+s64 int_of(const db::Value& v) {
+    if (const auto* i = std::get_if<s64>(&v)) {
         return *i;
     }
-    if (const auto* d = std::get_if<double>(&v)) {
+    if (const auto* d = std::get_if<f64>(&v)) {
         return std::llround(*d);
     }
     if (const auto* s = std::get_if<std::string>(&v)) {
@@ -51,7 +52,7 @@ constexpr std::string_view song_columns =
 library::Track track_from(const std::vector<db::Value>& r, const ImportOptions& options) {
     library::Track t;
     t.path = map_path(path_from_utf8(detail::windows_separators(text_of(r[1]))), options.path_prefixes);
-    t.length_ms = std::max<std::int64_t>(0, int_of(r[2]));
+    t.length_ms = std::max<s64>(0, int_of(r[2]));
     t.artist = text_of(r[3]);
     t.title = text_of(r[4]);
     t.album = text_of(r[5]);
@@ -70,26 +71,26 @@ library::Track track_from(const std::vector<db::Value>& r, const ImportOptions& 
     }
     t.comment = text_of(r[14]);
     if (const auto bpm = int_of(r[15]); bpm > 0) {
-        t.bpm = static_cast<double>(bpm);
+        t.bpm = static_cast<f64>(bpm);
     }
-    t.rating = static_cast<int>(std::clamp<std::int64_t>(int_of(r[16]), 0, 5));
-    t.play_count = std::max<std::int64_t>(0, int_of(r[17]));
+    t.rating = static_cast<int>(std::clamp<s64>(int_of(r[16]), 0, 5));
+    t.play_count = std::max<s64>(0, int_of(r[17]));
     return t;
 }
 
 /// Makes the crates of the category tree. A category whose parent is missing goes to the top.
 /// Gives the crate of each category ID.
-Result<std::map<std::int64_t, library::CrateId>> import_categories(library::Library& library, db::Connection& sam,
-                                                                   Report& report) {
+Result<std::map<s64, library::CrateId>> import_categories(library::Library& library, db::Connection& sam,
+                                                          Report& report) {
     auto rows = sam.query("SELECT ID, name, parentID FROM category ORDER BY ID");
     if (!rows) {
         return rows.error();
     }
     struct Category {
         std::string name;
-        std::int64_t parent{0};
+        s64 parent{0};
     };
-    std::map<std::int64_t, Category> all;
+    std::map<s64, Category> all;
     for (const auto& r : rows.value().rows) {
         all[int_of(r[0])] = {text_of(r[1]), int_of(r[2])};
     }
@@ -98,9 +99,9 @@ Result<std::map<std::int64_t, library::CrateId>> import_categories(library::Libr
         return existing.error();
     }
     std::vector<library::Crate> known = std::move(existing).value();
-    std::map<std::int64_t, library::CrateId> made;
+    std::map<s64, library::CrateId> made;
     // Makes a category after its parent. The depth limit stops a loop of parents.
-    const auto make = [&](auto& self, std::int64_t id, int depth) -> Result<library::CrateId> {
+    const auto make = [&](auto& self, s64 id, int depth) -> Result<library::CrateId> {
         if (const auto found = made.find(id); found != made.end()) {
             return found->second;
         }
@@ -150,16 +151,16 @@ Result<Report> import_sam_broadcaster(library::Library& library, db::Connection&
     if (!songs) {
         return Error{songs.error().code, "The SAM database has no readable songlist table. " + songs.error().message};
     }
-    std::map<std::int64_t, library::TrackId> by_song;
+    std::map<s64, library::TrackId> by_song;
     std::map<std::string, library::TrackId> by_file;
-    std::map<library::TrackId, std::int64_t> sam_plays;
+    std::map<library::TrackId, s64> sam_plays;
     for (const auto& r : songs.value().rows) {
         if (text_of(r[1]).empty()) {
             continue;
         }
         library::Track incoming = track_from(r, options);
         // The history adds the plays. The count of SAM is applied at the end.
-        const std::int64_t count = incoming.play_count;
+        const s64 count = incoming.play_count;
         incoming.play_count = 0;
         auto id = detail::find_or_add(library, incoming, options, report);
         if (!id) {
@@ -198,7 +199,7 @@ Result<Report> import_sam_broadcaster(library::Library& library, db::Connection&
     if (!newest) {
         return newest.error();
     }
-    const std::int64_t after = int_of(newest.value().rows.at(0).at(0));
+    const s64 after = int_of(newest.value().rows.at(0).at(0));
     auto history = sam.query("SELECT songID, filename, date_played FROM historylist ORDER BY date_played, ID");
     if (!history) {
         return history.error();

@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -19,7 +21,7 @@ namespace dc::dsp {
 
 /// The loudness of silence: negative infinity. The meter gives it when no block is above the
 /// absolute gate (-70 LUFS).
-inline constexpr double silence_lufs = -std::numeric_limits<double>::infinity();
+inline constexpr f64 silence_lufs = -std::numeric_limits<f64>::infinity();
 
 /// The role of one input channel in the loudness sum (ITU-R BS.1770-4, table 3).
 enum class LoudnessChannel {
@@ -56,10 +58,10 @@ struct LoudnessOptions {
 
 /// The values that a LoudnessMeter publishes for other threads.
 struct LoudnessReading {
-    double momentary_lufs{silence_lufs};   ///< Loudness of the last 400 ms.
-    double short_term_lufs{silence_lufs};  ///< Loudness of the last 3 s.
-    double integrated_lufs{silence_lufs};  ///< Gated loudness of all audio since the start or the last reset.
-    double true_peak{0.0};                 ///< Largest true peak of all channels, linear (1.0 is 0 dBTP).
+    f64 momentary_lufs{silence_lufs};   ///< Loudness of the last 400 ms.
+    f64 short_term_lufs{silence_lufs};  ///< Loudness of the last 3 s.
+    f64 integrated_lufs{silence_lufs};  ///< Gated loudness of all audio since the start or the last reset.
+    f64 true_peak{0.0};                 ///< Largest true peak of all channels, linear (1.0 is 0 dBTP).
 };
 
 /// Measures loudness. Use it as a live meter on the audio thread, or to analyse a file.
@@ -73,7 +75,7 @@ class LoudnessMeter {
 public:
     /// Makes a meter. It fails with invalid_argument when the sample rate, the channel count or
     /// the layout is not valid. Not real-time safe: it allocates memory.
-    [[nodiscard]] static Result<LoudnessMeter> create(double sample_rate, std::size_t channels,
+    [[nodiscard]] static Result<LoudnessMeter> create(f64 sample_rate, usize channels,
                                                       const LoudnessOptions& options = {});
 
     /// Releases the meter.
@@ -89,26 +91,26 @@ public:
     LoudnessMeter& operator=(const LoudnessMeter&) = delete;
 
     /// Measures interleaved audio. A partial frame at the end is ignored. Real-time safe.
-    void process(std::span<const float> interleaved) noexcept;
+    void process(std::span<const f32> interleaved) noexcept;
 
     /// Gives the loudness of the last 400 ms, in LUFS.
-    [[nodiscard]] double momentary_lufs() const noexcept;
+    [[nodiscard]] f64 momentary_lufs() const noexcept;
 
     /// Gives the loudness of the last 3 s, in LUFS.
-    [[nodiscard]] double short_term_lufs() const noexcept;
+    [[nodiscard]] f64 short_term_lufs() const noexcept;
 
     /// Gives the gated (integrated) loudness of all audio, in LUFS. silence_lufs for silence.
-    [[nodiscard]] double integrated_lufs() const noexcept;
+    [[nodiscard]] f64 integrated_lufs() const noexcept;
 
     /// Gives the loudness range (EBU Tech 3342), in LU. 0 for audio shorter than 3 s.
-    [[nodiscard]] double loudness_range_lu() const noexcept;
+    [[nodiscard]] f64 loudness_range_lu() const noexcept;
 
     /// Gives the largest sample peak of all channels, linear (1.0 is 0 dBFS).
-    [[nodiscard]] double sample_peak() const noexcept;
+    [[nodiscard]] f64 sample_peak() const noexcept;
 
     /// Gives the largest true peak of all channels, linear. Without true peak in the options, it
     /// gives the sample peak.
-    [[nodiscard]] double true_peak() const noexcept;
+    [[nodiscard]] f64 true_peak() const noexcept;
 
     /// Gives the values that process() published last. Any thread. process() publishes new
     /// values after each 100 ms of audio (10 times each second, as EBU Tech 3341 specifies).
@@ -116,13 +118,13 @@ public:
     [[nodiscard]] LoudnessReading reading() const noexcept;
 
     /// Gives the frame count that process() measured.
-    [[nodiscard]] std::uint64_t frames() const noexcept;
+    [[nodiscard]] u64 frames() const noexcept;
 
     /// Gives the sample rate.
-    [[nodiscard]] double sample_rate() const noexcept;
+    [[nodiscard]] f64 sample_rate() const noexcept;
 
     /// Gives the channel count.
-    [[nodiscard]] std::size_t channels() const noexcept;
+    [[nodiscard]] usize channels() const noexcept;
 
     /// Tells if the meter measures the true peak.
     [[nodiscard]] bool measures_true_peak() const noexcept;
@@ -133,7 +135,7 @@ public:
 
     /// Gives the gated loudness of several meters together, for example the tracks of an album
     /// (album gain). Each meter must use the same options. Null pointers are not permitted.
-    [[nodiscard]] static Result<double> integrated_lufs(std::span<const LoudnessMeter* const> meters);
+    [[nodiscard]] static Result<f64> integrated_lufs(std::span<const LoudnessMeter* const> meters);
 
 private:
     struct State;

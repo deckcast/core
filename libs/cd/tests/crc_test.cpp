@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/crc.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -10,11 +12,14 @@
 #include <string_view>
 #include <vector>
 
+using dc::u8;
+using dc::usize;
+
 namespace dc::cd {
 namespace {
 
 /// Gives the bytes of text.
-std::vector<std::uint8_t> bytes(std::string_view text) {
+std::vector<u8> bytes(std::string_view text) {
     return {text.begin(), text.end()};
 }
 
@@ -40,9 +45,9 @@ TEST(Crc, PartsGiveTheSameValue) {
 /// The CRC without null samples skips the 16-bit samples that are zero.
 TEST(Crc, SkipsZeroSamples) {
     Crc32SkipZero skip;
-    skip.update(std::vector<std::uint8_t>{0, 0, 1, 2, 0, 0, 0, 3});
+    skip.update(std::vector<u8>{0, 0, 1, 2, 0, 0, 0, 3});
     Crc32 plain;
-    plain.update(std::vector<std::uint8_t>{1, 2, 0, 3});
+    plain.update(std::vector<u8>{1, 2, 0, 3});
     EXPECT_EQ(skip.value(), plain.value());
 }
 
@@ -54,7 +59,7 @@ namespace {
 /// Gives the MD5 of a text as hexadecimal digits.
 std::string md5_of(std::string_view text) {
     dc::cd::Md5 md5;
-    md5.update(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+    md5.update(std::span<const u8>(reinterpret_cast<const u8*>(text.data()), text.size()));
     return md5.finish_hex();
 }
 
@@ -73,17 +78,17 @@ TEST(Md5, Rfc1321Values) {
 
 /// Checks that a digest in parts of many sizes is the same as a digest in one part.
 TEST(Md5, PartsGiveTheSameValue) {
-    std::vector<std::uint8_t> data(1000);
-    for (std::size_t i = 0; i < data.size(); ++i) {
-        data[i] = static_cast<std::uint8_t>(i * 7U + 3U);
+    std::vector<u8> data(1000);
+    for (usize i = 0; i < data.size(); ++i) {
+        data[i] = static_cast<u8>(i * 7U + 3U);
     }
     dc::cd::Md5 whole;
     whole.update(data);
     const std::string expected = whole.finish_hex();
-    for (const std::size_t part : {1U, 13U, 63U, 64U, 65U, 200U}) {
+    for (const usize part : {1U, 13U, 63U, 64U, 65U, 200U}) {
         dc::cd::Md5 md5;
-        for (std::size_t pos = 0; pos < data.size(); pos += part) {
-            md5.update(std::span<const std::uint8_t>(data).subspan(pos, std::min(part, data.size() - pos)));
+        for (usize pos = 0; pos < data.size(); pos += part) {
+            md5.update(std::span<const u8>(data).subspan(pos, std::min(part, data.size() - pos)));
         }
         EXPECT_EQ(md5.finish_hex(), expected) << part;
     }

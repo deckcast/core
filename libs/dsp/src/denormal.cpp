@@ -3,6 +3,8 @@
 
 #include <deckcast/dsp/denormal.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #if defined(__SSE__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 1)
 #include <xmmintrin.h>
 #define DC_DENORMAL_SSE 1
@@ -17,17 +19,17 @@ namespace {
 #if defined(DC_DENORMAL_SSE)
 constexpr unsigned int flush_bits = 0x8000U | 0x0040U;  // FTZ (bit 15) and DAZ (bit 6) of MXCSR.
 #elif defined(DC_DENORMAL_ARM64)
-constexpr std::uint64_t flush_bits = std::uint64_t{1} << 24U;  // FZ (bit 24) of FPCR.
+constexpr u64 flush_bits = u64{1} << 24U;  // FZ (bit 24) of FPCR.
 
 /// Reads the FPCR register.
-std::uint64_t read_fpcr() noexcept {
-    std::uint64_t value = 0;
+u64 read_fpcr() noexcept {
+    u64 value = 0;
     __asm__ __volatile__("mrs %0, fpcr" : "=r"(value));
     return value;
 }
 
 /// Writes the FPCR register.
-void write_fpcr(std::uint64_t value) noexcept {
+void write_fpcr(u64 value) noexcept {
     __asm__ __volatile__("msr fpcr, %0" : : "r"(value));
 }
 #endif

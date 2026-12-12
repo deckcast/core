@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/obs/client.hpp>
 #include <iterator>
 #include <nlohmann/json.hpp>
@@ -40,9 +41,9 @@ std::string text_of(const json& object, const char* name) {
 }
 
 /// Gives a number field of an object, or 0.
-std::int64_t number_of(const json& object, const char* name) {
+s64 number_of(const json& object, const char* name) {
     const auto it = object.find(name);
-    return it != object.end() && it->is_number() ? it->get<std::int64_t>() : 0;
+    return it != object.end() && it->is_number() ? it->get<s64>() : 0;
 }
 
 /// Gives a true or false field of an object, or false.
@@ -60,7 +61,7 @@ Result<json> receive_message(WebSocket& socket, std::chrono::steady_clock::time_
         if (left.count() <= 0) {
             return Error{ErrorCode::io, "OBS did not answer before the timeout."};
         }
-        auto message = socket.receive(static_cast<std::uint32_t>(left.count()));
+        auto message = socket.receive(static_cast<u32>(left.count()));
         if (!message) {
             std::string text = message.error().message;
             switch (socket.close_code()) {
@@ -200,7 +201,7 @@ Result<ObsClient> ObsClient::start(std::unique_ptr<WebSocket> socket, const ObsO
 }
 
 /// Takes the identified connection.
-ObsClient::ObsClient(std::unique_ptr<WebSocket> socket, std::uint32_t timeout_ms, std::string server_version)
+ObsClient::ObsClient(std::unique_ptr<WebSocket> socket, u32 timeout_ms, std::string server_version)
     : socket_(std::move(socket)), timeout_ms_(timeout_ms), server_version_(std::move(server_version)) {}
 
 /// Keeps an event that arrived while a call waited.
@@ -281,7 +282,7 @@ Result<SceneList> ObsClient::scenes() {
     out.program = text_of(d.value(), "currentProgramSceneName");
     out.preview = text_of(d.value(), "currentPreviewSceneName");
     struct Entry {
-        std::int64_t index;
+        s64 index;
         std::string name;
     };
     std::vector<Entry> entries;
@@ -380,11 +381,11 @@ Result<void> ObsClient::set_text(std::string_view input, std::string_view text) 
 }
 
 /// Waits for events.
-Result<std::vector<ObsEvent>> ObsClient::poll(std::uint32_t timeout_ms) {
+Result<std::vector<ObsEvent>> ObsClient::poll(u32 timeout_ms) {
     std::vector<ObsEvent> out(std::make_move_iterator(pending_.begin()), std::make_move_iterator(pending_.end()));
     pending_.clear();
     // Wait for the first event only. After it, take only the events that are already here.
-    std::uint32_t wait = out.empty() ? timeout_ms : 0;
+    u32 wait = out.empty() ? timeout_ms : 0;
     while (true) {
         auto message = socket_->receive(wait);
         if (!message) {

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/audio/player.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -10,6 +12,11 @@
 
 #include "audio_test_util.hpp"
 
+using dc::f32;
+using dc::s64;
+using dc::u32;
+using dc::usize;
+
 namespace {
 
 using dc::audio::Player;
@@ -17,12 +24,12 @@ using dc::audio::PlayerConfig;
 using dc::audio::test::counter_reader;
 using dc::audio::test::settle;
 
-constexpr std::uint32_t rate = 48000;
+constexpr u32 rate = 48000;
 
 /// Checks that frames [first, first + count) of stereo output are the counter audio from frame start.
-void expect_counter(const std::vector<float>& out, std::size_t first, std::size_t count, std::int64_t start) {
-    for (std::size_t f = 0; f < count; ++f) {
-        const auto expected = static_cast<float>(start + static_cast<std::int64_t>(f));
+void expect_counter(const std::vector<f32>& out, usize first, usize count, s64 start) {
+    for (usize f = 0; f < count; ++f) {
+        const auto expected = static_cast<f32>(start + static_cast<s64>(f));
         ASSERT_EQ(out[(first + f) * 2], expected) << "frame " << first + f;
         ASSERT_EQ(out[(first + f) * 2 + 1], expected + 0.25F) << "frame " << first + f;
     }
@@ -37,7 +44,7 @@ TEST(Player, PlaysFromStart) {
     EXPECT_EQ(player.position(), 0);
 
     player.play();
-    std::vector<float> out(1000 * 2);
+    std::vector<f32> out(1000 * 2);
     player.render(out, 2);
     expect_counter(out, 0, 1000, 0);
     EXPECT_EQ(player.position(), 1000);
@@ -50,9 +57,9 @@ TEST(Player, PauseGivesSilence) {
     ASSERT_TRUE(player.load(counter_reader(rate, 2, 20000)).ok());
     ASSERT_TRUE(player.wait_until_buffered(std::chrono::seconds(5)));
 
-    std::vector<float> out(256 * 2, 1.0F);
+    std::vector<f32> out(256 * 2, 1.0F);
     player.render(out, 2);
-    for (float v : out) {
+    for (f32 v : out) {
         ASSERT_EQ(v, 0.0F);
     }
     EXPECT_EQ(player.position(), 0);
@@ -78,7 +85,7 @@ TEST(Player, SeekIsFrameExact) {
     ASSERT_TRUE(settle(player));
 
     player.play();
-    std::vector<float> out(512 * 2);
+    std::vector<f32> out(512 * 2);
     player.render(out, 2);
     expect_counter(out, 0, 512, 54321);
     EXPECT_EQ(player.position(), 54321 + 512);
@@ -92,10 +99,10 @@ TEST(Player, EndsAfterLastFrame) {
     EXPECT_FALSE(player.ended());
 
     player.play();
-    std::vector<float> out(1000 * 2, 1.0F);
+    std::vector<f32> out(1000 * 2, 1.0F);
     player.render(out, 2);
     expect_counter(out, 0, 300, 0);
-    for (std::size_t i = 300 * 2; i < out.size(); ++i) {
+    for (usize i = 300 * 2; i < out.size(); ++i) {
         ASSERT_EQ(out[i], 0.0F);
     }
     EXPECT_TRUE(player.ended());
@@ -108,23 +115,23 @@ TEST(Player, EndsAfterLastFrame) {
 
 /// Checks that all frames arrive in order while the loader refills a small buffer.
 TEST(Player, StreamsThroughSmallBuffer) {
-    constexpr std::size_t total = 50000;
+    constexpr usize total = 50000;
     Player player(PlayerConfig{rate, 2, 2048});
     ASSERT_TRUE(player.load(counter_reader(rate, 2, total)).ok());
     ASSERT_TRUE(player.wait_until_buffered(std::chrono::seconds(5)));
     player.play();
 
-    std::vector<float> out(512 * 2);
+    std::vector<f32> out(512 * 2);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     while (!player.ended() && std::chrono::steady_clock::now() < deadline) {
-        const std::int64_t before = player.position();
+        const s64 before = player.position();
         player.render(out, 2);
-        const std::int64_t after = player.position();
-        expect_counter(out, 0, static_cast<std::size_t>(after - before), before);
+        const s64 after = player.position();
+        expect_counter(out, 0, static_cast<usize>(after - before), before);
         std::this_thread::sleep_for(std::chrono::microseconds(200));
     }
     EXPECT_TRUE(player.ended());
-    EXPECT_EQ(player.position(), static_cast<std::int64_t>(total));
+    EXPECT_EQ(player.position(), static_cast<s64>(total));
 }
 
 /// Checks that a mono reader plays on both channels.
@@ -133,11 +140,11 @@ TEST(Player, MonoPlaysOnAllChannels) {
     ASSERT_TRUE(player.load(counter_reader(rate, 1, 1000)).ok());
     ASSERT_TRUE(player.wait_until_buffered(std::chrono::seconds(5)));
     player.play();
-    std::vector<float> out(100 * 2);
+    std::vector<f32> out(100 * 2);
     player.render(out, 2);
-    for (std::size_t f = 0; f < 100; ++f) {
-        ASSERT_EQ(out[f * 2], static_cast<float>(f));
-        ASSERT_EQ(out[f * 2 + 1], static_cast<float>(f));
+    for (usize f = 0; f < 100; ++f) {
+        ASSERT_EQ(out[f * 2], static_cast<f32>(f));
+        ASSERT_EQ(out[f * 2 + 1], static_cast<f32>(f));
     }
 }
 
@@ -157,10 +164,10 @@ TEST(Player, GainRampsToSilence) {
     ASSERT_TRUE(player.wait_until_buffered(std::chrono::seconds(5)));
     player.play();
     player.set_gain(0.0F);
-    std::vector<float> out(256 * 2);
+    std::vector<f32> out(256 * 2);
     player.render(out, 2);
     EXPECT_GT(out[2], 0.0F);
-    for (std::size_t i = 128 * 2; i < out.size(); ++i) {
+    for (usize i = 128 * 2; i < out.size(); ++i) {
         ASSERT_EQ(out[i], 0.0F);
     }
 }
@@ -171,7 +178,7 @@ TEST(Player, LoadReplacesAudio) {
     ASSERT_TRUE(player.load(counter_reader(rate, 2, 20000)).ok());
     ASSERT_TRUE(player.wait_until_buffered(std::chrono::seconds(5)));
     player.play();
-    std::vector<float> out(300 * 2);
+    std::vector<f32> out(300 * 2);
     player.render(out, 2);
 
     ASSERT_TRUE(player.load(counter_reader(rate, 2, 5000)).ok());
@@ -184,7 +191,7 @@ TEST(Player, LoadReplacesAudio) {
 
     player.unload();
     player.render(out, 2);
-    for (float v : out) {
+    for (f32 v : out) {
         ASSERT_EQ(v, 0.0F);
     }
     EXPECT_FALSE(player.length().has_value());

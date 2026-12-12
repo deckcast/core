@@ -7,6 +7,7 @@
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/scan.hpp>
 #include <deckcast/assets/storage_files.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/connection.hpp>
 
 #include <utility>
@@ -38,8 +39,7 @@ Result<void> check_ingest_storage(AssetStore& store, StorageId storage) {
 
 /// Adds the asset, its original file and the present replica in one transaction.
 Result<IngestResult> add_rows(AssetStore& store, StorageId storage, const std::string& rel_path,
-                              const IngestRequest& request, const std::string& hash, std::int64_t bytes,
-                              std::int64_t mtime_s) {
+                              const IngestRequest& request, const std::string& hash, s64 bytes, s64 mtime_s) {
     auto [kind, media_type] = kind_of_path(rel_path);
     auto transaction = db::Transaction::begin(store.connection());
     if (!transaction) {
@@ -129,7 +129,7 @@ Result<IngestResult> ingest_file(AssetStore& store, HostId host, StorageId stora
         return bytes.error();
     }
     // The time that a scan compares: the time of the file on the storage.
-    std::int64_t mtime_s = detail::now_ms() / 1000;
+    s64 mtime_s = detail::now_ms() / 1000;
     if (auto stat = stat_storage_file(store, host, storage, rel_path, object); stat && stat.value()) {
         mtime_s = stat.value()->modified_ms / 1000;
     }

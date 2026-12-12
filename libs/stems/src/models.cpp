@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/log.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/stems/models.hpp>
 
 #include <array>
@@ -67,7 +68,7 @@ Fetch http_fetch() {
     return [](const std::string& url, const std::filesystem::path& file) -> Result<void> {
         net::CurlClientOptions options;
         options.user_agent = "DeckCast-Stems/0.1 ( https://github.com/deckcast/core )";
-        options.max_body = std::size_t{1} << 30U;
+        options.max_body = usize{1} << 30U;
         auto client = net::make_curl_client(options);
         net::HttpRequest request;
         request.url = url;
@@ -103,10 +104,10 @@ Result<std::string> sha256_of_file(const std::filesystem::path& file) {
                     "Cannot open " + file.string());
     }
     detail::Sha256 hash;
-    std::vector<char> buffer(std::size_t{1} << 20U);
+    std::vector<char> buffer(usize{1} << 20U);
     while (in) {
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const auto got = static_cast<std::size_t>(in.gcount());
+        const auto got = static_cast<usize>(in.gcount());
         hash.add(std::as_bytes(std::span(buffer.data(), got)));
     }
     if (in.bad()) {

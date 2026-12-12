@@ -3,6 +3,7 @@
 
 #include <deckcast/ui/root.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/popup.hpp>
 
 #include <algorithm>
@@ -110,7 +111,7 @@ void Root::layout(Size size) {
 /// Paints the focus ring around the focused widget.
 void Root::paint_focus_ring(Painter& painter) const {
     const Theme& t = ctx_.theme();
-    const float w = t.metrics.focus_width;
+    const f32 w = t.metrics.focus_width;
     const Rect ring = focused_->bounds().inset(-(w + 1));
     painter.stroke_rect(ring, Stroke{t.colors.focus, w}, t.metrics.radius + w + 1);
 }
@@ -125,26 +126,26 @@ void Root::paint(Painter& painter) {
     const Theme& t = ctx_.theme();
     painter.fill_rect(Rect::from({0, 0}, size_), t.colors.page);
     const bool ring = focused_ != nullptr && focus_visible_;
-    const std::ptrdiff_t focus_layer = ring ? layer_of(focused_) : -2;
+    const ssize focus_layer = ring ? layer_of(focused_) : -2;
     if (content_) {
         content_->paint_tree(painter, ctx_);
     }
     if (focus_layer == -1) {
         paint_focus_ring(painter);
     }
-    for (std::size_t i = 0; i < popups_.size(); ++i) {
+    for (usize i = 0; i < popups_.size(); ++i) {
         const Popup& p = popups_[i];
         if (p.options.modal) {
             painter.fill_rect(Rect::from({0, 0}, size_), Color{0, 0, 0, 255}.with_alpha(0.45f));
         }
         p.widget->paint_tree(painter, ctx_);
-        if (focus_layer == static_cast<std::ptrdiff_t>(i)) {
+        if (focus_layer == static_cast<ssize>(i)) {
             paint_focus_ring(painter);
         }
     }
     if (drop_target_ != nullptr) {
         // The ring of a drop target: the product color, outside the widget.
-        const float w = t.metrics.focus_width;
+        const f32 w = t.metrics.focus_width;
         painter.stroke_rect(drop_target_->bounds().inset(-(w + 1)), Stroke{t.colors.accent, w},
                             t.metrics.radius + w + 1);
     }
@@ -183,7 +184,7 @@ bool Root::dispatch(const PointerEvent& event) {
         return false;
     }
 
-    std::ptrdiff_t layer = -1;
+    ssize layer = -1;
     Widget* hit = this->hit(event.position, layer);
     // A disabled widget and its children get no input. Give the event to the nearest enabled parent instead.
     while (hit != nullptr && !hit->enabled()) {
@@ -195,10 +196,10 @@ bool Root::dispatch(const PointerEvent& event) {
 
     if (event.type == PointerType::down && captured_ == nullptr) {
         close_tooltip();
-        tooltip_since_ = std::numeric_limits<double>::infinity();  // No tooltip again until the pointer moves on.
+        tooltip_since_ = std::numeric_limits<f64>::infinity();  // No tooltip again until the pointer moves on.
         // Close the popups above the layer of the press, from the lowest one that has no modal popup above it.
-        std::size_t first = popups_.size();
-        for (std::size_t i = popups_.size(); i-- > static_cast<std::size_t>(layer + 1);) {
+        usize first = popups_.size();
+        for (usize i = popups_.size(); i-- > static_cast<usize>(layer + 1);) {
             if (popups_[i].options.modal) {
                 break;
             }
@@ -251,7 +252,7 @@ bool Root::dispatch(const PointerEvent& event) {
     if (event.type == PointerType::up && event.button == PointerButton::left && captured_ != nullptr) {
         captured_->pressed_ = false;
         captured_ = nullptr;
-        std::ptrdiff_t up_layer = -1;
+        ssize up_layer = -1;
         Widget* over = this->hit(event.position, up_layer);
         while (over != nullptr && !over->enabled()) {
             over = over->parent();
@@ -271,10 +272,10 @@ bool Root::dispatch(const KeyEvent& event) {
         close_tooltip();
     }
     // A modal popup takes all keys: a widget below it does not get them.
-    std::ptrdiff_t modal = -1;
-    for (std::size_t i = 0; i < popups_.size(); ++i) {
+    ssize modal = -1;
+    for (usize i = 0; i < popups_.size(); ++i) {
         if (popups_[i].options.modal) {
-            modal = static_cast<std::ptrdiff_t>(i);
+            modal = static_cast<ssize>(i);
         }
     }
     Widget* start = focused_;
@@ -307,10 +308,10 @@ bool Root::dispatch(const KeyEvent& event) {
 }
 
 /// Runs the per-frame animation of all widgets, and shows the tooltip of the hovered widget when its time comes.
-bool Root::tick(double now_seconds) {
+bool Root::tick(f64 now_seconds) {
     free_closed();
     ctx_.now_ = now_seconds;
-    ctx_.tick_at_ = std::numeric_limits<double>::infinity();
+    ctx_.tick_at_ = std::numeric_limits<f64>::infinity();
     bool repaint = false;
     std::vector<Widget*> stack;
     if (content_) {
@@ -390,8 +391,8 @@ bool Root::dispatch(const CompositionEvent& event) {
     if (w == nullptr || !w->takes_text() || !w->enabled()) {
         return false;
     }
-    for (std::size_t i = 0; i < popups_.size(); ++i) {
-        if (popups_[i].options.modal && layer_of(w) < static_cast<std::ptrdiff_t>(i)) {
+    for (usize i = 0; i < popups_.size(); ++i) {
+        if (popups_[i].options.modal && layer_of(w) < static_cast<ssize>(i)) {
             return false;
         }
     }
@@ -431,8 +432,8 @@ bool Root::perform(const AccessRequest& request) {
     if (w == nullptr || !w->enabled() || !w->visible()) {
         return false;
     }
-    for (std::size_t i = 0; i < popups_.size(); ++i) {
-        if (popups_[i].options.modal && layer_of(w) < static_cast<std::ptrdiff_t>(i)) {
+    for (usize i = 0; i < popups_.size(); ++i) {
+        if (popups_[i].options.modal && layer_of(w) < static_cast<ssize>(i)) {
             return false;
         }
     }
@@ -456,14 +457,14 @@ TextInputState Root::text_input() {
 /// Moves the focus to the next focusable widget, or to the previous one when backward is true.
 void Root::focus_next(bool backward) {
     // Tab stays in the layer of the focus: the content or one popup. A modal popup keeps the focus in it.
-    std::ptrdiff_t layer = focused_ != nullptr ? layer_of(focused_) : -1;
-    for (std::size_t i = 0; i < popups_.size(); ++i) {
-        if (popups_[i].options.modal && static_cast<std::ptrdiff_t>(i) > layer) {
-            layer = static_cast<std::ptrdiff_t>(i);
+    ssize layer = focused_ != nullptr ? layer_of(focused_) : -1;
+    for (usize i = 0; i < popups_.size(); ++i) {
+        if (popups_[i].options.modal && static_cast<ssize>(i) > layer) {
+            layer = static_cast<ssize>(i);
         }
     }
     std::vector<Widget*> order;
-    Widget* scope = layer >= 0 ? popups_[static_cast<std::size_t>(layer)].widget.get() : content_.get();
+    Widget* scope = layer >= 0 ? popups_[static_cast<usize>(layer)].widget.get() : content_.get();
     if (scope != nullptr) {
         collect_focusable(scope, order);
     }
@@ -471,12 +472,12 @@ void Root::focus_next(bool backward) {
         set_focus(nullptr);
         return;
     }
-    std::size_t index = 0;
+    usize index = 0;
     const auto it = std::find(order.begin(), order.end(), focused_);
     if (it == order.end()) {
         index = backward ? order.size() - 1 : 0;
     } else {
-        const auto pos = static_cast<std::size_t>(it - order.begin());
+        const auto pos = static_cast<usize>(it - order.begin());
         index = backward ? (pos + order.size() - 1) % order.size() : (pos + 1) % order.size();
     }
     set_focus(order[index], true);
@@ -511,9 +512,9 @@ void Root::place_popup(Popup& p) {
     s.width = std::min(std::ceil(s.width), size_.width);
     s.height = std::min(std::ceil(s.height), size_.height);
     const Rect& a = p.options.anchor;
-    const float gap = p.options.gap;
-    float x = a.x;
-    float y = a.bottom() + gap;
+    const f32 gap = p.options.gap;
+    f32 x = a.x;
+    f32 y = a.bottom() + gap;
     switch (p.options.placement) {
         case Placement::below:
         case Placement::below_end:
@@ -548,16 +549,16 @@ void Root::place_popup(Popup& p) {
 }
 
 /// Gives the index of the open popup that holds a widget, or -1.
-std::ptrdiff_t Root::layer_of(const Widget* widget) const noexcept {
+ssize Root::layer_of(const Widget* widget) const noexcept {
     if (widget == nullptr) {
         return -1;
     }
     while (widget->parent() != nullptr) {
         widget = widget->parent();
     }
-    for (std::size_t i = 0; i < popups_.size(); ++i) {
+    for (usize i = 0; i < popups_.size(); ++i) {
         if (popups_[i].widget.get() == widget) {
-            return static_cast<std::ptrdiff_t>(i);
+            return static_cast<ssize>(i);
         }
     }
     return -1;
@@ -569,13 +570,13 @@ bool Root::in_popup(const Widget* widget) const noexcept {
 }
 
 /// Gives the widget under a point. Tooltips take no input, and a modal popup hides the layers below it.
-Widget* Root::hit(Point p, std::ptrdiff_t& layer) const noexcept {
-    for (std::size_t i = popups_.size(); i-- > 0;) {
+Widget* Root::hit(Point p, ssize& layer) const noexcept {
+    for (usize i = popups_.size(); i-- > 0;) {
         const Popup& popup = popups_[i];
         if (popup.tooltip) {
             continue;
         }
-        layer = static_cast<std::ptrdiff_t>(i);
+        layer = static_cast<ssize>(i);
         if (Widget* w = popup.widget->hit_test(p)) {
             return w;
         }
@@ -609,7 +610,7 @@ bool Root::dispatch(const FileDropEvent& event) {
         set_drop_target(nullptr);
         return false;
     }
-    std::ptrdiff_t layer = -1;
+    ssize layer = -1;
     Widget* target = hit(event.position, layer);
     while (target != nullptr && (!target->accepts_drop() || !target->enabled())) {
         target = target->parent();
@@ -629,7 +630,7 @@ bool Root::dispatch(const FileDropEvent& event) {
 
 /// Closes a popup and all popups above it.
 void Root::close_popup(Widget* popup) {
-    for (std::size_t i = 0; i < popups_.size(); ++i) {
+    for (usize i = 0; i < popups_.size(); ++i) {
         if (popups_[i].widget.get() == popup) {
             close_from(i);
             return;
@@ -647,15 +648,15 @@ void Root::close_popups() {
 /// Closes the popups from an index up to the top. The widgets stay attached until free_closed, so that a widget
 /// that is freed before then still tells Root to forget it. The close functions run last, from the top popup down,
 /// so that they can open new popups.
-void Root::close_from(std::size_t index) {
+void Root::close_from(usize index) {
     if (index >= popups_.size()) {
         return;
     }
     std::vector<Popup> closing;
-    for (std::size_t i = index; i < popups_.size(); ++i) {
+    for (usize i = index; i < popups_.size(); ++i) {
         closing.push_back(std::move(popups_[i]));
     }
-    popups_.erase(popups_.begin() + static_cast<std::ptrdiff_t>(index), popups_.end());
+    popups_.erase(popups_.begin() + static_cast<ssize>(index), popups_.end());
 
     /// Tells if a widget is in one of the closing popups.
     const auto closing_has = [&closing](const Widget* w) {

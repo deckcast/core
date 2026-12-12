@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/stems/stems.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -9,6 +11,10 @@
 #include <vector>
 
 #include "stems_test_util.hpp"
+
+using dc::f32;
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -18,10 +24,10 @@ using dc::stems::test::model;
 using dc::stems::test::snr_db;
 
 /// The gain of each stem of the Demucs test models (spectrogram gain + time gain).
-constexpr float drums_gain = 0.6F;   // Time branch only: exact.
-constexpr float bass_gain = 0.3F;    // 0.2 + 0.1
-constexpr float other_gain = 0.45F;  // 0.3 + 0.15
-constexpr float vocals_gain = 0.6F;  // 0.4 + 0.2
+constexpr f32 drums_gain = 0.6F;   // Time branch only: exact.
+constexpr f32 bass_gain = 0.3F;    // 0.2 + 0.1
+constexpr f32 other_gain = 0.45F;  // 0.3 + 0.15
+constexpr f32 vocals_gain = 0.6F;  // 0.4 + 0.2
 
 /// Opens the 4-stem Demucs test model.
 std::unique_ptr<dc::stems::Separator> open_four(const dc::stems::DemucsOptions& options = {}) {
@@ -46,7 +52,7 @@ TEST(DemucsSeparator, Info) {
 TEST(DemucsSeparator, SeparatesWithTheModelGains) {
     auto sep = open_four();
     ASSERT_NE(sep, nullptr);
-    const std::size_t frames = 50000;  // 4 segments with overlap, and a short last segment.
+    const usize frames = 50000;  // 4 segments with overlap, and a short last segment.
     const auto mix = dc::stems::test::music(frames, 2);
     auto r = sep->separate(mix, 2, 44100);
     ASSERT_TRUE(r.ok()) << r.error().message;
@@ -87,9 +93,9 @@ TEST(DemucsSeparator, BagRunsOnlyTheNeededModels) {
 
     const auto mix = dc::stems::test::music(30000, 2);
     const Stem wanted[] = {Stem::vocals};
-    double last = 0.0;
-    std::size_t calls = 0;
-    auto r = bag.value()->separate(mix, 2, 44100, wanted, [&](double fraction) {
+    f64 last = 0.0;
+    usize calls = 0;
+    auto r = bag.value()->separate(mix, 2, 44100, wanted, [&](f64 fraction) {
         EXPECT_GE(fraction, last);
         last = fraction;
         ++calls;
@@ -163,7 +169,7 @@ TEST(DemucsSeparator, RefusesBadInputAndCancels) {
     r = sep->separate(dc::stems::test::music(1000, 3), 3, 44100);
     ASSERT_FALSE(r.ok());
     EXPECT_EQ(r.error().code, ErrorCode::invalid_argument);
-    r = sep->separate(mix, 2, 44100, {}, [](double) { return false; });
+    r = sep->separate(mix, 2, 44100, {}, [](f64) { return false; });
     ASSERT_FALSE(r.ok());
     EXPECT_EQ(r.error().code, ErrorCode::conflict);
 }
@@ -198,7 +204,7 @@ TEST(MdxSeparator, SeparatesWithTheModelGain) {
     EXPECT_EQ(sep.value()->info().engine, dc::stems::Engine::mdx);
     EXPECT_EQ(sep.value()->info().name, "mdx_half");
     EXPECT_EQ(sep.value()->info().stems, (std::vector<Stem>{Stem::instrumental, Stem::vocals}));
-    const std::size_t frames = 70000;  // Several chunks of 15360 samples.
+    const usize frames = 70000;  // Several chunks of 15360 samples.
     const auto mix = dc::stems::test::sine(frames, 2, 1000.0, 0.5);
     auto r = sep.value()->separate(mix, 2, 44100);
     ASSERT_TRUE(r.ok()) << r.error().message;
@@ -206,7 +212,7 @@ TEST(MdxSeparator, SeparatesWithTheModelGain) {
     const auto& secondary = *r.value().find(Stem::vocals);
     // The sine starts and stops suddenly, which the band limits change a little at the ends.
     EXPECT_GT(snr_db(dc::stems::test::scaled(mix, 0.75F), primary, 2 * 2048, 2 * (frames - 2048)), 50.0);
-    for (std::size_t i = 0; i < mix.size(); ++i) {
+    for (usize i = 0; i < mix.size(); ++i) {
         ASSERT_NEAR(primary[i] + secondary[i], mix[i], 1e-6) << i;
     }
 }
@@ -295,9 +301,9 @@ TEST(RealModels, StemsAddUpToTheMix) {
         ASSERT_TRUE(sep.ok()) << sep.error().message;
         auto r = sep.value()->separate(mix, 2, 44100);
         ASSERT_TRUE(r.ok()) << r.error().message;
-        std::vector<float> sum(mix.size(), 0.0F);
+        std::vector<f32> sum(mix.size(), 0.0F);
         for (const auto& s : r.value().stems) {
-            for (std::size_t i = 0; i < sum.size(); ++i) {
+            for (usize i = 0; i < sum.size(); ++i) {
                 sum[i] += s.samples[i];
             }
         }

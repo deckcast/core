@@ -3,6 +3,7 @@
 #include <deckcast/net/metadata.hpp>
 
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <array>
@@ -15,27 +16,27 @@ namespace dc::net {
 namespace {
 
 /// The number of sectors in one second of CD audio.
-constexpr std::int64_t sectors_per_second = 75;
+constexpr s64 sectors_per_second = 75;
 
 /// A length difference that still gives full credit to a track.
-constexpr double full_credit_seconds = 2.0;
+constexpr f64 full_credit_seconds = 2.0;
 
 /// A length difference that gives no credit to a track.
-constexpr double no_credit_seconds = 10.0;
+constexpr f64 no_credit_seconds = 10.0;
 
 /// Gives the number of tracks of a medium, from its tracks or from its track count.
-std::size_t medium_tracks(const MediumInfo& medium) noexcept {
-    return medium.tracks.empty() ? static_cast<std::size_t>(std::max(medium.track_count, 0)) : medium.tracks.size();
+usize medium_tracks(const MediumInfo& medium) noexcept {
+    return medium.tracks.empty() ? static_cast<usize>(std::max(medium.track_count, 0)) : medium.tracks.size();
 }
 
 }  // namespace
 
 /// Gives the length of a track from the sector counts.
-std::chrono::milliseconds DiscToc::track_length(std::size_t index) const {
+std::chrono::milliseconds DiscToc::track_length(usize index) const {
     if (index >= offsets.size()) {
         return std::chrono::milliseconds{0};
     }
-    const std::int64_t end = index + 1 < offsets.size() ? offsets[index + 1] : leadout;
+    const s64 end = index + 1 < offsets.size() ? offsets[index + 1] : leadout;
     return std::chrono::milliseconds{(end - offsets[index]) * 1000 / sectors_per_second};
 }
 
@@ -44,7 +45,7 @@ bool DiscToc::valid() const noexcept {
     if (offsets.empty() || first_track < 1 || last_track() > 99) {
         return false;
     }
-    for (std::size_t i = 0; i < offsets.size(); ++i) {
+    for (usize i = 0; i < offsets.size(); ++i) {
         if (offsets[i] < 0 || (i > 0 && offsets[i] <= offsets[i - 1])) {
             return false;
         }
@@ -65,12 +66,12 @@ Result<std::string> musicbrainz_disc_id(const DiscToc& toc) {
     std::snprintf(buffer, sizeof buffer, "%02X%02X", static_cast<unsigned>(toc.first_track),
                   static_cast<unsigned>(toc.last_track()));
     text += buffer;
-    std::array<std::uint32_t, 100> frames{};
-    frames[0] = static_cast<std::uint32_t>(toc.leadout);
-    for (std::size_t i = 0; i < toc.offsets.size(); ++i) {
-        frames[static_cast<std::size_t>(toc.first_track) + i] = static_cast<std::uint32_t>(toc.offsets[i]);
+    std::array<u32, 100> frames{};
+    frames[0] = static_cast<u32>(toc.leadout);
+    for (usize i = 0; i < toc.offsets.size(); ++i) {
+        frames[static_cast<usize>(toc.first_track) + i] = static_cast<u32>(toc.offsets[i]);
     }
-    for (const std::uint32_t frame : frames) {
+    for (const u32 frame : frames) {
         std::snprintf(buffer, sizeof buffer, "%08X", static_cast<unsigned>(frame));
         text += buffer;
     }
@@ -95,7 +96,7 @@ std::string musicbrainz_toc_string(const DiscToc& toc) {
     out += std::to_string(toc.last_track());
     out += '+';
     out += std::to_string(toc.leadout);
-    for (const std::int32_t offset : toc.offsets) {
+    for (const s32 offset : toc.offsets) {
         out += '+';
         out += std::to_string(offset);
     }
@@ -104,7 +105,7 @@ std::string musicbrainz_toc_string(const DiscToc& toc) {
 
 /// Gives the total number of tracks on all media.
 int ReleaseInfo::track_count() const noexcept {
-    std::size_t total = 0;
+    usize total = 0;
     for (const auto& medium : media) {
         total += medium_tracks(medium);
     }
@@ -112,35 +113,34 @@ int ReleaseInfo::track_count() const noexcept {
 }
 
 /// Calculates how well a medium matches a TOC.
-double toc_match(const MediumInfo& medium, const DiscToc& toc, std::string_view disc_id) {
+f64 toc_match(const MediumInfo& medium, const DiscToc& toc, std::string_view disc_id) {
     if (!disc_id.empty() &&
         std::find(medium.disc_ids.begin(), medium.disc_ids.end(), disc_id) != medium.disc_ids.end()) {
         return 1.0;
     }
-    const std::size_t toc_tracks = toc.offsets.size();
-    const std::size_t tracks = medium_tracks(medium);
+    const usize toc_tracks = toc.offsets.size();
+    const usize tracks = medium_tracks(medium);
     if (tracks == 0 || toc_tracks == 0) {
         return 0.0;
     }
     if (tracks != toc_tracks) {
-        return 0.25 * static_cast<double>(std::min(tracks, toc_tracks)) /
-               static_cast<double>(std::max(tracks, toc_tracks));
+        return 0.25 * static_cast<f64>(std::min(tracks, toc_tracks)) / static_cast<f64>(std::max(tracks, toc_tracks));
     }
     if (medium.tracks.empty()) {
         return 0.5;
     }
-    double credit = 0.0;
-    for (std::size_t i = 0; i < tracks; ++i) {
+    f64 credit = 0.0;
+    for (usize i = 0; i < tracks; ++i) {
         const auto known = medium.tracks[i].length;
         if (known.count() <= 0) {
             credit += 0.5;
             continue;
         }
-        const double diff = std::abs(static_cast<double>((known - toc.track_length(i)).count())) / 1000.0;
+        const f64 diff = std::abs(static_cast<f64>((known - toc.track_length(i)).count())) / 1000.0;
         credit += std::clamp((no_credit_seconds - diff) / (no_credit_seconds - full_credit_seconds), 0.0, 1.0);
     }
     // A length match stays below a disc ID match.
-    return 0.5 + 0.49 * credit / static_cast<double>(tracks);
+    return 0.5 + 0.49 * credit / static_cast<f64>(tracks);
 }
 
 /// Scores the releases against a TOC and sorts them from the best match to the worst.
@@ -150,8 +150,8 @@ void rank_releases(std::vector<ReleaseInfo>& releases, const DiscToc& toc) {
     for (auto& release : releases) {
         release.score = 0.0;
         release.matched_medium = -1;
-        for (std::size_t i = 0; i < release.media.size(); ++i) {
-            const double score = toc_match(release.media[i], toc, disc_id);
+        for (usize i = 0; i < release.media.size(); ++i) {
+            const f64 score = toc_match(release.media[i], toc, disc_id);
             if (score > release.score) {
                 release.score = score;
                 release.matched_medium = static_cast<int>(i);
@@ -173,12 +173,12 @@ std::chrono::milliseconds parse_duration(std::string_view text) noexcept {
     if (text.empty()) {
         return std::chrono::milliseconds{0};
     }
-    std::int64_t total = 0;
+    s64 total = 0;
     int parts = 0;
     while (true) {
         const auto colon = text.find(':');
         const std::string_view part = text.substr(0, colon);
-        std::int64_t value = 0;
+        s64 value = 0;
         const auto [end, ec] = std::from_chars(part.data(), part.data() + part.size(), value);
         if (ec != std::errc{} || end != part.data() + part.size() || part.empty() || value < 0 ||
             (parts > 0 && value >= 60) || ++parts > 3) {

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fx/effects.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -35,8 +37,8 @@ std::span<const ParamInfo> Echo::params() const noexcept {
 
 /// Allocates the delay lines for the longest delay.
 Result<void> Echo::on_prepare(const ProcessSpec& spec) {
-    const auto size = static_cast<std::size_t>(std::ceil(max_delay_seconds * spec.sample_rate)) + 4;
-    for (std::size_t c = 0; c < max_channels; ++c) {
+    const auto size = static_cast<usize>(std::ceil(max_delay_seconds * spec.sample_rate)) + 4;
+    for (usize c = 0; c < max_channels; ++c) {
         lines_[c].assign(c < spec.channels ? size : 0, 0.0F);
     }
     delay_.configure(spec.sample_rate, 60.0);
@@ -46,7 +48,7 @@ Result<void> Echo::on_prepare(const ProcessSpec& spec) {
 }
 
 /// Applies a parameter change.
-void Echo::on_param(std::size_t index, float value) noexcept {
+void Echo::on_param(usize index, f32 value) noexcept {
     switch (index) {
         case beats: update_delay(); break;
         case feedback: feedback_ = value; break;
@@ -66,15 +68,15 @@ void Echo::on_tempo() noexcept {
 /// Sets the target delay from the beats and the tempo. The delay moves smoothly to the new time,
 /// as a tape echo does.
 void Echo::update_delay() noexcept {
-    const double limit = static_cast<double>(lines_[0].size()) - 3.0;
+    const f64 limit = static_cast<f64>(lines_[0].size()) - 3.0;
     delay_.set_target(std::clamp(clock().frames_for(param(beats)), 1.0, std::max(limit, 1.0)));
 }
 
 /// Calculates the loop filter: a one-pole low-pass for negative tone, a one-pole high-pass for
 /// positive tone.
 void Echo::update_tone() noexcept {
-    const double t = param(tone);
-    const double sr = spec().sample_rate;
+    const f64 t = param(tone);
+    const f64 sr = spec().sample_rate;
     lp_coeff_ = t < 0.0 ? detail::one_pole(sr, 20000.0 * std::pow(500.0 / 20000.0, -t)) : 1.0;
     hp_coeff_ = t > 0.0 ? detail::one_pole(sr, 20.0 * std::pow(100.0, t)) : 0.0;
 }
@@ -93,49 +95,49 @@ void Echo::on_reset() noexcept {
 }
 
 /// Reads a delay line at a fractional delay, with linear interpolation.
-double Echo::read(std::size_t channel, double delay) const noexcept {
+f64 Echo::read(usize channel, f64 delay) const noexcept {
     const auto& line = lines_[channel];
-    const auto size = static_cast<double>(line.size());
-    double pos = static_cast<double>(write_) - delay;
+    const auto size = static_cast<f64>(line.size());
+    f64 pos = static_cast<f64>(write_) - delay;
     if (pos < 0.0) {
         pos += size;
     }
-    const auto i0 = static_cast<std::size_t>(pos);
-    const double frac = pos - static_cast<double>(i0);
-    const std::size_t i1 = i0 + 1 < line.size() ? i0 + 1 : 0;
+    const auto i0 = static_cast<usize>(pos);
+    const f64 frac = pos - static_cast<f64>(i0);
+    const usize i1 = i0 + 1 < line.size() ? i0 + 1 : 0;
     return line[i0] + frac * (line[i1] - line[i0]);
 }
 
 /// Processes one block: reads the echoes, filters and limits the feedback, and writes the input
 /// plus the feedback into the delay lines.
-void Echo::on_process(std::span<float> interleaved, std::size_t channels) noexcept {
-    const std::size_t frames = interleaved.size() / channels;
-    const std::size_t size = lines_[0].size();
+void Echo::on_process(std::span<f32> interleaved, usize channels) noexcept {
+    const usize frames = interleaved.size() / channels;
+    const usize size = lines_[0].size();
     const bool pong = ping_pong_ && channels == 2;
-    for (std::size_t f = 0; f < frames; ++f) {
-        const double d = delay_.next();
-        const double w = wet_.next();
-        const double s = send_.next();
-        std::array<double, max_channels> echo{};
-        std::array<double, max_channels> loop{};
-        for (std::size_t c = 0; c < channels; ++c) {
+    for (usize f = 0; f < frames; ++f) {
+        const f64 d = delay_.next();
+        const f64 w = wet_.next();
+        const f64 s = send_.next();
+        std::array<f64, max_channels> echo{};
+        std::array<f64, max_channels> loop{};
+        for (usize c = 0; c < channels; ++c) {
             echo[c] = read(c, d);
             lp_state_[c] += lp_coeff_ * (echo[c] - lp_state_[c]);
             hp_state_[c] += hp_coeff_ * (lp_state_[c] - hp_state_[c]);
             loop[c] = detail::soft_limit(feedback_ * (lp_state_[c] - hp_state_[c]));
         }
-        float* frame = &interleaved[f * channels];
+        f32* frame = &interleaved[f * channels];
         if (pong) {
-            const double mono = 0.5 * (static_cast<double>(frame[0]) + frame[1]) * s;
-            lines_[0][write_] = static_cast<float>(mono + loop[1]);
-            lines_[1][write_] = static_cast<float>(loop[0]);
+            const f64 mono = 0.5 * (static_cast<f64>(frame[0]) + frame[1]) * s;
+            lines_[0][write_] = static_cast<f32>(mono + loop[1]);
+            lines_[1][write_] = static_cast<f32>(loop[0]);
         } else {
-            for (std::size_t c = 0; c < channels; ++c) {
-                lines_[c][write_] = static_cast<float>(frame[c] * s + loop[c]);
+            for (usize c = 0; c < channels; ++c) {
+                lines_[c][write_] = static_cast<f32>(frame[c] * s + loop[c]);
             }
         }
-        for (std::size_t c = 0; c < channels; ++c) {
-            frame[c] = static_cast<float>(frame[c] + w * echo[c]);
+        for (usize c = 0; c < channels; ++c) {
+            frame[c] = static_cast<f32>(frame[c] + w * echo[c]);
         }
         write_ = write_ + 1 < size ? write_ + 1 : 0;
     }

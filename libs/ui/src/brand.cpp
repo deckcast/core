@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/ui/brand.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/painter.hpp>
@@ -31,60 +32,60 @@ constexpr Color kSymbolGroove = Color::hex(0x2A2C34);
 constexpr Color kSymbolShine = Color::hex(0x40434E);
 
 // The strengths of the three emission shapes.
-constexpr std::array<float, 3> kStrength{1.0f, 0.65f, 0.35f};
+constexpr std::array<f32, 3> kStrength{1.0f, 0.65f, 0.35f};
 
 /// Two numbers of the design, such as the top and the height of a bar.
 struct Pair {
-    float a{0};  ///< The first number.
-    float b{0};  ///< The second number.
+    f32 a{0};  ///< The first number.
+    f32 b{0};  ///< The second number.
 };
 
 /// The size of the design grid of the brand canvas. All marks use a 500 by 500 grid.
-constexpr float kGrid = 500;
+constexpr f32 kGrid = 500;
 
 /// Changes points of the 500 by 500 design grid into logical pixels: p = origin + k * point.
 struct Grid {
-    float ox{0};  ///< The x of grid point 0.
-    float oy{0};  ///< The y of grid point 0.
-    float k{1};   ///< Logical pixels per grid unit.
+    f32 ox{0};  ///< The x of grid point 0.
+    f32 oy{0};  ///< The y of grid point 0.
+    f32 k{1};   ///< Logical pixels per grid unit.
 
     /// Gives the logical position of a grid point.
-    [[nodiscard]] Point at(float x, float y) const noexcept { return {ox + x * k, oy + y * k}; }
+    [[nodiscard]] Point at(f32 x, f32 y) const noexcept { return {ox + x * k, oy + y * k}; }
     /// Gives a grid length in logical pixels.
-    [[nodiscard]] float len(float v) const noexcept { return v * k; }
+    [[nodiscard]] f32 len(f32 v) const noexcept { return v * k; }
     /// Gives a grid rectangle in logical pixels.
-    [[nodiscard]] Rect rect(float x, float y, float w, float h) const noexcept {
+    [[nodiscard]] Rect rect(f32 x, f32 y, f32 w, f32 h) const noexcept {
         return {ox + x * k, oy + y * k, w * k, h * k};
     }
     /// Gives the grid that the SVG transform "translate(250 250) scale(s) translate(-tx -ty)" makes inside this grid.
-    [[nodiscard]] Grid inner(float s, float tx, float ty) const noexcept {
+    [[nodiscard]] Grid inner(f32 s, f32 tx, f32 ty) const noexcept {
         return {ox + (250 - tx * s) * k, oy + (250 - ty * s) * k, k * s};
     }
 };
 
 /// Gives the grid of a square box: grid point (0, 0) at the top left corner of the largest centered square.
 Grid grid_for(const Rect& box) {
-    const float side = std::min(box.width, box.height);
+    const f32 side = std::min(box.width, box.height);
     return {box.x + (box.width - side) / 2, box.y + (box.height - side) / 2, side / kGrid};
 }
 
 /// Gives a color with its alpha multiplied by a strength.
-Color faded(Color c, float strength) {
-    return c.with_alpha(static_cast<float>(c.a) / 255.0f * strength);
+Color faded(Color c, f32 strength) {
+    return c.with_alpha(static_cast<f32>(c.a) / 255.0f * strength);
 }
 
 /// Gives a round-capped stroke of a grid width.
-Stroke round_stroke(const Grid& g, Color c, float width) {
+Stroke round_stroke(const Grid& g, Color c, f32 width) {
     return Stroke{c, g.len(width), LineCap::round};
 }
 
 /// Draws the shared record of the product marks at a center: the disc, the rim, the grooves, the shine, the label
 /// and the spindle hole.
-void draw_record(Painter& p, const Grid& g, float cx, Color label) {
+void draw_record(Painter& p, const Grid& g, f32 cx, Color label) {
     const Point c = g.at(cx, 250);
     p.fill_circle(c, g.len(140), kVinyl);
     p.stroke_circle(c, g.len(140), Stroke{kRim, g.len(3)});
-    for (const float r : {122.0f, 106.0f, 90.0f, 74.0f}) {
+    for (const f32 r : {122.0f, 106.0f, 90.0f, 74.0f}) {
         p.stroke_circle(c, g.len(r), Stroke{kGroove, g.len(2)});
     }
     // The shine: "M118 180 A110 110 0 0 1 172 145" around the center (200, 250).
@@ -94,7 +95,7 @@ void draw_record(Painter& p, const Grid& g, float cx, Color label) {
 }
 
 /// The outline of a flame of Dub: a start point and five cubic curves, as x and y pairs of the design grid.
-using Flame = std::array<float, 32>;
+using Flame = std::array<f32, 32>;
 
 /// The three flames of Dub from the brand canvas. Each flame has an outer shape and then a core.
 constexpr std::array<Flame, 6> kFlames{{
@@ -125,7 +126,7 @@ constexpr Color kFlameCore = Color::hex(0xFFD23F);
 void draw_flame(Painter& p, const Grid& g, const Flame& f, Color color) {
     Path path;
     path.move_to(g.at(f[0], f[1]));
-    for (std::size_t k = 2; k + 5 < f.size(); k += 6) {
+    for (usize k = 2; k + 5 < f.size(); k += 6) {
         path.cubic_to(g.at(f[k], f[k + 1]), g.at(f[k + 2], f[k + 3]), g.at(f[k + 4], f[k + 5]));
     }
     path.close();
@@ -133,10 +134,10 @@ void draw_flame(Painter& p, const Grid& g, const Flame& f, Color color) {
 }
 
 /// Draws the three emission shapes of a mark, on the right of the record, at a strength from 0 to 1.
-void draw_emission(Painter& p, const Grid& g, Mark mark, Color color, float strength = 1.0f) {
-    for (std::size_t i = 0; i < kStrength.size(); ++i) {
+void draw_emission(Painter& p, const Grid& g, Mark mark, Color color, f32 strength = 1.0f) {
+    for (usize i = 0; i < kStrength.size(); ++i) {
         const Color c = faded(color, kStrength[i] * strength);
-        const float n = static_cast<float>(i);
+        const f32 n = static_cast<f32>(i);
         switch (mark) {
             case Mark::air: p.stroke_arc(g.at(200, 250), g.len(175 + 35 * n), -45, 90, round_stroke(g, c, 18)); break;
             case Mark::floor: {
@@ -150,7 +151,7 @@ void draw_emission(Painter& p, const Grid& g, Mark mark, Color color, float stre
                 break;
             }
             case Mark::label: {
-                const float y = 196 + 54 * n;
+                const f32 y = 196 + 54 * n;
                 p.stroke_line(g.at(358, y), g.at(470 - 28 * n, y), round_stroke(g, c, 18));
                 break;
             }
@@ -175,7 +176,7 @@ void draw_roll(Painter& p, const Grid& g, Color color, Mode mode) {
         .close();
     p.fill_path(tail, strip);
     for (int i = 0; i < 8; ++i) {
-        const float x = 346.0f + 16.0f * static_cast<float>(i);
+        const f32 x = 346.0f + 16.0f * static_cast<f32>(i);
         p.fill_rect(g.rect(x, 219, 8, 6), holes, g.len(1.5f));
         p.fill_rect(g.rect(x, 275, 8, 6), holes, g.len(1.5f));
     }
@@ -185,8 +186,8 @@ void draw_roll(Painter& p, const Grid& g, Color color, Mode mode) {
     p.stroke_circle(c, g.len(126), Stroke{kGroove, g.len(4)});
     // Five cut-outs, one at the top and then every 72 degrees.
     for (int i = 0; i < 5; ++i) {
-        const double a = (-90.0 + 72.0 * i) * std::numbers::pi / 180.0;
-        p.fill_circle(g.at(200 + 80 * static_cast<float>(std::cos(a)), 250 + 80 * static_cast<float>(std::sin(a))),
+        const f64 a = (-90.0 + 72.0 * i) * std::numbers::pi / 180.0;
+        p.fill_circle(g.at(200 + 80 * static_cast<f32>(std::cos(a)), 250 + 80 * static_cast<f32>(std::sin(a))),
                       g.len(31), kNight);
     }
     p.fill_circle(c, g.len(34), color);
@@ -202,8 +203,8 @@ void draw_keep(Painter& p, const Grid& g, Color color) {
     p.stroke_circle(c, g.len(140), Stroke{kRim, g.len(3)});
     // Twelve bolts on a circle of radius 130, from -75 degrees in steps of 30 degrees.
     for (int i = 0; i < 12; ++i) {
-        const double a = (-75.0 + 30.0 * i) * std::numbers::pi / 180.0;
-        p.fill_circle(g.at(200 + 130 * static_cast<float>(std::cos(a)), 250 + 130 * static_cast<float>(std::sin(a))),
+        const f64 a = (-75.0 + 30.0 * i) * std::numbers::pi / 180.0;
+        p.fill_circle(g.at(200 + 130 * static_cast<f32>(std::cos(a)), 250 + 130 * static_cast<f32>(std::sin(a))),
                       g.len(5), kRim);
     }
     p.stroke_circle(c, g.len(116), Stroke{kGroove, g.len(6)});
@@ -228,7 +229,7 @@ std::string lower(std::string_view s) {
 constexpr std::string_view kDeckCast = "DeckCast";
 
 /// Gives the text style of a word of the word mark.
-TextStyle word_style(float size, float weight) {
+TextStyle word_style(f32 size, f32 weight) {
     TextStyle s;
     s.size = size;
     s.weight = weight;
@@ -290,12 +291,12 @@ std::optional<Mark> mark_for_name(std::string_view name) noexcept {
                                             Mark::vox, Mark::roll,  Mark::keep, Mark::core};
     const std::string text = lower(name);
     bool deckcast = false;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < text.size()) {
         while (i < text.size() && std::isalnum(static_cast<unsigned char>(text[i])) == 0) {
             ++i;
         }
-        std::size_t end = i;
+        usize end = i;
         while (end < text.size() && std::isalnum(static_cast<unsigned char>(text[end])) != 0) {
             ++end;
         }
@@ -326,7 +327,7 @@ void draw_symbol(Painter& p, const Rect& box, Mode mode) {
         p.stroke_arc(c, g.len(radius), -40, 80, s);
     }
     p.fill_circle(c, g.len(112), kDeck);
-    for (const float r : {96.0f, 82.0f, 68.0f}) {
+    for (const f32 r : {96.0f, 82.0f, 68.0f}) {
         p.stroke_circle(c, g.len(r), Stroke{kSymbolGroove, g.len(2)});
     }
     // The shine: "M182 196 A88 88 0 0 1 226 166" around the center (250, 250).
@@ -361,7 +362,7 @@ void draw_mark(Painter& p, Mark mark, const Rect& box, Mode mode) {
 }
 
 /// Draws the emission shapes of a mark, large and faint, from a record center.
-void draw_flourish(Painter& p, Mark mark, Point center, float scale, Mode mode, float strength) {
+void draw_flourish(Painter& p, Mark mark, Point center, f32 scale, Mode mode, f32 strength) {
     const Grid g{center.x - 200 * scale, center.y - 250 * scale, scale};
     draw_emission(p, g, mark, mark_color(mark, mode), strength);
 }
@@ -386,7 +387,7 @@ void draw_app_icon(Painter& p, Mark mark, const Rect& box, Mode mode) {
 // --- BrandMark ---------------------------------------------------------------------------
 
 /// Makes the widget for a mark and a side length.
-BrandMark::BrandMark(std::optional<Mark> mark, float side) : mark_(mark), side_(side) {
+BrandMark::BrandMark(std::optional<Mark> mark, f32 side) : mark_(mark), side_(side) {
     set_accessible_name(mark_.has_value() && *mark_ != Mark::deckcast
                             ? std::string("DeckCast ") + to_string(*mark_) + " logo"
                             : std::string("DeckCast logo"));
@@ -406,7 +407,7 @@ void BrandMark::paint(Painter& p, Context& ctx) const {
 // --- WordMark ----------------------------------------------------------------------------
 
 /// Makes the word mark for a program name.
-WordMark::WordMark(std::string name, float size) : name_(std::move(name)), size_(size) {}
+WordMark::WordMark(std::string name, f32 size) : name_(std::move(name)), size_(size) {}
 
 /// Gives the size of the two words.
 Size WordMark::measure_content(Context& ctx, Size) {
@@ -430,12 +431,12 @@ void WordMark::paint(Painter& p, Context& ctx) const {
     const TextStyle heavy = word_style(size_, 800);
     const TextStyle medium = word_style(size_, 500);
     const TextRun& head = ctx.font().shape(first, heavy);
-    const float head_width = head.width;
-    const float ascent = head.ascent;
-    const float height = head.height();
-    const float tail_width = rest.empty() ? 0.0f : ctx.font().shape(rest, medium).width;
-    const float x = b.x + (b.width - head_width - tail_width) / 2;
-    const float baseline = b.y + (b.height - height) / 2 + ascent;
+    const f32 head_width = head.width;
+    const f32 ascent = head.ascent;
+    const f32 height = head.height();
+    const f32 tail_width = rest.empty() ? 0.0f : ctx.font().shape(rest, medium).width;
+    const f32 x = b.x + (b.width - head_width - tail_width) / 2;
+    const f32 baseline = b.y + (b.height - height) / 2 + ascent;
     p.draw_text(ctx.font().shape(first, heavy), {x, baseline}, t.colors.text);
     if (!rest.empty()) {
         const std::optional<Mark> mark = mark_for_name(name_);

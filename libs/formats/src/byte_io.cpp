@@ -3,6 +3,7 @@
 #include "byte_io.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstdint>
 #include <fstream>
@@ -21,11 +22,11 @@ Result<std::vector<std::byte>> read_file(const std::filesystem::path& file) {
     if (size < 0) {
         return fail(ErrorCode::io, "Cannot get the size of " + path_to_utf8(file));
     }
-    if (static_cast<std::uintmax_t>(size) > std::numeric_limits<std::size_t>::max() ||
+    if (static_cast<std::uintmax_t>(size) > std::numeric_limits<usize>::max() ||
         static_cast<std::uintmax_t>(size) > static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max())) {
         return fail(ErrorCode::unsupported, "The file is too large to read into memory: " + path_to_utf8(file));
     }
-    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    std::vector<std::byte> bytes(static_cast<usize>(size));
     in.seekg(0);
     if (!bytes.empty() && !in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
         return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/wav.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <array>
@@ -9,6 +11,10 @@
 #include <filesystem>
 
 #include "bytes.hpp"
+
+using dc::f32;
+using dc::u16;
+using dc::usize;
 
 namespace {
 
@@ -28,13 +34,13 @@ std::vector<std::byte> canonical_wav() {
 }
 
 /// Makes test audio: a short ramp on each channel.
-PcmAudio make_audio(std::uint16_t channels, std::size_t frames) {
+PcmAudio make_audio(u16 channels, usize frames) {
     PcmAudio audio;
     audio.sample_rate = 48000;
     audio.channels = channels;
-    for (std::size_t f = 0; f < frames; ++f) {
-        for (std::uint16_t c = 0; c < channels; ++c) {
-            audio.samples.push_back(std::sin(static_cast<float>(f * (c + 1)) * 0.1F) * 0.9F);
+    for (usize f = 0; f < frames; ++f) {
+        for (u16 c = 0; c < channels; ++c) {
+            audio.samples.push_back(std::sin(static_cast<f32>(f * (c + 1)) * 0.1F) * 0.9F);
         }
     }
     return audio;
@@ -87,14 +93,14 @@ TEST(Wav, AcceptsStreamedSize) {
 TEST(Wav, RoundTripsEachFormat) {
     struct Case {
         SampleFormat format;
-        float tolerance;
+        f32 tolerance;
     };
     for (const auto [format, tolerance] : std::array<Case, 5>{{{SampleFormat::uint8, 1.0F / 128.0F},
                                                                {SampleFormat::int16, 1.0F / 32768.0F},
                                                                {SampleFormat::int24, 1.0F / 8388608.0F},
                                                                {SampleFormat::int32, 1e-7F},
                                                                {SampleFormat::float32, 0.0F}}}) {
-        for (const std::uint16_t channels : {std::uint16_t{1}, std::uint16_t{2}, std::uint16_t{6}}) {
+        for (const u16 channels : {u16{1}, u16{2}, u16{6}}) {
             const auto in = make_audio(channels, 101);
             const auto bytes = dc::formats::encode_wav(in, format);
             ASSERT_TRUE(bytes.ok());
@@ -104,7 +110,7 @@ TEST(Wav, RoundTripsEachFormat) {
             EXPECT_EQ(out.value().channels, channels);
             EXPECT_EQ(out.value().sample_rate, 48000U);
             ASSERT_EQ(out.value().samples.size(), in.samples.size());
-            for (std::size_t i = 0; i < in.samples.size(); ++i) {
+            for (usize i = 0; i < in.samples.size(); ++i) {
                 ASSERT_NEAR(out.value().samples[i], in.samples[i], tolerance);
             }
         }
@@ -130,7 +136,7 @@ TEST(Wav, WritesCanonicalHeader) {
 TEST(Wav, RejectsBadData) {
     EXPECT_EQ(dc::formats::decode_wav({}).error().code, ErrorCode::parse);
     const auto good = canonical_wav();
-    for (std::size_t n = 0; n < good.size(); ++n) {
+    for (usize n = 0; n < good.size(); ++n) {
         const auto result = dc::formats::decode_wav(std::span(good).first(n));
         static_cast<void>(result);  // Errors and short reads are both permitted; a crash is not.
     }

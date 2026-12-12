@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "common.hpp"
 
 #include <algorithm>
@@ -18,12 +20,12 @@ std::string numbered_parameters(std::string_view sql, int& count, std::string_vi
     std::string out;
     out.reserve(sql.size() + 16);
     count = 0;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < sql.size()) {
         const char c = sql[i];
         if (brackets && c == '[') {
             // A name in brackets. A doubled "]" inside it is part of it.
-            const std::size_t start = i++;
+            const usize start = i++;
             while (i < sql.size()) {
                 if (sql[i] == ']') {
                     if (i + 1 < sql.size() && sql[i + 1] == ']') {
@@ -38,7 +40,7 @@ std::string numbered_parameters(std::string_view sql, int& count, std::string_vi
             out.append(sql.substr(start, i - start));
         } else if (c == '\'' || c == '"') {
             // A quoted text or name. A doubled quote inside it is part of it.
-            const std::size_t start = i++;
+            const usize start = i++;
             while (i < sql.size()) {
                 if (sql[i] == c) {
                     if (i + 1 < sql.size() && sql[i + 1] == c) {
@@ -52,13 +54,13 @@ std::string numbered_parameters(std::string_view sql, int& count, std::string_vi
             }
             out.append(sql.substr(start, i - start));
         } else if (c == '-' && i + 1 < sql.size() && sql[i + 1] == '-') {
-            const std::size_t end = sql.find('\n', i);
-            const std::size_t stop = end == std::string_view::npos ? sql.size() : end;
+            const usize end = sql.find('\n', i);
+            const usize stop = end == std::string_view::npos ? sql.size() : end;
             out.append(sql.substr(i, stop - i));
             i = stop;
         } else if (c == '/' && i + 1 < sql.size() && sql[i + 1] == '*') {
-            const std::size_t end = sql.find("*/", i + 2);
-            const std::size_t stop = end == std::string_view::npos ? sql.size() : end + 2;
+            const usize end = sql.find("*/", i + 2);
+            const usize stop = end == std::string_view::npos ? sql.size() : end + 2;
             out.append(sql.substr(i, stop - i));
             i = stop;
         } else if (c == '?') {
@@ -86,7 +88,7 @@ bool is_keyword(std::string_view word, std::string_view keyword) noexcept {
     if (word.size() != keyword.size()) {
         return false;
     }
-    for (std::size_t i = 0; i < word.size(); ++i) {
+    for (usize i = 0; i < word.size(); ++i) {
         char c = word[i];
         if (c >= 'a' && c <= 'z') {
             c = static_cast<char>(c - 'a' + 'A');
@@ -115,10 +117,10 @@ std::string_view trim(std::string_view text) noexcept {
 /// Reads the script one token at a time: quoted texts and names, comments, words and other characters.
 std::vector<std::string_view> split_statements(std::string_view sql) {
     std::vector<std::string_view> out;
-    std::size_t start = 0;
-    std::size_t i = 0;
+    usize start = 0;
+    usize i = 0;
     int depth = 0;
-    const auto add = [&](std::size_t end) {
+    const auto add = [&](usize end) {
         const std::string_view part = trim(sql.substr(start, end - start));
         if (!part.empty()) {
             out.push_back(part);
@@ -140,13 +142,13 @@ std::vector<std::string_view> split_statements(std::string_view sql) {
             }
             ++i;
         } else if (c == '-' && i + 1 < sql.size() && sql[i + 1] == '-') {
-            const std::size_t end = sql.find('\n', i);
+            const usize end = sql.find('\n', i);
             i = end == std::string_view::npos ? sql.size() : end;
         } else if (c == '/' && i + 1 < sql.size() && sql[i + 1] == '*') {
-            const std::size_t end = sql.find("*/", i + 2);
+            const usize end = sql.find("*/", i + 2);
             i = end == std::string_view::npos ? sql.size() : end + 2;
         } else if (is_word_char(c)) {
-            const std::size_t word_start = i;
+            const usize word_start = i;
             while (i < sql.size() && is_word_char(sql[i])) {
                 ++i;
             }
@@ -168,7 +170,7 @@ std::vector<std::string_view> split_statements(std::string_view sql) {
 }
 
 /// Uses 17 significant digits, which keep every double exactly, and replaces a comma decimal sign.
-std::string format_double(double value) {
+std::string format_double(f64 value) {
     if (std::isnan(value)) {
         return "NaN";
     }
@@ -177,7 +179,7 @@ std::string format_double(double value) {
     }
     std::array<char, 64> buffer{};
     const int n = std::snprintf(buffer.data(), buffer.size(), "%.17g", value);
-    std::string out(buffer.data(), n > 0 ? static_cast<std::size_t>(n) : 0);
+    std::string out(buffer.data(), n > 0 ? static_cast<usize>(n) : 0);
     for (char& ch : out) {
         if (ch == ',') {
             ch = '.';
@@ -187,30 +189,30 @@ std::string format_double(double value) {
 }
 
 /// Uses std::from_chars, which does not depend on the locale.
-std::int64_t parse_int(std::string_view text) noexcept {
+s64 parse_int(std::string_view text) noexcept {
     while (!text.empty() && (text.front() == ' ' || text.front() == '+')) {
         text.remove_prefix(1);
     }
-    std::int64_t value = 0;
+    s64 value = 0;
     const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (ec != std::errc{}) {
-        return static_cast<std::int64_t>(parse_double(text));
+        return static_cast<s64>(parse_double(text));
     }
     return value;
 }
 
 /// Uses a stream with the classic locale. Also reads "NaN", "Infinity" and "-Infinity".
-double parse_double(std::string_view text) noexcept {
+f64 parse_double(std::string_view text) noexcept {
     if (text == "NaN") {
-        return std::numeric_limits<double>::quiet_NaN();
+        return std::numeric_limits<f64>::quiet_NaN();
     }
     if (text == "Infinity" || text == "-Infinity") {
-        return text.front() == '-' ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
+        return text.front() == '-' ? -std::numeric_limits<f64>::infinity() : std::numeric_limits<f64>::infinity();
     }
     try {
         std::istringstream in{std::string(text)};
         in.imbue(std::locale::classic());
-        double value = 0.0;
+        f64 value = 0.0;
         in >> value;
         return in.fail() ? 0.0 : value;
     } catch (...) {
@@ -222,11 +224,11 @@ double parse_double(std::string_view text) noexcept {
 std::u16string utf8_to_utf16(std::string_view text) {
     std::u16string out;
     out.reserve(text.size());
-    std::size_t i = 0;
+    usize i = 0;
     while (i < text.size()) {
         const auto b0 = static_cast<unsigned char>(text[i]);
         char32_t cp = 0xFFFD;
-        std::size_t len = 1;
+        usize len = 1;
         if (b0 < 0x80) {
             cp = b0;
         } else if ((b0 & 0xE0) == 0xC0) {
@@ -241,7 +243,7 @@ std::u16string utf8_to_utf16(std::string_view text) {
                 len = 1;
             } else {
                 cp = b0 & (0x7F >> len);
-                for (std::size_t k = 1; k < len; ++k) {
+                for (usize k = 1; k < len; ++k) {
                     const auto b = static_cast<unsigned char>(text[i + k]);
                     if ((b & 0xC0) != 0x80) {
                         cp = 0xFFFD;
@@ -271,7 +273,7 @@ std::u16string utf8_to_utf16(std::string_view text) {
 std::string utf16_to_utf8(std::u16string_view text) {
     std::string out;
     out.reserve(text.size());
-    for (std::size_t i = 0; i < text.size(); ++i) {
+    for (usize i = 0; i < text.size(); ++i) {
         char32_t cp = text[i];
         if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < text.size() && text[i + 1] >= 0xDC00 && text[i + 1] <= 0xDFFF) {
             cp = 0x10000 + ((cp - 0xD800) << 10) + (text[i + 1] - 0xDC00);
@@ -316,7 +318,7 @@ std::string BufferedStatement::column_name(int column) const {
     if (column < 0 || column >= static_cast<int>(names_.size())) {
         return {};
     }
-    return names_[static_cast<std::size_t>(column)];
+    return names_[static_cast<usize>(column)];
 }
 
 /// Gives the value from the row.
@@ -324,7 +326,7 @@ const Value* BufferedStatement::at(int column) const noexcept {
     if (column < 0 || column >= static_cast<int>(row_.size())) {
         return nullptr;
     }
-    return &row_[static_cast<std::size_t>(column)];
+    return &row_[static_cast<usize>(column)];
 }
 
 /// Copies the value, or gives NULL.
@@ -334,16 +336,16 @@ Value BufferedStatement::column(int column) const {
 }
 
 /// Converts with the rules of SQLite: NULL and BLOB give 0, text is parsed.
-std::int64_t BufferedStatement::column_int(int column) const {
+s64 BufferedStatement::column_int(int column) const {
     const Value* v = at(column);
     if (v == nullptr) {
         return 0;
     }
-    if (const auto* i = std::get_if<std::int64_t>(v)) {
+    if (const auto* i = std::get_if<s64>(v)) {
         return *i;
     }
-    if (const auto* d = std::get_if<double>(v)) {
-        return static_cast<std::int64_t>(*d);
+    if (const auto* d = std::get_if<f64>(v)) {
+        return static_cast<s64>(*d);
     }
     if (const auto* s = std::get_if<std::string>(v)) {
         return parse_int(*s);
@@ -352,15 +354,15 @@ std::int64_t BufferedStatement::column_int(int column) const {
 }
 
 /// Converts with the rules of SQLite: NULL and BLOB give 0.0, text is parsed.
-double BufferedStatement::column_double(int column) const {
+f64 BufferedStatement::column_double(int column) const {
     const Value* v = at(column);
     if (v == nullptr) {
         return 0.0;
     }
-    if (const auto* i = std::get_if<std::int64_t>(v)) {
-        return static_cast<double>(*i);
+    if (const auto* i = std::get_if<s64>(v)) {
+        return static_cast<f64>(*i);
     }
-    if (const auto* d = std::get_if<double>(v)) {
+    if (const auto* d = std::get_if<f64>(v)) {
         return *d;
     }
     if (const auto* s = std::get_if<std::string>(v)) {
@@ -375,10 +377,10 @@ std::string BufferedStatement::column_text(int column) const {
     if (v == nullptr) {
         return {};
     }
-    if (const auto* i = std::get_if<std::int64_t>(v)) {
+    if (const auto* i = std::get_if<s64>(v)) {
         return std::to_string(*i);
     }
-    if (const auto* d = std::get_if<double>(v)) {
+    if (const auto* d = std::get_if<f64>(v)) {
         return format_double(*d);
     }
     if (const auto* s = std::get_if<std::string>(v)) {

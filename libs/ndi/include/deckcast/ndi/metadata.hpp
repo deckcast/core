@@ -5,6 +5,8 @@
 /// @file
 /// The now-playing metadata that a DeckCast NDI source sends, as one XML element.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -14,12 +16,12 @@ namespace dc::ndi {
 
 /// The track that plays now.
 struct NowPlaying {
-    std::string title;            ///< The track title.
-    std::string artist;           ///< The artist.
-    std::string album;            ///< The album. It can be empty.
-    std::int64_t duration_ms{0};  ///< The track length in milliseconds. 0 means unknown.
-    std::int64_t position_ms{0};  ///< The play position in milliseconds.
-    std::string artwork_url;      ///< A URL of the cover image. It can be empty.
+    std::string title;        ///< The track title.
+    std::string artist;       ///< The artist.
+    std::string album;        ///< The album. It can be empty.
+    s64 duration_ms{0};       ///< The track length in milliseconds. 0 means unknown.
+    s64 position_ms{0};       ///< The play position in milliseconds.
+    std::string artwork_url;  ///< A URL of the cover image. It can be empty.
 };
 
 /// Gives the XML element of the now-playing metadata, for example
