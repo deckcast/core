@@ -306,6 +306,7 @@ Result<ImagePacInfo> read_image_pac_info(std::span<const u8> pac) {
     info.product = text_field(ipi, 22, 20);
     info.scanner_vendor = text_field(ipi, 42, 20);
     info.scanner_product = text_field(ipi, 62, 16);
+    info.workstation = text_field(ipi, 112, 20);
     const auto attr = pac.subspan(kAttributeBlock, 10);
     info.attributes = attr[2];
     info.rotation = static_cast<u8>(attr[2] & 0x03U);

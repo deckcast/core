@@ -70,6 +70,7 @@ struct ImagePacInfo {
     std::string product;           ///< The product type text.
     std::string scanner_vendor;    ///< The scanner vendor text.
     std::string scanner_product;   ///< The scanner product text.
+    std::string workstation;       ///< The imaging workstation maker text.
 };
 
 /// Reads the facts of an Image Pac from its first 3 sectors (or the whole file). It fails with parse

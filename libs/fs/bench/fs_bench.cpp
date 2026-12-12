@@ -3,6 +3,7 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/photo_cd.hpp>
+#include <deckcast/fs/photo_cd_writer.hpp>
 #include <deckcast/fs/sacd.hpp>
 
 #include <deckcast/base/types.hpp>
@@ -164,5 +165,41 @@ void BM_PhotoCdBaseRgb(benchmark::State& state) {
 BENCHMARK(BM_PhotoCdBaseRgb);
 
 #endif
+
+/// Gives a 16Base test picture: a gradient with a fine texture, as a scan has.
+dc::fs::PcdRgb writer_picture() {
+    dc::fs::PcdRgb p{3072, 2048, {}};
+    p.rgb.resize(std::size_t{3072} * 2048 * 3);
+    for (std::size_t i = 0; i < p.rgb.size(); ++i) {
+        const std::size_t pixel = i / 3;
+        const std::size_t x = pixel % 3072;
+        const std::size_t y = pixel / 3072;
+        p.rgb[i] = static_cast<u8>((x / 12 + y / 8 + (i % 3) * 40 + ((x ^ y) & 7)) & 0xFF);
+    }
+    return p;
+}
+
+/// Encodes a 16Base Image Pac from its PhotoYCC pyramid: the 4Base and 16Base residual coding. The
+/// Photo CD writer does this for each picture of a new disc.
+void BM_PhotoCdEncode16Base(benchmark::State& state) {
+    const auto pyramid = dc::fs::make_pcd_pyramid(dc::fs::rgb_to_ycc(writer_picture())).value();
+    for (auto _ : state) {
+        auto pac = dc::fs::encode_image_pac(pyramid, {});
+        benchmark::DoNotOptimize(pac.value().bytes.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 3072 * 2048);
+}
+BENCHMARK(BM_PhotoCdEncode16Base)->Unit(benchmark::kMillisecond);
+
+/// Makes a 16Base Image Pac from an RGB picture: the fit, the colour conversion, the pyramid and the encode.
+void BM_PhotoCdMakePac(benchmark::State& state) {
+    const auto picture = writer_picture();
+    for (auto _ : state) {
+        auto pac = dc::fs::make_image_pac(picture, {});
+        benchmark::DoNotOptimize(pac.value().bytes.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 3072 * 2048);
+}
+BENCHMARK(BM_PhotoCdMakePac)->Unit(benchmark::kMillisecond);
 
 }  // namespace

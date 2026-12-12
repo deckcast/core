@@ -12,6 +12,7 @@
 | `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
+| `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd` and `make_overview_pcd` |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Block sources
@@ -91,6 +92,18 @@ The reader does not read 64Base (Image Pac extensions of Pro Photo CD) or the AD
 
 The reader is written from a clean-room description of the format, not from the code of other readers. The tests use the clean-room vectors in `libs/fs/tests/photo_cd` (gzip files): two Image Pacs, INFO.PCD, OVERVIEW.PCD and a raw disc image. They compare the SHA-256 of each plane at each level, and of the RGB pictures, with the values of the vectors. The tests of the vectors need zlib; a build without zlib skips them.
 
+## Photo CD writer
+
+`photo_cd_writer.hpp` makes the files of a new Photo CD. Existing Photo CD players and readers can read these files.
+
+- `make_pcd_pyramid(planes)` makes all levels from the PhotoYCC planes of the highest level. The highest level can be Base, 4Base or 16Base. Each lower level is the rounded mean of 2 x 2 pixels.
+- `encode_image_pac(pyramid, options)` makes one Image Pac. It writes the plain levels, the Huffman tables, the sector pointers and the coded rows of 4Base and 16Base. The default tables are the Kodak tables (`pcd_kodak_tables`). `check_pcd_table` makes sure that a table is a full prefix code.
+- `fit_pcd_picture(upright, level)` fits an RGB picture to the size of a level. It keeps the aspect ratio and adds black bars. It stores a portrait picture turned on its side and sets the rotation code to 1. `resize_rgb` changes the size of an RGB picture.
+- `rgb_to_ycc(picture, color)` changes RGB to PhotoYCC. It is the inverse of `pcd_to_rgb`. `make_image_pac` does all of these steps for one picture.
+- `make_info_pcd` makes INFO.PCD from the serial number, the dates and the start sector of each picture. `make_overview_pcd` makes OVERVIEW.PCD from the Image Pacs.
+
+The writer does not make 64Base or ADPCM audio. The tests make the Image Pacs, INFO.PCD and OVERVIEW.PCD of the clean-room vectors again and compare them byte for byte.
+
 ## Benchmarks
 
 `dc_fs_bench` has these benchmarks:
@@ -102,3 +115,5 @@ The reader is written from a clean-room description of the format, not from the 
 - `BM_SacdReadTrack`: read a stereo SACD track of 10 seconds as DSD.
 - `BM_PhotoCd16Base`: decode a Photo CD picture at 16Base (3072 x 2048).
 - `BM_PhotoCdBaseRgb`: turn a Base Photo CD picture (768 x 512) into RGB.
+- `BM_PhotoCdEncode16Base`: encode a 16Base Image Pac from PhotoYCC planes.
+- `BM_PhotoCdMakePac`: make a 16Base Image Pac from an RGB picture (fit, colour change and encode).
