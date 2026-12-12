@@ -174,7 +174,7 @@ std::vector<u8> cdeg_minute() {
         const usize step = p % 64;
         if (step == 0) {
             pack[0] = dc::cd::cdeg_command;
-            pack[1] = 3;     // Memory control: the 1-plane state.
+            pack[1] = 3;  // Memory control: the 1-plane state.
             pack[4] = 0x03;
             pack[5] = 0x03;
         } else if (step < 33) {

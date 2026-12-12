@@ -53,13 +53,13 @@ inline constexpr usize cdg_height = 216;
 
 /// What scan_subcode() found in the packs of a track.
 struct SubcodeScan {
-    usize packs{0};                 ///< All packs that were checked.
-    usize bad_packs{0};             ///< The packs with bad parity.
-    std::vector<usize> bad;         ///< The indices of the packs with bad parity, in order.
-    std::array<usize, 64> good{};   ///< The packs with good parity, by the value of symbol 0.
-    bool cdg{false};                ///< The track has CD+G graphics (0x09 packs and no 0x0A packs).
-    bool cdeg{false};               ///< The track has CD+EG graphics (0x0A packs).
-    bool midi{false};               ///< The track has CD+MIDI data (0x18 packs).
+    usize packs{0};                ///< All packs that were checked.
+    usize bad_packs{0};            ///< The packs with bad parity.
+    std::vector<usize> bad;        ///< The indices of the packs with bad parity, in order.
+    std::array<usize, 64> good{};  ///< The packs with good parity, by the value of symbol 0.
+    bool cdg{false};               ///< The track has CD+G graphics (0x09 packs and no 0x0A packs).
+    bool cdeg{false};              ///< The track has CD+EG graphics (0x0A packs).
+    bool midi{false};              ///< The track has CD+MIDI data (0x18 packs).
 };
 
 /// Checks the parity of each pack (24 bytes each), counts the good packs by symbol 0, and finds the
@@ -182,14 +182,14 @@ private:
     /// Loads 8 colours of 4 bits for each component from a Load CLUT pack.
     static void load_colors(std::span<const u8> pack, SubcodeColor* out) noexcept;
 
-    std::array<std::vector<u8>, 2> planes_;          ///< The primary and the secondary memory.
-    std::array<u8, 2> borders_{};                    ///< The border colours.
+    std::array<std::vector<u8>, 2> planes_;                 ///< The primary and the secondary memory.
+    std::array<u8, 2> borders_{};                           ///< The border colours.
     std::array<std::array<SubcodeColor, 16>, 2> clut16_{};  ///< CLUT-P and CLUT-S, 4 bits.
-    std::array<SubcodeColor, 256> clut256_{};        ///< The 256-colour table in use, 6 bits.
-    std::array<SubcodeColor, 256> pending256_{};     ///< The 256-colour table that the loads change.
-    std::array<std::array<u8, 2>, 2> offsets_{};     ///< The horizontal and vertical scroll offsets of each memory.
-    u8 dm_{1};                                       ///< The display memory value.
-    u8 wm_{1};                                       ///< The working memory value.
+    std::array<SubcodeColor, 256> clut256_{};               ///< The 256-colour table in use, 6 bits.
+    std::array<SubcodeColor, 256> pending256_{};            ///< The 256-colour table that the loads change.
+    std::array<std::array<u8, 2>, 2> offsets_{};  ///< The horizontal and vertical scroll offsets of each memory.
+    u8 dm_{1};                                    ///< The display memory value.
+    u8 wm_{1};                                    ///< The working memory value.
 };
 
 }  // namespace dc::cd

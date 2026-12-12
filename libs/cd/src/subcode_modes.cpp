@@ -80,13 +80,10 @@ constexpr usize channel_data_bytes(u8 status) noexcept {
 /// Gives the number of data bytes of a system common status (F1 to F6).
 constexpr usize common_data_bytes(u8 status) noexcept {
     switch (status) {
-    case 0xF1:
-    case 0xF3:
-        return 1;
-    case 0xF2:
-        return 2;
-    default:
-        return 0;
+        case 0xF1:
+        case 0xF3: return 1;
+        case 0xF2: return 2;
+        default: return 0;
     }
 }
 
@@ -175,19 +172,20 @@ private:
         time_ = pack;
     }
 
-    std::vector<u8> events_;  ///< The track events.
-    std::vector<u8> sysex_;   ///< The data of the SysEx that is open.
+    std::vector<u8> events_;    ///< The track events.
+    std::vector<u8> sysex_;     ///< The data of the SysEx that is open.
     std::array<u8, 2> data_{};  ///< The data bytes of the message that is open.
-    u64 time_{0};             ///< The time of the last event, in packs.
-    u64 last_{0};             ///< The pack of the last status byte.
-    usize need_{0};           ///< The data bytes that the message needs.
-    usize have_{0};           ///< The data bytes that the message has.
-    u8 status_{0};            ///< The status in force, or 0.
-    bool in_sysex_{false};    ///< A SysEx is open.
+    u64 time_{0};               ///< The time of the last event, in packs.
+    u64 last_{0};               ///< The pack of the last status byte.
+    usize need_{0};             ///< The data bytes that the message needs.
+    usize have_{0};             ///< The data bytes that the message has.
+    u8 status_{0};              ///< The status in force, or 0.
+    bool in_sysex_{false};      ///< A SysEx is open.
 };
 
 }  // namespace
 
+/// Checks the parity of each pack, counts the good packs by symbol 0, and sets the kinds.
 SubcodeScan scan_subcode(std::span<const u8> packs, usize min_packs) {
     SubcodeScan scan;
     scan.packs = packs.size() / cdg_pack_bytes;
@@ -207,6 +205,7 @@ SubcodeScan scan_subcode(std::span<const u8> packs, usize min_packs) {
     return scan;
 }
 
+/// Names the kinds of a scan.
 const char* subcode_kind(const SubcodeScan& scan) noexcept {
     if (scan.cdeg) {
         return scan.midi ? "CD+EG and CD+MIDI" : "CD+EG";
@@ -217,6 +216,7 @@ const char* subcode_kind(const SubcodeScan& scan) noexcept {
     return scan.midi ? "CD+MIDI" : "";
 }
 
+/// Unpacks the MIDI bytes of a pack: 3 bytes in each 4 symbols, bit 5 of symbol 4 first.
 usize midi_pack_bytes(std::span<const u8> pack, std::span<u8, midi_pack_max_bytes> out) noexcept {
     if (pack.size() < cdg_pack_bytes) {
         return 0;
@@ -238,6 +238,7 @@ usize midi_pack_bytes(std::span<const u8> pack, std::span<u8, midi_pack_max_byte
     return count;
 }
 
+/// Packs up to 12 MIDI bytes into a pack, and adds the parity.
 void make_midi_pack(std::span<const u8> bytes, std::span<u8> pack) noexcept {
     if (pack.size() < cdg_pack_bytes) {
         return;
@@ -263,6 +264,7 @@ void make_midi_pack(std::span<const u8> bytes, std::span<u8> pack) noexcept {
     cdg_add_parity(pack.first(cdg_pack_bytes));
 }
 
+/// Collects the bytes of the good MIDI packs, and the indices of the bad MIDI packs.
 std::vector<MidiByte> extract_midi(std::span<const u8> packs, std::vector<usize>* bad) {
     std::vector<MidiByte> out;
     std::array<u8, midi_pack_max_bytes> bytes{};
@@ -286,6 +288,7 @@ std::vector<MidiByte> extract_midi(std::span<const u8> packs, std::vector<usize>
     return out;
 }
 
+/// Parses the stream into events, and writes the header, the tempo, the events and the End of Track.
 std::vector<u8> midi_to_smf(std::span<const MidiByte> bytes, u64 length_packs) {
     SmfTrack track;
     for (const auto& b : bytes) {
@@ -307,6 +310,7 @@ std::vector<u8> midi_to_smf(std::span<const MidiByte> bytes, u64 length_packs) {
     return file;
 }
 
+/// Puts each byte in the first pack at or after its own pack that has room in the pack and the window.
 std::vector<u8> pack_midi(std::span<const MidiByte> bytes, u64 length_packs, usize window_limit) {
     window_limit = std::clamp<usize>(window_limit, 1, midi_window_max_bytes);
     std::vector<u8> packs(static_cast<usize>(length_packs) * cdg_pack_bytes, 0);
@@ -327,7 +331,8 @@ std::vector<u8> pack_midi(std::span<const MidiByte> bytes, u64 length_packs, usi
             packs.resize(static_cast<usize>(p + 1) * cdg_pack_bytes, 0);
         }
         if (n > 0) {
-            make_midi_pack(std::span(chunk).first(n), std::span(packs).subspan(static_cast<usize>(p) * cdg_pack_bytes, cdg_pack_bytes));
+            make_midi_pack(std::span(chunk).first(n),
+                           std::span(packs).subspan(static_cast<usize>(p) * cdg_pack_bytes, cdg_pack_bytes));
         }
         recent[slot] = n;
         window += n;
@@ -335,6 +340,7 @@ std::vector<u8> pack_midi(std::span<const MidiByte> bytes, u64 length_packs, usi
     return packs;
 }
 
+/// Slides a window of 12 packs over the good MIDI packs and keeps the largest byte count.
 usize midi_window_peak(std::span<const u8> packs) noexcept {
     const usize count = packs.size() / cdg_pack_bytes;
     std::array<usize, midi_window_packs> recent{};
@@ -354,10 +360,12 @@ usize midi_window_peak(std::span<const u8> packs) noexcept {
     return peak;
 }
 
+/// Makes the memories and sets the start state.
 CdgScreen::CdgScreen() {
     reset();
 }
 
+/// Clears the memories, the borders, the tables and the offsets, and sets DM 1 and WM 1.
 void CdgScreen::reset() {
     for (auto& plane : planes_) {
         plane.assign(plane_bytes, 0);
@@ -371,6 +379,7 @@ void CdgScreen::reset() {
     wm_ = 1;
 }
 
+/// Sends a CD+G pack to item1() and a CD+EG pack to item2().
 void CdgScreen::apply(std::span<const u8> pack) noexcept {
     if (pack.size() < cdg_pack_bytes) {
         return;
@@ -383,6 +392,7 @@ void CdgScreen::apply(std::span<const u8> pack) noexcept {
     }
 }
 
+/// Applies the graphics packs with good parity, in order, and counts the bad graphics packs.
 usize CdgScreen::apply_all(std::span<const u8> packs) noexcept {
     usize skipped = 0;
     const usize count = packs.size() / cdg_pack_bytes;
@@ -401,6 +411,7 @@ usize CdgScreen::apply_all(std::span<const u8> packs) noexcept {
     return skipped;
 }
 
+/// Applies a CD+G instruction to the memories and tables that the state and WM select.
 void CdgScreen::item1(std::span<const u8> pack) noexcept {
     const u8 instruction = static_cast<u8>(pack[1] & 0x3FU);
     const auto data = pack.subspan(4, 16);
@@ -412,37 +423,32 @@ void CdgScreen::item1(std::span<const u8> pack) noexcept {
             return;
         }
         switch (instruction) {
-        case preset_memory:
-            std::fill(planes_[0].begin(), planes_[0].end(), color);
-            std::fill(planes_[1].begin(), planes_[1].end(), u8{0});
-            break;
-        case preset_border:
-            borders_ = {color, 0};
-            break;
-        case write_font:
-        case xor_font:
-            font(0, pack, instruction == xor_font);
-            break;
-        case scroll_preset:
-        case scroll_copy:
-            scroll(0, pack, instruction == scroll_copy, color);
-            scroll(1, pack, instruction == scroll_copy, 0);
-            break;
-        case load_clut_low:
-        case load_clut_high: {
-            std::array<SubcodeColor, 8> colors{};
-            load_colors(pack, colors.data());
-            const usize first = instruction == load_clut_low ? 0 : 8;
-            for (usize i = 0; i < 8; ++i) {
-                for (usize c = 0; c < 3; ++c) {
-                    auto& v = pending256_[first + i][c];
-                    v = static_cast<u8>((u32{colors[i][c]} << 2U) | (v & 0x03U));
+            case preset_memory:
+                std::fill(planes_[0].begin(), planes_[0].end(), color);
+                std::fill(planes_[1].begin(), planes_[1].end(), u8{0});
+                break;
+            case preset_border: borders_ = {color, 0}; break;
+            case write_font:
+            case xor_font: font(0, pack, instruction == xor_font); break;
+            case scroll_preset:
+            case scroll_copy:
+                scroll(0, pack, instruction == scroll_copy, color);
+                scroll(1, pack, instruction == scroll_copy, 0);
+                break;
+            case load_clut_low:
+            case load_clut_high: {
+                std::array<SubcodeColor, 8> colors{};
+                load_colors(pack, colors.data());
+                const usize first = instruction == load_clut_low ? 0 : 8;
+                for (usize i = 0; i < 8; ++i) {
+                    for (usize c = 0; c < 3; ++c) {
+                        auto& v = pending256_[first + i][c];
+                        v = static_cast<u8>((u32{colors[i][c]} << 2U) | (v & 0x03U));
+                    }
                 }
+                break;
             }
-            break;
-        }
-        default:
-            break;
+            default: break;
         }
         return;
     }
@@ -452,30 +458,22 @@ void CdgScreen::item1(std::span<const u8> pack) noexcept {
             continue;
         }
         switch (instruction) {
-        case preset_memory:
-            std::fill(planes_[plane].begin(), planes_[plane].end(), color);
-            break;
-        case preset_border:
-            borders_[plane] = color;
-            break;
-        case write_font:
-        case xor_font:
-            font(plane, pack, instruction == xor_font);
-            break;
-        case scroll_preset:
-        case scroll_copy:
-            scroll(plane, pack, instruction == scroll_copy, color);
-            break;
-        case load_clut_low:
-        case load_clut_high:
-            load_colors(pack, clut16_[plane].data() + (instruction == load_clut_low ? 0 : 8));
-            break;
-        default:
-            break;
+            case preset_memory: std::fill(planes_[plane].begin(), planes_[plane].end(), color); break;
+            case preset_border: borders_[plane] = color; break;
+            case write_font:
+            case xor_font: font(plane, pack, instruction == xor_font); break;
+            case scroll_preset:
+            case scroll_copy: scroll(plane, pack, instruction == scroll_copy, color); break;
+            case load_clut_low:
+            case load_clut_high:
+                load_colors(pack, clut16_[plane].data() + (instruction == load_clut_low ? 0 : 8));
+                break;
+            default: break;
         }
     }
 }
 
+/// Applies a CD+EG instruction: memory control, the second-plane fonts, and the table loads.
 void CdgScreen::item2(std::span<const u8> pack) noexcept {
     const u8 instruction = static_cast<u8>(pack[1] & 0x3FU);
     const auto data = pack.subspan(4, 16);
@@ -527,6 +525,7 @@ void CdgScreen::item2(std::span<const u8> pack) noexcept {
     }
 }
 
+/// Draws the 6 x 12 pixels of a font pack at its row and column, for channels 0 and 1.
 void CdgScreen::font(usize plane, std::span<const u8> pack, bool exclusive_or) noexcept {
     const auto data = pack.subspan(4, 16);
     const u8 channel = static_cast<u8>((((data[0] >> 4U) & 0x03U) << 2U) | ((data[1] >> 4U) & 0x03U));
@@ -551,6 +550,7 @@ void CdgScreen::font(usize plane, std::span<const u8> pack, bool exclusive_or) n
     }
 }
 
+/// Moves a memory by 6 or 12 pixels, fills or wraps the edge, and keeps the fine offsets.
 void CdgScreen::scroll(usize plane, std::span<const u8> pack, bool copy, u8 fill) noexcept {
     const auto data = pack.subspan(4, 16);
     const u8 h = static_cast<u8>(data[1] & 0x3FU);
@@ -598,12 +598,14 @@ void CdgScreen::scroll(usize plane, std::span<const u8> pack, bool copy, u8 fill
         if (vcmd == 1) {
             std::fill_n(moved.begin(), 12 * cdg_width, fill);
         } else if (vcmd == 2) {
-            std::fill_n(moved.begin() + static_cast<std::ptrdiff_t>((cdg_height - 12) * cdg_width), 12 * cdg_width, fill);
+            std::fill_n(moved.begin() + static_cast<std::ptrdiff_t>((cdg_height - 12) * cdg_width), 12 * cdg_width,
+                        fill);
         }
     }
     memory = std::move(moved);
 }
 
+/// Reads 8 colours of 4-bit red, green and blue from the data of a Load CLUT pack.
 void CdgScreen::load_colors(std::span<const u8> pack, SubcodeColor* out) noexcept {
     const auto data = pack.subspan(4, 16);
     for (usize i = 0; i < 8; ++i) {
@@ -614,6 +616,7 @@ void CdgScreen::load_colors(std::span<const u8> pack, SubcodeColor* out) noexcep
     }
 }
 
+/// Draws each pixel from the tables of the display mode, and the border outside the window.
 void CdgScreen::render(std::span<u8> out) const noexcept {
     if (out.size() < plane_bytes * 3) {
         return;
@@ -621,24 +624,25 @@ void CdgScreen::render(std::span<u8> out) const noexcept {
     // Gives the RGB of a primary code and a secondary code in the display mode.
     const auto color = [this](u8 p, u8 s) -> SubcodeColor {
         switch (dm_) {
-        case 0: {
-            const auto& c = clut256_[static_cast<usize>((s << 4U) | p)];
-            return {expand6(c[0]), expand6(c[1]), expand6(c[2])};
-        }
-        case 1: {
-            const auto& c = clut16_[0][p];
-            return {expand4(c[0]), expand4(c[1]), expand4(c[2])};
-        }
-        case 2: {
-            const auto& c = clut16_[1][s];
-            return {expand4(c[0]), expand4(c[1]), expand4(c[2])};
-        }
-        default: {
-            const auto& a = clut16_[0][p];
-            const auto& b = clut16_[1][s];
-            return {expand4(static_cast<u8>(std::min(15, a[0] + b[0]))), expand4(static_cast<u8>(std::min(15, a[1] + b[1]))),
-                    expand4(static_cast<u8>(std::min(15, a[2] + b[2])))};
-        }
+            case 0: {
+                const auto& c = clut256_[static_cast<usize>((s << 4U) | p)];
+                return {expand6(c[0]), expand6(c[1]), expand6(c[2])};
+            }
+            case 1: {
+                const auto& c = clut16_[0][p];
+                return {expand4(c[0]), expand4(c[1]), expand4(c[2])};
+            }
+            case 2: {
+                const auto& c = clut16_[1][s];
+                return {expand4(c[0]), expand4(c[1]), expand4(c[2])};
+            }
+            default: {
+                const auto& a = clut16_[0][p];
+                const auto& b = clut16_[1][s];
+                return {expand4(static_cast<u8>(std::min(15, a[0] + b[0]))),
+                        expand4(static_cast<u8>(std::min(15, a[1] + b[1]))),
+                        expand4(static_cast<u8>(std::min(15, a[2] + b[2])))};
+            }
         }
     };
     const SubcodeColor border = color(borders_[0], borders_[1]);

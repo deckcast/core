@@ -75,10 +75,10 @@ std::vector<std::pair<u64, u8>> pairs(const std::vector<MidiByte>& bytes) {
 
 /// The MIDI stream of the MIDI vector: the pack and the value of each byte.
 const std::vector<std::pair<u64, u8>> v3_stream = {
-    {0, 192},   {0, 5},    {0, 144},  {0, 60},   {0, 100},  {0, 64},   {0, 100},  {0, 67},   {0, 100},  {30, 128},
-    {30, 60},   {30, 0},   {30, 144}, {30, 64},  {30, 0},   {30, 144}, {30, 67},  {30, 0},   {60, 176}, {60, 7},
-    {60, 90},   {60, 240}, {61, 126}, {61, 127}, {61, 9},   {61, 1},   {61, 247}, {61, 145}, {61, 72},  {61, 80},
-    {90, 225},  {90, 248}, {90, 0},   {90, 72},  {120, 129}, {120, 72}, {120, 64}};
+    {0, 192},  {0, 5},    {0, 144},  {0, 60},   {0, 100},   {0, 64},   {0, 100},  {0, 67},   {0, 100},  {30, 128},
+    {30, 60},  {30, 0},   {30, 144}, {30, 64},  {30, 0},    {30, 144}, {30, 67},  {30, 0},   {60, 176}, {60, 7},
+    {60, 90},  {60, 240}, {61, 126}, {61, 127}, {61, 9},    {61, 1},   {61, 247}, {61, 145}, {61, 72},  {61, 80},
+    {90, 225}, {90, 248}, {90, 0},   {90, 72},  {120, 129}, {120, 72}, {120, 64}};
 
 /// Checks the 256-colour picture: the 1-plane state with both memories and the full colour table.
 TEST(SubcodeModes, EgOnePlaneVector) {
@@ -126,12 +126,37 @@ TEST(SubcodeModes, EgTwoPlaneMixVector) {
     EXPECT_EQ(screen.border(1), 3);
     EXPECT_EQ(sha(screen.primary()), "f86f020fd21b93df73f951214e401f3625e1ac411b031ba5c468742c4c8157ab");
     EXPECT_EQ(sha(screen.secondary()), "ab9ac1377c83eca27da6ea660e318409ba728380efb14e35f4e22b001f5ffff3");
-    const std::array<SubcodeColor, 16> primary = {{{0, 7, 0}, {0, 7, 1}, {1, 6, 3}, {1, 6, 4}, {2, 5, 6}, {2, 5, 7},
-                                                   {3, 4, 1}, {3, 4, 2}, {4, 3, 4}, {4, 3, 5}, {5, 2, 7}, {5, 2, 0},
-                                                   {6, 1, 2}, {6, 1, 3}, {7, 0, 5}, {7, 0, 6}}};
-    const std::array<SubcodeColor, 16> secondary = {{{0, 0, 8}, {5, 1, 8}, {10, 2, 8}, {15, 3, 8}, {4, 4, 8},
-                                                     {9, 5, 8}, {14, 6, 8}, {3, 7, 8}, {8, 8, 8}, {13, 9, 8},
-                                                     {2, 10, 8}, {7, 11, 8}, {12, 12, 8}, {1, 13, 8}, {6, 14, 8},
+    const std::array<SubcodeColor, 16> primary = {{{0, 7, 0},
+                                                   {0, 7, 1},
+                                                   {1, 6, 3},
+                                                   {1, 6, 4},
+                                                   {2, 5, 6},
+                                                   {2, 5, 7},
+                                                   {3, 4, 1},
+                                                   {3, 4, 2},
+                                                   {4, 3, 4},
+                                                   {4, 3, 5},
+                                                   {5, 2, 7},
+                                                   {5, 2, 0},
+                                                   {6, 1, 2},
+                                                   {6, 1, 3},
+                                                   {7, 0, 5},
+                                                   {7, 0, 6}}};
+    const std::array<SubcodeColor, 16> secondary = {{{0, 0, 8},
+                                                     {5, 1, 8},
+                                                     {10, 2, 8},
+                                                     {15, 3, 8},
+                                                     {4, 4, 8},
+                                                     {9, 5, 8},
+                                                     {14, 6, 8},
+                                                     {3, 7, 8},
+                                                     {8, 8, 8},
+                                                     {13, 9, 8},
+                                                     {2, 10, 8},
+                                                     {7, 11, 8},
+                                                     {12, 12, 8},
+                                                     {1, 13, 8},
+                                                     {6, 14, 8},
                                                      {11, 15, 8}}};
     EXPECT_EQ(screen.clut16(0), primary);
     EXPECT_EQ(screen.clut16(1), secondary);
@@ -230,9 +255,8 @@ TEST(SubcodeModes, MidiPackLayout) {
 /// Checks the MIDI parser of the file writer: running status, a real-time byte inside a message,
 /// a system common message, which ends running status, and a data byte without a status.
 TEST(SubcodeModes, SmfParser) {
-    const std::vector<MidiByte> bytes = {{0, 0x45}, {1, 0x90}, {1, 0x3C}, {2, 0xF8}, {2, 0x40}, {3, 0x3E},
-                                         {3, 0x41}, {4, 0xF2}, {4, 0x01}, {4, 0x02}, {5, 0x40}, {6, 0xC1},
-                                         {6, 0x07}};
+    const std::vector<MidiByte> bytes = {{0, 0x45}, {1, 0x90}, {1, 0x3C}, {2, 0xF8}, {2, 0x40}, {3, 0x3E}, {3, 0x41},
+                                         {4, 0xF2}, {4, 0x01}, {4, 0x02}, {5, 0x40}, {6, 0xC1}, {6, 0x07}};
     const auto smf = midi_to_smf(bytes, 10);
     const std::vector<u8> track = {0x00, 0xFF, 0x51, 0x03, 0x0F, 0x42, 0x40, 0x02, 0x90, 0x3C, 0x40,
                                    0x01, 0x90, 0x3E, 0x41, 0x03, 0xC1, 0x07, 0x04, 0xFF, 0x2F, 0x00};
@@ -246,11 +270,11 @@ TEST(SubcodeModes, PlainCdgAndScroll) {
     CdgScreen screen;
     std::vector<u8> pack(cdg_pack_bytes, 0);
     pack[0] = cdg_command;
-    pack[1] = 6;   // Write font.
-    pack[4] = 2;   // Colour 0.
-    pack[5] = 9;   // Colour 1.
-    pack[6] = 1;   // Row.
-    pack[7] = 1;   // Column.
+    pack[1] = 6;  // Write font.
+    pack[4] = 2;  // Colour 0.
+    pack[5] = 9;  // Colour 1.
+    pack[6] = 1;  // Row.
+    pack[7] = 1;  // Column.
     for (usize i = 8; i < 20; ++i) {
         pack[i] = 0x20;  // The leftmost pixel of each line.
     }
@@ -261,9 +285,9 @@ TEST(SubcodeModes, PlainCdgAndScroll) {
 
     std::fill(pack.begin(), pack.end(), u8{0});
     pack[0] = cdg_command;
-    pack[1] = 20;     // Scroll with preset.
-    pack[4] = 4;      // Fill colour.
-    pack[5] = 0x10;   // 6 pixels right.
+    pack[1] = 20;    // Scroll with preset.
+    pack[4] = 4;     // Fill colour.
+    pack[5] = 0x10;  // 6 pixels right.
     screen.apply(pack);
     EXPECT_EQ(screen.primary()[12 * cdg_width + 12], 9);
     EXPECT_EQ(screen.primary()[12 * cdg_width + 0], 4);
