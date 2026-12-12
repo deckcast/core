@@ -52,6 +52,36 @@ TEST(Cue, MsfConversion) {
     EXPECT_EQ(dc::formats::format_msf((7200U * 75) + 74), "120:00:74");
 }
 
+/// Checks a sheet in the EAC style with one file for each track: the INDEX 00 of track 2 is in the
+/// file of track 1, and its INDEX 01 is in the next file.
+TEST(Cue, IndexInNextFile) {
+    constexpr std::string_view text =
+        "FILE \"01.wav\" WAVE\r\n"
+        "  TRACK 01 AUDIO\r\n"
+        "    INDEX 01 00:00:00\r\n"
+        "  TRACK 02 AUDIO\r\n"
+        "    TITLE \"Two\"\r\n"
+        "    INDEX 00 03:58:50\r\n"
+        "FILE \"02.wav\" WAVE\r\n"
+        "    INDEX 01 00:00:00\r\n"
+        "  TRACK 03 AUDIO\r\n"
+        "    INDEX 01 02:00:00\r\n";
+    const auto sheet = dc::formats::parse_cue(text);
+    ASSERT_TRUE(sheet.ok()) << sheet.error().message;
+    const auto& files = sheet.value().files;
+    ASSERT_EQ(files.size(), 2U);
+    ASSERT_EQ(files[0].tracks.size(), 2U);
+    ASSERT_EQ(files[1].tracks.size(), 1U);
+    const auto& two = files[0].tracks[1];
+    EXPECT_EQ(two.title, "Two");
+    ASSERT_EQ(two.indexes.size(), 2U);
+    EXPECT_FALSE(two.indexes[0].file.has_value());
+    EXPECT_EQ(two.indexes[1].file, 1U);
+    EXPECT_EQ(two.indexes[1].frames, 0U);
+    EXPECT_FALSE(files[1].tracks[0].indexes[0].file.has_value());
+    EXPECT_EQ(dc::formats::format_cue(sheet.value()), text);
+}
+
 /// Checks that each field of the sample sheet is parsed.
 TEST(Cue, ParsesSheet) {
     const auto result = dc::formats::parse_cue(sample_sheet);

@@ -35,6 +35,10 @@ struct CueRem {
 struct CueIndex {
     int number{1};  ///< 0 is the pregap, 1 is the start of the track, 2 to 99 are subindexes.
     u32 frames{0};  ///< The position in the file, in CD frames.
+    /// The FILE block (an index into CueSheet::files) of the index, when a FILE line comes in the
+    /// track before the index. Empty means the FILE block of the track. EAC writes such sheets: the
+    /// INDEX 00 of a track is in the file of the track before it, and INDEX 01 is in the next file.
+    std::optional<usize> file;
 };
 
 /// A TRACK block.
