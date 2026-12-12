@@ -578,7 +578,7 @@ void BM_WindowFrame(benchmark::State& state) {
 }
 BENCHMARK(BM_WindowFrame)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
-/// Decodes a 1000 × 1000 JPEG cover, as Ripper and Label do for each album on a worker thread.
+/// Decodes a 1000 × 1000 JPEG cover, as Dub and Label do for each album on a worker thread.
 void BM_DecodeJpeg1000(benchmark::State& state) {
     const std::vector<std::byte> jpeg = test::encode_jpeg(gallery::make_cover(1000, 1000), 90);
     for (auto _ : state) {
