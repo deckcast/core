@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/sacd.hpp>
 
 #include <deckcast/base/types.hpp>
@@ -10,6 +11,10 @@
 
 #include <string>
 #include <vector>
+
+#ifdef DC_PHOTO_CD_VECTORS
+#include <zlib.h>
+#endif
 
 #include "../tests/iso_builder.hpp"
 #include "../tests/sacd_image.hpp"
@@ -116,5 +121,48 @@ void BM_SacdReadTrack(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(750U * 2U * dc::fs::kSacdFrameBytes));
 }
 BENCHMARK(BM_SacdReadTrack);
+
+#ifdef DC_PHOTO_CD_VECTORS
+
+/// Reads the 16Base Image Pac of the clean-room vectors (3.4 MiB after gunzip).
+std::vector<u8> sixteen_base_pac() {
+    std::vector<u8> out;
+    const std::string path = std::string(DC_PHOTO_CD_VECTORS) + "/IMG_B_16BASE.PCD.gz";
+    gzFile file = gzopen(path.c_str(), "rb");
+    if (file == nullptr) {
+        return out;
+    }
+    std::vector<u8> part(1U << 16U);
+    for (int got = gzread(file, part.data(), 1U << 16U); got > 0; got = gzread(file, part.data(), 1U << 16U)) {
+        out.insert(out.end(), part.begin(), part.begin() + got);
+    }
+    gzclose(file);
+    return out;
+}
+
+/// Decodes a Photo CD picture at 16Base (3072 x 2048): the Base planes, two Huffman levels and three
+/// interpolations. Explore and Copy do this for each picture at full size.
+void BM_PhotoCd16Base(benchmark::State& state) {
+    const auto pac = sixteen_base_pac();
+    for (auto _ : state) {
+        auto planes = dc::fs::decode_image_pac(pac, dc::fs::PcdLevel::sixteen_base);
+        benchmark::DoNotOptimize(planes.value().y.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 3072 * 2048);
+}
+BENCHMARK(BM_PhotoCd16Base)->Unit(benchmark::kMillisecond);
+
+/// Turns a Base picture (768 x 512) into RGB with Kodak's formula. The image browser does this for each preview.
+void BM_PhotoCdBaseRgb(benchmark::State& state) {
+    const auto planes = dc::fs::decode_image_pac(sixteen_base_pac(), dc::fs::PcdLevel::base).value();
+    for (auto _ : state) {
+        auto rgb = dc::fs::pcd_to_rgb(planes, dc::fs::PcdColor::kodak);
+        benchmark::DoNotOptimize(rgb.rgb.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 768 * 512);
+}
+BENCHMARK(BM_PhotoCdBaseRgb);
+
+#endif
 
 }  // namespace

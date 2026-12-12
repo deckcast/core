@@ -11,6 +11,7 @@
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
 | `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
+| `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Block sources
@@ -75,6 +76,21 @@ The reader gives back each field that the builder writes. The tests build volume
 
 The reader is written from a clean-room description of the format, not from the code of other readers. The tests build images with `tests/sacd_image.hpp`. The reader also gives the same bytes as an independent test image of the clean-room work (the SHA-256 of each channel).
 
+## Photo CD
+
+A Kodak Photo CD is a CD-ROM XA disc with an ISO 9660 volume. `PHOTO_CD/INFO.PCD` holds the disc facts, `PHOTO_CD/OVERVIEW.PCD` holds a thumbnail of each picture, and `PHOTO_CD/IMAGES/IMGnnnn.PCD` holds one Image Pac for each picture.
+
+- `RawSectorSource` reads a raw disc image (a BIN file with 2352-byte sectors) as 2048-byte blocks. It takes the user data of Mode 1 and Mode 2 Form 1 sectors. Use it between a `FileSource` with 2352-byte blocks and `open_iso9660`.
+- `find_photo_cd(volume)` finds the folders and files. The names match without regard to case. It reads INFO.PCD when it can. `read_iso_file` reads a whole file into memory.
+- `read_image_pac_info(pac)` reads the facts of an Image Pac: the highest level, the rotation code, the 4Base and 16Base sectors, the scan dates and the scanner.
+- `decode_image_pac(pac, level)` gives the PhotoYCC planes of one level. Base/16, Base/4 and Base are plain bytes. 4Base and 16Base are Huffman-coded differences to the interpolated lower level. A damaged coded row does not fail: it keeps the interpolated lower level, and `bad_rows` counts it. A file with ADPCM audio or without the level gives `ErrorCode::unsupported`.
+- `pcd_to_rgb(planes, color)` gives 8-bit RGB at the luma size. `PcdColor::kodak` is Kodak's display formula. `PcdColor::srgb` is linear Rec. 709 RGB, clipped at 1.0, with the sRGB curve. `rotate_rgb(picture, code)` turns the picture for display.
+- `parse_info_pcd` gives the serial number, the dates and the start sector of each picture. `parse_overview_pcd` gives the rotation of each thumbnail, and `overview_thumbnail` gives one thumbnail at Base/16.
+
+The reader does not read 64Base (Image Pac extensions of Pro Photo CD) or the ADPCM audio of Portfolio discs.
+
+The reader is written from a clean-room description of the format, not from the code of other readers. The tests use the clean-room vectors in `libs/fs/tests/photo_cd` (gzip files): two Image Pacs, INFO.PCD, OVERVIEW.PCD and a raw disc image. They compare the SHA-256 of each plane at each level, and of the RGB pictures, with the values of the vectors. The tests of the vectors need zlib; a build without zlib skips them.
+
 ## Benchmarks
 
 `dc_fs_bench` has these benchmarks:
@@ -84,3 +100,5 @@ The reader is written from a clean-room description of the format, not from the 
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
 - `BM_SacdReadTrack`: read a stereo SACD track of 10 seconds as DSD.
+- `BM_PhotoCd16Base`: decode a Photo CD picture at 16Base (3072 x 2048).
+- `BM_PhotoCdBaseRgb`: turn a Base Photo CD picture (768 x 512) into RGB.

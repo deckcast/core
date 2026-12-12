@@ -7,6 +7,7 @@ dc_add_library(fs
     src/block_source.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
+    src/photo_cd.cpp
     src/sacd.cpp
     src/volume_header.cpp
   DEPS
@@ -16,6 +17,15 @@ dc_add_library(fs
     tests/iso9660_test.cpp
     tests/iso9660_fuzz_test.cpp
     tests/iso_build_test.cpp
+    tests/photo_cd_test.cpp
     tests/sacd_test.cpp
   BENCHMARKS
     bench/fs_bench.cpp)
+
+# The Photo CD tests and benchmarks read the clean-room vectors in tests/photo_cd (gzip files).
+foreach(target dc_fs_tests dc_fs_bench)
+  if(TARGET ${target} AND TARGET deckcast::zlib)
+    target_compile_definitions(${target} PRIVATE DC_PHOTO_CD_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/photo_cd")
+    target_link_libraries(${target} PRIVATE deckcast::zlib)
+  endif()
+endforeach()
