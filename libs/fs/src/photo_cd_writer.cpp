@@ -6,9 +6,13 @@
 
 #include <deckcast/fs/photo_cd_writer.hpp>
 
+#include <deckcast/fs/cd_sector.hpp>
+
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <memory>
 
 namespace dc::fs {
 namespace {
@@ -824,6 +828,134 @@ Result<std::vector<u8>> make_overview_pcd(std::span<const std::vector<u8>> pacs)
         std::fill_n(out.begin() + static_cast<std::ptrdiff_t>(s * kPcdSectorBytes), 32, u8{0xFF});
     }
     return out;
+}
+
+/// Changes days since 1970-01-01 into a civil date, with the proleptic Gregorian calendar.
+DateTime utc_date(s64 seconds) noexcept {
+    s64 days = seconds / 86400;
+    s64 rest = seconds % 86400;
+    if (rest < 0) {
+        rest += 86400;
+        --days;
+    }
+    // The era is a cycle of 400 years (146097 days) from 0000-03-01.
+    const s64 z = days + 719468;
+    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
+    const s64 doe = z - era * 146097;
+    const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const s64 mp = (5 * doy + 2) / 153;
+    const s64 day = doy - (153 * mp + 2) / 5 + 1;
+    const s64 month = mp < 10 ? mp + 3 : mp - 9;
+    DateTime d;
+    d.year = static_cast<int>(yoe + era * 400 + (month <= 2 ? 1 : 0));
+    d.month = static_cast<int>(month);
+    d.day = static_cast<int>(day);
+    d.hour = static_cast<int>(rest / 3600);
+    d.minute = static_cast<int>(rest / 60 % 60);
+    d.second = static_cast<int>(rest % 60);
+    return d;
+}
+
+/// Reads the head of each Image Pac for OVERVIEW.PCD and its attribute byte, adds the files to an
+/// ISO 9660 builder, plans the volume to find the sector of each Image Pac, makes INFO.PCD, and
+/// then builds the volume through a Mode 2 Form 1 sink.
+Result<PhotoCdDiscResult> write_photo_cd_disc(std::span<const PcdDiscImage> images, const PhotoCdDiscOptions& options,
+                                              BlockSink& raw) {
+    if (raw.block_size() != kRawSectorBytes) {
+        return fail(ErrorCode::invalid_argument, "A Photo CD needs a sink with 2352-byte blocks");
+    }
+    if (images.empty() || images.size() > 9999) {
+        return fail(ErrorCode::invalid_argument, "A Photo CD holds 1 to 9999 pictures");
+    }
+    constexpr usize kHeadBytes = 22 * kPcdSectorBytes;
+    std::vector<std::vector<u8>> heads;
+    std::vector<u8> attributes;
+    for (const PcdDiscImage& image : images) {
+        if (!image.read || image.size < kPcdBasePacBytes || image.size % kPcdSectorBytes != 0) {
+            return fail(ErrorCode::invalid_argument, "An Image Pac has a bad size or no reader");
+        }
+        std::vector<u8> head(kHeadBytes);
+        if (auto ok = image.read(0, head); !ok.ok()) {
+            return ok.error();
+        }
+        if (auto info = read_image_pac_info(head); !info.ok()) {
+            return info.error();
+        }
+        attributes.push_back(head[0xE02]);
+        heads.push_back(std::move(head));
+    }
+    auto overview = make_overview_pcd(heads);
+    if (!overview.ok()) {
+        return overview.error();
+    }
+    heads.clear();
+
+    const DateTime date = options.date.value_or(utc_date(options.created));
+    const u64 info_size = 0x6A + 6 * images.size();
+    // INFO.PCD is made after the plan; the reader reads it from a shared buffer.
+    auto info = std::make_shared<std::vector<u8>>();
+    IsoBuilder builder;
+    if (auto ok = builder.add_folder("/CDI", date); !ok.ok()) {
+        return ok.error();
+    }
+    if (auto ok = builder.add_file("/PHOTO_CD/INFO.PCD", info_size, date,
+                                   [info](u64 offset, std::span<u8> out) -> Result<void> {
+                                       if (offset + out.size() > info->size()) {
+                                           return Error{ErrorCode::internal, "INFO.PCD is not ready."};
+                                       }
+                                       std::memcpy(out.data(), info->data() + offset, out.size());
+                                       return {};
+                                   });
+        !ok.ok()) {
+        return ok.error();
+    }
+    const u64 overview_size = overview.value().size();
+    if (auto ok =
+            builder.add_file("/PHOTO_CD/OVERVIEW.PCD", overview_size, date, bytes_reader(std::move(overview.value())));
+        !ok.ok()) {
+        return ok.error();
+    }
+    for (usize i = 0; i < images.size(); ++i) {
+        std::array<char, 40> name{};
+        std::snprintf(name.data(), name.size(), "/PHOTO_CD/IMAGES/IMG%04u.PCD", static_cast<unsigned>(i + 1));
+        if (auto ok = builder.add_file(name.data(), images[i].size, date, images[i].read); !ok.ok()) {
+            return ok.error();
+        }
+    }
+
+    IsoBuildOptions iso;
+    iso.header.label = options.label;
+    iso.header.system = options.system;
+    iso.header.created = date;
+    iso.header.modified = date;
+    iso.level = 1;
+    iso.joliet = false;
+    iso.xa = true;
+    iso.path_table_blocks = 2;
+    auto plan = builder.plan(iso);
+    if (!plan.ok()) {
+        return plan.error();
+    }
+    PhotoCdDiscResult result;
+    result.sectors = plan.value().blocks;
+    if (result.sectors > 0xFFFFFFFFULL - kSectorAddressOffset) {
+        return fail(ErrorCode::unsupported, "The Photo CD is too large");
+    }
+    for (const IsoFileBlock& file : plan.value().file_blocks) {
+        if (file.path.starts_with("/PHOTO_CD/IMAGES/")) {
+            result.images.push_back({static_cast<u32>(file.block), attributes[result.images.size()]});
+        }
+    }
+    *info = make_info_pcd(options.serial, options.created, options.created, result.images,
+                          static_cast<u32>(result.sectors));
+
+    Mode2Form1Sink sink(raw, 0, plan.value().record_ends);
+    auto built = builder.build(sink, iso);
+    if (!built.ok()) {
+        return built.error();
+    }
+    return result;
 }
 
 }  // namespace dc::fs

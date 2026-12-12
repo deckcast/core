@@ -38,6 +38,13 @@ constexpr u32 kChunkBlocks = 64;
 
 /// The flags of a directory record.
 enum RecordFlag : u8 { kHidden = 0x01, kDirectory = 0x02, kMultiExtent = 0x80 };
+/// The size of the XA system use field of a directory record.
+constexpr usize kXaBytes = 14;
+/// The XA attributes of a folder: a directory, a Mode 2 Form 1 file, read and execute for the owner, the group and
+/// the system.
+constexpr u32 kXaFolder = 0x8D55;
+/// The XA attributes of a file: as a folder, without the directory bit.
+constexpr u32 kXaFile = 0x0D55;
 
 /// Writes a little-endian 16-bit value.
 void put_le16(u8* p, u32 v) noexcept {
@@ -279,9 +286,10 @@ struct DirLayout {
     u64 bytes{0};                      ///< The size of the folder records, a multiple of the block size.
 };
 
-/// Gives the length of a directory record with a file identifier of n bytes.
-usize record_length(usize n) noexcept {
-    return 33 + n + (n % 2 == 0 ? 1 : 0);
+/// Gives the length of a directory record with a file identifier of n bytes, and with the 14-byte XA system use
+/// field when xa is true.
+usize record_length(usize n, bool xa = false) noexcept {
+    return 33 + n + (n % 2 == 0 ? 1 : 0) + (xa ? kXaBytes : 0);
 }
 
 /// Gives the number of blocks for a number of bytes.
@@ -453,12 +461,22 @@ Result<void> IsoBuilder::add_file(std::string_view path, u64 size, const DateTim
     return {};
 }
 
-/// Gives the names, sorts the folders, places the descriptors, the path tables, the folders and the file data, and
-/// then writes them in block order.
+/// Checks the block size of the sink, then places and writes the volume.
 Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions& options) {
     if (sink.block_size() != kBlock) {
         return Error{ErrorCode::invalid_argument, "ISO 9660 needs a sink with 2048-byte blocks."};
     }
+    return run(&sink, options);
+}
+
+/// Places the volume without a sink.
+Result<IsoBuildResult> IsoBuilder::plan(const IsoBuildOptions& options) {
+    return run(nullptr, options);
+}
+
+/// Gives the names, sorts the folders, places the descriptors, the path tables, the folders and the file data, and
+/// then writes them in block order when there is a sink.
+Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& options) {
     if (options.level < 1 || options.level > 3) {
         return Error{ErrorCode::invalid_argument, "The ISO 9660 level must be 1, 2 or 3."};
     }
@@ -524,13 +542,13 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
         // The size of each folder: "." and "..", then a record for each extent of each entry. A record does not
         // cross a block edge.
         for (auto& dir : dirs) {
-            u64 used = 2 * record_length(1);
+            u64 used = 2 * record_length(1, options.xa);
             u64 blocks = 1;
             for (usize i = 0; i < dir.order.size(); ++i) {
                 const Node& n = nodes_[dir.order[i]];
                 const u64 extents =
                     n.folder || n.size == 0 ? 1 : (n.size + options.max_extent_bytes - 1) / options.max_extent_bytes;
-                const usize len = record_length(dir.ids[i].size());
+                const usize len = record_length(dir.ids[i].size(), options.xa);
                 for (u64 e = 0; e < extents; ++e) {
                     if (used + len > kBlock) {
                         ++blocks;
@@ -565,14 +583,16 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
 
     // The places of all parts, from the session start.
     u64 next = kFirstDescriptor + 1 + (options.joliet ? 1 : 0) + 1;
+    const u64 iso_pt_blocks = std::max(blocks_for(iso_pt_bytes), options.path_table_blocks);
+    const u64 joliet_pt_blocks = options.joliet ? std::max(blocks_for(joliet_pt_bytes), options.path_table_blocks) : 0;
     const u64 iso_pt_l = next;
-    next += blocks_for(iso_pt_bytes);
+    next += iso_pt_blocks;
     const u64 iso_pt_m = next;
-    next += blocks_for(iso_pt_bytes);
+    next += iso_pt_blocks;
     const u64 joliet_pt_l = next;
-    next += options.joliet ? blocks_for(joliet_pt_bytes) : 0;
+    next += joliet_pt_blocks;
     const u64 joliet_pt_m = next;
-    next += options.joliet ? blocks_for(joliet_pt_bytes) : 0;
+    next += joliet_pt_blocks;
     for (auto* dirs : {&iso_dirs, &joliet_dirs}) {
         for (auto& dir : *dirs) {
             dir.block = next;
@@ -592,6 +612,32 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
     }
     const auto abs = [&](u64 block) { return static_cast<u32>(options.session_start + block); };
 
+    // The blocks that end a record, and the first block of each file.
+    result.blocks = total;
+    result.record_ends.push_back(kFirstDescriptor + 1 + (options.joliet ? 1 : 0));
+    for (const auto* dirs : {&iso_dirs, &joliet_dirs}) {
+        for (const auto& dir : *dirs) {
+            result.record_ends.push_back(dir.block + dir.bytes / kBlock - 1);
+        }
+    }
+    for (usize i = 1; i < nodes_.size(); ++i) {
+        if (nodes_[i].folder) {
+            continue;
+        }
+        std::string path;
+        for (usize k = i; k != 0; k = nodes_[k].parent) {
+            path.insert(0, "/" + nodes_[k].name);
+        }
+        result.file_blocks.push_back({path, nodes_[i].size == 0 ? 0 : options.session_start + data_block[i]});
+        if (nodes_[i].size != 0) {
+            result.record_ends.push_back(data_block[i] + blocks_for(nodes_[i].size) - 1);
+        }
+    }
+    std::sort(result.record_ends.begin(), result.record_ends.end());
+    if (sink == nullptr) {
+        return result;
+    }
+
     // The directory of each folder node in a tree.
     const auto dir_index_of = [&](const std::vector<DirLayout>& dirs) {
         std::vector<usize> index(nodes_.size(), 0);
@@ -602,8 +648,10 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
     };
 
     // Writes a directory record and gives its length.
-    const auto put_record = [](u8* p, u32 block, u32 length, const DateTime& date, u8 flags, std::span<const u8> id) {
-        const usize len = record_length(id.size());
+    // The record in the volume descriptor never has the XA field.
+    const auto put_record = [&](u8* p, u32 block, u32 length, const DateTime& date, u8 flags, std::span<const u8> id,
+                                bool xa) {
+        const usize len = record_length(id.size(), xa);
         std::memset(p, 0, len);
         p[0] = static_cast<u8>(len);
         put_both32(p + 2, block);
@@ -613,6 +661,12 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
         put_both16(p + 28, 1);
         p[32] = static_cast<u8>(id.size());
         std::memcpy(p + 33, id.data(), id.size());
+        if (xa) {
+            u8* x = p + len - kXaBytes;
+            put_be16(x + 4, (flags & kDirectory) != 0 ? kXaFolder : kXaFile);
+            x[6] = 'X';
+            x[7] = 'A';
+        }
         return len;
     };
 
@@ -646,7 +700,7 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
         put_le32(d + 140, abs(pt_l));
         put_be32(d + 148, abs(pt_m));
         const std::array<u8, 1> self{0};
-        put_record(d + 156, abs(dirs[0].block), static_cast<u32>(dirs[0].bytes), root_date, kDirectory, self);
+        put_record(d + 156, abs(dirs[0].block), static_cast<u32>(dirs[0].bytes), root_date, kDirectory, self, false);
         text(190, 128, h.volume_set, false);
         text(318, 128, h.publisher, true);
         text(446, 128, h.preparer, true);
@@ -659,6 +713,9 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
         put_volume_date(d + 847, h.expires);
         put_volume_date(d + 864, h.effective);
         d[881] = 1;
+        if (options.xa && !joliet) {
+            std::memcpy(d + 1024, "CD-XA001", 8);
+        }
     };
 
     std::vector<u8> head(static_cast<usize>(kFirstDescriptor + 3) * kBlock, 0);
@@ -673,7 +730,7 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
     std::memcpy(desc + 1, "CD001", 5);
     desc[6] = 1;
     head.resize(static_cast<usize>(desc - head.data()) + kBlock);
-    if (auto ok = sink.write(0, head); !ok.ok()) {
+    if (auto ok = sink->write(0, head); !ok.ok()) {
         return ok.error();
     }
 
@@ -681,7 +738,8 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
     const auto write_path_tables = [&](const std::vector<DirLayout>& dirs, u64 bytes, u64 at_l,
                                        u64 at_m) -> Result<void> {
         for (const bool big : {false, true}) {
-            std::vector<u8> table(static_cast<usize>(blocks_for(bytes) * kBlock), 0);
+            std::vector<u8> table(static_cast<usize>(std::max(blocks_for(bytes), options.path_table_blocks) * kBlock),
+                                  0);
             usize pos = 0;
             for (usize d = 0; d < dirs.size(); ++d) {
                 std::span<const u8> id;
@@ -705,7 +763,7 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
                 std::memcpy(p + 8, id.data(), id.size());
                 pos += 8 + id.size() + (id.size() % 2);
             }
-            if (auto ok = sink.write(big ? at_m : at_l, table); !ok.ok()) {
+            if (auto ok = sink->write(big ? at_m : at_l, table); !ok.ok()) {
                 return ok;
             }
         }
@@ -731,14 +789,15 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
             const std::array<u8, 1> dot{0};
             const std::array<u8, 1> dotdot{1};
             const DateTime& self_date = dir.node == 0 ? root_date : self.modified;
+            pos += put_record(data.data() + pos, abs(dir.block), static_cast<u32>(dir.bytes), self_date, kDirectory,
+                              dot, options.xa);
             pos +=
-                put_record(data.data() + pos, abs(dir.block), static_cast<u32>(dir.bytes), self_date, kDirectory, dot);
-            pos += put_record(data.data() + pos, abs(parent.block), static_cast<u32>(parent.bytes),
-                              parent.node == 0 ? root_date : nodes_[parent.node].modified, kDirectory, dotdot);
+                put_record(data.data() + pos, abs(parent.block), static_cast<u32>(parent.bytes),
+                           parent.node == 0 ? root_date : nodes_[parent.node].modified, kDirectory, dotdot, options.xa);
             for (usize i = 0; i < dir.order.size(); ++i) {
                 const usize k = dir.order[i];
                 const Node& n = nodes_[k];
-                const usize len = record_length(dir.ids[i].size());
+                const usize len = record_length(dir.ids[i].size(), options.xa);
                 const u8 hidden = n.hidden ? kHidden : 0;
                 if (n.folder) {
                     const DirLayout& sub = (*dirs)[dir_index[k]];
@@ -746,7 +805,7 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
                         pos += kBlock - pos % kBlock;
                     }
                     pos += put_record(data.data() + pos, abs(sub.block), static_cast<u32>(sub.bytes), n.modified,
-                                      static_cast<u8>(kDirectory | hidden), dir.ids[i]);
+                                      static_cast<u8>(kDirectory | hidden), dir.ids[i], options.xa);
                     continue;
                 }
                 u64 left = n.size;
@@ -759,11 +818,11 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
                     }
                     const u8 more = left > 0 ? kMultiExtent : 0;
                     pos += put_record(data.data() + pos, abs(block), static_cast<u32>(part), n.modified,
-                                      static_cast<u8>(hidden | more), dir.ids[i]);
+                                      static_cast<u8>(hidden | more), dir.ids[i], options.xa);
                     block += blocks_for(part);
                 } while (left > 0);
             }
-            if (auto ok = sink.write(dir.block, data); !ok.ok()) {
+            if (auto ok = sink->write(dir.block, data); !ok.ok()) {
                 return ok.error();
             }
         }
@@ -785,14 +844,13 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
             const auto padded = static_cast<usize>(blocks_for(part) * kBlock);
             std::fill(chunk.begin() + static_cast<std::ptrdiff_t>(part),
                       chunk.begin() + static_cast<std::ptrdiff_t>(padded), u8{0});
-            if (auto ok = sink.write(data_block[k] + done / kBlock, std::span<const u8>(chunk.data(), padded));
+            if (auto ok = sink->write(data_block[k] + done / kBlock, std::span<const u8>(chunk.data(), padded));
                 !ok.ok()) {
                 return ok.error();
             }
             done += part;
         }
     }
-    result.blocks = total;
     return result;
 }
 

@@ -9,10 +9,11 @@
 | `deckcast/fs/block_source.hpp` | `BlockSource` (`block_size`, `block_count`, `read`, `read_bytes`), `MemorySource`, `FileSource` and `RangeSource` |
 | `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
-| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `check_cd_sector` and `Mode2Form1Sink` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
-| `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd` and `make_overview_pcd` |
+| `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Block sources
@@ -61,6 +62,20 @@ The reader does not read Rock Ridge, UDF or El Torito at this time. They come in
 - `options.level` is the ISO 9660 level: 1 (8.3 names), 2 (31 characters) or 3. At level 3, a file larger than 0xFFFFF800 bytes gets more than one extent. Levels 1 and 2 refuse such a file.
 - `options.joliet` adds a Joliet tree with the full Unicode names, up to 64 characters. Two names that become the same get "~1", "~2" and so on.
 - `options.session_start` is the first block of a session on a multisession disc. Block 0 of the sink is that block, and the extents are absolute.
+- `options.xa` makes a CD-ROM XA volume. The primary volume descriptor gets "CD-XA001" at byte 1024. Each directory record gets the 14-byte XA system use field: attributes 0x8D55 for a folder and 0x0D55 for a file (Mode 2 Form 1, read and execute for all).
+- `options.path_table_blocks` is the least number of blocks for each path table.
+- `plan(options)` places the volume as `build` does, but writes and reads nothing. The result gives the first block of each file (`file_blocks`) and the blocks that end a record (`record_ends`): the last block of each file and folder, and the volume descriptor set terminator. Use `plan` when a file must hold the blocks of other files.
+
+## Raw CD sectors
+
+`cd_sector.hpp` makes raw 2352-byte sectors as ECMA-130 gives them.
+
+- `encode_mode1_sector` and `encode_mode2_form1_sector` write the sync, the address of the logical sector (in BCD, sector + 150), the XA subheader (Mode 2), the user data, the EDC and the P and Q parity.
+- `cd_edc` is the 32-bit EDC. `put_cd_parity` writes the Reed-Solomon product code over GF(2^8). A Mode 2 sector takes the header as zero for the parity.
+- `check_cd_sector` tells if the EDC and the parity of a Mode 1 or Mode 2 Form 1 sector are correct.
+- `Mode2Form1Sink` is a `BlockSink` of 2048-byte blocks on a sink of 2352-byte blocks. It writes each block as a Mode 2 Form 1 sector. A block in `record_ends` gets the submode 0x89 (end of record, data, end of file). Other blocks get 0x08 (data). Use it with `IsoBuilder` to make a BIN file for a CUE sheet with "MODE2/2352".
+
+The tests encode each sector of the clean-room Photo CD disc image again and compare it byte for byte.
 
 The reader gives back each field that the builder writes. The tests build volumes and read them with `open_iso9660`.
 
@@ -101,8 +116,10 @@ The reader is written from a clean-room description of the format, not from the 
 - `fit_pcd_picture(upright, level)` fits an RGB picture to the size of a level. It keeps the aspect ratio and adds black bars. It stores a portrait picture turned on its side and sets the rotation code to 1. `resize_rgb` changes the size of an RGB picture.
 - `rgb_to_ycc(picture, color)` changes RGB to PhotoYCC. It is the inverse of `pcd_to_rgb`. `make_image_pac` does all of these steps for one picture.
 - `make_info_pcd` makes INFO.PCD from the serial number, the dates and the start sector of each picture. `make_overview_pcd` makes OVERVIEW.PCD from the Image Pacs.
+- `write_photo_cd_disc(images, options, raw)` writes a full single-session Photo CD as raw Mode 2 Form 1 sectors. The volume is an ISO 9660 level 1 CD-ROM XA volume with PHOTO_CD/INFO.PCD, PHOTO_CD/OVERVIEW.PCD, PHOTO_CD/IMAGES/IMGnnnn.PCD and an empty CDI folder. The writer plans the volume first, to put the sector of each Image Pac into INFO.PCD. Each Image Pac comes from a `FileReader`, so the pictures do not have to be in memory together.
+- The disc has no CD-i application, because those programs belong to Philips and Kodak. Computers and Photo CD readers can read the disc. A CD-i player cannot show it. Burn the BIN file as a CD-ROM XA disc.
 
-The writer does not make 64Base or ADPCM audio. The tests make the Image Pacs, INFO.PCD and OVERVIEW.PCD of the clean-room vectors again and compare them byte for byte.
+The writer does not make 64Base, ADPCM audio or multisession discs. The tests make the Image Pacs, INFO.PCD, OVERVIEW.PCD and the whole disc image of the clean-room vectors again and compare them byte for byte.
 
 ## Benchmarks
 
@@ -117,3 +134,4 @@ The writer does not make 64Base or ADPCM audio. The tests make the Image Pacs, I
 - `BM_PhotoCdBaseRgb`: turn a Base Photo CD picture (768 x 512) into RGB.
 - `BM_PhotoCdEncode16Base`: encode a 16Base Image Pac from PhotoYCC planes.
 - `BM_PhotoCdMakePac`: make a 16Base Image Pac from an RGB picture (fit, colour change and encode).
+- `BM_CdSectorEncode`: encode 256 Mode 2 Form 1 sectors (EDC and parity).

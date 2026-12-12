@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/photo_cd.hpp>
@@ -10,6 +11,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -201,5 +203,24 @@ void BM_PhotoCdMakePac(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 3072 * 2048);
 }
 BENCHMARK(BM_PhotoCdMakePac)->Unit(benchmark::kMillisecond);
+
+/// Encodes Mode 2 Form 1 sectors: the EDC and the P and Q parity. A Photo CD image of 650 MB has
+/// about 330000 sectors.
+void BM_CdSectorEncode(benchmark::State& state) {
+    std::vector<u8> data(std::size_t{256} * dc::fs::kUserSectorBytes);
+    for (std::size_t i = 0; i < data.size(); ++i) {
+        data[i] = static_cast<u8>(i * 31 + i / 2048);
+    }
+    dc::fs::MemorySink raw(dc::fs::kRawSectorBytes);
+    dc::fs::Mode2Form1Sink sink(raw, 0, {255});
+    for (auto _ : state) {
+        auto ok = sink.write(0, data);
+        benchmark::DoNotOptimize(ok.ok());
+        benchmark::DoNotOptimize(raw.bytes().data());
+    }
+    state.SetItemsProcessed(state.iterations() * 256);
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
+}
+BENCHMARK(BM_CdSectorEncode);
 
 }  // namespace

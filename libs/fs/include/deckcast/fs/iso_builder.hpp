@@ -41,13 +41,30 @@ struct IsoBuildOptions {
     bool joliet{true};     ///< Also write a Joliet tree with the full Unicode names, up to 64 characters.
     u64 session_start{0};  ///< The first block of the session on the disc. The extents are absolute.
     u64 max_extent_bytes{0xFFFFF800};  ///< The largest extent. A multiple of 2048. The tests use small values.
+    u64 path_table_blocks{1};          ///< The least number of blocks for each path table. The Photo CD writer uses 2,
+                                       ///< as the Photo CD sample discs do.
+    bool xa{false};  ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
+                     ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
+                     ///< all). Photo CD and CD-i Bridge discs need it.
+};
+
+/// The first block of a file on the disc.
+struct IsoFileBlock {
+    std::string path;  ///< The path of the file, as add_file got it, with a "/" at the start.
+    u64 block{0};      ///< The first block of the file data on the disc (session start included). 0 for an
+                       ///< empty file.
 };
 
 /// The result of a build.
 struct IsoBuildResult {
-    u64 blocks{0};   ///< The number of blocks that the build wrote, from the session start.
-    u64 files{0};    ///< The number of files.
-    u64 folders{0};  ///< The number of folders, without the root.
+    u64 blocks{0};                 ///< The number of blocks that the build wrote, from the session start.
+    u64 files{0};                  ///< The number of files.
+    u64 folders{0};                ///< The number of folders, without the root.
+    std::vector<u64> record_ends;  ///< The blocks (from the session start), in order, that end a record: the last
+                                   ///< block of each file and folder, and the volume descriptor set terminator. A
+                                   ///< Mode 2 disc marks these sectors (XA submode bits "end of record" and "end of
+                                   ///< file").
+    std::vector<IsoFileBlock> file_blocks;  ///< The first block of each file, in the order of add_file.
 };
 
 /// Collects files and folders, then writes them as one ISO 9660 volume.
@@ -69,6 +86,10 @@ public:
     /// options.session_start of the disc.
     [[nodiscard]] Result<IsoBuildResult> build(BlockSink& sink, const IsoBuildOptions& options);
 
+    /// Places the volume as build does, but writes and reads nothing. Use it to find the blocks of the
+    /// files before the build, for a file that holds the blocks of other files.
+    [[nodiscard]] Result<IsoBuildResult> plan(const IsoBuildOptions& options);
+
     /// Gives the ISO 9660 name of a file or a folder name at a level, without the version and
     /// without a fix for names that are the same. Exposed for the tests.
     [[nodiscard]] static std::string iso_name(std::string_view name, bool folder, s32 level);
@@ -88,6 +109,9 @@ private:
 
     /// Finds or adds the folders of a path and gives the index of the last folder and the last name.
     Result<std::pair<usize, std::string>> parent_of(std::string_view path, const DateTime& modified);
+
+    /// Places the volume, and writes it to the sink when the sink is not null.
+    Result<IsoBuildResult> run(BlockSink* sink, const IsoBuildOptions& options);
 
     std::vector<Node> nodes_;
 };

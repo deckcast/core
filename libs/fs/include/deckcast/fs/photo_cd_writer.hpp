@@ -13,6 +13,8 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/fs/block_sink.hpp>
+#include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 
 #include <array>
@@ -124,5 +126,40 @@ struct PcdInfoEntry {
 /// Makes OVERVIEW.PCD from the Image Pacs of the disc, in order: the Base/16 sectors and the
 /// rotation code of each. It fails with parse when a pac is not an Image Pac.
 [[nodiscard]] Result<std::vector<u8>> make_overview_pcd(std::span<const std::vector<u8>> pacs);
+
+/// One Image Pac for a new disc: its size in bytes and a reader for its bytes. The writer reads
+/// the first 22 sectors once for OVERVIEW.PCD, then the whole file in order.
+struct PcdDiscImage {
+    u64 size{0};      ///< The size of the Image Pac in bytes, a multiple of 2048.
+    FileReader read;  ///< The bytes of the Image Pac.
+};
+
+/// Options for write_photo_cd_disc.
+struct PhotoCdDiscOptions {
+    std::string serial{"DECKCAST0001"};       ///< The disc serial number in INFO.PCD (12 characters).
+    s64 created{0};                           ///< The creation time in INFO.PCD, in seconds since 1970-01-01 UTC.
+    std::optional<DateTime> date;             ///< The date of the volume and of each file. Not set means the UTC
+                                              ///< date of created.
+    std::string label{"PHOTO_CD"};            ///< The volume label.
+    std::string system{"CD-RTOS CD-BRIDGE"};  ///< The system identifier of CD-i Bridge discs.
+};
+
+/// The result of write_photo_cd_disc.
+struct PhotoCdDiscResult {
+    u64 sectors{0};                    ///< The number of raw sectors that the writer wrote.
+    std::vector<PcdInfoEntry> images;  ///< The sector and the attributes of each Image Pac, as INFO.PCD has them.
+};
+
+/// Gives the UTC date of a time in seconds since 1970-01-01.
+[[nodiscard]] DateTime utc_date(s64 seconds) noexcept;
+
+/// Writes a new single-session Photo CD as raw Mode 2 Form 1 sectors (a BIN file for a CUE sheet
+/// with "MODE2/2352") to a sink of 2352-byte blocks, from logical sector 0. The volume is an ISO
+/// 9660 level 1 CD-ROM XA volume with PHOTO_CD/INFO.PCD, PHOTO_CD/OVERVIEW.PCD,
+/// PHOTO_CD/IMAGES/IMG0001.PCD and the next numbers, and an empty CDI folder. The Image Pacs are
+/// on the disc in order, one after the other. The disc has no CD-i application, so a CD-i player
+/// cannot show it. A disc holds at most 9999 pictures.
+[[nodiscard]] Result<PhotoCdDiscResult> write_photo_cd_disc(std::span<const PcdDiscImage> images,
+                                                            const PhotoCdDiscOptions& options, BlockSink& raw);
 
 }  // namespace dc::fs
