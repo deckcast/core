@@ -151,6 +151,63 @@ formats::PcmAudio limit(const formats::PcmAudio& input, const MasteringSettings&
     return out;
 }
 
+/// The sums of an HDCD check over one or more tracks.
+struct HdcdErrorSum {
+    f64 squares{0.0};         ///< The sum of the squared differences.
+    u64 samples{0};           ///< The number of samples.
+    f64 peak{0.0};            ///< The largest difference.
+    bool all_detected{true};  ///< True while the decoder found HDCD in each track.
+};
+
+/// Decodes one track of 16-bit HDCD samples, adds its differences from the master to the sums, and
+/// puts the decoder facts into the check.
+void add_hdcd_track(const formats::PcmAudio& master, std::span<const s16> encoded, HdcdCheck& check,
+                    HdcdErrorSum& sum) {
+    dsp::HdcdDecoder decoder(master.sample_rate, master.channels);
+    constexpr usize kBlock = 4096;
+    std::vector<s32> out(kBlock);
+    constexpr f64 kScale = 1.0 / 2147483648.0;
+    for (usize at = 0; at < encoded.size(); at += kBlock) {
+        const usize n = std::min(kBlock, encoded.size() - at);
+        decoder.process(encoded.subspan(at, n), std::span<s32>(out.data(), n));
+        for (usize i = 0; i < n; ++i) {
+            const f64 d = static_cast<f64>(out[i]) * kScale - static_cast<f64>(master.samples[at + i]);
+            sum.squares += d * d;
+            sum.peak = std::max(sum.peak, std::abs(d));
+        }
+    }
+    sum.samples += encoded.size();
+    const auto report = decoder.report();
+    sum.all_detected = sum.all_detected && report.detected;
+    check.detected = sum.all_detected;
+    check.peak_extend = check.peak_extend || report.peak_extend != dsp::HdcdPeakExtend::never;
+    check.max_gain_db = std::min(check.max_gain_db, report.max_gain_db);
+    check.decoder_errors += report.errors;
+    check.peak_error_db = to_db(sum.peak);
+    check.rms_error_db = sum.samples == 0 ? -200.0 : to_db(std::sqrt(sum.squares / static_cast<f64>(sum.samples)));
+}
+
+/// Encodes each track to 16-bit HDCD in place (as float values of 16-bit samples), and checks each
+/// track with the decoder against its float master.
+HdcdCheck encode_hdcd(std::vector<formats::PcmAudio>& tracks, const dsp::HdcdEncoderOptions& options) {
+    HdcdCheck check;
+    HdcdErrorSum sum;
+    for (usize t = 0; t < tracks.size(); ++t) {
+        auto& track = tracks[t];
+        auto track_options = options;
+        track_options.seed = options.seed + t;
+        const dsp::HdcdEncoder encoder(track.sample_rate, track.channels, track_options);
+        const auto result = encoder.encode(track.samples);
+        check.codes += result.codes;
+        check.clipped += result.clipped;
+        add_hdcd_track(track, result.samples, check, sum);
+        for (usize i = 0; i < result.samples.size(); ++i) {
+            track.samples[i] = formats::int_to_float(result.samples[i], 16);
+        }
+    }
+    return check;
+}
+
 /// Checks that the tracks can be mastered together.
 Result<void> validate(std::span<const formats::PcmAudio> tracks) {
     if (tracks.empty()) {
@@ -174,6 +231,10 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
     auto valid = validate(tracks);
     if (!valid.ok()) {
         return valid.error();
+    }
+    if (settings.cd_encoding == CdEncoding::hdcd &&
+        (settings.dither_bits != 16 || tracks.front().channels > dsp::HdcdDecoder::kMaxChannels)) {
+        return fail(ErrorCode::invalid_argument, "HDCD needs 16-bit output and 1 or 2 channels");
     }
     const int passes = std::max(settings.max_passes, 1);
     const f64 steps = 3.0 + passes;
@@ -273,18 +334,29 @@ Result<std::vector<formats::PcmAudio>> master(std::span<const formats::PcmAudio>
     result.peak_reduction_db = std::max(0.0, to_db(pre_measure.value().sample_peak) + gain - to_db(output.sample_peak));
     step = steps - 1.0;
 
-    if (settings.dither_bits) {
+    const bool hdcd = settings.dither_bits && settings.cd_encoding == CdEncoding::hdcd;
+    if (settings.dither_bits && !hdcd) {
         for (usize t = 0; t < out.size(); ++t) {
             dsp::Dither dither(*settings.dither_bits, settings.noise_shaping, 0x5EED + t);
             dither.process(out[t].samples, out[t].channels);
         }
     }
+    // For HDCD, the output values are the master that a decoder gives back, so the chain measures
+    // the master before the encoder; the undecoded level goes into the HDCD check.
     auto final_measure = measure(out);
     if (!final_measure.ok()) {
         return final_measure.error();
     }
     result.output_lufs = final_measure.value().lufs;
     result.output_true_peak_db = to_db(final_measure.value().true_peak);
+    if (hdcd) {
+        result.hdcd = encode_hdcd(out, settings.hdcd);
+        auto undecoded = measure(out);
+        if (!undecoded.ok()) {
+            return undecoded.error();
+        }
+        result.hdcd->undecoded_lufs = undecoded.value().lufs;
+    }
     if (!advance()) {
         return cancelled();
     }
@@ -311,6 +383,24 @@ Result<std::vector<formats::PcmAudio>> master_album(std::span<const formats::Pcm
                                                     const MasteringSettings& settings, MasteringReport* report,
                                                     const MasteringProgress& progress) {
     return master(tracks, settings, report, progress);
+}
+
+/// Checks the shapes, then decodes the encoded audio and compares it with the master.
+Result<HdcdCheck> check_hdcd(const formats::PcmAudio& master, const formats::PcmAudio& encoded) {
+    if (master.channels == 0 || master.channels > dsp::HdcdDecoder::kMaxChannels ||
+        master.channels != encoded.channels || master.sample_rate != encoded.sample_rate ||
+        master.samples.size() != encoded.samples.size()) {
+        return fail(ErrorCode::invalid_argument,
+                    "The master and the HDCD audio must have the same rate, length and 1 or 2 channels");
+    }
+    std::vector<s16> samples(encoded.samples.size());
+    for (usize i = 0; i < samples.size(); ++i) {
+        samples[i] = static_cast<s16>(formats::float_to_int(encoded.samples[i], 16));
+    }
+    HdcdCheck check;
+    HdcdErrorSum sum;
+    add_hdcd_track(master, samples, check, sum);
+    return check;
 }
 
 }  // namespace dc::mastering
