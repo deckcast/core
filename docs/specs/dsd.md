@@ -25,7 +25,7 @@ Rates: DSD64 (2.8224 MHz), DSD128, DSD256 and DSD512, and the 48 kHz family (3.0
 
 In memory, `DsdAudio` holds each channel as bytes with the first sample in the high bit. The readers convert to this order and the writers convert from it.
 
-DST is the lossless compression of SACD. The DSDIFF reader identifies DST and gives the DST frames. It does not decode them. Dub copies DST frames as they are. A DST decoder is a later step.
+DST is the lossless compression of SACD. The DSDIFF reader identifies DST and gives the DST frames. `dsp::DstDecoder` decodes them (see `docs/modules/dsp.md`). Dub copies DST frames as they are to DSDIFF, and decodes them for DSF and PCM.
 
 Status: done in `dc_formats` (`deckcast/formats/dsd.hpp`).
 
@@ -71,6 +71,6 @@ A burned disc is not an SACD: SACD-only players play pressed discs only. Dub can
 2. The SACD image reader.
 3. DoP output in `dc_audio`.
 4. PCM to DSD.
-5. A DST decoder.
+5. A DST decoder. Status: done (`dsp::DstDecoder`).
 
 The mastering steps (DSDIFF Edited Master, DSD editing, DST encoder, SACD image writer) are in `docs/specs/hi-res-mastering.md`.

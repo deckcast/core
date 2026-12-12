@@ -124,7 +124,7 @@ The disc image is ISO 9660 and UDF (`docs/specs/disc-storage.md`). Then Dub writ
 3. DSD editing on SACD frames, with the DXD regions. This needs PCM to DSD (`docs/specs/dsd.md` step 4).
 4. HDCD encoder.
 5. DVD-Audio: `AUDIO_TS` with LPCM, then MLP, then the hybrid disc.
-6. DST decoder, then the DST encoder.
+6. DST decoder (done: `dsp::DstDecoder`), then the DST encoder.
 7. The Scarlet Book image writer, with the rule checker.
 
 ## 6 Sources

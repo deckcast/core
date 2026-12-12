@@ -18,6 +18,7 @@
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
 | `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `PcmToDsd` and `PcmToDsdOptions` (PCM to DSD conversion), `dop_pack` and `dop_unpack` |
 | `deckcast/dsp/dsd_edit.hpp` | `process_dsd_region`, `apply_dsd_gain` and `apply_dsd_fade` (DSD edits through DXD), `DsdFrameRange`, `DxdProcessor` and `DsdEditResult` |
+| `deckcast/dsp/dst.hpp` | `DstDecoder` (DST decoding of SACD and DSDIFF frames) and `DstFrameInfo` |
 | `deckcast/dsp/hdcd.hpp` | `HdcdDecoder` (HDCD decoding), `HdcdOptions`, `HdcdChannelStats`, `HdcdReport`, `HdcdEncoder` (HDCD mastering), `HdcdEncoderOptions` and `HdcdEncodeResult` |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
 
@@ -180,6 +181,19 @@ The new bits must join the old bits at each end of the range. A plain join adds 
 4. After the range, the new bits continue into the second frame after it, up to the bit that gives the least error. A scan updates the error bit by bit with the measured response of the decoder to one bit. Most of the error comes from the difference of the running sums of the two streams, so a very small DC offset in the first frame after the range moves it, and a search finds the best offset. This offset stays in the new bits: less than 0.0001 of full scale for about 8 ms.
 
 The bits before the range do not change. The bits after the range change only up to the join. Near the start or the end of the audio, where there is no space for a join, the new bits go to the start or the end. `DsdEditResult` gives the changed bits outside the range and the largest error that a join adds. Audio with peaks near SACD 0 dB at the ends of the range can give a larger error, because the full-band DXD there reaches the clip limit of the modulator. A sweep of 136 ranges, levels and gains at DSD64 and DSD128 gave errors below 3e-5. The tests check that this error is below 3e-5 of full scale (below the step of 16-bit audio) for DSD64 and DSD128, and that the audio outside the range does not change. The benchmark `BM_DsdEditGain` changes the level of one second of stereo DSD64: about 0.6 s on the benchmark computer, most of it for the two joins.
+
+## DST
+
+`DstDecoder` decodes DST (Direct Stream Transfer), the lossless coding of DSD on SACD discs and in DSDIFF files. Make one decoder for each stream with the channel count (1 to 6) and the bytes of one channel in a frame (4704 for DSD64, 9408 for DSD128, 18816 for DSD256). `decode(frame, out)` decodes one frame of 1/75 s into `output_bytes()` bytes: byte-interleaved by channel, with the earliest sample in the most significant bit, as in DSDIFF and in the plain frames of an SACD. The frames have no link to each other, so they can be decoded in any order and on more than one thread with one decoder each.
+
+- A frame whose first bit is 0 holds plain DSD. The decoder copies it. A short plain frame gets DSD silence (0x69) at the end.
+- A coded frame has segments over time with prediction filters (order 1 to 128) and probability tables, and an arithmetic code. For each bit, the filter predicts the bit from the last 128 bits of the channel, and the arithmetic decoder gives whether the prediction was right.
+- A frame that breaks a rule of the format fails with `parse`. The output is then DSD silence. The rules: the segment lengths and counts, the table numbers, at most 2 × channels tables, the filter and table methods and ranges, a first code bit of 0, and at most 7 code bits that are not used.
+- `last_frame()` gives whether the frame was coded, the number of filters and tables and the header size.
+
+The decoder was written from a clean-room description of the format (the dirty side read the public sources and wrote the description; the decoder side read only the description). The tests decode the 8 vectors of that description (`libs/dsp/tests/dst`): plain and coded frames, one to five channels, all optional features of the header, and the DSD of a 1 kHz sine. They also check the refusals. `BM_DstDecodeFrame` measures one stereo and one five-channel frame: in a Release build about 700 and 240 frames each second, against 75 for real time.
+
+There is no DST encoder yet.
 
 ## HDCD
 
