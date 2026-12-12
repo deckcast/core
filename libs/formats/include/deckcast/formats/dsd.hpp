@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -136,6 +137,64 @@ struct DsdiffMetadata {
 /// Gives the DSF channel type for a channel count: 1 mono, 2 stereo, 3 three channels, 4 quad, 5 four channels,
 /// 6 five channels. Gives 0 for other counts. A 5.1 file (type 7) also has 6 channels.
 [[nodiscard]] u32 dsf_channel_type(usize channels) noexcept;
+
+/// The kind of file that a DsdFileWriter writes.
+enum class DsdFileKind {
+    dsf,         ///< DSF with plain DSD.
+    dsdiff,      ///< DSDIFF with plain DSD.
+    dsdiff_dst,  ///< DSDIFF with DST frames, as they are given (no encode and no decode).
+};
+
+/// The format of the file of a DsdFileWriter.
+struct DsdFileFormat {
+    DsdFileKind kind{DsdFileKind::dsf};    ///< The kind of file.
+    u32 sample_rate{kDsd64Rate};           ///< The DSD rate. For DST, a rate whose SACD frame is whole samples.
+    u32 channels{2};                       ///< The number of channels, 1 to 6.
+    std::vector<std::string> channel_ids;  ///< The DSDIFF channel IDs. Empty gives the standard IDs.
+    std::optional<u64> start_time;         ///< The DSDIFF start time in samples (ABSS chunk). Empty: no chunk.
+};
+
+/// Writes a DSF or DSDIFF file part by part, so that a long track does not need to be in memory. The writer
+/// writes "<file>.part" and gives the file its name in finish(). A writer that is destroyed before finish()
+/// removes the part file.
+///
+/// DST: the writer puts each DST frame (1/75 s) in its own DSTF chunk, after an FRTE chunk with the frame count
+/// and the frame rate 75. It does not encode or decode DST. read_dst_frames() gives the frames back.
+class DsdFileWriter {
+public:
+    /// Checks the format, opens "<file>.part" and writes the header. Gives invalid_argument for a bad format and
+    /// io when the file cannot be made.
+    [[nodiscard]] static Result<DsdFileWriter> create(const std::filesystem::path& file, DsdFileFormat format);
+
+    /// Removes the part file when finish() did not succeed.
+    ~DsdFileWriter();
+    /// Takes the open file of another writer.
+    DsdFileWriter(DsdFileWriter&& other) noexcept;
+    /// Abandons the file of this writer and takes the open file of another writer.
+    DsdFileWriter& operator=(DsdFileWriter&& other) noexcept;
+    DsdFileWriter(const DsdFileWriter&) = delete;
+    DsdFileWriter& operator=(const DsdFileWriter&) = delete;
+
+    /// Adds plain DSD: the same number of bytes for each channel, with the first sample in bit 7. Not for DST.
+    [[nodiscard]] Result<void> write(std::span<const std::span<const u8>> channels);
+
+    /// Adds one DST frame. Only for DsdFileKind::dsdiff_dst.
+    [[nodiscard]] Result<void> write_dst_frame(std::span<const u8> frame);
+
+    /// Writes the end of the file and the sizes, closes it and gives it its name. The metadata goes into the
+    /// DSDIFF file (ABSS comes from the format); a DSF file ignores it. Markers after the end give
+    /// invalid_argument.
+    [[nodiscard]] Result<void> finish(const DsdiffMetadata& metadata = {});
+
+    /// Gives the samples of each channel so far.
+    [[nodiscard]] u64 samples() const noexcept;
+
+private:
+    struct State;
+    /// Takes the state of an open file.
+    explicit DsdFileWriter(std::unique_ptr<State> state) noexcept;
+    std::unique_ptr<State> state_;
+};
 
 /// Reverses the order of the bits of a byte: DSF puts the first sample in bit 0, DSDIFF in bit 7.
 [[nodiscard]] constexpr u8 reverse_bits(u8 b) noexcept {

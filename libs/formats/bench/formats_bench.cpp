@@ -7,8 +7,13 @@
 
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <span>
+#include <system_error>
 #include <vector>
 
 using dc::f32;
@@ -109,5 +114,30 @@ void BM_DecodeDsd(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(encoded.size()));
 }
 BENCHMARK(BM_DecodeDsd)->Arg(0)->Arg(1);
+
+/// Measures the streaming writer on ten seconds of stereo DSD64 in SACD frames (4704 bytes of each channel). The
+/// argument is 0 for DSF and 1 for DSDIFF.
+void BM_DsdFileWriter(benchmark::State& state) {
+    const auto audio = make_dsd();
+    const auto file = std::filesystem::temp_directory_path() / "dc_bench_writer.dsd";
+    dc::formats::DsdFileFormat format;
+    format.kind = state.range(0) == 0 ? dc::formats::DsdFileKind::dsf : dc::formats::DsdFileKind::dsdiff;
+    constexpr usize frame = 4704;
+    for (auto _ : state) {
+        auto w = dc::formats::DsdFileWriter::create(file, format);
+        for (usize at = 0; at < audio.channels[0].size(); at += frame) {
+            const usize n = std::min(frame, audio.channels[0].size() - at);
+            const std::array<std::span<const dc::u8>, 2> parts{
+                std::span<const dc::u8>(audio.channels[0]).subspan(at, n),
+                std::span<const dc::u8>(audio.channels[1]).subspan(at, n)};
+            benchmark::DoNotOptimize(w.value().write(parts));
+        }
+        benchmark::DoNotOptimize(w.value().finish());
+    }
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(audio.channels[0].size() * 2));
+}
+BENCHMARK(BM_DsdFileWriter)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 }  // namespace

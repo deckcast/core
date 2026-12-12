@@ -54,10 +54,20 @@ The sample rate in AIFF is an 80-bit extended value. `extended_to_double` and `d
 | --- | --- | --- |
 | DSF | 1 to 6 channels, all DSD rates, either bit order. The reader ignores the ID3v2 tag | 1 to 6 channels, low bit first, blocks of 4096 bytes, no tag |
 | DSDIFF | Plain DSD, 1 to 6 channels, with the channel IDs | Plain DSD, with the channel IDs of `DsdAudio` or the standard IDs |
-| DSDIFF with DST | `probe_dsd` and `read_dst_frames` give the frames without a decode. `decode_dsdiff` gives `ErrorCode::unsupported` | No |
+| DSDIFF with DST | `probe_dsd` and `read_dst_frames` give the frames without a decode. `decode_dsdiff` gives `ErrorCode::unsupported` | `DsdFileWriter` with `DsdFileKind::dsdiff_dst` writes DST frames as they are given, with `FRTE` and one `DSTF` chunk for each frame |
 | DSDIFF Edited Master | `read_dsdiff_metadata` gives the markers (`MARK`), the title (`DITI`), the artist (`DIAR`), the edited master ID (`EMID`) and the start time (`ABSS`) | `encode_dsdiff` and `write_dsdiff` with a `DsdiffMetadata` |
 
 The rates are DSD64 (2.8224 MHz) to DSD1024, and the 48 kHz family (3.072 MHz and its multiples). `probe_dsd` reads only the header, so it can identify a file from its first bytes. A marker position is in DSD samples. DSDIFF stores it as hours, minutes, seconds and samples, so a position is exact. Track markers for an SACD go on SACD frames: `sacd_frame_samples()` gives the samples in one frame (1/75 s). `docs/specs/dsd.md` gives the plan for DSD in core.
+
+### Streaming writer
+
+`DsdFileWriter` writes a DSF or DSDIFF file part by part, so that a long track or a multi-channel area does not need to be in memory:
+
+1. `DsdFileWriter::create(file, format)` checks the `DsdFileFormat` (kind, rate, channels, channel IDs and the DSDIFF start time), opens `<file>.part` and writes the header.
+2. `write(channels)` adds plain DSD: the same number of bytes for each channel, with the first sample in bit 7. `write_dst_frame(frame)` adds one DST frame (1/75 s) to a `dsdiff_dst` file.
+3. `finish(metadata)` writes the end, sets the sizes in the header, adds the `DIIN` chunk of the metadata to a DSDIFF file, and gives the file its name.
+
+A writer that is destroyed before `finish()` removes the part file. For plain DSD, the file has the same bytes as `encode_dsf` and `encode_dsdiff` give for the same audio. The writer does not encode or decode DST.
 
 ## CUE sheets
 

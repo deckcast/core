@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <fstream>
 #include <string_view>
+#include <system_error>
 
 #include "byte_io.hpp"
 
@@ -423,20 +425,63 @@ std::vector<std::byte> diin_body(const DsdiffMetadata& meta, u32 rate) {
     return body;
 }
 
-/// Checks the markers against the audio.
-Result<void> check_metadata(const DsdiffMetadata& meta, const DsdAudio& audio) {
+/// Checks the markers against audio of a length, a channel count and a rate.
+Result<void> check_metadata(const DsdiffMetadata& meta, u64 samples, usize channels, u32 rate) {
     for (const DsdMarker& m : meta.markers) {
-        if (m.position > audio.samples) {
+        if (m.position > samples) {
             return Error{ErrorCode::invalid_argument, "A marker is after the end of the audio."};
         }
-        if (m.channel > audio.channels.size()) {
+        if (m.channel > channels) {
             return Error{ErrorCode::invalid_argument, "A marker names a channel that the audio does not have."};
         }
-        if (m.position / audio.sample_rate / 3600 > 0xFFFF) {
+        if (m.position / rate / 3600 > 0xFFFF) {
             return Error{ErrorCode::invalid_argument, "A marker is too late for a DSDIFF time."};
         }
     }
     return {};
+}
+
+/// Makes the start of a DSDIFF file: FRM8 with a size of 0, the form type, FVER and PROP (FS, CHNL, CMPR and ABSS
+/// when there is a start time). CMPR is "DSD " or "DST ".
+std::vector<std::byte> dsdiff_head(u32 rate, std::vector<std::string> ids, usize channels, bool dst,
+                                   std::optional<u64> start_time) {
+    if (ids.size() != channels) {
+        ids = standard_ids(channels);
+    }
+    for (auto& id : ids) {
+        id.resize(4, ' ');
+    }
+    std::vector<std::byte> prop;
+    std::vector<std::byte> part;
+    put_text(prop, "SND ");
+    write_be<4>(part, rate);
+    put_chunk(prop, "FS  ", part);
+    part.clear();
+    write_be<2>(part, channels);
+    for (const auto& id : ids) {
+        put_text(part, id);
+    }
+    put_chunk(prop, "CHNL", part);
+    part.clear();
+    const std::string_view name = dst ? "DST Encoded" : "not compressed";
+    put_text(part, dst ? "DST " : "DSD ");
+    part.push_back(static_cast<std::byte>(name.size()));
+    put_text(part, name);
+    put_chunk(prop, "CMPR", part);
+    if (start_time) {
+        part.clear();
+        put_time(part, *start_time, rate);
+        put_chunk(prop, "ABSS", part);
+    }
+    std::vector<std::byte> head;
+    write_fourcc(head, "FRM8");
+    write_be<8>(head, 0);
+    put_text(head, "DSD ");
+    part.clear();
+    write_be<4>(part, 0x01050000);
+    put_chunk(head, "FVER", part);
+    put_chunk(head, "PROP", prop);
+    return head;
 }
 
 }  // namespace
@@ -447,52 +492,15 @@ Result<std::vector<std::byte>> encode_dsdiff(const DsdAudio& audio, const Dsdiff
     if (auto ok = check_audio(audio); !ok.ok()) {
         return ok.error();
     }
-    if (auto ok = check_metadata(metadata, audio); !ok.ok()) {
+    if (auto ok = check_metadata(metadata, audio.samples, audio.channels.size(), audio.sample_rate); !ok.ok()) {
         return ok.error();
-    }
-    std::vector<std::string> ids = audio.channel_ids;
-    if (ids.size() != audio.channels.size()) {
-        ids = standard_ids(audio.channels.size());
-    }
-    for (auto& id : ids) {
-        id.resize(4, ' ');
     }
     const usize n = audio.channels.size();
     const u64 per_channel = bytes_for(audio.samples);
 
-    std::vector<std::byte> prop;
-    std::vector<std::byte> part;
-    put_text(prop, "SND ");
-    write_be<4>(part, audio.sample_rate);
-    put_chunk(prop, "FS  ", part);
-    part.clear();
-    write_be<2>(part, n);
-    for (const auto& id : ids) {
-        put_text(part, id);
-    }
-    put_chunk(prop, "CHNL", part);
-    part.clear();
-    static constexpr std::string_view kName = "not compressed";
-    put_text(part, "DSD ");
-    part.push_back(static_cast<std::byte>(kName.size()));
-    put_text(part, kName);
-    put_chunk(prop, "CMPR", part);
-    if (metadata.start_time) {
-        part.clear();
-        put_time(part, *metadata.start_time, audio.sample_rate);
-        put_chunk(prop, "ABSS", part);
-    }
-
     // The form header goes first, and its size is set at the end, so that the audio is copied only once.
-    std::vector<std::byte> body;
-    body.reserve(static_cast<usize>(per_channel * n + prop.size() + 256));
-    write_fourcc(body, "FRM8");
-    write_be<8>(body, 0);
-    put_text(body, "DSD ");
-    part.clear();
-    write_be<4>(part, 0x01050000);
-    put_chunk(body, "FVER", part);
-    put_chunk(body, "PROP", prop);
+    std::vector<std::byte> body = dsdiff_head(audio.sample_rate, audio.channel_ids, n, false, metadata.start_time);
+    body.reserve(static_cast<usize>(per_channel * n + body.size() + 256));
     const u64 data_bytes = per_channel * n;
     write_fourcc(body, "DSD ");
     write_be<8>(body, data_bytes);
@@ -632,6 +640,286 @@ Result<void> write_dsdiff(const std::filesystem::path& file, const DsdAudio& aud
         return bytes.error();
     }
     return detail::write_file(file, bytes.value());
+}
+
+/// The open file of a DsdFileWriter and what the end of the file needs.
+struct DsdFileWriter::State {
+    std::filesystem::path file;            ///< The final name.
+    std::filesystem::path part;            ///< The name while the file is written.
+    std::ofstream out;                     ///< The part file.
+    DsdFileFormat format;                  ///< The format.
+    u64 bytes_per_channel{0};              ///< The DSD bytes of each channel so far.
+    u32 dst_frames{0};                     ///< The DST frames so far.
+    u64 data_at{0};                        ///< DSF: the start of the data. DSDIFF: the start of the DSD or DST chunk.
+    std::vector<std::vector<u8>> pending;  ///< DSF: the bytes of each channel that do not fill a block yet.
+    std::vector<u8> scratch;               ///< The bytes of one write.
+    bool finished{false};                  ///< True after a good finish().
+
+    /// Writes bytes at the end of the file.
+    void put(std::span<const std::byte> bytes) {
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+
+    /// Writes bytes at the end of the file.
+    void put(std::span<const u8> bytes) {
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+
+    /// Writes bytes at a position, then goes back to the end.
+    void patch(u64 at, std::span<const std::byte> bytes) {
+        const auto end = out.tellp();
+        out.seekp(static_cast<std::streamoff>(at));
+        put(bytes);
+        out.seekp(end);
+    }
+
+    /// Writes one DSF block group: a block of 4096 bytes of each channel, in bit order of DSF. Short channels are
+    /// padded with zeros.
+    void put_dsf_group() {
+        constexpr auto block = static_cast<usize>(kDsfBlock);
+        scratch.assign(block * pending.size(), 0);
+        for (usize c = 0; c < pending.size(); ++c) {
+            const usize n = std::min(block, pending[c].size());
+            std::transform(pending[c].begin(), pending[c].begin() + static_cast<std::ptrdiff_t>(n),
+                           scratch.begin() + static_cast<std::ptrdiff_t>(c * block), reverse_bits);
+            pending[c].erase(pending[c].begin(), pending[c].begin() + static_cast<std::ptrdiff_t>(n));
+        }
+        put(scratch);
+    }
+
+    /// Closes the part file and removes it.
+    void abandon() noexcept {
+        out.close();
+        std::error_code ec;
+        std::filesystem::remove(part, ec);
+    }
+
+    /// Gives the samples of each channel so far.
+    [[nodiscard]] u64 samples() const noexcept {
+        if (format.kind == DsdFileKind::dsdiff_dst) {
+            return u64{dst_frames} * sacd_frame_samples(format.sample_rate);
+        }
+        return bytes_per_channel * 8;
+    }
+};
+
+/// Checks the format, then writes the header with sizes of 0, which finish() sets.
+Result<DsdFileWriter> DsdFileWriter::create(const std::filesystem::path& file, DsdFileFormat format) {
+    if (format.channels == 0 || format.channels > kMaxChannels) {
+        return Error{ErrorCode::invalid_argument, "DSD audio must have 1 to 6 channels."};
+    }
+    if (!valid_rate(format.sample_rate)) {
+        return Error{ErrorCode::invalid_argument, "The rate is not a DSD rate."};
+    }
+    if (format.kind == DsdFileKind::dsdiff_dst && format.sample_rate % 75 != 0) {
+        return Error{ErrorCode::invalid_argument, "A DST file needs a rate that is a multiple of 75."};
+    }
+    auto state = std::make_unique<State>();
+    state->file = file;
+    state->part = file;
+    state->part += ".part";
+    state->format = std::move(format);
+    std::error_code ec;
+    if (file.has_parent_path()) {
+        std::filesystem::create_directories(file.parent_path(), ec);
+    }
+    state->out.open(state->part, std::ios::binary | std::ios::trunc);
+    if (!state->out) {
+        return Error{ErrorCode::io, "Cannot write the file " + file.string()};
+    }
+    const auto& f = state->format;
+    std::vector<std::byte> head;
+    if (f.kind == DsdFileKind::dsf) {
+        write_fourcc(head, "DSD ");
+        write_le<8>(head, 28);
+        write_le<8>(head, 0);  // The file size, set in finish().
+        write_le<8>(head, 0);
+        write_fourcc(head, "fmt ");
+        write_le<8>(head, 52);
+        write_le<4>(head, 1);
+        write_le<4>(head, 0);
+        write_le<4>(head, dsf_channel_type(f.channels));
+        write_le<4>(head, f.channels);
+        write_le<4>(head, f.sample_rate);
+        write_le<4>(head, 1);
+        write_le<8>(head, 0);  // The samples, set in finish().
+        write_le<4>(head, kDsfBlock);
+        write_le<4>(head, 0);
+        write_fourcc(head, "data");
+        write_le<8>(head, 12);  // The data size, set in finish().
+        state->data_at = head.size();
+        state->pending.resize(f.channels);
+    } else {
+        const bool dst = f.kind == DsdFileKind::dsdiff_dst;
+        head = dsdiff_head(f.sample_rate, f.channel_ids, f.channels, dst, f.start_time);
+        state->data_at = head.size();
+        write_fourcc(head, dst ? "DST " : "DSD ");
+        write_be<8>(head, 0);  // The chunk size, set in finish().
+        if (dst) {
+            std::vector<std::byte> frte;
+            write_be<4>(frte, 0);  // The frame count, set in finish().
+            write_be<2>(frte, 75);
+            put_chunk(head, "FRTE", frte);
+        }
+    }
+    state->put(head);
+    if (!state->out) {
+        return Error{ErrorCode::io, "Cannot write the file " + file.string()};
+    }
+    return DsdFileWriter(std::move(state));
+}
+
+/// Takes the state.
+DsdFileWriter::DsdFileWriter(std::unique_ptr<State> state) noexcept : state_(std::move(state)) {}
+
+/// Closes and removes the part file of a writer that did not finish.
+DsdFileWriter::~DsdFileWriter() {
+    if (state_ && !state_->finished) {
+        state_->abandon();
+    }
+}
+
+/// Moves the state.
+DsdFileWriter::DsdFileWriter(DsdFileWriter&& other) noexcept = default;
+
+/// Removes the part file of this writer, then moves the state.
+DsdFileWriter& DsdFileWriter::operator=(DsdFileWriter&& other) noexcept {
+    if (this != &other) {
+        if (state_ && !state_->finished) {
+            state_->abandon();
+        }
+        state_ = std::move(other.state_);
+    }
+    return *this;
+}
+
+/// DSF: collects the bytes of each channel and writes each full block group. DSDIFF: interleaves the channels
+/// byte by byte.
+Result<void> DsdFileWriter::write(std::span<const std::span<const u8>> channels) {
+    auto& st = *state_;
+    if (st.finished || st.format.kind == DsdFileKind::dsdiff_dst) {
+        return Error{ErrorCode::invalid_argument, "The writer does not take plain DSD."};
+    }
+    if (channels.size() != st.format.channels) {
+        return Error{ErrorCode::invalid_argument, "The channel count is not the channel count of the file."};
+    }
+    const usize n = channels.front().size();
+    for (const auto& c : channels) {
+        if (c.size() != n) {
+            return Error{ErrorCode::invalid_argument, "Each channel must have the same number of bytes."};
+        }
+    }
+    if (st.format.kind == DsdFileKind::dsf) {
+        for (usize c = 0; c < channels.size(); ++c) {
+            st.pending[c].insert(st.pending[c].end(), channels[c].begin(), channels[c].end());
+        }
+        while (st.pending.front().size() >= kDsfBlock) {
+            st.put_dsf_group();
+        }
+    } else {
+        st.scratch.resize(n * channels.size());
+        for (usize i = 0; i < n; ++i) {
+            for (usize c = 0; c < channels.size(); ++c) {
+                st.scratch[i * channels.size() + c] = channels[c][i];
+            }
+        }
+        st.put(st.scratch);
+    }
+    st.bytes_per_channel += n;
+    if (!st.out) {
+        return Error{ErrorCode::io, "Cannot write the file " + st.file.string()};
+    }
+    return {};
+}
+
+/// Writes the frame in a DSTF chunk.
+Result<void> DsdFileWriter::write_dst_frame(std::span<const u8> frame) {
+    auto& st = *state_;
+    if (st.finished || st.format.kind != DsdFileKind::dsdiff_dst) {
+        return Error{ErrorCode::invalid_argument, "The writer does not take DST frames."};
+    }
+    std::vector<std::byte> chunk;
+    write_fourcc(chunk, "DSTF");
+    write_be<8>(chunk, frame.size());
+    st.put(chunk);
+    st.put(frame);
+    if (frame.size() % 2 != 0) {
+        const std::array<u8, 1> pad{0};
+        st.put(pad);
+    }
+    ++st.dst_frames;
+    if (!st.out) {
+        return Error{ErrorCode::io, "Cannot write the file " + st.file.string()};
+    }
+    return {};
+}
+
+/// Gives the samples so far.
+u64 DsdFileWriter::samples() const noexcept {
+    return state_ ? state_->samples() : 0;
+}
+
+/// Pads and sizes the data, adds DIIN to a DSDIFF file, sets the sizes in the header and renames the file.
+Result<void> DsdFileWriter::finish(const DsdiffMetadata& metadata) {
+    auto& st = *state_;
+    if (st.finished) {
+        return Error{ErrorCode::invalid_argument, "The writer is finished."};
+    }
+    const auto& f = st.format;
+    const u64 samples = st.samples();
+    std::vector<std::byte> v;
+    if (f.kind == DsdFileKind::dsf) {
+        if (!st.pending.front().empty()) {
+            st.put_dsf_group();
+        }
+        const u64 total = static_cast<u64>(st.out.tellp());
+        write_le<8>(v, total);
+        st.patch(12, v);
+        v.clear();
+        write_le<8>(v, samples);
+        st.patch(64, v);
+        v.clear();
+        write_le<8>(v, total - st.data_at + 12);
+        st.patch(st.data_at - 8, v);
+    } else {
+        if (auto ok = check_metadata(metadata, samples, f.channels, f.sample_rate); !ok.ok()) {
+            return ok;
+        }
+        u64 data_end = static_cast<u64>(st.out.tellp());
+        const u64 data_size = data_end - st.data_at - 12;
+        if (data_size % 2 != 0) {
+            const std::array<u8, 1> pad{0};
+            st.put(pad);
+            ++data_end;
+        }
+        write_be<8>(v, data_size);
+        st.patch(st.data_at + 4, v);
+        if (f.kind == DsdFileKind::dsdiff_dst) {
+            v.clear();
+            write_be<4>(v, st.dst_frames);
+            st.patch(st.data_at + 24, v);
+        }
+        if (!metadata.markers.empty() || !metadata.title.empty() || !metadata.artist.empty() ||
+            !metadata.master_id.empty()) {
+            v.clear();
+            put_chunk(v, "DIIN", diin_body(metadata, f.sample_rate));
+            st.put(v);
+        }
+        v.clear();
+        write_be<8>(v, static_cast<u64>(st.out.tellp()) - 12);
+        st.patch(4, v);
+    }
+    st.out.close();
+    if (!st.out) {
+        return Error{ErrorCode::io, "Cannot write the file " + st.file.string()};
+    }
+    std::error_code ec;
+    std::filesystem::rename(st.part, st.file, ec);
+    if (ec) {
+        return Error{ErrorCode::io, "Cannot write the file " + st.file.string()};
+    }
+    st.finished = true;
+    return {};
 }
 
 }  // namespace dc::formats

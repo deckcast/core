@@ -4,7 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <span>
+#include <string>
 
 #include "bytes.hpp"
 
@@ -247,6 +253,146 @@ TEST(Dsd, MetadataEmptyAndErrors) {
     dc::formats::DsdiffMetadata channel;
     channel.markers = {{0, dc::formats::DsdMarkType::index, 3, 0, ""}};
     EXPECT_EQ(dc::formats::encode_dsdiff(audio, channel).error().code, ErrorCode::invalid_argument);
+}
+
+/// Gives the bytes of a file.
+std::vector<std::byte> file_bytes(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::vector<char> c((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<std::byte> out(c.size());
+    std::memcpy(out.data(), c.data(), c.size());
+    return out;
+}
+
+/// Writes audio with a DsdFileWriter in parts of a size.
+dc::Result<void> write_in_parts(const std::filesystem::path& file, dc::formats::DsdFileKind kind, const DsdAudio& audio,
+                                usize part, const dc::formats::DsdiffMetadata& meta = {}) {
+    dc::formats::DsdFileFormat format;
+    format.kind = kind;
+    format.channels = static_cast<u32>(audio.channels.size());
+    format.start_time = meta.start_time;
+    auto w = dc::formats::DsdFileWriter::create(file, format);
+    if (!w.ok()) {
+        return w.error();
+    }
+    const usize total = audio.channels.front().size();
+    for (usize at = 0; at < total; at += part) {
+        const usize n = std::min(part, total - at);
+        std::vector<std::span<const u8>> parts;
+        for (const auto& c : audio.channels) {
+            parts.emplace_back(c.data() + at, n);
+        }
+        if (auto ok = w.value().write(parts); !ok.ok()) {
+            return ok;
+        }
+    }
+    return w.value().finish(meta);
+}
+
+/// Checks that the streaming writer gives the same file as the encoders, for DSF and DSDIFF, in parts of any
+/// size, also with a part block at the end.
+TEST(DsdFileWriter, SameBytesAsTheEncoders) {
+    const auto file = dc::formats::test::temp_file("writer.dsd");
+    for (const usize channels : {usize{1}, usize{2}, usize{6}}) {
+        for (const u64 samples : {u64{8}, u64{4096 * 8}, u64{(4096 * 3 + 100) * 8}}) {
+            const DsdAudio audio = make_audio(channels, samples);
+            for (const usize part : {usize{1}, usize{777}, usize{4096}, usize{100000}}) {
+                SCOPED_TRACE(std::to_string(channels) + " " + std::to_string(samples) + " " + std::to_string(part));
+                ASSERT_TRUE(write_in_parts(file, dc::formats::DsdFileKind::dsf, audio, part).ok());
+                EXPECT_EQ(file_bytes(file), dc::formats::encode_dsf(audio).value());
+                ASSERT_TRUE(write_in_parts(file, dc::formats::DsdFileKind::dsdiff, audio, part).ok());
+                EXPECT_EQ(file_bytes(file), dc::formats::encode_dsdiff(audio).value());
+            }
+        }
+    }
+    std::filesystem::remove(file);
+}
+
+/// Checks the DSDIFF metadata of the streaming writer: the same bytes as encode_dsdiff().
+TEST(DsdFileWriter, DsdiffMetadata) {
+    const auto file = dc::formats::test::temp_file("writer_meta.dff");
+    const DsdAudio audio = make_audio(2, 75 * 37632);
+    dc::formats::DsdiffMetadata meta;
+    meta.title = "Album";
+    meta.artist = "Ann";
+    meta.master_id = "ID-1";
+    meta.start_time = 1234;
+    meta.markers.push_back({0, dc::formats::DsdMarkType::track_start, 0, 0, "One"});
+    meta.markers.push_back({37632, dc::formats::DsdMarkType::index, 0, 0, ""});
+    ASSERT_TRUE(write_in_parts(file, dc::formats::DsdFileKind::dsdiff, audio, 5000, meta).ok());
+    EXPECT_EQ(file_bytes(file), dc::formats::encode_dsdiff(audio, meta).value());
+    meta.markers.push_back({u64{75 * 37632 + 1}, dc::formats::DsdMarkType::index, 0, 0, ""});
+    auto late = write_in_parts(file, dc::formats::DsdFileKind::dsdiff, audio, 5000, meta);
+    ASSERT_FALSE(late.ok());
+    EXPECT_EQ(late.error().code, ErrorCode::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(file.string() + ".part"));
+    std::filesystem::remove(file);
+}
+
+/// Checks a DST file: the frames, the frame count and the samples come back, also odd frame sizes.
+TEST(DsdFileWriter, DstFramesRoundTrip) {
+    const auto file = dc::formats::test::temp_file("writer.dst.dff");
+    dc::formats::DsdFileFormat format;
+    format.kind = dc::formats::DsdFileKind::dsdiff_dst;
+    auto w = dc::formats::DsdFileWriter::create(file, format);
+    ASSERT_TRUE(w.ok()) << w.error().message;
+    const std::vector<std::vector<u8>> frames{{1, 2, 3}, {4, 5, 6, 7}, {9}};
+    for (const auto& f : frames) {
+        ASSERT_TRUE(w.value().write_dst_frame(f).ok());
+    }
+    EXPECT_EQ(w.value().samples(), 3ULL * 37632);
+    const std::vector<u8> plain{0};
+    const std::span<const u8> one(plain);
+    EXPECT_FALSE(w.value().write(std::span<const std::span<const u8>>(&one, 1)).ok());
+    dc::formats::DsdiffMetadata meta;
+    meta.markers.push_back({37632, dc::formats::DsdMarkType::track_start, 0, 0, "Two"});
+    ASSERT_TRUE(w.value().finish(meta).ok());
+
+    const auto bytes = file_bytes(file);
+    auto info = dc::formats::probe_dsd(bytes);
+    ASSERT_TRUE(info.ok()) << info.error().message;
+    EXPECT_EQ(info.value().compression, DsdCompression::dst);
+    EXPECT_EQ(info.value().dst_frames, 3U);
+    EXPECT_EQ(info.value().samples, 3ULL * 37632);
+    EXPECT_EQ(info.value().channel_ids, (std::vector<std::string>{"SLFT", "SRGT"}));
+    auto back = dc::formats::read_dst_frames(bytes);
+    ASSERT_TRUE(back.ok()) << back.error().message;
+    ASSERT_EQ(back.value().size(), 3U);
+    for (usize i = 0; i < 3; ++i) {
+        ASSERT_EQ(back.value()[i].size(), frames[i].size());
+        for (usize j = 0; j < frames[i].size(); ++j) {
+            EXPECT_EQ(std::to_integer<u8>(back.value()[i][j]), frames[i][j]);
+        }
+    }
+    auto meta_back = dc::formats::read_dsdiff_metadata(bytes);
+    ASSERT_TRUE(meta_back.ok());
+    ASSERT_EQ(meta_back.value().markers.size(), 1U);
+    EXPECT_EQ(meta_back.value().markers[0].position, 37632U);
+    std::filesystem::remove(file);
+}
+
+/// Checks the errors: a bad format, a writer that is destroyed before finish, and a bad write.
+TEST(DsdFileWriter, Errors) {
+    const auto file = dc::formats::test::temp_file("writer_err.dsf");
+    dc::formats::DsdFileFormat format;
+    format.channels = 7;
+    EXPECT_EQ(dc::formats::DsdFileWriter::create(file, format).error().code, ErrorCode::invalid_argument);
+    format.channels = 2;
+    format.sample_rate = 44100;
+    EXPECT_EQ(dc::formats::DsdFileWriter::create(file, format).error().code, ErrorCode::invalid_argument);
+    format.sample_rate = dc::formats::kDsd64Rate;
+    {
+        auto w = dc::formats::DsdFileWriter::create(file, format);
+        ASSERT_TRUE(w.ok());
+        const std::vector<u8> a{1, 2};
+        const std::vector<u8> b{1};
+        const std::array<std::span<const u8>, 2> uneven{std::span<const u8>(a), std::span<const u8>(b)};
+        EXPECT_FALSE(w.value().write(uneven).ok());
+        EXPECT_FALSE(w.value().write_dst_frame(a).ok());
+        EXPECT_TRUE(std::filesystem::exists(file.string() + ".part"));
+    }
+    EXPECT_FALSE(std::filesystem::exists(file.string() + ".part"));
+    EXPECT_FALSE(std::filesystem::exists(file));
 }
 
 }  // namespace
