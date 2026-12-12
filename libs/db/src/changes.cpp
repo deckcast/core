@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/migrate.hpp>
 
@@ -87,7 +88,7 @@ CREATE INDEX dc_change_time ON dc_change (changed_at_ms);
 
 /// The longest run of missing IDs that a reader keeps as gaps. A longer run is not from open
 /// transactions: it is from a prune, or from a different program that rolled back a large import.
-constexpr std::int64_t max_gap_run = 10000;
+constexpr s64 max_gap_run = 10000;
 
 /// The description of version 1.
 constexpr std::string_view v1_text = "the change log";
@@ -127,14 +128,14 @@ std::string_view limit_clause(Backend backend) noexcept {
 }
 
 /// Gives the time now in ms since 1970.
-std::int64_t now_ms() {
+s64 now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
 
 /// Gives an integer value, or 0 for a value of a different type.
-std::int64_t as_int(const Value& value) noexcept {
-    const auto* i = std::get_if<std::int64_t>(&value);
+s64 as_int(const Value& value) noexcept {
+    const auto* i = std::get_if<s64>(&value);
     return i != nullptr ? *i : 0;
 }
 
@@ -188,7 +189,7 @@ Result<void> install_change_log(Connection& connection) {
 }
 
 /// Reads MAX(id).
-Result<std::int64_t> latest_change_id(Connection& connection) {
+Result<s64> latest_change_id(Connection& connection) {
     auto rows = connection.query("SELECT MAX(id) FROM dc_change");
     if (!rows) {
         return rows.error();
@@ -224,14 +225,9 @@ ChangeLog::ChangeLog(ChangeLog&& other) noexcept = default;
 ChangeLog& ChangeLog::operator=(ChangeLog&& other) noexcept = default;
 
 /// Binds the values, runs the insert and resets the statement on all paths.
-Result<void> ChangeLog::record(std::string_view module, std::string_view entity, std::int64_t entity_id,
-                               ChangeType type) {
-    const Value values[] = {std::string(module),
-                            std::string(entity),
-                            entity_id,
-                            std::int64_t{static_cast<std::uint8_t>(type)},
-                            now_ms(),
-                            origin_};
+Result<void> ChangeLog::record(std::string_view module, std::string_view entity, s64 entity_id, ChangeType type) {
+    const Value values[] = {
+        std::string(module), std::string(entity), entity_id, s64{static_cast<u8>(type)}, now_ms(), origin_};
     auto bound = insert_->bind_all(values);
     auto stepped = bound ? insert_->step() : Result<bool>(bound.error());
     auto reset = insert_->reset();
@@ -242,7 +238,7 @@ Result<void> ChangeLog::record(std::string_view module, std::string_view entity,
 }
 
 /// Finds the newest ID to remove, removes the rows, then records a prune mark in one transaction.
-Result<std::int64_t> ChangeLog::prune(std::int64_t before_ms) {
+Result<s64> ChangeLog::prune(s64 before_ms) {
     auto transaction = Transaction::begin(*connection_);
     if (!transaction) {
         return transaction.error();
@@ -251,9 +247,9 @@ Result<std::int64_t> ChangeLog::prune(std::int64_t before_ms) {
     if (!newest) {
         return newest.error();
     }
-    const std::int64_t last = as_int(newest.value().rows.at(0).at(0));
+    const s64 last = as_int(newest.value().rows.at(0).at(0));
     if (last == 0) {
-        return std::int64_t{0};
+        return s64{0};
     }
     auto removed = connection_->run("DELETE FROM dc_change WHERE id <= ?", {last});
     if (!removed) {
@@ -269,14 +265,14 @@ Result<std::int64_t> ChangeLog::prune(std::int64_t before_ms) {
 }
 
 /// Starts at the ID with no gaps.
-ChangeReader::ChangeReader(std::int64_t after_id, std::chrono::milliseconds gap_timeout) noexcept
+ChangeReader::ChangeReader(s64 after_id, std::chrono::milliseconds gap_timeout) noexcept
     : last_id_(after_id), gap_timeout_(gap_timeout) {}
 
 /// Reads the gaps again, then the new changes. Finds new gaps between the IDs of the new changes,
 /// and forgets the gaps that are older than the timeout.
 Result<ChangeBatch> ChangeReader::poll(Connection& connection, int limit) {
     ChangeBatch batch;
-    const std::int64_t start = last_id_;
+    const s64 start = last_id_;
     const auto now = std::chrono::steady_clock::now();
     if (!gaps_.empty()) {
         auto rows = connection.query(std::string(change_columns) + "WHERE id >= ? AND id <= ? ORDER BY id",
@@ -292,7 +288,7 @@ Result<ChangeBatch> ChangeReader::poll(Connection& connection, int limit) {
     }
     auto rows = connection.query(
         std::string(change_columns) + "WHERE id > ? ORDER BY id" + std::string(limit_clause(connection.backend())),
-        {last_id_, std::int64_t{std::max(limit, 1)}});
+        {last_id_, s64{std::max(limit, 1)}});
     if (!rows) {
         return rows.error();
     }
@@ -301,7 +297,7 @@ Result<ChangeBatch> ChangeReader::poll(Connection& connection, int limit) {
         // still open. Keep it as a gap. A very large jump (for example after a prune) is not kept
         // ID by ID.
         if (c.id - last_id_ > 1 && c.id - last_id_ <= max_gap_run) {
-            for (std::int64_t id = last_id_ + 1; id < c.id; ++id) {
+            for (s64 id = last_id_ + 1; id < c.id; ++id) {
                 gaps_.emplace(id, now);
             }
         }

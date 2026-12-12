@@ -6,6 +6,7 @@
 #include <cctype>
 #include <chrono>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/obs/websocket.hpp>
 #include <random>
 #include <utility>
@@ -24,7 +25,7 @@ using detail::Opcode;
 using detail::Socket;
 
 /// The longest handshake response that the client reads.
-constexpr std::size_t max_handshake = 16384;
+constexpr usize max_handshake = 16384;
 
 /// Gives text in lower case (ASCII).
 std::string lower(std::string_view text) {
@@ -48,13 +49,13 @@ std::string_view trim(std::string_view text) {
 
 /// Gives the value of a header in a response, or nothing. The name is in lower case.
 std::optional<std::string> header_value(std::string_view response, std::string_view name) {
-    std::size_t at = response.find("\r\n");
+    usize at = response.find("\r\n");
     while (at != std::string_view::npos && at + 2 < response.size()) {
-        const std::size_t start = at + 2;
-        const std::size_t end = response.find("\r\n", start);
+        const usize start = at + 2;
+        const usize end = response.find("\r\n", start);
         const std::string_view line =
             response.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
-        const std::size_t colon = line.find(':');
+        const usize colon = line.find(':');
         if (colon != std::string_view::npos && lower(trim(line.substr(0, colon))) == name) {
             return std::string(trim(line.substr(colon + 1)));
         }
@@ -67,8 +68,7 @@ std::optional<std::string> header_value(std::string_view response, std::string_v
 class SocketWebSocket final : public WebSocket {
 public:
     /// Takes the connected socket and the bytes after the handshake.
-    SocketWebSocket(Socket socket, std::vector<std::uint8_t> rest)
-        : socket_(std::move(socket)), random_(std::random_device{}()) {
+    SocketWebSocket(Socket socket, std::vector<u8> rest) : socket_(std::move(socket)), random_(std::random_device{}()) {
         reader_.feed(rest);
     }
 
@@ -87,9 +87,9 @@ public:
     }
 
     /// Waits for one message.
-    Result<std::optional<std::string>> receive(std::uint32_t timeout_ms) override {
+    Result<std::optional<std::string>> receive(u32 timeout_ms) override {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-        std::array<std::uint8_t, 8192> buffer{};
+        std::array<u8, 8192> buffer{};
         while (true) {
             if (!socket_.valid()) {
                 return Error{ErrorCode::io, "The WebSocket connection is closed."};
@@ -111,7 +111,7 @@ public:
             }
             const auto left =
                 std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-            const std::uint32_t wait = left.count() > 0 ? static_cast<std::uint32_t>(left.count()) : 0;
+            const u32 wait = left.count() > 0 ? static_cast<u32>(left.count()) : 0;
             auto read = socket_.receive(buffer, wait);
             if (!read) {
                 socket_.close();
@@ -120,12 +120,12 @@ public:
             if (read.value() == 0) {
                 return std::optional<std::string>{};
             }
-            reader_.feed(std::span<const std::uint8_t>(buffer.data(), read.value()));
+            reader_.feed(std::span<const u8>(buffer.data(), read.value()));
         }
     }
 
     /// Sends a close frame and closes the socket.
-    void close(std::uint16_t code) override {
+    void close(u16 code) override {
         if (!socket_.valid()) {
             return;
         }
@@ -135,7 +135,7 @@ public:
     }
 
     /// Gives the close code of the other side.
-    std::uint16_t close_code() const noexcept override { return close_code_; }
+    u16 close_code() const noexcept override { return close_code_; }
 
 private:
     /// Handles one frame. Gives a message when one is complete.
@@ -151,7 +151,7 @@ private:
             case Opcode::close: {
                 std::string reason;
                 if (frame.payload.size() >= 2) {
-                    close_code_ = static_cast<std::uint16_t>((frame.payload[0] << 8) | frame.payload[1]);
+                    close_code_ = static_cast<u16>((frame.payload[0] << 8) | frame.payload[1]);
                     reason.assign(frame.payload.begin() + 2, frame.payload.end());
                 }
                 close(close_code_ != 0 ? close_code_ : 1000);
@@ -189,10 +189,10 @@ private:
     }
 
     /// Gives a new random mask key.
-    std::array<std::uint8_t, 4> mask() {
-        const auto value = static_cast<std::uint32_t>(random_());
-        return {static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8),
-                static_cast<std::uint8_t>(value >> 16), static_cast<std::uint8_t>(value >> 24)};
+    std::array<u8, 4> mask() {
+        const auto value = static_cast<u32>(random_());
+        return {static_cast<u8>(value), static_cast<u8>(value >> 8), static_cast<u8>(value >> 16),
+                static_cast<u8>(value >> 24)};
     }
 
     Socket socket_;
@@ -200,7 +200,7 @@ private:
     std::mt19937 random_;
     std::string message_;
     bool in_message_{false};
-    std::uint16_t close_code_{0};
+    u16 close_code_{0};
 };
 
 }  // namespace
@@ -213,9 +213,9 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
         return socket.error();
     }
     std::random_device random;
-    std::array<std::uint8_t, 16> nonce{};
+    std::array<u8, 16> nonce{};
     for (auto& byte : nonce) {
-        byte = static_cast<std::uint8_t>(random());
+        byte = static_cast<u8>(random());
     }
     const std::string key = to_base64(nonce);
     std::string host = options.host;
@@ -231,21 +231,21 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
         request += "Sec-WebSocket-Protocol: " + options.protocol + "\r\n";
     }
     request += "\r\n";
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(request.data());
-    if (auto sent = socket.value().send_all(std::span<const std::uint8_t>(bytes, request.size())); !sent) {
+    const auto* bytes = reinterpret_cast<const u8*>(request.data());
+    if (auto sent = socket.value().send_all(std::span<const u8>(bytes, request.size())); !sent) {
         return sent.error();
     }
 
     std::string response;
-    std::array<std::uint8_t, 4096> buffer{};
-    std::size_t end = std::string::npos;
+    std::array<u8, 4096> buffer{};
+    usize end = std::string::npos;
     while (end == std::string::npos) {
         const auto left =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
         if (left.count() <= 0) {
             return Error{ErrorCode::io, "The WebSocket handshake timed out."};
         }
-        auto read = socket.value().receive(buffer, static_cast<std::uint32_t>(left.count()));
+        auto read = socket.value().receive(buffer, static_cast<u32>(left.count()));
         if (!read) {
             return read.error();
         }
@@ -256,7 +256,7 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
         }
     }
     const std::string head = response.substr(0, end + 2);
-    const std::size_t space = head.find(' ');
+    const usize space = head.find(' ');
     if (head.rfind("HTTP/1.1 ", 0) != 0 || space == std::string::npos || head.compare(space + 1, 3, "101") != 0) {
         const std::string status = head.substr(0, head.find("\r\n"));
         return Error{ErrorCode::parse, "The server did not accept the WebSocket connection: " + status};
@@ -273,7 +273,7 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
                          "The server does not speak the WebSocket protocol " + options.protocol + "."};
         }
     }
-    std::vector<std::uint8_t> rest(response.begin() + static_cast<std::ptrdiff_t>(end + 4), response.end());
+    std::vector<u8> rest(response.begin() + static_cast<ssize>(end + 4), response.end());
     return std::unique_ptr<WebSocket>(new SocketWebSocket(std::move(socket).value(), std::move(rest)));
 }
 

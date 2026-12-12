@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
+
 #include "xkb_keyboard.hpp"
 
 #include <xkbcommon/xkbcommon-compose.h>
@@ -148,15 +150,14 @@ bool XkbKeyboard::set_keymap_names(const char* layout, const char* variant) {
 }
 
 /// Stores the modifier state.
-void XkbKeyboard::update_modifiers(std::uint32_t depressed, std::uint32_t latched, std::uint32_t locked,
-                                   std::uint32_t group) {
+void XkbKeyboard::update_modifiers(u32 depressed, u32 latched, u32 locked, u32 group) {
     if (state_ != nullptr) {
         xkb_state_update_mask(state_, depressed, latched, locked, 0, 0, group);
     }
 }
 
 /// Reads Shift, Control, Alt and Super from the state.
-std::uint8_t XkbKeyboard::modifiers() const noexcept {
+u8 XkbKeyboard::modifiers() const noexcept {
     if (state_ == nullptr) {
         return mod_none;
     }
@@ -177,7 +178,7 @@ std::uint8_t XkbKeyboard::modifiers() const noexcept {
     if (on(XKB_MOD_NAME_LOGO)) {
         m |= mod_super;
     }
-    return static_cast<std::uint8_t>(m);
+    return static_cast<u8>(m);
 }
 
 /// Drops a pending compose sequence.
@@ -191,7 +192,7 @@ bool XkbKeyboard::reset_compose() noexcept {
 }
 
 /// Gives the key event, and the composition of a dead key or a Compose sequence.
-KeyOutput XkbKeyboard::key(std::uint32_t evdev_code, bool down) {
+KeyOutput XkbKeyboard::key(u32 evdev_code, bool down) {
     KeyOutput out;
     out.key.type = down ? KeyType::down : KeyType::up;
     if (state_ == nullptr) {
@@ -221,7 +222,7 @@ KeyOutput XkbKeyboard::key(std::uint32_t evdev_code, bool down) {
     const auto key_text = [this, code]() {
         std::array<char, 64> buffer{};
         const int n = xkb_state_key_get_utf8(state_, code, buffer.data(), buffer.size());
-        std::string text(buffer.data(), static_cast<std::size_t>(std::max(n, 0)));
+        std::string text(buffer.data(), static_cast<usize>(std::max(n, 0)));
         return printable(text) ? text : std::string{};
     };
 
@@ -246,7 +247,7 @@ KeyOutput XkbKeyboard::key(std::uint32_t evdev_code, bool down) {
         case XKB_COMPOSE_COMPOSED: {
             std::array<char, 64> buffer{};
             const int n = xkb_compose_state_get_utf8(compose_, buffer.data(), buffer.size());
-            out.key.text.assign(buffer.data(), static_cast<std::size_t>(std::max(n, 0)));
+            out.key.text.assign(buffer.data(), static_cast<usize>(std::max(n, 0)));
             xkb_compose_state_reset(compose_);
             out.has_composition = composing_;
             composing_ = false;

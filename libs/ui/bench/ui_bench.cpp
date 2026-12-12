@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "../tests/gallery.hpp"
@@ -54,7 +55,7 @@ void BM_GlyphOutlines(benchmark::State& state) {
             benchmark::DoNotOptimize(&font->outline(g.id, run.style));
         }
     }
-    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(run.glyphs.size()));
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(run.glyphs.size()));
 }
 BENCHMARK(BM_GlyphOutlines);
 
@@ -84,7 +85,7 @@ void BM_PointerMove(benchmark::State& state) {
     auto root = gallery_root();
     PointerEvent e;
     e.type = PointerType::move;
-    float x = 0;
+    f32 x = 0;
     for (auto _ : state) {
         x = x >= 1900 ? 0 : x + 7;
         e.position = {x, 300};
@@ -103,8 +104,8 @@ void BM_MeterTick(benchmark::State& state) {
         meters.push_back(&row.emplace<LevelMeter>(2));
     }
     root.layout({800, 200});
-    double t = 0;
-    float v = 0;
+    f64 t = 0;
+    f32 v = 0;
     for (auto _ : state) {
         v = v > 1 ? 0.01f : v + 0.01f;
         for (LevelMeter* m : meters) {
@@ -158,8 +159,8 @@ void BM_ScrollFrame(benchmark::State& state) {
     PointerEvent wheel;
     wheel.type = PointerType::wheel;
     wheel.position = {400, 300};
-    double t = 0;
-    float dir = 1;
+    f64 t = 0;
+    f32 dir = 1;
     for (auto _ : state) {
         if (view.offset() >= view.max_offset() - 1) {
             dir = -1;
@@ -185,7 +186,7 @@ void BM_TextCacheMiss(benchmark::State& state) {
     detail::TextCache cache;
     auto font = Font::builtin();
     const TextRun& run = font->shape("Harder, Better, Faster, Stronger", {14});
-    std::uint32_t n = 0;
+    u32 n = 0;
     for (auto _ : state) {
         if ((n & 0xFF) == 0) {
             // A new frame from time to time lets the cache remove old bitmaps, as in a window.
@@ -212,7 +213,7 @@ void BM_MenuFrame(benchmark::State& state) {
     SoftwareSurface surface({16, 16});
     PopupOptions options;
     options.anchor = Rect{400, 40, 80, 24};
-    std::size_t n = 0;
+    usize n = 0;
     for (auto _ : state) {
         Menu& m = Menu::open(root->context(), items, options);
         PointerEvent move;
@@ -246,7 +247,7 @@ void BM_WrapText(benchmark::State& state) {
     for (auto _ : state) {
         benchmark::DoNotOptimize(wrap_text(*font, text, TextStyle{14, 400}, 400).size());
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(text.size()));
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(text.size()));
 }
 BENCHMARK(BM_WrapText)->Unit(benchmark::kMicrosecond);
 
@@ -263,7 +264,7 @@ void BM_TextAreaType(benchmark::State& state) {
     type.text = "x";
     KeyEvent erase;
     erase.key = Key::backspace;
-    std::size_t n = 0;
+    usize n = 0;
     for (auto _ : state) {
         root.dispatch((n++ & 1) == 0 ? type : erase);
         Painter& p = surface.begin();
@@ -337,7 +338,7 @@ void BM_AccessUpdate(benchmark::State& state) {
     root.layout({1200, 800});
     AccessTracker tracker;
     (void)tracker.update(root);
-    float v = 0;
+    f32 v = 0;
     for (auto _ : state) {
         v = v > 0.9f ? 0.0f : v + 0.01f;
         moving->set_value(v);
@@ -351,7 +352,7 @@ BENCHMARK(BM_AccessUpdate)->Unit(benchmark::kMicrosecond);
 /// Makes a model of n library rows: number, title, artist, BPM, key and length.
 std::shared_ptr<StringTableModel> library_model(int n) {
     std::vector<std::vector<std::string>> rows;
-    rows.reserve(static_cast<std::size_t>(n));
+    rows.reserve(static_cast<usize>(n));
     for (int i = 0; i < n; ++i) {
         rows.push_back({std::to_string(i + 1), "Track title " + std::to_string((i * 7919) % n),
                         "Artist " + std::to_string(i % 977), std::to_string(100 + (i * 13) % 60) + ".00",
@@ -402,10 +403,10 @@ std::shared_ptr<const WaveformData> bench_track() {
     auto data = std::make_shared<WaveformData>();
     data->peak_seconds = 0.01;
     data->peaks.resize(36000);
-    std::uint32_t seed = 1;
-    for (float& v : data->peaks) {
+    u32 seed = 1;
+    for (f32& v : data->peaks) {
         seed = seed * 1664525u + 1013904223u;
-        v = static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
+        v = static_cast<f32>(seed >> 8) / static_cast<f32>(1u << 24);
     }
     return data;
 }
@@ -424,7 +425,7 @@ void BM_WaveformFrame(benchmark::State& state) {
     w.set_cues(std::move(cues));
     root.layout({1600, 150});
     SoftwareSurface surface({16, 16});
-    double position = 100;
+    f64 position = 100;
     for (auto _ : state) {
         position += 1.0 / 60.0;
         w.set_position(position);
@@ -487,7 +488,7 @@ BENCHMARK(BM_ListFolder)->Unit(benchmark::kMillisecond);
 void BM_SortEntries(benchmark::State& state) {
     std::vector<FolderEntry> base;
     base.reserve(20000);
-    std::uint32_t seed = 7;
+    u32 seed = 7;
     for (int i = 0; i < 20000; ++i) {
         seed = seed * 1664525u + 1013904223u;
         FolderEntry e;
@@ -536,7 +537,7 @@ BENCHMARK(BM_RenderGallery1080p)->Unit(benchmark::kMillisecond);
 
 /// Renders one card at 100% and 200%: the cost of a small repaint, and the effect of the scale.
 void BM_RenderCard(benchmark::State& state) {
-    const float scale = static_cast<float>(state.range(0));
+    const f32 scale = static_cast<f32>(state.range(0));
     const auto entries = gallery::entries();
     const Theme theme = Theme::make(Product::floor, Mode::dark);
     for (auto _ : state) {
@@ -585,7 +586,7 @@ void BM_DecodeJpeg1000(benchmark::State& state) {
         auto img = decode_image(jpeg);
         benchmark::DoNotOptimize(img.value().pixels.data());
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(jpeg.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(jpeg.size()));
 }
 BENCHMARK(BM_DecodeJpeg1000)->Unit(benchmark::kMillisecond);
 
@@ -596,7 +597,7 @@ void BM_DecodePng1000(benchmark::State& state) {
         auto img = decode_image(png);
         benchmark::DoNotOptimize(img.value().pixels.data());
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(png.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(png.size()));
 }
 BENCHMARK(BM_DecodePng1000)->Unit(benchmark::kMillisecond);
 

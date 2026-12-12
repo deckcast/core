@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/thread_pool.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/media/decoder.hpp>
 #include <deckcast/media/encode_queue.hpp>
 
@@ -22,10 +23,10 @@ namespace dc::media {
 namespace {
 
 /// The number of frames that a job encodes between two progress checks.
-constexpr std::size_t block_frames = 4096;
+constexpr usize block_frames = 4096;
 
 /// The longest file or folder name that the template makes, in bytes.
-constexpr std::size_t max_name_bytes = 200;
+constexpr usize max_name_bytes = 200;
 
 /// Gives the error of a cancelled job.
 Error cancelled_error() {
@@ -33,7 +34,7 @@ Error cancelled_error() {
 }
 
 /// Calls the progress function, when there is one. It gives false when the job must stop.
-bool report(const EncodeProgress& progress, double value) {
+bool report(const EncodeProgress& progress, f64 value) {
     return !progress || progress(std::clamp(value, 0.0, 1.0));
 }
 
@@ -49,13 +50,13 @@ Result<void> encode_memory(const EncodeJob& job, const formats::PcmAudio& audio,
     if (!encoder.ok()) {
         return encoder.error();
     }
-    const std::size_t frames = audio.frames();
-    const std::span<const float> samples(audio.samples.data(), frames * audio.channels);
-    for (std::size_t frame = 0; frame < frames; frame += block_frames) {
-        if (!report(progress, static_cast<double>(frame) / static_cast<double>(frames))) {
+    const usize frames = audio.frames();
+    const std::span<const f32> samples(audio.samples.data(), frames * audio.channels);
+    for (usize frame = 0; frame < frames; frame += block_frames) {
+        if (!report(progress, static_cast<f64>(frame) / static_cast<f64>(frames))) {
             return cancelled_error();
         }
-        const std::size_t count = std::min(block_frames, frames - frame);
+        const usize count = std::min(block_frames, frames - frame);
         auto written = encoder.value()->write(samples.subspan(frame * audio.channels, count * audio.channels));
         if (!written.ok()) {
             return written.error();
@@ -81,16 +82,16 @@ Result<void> encode_from_file(const EncodeJob& job, const std::filesystem::path&
     if (options.channels == 0) {
         return Error{ErrorCode::parse, "The input file has no audio channels."};
     }
-    double total_frames = 0.0;
+    f64 total_frames = 0.0;
     if (d.info().duration_s && *d.info().duration_s > 0.0) {
-        total_frames = *d.info().duration_s * static_cast<double>(d.sample_rate());
+        total_frames = *d.info().duration_s * static_cast<f64>(d.sample_rate());
     }
     auto encoder = Encoder::create(job.output, options);
     if (!encoder.ok()) {
         return encoder.error();
     }
-    std::vector<float> buffer(block_frames * options.channels);
-    double done = 0.0;
+    std::vector<f32> buffer(block_frames * options.channels);
+    f64 done = 0.0;
     for (;;) {
         if (!report(progress, total_frames > 0.0 ? done / total_frames : 0.0)) {
             return cancelled_error();
@@ -99,15 +100,15 @@ Result<void> encode_from_file(const EncodeJob& job, const std::filesystem::path&
         if (!read.ok()) {
             return read.error();
         }
-        const std::size_t frames = read.value();
+        const usize frames = read.value();
         if (frames == 0) {
             break;
         }
-        auto written = encoder.value()->write(std::span<const float>(buffer.data(), frames * options.channels));
+        auto written = encoder.value()->write(std::span<const f32>(buffer.data(), frames * options.channels));
         if (!written.ok()) {
             return written.error();
         }
-        done += static_cast<double>(frames);
+        done += static_cast<f64>(frames);
     }
     if (!report(progress, 1.0)) {
         return cancelled_error();
@@ -137,7 +138,7 @@ std::optional<std::string> find_tag(const std::vector<std::pair<std::string, std
 
 /// Gives the first run of digits in the text, with leading zeros added to the width. A text without
 /// digits is given back without change.
-std::string pad_number(const std::string& value, std::size_t width) {
+std::string pad_number(const std::string& value, usize width) {
     const auto first = std::find_if(value.begin(), value.end(), [](unsigned char c) { return std::isdigit(c); });
     if (first == value.end()) {
         return value;
@@ -163,7 +164,7 @@ std::string sanitize_name(std::string name) {
         }
     }
     if (name.size() > max_name_bytes) {
-        std::size_t cut = max_name_bytes;
+        usize cut = max_name_bytes;
         while (cut > 0 && (static_cast<unsigned char>(name[cut]) & 0xc0) == 0x80) {
             --cut;  // Do not cut inside a UTF-8 sequence.
         }
@@ -220,7 +221,7 @@ Result<std::filesystem::path> expand_output_template(std::string_view pattern,
                                                      const std::vector<std::pair<std::string, std::string>>& tags,
                                                      Codec codec) {
     std::vector<std::string> names(1);
-    for (std::size_t i = 0; i < pattern.size(); ++i) {
+    for (usize i = 0; i < pattern.size(); ++i) {
         const char c = pattern[i];
         if (c == '{' && i + 1 < pattern.size() && pattern[i + 1] == '{') {
             names.back() += '{';
@@ -229,18 +230,18 @@ Result<std::filesystem::path> expand_output_template(std::string_view pattern,
             names.back() += '}';
             ++i;
         } else if (c == '{') {
-            const std::size_t close = pattern.find('}', i);
+            const usize close = pattern.find('}', i);
             if (close == std::string_view::npos) {
                 return Error{ErrorCode::parse, "A brace in the output pattern is not closed."};
             }
             std::string_view field = pattern.substr(i + 1, close - i - 1);
-            std::size_t width = 0;
-            if (const std::size_t colon = field.find(':'); colon != std::string_view::npos) {
+            usize width = 0;
+            if (const usize colon = field.find(':'); colon != std::string_view::npos) {
                 for (const char w : field.substr(colon + 1)) {
                     if (w < '0' || w > '9' || width > 9) {
                         return Error{ErrorCode::parse, "The width in the output pattern is not a number."};
                     }
-                    width = width * 10 + static_cast<std::size_t>(w - '0');
+                    width = width * 10 + static_cast<usize>(w - '0');
                 }
                 field = field.substr(0, colon);
             }
@@ -264,7 +265,7 @@ Result<std::filesystem::path> expand_output_template(std::string_view pattern,
         }
     }
     std::filesystem::path out;
-    for (std::size_t n = 0; n < names.size(); ++n) {
+    for (usize n = 0; n < names.size(); ++n) {
         std::string name = sanitize_name(names[n]);
         if (n + 1 == names.size()) {
             name += file_extension(codec);
@@ -333,7 +334,7 @@ struct EncodeQueue::Impl {
         notify(snapshot);
 
         int last_percent = 0;
-        const EncodeProgress progress = [&](double value) {
+        const EncodeProgress progress = [&](f64 value) {
             if (record->cancel.load(std::memory_order_relaxed)) {
                 return false;
             }
@@ -391,7 +392,7 @@ struct EncodeQueue::Impl {
 };
 
 /// Starts the workers. A thread count of 0 uses the number of hardware threads.
-EncodeQueue::EncodeQueue(std::size_t thread_count, JobCallback on_change) : impl_(std::make_unique<Impl>()) {
+EncodeQueue::EncodeQueue(usize thread_count, JobCallback on_change) : impl_(std::make_unique<Impl>()) {
     impl_->on_change = std::move(on_change);
     impl_->pool = std::make_unique<ThreadPool>(thread_count);
 }
@@ -500,10 +501,9 @@ void EncodeQueue::wait_all() {
 }
 
 /// Forgets the finished jobs, and gives their number.
-std::size_t EncodeQueue::clear_finished() {
+usize EncodeQueue::clear_finished() {
     const std::lock_guard lock(impl_->mutex);
-    return static_cast<std::size_t>(
-        std::erase_if(impl_->records, [](const auto& entry) { return entry.second->settled; }));
+    return static_cast<usize>(std::erase_if(impl_->records, [](const auto& entry) { return entry.second->settled; }));
 }
 
 }  // namespace dc::media

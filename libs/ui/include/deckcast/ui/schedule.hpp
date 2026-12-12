@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/color.hpp>
 #include <deckcast/ui/widget.hpp>
 
@@ -109,7 +110,7 @@ public:
     /// Sets the function that is called when the user selects a day.
     void on_select(std::function<void(Date)> fn) { on_select_ = std::move(fn); }
     /// Sets the function that is called when the user clicks a pill, with the event index.
-    void on_event(std::function<void(std::size_t)> fn) { on_event_ = std::move(fn); }
+    void on_event(std::function<void(usize)> fn) { on_event_ = std::move(fn); }
 
     /// Gives the rectangle of the cell of a date in the grid, or an empty rectangle when the date does not show.
     [[nodiscard]] Rect cell_rect(Date date) const noexcept;
@@ -141,22 +142,22 @@ private:
     /// Gives the area of the day cells.
     [[nodiscard]] Rect grid_area() const noexcept;
     /// Gives the height of the header with the month name and the weekday names.
-    [[nodiscard]] float header_height() const noexcept;
+    [[nodiscard]] f32 header_height() const noexcept;
     /// Gives the indexes of the events on a date, in time order.
-    [[nodiscard]] std::vector<std::size_t> events_on(Date date) const;
+    [[nodiscard]] std::vector<usize> events_on(Date date) const;
     /// Gives the indexes of the events on each of the 42 days of the grid, in time order, from one pass over the
     /// events.
-    [[nodiscard]] std::vector<std::vector<std::size_t>> events_by_cell() const;
+    [[nodiscard]] std::vector<std::vector<usize>> events_by_cell() const;
     /// Gives the rectangle of the pill at a row of a cell.
-    [[nodiscard]] Rect pill_rect(const Rect& cell, std::size_t row) const noexcept;
+    [[nodiscard]] Rect pill_rect(const Rect& cell, usize row) const noexcept;
     /// Gives the number of pills that fit in a cell, with the "more" line when needed.
-    [[nodiscard]] std::size_t pill_rows(const Rect& cell) const noexcept;
+    [[nodiscard]] usize pill_rows(const Rect& cell) const noexcept;
     /// Selects a date, shows its month and calls the select function.
     void choose(Context& ctx, Date date);
 
     std::vector<ScheduleEvent> events_;
     std::function<void(Date)> on_select_;
-    std::function<void(std::size_t)> on_event_;
+    std::function<void(usize)> on_event_;
     Date selected_;
     Date month_;
     std::optional<Date> today_;
@@ -243,15 +244,15 @@ public:
     void set_now(std::optional<Date> day, int minute = 0) noexcept;
 
     /// Sets the function that is called when the user clicks an event, with the event index.
-    void on_event(std::function<void(std::size_t)> fn) { on_event_ = std::move(fn); }
+    void on_event(std::function<void(usize)> fn) { on_event_ = std::move(fn); }
     /// Sets the function that is called when the user clicks an empty slot, with the day and the minute, on the
     /// half hour before the pointer.
     void on_slot(std::function<void(Date, int)> fn) { on_slot_ = std::move(fn); }
 
     /// Gives the rectangle of the block of an event, or an empty rectangle when it does not show.
-    [[nodiscard]] Rect event_rect(std::size_t index) const noexcept;
+    [[nodiscard]] Rect event_rect(usize index) const noexcept;
     /// Gives the y position of a minute in the grid.
-    [[nodiscard]] float y_of(int minute) const noexcept;
+    [[nodiscard]] f32 y_of(int minute) const noexcept;
     /// Gives the x range of a day column as a rectangle with the full height of the hours.
     [[nodiscard]] Rect day_rect(int column) const noexcept;
 
@@ -275,13 +276,13 @@ private:
     /// Puts the events of the days in lanes, so that events that overlap are side by side.
     void place_blocks();
     /// Gives the width of the hour labels on the left.
-    [[nodiscard]] static float gutter() noexcept { return 52; }
+    [[nodiscard]] static f32 gutter() noexcept { return 52; }
     /// Gives the height of the day names at the top.
-    [[nodiscard]] static float head() noexcept { return 34; }
+    [[nodiscard]] static f32 head() noexcept { return 34; }
 
     std::vector<ScheduleEvent> events_;
     std::vector<Rect> blocks_;
-    std::function<void(std::size_t)> on_event_;
+    std::function<void(usize)> on_event_;
     std::function<void(Date, int)> on_slot_;
     Date first_;
     int days_;
@@ -307,10 +308,10 @@ public:
     void set_today(Date today) noexcept { today_ = today; }
 
     /// Sets the function that is called when the user clicks an event, with its index in events().
-    void on_event(std::function<void(std::size_t)> fn) { on_event_ = std::move(fn); }
+    void on_event(std::function<void(usize)> fn) { on_event_ = std::move(fn); }
 
     /// Gives the rectangle of the row of an event.
-    [[nodiscard]] Rect row_rect(std::size_t index) const noexcept { return rows_[index]; }
+    [[nodiscard]] Rect row_rect(usize index) const noexcept { return rows_[index]; }
 
     /// Gives Role::list.
     [[nodiscard]] Role role() const noexcept override { return Role::list; }
@@ -331,8 +332,8 @@ private:
 
     std::vector<ScheduleEvent> events_;
     std::vector<Rect> rows_;
-    std::vector<std::pair<Date, float>> headings_;
-    std::function<void(std::size_t)> on_event_;
+    std::vector<std::pair<Date, f32>> headings_;
+    std::function<void(usize)> on_event_;
     std::optional<Date> today_;
     int hover_{-1};
 };

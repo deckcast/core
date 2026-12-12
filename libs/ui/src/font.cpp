@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/font.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -22,19 +24,18 @@ namespace dc::ui {
 namespace {
 
 /// The most shaped runs in each of the two generations of the run cache.
-constexpr std::size_t kMaxRuns = 4096;
+constexpr usize kMaxRuns = 4096;
 
 /// The most glyph outlines that the cache keeps. When it is full, the cache is emptied.
-constexpr std::size_t kMaxOutlines = 8192;
+constexpr usize kMaxOutlines = 8192;
 
 /// Makes a four-letter OpenType tag.
-constexpr std::uint32_t make_tag(char a, char b, char c, char d) noexcept {
-    return (static_cast<std::uint32_t>(a) << 24) | (static_cast<std::uint32_t>(b) << 16) |
-           (static_cast<std::uint32_t>(c) << 8) | static_cast<std::uint32_t>(d);
+constexpr u32 make_tag(char a, char b, char c, char d) noexcept {
+    return (static_cast<u32>(a) << 24) | (static_cast<u32>(b) << 16) | (static_cast<u32>(c) << 8) | static_cast<u32>(d);
 }
 
-constexpr std::uint32_t kWeightTag = make_tag('w', 'g', 'h', 't');
-constexpr std::uint32_t kWidthTag = make_tag('w', 'd', 't', 'h');
+constexpr u32 kWeightTag = make_tag('w', 'g', 'h', 't');
+constexpr u32 kWidthTag = make_tag('w', 'd', 't', 'h');
 
 /// The state for FT_Outline_Decompose: the path to fill.
 struct OutlineSink {
@@ -44,7 +45,7 @@ struct OutlineSink {
 
 /// Gives a FreeType point as a path point.
 Point to_point(const FT_Vector* v) noexcept {
-    return {static_cast<float>(v->x), static_cast<float>(v->y)};
+    return {static_cast<f32>(v->x), static_cast<f32>(v->y)};
 }
 
 /// Starts a new contour. FreeType callback.
@@ -90,10 +91,10 @@ void append_bytes(std::string& key, const T& v) {
 struct Font::Impl {
     /// One variable-font axis.
     struct VarAxis {
-        std::uint32_t tag{0};
-        float min{0};
-        float def{0};
-        float max{0};
+        u32 tag{0};
+        f32 min{0};
+        f32 def{0};
+        f32 max{0};
     };
 
     /// One weight and width: the HarfBuzz font and the FreeType coordinates.
@@ -107,11 +108,11 @@ struct Font::Impl {
     FT_Face face{nullptr};
     hb_blob_t* blob{nullptr};
     hb_face_t* hb_face{nullptr};
-    float upem{1000};
+    f32 upem{1000};
     std::vector<VarAxis> axes;
-    std::unordered_map<std::uint32_t, Instance> instances;
-    std::uint32_t current_instance{0xFFFFFFFFu};
-    std::unordered_map<std::uint64_t, Path> outlines;
+    std::unordered_map<u32, Instance> instances;
+    u32 current_instance{0xFFFFFFFFu};
+    std::unordered_map<u64, Path> outlines;
     std::unordered_map<std::string, TextRun> runs;
     /// The generation before runs. A run that is used again moves back to runs. A reference to a run stays valid
     /// until kMaxRuns more runs were shaped, because moving a map keeps its elements in place.
@@ -133,8 +134,8 @@ struct Font::Impl {
     }
 
     /// Gives the value of an axis for a style, clamped to the range of the font.
-    [[nodiscard]] float axis_value(const VarAxis& a, const TextStyle& style) const noexcept {
-        float v = a.def;
+    [[nodiscard]] f32 axis_value(const VarAxis& a, const TextStyle& style) const noexcept {
+        f32 v = a.def;
         if (a.tag == kWeightTag) {
             v = style.weight;
         } else if (a.tag == kWidthTag) {
@@ -144,15 +145,15 @@ struct Font::Impl {
     }
 
     /// Gives the cache key of the instance for a style.
-    [[nodiscard]] std::uint32_t instance_key(const TextStyle& style) const noexcept {
-        const auto w = static_cast<std::uint32_t>(std::clamp(std::round(style.weight), 1.0f, 1000.0f));
-        const auto d = static_cast<std::uint32_t>(std::clamp(std::round(style.width), 1.0f, 1000.0f));
+    [[nodiscard]] u32 instance_key(const TextStyle& style) const noexcept {
+        const auto w = static_cast<u32>(std::clamp(std::round(style.weight), 1.0f, 1000.0f));
+        const auto d = static_cast<u32>(std::clamp(std::round(style.width), 1.0f, 1000.0f));
         return (w << 16) | d;
     }
 
     /// Gives the instance for a style, and makes it the first time.
     Instance& instance(const TextStyle& style) {
-        const std::uint32_t key = instance_key(style);
+        const u32 key = instance_key(style);
         auto it = instances.find(key);
         if (it != instances.end()) {
             return it->second;
@@ -162,7 +163,7 @@ struct Font::Impl {
         hb_font_set_scale(inst.font, static_cast<int>(upem), static_cast<int>(upem));
         std::vector<hb_variation_t> vars;
         for (const VarAxis& a : axes) {
-            const float v = axis_value(a, style);
+            const f32 v = axis_value(a, style);
             vars.push_back({a.tag, v});
             inst.coords.push_back(static_cast<FT_Fixed>(std::lround(v * 65536.0f)));
         }
@@ -174,7 +175,7 @@ struct Font::Impl {
 
     /// Sets the FreeType face to the coordinates of a style.
     void use_instance(const TextStyle& style) {
-        const std::uint32_t key = instance_key(style);
+        const u32 key = instance_key(style);
         if (key == current_instance) {
             return;
         }
@@ -206,14 +207,14 @@ Result<std::shared_ptr<Font>> Font::load(std::span<const std::byte> data) {
     if (!FT_IS_SCALABLE(impl->face)) {
         return fail(ErrorCode::unsupported, "The font has no outlines");
     }
-    impl->upem = static_cast<float>(impl->face->units_per_EM);
+    impl->upem = static_cast<f32>(impl->face->units_per_EM);
 
     FT_MM_Var* mm = nullptr;
     if (FT_HAS_MULTIPLE_MASTERS(impl->face) && FT_Get_MM_Var(impl->face, &mm) == 0) {
         for (FT_UInt i = 0; i < mm->num_axis; ++i) {
             const FT_Var_Axis& a = mm->axis[i];
-            impl->axes.push_back({static_cast<std::uint32_t>(a.tag), static_cast<float>(a.minimum) / 65536.0f,
-                                  static_cast<float>(a.def) / 65536.0f, static_cast<float>(a.maximum) / 65536.0f});
+            impl->axes.push_back({static_cast<u32>(a.tag), static_cast<f32>(a.minimum) / 65536.0f,
+                                  static_cast<f32>(a.def) / 65536.0f, static_cast<f32>(a.maximum) / 65536.0f});
         }
         FT_Done_MM_Var(impl->library, mm);
     }
@@ -269,18 +270,18 @@ const TextRun& Font::shape(std::string_view utf8, const TextStyle& style) {
     unsigned count = 0;
     const hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buf, &count);
     const hb_glyph_position_t* pos = hb_buffer_get_glyph_positions(buf, &count);
-    const float scale = style.size / impl_->upem;
+    const f32 scale = style.size / impl_->upem;
 
     TextRun run;
     run.font = this;
     run.style = style;
     run.glyphs.reserve(count);
-    float pen = 0;
+    f32 pen = 0;
     for (unsigned i = 0; i < count; ++i) {
-        run.glyphs.push_back({info[i].codepoint, (pen + static_cast<float>(pos[i].x_offset)) * scale,
-                              -static_cast<float>(pos[i].y_offset) * scale, info[i].cluster,
-                              static_cast<float>(pos[i].x_advance) * scale});
-        pen += static_cast<float>(pos[i].x_advance);
+        run.glyphs.push_back({info[i].codepoint, (pen + static_cast<f32>(pos[i].x_offset)) * scale,
+                              -static_cast<f32>(pos[i].y_offset) * scale, info[i].cluster,
+                              static_cast<f32>(pos[i].x_advance) * scale});
+        pen += static_cast<f32>(pos[i].x_advance);
     }
     hb_buffer_destroy(buf);
     run.width = pen * scale;
@@ -290,8 +291,8 @@ const TextRun& Font::shape(std::string_view utf8, const TextStyle& style) {
 }
 
 /// Gives the outline of a glyph in font units. The y axis goes up. The result is cached.
-const Path& Font::outline(std::uint32_t glyph, const TextStyle& style) {
-    const std::uint64_t key = (static_cast<std::uint64_t>(impl_->instance_key(style)) << 32) | glyph;
+const Path& Font::outline(u32 glyph, const TextStyle& style) {
+    const u64 key = (static_cast<u64>(impl_->instance_key(style)) << 32) | glyph;
     if (auto it = impl_->outlines.find(key); it != impl_->outlines.end()) {
         return it->second;
     }
@@ -317,22 +318,22 @@ const Path& Font::outline(std::uint32_t glyph, const TextStyle& style) {
 }
 
 /// Gives the number of font units in one em.
-float Font::units_per_em() const noexcept {
+f32 Font::units_per_em() const noexcept {
     return impl_->upem;
 }
 
 /// Gives the distance from the baseline to the top of a line, in logical pixels.
-float Font::ascent(float size) const noexcept {
-    return static_cast<float>(impl_->face->ascender) * size / impl_->upem;
+f32 Font::ascent(f32 size) const noexcept {
+    return static_cast<f32>(impl_->face->ascender) * size / impl_->upem;
 }
 
 /// Gives the distance from the baseline to the bottom of a line, in logical pixels.
-float Font::descent(float size) const noexcept {
-    return -static_cast<float>(impl_->face->descender) * size / impl_->upem;
+f32 Font::descent(f32 size) const noexcept {
+    return -static_cast<f32>(impl_->face->descender) * size / impl_->upem;
 }
 
 /// Gives the number of shaped runs and glyph outlines in the caches.
-std::size_t Font::cache_size() const noexcept {
+usize Font::cache_size() const noexcept {
     return impl_->runs.size() + impl_->old_runs.size() + impl_->outlines.size();
 }
 

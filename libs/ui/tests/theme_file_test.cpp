@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/theme_file.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -68,7 +70,7 @@ TEST(ThemeFile, FormatColor) {
 
 /// Checks the names of the tokens in both directions.
 TEST(ThemeFile, TokenNames) {
-    for (std::size_t i = 0; i < color_token_count; ++i) {
+    for (usize i = 0; i < color_token_count; ++i) {
         const auto token = static_cast<ColorToken>(i);
         EXPECT_EQ(color_token(to_string(token)), token);
     }

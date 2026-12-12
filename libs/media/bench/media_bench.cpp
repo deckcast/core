@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/media/encode_queue.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <benchmark/benchmark.h>
 
 #include <cmath>
@@ -13,17 +15,23 @@
 #include <string>
 #include <system_error>
 
+using dc::f32;
+using dc::f64;
+using dc::s16;
+using dc::s64;
+using dc::usize;
+
 namespace {
 
 /// Gives 10 s of stereo audio, as one track of a rip.
 std::shared_ptr<const dc::formats::PcmAudio> make_track() {
     auto audio = std::make_shared<dc::formats::PcmAudio>();
-    constexpr std::size_t frames = 441000;
+    constexpr usize frames = 441000;
     audio->samples.reserve(frames * 2);
-    for (std::size_t f = 0; f < frames; ++f) {
-        const double t = static_cast<double>(f) / 44100.0;
-        audio->samples.push_back(static_cast<float>(0.4 * std::sin(2.0 * std::numbers::pi * 440.0 * t)));
-        audio->samples.push_back(static_cast<float>(0.3 * std::sin(2.0 * std::numbers::pi * 660.0 * t)));
+    for (usize f = 0; f < frames; ++f) {
+        const f64 t = static_cast<f64>(f) / 44100.0;
+        audio->samples.push_back(static_cast<f32>(0.4 * std::sin(2.0 * std::numbers::pi * 440.0 * t)));
+        audio->samples.push_back(static_cast<f32>(0.3 * std::sin(2.0 * std::numbers::pi * 660.0 * t)));
     }
     return audio;
 }
@@ -34,7 +42,7 @@ void BM_EncodeQueueFlac(benchmark::State& state) {
     const auto dir = std::filesystem::temp_directory_path() / "dc_media_bench";
     std::filesystem::create_directories(dir);
     for (auto _ : state) {
-        dc::media::EncodeQueue queue(static_cast<std::size_t>(state.range(0)));
+        dc::media::EncodeQueue queue(static_cast<usize>(state.range(0)));
         for (int i = 0; i < 8; ++i) {
             dc::media::EncodeJob job;
             job.input = track;
@@ -44,8 +52,8 @@ void BM_EncodeQueueFlac(benchmark::State& state) {
         }
         queue.wait_all();
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 8 *
-                            static_cast<std::int64_t>(track->samples.size() * sizeof(std::int16_t)));
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 8 *
+                            static_cast<s64>(track->samples.size() * sizeof(s16)));
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
 }

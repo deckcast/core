@@ -12,6 +12,7 @@
 /// docs/modules/db.md for the format.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/db/migrate.hpp>
 
@@ -32,9 +33,9 @@ inline constexpr std::string_view archive_extension = ".dcbak";
 
 /// One table of an archive.
 struct ArchiveTable {
-    std::string name;      ///< The table name, in lower case.
-    std::int64_t rows{0};  ///< The number of rows.
-    std::string sha256;    ///< The SHA-256 hash of the table file, as 64 lower-case hexadecimal digits.
+    std::string name;    ///< The table name, in lower case.
+    s64 rows{0};         ///< The number of rows.
+    std::string sha256;  ///< The SHA-256 hash of the table file, as 64 lower-case hexadecimal digits.
 };
 
 /// The schema version of one module in an archive.
@@ -46,7 +47,7 @@ struct ArchiveModule {
 /// The contents of manifest.json.
 struct ArchiveManifest {
     int format{archive_format};          ///< The archive format version.
-    std::int64_t created_ms{0};          ///< When the export started, in milliseconds since 1970 (UTC).
+    s64 created_ms{0};                   ///< When the export started, in milliseconds since 1970 (UTC).
     std::string host;                    ///< The name of the computer that made the archive.
     Backend backend{Backend::sqlite};    ///< The back end of the exported database.
     std::vector<ArchiveModule> modules;  ///< The schema version of each module, by name.
@@ -55,8 +56,8 @@ struct ArchiveManifest {
 
 /// The settings of an export.
 struct ExportOptions {
-    std::string host;        ///< The name of this computer, for the manifest.
-    std::int64_t now_ms{0};  ///< The time of the export. 0 gives the system clock.
+    std::string host;  ///< The name of this computer, for the manifest.
+    s64 now_ms{0};     ///< The time of the export. 0 gives the system clock.
 };
 
 /// The schema of one module, for an import: its migration steps for the back end of the target.
@@ -68,7 +69,7 @@ struct ModuleSchema {
 
 /// Gives the file name of an archive: "deckcast-db-<host>-<yyyymmddThhmmssZ>.dcbak". Characters of
 /// the host name that are not a to z, A to Z, 0 to 9 or "-" become "-".
-[[nodiscard]] std::string archive_file_name(std::string_view host, std::int64_t time_ms);
+[[nodiscard]] std::string archive_file_name(std::string_view host, s64 time_ms);
 
 /// Gives the user tables of the database, in lower case, with each table after the tables that it
 /// refers to with a foreign key. The tables of the module versions and of SQLite full-text search

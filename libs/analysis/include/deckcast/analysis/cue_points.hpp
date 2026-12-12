@@ -11,6 +11,7 @@
 #include <deckcast/analysis/structure.hpp>
 #include <deckcast/analysis/vocals.hpp>
 #include <deckcast/analysis/waveform.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -20,7 +21,7 @@
 namespace dc::analysis {
 
 /// The kind of a suggested cue point.
-enum class SuggestedCueKind : std::uint8_t {
+enum class SuggestedCueKind : u8 {
     start,      ///< The audio starts: the first time above the start level. Air cues the track here.
     mix_in,     ///< The first downbeat at or after the start. A mix starts the new track here.
     intro_end,  ///< The first section after a quieter intro.
@@ -40,22 +41,22 @@ enum class SuggestedCueKind : std::uint8_t {
 /// A suggested cue point.
 struct SuggestedCue {
     SuggestedCueKind kind{SuggestedCueKind::start};  ///< The kind.
-    double time_s{0.0};                              ///< The position, in seconds from the start of the audio.
+    f64 time_s{0.0};                                 ///< The position, in seconds from the start of the audio.
     int hot_cue{-1};                                 ///< The suggested pad, from 0, or -1 for a memory cue.
-    double confidence{1.0};                          ///< From 0 to 1: how sure the analysis is.
+    f64 confidence{1.0};                             ///< From 0 to 1: how sure the analysis is.
 };
 
 /// The settings of suggest_cues().
 struct CueOptions {
-    double start_dbfs{-48.0};     ///< The RMS level where the audio starts.
-    double end_dbfs{-48.0};       ///< The RMS level where the audio ends.
-    double fade_drop_db{10.0};    ///< A fade-out starts where the level stays this much below the normal level.
-    double fade_window_s{1.0};    ///< The length of the moving mean for the fade-out search.
-    double max_fade_part{0.3};    ///< A fade-out must be in the last part of the track: 0.3 is the last 30 %.
-    int mix_out_bars{16};         ///< Without an outro, mix_out is this many bars before the last beat.
-    std::size_t hot_cues{8};      ///< The count of pads to fill.
-    double vocal_threshold{0.5};  ///< The vocal activity where vocals start.
-    double vocal_hold_s{2.0};     ///< The vocals must continue this long to count.
+    f64 start_dbfs{-48.0};     ///< The RMS level where the audio starts.
+    f64 end_dbfs{-48.0};       ///< The RMS level where the audio ends.
+    f64 fade_drop_db{10.0};    ///< A fade-out starts where the level stays this much below the normal level.
+    f64 fade_window_s{1.0};    ///< The length of the moving mean for the fade-out search.
+    f64 max_fade_part{0.3};    ///< A fade-out must be in the last part of the track: 0.3 is the last 30 %.
+    int mix_out_bars{16};      ///< Without an outro, mix_out is this many bars before the last beat.
+    usize hot_cues{8};         ///< The count of pads to fill.
+    f64 vocal_threshold{0.5};  ///< The vocal activity where vocals start.
+    f64 vocal_hold_s{2.0};     ///< The vocals must continue this long to count.
 };
 
 /// Gives suggested cue points, in time order.

@@ -13,6 +13,8 @@
 
 #include <deckcast/db/connection.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -26,7 +28,7 @@ namespace dc::db::test {
 inline std::optional<std::string> environment(const char* name) {
 #if defined(_MSC_VER)
     char* buffer = nullptr;
-    std::size_t size = 0;
+    usize size = 0;
     if (_dupenv_s(&buffer, &size, name) != 0 || buffer == nullptr) {
         return std::nullopt;
     }
@@ -57,10 +59,10 @@ inline Config parse_config(Backend backend, std::string_view text) {
     config.backend = backend;
     config.busy_timeout = std::chrono::milliseconds(1000);
     while (!text.empty()) {
-        const std::size_t end = text.find(';');
+        const usize end = text.find(';');
         const std::string_view pair = text.substr(0, end);
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
-        const std::size_t eq = pair.find('=');
+        const usize eq = pair.find('=');
         if (eq == std::string_view::npos) {
             continue;
         }
@@ -69,7 +71,7 @@ inline Config parse_config(Backend backend, std::string_view text) {
         if (key == "host") {
             config.host = value;
         } else if (key == "port") {
-            config.port = static_cast<std::uint16_t>(std::stoi(value));
+            config.port = static_cast<u16>(std::stoi(value));
         } else if (key == "database") {
             config.database = value;
         } else if (key == "user") {

@@ -2,11 +2,17 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/loop_points.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 
 #include "song_util.hpp"
+
+using dc::f64;
+using dc::ssize;
+using dc::usize;
 
 namespace {
 
@@ -38,7 +44,7 @@ TEST(LoopPoints, DefaultLoopsAvoidVocals) {
     ASSERT_GE(loops.size(), 2U);
     bool intro = false;
     bool outro = false;
-    for (std::size_t i = 0; i < loops.size(); ++i) {
+    for (usize i = 0; i < loops.size(); ++i) {
         const SuggestedLoop& l = loops[i];
         EXPECT_FALSE(has_voice(l)) << l.start_s;
         EXPECT_FALSE(l.needs_vocal_removal);
@@ -48,7 +54,7 @@ TEST(LoopPoints, DefaultLoopsAvoidVocals) {
         // target does not fit (for example at the end of a section).
         EXPECT_TRUE(l.bars == 4 || l.bars == 2 || l.bars == 1) << l.start_s;
         // The loop starts on a bar line of the song.
-        const double bar = (l.start_s - song.first_beat_s) / (4.0 * 60.0 / song.bpm);
+        const f64 bar = (l.start_s - song.first_beat_s) / (4.0 * 60.0 / song.bpm);
         EXPECT_NEAR(bar, std::round(bar), 0.01) << l.start_s;
         EXPECT_NEAR(l.end_s - l.start_s, l.bars * 4 * 60.0 / song.bpm, 0.01);
         if (i > 0) {
@@ -61,7 +67,7 @@ TEST(LoopPoints, DefaultLoopsAvoidVocals) {
     EXPECT_TRUE(outro);
     // Most loops have the target length.
     const auto full = std::count_if(loops.begin(), loops.end(), [](const SuggestedLoop& l) { return l.bars == 4; });
-    EXPECT_GE(2 * full, static_cast<std::ptrdiff_t>(loops.size()));
+    EXPECT_GE(2 * full, static_cast<ssize>(loops.size()));
 }
 
 /// The target length is configurable.
@@ -110,7 +116,7 @@ TEST(LoopPoints, VocalsFromStem) {
     const auto& a = standard_analysis();
     VocalActivity all;
     all.values_per_second = 10.0;
-    all.values.assign(static_cast<std::size_t>(a.duration_s() * 10.0) + 1, 1.0F);
+    all.values.assign(static_cast<usize>(a.duration_s() * 10.0) + 1, 1.0F);
     EXPECT_TRUE(suggest_loops(*a.structure, &all, {}).empty());
     // Without vocal data the loops are not checked.
     EXPECT_FALSE(suggest_loops(*a.structure, nullptr, {}).empty());

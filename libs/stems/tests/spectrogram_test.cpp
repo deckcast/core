@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/stems/spectrogram.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -12,16 +14,21 @@
 
 #include "stems_test_util.hpp"
 
+using dc::f32;
+using dc::f64;
+using dc::ssize;
+using dc::usize;
+
 namespace {
 
 using dc::stems::DemucsSpectrogram;
 using dc::stems::MdxSpectrogram;
 
 /// Converts interleaved stereo into planar stereo.
-std::vector<float> planar(const std::vector<float>& interleaved) {
-    const std::size_t frames = interleaved.size() / 2;
-    std::vector<float> out(interleaved.size());
-    for (std::size_t f = 0; f < frames; ++f) {
+std::vector<f32> planar(const std::vector<f32>& interleaved) {
+    const usize frames = interleaved.size() / 2;
+    std::vector<f32> out(interleaved.size());
+    for (usize f = 0; f < frames; ++f) {
         out[f] = interleaved[2 * f];
         out[frames + f] = interleaved[2 * f + 1];
     }
@@ -29,30 +36,29 @@ std::vector<float> planar(const std::vector<float>& interleaved) {
 }
 
 /// Gives a sample with reflection at both ends, as torch "reflect" padding does.
-double reflected(const std::vector<float>& x, std::ptrdiff_t i, std::size_t first, std::size_t length) {
-    const auto last = static_cast<std::ptrdiff_t>(length) - 1;
+f64 reflected(const std::vector<f32>& x, ssize i, usize first, usize length) {
+    const auto last = static_cast<ssize>(length) - 1;
     if (i < 0) {
         i = -i;
     }
     if (i > last) {
         i = 2 * last - i;
     }
-    return x[first + static_cast<std::size_t>(i)];
+    return x[first + static_cast<usize>(i)];
 }
 
 /// One bin of the Demucs STFT, calculated directly with a DFT in double precision.
-std::complex<double> demucs_bin(const std::vector<float>& x, std::size_t channel, std::size_t segment,
-                                std::size_t frame, std::size_t bin) {
-    const std::size_t n = DemucsSpectrogram::fft_size;
-    const auto start = static_cast<std::ptrdiff_t>(frame * 1024) - 1536;
-    std::complex<double> sum{};
-    for (std::size_t i = 0; i < n; ++i) {
-        const double w = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(n));
-        const double v = reflected(x, start + static_cast<std::ptrdiff_t>(i), channel * segment, segment) * w;
-        const double phase = -2.0 * std::numbers::pi * static_cast<double>(bin * i) / static_cast<double>(n);
-        sum += v * std::complex<double>(std::cos(phase), std::sin(phase));
+std::complex<f64> demucs_bin(const std::vector<f32>& x, usize channel, usize segment, usize frame, usize bin) {
+    const usize n = DemucsSpectrogram::fft_size;
+    const auto start = static_cast<ssize>(frame * 1024) - 1536;
+    std::complex<f64> sum{};
+    for (usize i = 0; i < n; ++i) {
+        const f64 w = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * static_cast<f64>(i) / static_cast<f64>(n));
+        const f64 v = reflected(x, start + static_cast<ssize>(i), channel * segment, segment) * w;
+        const f64 phase = -2.0 * std::numbers::pi * static_cast<f64>(bin * i) / static_cast<f64>(n);
+        sum += v * std::complex<f64>(std::cos(phase), std::sin(phase));
     }
-    return sum / std::sqrt(static_cast<double>(n));
+    return sum / std::sqrt(static_cast<f64>(n));
 }
 
 /// A segment shorter than one FFT is not valid.
@@ -67,20 +73,20 @@ TEST(DemucsSpectrogram, RejectsShortSegments) {
 /// The bins are those of the Demucs STFT, also in the first frame, which uses reflection, and
 /// in the last frame. The layout is [channel × 2 + part][bin][frame].
 TEST(DemucsSpectrogram, MatchesDirectDft) {
-    const std::size_t segment = 16384;
+    const usize segment = 16384;
     auto s = DemucsSpectrogram::create(segment);
     ASSERT_TRUE(s.ok());
     auto& spec = s.value();
     const auto x = planar(dc::stems::test::music(segment, 2));
-    std::vector<float> out(spec.spectrogram_size());
+    std::vector<f32> out(spec.spectrogram_size());
     spec.forward(x, out);
-    const std::size_t t_count = spec.frames();
-    for (const std::size_t channel : {0U, 1U}) {
-        for (const std::size_t frame : {std::size_t{0}, std::size_t{7}, t_count - 1}) {
-            for (const std::size_t bin : {0U, 20U, 117U, 1500U, 2047U}) {
+    const usize t_count = spec.frames();
+    for (const usize channel : {0U, 1U}) {
+        for (const usize frame : {usize{0}, usize{7}, t_count - 1}) {
+            for (const usize bin : {0U, 20U, 117U, 1500U, 2047U}) {
                 const auto want = demucs_bin(x, channel, segment, frame, bin);
-                const float re = out[((channel * 2) * 2048 + bin) * t_count + frame];
-                const float im = out[((channel * 2 + 1) * 2048 + bin) * t_count + frame];
+                const f32 re = out[((channel * 2) * 2048 + bin) * t_count + frame];
+                const f32 im = out[((channel * 2 + 1) * 2048 + bin) * t_count + frame];
                 EXPECT_NEAR(re, want.real(), 2e-3) << channel << " " << frame << " " << bin;
                 EXPECT_NEAR(im, want.imag(), 2e-3) << channel << " " << frame << " " << bin;
             }
@@ -91,17 +97,17 @@ TEST(DemucsSpectrogram, MatchesDirectDft) {
 /// The inverse gives the input again, except near the ends of the segment, where Demucs drops
 /// the padding frames. Demucs also drops the Nyquist bin, so the test signal has no energy there.
 TEST(DemucsSpectrogram, InverseGivesTheInputInside) {
-    const std::size_t segment = 16384;
+    const usize segment = 16384;
     auto s = DemucsSpectrogram::create(segment);
     ASSERT_TRUE(s.ok());
     auto& spec = s.value();
     const auto x = planar(dc::stems::test::sine(segment, 2, 440.0, 0.5));
-    std::vector<float> z(spec.spectrogram_size());
+    std::vector<f32> z(spec.spectrogram_size());
     spec.forward(x, z);
-    std::vector<float> y(2 * segment, 0.0F);
+    std::vector<f32> y(2 * segment, 0.0F);
     spec.inverse_add(z, y);
-    for (std::size_t c = 0; c < 2; ++c) {
-        for (std::size_t i = 2560; i < segment - 4096; ++i) {
+    for (usize c = 0; c < 2; ++c) {
+        for (usize i = 2560; i < segment - 4096; ++i) {
             ASSERT_NEAR(y[c * segment + i], x[c * segment + i], 1e-4) << c << " " << i;
         }
     }
@@ -126,17 +132,17 @@ TEST(MdxSpectrogram, InverseGivesTheInput) {
     auto s = MdxSpectrogram::create(2048, 1024, 1024, 16);
     ASSERT_TRUE(s.ok());
     auto& spec = s.value();
-    const std::size_t chunk = spec.chunk();
+    const usize chunk = spec.chunk();
     const auto x = planar(dc::stems::test::sine(chunk, 2, 1000.0, 0.5));
-    std::vector<float> z(spec.spectrogram_size());
+    std::vector<f32> z(spec.spectrogram_size());
     spec.forward(x, z);
     // The 3 lowest bins are 0.
     EXPECT_EQ(z[0], 0.0F);
     EXPECT_EQ(z[2 * 16], 0.0F);
-    std::vector<float> y(2 * chunk);
+    std::vector<f32> y(2 * chunk);
     spec.inverse(z, y);
-    for (std::size_t c = 0; c < 2; ++c) {
-        for (std::size_t i = 2048; i < chunk - 2048; ++i) {
+    for (usize c = 0; c < 2; ++c) {
+        for (usize i = 2048; i < chunk - 2048; ++i) {
             ASSERT_NEAR(y[c * chunk + i], x[c * chunk + i], 1e-4) << c << " " << i;
         }
     }
@@ -147,15 +153,15 @@ TEST(MdxSpectrogram, RemovesBinsAboveDimF) {
     auto s = MdxSpectrogram::create(2048, 1024, 512, 16);  // dim_f 512: up to about 11 kHz.
     ASSERT_TRUE(s.ok());
     auto& spec = s.value();
-    const std::size_t chunk = spec.chunk();
+    const usize chunk = spec.chunk();
     const auto x = planar(dc::stems::test::sine(chunk, 2, 16000.0, 0.5));
-    std::vector<float> z(spec.spectrogram_size());
+    std::vector<f32> z(spec.spectrogram_size());
     spec.forward(x, z);
-    std::vector<float> y(2 * chunk);
+    std::vector<f32> y(2 * chunk);
     spec.inverse(z, y);
-    double peak = 0.0;
-    for (std::size_t i = 2048; i < chunk - 2048; ++i) {
-        peak = std::max(peak, static_cast<double>(std::abs(y[i])));
+    f64 peak = 0.0;
+    for (usize i = 2048; i < chunk - 2048; ++i) {
+        peak = std::max(peak, static_cast<f64>(std::abs(y[i])));
     }
     EXPECT_LT(peak, 1e-3);
 }

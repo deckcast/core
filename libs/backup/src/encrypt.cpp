@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/backup/encrypt.hpp>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
@@ -25,16 +26,16 @@ namespace dc::backup {
 namespace {
 
 constexpr std::array<char, 8> magic = {'D', 'C', 'B', 'A', 'K', 'E', 'N', 'C'};
-constexpr std::uint8_t format_version = 1;
-constexpr std::size_t header_bytes = 32;
-constexpr std::size_t key_id_at = 12;
-constexpr std::size_t key_id_bytes = 8;
-constexpr std::size_t prefix_at = 20;
-constexpr std::size_t prefix_bytes = 7;
-constexpr std::size_t nonce_bytes = 12;
-constexpr std::size_t tag_bytes = 16;
+constexpr u8 format_version = 1;
+constexpr usize header_bytes = 32;
+constexpr usize key_id_at = 12;
+constexpr usize key_id_bytes = 8;
+constexpr usize prefix_at = 20;
+constexpr usize prefix_bytes = 7;
+constexpr usize nonce_bytes = 12;
+constexpr usize tag_bytes = 16;
 
-using Header = std::array<std::uint8_t, header_bytes>;
+using Header = std::array<u8, header_bytes>;
 
 /// Frees an OpenSSL cipher context.
 struct ContextFree {
@@ -45,13 +46,13 @@ struct ContextFree {
 using Context = std::unique_ptr<EVP_CIPHER_CTX, ContextFree>;
 
 /// Gives the nonce of a chunk: the prefix of the file, the chunk number (big-endian) and the last flag.
-std::array<std::uint8_t, nonce_bytes> nonce_of(const Header& header, std::uint32_t chunk, bool last) noexcept {
-    std::array<std::uint8_t, nonce_bytes> nonce{};
+std::array<u8, nonce_bytes> nonce_of(const Header& header, u32 chunk, bool last) noexcept {
+    std::array<u8, nonce_bytes> nonce{};
     std::memcpy(nonce.data(), header.data() + prefix_at, prefix_bytes);
-    nonce[7] = static_cast<std::uint8_t>(chunk >> 24U);
-    nonce[8] = static_cast<std::uint8_t>(chunk >> 16U);
-    nonce[9] = static_cast<std::uint8_t>(chunk >> 8U);
-    nonce[10] = static_cast<std::uint8_t>(chunk);
+    nonce[7] = static_cast<u8>(chunk >> 24U);
+    nonce[8] = static_cast<u8>(chunk >> 16U);
+    nonce[9] = static_cast<u8>(chunk >> 8U);
+    nonce[10] = static_cast<u8>(chunk);
     nonce[11] = last ? 1 : 0;
     return nonce;
 }
@@ -59,8 +60,8 @@ std::array<std::uint8_t, nonce_bytes> nonce_of(const Header& header, std::uint32
 /// Encrypts or decrypts one chunk with AES-256-GCM. The header is the associated data. For a
 /// decryption, tag is the tag to check; for an encryption, it receives the tag. Gives false when
 /// the tag of a decryption is not correct.
-bool run_chunk(bool encrypt, const BackupKey& key, const Header& header, std::uint32_t chunk, bool last,
-               const std::uint8_t* in, std::size_t size, std::uint8_t* out, std::uint8_t* tag) {
+bool run_chunk(bool encrypt, const BackupKey& key, const Header& header, u32 chunk, bool last, const u8* in, usize size,
+               u8* out, u8* tag) {
     Context context(EVP_CIPHER_CTX_new());
     if (!context) {
         return false;
@@ -79,7 +80,7 @@ bool run_chunk(bool encrypt, const BackupKey& key, const Header& header, std::ui
     if (ok && !encrypt) {
         ok = EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tag_bytes), tag) == 1;
     }
-    std::uint8_t end[16];
+    u8 end[16];
     ok = ok && EVP_CipherFinal_ex(c, end, &length) == 1;
     if (ok && encrypt) {
         ok = EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_GCM_GET_TAG, static_cast<int>(tag_bytes), tag) == 1;
@@ -149,9 +150,9 @@ Result<Header> read_header(std::ifstream& in) {
 }
 
 /// Reads up to size bytes. Gives the number of bytes.
-std::size_t read_some(std::ifstream& in, std::uint8_t* data, std::size_t size) {
+usize read_some(std::ifstream& in, u8* data, usize size) {
     in.read(reinterpret_cast<char*>(data), static_cast<std::streamsize>(size));
-    return static_cast<std::size_t>(in.gcount());
+    return static_cast<usize>(in.gcount());
 }
 
 }  // namespace
@@ -164,12 +165,12 @@ BackupKey::~BackupKey() {
 /// Gives the first 8 bytes of SHA-256 of the key as hexadecimal digits.
 std::string BackupKey::id() const {
     const auto digest = sha256(std::string_view(reinterpret_cast<const char*>(bytes_.data()), bytes_.size()));
-    return to_hex(std::span<const std::uint8_t>(digest.data(), key_id_bytes));
+    return to_hex(std::span<const u8>(digest.data(), key_id_bytes));
 }
 
 /// Makes a new key file with random bytes. It never replaces a file.
 Result<BackupKey> make_key_file(const std::filesystem::path& file) {
-    std::array<std::uint8_t, key_bytes> bytes{};
+    std::array<u8, key_bytes> bytes{};
     if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1) {
         return fail(ErrorCode::internal, "The random generator did not give a key.");
     }
@@ -222,13 +223,13 @@ Result<BackupKey> read_key_file(const std::filesystem::path& file) {
     }
 #endif
     std::ifstream in(file, std::ios::binary);
-    std::array<std::uint8_t, key_bytes + 1> buffer{};
+    std::array<u8, key_bytes + 1> buffer{};
     const auto got = read_some(in, buffer.data(), buffer.size());
     if (got != key_bytes) {
         OPENSSL_cleanse(buffer.data(), buffer.size());
         return fail(ErrorCode::parse, "A key file has exactly 32 bytes.");
     }
-    std::array<std::uint8_t, key_bytes> bytes{};
+    std::array<u8, key_bytes> bytes{};
     std::memcpy(bytes.data(), buffer.data(), key_bytes);
     OPENSSL_cleanse(buffer.data(), buffer.size());
     BackupKey key(bytes);
@@ -249,10 +250,10 @@ Result<void> encrypt_file(const std::filesystem::path& from, const std::filesyst
     Header header{};
     std::memcpy(header.data(), magic.data(), magic.size());
     header[8] = format_version;
-    header[9] = static_cast<std::uint8_t>(options.chunk_log2);
+    header[9] = static_cast<u8>(options.chunk_log2);
     const std::string id = key.id();
-    for (std::size_t i = 0; i < key_id_bytes; ++i) {
-        header[key_id_at + i] = static_cast<std::uint8_t>(std::stoi(id.substr(i * 2, 2), nullptr, 16));
+    for (usize i = 0; i < key_id_bytes; ++i) {
+        header[key_id_at + i] = static_cast<u8>(std::stoi(id.substr(i * 2, 2), nullptr, 16));
     }
     if (RAND_bytes(header.data() + prefix_at, static_cast<int>(prefix_bytes)) != 1) {
         return fail(ErrorCode::internal, "The random generator did not give a nonce.");
@@ -263,17 +264,17 @@ Result<void> encrypt_file(const std::filesystem::path& from, const std::filesyst
         return fail(ErrorCode::io, "Cannot write the file " + part.path().string() + ".");
     }
     out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
-    const std::size_t chunk_size = std::size_t{1} << static_cast<unsigned>(options.chunk_log2);
-    std::vector<std::uint8_t> plain(chunk_size);
-    std::vector<std::uint8_t> next(chunk_size);
-    std::vector<std::uint8_t> cipher(chunk_size + tag_bytes);
+    const usize chunk_size = usize{1} << static_cast<unsigned>(options.chunk_log2);
+    std::vector<u8> plain(chunk_size);
+    std::vector<u8> next(chunk_size);
+    std::vector<u8> cipher(chunk_size + tag_bytes);
     // Read one chunk ahead, so that the last chunk is known before it is encrypted.
-    std::size_t have = read_some(in, plain.data(), chunk_size);
-    for (std::uint32_t chunk = 0;; ++chunk) {
+    usize have = read_some(in, plain.data(), chunk_size);
+    for (u32 chunk = 0;; ++chunk) {
         if (chunk == 0xffffffffU) {
             return fail(ErrorCode::unsupported, "The file is too large to encrypt.");
         }
-        std::size_t following = 0;
+        usize following = 0;
         if (have == chunk_size) {
             following = read_some(in, next.data(), chunk_size);
         }
@@ -311,27 +312,27 @@ Result<void> decrypt_file(const std::filesystem::path& from, const std::filesyst
         return header.error();
     }
     const Header& h = header.value();
-    const std::string id = to_hex(std::span<const std::uint8_t>(h.data() + key_id_at, key_id_bytes));
+    const std::string id = to_hex(std::span<const u8>(h.data() + key_id_at, key_id_bytes));
     if (id != key.id()) {
         return fail(ErrorCode::invalid_argument,
                     "The key is not the key of this backup (the backup has key " + id + ").");
     }
-    const std::size_t chunk_size = std::size_t{1} << h[9];
+    const usize chunk_size = usize{1} << h[9];
     PartFile part(part_of(to));
     std::ofstream out(part.path(), std::ios::binary | std::ios::trunc);
     if (!out) {
         return fail(ErrorCode::io, "Cannot write the file " + part.path().string() + ".");
     }
-    std::vector<std::uint8_t> cipher(chunk_size + tag_bytes);
-    std::vector<std::uint8_t> plain(chunk_size);
-    for (std::uint32_t chunk = 0;; ++chunk) {
-        const std::size_t got = read_some(in, cipher.data(), cipher.size());
+    std::vector<u8> cipher(chunk_size + tag_bytes);
+    std::vector<u8> plain(chunk_size);
+    for (u32 chunk = 0;; ++chunk) {
+        const usize got = read_some(in, cipher.data(), cipher.size());
         if (got < tag_bytes) {
             return fail(ErrorCode::parse, "The encrypted backup ends too early.");
         }
         // A full chunk with more data after it is not the last chunk.
         const bool last = got < cipher.size() || in.peek() == std::char_traits<char>::eof();
-        const std::size_t size = got - tag_bytes;
+        const usize size = got - tag_bytes;
         if (!run_chunk(false, key, h, chunk, last, cipher.data(), size, plain.data(), cipher.data() + size)) {
             OPENSSL_cleanse(plain.data(), plain.size());
             return fail(ErrorCode::parse, "Chunk " + std::to_string(chunk) +
@@ -363,7 +364,7 @@ Result<std::string> encrypted_key_id(const std::filesystem::path& file) {
     if (!header) {
         return header.error();
     }
-    return to_hex(std::span<const std::uint8_t>(header.value().data() + key_id_at, key_id_bytes));
+    return to_hex(std::span<const u8>(header.value().data() + key_id_at, key_id_bytes));
 }
 
 }  // namespace dc::backup

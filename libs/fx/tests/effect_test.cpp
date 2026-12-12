@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/fx/effect.hpp>
 #include <deckcast/fx/effects.hpp>
 
@@ -12,6 +13,9 @@
 #include <vector>
 
 #include "fx_test_util.hpp"
+
+using dc::f32;
+using dc::usize;
 
 namespace {
 
@@ -59,7 +63,7 @@ TEST(Effect, ParameterListsAreValid) {
         const auto params = effect->params();
         ASSERT_LE(params.size(), dc::fx::Effect::max_params);
         std::set<std::string> ids;
-        for (std::size_t i = 0; i < params.size(); ++i) {
+        for (usize i = 0; i < params.size(); ++i) {
             EXPECT_TRUE(ids.insert(std::string(params[i].id)).second) << params[i].id;
             EXPECT_LE(params[i].min, params[i].initial);
             EXPECT_LE(params[i].initial, params[i].max);
@@ -79,7 +83,7 @@ TEST(Effect, SetParamClampsAndRounds) {
     EXPECT_FLOAT_EQ(crusher.param(dc::fx::Bitcrusher::bits), 6.0F);
     crusher.set_param(dc::fx::Bitcrusher::mix, -1.0F);
     EXPECT_FLOAT_EQ(crusher.param(dc::fx::Bitcrusher::mix), 0.0F);
-    crusher.set_param(dc::fx::Bitcrusher::mix, std::numeric_limits<float>::quiet_NaN());
+    crusher.set_param(dc::fx::Bitcrusher::mix, std::numeric_limits<f32>::quiet_NaN());
     EXPECT_FLOAT_EQ(crusher.param(dc::fx::Bitcrusher::mix), 0.0F);
     crusher.set_param(77, 1.0F);
     EXPECT_FLOAT_EQ(crusher.param(77), 0.0F);
@@ -113,7 +117,7 @@ TEST(Effect, ProcessMovesTheClock) {
     dc::fx::Gate gate;
     dc::fx::test::prepare(gate, 2);
     gate.set_tempo(120.0);
-    std::vector<float> audio(24000 * 2, 0.0F);
+    std::vector<f32> audio(24000 * 2, 0.0F);
     gate.process(audio, 2);
     EXPECT_DOUBLE_EQ(gate.clock().beat(), 1.0);
     gate.skip(12000);

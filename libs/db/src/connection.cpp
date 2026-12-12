@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/db/connection.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <string>
 #include <utility>
 
@@ -47,7 +49,7 @@ Statement::~Statement() = default;
 
 /// Binds each value at its position, from 1.
 Result<void> Statement::bind_all(std::span<const Value> values) {
-    for (std::size_t i = 0; i < values.size(); ++i) {
+    for (usize i = 0; i < values.size(); ++i) {
         if (auto bound = bind(static_cast<int>(i) + 1, values[i]); !bound) {
             return bound;
         }
@@ -86,7 +88,7 @@ Result<std::unique_ptr<Connection>> Connection::open(const Config& config) {
 }
 
 /// Prepares, binds and steps to the end, then gives changes().
-Result<std::int64_t> Connection::run(std::string_view sql, std::initializer_list<Value> values) {
+Result<s64> Connection::run(std::string_view sql, std::initializer_list<Value> values) {
     auto statement = prepare(sql);
     if (!statement) {
         return statement.error();
@@ -134,7 +136,7 @@ Result<Rows> Connection::query(std::string_view sql, std::initializer_list<Value
             break;
         }
         std::vector<Value> values_of_row;
-        values_of_row.reserve(static_cast<std::size_t>(count));
+        values_of_row.reserve(static_cast<usize>(count));
         for (int c = 0; c < count; ++c) {
             values_of_row.push_back(s.column(c));
         }

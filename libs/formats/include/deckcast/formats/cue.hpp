@@ -11,6 +11,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -21,7 +23,7 @@
 namespace dc::formats {
 
 /// CD frames (sectors) per second.
-inline constexpr std::uint32_t cd_frames_per_second = 75;
+inline constexpr u32 cd_frames_per_second = 75;
 
 /// A REM line: a key and the rest of the line, for example "GENRE" and "Electronic".
 struct CueRem {
@@ -31,26 +33,26 @@ struct CueRem {
 
 /// An INDEX line of a track.
 struct CueIndex {
-    int number{1};            ///< 0 is the pregap, 1 is the start of the track, 2 to 99 are subindexes.
-    std::uint32_t frames{0};  ///< The position in the file, in CD frames.
+    int number{1};  ///< 0 is the pregap, 1 is the start of the track, 2 to 99 are subindexes.
+    u32 frames{0};  ///< The position in the file, in CD frames.
 };
 
 /// A TRACK block.
 struct CueTrack {
-    int number{1};                         ///< The track number, from 1 to 99.
-    std::string type{"AUDIO"};             ///< The track mode, for example AUDIO or MODE1/2352.
-    std::string title;                     ///< TITLE.
-    std::string performer;                 ///< PERFORMER.
-    std::string songwriter;                ///< SONGWRITER.
-    std::string isrc;                      ///< ISRC: 12 characters.
-    std::vector<std::string> flags;        ///< FLAGS: DCP, 4CH, PRE or SCMS.
-    std::optional<std::uint32_t> pregap;   ///< PREGAP: silence that is not in the file, in CD frames.
-    std::optional<std::uint32_t> postgap;  ///< POSTGAP: silence that is not in the file, in CD frames.
-    std::vector<CueIndex> indexes;         ///< The INDEX lines, in file order.
-    std::vector<CueRem> rems;              ///< REM lines in the track block.
+    int number{1};                   ///< The track number, from 1 to 99.
+    std::string type{"AUDIO"};       ///< The track mode, for example AUDIO or MODE1/2352.
+    std::string title;               ///< TITLE.
+    std::string performer;           ///< PERFORMER.
+    std::string songwriter;          ///< SONGWRITER.
+    std::string isrc;                ///< ISRC: 12 characters.
+    std::vector<std::string> flags;  ///< FLAGS: DCP, 4CH, PRE or SCMS.
+    std::optional<u32> pregap;       ///< PREGAP: silence that is not in the file, in CD frames.
+    std::optional<u32> postgap;      ///< POSTGAP: silence that is not in the file, in CD frames.
+    std::vector<CueIndex> indexes;   ///< The INDEX lines, in file order.
+    std::vector<CueRem> rems;        ///< REM lines in the track block.
 
     /// Gives the frames of INDEX 01, or of the first index when there is no INDEX 01.
-    [[nodiscard]] std::optional<std::uint32_t> start() const noexcept;
+    [[nodiscard]] std::optional<u32> start() const noexcept;
 };
 
 /// A FILE block: one audio or data file and its tracks.
@@ -72,10 +74,10 @@ struct CueSheet {
 };
 
 /// Parses "mm:ss:ff" to CD frames. Minutes can have more than 2 digits.
-[[nodiscard]] std::optional<std::uint32_t> parse_msf(std::string_view text) noexcept;
+[[nodiscard]] std::optional<u32> parse_msf(std::string_view text) noexcept;
 
 /// Formats CD frames as "mm:ss:ff".
-[[nodiscard]] std::string format_msf(std::uint32_t frames);
+[[nodiscard]] std::string format_msf(u32 frames);
 
 /// Parses the text of a CUE sheet. Unknown commands are ignored.
 [[nodiscard]] Result<CueSheet> parse_cue(std::string_view text);

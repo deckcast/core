@@ -8,6 +8,8 @@
 
 #include <deckcast/fx/effect.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <cstddef>
 #include <span>
@@ -21,33 +23,33 @@ namespace detail {
 class Smoother {
 public:
     /// Sets the time constant in milliseconds at a sample rate.
-    void configure(double sample_rate, double time_ms) noexcept;
+    void configure(f64 sample_rate, f64 time_ms) noexcept;
 
     /// Sets a new target.
-    void set_target(double target) noexcept { target_ = target; }
+    void set_target(f64 target) noexcept { target_ = target; }
 
     /// Jumps to a value at once.
-    void reset(double value) noexcept {
+    void reset(f64 value) noexcept {
         value_ = value;
         target_ = value;
     }
 
     /// Moves one step and gives the new value.
-    double next() noexcept;
+    f64 next() noexcept;
 
     /// Gives the current value.
-    [[nodiscard]] double value() const noexcept { return value_; }
+    [[nodiscard]] f64 value() const noexcept { return value_; }
 
     /// Gives the target.
-    [[nodiscard]] double target() const noexcept { return target_; }
+    [[nodiscard]] f64 target() const noexcept { return target_; }
 
     /// Tells if the value has reached the target.
     [[nodiscard]] bool settled() const noexcept { return value_ == target_; }
 
 private:
-    double value_{0.0};
-    double target_{0.0};
-    double coeff_{1.0};
+    f64 value_{0.0};
+    f64 target_{0.0};
+    f64 coeff_{1.0};
 };
 
 /// A topology-preserving state-variable filter for up to two channels. It stays stable when its
@@ -55,22 +57,22 @@ private:
 class StateVariableFilter {
 public:
     /// Sets the cutoff (Hz) and the damping k = 1/Q at a sample rate.
-    void set(double sample_rate, double cutoff_hz, double k) noexcept;
+    void set(f64 sample_rate, f64 cutoff_hz, f64 k) noexcept;
 
     /// Filters one sample of a channel. It gives the low-pass output and sets high to the
     /// high-pass output.
-    double tick(std::size_t channel, double in, double& high) noexcept;
+    f64 tick(usize channel, f64 in, f64& high) noexcept;
 
     /// Clears the state.
     void reset() noexcept;
 
 private:
-    double a1_{0.0};
-    double a2_{0.0};
-    double a3_{0.0};
-    double k_{1.0};
-    std::array<double, 2> ic1_{};
-    std::array<double, 2> ic2_{};
+    f64 a1_{0.0};
+    f64 a2_{0.0};
+    f64 a3_{0.0};
+    f64 k_{1.0};
+    std::array<f64, 2> ic1_{};
+    std::array<f64, 2> ic2_{};
 };
 
 }  // namespace detail
@@ -80,7 +82,7 @@ private:
 class Filter final : public Effect {
 public:
     /// The parameter indexes.
-    enum Param : std::size_t {
+    enum Param : usize {
         position,   ///< -1 (low-pass, 50 Hz) to 1 (high-pass, 8 kHz). 0 is off.
         resonance,  ///< 0 (Q 0.5) to 1 (Q 10).
     };
@@ -98,19 +100,19 @@ private:
     /// Sets the smoothing for the sample rate.
     Result<void> on_prepare(const ProcessSpec& spec) override;
     /// Applies a parameter change.
-    void on_param(std::size_t index, float value) noexcept override;
+    void on_param(usize index, f32 value) noexcept override;
     /// Clears the filter.
     void on_reset() noexcept override;
     /// Filters one block.
-    void on_process(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void on_process(std::span<f32> interleaved, usize channels) noexcept override;
     /// Calculates the coefficients for a position.
-    void update(double pos) noexcept;
+    void update(f64 pos) noexcept;
 
     detail::Smoother position_;
     detail::StateVariableFilter svf_;
-    double k_{1.0};
-    double last_pos_{2.0};
-    double wet_{0.0};
+    f64 k_{1.0};
+    f64 last_pos_{2.0};
+    f64 wet_{0.0};
     bool high_{false};
 };
 
@@ -120,7 +122,7 @@ private:
 class Echo final : public Effect {
 public:
     /// The parameter indexes.
-    enum Param : std::size_t {
+    enum Param : usize {
         beats,      ///< The delay time in beats, 1/16 to 4.
         feedback,   ///< 0 to 0.95.
         wet,        ///< The level of the echoes, 0 to 1.
@@ -130,7 +132,7 @@ public:
     };
 
     /// The longest delay, in seconds.
-    static constexpr double max_delay_seconds = 8.0;
+    static constexpr f64 max_delay_seconds = 8.0;
 
     /// Makes an echo of 3/4 beat.
     Echo();
@@ -145,30 +147,30 @@ private:
     /// Allocates the delay lines.
     Result<void> on_prepare(const ProcessSpec& spec) override;
     /// Applies a parameter change.
-    void on_param(std::size_t index, float value) noexcept override;
+    void on_param(usize index, f32 value) noexcept override;
     /// Recalculates the delay time.
     void on_tempo() noexcept override;
     /// Clears the delay lines.
     void on_reset() noexcept override;
     /// Processes one block.
-    void on_process(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void on_process(std::span<f32> interleaved, usize channels) noexcept override;
     /// Sets the target delay from the beats and the tempo.
     void update_delay() noexcept;
     /// Calculates the loop filter coefficients from the tone.
     void update_tone() noexcept;
     /// Reads a delay line at a fractional delay.
-    [[nodiscard]] double read(std::size_t channel, double delay) const noexcept;
+    [[nodiscard]] f64 read(usize channel, f64 delay) const noexcept;
 
-    std::array<std::vector<float>, max_channels> lines_;
-    std::size_t write_{0};
+    std::array<std::vector<f32>, max_channels> lines_;
+    usize write_{0};
     detail::Smoother delay_;
     detail::Smoother wet_;
     detail::Smoother send_;
-    double feedback_{0.5};
-    double lp_coeff_{1.0};
-    double hp_coeff_{0.0};
-    std::array<double, max_channels> lp_state_{};
-    std::array<double, max_channels> hp_state_{};
+    f64 feedback_{0.5};
+    f64 lp_coeff_{1.0};
+    f64 hp_coeff_{0.0};
+    std::array<f64, max_channels> lp_state_{};
+    std::array<f64, max_channels> hp_state_{};
     bool ping_pong_{false};
 };
 
@@ -177,7 +179,7 @@ private:
 class Reverb final : public Effect {
 public:
     /// The parameter indexes.
-    enum Param : std::size_t {
+    enum Param : usize {
         size,     ///< The room size, 0 to 1.
         damping,  ///< The loss of high frequencies, 0 to 1.
         width,    ///< The stereo width, 0 to 1.
@@ -197,41 +199,41 @@ public:
 private:
     /// One feedback comb filter with a damping filter.
     struct Comb {
-        std::vector<float> buffer;
-        std::size_t index{0};
-        float store{0.0F};
+        std::vector<f32> buffer;
+        usize index{0};
+        f32 store{0.0F};
     };
     /// One all-pass filter.
     struct AllPass {
-        std::vector<float> buffer;
-        std::size_t index{0};
+        std::vector<f32> buffer;
+        usize index{0};
     };
 
     /// Allocates the filters.
     Result<void> on_prepare(const ProcessSpec& spec) override;
     /// Applies a parameter change.
-    void on_param(std::size_t index, float value) noexcept override;
+    void on_param(usize index, f32 value) noexcept override;
     /// Clears the filters.
     void on_reset() noexcept override;
     /// Processes one block.
-    void on_process(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void on_process(std::span<f32> interleaved, usize channels) noexcept override;
     /// Gives the reverb of one input sample for one channel.
-    float tick(std::size_t channel, float in) noexcept;
+    f32 tick(usize channel, f32 in) noexcept;
 
     std::array<std::array<Comb, 8>, max_channels> combs_;
     std::array<std::array<AllPass, 4>, max_channels> allpasses_;
     detail::Smoother wet_;
     detail::Smoother send_;
-    float feedback_{0.84F};
-    float damp_{0.2F};
-    float width_{1.0F};
+    f32 feedback_{0.84F};
+    f32 damp_{0.2F};
+    f32 width_{1.0F};
 };
 
 /// A tempo-synced flanger: a short delay that a sine LFO moves, with feedback.
 class Flanger final : public Effect {
 public:
     /// The parameter indexes.
-    enum Param : std::size_t {
+    enum Param : usize {
         rate,      ///< The LFO period in beats, 1 to 32.
         depth,     ///< The sweep depth, 0 to 1.
         feedback,  ///< -0.95 to 0.95.
@@ -251,17 +253,17 @@ private:
     /// Allocates the delay lines.
     Result<void> on_prepare(const ProcessSpec& spec) override;
     /// Applies a parameter change.
-    void on_param(std::size_t index, float value) noexcept override;
+    void on_param(usize index, f32 value) noexcept override;
     /// Clears the delay lines.
     void on_reset() noexcept override;
     /// Processes one block.
-    void on_process(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void on_process(std::span<f32> interleaved, usize channels) noexcept override;
 
-    std::array<std::vector<float>, max_channels> lines_;
-    std::size_t write_{0};
+    std::array<std::vector<f32>, max_channels> lines_;
+    usize write_{0};
     detail::Smoother depth_;
     detail::Smoother mix_;
-    double feedback_{0.5};
+    f64 feedback_{0.5};
 };
 
 /// A tempo-synced phaser: a chain of first-order all-pass filters that an LFO sweeps, with
@@ -269,7 +271,7 @@ private:
 class Phaser final : public Effect {
 public:
     /// The parameter indexes.
-    enum Param : std::size_t {
+    enum Param : usize {
         rate,      ///< The LFO period in beats, 1 to 32.
         depth,     ///< The sweep depth, 0 to 1.
         feedback,  ///< 0 to 0.9.
@@ -278,7 +280,7 @@ public:
     };
 
     /// The largest stage count.
-    static constexpr std::size_t max_stages = 12;
+    static constexpr usize max_stages = 12;
 
     /// Makes a six-stage phaser with a 4-beat sweep.
     Phaser();
@@ -293,25 +295,25 @@ private:
     /// Sets the smoothing for the sample rate.
     Result<void> on_prepare(const ProcessSpec& spec) override;
     /// Applies a parameter change.
-    void on_param(std::size_t index, float value) noexcept override;
+    void on_param(usize index, f32 value) noexcept override;
     /// Clears the filters.
     void on_reset() noexcept override;
     /// Processes one block.
-    void on_process(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void on_process(std::span<f32> interleaved, usize channels) noexcept override;
 
-    std::array<std::array<double, max_stages>, max_channels> state_{};
-    std::array<double, max_channels> last_{};
+    std::array<std::array<f64, max_stages>, max_channels> state_{};
+    std::array<f64, max_channels> last_{};
     detail::Smoother depth_;
     detail::Smoother mix_;
-    double feedback_{0.5};
-    std::size_t stages_{6};
+    f64 feedback_{0.5};
+    usize stages_{6};
 };
 
 /// A tempo-synced trance gate: it opens and closes the audio on a 16-step pattern.
 class Gate final : public Effect {
 public:
     /// The parameter indexes.
-    enum Param : std::size_t {
+    enum Param : usize {
         step,     ///< The step length in beats, 1/16 to 1.
         duty,     ///< The open part of each step, 0.05 to 1.
         depth,    ///< How much a closed step cuts the audio, 0 to 1.
@@ -330,22 +332,22 @@ public:
 
     /// Gives the gain that a beat position gets, with no smoothing. This shows the pattern.
     /// Call it after prepare(), which applies the parameters.
-    [[nodiscard]] float gain_at(double beat) const noexcept;
+    [[nodiscard]] f32 gain_at(f64 beat) const noexcept;
 
 private:
     /// Sets the smoothing for the sample rate.
     Result<void> on_prepare(const ProcessSpec& spec) override;
     /// Applies a parameter change.
-    void on_param(std::size_t index, float value) noexcept override;
+    void on_param(usize index, f32 value) noexcept override;
     /// Clears the smoothing.
     void on_reset() noexcept override;
     /// Processes one block.
-    void on_process(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void on_process(std::span<f32> interleaved, usize channels) noexcept override;
 
     detail::Smoother gain_;
-    double step_{0.25};
-    double duty_{0.5};
-    double depth_{1.0};
+    f64 step_{0.25};
+    f64 duty_{0.5};
+    f64 depth_{1.0};
     unsigned pattern_{0xFFFFU};
 };
 
@@ -353,7 +355,7 @@ private:
 class Bitcrusher final : public Effect {
 public:
     /// The parameter indexes.
-    enum Param : std::size_t {
+    enum Param : usize {
         bits,        ///< The bit depth, 1 to 24.
         downsample,  ///< Holds each sample for this many frames, 1 to 64.
         mix,         ///< The wet proportion, 0 to 1.
@@ -372,17 +374,17 @@ private:
     /// Sets the smoothing for the sample rate.
     Result<void> on_prepare(const ProcessSpec& spec) override;
     /// Applies a parameter change.
-    void on_param(std::size_t index, float value) noexcept override;
+    void on_param(usize index, f32 value) noexcept override;
     /// Clears the held samples.
     void on_reset() noexcept override;
     /// Processes one block.
-    void on_process(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void on_process(std::span<f32> interleaved, usize channels) noexcept override;
 
     detail::Smoother mix_;
-    std::array<float, max_channels> held_{};
-    float levels_{128.0F};
-    std::size_t hold_{4};
-    std::size_t counter_{0};
+    std::array<f32, max_channels> held_{};
+    f32 levels_{128.0F};
+    usize hold_{4};
+    usize counter_{0};
 };
 
 /// A beat roll (loop roll): when active, it records the audio and repeats a slice of a number of
@@ -391,13 +393,13 @@ private:
 class BeatRoll final : public Effect {
 public:
     /// The parameter indexes.
-    enum Param : std::size_t {
+    enum Param : usize {
         beats,   ///< The slice length in beats, 1/32 to 4.
         active,  ///< 1 rolls, 0 plays the live audio.
     };
 
     /// The longest recording, in seconds. A slice that is longer is shortened.
-    static constexpr double max_seconds = 8.0;
+    static constexpr f64 max_seconds = 8.0;
 
     /// Makes an inactive roll of 1/4 beat.
     BeatRoll();
@@ -412,31 +414,31 @@ public:
     [[nodiscard]] bool rolling() const noexcept { return rolling_; }
 
     /// Gives the slice length in frames that the roll uses now.
-    [[nodiscard]] std::size_t slice_frames() const noexcept { return length_; }
+    [[nodiscard]] usize slice_frames() const noexcept { return length_; }
 
 private:
     /// Allocates the recording buffer.
     Result<void> on_prepare(const ProcessSpec& spec) override;
     /// Applies a parameter change.
-    void on_param(std::size_t index, float value) noexcept override;
+    void on_param(usize index, f32 value) noexcept override;
     /// Recalculates the slice length.
     void on_tempo() noexcept override;
     /// Stops the roll.
     void on_reset() noexcept override;
     /// Processes one block.
-    void on_process(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void on_process(std::span<f32> interleaved, usize channels) noexcept override;
     /// Calculates the wanted slice length from the beats and the tempo.
     void update_length() noexcept;
     /// Starts to record and roll.
     void start() noexcept;
 
-    std::array<std::vector<float>, max_channels> buffer_;
-    std::size_t capacity_{0};
-    std::size_t fade_{96};
-    std::size_t length_{0};
-    std::size_t pending_{0};
-    std::size_t write_{0};
-    std::size_t read_{0};
+    std::array<std::vector<f32>, max_channels> buffer_;
+    usize capacity_{0};
+    usize fade_{96};
+    usize length_{0};
+    usize pending_{0};
+    usize write_{0};
+    usize read_{0};
     detail::Smoother gain_;
     bool active_{false};
     bool rolling_{false};

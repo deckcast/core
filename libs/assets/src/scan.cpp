@@ -6,6 +6,7 @@
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/scan.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -40,38 +41,38 @@ constexpr std::string_view part_suffix = ".deckcast-part";
 constexpr std::string_view reserved_prefix = ".deckcast";
 
 /// The number of files between two calls of the progress callback while the scan walks.
-constexpr std::int64_t walk_progress_files = 1000;
+constexpr s64 walk_progress_files = 1000;
 
 /// A replica of the storage, with the values of its file.
 struct Known {
-    Replica replica;            ///< The replica.
-    std::string file_hash;      ///< The content hash of the file, or empty.
-    std::int64_t file_size{0};  ///< The size of the file.
-    bool bundle{false};         ///< True when the file is a folder.
-    bool seen{false};           ///< True when the walk found its file or folder.
+    Replica replica;        ///< The replica.
+    std::string file_hash;  ///< The content hash of the file, or empty.
+    s64 file_size{0};       ///< The size of the file.
+    bool bundle{false};     ///< True when the file is a folder.
+    bool seen{false};       ///< True when the walk found its file or folder.
 };
 
 /// A regular file that the walk found.
 struct Found {
     std::string rel_path;        ///< The relative path, in the normal form.
     std::filesystem::path path;  ///< The absolute path.
-    std::int64_t size{0};        ///< The size in bytes.
-    std::int64_t mtime{0};       ///< The time, in seconds since 1970.
+    s64 size{0};                 ///< The size in bytes.
+    s64 mtime{0};                ///< The time, in seconds since 1970.
     std::string hash;            ///< The hash, when the scan computed it.
 };
 
 /// A change that the scan writes in its write step.
 struct Change {
-    enum class Kind : std::uint8_t {
+    enum class Kind : u8 {
         state,  ///< Sets the state, size and time of a replica.
         move,   ///< Moves a replica to a new path, and sets it present.
         add,    ///< Makes an asset, an original file and a replica.
     } kind{Kind::state};
     ReplicaId replica{0};                       ///< The replica of a state or move change.
     ReplicaState state{ReplicaState::present};  ///< The new state.
-    std::optional<std::int64_t> size;           ///< The new size, or no change.
-    std::optional<std::int64_t> mtime;          ///< The new time, or no change.
-    std::optional<std::int64_t> verified_ms;    ///< The new verified time, or no change.
+    std::optional<s64> size;                    ///< The new size, or no change.
+    std::optional<s64> mtime;                   ///< The new time, or no change.
+    std::optional<s64> verified_ms;             ///< The new verified time, or no change.
     const Found* found{nullptr};                ///< The file of a move or add change.
 };
 
@@ -119,8 +120,7 @@ bool can_go_missing(ReplicaState state) noexcept {
 
 /// Makes an asset, an original file and a present replica for a file. Gives the asset.
 Result<AssetId> add_original(AssetStore& store, StorageId storage, const std::string& rel_path,
-                             const std::string& title, std::int64_t size, std::int64_t mtime, const std::string& hash,
-                             std::int64_t duration_ms) {
+                             const std::string& title, s64 size, s64 mtime, const std::string& hash, s64 duration_ms) {
     auto [kind, media_type] = kind_of_path(rel_path);
     auto asset = store.add_asset(Asset{0, {}, kind, title, AssetState::active, 0, 0});
     if (!asset) {
@@ -192,12 +192,12 @@ Result<Checked> check_replica(AssetStore& store, const Replica& replica, const s
     }
     const bool bundle = file.value()->is_bundle;
     const auto path = join_root(root, replica.rel_path);
-    std::optional<std::pair<std::int64_t, std::int64_t>> stat;
+    std::optional<std::pair<s64, s64>> stat;
     if (bundle) {
         std::error_code ec;
         if (std::filesystem::is_directory(path, ec)) {
             const auto time = std::filesystem::last_write_time(path, ec);
-            stat = std::pair{std::int64_t{0}, ec ? std::int64_t{0} : to_unix_seconds(time)};
+            stat = std::pair{s64{0}, ec ? s64{0} : to_unix_seconds(time)};
         }
     } else {
         stat = stat_file(path);
@@ -217,7 +217,7 @@ Result<Checked> check_replica(AssetStore& store, const Replica& replica, const s
     if (bundle) {
         stat->first = file.value()->size;
     }
-    const std::int64_t now = now_ms();
+    const s64 now = now_ms();
     Checked out;
     if (file.value()->content_hash.empty()) {
         if (!options.fill_missing_hash) {
@@ -323,9 +323,9 @@ Result<ScanReport> scan_storage(AssetStore& store, StorageId storage, HostId hos
     if (!known) {
         return known.error();
     }
-    std::unordered_map<std::string, std::size_t> by_path;
+    std::unordered_map<std::string, usize> by_path;
     by_path.reserve(known.value().size());
-    for (std::size_t i = 0; i < known.value().size(); ++i) {
+    for (usize i = 0; i < known.value().size(); ++i) {
         by_path.emplace(known.value()[i].replica.rel_path, i);
     }
 
@@ -337,8 +337,7 @@ Result<ScanReport> scan_storage(AssetStore& store, StorageId storage, HostId hos
     std::vector<std::filesystem::path> part_files;
     std::unordered_map<std::string, std::string> by_lower_path;
     const auto oldest_part = std::chrono::system_clock::now() - std::chrono::seconds(options.part_age_s);
-    const std::int64_t oldest_part_s =
-        std::chrono::duration_cast<std::chrono::seconds>(oldest_part.time_since_epoch()).count();
+    const s64 oldest_part_s = std::chrono::duration_cast<std::chrono::seconds>(oldest_part.time_since_epoch()).count();
     std::error_code ec;
     std::filesystem::recursive_directory_iterator it(root_path,
                                                      std::filesystem::directory_options::skip_permission_denied, ec);
@@ -406,8 +405,7 @@ Result<ScanReport> scan_storage(AssetStore& store, StorageId storage, HostId hos
             report.warnings.push_back("The paths \"" + lower->second + "\" and \"" + rel.value() +
                                       "\" differ only in case.");
         }
-        found.push_back(
-            Found{std::move(rel).value(), entry.path(), static_cast<std::int64_t>(size), to_unix_seconds(time), {}});
+        found.push_back(Found{std::move(rel).value(), entry.path(), static_cast<s64>(size), to_unix_seconds(time), {}});
         ++report.files;
         if (options.progress && report.files % walk_progress_files == 0 && !options.progress(report.files, 0)) {
             report.cancelled = true;
@@ -418,7 +416,7 @@ Result<ScanReport> scan_storage(AssetStore& store, StorageId storage, HostId hos
     // 2. Decide the changes. Only hashes read files here, and no transaction is open.
     std::vector<Change> changes;
     std::vector<const Found*> new_files;
-    const std::int64_t now = now_ms();
+    const s64 now = now_ms();
     for (const auto& file : found) {
         const auto k = by_path.find(file.rel_path);
         if (k == by_path.end()) {
@@ -463,7 +461,7 @@ Result<ScanReport> scan_storage(AssetStore& store, StorageId storage, HostId hos
     }
 
     // Missing replicas, and moves: a new file with the size and hash of a missing replica.
-    std::unordered_multimap<std::int64_t, Known*> missing_by_size;
+    std::unordered_multimap<s64, Known*> missing_by_size;
     std::vector<Known*> missing;
     for (auto& entry : known.value()) {
         if (!entry.seen && can_go_missing(entry.replica.state)) {
@@ -526,7 +524,7 @@ Result<ScanReport> scan_storage(AssetStore& store, StorageId storage, HostId hos
         for (const auto& file : registered) {
             changes.push_back(Change{Change::Kind::add, 0, ReplicaState::present, {}, {}, {}, &file});
         }
-        report.registered = static_cast<std::int64_t>(registered.size());
+        report.registered = static_cast<s64>(registered.size());
     } else {
         for (const Found* file : still_new) {
             report.new_files.push_back(file->rel_path);
@@ -543,8 +541,8 @@ Result<ScanReport> scan_storage(AssetStore& store, StorageId storage, HostId hos
 
     // 4. Write the changes in batches.
     Batcher batcher(store, options.batch_rows);
-    const auto total = static_cast<std::int64_t>(changes.size());
-    std::int64_t done = 0;
+    const auto total = static_cast<s64>(changes.size());
+    s64 done = 0;
     for (const auto& change : changes) {
         if (auto began = batcher.before(); !began) {
             return began.error();
@@ -627,7 +625,7 @@ Result<VerifyReport> verify_storage(AssetStore& store, StorageId storage, HostId
     }
     std::sort(targets.begin(), targets.end(),
               [](const Known* a, const Known* b) { return a->replica.rel_path < b->replica.rel_path; });
-    const auto total = static_cast<std::int64_t>(targets.size());
+    const auto total = static_cast<s64>(targets.size());
     for (const Known* entry : targets) {
         if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) {
             report.cancelled = true;
@@ -703,7 +701,7 @@ Result<AdoptReport> adopt_tracks(AssetStore& store, HostId host, const AdoptOpti
     }
 
     AdoptReport report;
-    report.tracks = static_cast<std::int64_t>(tracks.value().rows.size());
+    report.tracks = static_cast<s64>(tracks.value().rows.size());
     Batcher batcher(store, 1000);
     for (const TrackId track : linked) {
         if (!present.contains(track)) {
@@ -730,17 +728,17 @@ Result<AdoptReport> adopt_tracks(AssetStore& store, HostId host, const AdoptOpti
         StorageId storage{0};
         std::string rel_path;
         std::string title;
-        std::int64_t length_ms{0};
-        std::int64_t size{0};
-        std::int64_t mtime{0};
+        s64 length_ms{0};
+        s64 size{0};
+        s64 mtime{0};
         std::string hash;
     };
-    constexpr std::size_t chunk = 1000;
+    constexpr usize chunk = 1000;
     const auto& rows = tracks.value().rows;
-    for (std::size_t start = 0; start < rows.size(); start += chunk) {
-        const std::size_t end = std::min(rows.size(), start + chunk);
+    for (usize start = 0; start < rows.size(); start += chunk) {
+        const usize end = std::min(rows.size(), start + chunk);
         std::vector<Plan> plans;
-        for (std::size_t i = start; i < end; ++i) {
+        for (usize i = start; i < end; ++i) {
             const auto& row = rows[i];
             const TrackId track = as_int(row[0]);
             if (linked.contains(track)) {
@@ -851,7 +849,7 @@ Result<AdoptReport> adopt_tracks(AssetStore& store, HostId host, const AdoptOpti
         if (auto finished = batcher.finish(); !finished) {
             return finished.error();
         }
-        if (options.progress && !options.progress(static_cast<std::int64_t>(end), report.tracks)) {
+        if (options.progress && !options.progress(static_cast<s64>(end), report.tracks)) {
             report.cancelled = true;
             break;
         }

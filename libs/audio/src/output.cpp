@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/audio/output.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/denormal.hpp>
 
 #include "miniaudio_config.hpp"
@@ -32,14 +33,14 @@ ma_result init_context(Backend backend, ma_context& context) {
 /// Writes the bytes of a device id as hexadecimal text. Zero bytes at the end are not written.
 std::string encode_id(const ma_device_id& id) {
     const auto* bytes = reinterpret_cast<const unsigned char*>(&id);
-    std::size_t size = sizeof(ma_device_id);
+    usize size = sizeof(ma_device_id);
     while (size > 1 && bytes[size - 1] == 0) {
         --size;
     }
     static constexpr std::string_view digits = "0123456789abcdef";
     std::string text;
     text.reserve(size * 2);
-    for (std::size_t i = 0; i < size; ++i) {
+    for (usize i = 0; i < size; ++i) {
         text.push_back(digits[bytes[i] >> 4U]);
         text.push_back(digits[bytes[i] & 0x0FU]);
     }
@@ -67,7 +68,7 @@ bool decode_id(std::string_view text, ma_device_id& id) noexcept {
         return false;
     }
     auto* bytes = reinterpret_cast<unsigned char*>(&id);
-    for (std::size_t i = 0; i < text.size() / 2; ++i) {
+    for (usize i = 0; i < text.size() / 2; ++i) {
         const int high = hex_value(text[i * 2]);
         const int low = hex_value(text[i * 2 + 1]);
         if (high < 0 || low < 0) {
@@ -105,8 +106,8 @@ struct AudioOutput::Impl {
     static void callback(ma_device* device, void* output, const void* /*input*/, ma_uint32 frames) {
         const dsp::DenormalGuard denormals;
         auto* self = static_cast<Impl*>(device->pUserData);
-        const std::size_t channels = device->playback.channels;
-        self->source->render(std::span<float>(static_cast<float*>(output), frames * channels), channels);
+        const usize channels = device->playback.channels;
+        self->source->render(std::span<f32>(static_cast<f32*>(output), frames * channels), channels);
     }
 };
 
@@ -176,22 +177,22 @@ bool AudioOutput::running() const noexcept {
 }
 
 /// Gives the sample rate that the source gets.
-std::uint32_t AudioOutput::sample_rate() const noexcept {
+u32 AudioOutput::sample_rate() const noexcept {
     return impl_->device.sampleRate;
 }
 
 /// Gives the channel count that the source gets.
-std::uint16_t AudioOutput::channels() const noexcept {
-    return static_cast<std::uint16_t>(impl_->device.playback.channels);
+u16 AudioOutput::channels() const noexcept {
+    return static_cast<u16>(impl_->device.playback.channels);
 }
 
 /// Gives the number of periods in the device buffer.
-std::uint32_t AudioOutput::periods() const noexcept {
+u32 AudioOutput::periods() const noexcept {
     return impl_->device.playback.internalPeriods;
 }
 
 /// Gives the period of the device in frames.
-std::uint32_t AudioOutput::period_frames() const noexcept {
+u32 AudioOutput::period_frames() const noexcept {
     return impl_->device.playback.internalPeriodSizeInFrames;
 }
 

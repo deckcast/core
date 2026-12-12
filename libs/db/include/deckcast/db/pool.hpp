@@ -6,6 +6,7 @@
 /// A pool of connections to one database, for programs that use the database from more than one thread.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/connection.hpp>
 
 #include <chrono>
@@ -55,8 +56,7 @@ public:
     };
 
     /// Makes a pool and opens the first connection, so that a wrong configuration fails here.
-    [[nodiscard]] static Result<std::unique_ptr<ConnectionPool>> create(const Config& config,
-                                                                        std::size_t max_connections);
+    [[nodiscard]] static Result<std::unique_ptr<ConnectionPool>> create(const Config& config, usize max_connections);
 
     /// Closes the idle connections. Destroy all the leases first.
     ~ConnectionPool();
@@ -69,24 +69,24 @@ public:
     [[nodiscard]] Result<Lease> acquire(std::chrono::milliseconds timeout = std::chrono::seconds(5));
 
     /// Gives the maximum number of connections.
-    [[nodiscard]] std::size_t max_connections() const noexcept { return max_; }
+    [[nodiscard]] usize max_connections() const noexcept { return max_; }
 
     /// Gives the number of open connections, lent or idle.
-    [[nodiscard]] std::size_t open_connections() const;
+    [[nodiscard]] usize open_connections() const;
 
 private:
     /// Keeps the settings. Use create().
-    ConnectionPool(Config config, std::size_t max_connections);
+    ConnectionPool(Config config, usize max_connections);
 
     /// Takes back a connection from a Lease.
     void release(std::unique_ptr<Connection> connection) noexcept;
 
     Config config_;
-    std::size_t max_;
+    usize max_;
     mutable std::mutex mutex_;
     std::condition_variable returned_;
     std::vector<std::unique_ptr<Connection>> idle_;
-    std::size_t open_{0};
+    usize open_{0};
 };
 
 }  // namespace dc::db

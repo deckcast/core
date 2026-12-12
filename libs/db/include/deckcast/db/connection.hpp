@@ -13,6 +13,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -31,7 +33,7 @@ namespace dc::db {
 using Blob = std::vector<std::byte>;
 
 /// One value of a column or a parameter: NULL, a 64-bit integer, a double, UTF-8 text or a BLOB.
-using Value = std::variant<std::nullptr_t, std::int64_t, double, std::string, Blob>;
+using Value = std::variant<std::nullptr_t, s64, f64, std::string, Blob>;
 
 /// The database servers and engines of the API.
 enum class Backend {
@@ -64,11 +66,11 @@ struct Config {
     /// ErrorCode::conflict.
     std::chrono::milliseconds busy_timeout{5000};
 
-    std::string host;       ///< Server back ends: the host name or address.
-    std::uint16_t port{0};  ///< Server back ends: the port. 0 gives the default port of the back end.
-    std::string database;   ///< Server back ends: the database name.
-    std::string user;       ///< Server back ends: the user name.
-    std::string password;   ///< Server back ends: the password.
+    std::string host;      ///< Server back ends: the host name or address.
+    u16 port{0};           ///< Server back ends: the port. 0 gives the default port of the back end.
+    std::string database;  ///< Server back ends: the database name.
+    std::string user;      ///< Server back ends: the user name.
+    std::string password;  ///< Server back ends: the password.
     /// Server back ends: how long to wait for the server when the connection opens.
     std::chrono::seconds connect_timeout{10};
 
@@ -117,10 +119,10 @@ public:
     [[nodiscard]] virtual Value column(int column) const = 0;
 
     /// Gives a column as an integer. NULL gives 0. Text is converted.
-    [[nodiscard]] virtual std::int64_t column_int(int column) const = 0;
+    [[nodiscard]] virtual s64 column_int(int column) const = 0;
 
     /// Gives a column as a double. NULL gives 0.0. Text is converted.
-    [[nodiscard]] virtual double column_double(int column) const = 0;
+    [[nodiscard]] virtual f64 column_double(int column) const = 0;
 
     /// Gives a column as UTF-8 text. NULL gives an empty text. Numbers are converted.
     [[nodiscard]] virtual std::string column_text(int column) const = 0;
@@ -162,10 +164,10 @@ public:
     [[nodiscard]] virtual Result<std::unique_ptr<Statement>> prepare(std::string_view sql) = 0;
 
     /// Gives the row ID or the automatic key of the last row that this connection inserted.
-    [[nodiscard]] virtual std::int64_t last_insert_id() const = 0;
+    [[nodiscard]] virtual s64 last_insert_id() const = 0;
 
     /// Gives the number of rows that the last INSERT, UPDATE or DELETE changed.
-    [[nodiscard]] virtual std::int64_t changes() const = 0;
+    [[nodiscard]] virtual s64 changes() const = 0;
 
     /// Tells if a transaction is open on this connection.
     [[nodiscard]] virtual bool in_transaction() const = 0;
@@ -188,7 +190,7 @@ public:
     [[nodiscard]] virtual Result<void> rollback() = 0;
 
     /// Prepares and runs one statement with the values, and gives the number of changed rows.
-    [[nodiscard]] Result<std::int64_t> run(std::string_view sql, std::initializer_list<Value> values = {});
+    [[nodiscard]] Result<s64> run(std::string_view sql, std::initializer_list<Value> values = {});
 
     /// Prepares and runs one query with the values, and gives all its rows.
     [[nodiscard]] Result<Rows> query(std::string_view sql, std::initializer_list<Value> values = {});

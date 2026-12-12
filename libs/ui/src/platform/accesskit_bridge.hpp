@@ -21,6 +21,7 @@
 #include <memory>
 #include <string>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/access.hpp>
 
 #include "access_channel.hpp"
@@ -37,7 +38,7 @@ namespace dc::ui::detail {
 /// Makes an AccessKit tree update from a full tree or from changes. scale converts logical to physical pixels on
 /// the window node. A full tree also has the tree information. title is the name of the window node when the node
 /// has no name. The caller owns the result.
-[[nodiscard]] accesskit_tree_update* make_accesskit_update(const AccessUpdate& update, float scale,
+[[nodiscard]] accesskit_tree_update* make_accesskit_update(const AccessUpdate& update, f32 scale,
                                                            const std::string& title);
 
 /// Makes the first tree that the adapter gets: only the window node, with the focus on it. The full tree follows on
@@ -61,7 +62,7 @@ void accesskit_on_deactivate(void* handlers);
 /// The data of the update factory: the update to give to AccessKit when it asks for it.
 struct AccessKitFactoryData {
     const AccessUpdate* update{nullptr};  ///< The tree or the changes.
-    float scale{1};                       ///< Logical to physical pixels.
+    f32 scale{1};                         ///< Logical to physical pixels.
     std::string title;                    ///< The window title.
 };
 
@@ -80,7 +81,7 @@ public:
     AccessKitAdapter& operator=(const AccessKitAdapter&) = delete;
 
     /// Sends a full tree or changes, when a screen reader reads the window.
-    void update(const AccessUpdate& update, float scale);
+    void update(const AccessUpdate& update, f32 scale);
     /// Tells the adapter that the window got or lost the keyboard focus. Windows does this by itself.
     void set_focused(bool focused);
     /// Tells AT-SPI where the window is on the screen, in physical pixels. Only X11 knows this.

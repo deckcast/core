@@ -11,6 +11,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -22,7 +24,7 @@
 namespace dc::tags {
 
 /// The kind of an attached picture. The values are the ID3v2 APIC picture types.
-enum class PictureType : std::uint8_t {
+enum class PictureType : u8 {
     other = 0,                  ///< Other.
     file_icon = 1,              ///< A 32x32 PNG file icon.
     other_file_icon = 2,        ///< Another file icon.
@@ -83,12 +85,12 @@ struct TrackTags {
     std::optional<int> track_total;   ///< The number of tracks on the disc.
     std::optional<int> disc_number;   ///< The number of the disc, from 1.
     std::optional<int> disc_total;    ///< The number of discs.
-    std::optional<double> bpm;        ///< The tempo in beats per minute.
+    std::optional<f64> bpm;           ///< The tempo in beats per minute.
 
-    std::optional<double> replay_gain_track_gain;  ///< ReplayGain track gain in dB.
-    std::optional<double> replay_gain_track_peak;  ///< ReplayGain track peak, linear (1.0 is full scale).
-    std::optional<double> replay_gain_album_gain;  ///< ReplayGain album gain in dB.
-    std::optional<double> replay_gain_album_peak;  ///< ReplayGain album peak, linear (1.0 is full scale).
+    std::optional<f64> replay_gain_track_gain;  ///< ReplayGain track gain in dB.
+    std::optional<f64> replay_gain_track_peak;  ///< ReplayGain track peak, linear (1.0 is full scale).
+    std::optional<f64> replay_gain_album_gain;  ///< ReplayGain album gain in dB.
+    std::optional<f64> replay_gain_album_peak;  ///< ReplayGain album peak, linear (1.0 is full scale).
 
     /// The other text tags of the file, as TagLib property names and values, for example
     /// {"MOOD", "Happy"}. A name that has more than one value occurs more than one time. Names are upper case.
@@ -109,11 +111,11 @@ struct TrackTags {
 
 /// The audio properties of a file, from its headers. For some formats they are estimates.
 struct AudioProperties {
-    std::int64_t length_ms{0};  ///< The length in milliseconds.
-    int bitrate_kbps{0};        ///< The bit rate in kilobits per second.
-    int sample_rate{0};         ///< The sample rate in Hz.
-    int channels{0};            ///< The number of channels.
-    int bits_per_sample{0};     ///< The sample size of lossless formats. 0 when the format has none.
+    s64 length_ms{0};        ///< The length in milliseconds.
+    int bitrate_kbps{0};     ///< The bit rate in kilobits per second.
+    int sample_rate{0};      ///< The sample rate in Hz.
+    int channels{0};         ///< The number of channels.
+    int bits_per_sample{0};  ///< The sample size of lossless formats. 0 when the format has none.
 };
 
 /// The tags and the audio properties of one file.

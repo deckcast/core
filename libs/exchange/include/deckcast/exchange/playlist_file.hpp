@@ -12,6 +12,7 @@
 ///   A different URL (for example a stream) stays as it is, as a path.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/exchange.hpp>
 #include <deckcast/library/library.hpp>
 
@@ -32,9 +33,9 @@ enum class PlaylistFormat {
 
 /// One entry of a playlist file.
 struct PlaylistItem {
-    std::filesystem::path path;      ///< The file, or the URL of a stream.
-    std::string title;               ///< The title, or empty.
-    std::optional<double> length_s;  ///< The length in seconds, or no value.
+    std::filesystem::path path;   ///< The file, or the URL of a stream.
+    std::string title;            ///< The title, or empty.
+    std::optional<f64> length_s;  ///< The length in seconds, or no value.
 
     /// Compares all the fields.
     friend bool operator==(const PlaylistItem&, const PlaylistItem&) = default;

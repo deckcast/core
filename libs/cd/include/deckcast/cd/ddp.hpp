@@ -7,6 +7,7 @@
 /// disc layout and its audio, read a fileset back into a disc layout, and check its checksum files.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/burn.hpp>
 
 #include <cstdint>
@@ -28,7 +29,7 @@ inline constexpr std::string_view ddp_md5_name = "CHECKSUM.MD5";
 inline constexpr std::string_view ddp_crc32_name = "CHECKSUM.TXT";
 
 /// The pregap of track 1 that write_ddp() puts at the start of the main data, in sectors (2 seconds).
-inline constexpr std::int32_t ddp_first_pregap = 150;
+inline constexpr s32 ddp_first_pregap = 150;
 
 /// The settings of a DDP fileset to write.
 struct DdpWriteOptions {
@@ -39,8 +40,8 @@ struct DdpWriteOptions {
 /// The PQ data of a fileset, as parse_ddp_pq() reads it.
 struct DdpPq {
     DiscLayout layout;                  ///< The tracks, indexes, ISRCs, flags and UPC/EAN. It has no CD-TEXT.
-    std::int32_t first_pregap{0};       ///< The time of index 1 of track 1, in sectors from the start of the main data.
-    std::int32_t lead_out{0};           ///< The time of the lead-out, in sectors from the start of the main data.
+    s32 first_pregap{0};                ///< The time of index 1 of track 1, in sectors from the start of the main data.
+    s32 lead_out{0};                    ///< The time of the lead-out, in sectors from the start of the main data.
     std::vector<std::string> warnings;  ///< Problems that do not stop a reader.
 };
 
@@ -48,8 +49,8 @@ struct DdpPq {
 struct DdpImage {
     DiscLayout layout;                  ///< The tracks, indexes, ISRCs, flags, UPC/EAN and CD-TEXT.
     std::filesystem::path main_data;    ///< The main data file.
-    std::int32_t first_pregap{0};       ///< The sectors of the main data before index 1 of track 1.
-    std::int32_t main_data_start{0};    ///< The first sector in the main data file (DSS of the map stream).
+    s32 first_pregap{0};                ///< The sectors of the main data before index 1 of track 1.
+    s32 main_data_start{0};             ///< The first sector in the main data file (DSS of the map stream).
     std::string level;                  ///< The DDP level, for example "DDP 2.00".
     std::string master_id;              ///< The master identifier, without the spaces at the end.
     std::vector<std::string> warnings;  ///< Problems that do not stop a reader.
@@ -66,17 +67,16 @@ struct DdpChecksum {
 
 /// Makes the DDPID record of a fileset: 128 characters. It fails with invalid_argument for a master
 /// identifier that is longer than 48 characters or that has characters other than printable ASCII.
-[[nodiscard]] Result<std::vector<std::uint8_t>> make_ddp_id(const DiscLayout& layout, std::string_view master_id);
+[[nodiscard]] Result<std::vector<u8>> make_ddp_id(const DiscLayout& layout, std::string_view master_id);
 
 /// Makes the PQ file of a fileset: 64 characters for each packet. The main data starts with the
 /// pregap of track 1 (first_pregap sectors), then the audio stream of the layout follows. The layout
 /// must be valid (see validate_layout()) and shorter than 100 minutes.
-[[nodiscard]] std::vector<std::uint8_t> make_ddp_pq(const DiscLayout& layout,
-                                                    std::int32_t first_pregap = ddp_first_pregap);
+[[nodiscard]] std::vector<u8> make_ddp_pq(const DiscLayout& layout, s32 first_pregap = ddp_first_pregap);
 
 /// Reads a PQ file. It fails with parse when a rule of the PQ file is broken (see docs/specs/ddp.md,
 /// section 6.5), and with unsupported for a data track or four-channel audio.
-[[nodiscard]] Result<DdpPq> parse_ddp_pq(std::span<const std::uint8_t> pq);
+[[nodiscard]] Result<DdpPq> parse_ddp_pq(std::span<const u8> pq);
 
 /// Writes a DDP fileset into a directory: DDPID, DDPMS, PQDESCR, IMAGE.DAT, CDTEXT.BIN when the layout
 /// has CD-TEXT, and the checksum files. The directory is made when it does not exist; files with the

@@ -2,10 +2,14 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/midi.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <vector>
+
+using dc::u8;
 
 namespace {
 
@@ -14,7 +18,7 @@ using dc::control::MidiMessage;
 using dc::control::MidiParser;
 
 /// Reads bytes with a parser and gives the messages.
-std::vector<MidiMessage> parse(MidiParser& parser, const std::vector<std::uint8_t>& bytes) {
+std::vector<MidiMessage> parse(MidiParser& parser, const std::vector<u8>& bytes) {
     std::vector<MidiMessage> out;
     parser.feed(bytes, [&out](const MidiMessage& m) { out.push_back(m); });
     return out;
@@ -73,9 +77,8 @@ TEST(Midi, DroppedBytesAndSystemCommon) {
 /// status byte ends data that has no F7.
 TEST(Midi, SystemExclusive) {
     MidiParser parser(4);
-    std::vector<std::vector<std::uint8_t>> data;
-    const std::vector<std::uint8_t> bytes = {0xF0, 0x7E, 0xF8, 0x01, 0xF7, 0xF0, 1, 2, 3,
-                                             4,    5,    0xF7, 0xF0, 1,    0x90, 1, 2, 0xF7};
+    std::vector<std::vector<u8>> data;
+    const std::vector<u8> bytes = {0xF0, 0x7E, 0xF8, 0x01, 0xF7, 0xF0, 1, 2, 3, 4, 5, 0xF7, 0xF0, 1, 0x90, 1, 2, 0xF7};
     std::vector<MessageType> types;
     parser.feed(bytes, [&](const MidiMessage& m) {
         types.push_back(m.type);
@@ -88,7 +91,7 @@ TEST(Midi, SystemExclusive) {
     EXPECT_EQ(types[1], MessageType::system_exclusive);
     EXPECT_EQ(types[2], MessageType::note_on);
     ASSERT_EQ(data.size(), 1U);
-    EXPECT_EQ(data[0], (std::vector<std::uint8_t>{0x7E, 0x01}));
+    EXPECT_EQ(data[0], (std::vector<u8>{0x7E, 0x01}));
     EXPECT_EQ(parser.dropped(), 3U);  // One byte over the limit, the 1 before 90, and the last F7.
 }
 
@@ -101,7 +104,7 @@ TEST(Midi, EncodeRoundTrip) {
         {MessageType::song_position, 0, 5, 6},   {MessageType::time_code, 0, 0x71, 0},
         {MessageType::clock, 0, 0, 0},           {MessageType::stop, 0, 0, 0},
     };
-    std::vector<std::uint8_t> bytes;
+    std::vector<u8> bytes;
     for (const auto& m : messages) {
         const auto e = dc::control::encode(m);
         bytes.insert(bytes.end(), e.view().begin(), e.view().end());
@@ -109,8 +112,8 @@ TEST(Midi, EncodeRoundTrip) {
     MidiParser parser;
     EXPECT_EQ(parse(parser, bytes), messages);
     EXPECT_EQ(dc::control::encode({MessageType::system_exclusive, 0, 0, 0}).size, 0U);
-    const std::vector<std::uint8_t> payload = {0x41, 0x90};
-    EXPECT_EQ(dc::control::encode_sysex(payload), (std::vector<std::uint8_t>{0xF0, 0x41, 0x10, 0xF7}));
+    const std::vector<u8> payload = {0x41, 0x90};
+    EXPECT_EQ(dc::control::encode_sysex(payload), (std::vector<u8>{0xF0, 0x41, 0x10, 0xF7}));
     EXPECT_STREQ(dc::control::to_string(MessageType::continue_), "continue");
 }
 

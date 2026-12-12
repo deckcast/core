@@ -4,6 +4,7 @@
 #include <deckcast/assets/hash.hpp>
 #include <deckcast/assets/remote.hpp>
 #include <deckcast/assets/store.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -15,6 +16,9 @@
 #include <vector>
 
 #include "assets_test_util.hpp"
+
+using dc::s64;
+using dc::usize;
 
 namespace {
 
@@ -60,7 +64,7 @@ public:
         if (!digest.empty()) {
             response.headers.emplace_back("Digest", digest);
         }
-        const auto size = static_cast<std::int64_t>(body.size());
+        const auto size = static_cast<s64>(body.size());
         auto range = ignore_range ? dc::Result<std::optional<ByteRange>>{std::optional<ByteRange>{}}
                                   : parse_range_header(ranges.back(), size);
         if (!range && range.error().code == ErrorCode::conflict) {
@@ -74,8 +78,8 @@ public:
         }
         response.status = 206;
         response.headers.emplace_back("Content-Range", content_range_value(*range.value(), size));
-        response.body = body.substr(static_cast<std::size_t>(range.value()->offset),
-                                    static_cast<std::size_t>(range.value()->length));
+        response.body =
+            body.substr(static_cast<usize>(range.value()->offset), static_cast<usize>(range.value()->length));
         return response;
     }
 
@@ -121,7 +125,7 @@ protected:
         ASSERT_TRUE(asset.ok());
         AssetFile file;
         file.asset = asset.value();
-        file.size = static_cast<std::int64_t>(keep_.body.size());
+        file.size = static_cast<s64>(keep_.body.size());
         file.content_hash = hash_of(keep_.body);
         auto id = store_->add_file(file);
         ASSERT_TRUE(id.ok());

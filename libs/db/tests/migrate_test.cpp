@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/db/migrate.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <span>
@@ -9,6 +11,9 @@
 #include <vector>
 
 #include "db_test_util.hpp"
+
+using dc::s64;
+using dc::usize;
 
 namespace {
 
@@ -91,7 +96,7 @@ TEST(MigrateModule, ModulesAreSeparate) {
     EXPECT_EQ(dc::db::schema_version(*db, "floor").value(), 0);
     // The older version table is not used.
     EXPECT_EQ(db->query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'dc_schema_version'").value().rows.at(0).at(0),
-              dc::db::Value{std::int64_t{0}});
+              dc::db::Value{s64{0}});
 }
 
 /// Checks the names of modules.
@@ -157,7 +162,7 @@ TEST(MigrateModule, ManyProgramsAtOnce) {
     };
     std::vector<std::thread> threads;
     std::vector<int> results(6, -1);
-    for (std::size_t i = 0; i < results.size(); ++i) {
+    for (usize i = 0; i < results.size(); ++i) {
         threads.emplace_back([&, i] {
             auto config = file.config();
             config.busy_timeout = std::chrono::milliseconds(10000);

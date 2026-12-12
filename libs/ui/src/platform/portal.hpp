@@ -18,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/file_dialog.hpp>
 
 namespace dc::ui::detail {
@@ -56,43 +57,43 @@ inline constexpr int dict_entry = 'e';   ///< A dictionary entry.
 struct DBusApi {
     void (*error_init)(DBusErr*);                                               ///< dbus_error_init
     void (*error_free)(DBusErr*);                                               ///< dbus_error_free
-    std::uint32_t (*error_is_set)(const DBusErr*);                              ///< dbus_error_is_set
+    u32 (*error_is_set)(const DBusErr*);                                        ///< dbus_error_is_set
     DBusConnection* (*bus_get_private)(int, DBusErr*);                          ///< dbus_bus_get_private
     const char* (*bus_get_unique_name)(DBusConnection*);                        ///< dbus_bus_get_unique_name
     void (*bus_add_match)(DBusConnection*, const char*, DBusErr*);              ///< dbus_bus_add_match
     int (*bus_request_name)(DBusConnection*, const char*, unsigned, DBusErr*);  ///< dbus_bus_request_name
-    void (*connection_set_exit_on_disconnect)(DBusConnection*, std::uint32_t);  ///< dbus_connection_set_exit_on_...
+    void (*connection_set_exit_on_disconnect)(DBusConnection*, u32);            ///< dbus_connection_set_exit_on_...
     void (*connection_close)(DBusConnection*);                                  ///< dbus_connection_close
     void (*connection_unref)(DBusConnection*);                                  ///< dbus_connection_unref
     DBusMessage* (*connection_send_with_reply_and_block)(DBusConnection*, DBusMessage*, int,
                                                          DBusErr*);  ///< dbus_connection_send_with_reply_and_block
-    std::uint32_t (*connection_send)(DBusConnection*, DBusMessage*, std::uint32_t*);  ///< dbus_connection_send
-    void (*connection_flush)(DBusConnection*);                                        ///< dbus_connection_flush
-    std::uint32_t (*connection_read_write)(DBusConnection*, int);                     ///< dbus_connection_read_write
-    DBusMessage* (*connection_pop_message)(DBusConnection*);                          ///< dbus_connection_pop_message
+    u32 (*connection_send)(DBusConnection*, DBusMessage*, u32*);     ///< dbus_connection_send
+    void (*connection_flush)(DBusConnection*);                       ///< dbus_connection_flush
+    u32 (*connection_read_write)(DBusConnection*, int);              ///< dbus_connection_read_write
+    DBusMessage* (*connection_pop_message)(DBusConnection*);         ///< dbus_connection_pop_message
     DBusMessage* (*message_new_method_call)(const char*, const char*, const char*,
-                                            const char*);                        ///< dbus_message_new_method_call
-    DBusMessage* (*message_new_method_return)(DBusMessage*);                     ///< dbus_message_new_method_return
-    DBusMessage* (*message_new_signal)(const char*, const char*, const char*);   ///< dbus_message_new_signal
-    void (*message_unref)(DBusMessage*);                                         ///< dbus_message_unref
-    std::uint32_t (*message_is_signal)(DBusMessage*, const char*, const char*);  ///< dbus_message_is_signal
-    std::uint32_t (*message_is_method_call)(DBusMessage*, const char*,
-                                            const char*);                     ///< dbus_message_is_method_call
-    const char* (*message_get_path)(DBusMessage*);                            ///< dbus_message_get_path
-    const char* (*message_get_sender)(DBusMessage*);                          ///< dbus_message_get_sender
-    void (*message_iter_init_append)(DBusMessage*, DBusIter*);                ///< dbus_message_iter_init_append
-    std::uint32_t (*message_iter_append_basic)(DBusIter*, int, const void*);  ///< dbus_message_iter_append_basic
-    std::uint32_t (*message_iter_append_fixed_array)(DBusIter*, int, const void*,
-                                                     int);  ///< dbus_message_iter_append_fixed_array
-    std::uint32_t (*message_iter_open_container)(DBusIter*, int, const char*,
-                                                 DBusIter*);              ///< dbus_message_iter_open_container
-    std::uint32_t (*message_iter_close_container)(DBusIter*, DBusIter*);  ///< dbus_message_iter_close_container
-    std::uint32_t (*message_iter_init)(DBusMessage*, DBusIter*);          ///< dbus_message_iter_init
-    int (*message_iter_get_arg_type)(DBusIter*);                          ///< dbus_message_iter_get_arg_type
-    void (*message_iter_get_basic)(DBusIter*, void*);                     ///< dbus_message_iter_get_basic
-    std::uint32_t (*message_iter_next)(DBusIter*);                        ///< dbus_message_iter_next
-    void (*message_iter_recurse)(DBusIter*, DBusIter*);                   ///< dbus_message_iter_recurse
-    std::uint32_t (*threads_init_default)();                              ///< dbus_threads_init_default
+                                            const char*);                       ///< dbus_message_new_method_call
+    DBusMessage* (*message_new_method_return)(DBusMessage*);                    ///< dbus_message_new_method_return
+    DBusMessage* (*message_new_signal)(const char*, const char*, const char*);  ///< dbus_message_new_signal
+    void (*message_unref)(DBusMessage*);                                        ///< dbus_message_unref
+    u32 (*message_is_signal)(DBusMessage*, const char*, const char*);           ///< dbus_message_is_signal
+    u32 (*message_is_method_call)(DBusMessage*, const char*,
+                                  const char*);                     ///< dbus_message_is_method_call
+    const char* (*message_get_path)(DBusMessage*);                  ///< dbus_message_get_path
+    const char* (*message_get_sender)(DBusMessage*);                ///< dbus_message_get_sender
+    void (*message_iter_init_append)(DBusMessage*, DBusIter*);      ///< dbus_message_iter_init_append
+    u32 (*message_iter_append_basic)(DBusIter*, int, const void*);  ///< dbus_message_iter_append_basic
+    u32 (*message_iter_append_fixed_array)(DBusIter*, int, const void*,
+                                           int);  ///< dbus_message_iter_append_fixed_array
+    u32 (*message_iter_open_container)(DBusIter*, int, const char*,
+                                       DBusIter*);              ///< dbus_message_iter_open_container
+    u32 (*message_iter_close_container)(DBusIter*, DBusIter*);  ///< dbus_message_iter_close_container
+    u32 (*message_iter_init)(DBusMessage*, DBusIter*);          ///< dbus_message_iter_init
+    int (*message_iter_get_arg_type)(DBusIter*);                ///< dbus_message_iter_get_arg_type
+    void (*message_iter_get_basic)(DBusIter*, void*);           ///< dbus_message_iter_get_basic
+    u32 (*message_iter_next)(DBusIter*);                        ///< dbus_message_iter_next
+    void (*message_iter_recurse)(DBusIter*, DBusIter*);         ///< dbus_message_iter_recurse
+    u32 (*threads_init_default)();                              ///< dbus_threads_init_default
 
     /// Loads libdbus once and gives its functions, or nullptr when the library or a function is missing.
     [[nodiscard]] static const DBusApi* get();
@@ -102,7 +103,7 @@ struct DBusApi {
 /// request options with it.
 struct DBusValue {
     int type{0};                   ///< The D-Bus type code.
-    std::uint64_t number{0};       ///< The value of a byte, boolean or uint32.
+    u64 number{0};                 ///< The value of a byte, boolean or uint32.
     std::string text;              ///< The value of a string or an object path.
     std::vector<DBusValue> items;  ///< The items of an array, a struct, a dictionary entry or a variant.
 

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "cd_test_util.hpp"
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/accuraterip.hpp>
 
 #include <gtest/gtest.h>
@@ -12,35 +13,34 @@ namespace dc::cd {
 namespace {
 
 /// Makes audio bytes from 32-bit samples (left in the low 16 bits), little-endian.
-std::vector<std::uint8_t> audio(const std::vector<std::uint32_t>& samples) {
-    std::vector<std::uint8_t> out;
-    for (const std::uint32_t s : samples) {
+std::vector<u8> audio(const std::vector<u32>& samples) {
+    std::vector<u8> out;
+    for (const u32 s : samples) {
         for (unsigned b = 0; b < 4; ++b) {
-            out.push_back(static_cast<std::uint8_t>(s >> (8U * b)));
+            out.push_back(static_cast<u8>(s >> (8U * b)));
         }
     }
     return out;
 }
 
 /// Calculates the checksums the slow way, for comparison: sample i (from 1) times i, inside [from, to].
-std::pair<std::uint32_t, std::uint32_t> reference(const std::vector<std::uint32_t>& samples, std::uint64_t from,
-                                                  std::uint64_t to) {
-    std::uint32_t low = 0;
-    std::uint32_t high = 0;
-    for (std::uint64_t i = 1; i <= samples.size(); ++i) {
+std::pair<u32, u32> reference(const std::vector<u32>& samples, u64 from, u64 to) {
+    u32 low = 0;
+    u32 high = 0;
+    for (u64 i = 1; i <= samples.size(); ++i) {
         if (i >= from && i <= to) {
-            const std::uint64_t p = std::uint64_t{samples[static_cast<std::size_t>(i - 1)]} * i;
-            low += static_cast<std::uint32_t>(p);
-            high += static_cast<std::uint32_t>(p >> 32U);
+            const u64 p = u64{samples[static_cast<usize>(i - 1)]} * i;
+            low += static_cast<u32>(p);
+            high += static_cast<u32>(p >> 32U);
         }
     }
     return {low, low + high};
 }
 
 /// Makes samples with large values, so that the products overflow 32 bits.
-std::vector<std::uint32_t> noise(std::size_t count) {
-    std::vector<std::uint32_t> out(count);
-    std::uint32_t x = 0x12345678U;
+std::vector<u32> noise(usize count) {
+    std::vector<u32> out(count);
+    u32 x = 0x12345678U;
     for (auto& s : out) {
         x = x * 1664525U + 1013904223U;
         s = x;
@@ -88,10 +88,10 @@ TEST(AccurateRip, PartsGiveTheSameChecksums) {
     AccurateRipChecksum whole(samples.size(), false, false);
     whole.update(bytes);
     AccurateRipChecksum parts(samples.size(), false, false);
-    std::size_t pos = 0;
-    std::size_t step = 1;
+    usize pos = 0;
+    usize step = 1;
     while (pos < bytes.size()) {
-        const std::size_t n = std::min(step, bytes.size() - pos);
+        const usize n = std::min(step, bytes.size() - pos);
         parts.update(std::span(bytes).subspan(pos, n));
         pos += n;
         step = step % 7 + 1;
@@ -112,8 +112,8 @@ TEST(DiscId, Freedb) {
 TEST(DiscId, AccurateRip) {
     const auto id = accuraterip_disc_id(test::six_track_toc());
     ASSERT_TRUE(id.ok());
-    const std::uint32_t id1 = 0 + 15213 + 32164 + 46442 + 63264 + 80339 + 95312;
-    const std::uint32_t id2 = 1 * 1 + 15213 * 2 + 32164 * 3 + 46442 * 4 + 63264 * 5 + 80339 * 6 + 95312 * 7;
+    const u32 id1 = 0 + 15213 + 32164 + 46442 + 63264 + 80339 + 95312;
+    const u32 id2 = 1 * 1 + 15213 * 2 + 32164 * 3 + 46442 * 4 + 63264 * 5 + 80339 * 6 + 95312 * 7;
     EXPECT_EQ(id.value().track_count, 6);
     EXPECT_EQ(id.value().id1, id1);
     EXPECT_EQ(id.value().id2, id2);
@@ -148,21 +148,20 @@ TEST(AccurateRip, ReadsAndMatchesDatabaseFiles) {
     id.id2 = 0x22222222U;
     id.freedb = 0x33333333U;
     /// Appends one little-endian 32-bit value.
-    const auto put = [](std::vector<std::uint8_t>& out, std::uint32_t v) {
+    const auto put = [](std::vector<u8>& out, u32 v) {
         for (unsigned b = 0; b < 4; ++b) {
-            out.push_back(static_cast<std::uint8_t>(v >> (8U * b)));
+            out.push_back(static_cast<u8>(v >> (8U * b)));
         }
     };
-    std::vector<std::uint8_t> file;
+    std::vector<u8> file;
     for (int entry = 0; entry < 2; ++entry) {
         file.push_back(2);
         put(file, id.id1);
         put(file, id.id2);
         put(file, id.freedb);
         for (int t = 0; t < 2; ++t) {
-            file.push_back(static_cast<std::uint8_t>(10 * (entry + 1)));
-            put(file,
-                entry == 0 ? 0xAAAA0000U + static_cast<std::uint32_t>(t) : 0xBBBB0000U + static_cast<std::uint32_t>(t));
+            file.push_back(static_cast<u8>(10 * (entry + 1)));
+            put(file, entry == 0 ? 0xAAAA0000U + static_cast<u32>(t) : 0xBBBB0000U + static_cast<u32>(t));
             put(file, 0x450);
         }
     }

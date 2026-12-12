@@ -12,6 +12,7 @@
 #include <deckcast/assets/store.hpp>
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -29,7 +30,7 @@ struct IngestRequest {
     std::optional<AssetKind> kind;  ///< The kind. No value: from the extension, as a scan does.
     std::string media_type;         ///< The MIME type. Empty: from the extension, as a scan does.
     std::string expected_hash;      ///< Empty, or the content hash that the uploader sent. A different hash fails.
-    std::int64_t duration_ms{0};    ///< The length of audio or video, or 0.
+    s64 duration_ms{0};             ///< The length of audio or video, or 0.
 };
 
 /// The result of ingest_file().
@@ -37,7 +38,7 @@ struct IngestResult {
     AssetId asset{0};          ///< The new asset.
     FileId file{0};            ///< Its original file.
     ReplicaId replica{0};      ///< The replica on the ingest storage.
-    std::int64_t bytes{0};     ///< The size of the file.
+    s64 bytes{0};              ///< The size of the file.
     std::string content_hash;  ///< The BLAKE3 hash of the file.
 };
 

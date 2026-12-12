@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/device.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cctype>
 
 namespace dc::control {
@@ -43,13 +45,13 @@ std::string device_name(std::string_view port_name) {
 
 /// Finds the output of the same device as an input: the same name first, then the same device name.
 int find_paired_output(const MidiPort& input, std::span<const MidiPort> ports) {
-    for (std::size_t i = 0; i < ports.size(); ++i) {
+    for (usize i = 0; i < ports.size(); ++i) {
         if (ports[i].direction == PortDirection::output && ports[i].name == input.name) {
             return static_cast<int>(i);
         }
     }
     const auto wanted = lower(device_name(input.name));
-    for (std::size_t i = 0; i < ports.size(); ++i) {
+    for (usize i = 0; i < ports.size(); ++i) {
         if (ports[i].direction == PortDirection::output && lower(device_name(ports[i].name)) == wanted) {
             return static_cast<int>(i);
         }

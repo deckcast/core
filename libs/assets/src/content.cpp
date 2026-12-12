@@ -5,6 +5,7 @@
 
 #include <deckcast/assets/hash.hpp>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <array>
@@ -30,11 +31,11 @@ std::string_view trim(std::string_view text) noexcept {
 }
 
 /// Reads a whole text as a number that is not negative. Other text gives no value.
-std::optional<std::int64_t> read_number(std::string_view text) noexcept {
+std::optional<s64> read_number(std::string_view text) noexcept {
     if (text.empty()) {
         return std::nullopt;
     }
-    std::int64_t value = 0;
+    s64 value = 0;
     const auto* end = text.data() + text.size();
     const auto [ptr, ec] = std::from_chars(text.data(), end, value);
     if (ec != std::errc{} || ptr != end || value < 0) {
@@ -129,7 +130,7 @@ Result<FileContent> find_content(AssetStore& store, FileId file, HostId host, Ob
 }
 
 /// Reads "bytes=" and one range; refuses lists and bad syntax.
-Result<std::optional<ByteRange>> parse_range_header(std::string_view header, std::int64_t size) {
+Result<std::optional<ByteRange>> parse_range_header(std::string_view header, s64 size) {
     header = trim(header);
     if (header.empty()) {
         return std::optional<ByteRange>{};
@@ -157,14 +158,14 @@ Result<std::optional<ByteRange>> parse_range_header(std::string_view header, std
         if (*n == 0 || size == 0) {
             return Error{ErrorCode::conflict, "The range is not satisfiable."};
         }
-        const std::int64_t length = std::min(*n, size);
+        const s64 length = std::min(*n, size);
         return std::optional<ByteRange>{ByteRange{size - length, length}};
     }
     const auto first = read_number(first_text);
     if (!first) {
         return Error{ErrorCode::invalid_argument, "The first byte of the range is not a number."};
     }
-    std::int64_t last = size - 1;
+    s64 last = size - 1;
     if (!last_text.empty()) {
         const auto value = read_number(last_text);
         if (!value || *value < *first) {
@@ -179,7 +180,7 @@ Result<std::optional<ByteRange>> parse_range_header(std::string_view header, std
 }
 
 /// Writes "bytes <first>-<last>/<size>".
-std::string content_range_value(const ByteRange& range, std::int64_t size) {
+std::string content_range_value(const ByteRange& range, s64 size) {
     return "bytes " + std::to_string(range.offset) + "-" + std::to_string(range.offset + range.length - 1) + "/" +
            std::to_string(size);
 }
@@ -190,9 +191,9 @@ std::string digest_header_value(std::string_view content_hash) {
         return {};
     }
     const std::string_view hex = content_hash.substr(blake3_prefix.size());
-    std::array<std::uint8_t, 32> bytes{};
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
-        bytes[i] = static_cast<std::uint8_t>((hex_value(hex[2 * i]) << 4) | hex_value(hex[(2 * i) + 1]));
+    std::array<u8, 32> bytes{};
+    for (usize i = 0; i < bytes.size(); ++i) {
+        bytes[i] = static_cast<u8>((hex_value(hex[2 * i]) << 4) | hex_value(hex[(2 * i) + 1]));
     }
     return "blake3=" + to_base64(bytes);
 }

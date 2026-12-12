@@ -18,6 +18,7 @@
 #include <string>
 
 #include <deckcast/base/about.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/brand.hpp>
 #include <deckcast/ui/layout.hpp>
 #include <deckcast/ui/popup.hpp>
@@ -33,7 +34,7 @@ class AboutLogo : public Widget {
 public:
     /// Makes a logo with a side length in logical pixels, an optional image that replaces the mark, and the mark to
     /// draw. Without a mark, the logo draws the mark of the theme product.
-    explicit AboutLogo(float side = 96, std::shared_ptr<const Image> image = nullptr,
+    explicit AboutLogo(f32 side = 96, std::shared_ptr<const Image> image = nullptr,
                        std::optional<Mark> mark = std::nullopt);
 
     /// Gives the image, or nullptr when the logo draws the mark.
@@ -53,7 +54,7 @@ protected:
     void paint(Painter& painter, Context& ctx) const override;
 
 private:
-    float side_;
+    f32 side_;
     std::shared_ptr<const Image> image_;
     std::optional<Mark> mark_;
 };
@@ -84,7 +85,7 @@ private:
 class LibrariesView : public Stack {
 public:
     /// The row of the first third-party component. Rows 0 and 1 are the program and core.
-    static constexpr std::size_t kFirstComponentRow = 2;
+    static constexpr usize kFirstComponentRow = 2;
 
     /// Makes the view and selects the program.
     explicit LibrariesView(AboutInfo info);
@@ -93,9 +94,9 @@ public:
     [[nodiscard]] const AboutInfo& info() const noexcept { return info_; }
 
     /// Shows the licence text of a row, as a click on the row does. A row out of range does nothing.
-    void show_row(std::size_t row);
+    void show_row(usize row);
     /// Gives the row whose text shows.
-    [[nodiscard]] std::size_t shown_row() const noexcept { return shown_; }
+    [[nodiscard]] usize shown_row() const noexcept { return shown_; }
 
     /// Gives the list of the libraries.
     [[nodiscard]] Table& list() const noexcept { return *list_; }
@@ -106,7 +107,7 @@ private:
     AboutInfo info_;
     Table* list_{nullptr};
     TextArea* text_{nullptr};
-    std::size_t shown_{0};
+    usize shown_{0};
 };
 
 /// Shows the About box of a program as a modal dialog and gives a reference to it. The title is "About <product>".

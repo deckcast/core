@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/assets/hash.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <blake3.h>
 
@@ -44,8 +45,8 @@ void Blake3::update(std::string_view text) noexcept {
 }
 
 /// Gives the 32-byte result of the data so far.
-std::array<std::uint8_t, 32> Blake3::digest() const noexcept {
-    std::array<std::uint8_t, 32> out{};
+std::array<u8, 32> Blake3::digest() const noexcept {
+    std::array<u8, 32> out{};
     if (state_) {
         blake3_hasher_finalize(&state_->hasher, out.data(), out.size());
     }
@@ -58,7 +59,7 @@ std::string Blake3::text() const {
     const auto bytes = digest();
     std::string out(blake3_prefix);
     out.reserve(blake3_text_size);
-    for (const std::uint8_t b : bytes) {
+    for (const u8 b : bytes) {
         out += digits[b >> 4U];
         out += digits[b & 0x0FU];
     }
@@ -83,14 +84,14 @@ Result<std::string> hash_file(const std::filesystem::path& file, const HashOptio
     if (!in) {
         return Error{ErrorCode::io, "Cannot open the file \"" + path_to_utf8(file) + "\"."};
     }
-    std::vector<char> buffer(std::max<std::size_t>(options.buffer_bytes, 4096));
+    std::vector<char> buffer(std::max<usize>(options.buffer_bytes, 4096));
     Blake3 hash;
     while (in) {
         if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) {
             return Error{ErrorCode::conflict, "The hash was cancelled."};
         }
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const auto got = static_cast<std::size_t>(in.gcount());
+        const auto got = static_cast<usize>(in.gcount());
         hash.update(std::as_bytes(std::span<const char>(buffer.data(), got)));
     }
     if (in.bad()) {
@@ -104,7 +105,7 @@ bool is_blake3_text(std::string_view text) noexcept {
     if (text.size() != blake3_text_size || !text.starts_with(blake3_prefix)) {
         return false;
     }
-    return std::all_of(text.begin() + static_cast<std::ptrdiff_t>(blake3_prefix.size()), text.end(),
+    return std::all_of(text.begin() + static_cast<ssize>(blake3_prefix.size()), text.end(),
                        [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 

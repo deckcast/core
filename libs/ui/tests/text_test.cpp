@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -29,7 +30,7 @@ std::vector<std::string> line_texts(const std::string& text, const std::vector<T
 }
 
 /// Gives the width of a text in the body style.
-float width_of(const std::string& text) {
+f32 width_of(const std::string& text) {
     return Font::builtin()->shape(text, TextStyle{14, 400}).width;
 }
 
@@ -37,11 +38,11 @@ float width_of(const std::string& text) {
 TEST(Wrap, BreaksAtSpaces) {
     const std::string text = "Under the neon light we sing until the morning comes";
     auto font = Font::builtin();
-    const float limit = width_of("Under the neon light") + 1;
+    const f32 limit = width_of("Under the neon light") + 1;
     const auto lines = wrap_text(*font, text, TextStyle{14, 400}, limit);
     ASSERT_GE(lines.size(), 3u);
     EXPECT_EQ(line_texts(text, lines)[0], "Under the neon light");
-    for (std::size_t i = 0; i < lines.size(); ++i) {
+    for (usize i = 0; i < lines.size(); ++i) {
         EXPECT_LE(lines[i].width, limit);
         if (i + 1 < lines.size()) {
             EXPECT_EQ(lines[i].next, lines[i + 1].begin);
@@ -68,7 +69,7 @@ TEST(Wrap, LineFeeds) {
 TEST(Wrap, LongWordsAndHyphens) {
     auto font = Font::builtin();
     const std::string word = "Supercalifragilistic";
-    const float limit = width_of("Supercali") + 1;
+    const f32 limit = width_of("Supercali") + 1;
     const auto lines = wrap_text(*font, word, TextStyle{14, 400}, limit);
     ASSERT_GE(lines.size(), 2u);
     std::string joined;
@@ -190,7 +191,7 @@ TEST(TextArea, WrapsAndScrolls) {
 TEST(TextArea, PointerPlacesCaret) {
     AreaFixture f("First line\nSecond line\nThird line");
     const Rect b = f.area->bounds();
-    const float lh = line_height(TextStyle{14, 400});
+    const f32 lh = line_height(TextStyle{14, 400});
     f.root.dispatch(pointer(PointerType::down, {b.x + 11, b.y + 8 + lh * 1.5f}));
     f.root.dispatch(pointer(PointerType::up, {b.x + 11, b.y + 8 + lh * 1.5f}));
     EXPECT_EQ(f.area->caret(), 11u);

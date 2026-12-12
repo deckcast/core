@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/db/pool.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -10,6 +12,8 @@
 #include <vector>
 
 #include "db_test_util.hpp"
+
+using dc::s64;
 
 namespace {
 
@@ -66,7 +70,7 @@ TEST(Pool, LeaseRollsBack) {
     auto lease = pool.value()->acquire();
     ASSERT_TRUE(lease.ok());
     EXPECT_FALSE(lease.value()->in_transaction());
-    EXPECT_EQ(std::get<std::int64_t>(lease.value()->query("SELECT COUNT(*) FROM t").value().rows[0][0]), 0);
+    EXPECT_EQ(std::get<s64>(lease.value()->query("SELECT COUNT(*) FROM t").value().rows[0][0]), 0);
 }
 
 /// Checks that threads can write to one file through the pool. Each insert is a transaction, so
@@ -88,7 +92,7 @@ TEST(Pool, ThreadsWrite) {
         workers.emplace_back([&, t] {
             for (int n = 0; n < inserts; ++n) {
                 auto lease = pool.value()->acquire();
-                if (!lease || !lease.value()->run("INSERT INTO t VALUES (?, ?)", {std::int64_t{t}, std::int64_t{n}})) {
+                if (!lease || !lease.value()->run("INSERT INTO t VALUES (?, ?)", {s64{t}, s64{n}})) {
                     ++failures;
                 }
             }
@@ -100,8 +104,7 @@ TEST(Pool, ThreadsWrite) {
     EXPECT_EQ(failures.load(), 0);
     auto lease = pool.value()->acquire();
     ASSERT_TRUE(lease.ok());
-    EXPECT_EQ(std::get<std::int64_t>(lease.value()->query("SELECT COUNT(*) FROM t").value().rows[0][0]),
-              threads * inserts);
+    EXPECT_EQ(std::get<s64>(lease.value()->query("SELECT COUNT(*) FROM t").value().rows[0][0]), threads * inserts);
 }
 
 }  // namespace

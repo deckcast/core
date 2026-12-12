@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -80,8 +81,8 @@ TEST(MonthCalendar, ClickSelectsDay) {
 /// Checks that a click on a pill calls the event function with the event index.
 TEST(MonthCalendar, ClickOnPill) {
     CalendarFixture f;
-    std::size_t clicked = 99;
-    f.cal->on_event([&clicked](std::size_t i) { clicked = i; });
+    usize clicked = 99;
+    f.cal->on_event([&clicked](usize i) { clicked = i; });
     const Rect cell = f.cal->cell_rect(Date::of(2026, 12, 11));
     click(f.root, {cell.x + 30, cell.y + 28 + 9});
     EXPECT_EQ(clicked, 1u);
@@ -153,8 +154,8 @@ TEST(TimeGrid, LanesAndClicks) {
     EXPECT_NEAR(a.y, grid.y_of(18 * 60) + 1, 1.0f);
     EXPECT_NEAR(c.bottom(), grid.y_of(24 * 60) - 1, 1.0f);
     EXPECT_TRUE(grid.event_rect(3).empty());
-    std::size_t clicked = 99;
-    grid.on_event([&clicked](std::size_t i) { clicked = i; });
+    usize clicked = 99;
+    grid.on_event([&clicked](usize i) { clicked = i; });
     Date slot_day{};
     int slot = -1;
     grid.on_slot([&](Date d, int m) {
@@ -186,8 +187,8 @@ TEST(AgendaList, SortsAndClicks) {
     EXPECT_EQ(agenda.events()[1].title, "Gig");
     EXPECT_FLOAT_EQ(agenda.row_rect(1).y, agenda.row_rect(0).bottom());  // The same day: no heading.
     EXPECT_GT(agenda.row_rect(2).y, agenda.row_rect(1).bottom() + 20);   // A new day: a heading.
-    std::size_t clicked = 99;
-    agenda.on_event([&clicked](std::size_t i) { clicked = i; });
+    usize clicked = 99;
+    agenda.on_event([&clicked](usize i) { clicked = i; });
     click(root, agenda.row_rect(2).center());
     EXPECT_EQ(clicked, 2u);
 }

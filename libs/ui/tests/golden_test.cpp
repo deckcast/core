@@ -5,6 +5,8 @@
 // To make new golden images after an intended change, run the tests with DC_UI_UPDATE_GOLDEN=1 and check the
 // new PNG files in tests/golden before you commit them.
 
+#include <deckcast/base/types.hpp>
+
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
@@ -21,7 +23,7 @@ namespace {
 bool update_requested() {
 #if defined(_MSC_VER)
     char* buffer = nullptr;
-    std::size_t size = 0;
+    usize size = 0;
     if (_dupenv_s(&buffer, &size, "DC_UI_UPDATE_GOLDEN") != 0 || buffer == nullptr) {
         return false;
     }
@@ -40,13 +42,13 @@ bool update_requested() {
 constexpr int kTolerance = 48;
 
 /// The largest part of the pixels that can differ by more than kTolerance.
-constexpr double kMaxFraction = 0.004;
+constexpr f64 kMaxFraction = 0.004;
 
 /// One golden case: a card, a theme and a scale.
 struct GoldenCase {
     gallery::Entry entry;
     Theme theme;
-    float scale;
+    f32 scale;
 
     /// Gives the file name of the golden image.
     [[nodiscard]] std::string file_name() const {

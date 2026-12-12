@@ -13,6 +13,7 @@
 #include <deckcast/assets/store.hpp>
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <atomic>
 #include <cstddef>
@@ -27,7 +28,7 @@
 namespace dc::assets {
 
 /// How plan_copies() names a new replica on the target storage.
-enum class CopyPath : std::uint8_t {
+enum class CopyPath : u8 {
     automatic = 0,  ///< The asset form for a cache storage, else the path of the best source.
     source = 1,     ///< The relative path of the best source. The asset form when that path is in use.
     asset = 2,      ///< "<asset uuid>/<role>" with the name of a sidecar and the extension of the source (spec 7.5).
@@ -35,7 +36,7 @@ enum class CopyPath : std::uint8_t {
 
 /// The settings of plan_copies().
 struct PlanOptions {
-    std::int64_t pin_until_ms{0};        ///< Pins each replica on the target until this time. 0: no pin.
+    s64 pin_until_ms{0};                 ///< Pins each replica on the target until this time. 0: no pin.
     CopyPath path{CopyPath::automatic};  ///< How a new replica is named.
 };
 
@@ -44,7 +45,7 @@ struct CopyJob {
     ReplicaId replica{0};  ///< The pending replica on the target.
     FileId file{0};        ///< The file.
     std::string rel_path;  ///< The relative path of the replica.
-    std::int64_t size{0};  ///< The size of the file, or 0 when it is not known.
+    s64 size{0};           ///< The size of the file, or 0 when it is not known.
     bool bundle{false};    ///< True when the file is a folder.
 
     /// Compares all the fields.
@@ -66,31 +67,31 @@ struct CopyPlan {
 
 /// The cache policy of a cache storage (spec 7.4).
 struct CachePolicy {
-    double min_free_fraction{0.05};  ///< The part of the disk that must stay free. The default is 5 %.
-    std::int64_t min_free_bytes{0};  ///< The free space that must stay, in bytes, when it is more.
+    f64 min_free_fraction{0.05};  ///< The part of the disk that must stay free. The default is 5 %.
+    s64 min_free_bytes{0};        ///< The free space that must stay, in bytes, when it is more.
 };
 
 /// The result of make_room().
 struct RoomReport {
-    std::int64_t removed{0};      ///< The replicas that were removed.
-    std::int64_t freed_bytes{0};  ///< The bytes of those replicas.
-    std::int64_t used_bytes{0};   ///< The bytes of the replicas of the storage after the removals.
-    bool enough{true};            ///< False when the storage cannot get the room.
+    s64 removed{0};      ///< The replicas that were removed.
+    s64 freed_bytes{0};  ///< The bytes of those replicas.
+    s64 used_bytes{0};   ///< The bytes of the replicas of the storage after the removals.
+    bool enough{true};   ///< False when the storage cannot get the room.
 };
 
 /// Removes replicas of a cache storage until it has room for the bytes: the quota and the minimum
 /// free space of the disk (spec 7.4). It never removes a pinned replica, or the only present or
 /// changed replica of a file. Corrupt replicas go first, then the replica that was used least
 /// recently. Each row is removed from the database before its file is deleted.
-[[nodiscard]] Result<RoomReport> make_room(AssetStore& store, StorageId storage, HostId host, std::int64_t needed_bytes,
+[[nodiscard]] Result<RoomReport> make_room(AssetStore& store, StorageId storage, HostId host, s64 needed_bytes,
                                            const CachePolicy& policy = {});
 
 /// The progress of a copy in bytes. The callback gives false to stop the copy.
-using CopyProgress = std::function<bool(std::int64_t done, std::int64_t total)>;
+using CopyProgress = std::function<bool(s64 done, s64 total)>;
 
 /// The settings of run_copy().
 struct CopyOptions {
-    std::size_t buffer_bytes{1U << 20U};       ///< The size of one read. The default is 1 MiB.
+    usize buffer_bytes{1U << 20U};             ///< The size of one read. The default is 1 MiB.
     CopyProgress progress;                     ///< Called after each read.
     const std::atomic<bool>* cancel{nullptr};  ///< When it becomes true, the copy stops.
     CachePolicy cache;                         ///< The policy when the target is a cache storage.
@@ -99,8 +100,8 @@ struct CopyOptions {
 /// The result of run_copy().
 struct CopyResult {
     StorageId source{0};                ///< The storage of the replica that was copied.
-    std::int64_t bytes{0};              ///< The bytes that were copied.
-    std::int64_t evicted{0};            ///< Replicas that the cache policy removed to make room.
+    s64 bytes{0};                       ///< The bytes that were copied.
+    s64 evicted{0};                     ///< Replicas that the cache policy removed to make room.
     std::vector<std::string> warnings;  ///< Sources that failed, with the reason.
 };
 
@@ -114,10 +115,10 @@ struct CopyResult {
 
 /// The result of run_copies().
 struct CopiesReport {
-    std::int64_t copied{0};           ///< Jobs that succeeded.
-    std::int64_t failed{0};           ///< Jobs that failed.
-    std::int64_t bytes{0};            ///< The bytes that were copied.
-    std::int64_t evicted{0};          ///< Replicas that the cache policy removed.
+    s64 copied{0};                    ///< Jobs that succeeded.
+    s64 failed{0};                    ///< Jobs that failed.
+    s64 bytes{0};                     ///< The bytes that were copied.
+    s64 evicted{0};                   ///< Replicas that the cache policy removed.
     std::vector<std::string> errors;  ///< One message for each failed job.
     bool cancelled{false};            ///< True when the cancel flag stopped the copies.
 };

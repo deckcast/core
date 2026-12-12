@@ -8,6 +8,7 @@
 /// and pass the audio to the audio thread through a dc::RingBuffer.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
 
 #include <cstddef>
@@ -26,17 +27,17 @@ namespace dc::media {
 struct MediaInfo {
     std::string container;                                  ///< The FFmpeg container name, for example "mp3".
     std::string codec;                                      ///< The FFmpeg codec name, for example "flac".
-    std::uint32_t sample_rate{0};                           ///< The sample rate of the file.
-    std::uint16_t channels{0};                              ///< The channel count of the file.
-    std::optional<double> duration_s;                       ///< The duration, when the file gives it.
-    std::int64_t bit_rate{0};                               ///< Bits per second, or 0 when it is not known.
+    u32 sample_rate{0};                                     ///< The sample rate of the file.
+    u16 channels{0};                                        ///< The channel count of the file.
+    std::optional<f64> duration_s;                          ///< The duration, when the file gives it.
+    s64 bit_rate{0};                                        ///< Bits per second, or 0 when it is not known.
     std::vector<std::pair<std::string, std::string>> tags;  ///< Container and stream metadata.
 };
 
 /// The output that the caller wants. A value of 0 keeps the value of the file.
 struct DecoderOptions {
-    std::uint32_t sample_rate{0};  ///< The output sample rate. FFmpeg resamples when it is different.
-    std::uint16_t channels{0};     ///< The output channel count. FFmpeg up-mixes or down-mixes when it is different.
+    u32 sample_rate{0};  ///< The output sample rate. FFmpeg resamples when it is different.
+    u16 channels{0};     ///< The output channel count. FFmpeg up-mixes or down-mixes when it is different.
 };
 
 /// Decodes the best audio stream of a file.
@@ -56,21 +57,21 @@ public:
     [[nodiscard]] const MediaInfo& info() const noexcept;
 
     /// Gives the sample rate of the output.
-    [[nodiscard]] std::uint32_t sample_rate() const noexcept;
+    [[nodiscard]] u32 sample_rate() const noexcept;
 
     /// Gives the channel count of the output.
-    [[nodiscard]] std::uint16_t channels() const noexcept;
+    [[nodiscard]] u16 channels() const noexcept;
 
     /// Decodes into interleaved float samples. It fills whole frames and gives the number of frames.
     /// 0 frames means the end of the file.
-    [[nodiscard]] Result<std::size_t> read(std::span<float> interleaved);
+    [[nodiscard]] Result<usize> read(std::span<f32> interleaved);
 
     /// Moves to a position, in output frames. The next read starts exactly at that frame for formats
     /// with exact timestamps (for example WAV, FLAC and AIFF). Lossy formats can be some frames off.
-    [[nodiscard]] Result<void> seek(std::int64_t frame);
+    [[nodiscard]] Result<void> seek(s64 frame);
 
     /// Gives the position of the next frame that read() gives, in output frames.
-    [[nodiscard]] std::int64_t position() const noexcept;
+    [[nodiscard]] s64 position() const noexcept;
 
 private:
     struct Impl;

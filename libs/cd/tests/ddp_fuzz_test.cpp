@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/ddp.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -21,10 +23,10 @@ namespace {
 class Random {
 public:
     /// Starts the sequence from a seed that is not 0.
-    explicit Random(std::uint64_t seed) : state_(seed == 0 ? 1 : seed) {}
+    explicit Random(u64 seed) : state_(seed == 0 ? 1 : seed) {}
 
     /// Gives the next number.
-    std::uint64_t next() {
+    u64 next() {
         state_ ^= state_ >> 12U;
         state_ ^= state_ << 25U;
         state_ ^= state_ >> 27U;
@@ -32,41 +34,41 @@ public:
     }
 
     /// Gives a number from 0 to n - 1. n must not be 0.
-    std::size_t below(std::size_t n) { return static_cast<std::size_t>(next() % n); }
+    usize below(usize n) { return static_cast<usize>(next() % n); }
 
 private:
-    std::uint64_t state_;
+    u64 state_;
 };
 
 /// Changes data in one of the ways that a damaged or a strange file shows: a changed byte, a byte
 /// from the set of the format (digits, spaces, letters), a cut, an added byte, or a copied part.
-void mutate(std::vector<std::uint8_t>& data, Random& random) {
+void mutate(std::vector<u8>& data, Random& random) {
     static constexpr char format_bytes[] = "0123456789 AASDVMCDTPQ\t\r\n";
-    const std::size_t changes = 1 + random.below(4);
-    for (std::size_t c = 0; c < changes; ++c) {
-        const std::size_t kind = random.below(6);
+    const usize changes = 1 + random.below(4);
+    for (usize c = 0; c < changes; ++c) {
+        const usize kind = random.below(6);
         if (data.empty() && kind != 3) {
-            data.push_back(static_cast<std::uint8_t>(random.next()));
+            data.push_back(static_cast<u8>(random.next()));
             continue;
         }
-        const std::size_t at = data.empty() ? 0 : random.below(data.size());
+        const usize at = data.empty() ? 0 : random.below(data.size());
         switch (kind) {
-            case 0: data[at] = static_cast<std::uint8_t>(random.next()); break;
-            case 1: data[at] = static_cast<std::uint8_t>(format_bytes[random.below(sizeof(format_bytes) - 1)]); break;
+            case 0: data[at] = static_cast<u8>(random.next()); break;
+            case 1: data[at] = static_cast<u8>(format_bytes[random.below(sizeof(format_bytes) - 1)]); break;
             case 2: data.resize(at); break;
             case 3:
-                data.insert(data.begin() + static_cast<std::ptrdiff_t>(at),
-                            static_cast<std::uint8_t>(format_bytes[random.below(sizeof(format_bytes) - 1)]));
+                data.insert(data.begin() + static_cast<ssize>(at),
+                            static_cast<u8>(format_bytes[random.below(sizeof(format_bytes) - 1)]));
                 break;
             case 4: {
-                const std::size_t from = random.below(data.size());
-                const std::size_t length = std::min<std::size_t>(1 + random.below(64), data.size() - from);
-                const std::vector<std::uint8_t> part(data.begin() + static_cast<std::ptrdiff_t>(from),
-                                                     data.begin() + static_cast<std::ptrdiff_t>(from + length));
-                data.insert(data.begin() + static_cast<std::ptrdiff_t>(at), part.begin(), part.end());
+                const usize from = random.below(data.size());
+                const usize length = std::min<usize>(1 + random.below(64), data.size() - from);
+                const std::vector<u8> part(data.begin() + static_cast<ssize>(from),
+                                           data.begin() + static_cast<ssize>(from + length));
+                data.insert(data.begin() + static_cast<ssize>(at), part.begin(), part.end());
                 break;
             }
-            default: data[at] ^= static_cast<std::uint8_t>(1U << random.below(8)); break;
+            default: data[at] ^= static_cast<u8>(1U << random.below(8)); break;
         }
     }
 }
@@ -97,13 +99,13 @@ DiscLayout three_tracks() {
 }
 
 /// Gives the bytes of a file.
-std::vector<std::uint8_t> read_file(const std::filesystem::path& file) {
+std::vector<u8> read_file(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 /// Writes bytes to a file.
-void write_file(const std::filesystem::path& file, const std::vector<std::uint8_t>& data) {
+void write_file(const std::filesystem::path& file, const std::vector<u8>& data) {
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
 }
@@ -140,8 +142,8 @@ TEST(DdpFuzz, FilesetReader) {
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     const auto layout = three_tracks();
-    auto silence = [](std::span<std::uint8_t> part) -> Result<void> {
-        std::fill(part.begin(), part.end(), std::uint8_t{0});
+    auto silence = [](std::span<u8> part) -> Result<void> {
+        std::fill(part.begin(), part.end(), u8{0});
         return {};
     };
     ASSERT_TRUE(write_ddp(dir, layout, silence).ok());
@@ -149,14 +151,14 @@ TEST(DdpFuzz, FilesetReader) {
     const std::vector<std::string> names{std::string(ddp_id_name),  std::string(ddp_map_name),
                                          std::string(ddp_pq_name),  std::string(ddp_cd_text_name),
                                          std::string(ddp_md5_name), std::string(ddp_crc32_name)};
-    std::vector<std::vector<std::uint8_t>> originals;
+    std::vector<std::vector<u8>> originals;
     for (const auto& name : names) {
         originals.push_back(read_file(dir / name));
         ASSERT_FALSE(originals.back().empty()) << name;
     }
     Random random(7);
     for (int i = 0; i < 300; ++i) {
-        const std::size_t which = random.below(names.size());
+        const usize which = random.below(names.size());
         auto data = originals[which];
         mutate(data, random);
         write_file(dir / names[which], data);
@@ -180,15 +182,15 @@ TEST(DdpFuzz, ChecksumFileNames) {
     const auto dir = std::filesystem::temp_directory_path() / "dc_cd_ddp_names_test";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
-    auto silence = [](std::span<std::uint8_t> part) -> Result<void> {
-        std::fill(part.begin(), part.end(), std::uint8_t{0});
+    auto silence = [](std::span<u8> part) -> Result<void> {
+        std::fill(part.begin(), part.end(), u8{0});
         return {};
     };
     ASSERT_TRUE(write_ddp(dir, three_tracks(), silence).ok());
     const std::string zero(32, '0');
     const std::string text = zero + " *../" + std::string(ddp_id_name) + "\n" + zero + " *\xff\xfe.DAT\n" + zero +
                              " *sub/" + std::string(ddp_id_name) + "\n";
-    write_file(dir / ddp_md5_name, std::vector<std::uint8_t>(text.begin(), text.end()));
+    write_file(dir / ddp_md5_name, std::vector<u8>(text.begin(), text.end()));
     auto checks = verify_ddp_checksums(dir);
     ASSERT_TRUE(checks.ok()) << checks.error().message;
     int named = 0;

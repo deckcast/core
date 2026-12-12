@@ -5,6 +5,8 @@
 /// @file
 /// A fake NDI runtime for the tests. Its C functions record the calls in one global state.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -25,35 +27,35 @@ struct Item {
 
 /// What the fake functions saw, and what they give.
 struct State {
-    bool create_fails{false};                            ///< The create functions give nullptr.
-    std::string send_name;                               ///< The name of the last sender.
-    std::string send_groups;                             ///< The groups of the last sender.
-    bool clock_video{false};                             ///< The clock_video of the last sender.
-    bool clock_audio{true};                              ///< The clock_audio of the last sender.
-    int senders{0};                                      ///< Live senders.
-    int finders{0};                                      ///< Live finders.
-    int receivers{0};                                    ///< Live receivers.
-    std::vector<api::VideoFrameV2> videos;               ///< The video frames sent.
-    std::vector<std::vector<std::uint8_t>> video_bytes;  ///< The first row of each video frame sent.
-    std::vector<api::AudioFrameV3> audios;               ///< The audio blocks sent.
-    std::vector<std::vector<float>> audio_samples;       ///< The samples of each audio block sent, plane by plane.
-    std::vector<std::string> metadata_sent;              ///< The metadata texts sent.
-    std::vector<int> metadata_lengths;                   ///< The length field of each metadata text sent.
-    std::vector<std::string> connection_metadata;        ///< The connection metadata now.
-    int connections{0};                                  ///< The value of get_no_connections.
-    api::TallyT tally{};                                 ///< The tally that the sender gives.
-    std::vector<std::string> source_names;               ///< The sources that the finder gives.
-    std::vector<std::string> source_urls;                ///< The addresses of the sources.
-    std::vector<api::SourceT> source_list;               ///< The list that the finder gives.
-    api::RecvCreateV3 recv_create{};                     ///< The settings of the last receiver.
-    std::string recv_source;                             ///< The source of the last receiver or connect.
-    std::string recv_name;                               ///< The name of the last receiver.
-    std::deque<Item> items;                              ///< The items that capture gives, in order.
-    Item current;                                        ///< The item that capture gave last.
-    int frees{0};                                        ///< Calls of the free functions.
-    int free_errors{0};                                  ///< Free calls for an item that was not given.
-    api::TallyT recv_tally{};                            ///< The tally that the receiver set.
-    std::vector<std::string> recv_metadata;              ///< The metadata that the receiver sent.
+    bool create_fails{false};                      ///< The create functions give nullptr.
+    std::string send_name;                         ///< The name of the last sender.
+    std::string send_groups;                       ///< The groups of the last sender.
+    bool clock_video{false};                       ///< The clock_video of the last sender.
+    bool clock_audio{true};                        ///< The clock_audio of the last sender.
+    int senders{0};                                ///< Live senders.
+    int finders{0};                                ///< Live finders.
+    int receivers{0};                              ///< Live receivers.
+    std::vector<api::VideoFrameV2> videos;         ///< The video frames sent.
+    std::vector<std::vector<u8>> video_bytes;      ///< The first row of each video frame sent.
+    std::vector<api::AudioFrameV3> audios;         ///< The audio blocks sent.
+    std::vector<std::vector<f32>> audio_samples;   ///< The samples of each audio block sent, plane by plane.
+    std::vector<std::string> metadata_sent;        ///< The metadata texts sent.
+    std::vector<int> metadata_lengths;             ///< The length field of each metadata text sent.
+    std::vector<std::string> connection_metadata;  ///< The connection metadata now.
+    int connections{0};                            ///< The value of get_no_connections.
+    api::TallyT tally{};                           ///< The tally that the sender gives.
+    std::vector<std::string> source_names;         ///< The sources that the finder gives.
+    std::vector<std::string> source_urls;          ///< The addresses of the sources.
+    std::vector<api::SourceT> source_list;         ///< The list that the finder gives.
+    api::RecvCreateV3 recv_create{};               ///< The settings of the last receiver.
+    std::string recv_source;                       ///< The source of the last receiver or connect.
+    std::string recv_name;                         ///< The name of the last receiver.
+    std::deque<Item> items;                        ///< The items that capture gives, in order.
+    Item current;                                  ///< The item that capture gave last.
+    int frees{0};                                  ///< Calls of the free functions.
+    int free_errors{0};                            ///< Free calls for an item that was not given.
+    api::TallyT recv_tally{};                      ///< The tally that the receiver set.
+    std::vector<std::string> recv_metadata;        ///< The metadata that the receiver sent.
 };
 
 /// Gives the global state.
@@ -114,9 +116,9 @@ inline void send_video(api::Instance, const api::VideoFrameV2* frame) {
 inline void send_audio(api::Instance, const api::AudioFrameV3* frame) {
     State& s = state();
     s.audios.push_back(*frame);
-    std::vector<float> samples;
-    const int stride = frame->channel_stride_in_bytes / static_cast<int>(sizeof(float));
-    const auto* data = reinterpret_cast<const float*>(frame->p_data);
+    std::vector<f32> samples;
+    const int stride = frame->channel_stride_in_bytes / static_cast<int>(sizeof(f32));
+    const auto* data = reinterpret_cast<const f32*>(frame->p_data);
     for (int c = 0; c < frame->no_channels; ++c) {
         samples.insert(samples.end(), data + c * stride, data + c * stride + frame->no_samples);
     }
@@ -128,12 +130,12 @@ inline void send_metadata(api::Instance, const api::MetadataFrame* frame) {
     state().metadata_lengths.push_back(frame->length);
 }
 /// Fakes NDIlib_send_get_tally.
-inline bool send_get_tally(api::Instance, api::TallyT* tally, std::uint32_t) {
+inline bool send_get_tally(api::Instance, api::TallyT* tally, u32) {
     *tally = state().tally;
     return true;
 }
 /// Fakes NDIlib_send_get_no_connections.
-inline int send_get_no_connections(api::Instance, std::uint32_t) {
+inline int send_get_no_connections(api::Instance, u32) {
     return state().connections;
 }
 /// Fakes NDIlib_send_clear_connection_metadata.
@@ -158,17 +160,17 @@ inline void find_destroy(api::Instance) {
     --state().finders;
 }
 /// Fakes NDIlib_find_get_current_sources.
-inline const api::SourceT* find_sources(api::Instance, std::uint32_t* count) {
+inline const api::SourceT* find_sources(api::Instance, u32* count) {
     State& s = state();
     s.source_list.clear();
-    for (std::size_t i = 0; i < s.source_names.size(); ++i) {
+    for (usize i = 0; i < s.source_names.size(); ++i) {
         s.source_list.push_back(api::SourceT{s.source_names[i].c_str(), s.source_urls[i].c_str()});
     }
-    *count = static_cast<std::uint32_t>(s.source_list.size());
+    *count = static_cast<u32>(s.source_list.size());
     return s.source_list.data();
 }
 /// Fakes NDIlib_find_wait_for_sources.
-inline bool find_wait(api::Instance, std::uint32_t) {
+inline bool find_wait(api::Instance, u32) {
     return !state().source_names.empty();
 }
 
@@ -196,7 +198,7 @@ inline void recv_connect(api::Instance, const api::SourceT* source) {
 }
 /// Fakes NDIlib_recv_capture_v3. It gives the next item, or none.
 inline api::FrameType recv_capture(api::Instance, api::VideoFrameV2* video, api::AudioFrameV3* audio,
-                                   api::MetadataFrame* metadata, std::uint32_t) {
+                                   api::MetadataFrame* metadata, u32) {
     State& s = state();
     if (s.items.empty()) {
         return api::frame_none;

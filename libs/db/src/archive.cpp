@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
 
@@ -33,8 +34,8 @@ using Json = nlohmann::ordered_json;
 constexpr std::string_view manifest_name = "manifest.json";
 constexpr std::string_view table_folder = "tables/";
 constexpr std::string_view table_suffix = ".jsonl";
-constexpr std::size_t tar_block = 512;
-constexpr std::size_t chunk_bytes = std::size_t{64} << 10U;
+constexpr usize tar_block = 512;
+constexpr usize chunk_bytes = usize{64} << 10U;
 
 /// Gives text in lower case (ASCII).
 std::string lower(std::string text) {
@@ -79,7 +80,7 @@ bool is_version_table(std::string_view name) noexcept {
 }
 
 /// Gives the time in milliseconds since 1970, from the system clock.
-std::int64_t system_now_ms() {
+s64 system_now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
@@ -112,7 +113,7 @@ std::string text_of(const Value& value) {
     if (const auto* text = std::get_if<std::string>(&value)) {
         return *text;
     }
-    if (const auto* number = std::get_if<std::int64_t>(&value)) {
+    if (const auto* number = std::get_if<s64>(&value)) {
         return std::to_string(*number);
     }
     return {};
@@ -269,10 +270,10 @@ Json json_of(const Value& value) {
     if (std::holds_alternative<std::nullptr_t>(value)) {
         return nullptr;
     }
-    if (const auto* number = std::get_if<std::int64_t>(&value)) {
+    if (const auto* number = std::get_if<s64>(&value)) {
         return *number;
     }
-    if (const auto* real = std::get_if<double>(&value)) {
+    if (const auto* real = std::get_if<f64>(&value)) {
         if (std::isnan(*real)) {
             return Json{{"double", "nan"}};
         }
@@ -285,7 +286,7 @@ Json json_of(const Value& value) {
         return *text;
     }
     const auto& blob = std::get<Blob>(value);
-    return Json{{"base64", to_base64({reinterpret_cast<const std::uint8_t*>(blob.data()), blob.size()})}};
+    return Json{{"base64", to_base64({reinterpret_cast<const u8*>(blob.data()), blob.size()})}};
 }
 
 /// Converts JSON from a table file back to a value. Gives no value for JSON that json_of() does not make.
@@ -294,14 +295,13 @@ std::optional<Value> value_of(const Json& json) {
         return Value{nullptr};
     }
     if (json.is_number_integer()) {
-        if (json.is_number_unsigned() &&
-            json.get<std::uint64_t>() > std::uint64_t{std::numeric_limits<std::int64_t>::max()}) {
+        if (json.is_number_unsigned() && json.get<u64>() > u64{std::numeric_limits<s64>::max()}) {
             return std::nullopt;
         }
-        return Value{json.get<std::int64_t>()};
+        return Value{json.get<s64>()};
     }
     if (json.is_number_float()) {
-        return Value{json.get<double>()};
+        return Value{json.get<f64>()};
     }
     if (json.is_string()) {
         return Value{json.get<std::string>()};
@@ -321,13 +321,13 @@ std::optional<Value> value_of(const Json& json) {
         if (const auto it = json.find("double"); it != json.end() && it->is_string()) {
             const auto& text = it->get_ref<const std::string&>();
             if (text == "nan") {
-                return Value{std::numeric_limits<double>::quiet_NaN()};
+                return Value{std::numeric_limits<f64>::quiet_NaN()};
             }
             if (text == "inf") {
-                return Value{std::numeric_limits<double>::infinity()};
+                return Value{std::numeric_limits<f64>::infinity()};
             }
             if (text == "-inf") {
-                return Value{-std::numeric_limits<double>::infinity()};
+                return Value{-std::numeric_limits<f64>::infinity()};
             }
         }
     }
@@ -366,7 +366,7 @@ Result<ArchiveManifest> parse_manifest(std::string_view text) {
                                                 ". This program reads format " + std::to_string(archive_format) + ".");
     }
     try {
-        manifest.created_ms = json.at("created_ms").get<std::int64_t>();
+        manifest.created_ms = json.at("created_ms").get<s64>();
         manifest.host = json.at("host").get<std::string>();
         const auto backend = backend_of(json.at("backend").get<std::string>());
         if (!backend) {
@@ -381,7 +381,7 @@ Result<ArchiveManifest> parse_manifest(std::string_view text) {
         }
         std::set<std::string> seen;
         for (const auto& table : json.at("tables")) {
-            ArchiveTable t{table.at("name").get<std::string>(), table.at("rows").get<std::int64_t>(),
+            ArchiveTable t{table.at("name").get<std::string>(), table.at("rows").get<s64>(),
                            table.at("sha256").get<std::string>()};
             if (!is_plain_name(t.name) || is_version_table(t.name) || !seen.insert(t.name).second) {
                 return fail(ErrorCode::parse, "The manifest of the archive has an invalid table name.");
@@ -459,7 +459,7 @@ private:
             if (result == Z_STREAM_ERROR) {
                 return fail(ErrorCode::internal, "The gzip compression failed.");
             }
-            const std::size_t made = buffer.size() - z_.avail_out;
+            const usize made = buffer.size() - z_.avail_out;
             out_.write(buffer.data(), static_cast<std::streamsize>(made));
             if (!out_) {
                 return fail(ErrorCode::io, "Cannot write the archive.");
@@ -477,18 +477,18 @@ private:
 
 /// Writes a number as octal digits into a field of a tar header, with a NUL at the end. A size
 /// that does not fit uses the base-256 form of GNU tar.
-void put_octal(char* field, std::size_t width, std::uint64_t value) {
-    const std::uint64_t limit = std::uint64_t{1} << (3U * (width - 1));
+void put_octal(char* field, usize width, u64 value) {
+    const u64 limit = u64{1} << (3U * (width - 1));
     if (value >= limit) {
         std::memset(field, 0, width);
         field[0] = static_cast<char>(0x80);
-        for (std::size_t i = width - 1; i > 0 && value != 0; --i) {
+        for (usize i = width - 1; i > 0 && value != 0; --i) {
             field[i] = static_cast<char>(value & 0xffU);
             value >>= 8U;
         }
         return;
     }
-    for (std::size_t i = width - 1; i > 0; --i) {
+    for (usize i = width - 1; i > 0; --i) {
         field[i - 1] = static_cast<char>('0' + (value & 7U));
         value >>= 3U;
     }
@@ -496,10 +496,10 @@ void put_octal(char* field, std::size_t width, std::uint64_t value) {
 }
 
 /// Reads a number field of a tar header: octal digits, or the base-256 form of GNU tar.
-std::optional<std::uint64_t> get_octal(const char* field, std::size_t width) {
-    std::uint64_t value = 0;
+std::optional<u64> get_octal(const char* field, usize width) {
+    u64 value = 0;
     if ((static_cast<unsigned char>(field[0]) & 0x80U) != 0) {
-        for (std::size_t i = 1; i < width; ++i) {
+        for (usize i = 1; i < width; ++i) {
             if (value >> 56U != 0) {
                 return std::nullopt;
             }
@@ -507,13 +507,13 @@ std::optional<std::uint64_t> get_octal(const char* field, std::size_t width) {
         }
         return value;
     }
-    std::size_t i = 0;
+    usize i = 0;
     while (i < width && field[i] == ' ') {
         ++i;
     }
     bool digits = false;
     for (; i < width && field[i] >= '0' && field[i] <= '7'; ++i) {
-        value = (value << 3U) | static_cast<std::uint64_t>(field[i] - '0');
+        value = (value << 3U) | static_cast<u64>(field[i] - '0');
         digits = true;
     }
     if (!digits) {
@@ -523,14 +523,14 @@ std::optional<std::uint64_t> get_octal(const char* field, std::size_t width) {
 }
 
 /// Makes the ustar header of a regular file.
-std::array<char, tar_block> tar_header(std::string_view name, std::uint64_t size, std::int64_t time_s) {
+std::array<char, tar_block> tar_header(std::string_view name, u64 size, s64 time_s) {
     std::array<char, tar_block> h{};
-    std::memcpy(h.data(), name.data(), std::min<std::size_t>(name.size(), 100));
+    std::memcpy(h.data(), name.data(), std::min<usize>(name.size(), 100));
     put_octal(h.data() + 100, 8, 0644);
     put_octal(h.data() + 108, 8, 0);
     put_octal(h.data() + 116, 8, 0);
     put_octal(h.data() + 124, 12, size);
-    put_octal(h.data() + 136, 12, static_cast<std::uint64_t>(std::max<std::int64_t>(time_s, 0)));
+    put_octal(h.data() + 136, 12, static_cast<u64>(std::max<s64>(time_s, 0)));
     h[156] = '0';
     std::memcpy(h.data() + 257, "ustar", 6);
     std::memcpy(h.data() + 263, "00", 2);
@@ -574,11 +574,11 @@ public:
     GzipReader& operator=(const GzipReader&) = delete;
 
     /// Reads exactly size bytes. The end of the data before that gives ErrorCode::parse.
-    Result<void> read(char* data, std::size_t size) {
+    Result<void> read(char* data, usize size) {
         while (size > 0) {
             if (z_.avail_in == 0 && !ended_) {
                 in_.read(input_.data(), static_cast<std::streamsize>(input_.size()));
-                const auto got = static_cast<std::size_t>(in_.gcount());
+                const auto got = static_cast<usize>(in_.gcount());
                 if (got == 0) {
                     return fail(ErrorCode::parse, "The archive ends too early.");
                 }
@@ -589,13 +589,13 @@ public:
                 return fail(ErrorCode::parse, "The archive ends too early.");
             }
             z_.next_out = reinterpret_cast<Bytef*>(data);
-            z_.avail_out = static_cast<uInt>(std::min<std::size_t>(size, std::numeric_limits<uInt>::max()));
+            z_.avail_out = static_cast<uInt>(std::min<usize>(size, std::numeric_limits<uInt>::max()));
             const uInt asked = z_.avail_out;
             const int result = inflate(&z_, Z_NO_FLUSH);
             if (result != Z_OK && result != Z_STREAM_END && result != Z_BUF_ERROR) {
                 return fail(ErrorCode::parse, "The archive is not valid gzip data.");
             }
-            const std::size_t made = asked - z_.avail_out;
+            const usize made = asked - z_.avail_out;
             data += made;
             size -= made;
             if (result == Z_STREAM_END) {
@@ -615,8 +615,8 @@ private:
 
 /// One file of a tar archive.
 struct TarEntry {
-    std::string name;       ///< The path in the archive.
-    std::uint64_t size{0};  ///< The size in bytes.
+    std::string name;  ///< The path in the archive.
+    u64 size{0};       ///< The size in bytes.
 };
 
 /// Reads the files of a tar archive in order.
@@ -640,7 +640,7 @@ public:
             return std::optional<TarEntry>{};
         }
         unsigned sum = 0;
-        for (std::size_t i = 0; i < h.size(); ++i) {
+        for (usize i = 0; i < h.size(); ++i) {
             sum += (i >= 148 && i < 156) ? unsigned{' '} : static_cast<unsigned char>(h[i]);
         }
         const auto stored = get_octal(h.data() + 148, 8);
@@ -652,7 +652,7 @@ public:
             return fail(ErrorCode::parse, "The archive has an entry that is not a file.");
         }
         TarEntry entry;
-        entry.name.assign(h.data(), static_cast<std::size_t>(std::find(h.data(), h.data() + 100, '\0') - h.data()));
+        entry.name.assign(h.data(), static_cast<usize>(std::find(h.data(), h.data() + 100, '\0') - h.data()));
         entry.size = *size;
         left_ = *size;
         padding_ = (tar_block - (*size % tar_block)) % tar_block;
@@ -660,10 +660,10 @@ public:
     }
 
     /// Reads up to size bytes of the current file. Gives the number of bytes; 0 at the end of the file.
-    Result<std::size_t> read(char* data, std::size_t size) {
-        const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(size, left_));
+    Result<usize> read(char* data, usize size) {
+        const usize n = static_cast<usize>(std::min<u64>(size, left_));
         if (n == 0) {
-            return std::size_t{0};
+            return usize{0};
         }
         if (auto r = in_.read(data, n); !r) {
             return r.error();
@@ -674,10 +674,10 @@ public:
 
 private:
     /// Reads and discards bytes.
-    Result<void> skip(std::uint64_t bytes) {
+    Result<void> skip(u64 bytes) {
         std::array<char, tar_block * 16> buffer{};
         while (bytes > 0) {
-            const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(bytes, buffer.size()));
+            const usize n = static_cast<usize>(std::min<u64>(bytes, buffer.size()));
             if (auto r = in_.read(buffer.data(), n); !r) {
                 return r;
             }
@@ -687,8 +687,8 @@ private:
     }
 
     GzipReader& in_;
-    std::uint64_t left_{0};
-    std::uint64_t padding_{0};
+    u64 left_{0};
+    u64 padding_{0};
 };
 
 /// Reads the lines of the current tar file, and the SHA-256 of all its bytes.
@@ -732,16 +732,16 @@ private:
     TarReader& tar_;
     Sha256 hash_;
     std::string buffer_;
-    std::size_t start_{0};
+    usize start_{0};
 };
 
 /// Reads a whole tar file as text, for the manifest (at most 16 MiB).
 Result<std::string> read_text(TarReader& tar, const TarEntry& entry) {
-    if (entry.size > (std::uint64_t{16} << 20U)) {
+    if (entry.size > (u64{16} << 20U)) {
         return fail(ErrorCode::parse, "The manifest of the archive is too large.");
     }
-    std::string text(static_cast<std::size_t>(entry.size), '\0');
-    std::size_t at = 0;
+    std::string text(static_cast<usize>(entry.size), '\0');
+    usize at = 0;
     while (at < text.size()) {
         auto got = tar.read(text.data() + at, text.size() - at);
         if (!got) {
@@ -816,7 +816,7 @@ Result<std::vector<ArchiveModule>> read_modules(Connection& connection, const st
             return rows.error();
         }
         for (const auto& row : rows.value().rows) {
-            const auto* version = std::get_if<std::int64_t>(&row.at(1));
+            const auto* version = std::get_if<s64>(&row.at(1));
             modules.push_back({trimmed(text_of(row.at(0))), version != nullptr ? static_cast<int>(*version) : 0});
         }
     }
@@ -829,7 +829,7 @@ Result<std::vector<ArchiveModule>> read_modules(Connection& connection, const st
         if (!rows) {
             return rows.error();
         }
-        if (const auto* version = std::get_if<std::int64_t>(&rows.value().rows.at(0).at(0));
+        if (const auto* version = std::get_if<s64>(&rows.value().rows.at(0).at(0));
             version != nullptr && *version > 0) {
             modules.push_back({std::string(legacy_module), static_cast<int>(*version)});
         }
@@ -873,7 +873,7 @@ Result<ArchiveTable> export_table(Connection& connection, const std::string& tab
         }
         Json object = Json::object();
         for (int i = 0; i < s.column_count(); ++i) {
-            object[columns[static_cast<std::size_t>(i)]] = json_of(s.column(i));
+            object[columns[static_cast<usize>(i)]] = json_of(s.column(i));
         }
         try {
             line = object.dump(-1, ' ', false, Json::error_handler_t::strict);
@@ -894,7 +894,7 @@ Result<ArchiveTable> export_table(Connection& connection, const std::string& tab
 }
 
 /// Copies a file into the archive as one tar file.
-Result<void> add_file(GzipWriter& gz, std::string_view name, const std::filesystem::path& path, std::int64_t time_s) {
+Result<void> add_file(GzipWriter& gz, std::string_view name, const std::filesystem::path& path, s64 time_s) {
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
     if (ec) {
@@ -906,10 +906,10 @@ Result<void> add_file(GzipWriter& gz, std::string_view name, const std::filesyst
     }
     std::ifstream in(path, std::ios::binary);
     std::array<char, chunk_bytes> buffer{};
-    std::uint64_t copied = 0;
+    u64 copied = 0;
     while (in) {
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const auto got = static_cast<std::size_t>(in.gcount());
+        const auto got = static_cast<usize>(in.gcount());
         if (got == 0) {
             break;
         }
@@ -922,7 +922,7 @@ Result<void> add_file(GzipWriter& gz, std::string_view name, const std::filesyst
         return fail(ErrorCode::io, "Cannot read the file " + path.string() + ".");
     }
     const std::array<char, tar_block> zeros{};
-    const std::size_t padding = (tar_block - (size % tar_block)) % tar_block;
+    const usize padding = (tar_block - (size % tar_block)) % tar_block;
     return gz.write({zeros.data(), padding});
 }
 
@@ -963,31 +963,31 @@ Result<std::map<std::string, std::string>> identity_columns(Connection& connecti
 }
 
 /// Gives the highest value of a column, or 0 for an empty table.
-Result<std::int64_t> highest(Connection& connection, const std::string& table, const std::string& column) {
+Result<s64> highest(Connection& connection, const std::string& table, const std::string& column) {
     const auto b = connection.backend();
     auto rows = connection.query("SELECT MAX(" + quote(b, column) + ") FROM " + quote(b, table));
     if (!rows) {
         return rows.error();
     }
     const auto& value = rows.value().rows.at(0).at(0);
-    if (const auto* number = std::get_if<std::int64_t>(&value)) {
+    if (const auto* number = std::get_if<s64>(&value)) {
         return *number;
     }
-    if (const auto* real = std::get_if<double>(&value)) {
-        return static_cast<std::int64_t>(*real);
+    if (const auto* real = std::get_if<f64>(&value)) {
+        return static_cast<s64>(*real);
     }
     if (const auto* text = std::get_if<std::string>(&value)) {
         return detail::parse_int(*text);
     }
-    return std::int64_t{0};
+    return s64{0};
 }
 
 /// Inserts the rows of one table file. Gives the row count; the caller compares the hash.
-Result<std::int64_t> import_rows(Connection& connection, const std::string& table, LineReader& lines) {
+Result<s64> import_rows(Connection& connection, const std::string& table, LineReader& lines) {
     const auto b = connection.backend();
     std::vector<std::string> columns;
     std::unique_ptr<Statement> insert;
-    std::int64_t count = 0;
+    s64 count = 0;
     while (true) {
         auto line = lines.next();
         if (!line) {
@@ -1018,7 +1018,7 @@ Result<std::int64_t> import_rows(Connection& connection, const std::string& tabl
         if (!insert || keys != columns) {
             std::string sql = "INSERT INTO " + quote(b, table) + " (";
             std::string marks;
-            for (std::size_t i = 0; i < keys.size(); ++i) {
+            for (usize i = 0; i < keys.size(); ++i) {
                 sql += (i == 0 ? "" : ", ") + quote(b, keys[i]);
                 marks += i == 0 ? "?" : ", ?";
             }
@@ -1057,7 +1057,7 @@ const ModuleSchema* find_module(std::span<const ModuleSchema> modules, std::stri
 }  // namespace
 
 /// Gives the file name of an archive from the host name and the UTC time.
-std::string archive_file_name(std::string_view host, std::int64_t time_ms) {
+std::string archive_file_name(std::string_view host, s64 time_ms) {
     std::string clean;
     for (const char c : host) {
         const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
@@ -1067,18 +1067,18 @@ std::string archive_file_name(std::string_view host, std::int64_t time_ms) {
         clean = "host";
     }
     // Days to a civil date (Howard Hinnant's algorithm), so that no time zone or locale is used.
-    const std::int64_t seconds = time_ms >= 0 ? time_ms / 1000 : (time_ms - 999) / 1000;
-    std::int64_t days = seconds >= 0 ? seconds / 86400 : (seconds - 86399) / 86400;
-    const std::int64_t rest = seconds - days * 86400;
+    const s64 seconds = time_ms >= 0 ? time_ms / 1000 : (time_ms - 999) / 1000;
+    s64 days = seconds >= 0 ? seconds / 86400 : (seconds - 86399) / 86400;
+    const s64 rest = seconds - days * 86400;
     days += 719468;
-    const std::int64_t era = (days >= 0 ? days : days - 146096) / 146097;
-    const std::int64_t doe = days - era * 146097;
-    const std::int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const std::int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const std::int64_t mp = (5 * doy + 2) / 153;
-    const std::int64_t day = doy - (153 * mp + 2) / 5 + 1;
-    const std::int64_t month = mp < 10 ? mp + 3 : mp - 9;
-    const std::int64_t year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+    const s64 era = (days >= 0 ? days : days - 146096) / 146097;
+    const s64 doe = days - era * 146097;
+    const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const s64 mp = (5 * doy + 2) / 153;
+    const s64 day = doy - (153 * mp + 2) / 5 + 1;
+    const s64 month = mp < 10 ? mp + 3 : mp - 9;
+    const s64 year = yoe + era * 400 + (month <= 2 ? 1 : 0);
     std::array<char, 128> stamp{};
     std::snprintf(stamp.data(), stamp.size(), "%04lld%02lld%02lldT%02lld%02lld%02lldZ", static_cast<long long>(year),
                   static_cast<long long>(month), static_cast<long long>(day), static_cast<long long>(rest / 3600),
@@ -1155,7 +1155,7 @@ Result<ArchiveManifest> export_archive(Connection& connection, const std::filesy
         if (auto r = gz.open(part); !r) {
             return r.error();
         }
-        const std::int64_t time_s = manifest.created_ms / 1000;
+        const s64 time_s = manifest.created_ms / 1000;
         const std::string text = manifest_json(manifest).dump(2) + "\n";
         const auto header = tar_header(manifest_name, text.size(), time_s);
         const std::array<char, tar_block> zeros{};
@@ -1168,7 +1168,7 @@ Result<ArchiveManifest> export_archive(Connection& connection, const std::filesy
         if (auto r = gz.write({zeros.data(), (tar_block - text.size() % tar_block) % tar_block}); !r) {
             return r.error();
         }
-        for (std::size_t i = 0; i < manifest.tables.size(); ++i) {
+        for (usize i = 0; i < manifest.tables.size(); ++i) {
             const std::string name = std::string(table_folder) + manifest.tables[i].name + std::string(table_suffix);
             if (auto r = add_file(gz, name, temp.paths[i], time_s); !r) {
                 return r.error();
@@ -1223,7 +1223,7 @@ Result<ArchiveManifest> verify_archive(const std::filesystem::path& file) {
             return fail(ErrorCode::parse, "The archive has no file for the table " + expected.name + " in its place.");
         }
         LineReader lines(tar);
-        std::int64_t count = 0;
+        s64 count = 0;
         while (true) {
             auto line = lines.next();
             if (!line) {
@@ -1278,7 +1278,7 @@ Result<ArchiveManifest> import_archive(Connection& connection, const std::filesy
             return fail(ErrorCode::unsupported,
                         "The archive has the module " + m.module + ", which this program does not know.");
         }
-        if (m.version < 0 || static_cast<std::size_t>(m.version) > schema->steps.size()) {
+        if (m.version < 0 || static_cast<usize>(m.version) > schema->steps.size()) {
             return fail(ErrorCode::unsupported, "The archive has version " + std::to_string(m.version) +
                                                     " of the module " + m.module +
                                                     ", which is newer than this program.");
@@ -1286,8 +1286,8 @@ Result<ArchiveManifest> import_archive(Connection& connection, const std::filesy
         if (m.version == 0) {
             continue;
         }
-        auto migrated = migrate(connection, schema->module, schema->steps.first(static_cast<std::size_t>(m.version)),
-                                schema->legacy);
+        auto migrated =
+            migrate(connection, schema->module, schema->steps.first(static_cast<usize>(m.version)), schema->legacy);
         if (!migrated) {
             return migrated.error();
         }

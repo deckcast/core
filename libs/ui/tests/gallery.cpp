@@ -3,6 +3,7 @@
 
 #include "gallery.hpp"
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include <algorithm>
@@ -29,14 +30,14 @@ std::unique_ptr<Card> card(const char* title, const char* caption, std::unique_p
 }
 
 /// Makes a row with a gap, aligned at the center.
-std::unique_ptr<Stack> row(float gap) {
+std::unique_ptr<Stack> row(f32 gap) {
     auto r = make_unique<Stack>(Axis::horizontal, gap);
     r->set_align(Align::center);
     return r;
 }
 
 /// Makes a column with a gap.
-std::unique_ptr<Stack> column(float gap, Align align = Align::stretch) {
+std::unique_ptr<Stack> column(f32 gap, Align align = Align::stretch) {
     auto c = make_unique<Stack>(Axis::vertical, gap);
     c->set_align(align);
     return c;
@@ -116,7 +117,7 @@ std::unique_ptr<Widget> segmented() {
 std::unique_ptr<Widget> knobs() {
     auto r = row(14);
     const char* names[] = {"High", "Mid", "Low"};
-    const float values[] = {0.5f, 0.68f, 0.3f};
+    const f32 values[] = {0.5f, 0.68f, 0.3f};
     for (int i = 0; i < 3; ++i) {
         auto k = make_unique<Knob>(values[i], 64.0f);
         k->set_bipolar(true);
@@ -127,12 +128,12 @@ std::unique_ptr<Widget> knobs() {
 }
 
 /// Gives a linear peak for a level in dBFS.
-float peak(float db) {
+f32 peak(f32 db) {
     return std::pow(10.0f, db / 20.0f);
 }
 
 /// Makes a level meter that shows a level.
-std::unique_ptr<LevelMeter> meter(float db_left, float db_right, float height = 0) {
+std::unique_ptr<LevelMeter> meter(f32 db_left, f32 db_right, f32 height = 0) {
     auto m = make_unique<LevelMeter>(2, height);
     m->set_peak(0, peak(db_left));
     m->set_peak(1, peak(db_right));
@@ -194,7 +195,7 @@ std::unique_ptr<Widget> pads() {
 }
 
 /// Makes one row of the progress list.
-std::unique_ptr<Widget> progress_row(const char* track, float progress, const char* status, bool done) {
+std::unique_ptr<Widget> progress_row(const char* track, f32 progress, const char* status, bool done) {
     auto r = row(10);
     auto n = make_unique<Label>(track, TextRole::small);
     n->set_fixed_size({28, 0});
@@ -312,7 +313,7 @@ public:
     using StringTableModel::StringTableModel;
 
     /// Gives green for the progress of a track that is done.
-    [[nodiscard]] std::optional<Color> cell_color(std::size_t row, std::size_t column) const override {
+    [[nodiscard]] std::optional<Color> cell_color(usize row, usize column) const override {
         if (column == 2 && cell(row, column) == "100%") {
             return Color::hex(0x2EB872);
         }
@@ -353,7 +354,7 @@ std::unique_ptr<Widget> tree() {
 }
 
 /// Makes a widget that only takes space, so that the popups of a card fit in the image.
-std::unique_ptr<Widget> spacer(float height) {
+std::unique_ptr<Widget> spacer(f32 height) {
     auto w = make_unique<Widget>();
     w->set_fixed_size({1, height});
     return w;
@@ -502,8 +503,8 @@ void open_file_dialog(Root& root) {
                              {"Music", "/home/dj/Music"},
                              {"Downloads", "/home/dj/Downloads"},
                              {"Computer", "/"}});
-    constexpr std::int64_t day = 86400;
-    constexpr std::int64_t base = 1796688000;  // 2026-12-08 00:00 UTC.
+    constexpr s64 day = 86400;
+    constexpr s64 base = 1796688000;  // 2026-12-08 00:00 UTC.
     std::vector<FolderEntry> entries{
         {"Archive", "/home/dj/Music/Crates/Archive", true, 0, base - 30 * day},
         {"Guest sets", "/home/dj/Music/Crates/Guest sets", true, 0, base - 3 * day + 5400},
@@ -753,21 +754,21 @@ std::shared_ptr<const WaveformData> demo_track() {
     auto data = std::make_shared<WaveformData>();
     data->peak_seconds = 0.02;
     const BeatGrid grid = demo_grid();
-    std::uint32_t seed = 0x2545F491u;
+    u32 seed = 0x2545F491u;
     data->peaks.resize(12000);
-    for (std::size_t i = 0; i < data->peaks.size(); ++i) {
+    for (usize i = 0; i < data->peaks.size(); ++i) {
         seed = seed * 1664525u + 1013904223u;
-        const double t = static_cast<double>(i) * data->peak_seconds;
-        const double noise = static_cast<double>(seed >> 8) / static_cast<double>(1u << 24);
-        const double phase = std::fmod(t - grid.first_beat, grid.beat_seconds()) / grid.beat_seconds();
-        double level = 0.28 + 0.22 * noise;
+        const f64 t = static_cast<f64>(i) * data->peak_seconds;
+        const f64 noise = static_cast<f64>(seed >> 8) / static_cast<f64>(1u << 24);
+        const f64 phase = std::fmod(t - grid.first_beat, grid.beat_seconds()) / grid.beat_seconds();
+        f64 level = 0.28 + 0.22 * noise;
         if (phase >= 0 && phase < 0.12) {
             level += 0.45 * (1 - phase / 0.12);
         }
         if (t > 60 && t < 75) {
             level *= 0.45;
         }
-        data->peaks[i] = static_cast<float>(std::min(1.0, level));
+        data->peaks[i] = static_cast<f32>(std::min(1.0, level));
     }
     return data;
 }
@@ -889,25 +890,25 @@ Image make_cover(int width, int height) {
     Image img;
     img.width = width;
     img.height = height;
-    img.pixels.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
-    const float cx = static_cast<float>(width) * 0.5f;
-    const float cy = static_cast<float>(height) * 0.45f;
-    const float ring = static_cast<float>(std::min(width, height)) * 0.3f;
-    const float thick = static_cast<float>(std::min(width, height)) * 0.06f;
+    img.pixels.resize(static_cast<usize>(width) * static_cast<usize>(height));
+    const f32 cx = static_cast<f32>(width) * 0.5f;
+    const f32 cy = static_cast<f32>(height) * 0.45f;
+    const f32 ring = static_cast<f32>(std::min(width, height)) * 0.3f;
+    const f32 thick = static_cast<f32>(std::min(width, height)) * 0.06f;
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
-            const float u = static_cast<float>(x) / static_cast<float>(std::max(1, width - 1));
-            const float v = static_cast<float>(y) / static_cast<float>(std::max(1, height - 1));
-            Color c{static_cast<std::uint8_t>(30 + 200 * u), static_cast<std::uint8_t>(40 + 80 * v),
-                    static_cast<std::uint8_t>(200 - 150 * u * v), 255};
-            const float d = std::hypot(static_cast<float>(x) + 0.5f - cx, static_cast<float>(y) + 0.5f - cy);
+            const f32 u = static_cast<f32>(x) / static_cast<f32>(std::max(1, width - 1));
+            const f32 v = static_cast<f32>(y) / static_cast<f32>(std::max(1, height - 1));
+            Color c{static_cast<u8>(30 + 200 * u), static_cast<u8>(40 + 80 * v), static_cast<u8>(200 - 150 * u * v),
+                    255};
+            const f32 d = std::hypot(static_cast<f32>(x) + 0.5f - cx, static_cast<f32>(y) + 0.5f - cy);
             if (std::abs(d - ring) < thick) {
                 c = {250, 240, 220, 255};
             }
             if (v > 0.82f && v < 0.9f && u > 0.15f && u < 0.85f) {
                 c = {20, 20, 24, 255};
             }
-            img.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = c;
+            img.pixels[static_cast<usize>(y) * static_cast<usize>(width) + static_cast<usize>(x)] = c;
         }
     }
     return img;
@@ -973,8 +974,8 @@ std::string theme_name(const Theme& theme) {
 }
 
 /// Puts a card on a page, does the layout, runs one tick and renders it.
-Image render(const Entry& entry, const Theme& theme, float scale) {
-    const float width = entry.width;
+Image render(const Entry& entry, const Theme& theme, f32 scale) {
+    const f32 width = entry.width;
     Root root(theme);
     auto& page = root.set_content(make_unique<Stack>(Axis::vertical));
     page.set_padding(Insets::all(16)).set_align(Align::start);

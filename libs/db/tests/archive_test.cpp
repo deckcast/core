@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
 
@@ -16,6 +17,9 @@
 #include <limits>
 #include <string>
 #include <vector>
+
+using dc::f64;
+using dc::s64;
 
 namespace {
 
@@ -58,17 +62,17 @@ void fill(Connection& db) {
     ASSERT_TRUE(dc::db::install_change_log(db).ok());
     const std::string binary("\0\x01\xff\n\"x", 6);
     ASSERT_TRUE(db.run("INSERT INTO z_group (id, name, data, value, parent_id) VALUES (?, ?, ?, ?, ?)",
-                       {std::int64_t{7}, std::string("Ünïcode \"line\"\nnext"), blob_of(binary), 0.1, std::int64_t{1}})
+                       {s64{7}, std::string("Ünïcode \"line\"\nnext"), blob_of(binary), 0.1, s64{1}})
                     .ok());
     ASSERT_TRUE(db.run("INSERT INTO z_group (id, name, data, value) VALUES (?, ?, ?, ?)",
-                       {std::int64_t{9}, std::string("big"), nullptr, std::numeric_limits<double>::infinity()})
+                       {s64{9}, std::string("big"), nullptr, std::numeric_limits<f64>::infinity()})
                     .ok());
     ASSERT_TRUE(db.run("INSERT INTO a_item (id, group_id, note) VALUES (?, ?, ?)",
-                       {std::numeric_limits<std::int64_t>::max(), std::int64_t{7}, nullptr})
+                       {std::numeric_limits<s64>::max(), s64{7}, nullptr})
                     .ok());
-    ASSERT_TRUE(db.run("INSERT INTO a_item (id, group_id, note) VALUES (?, ?, ?)",
-                       {std::int64_t{-3}, std::int64_t{9}, std::string("minus")})
-                    .ok());
+    ASSERT_TRUE(
+        db.run("INSERT INTO a_item (id, group_id, note) VALUES (?, ?, ?)", {s64{-3}, s64{9}, std::string("minus")})
+            .ok());
     auto log = dc::db::ChangeLog::open(db, "test");
     ASSERT_TRUE(log.ok());
     ASSERT_TRUE(log.value().record("test.archive", "group", 7, dc::db::ChangeType::insert).ok());
@@ -259,7 +263,7 @@ TEST(Archive, SpecialDoubles) {
     ASSERT_TRUE(dc::db::migrate(*source, "test.archive", steps_v2).ok());
     ASSERT_TRUE(source
                     ->run("INSERT INTO z_group (id, name, value) VALUES (2, 'minus', ?)",
-                          {-std::numeric_limits<double>::infinity()})
+                          {-std::numeric_limits<f64>::infinity()})
                     .ok());
     ASSERT_TRUE(source->run("INSERT INTO z_group (id, name, value) VALUES (3, 'tiny', ?)", {5e-324}).ok());
     ArchiveFile archive("doubles");
@@ -270,8 +274,8 @@ TEST(Archive, SpecialDoubles) {
     ASSERT_TRUE(imported.ok()) << imported.error().message;
     auto rows = target->query("SELECT value FROM z_group WHERE id IN (2, 3) ORDER BY id");
     ASSERT_TRUE(rows.ok());
-    EXPECT_EQ(std::get<double>(rows.value().rows[0][0]), -std::numeric_limits<double>::infinity());
-    EXPECT_EQ(std::get<double>(rows.value().rows[1][0]), 5e-324);
+    EXPECT_EQ(std::get<f64>(rows.value().rows[0][0]), -std::numeric_limits<f64>::infinity());
+    EXPECT_EQ(std::get<f64>(rows.value().rows[1][0]), 5e-324);
 }
 
 /// An import refuses a database with tables, an unknown module and a module version that is too new.

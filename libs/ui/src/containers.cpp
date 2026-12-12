@@ -3,6 +3,7 @@
 
 #include <deckcast/ui/containers.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/path.hpp>
 
@@ -31,7 +32,7 @@ protected:
     /// Paints the line in the middle.
     void paint(Painter& painter, Context& ctx) const override {
         const Rect& b = bounds();
-        const float x = std::round(b.center().x) + 0.5f;
+        const f32 x = std::round(b.center().x) + 0.5f;
         painter.stroke_line({x, b.y}, {x, b.bottom()}, Stroke{ctx.theme().colors.line, 1});
     }
 };
@@ -80,7 +81,7 @@ protected:
         }
         const Point c = b.center();
         for (int i = -1; i <= 1; ++i) {
-            painter.fill_circle({c.x + static_cast<float>(i) * 5.0f, c.y}, 1.6f, t.colors.text_muted);
+            painter.fill_circle({c.x + static_cast<f32>(i) * 5.0f, c.y}, 1.6f, t.colors.text_muted);
         }
     }
 
@@ -89,10 +90,10 @@ private:
     Menu* menu_{nullptr};
 };
 
-constexpr float panel_pad = 12;    ///< Space on the left of the panel title and around the body.
-constexpr float group_pad = 14;    ///< Space between the group box frame and its body.
-constexpr float group_radius = 6;  ///< Corner radius of the group box frame.
-constexpr float notice_bar = 4;    ///< Width of the colored bar of a notice.
+constexpr f32 panel_pad = 12;    ///< Space on the left of the panel title and around the body.
+constexpr f32 group_pad = 14;    ///< Space between the group box frame and its body.
+constexpr f32 group_radius = 6;  ///< Corner radius of the group box frame.
+constexpr f32 notice_bar = 4;    ///< Width of the colored bar of a notice.
 
 }  // namespace
 
@@ -112,7 +113,7 @@ void Toolbar::add_separator() {
 /// Paints the line at the bottom.
 void Toolbar::paint(Painter& painter, Context& ctx) const {
     const Rect& b = bounds();
-    const float y = b.bottom() - 0.5f;
+    const f32 y = b.bottom() - 0.5f;
     painter.stroke_line({b.x, y}, {b.right(), y}, Stroke{ctx.theme().colors.line, 1});
 }
 
@@ -149,7 +150,7 @@ std::string StatusBar::accessible_name() const {
 Size StatusBar::measure_content(Context& ctx, Size) {
     const Theme& t = ctx.theme();
     const TextStyle style{t.metrics.caption_size, 400};
-    const float w = ctx.font().shape(left_, style).width + ctx.font().shape(right_, style).width + 24 + 24;
+    const f32 w = ctx.font().shape(left_, style).width + ctx.font().shape(right_, style).width + 24 + 24;
     return {std::ceil(w), std::round(t.metrics.caption_size * 1.2f + 14)};
 }
 
@@ -160,7 +161,7 @@ void StatusBar::paint(Painter& painter, Context& ctx) const {
     painter.stroke_line({b.x, b.y + 0.5f}, {b.right(), b.y + 0.5f}, Stroke{t.colors.line, 1});
     const TextStyle style{t.metrics.caption_size, 400};
     const TextRun& right = ctx.font().shape(right_, style);
-    const float right_w = right.width;
+    const f32 right_w = right.width;
     painter.draw_text(right, {b.right() - 12 - right_w, detail::baseline_in(b, right)}, t.colors.text_muted);
     const TextRun& left = detail::shape_fitted(ctx.font(), left_, style, std::max(0.0f, b.width - 24 - right_w - 24));
     painter.draw_text(left, {b.x + 12, detail::baseline_in(b, left)}, t.colors.text_muted);
@@ -172,7 +173,7 @@ void StatusBar::paint(Painter& painter, Context& ctx) const {
 Panel::Panel(std::string title) : title_(std::move(title)) {}
 
 /// Gives the height of the title bar.
-float Panel::bar_height(const Theme& t) noexcept {
+f32 Panel::bar_height(const Theme& t) noexcept {
     return std::round(t.metrics.body_size * 1.2f + 20);
 }
 
@@ -198,8 +199,8 @@ void Panel::set_menu(std::vector<MenuItem> items) {
 /// Gives the size of the title bar and the body.
 Size Panel::measure_content(Context& ctx, Size available) {
     const Theme& t = ctx.theme();
-    const float bar = bar_height(t);
-    const float title_w = ctx.font().shape(title_, TextStyle{t.metrics.body_size, 700}).width + 2 * panel_pad + 32;
+    const f32 bar = bar_height(t);
+    const f32 title_w = ctx.font().shape(title_, TextStyle{t.metrics.body_size, 700}).width + 2 * panel_pad + 32;
     Size body{};
     if (body_ != nullptr) {
         body = body_->measure(ctx, {std::max(0.0f, available.width - 2 * panel_pad),
@@ -212,7 +213,7 @@ Size Panel::measure_content(Context& ctx, Size available) {
 void Panel::arrange_content(Context& ctx) {
     const Theme& t = ctx.theme();
     const Rect& b = bounds();
-    const float bar = bar_height(t);
+    const f32 bar = bar_height(t);
     if (body_ != nullptr) {
         body_->arrange(ctx, Rect{b.x + panel_pad, b.y + bar + panel_pad, b.width - 2 * panel_pad,
                                  std::max(0.0f, b.height - bar - 2 * panel_pad)});
@@ -228,13 +229,13 @@ void Panel::arrange_content(Context& ctx) {
 void Panel::paint(Painter& painter, Context& ctx) const {
     const Theme& t = ctx.theme();
     const Rect& b = bounds();
-    const float radius = 8;
+    const f32 radius = 8;
     painter.fill_rect(b, inset_fill(t), radius);
     painter.stroke_rect(b.inset(0.5f), Stroke{t.colors.line_strong, 1}, radius);
-    const float bar = bar_height(t);
+    const f32 bar = bar_height(t);
     painter.stroke_line({b.x + 1, b.y + bar - 0.5f}, {b.right() - 1, b.y + bar - 0.5f}, Stroke{t.colors.line, 1});
     const TextStyle style{t.metrics.body_size, 700};
-    const float room = b.width - 2 * panel_pad - (menu_button_ != nullptr ? 32 : 0);
+    const f32 room = b.width - 2 * panel_pad - (menu_button_ != nullptr ? 32 : 0);
     const TextRun& run = detail::shape_fitted(ctx.font(), title_, style, std::max(0.0f, room));
     painter.draw_text(run, {b.x + panel_pad, detail::baseline_in(Rect{b.x, b.y, b.width, bar}, run)}, t.colors.text);
 }
@@ -248,8 +249,8 @@ GroupBox::GroupBox(std::string legend) : legend_(std::move(legend)) {}
 Size GroupBox::measure_content(Context& ctx, Size available) {
     const Theme& t = ctx.theme();
     const TextRun& run = ctx.font().shape(legend_, TextStyle{t.metrics.caption_size, 400});
-    const float top = std::round(run.height() / 2) + group_pad + std::round(run.height() / 2);
-    const float legend_w = run.width + 2 * group_pad + 8;
+    const f32 top = std::round(run.height() / 2) + group_pad + std::round(run.height() / 2);
+    const f32 legend_w = run.width + 2 * group_pad + 8;
     const Size inner{std::max(0.0f, available.width - 2 * group_pad),
                      std::max(0.0f, available.height - top - group_pad)};
     const Size body = Widget::measure_content(ctx, inner);
@@ -260,7 +261,7 @@ Size GroupBox::measure_content(Context& ctx, Size available) {
 void GroupBox::arrange_content(Context& ctx) {
     const Theme& t = ctx.theme();
     const TextRun& run = ctx.font().shape(legend_, TextStyle{t.metrics.caption_size, 400});
-    const float top = std::round(run.height() / 2) + group_pad + std::round(run.height() / 2);
+    const f32 top = std::round(run.height() / 2) + group_pad + std::round(run.height() / 2);
     const Rect& b = bounds();
     const Rect area{b.x + group_pad, b.y + top, std::max(0.0f, b.width - 2 * group_pad),
                     std::max(0.0f, b.height - top - group_pad)};
@@ -274,13 +275,13 @@ void GroupBox::paint(Painter& painter, Context& ctx) const {
     const Theme& t = ctx.theme();
     const TextRun& run = ctx.font().shape(legend_, TextStyle{t.metrics.caption_size, 400});
     const Rect& b = bounds();
-    const float r = group_radius;
-    const float x0 = b.x + 0.5f;
-    const float x1 = b.right() - 0.5f;
-    const float y0 = b.y + std::round(run.height() / 2) + 0.5f;
-    const float y1 = b.bottom() - 0.5f;
-    const float gap_start = b.x + group_pad - 6;
-    const float gap_end = std::min(x1 - r, b.x + group_pad + run.width + 6);
+    const f32 r = group_radius;
+    const f32 x0 = b.x + 0.5f;
+    const f32 x1 = b.right() - 0.5f;
+    const f32 y0 = b.y + std::round(run.height() / 2) + 0.5f;
+    const f32 y1 = b.bottom() - 0.5f;
+    const f32 gap_start = b.x + group_pad - 6;
+    const f32 gap_end = std::min(x1 - r, b.x + group_pad + run.width + 6);
     Path frame;
     frame.move_to({gap_end, y0})
         .line_to({x1 - r, y0})
@@ -302,7 +303,7 @@ void GroupBox::paint(Painter& painter, Context& ctx) const {
 Splitter::Splitter(Axis axis) : axis_(axis) {}
 
 /// Puts a pane in its place, in the place of the old pane.
-void Splitter::set_pane(std::size_t index, std::unique_ptr<Widget> pane) {
+void Splitter::set_pane(usize index, std::unique_ptr<Widget> pane) {
     if (panes_[index] != nullptr) {
         (void)remove_child(panes_[index]);
     }
@@ -310,7 +311,7 @@ void Splitter::set_pane(std::size_t index, std::unique_ptr<Widget> pane) {
 }
 
 /// Sets the part of the space that the first pane takes.
-void Splitter::set_ratio(float ratio) noexcept {
+void Splitter::set_ratio(f32 ratio) noexcept {
     ratio_ = std::clamp(ratio, 0.0f, 1.0f);
     if (root() != nullptr) {
         root()->context().invalidate_layout();
@@ -318,14 +319,14 @@ void Splitter::set_ratio(float ratio) noexcept {
 }
 
 /// Gives the length of the space for the two panes along the axis.
-float Splitter::space() const noexcept {
-    const float length = axis_ == Axis::horizontal ? bounds().width : bounds().height;
+f32 Splitter::space() const noexcept {
+    const f32 length = axis_ == Axis::horizontal ? bounds().width : bounds().height;
     return std::max(0.0f, length - bar_size);
 }
 
 /// Limits a ratio with the minimum pane size.
-float Splitter::clamp_ratio(float ratio) const noexcept {
-    const float s = space();
+f32 Splitter::clamp_ratio(f32 ratio) const noexcept {
+    const f32 s = space();
     if (s <= 2 * min_pane_) {
         return 0.5f;
     }
@@ -335,7 +336,7 @@ float Splitter::clamp_ratio(float ratio) const noexcept {
 /// Gives the rectangle of the bar.
 Rect Splitter::bar() const noexcept {
     const Rect& b = bounds();
-    const float first = std::round(clamp_ratio(ratio_) * space());
+    const f32 first = std::round(clamp_ratio(ratio_) * space());
     return axis_ == Axis::horizontal ? Rect{b.x + first, b.y, bar_size, b.height}
                                      : Rect{b.x, b.y + first, b.width, bar_size};
 }
@@ -407,12 +408,12 @@ bool Splitter::takes_point(Point p) const noexcept {
 }
 
 /// Moves the bar so that the first pane has a size, and calls the change function.
-void Splitter::move_to(Context& ctx, float first) {
-    const float s = space();
+void Splitter::move_to(Context& ctx, f32 first) {
+    const f32 s = space();
     if (s <= 0) {
         return;
     }
-    const float next = clamp_ratio(first / s);
+    const f32 next = clamp_ratio(first / s);
     if (next == clamp_ratio(ratio_)) {
         return;
     }
@@ -426,8 +427,8 @@ void Splitter::move_to(Context& ctx, float first) {
 /// Moves the bar with the pointer: a press on the bar takes it, and a move drags it.
 bool Splitter::on_pointer(Context& ctx, const PointerEvent& e) {
     const bool h = axis_ == Axis::horizontal;
-    const float pos = h ? e.position.x : e.position.y;
-    const float start = h ? bounds().x : bounds().y;
+    const f32 pos = h ? e.position.x : e.position.y;
+    const f32 start = h ? bounds().x : bounds().y;
     const Rect r = bar();
     if (e.type == PointerType::down && e.button == PointerButton::left && r.contains(e.position)) {
         grab_ = pos - (h ? r.x : r.y);
@@ -454,7 +455,7 @@ bool Splitter::on_key(Context& ctx, const KeyEvent& e) {
         return false;
     }
     const bool h = axis_ == Axis::horizontal;
-    const float first = std::round(clamp_ratio(ratio_) * space());
+    const f32 first = std::round(clamp_ratio(ratio_) * space());
     if ((h && e.key == Key::left) || (!h && e.key == Key::up)) {
         move_to(ctx, first - 10);
     } else if ((h && e.key == Key::right) || (!h && e.key == Key::down)) {
@@ -498,8 +499,8 @@ std::string Notice::accessible_name() const {
 Size Notice::measure_content(Context& ctx, Size available) {
     const Theme& t = ctx.theme();
     const TextRun& title = ctx.font().shape(title_, TextStyle{t.metrics.body_size, 700});
-    float w = title.width;
-    float h = title.height();
+    f32 w = title.width;
+    f32 h = title.height();
     if (!detail_.empty()) {
         const TextRun& detail = ctx.font().shape(detail_, TextStyle{t.metrics.caption_size, 400});
         w = std::max(w, detail.width);
@@ -512,7 +513,7 @@ Size Notice::measure_content(Context& ctx, Size available) {
 void Notice::paint(Painter& painter, Context& ctx) const {
     const Theme& t = ctx.theme();
     const Rect& b = bounds();
-    const float radius = 8;
+    const f32 radius = 8;
     Color bar = t.colors.accent;
     switch (kind_) {
         case NoticeKind::info: bar = t.colors.accent; break;
@@ -525,18 +526,18 @@ void Notice::paint(Painter& painter, Context& ctx) const {
     painter.fill_rect(b, bar, radius);
     painter.pop_clip();
     painter.stroke_rect(b.inset(0.5f), Stroke{t.colors.line, 1}, radius);
-    const float x = b.x + notice_bar + 12;
-    const float room = std::max(0.0f, b.right() - 12 - x);
+    const f32 x = b.x + notice_bar + 12;
+    const f32 room = std::max(0.0f, b.right() - 12 - x);
     const TextStyle title_style{t.metrics.body_size, 700};
     const TextRun& title = detail::shape_fitted(ctx.font(), title_, title_style, room);
-    const float title_h = title.height();
-    const float title_ascent = title.ascent;
-    float text_h = title_h;
+    const f32 title_h = title.height();
+    const f32 title_ascent = title.ascent;
+    f32 text_h = title_h;
     const TextStyle detail_style{t.metrics.caption_size, 400};
     if (!detail_.empty()) {
         text_h += 2 + ctx.font().shape(detail_, detail_style).height();
     }
-    const float top = b.y + std::round((b.height - text_h) / 2);
+    const f32 top = b.y + std::round((b.height - text_h) / 2);
     painter.draw_text(detail::shape_fitted(ctx.font(), title_, title_style, room), {x, top + title_ascent},
                       t.colors.text);
     if (!detail_.empty()) {

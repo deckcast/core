@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/ndi/runtime.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -10,6 +12,9 @@
 
 #include "fake_ndi.hpp"
 #include "runtime_impl.hpp"
+
+using dc::f32;
+using dc::u8;
 
 namespace {
 
@@ -64,7 +69,7 @@ TEST(NdiRuntime, SendVideoConvertsTheFrame) {
     SenderOptions options;
     options.name = "V";
     auto sender = std::move(runtime->make_sender(options)).value();
-    const std::vector<std::uint8_t> pixels(4 * 2 * 2, 7);
+    const std::vector<u8> pixels(4 * 2 * 2, 7);
     VideoFrame frame;
     frame.width = 2;
     frame.height = 2;
@@ -93,7 +98,7 @@ TEST(NdiRuntime, SendAudioGivesTheStrideInBytes) {
     SenderOptions options;
     options.name = "A";
     auto sender = std::move(runtime->make_sender(options)).value();
-    const std::vector<float> planes{1, 2, 3, 4, 5, 6};
+    const std::vector<f32> planes{1, 2, 3, 4, 5, 6};
     AudioFrame frame;
     frame.sample_rate = 44100;
     frame.channels = 2;
@@ -178,8 +183,8 @@ TEST(NdiRuntime, ReceiverPassesTheSettings) {
 /// Capture gives each kind of item and frees each one exactly one time.
 TEST(NdiRuntime, CaptureGivesAndFreesItems) {
     auto runtime = fake_runtime();
-    std::vector<std::uint8_t> pixels(16, 1);
-    std::vector<float> samples(8, 0.5f);
+    std::vector<u8> pixels(16, 1);
+    std::vector<f32> samples(8, 0.5f);
     fake::Item video;
     video.type = api::frame_video;
     video.video.xres = 2;
@@ -192,7 +197,7 @@ TEST(NdiRuntime, CaptureGivesAndFreesItems) {
     audio.audio.no_channels = 2;
     audio.audio.no_samples = 4;
     audio.audio.sample_rate = 48000;
-    audio.audio.p_data = reinterpret_cast<std::uint8_t*>(samples.data());
+    audio.audio.p_data = reinterpret_cast<u8*>(samples.data());
     audio.audio.channel_stride_in_bytes = 16;
     fake::Item metadata;
     metadata.type = api::frame_metadata;

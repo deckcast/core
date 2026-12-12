@@ -7,6 +7,7 @@
 
 #include <string>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/widget.hpp>
 
 namespace dc::ui {
@@ -38,10 +39,10 @@ enum class Justify {
 class Stack : public Widget {
 public:
     /// Makes an empty row or column.
-    explicit Stack(Axis axis = Axis::vertical, float gap = 0);
+    explicit Stack(Axis axis = Axis::vertical, f32 gap = 0);
 
     /// Sets the space between children.
-    Stack& set_gap(float gap) noexcept;
+    Stack& set_gap(f32 gap) noexcept;
     /// Sets the space inside the edges.
     Stack& set_padding(Insets padding) noexcept;
     /// Sets the placement across the axis.
@@ -60,7 +61,7 @@ protected:
 
 private:
     Axis axis_;
-    float gap_;
+    f32 gap_;
     Insets padding_{};
     Align align_{Align::stretch};
     Justify justify_{Justify::start};
@@ -70,7 +71,7 @@ private:
 class Grid : public Widget {
 public:
     /// Makes a grid with a number of columns and the space between cells.
-    explicit Grid(int columns, float gap = 8);
+    explicit Grid(int columns, f32 gap = 8);
 
 protected:
     /// Gives the size of the grid: the tallest child of each row sets the row height.
@@ -80,14 +81,14 @@ protected:
 
 private:
     int columns_;
-    float gap_;
+    f32 gap_;
 };
 
 /// Empty space that takes free space in a Stack.
 class Spacer : public Widget {
 public:
     /// Makes a spacer with a flex value.
-    explicit Spacer(float flex = 1);
+    explicit Spacer(f32 flex = 1);
 };
 
 /// A card: a surface with a border, a title, a caption on the right and one body widget.
@@ -119,7 +120,7 @@ protected:
 
 private:
     /// Gives the height of the title line.
-    [[nodiscard]] float header_height(Context& ctx) const;
+    [[nodiscard]] f32 header_height(Context& ctx) const;
     std::string title_;
     std::string caption_;
 };

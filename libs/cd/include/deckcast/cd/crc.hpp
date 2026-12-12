@@ -6,6 +6,8 @@
 /// Checksums of CD data: CRC-32 of the audio (as in rip logs), CRC-16 of the Q sub-channel and CD-TEXT, and
 /// MD5 of the files of a DDP fileset.
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -18,13 +20,13 @@ namespace dc::cd {
 class Crc32 {
 public:
     /// Adds bytes to the checksum.
-    void update(std::span<const std::uint8_t> data) noexcept;
+    void update(std::span<const u8> data) noexcept;
 
     /// Gives the checksum of the bytes so far.
-    [[nodiscard]] std::uint32_t value() const noexcept { return ~state_; }
+    [[nodiscard]] u32 value() const noexcept { return ~state_; }
 
 private:
-    std::uint32_t state_{0xFFFFFFFFU};
+    u32 state_{0xFFFFFFFFU};
 };
 
 /// Calculates the CRC-32 of 16-bit stereo audio, without the samples that are zero (the "CRC without
@@ -32,10 +34,10 @@ private:
 class Crc32SkipZero {
 public:
     /// Adds little-endian 16-bit samples to the checksum. An odd last byte is ignored.
-    void update(std::span<const std::uint8_t> data) noexcept;
+    void update(std::span<const u8> data) noexcept;
 
     /// Gives the checksum of the samples so far.
-    [[nodiscard]] std::uint32_t value() const noexcept { return crc_.value(); }
+    [[nodiscard]] u32 value() const noexcept { return crc_.value(); }
 
 private:
     Crc32 crc_;
@@ -43,28 +45,28 @@ private:
 
 /// Calculates the CRC-16 of the Q sub-channel and CD-TEXT packs: polynomial 1021h, initial value 0,
 /// not reflected. The disc stores the inverted value, high byte first.
-[[nodiscard]] std::uint16_t crc16_ccitt(std::span<const std::uint8_t> data) noexcept;
+[[nodiscard]] u16 crc16_ccitt(std::span<const u8> data) noexcept;
 
 /// Calculates an MD5 digest (RFC 1321) in parts. MD5 is not secure against attacks: use it only to find
 /// changed or damaged files.
 class Md5 {
 public:
     /// Adds bytes to the digest.
-    void update(std::span<const std::uint8_t> data) noexcept;
+    void update(std::span<const u8> data) noexcept;
 
     /// Ends the digest and gives its 16 bytes. Call it one time, after the last update().
-    [[nodiscard]] std::array<std::uint8_t, 16> finish() noexcept;
+    [[nodiscard]] std::array<u8, 16> finish() noexcept;
 
     /// Ends the digest and gives it as 32 lower-case hexadecimal digits.
     [[nodiscard]] std::string finish_hex();
 
 private:
     /// Processes one block of 64 bytes.
-    void block(const std::uint8_t* data) noexcept;
+    void block(const u8* data) noexcept;
 
-    std::array<std::uint32_t, 4> state_{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U};
-    std::array<std::uint8_t, 64> buffer_{};
-    std::uint64_t length_{0};
+    std::array<u32, 4> state_{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U};
+    std::array<u8, 64> buffer_{};
+    u64 length_{0};
 };
 
 }  // namespace dc::cd

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/biquad.hpp>
 #include <deckcast/dsp/dither.hpp>
 #include <deckcast/dsp/dynamics.hpp>
@@ -17,11 +18,14 @@
 
 #include "test_signals.hpp"
 
+using dc::f32;
+using dc::f64;
+
 namespace {
 
 /// Checks that the audio-thread functions of dc_dsp do not allocate.
 TEST(DspRealtime, NoAllocationInProcess) {
-    constexpr double sr = 48000.0;
+    constexpr f64 sr = 48000.0;
     auto audio = dc::dsp::test::sine(sr, 440.0, 512, 2);
     dc::dsp::Biquad biquad;
     dc::dsp::ThreeBandEq eq(sr);
@@ -35,10 +39,10 @@ TEST(DspRealtime, NoAllocationInProcess) {
     dc::dsp::MultibandCompressor multiband(sr, 2, 128);
     dc::dsp::Limiter limiter(sr, 2);
     dc::dsp::Dither dither(16, dc::dsp::NoiseShaping::lipshitz);
-    const std::vector<float> taps(255, 0.01F);
+    const std::vector<f32> taps(255, 0.01F);
     auto convolver = dc::dsp::FirConvolver::create(taps, 256);
     ASSERT_TRUE(convolver.ok());
-    std::vector<float> mono(256, 0.1F);
+    std::vector<f32> mono(256, 0.1F);
 
     const dc::testing::AllocGuard guard;
     for (int i = 0; i < 8; ++i) {

@@ -21,6 +21,7 @@
 /// keeps the songs, the categories and the play history.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/exchange.hpp>
 #include <deckcast/library/library.hpp>
 
@@ -78,12 +79,12 @@ struct KarmaPlaylistItem {
     std::string title;      ///< The title.
     std::string artist;     ///< The artist.
     std::string disc_id;    ///< The disc ID, for example "SC8123-05".
-    double time_s{0.0};     ///< The length in seconds.
+    f64 time_s{0.0};        ///< The length in seconds.
     bool auto_play{false};  ///< True when Karma plays the next entry after this one (AP).
-    double pitch{0.0};      ///< The key change in semitones.
-    double tempo{0.0};      ///< The tempo change in percent.
-    double start_s{0.0};    ///< The start point in seconds.
-    double end_s{0.0};      ///< The end point in seconds, or 0 for the end of the file.
+    f64 pitch{0.0};         ///< The key change in semitones.
+    f64 tempo{0.0};         ///< The tempo change in percent.
+    f64 start_s{0.0};       ///< The start point in seconds.
+    f64 end_s{0.0};         ///< The end point in seconds, or 0 for the end of the file.
 
     /// Compares all the fields.
     friend bool operator==(const KarmaPlaylistItem&, const KarmaPlaylistItem&) = default;

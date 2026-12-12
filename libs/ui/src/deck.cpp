@@ -8,6 +8,7 @@
 #include <cmath>
 #include <numbers>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/access.hpp>
 #include <deckcast/ui/label.hpp>
 #include <deckcast/ui/painter.hpp>
@@ -17,12 +18,12 @@ namespace dc::ui {
 
 namespace {
 
-constexpr float kBarStep = 3;                   ///< The distance from one peak bar to the next, in pixels.
-constexpr float kBarWidth = 2;                  ///< The width of one peak bar.
-constexpr float kFlag = 15;                     ///< The side of a hot cue flag.
-constexpr float kHead = 6;                      ///< Half the width of the play head triangle.
-constexpr float kFastCut = 0.06f;               ///< The part of the travel where the fast cut curve changes.
-constexpr double kMaxBeatLines = 4000;          ///< The most beat lines that one frame draws.
+constexpr f32 kBarStep = 3;                     ///< The distance from one peak bar to the next, in pixels.
+constexpr f32 kBarWidth = 2;                    ///< The width of one peak bar.
+constexpr f32 kFlag = 15;                       ///< The side of a hot cue flag.
+constexpr f32 kHead = 6;                        ///< Half the width of the play head triangle.
+constexpr f32 kFastCut = 0.06f;                 ///< The part of the travel where the fast cut curve changes.
+constexpr f64 kMaxBeatLines = 4000;             ///< The most beat lines that one frame draws.
 constexpr const char* kMinus = "\xE2\x88\x92";  ///< U+2212 MINUS SIGN.
 
 /// Gives a dark color for text on a bright flag or pad.
@@ -39,26 +40,25 @@ Color played_color(const Palette& c) noexcept {
 /// Each bar is kBarWidth wide and kBarStep apart. t_left is the time at the left edge; px_per_s is the scale.
 /// peak_of(i, t0, t1) gives the peak of bar i, which spans the time from t0 to t1.
 template <class PeakFn>
-void add_bars(const Rect& b, double t_left, double px_per_s, double position, Path& played, Path& upcoming,
-              PeakFn&& peak_of) {
-    const float mid = b.center().y;
-    const float max_h = std::max(1.0f, b.height - 16);
-    const double span = static_cast<double>(kBarStep) / px_per_s;
+void add_bars(const Rect& b, f64 t_left, f64 px_per_s, f64 position, Path& played, Path& upcoming, PeakFn&& peak_of) {
+    const f32 mid = b.center().y;
+    const f32 max_h = std::max(1.0f, b.height - 16);
+    const f64 span = static_cast<f64>(kBarStep) / px_per_s;
     const auto count = static_cast<int>(b.width / kBarStep);
     for (int i = 0; i < count; ++i) {
-        const float x = b.x + static_cast<float>(i) * kBarStep;
-        const double t0 = t_left + static_cast<double>(i) * span;
-        const float peak = peak_of(i, t0, t0 + span);
+        const f32 x = b.x + static_cast<f32>(i) * kBarStep;
+        const f64 t0 = t_left + static_cast<f64>(i) * span;
+        const f32 peak = peak_of(i, t0, t0 + span);
         if (peak <= 0) {
             continue;
         }
-        const float h = std::max(1.0f, peak * max_h);
+        const f32 h = std::max(1.0f, peak * max_h);
         (t0 + span <= position ? played : upcoming).add_rect({x, mid - h / 2, kBarWidth, h});
     }
 }
 
 /// Draws a hot cue: a line over the full height and a flag with the number at the top.
-void paint_cue(Painter& p, Context& ctx, const Rect& b, float x, const HotCue& cue, bool flag) {
+void paint_cue(Painter& p, Context& ctx, const Rect& b, f32 x, const HotCue& cue, bool flag) {
     p.fill_rect({x - 1, b.y, 2, b.height}, cue.color);
     if (!flag) {
         return;
@@ -70,7 +70,7 @@ void paint_cue(Painter& p, Context& ctx, const Rect& b, float x, const HotCue& c
 }
 
 /// Draws the play head: a line over the full height with a triangle at the top.
-void paint_head(Painter& p, const Rect& b, float x, Color color) {
+void paint_head(Painter& p, const Rect& b, f32 x, Color color) {
     p.fill_rect({x - 1, b.y, 2, b.height}, color);
     Path head;
     head.move_to({x - kHead, b.y}).line_to({x + kHead, b.y}).line_to({x, b.y + kHead + 2}).close();
@@ -78,7 +78,7 @@ void paint_head(Painter& p, const Rect& b, float x, Color color) {
 }
 
 /// Gives the angle from a to b in degrees, from -180 to 180.
-double wrap_degrees(double d) noexcept {
+f64 wrap_degrees(f64 d) noexcept {
     d = std::fmod(d + 180.0, 360.0);
     if (d < 0) {
         d += 360.0;
@@ -91,13 +91,13 @@ double wrap_degrees(double d) noexcept {
 // --- Track data ---------------------------------------------------------------------------
 
 /// Gives the highest peak from time t0 to time t1.
-float WaveformData::max_peak(double t0, double t1) const noexcept {
+f32 WaveformData::max_peak(f64 t0, f64 t1) const noexcept {
     if (peaks.empty() || peak_seconds <= 0 || t1 <= 0) {
         return 0;
     }
-    const auto n = static_cast<double>(peaks.size());
-    const double i0 = std::clamp(std::floor(t0 / peak_seconds), 0.0, n);
-    double i1 = std::clamp(std::ceil(t1 / peak_seconds), 0.0, n);
+    const auto n = static_cast<f64>(peaks.size());
+    const f64 i0 = std::clamp(std::floor(t0 / peak_seconds), 0.0, n);
+    f64 i1 = std::clamp(std::ceil(t1 / peak_seconds), 0.0, n);
     if (i1 <= i0) {
         // A span that is shorter than one block still shows the block that it is in.
         if (i0 >= n) {
@@ -105,18 +105,18 @@ float WaveformData::max_peak(double t0, double t1) const noexcept {
         }
         i1 = i0 + 1;
     }
-    const auto first = peaks.begin() + static_cast<std::ptrdiff_t>(i0);
-    const auto last = peaks.begin() + static_cast<std::ptrdiff_t>(i1);
+    const auto first = peaks.begin() + static_cast<ssize>(i0);
+    const auto last = peaks.begin() + static_cast<ssize>(i1);
     return *std::max_element(first, last);
 }
 
 /// Gives the time of beat n.
-double BeatGrid::beat_time(long long n) const noexcept {
-    return first_beat + static_cast<double>(n) * beat_seconds();
+f64 BeatGrid::beat_time(long long n) const noexcept {
+    return first_beat + static_cast<f64>(n) * beat_seconds();
 }
 
 /// Gives the number of the last beat at or before time t.
-long long BeatGrid::beat_at(double t) const noexcept {
+long long BeatGrid::beat_at(f64 t) const noexcept {
     if (!valid()) {
         return 0;
     }
@@ -132,14 +132,14 @@ bool BeatGrid::is_bar(long long n) const noexcept {
 
 /// Gives the standard color of hot cue n.
 Color hot_cue_color(int number) noexcept {
-    static constexpr std::array<std::uint32_t, 8> colors{0xFF3B5C, 0xFF5A1F, 0xFFC21A, 0x2EE6A6,
-                                                         0x2BC7E8, 0x4D8DFF, 0x9B6BFF, 0xFF4FC8};
+    static constexpr std::array<u32, 8> colors{0xFF3B5C, 0xFF5A1F, 0xFFC21A, 0x2EE6A6,
+                                               0x2BC7E8, 0x4D8DFF, 0x9B6BFF, 0xFF4FC8};
     const int i = ((number - 1) % 8 + 8) % 8;
-    return Color::hex(colors[static_cast<std::size_t>(i)]);
+    return Color::hex(colors[static_cast<usize>(i)]);
 }
 
 /// Gives a time as text, such as "1:42", "1:42.8" or "−2:11".
-std::string format_time(double seconds, int decimals) {
+std::string format_time(f64 seconds, int decimals) {
     decimals = std::clamp(decimals, 0, 3);
     if (!std::isfinite(seconds)) {
         seconds = 0;
@@ -149,7 +149,7 @@ std::string format_time(double seconds, int decimals) {
         scale *= 10;
     }
     // Truncate, as a clock does: 1:42.89 shows as 1:42.8. The small value keeps 0.3 at 0.3 after rounding errors.
-    const auto units = static_cast<long long>(std::floor(std::abs(seconds) * static_cast<double>(scale) + 1e-6));
+    const auto units = static_cast<long long>(std::floor(std::abs(seconds) * static_cast<f64>(scale) + 1e-6));
     const long long whole = units / scale;
     const long long fraction = units % scale;
     const long long h = whole / 3600;
@@ -173,7 +173,7 @@ std::string format_time(double seconds, int decimals) {
     two(s);
     if (decimals > 0) {
         std::string digits = std::to_string(fraction);
-        text += '.' + std::string(static_cast<std::size_t>(decimals) - digits.size(), '0') + digits;
+        text += '.' + std::string(static_cast<usize>(decimals) - digits.size(), '0') + digits;
     }
     return text;
 }
@@ -198,8 +198,8 @@ void TrackView::describe(AccessNode& node) const {
 }
 
 /// Sets the position from user input, clamped to the track, and calls the seek function.
-void TrackView::seek(Context& ctx, double seconds) {
-    const double next = std::clamp(seconds, 0.0, std::max(0.0, duration()));
+void TrackView::seek(Context& ctx, f64 seconds) {
+    const f64 next = std::clamp(seconds, 0.0, std::max(0.0, duration()));
     if (next == position_) {
         return;
     }
@@ -211,7 +211,7 @@ void TrackView::seek(Context& ctx, double seconds) {
 }
 
 /// Gives the step of the arrow keys.
-double TrackView::key_step() const noexcept {
+f64 TrackView::key_step() const noexcept {
     return grid_.valid() ? grid_.beat_seconds() : 1.0;
 }
 
@@ -220,7 +220,7 @@ bool TrackView::on_key(Context& ctx, const KeyEvent& e) {
     if (e.type != KeyType::down) {
         return false;
     }
-    const double bar = key_step() * std::max(1, grid_.beats_per_bar);
+    const f64 bar = key_step() * std::max(1, grid_.beats_per_bar);
     switch (e.key) {
         case Key::right:
         case Key::up: seek(ctx, position_ + key_step()); return true;
@@ -246,20 +246,20 @@ bool TrackView::on_access_action(Context& ctx, const AccessRequest& request) {
 // --- ScrollingWaveform --------------------------------------------------------------------
 
 /// Makes a waveform that shows a time span across its width.
-ScrollingWaveform::ScrollingWaveform(double visible_seconds, float height) : height_(height) {
+ScrollingWaveform::ScrollingWaveform(f64 visible_seconds, f32 height) : height_(height) {
     set_visible_seconds(visible_seconds);
 }
 
 /// Sets the time span across the width, from 2 to 64 seconds.
-void ScrollingWaveform::set_visible_seconds(double seconds) noexcept {
+void ScrollingWaveform::set_visible_seconds(f64 seconds) noexcept {
     visible_ = std::clamp(seconds, 2.0, 64.0);
 }
 
 /// Gives the horizontal position of a time in the track.
-float ScrollingWaveform::x_of(double seconds) const noexcept {
+f32 ScrollingWaveform::x_of(f64 seconds) const noexcept {
     const Rect b = bounds();
-    const double px_per_s = static_cast<double>(b.width) / visible_;
-    return b.x + b.width / 2 + static_cast<float>((seconds - position()) * px_per_s);
+    const f64 px_per_s = static_cast<f64>(b.width) / visible_;
+    return b.x + b.width / 2 + static_cast<f32>((seconds - position()) * px_per_s);
 }
 
 /// Gives "Waveform", or the name from set_accessible_name.
@@ -289,13 +289,13 @@ bool ScrollingWaveform::on_pointer(Context& ctx, const PointerEvent& e) {
             }
             {
                 // The track follows the hand: a drag to the right moves back in the track.
-                const double px_per_s = static_cast<double>(std::max(1.0f, bounds().width)) / visible_;
-                seek(ctx, drag_position_ - static_cast<double>(e.position.x - drag_x_) / px_per_s);
+                const f64 px_per_s = static_cast<f64>(std::max(1.0f, bounds().width)) / visible_;
+                seek(ctx, drag_position_ - static_cast<f64>(e.position.x - drag_x_) / px_per_s);
             }
             return true;
         case PointerType::wheel:
             // Wheel down shows more of the track; wheel up zooms in.
-            set_visible_seconds(visible_ * std::pow(1.25, static_cast<double>(e.wheel.y)));
+            set_visible_seconds(visible_ * std::pow(1.25, static_cast<f64>(e.wheel.y)));
             ctx.invalidate();
             return true;
         case PointerType::up: return pressed();
@@ -310,19 +310,19 @@ void ScrollingWaveform::paint(Painter& p, Context& ctx) const {
     const Rect b = bounds();
     p.fill_rect(b, c.page, t.metrics.radius);
     p.push_clip(b);
-    const double px_per_s = static_cast<double>(std::max(1.0f, b.width)) / visible_;
-    const double t_left = position() - visible_ / 2;
-    const double t_right = position() + visible_ / 2;
+    const f64 px_per_s = static_cast<f64>(std::max(1.0f, b.width)) / visible_;
+    const f64 t_left = position() - visible_ / 2;
+    const f64 t_right = position() + visible_ / 2;
     const BeatGrid& grid = beat_grid();
     if (grid.valid() && (t_right - t_left) / grid.beat_seconds() < kMaxBeatLines) {
         Path beats;
         Path bars;
         for (long long n = grid.beat_at(t_left) + 1; n <= grid.beat_at(t_right); ++n) {
-            const double bt = grid.beat_time(n);
+            const f64 bt = grid.beat_time(n);
             if (bt < 0 || bt > duration()) {
                 continue;
             }
-            const float x = std::round(x_of(bt)) + 0.5f;
+            const f32 x = std::round(x_of(bt)) + 0.5f;
             (grid.is_bar(n) ? bars : beats).move_to({x, b.y}).line_to({x, b.bottom()});
         }
         p.stroke_path(beats, Stroke{c.line_strong, 1});
@@ -332,7 +332,7 @@ void ScrollingWaveform::paint(Painter& p, Context& ctx) const {
         Path played;
         Path upcoming;
         /// Gives the highest peak of the span of a bar.
-        const auto peak_of = [data](int, double t0, double t1) { return data->max_peak(t0, t1); };
+        const auto peak_of = [data](int, f64 t0, f64 t1) { return data->max_peak(t0, t1); };
         add_bars(b, t_left, px_per_s, position(), played, upcoming, peak_of);
         p.fill_path(played, played_color(c));
         p.fill_path(upcoming, enabled() ? c.accent : c.line_strong);
@@ -349,15 +349,15 @@ void ScrollingWaveform::paint(Painter& p, Context& ctx) const {
 // --- OverviewStrip ------------------------------------------------------------------------
 
 /// Makes a strip with a height in pixels.
-OverviewStrip::OverviewStrip(float height) : height_(height) {}
+OverviewStrip::OverviewStrip(f32 height) : height_(height) {}
 
 /// Gives the time at a horizontal position.
-double OverviewStrip::time_at(float x) const noexcept {
+f64 OverviewStrip::time_at(f32 x) const noexcept {
     const Rect b = bounds();
     if (b.width <= 0) {
         return 0;
     }
-    return std::clamp(static_cast<double>((x - b.x) / b.width), 0.0, 1.0) * duration();
+    return std::clamp(static_cast<f64>((x - b.x) / b.width), 0.0, 1.0) * duration();
 }
 
 /// Gives "Overview", or the name from set_accessible_name.
@@ -390,37 +390,37 @@ void OverviewStrip::paint(Painter& p, Context& ctx) const {
     const Palette& c = t.colors;
     const Rect b = bounds();
     p.fill_rect(b, c.page, t.metrics.radius);
-    const double length = duration();
+    const f64 length = duration();
     const WaveformData* data = waveform();
     if (data == nullptr || length <= 0 || b.width <= 0) {
         return;
     }
     p.push_clip(b);
-    const double px_per_s = static_cast<double>(b.width) / length;
+    const f64 px_per_s = static_cast<f64>(b.width) / length;
     const Rect area = b.inset(Insets{0, 4, 0, 4});
     // The peaks of the bars change only with the data and the width, so the strip keeps them between frames.
-    const auto count = static_cast<std::size_t>(area.width / kBarStep);
+    const auto count = static_cast<usize>(area.width / kBarStep);
     if (cache_version_ != data_version() || cache_width_ != area.width) {
         cache_version_ = data_version();
         cache_width_ = area.width;
         bar_peaks_.resize(count);
-        const double span = static_cast<double>(kBarStep) / px_per_s;
-        for (std::size_t i = 0; i < count; ++i) {
-            const double t0 = static_cast<double>(i) * span;
+        const f64 span = static_cast<f64>(kBarStep) / px_per_s;
+        for (usize i = 0; i < count; ++i) {
+            const f64 t0 = static_cast<f64>(i) * span;
             bar_peaks_[i] = data->max_peak(t0, t0 + span);
         }
     }
     Path played;
     Path upcoming;
     /// Gives the kept peak of a bar.
-    const auto peak_of = [this](int i, double, double) { return bar_peaks_[static_cast<std::size_t>(i)]; };
+    const auto peak_of = [this](int i, f64, f64) { return bar_peaks_[static_cast<usize>(i)]; };
     add_bars(area, 0.0, px_per_s, position(), played, upcoming, peak_of);
     p.fill_path(played, played_color(c));
     p.fill_path(upcoming, enabled() ? c.accent : c.line_strong);
     for (const HotCue& cue : cues()) {
-        paint_cue(p, ctx, b, b.x + static_cast<float>(cue.time * px_per_s), cue, false);
+        paint_cue(p, ctx, b, b.x + static_cast<f32>(cue.time * px_per_s), cue, false);
     }
-    const float head = b.x + static_cast<float>(std::clamp(position() / length, 0.0, 1.0)) * b.width;
+    const f32 head = b.x + static_cast<f32>(std::clamp(position() / length, 0.0, 1.0)) * b.width;
     p.fill_rect({std::clamp(head - 1, b.x, b.right() - 2), b.y, 2, b.height}, c.text);
     p.pop_clip();
 }
@@ -428,14 +428,14 @@ void OverviewStrip::paint(Painter& p, Context& ctx) const {
 // --- PositionBar --------------------------------------------------------------------------
 
 namespace {
-constexpr float kTrackH = 6;     ///< The height of the position track.
-constexpr float kThumbR = 8;     ///< The radius of the position thumb.
-constexpr float kBarH = 40;      ///< The height of the position bar.
-constexpr double kSeekStep = 5;  ///< The seconds that an arrow key moves.
+constexpr f32 kTrackH = 6;    ///< The height of the position track.
+constexpr f32 kThumbR = 8;    ///< The radius of the position thumb.
+constexpr f32 kBarH = 40;     ///< The height of the position bar.
+constexpr f64 kSeekStep = 5;  ///< The seconds that an arrow key moves.
 }  // namespace
 
 /// Makes a bar for a track length in seconds.
-PositionBar::PositionBar(double duration) : duration_(duration) {}
+PositionBar::PositionBar(f64 duration) : duration_(duration) {}
 
 /// Gives "Position", or the name from set_accessible_name.
 std::string PositionBar::accessible_name() const {
@@ -460,17 +460,17 @@ Size PositionBar::measure_content(Context&, Size available) {
 }
 
 /// Gives the time for a horizontal position.
-double PositionBar::time_at(float x) const noexcept {
+f64 PositionBar::time_at(f32 x) const noexcept {
     const Rect b = bounds();
     if (b.width <= 0) {
         return 0;
     }
-    return std::clamp(static_cast<double>((x - b.x) / b.width), 0.0, 1.0) * duration_;
+    return std::clamp(static_cast<f64>((x - b.x) / b.width), 0.0, 1.0) * duration_;
 }
 
 /// Sets the position from user input and calls the seek function.
-void PositionBar::seek(Context& ctx, double seconds) {
-    const double next = std::clamp(seconds, 0.0, std::max(0.0, duration_));
+void PositionBar::seek(Context& ctx, f64 seconds) {
+    const f64 next = std::clamp(seconds, 0.0, std::max(0.0, duration_));
     if (next == position_) {
         return;
     }
@@ -524,12 +524,12 @@ void PositionBar::paint(Painter& p, Context& ctx) const {
     const Theme& t = ctx.theme();
     const Palette& c = t.colors;
     const Rect b = bounds();
-    const float mid = b.y + kThumbR + 1;
-    const float frac = duration_ > 0 ? static_cast<float>(std::clamp(position_ / duration_, 0.0, 1.0)) : 0.0f;
-    const float x = b.x + frac * b.width;
+    const f32 mid = b.y + kThumbR + 1;
+    const f32 frac = duration_ > 0 ? static_cast<f32>(std::clamp(position_ / duration_, 0.0, 1.0)) : 0.0f;
+    const f32 x = b.x + frac * b.width;
     p.fill_rect({b.x, mid - kTrackH / 2, b.width, kTrackH}, c.control, kTrackH / 2);
     p.fill_rect({b.x, mid - kTrackH / 2, x - b.x, kTrackH}, enabled() ? c.accent : c.line_strong, kTrackH / 2);
-    const float thumb = std::clamp(x, b.x + kThumbR, b.right() - kThumbR);
+    const f32 thumb = std::clamp(x, b.x + kThumbR, b.right() - kThumbR);
     p.fill_circle({thumb, mid}, kThumbR, enabled() ? c.text : c.text_disabled);
     if (hovered() || pressed()) {
         p.stroke_circle({thumb, mid}, kThumbR + 2, Stroke{c.accent.with_alpha(0.35f), 3});
@@ -539,7 +539,7 @@ void PositionBar::paint(Painter& p, Context& ctx) const {
     const Color text = enabled() ? c.text : c.text_disabled;
     const TextRun& left = ctx.font().shape(format_time(position_), value);
     const TextRun& right = ctx.font().shape(format_time(position_ - std::max(duration_, position_)), value);
-    const float base = b.bottom() - 4;
+    const f32 base = b.bottom() - 4;
     p.draw_text(left, {b.x, base}, text);
     p.draw_text(right, {b.right() - right.width, base}, text);
     if (!caption_.empty()) {
@@ -551,11 +551,11 @@ void PositionBar::paint(Painter& p, Context& ctx) const {
 // --- Platter ------------------------------------------------------------------------------
 
 /// Makes a platter with a diameter in pixels.
-Platter::Platter(float diameter) : diameter_(diameter) {}
+Platter::Platter(f32 diameter) : diameter_(diameter) {}
 
 /// Gives the angle of the marker in degrees.
-double Platter::marker_angle() const noexcept {
-    double a = std::fmod(position_ / turn_seconds() * 360.0, 360.0);
+f64 Platter::marker_angle() const noexcept {
+    f64 a = std::fmod(position_ / turn_seconds() * 360.0, 360.0);
     if (a < 0) {
         a += 360.0;
     }
@@ -582,16 +582,16 @@ Size Platter::measure_content(Context&, Size) {
 bool Platter::on_disc(Point p) const noexcept {
     const Rect b = bounds();
     const Point c = b.center();
-    const float r = std::min(b.width, b.height) / 2;
-    const float dx = p.x - c.x;
-    const float dy = p.y - c.y;
+    const f32 r = std::min(b.width, b.height) / 2;
+    const f32 dx = p.x - c.x;
+    const f32 dy = p.y - c.y;
     return dx * dx + dy * dy <= r * r;
 }
 
 /// Gives the angle of a point around the center in degrees. 0 points up.
-double Platter::angle_of(Point p) const noexcept {
+f64 Platter::angle_of(Point p) const noexcept {
     const Point c = bounds().center();
-    return std::atan2(static_cast<double>(p.x - c.x), static_cast<double>(c.y - p.y)) * 180.0 / std::numbers::pi;
+    return std::atan2(static_cast<f64>(p.x - c.x), static_cast<f64>(c.y - p.y)) * 180.0 / std::numbers::pi;
 }
 
 /// Scrubs while the button is down.
@@ -602,10 +602,10 @@ bool Platter::on_pointer(Context& ctx, const PointerEvent& e) {
         return scrubbing_;
     }
     if (e.type == PointerType::move && pressed() && scrubbing_) {
-        const double a = angle_of(e.position);
-        const double turned = wrap_degrees(a - drag_angle_);
+        const f64 a = angle_of(e.position);
+        const f64 turned = wrap_degrees(a - drag_angle_);
         drag_angle_ = a;
-        double next = position_ + turned / 360.0 * turn_seconds();
+        f64 next = position_ + turned / 360.0 * turn_seconds();
         next = std::max(0.0, duration_ > 0 ? std::min(next, duration_) : next);
         if (next != position_) {
             position_ = next;
@@ -628,22 +628,22 @@ void Platter::paint(Painter& p, Context& ctx) const {
     const Palette& c = ctx.theme().colors;
     const Rect b = bounds();
     const Point o = b.center();
-    const float r = std::min(b.width, b.height) / 2;
-    const float disc = r - 4;
+    const f32 r = std::min(b.width, b.height) / 2;
+    const f32 disc = r - 4;
     p.fill_circle(o, disc, c.control);
     const Stroke groove{c.line, 1};
     for (int i = 0; i < 5; ++i) {
-        p.stroke_circle(o, disc * (0.5f + 0.1f * static_cast<float>(i)), groove);
+        p.stroke_circle(o, disc * (0.5f + 0.1f * static_cast<f32>(i)), groove);
     }
     p.fill_circle(o, disc * 0.36f, enabled() ? c.accent : c.line_strong);
     p.fill_circle(o, std::max(2.0f, disc * 0.05f), c.page);
-    const double rad = marker_angle() * std::numbers::pi / 180.0;
-    const auto dx = static_cast<float>(std::sin(rad));
-    const auto dy = static_cast<float>(-std::cos(rad));
+    const f64 rad = marker_angle() * std::numbers::pi / 180.0;
+    const auto dx = static_cast<f32>(std::sin(rad));
+    const auto dy = static_cast<f32>(-std::cos(rad));
     p.stroke_line({o.x + dx * disc * 0.62f, o.y + dy * disc * 0.62f},
                   {o.x + dx * disc * 0.92f, o.y + dy * disc * 0.92f}, Stroke{c.text, 3, LineCap::round});
     if (duration_ > 0) {
-        const auto progress = static_cast<float>(std::clamp(position_ / duration_, 0.0, 1.0));
+        const auto progress = static_cast<f32>(std::clamp(position_ / duration_, 0.0, 1.0));
         if (progress > 0) {
             p.stroke_arc(o, r - 2, -90, 360 * progress,
                          Stroke{enabled() ? c.accent : c.line_strong, 3, LineCap::round});
@@ -654,14 +654,14 @@ void Platter::paint(Painter& p, Context& ctx) const {
 // --- Crossfade curve ----------------------------------------------------------------------
 
 /// Gives the gains for a crossfader position.
-CrossfadeGains crossfade_gains(CrossfadeShape shape, float x) noexcept {
+CrossfadeGains crossfade_gains(CrossfadeShape shape, f32 x) noexcept {
     x = std::clamp(x, 0.0f, 1.0f);
     switch (shape) {
         case CrossfadeShape::linear: return {1 - x, x};
         case CrossfadeShape::fast_cut:
             return {std::clamp((1 - x) / kFastCut, 0.0f, 1.0f), std::clamp(x / kFastCut, 0.0f, 1.0f)};
         case CrossfadeShape::smooth: {
-            const float a = x * std::numbers::pi_v<float> / 2;
+            const f32 a = x * std::numbers::pi_v<f32> / 2;
             return {std::cos(a), std::sin(a)};
         }
     }
@@ -707,7 +707,7 @@ void CrossfadeCurve::paint(Painter& p, Context& ctx) const {
     const Rect plot{b.x, b.y + 2, b.width, b.height - 24};
     const Stroke grid{c.line, 1};
     for (int i = 1; i < 4; ++i) {
-        const float x = std::round(plot.x + plot.width * static_cast<float>(i) / 4) + 0.5f;
+        const f32 x = std::round(plot.x + plot.width * static_cast<f32>(i) / 4) + 0.5f;
         p.stroke_line({x, plot.y}, {x, plot.bottom()}, grid);
     }
     p.stroke_line({plot.x, plot.y + 0.5f}, {plot.right(), plot.y + 0.5f}, grid);
@@ -717,7 +717,7 @@ void CrossfadeCurve::paint(Painter& p, Context& ctx) const {
     Path a;
     Path bp;
     for (int i = 0; i <= kSteps; ++i) {
-        const float x = static_cast<float>(i) / kSteps;
+        const f32 x = static_cast<f32>(i) / kSteps;
         const CrossfadeGains g = crossfade_gains(shape_, x);
         const Point pa{plot.x + x * plot.width, plot.bottom() - g.a * plot.height};
         const Point pb{plot.x + x * plot.width, plot.bottom() - g.b * plot.height};
@@ -732,12 +732,12 @@ void CrossfadeCurve::paint(Painter& p, Context& ctx) const {
     p.stroke_path(bp, Stroke{c.text_muted, 2, LineCap::round});
     p.stroke_path(a, Stroke{enabled() ? c.accent : c.line_strong, 2, LineCap::round});
     if (position_) {
-        const float x = plot.x + std::clamp(*position_, 0.0f, 1.0f) * plot.width;
+        const f32 x = plot.x + std::clamp(*position_, 0.0f, 1.0f) * plot.width;
         p.stroke_line({x, plot.y}, {x, plot.bottom()}, Stroke{c.text, 1, LineCap::butt, 3});
     }
     const TextRun& ra = ctx.font().shape(label_a_, caption);
     const TextRun& rb = ctx.font().shape(label_b_, caption);
-    const float base = b.bottom() - 4;
+    const f32 base = b.bottom() - 4;
     p.draw_text(ra, {b.x, base}, c.text_muted);
     p.draw_text(rb, {b.right() - rb.width, base}, c.text_muted);
 }
@@ -745,7 +745,7 @@ void CrossfadeCurve::paint(Painter& p, Context& ctx) const {
 // --- TransportButton ----------------------------------------------------------------------
 
 /// Makes a button of a kind with a diameter in pixels.
-TransportButton::TransportButton(TransportKind kind, float diameter) : kind_(kind), diameter_(diameter) {}
+TransportButton::TransportButton(TransportKind kind, f32 diameter) : kind_(kind), diameter_(diameter) {}
 
 /// Gives "Cue", "Play" or "Pause".
 std::string TransportButton::accessible_name() const {
@@ -766,8 +766,8 @@ void TransportButton::paint(Painter& p, Context& ctx) const {
     const Palette& c = t.colors;
     const Rect b = bounds();
     const Point o = b.center();
-    const float r = std::min(b.width, b.height) / 2;
-    const float d = r * 2;
+    const f32 r = std::min(b.width, b.height) / 2;
+    const f32 d = r * 2;
     if (kind_ == TransportKind::cue) {
         const Color amber = enabled() ? c.meter_mid : c.line_strong;
         Color label = amber;
@@ -793,8 +793,8 @@ void TransportButton::paint(Painter& p, Context& ctx) const {
     p.fill_circle(o, r, fill);
     const Color mark = enabled() ? c.on_accent : c.text_disabled;
     if (active_) {
-        const float w = d * 0.09f;
-        const float h = d * 0.3f;
+        const f32 w = d * 0.09f;
+        const f32 h = d * 0.3f;
         p.fill_rect({o.x - w * 1.5f, o.y - h / 2, w, h}, mark, 1);
         p.fill_rect({o.x + w * 0.5f, o.y - h / 2, w, h}, mark, 1);
     } else {

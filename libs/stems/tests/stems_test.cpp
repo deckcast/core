@@ -2,9 +2,13 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/stems/stems.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <vector>
+
+using dc::f32;
 
 namespace {
 
@@ -65,12 +69,12 @@ TEST(Stems, WithoutVocals) {
                   {Stem::vocals, {10.0F, 10.0F}}};
     const auto sum = dc::stems::without_vocals(four);
     ASSERT_TRUE(sum.has_value());
-    EXPECT_EQ(*sum, (std::vector<float>{6.0F, 7.0F}));
+    EXPECT_EQ(*sum, (std::vector<f32>{6.0F, 7.0F}));
 
     StemSet two;
     two.frames = 1;
     two.stems = {{Stem::instrumental, {0.5F, 0.25F}}, {Stem::vocals, {1.0F, 1.0F}}};
-    EXPECT_EQ(*dc::stems::without_vocals(two), (std::vector<float>{0.5F, 0.25F}));
+    EXPECT_EQ(*dc::stems::without_vocals(two), (std::vector<f32>{0.5F, 0.25F}));
 
     StemSet vocals_only;
     vocals_only.stems = {{Stem::vocals, {1.0F, 1.0F}}};

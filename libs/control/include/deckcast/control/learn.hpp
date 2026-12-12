@@ -5,6 +5,7 @@
 /// @file
 /// MIDI learn: find the control that a person moves, and how it sends its values.
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/control/midi.hpp>
 #include <deckcast/control/preset.hpp>
 
@@ -54,7 +55,7 @@ private:
 
     std::optional<ControlId> control_;  ///< The control so far.
     std::optional<Encoding> fixed_;     ///< The encoding when the kind fixes it.
-    std::vector<std::uint8_t> values_;  ///< The values of a 7-bit CC.
+    std::vector<u8> values_;            ///< The values of a 7-bit CC.
     int nrpn_msb_{-1};
     int nrpn_lsb_{-1};
     int nrpn_channel_{-1};

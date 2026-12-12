@@ -2,12 +2,17 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/backup/encrypt.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+
+using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -54,8 +59,8 @@ std::string read_file(const std::filesystem::path& path) {
 }
 
 /// Gives a key with all bytes set to one value.
-BackupKey key_of(std::uint8_t value) {
-    std::array<std::uint8_t, dc::backup::key_bytes> bytes{};
+BackupKey key_of(u8 value) {
+    std::array<u8, dc::backup::key_bytes> bytes{};
     bytes.fill(value);
     return BackupKey(bytes);
 }
@@ -66,15 +71,15 @@ TEST(Encrypt, RoundTrip) {
     const auto key = key_of(7);
     EncryptOptions options;
     options.chunk_log2 = 10;
-    for (const std::size_t size : {0U, 1U, 1023U, 1024U, 1025U, 3072U, 5000U}) {
+    for (const usize size : {0U, 1U, 1023U, 1024U, 1025U, 3072U, 5000U}) {
         std::string data(size, '\0');
-        for (std::size_t i = 0; i < size; ++i) {
+        for (usize i = 0; i < size; ++i) {
             data[i] = static_cast<char>((i * 131U + size) & 0xffU);
         }
         write_file(folder / "plain", data);
         ASSERT_TRUE(dc::backup::encrypt_file(folder / "plain", folder / "enc", key, options).ok()) << size;
         const std::string encrypted = read_file(folder / "enc");
-        const std::size_t chunks = size == 0 ? 1 : (size + 1023) / 1024;
+        const usize chunks = size == 0 ? 1 : (size + 1023) / 1024;
         EXPECT_EQ(encrypted.size(), 32 + size + 16 * chunks) << size;
         if (size >= 16) {
             EXPECT_EQ(encrypted.find(data), std::string::npos) << size;
@@ -117,7 +122,7 @@ TEST(Encrypt, Damage) {
         EXPECT_FALSE(std::filesystem::exists(folder / "out")) << what;
         EXPECT_FALSE(std::filesystem::exists(folder / "out.part")) << what;
     };
-    for (const std::size_t at : {std::size_t{20}, std::size_t{40}, good.size() - 1}) {
+    for (const usize at : {usize{20}, usize{40}, good.size() - 1}) {
         std::string changed = good;
         changed[at] = static_cast<char>(changed[at] ^ 1);
         expect_parse(changed, "changed byte");

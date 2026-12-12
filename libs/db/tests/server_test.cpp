@@ -12,6 +12,7 @@
 // The value is "key=value;" pairs with the keys host, port, database, user, password, driver (the
 // ODBC driver), trust (1 accepts a self-signed certificate) and client (the fbclient library). The tests make tables
 // with names that start with "dc_test_" and remove them. Use a database for tests only.
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
@@ -32,6 +33,9 @@
 #include <vector>
 
 #include "server_env.hpp"
+
+using dc::s64;
+using dc::usize;
 
 namespace {
 
@@ -136,15 +140,15 @@ TEST_P(Server, ValueTypes) {
     const std::string unicode = "T\xC3\xABst \xE2\x99\xAB \xF0\x9F\x8E\xA7 'q' \"d\" \\";
     const std::string long_text(70000, 'x');
     Blob long_blob(70000);
-    for (std::size_t i = 0; i < long_blob.size(); ++i) {
+    for (usize i = 0; i < long_blob.size(); ++i) {
         long_blob[i] = static_cast<std::byte>(i * 7);
     }
     const std::vector<std::vector<Value>> rows = {
-        {std::int64_t{42}, 3.25, std::string("plain"), blob},
+        {s64{42}, 3.25, std::string("plain"), blob},
         {nullptr, nullptr, nullptr, nullptr},
-        {std::numeric_limits<std::int64_t>::min(), -1.0e300, unicode, Blob{std::byte{9}}},
-        {std::numeric_limits<std::int64_t>::max(), 0.1, std::string(), Blob{std::byte{0}}},
-        {std::int64_t{0}, 1.0 / 3.0, long_text, long_blob},
+        {std::numeric_limits<s64>::min(), -1.0e300, unicode, Blob{std::byte{9}}},
+        {std::numeric_limits<s64>::max(), 0.1, std::string(), Blob{std::byte{0}}},
+        {s64{0}, 1.0 / 3.0, long_text, long_blob},
     };
     auto insert = db_->prepare("INSERT INTO " + table_ + " (i, d, t, b) VALUES (?, ?, ?, ?)");
     ASSERT_TRUE(insert.ok()) << insert.error().message;
@@ -159,8 +163,8 @@ TEST_P(Server, ValueTypes) {
     ASSERT_TRUE(got.ok()) << got.error().message;
     ASSERT_EQ(got.value().columns, (std::vector<std::string>{"i", "d", "t", "b"}));
     ASSERT_EQ(got.value().rows.size(), rows.size());
-    for (std::size_t r = 0; r < rows.size(); ++r) {
-        for (std::size_t c = 0; c < rows[r].size(); ++c) {
+    for (usize r = 0; r < rows.size(); ++r) {
+        for (usize c = 0; c < rows[r].size(); ++c) {
             EXPECT_EQ(got.value().rows[r][c], rows[r][c]) << "row " << r << ", column " << c;
         }
     }
@@ -171,7 +175,7 @@ TEST_P(Server, PreparedStatement) {
     create_table();
     auto insert = db_->prepare("INSERT INTO " + table_ + " (t, d) VALUES (?, ?)");
     ASSERT_TRUE(insert.ok()) << insert.error().message;
-    std::vector<std::int64_t> ids;
+    std::vector<s64> ids;
     for (int i = 0; i < 3; ++i) {
         const Value args[] = {std::string("Track ") + std::to_string(i), 120.0 + i};
         ASSERT_TRUE(insert.value()->bind_all(args).ok());
@@ -202,7 +206,7 @@ TEST_P(Server, PreparedStatement) {
                 break;
             }
             ++seen;
-            EXPECT_EQ(s.column_int(0), ids[static_cast<std::size_t>(seen)]);
+            EXPECT_EQ(s.column_int(0), ids[static_cast<usize>(seen)]);
             EXPECT_EQ(s.column_text(1), "Track " + std::to_string(seen));
             EXPECT_EQ(s.column_double(2), 120.0 + seen);
             EXPECT_EQ(s.column_text(2).substr(0, 3), "12" + std::to_string(seen).substr(0, 1));
@@ -221,7 +225,7 @@ TEST_P(Server, NumberTypes) {
     ASSERT_TRUE(rows.ok()) << rows.error().message;
     ASSERT_EQ(rows.value().rows.size(), 1U);
     EXPECT_EQ(rows.value().rows[0][0], Value{2.5});
-    EXPECT_EQ(rows.value().rows[0][1], Value{std::int64_t{7}});
+    EXPECT_EQ(rows.value().rows[0][1], Value{s64{7}});
 }
 
 /// Checks the count of changed rows, also for rows that an UPDATE sets to the same value.
@@ -232,13 +236,13 @@ TEST_P(Server, Changes) {
                              " INSERT INTO " +
                              table_ + " (i) VALUES (2)")
                     .ok());
-    auto updated = db_->run("UPDATE " + table_ + " SET i = ? WHERE i = ?", {std::int64_t{1}, std::int64_t{1}});
+    auto updated = db_->run("UPDATE " + table_ + " SET i = ? WHERE i = ?", {s64{1}, s64{1}});
     ASSERT_TRUE(updated.ok()) << updated.error().message;
     EXPECT_EQ(updated.value(), 2);
-    auto removed = db_->run("DELETE FROM " + table_ + " WHERE i = ?", {std::int64_t{2}});
+    auto removed = db_->run("DELETE FROM " + table_ + " WHERE i = ?", {s64{2}});
     ASSERT_TRUE(removed.ok()) << removed.error().message;
     EXPECT_EQ(removed.value(), 1);
-    auto none = db_->run("DELETE FROM " + table_ + " WHERE i = ?", {std::int64_t{99}});
+    auto none = db_->run("DELETE FROM " + table_ + " WHERE i = ?", {s64{99}});
     ASSERT_TRUE(none.ok());
     EXPECT_EQ(none.value(), 0);
 }
@@ -256,19 +260,19 @@ TEST_P(Server, Errors) {
 
     auto select = db_->prepare("SELECT t FROM " + table_ + " WHERE i = ?");
     ASSERT_TRUE(select.ok()) << select.error().message;
-    EXPECT_EQ(select.value()->bind(0, std::int64_t{1}).error().code, ErrorCode::invalid_argument);
-    EXPECT_EQ(select.value()->bind(2, std::int64_t{1}).error().code, ErrorCode::invalid_argument);
+    EXPECT_EQ(select.value()->bind(0, s64{1}).error().code, ErrorCode::invalid_argument);
+    EXPECT_EQ(select.value()->bind(2, s64{1}).error().code, ErrorCode::invalid_argument);
 
     ASSERT_TRUE(db_->execute("CREATE UNIQUE INDEX " + table_ + "_i ON " + table_ + " (i)").ok());
-    ASSERT_TRUE(db_->run("INSERT INTO " + table_ + " (i) VALUES (?)", {std::int64_t{5}}).ok());
-    auto twice = db_->run("INSERT INTO " + table_ + " (i) VALUES (?)", {std::int64_t{5}});
+    ASSERT_TRUE(db_->run("INSERT INTO " + table_ + " (i) VALUES (?)", {s64{5}}).ok());
+    auto twice = db_->run("INSERT INTO " + table_ + " (i) VALUES (?)", {s64{5}});
     ASSERT_FALSE(twice.ok());
     EXPECT_EQ(twice.error().code, ErrorCode::conflict) << twice.error().message;
 
     // The connection works after the errors.
     auto count = db_->query("SELECT COUNT(*) FROM " + table_);
     ASSERT_TRUE(count.ok()) << count.error().message;
-    EXPECT_EQ(count.value().rows.at(0).at(0), Value{std::int64_t{1}});
+    EXPECT_EQ(count.value().rows.at(0).at(0), Value{s64{1}});
 }
 
 /// Checks that a rollback discards the changes and that a commit keeps them.
@@ -295,7 +299,7 @@ TEST_P(Server, Transactions) {
     auto rows = other->query("SELECT i FROM " + table_);
     ASSERT_TRUE(rows.ok()) << rows.error().message;
     ASSERT_EQ(rows.value().rows.size(), 1U);
-    EXPECT_EQ(rows.value().rows[0][0], Value{std::int64_t{2}});
+    EXPECT_EQ(rows.value().rows[0][0], Value{s64{2}});
 
     // A second begin fails while a transaction is open.
     ASSERT_TRUE(db_->begin().ok());
@@ -326,7 +330,7 @@ TEST_P(Server, LockConflict) {
 /// permanent at once, and the query reads on.
 TEST_P(Server, WriteDuringQuery) {
     create_table();
-    for (std::int64_t i = 1; i <= 3; ++i) {
+    for (s64 i = 1; i <= 3; ++i) {
         ASSERT_TRUE(db_->run("INSERT INTO " + table_ + " (i) VALUES (?)", {i}).ok());
     }
     auto select = db_->prepare("SELECT i FROM " + table_ + " WHERE i <= 3 ORDER BY i");
@@ -336,15 +340,15 @@ TEST_P(Server, WriteDuringQuery) {
     ASSERT_TRUE(first.value());
     EXPECT_EQ(select.value()->column_int(0), 1);
 
-    auto inserted = db_->run("INSERT INTO " + table_ + " (i) VALUES (?)", {std::int64_t{10}});
+    auto inserted = db_->run("INSERT INTO " + table_ + " (i) VALUES (?)", {s64{10}});
     ASSERT_TRUE(inserted.ok()) << inserted.error().message;
     auto other = open();
     ASSERT_TRUE(other);
     auto seen = other->query("SELECT COUNT(*) FROM " + table_ + " WHERE i = 10");
     ASSERT_TRUE(seen.ok()) << seen.error().message;
-    EXPECT_EQ(seen.value().rows.at(0).at(0), Value{std::int64_t{1}});
+    EXPECT_EQ(seen.value().rows.at(0).at(0), Value{s64{1}});
 
-    std::int64_t next = 2;
+    s64 next = 2;
     for (;;) {
         auto row = select.value()->step();
         ASSERT_TRUE(row.ok()) << row.error().message;
@@ -456,7 +460,7 @@ TEST_P(Server, ChangeLog) {
     ASSERT_EQ(rest.value().changes.size(), 1U);
     EXPECT_EQ(rest.value().changes[0].entity_id, 3);
 
-    auto removed = log.value().prune(std::numeric_limits<std::int64_t>::max());
+    auto removed = log.value().prune(std::numeric_limits<s64>::max());
     ASSERT_TRUE(removed.ok()) << removed.error().message;
     EXPECT_EQ(removed.value(), 3);
     auto late = behind.poll(*second);
@@ -564,8 +568,8 @@ TEST_P(Server, Archive) {
     }
     auto ids = db_->query("SELECT id FROM dc_test_arch_group ORDER BY id");
     ASSERT_TRUE(ids.ok());
-    const auto first = std::get<std::int64_t>(ids.value().rows.at(0).at(0));
-    const auto last = std::get<std::int64_t>(ids.value().rows.at(2).at(0));
+    const auto first = std::get<s64>(ids.value().rows.at(0).at(0));
+    const auto last = std::get<s64>(ids.value().rows.at(2).at(0));
     ASSERT_TRUE(
         db_->run("INSERT INTO dc_test_arch_item (group_id, note) VALUES (?, ?)", {last, std::string("é\nx")}).ok());
     ASSERT_TRUE(db_->run("DELETE FROM dc_test_arch_group WHERE id = ?", {first}).ok());
@@ -594,7 +598,7 @@ TEST_P(Server, Archive) {
     ASSERT_TRUE(db_->run("INSERT INTO dc_test_arch_group (name) VALUES ('new')").ok());
     auto top = db_->query("SELECT MAX(id) FROM dc_test_arch_group");
     ASSERT_TRUE(top.ok());
-    EXPECT_GT(std::get<std::int64_t>(top.value().rows.at(0).at(0)), last);
+    EXPECT_GT(std::get<s64>(top.value().rows.at(0).at(0)), last);
     EXPECT_EQ(dc::db::import_archive(*db_, file, modules).error().code, ErrorCode::conflict);
 
     // The same archive restores to SQLite, with the SQLite steps of the module.

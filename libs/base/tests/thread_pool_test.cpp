@@ -2,11 +2,15 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/thread_pool.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <stdexcept>
 #include <vector>
+
+using dc::usize;
 
 namespace {
 
@@ -24,7 +28,7 @@ TEST(ThreadPool, ReturnsValues) {
         results.push_back(pool.submit([i] { return square(i); }));
     }
     for (int i = 0; i < 100; ++i) {
-        EXPECT_EQ(results[static_cast<std::size_t>(i)].get(), i * i);
+        EXPECT_EQ(results[static_cast<usize>(i)].get(), i * i);
     }
 }
 

@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/theme.hpp>
 
@@ -61,18 +62,18 @@ public:
     [[nodiscard]] bool needs_layout() const noexcept { return relayout_; }
 
     /// Gives the time of the current frame in seconds, from Root::tick.
-    [[nodiscard]] double now() const noexcept { return now_; }
+    [[nodiscard]] f64 now() const noexcept { return now_; }
 
     /// Asks for a tick at a time in seconds, on the clock of now(), also when nothing changes before then. A
     /// blinking caret uses it. Root::tick clears the requests before it runs the widgets.
-    void request_tick_at(double seconds) noexcept {
+    void request_tick_at(f64 seconds) noexcept {
         if (seconds < tick_at_) {
             tick_at_ = seconds;
         }
     }
 
     /// Gives the earliest time from request_tick_at since the last tick, or infinity.
-    [[nodiscard]] double requested_tick() const noexcept { return tick_at_; }
+    [[nodiscard]] f64 requested_tick() const noexcept { return tick_at_; }
 
     /// Sets the clipboard functions. With no functions, the clipboard is a string inside the process.
     void set_clipboard(ClipboardHandlers handlers) { clipboard_ = std::move(handlers); }
@@ -107,8 +108,8 @@ private:
     ClipboardHandlers clipboard_;
     NativeFileDialog native_file_dialog_;
     std::string local_clipboard_;
-    double now_{0};
-    double tick_at_{std::numeric_limits<double>::infinity()};
+    f64 now_{0};
+    f64 tick_at_{std::numeric_limits<f64>::infinity()};
     bool repaint_{true};
     bool relayout_{true};
 };

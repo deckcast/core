@@ -5,6 +5,8 @@
 
 // The dc_ui headers come first, because Xlib defines macros such as None, Status and Success.
 #if defined(DC_UI_HAS_ACCESSKIT)
+#include <deckcast/base/types.hpp>
+
 #include "accesskit_bridge.hpp"
 #endif
 #include "code_point_entry.hpp"
@@ -43,7 +45,7 @@ namespace dc::ui::detail {
 namespace {
 
 /// Reads the Xft.dpi resource and gives the scale for it: 96 dpi is 1. Gives 1 when the resource is not set.
-float read_scale(Display* display) {
+f32 read_scale(Display* display) {
     const char* resources = XResourceManagerString(display);
     if (resources == nullptr) {
         return 1.0f;
@@ -53,14 +55,14 @@ float read_scale(Display* display) {
     if (db == nullptr) {
         return 1.0f;
     }
-    float scale = 1.0f;
+    f32 scale = 1.0f;
     char* type = nullptr;
     XrmValue value{};
     if (XrmGetResource(db, "Xft.dpi", "Xft.Dpi", &type, &value) == True && value.addr != nullptr) {
-        const double dpi = std::strtod(value.addr, nullptr);
+        const f64 dpi = std::strtod(value.addr, nullptr);
         if (dpi > 0) {
             // Round to a quarter, so that 1.25, 1.5 and 2 stay exact.
-            scale = static_cast<float>(std::round(dpi / 96.0 * 4.0) / 4.0);
+            scale = static_cast<f32>(std::round(dpi / 96.0 * 4.0) / 4.0);
         }
     }
     XrmDestroyDatabase(db);
@@ -102,7 +104,7 @@ Key map_key(KeySym sym) {
 }
 
 /// Changes an X modifier state to Modifiers flags.
-std::uint8_t map_modifiers(unsigned int state) {
+u8 map_modifiers(unsigned int state) {
     unsigned int m = mod_none;
     if ((state & ShiftMask) != 0) {
         m |= mod_shift;
@@ -116,7 +118,7 @@ std::uint8_t map_modifiers(unsigned int state) {
     if ((state & Mod4Mask) != 0) {
         m |= mod_super;
     }
-    return static_cast<std::uint8_t>(m);
+    return static_cast<u8>(m);
 }
 
 /// Changes an X button number to a PointerButton.
@@ -233,7 +235,7 @@ private:
 };
 
 /// Gives the number of physical pixels for a logical length.
-int physical(float logical, float scale) {
+int physical(f32 logical, f32 scale) {
     return std::max(1, static_cast<int>(std::lround(logical * scale)));
 }
 
@@ -281,11 +283,11 @@ std::u32string ime_text(const XIMText* text) {
     }
     std::mbstate_t state{};
     const char* src = text->string.multi_byte;
-    std::size_t left = std::strlen(src);
+    usize left = std::strlen(src);
     while (left > 0) {
         wchar_t wc = 0;
-        const std::size_t n = std::mbrtowc(&wc, src, left, &state);
-        if (n == 0 || n == static_cast<std::size_t>(-1) || n == static_cast<std::size_t>(-2)) {
+        const usize n = std::mbrtowc(&wc, src, left, &state);
+        if (n == 0 || n == static_cast<usize>(-1) || n == static_cast<usize>(-2)) {
             break;
         }
         out += static_cast<char32_t>(wc);
@@ -317,7 +319,7 @@ constexpr long kXdndVersion = 5;
 class X11Window final : public NativeWindow {
 public:
     /// Stores the window and its connection.
-    X11Window(X11Platform& platform, ::Window window, XIC ic, WindowEvents& events, Size size, float scale)
+    X11Window(X11Platform& platform, ::Window window, XIC ic, WindowEvents& events, Size size, f32 scale)
         : platform_(platform), window_(window), ic_(ic), events_(events), size_(size), scale_(scale) {}
 
     /// Destroys the input context and the window.
@@ -327,13 +329,13 @@ public:
     [[nodiscard]] Size size() const override { return size_; }
 
     /// Gives the scale.
-    [[nodiscard]] float scale() const override { return scale_; }
+    [[nodiscard]] f32 scale() const override { return scale_; }
 
     /// Sets the window title as UTF-8 and as the old string property.
     void set_title(const std::string& title) override;
 
     /// Copies the frame into an XImage and sends it to the server.
-    void present(const std::uint32_t* pixels, int width, int height) override;
+    void present(const u32* pixels, int width, int height) override;
 
     /// Makes a GLX context with OpenGL 3.3 core for the window.
     Result<std::unique_ptr<GlContext>> create_gl_context() override;
@@ -423,7 +425,7 @@ private:
     XIC ic_;
     PortalFileDialogs portal_;
     std::u32string preedit_;
-    std::size_t preedit_caret_{0};
+    usize preedit_caret_{0};
     bool callbacks_{false};
 #if defined(DC_UI_HAS_ACCESSKIT)
     std::unique_ptr<AccessKitAdapter> access_;
@@ -434,8 +436,8 @@ private:
     CodePointEntry code_point_;
     WindowEvents& events_;
     Size size_;
-    float scale_;
-    std::vector<std::uint32_t> buffer_;
+    f32 scale_;
+    std::vector<u32> buffer_;
     ::Window dnd_source_{None};  ///< The window of the program that drags files over this window, or None.
     bool dnd_files_{false};      ///< The drag offers text/uri-list.
     bool dnd_entered_{false};    ///< The enter step went to the widgets.
@@ -444,10 +446,10 @@ private:
 };
 
 /// Converts Latin-1 text, the encoding of the STRING target, to UTF-8.
-std::string latin1_to_utf8(const unsigned char* data, std::size_t size) {
+std::string latin1_to_utf8(const unsigned char* data, usize size) {
     std::string out;
     out.reserve(size);
-    for (std::size_t i = 0; i < size; ++i) {
+    for (usize i = 0; i < size; ++i) {
         const unsigned char c = data[i];
         if (c < 0x80) {
             out += static_cast<char>(c);
@@ -463,14 +465,14 @@ std::string latin1_to_utf8(const unsigned char* data, std::size_t size) {
 std::string utf8_to_latin1(const std::string& text) {
     std::string out;
     out.reserve(text.size());
-    for (std::size_t i = 0; i < text.size();) {
+    for (usize i = 0; i < text.size();) {
         const auto c = static_cast<unsigned char>(text[i]);
         if (c < 0x80) {
             out += static_cast<char>(c);
             ++i;
             continue;
         }
-        std::size_t len = 1;
+        usize len = 1;
         if ((c & 0xE0) == 0xC0) {
             len = 2;
         } else if ((c & 0xF0) == 0xE0) {
@@ -516,7 +518,7 @@ public:
     Result<std::unique_ptr<NativeWindow>> create_window(const WindowOptions& options, WindowEvents& events) override;
 
     /// Waits for X events or a wake, then handles all X events in the queue.
-    void wait(double timeout) override;
+    void wait(f64 timeout) override;
 
     /// Writes a byte to the wake pipe.
     void wake() override {
@@ -590,7 +592,7 @@ private:
     Visual* visual_{nullptr};
     int depth_{0};
     GC gc_{nullptr};
-    float scale_{1};
+    f32 scale_{1};
     std::vector<X11Window*> windows_;
     Glx glx_;
     bool glx_tried_{false};
@@ -889,7 +891,7 @@ void X11Platform::answer_selection_request(const XSelectionRequestEvent& request
 }
 
 /// Waits on the X connection and the wake pipe with poll, then handles the events.
-void X11Platform::wait(double timeout) {
+void X11Platform::wait(f64 timeout) {
     XFlush(display_);
     if (XPending(display_) == 0) {
         std::array<pollfd, 2> fds{};
@@ -919,7 +921,7 @@ void X11Window::report_bounds() {
     int y = 0;
     ::Window child = 0;
     if (XTranslateCoordinates(d, window_, DefaultRootWindow(d), 0, 0, &x, &y, &child) != 0) {
-        const Rect inner{static_cast<float>(x), static_cast<float>(y), size_.width * scale_, size_.height * scale_};
+        const Rect inner{static_cast<f32>(x), static_cast<f32>(y), size_.width * scale_, size_.height * scale_};
         access_->set_window_bounds(inner, inner);
     }
 #endif
@@ -959,8 +961,8 @@ void X11Window::set_title(const std::string& title) {
 }
 
 /// Copies the frame into a buffer that X owns for the call, and sends it with XPutImage.
-void X11Window::present(const std::uint32_t* pixels, int width, int height) {
-    const auto count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+void X11Window::present(const u32* pixels, int width, int height) {
+    const auto count = static_cast<usize>(width) * static_cast<usize>(height);
     buffer_.assign(pixels, pixels + count);
     Display* d = platform_.display();
     XImage* image = XCreateImage(d, platform_.visual(), static_cast<unsigned int>(platform_.depth()), ZPixmap, 0,
@@ -1039,7 +1041,7 @@ Result<std::unique_ptr<GlContext>> X11Window::create_gl_context() {
 void X11Window::pointer(PointerType type, int x, int y, unsigned int state, PointerButton button, Point wheel) {
     PointerEvent e;
     e.type = type;
-    e.position = {static_cast<float>(x) / scale_, static_cast<float>(y) / scale_};
+    e.position = {static_cast<f32>(x) / scale_, static_cast<f32>(y) / scale_};
     e.button = button;
     e.modifiers = map_modifiers(state);
     e.wheel = wheel;
@@ -1115,7 +1117,7 @@ void X11Window::reset_composition() {
 /// Sends the composed text with the caret as a byte offset.
 void X11Window::send_preedit() {
     CompositionEvent e;
-    for (std::size_t i = 0; i < preedit_.size(); ++i) {
+    for (usize i = 0; i < preedit_.size(); ++i) {
         if (i == preedit_caret_) {
             e.caret = e.text.size();
         }
@@ -1160,7 +1162,7 @@ void X11Window::filtered_key(XEvent& event) {
     std::array<char, 16> text{};
     KeySym sym = NoSymbol;
     XLookupString(&event.xkey, text.data(), static_cast<int>(text.size()) - 1, &sym, nullptr);
-    if (const char* accent = dead_key_accent(static_cast<std::uint32_t>(sym))) {
+    if (const char* accent = dead_key_accent(static_cast<u32>(sym))) {
         dead_pending_ = true;
         CompositionEvent e;
         e.text = accent;
@@ -1192,16 +1194,15 @@ void X11Window::preedit_draw(XIM, XPointer client, XPointer data) {
     if (d == nullptr) {
         return;
     }
-    const std::size_t first = std::min(static_cast<std::size_t>(std::max(d->chg_first, 0)), w->preedit_.size());
-    const std::size_t length =
-        std::min(static_cast<std::size_t>(std::max(d->chg_length, 0)), w->preedit_.size() - first);
+    const usize first = std::min(static_cast<usize>(std::max(d->chg_first, 0)), w->preedit_.size());
+    const usize length = std::min(static_cast<usize>(std::max(d->chg_length, 0)), w->preedit_.size() - first);
     // A text with no characters but with feedback changes only the look of the characters, which dc_ui ignores.
     const bool look_only = d->text != nullptr && d->text->encoding_is_wchar == 0 &&
                            d->text->string.multi_byte == nullptr && d->text->length > 0;
     if (!look_only) {
         w->preedit_.replace(first, length, ime_text(d->text));
     }
-    w->preedit_caret_ = std::min(static_cast<std::size_t>(std::max(d->caret, 0)), w->preedit_.size());
+    w->preedit_caret_ = std::min(static_cast<usize>(std::max(d->caret, 0)), w->preedit_.size());
     w->send_preedit();
 }
 
@@ -1212,9 +1213,9 @@ void X11Window::preedit_caret(XIM, XPointer client, XPointer data) {
     if (c == nullptr) {
         return;
     }
-    std::size_t caret = w->preedit_caret_;
+    usize caret = w->preedit_caret_;
     switch (c->direction) {
-        case XIMAbsolutePosition: caret = static_cast<std::size_t>(std::max(c->position, 0)); break;
+        case XIMAbsolutePosition: caret = static_cast<usize>(std::max(c->position, 0)); break;
         case XIMForwardChar: ++caret; break;
         case XIMBackwardChar: caret = caret > 0 ? caret - 1 : 0; break;
         case XIMLineStart: caret = 0; break;
@@ -1294,7 +1295,7 @@ void X11Window::handle_dnd(const XClientMessageEvent& message) {
         int y = 0;
         ::Window child = None;
         XTranslateCoordinates(d, DefaultRootWindow(d), window_, root_x, root_y, &x, &y, &child);
-        dnd_position_ = {static_cast<float>(x) / scale_, static_cast<float>(y) / scale_};
+        dnd_position_ = {static_cast<f32>(x) / scale_, static_cast<f32>(y) / scale_};
         if (dnd_files_) {
             FileDropEvent e;
             e.phase = dnd_entered_ ? DropPhase::move : DropPhase::enter;
@@ -1377,8 +1378,8 @@ void X11Window::handle(XEvent& event) {
             }
             break;
         case ConfigureNotify: {
-            const Size s{static_cast<float>(event.xconfigure.width) / scale_,
-                         static_cast<float>(event.xconfigure.height) / scale_};
+            const Size s{static_cast<f32>(event.xconfigure.width) / scale_,
+                         static_cast<f32>(event.xconfigure.height) / scale_};
             if (!(s == size_)) {
                 size_ = s;
                 events_.on_resize(size_, scale_);
@@ -1462,7 +1463,7 @@ void X11Window::handle(XEvent& event) {
                 }
                 // Keep printable text only. Control characters come from keys such as Tab and Enter.
                 if (n > 0 && static_cast<unsigned char>(text[0]) >= 0x20 && text[0] != 0x7F) {
-                    k.text.assign(text.data(), static_cast<std::size_t>(n));
+                    k.text.assign(text.data(), static_cast<usize>(n));
                 }
             } else {
                 sym = XLookupKeysym(&event.xkey, 0);

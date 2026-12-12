@@ -3,6 +3,7 @@
 #include <deckcast/base/settings.hpp>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -24,10 +25,10 @@ namespace {
 /// Splits a dotted key into its parts. Returns an empty list for an empty key or an empty part.
 std::vector<std::string> split_key(std::string_view key) {
     std::vector<std::string> parts;
-    std::size_t start = 0;
+    usize start = 0;
     while (start <= key.size()) {
-        const std::size_t dot = key.find('.', start);
-        const std::size_t end = dot == std::string_view::npos ? key.size() : dot;
+        const usize dot = key.find('.', start);
+        const usize end = dot == std::string_view::npos ? key.size() : dot;
         if (end == start) {
             return {};
         }
@@ -167,15 +168,15 @@ bool Settings::get_bool(std::string_view key, bool fallback) const {
 }
 
 /// Gives the integer value at the key, or the fallback.
-std::int64_t Settings::get_int(std::string_view key, std::int64_t fallback) const {
+s64 Settings::get_int(std::string_view key, s64 fallback) const {
     const Json* value = find(impl_->root, key);
-    return value != nullptr && value->is_number_integer() ? value->get<std::int64_t>() : fallback;
+    return value != nullptr && value->is_number_integer() ? value->get<s64>() : fallback;
 }
 
 /// Gives the number at the key, or the fallback. Integers are converted to double.
-double Settings::get_double(std::string_view key, double fallback) const {
+f64 Settings::get_double(std::string_view key, f64 fallback) const {
     const Json* value = find(impl_->root, key);
-    return value != nullptr && value->is_number() ? value->get<double>() : fallback;
+    return value != nullptr && value->is_number() ? value->get<f64>() : fallback;
 }
 
 /// Gives the text at the key, or the fallback.
@@ -192,14 +193,14 @@ void Settings::set(std::string_view key, bool value) {
 }
 
 /// Sets an integer value. Missing parent objects are made.
-void Settings::set(std::string_view key, std::int64_t value) {
+void Settings::set(std::string_view key, s64 value) {
     if (Json* node = make(impl_->root, key)) {
         *node = value;
     }
 }
 
 /// Sets a number. Missing parent objects are made.
-void Settings::set(std::string_view key, double value) {
+void Settings::set(std::string_view key, f64 value) {
     if (Json* node = make(impl_->root, key)) {
         *node = value;
     }
@@ -219,7 +220,7 @@ bool Settings::remove(std::string_view key) {
         return false;
     }
     Json* parent = &impl_->root;
-    for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+    for (usize i = 0; i + 1 < parts.size(); ++i) {
         if (!parent->is_object() || !parent->contains(parts[i])) {
             return false;
         }

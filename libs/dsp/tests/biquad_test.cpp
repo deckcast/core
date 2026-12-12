@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dsp/biquad.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -10,6 +12,10 @@
 
 #include "test_signals.hpp"
 
+using dc::f32;
+using dc::f64;
+using dc::usize;
+
 namespace {
 
 using dc::dsp::Biquad;
@@ -17,13 +23,13 @@ using dc::dsp::BiquadType;
 using dc::dsp::magnitude_db;
 using dc::dsp::make_biquad;
 
-constexpr double sr = 48000.0;
-constexpr double butterworth_q = 0.70710678118654752;
+constexpr f64 sr = 48000.0;
+constexpr f64 butterworth_q = 0.70710678118654752;
 
 /// Checks that the default coefficients pass audio with no change.
 TEST(Biquad, DefaultIsIdentity) {
     Biquad f;
-    std::vector<float> audio{0.5F, -0.25F, 1.0F, 0.0F};
+    std::vector<f32> audio{0.5F, -0.25F, 1.0F, 0.0F};
     const auto copy = audio;
     f.process(audio, 1);
     EXPECT_EQ(audio, copy);
@@ -81,13 +87,13 @@ TEST(Biquad, BandpassPeakIsUnity) {
 /// Checks that the measured level of filtered sines agrees with magnitude_db.
 TEST(Biquad, ProcessMatchesResponse) {
     const auto c = make_biquad(BiquadType::peaking, sr, 1000.0, 1.0, 6.0);
-    for (const double freq : {200.0, 1000.0, 5000.0}) {
+    for (const f64 freq : {200.0, 1000.0, 5000.0}) {
         Biquad f;
         f.set(c);
         auto audio = dc::dsp::test::sine(sr, freq, 48000);
-        const double in_db = dc::dsp::test::channel_rms_db(audio, 1, 0, 4800);
+        const f64 in_db = dc::dsp::test::channel_rms_db(audio, 1, 0, 4800);
         f.process(audio, 1);
-        const double out_db = dc::dsp::test::channel_rms_db(audio, 1, 0, 4800);
+        const f64 out_db = dc::dsp::test::channel_rms_db(audio, 1, 0, 4800);
         EXPECT_NEAR(out_db - in_db, magnitude_db(c, sr, freq), 0.05) << "at " << freq << " Hz";
     }
 }
@@ -97,11 +103,11 @@ TEST(Biquad, ChannelsAreIndependent) {
     Biquad f;
     f.set(make_biquad(BiquadType::lowpass, sr, 500.0, butterworth_q));
     auto stereo = dc::dsp::test::sine(sr, 5000.0, 4800, 2);
-    for (std::size_t i = 1; i < stereo.size(); i += 2) {
+    for (usize i = 1; i < stereo.size(); i += 2) {
         stereo[i] = 0.0F;
     }
     f.process(stereo, 2);
-    for (std::size_t i = 1; i < stereo.size(); i += 2) {
+    for (usize i = 1; i < stereo.size(); i += 2) {
         ASSERT_EQ(stereo[i], 0.0F);
     }
 }
@@ -120,7 +126,7 @@ TEST(Biquad, ResetClearsState) {
 
 /// Checks that frequencies out of range are clamped and give finite coefficients.
 TEST(Biquad, ClampsInvalidInput) {
-    for (const double freq : {-10.0, 0.0, 24000.0, 1e9}) {
+    for (const f64 freq : {-10.0, 0.0, 24000.0, 1e9}) {
         const auto c = make_biquad(BiquadType::lowpass, sr, freq, 0.0);
         EXPECT_TRUE(std::isfinite(c.b0) && std::isfinite(c.b1) && std::isfinite(c.b2) && std::isfinite(c.a1) &&
                     std::isfinite(c.a2))

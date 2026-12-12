@@ -10,6 +10,7 @@
 #include <memory>
 #include <span>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/geometry.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/painter.hpp>
@@ -21,7 +22,7 @@ class SoftwareSurface {
 public:
     /// Makes a surface with a size in logical pixels and a scale. A scale of 2 gives twice the pixels in each
     /// direction.
-    explicit SoftwareSurface(Size logical_size, float scale = 1.0f);
+    explicit SoftwareSurface(Size logical_size, f32 scale = 1.0f);
     /// Frees the surface.
     ~SoftwareSurface();
     SoftwareSurface(const SoftwareSurface&) = delete;
@@ -43,10 +44,10 @@ public:
     [[nodiscard]] int height() const noexcept;
 
     /// Gives the scale.
-    [[nodiscard]] float scale() const noexcept;
+    [[nodiscard]] f32 scale() const noexcept;
 
     /// Gives the pixels as 0xAARRGGBB values, not premultiplied, row by row from the top.
-    [[nodiscard]] std::span<const std::uint32_t> pixels() const noexcept;
+    [[nodiscard]] std::span<const u32> pixels() const noexcept;
 
     /// Gives a copy of the pixels as an Image.
     [[nodiscard]] Image to_image() const;

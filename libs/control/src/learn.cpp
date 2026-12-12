@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/learn.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 
 namespace dc::control {
@@ -9,7 +11,7 @@ namespace dc::control {
 namespace {
 
 /// The number of CC values before the learner is sure of an absolute control or an encoder.
-constexpr std::size_t sure_count = 6;
+constexpr usize sure_count = 6;
 
 /// Tells if a value is near 0 from above: 1 to 15.
 bool low(int v) noexcept {
@@ -45,7 +47,7 @@ void ControlLearner::reset() noexcept {
 
 /// Reads one message, and keeps the values of the first control.
 void ControlLearner::add(const MidiMessage& message) {
-    const auto channel = static_cast<std::uint8_t>(message.channel & 0x0FU);
+    const auto channel = static_cast<u8>(message.channel & 0x0FU);
     if (control_ && control_->channel != channel) {
         return;
     }
@@ -72,8 +74,8 @@ void ControlLearner::add(const MidiMessage& message) {
         case MessageType::control_change: break;
         default: return;
     }
-    const auto number = static_cast<std::uint8_t>(message.data1 & 0x7FU);
-    const auto value = static_cast<std::uint8_t>(message.data2 & 0x7FU);
+    const auto number = static_cast<u8>(message.data1 & 0x7FU);
+    const auto value = static_cast<u8>(message.data2 & 0x7FU);
     if (number == 99 || number == 98) {
         if (control_ && control_->kind != ControlKind::nrpn) {
             return;
@@ -84,7 +86,7 @@ void ControlLearner::add(const MidiMessage& message) {
     }
     if (nrpn_msb_ >= 0 && nrpn_lsb_ >= 0 && nrpn_channel_ == channel &&
         (number == 6 || number == 38 || number == 96 || number == 97)) {
-        const auto param = static_cast<std::uint16_t>((nrpn_msb_ << 7) | nrpn_lsb_);
+        const auto param = static_cast<u16>((nrpn_msb_ << 7) | nrpn_lsb_);
         if (!control_) {
             control_ = ControlId{ControlKind::nrpn, channel, param};
         }
@@ -121,10 +123,9 @@ Encoding ControlLearner::classify(bool& sure) const {
     if (values_.empty()) {
         return Encoding::absolute;
     }
-    const bool all_button =
-        std::all_of(values_.begin(), values_.end(), [](std::uint8_t v) { return v == 0 || v >= 64; });
-    const bool has_zero = std::find(values_.begin(), values_.end(), std::uint8_t{0}) != values_.end();
-    std::vector<std::uint8_t> distinct(values_);
+    const bool all_button = std::all_of(values_.begin(), values_.end(), [](u8 v) { return v == 0 || v >= 64; });
+    const bool has_zero = std::find(values_.begin(), values_.end(), u8{0}) != values_.end();
+    std::vector<u8> distinct(values_);
     std::sort(distinct.begin(), distinct.end());
     distinct.erase(std::unique(distinct.begin(), distinct.end()), distinct.end());
     if (all_button && has_zero && distinct.size() == 2) {
@@ -132,14 +133,14 @@ Encoding ControlLearner::classify(bool& sure) const {
         return Encoding::button;
     }
     bool repeats = false;
-    for (std::size_t i = 1; i < values_.size(); ++i) {
+    for (usize i = 1; i < values_.size(); ++i) {
         repeats = repeats || values_[i] == values_[i - 1];
     }
     const auto all = [this](auto test) {
-        return std::all_of(values_.begin(), values_.end(), [&](std::uint8_t v) { return test(v); });
+        return std::all_of(values_.begin(), values_.end(), [&](u8 v) { return test(v); });
     };
     const auto any = [this](auto test) {
-        return std::any_of(values_.begin(), values_.end(), [&](std::uint8_t v) { return test(v); });
+        return std::any_of(values_.begin(), values_.end(), [&](u8 v) { return test(v); });
     };
     const bool enough = values_.size() >= sure_count;
     if (repeats && !has_zero) {

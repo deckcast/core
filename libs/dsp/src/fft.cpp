@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dsp/fft.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <pffft.h>
 
 #include <algorithm>
@@ -16,15 +18,15 @@ namespace {
 /// Frees memory from pffft_aligned_malloc.
 struct AlignedFree {
     /// Frees the memory.
-    void operator()(float* p) const noexcept { pffft_aligned_free(p); }
+    void operator()(f32* p) const noexcept { pffft_aligned_free(p); }
 };
 
 /// Memory for floats with the alignment that PFFFT needs for SIMD.
-using AlignedFloats = std::unique_ptr<float, AlignedFree>;
+using AlignedFloats = std::unique_ptr<f32, AlignedFree>;
 
 /// Allocates aligned memory for a count of floats, or gives null.
-AlignedFloats aligned_floats(std::size_t count) {
-    return AlignedFloats(static_cast<float*>(pffft_aligned_malloc(count * sizeof(float))));
+AlignedFloats aligned_floats(usize count) {
+    return AlignedFloats(static_cast<f32*>(pffft_aligned_malloc(count * sizeof(f32))));
 }
 
 }  // namespace
@@ -32,7 +34,7 @@ AlignedFloats aligned_floats(std::size_t count) {
 /// The PFFFT setup and its buffers.
 struct RealFft::State {
     PFFFT_Setup* setup{nullptr};
-    std::size_t size{0};
+    usize size{0};
     AlignedFloats in;
     AlignedFloats out;
     AlignedFloats work;
@@ -50,12 +52,12 @@ struct RealFft::State {
 };
 
 /// Tells if PFFFT supports a size.
-bool RealFft::valid_size(std::size_t size) noexcept {
+bool RealFft::valid_size(usize size) noexcept {
     if (size < 32 || size % 32 != 0) {
         return false;
     }
-    std::size_t rest = size;
-    for (const std::size_t factor : {2U, 3U, 5U}) {
+    usize rest = size;
+    for (const usize factor : {2U, 3U, 5U}) {
         while (rest % factor == 0) {
             rest /= factor;
         }
@@ -64,8 +66,8 @@ bool RealFft::valid_size(std::size_t size) noexcept {
 }
 
 /// Gives the smallest valid size that is equal to or more than a size.
-std::size_t RealFft::next_valid_size(std::size_t size) noexcept {
-    std::size_t candidate = size < 32 ? 32 : (size + 31) / 32 * 32;
+usize RealFft::next_valid_size(usize size) noexcept {
+    usize candidate = size < 32 ? 32 : (size + 31) / 32 * 32;
     while (!valid_size(candidate)) {
         candidate += 32;
     }
@@ -73,7 +75,7 @@ std::size_t RealFft::next_valid_size(std::size_t size) noexcept {
 }
 
 /// Makes an FFT of a size.
-Result<RealFft> RealFft::create(std::size_t size) {
+Result<RealFft> RealFft::create(usize size) {
     if (!valid_size(size) || size > (1U << 24)) {
         return fail(ErrorCode::invalid_argument,
                     "The FFT size must be a multiple of 32 with only the prime factors 2, 3 and 5.");
@@ -103,69 +105,69 @@ RealFft::RealFft(RealFft&& other) noexcept = default;
 RealFft& RealFft::operator=(RealFft&& other) noexcept = default;
 
 /// Gives the size.
-std::size_t RealFft::size() const noexcept {
+usize RealFft::size() const noexcept {
     return s_->size;
 }
 
 /// Transforms real samples into complex bins.
-void RealFft::forward(std::span<const float> input, std::span<std::complex<float>> output) noexcept {
-    const std::size_t n = s_->size;
+void RealFft::forward(std::span<const f32> input, std::span<std::complex<f32>> output) noexcept {
+    const usize n = s_->size;
     if (input.size() != n || output.size() != n / 2 + 1) {
         return;
     }
     std::copy(input.begin(), input.end(), s_->in.get());
     s_->forward();
-    const float* out = s_->out.get();
+    const f32* out = s_->out.get();
     output[0] = {out[0], 0.0F};
     output[n / 2] = {out[1], 0.0F};
-    for (std::size_t k = 1; k < n / 2; ++k) {
+    for (usize k = 1; k < n / 2; ++k) {
         output[k] = {out[2 * k], out[2 * k + 1]};
     }
 }
 
 /// Transforms complex bins into real samples, scaled by 1 / size.
-void RealFft::inverse(std::span<const std::complex<float>> input, std::span<float> output) noexcept {
-    const std::size_t n = s_->size;
+void RealFft::inverse(std::span<const std::complex<f32>> input, std::span<f32> output) noexcept {
+    const usize n = s_->size;
     if (input.size() != n / 2 + 1 || output.size() != n) {
         return;
     }
-    float* in = s_->in.get();
+    f32* in = s_->in.get();
     in[0] = input[0].real();
     in[1] = input[n / 2].real();
-    for (std::size_t k = 1; k < n / 2; ++k) {
+    for (usize k = 1; k < n / 2; ++k) {
         in[2 * k] = input[k].real();
         in[2 * k + 1] = input[k].imag();
     }
     pffft_transform_ordered(s_->setup, in, s_->out.get(), s_->work.get(), PFFFT_BACKWARD);
-    const float scale = 1.0F / static_cast<float>(n);
-    const float* out = s_->out.get();
-    for (std::size_t i = 0; i < n; ++i) {
+    const f32 scale = 1.0F / static_cast<f32>(n);
+    const f32* out = s_->out.get();
+    for (usize i = 0; i < n; ++i) {
         output[i] = out[i] * scale;
     }
 }
 
 /// Gives the magnitudes of the forward transform.
-void RealFft::magnitudes(std::span<const float> input, std::span<float> output) noexcept {
-    const std::size_t n = s_->size;
+void RealFft::magnitudes(std::span<const f32> input, std::span<f32> output) noexcept {
+    const usize n = s_->size;
     if (input.size() != n || output.size() != n / 2 + 1) {
         return;
     }
     std::copy(input.begin(), input.end(), s_->in.get());
     s_->forward();
-    const float* out = s_->out.get();
+    const f32* out = s_->out.get();
     output[0] = std::fabs(out[0]);
     output[n / 2] = std::fabs(out[1]);
-    for (std::size_t k = 1; k < n / 2; ++k) {
+    for (usize k = 1; k < n / 2; ++k) {
         output[k] = std::sqrt(out[2 * k] * out[2 * k] + out[2 * k + 1] * out[2 * k + 1]);
     }
 }
 
 /// Gives a periodic Hann window.
-std::vector<float> hann_window(std::size_t length) {
-    std::vector<float> window(length);
-    for (std::size_t i = 0; i < length; ++i) {
-        const double phase = 2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(length);
-        window[i] = static_cast<float>(0.5 - 0.5 * std::cos(phase));
+std::vector<f32> hann_window(usize length) {
+    std::vector<f32> window(length);
+    for (usize i = 0; i < length; ++i) {
+        const f64 phase = 2.0 * std::numbers::pi * static_cast<f64>(i) / static_cast<f64>(length);
+        window[i] = static_cast<f32>(0.5 - 0.5 * std::cos(phase));
     }
     return window;
 }

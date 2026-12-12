@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/window.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -19,20 +21,20 @@ namespace dc::ui {
 namespace {
 
 /// The time between two frames when a window animates, in seconds.
-constexpr double frame_interval = 1.0 / 60.0;
+constexpr f64 frame_interval = 1.0 / 60.0;
 /// Two clicks closer in time than this, in seconds, make a double click.
-constexpr double double_click_time = 0.5;
+constexpr f64 double_click_time = 0.5;
 /// Two clicks closer than this, in logical pixels, make a double click.
-constexpr float double_click_distance = 4.0f;
+constexpr f32 double_click_distance = 4.0f;
 
 /// Gives the time from a steady clock in seconds.
-double clock_seconds() noexcept {
+f64 clock_seconds() noexcept {
     const auto t = std::chrono::steady_clock::now().time_since_epoch();
-    return std::chrono::duration<double>(t).count();
+    return std::chrono::duration<f64>(t).count();
 }
 
 /// Gives the number of physical pixels for a logical length, as SoftwareSurface computes it.
-int physical(float logical, float scale) noexcept {
+int physical(f32 logical, f32 scale) noexcept {
     return std::max(1, static_cast<int>(std::lround(logical * scale)));
 }
 
@@ -40,7 +42,7 @@ int physical(float logical, float scale) noexcept {
 std::string renderer_variable() {
 #if defined(_MSC_VER)
     char* buffer = nullptr;
-    std::size_t size = 0;
+    usize size = 0;
     if (_dupenv_s(&buffer, &size, "DC_UI_RENDERER") != 0 || buffer == nullptr) {
         return {};
     }
@@ -93,7 +95,7 @@ struct Window::Events final : detail::WindowEvents {
     /// Sends a drag of files to the root.
     bool on_file_drop(const FileDropEvent& event) override { return window.root_.dispatch(event); }
     /// Sends a new size and scale to the window.
-    void on_resize(Size size, float scale) override { window.handle_resize(size, scale); }
+    void on_resize(Size size, f32 scale) override { window.handle_resize(size, scale); }
     /// Shows the last frame again, or paints a new one.
     void on_expose() override { window.render(true); }
     /// Asks the close function, then closes the window.
@@ -221,7 +223,7 @@ void Window::render(bool force) {
 }
 
 /// Runs the frame function and the widget animations. Returns true when the window needs more frames.
-bool Window::step(double now) {
+bool Window::step(f64 now) {
     if (on_frame_) {
         on_frame_(now);
     }
@@ -233,9 +235,9 @@ bool Window::step(double now) {
 /// Counts the clicks of a double click, then sends the event to the root.
 void Window::handle_pointer(PointerEvent event) {
     if (event.type == PointerType::down) {
-        const double t = app_.now();
-        const float dx = event.position.x - last_click_position_.x;
-        const float dy = event.position.y - last_click_position_.y;
+        const f64 t = app_.now();
+        const f32 dx = event.position.x - last_click_position_.x;
+        const f32 dy = event.position.y - last_click_position_.y;
         const bool near = std::abs(dx) <= double_click_distance && std::abs(dy) <= double_click_distance;
         if (event.button == last_click_button_ && near && t - last_click_time_ <= double_click_time) {
             ++clicks_;
@@ -311,7 +313,7 @@ void Window::sync_access() {
 }
 
 /// Stores a new size and scale and paints the window again at once.
-void Window::handle_resize(Size size, float scale) {
+void Window::handle_resize(Size size, f32 scale) {
     if (!(size == size_) || scale != scale_) {
         size_ = size;
         scale_ = scale;
@@ -357,7 +359,7 @@ std::string_view App::backend() const noexcept {
 }
 
 /// Gives the time since the App started, in seconds.
-double App::now() const noexcept {
+f64 App::now() const noexcept {
     return clock_seconds() - start_;
 }
 
@@ -473,10 +475,10 @@ void App::run_posted() {
 }
 
 /// Waits for events, then runs the frame of each window and paints the windows that changed.
-bool App::run_once(double max_wait) {
+bool App::run_once(f64 max_wait) {
     run_posted();
-    const double start = now();
-    double timeout = max_wait;
+    const f64 start = now();
+    f64 timeout = max_wait;
     for (const auto& w : windows_) {
         if (w->closed_) {
             continue;
@@ -486,11 +488,11 @@ bool App::run_once(double max_wait) {
             break;
         }
         if (w->animating_ || w->continuous_) {
-            const double until_frame = std::max(0.0, last_frame_ + frame_interval - start);
+            const f64 until_frame = std::max(0.0, last_frame_ + frame_interval - start);
             timeout = timeout < 0 ? until_frame : std::min(timeout, until_frame);
         }
         if (std::isfinite(w->next_tick_)) {
-            const double until_tick = std::max(0.0, w->next_tick_ - start);
+            const f64 until_tick = std::max(0.0, w->next_tick_ - start);
             timeout = timeout < 0 ? until_tick : std::min(timeout, until_tick);
         }
     }
@@ -499,7 +501,7 @@ bool App::run_once(double max_wait) {
     }
     run_posted();
 
-    const double t = now();
+    const f64 t = now();
     last_frame_ = t;
     for (const auto& w : windows_) {
         if (!w->closed_) {

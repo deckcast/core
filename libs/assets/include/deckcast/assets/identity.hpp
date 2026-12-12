@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -61,10 +63,10 @@ struct IdentityPlaces {
 
 /// The content of the marker of a storage.
 struct Marker {
-    std::string storage_uuid;    ///< The UUID of the storage.
-    std::string name;            ///< The name of the storage when the marker was written.
-    std::int64_t created_ms{0};  ///< When the marker was written, in ms since 1970.
-    std::string volume_uuid;     ///< The UUID of the volume of the storage (format 2), or empty.
+    std::string storage_uuid;  ///< The UUID of the storage.
+    std::string name;          ///< The name of the storage when the marker was written.
+    s64 created_ms{0};         ///< When the marker was written, in ms since 1970.
+    std::string volume_uuid;   ///< The UUID of the volume of the storage (format 2), or empty.
 };
 
 /// Gives the JSON text of the marker of a storage, as write_marker() writes it. The marker object of

@@ -8,16 +8,18 @@
 
 #include <deckcast/cd/burn.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <string>
 
 namespace dc::cd {
 
 /// Writes an absolute disc time as minutes, seconds and frames: "MM:SS:FF". LBA 0 is "00:02:00".
-[[nodiscard]] std::string format_absolute_msf(std::int32_t lba);
+[[nodiscard]] std::string format_absolute_msf(s32 lba);
 
 /// Writes a length in sectors as minutes, seconds and frames: "MM:SS:FF".
-[[nodiscard]] std::string format_length_msf(std::int32_t sectors);
+[[nodiscard]] std::string format_length_msf(s32 sectors);
 
 /// Writes the PQ sheet of a valid layout as UTF-8 text with LF line ends: a header (title and
 /// performer from the CD-TEXT, catalogue number, track count, total time and lead-out), and one

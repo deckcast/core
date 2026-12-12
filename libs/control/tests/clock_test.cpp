@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/clock.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -9,6 +11,11 @@
 #include <cstdint>
 #include <random>
 #include <vector>
+
+using dc::f64;
+using dc::s64;
+using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -23,7 +30,7 @@ using dc::control::TimeCodeReader;
 constexpr MidiMessage clock_message{MessageType::clock, 0, 0, 0};
 
 /// Gives the pulse interval of a tempo in nanoseconds.
-double interval_ns(double tempo) {
+f64 interval_ns(f64 tempo) {
     return 60e9 / (tempo * 24.0);
 }
 
@@ -32,32 +39,32 @@ TEST(Clock, FollowTempoWithJitter) {
     ClockFollower follower;
     std::mt19937 random(7);
     std::uniform_int_distribution<int> jitter(-1'000'000, 1'000'000);
-    double t = 1e9;
+    f64 t = 1e9;
     for (int i = 0; i < 5; ++i) {
-        follower.process(clock_message, static_cast<std::int64_t>(t));
+        follower.process(clock_message, static_cast<s64>(t));
         t += interval_ns(128.0);
     }
     EXPECT_EQ(follower.tempo(), 0.0);
     for (int i = 0; i < 200; ++i) {
-        follower.process(clock_message, static_cast<std::int64_t>(t) + jitter(random));
+        follower.process(clock_message, static_cast<s64>(t) + jitter(random));
         t += interval_ns(128.0);
     }
     EXPECT_NEAR(follower.tempo(), 128.0, 0.5);
     for (int i = 0; i < 100; ++i) {
-        follower.process(clock_message, static_cast<std::int64_t>(t));
+        follower.process(clock_message, static_cast<s64>(t));
         t += interval_ns(90.0);
     }
     EXPECT_NEAR(follower.tempo(), 90.0, 0.01);
     // A gap of more than one second starts again.
     t += 2e9;
-    follower.process(clock_message, static_cast<std::int64_t>(t));
+    follower.process(clock_message, static_cast<s64>(t));
     EXPECT_EQ(follower.tempo(), 0.0);
 }
 
 /// Start, stop, continue and song position move the position as MIDI 1.0 specifies.
 TEST(Clock, Transport) {
     ClockFollower follower;
-    std::int64_t t = 0;
+    s64 t = 0;
     const auto pulse = [&](int n) {
         for (int i = 0; i < n; ++i) {
             follower.process(clock_message, t += 20'000'000);
@@ -98,14 +105,14 @@ TEST(Clock, GeneratorAndFollower) {
     ASSERT_EQ(out.size(), 1U);
     EXPECT_EQ(out[0].second.type, MessageType::start);
     out.clear();
-    for (std::int64_t now = 0; now <= 60'000'000'000; now += 1'234'567) {
+    for (s64 now = 0; now <= 60'000'000'000; now += 1'234'567) {
         generator.advance(now, out);
     }
     generator.advance(60'000'000'000, out);
     // 174 beats in one minute, 24 pulses each, and the pulse at time 0.
     ASSERT_EQ(out.size(), 174U * 24U + 1U);
     EXPECT_EQ(out.front().first, 0);
-    EXPECT_NEAR(static_cast<double>(out.back().first), 60e9, 2.0);
+    EXPECT_NEAR(static_cast<f64>(out.back().first), 60e9, 2.0);
     ClockFollower follower;
     follower.process({MessageType::start, 0, 0, 0}, 0);
     for (const auto& [time, message] : out) {
@@ -126,7 +133,7 @@ TEST(Clock, GeneratorTempoContinueAndPause) {
     generator.set_tempo(60.0);
     EXPECT_EQ(generator.tempo(), 60.0);
     out.clear();
-    generator.advance(static_cast<std::int64_t>(interval_ns(60.0)) + 1, out);
+    generator.advance(static_cast<s64>(interval_ns(60.0)) + 1, out);
     ASSERT_EQ(out.size(), 1U);
     EXPECT_EQ(out[0].first, std::llround(interval_ns(60.0)));
     out.clear();
@@ -152,7 +159,7 @@ std::vector<MidiMessage> quarter_frames(const TimeCode& code) {
                            code.hours & 0x0F,   (code.hours >> 4) | (static_cast<int>(code.rate) << 1)};
     std::vector<MidiMessage> out;
     for (int i = 0; i < 8; ++i) {
-        out.push_back({MessageType::time_code, 0, static_cast<std::uint8_t>((i << 4) | values[i]), 0});
+        out.push_back({MessageType::time_code, 0, static_cast<u8>((i << 4) | values[i]), 0});
     }
     return out;
 }
@@ -170,7 +177,7 @@ TEST(Clock, TimeCodeQuarterFrames) {
     ASSERT_TRUE(result);
     EXPECT_EQ(*result, (TimeCode{1, 2, 4, 0, FrameRate::fps25}));
     auto frames = quarter_frames(code);
-    for (std::size_t i = 3; i < frames.size(); ++i) {
+    for (usize i = 3; i < frames.size(); ++i) {
         EXPECT_FALSE(reader.quarter_frame(frames[i]));
     }
     std::reverse(frames.begin(), frames.end());
@@ -190,13 +197,12 @@ TEST(Clock, TimeCodeQuarterFrames) {
 /// A full frame message gives its position. Other data gives nothing.
 TEST(Clock, TimeCodeFullFrame) {
     TimeCodeReader reader;
-    const std::vector<std::uint8_t> full = {0x7F, 0x7F, 0x01, 0x01, static_cast<std::uint8_t>((1U << 5U) | 10U),
-                                            20,   30,   12};
+    const std::vector<u8> full = {0x7F, 0x7F, 0x01, 0x01, static_cast<u8>((1U << 5U) | 10U), 20, 30, 12};
     const auto code = reader.full_frame(full);
     ASSERT_TRUE(code);
     EXPECT_EQ(*code, (TimeCode{10, 20, 30, 12, FrameRate::fps25}));
-    EXPECT_FALSE(reader.full_frame(std::vector<std::uint8_t>{0x7E, 0x7F, 0x01, 0x01, 0, 0, 0, 0}));
-    EXPECT_FALSE(reader.full_frame(std::vector<std::uint8_t>{0x7F, 0x7F, 0x01, 0x01, 24, 0, 0, 0}));
+    EXPECT_FALSE(reader.full_frame(std::vector<u8>{0x7E, 0x7F, 0x01, 0x01, 0, 0, 0, 0}));
+    EXPECT_FALSE(reader.full_frame(std::vector<u8>{0x7F, 0x7F, 0x01, 0x01, 24, 0, 0, 0}));
 }
 
 /// The time of a position in seconds, also for drop frame.

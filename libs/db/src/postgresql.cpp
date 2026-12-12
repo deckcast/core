@@ -3,6 +3,8 @@
 
 // The PostgreSQL back end, through libpq.
 
+#include <deckcast/base/types.hpp>
+
 #include <libpq-fe.h>
 
 #include <atomic>
@@ -79,7 +81,7 @@ bool succeeded(const PGresult* r) noexcept {
 
 /// Gives a name that is unique in the process, for a prepared statement.
 std::string next_statement_name() {
-    static std::atomic<std::uint64_t> counter{0};
+    static std::atomic<u64> counter{0};
     return "dc_s" + std::to_string(++counter);
 }
 
@@ -89,18 +91,18 @@ Value value_of(const PGresult* r, int row, int column) {
         return nullptr;
     }
     const char* text = PQgetvalue(r, row, column);
-    const auto length = static_cast<std::size_t>(PQgetlength(r, row, column));
+    const auto length = static_cast<usize>(PQgetlength(r, row, column));
     switch (PQftype(r, column)) {
         case oid_int2:
         case oid_int4:
         case oid_int8:
         case oid_oid: return parse_int(std::string_view(text, length));
-        case oid_bool: return std::int64_t{text[0] == 't' ? 1 : 0};
+        case oid_bool: return s64{text[0] == 't' ? 1 : 0};
         case oid_float4:
         case oid_float8:
         case oid_numeric: return parse_double(std::string_view(text, length));
         case oid_bytea: {
-            std::size_t size = 0;
+            usize size = 0;
             unsigned char* bytes = PQunescapeBytea(reinterpret_cast<const unsigned char*>(text), &size);
             Blob blob(size);
             if (bytes != nullptr && size > 0) {
@@ -133,7 +135,7 @@ public:
             return Error{ErrorCode::invalid_argument,
                          "The parameter index " + std::to_string(index) + " is out of range."};
         }
-        values_[static_cast<std::size_t>(index - 1)] = value;
+        values_[static_cast<usize>(index - 1)] = value;
         return {};
     }
 
@@ -203,7 +205,7 @@ public:
     }
 
     /// Calls the temporary function that wraps lastval(). It gives 0 when no sequence was used yet.
-    std::int64_t last_insert_id() const override {
+    s64 last_insert_id() const override {
         const ResultPtr r(PQexec(conn_, "SELECT pg_temp.dc_lastval()"));
         if (PQresultStatus(r.get()) != PGRES_TUPLES_OK || PQntuples(r.get()) != 1) {
             return 0;
@@ -212,7 +214,7 @@ public:
     }
 
     /// Gives the row count of the last command.
-    std::int64_t changes() const override { return changes_; }
+    s64 changes() const override { return changes_; }
 
     /// Asks libpq for the transaction status of the connection.
     bool in_transaction() const override {
@@ -261,12 +263,12 @@ public:
 
 private:
     PGconn* conn_;
-    std::int64_t changes_{0};
+    s64 changes_{0};
 };
 
 /// Keeps the description of the statement.
 PgStatement::PgStatement(PgConnection& owner, PGconn* conn, std::string name, int params, const PGresult* description)
-    : owner_(owner), conn_(conn), name_(std::move(name)), values_(static_cast<std::size_t>(params)) {
+    : owner_(owner), conn_(conn), name_(std::move(name)), values_(static_cast<usize>(params)) {
     std::vector<std::string> names;
     for (int c = 0; c < PQnfields(description); ++c) {
         names.emplace_back(PQfname(description, c));
@@ -286,11 +288,11 @@ Result<bool> PgStatement::step() {
         std::vector<const char*> pointers(values_.size(), nullptr);
         std::vector<int> lengths(values_.size(), 0);
         std::vector<int> formats(values_.size(), 0);
-        for (std::size_t i = 0; i < values_.size(); ++i) {
+        for (usize i = 0; i < values_.size(); ++i) {
             const Value& v = values_[i];
-            if (const auto* n = std::get_if<std::int64_t>(&v)) {
+            if (const auto* n = std::get_if<s64>(&v)) {
                 text[i] = std::to_string(*n);
-            } else if (const auto* d = std::get_if<double>(&v)) {
+            } else if (const auto* d = std::get_if<f64>(&v)) {
                 text[i] = format_double(*d);
             } else if (const auto* s = std::get_if<std::string>(&v)) {
                 text[i] = *s;
@@ -320,7 +322,7 @@ Result<bool> PgStatement::step() {
     }
     std::vector<Value> row;
     const int columns = PQnfields(result_.get());
-    row.reserve(static_cast<std::size_t>(columns));
+    row.reserve(static_cast<usize>(columns));
     for (int c = 0; c < columns; ++c) {
         row.push_back(value_of(result_.get(), row_index_, c));
     }

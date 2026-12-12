@@ -18,6 +18,7 @@
 /// which EAC can use to write a CD.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/exchange.hpp>
 #include <deckcast/library/library.hpp>
 
@@ -40,7 +41,7 @@ struct CueTrack {
     std::string songwriter;  ///< SONGWRITER.
     std::string isrc;        ///< ISRC.
     /// INDEX 01: the start of the track in its file, in CD frames (75 each second).
-    std::int64_t start_frames{0};
+    s64 start_frames{0};
 
     /// Compares all the fields.
     friend bool operator==(const CueTrack&, const CueTrack&) = default;
@@ -69,11 +70,11 @@ struct CueSheet {
 
 /// One track of an extraction log.
 struct EacLogTrack {
-    int number{0};                          ///< The track number.
-    std::string filename;                   ///< The file that the ripper wrote, as the log writes it.
-    std::optional<double> peak_percent;     ///< The peak level in percent.
-    std::optional<std::uint32_t> test_crc;  ///< The CRC of the test read.
-    std::optional<std::uint32_t> copy_crc;  ///< The CRC of the copy.
+    int number{0};                    ///< The track number.
+    std::string filename;             ///< The file that the ripper wrote, as the log writes it.
+    std::optional<f64> peak_percent;  ///< The peak level in percent.
+    std::optional<u32> test_crc;      ///< The CRC of the test read.
+    std::optional<u32> copy_crc;      ///< The CRC of the copy.
     /// The AccurateRip confidence when the track was accurately ripped, or no value.
     std::optional<int> accurate_confidence;
     bool copy_ok{false};  ///< True when the log says "Copy OK".

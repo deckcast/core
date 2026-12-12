@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/access.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/event.hpp>
@@ -118,10 +119,10 @@ public:
     [[nodiscard]] Size fixed_size() const noexcept { return fixed_; }
 
     /// Sets how much of the free space of a Stack the widget takes. 0 means none.
-    void set_flex(float flex) noexcept { flex_ = flex; }
+    void set_flex(f32 flex) noexcept { flex_ = flex; }
 
     /// Gives the flex value.
-    [[nodiscard]] float flex() const noexcept { return flex_; }
+    [[nodiscard]] f32 flex() const noexcept { return flex_; }
 
     // --- Painting -----------------------------------------------------------------------
 
@@ -272,7 +273,7 @@ private:
     std::vector<std::unique_ptr<Widget>> children_;
     Rect bounds_{};
     Size fixed_{};
-    float flex_{0};
+    f32 flex_{0};
     std::string accessible_name_;
     AccessId access_id_;
     std::string tooltip_;

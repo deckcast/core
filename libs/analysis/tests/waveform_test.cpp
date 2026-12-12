@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/waveform.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -10,6 +12,11 @@
 #include <vector>
 
 #include "analysis_test_util.hpp"
+
+using dc::f32;
+using dc::f64;
+using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -20,13 +27,13 @@ using dc::analysis::Waveform;
 using dc::analysis::WaveformBuilder;
 
 /// Makes waveform data of a stereo sine with a frequency and an amplitude of 0.5, 2 s at 48 kHz.
-Waveform waveform_of(double freq_hz) {
+Waveform waveform_of(f64 freq_hz) {
     const auto audio = dc::analysis::test::sine(48000, 2, freq_hz, 20.0 * std::log10(0.5), 2.0);
     WaveformBuilder builder(48000.0, 2);
-    const std::span<const float> all(audio.samples);
+    const std::span<const f32> all(audio.samples);
     // Blocks of an odd size, so the bins do not start at block edges.
-    for (std::size_t at = 0; at < all.size(); at += 2 * 1000) {
-        builder.add(all.subspan(at, std::min<std::size_t>(2 * 1000, all.size() - at)));
+    for (usize at = 0; at < all.size(); at += 2 * 1000) {
+        builder.add(all.subspan(at, std::min<usize>(2 * 1000, all.size() - at)));
     }
     return builder.finish();
 }
@@ -47,7 +54,7 @@ TEST(Waveform, BinsFollowTheLevel) {
 
 /// A low tone fills the low band, a high tone the high band, and a 1 kHz tone the mid band.
 TEST(Waveform, BandsSplitTheSpectrum) {
-    const auto bands_of = [](double freq) {
+    const auto bands_of = [](f64 freq) {
         const auto w = waveform_of(freq);
         return w.bins[w.bins.size() / 2];  // A bin after the filters settle.
     };
@@ -70,7 +77,7 @@ TEST(Waveform, BandsSplitTheSpectrum) {
 /// The last bin can be partial, and finish() starts a new waveform.
 TEST(Waveform, PartialLastBinAndRestart) {
     WaveformBuilder builder(1000.0, 1, {.bins_per_second = 10.0});
-    std::vector<float> audio(250, 0.25F);
+    std::vector<f32> audio(250, 0.25F);
     builder.add(audio);
     const auto w = builder.finish();
     ASSERT_EQ(w.bins.size(), 3U);
@@ -127,7 +134,7 @@ TEST(Waveform, EncodeAndDecode) {
     EXPECT_EQ(d.frames_per_bin, w.frames_per_bin);
     EXPECT_EQ(d.frames, w.frames);
     ASSERT_EQ(d.bins.size(), w.bins.size());
-    for (std::size_t i = 0; i < d.bins.size(); ++i) {
+    for (usize i = 0; i < d.bins.size(); ++i) {
         EXPECT_NEAR(d.bins[i].min, w.bins[i].min, 1.0F / 127.0F);
         EXPECT_NEAR(d.bins[i].max, w.bins[i].max, 1.0F / 127.0F);
         EXPECT_NEAR(d.bins[i].rms, w.bins[i].rms, 1.0F / 255.0F);
@@ -158,7 +165,7 @@ TEST(Waveform, DecodeRefusesBadData) {
     w.bins.resize(2);
     const auto good = encode_waveform(w);
 
-    EXPECT_FALSE(decode_waveform(std::span<const std::uint8_t>(good).first(10)).ok());
+    EXPECT_FALSE(decode_waveform(std::span<const u8>(good).first(10)).ok());
     auto wrong_magic = good;
     wrong_magic[0] = 'X';
     EXPECT_FALSE(decode_waveform(wrong_magic).ok());

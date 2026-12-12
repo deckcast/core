@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/painter.hpp>
 #include <deckcast/ui/root.hpp>
@@ -18,13 +19,13 @@ namespace dc::ui {
 namespace {
 
 /// The space between the border and the text.
-constexpr float text_inset = 10.0f;
+constexpr f32 text_inset = 10.0f;
 /// The smallest width of a field.
-constexpr float min_width = 160.0f;
+constexpr f32 min_width = 160.0f;
 /// The width of the caret.
-constexpr float caret_width = 1.5f;
+constexpr f32 caret_width = 1.5f;
 /// The time that the caret shows, and then hides, in seconds.
-constexpr double blink_half = 0.53;
+constexpr f64 blink_half = 0.53;
 
 /// Tells if a byte is part of a word: an ASCII letter or digit, or a byte of a non-ASCII character.
 bool word_byte(char c) noexcept {
@@ -46,15 +47,15 @@ void TextField::set_text(std::string text) {
 }
 
 /// Selects from anchor to caret, with both limited to the text size.
-void TextField::select(std::size_t anchor, std::size_t caret) noexcept {
+void TextField::select(usize anchor, usize caret) noexcept {
     anchor_ = std::min(anchor, text_.size());
     caret_ = std::min(caret, text_.size());
 }
 
 /// Gives the selected text.
 std::string TextField::selected_text() const {
-    const std::size_t a = std::min(anchor_, caret_);
-    const std::size_t b = std::max(anchor_, caret_);
+    const usize a = std::min(anchor_, caret_);
+    const usize b = std::max(anchor_, caret_);
     return text_.substr(a, b - a);
 }
 
@@ -73,12 +74,12 @@ Rect TextField::text_area(const Theme& theme) const noexcept {
 Size TextField::measure_content(Context& ctx, Size available) {
     (void)available;
     const Theme& t = ctx.theme();
-    const float w = ctx.font().shape(placeholder_, style(t)).width + 2 * text_inset + 2;
+    const f32 w = ctx.font().shape(placeholder_, style(t)).width + 2 * text_inset + 2;
     return {std::max(min_width, w), t.metrics.field_height};
 }
 
 /// Gives the x position of the glyph that starts at an offset, or the run width for the end of the text.
-float TextField::x_of(const TextRun& run, std::size_t text_size, std::size_t offset) noexcept {
+f32 TextField::x_of(const TextRun& run, usize text_size, usize offset) noexcept {
     if (offset >= text_size) {
         return run.width;
     }
@@ -92,10 +93,10 @@ float TextField::x_of(const TextRun& run, std::size_t text_size, std::size_t off
 
 /// Gives the caret stop nearest to x: the start of the glyph under x, or the start of the next glyph when x is in
 /// the right half of the glyph.
-std::size_t TextField::offset_at(const TextRun& run, std::size_t text_size, float x) noexcept {
-    for (std::size_t i = 0; i < run.glyphs.size(); ++i) {
+usize TextField::offset_at(const TextRun& run, usize text_size, f32 x) noexcept {
+    for (usize i = 0; i < run.glyphs.size(); ++i) {
         const Glyph& g = run.glyphs[i];
-        const float end = i + 1 < run.glyphs.size() ? run.glyphs[i + 1].x : run.width;
+        const f32 end = i + 1 < run.glyphs.size() ? run.glyphs[i + 1].x : run.width;
         if (x < (g.x + end) / 2) {
             return g.cluster;
         }
@@ -104,9 +105,9 @@ std::size_t TextField::offset_at(const TextRun& run, std::size_t text_size, floa
 }
 
 /// Gives the smallest cluster start after the offset, or the end of the text.
-std::size_t TextField::next_stop(Context& ctx, std::size_t offset) const {
+usize TextField::next_stop(Context& ctx, usize offset) const {
     const TextRun& run = ctx.font().shape(text_, style(ctx.theme()));
-    std::size_t best = text_.size();
+    usize best = text_.size();
     for (const Glyph& g : run.glyphs) {
         if (g.cluster > offset && g.cluster < best) {
             best = g.cluster;
@@ -116,9 +117,9 @@ std::size_t TextField::next_stop(Context& ctx, std::size_t offset) const {
 }
 
 /// Gives the largest cluster start before the offset, or 0.
-std::size_t TextField::previous_stop(Context& ctx, std::size_t offset) const {
+usize TextField::previous_stop(Context& ctx, usize offset) const {
     const TextRun& run = ctx.font().shape(text_, style(ctx.theme()));
-    std::size_t best = 0;
+    usize best = 0;
     for (const Glyph& g : run.glyphs) {
         if (g.cluster < offset && g.cluster > best) {
             best = g.cluster;
@@ -128,8 +129,8 @@ std::size_t TextField::previous_stop(Context& ctx, std::size_t offset) const {
 }
 
 /// Skips the spaces and marks after the offset, then the word.
-std::size_t TextField::next_word(std::size_t offset) const noexcept {
-    std::size_t i = offset;
+usize TextField::next_word(usize offset) const noexcept {
+    usize i = offset;
     while (i < text_.size() && !word_byte(text_[i])) {
         ++i;
     }
@@ -140,8 +141,8 @@ std::size_t TextField::next_word(std::size_t offset) const noexcept {
 }
 
 /// Skips the spaces and marks before the offset, then the word.
-std::size_t TextField::previous_word(std::size_t offset) const noexcept {
-    std::size_t i = offset;
+usize TextField::previous_word(usize offset) const noexcept {
+    usize i = offset;
     while (i > 0 && !word_byte(text_[i - 1])) {
         --i;
     }
@@ -159,7 +160,7 @@ void TextField::restart_blink(Context& ctx) {
 }
 
 /// Moves the caret, and the anchor too when extend is false.
-void TextField::move_caret(Context& ctx, std::size_t offset, bool extend) {
+void TextField::move_caret(Context& ctx, usize offset, bool extend) {
     caret_ = std::min(offset, text_.size());
     if (!extend) {
         anchor_ = caret_;
@@ -169,8 +170,8 @@ void TextField::move_caret(Context& ctx, std::size_t offset, bool extend) {
 
 /// Replaces the selection with text, puts the caret after it and calls the change function.
 void TextField::replace_selection(Context& ctx, std::string_view text) {
-    const std::size_t a = std::min(anchor_, caret_);
-    const std::size_t b = std::max(anchor_, caret_);
+    const usize a = std::min(anchor_, caret_);
+    const usize b = std::max(anchor_, caret_);
     text_.replace(a, b - a, text);
     caret_ = anchor_ = a + text.size();
     restart_blink(ctx);
@@ -180,9 +181,9 @@ void TextField::replace_selection(Context& ctx, std::string_view text) {
 }
 
 /// Removes the text between two offsets, puts the caret there and calls the change function.
-void TextField::erase(Context& ctx, std::size_t from, std::size_t to) {
-    const std::size_t a = std::min(from, to);
-    const std::size_t b = std::max(from, to);
+void TextField::erase(Context& ctx, usize from, usize to) {
+    const usize a = std::min(from, to);
+    const usize b = std::max(from, to);
     if (a == b) {
         return;
     }
@@ -207,8 +208,8 @@ Rect TextField::caret_rect(Context& ctx) const {
     const Rect area = text_area(t);
     const std::string& s = shown();
     const TextRun& run = ctx.font().shape(s, style(t));
-    const float x = x_of(run, s.size(), caret_ + preedit_caret_);
-    const float h = run.height();
+    const f32 x = x_of(run, s.size(), caret_ + preedit_caret_);
+    const f32 h = run.height();
     return {area.x - scroll_x_ + x, area.y + (area.height - h) / 2, caret_width, h};
 }
 
@@ -247,7 +248,7 @@ void TextField::paint(Painter& p, Context& ctx) const {
     const Rect area = text_area(t);
     const std::string& text = shown();
     const TextRun& run = ctx.font().shape(text, style(t));
-    const float caret_x = x_of(run, text.size(), caret_ + preedit_caret_);
+    const f32 caret_x = x_of(run, text.size(), caret_ + preedit_caret_);
     // Keep the caret in the area, and do not leave empty space on the right when the text is wider than the area.
     if (caret_x - scroll_x_ > area.width - caret_width) {
         scroll_x_ = caret_x - area.width + caret_width;
@@ -258,28 +259,28 @@ void TextField::paint(Painter& p, Context& ctx) const {
     scroll_x_ = std::clamp(scroll_x_, 0.0f, std::max(0.0f, run.width + caret_width - area.width));
 
     p.push_clip(area);
-    const float x0 = area.x - scroll_x_;
+    const f32 x0 = area.x - scroll_x_;
     if (text.empty()) {
         const TextRun& ph = ctx.font().shape(placeholder_, style(t));
         p.draw_text(ph, {area.x, detail::baseline_in(area, ph)}, on ? c.text_muted : c.text_disabled);
     } else {
-        const float baseline = detail::baseline_in(area, run);
+        const f32 baseline = detail::baseline_in(area, run);
         if (anchor_ != caret_) {
-            const float sa = x_of(run, text.size(), std::min(anchor_, caret_));
-            const float sb = x_of(run, text.size(), std::max(anchor_, caret_));
+            const f32 sa = x_of(run, text.size(), std::min(anchor_, caret_));
+            const f32 sb = x_of(run, text.size(), std::max(anchor_, caret_));
             const Rect sel{x0 + sa, baseline - run.ascent, sb - sa, run.height()};
             p.fill_rect(sel, c.accent.with_alpha(focused() ? 0.35f : 0.18f));
         }
         p.draw_text(run, {x0, baseline}, on ? c.text : c.text_disabled);
         if (!preedit_.empty()) {
             // The composed text has an underline, so that the user sees that it is not in the text yet.
-            const float ua = x_of(run, text.size(), caret_);
-            const float ub = x_of(run, text.size(), caret_ + preedit_.size());
+            const f32 ua = x_of(run, text.size(), caret_);
+            const f32 ub = x_of(run, text.size(), caret_ + preedit_.size());
             p.fill_rect(Rect{x0 + ua, baseline + detail::composition_gap, ub - ua, detail::composition_line}, c.accent);
         }
     }
     if (focused() && on && caret_visible_) {
-        const float h = run.height();
+        const f32 h = run.height();
         const Rect caret{x0 + caret_x, area.y + (area.height - h) / 2, caret_width, h};
         p.fill_rect(caret, c.text);
     }
@@ -302,11 +303,11 @@ bool TextField::on_pointer(Context& ctx, const PointerEvent& e) {
                 drop_composition();
                 ctx.root().cancel_composition();
             }
-            const std::size_t at = offset_for(e.position);
+            const usize at = offset_for(e.position);
             if (e.clicks >= 3) {
                 select_all();
             } else if (e.clicks == 2) {
-                const std::size_t start = at > 0 && word_byte(text_[at - 1]) ? previous_word(at) : at;
+                const usize start = at > 0 && word_byte(text_[at - 1]) ? previous_word(at) : at;
                 select(start, next_word(start));
             } else {
                 move_caret(ctx, at, (e.modifiers & mod_shift) != 0);
@@ -349,8 +350,8 @@ bool TextField::on_key(Context& ctx, const KeyEvent& e) {
     const bool command = (e.modifiers & mod_control) != 0;
     const bool word = command || (e.modifiers & mod_alt) != 0;
     const bool selected = anchor_ != caret_;
-    const std::size_t lo = std::min(anchor_, caret_);
-    const std::size_t hi = std::max(anchor_, caret_);
+    const usize lo = std::min(anchor_, caret_);
+    const usize hi = std::max(anchor_, caret_);
 
     if (command) {
         switch (e.character) {
@@ -432,8 +433,8 @@ bool TextField::on_tick(Context& ctx) {
         dragging_ = false;
         return false;
     }
-    const double elapsed = std::max(0.0, ctx.now() - blink_start_);
-    const double halves = std::floor(elapsed / blink_half);
+    const f64 elapsed = std::max(0.0, ctx.now() - blink_start_);
+    const f64 halves = std::floor(elapsed / blink_half);
     const bool visible = std::fmod(halves, 2.0) == 0.0;
     // Ask for a tick at the next change only, so that a focused field does not paint each frame.
     ctx.request_tick_at(blink_start_ + (halves + 1) * blink_half);

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/ndi/metadata.hpp>
 #include <deckcast/ndi/runtime.hpp>
 
@@ -37,13 +38,12 @@ public:
     [[nodiscard]] static Result<ProgramOutput> make(Runtime& runtime, OutputOptions options);
 
     /// Sends a block of interleaved samples (L R L R ...).
-    void send_audio(std::span<const float> interleaved, int channels, int sample_rate,
-                    std::int64_t timecode = synthesize_timecode);
+    void send_audio(std::span<const f32> interleaved, int channels, int sample_rate,
+                    s64 timecode = synthesize_timecode);
 
     /// Sends a picture as 0xAARRGGBB values, row by row from the top, for example the pixels of a
     /// dc::ui::SoftwareSurface. With clock_video, it waits for the frame time.
-    void send_picture(std::span<const std::uint32_t> argb, int width, int height,
-                      std::int64_t timecode = synthesize_timecode);
+    void send_picture(std::span<const u32> argb, int width, int height, s64 timecode = synthesize_timecode);
 
     /// Sends the track that plays now. Receivers that connect later also get it.
     void set_now_playing(const NowPlaying& track);
@@ -63,8 +63,8 @@ private:
 
     std::unique_ptr<Sender> sender_;
     OutputOptions options_;
-    std::vector<float> planar_;
-    std::vector<std::uint8_t> scratch_;
+    std::vector<f32> planar_;
+    std::vector<u8> scratch_;
 };
 
 }  // namespace dc::ndi

@@ -12,6 +12,7 @@
 #include <memory>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/widget.hpp>
 
@@ -33,7 +34,7 @@ struct PopupOptions {
     Placement placement{Placement::below};  ///< The side of the anchor.
     bool modal{false};                      ///< Blocks input to the widgets below and dims them. Dialogs.
     bool takes_focus{true};                 ///< Moves the focus to the first focusable widget of the popup.
-    float gap{4};                           ///< The space between the anchor and the popup.
+    f32 gap{4};                             ///< The space between the anchor and the popup.
     std::function<void()> on_close;         ///< Called when the popup closes, for any reason.
 };
 
@@ -42,7 +43,7 @@ struct TextInputState {
     bool active{false};            ///< A widget that takes text has the focus, so the input method is on.
     Rect caret;                    ///< The caret of that widget, in window coordinates.
     const Widget* owner{nullptr};  ///< The widget that takes the text, or nullptr.
-    std::uint32_t resets{0};       ///< Goes up each time a widget asks the input method to drop its composition.
+    u32 resets{0};                 ///< Goes up each time a widget asks the input method to drop its composition.
 
     /// Compares all fields.
     friend bool operator==(const TextInputState& a, const TextInputState& b) noexcept = default;
@@ -111,7 +112,7 @@ public:
     [[nodiscard]] Widget* find_access(AccessId id) const noexcept;
 
     /// Tells if the popup at an index is modal.
-    [[nodiscard]] bool popup_modal(std::size_t index) const noexcept { return popups_[index].options.modal; }
+    [[nodiscard]] bool popup_modal(usize index) const noexcept { return popups_[index].options.modal; }
 
     /// Asks the input method to drop the text that it composes. A widget calls it when the user moves the caret
     /// with the pointer during a composition.
@@ -119,7 +120,7 @@ public:
 
     /// Runs the per-frame animation of all widgets, for example the meter fall-off.
     /// Returns true when the window must be painted again.
-    bool tick(double now_seconds);
+    bool tick(f64 now_seconds);
 
     /// Gives the focused widget, or nullptr.
     [[nodiscard]] Widget* focused() const noexcept { return focused_; }
@@ -156,16 +157,16 @@ public:
     void close_popups();
 
     /// Gives the number of open popups.
-    [[nodiscard]] std::size_t popup_count() const noexcept { return popups_.size(); }
+    [[nodiscard]] usize popup_count() const noexcept { return popups_.size(); }
 
     /// Gives an open popup by index, from the bottom.
-    [[nodiscard]] Widget& popup(std::size_t index) const noexcept { return *popups_[index].widget; }
+    [[nodiscard]] Widget& popup(usize index) const noexcept { return *popups_[index].widget; }
 
     /// Tells if a widget is an open popup or is in one.
     [[nodiscard]] bool in_popup(const Widget* widget) const noexcept;
 
     /// The time that the pointer must rest on a widget before its tooltip shows, in seconds.
-    static constexpr double tooltip_delay = 0.6;
+    static constexpr f64 tooltip_delay = 0.6;
 
 private:
     friend class Widget;
@@ -191,11 +192,11 @@ private:
     /// Gives the widget under a point: in the top popup that holds the point, else in the content. A modal popup
     /// hides the widgets below it. layer gets the popup index of the result, the index of the modal popup that hid
     /// the point, or -1 for the content.
-    [[nodiscard]] Widget* hit(Point p, std::ptrdiff_t& layer) const noexcept;
+    [[nodiscard]] Widget* hit(Point p, ssize& layer) const noexcept;
     /// Gives the index of the open popup that holds a widget, or -1 when the widget is in the content or is null.
-    [[nodiscard]] std::ptrdiff_t layer_of(const Widget* widget) const noexcept;
+    [[nodiscard]] ssize layer_of(const Widget* widget) const noexcept;
     /// Closes the popups from an index up to the top.
-    void close_from(std::size_t index);
+    void close_from(usize index);
     /// Closes the tooltip, when one shows.
     void close_tooltip();
     /// Paints the focus ring around the focused widget.
@@ -220,8 +221,8 @@ private:
     std::vector<Popup> popups_;
     std::vector<std::unique_ptr<Widget>> closed_;
     Widget* tooltip_for_{nullptr};
-    double tooltip_since_{0};
-    std::uint32_t composition_resets_{0};
+    f64 tooltip_since_{0};
+    u32 composition_resets_{0};
 };
 
 }  // namespace dc::ui

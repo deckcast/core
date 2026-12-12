@@ -2,25 +2,31 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/track.hpp>
 #include <deckcast/analysis/waveform.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <benchmark/benchmark.h>
 
 #include <cmath>
 #include <vector>
 
+using dc::f32;
+using dc::f64;
+using dc::s64;
+using dc::usize;
+
 namespace {
 
-constexpr double rate = 44100.0;
+constexpr f64 rate = 44100.0;
 
 /// Makes 10 s of interleaved stereo audio with several tones.
-std::vector<float> make_audio() {
-    const auto frames = static_cast<std::size_t>(10.0 * rate);
-    std::vector<float> audio(frames * 2);
-    for (std::size_t f = 0; f < frames; ++f) {
-        const double t = static_cast<double>(f) / rate;
-        const auto v = static_cast<float>(0.3 * std::sin(2.0 * 3.14159265 * 60.0 * t) +
-                                          0.2 * std::sin(2.0 * 3.14159265 * 1000.0 * t) +
-                                          0.1 * std::sin(2.0 * 3.14159265 * 7000.0 * t));
+std::vector<f32> make_audio() {
+    const auto frames = static_cast<usize>(10.0 * rate);
+    std::vector<f32> audio(frames * 2);
+    for (usize f = 0; f < frames; ++f) {
+        const f64 t = static_cast<f64>(f) / rate;
+        const auto v = static_cast<f32>(0.3 * std::sin(2.0 * 3.14159265 * 60.0 * t) +
+                                        0.2 * std::sin(2.0 * 3.14159265 * 1000.0 * t) +
+                                        0.1 * std::sin(2.0 * 3.14159265 * 7000.0 * t));
         audio[f * 2] = v;
         audio[f * 2 + 1] = -v;
     }
@@ -43,13 +49,12 @@ void BM_TrackAnalysis(benchmark::State& state) {
     options.suggestions = mode == 0;
     for (auto _ : state) {
         auto analyzer = dc::analysis::TrackAnalyzer::create(rate, 2, options);
-        for (std::size_t at = 0; at < audio.size(); at += 8192) {
-            analyzer.value().add(
-                std::span<const float>(audio).subspan(at, std::min<std::size_t>(8192, audio.size() - at)));
+        for (usize at = 0; at < audio.size(); at += 8192) {
+            analyzer.value().add(std::span<const f32>(audio).subspan(at, std::min<usize>(8192, audio.size() - at)));
         }
         benchmark::DoNotOptimize(analyzer.value().finish());
     }
-    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(audio.size() / 2));
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(audio.size() / 2));
 }
 BENCHMARK(BM_TrackAnalysis)->DenseRange(0, 5)->Unit(benchmark::kMillisecond);
 

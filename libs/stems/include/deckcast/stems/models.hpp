@@ -8,6 +8,7 @@
 /// that is already in the model folder with the correct SHA-256 is not downloaded again.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/stems/stems.hpp>
 
 #include <cstdint>
@@ -24,7 +25,7 @@ struct ModelDownload {
     const char* file_name;  ///< The file name, for example "htdemucs.onnx".
     const char* url;        ///< The download URL.
     const char* sha256;     ///< The SHA-256 of the file, in lowercase hexadecimal.
-    std::uint64_t size;     ///< The file size in bytes.
+    u64 size;               ///< The file size in bytes.
     Engine engine;          ///< The model family.
 };
 

@@ -2,9 +2,14 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/preset.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <vector>
+
+using dc::u16;
+using dc::u8;
 
 namespace {
 
@@ -16,7 +21,7 @@ using dc::control::Encoding;
 using dc::control::Preset;
 
 /// Makes an absolute binding of a control.
-Binding cc_binding(const char* action, ControlKind kind, std::uint8_t channel, std::uint16_t number) {
+Binding cc_binding(const char* action, ControlKind kind, u8 channel, u16 number) {
     Binding b;
     b.action = action;
     b.control = {kind, channel, number};

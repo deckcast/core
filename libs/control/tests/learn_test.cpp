@@ -2,9 +2,13 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/learn.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <initializer_list>
+
+using dc::u8;
 
 namespace {
 
@@ -14,7 +18,7 @@ using dc::control::Encoding;
 using dc::control::LearnedControl;
 
 /// Gives a learner the values of one CC, and gives the sure result.
-std::optional<LearnedControl> learn_cc(std::uint8_t number, std::initializer_list<std::uint8_t> values) {
+std::optional<LearnedControl> learn_cc(u8 number, std::initializer_list<u8> values) {
     ControlLearner learner;
     for (const auto v : values) {
         learner.add(dc::control::control_change(2, number, v));
@@ -74,14 +78,14 @@ TEST(Learn, FourteenBitAndNrpn) {
     EXPECT_EQ(learner.result()->control, (dc::control::ControlId{ControlKind::cc14, 0, 3}));
     learner.reset();
     for (const auto& [n, v] : {std::pair{99, 1}, {98, 2}, {6, 64}, {38, 0}}) {
-        learner.add(dc::control::control_change(9, static_cast<std::uint8_t>(n), static_cast<std::uint8_t>(v)));
+        learner.add(dc::control::control_change(9, static_cast<u8>(n), static_cast<u8>(v)));
     }
     ASSERT_TRUE(learner.result());
     EXPECT_EQ(learner.result()->control, (dc::control::ControlId{ControlKind::nrpn, 9, 130}));
     EXPECT_EQ(learner.result()->encoding, Encoding::absolute);
     learner.reset();
     for (const auto& [n, v] : {std::pair{99, 0}, {98, 5}, {96, 0}}) {
-        learner.add(dc::control::control_change(9, static_cast<std::uint8_t>(n), static_cast<std::uint8_t>(v)));
+        learner.add(dc::control::control_change(9, static_cast<u8>(n), static_cast<u8>(v)));
     }
     ASSERT_TRUE(learner.result());
     EXPECT_EQ(learner.result()->encoding, Encoding::relative_twos);

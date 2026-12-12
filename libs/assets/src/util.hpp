@@ -9,6 +9,7 @@
 #include <deckcast/assets/identity.hpp>
 #include <deckcast/assets/store.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/connection.hpp>
 
 #include <algorithm>
@@ -27,18 +28,18 @@ namespace dc::assets::detail {
 using db::Value;
 
 /// Gives the time now in milliseconds since 1970.
-inline std::int64_t now_ms() {
+inline s64 now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
 
 /// Gives an integer value, or 0 for NULL. Reals are truncated.
-inline std::int64_t as_int(const Value& value) noexcept {
-    if (const auto* i = std::get_if<std::int64_t>(&value)) {
+inline s64 as_int(const Value& value) noexcept {
+    if (const auto* i = std::get_if<s64>(&value)) {
         return *i;
     }
-    if (const auto* d = std::get_if<double>(&value)) {
-        return static_cast<std::int64_t>(*d);
+    if (const auto* d = std::get_if<f64>(&value)) {
+        return static_cast<s64>(*d);
     }
     return 0;
 }
@@ -53,7 +54,7 @@ inline std::string as_text(const Value& value) {
 
 /// Converts the time of a file to seconds since 1970. The epoch of the file clock is different on
 /// each system.
-inline std::int64_t to_unix_seconds(std::filesystem::file_time_type time) {
+inline s64 to_unix_seconds(std::filesystem::file_time_type time) {
 #if defined(_MSC_VER)
     const auto system = std::chrono::clock_cast<std::chrono::system_clock>(time);
 #else
@@ -64,7 +65,7 @@ inline std::int64_t to_unix_seconds(std::filesystem::file_time_type time) {
 
 /// Gives the size and the time (seconds since 1970) of a regular file, or no value when the file
 /// does not exist or is not a regular file.
-inline std::optional<std::pair<std::int64_t, std::int64_t>> stat_file(const std::filesystem::path& path) {
+inline std::optional<std::pair<s64, s64>> stat_file(const std::filesystem::path& path) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec) || ec) {
         return std::nullopt;
@@ -77,7 +78,7 @@ inline std::optional<std::pair<std::int64_t, std::int64_t>> stat_file(const std:
     if (ec) {
         return std::nullopt;
     }
-    return std::pair{static_cast<std::int64_t>(size), to_unix_seconds(time)};
+    return std::pair{static_cast<s64>(size), to_unix_seconds(time)};
 }
 
 /// Gives the text in lower case, for ASCII letters only.

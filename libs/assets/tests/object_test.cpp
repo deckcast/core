@@ -10,6 +10,7 @@
 #include <deckcast/assets/scan.hpp>
 #include <deckcast/assets/storage_files.hpp>
 #include <deckcast/assets/store.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -21,6 +22,9 @@
 
 #include "assets_test_util.hpp"
 #include "fake_s3.hpp"
+
+using dc::s64;
+using dc::usize;
 
 namespace {
 
@@ -51,7 +55,7 @@ std::string meta(const dc::assets::test::FakeObject& object, const std::string& 
 }
 
 /// The part size of the tests: the minimum of the API, so that a test file of two parts is small.
-constexpr std::int64_t part_bytes = std::int64_t{5} << 20U;
+constexpr s64 part_bytes = s64{5} << 20U;
 
 /// Runs the object storage tests on each back end, with an S3 service in memory.
 class ObjectStorage : public dc::assets::test::BackendTest {
@@ -310,7 +314,7 @@ TEST_P(ObjectStorage, CorruptAndStopped) {
     // A stop after the first range keeps the part file, and the next copy continues it.
     const CopyJob down = plan_one(file, cache_);
     CopyOptions stop = copy_options_;
-    stop.progress = [](std::int64_t, std::int64_t) { return false; };
+    stop.progress = [](s64, s64) { return false; };
     auto stopped = run_object_copy(*store_, *access_, down.replica, stop);
     ASSERT_FALSE(stopped.ok());
     EXPECT_EQ(stopped.error().code, ErrorCode::conflict);
@@ -330,14 +334,14 @@ TEST_P(ObjectStorage, CorruptAndStopped) {
 /// parts that the service does not have.
 TEST_P(ObjectStorage, MultipartContinues) {
     go_online();
-    std::string big(static_cast<std::size_t>(part_bytes) + 1000, '\0');
-    for (std::size_t i = 0; i < big.size(); ++i) {
+    std::string big(static_cast<usize>(part_bytes) + 1000, '\0');
+    for (usize i = 0; i < big.size(); ++i) {
         big[i] = static_cast<char>((i * 7919U) >> 3U);
     }
     const FileId file = add_on_nas("big.wav", big);
     const CopyJob up = plan_one(file, bucket_);
     CopyOptions stop = copy_options_;
-    stop.progress = [](std::int64_t done, std::int64_t) { return done <= part_bytes; };
+    stop.progress = [](s64 done, s64) { return done <= part_bytes; };
     auto stopped = run_object_copy(*store_, *access_, up.replica, stop);
     ASSERT_FALSE(stopped.ok());
     EXPECT_EQ(stopped.error().code, ErrorCode::conflict);
@@ -433,7 +437,7 @@ TEST_P(ObjectStorage, StorageFiles) {
     go_online();
     TempFolder local;
     write_file(local.path(), "small.bin", "archive");
-    const std::string big(static_cast<std::size_t>(part_bytes + 1000), 'b');
+    const std::string big(static_cast<usize>(part_bytes + 1000), 'b');
     write_file(local.path(), "big.bin", big);
     auto put =
         put_storage_file(*store_, host_, bucket_, "backup/db/a.dcbak", local.path() / "small.bin", access_.get());

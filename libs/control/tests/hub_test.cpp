@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/hub.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -9,6 +11,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+using dc::u8;
 
 namespace {
 
@@ -28,7 +32,7 @@ using dc::control::Preset;
 struct FakeState {
     std::vector<MidiPort> ports;                              ///< The connected ports.
     std::map<std::string, dc::control::MidiReceiver> inputs;  ///< The receiver of each open input.
-    std::map<std::string, std::vector<std::uint8_t>> sent;    ///< The bytes sent to each output.
+    std::map<std::string, std::vector<u8>> sent;              ///< The bytes sent to each output.
     std::map<std::string, bool> dead;                         ///< Inputs that stopped working.
     std::vector<std::string> busy;                            ///< Inputs that cannot open.
 };
@@ -53,7 +57,7 @@ public:
     FakeConnection& operator=(const FakeConnection&) = delete;
 
     /// Keeps the bytes for the test.
-    dc::Result<void> send(std::span<const std::uint8_t> bytes) override {
+    dc::Result<void> send(std::span<const u8> bytes) override {
         auto& out = state_->sent[port_.id];
         out.insert(out.end(), bytes.begin(), bytes.end());
         return {};
@@ -111,7 +115,7 @@ Preset play_preset(const char* device) {
 }
 
 /// Sends bytes to an open input of the fake back end.
-void play(FakeState& state, const std::string& id, std::vector<std::uint8_t> bytes) {
+void play(FakeState& state, const std::string& id, std::vector<u8> bytes) {
     ASSERT_TRUE(state.inputs.count(id) == 1) << id;
     state.inputs[id](bytes);
 }
@@ -134,7 +138,7 @@ TEST(Hub, OpenEventsLightsAndRemove) {
     EXPECT_EQ(changes.value()[0].device.name, "Example DJ MIDI");
     EXPECT_EQ(changes.value()[0].device.preset, "Example DJ preset");
     EXPECT_TRUE(changes.value()[0].device.has_output);
-    EXPECT_EQ(state->sent["out1"], (std::vector<std::uint8_t>{0x90, 11, 0}));
+    EXPECT_EQ(state->sent["out1"], (std::vector<u8>{0x90, 11, 0}));
     EXPECT_TRUE(h.scan().value().empty());
 
     // The bytes of one message can come in two parts.
@@ -150,7 +154,7 @@ TEST(Hub, OpenEventsLightsAndRemove) {
 
     h.feedback("play", 0, 1.0);
     h.feedback("play", 0, 1.0);
-    EXPECT_EQ(state->sent["out1"], (std::vector<std::uint8_t>{0x90, 11, 0, 0x90, 11, 127}));
+    EXPECT_EQ(state->sent["out1"], (std::vector<u8>{0x90, 11, 0, 0x90, 11, 127}));
 
     state->ports.erase(state->ports.begin());
     changes = h.scan();
@@ -178,7 +182,7 @@ TEST(Hub, ReconnectAndBusy) {
     ASSERT_EQ(changes.size(), 2U);
     EXPECT_FALSE(changes[0].added);
     EXPECT_TRUE(changes[1].added);
-    EXPECT_EQ(state->sent["out1"], (std::vector<std::uint8_t>{0x90, 11, 127}));
+    EXPECT_EQ(state->sent["out1"], (std::vector<u8>{0x90, 11, 127}));
     state->dead["in1"] = false;
     EXPECT_TRUE(hub->scan().value().empty());
 }

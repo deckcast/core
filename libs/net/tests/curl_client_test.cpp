@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/net/http.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #if defined(_WIN32)
@@ -67,7 +69,7 @@ public:
             sockaddr_in address{};
             address.sin_family = AF_INET;
             address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            address.sin_port = htons(static_cast<std::uint16_t>(port_));
+            address.sin_port = htons(static_cast<u16>(port_));
             if (wake >= 0) {
                 (void)::connect(wake, reinterpret_cast<sockaddr*>(&address), sizeof address);
                 ::close(wake);
@@ -111,8 +113,8 @@ private:
     void serve(int client) {
         std::string request;
         char buffer[4096];
-        std::size_t header_end = std::string::npos;
-        std::size_t body_length = 0;
+        usize header_end = std::string::npos;
+        usize body_length = 0;
         while (true) {
             if (header_end != std::string::npos && request.size() >= header_end + 4 + body_length) {
                 break;
@@ -121,11 +123,11 @@ private:
             if (count <= 0) {
                 return;
             }
-            request.append(buffer, static_cast<std::size_t>(count));
+            request.append(buffer, static_cast<usize>(count));
             if (header_end == std::string::npos) {
                 header_end = request.find("\r\n\r\n");
                 if (header_end != std::string::npos) {
-                    body_length = static_cast<std::size_t>(std::atoi(header_value(request, "Content-Length").c_str()));
+                    body_length = static_cast<usize>(std::atoi(header_value(request, "Content-Length").c_str()));
                 }
             }
         }
@@ -151,13 +153,13 @@ private:
         } else {
             response = reply(404, "", "missing");
         }
-        std::size_t sent = 0;
+        usize sent = 0;
         while (sent < response.size()) {
             const auto count = ::send(client, response.data() + sent, response.size() - sent, send_flags);
             if (count <= 0) {
                 return;
             }
-            sent += static_cast<std::size_t>(count);
+            sent += static_cast<usize>(count);
         }
     }
 
@@ -187,7 +189,7 @@ private:
 };
 
 /// Makes a client for the tests. The loopback server must not go through a proxy.
-std::unique_ptr<HttpClient> test_client(std::size_t max_body = 64U << 20U) {
+std::unique_ptr<HttpClient> test_client(usize max_body = 64U << 20U) {
     ::setenv("no_proxy", "127.0.0.1,localhost", 1);
     ::setenv("NO_PROXY", "127.0.0.1,localhost", 1);
     CurlClientOptions options;

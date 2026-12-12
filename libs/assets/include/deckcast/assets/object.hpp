@@ -15,6 +15,7 @@
 #include <deckcast/assets/store.hpp>
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/object/s3.hpp>
 
@@ -46,7 +47,7 @@ struct ObjectAccessOptions {
     object::S3Options s3;          ///< The settings of each S3 client.
     /// The size of a part of a multipart upload, and the largest file of a single PUT. The default
     /// is 64 MiB (spec 16.5). Some services need smaller parts. The minimum of the API is 5 MiB.
-    std::int64_t part_bytes{object::s3_part_bytes};
+    s64 part_bytes{object::s3_part_bytes};
 };
 
 /// Gives the S3 clients of the object storages that one host can reach. For each storage, it reads
@@ -129,8 +130,8 @@ private:
 
 /// Stops the multipart uploads below the prefix of an object storage that started before a time
 /// (spec 16.5: older than 24 hours). Gives the number of stopped uploads.
-[[nodiscard]] Result<std::int64_t> clean_object_uploads(AssetStore& store, ObjectAccess& access, StorageId storage,
-                                                        std::int64_t started_before_ms);
+[[nodiscard]] Result<s64> clean_object_uploads(AssetStore& store, ObjectAccess& access, StorageId storage,
+                                               s64 started_before_ms);
 
 /// Gives a URL that reads a present replica of an object storage until it expires (spec 16.4: 15
 /// minutes), for example for a redirect of Keep.

@@ -3,13 +3,15 @@
 
 #include <deckcast/audio/mixer.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <thread>
 
 namespace dc::audio {
 
 /// Makes a mixer with a work buffer of scratch_samples samples.
-Mixer::Mixer(std::size_t scratch_samples) : scratch_(std::max<std::size_t>(scratch_samples, 256)) {
+Mixer::Mixer(usize scratch_samples) : scratch_(std::max<usize>(scratch_samples, 256)) {
     for (auto& slot : slots_) {
         slot.store(nullptr, std::memory_order_relaxed);
     }
@@ -44,7 +46,7 @@ bool Mixer::remove(AudioSource& source) noexcept {
         return false;
     }
     // A render() that started before the store can still use the source. Wait until it ends.
-    const std::uint64_t seen = renders_.load(std::memory_order_seq_cst);
+    const u64 seen = renders_.load(std::memory_order_seq_cst);
     if ((seen & 1U) != 0U) {
         while (renders_.load(std::memory_order_acquire) == seen) {
             std::this_thread::yield();
@@ -54,30 +56,30 @@ bool Mixer::remove(AudioSource& source) noexcept {
 }
 
 /// Gives the number of sources.
-std::size_t Mixer::size() const noexcept {
-    return static_cast<std::size_t>(std::count_if(slots_.begin(), slots_.end(), [](const auto& slot) {
+usize Mixer::size() const noexcept {
+    return static_cast<usize>(std::count_if(slots_.begin(), slots_.end(), [](const auto& slot) {
         return slot.load(std::memory_order_acquire) != nullptr;
     }));
 }
 
 /// Writes the sum of all sources to interleaved.
-void Mixer::render(std::span<float> interleaved, std::size_t channels) noexcept {
+void Mixer::render(std::span<f32> interleaved, usize channels) noexcept {
     renders_.fetch_add(1, std::memory_order_seq_cst);
     std::fill(interleaved.begin(), interleaved.end(), 0.0F);
     if (channels != 0) {
-        const std::size_t part_frames = scratch_.size() / channels;
-        const std::size_t frames = interleaved.size() / channels;
+        const usize part_frames = scratch_.size() / channels;
+        const usize frames = interleaved.size() / channels;
         for (const auto& slot : slots_) {
             AudioSource* source = slot.load(std::memory_order_seq_cst);
             if (source == nullptr) {
                 continue;
             }
-            for (std::size_t first = 0; first < frames; first += part_frames) {
-                const std::size_t count = std::min(part_frames, frames - first) * channels;
-                const std::span<float> part(scratch_.data(), count);
+            for (usize first = 0; first < frames; first += part_frames) {
+                const usize count = std::min(part_frames, frames - first) * channels;
+                const std::span<f32> part(scratch_.data(), count);
                 source->render(part, channels);
-                float* out = interleaved.data() + first * channels;
-                for (std::size_t i = 0; i < count; ++i) {
+                f32* out = interleaved.data() + first * channels;
+                for (usize i = 0; i < count; ++i) {
                     out[i] += part[i];
                 }
             }

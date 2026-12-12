@@ -2,17 +2,22 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/ring_buffer.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstdint>
 #include <thread>
 
+using dc::f32;
+using dc::u32;
+
 namespace {
 
 /// Checks that the capacity is rounded up to a power of two.
 TEST(RingBuffer, RoundsCapacityUp) {
-    const dc::RingBuffer<float> rb(100);
+    const dc::RingBuffer<f32> rb(100);
     EXPECT_EQ(rb.capacity(), 128U);
     EXPECT_EQ(rb.size(), 0U);
     EXPECT_EQ(rb.free_space(), 128U);
@@ -47,19 +52,19 @@ TEST(RingBuffer, StopsWhenFullAndWraps) {
 
 /// Checks that one producer thread and one consumer thread move every item in order.
 TEST(RingBuffer, TwoThreads) {
-    constexpr std::uint32_t count = 200000;
-    dc::RingBuffer<std::uint32_t> rb(256);
+    constexpr u32 count = 200000;
+    dc::RingBuffer<u32> rb(256);
     std::thread producer([&rb] {
-        for (std::uint32_t i = 0; i < count;) {
+        for (u32 i = 0; i < count;) {
             if (rb.push(i)) {
                 ++i;
             }
         }
     });
-    std::uint32_t expected = 0;
+    u32 expected = 0;
     bool in_order = true;
     while (expected < count) {
-        std::uint32_t value = 0;
+        u32 value = 0;
         if (rb.pop(value)) {
             in_order = in_order && value == expected;
             ++expected;

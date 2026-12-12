@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/loop_points.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -12,18 +14,18 @@ namespace dc::analysis {
 namespace {
 
 /// The mean beat distance that gives a score of 0. Two identical parts have distance 0.
-constexpr float zero_score_distance = 0.5F;
+constexpr f32 zero_score_distance = 0.5F;
 
 /// The lowest mean scaled RMS level of a loop. Quieter loops are almost silent.
-constexpr float min_energy = 0.1F;
+constexpr f32 min_energy = 0.1F;
 
 /// Gives the mean distance of the beats [a, a + length) and [b, b + length).
-float repeat_distance(const std::vector<detail::Scaled>& f, std::int64_t a, std::int64_t b, std::int64_t length) {
-    float sum = 0.0F;
-    for (std::int64_t i = 0; i < length; ++i) {
-        sum += detail::distance(f[static_cast<std::size_t>(a + i)], f[static_cast<std::size_t>(b + i)]);
+f32 repeat_distance(const std::vector<detail::Scaled>& f, s64 a, s64 b, s64 length) {
+    f32 sum = 0.0F;
+    for (s64 i = 0; i < length; ++i) {
+        sum += detail::distance(f[static_cast<usize>(a + i)], f[static_cast<usize>(b + i)]);
     }
-    return sum / static_cast<float>(length);
+    return sum / static_cast<f32>(length);
 }
 
 /// Tells if two loops share time.
@@ -41,7 +43,7 @@ std::vector<SuggestedLoop> suggest_loops(const TrackStructure& structure, const 
         return out;
     }
     const auto f = detail::scale(structure.beats, structure.norm);
-    const auto bpb = static_cast<std::int64_t>(std::max(structure.beats_per_bar, 1));
+    const auto bpb = static_cast<s64>(std::max(structure.beats_per_bar, 1));
 
     std::vector<int> lengths{options.target_bars};
     if (options.allow_shorter) {
@@ -51,7 +53,7 @@ std::vector<SuggestedLoop> suggest_loops(const TrackStructure& structure, const 
     }
 
     std::vector<SuggestedLoop> candidates;
-    for (std::size_t si = 0; si < structure.sections.size(); ++si) {
+    for (usize si = 0; si < structure.sections.size(); ++si) {
         const Section& section = structure.sections[si];
         LoopRole role = LoopRole::body;
         if (structure.sections.size() > 1 && si == 0) {
@@ -60,38 +62,38 @@ std::vector<SuggestedLoop> suggest_loops(const TrackStructure& structure, const 
             role = LoopRole::outro;
         }
         // The first bar line in the section.
-        std::int64_t first = structure.downbeat;
+        s64 first = structure.downbeat;
         while (first < section.first_beat) {
             first += bpb;
         }
         for (const int bars : lengths) {
-            const std::int64_t length = bars * bpb;
-            const double length_penalty =
-                0.1 * std::fabs(std::log2(static_cast<double>(bars) / static_cast<double>(options.target_bars)));
-            for (std::int64_t k = first; k + length <= section.end_beat; k += bpb) {
+            const s64 length = bars * bpb;
+            const f64 length_penalty =
+                0.1 * std::fabs(std::log2(static_cast<f64>(bars) / static_cast<f64>(options.target_bars)));
+            for (s64 k = first; k + length <= section.end_beat; k += bpb) {
                 // Compare with the next loop length, or with the one before at the end of the section.
-                std::int64_t other = k + length;
+                s64 other = k + length;
                 if (other + length > section.end_beat) {
                     other = k - length;
                     if (other < section.first_beat) {
                         continue;
                     }
                 }
-                float energy = 0.0F;
-                for (std::int64_t i = k; i < k + length; ++i) {
-                    energy += f[static_cast<std::size_t>(i)][0];
+                f32 energy = 0.0F;
+                for (s64 i = k; i < k + length; ++i) {
+                    energy += f[static_cast<usize>(i)][0];
                 }
-                if (energy / static_cast<float>(length) < min_energy) {
+                if (energy / static_cast<f32>(length) < min_energy) {
                     continue;
                 }
-                const float d = repeat_distance(f, k, other, length);
-                double score = std::clamp(1.0 - static_cast<double>(d / zero_score_distance), 0.0, 1.0);
+                const f32 d = repeat_distance(f, k, other, length);
+                f64 score = std::clamp(1.0 - static_cast<f64>(d / zero_score_distance), 0.0, 1.0);
                 score *= 1.0 - length_penalty;
                 SuggestedLoop loop;
                 loop.first_beat = k;
                 loop.bars = bars;
-                loop.start_s = structure.beats[static_cast<std::size_t>(k)].start_s;
-                loop.end_s = structure.beats[static_cast<std::size_t>(k + length - 1)].end_s;
+                loop.start_s = structure.beats[static_cast<usize>(k)].start_s;
+                loop.end_s = structure.beats[static_cast<usize>(k + length - 1)].end_s;
                 loop.role = role;
                 if (vocals != nullptr) {
                     loop.vocal = vocal_level(*vocals, loop.start_s, loop.end_s);

@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -250,9 +251,9 @@ TEST(MenuBar, UpdatesItemsBeforeOpen) {
     EXPECT_FALSE(bar.set_item_checked(0, 5, true));
     EXPECT_TRUE(bar.set_item_enabled(0, 0, false));
     bool can_undo = false;
-    std::vector<std::size_t> opened;
+    std::vector<usize> opened;
     /// Updates the Edit menu from the state of the app.
-    bar.on_before_open([&](std::size_t menu) {
+    bar.on_before_open([&](usize menu) {
         opened.push_back(menu);
         bar.set_item_enabled(1, 0, can_undo);
         bar.set_item_checked(1, 1, true);
@@ -267,7 +268,7 @@ TEST(MenuBar, UpdatesItemsBeforeOpen) {
     can_undo = true;
     bar.open_menu(root.context(), 1);
     EXPECT_TRUE(bar.menu()->items()[0].enabled);
-    EXPECT_EQ(opened, (std::vector<std::size_t>{0, 1, 1}));
+    EXPECT_EQ(opened, (std::vector<usize>{0, 1, 1}));
 }
 
 /// Checks the drop-down: a click opens the list with the selected option lit, and a click in it selects.
@@ -276,8 +277,8 @@ TEST(Dropdown, PicksAnOption) {
     auto& col = root.set_content(std::make_unique<Stack>(Axis::vertical));
     col.set_padding(Insets::all(20));
     auto& dd = col.emplace<Dropdown>(std::vector<std::string>{"Linear", "Smooth", "Sharp cut"}, 1);
-    std::size_t changed = 99;
-    dd.on_change([&changed](std::size_t i) { changed = i; });
+    usize changed = 99;
+    dd.on_change([&changed](usize i) { changed = i; });
     root.layout({600, 400});
     click(root, mid(dd.bounds()));
     ASSERT_TRUE(dd.is_open());

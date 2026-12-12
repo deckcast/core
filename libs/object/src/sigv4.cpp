@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/object/crypto.hpp>
 #include <deckcast/object/sigv4.hpp>
 
@@ -146,7 +147,7 @@ std::string amz_date(std::chrono::system_clock::time_point time) {
 /// Gives the canonical query of a query string.
 std::string canonical_query(std::string_view query) {
     std::vector<std::pair<std::string, std::string>> fields;
-    std::size_t pos = 0;
+    usize pos = 0;
     while (pos <= query.size() && !query.empty()) {
         const auto end = std::min(query.find('&', pos), query.size());
         const std::string_view field = query.substr(pos, end - pos);
@@ -206,7 +207,7 @@ Result<void> sign_request(net::HttpRequest& request, const Credentials& credenti
     std::stable_sort(headers.begin(), headers.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::string canonical_headers;
     std::string signed_headers;
-    for (std::size_t i = 0; i < headers.size(); ++i) {
+    for (usize i = 0; i < headers.size(); ++i) {
         if (i > 0 && headers[i].first == headers[i - 1].first) {
             // A repeated name: the values join with commas on one line.
             canonical_headers.pop_back();

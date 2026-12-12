@@ -8,6 +8,7 @@
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/storage_files.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/object/credentials.hpp>
 #include <deckcast/object/crypto.hpp>
 
@@ -40,7 +41,7 @@ std::string to_base64_sha256(std::string_view data) {
 }
 
 /// Gives the view of bytes as text.
-std::string_view as_view(const std::vector<char>& data, std::size_t size) {
+std::string_view as_view(const std::vector<char>& data, usize size) {
     return {data.data(), size};
 }
 
@@ -51,7 +52,7 @@ bool cancelled(const std::atomic<bool>* cancel) {
 
 /// Tells if a relative path has a name that starts with ".deckcast".
 bool is_deckcast_name(std::string_view rel_path) {
-    std::size_t pos = 0;
+    usize pos = 0;
     while (pos <= rel_path.size()) {
         const auto end = std::min(rel_path.find('/', pos), rel_path.size());
         if (rel_path.substr(pos, end - pos).starts_with(skip_prefix)) {
@@ -73,10 +74,10 @@ std::string metadata_hash(const object::ObjectInfo& info) {
 }
 
 /// Reads an object in ranges and gives its BLAKE3 hash. Gives conflict when the cancel flag stops it.
-Result<std::string> hash_object(object::S3Client& client, const std::string& key, std::int64_t size,
+Result<std::string> hash_object(object::S3Client& client, const std::string& key, s64 size,
                                 const std::atomic<bool>* cancel) {
     Blake3 hash;
-    for (std::int64_t offset = 0; offset < size; offset += object::s3_range_bytes) {
+    for (s64 offset = 0; offset < size; offset += object::s3_range_bytes) {
         if (cancelled(cancel)) {
             return Error{ErrorCode::conflict, "The hash was stopped."};
         }
@@ -143,16 +144,16 @@ Result<OnlineObject> online_object(AssetStore& store, ObjectAccess& access, Stor
 }
 
 /// Reads up to a count of bytes from a stream into a buffer. Gives the count that it read.
-std::size_t read_some(std::ifstream& in, std::vector<char>& buffer, std::size_t count) {
+usize read_some(std::ifstream& in, std::vector<char>& buffer, usize count) {
     if (buffer.size() < count) {
         buffer.resize(count);
     }
     in.read(buffer.data(), static_cast<std::streamsize>(count));
-    return static_cast<std::size_t>(in.gcount());
+    return static_cast<usize>(in.gcount());
 }
 
 /// The outcome of one copy from one source.
-enum class Outcome : std::uint8_t {
+enum class Outcome : u8 {
     done,       ///< The copy is complete.
     failed,     ///< This source failed. Try the next one.
     corrupt,    ///< The source has a different hash. Mark it corrupt and try the next one.
@@ -164,11 +165,11 @@ struct Upload {
     Outcome outcome{Outcome::failed};
     std::string message;
     std::string hash;
-    std::int64_t bytes{0};
+    s64 bytes{0};
 };
 
 /// Tells if the progress or the cancel flag stops a copy.
-bool stop_requested(const CopyOptions& options, std::int64_t done, std::int64_t total) {
+bool stop_requested(const CopyOptions& options, s64 done, s64 total) {
     if (cancelled(options.cancel)) {
         return true;
     }
@@ -177,8 +178,8 @@ bool stop_requested(const CopyOptions& options, std::int64_t done, std::int64_t 
 
 /// Uploads one disk file to a key: one PUT, or a multipart upload that continues a stopped one.
 Upload upload_file(object::S3Client& client, const ObjectStore& location, const std::string& key,
-                   const std::filesystem::path& source, std::int64_t size, const std::string& expected,
-                   const AssetFile& file, const CopyOptions& options, std::int64_t part_bytes) {
+                   const std::filesystem::path& source, s64 size, const std::string& expected, const AssetFile& file,
+                   const CopyOptions& options, s64 part_bytes) {
     Upload out;
     std::ifstream in(source, std::ios::binary);
     if (!in) {
@@ -192,25 +193,25 @@ Upload upload_file(object::S3Client& client, const ObjectStore& location, const 
     if (!expected.empty()) {
         put.metadata = {{std::string(blake3_metadata), expected}};
     }
-    const std::size_t step = std::max<std::size_t>(options.buffer_bytes, 64U * 1024U);
+    const usize step = std::max<usize>(options.buffer_bytes, 64U * 1024U);
     Blake3 hash;
     std::vector<char> buffer;
 
     // Reads one part of the file in steps, with the hash and the progress. Gives false to stop.
     std::string part;
-    auto read_part = [&](std::int64_t length) -> Outcome {
+    auto read_part = [&](s64 length) -> Outcome {
         part.clear();
-        part.reserve(static_cast<std::size_t>(length));
-        while (static_cast<std::int64_t>(part.size()) < length) {
-            const std::size_t want = std::min<std::size_t>(step, static_cast<std::size_t>(length) - part.size());
-            const std::size_t got = read_some(in, buffer, want);
+        part.reserve(static_cast<usize>(length));
+        while (static_cast<s64>(part.size()) < length) {
+            const usize want = std::min<usize>(step, static_cast<usize>(length) - part.size());
+            const usize got = read_some(in, buffer, want);
             if (got == 0) {
                 out.message = "The file \"" + path_to_utf8(source) + "\" is shorter than its size.";
                 return Outcome::failed;
             }
             hash.update(as_view(buffer, got));
             part.append(buffer.data(), got);
-            out.bytes += static_cast<std::int64_t>(got);
+            out.bytes += static_cast<s64>(got);
             if (stop_requested(options, out.bytes, size)) {
                 return Outcome::cancelled;
             }
@@ -242,7 +243,7 @@ Upload upload_file(object::S3Client& client, const ObjectStore& location, const 
     }
 
     // A multipart upload. The metadata is set when the upload starts, so the hash must be known.
-    const std::int64_t parts = (size + part_bytes - 1) / part_bytes;
+    const s64 parts = (size + part_bytes - 1) / part_bytes;
     if (parts > object::s3_max_parts) {
         out.message = "The file is larger than an object storage upload permits.";
         return out;
@@ -277,8 +278,8 @@ Upload upload_file(object::S3Client& client, const ObjectStore& location, const 
         upload_id = started.value();
     }
     std::vector<object::UploadedPart> done;
-    for (std::int64_t number = 1; number <= parts; ++number) {
-        const std::int64_t length = std::min(part_bytes, size - (number - 1) * part_bytes);
+    for (s64 number = 1; number <= parts; ++number) {
+        const s64 length = std::min(part_bytes, size - (number - 1) * part_bytes);
         if (const auto read = read_part(length); read != Outcome::done) {
             out.outcome = read;
             return out;  // The upload stays, so that a later copy continues it.
@@ -327,8 +328,8 @@ struct Download {
     Outcome outcome{Outcome::failed};
     std::string message;
     std::string hash;
-    std::int64_t bytes{0};
-    std::int64_t modified_ms{0};
+    s64 bytes{0};
+    s64 modified_ms{0};
 };
 
 /// Downloads an object to a part file in ranges. It continues a part file of a stopped copy.
@@ -340,21 +341,21 @@ Download download_object(object::S3Client& client, const std::string& key, const
         out.message = info.error().message;
         return out;
     }
-    const std::int64_t size = info.value().size;
+    const s64 size = info.value().size;
     out.modified_ms = info.value().modified_ms;
     Blake3 hash;
-    std::int64_t offset = 0;
+    s64 offset = 0;
     // Continue a part file: hash the bytes that it has, and keep them.
     if (const auto existing = stat_file(part); existing && existing->first <= size) {
         std::ifstream old(part, std::ios::binary);
         std::vector<char> buffer;
         while (old) {
-            const std::size_t got = read_some(old, buffer, 1U << 20U);
+            const usize got = read_some(old, buffer, 1U << 20U);
             if (got == 0) {
                 break;
             }
             hash.update(as_view(buffer, got));
-            offset += static_cast<std::int64_t>(got);
+            offset += static_cast<s64>(got);
         }
     } else {
         std::error_code ec;
@@ -386,7 +387,7 @@ Download download_object(object::S3Client& client, const std::string& key, const
             return out;
         }
         hash.update(std::string_view(range.value()));
-        offset += static_cast<std::int64_t>(range.value().size());
+        offset += static_cast<s64>(range.value().size());
         out.bytes = offset;
     }
     file.close();
@@ -400,7 +401,7 @@ Download download_object(object::S3Client& client, const std::string& key, const
 }
 
 /// Sets the time of a file from milliseconds since 1970.
-void set_file_time(const std::filesystem::path& path, std::int64_t ms) {
+void set_file_time(const std::filesystem::path& path, s64 ms) {
     const auto system_time = std::chrono::system_clock::time_point{std::chrono::milliseconds{ms}};
     std::error_code ec;
 #if defined(_MSC_VER)
@@ -471,7 +472,7 @@ Result<CopyResult> copy_to_object(AssetStore& store, ObjectAccess& access, const
         return error;
     };
     const std::string key = ObjectAccess::key_of(online.value().location, target.rel_path);
-    const std::int64_t part_bytes = std::max<std::int64_t>(access.options().part_bytes, std::int64_t{5} << 20U);
+    const s64 part_bytes = std::max<s64>(access.options().part_bytes, s64{5} << 20U);
     CopyResult result;
     for (const auto& source : sources.value()) {
         const auto stat = stat_file(source.path);
@@ -829,7 +830,7 @@ Result<ScanReport> scan_object_storage(AssetStore& store, ObjectAccess& access, 
             objects.push_back(std::move(info));
         }
         token = page.value().truncated ? page.value().next_token : std::string();
-        if (options.progress && !options.progress(static_cast<std::int64_t>(objects.size()), 0)) {
+        if (options.progress && !options.progress(static_cast<s64>(objects.size()), 0)) {
             report.cancelled = true;
             return report;
         }
@@ -838,8 +839,8 @@ Result<ScanReport> scan_object_storage(AssetStore& store, ObjectAccess& access, 
     struct Row {
         ReplicaId id;
         FileId file;
-        std::int64_t size;
-        std::int64_t mtime;
+        s64 size;
+        s64 mtime;
         ReplicaState state;
     };
     std::unordered_map<std::string, Row> replicas;
@@ -863,8 +864,8 @@ Result<ScanReport> scan_object_storage(AssetStore& store, ObjectAccess& access, 
 
     Batcher batcher(store, options.batch_rows);
     std::unordered_set<std::string> seen;
-    std::int64_t done = 0;
-    const auto total = static_cast<std::int64_t>(objects.size());
+    s64 done = 0;
+    const auto total = static_cast<s64>(objects.size());
     for (const auto& info : objects) {
         ++done;
         const std::string rel = info.key.substr(prefix.size());
@@ -877,7 +878,7 @@ Result<ScanReport> scan_object_storage(AssetStore& store, ObjectAccess& access, 
         }
         ++report.files;
         seen.insert(rel);
-        const std::int64_t mtime = info.modified_ms / 1000;
+        const s64 mtime = info.modified_ms / 1000;
         if (auto started = batcher.before(); !started) {
             return started.error();
         }
@@ -1059,8 +1060,7 @@ Result<CopiesReport> run_object_copies(AssetStore& store, ObjectAccess& access, 
 }
 
 /// Lists the uploads below the prefix and stops the old ones.
-Result<std::int64_t> clean_object_uploads(AssetStore& store, ObjectAccess& access, StorageId storage,
-                                          std::int64_t started_before_ms) {
+Result<s64> clean_object_uploads(AssetStore& store, ObjectAccess& access, StorageId storage, s64 started_before_ms) {
     (void)store;
     auto client = access.client(storage);
     if (!client) {
@@ -1074,7 +1074,7 @@ Result<std::int64_t> clean_object_uploads(AssetStore& store, ObjectAccess& acces
     if (!uploads) {
         return uploads.error();
     }
-    std::int64_t stopped = 0;
+    s64 stopped = 0;
     for (const auto& upload : uploads.value()) {
         if (upload.initiated_ms >= started_before_ms) {
             continue;
@@ -1112,9 +1112,8 @@ Result<std::string> presign_replica(AssetStore& store, ObjectAccess& access, Rep
 namespace detail {
 
 /// Hashes the file, then uploads it with the steps of a copy.
-Result<std::int64_t> put_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
-                                     const std::string& rel_path, const std::filesystem::path& source,
-                                     const CopyOptions& options) {
+Result<s64> put_object_file(AssetStore& store, ObjectAccess& access, StorageId storage, const std::string& rel_path,
+                            const std::filesystem::path& source, const CopyOptions& options) {
     auto online = online_object(store, access, storage);
     if (!online) {
         return online.error();
@@ -1131,7 +1130,7 @@ Result<std::int64_t> put_object_file(AssetStore& store, ObjectAccess& access, St
     }
     AssetFile file;
     file.media_type = "application/octet-stream";
-    const std::int64_t part_bytes = std::max<std::int64_t>(access.options().part_bytes, std::int64_t{5} << 20U);
+    const s64 part_bytes = std::max<s64>(access.options().part_bytes, s64{5} << 20U);
     const std::string key = ObjectAccess::key_of(online.value().location, rel_path);
     auto upload = upload_file(*online.value().client, online.value().location, key, source, stat->first,
                               expected.value(), file, options, part_bytes);
@@ -1145,9 +1144,8 @@ Result<std::int64_t> put_object_file(AssetStore& store, ObjectAccess& access, St
 }
 
 /// Downloads the object to a part file, compares the hash of its metadata, then renames the part.
-Result<std::int64_t> get_object_file(AssetStore& store, ObjectAccess& access, StorageId storage,
-                                     const std::string& rel_path, const std::filesystem::path& destination,
-                                     const CopyOptions& options) {
+Result<s64> get_object_file(AssetStore& store, ObjectAccess& access, StorageId storage, const std::string& rel_path,
+                            const std::filesystem::path& destination, const CopyOptions& options) {
     auto online = online_object(store, access, storage);
     if (!online) {
         return online.error();
@@ -1248,7 +1246,7 @@ Result<std::optional<StorageFile>> stat_object_file(AssetStore& store, ObjectAcc
 
 /// Reads a range of the object with one GET.
 Result<std::string> read_object_range(AssetStore& store, ObjectAccess& access, StorageId storage,
-                                      const std::string& rel_path, std::int64_t offset, std::int64_t length) {
+                                      const std::string& rel_path, s64 offset, s64 length) {
     auto online = online_object(store, access, storage);
     if (!online) {
         return online.error();

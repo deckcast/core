@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/drive.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdio>
 #include <string>
 
@@ -33,7 +35,7 @@ ErrorCode code_for(const Sense& sense) noexcept {
 }
 
 /// Gives the name of a command for messages.
-const char* command_name(std::uint8_t opcode) noexcept {
+const char* command_name(u8 opcode) noexcept {
     switch (opcode) {
         case 0x00: return "TEST UNIT READY";
         case 0x12: return "INQUIRY";
@@ -64,7 +66,7 @@ Result<Drive> Drive::open(const std::string& device) {
 }
 
 /// Sends a command and turns a refused command into an error.
-Result<ScsiStatus> Drive::run(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
+Result<ScsiStatus> Drive::run(const Cdb& cdb, std::span<u8> data, DataDirection direction,
                               std::chrono::milliseconds timeout) {
     auto status = transport_->execute(cdb, data, direction, timeout);
     if (!status.ok()) {
@@ -79,7 +81,7 @@ Result<ScsiStatus> Drive::run(const Cdb& cdb, std::span<std::uint8_t> data, Data
 
 /// Gives the vendor, product and firmware revision.
 Result<DriveIdentity> Drive::identity() {
-    std::vector<std::uint8_t> data(96);
+    std::vector<u8> data(96);
     auto status = run(inquiry_cdb(96), data, DataDirection::from_device);
     if (!status.ok()) {
         return status.error();
@@ -97,19 +99,18 @@ Result<void> Drive::ready() {
 }
 
 /// Reads a TOC response of a format.
-Result<std::vector<std::uint8_t>> Drive::toc_response(TocFormat format, std::uint8_t track) {
-    std::vector<std::uint8_t> header(4);
+Result<std::vector<u8>> Drive::toc_response(TocFormat format, u8 track) {
+    std::vector<u8> header(4);
     auto first = run(read_toc_cdb(format, false, track, 4), header, DataDirection::from_device);
     if (!first.ok()) {
         return first.error();
     }
-    const std::size_t length = ((std::size_t{header[0]} << 8U) | header[1]) + 2U;
+    const usize length = ((usize{header[0]} << 8U) | header[1]) + 2U;
     if (length <= 4) {
         return fail(ErrorCode::not_found, "The drive gave an empty TOC response");
     }
-    std::vector<std::uint8_t> data(length);
-    auto whole =
-        run(read_toc_cdb(format, false, track, static_cast<std::uint16_t>(length)), data, DataDirection::from_device);
+    std::vector<u8> data(length);
+    auto whole = run(read_toc_cdb(format, false, track, static_cast<u16>(length)), data, DataDirection::from_device);
     if (!whole.ok()) {
         return whole.error();
     }
@@ -156,14 +157,13 @@ Result<CdText> Drive::read_cd_text() {
 }
 
 /// Reads audio sectors with READ CD.
-Result<void> Drive::read_audio(std::int32_t lba, std::uint32_t count, C2Mode c2, SubchannelMode subchannel,
-                               std::span<std::uint8_t> buffer) {
-    const std::size_t needed = count * read_cd_sector_size(c2, subchannel);
+Result<void> Drive::read_audio(s32 lba, u32 count, C2Mode c2, SubchannelMode subchannel, std::span<u8> buffer) {
+    const usize needed = count * read_cd_sector_size(c2, subchannel);
     if (buffer.size() < needed) {
         return fail(ErrorCode::invalid_argument, "The buffer is too small for the sectors");
     }
     // About 1 s for each 10 sectors, at least 10 s: a damaged disc can take long.
-    const auto timeout = std::chrono::milliseconds(10000 + 100 * static_cast<std::int64_t>(count));
+    const auto timeout = std::chrono::milliseconds(10000 + 100 * static_cast<s64>(count));
     auto status =
         run(read_cd_cdb(lba, count, c2, subchannel), buffer.first(needed), DataDirection::from_device, timeout);
     if (!status.ok()) {
@@ -173,13 +173,12 @@ Result<void> Drive::read_audio(std::int32_t lba, std::uint32_t count, C2Mode c2,
 }
 
 /// Runs READ CD for all sector types, with the same timeout as read_audio.
-Result<void> Drive::read_raw(std::int32_t lba, std::uint32_t count, SubchannelMode subchannel,
-                             std::span<std::uint8_t> buffer) {
-    const std::size_t needed = count * read_cd_sector_size(C2Mode::none, subchannel);
+Result<void> Drive::read_raw(s32 lba, u32 count, SubchannelMode subchannel, std::span<u8> buffer) {
+    const usize needed = count * read_cd_sector_size(C2Mode::none, subchannel);
     if (buffer.size() < needed) {
         return fail(ErrorCode::invalid_argument, "The buffer is too small for the sectors");
     }
-    const auto timeout = std::chrono::milliseconds(10000 + 100 * static_cast<std::int64_t>(count));
+    const auto timeout = std::chrono::milliseconds(10000 + 100 * static_cast<s64>(count));
     auto status =
         run(read_cd_raw_cdb(lba, count, subchannel), buffer.first(needed), DataDirection::from_device, timeout);
     if (!status.ok()) {
@@ -190,7 +189,7 @@ Result<void> Drive::read_raw(std::int32_t lba, std::uint32_t count, SubchannelMo
 
 /// Reads the disc information.
 Result<DiscInformation> Drive::read_disc_information() {
-    std::vector<std::uint8_t> data(34);
+    std::vector<u8> data(34);
     auto status = run(read_disc_information_cdb(34), data, DataDirection::from_device);
     if (!status.ok()) {
         return status.error();
@@ -199,7 +198,7 @@ Result<DiscInformation> Drive::read_disc_information() {
 }
 
 /// Sets the read speed.
-Result<void> Drive::set_speed(std::uint16_t read_kbps) {
+Result<void> Drive::set_speed(u16 read_kbps) {
     auto status = run(set_cd_speed_cdb(read_kbps), {}, DataDirection::none);
     if (!status.ok()) {
         return status.error();

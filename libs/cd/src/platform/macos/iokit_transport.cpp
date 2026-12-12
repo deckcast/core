@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/drive.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <CoreFoundation/CoreFoundation.h>
 #include <DiskArbitration/DiskArbitration.h>
 #include <IOKit/IOBSD.h>
@@ -28,7 +30,7 @@ namespace {
 constexpr const char* registry_prefix = "iokit:";
 
 /// The time to wait for Disk Arbitration to unmount or mount a disc.
-constexpr std::int64_t disk_arbitration_seconds = 30;
+constexpr s64 disk_arbitration_seconds = 30;
 
 /// Releases an IOKit object at the end of a scope.
 class IoObject {
@@ -95,7 +97,7 @@ std::string to_utf8(CFTypeRef value) {
     }
     const auto text = static_cast<CFStringRef>(value);
     const CFIndex length = CFStringGetMaximumSizeForEncoding(CFStringGetLength(text), kCFStringEncodingUTF8) + 1;
-    std::string out(static_cast<std::size_t>(length), '\0');
+    std::string out(static_cast<usize>(length), '\0');
     if (CFStringGetCString(text, out.data(), length, kCFStringEncodingUTF8) == 0) {
         return {};
     }
@@ -112,7 +114,7 @@ bool is_authoring_device(io_registry_entry_t entry) {
 
 /// Gives the registry entry ID of an entry as a device name, for example "iokit:0x100000a3c".
 std::string device_name(io_registry_entry_t entry) {
-    std::uint64_t id = 0;
+    u64 id = 0;
     if (IORegistryEntryGetRegistryEntryID(entry, &id) != KERN_SUCCESS) {
         return {};
     }
@@ -234,7 +236,7 @@ private:
             DADiskUnmount(disk_, kDADiskUnmountOptionWhole, disk_request_done, request);
         }
         const auto deadline =
-            dispatch_time(DISPATCH_TIME_NOW, disk_arbitration_seconds * static_cast<std::int64_t>(NSEC_PER_SEC));
+            dispatch_time(DISPATCH_TIME_NOW, disk_arbitration_seconds * static_cast<s64>(NSEC_PER_SEC));
         if (dispatch_semaphore_wait(request->done, deadline) != 0) {
             // Keep the request (a small leak), because the callback can still use it.
             return kDAReturnBusy;
@@ -290,9 +292,9 @@ public:
     IoKitTransport& operator=(const IoKitTransport&) = delete;
 
     /// Sends a command with a SCSITask and waits for it.
-    Result<ScsiStatus> execute(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
+    Result<ScsiStatus> execute(const Cdb& cdb, std::span<u8> data, DataDirection direction,
                                std::chrono::milliseconds timeout) override {
-        if (data.size() > std::numeric_limits<std::uint32_t>::max()) {
+        if (data.size() > std::numeric_limits<u32>::max()) {
             return fail(ErrorCode::invalid_argument, "The SCSI data buffer is too large");
         }
         SCSITaskInterface** task = (*device_)->CreateSCSITask(device_);
@@ -306,8 +308,8 @@ public:
 
 private:
     /// Sets up one task, runs it and reads its status.
-    static Result<ScsiStatus> run(SCSITaskInterface** task, const Cdb& cdb, std::span<std::uint8_t> data,
-                                  DataDirection direction, std::chrono::milliseconds timeout) {
+    static Result<ScsiStatus> run(SCSITaskInterface** task, const Cdb& cdb, std::span<u8> data, DataDirection direction,
+                                  std::chrono::milliseconds timeout) {
         std::array<UInt8, 16> command{};
         std::memcpy(command.data(), cdb.bytes.data(), cdb.size);
         if ((*task)->SetCommandDescriptorBlock(task, command.data(), static_cast<UInt8>(cdb.size)) !=
@@ -345,10 +347,10 @@ private:
         }
         ScsiStatus status;
         status.status = static_cast<int>(task_status);
-        status.transferred = static_cast<std::size_t>(transferred);
+        status.transferred = static_cast<usize>(transferred);
         if (task_status == kSCSITaskStatus_CHECK_CONDITION) {
-            const auto* bytes = reinterpret_cast<const std::uint8_t*>(&sense);
-            if (auto parsed = parse_sense(std::span<const std::uint8_t>(bytes, sizeof(sense))); parsed.ok()) {
+            const auto* bytes = reinterpret_cast<const u8*>(&sense);
+            if (auto parsed = parse_sense(std::span<const u8>(bytes, sizeof(sense))); parsed.ok()) {
                 status.sense = parsed.value();
             }
         }

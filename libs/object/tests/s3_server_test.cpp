@@ -5,6 +5,7 @@
 // "endpoint=http://127.0.0.1:9000;bucket=deckcast-test;access_key_id=...;secret_access_key=...;region=us-east-1"
 // (path_style=0 for a service with virtual hosts). Without the variable, the tests are skipped.
 #include <deckcast/base/folders.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/object/s3.hpp>
 
 #include <gtest/gtest.h>
@@ -25,7 +26,7 @@ std::optional<std::pair<S3Location, Credentials>> test_service() {
     }
     S3Location location;
     Credentials keys;
-    std::size_t pos = 0;
+    usize pos = 0;
     while (pos < text->size()) {
         const auto end = std::min(text->find(';', pos), text->size());
         const std::string field = text->substr(pos, end - pos);
@@ -61,7 +62,7 @@ protected:
         if (!service) {
             GTEST_SKIP() << "DC_TEST_S3 is not set";
         }
-        http_ = net::make_curl_client({"DeckCast-Tests/1.0", {}, 0, std::size_t{256} << 20U});
+        http_ = net::make_curl_client({"DeckCast-Tests/1.0", {}, 0, usize{256} << 20U});
         S3Options options;
         options.retry.max_attempts = 2;
         client_ = std::make_unique<S3Client>(*http_, service->first, service->second, options);
@@ -162,7 +163,7 @@ TEST_F(S3ServerTest, Multipart) {
     const std::string key = prefix_ + "big.bin";
     auto id = client_->create_multipart_upload(key);
     ASSERT_TRUE(id.ok()) << id.error().message;
-    const std::string first(std::size_t{5} << 20U, 'a');
+    const std::string first(usize{5} << 20U, 'a');
     auto part1 = client_->upload_part(key, id.value(), 1, first);
     ASSERT_TRUE(part1.ok()) << part1.error().message;
     auto part2 = client_->upload_part(key, id.value(), 2, "b");
@@ -170,7 +171,7 @@ TEST_F(S3ServerTest, Multipart) {
     auto listed = client_->list_parts(key, id.value());
     ASSERT_TRUE(listed.ok()) << listed.error().message;
     ASSERT_EQ(listed.value().size(), 2U);
-    EXPECT_EQ(listed.value()[0].size, static_cast<std::int64_t>(first.size()));
+    EXPECT_EQ(listed.value()[0].size, static_cast<s64>(first.size()));
     // MinIO lists the uploads only when the prefix is the full key.
     auto uploads = client_->list_multipart_uploads(key);
     ASSERT_TRUE(uploads.ok()) << uploads.error().message;
@@ -181,8 +182,8 @@ TEST_F(S3ServerTest, Multipart) {
     ASSERT_TRUE(done.ok()) << done.error().message;
     auto head = client_->head_object(key);
     ASSERT_TRUE(head.ok());
-    EXPECT_EQ(head.value().size, static_cast<std::int64_t>(first.size() + 1));
-    EXPECT_EQ(client_->get_object(key, static_cast<std::int64_t>(first.size()) - 1).value(), "ab");
+    EXPECT_EQ(head.value().size, static_cast<s64>(first.size() + 1));
+    EXPECT_EQ(client_->get_object(key, static_cast<s64>(first.size()) - 1).value(), "ab");
 
     auto stopped = client_->create_multipart_upload(prefix_ + "stopped.bin");
     ASSERT_TRUE(stopped.ok());

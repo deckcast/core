@@ -2,10 +2,14 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/backup/retention.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <vector>
+
+using dc::s64;
 
 namespace {
 
@@ -14,8 +18,8 @@ using dc::backup::archives_to_keep;
 using dc::backup::RetentionPolicy;
 using dc::backup::TimeZone;
 
-constexpr std::int64_t day_ms = 86400000;
-constexpr std::int64_t first_ms = 1767580200000;  // 2026-01-05T02:30Z, a Monday.
+constexpr s64 day_ms = 86400000;
+constexpr s64 first_ms = 1767580200000;  // 2026-01-05T02:30Z, a Monday.
 
 /// The retention JSON keeps the defaults for missing fields, and refuses wrong values.
 TEST(Retention, Json) {
@@ -39,7 +43,7 @@ TEST(Retention, Json) {
 /// With one archive each day for 400 days, the plan keeps 7 days, the Mondays of 4 weeks and the
 /// first days of 12 months.
 TEST(Retention, DailyWeeklyMonthly) {
-    std::vector<std::int64_t> times;
+    std::vector<s64> times;
     for (int d = 0; d < 400; ++d) {
         times.push_back(first_ms + d * day_ms);
     }
@@ -61,19 +65,18 @@ TEST(Retention, DailyWeeklyMonthly) {
 
 /// The last archive of a day is the daily archive, and the first of a week is the weekly archive.
 TEST(Retention, FirstAndLastOfPeriod) {
-    const std::int64_t monday = first_ms - 2 * 3600 * 1000;  // 00:30Z.
-    const std::vector<std::int64_t> times = {monday, monday + 3600000, monday + 7200000};
+    const s64 monday = first_ms - 2 * 3600 * 1000;  // 00:30Z.
+    const std::vector<s64> times = {monday, monday + 3600000, monday + 7200000};
     RetentionPolicy daily_only{1, 0, 0, 30};
-    EXPECT_EQ(archives_to_keep(times, daily_only, TimeZone::utc()), (std::vector<std::int64_t>{monday + 7200000}));
+    EXPECT_EQ(archives_to_keep(times, daily_only, TimeZone::utc()), (std::vector<s64>{monday + 7200000}));
     RetentionPolicy weekly_only{0, 1, 0, 30};
-    EXPECT_EQ(archives_to_keep(times, weekly_only, TimeZone::utc()),
-              (std::vector<std::int64_t>{monday + 7200000, monday}));
+    EXPECT_EQ(archives_to_keep(times, weekly_only, TimeZone::utc()), (std::vector<s64>{monday + 7200000, monday}));
     // In UTC-01:00, the first archive is on Sunday, so it is in the week before.
     auto west = TimeZone::find("-01:00");
     ASSERT_TRUE(west.ok());
     RetentionPolicy two_weeks{0, 2, 0, 30};
     EXPECT_EQ(archives_to_keep(times, two_weeks, west.value()),
-              (std::vector<std::int64_t>{monday + 7200000, monday + 3600000, monday}));
+              (std::vector<s64>{monday + 7200000, monday + 3600000, monday}));
     EXPECT_TRUE(archives_to_keep({}, RetentionPolicy{}, TimeZone::utc()).empty());
 }
 

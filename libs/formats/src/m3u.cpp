@@ -3,6 +3,7 @@
 #include <deckcast/formats/m3u.hpp>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cmath>
 #include <span>
@@ -14,12 +15,12 @@ namespace dc::formats {
 namespace {
 
 /// Parses a non-negative decimal number such as "123" or "4.5". It does not use the locale.
-std::optional<double> parse_seconds(std::string_view text) noexcept {
+std::optional<f64> parse_seconds(std::string_view text) noexcept {
     if (text.empty()) {
         return std::nullopt;
     }
-    double value = 0.0;
-    double scale = 0.0;  // 0 before the decimal point, then 0.1, 0.01 and so on.
+    f64 value = 0.0;
+    f64 scale = 0.0;  // 0 before the decimal point, then 0.1, 0.01 and so on.
     bool digits = false;
     for (const char c : text) {
         if (c == '.' && scale == 0.0) {
@@ -36,15 +37,15 @@ std::optional<double> parse_seconds(std::string_view text) noexcept {
             return std::nullopt;
         }
     }
-    return digits ? std::optional<double>(value) : std::nullopt;
+    return digits ? std::optional<f64>(value) : std::nullopt;
 }
 
 /// Parses the text after "#EXTINF:" into a duration and a title.
 /// The form is "<seconds>[ key="value"...],<title>". A comma inside quotes is not the separator.
 void parse_extinf(std::string_view text, PlaylistEntry& entry) {
     bool in_quotes = false;
-    std::size_t comma = std::string_view::npos;
-    for (std::size_t i = 0; i < text.size(); ++i) {
+    usize comma = std::string_view::npos;
+    for (usize i = 0; i < text.size(); ++i) {
         if (text[i] == '"') {
             in_quotes = !in_quotes;
         } else if (text[i] == ',' && !in_quotes) {
@@ -105,7 +106,7 @@ bool is_url(std::string_view location) noexcept {
     if (colon == std::string_view::npos || colon < 2) {
         return false;  // One letter before ':' is a Windows drive, not a scheme.
     }
-    for (std::size_t i = 0; i < colon; ++i) {
+    for (usize i = 0; i < colon; ++i) {
         const char c = location[i];
         const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                         (i > 0 && ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'));

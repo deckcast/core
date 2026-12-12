@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/migrate.hpp>
 
@@ -10,6 +11,8 @@
 #include <memory>
 
 #include "db_test_util.hpp"
+
+using dc::s64;
 
 namespace {
 
@@ -116,7 +119,7 @@ TEST(Changes, PruneAndReload) {
         ASSERT_TRUE(log.value().record("library", "track", i, ChangeType::update).ok());
     }
     ChangeReader current(dc::db::latest_change_id(*db).value());
-    auto removed = log.value().prune(std::numeric_limits<std::int64_t>::max());
+    auto removed = log.value().prune(std::numeric_limits<s64>::max());
     ASSERT_TRUE(removed.ok()) << removed.error().message;
     EXPECT_EQ(removed.value(), 3);
     ASSERT_TRUE(log.value().record("library", "track", 9, ChangeType::update).ok());

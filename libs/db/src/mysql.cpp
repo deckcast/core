@@ -3,6 +3,8 @@
 
 // The MySQL and MariaDB back end, through MariaDB Connector/C.
 
+#include <deckcast/base/types.hpp>
+
 #include <mysql.h>
 
 #include <algorithm>
@@ -90,7 +92,7 @@ public:
             return Error{ErrorCode::invalid_argument,
                          "The parameter index " + std::to_string(index) + " is out of range."};
         }
-        values_[static_cast<std::size_t>(index - 1)] = value;
+        values_[static_cast<usize>(index - 1)] = value;
         return {};
     }
 
@@ -153,7 +155,7 @@ public:
             if (result != nullptr) {
                 mysql_free_result(result);
             } else if (mysql_field_count(db_) == 0) {
-                record(static_cast<std::int64_t>(mysql_affected_rows(db_)), mysql_insert_id(db_));
+                record(static_cast<s64>(mysql_affected_rows(db_)), mysql_insert_id(db_));
             }
             const int next = mysql_next_result(db_);
             if (next > 0) {
@@ -180,11 +182,11 @@ public:
     }
 
     /// Gives the AUTO_INCREMENT value of the last insert.
-    std::int64_t last_insert_id() const override { return last_insert_id_; }
+    s64 last_insert_id() const override { return last_insert_id_; }
 
     /// Gives the rows that the last statement matched. The connection uses CLIENT_FOUND_ROWS, so an
     /// UPDATE that writes the same values counts the row, as in the other back ends.
-    std::int64_t changes() const override { return changes_; }
+    s64 changes() const override { return changes_; }
 
     /// Reads the server status flag of the connection.
     bool in_transaction() const override {
@@ -219,19 +221,19 @@ public:
     Result<void> rollback() override { return execute("ROLLBACK"); }
 
     /// Keeps the counts of the last statement.
-    void record(std::int64_t changes, my_ulonglong insert_id) noexcept {
+    void record(s64 changes, my_ulonglong insert_id) noexcept {
         if (changes >= 0) {
             changes_ = changes;
         }
         if (insert_id != 0) {
-            last_insert_id_ = static_cast<std::int64_t>(insert_id);
+            last_insert_id_ = static_cast<s64>(insert_id);
         }
     }
 
 private:
     MYSQL* db_;
-    std::int64_t changes_{0};
-    std::int64_t last_insert_id_{0};
+    s64 changes_{0};
+    s64 last_insert_id_{0};
 };
 
 /// Keeps the statement and the result metadata.
@@ -258,14 +260,14 @@ Result<void> MyStatement::execute() {
     std::vector<MYSQL_BIND> binds(values_.size());
     std::vector<my_bool> null_flags(values_.size(), 1);
     std::vector<unsigned long> lengths(values_.size(), 0);
-    for (std::size_t i = 0; i < values_.size(); ++i) {
+    for (usize i = 0; i < values_.size(); ++i) {
         MYSQL_BIND& b = binds[i];
         std::memset(&b, 0, sizeof b);
         Value& v = values_[i];
-        if (auto* n = std::get_if<std::int64_t>(&v)) {
+        if (auto* n = std::get_if<s64>(&v)) {
             b.buffer_type = MYSQL_TYPE_LONGLONG;
             b.buffer = n;
-        } else if (auto* d = std::get_if<double>(&v)) {
+        } else if (auto* d = std::get_if<f64>(&v)) {
             b.buffer_type = MYSQL_TYPE_DOUBLE;
             b.buffer = d;
         } else if (auto* s = std::get_if<std::string>(&v)) {
@@ -293,14 +295,14 @@ Result<void> MyStatement::execute() {
     }
     executed_ = true;
     if (fields_.empty()) {
-        owner_.record(static_cast<std::int64_t>(mysql_stmt_affected_rows(stmt_)), mysql_stmt_insert_id(stmt_));
+        owner_.record(static_cast<s64>(mysql_stmt_affected_rows(stmt_)), mysql_stmt_insert_id(stmt_));
         return {};
     }
     if (mysql_stmt_store_result(stmt_) != 0) {
         return error_of(stmt_, "Cannot read the result");
     }
     // Bind no buffers: each fetch gives the lengths, and fetch_column() reads each value.
-    for (std::size_t c = 0; c < fields_.size(); ++c) {
+    for (usize c = 0; c < fields_.size(); ++c) {
         std::memset(&results_[c], 0, sizeof(MYSQL_BIND));
         results_[c].buffer_type = MYSQL_TYPE_STRING;
         results_[c].length = &lengths_[c];
@@ -333,11 +335,11 @@ Value MyStatement::fetch_column(unsigned int column) {
             b.buffer = &n;
             b.is_unsigned = (field.flags & UNSIGNED_FLAG) != 0;
             mysql_stmt_fetch_column(stmt_, &b, column, 0);
-            return static_cast<std::int64_t>(n);
+            return static_cast<s64>(n);
         }
         case MYSQL_TYPE_FLOAT:
         case MYSQL_TYPE_DOUBLE: {
-            double d = 0.0;
+            f64 d = 0.0;
             b.buffer_type = MYSQL_TYPE_DOUBLE;
             b.buffer = &d;
             mysql_stmt_fetch_column(stmt_, &b, column, 0);
@@ -421,7 +423,7 @@ Result<std::unique_ptr<Connection>> open_mysql(const Config& config) {
     auto connection = std::make_unique<MyConnection>(db);
     // ANSI_QUOTES: double quotes are names, as in standard SQL. NO_BACKSLASH_ESCAPES: a backslash in a
     // text is a backslash. The lock timeout is in whole seconds, at least 1.
-    const auto seconds = std::max<std::int64_t>(1, (config.busy_timeout.count() + 999) / 1000);
+    const auto seconds = std::max<s64>(1, (config.busy_timeout.count() + 999) / 1000);
     const std::string setup =
         "SET SESSION sql_mode = 'ANSI_QUOTES,PIPES_AS_CONCAT,NO_BACKSLASH_ESCAPES,STRICT_ALL_TABLES,"
         "NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION'; SET SESSION innodb_lock_wait_timeout = " +

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/fx/effect.hpp>
 #include <deckcast/fx/effects.hpp>
 
@@ -9,29 +10,29 @@
 namespace dc::fx {
 
 /// Sets the sample rate. Values at or below 0 are ignored.
-void BeatClock::set_sample_rate(double sample_rate) noexcept {
+void BeatClock::set_sample_rate(f64 sample_rate) noexcept {
     if (sample_rate > 0.0) {
         sample_rate_ = sample_rate;
     }
 }
 
 /// Sets the tempo. Values outside 20 to 999 BPM are clamped.
-void BeatClock::set_tempo(double bpm) noexcept {
+void BeatClock::set_tempo(f64 bpm) noexcept {
     bpm_ = std::isfinite(bpm) ? std::clamp(bpm, 20.0, 999.0) : default_bpm;
 }
 
 /// Moves the beat position forward by a number of frames.
-void BeatClock::advance(std::size_t frames) noexcept {
-    beat_ += static_cast<double>(frames) * beats_per_frame();
+void BeatClock::advance(usize frames) noexcept {
+    beat_ += static_cast<f64>(frames) * beats_per_frame();
 }
 
 /// Releases the effect.
 Effect::~Effect() = default;
 
 /// Gives the index of the parameter with an identifier, if the effect has it.
-std::optional<std::size_t> Effect::find_param(std::string_view id) const noexcept {
+std::optional<usize> Effect::find_param(std::string_view id) const noexcept {
     const auto list = params();
-    for (std::size_t i = 0; i < list.size(); ++i) {
+    for (usize i = 0; i < list.size(); ++i) {
         if (list[i].id == id) {
             return i;
         }
@@ -40,18 +41,18 @@ std::optional<std::size_t> Effect::find_param(std::string_view id) const noexcep
 }
 
 /// Gives the current value of a parameter. An index that is not valid gives 0.
-float Effect::param(std::size_t index) const noexcept {
+f32 Effect::param(usize index) const noexcept {
     return index < params().size() && index < max_params ? values_[index] : 0.0F;
 }
 
 /// Sets a parameter, with clamping and rounding, and applies it when the effect is prepared.
-void Effect::set_param(std::size_t index, float value) noexcept {
+void Effect::set_param(usize index, f32 value) noexcept {
     const auto list = params();
     if (index >= list.size() || index >= max_params || !std::isfinite(value)) {
         return;
     }
     const ParamInfo& info = list[index];
-    float v = std::clamp(value, info.min, info.max);
+    f32 v = std::clamp(value, info.min, info.max);
     if (info.integer) {
         v = std::round(v);
     }
@@ -64,7 +65,7 @@ void Effect::set_param(std::size_t index, float value) noexcept {
 /// Sets each parameter to its initial value.
 void Effect::init_params() noexcept {
     const auto list = params();
-    for (std::size_t i = 0; i < list.size() && i < max_params; ++i) {
+    for (usize i = 0; i < list.size() && i < max_params; ++i) {
         values_[i] = list[i].initial;
     }
 }
@@ -92,7 +93,7 @@ Result<void> Effect::prepare(const ProcessSpec& spec) {
         return r;
     }
     prepared_ = true;
-    for (std::size_t i = 0; i < params().size() && i < max_params; ++i) {
+    for (usize i = 0; i < params().size() && i < max_params; ++i) {
         on_param(i, values_[i]);
     }
     on_tempo();
@@ -108,7 +109,7 @@ void Effect::reset() noexcept {
 }
 
 /// Sets the tempo for beat-synced parameters.
-void Effect::set_tempo(double bpm) noexcept {
+void Effect::set_tempo(f64 bpm) noexcept {
     clock_.set_tempo(bpm);
     if (prepared_) {
         on_tempo();
@@ -116,7 +117,7 @@ void Effect::set_tempo(double bpm) noexcept {
 }
 
 /// Processes interleaved audio in place, when the effect is prepared for the channel count.
-void Effect::process(std::span<float> interleaved, std::size_t channels) noexcept {
+void Effect::process(std::span<f32> interleaved, usize channels) noexcept {
     if (!prepared_ || channels != spec_.channels) {
         return;
     }
@@ -149,13 +150,13 @@ constexpr std::array<std::string_view, 8> kind_ids{"filter", "echo", "reverb",  
 
 /// Gives the stable identifier of an effect kind.
 std::string_view to_string(EffectKind kind) noexcept {
-    const auto i = static_cast<std::size_t>(kind);
+    const auto i = static_cast<usize>(kind);
     return i < kind_ids.size() ? kind_ids[i] : std::string_view{};
 }
 
 /// Gives the effect kind with an identifier from to_string(), if there is one.
 std::optional<EffectKind> parse_effect_kind(std::string_view id) noexcept {
-    for (std::size_t i = 0; i < kind_ids.size(); ++i) {
+    for (usize i = 0; i < kind_ids.size(); ++i) {
         if (kind_ids[i] == id) {
             return static_cast<EffectKind>(i);
         }

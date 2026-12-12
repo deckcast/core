@@ -11,6 +11,7 @@
 #include <string>
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 namespace dc::obs::detail {
 
@@ -29,23 +30,23 @@ public:
     Socket& operator=(const Socket&) = delete;
 
     /// Connects to a host name or address and a port. It waits up to timeout_ms.
-    [[nodiscard]] static Result<Socket> connect(const std::string& host, std::uint16_t port, std::uint32_t timeout_ms);
+    [[nodiscard]] static Result<Socket> connect(const std::string& host, u16 port, u32 timeout_ms);
 
     /// Listens on 127.0.0.1. Port 0 picks a free port; port() gives it.
-    [[nodiscard]] static Result<Socket> listen_local(std::uint16_t port = 0);
+    [[nodiscard]] static Result<Socket> listen_local(u16 port = 0);
 
     /// Waits up to timeout_ms for a connection to a listening socket.
-    [[nodiscard]] Result<Socket> accept(std::uint32_t timeout_ms);
+    [[nodiscard]] Result<Socket> accept(u32 timeout_ms);
 
     /// Gives the local port.
-    [[nodiscard]] std::uint16_t port() const;
+    [[nodiscard]] u16 port() const;
 
     /// Sends all the bytes.
-    [[nodiscard]] Result<void> send_all(std::span<const std::uint8_t> data);
+    [[nodiscard]] Result<void> send_all(std::span<const u8> data);
 
     /// Waits up to timeout_ms for bytes and reads them into buffer. Gives 0 after the timeout.
     /// Gives an io error when the other side closed the connection.
-    [[nodiscard]] Result<std::size_t> receive(std::span<std::uint8_t> buffer, std::uint32_t timeout_ms);
+    [[nodiscard]] Result<usize> receive(std::span<u8> buffer, u32 timeout_ms);
 
     /// Tells if the socket is open.
     [[nodiscard]] bool valid() const noexcept { return handle_ != invalid; }

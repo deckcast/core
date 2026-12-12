@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/mp3tag.hpp>
 
 #include <algorithm>
@@ -109,7 +110,7 @@ std::vector<std::vector<std::string>> parse_records(std::string_view text, char 
     std::string field;
     bool quoted = false;
     bool any = false;  // The record has a character or a separator.
-    for (std::size_t i = 0; i < text.size(); ++i) {
+    for (usize i = 0; i < text.size(); ++i) {
         const char c = text[i];
         if (quoted) {
             if (c == '"' && i + 1 < text.size() && text[i + 1] == '"') {
@@ -162,7 +163,7 @@ std::pair<std::optional<int>, std::optional<int>> number_and_total(std::string_v
         }
         return static_cast<int>(*v);
     };
-    const std::size_t slash = text.find('/');
+    const usize slash = text.find('/');
     if (slash == std::string_view::npos) {
         return {positive(text), std::nullopt};
     }
@@ -170,12 +171,12 @@ std::pair<std::optional<int>, std::optional<int>> number_and_total(std::string_v
 }
 
 /// Reads a length as "m:ss", "h:mm:ss" or seconds, and gives milliseconds. Gives 0 for other text.
-std::int64_t length_ms(std::string_view text) {
+s64 length_ms(std::string_view text) {
     text = detail::trim(text);
-    double seconds = 0.0;
-    std::size_t start = 0;
+    f64 seconds = 0.0;
+    usize start = 0;
     while (true) {
-        const std::size_t colon = text.find(':', start);
+        const usize colon = text.find(':', start);
         const auto part =
             detail::parse_double(text.substr(start, colon == std::string_view::npos ? colon : colon - start));
         if (!part || *part < 0.0) {
@@ -191,12 +192,12 @@ std::int64_t length_ms(std::string_view text) {
 }
 
 /// Gives a length as "m:ss", or "h:mm:ss" from one hour, as Mp3tag writes %_length%.
-std::string length_text(std::int64_t ms) {
-    const std::int64_t total = std::max<std::int64_t>(0, ms) / 1000;
-    const std::int64_t h = total / 3600;
-    const std::int64_t m = total / 60 % 60;
-    const std::int64_t s = total % 60;
-    const auto two = [](std::int64_t v) { return (v < 10 ? "0" : "") + std::to_string(v); };
+std::string length_text(s64 ms) {
+    const s64 total = std::max<s64>(0, ms) / 1000;
+    const s64 h = total / 3600;
+    const s64 m = total / 60 % 60;
+    const s64 s = total % 60;
+    const auto two = [](s64 v) { return (v < 10 ? "0" : "") + std::to_string(v); };
     return h > 0 ? std::to_string(h) + ":" + two(m) + ":" + two(s) : std::to_string(total / 60) + ":" + two(s);
 }
 
@@ -239,7 +240,7 @@ std::string csv_field(std::string_view text) {
 }
 
 /// Gives a number of the BPM column: whole numbers without a decimal part.
-std::string bpm_text(const std::optional<double>& bpm) {
+std::string bpm_text(const std::optional<f64>& bpm) {
     if (!bpm) {
         return {};
     }
@@ -265,9 +266,9 @@ Result<std::vector<library::Track>> parse_mp3tag_csv(std::string_view bytes) {
     const std::string text = detail::decode_text(bytes);
     const std::string_view first_line = std::string_view(text).substr(0, text.find_first_of("\r\n"));
     char separator = ';';
-    std::size_t most = 0;
+    usize most = 0;
     for (const char candidate : {';', ',', '\t'}) {
-        const auto n = static_cast<std::size_t>(std::count(first_line.begin(), first_line.end(), candidate));
+        const auto n = static_cast<usize>(std::count(first_line.begin(), first_line.end(), candidate));
         if (n > most) {
             most = n;
             separator = candidate;
@@ -286,12 +287,12 @@ Result<std::vector<library::Track>> parse_mp3tag_csv(std::string_view bytes) {
         return Error{ErrorCode::parse, "The Mp3tag CSV file has no Path or Filename column."};
     }
     std::vector<library::Track> tracks;
-    for (std::size_t r = 1; r < records.size(); ++r) {
+    for (usize r = 1; r < records.size(); ++r) {
         library::Track t;
         std::string path;
         std::string folder;
         std::string filename;
-        for (std::size_t i = 0; i < records[r].size() && i < columns.size(); ++i) {
+        for (usize i = 0; i < records[r].size() && i < columns.size(); ++i) {
             const std::string value(detail::trim(records[r][i]));
             switch (columns[i]) {
                 case Column::title: t.title = value; break;
@@ -361,7 +362,7 @@ std::string format_mp3tag_csv(std::span<const library::Track> tracks) {
             t.length_ms > 0 ? length_text(t.length_ms) : std::string{},
             detail::windows_backslashes(path_to_utf8(t.path)),
         };
-        for (std::size_t i = 0; i < fields.size(); ++i) {
+        for (usize i = 0; i < fields.size(); ++i) {
             if (i > 0) {
                 out.push_back(';');
             }

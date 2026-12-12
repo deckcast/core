@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/object/crypto.hpp>
 #include <deckcast/object/sigv4.hpp>
 
@@ -8,18 +9,21 @@
 #include <chrono>
 #include <string>
 
+using dc::s64;
+using dc::usize;
+
 namespace {
 
 /// The SHA-256 of 1 MiB: each part of an upload needs it two times (the payload hash and the checksum).
 void BM_Sha256(benchmark::State& state) {
-    std::string data(std::size_t{1} << 20U, '\0');
-    for (std::size_t i = 0; i < data.size(); ++i) {
+    std::string data(usize{1} << 20U, '\0');
+    for (usize i = 0; i < data.size(); ++i) {
         data[i] = static_cast<char>(i * 31U);
     }
     for (auto _ : state) {
         benchmark::DoNotOptimize(dc::object::sha256(data));
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(data.size()));
 }
 BENCHMARK(BM_Sha256);
 

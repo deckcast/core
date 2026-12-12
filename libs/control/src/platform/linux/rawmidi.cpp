@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "rawmidi.hpp"
 
 #include <fcntl.h>
@@ -46,7 +48,7 @@ public:
     RawInput& operator=(const RawInput&) = delete;
 
     /// Refuses to write to an input.
-    Result<void> send(std::span<const std::uint8_t>) override {
+    Result<void> send(std::span<const u8>) override {
         return fail(ErrorCode::unsupported, "A MIDI input port cannot send.");
     }
 
@@ -56,7 +58,7 @@ public:
 private:
     /// Reads until the wake pipe has a byte, the device is removed or a read fails.
     void run() {
-        std::array<std::uint8_t, 1024> buffer{};
+        std::array<u8, 1024> buffer{};
         while (true) {
             std::array<pollfd, 2> fds{{{fd_, POLLIN, 0}, {wake_read_, POLLIN, 0}}};
             const int ready = ::poll(fds.data(), fds.size(), -1);
@@ -73,7 +75,7 @@ private:
             if ((fds[0].revents & POLLIN) != 0) {
                 const auto n = ::read(fd_, buffer.data(), buffer.size());
                 if (n > 0) {
-                    receiver_(std::span<const std::uint8_t>(buffer.data(), static_cast<std::size_t>(n)));
+                    receiver_(std::span<const u8>(buffer.data(), static_cast<usize>(n)));
                     continue;
                 }
                 if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
@@ -110,8 +112,8 @@ public:
     RawOutput& operator=(const RawOutput&) = delete;
 
     /// Writes all bytes. A failed write marks the connection as not alive.
-    Result<void> send(std::span<const std::uint8_t> bytes) override {
-        std::size_t done = 0;
+    Result<void> send(std::span<const u8> bytes) override {
+        usize done = 0;
         while (done < bytes.size()) {
             const auto n = ::write(fd_, bytes.data() + done, bytes.size() - done);
             if (n < 0) {
@@ -121,7 +123,7 @@ public:
                 alive_ = false;
                 return fail(ErrorCode::io, std::string("A MIDI write failed: ") + std::strerror(errno));
             }
-            done += static_cast<std::size_t>(n);
+            done += static_cast<usize>(n);
         }
         return {};
     }

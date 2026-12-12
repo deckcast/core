@@ -7,6 +7,7 @@
 #include <deckcast/backup/retention.hpp>
 #include <deckcast/backup/schedule.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -22,7 +23,7 @@ namespace dc::backup {
 namespace {
 
 /// Gives a number as decimal digits, with zeros in front to the width.
-std::string padded(std::int64_t value, std::size_t width) {
+std::string padded(s64 value, usize width) {
     std::string text = std::to_string(value);
     if (text.size() < width) {
         text.insert(0, width - text.size(), '0');
@@ -31,23 +32,23 @@ std::string padded(std::int64_t value, std::size_t width) {
 }
 
 /// Gives a time as "yyyymmddThhmmssZ" (UTC).
-std::string stamp(std::int64_t time_ms) {
-    const std::int64_t s = detail::floor_div(time_ms, 1000);
-    const std::int64_t day = detail::floor_div(s, 86400);
-    const std::int64_t rest = s - day * 86400;
+std::string stamp(s64 time_ms) {
+    const s64 s = detail::floor_div(time_ms, 1000);
+    const s64 day = detail::floor_div(s, 86400);
+    const s64 rest = s - day * 86400;
     const auto c = detail::civil_of_day(day);
     return padded(c.year, 4) + padded(c.month, 2) + padded(c.day, 2) + "T" + padded(rest / 3600, 2) +
            padded(rest / 60 % 60, 2) + padded(rest % 60, 2) + "Z";
 }
 
 /// Reads "yyyymmddThhmmssZ" at the start of a text. Gives no value for another form.
-std::optional<std::int64_t> read_stamp(std::string_view text) {
+std::optional<s64> read_stamp(std::string_view text) {
     if (text.size() < 16 || text[8] != 'T' || text[15] != 'Z') {
         return std::nullopt;
     }
-    const auto number = [&](std::size_t at, std::size_t count) -> std::optional<int> {
+    const auto number = [&](usize at, usize count) -> std::optional<int> {
         int v = 0;
-        for (std::size_t i = at; i < at + count; ++i) {
+        for (usize i = at; i < at + count; ++i) {
             if (text[i] < '0' || text[i] > '9') {
                 return std::nullopt;
             }
@@ -65,7 +66,7 @@ std::optional<std::int64_t> read_stamp(std::string_view text) {
         *se > 60) {
         return std::nullopt;
     }
-    const std::int64_t day = detail::day_of_civil(*y, *mo, *d);
+    const s64 day = detail::day_of_civil(*y, *mo, *d);
     return ((day * 86400) + *h * 3600LL + *mi * 60LL + *se) * 1000;
 }
 
@@ -127,8 +128,8 @@ struct PlanContext {
 
 /// Exports, encrypts and copies the archive, runs the restore test, and removes the old archives.
 void database_part(db::Connection& database, assets::AssetStore& store, const BackupPlan& plan, assets::HostId host,
-                   std::int64_t now_ms, const PlanRunOptions& options, const PlanContext& context,
-                   const WorkFolder& work, PlanRunReport& report) {
+                   s64 now_ms, const PlanRunOptions& options, const PlanContext& context, const WorkFolder& work,
+                   PlanRunReport& report) {
     const std::string host_name = options.host_name.empty() ? std::string("keep") : options.host_name;
     std::string name = db::archive_file_name(host_name, now_ms);
     const auto plain = work.path() / path_from_utf8(name);
@@ -175,12 +176,12 @@ void database_part(db::Connection& database, assets::AssetStore& store, const Ba
         report.errors.push_back("Archive list: " + archives.error().message);
         return;
     }
-    std::vector<std::int64_t> times;
+    std::vector<s64> times;
     for (const auto& a : archives.value()) {
         times.push_back(a.time_ms);
     }
     const auto keep = archives_to_keep(times, context.retention, context.zone);
-    const std::set<std::int64_t> kept(keep.begin(), keep.end());
+    const std::set<s64> kept(keep.begin(), keep.end());
     for (const auto& a : archives.value()) {
         if (kept.contains(a.time_ms) || a.rel_path == rel || !options.remove_old) {
             continue;
@@ -196,7 +197,7 @@ void database_part(db::Connection& database, assets::AssetStore& store, const Ba
 
 /// Copies each settings file into a new folder of the time, then removes the folders that the
 /// retention does not keep.
-void settings_part(assets::AssetStore& store, const BackupPlan& plan, assets::HostId host, std::int64_t now_ms,
+void settings_part(assets::AssetStore& store, const BackupPlan& plan, assets::HostId host, s64 now_ms,
                    const PlanRunOptions& options, const PlanContext& context, const WorkFolder& work,
                    PlanRunReport& report) {
     const std::string folder = settings_folder(plan.id, now_ms);
@@ -241,19 +242,19 @@ void settings_part(assets::AssetStore& store, const BackupPlan& plan, assets::Ho
         report.errors.push_back("Settings list: " + files.error().message);
         return;
     }
-    std::map<std::int64_t, std::vector<std::string>> by_time;
+    std::map<s64, std::vector<std::string>> by_time;
     for (const auto& f : files.value()) {
         const std::string_view rest = std::string_view(f.rel_path).substr(base.size() + 1);
         if (const auto t = read_stamp(rest); t && rest.size() > 16 && rest[16] == '/') {
             by_time[*t].push_back(f.rel_path);
         }
     }
-    std::vector<std::int64_t> times;
+    std::vector<s64> times;
     for (const auto& [t, list] : by_time) {
         times.push_back(t);
     }
     const auto keep = archives_to_keep(times, context.retention, context.zone);
-    const std::set<std::int64_t> kept(keep.begin(), keep.end());
+    const std::set<s64> kept(keep.begin(), keep.end());
     for (const auto& [t, list] : by_time) {
         if (kept.contains(t) || t == now_ms - now_ms % 1000) {
             continue;
@@ -269,7 +270,7 @@ void settings_part(assets::AssetStore& store, const BackupPlan& plan, assets::Ho
 }
 
 /// Runs the asset backup, the sample check when it is due, and the clean-up.
-void assets_part(assets::AssetStore& store, const BackupPlan& plan, assets::HostId host, std::int64_t now_ms,
+void assets_part(assets::AssetStore& store, const BackupPlan& plan, assets::HostId host, s64 now_ms,
                  const PlanRunOptions& options, const PlanContext& context, PlanRunReport& report) {
     auto selection = parse_selection(plan.selection);
     if (!selection) {
@@ -350,17 +351,17 @@ std::string run_message(const PlanRunReport& r) {
 }  // namespace
 
 /// Puts the plan ID below the backup folder.
-std::string archive_folder(std::int64_t plan_id) {
+std::string archive_folder(s64 plan_id) {
     return std::string(backup_folder) + "/" + std::to_string(plan_id) + "/database";
 }
 
 /// Puts the plan ID and the time below the backup folder.
-std::string settings_folder(std::int64_t plan_id, std::int64_t time_ms) {
+std::string settings_folder(s64 plan_id, s64 time_ms) {
     return std::string(backup_folder) + "/" + std::to_string(plan_id) + "/settings/" + stamp(time_ms);
 }
 
 /// Finds ".dcbak" and reads the 16 characters before it.
-std::optional<std::int64_t> archive_time_ms(std::string_view name) {
+std::optional<s64> archive_time_ms(std::string_view name) {
     name = file_name_of(name);
     if (!name.starts_with("deckcast-db-")) {
         return std::nullopt;
@@ -378,7 +379,7 @@ std::optional<std::int64_t> archive_time_ms(std::string_view name) {
 
 /// Checks the plan and the target, then runs each part of the plan.
 Result<PlanRunReport> run_backup_plan(db::Connection& database, assets::AssetStore& store, const BackupPlan& plan,
-                                      assets::HostId host, std::int64_t now_ms, const PlanRunOptions& options) {
+                                      assets::HostId host, s64 now_ms, const PlanRunOptions& options) {
     if (auto ok = validate_plan(plan); !ok) {
         return ok.error();
     }
@@ -421,8 +422,8 @@ Result<PlanRunReport> run_backup_plan(db::Connection& database, assets::AssetSto
 }
 
 /// Claims the plan, runs it, and records the run.
-Result<std::optional<BackupRun>> run_plan_now(db::Connection& database, assets::AssetStore& store, std::int64_t plan_id,
-                                              assets::HostId host, std::int64_t now_ms, const PlanRunOptions& options) {
+Result<std::optional<BackupRun>> run_plan_now(db::Connection& database, assets::AssetStore& store, s64 plan_id,
+                                              assets::HostId host, s64 now_ms, const PlanRunOptions& options) {
     const std::string host_name = options.host_name.empty() ? std::string("keep") : options.host_name;
     auto started = start_run(database, plan_id, host_name, now_ms);
     if (!started) {
@@ -437,8 +438,8 @@ Result<std::optional<BackupRun>> run_plan_now(db::Connection& database, assets::
         return plan.error();
     }
     const auto clock_start = std::chrono::steady_clock::now();
-    std::int64_t sample_ms = 0;
-    std::int64_t test_ms = 0;
+    s64 sample_ms = 0;
+    s64 test_ms = 0;
     if (!plan.value()) {
         run.state = RunState::failed;
         run.message = "The backup plan does not exist.";

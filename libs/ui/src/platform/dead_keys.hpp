@@ -6,13 +6,15 @@
 /// The accents of dead keys, for the X11 and the Wayland backends. Both use the X key symbols, which xkbcommon
 /// also uses.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 
 namespace dc::ui::detail {
 
 /// Gives the spacing form of the accent of a dead key symbol, as UTF-8, or nullptr for other symbols. A window shows
 /// it as composed text until the next key gives the letter.
-inline const char* dead_key_accent(std::uint32_t keysym) noexcept {
+inline const char* dead_key_accent(u32 keysym) noexcept {
     switch (keysym) {
         case 0xfe50: return "`";  // dead_grave
         case 0xfe51: return "´";  // dead_acute

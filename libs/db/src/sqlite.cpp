@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "sqlite.hpp"
 
 #include <sqlite3.h>
@@ -58,9 +60,9 @@ public:
         int rc = SQLITE_OK;
         if (std::holds_alternative<std::nullptr_t>(value)) {
             rc = sqlite3_bind_null(stmt_, index);
-        } else if (const auto* i = std::get_if<std::int64_t>(&value)) {
+        } else if (const auto* i = std::get_if<s64>(&value)) {
             rc = sqlite3_bind_int64(stmt_, index, *i);
-        } else if (const auto* d = std::get_if<double>(&value)) {
+        } else if (const auto* d = std::get_if<f64>(&value)) {
             rc = sqlite3_bind_double(stmt_, index, *d);
         } else if (const auto* s = std::get_if<std::string>(&value)) {
             rc = sqlite3_bind_text64(stmt_, index, s->data(), s->size(), SQLITE_TRANSIENT, SQLITE_UTF8);
@@ -109,12 +111,12 @@ public:
     /// Reads the column with the function for its storage class.
     Value column(int column) const override {
         switch (sqlite3_column_type(stmt_, column)) {
-            case SQLITE_INTEGER: return std::int64_t{sqlite3_column_int64(stmt_, column)};
+            case SQLITE_INTEGER: return s64{sqlite3_column_int64(stmt_, column)};
             case SQLITE_FLOAT: return sqlite3_column_double(stmt_, column);
             case SQLITE_TEXT: return column_text(column);
             case SQLITE_BLOB: {
                 const void* data = sqlite3_column_blob(stmt_, column);
-                const auto size = static_cast<std::size_t>(sqlite3_column_bytes(stmt_, column));
+                const auto size = static_cast<usize>(sqlite3_column_bytes(stmt_, column));
                 Blob blob(size);
                 if (size > 0) {
                     std::memcpy(blob.data(), data, size);
@@ -126,10 +128,10 @@ public:
     }
 
     /// Gives sqlite3_column_int64().
-    std::int64_t column_int(int column) const override { return sqlite3_column_int64(stmt_, column); }
+    s64 column_int(int column) const override { return sqlite3_column_int64(stmt_, column); }
 
     /// Gives sqlite3_column_double().
-    double column_double(int column) const override { return sqlite3_column_double(stmt_, column); }
+    f64 column_double(int column) const override { return sqlite3_column_double(stmt_, column); }
 
     /// Copies sqlite3_column_text(), with its length from sqlite3_column_bytes().
     std::string column_text(int column) const override {
@@ -137,7 +139,7 @@ public:
         if (text == nullptr) {
             return {};
         }
-        return std::string(text, static_cast<std::size_t>(sqlite3_column_bytes(stmt_, column)));
+        return std::string(text, static_cast<usize>(sqlite3_column_bytes(stmt_, column)));
     }
 
     /// Tells if the storage class is NULL.
@@ -200,10 +202,10 @@ public:
     }
 
     /// Gives sqlite3_last_insert_rowid().
-    std::int64_t last_insert_id() const override { return sqlite3_last_insert_rowid(db_); }
+    s64 last_insert_id() const override { return sqlite3_last_insert_rowid(db_); }
 
     /// Gives sqlite3_changes64().
-    std::int64_t changes() const override { return sqlite3_changes64(db_); }
+    s64 changes() const override { return sqlite3_changes64(db_); }
 
     /// SQLite is in autocommit mode when no transaction is open.
     bool in_transaction() const override { return sqlite3_get_autocommit(db_) == 0; }
@@ -227,8 +229,8 @@ private:
 
 /// Converts a path to UTF-8, which sqlite3_open_v2() takes on all platforms.
 std::string utf8_path(const std::filesystem::path& path) {
-    const std::u8string u8 = path.u8string();
-    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+    const std::u8string utf8 = path.u8string();
+    return std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size());
 }
 
 }  // namespace

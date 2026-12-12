@@ -8,6 +8,7 @@
 /// streams itself, so a wrong write offset or read offset shows as a shift and not as bad audio.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/burn.hpp>
 #include <deckcast/cd/ripper.hpp>
 
@@ -29,13 +30,13 @@ struct VerifyOptions {
 
 /// The result of the verification of one track.
 struct TrackVerify {
-    int number{0};                      ///< The track number.
-    std::int32_t first_lba{0};          ///< The first sector: index 1 of the track (LBA 0 for track 1).
-    std::int32_t sectors{0};            ///< The sectors to the next track, or to the lead-out.
-    std::uint32_t source_crc32{0};      ///< The CRC-32 of the source audio of the track.
-    std::uint32_t disc_crc32{0};        ///< The CRC-32 of the audio read from the disc, with the shift removed.
-    std::int64_t different_samples{0};  ///< The stereo samples that are not the same.
-    std::vector<std::int32_t> different_sectors;  ///< The sectors (LBA) with different samples.
+    int number{0};                       ///< The track number.
+    s32 first_lba{0};                    ///< The first sector: index 1 of the track (LBA 0 for track 1).
+    s32 sectors{0};                      ///< The sectors to the next track, or to the lead-out.
+    u32 source_crc32{0};                 ///< The CRC-32 of the source audio of the track.
+    u32 disc_crc32{0};                   ///< The CRC-32 of the audio read from the disc, with the shift removed.
+    s64 different_samples{0};            ///< The stereo samples that are not the same.
+    std::vector<s32> different_sectors;  ///< The sectors (LBA) with different samples.
 
     /// Tells if the disc audio of the track is the same as the source.
     [[nodiscard]] bool ok() const noexcept { return different_samples == 0; }
@@ -48,14 +49,14 @@ struct VerifyReport {
     int shift{0};
     bool shift_found{false};          ///< False when no shift up to max_shift makes the probe the same.
     std::vector<TrackVerify> tracks;  ///< One entry for each track of the layout.
-    std::int64_t read_retries{0};     ///< The repeated reads of sectors that did not agree.
+    s64 read_retries{0};              ///< The repeated reads of sectors that did not agree.
 
     /// Tells if all tracks are the same as the source.
     [[nodiscard]] bool ok() const noexcept;
 };
 
 /// Receives the progress of a verification, 0 to 1. Return false to cancel.
-using VerifyProgress = std::function<bool(double)>;
+using VerifyProgress = std::function<bool(f64)>;
 
 /// Verifies a written disc. The source gives the same audio stream as the write: layout_sectors() *
 /// 2352 bytes from LBA 0. The disc is read with the read offset correction and compared with the

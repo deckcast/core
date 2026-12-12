@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include "deckcast/cd/ctdb.hpp"
 
 #include <random>
@@ -18,7 +19,7 @@ constexpr const char* kAnswer =
 </ctdb>)";
 
 /// Makes a TOC with tracks at the starts and a lead-out.
-Toc make_toc(const std::vector<std::int32_t>& starts, std::int32_t leadout) {
+Toc make_toc(const std::vector<s32>& starts, s32 leadout) {
     Toc toc;
     int number = 1;
     for (const auto lba : starts) {
@@ -32,10 +33,10 @@ Toc make_toc(const std::vector<std::int32_t>& starts, std::int32_t leadout) {
 }
 
 /// Calculates the CRC-32 of the bytes of samples first to end, the slow way.
-std::uint32_t slow_crc(const std::vector<std::uint8_t>& audio, std::int64_t first, std::int64_t end) {
+u32 slow_crc(const std::vector<u8>& audio, s64 first, s64 end) {
     Crc32 crc;
-    crc.update(std::span<const std::uint8_t>(audio).subspan(static_cast<std::size_t>(first * 4),
-                                                            static_cast<std::size_t>((end - first) * 4)));
+    crc.update(
+        std::span<const u8>(audio).subspan(static_cast<usize>(first * 4), static_cast<usize>((end - first) * 4)));
     return crc.value();
 }
 
@@ -77,23 +78,23 @@ TEST(Ctdb, ReadsTheAnswer) {
 /// Checks the checksums at each shift against a slow CRC of the window of each track.
 TEST(Ctdb, ChecksumsMatchTheSlowWay) {
     const auto toc = make_toc({0, 400, 900}, 1513);
-    const std::int64_t samples = 1513LL * 588;
-    std::vector<std::uint8_t> audio(static_cast<std::size_t>(samples * 4));
+    const s64 samples = 1513LL * 588;
+    std::vector<u8> audio(static_cast<usize>(samples * 4));
     std::mt19937 random(7);
     for (auto& b : audio) {
-        b = static_cast<std::uint8_t>(random());
+        b = static_cast<u8>(random());
     }
     CtdbAccumulator acc(toc);
-    std::size_t at = 0;
-    for (std::size_t step = 1; at < audio.size(); step = step * 3 + 5) {
-        const std::size_t n = std::min(step % 50000 + 1, audio.size() - at);
+    usize at = 0;
+    for (usize step = 1; at < audio.size(); step = step * 3 + 5) {
+        const usize n = std::min(step % 50000 + 1, audio.size() - at);
         EXPECT_FALSE(acc.complete());
-        acc.add(std::span<const std::uint8_t>(audio).subspan(at, n));
+        acc.add(std::span<const u8>(audio).subspan(at, n));
         at += n;
     }
     ASSERT_TRUE(acc.complete());
-    const std::int64_t r = samples % ctdb_window_samples;
-    for (const std::int32_t shift : {-5880, -1, 0, 7, 5880}) {
+    const s64 r = samples % ctdb_window_samples;
+    for (const s32 shift : {-5880, -1, 0, 7, 5880}) {
         const auto crcs = acc.track_crcs(shift);
         ASSERT_EQ(crcs.size(), 3U);
         EXPECT_EQ(crcs[0], slow_crc(audio, 5880 + shift, 400 * 588 + shift)) << shift;
@@ -132,7 +133,7 @@ TEST(Ctdb, ChecksumsMatchTheSlowWay) {
 TEST(Ctdb, ShortTrackIsNotChecked) {
     const auto toc = make_toc({0, 400, 410}, 1000);
     CtdbAccumulator acc(toc);
-    std::vector<std::uint8_t> audio(1000U * 2352U, 1);
+    std::vector<u8> audio(1000U * 2352U, 1);
     acc.add(audio);
     acc.add(audio);  // Bytes after the end are ignored.
     ASSERT_TRUE(acc.complete());

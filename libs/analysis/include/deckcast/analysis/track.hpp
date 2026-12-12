@@ -15,6 +15,7 @@
 #include <deckcast/analysis/vocals.hpp>
 #include <deckcast/analysis/waveform.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/formats/pcm.hpp>
 
@@ -48,17 +49,17 @@ struct TrackAnalysisOptions {
 
 /// The loudness values of a track.
 struct LoudnessSummary {
-    double integrated_lufs{dsp::silence_lufs};  ///< Gated loudness, in LUFS.
-    double loudness_range_lu{0.0};              ///< Loudness range, in LU.
-    double sample_peak{0.0};                    ///< Largest sample peak, linear.
-    double true_peak{0.0};                      ///< Largest true peak (or sample peak), linear.
+    f64 integrated_lufs{dsp::silence_lufs};  ///< Gated loudness, in LUFS.
+    f64 loudness_range_lu{0.0};              ///< Loudness range, in LU.
+    f64 sample_peak{0.0};                    ///< Largest sample peak, linear.
+    f64 true_peak{0.0};                      ///< Largest true peak (or sample peak), linear.
 };
 
 /// The result of a track analysis.
 struct TrackAnalysis {
-    double sample_rate{0.0};                  ///< The sample rate of the analysed audio.
-    std::size_t channels{0};                  ///< The channel count of the analysed audio.
-    std::uint64_t frames{0};                  ///< The frame count of the analysed audio.
+    f64 sample_rate{0.0};                     ///< The sample rate of the analysed audio.
+    usize channels{0};                        ///< The channel count of the analysed audio.
+    u64 frames{0};                            ///< The frame count of the analysed audio.
     std::optional<LoudnessSummary> loudness;  ///< The loudness, when the options ask for it.
     std::optional<ReplayGain> replay_gain;    ///< The track gain. No value for silence or without loudness.
     std::optional<Waveform> waveform;         ///< The waveform data, when the options ask for it.
@@ -70,8 +71,8 @@ struct TrackAnalysis {
     std::vector<SuggestedLoop> loops;         ///< Suggested loops. Needs the structure.
 
     /// Gives the length in seconds.
-    [[nodiscard]] double duration_s() const noexcept {
-        return sample_rate > 0.0 ? static_cast<double>(frames) / sample_rate : 0.0;
+    [[nodiscard]] f64 duration_s() const noexcept {
+        return sample_rate > 0.0 ? static_cast<f64>(frames) / sample_rate : 0.0;
     }
 };
 
@@ -80,14 +81,14 @@ class TrackAnalyzer {
 public:
     /// Makes an analyser. It fails with invalid_argument for a sample rate or a channel count that
     /// the loudness meter does not accept.
-    [[nodiscard]] static Result<TrackAnalyzer> create(double sample_rate, std::size_t channels,
+    [[nodiscard]] static Result<TrackAnalyzer> create(f64 sample_rate, usize channels,
                                                       const TrackAnalysisOptions& options = {});
 
     /// Reserves memory for audio of a known length.
-    void reserve(std::uint64_t total_frames);
+    void reserve(u64 total_frames);
 
     /// Analyses a block of interleaved audio. A partial frame at the end is ignored.
-    void add(std::span<const float> interleaved);
+    void add(std::span<const f32> interleaved);
 
     /// Gives the result. The loudness meter keeps its measurement for album_replaygain().
     [[nodiscard]] TrackAnalysis finish();
@@ -97,14 +98,14 @@ public:
 
 private:
     /// Makes an analyser from its parts. Use create().
-    TrackAnalyzer(double sample_rate, std::size_t channels, std::optional<dsp::LoudnessMeter> meter,
+    TrackAnalyzer(f64 sample_rate, usize channels, std::optional<dsp::LoudnessMeter> meter,
                   std::optional<WaveformBuilder> waveform, std::optional<TempoAnalyzer> tempo,
                   std::optional<KeyAnalyzer> key, std::optional<VocalAnalyzer> vocals,
                   const TrackAnalysisOptions& options);
 
-    double sample_rate_;
-    std::size_t channels_;
-    std::uint64_t frames_{0};
+    f64 sample_rate_;
+    usize channels_;
+    u64 frames_{0};
     std::optional<dsp::LoudnessMeter> meter_;
     std::optional<WaveformBuilder> waveform_;
     std::optional<TempoAnalyzer> tempo_;

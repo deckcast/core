@@ -2,14 +2,16 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/clock.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <chrono>
 
 namespace dc {
 
 /// Gives the time from a monotonic clock, in nanoseconds.
-std::int64_t monotonic_ns() noexcept {
+s64 monotonic_ns() noexcept {
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
-    return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
+    return static_cast<s64>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
 }
 
 }  // namespace dc

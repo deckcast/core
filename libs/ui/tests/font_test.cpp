@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/font.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 
 #include <gtest/gtest.h>
@@ -33,11 +35,11 @@ TEST(Font, ShapesText) {
     auto font = Font::builtin();
     const TextRun& run = font->shape("DeckCast", {14});
     ASSERT_EQ(run.glyphs.size(), 8u);
-    for (std::size_t i = 1; i < run.glyphs.size(); ++i) {
+    for (usize i = 1; i < run.glyphs.size(); ++i) {
         EXPECT_GT(run.glyphs[i].x, run.glyphs[i - 1].x);
     }
     EXPECT_GT(run.width, 40);
-    const float w28 = font->shape("DeckCast", {28}).width;
+    const f32 w28 = font->shape("DeckCast", {28}).width;
     EXPECT_NEAR(w28, 2 * run.width, 0.5);
     EXPECT_EQ(font->shape("", {14}).width, 0);
 }
@@ -45,10 +47,10 @@ TEST(Font, ShapesText) {
 /// Checks that the weight and width axes change the text: bold and expanded text are wider.
 TEST(Font, VariableAxesChangeWidth) {
     auto font = Font::builtin();
-    const float regular = font->shape("Start ripping", {14, 400}).width;
-    const float bold = font->shape("Start ripping", {14, 700}).width;
-    const float expanded = font->shape("Start ripping", {14, 400, 125}).width;
-    const float condensed = font->shape("Start ripping", {14, 400, 62}).width;
+    const f32 regular = font->shape("Start ripping", {14, 400}).width;
+    const f32 bold = font->shape("Start ripping", {14, 700}).width;
+    const f32 expanded = font->shape("Start ripping", {14, 400, 125}).width;
+    const f32 condensed = font->shape("Start ripping", {14, 400, 62}).width;
     EXPECT_GT(bold, regular);
     EXPECT_GT(expanded, regular * 1.1f);
     EXPECT_LT(condensed, regular * 0.9f);
@@ -57,7 +59,7 @@ TEST(Font, VariableAxesChangeWidth) {
 /// Checks that bold outlines are heavier than regular outlines: the variation reaches the glyph shapes.
 TEST(Font, VariableAxesChangeOutlines) {
     auto font = Font::builtin();
-    const std::uint32_t glyph = font->shape("l", {14}).glyphs.at(0).id;
+    const u32 glyph = font->shape("l", {14}).glyphs.at(0).id;
     const Rect thin = font->outline(glyph, {14, 100}).bounds();
     const Rect black = font->outline(glyph, {14, 900}).bounds();
     EXPECT_FALSE(thin.empty());
@@ -67,8 +69,8 @@ TEST(Font, VariableAxesChangeOutlines) {
 /// Checks that tabular digits all have the same advance.
 TEST(Font, TabularDigits) {
     auto font = Font::builtin();
-    const float ones = font->shape("1111", {14, 400, 100, true}).width;
-    const float zeros = font->shape("0000", {14, 400, 100, true}).width;
+    const f32 ones = font->shape("1111", {14, 400, 100, true}).width;
+    const f32 zeros = font->shape("0000", {14, 400, 100, true}).width;
     EXPECT_NEAR(ones, zeros, 0.01);
 }
 

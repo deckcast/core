@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/media/decoder.hpp>
 #include <deckcast/media/encode_queue.hpp>
 
@@ -18,6 +19,9 @@
 #include <vector>
 
 #include "media_test_util.hpp"
+
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -55,7 +59,7 @@ private:
 };
 
 /// Gives shared stereo test audio of the given length.
-std::shared_ptr<const dc::formats::PcmAudio> shared_signal(std::size_t frames) {
+std::shared_ptr<const dc::formats::PcmAudio> shared_signal(usize frames) {
     return std::make_shared<const dc::formats::PcmAudio>(dc::media::test::make_signal(44100, frames));
 }
 
@@ -116,8 +120,8 @@ TEST(RunEncodeJob, EncodesMemoryAndMakesFolders) {
     const auto audio = shared_signal(10000);
     auto job = flac_job(audio, dir / "a/b/out.flac");
     job.options.tags = {{"title", "T"}};
-    std::vector<double> steps;
-    const auto result = dc::media::run_encode_job(job, [&](double p) {
+    std::vector<f64> steps;
+    const auto result = dc::media::run_encode_job(job, [&](f64 p) {
         steps.push_back(p);
         return true;
     });
@@ -140,8 +144,8 @@ TEST(RunEncodeJob, TranscodesFile) {
     job.input = dir / "in.flac";
     job.output = dir / "out.m4a";
     job.options.codec = Codec::alac;
-    double last = -1.0;
-    const auto result = dc::media::run_encode_job(job, [&](double p) {
+    f64 last = -1.0;
+    const auto result = dc::media::run_encode_job(job, [&](f64 p) {
         last = p;
         return true;
     });
@@ -168,7 +172,7 @@ TEST(RunEncodeJob, OverwriteOnlyWhenAsked) {
 TEST(RunEncodeJob, CancelAndBadInputLeaveNoFile) {
     const TempDir dir("run_cancel");
     const auto job = flac_job(shared_signal(20000), dir / "c.flac");
-    const auto cancelled = dc::media::run_encode_job(job, [](double p) { return p < 0.5; });
+    const auto cancelled = dc::media::run_encode_job(job, [](f64 p) { return p < 0.5; });
     ASSERT_FALSE(cancelled.ok());
     EXPECT_EQ(cancelled.error().code, dc::ErrorCode::conflict);
     EXPECT_FALSE(std::filesystem::exists(job.output));
@@ -213,7 +217,7 @@ TEST(EncodeQueue, EncodesAllJobs) {
         EXPECT_EQ(events.front().state, JobState::queued);
         EXPECT_EQ(events[1].state, JobState::running);
         EXPECT_EQ(events.back().state, JobState::done);
-        for (std::size_t e = 1; e < events.size(); ++e) {
+        for (usize e = 1; e < events.size(); ++e) {
             EXPECT_GE(events[e].progress, events[e - 1].progress);
         }
     }
