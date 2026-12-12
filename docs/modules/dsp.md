@@ -17,6 +17,7 @@
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
 | `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `PcmToDsd` and `PcmToDsdOptions` (PCM to DSD conversion), `dop_pack` and `dop_unpack` |
+| `deckcast/dsp/dsd_edit.hpp` | `process_dsd_region`, `apply_dsd_gain` and `apply_dsd_fade` (DSD edits through DXD), `DsdFrameRange`, `DxdProcessor` and `DsdEditResult` |
 | `deckcast/dsp/hdcd.hpp` | `HdcdDecoder` (HDCD decoding), `HdcdOptions`, `HdcdChannelStats`, `HdcdReport`, `HdcdEncoder` (HDCD mastering), `HdcdEncoderOptions` and `HdcdEncodeResult` |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
 
@@ -166,6 +167,19 @@ The benchmark `BM_DsdToPcm` measures one second of stereo DSD64 to 44.1 kHz, and
 4. The modulator input is limited to +1.5 dB (59 % modulation). With the default settings, the modulator stays stable also for input that is clipped 12 dB above full scale. A higher `max_noise_gain` gives less noise, but above about 1.45 the modulator can become unstable near the limit. When the state of the modulator becomes too large, the modulator resets it and counts it in `modulator_resets()`. This is 0 for normal audio.
 
 After a round trip through `DsdToPcm`, the noise below 20 kHz is about -122 dB below full scale for order 7 and -112 dB for order 5. The tests check the NTF, the byte counts for each rate, the round-trip noise, the stability at and above full scale, and the share of one bits. The benchmark `BM_PcmToDsd` converts one second of stereo 44.1 kHz to DSD64 and to DSD128: about 75 and 135 ms on the benchmark computer.
+
+### DSD editing
+
+`process_dsd_region` changes a range of SACD frames (1/75 s) of DSD audio. It decodes the range to DXD (8 times the base rate: 352.8 or 384 kHz), gives the DXD to a processor in blocks, and modulates it to DSD again with `PcmToDsd`. `apply_dsd_gain` and `apply_dsd_fade` use it for a gain and for a fade in or out. The processor sees each DXD sample of the range once, in order.
+
+The new bits must join the old bits at each end of the range. A plain join adds a click: an error below 20 kHz of up to about -25 dB, because the modulator state of the new bits is not the state of the old bits. The edit makes the joins clean in these steps:
+
+1. The decoder and the modulator run over two frames before and after the range. Near the ends of the range the DXD keeps its full band, so that the new bits stay near the old bits. Further inside, a 50 kHz low-pass removes the ultrasonic noise of the old bits, which can otherwise push the modulator into its clip limit.
+2. Before the range, the old bits stay up to the first bit of the range. A very small DC offset in the first settle frame, whose bits the edit does not keep, sets the modulator state at the join. A search finds the offset that gives the least error.
+3. Small impulses at the first DXD frames of the range cancel the rest of the error. Their sizes are the least-squares solution for the measured effect of each impulse. The effect is linear because an impulse there changes no bit before the range. From some modulator states the solution does not converge. Then the edit tries other offsets very near the best one, which give other states. If all fail, the join moves into the second frame before the range and is made as after the range (step 4), when that gives a smaller error.
+4. After the range, the new bits continue into the second frame after it, up to the bit that gives the least error. A scan updates the error bit by bit with the measured response of the decoder to one bit. Most of the error comes from the difference of the running sums of the two streams, so a very small DC offset in the first frame after the range moves it, and a search finds the best offset. This offset stays in the new bits: less than 0.0001 of full scale for about 8 ms.
+
+The bits before the range do not change. The bits after the range change only up to the join. Near the start or the end of the audio, where there is no space for a join, the new bits go to the start or the end. `DsdEditResult` gives the changed bits outside the range and the largest error that a join adds. Audio with peaks near SACD 0 dB at the ends of the range can give a larger error, because the full-band DXD there reaches the clip limit of the modulator. A sweep of 136 ranges, levels and gains at DSD64 and DSD128 gave errors below 3e-5. The tests check that this error is below 3e-5 of full scale (below the step of 16-bit audio) for DSD64 and DSD128, and that the audio outside the range does not change. The benchmark `BM_DsdEditGain` changes the level of one second of stereo DSD64: about 0.6 s on the benchmark computer, most of it for the two joins.
 
 ## HDCD
 

@@ -7,6 +7,7 @@ dc_add_library(dsp
     src/denormal.cpp
     src/dither.cpp
     src/dsd.cpp
+    src/dsd_edit.cpp
     src/dynamics.cpp
     src/eq.cpp
     src/fade.cpp
@@ -25,6 +26,7 @@ dc_add_library(dsp
     tests/biquad_test.cpp
     tests/denormal_test.cpp
     tests/dither_test.cpp
+    tests/dsd_edit_test.cpp
     tests/dsd_test.cpp
     tests/dynamics_test.cpp
     tests/eq_test.cpp
