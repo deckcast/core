@@ -144,8 +144,27 @@ TEST(BurnCommands, DiscInformation) {
     EXPECT_TRUE(info.value().erasable);
     EXPECT_EQ(info.value().lead_in_start, -11634);
     EXPECT_EQ(info.value().last_lead_out, 359849);
+    EXPECT_EQ(info.value().last_session, dc::cd::DiscStatus::empty);
     data[2] = 0x02;
     EXPECT_EQ(dc::cd::parse_disc_information(data).value().status, dc::cd::DiscStatus::complete);
+    // An appendable disc: two closed sessions, then an empty third session, tracks 1 to 12.
+    data[2] = 0x01;
+    data[3] = 1;
+    data[4] = 3;
+    data[5] = 13;
+    data[6] = 13;
+    const auto appendable = dc::cd::parse_disc_information(data);
+    ASSERT_TRUE(appendable.ok());
+    EXPECT_EQ(appendable.value().status, dc::cd::DiscStatus::incomplete);
+    EXPECT_EQ(appendable.value().last_session, dc::cd::DiscStatus::empty);
+    EXPECT_EQ(appendable.value().sessions, 3);
+    EXPECT_EQ(appendable.value().first_track, 1);
+    EXPECT_EQ(appendable.value().last_session_first_track, 13);
+    EXPECT_EQ(appendable.value().last_session_last_track, 13);
+    data[2] = 0x0E;  // Complete disc, complete last session.
+    data[9] = 1;     // The MSB of the session count.
+    EXPECT_EQ(dc::cd::parse_disc_information(data).value().last_session, dc::cd::DiscStatus::complete);
+    EXPECT_EQ(dc::cd::parse_disc_information(data).value().sessions, 259);
     EXPECT_FALSE(dc::cd::parse_disc_information(std::span<const u8>(data).first(20)).ok());
 }
 
