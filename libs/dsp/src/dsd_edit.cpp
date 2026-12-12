@@ -380,8 +380,9 @@ public:
             processor_(std::span<f32>(block + static_cast<usize>(a - next_) * n, static_cast<usize>(b - a) * n), n,
                        a - region_first, dxd_rate_);
         }
-        out.insert(out.end(), block, block + frames * n);
-        used_ += frames * n;
+        const auto values = static_cast<usize>(frames) * n;
+        out.insert(out.end(), block, block + values);
+        used_ += values;
         next_ += frames;
         if (used_ > (1U << 20U)) {
             pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(used_));
