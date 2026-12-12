@@ -8,6 +8,7 @@ dc_add_library(fs
     src/iso9660.cpp
     src/iso_builder.cpp
     src/photo_cd.cpp
+    src/photo_cd_writer.cpp
     src/sacd.cpp
     src/volume_header.cpp
   DEPS
@@ -18,6 +19,7 @@ dc_add_library(fs
     tests/iso9660_fuzz_test.cpp
     tests/iso_build_test.cpp
     tests/photo_cd_test.cpp
+    tests/photo_cd_writer_test.cpp
     tests/sacd_test.cpp
   BENCHMARKS
     bench/fs_bench.cpp)
