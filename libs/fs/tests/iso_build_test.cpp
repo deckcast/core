@@ -277,13 +277,16 @@ TEST(IsoBuild, FileSinkAndFileReader) {
         std::ofstream out(input, std::ios::binary);
         out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
     }
-    IsoBuilder b;
-    ASSERT_TRUE(b.add_file("/input.bin", data.size(), date(2026, 5, 5, 5, 5, 5, 0), file_reader(input)).ok());
-    IsoBuildOptions o;
-    o.header = sample_header();
-    const std::vector<u8> memory = build(b, o);
     const auto image = dir / "out.iso";
+    std::vector<u8> memory;
     {
+        // The builder keeps the file reader, which keeps the input open. Close both before the folder is removed:
+        // Windows cannot remove an open file.
+        IsoBuilder b;
+        ASSERT_TRUE(b.add_file("/input.bin", data.size(), date(2026, 5, 5, 5, 5, 5, 0), file_reader(input)).ok());
+        IsoBuildOptions o;
+        o.header = sample_header();
+        memory = build(b, o);
         auto sink = FileSink::create(image, 2048);
         ASSERT_TRUE(sink.ok());
         ASSERT_TRUE(b.build(*sink.value(), o).ok());

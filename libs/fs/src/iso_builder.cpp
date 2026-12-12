@@ -15,6 +15,18 @@ namespace dc::fs {
 
 namespace {
 
+/// Tells if identifier a sorts before identifier b, byte by byte, as the path table and the folders need. A plain
+/// loop: GCC 13 at -O3 gives a false stringop-overread warning for std::vector operator< on bytes.
+bool id_less(const std::vector<u8>& a, const std::vector<u8>& b) noexcept {
+    const usize n = std::min(a.size(), b.size());
+    for (usize i = 0; i < n; ++i) {
+        if (a[i] != b[i]) {
+            return a[i] < b[i];
+        }
+    }
+    return a.size() < b.size();
+}
+
 /// The block size of ISO 9660.
 constexpr u32 kBlock = 2048;
 /// The first volume descriptor is in block 16 of the session.
@@ -500,7 +512,7 @@ Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions&
         dirs.push_back({0, 0, {}, {}, 0, 0});
         for (usize d = 0; d < dirs.size(); ++d) {
             std::vector<usize> order = nodes_[dirs[d].node].children;
-            std::sort(order.begin(), order.end(), [&](usize a, usize b) { return ids[a] < ids[b]; });
+            std::sort(order.begin(), order.end(), [&](usize a, usize b) { return id_less(ids[a], ids[b]); });
             dirs[d].order = order;
             for (const usize k : order) {
                 dirs[d].ids.push_back(ids[k]);
