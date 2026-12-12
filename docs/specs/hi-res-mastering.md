@@ -21,9 +21,11 @@ The control codes also select a filter for transients. Open decoders identify th
 
 ### 2.1 Decoder (`dc_dsp`)
 
-`HdcdDecoder` takes 16-bit PCM (44.1 kHz, stereo) and gives float PCM with 20 bits of range. It reports for each track: HDCD found, peak extend used, the range of the gain steps and the transient filter code.
+Status: done (`deckcast/dsp/hdcd.hpp`, see `docs/modules/dsp.md`). The use in the programs (section 2.2) is not done.
 
-FFmpeg has an HDCD filter (`af_hdcd`), but core's FFmpeg does not have `libavfilter`. Thus core gets its own decoder from the public descriptions. The tests compare its output with the output of the FFmpeg filter for the same test files. A tool outside core makes the golden files, as for the other golden tests of `dc_dsp`.
+`HdcdDecoder` takes 16-bit PCM (mono or stereo, any rate) and gives 32-bit PCM with about 20 bits of range. It reports for each track: HDCD found, the code formats, peak extend used, the largest gain step, the transient filter code and the rejected codes.
+
+FFmpeg has an HDCD filter (`af_hdcd`), but core's FFmpeg does not have `libavfilter`. Thus core has its own decoder, written from a clean-room description of the format. The output is the same as the output of the FFmpeg filter, bit for bit, on the 14 test vectors of that description. The vectors are too large for the repository: the test runs when `DC_HDCD_VECTORS` names their folder.
 
 ### 2.2 Use of the decoder
 

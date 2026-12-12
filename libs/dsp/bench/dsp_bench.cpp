@@ -9,6 +9,7 @@
 #include <deckcast/dsp/eq.hpp>
 #include <deckcast/dsp/fft.hpp>
 #include <deckcast/dsp/gain.hpp>
+#include <deckcast/dsp/hdcd.hpp>
 #include <deckcast/dsp/linear_phase.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
@@ -296,5 +297,35 @@ void BM_DsdToPcm(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(bytes.size()));
 }
 BENCHMARK(BM_DsdToPcm)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond);
+
+/// Decodes 10 seconds of stereo HDCD audio at 44.1 kHz with peak extension and -3 dB of gain. The low bits carry a
+/// format B code every 0.25 s, scrambled as on a disc, so the decoder does all of its work.
+void BM_HdcdDecode(benchmark::State& state) {
+    constexpr usize kFrames = 441'000;
+    std::vector<dc::u8> bits(kFrames, 0);
+    for (usize last = 1000; last < kFrames; last += 11'025) {
+        const dc::u64 code = (dc::u64{0x7E0FA006U} << 16U) | (0x16U << 8U) | (0x16U ^ 0xFFU);
+        for (usize k = 0; k < 48; ++k) {
+            bits[last - 47 + k] = static_cast<dc::u8>((code >> (47 - k)) & 1U);
+        }
+    }
+    std::vector<dc::s16> in(kFrames * 2);
+    std::vector<dc::u8> raw(kFrames, 0);
+    for (usize i = 0; i < kFrames; ++i) {
+        raw[i] = static_cast<dc::u8>(bits[i] ^ (i >= 5 ? raw[i - 5] : 0) ^ (i >= 23 ? raw[i - 23] : 0));
+        const auto v = static_cast<dc::s32>(30000.0 * std::sin(static_cast<f64>(i) * 0.0627));
+        const auto level = static_cast<dc::u16>(static_cast<dc::s16>(v));
+        in[i * 2] = static_cast<dc::s16>((level & 0xFFFEU) | raw[i]);
+        in[i * 2 + 1] = in[i * 2];
+    }
+    std::vector<dc::s32> out(in.size());
+    for (auto _ : state) {
+        dc::dsp::HdcdDecoder dec(44'100, 2);
+        dec.process(in, out);
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kFrames));
+}
+BENCHMARK(BM_HdcdDecode)->Unit(benchmark::kMillisecond);
 
 }  // namespace
