@@ -404,9 +404,9 @@ Result<std::vector<std::byte>> encode_dsdiff(const DsdAudio& audio) {
     for (const char c : kName) {
         out.push_back(static_cast<std::byte>(c));
     }
-    if (cmpr_size % 2 != 0) {
-        out.push_back(std::byte{0});
-    }
+    // A chunk of odd size has one pad byte. The size is a constant, so no test is necessary here.
+    static_assert((4 + 1 + kName.size()) % 2 == 1);
+    out.push_back(std::byte{0});
     write_fourcc(out, "DSD ");
     write_be<8>(out, data_bytes);
     const usize at = out.size();

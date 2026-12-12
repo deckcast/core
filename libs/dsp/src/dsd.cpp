@@ -165,7 +165,8 @@ Result<DsdToPcm> DsdToPcm::make(u32 dsd_rate, u32 out_rate, usize channels) {
     const usize len2 = c.r2_ == 1 ? 1 : static_cast<usize>(128) * c.r2_ - 1;
     const f64 cutoff2 = 0.476 * out_rate / (8.0 * base);
     const std::vector<f64> h2 = len2 == 1 ? std::vector<f64>{2.0} : kaiser_lowpass(len2, cutoff2, 2.0);
-    c.taps2_.assign(h2.begin(), h2.end());
+    c.taps2_.resize(h2.size());
+    std::transform(h2.begin(), h2.end(), c.taps2_.begin(), [](f64 v) { return static_cast<f32>(v); });
     c.delay_ = (kStage1Centre - 1) + (len2 - 1) / 2;
     c.state_.resize(channels);
     c.frame_.resize(channels);
