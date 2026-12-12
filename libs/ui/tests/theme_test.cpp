@@ -24,7 +24,7 @@ TEST(Theme, DarkTokensMatchTheBoards) {
 
 /// Checks the light tokens against the light widget boards.
 TEST(Theme, LightTokensMatchTheBoards) {
-    const Theme t = Theme::make(Product::ripper, Mode::light);
+    const Theme t = Theme::make(Product::dub, Mode::light);
     EXPECT_EQ(t.colors.page, Color::hex(0xF4EFE6));
     EXPECT_EQ(t.colors.surface, Color::hex(0xFFFFFF));
     EXPECT_EQ(t.colors.control, Color::hex(0xEFE9DE));
@@ -33,7 +33,7 @@ TEST(Theme, LightTokensMatchTheBoards) {
     EXPECT_EQ(t.colors.line_strong, Color::hex(0xC9C0AF));
     EXPECT_EQ(t.colors.text, Color::hex(0x121318));
     EXPECT_EQ(t.colors.text_muted, Color::hex(0x5B5A57));
-    EXPECT_EQ(t.colors.accent, Color::hex(0x2457C8));
+    EXPECT_EQ(t.colors.accent, Color::hex(0xB9420F));
 }
 
 /// Checks the bright and ink colors of every product.
@@ -42,6 +42,8 @@ TEST(Theme, ProductColors) {
     EXPECT_EQ(product_color(Product::air, Mode::dark), Color::hex(0xFF3B5C));
     EXPECT_EQ(product_color(Product::label, Mode::dark), Color::hex(0xFFC21A));
     EXPECT_EQ(product_color(Product::vox, Mode::dark), Color::hex(0xFF5CC8));
+    EXPECT_EQ(product_color(Product::dub, Mode::dark), Color::hex(0xFF7A45));
+    EXPECT_EQ(product_color(Product::dub, Mode::light), Color::hex(0xB9420F));
     EXPECT_EQ(product_color(Product::deckcast, Mode::light), Color::hex(0xC23A0A));
     EXPECT_EQ(product_color(Product::air, Mode::light), Color::hex(0xD11F45));
     EXPECT_EQ(product_color(Product::floor, Mode::light), Color::hex(0x0B7A57));

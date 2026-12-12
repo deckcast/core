@@ -20,7 +20,7 @@ enum class Product {
     deckcast,  ///< The suite itself: signal orange.
     air,       ///< DeckCast Air: on-air red.
     floor,     ///< DeckCast Floor: stage mint.
-    ripper,    ///< DeckCast Ripper: laser blue.
+    dub,       ///< DeckCast Dub: ember orange.
     label,     ///< DeckCast Label: tag amber.
     vox,       ///< DeckCast Vox: neon magenta.
 };

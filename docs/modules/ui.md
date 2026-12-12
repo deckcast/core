@@ -387,7 +387,7 @@ The view clips its content. Widgets outside the visible area are not painted, at
 
 By default, a table has no grid lines. Call `set_grid_lines` to add them. `GridLines::horizontal` paints a line below each row. `GridLines::vertical` paints a line between each two columns, in the header and the rows. `GridLines::both` paints the two. The lines use the `line` color of the theme.
 
-A cell can show a progress bar, for example the rip progress of each track in Ripper. When `TableModel::cell_progress` gives a value from 0 to 1, the table paints a track and a fill in the cell, with the cell text, such as "64%", on the right. The fill uses the cell color from `cell_color` when there is one, for example green for a track that is done, and the product color when there is none. `StringTableModel::set_progress_column` shows a column of percentages as progress bars.
+A cell can show a progress bar, for example the rip progress of each track in Dub. When `TableModel::cell_progress` gives a value from 0 to 1, the table paints a track and a fill in the cell, with the cell text, such as "64%", on the right. The fill uses the cell color from `cell_color` when there is one, for example green for a track that is done, and the product color when there is none. `StringTableModel::set_progress_column` shows a column of percentages as progress bars.
 
 `Tree` shows `TreeNode` values, such as the crates of a library. Left collapses a node or goes to its parent. Right expands a node or goes to its first child.
 
@@ -411,11 +411,11 @@ A cell can show a progress bar, for example the rip progress of each track in Ri
 `brand.hpp` draws the marks of the DeckCast brand with vectors, so they need no image files and are sharp at all sizes. The shapes and colors come from the DeckCast brand canvas.
 
 - `draw_symbol` draws the DeckCast symbol: a record in the middle of an on-air sign.
-- `draw_mark` draws a product mark: a record with a label in the product color and three shapes on its right that show what the product does. `Mark` has the symbol, Air, Floor, Ripper, Label, Vox, Roll, Keep and core. Roll is a film can with a film strip, and Keep is a vault door.
+- `draw_mark` draws a product mark: a record with a label in the product color and three shapes on its right that show what the product does. `Mark` has the symbol, Air, Floor, Dub, Label, Vox, Roll, Keep and core. Roll is a film can with a film strip, and Keep is a vault door. Dub has three flames with yellow cores.
 - `draw_app_icon` draws a mark on a dark tile with round corners.
 - `draw_flourish` draws only the three shapes of a mark, at any size and strength, for example as a faint background. `mark_center` gives the center of the record of a drawn mark.
 - `mark_color` gives the color of a mark for a mode. On light grounds the record stays dark and the color is the darker ink color.
-- `mark_for` gives the mark of a theme product. `mark_for_name` finds the mark in a program name such as "DeckCast Ripper" or "deckcast-keep".
+- `mark_for` gives the mark of a theme product. `mark_for_name` finds the mark in a program name such as "DeckCast Dub" or "deckcast-keep".
 - The `BrandMark` widget shows one mark. The `WordMark` widget shows "DeckCast" in the text color and the product name in the product color.
 
 ![All brand marks and app icons, dark](../images/brand-marks-dark.png)
@@ -526,7 +526,7 @@ The meter has 20 segments: 14 green segments from -48 dBFS to -12 dBFS, 4 amber 
 
 `tests/golden_test.cpp` renders each card of `tests/gallery.cpp` with the CPU renderer and compares it with a PNG file in `tests/golden`:
 
-- Every card in dark Floor and in light Ripper.
+- Every card in dark Floor and in light Dub.
 - The Button and Knob cards at 200% scale.
 - The Button card in the dark accent of the other products.
 

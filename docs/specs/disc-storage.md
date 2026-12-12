@@ -115,7 +115,7 @@ List the USB drives, the memory cards and the floppy drives, and tell when one i
 - **Side rail.** A narrow column of panels, such as Devices and Jobs.
 - **Shortcuts in the root.** At this time, a `MenuItem` shortcut is only a label, and a key gets to the program only when a widget has the focus. A shortcut table in `Root` must call the menu commands from all places in the window.
 - **Job queue.** A model of background jobs with a name, a state, progress and Cancel, and a panel that shows it.
-- **Dub product.** `Product::dub` and `Mark::dub` with the three ember flames (`#FF7A45`) in place of `Product::ripper`.
+- **Dub product.** Done: `Product::dub` and `Mark::dub` with the three ember flames (`#FF7A45`) replace `Product::ripper`.
 - **Card height.** A `Card` that holds a label with wrapped text measures a height that is too small, so its body goes past the bottom edge. Fix the measure.
 
 ## 10 Order of work

@@ -29,7 +29,7 @@ enum class Mark {
     deckcast,  ///< The DeckCast symbol: a record in an on-air sign, in signal orange.
     air,       ///< DeckCast Air: three radio arcs, on-air red.
     floor,     ///< DeckCast Floor: three level bars, stage mint.
-    ripper,    ///< DeckCast Ripper: three chevrons, laser blue.
+    dub,       ///< DeckCast Dub: three flames with yellow cores, ember orange.
     label,     ///< DeckCast Label: three tag lines, tag amber.
     vox,       ///< DeckCast Vox: three rising notes, neon magenta.
     roll,      ///< DeckCast Roll: a film can with a film strip and three frames, bars cyan.
