@@ -15,6 +15,7 @@
 | `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
 | `deckcast/base/crypto.hpp` | `dc::Sha256`, `dc::sha256()`, `dc::sha1()`, `dc::hmac_sha256()`, `dc::to_hex()`, `dc::to_base64()` and `dc::from_base64()`. `dc_object` uses them for the S3 API, `dc_db` for the database archive, `dc_net` for the MusicBrainz disc ID, and `dc_obs` for the WebSocket handshake and the OBS password. Do not use SHA-1 for security. |
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
+| `deckcast/base/types.hpp` | The short number types `dc::s8` to `dc::s64`, `dc::u8` to `dc::u64`, `dc::usize`, `dc::ssize`, `dc::f32` and `dc::f64` |
 | `deckcast/base/folders.hpp` | The settings and data folders of the DeckCast programs, and `dc::environment_variable()` |
 
 ## Real-time use

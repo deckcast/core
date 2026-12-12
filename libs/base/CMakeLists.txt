@@ -28,6 +28,7 @@ dc_add_library(base
     tests/ring_buffer_test.cpp
     tests/settings_test.cpp
     tests/thread_pool_test.cpp
+    tests/types_test.cpp
   BENCHMARKS
     bench/ring_buffer_bench.cpp)
 
