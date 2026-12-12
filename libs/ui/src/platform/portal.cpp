@@ -4,6 +4,8 @@
 /// @file
 /// The FileChooser portal client: it loads libdbus, sends OpenFile or SaveFile, and waits for the Response signal.
 
+#include <deckcast/base/types.hpp>
+
 #include "portal.hpp"
 
 #include <dlfcn.h>
@@ -102,7 +104,7 @@ public:
     /// Adds a boolean entry to a dictionary.
     void entry_bool(DBusIter& dict, const char* key, bool value) {
         entry(dict, key, "b", [&](DBusIter& v) {
-            const std::uint32_t b = value ? 1 : 0;
+            const u32 b = value ? 1 : 0;
             api_.message_iter_append_basic(&v, dbus_type::boolean, &b);
         });
     }
@@ -146,7 +148,7 @@ private:
         for (const std::string& p : all) {
             DBusIter item;
             api_.message_iter_open_container(&patterns, dbus_type::structure, nullptr, &item);
-            const std::uint32_t glob = 0;
+            const u32 glob = 0;
             api_.message_iter_append_basic(&item, dbus_type::uint32, &glob);
             string_at(item, p);
             api_.message_iter_close_container(&patterns, &item);
@@ -294,7 +296,7 @@ FileDialogResult run_request(const DBusApi& api, const FileDialogOptions& option
                 const auto response = read_dbus_args(api, m);
                 api.message_unref(m);
                 FileDialogResult r;
-                const std::uint64_t code = !response.empty() ? response.front().number : 2;
+                const u64 code = !response.empty() ? response.front().number : 2;
                 if (code == 1) {
                     r.status = FileDialogStatus::cancelled;
                     return r;
@@ -366,7 +368,7 @@ DBusValue read_dbus_value(const DBusApi& api, DBusIter& it) {
         }
         case dbus_type::boolean:
         case dbus_type::uint32: {
-            std::uint32_t n = 0;
+            u32 n = 0;
             api.message_iter_get_basic(&it, &n);
             v.number = n;
             break;
@@ -412,7 +414,7 @@ std::vector<DBusValue> read_dbus_args(const DBusApi& api, DBusMessage* message) 
 std::vector<std::filesystem::path> paths_from_uri_list(std::string_view list) {
     std::vector<std::filesystem::path> out;
     while (!list.empty()) {
-        const std::size_t end = std::min(list.find('\n'), list.size());
+        const usize end = std::min(list.find('\n'), list.size());
         std::string_view line = list.substr(0, end);
         list.remove_prefix(std::min(end + 1, list.size()));
         while (!line.empty() && (line.back() == '\r' || line.back() == '\0' || line.back() == ' ')) {
@@ -437,7 +439,7 @@ std::filesystem::path path_from_file_uri(std::string_view uri) {
     std::string_view rest = uri.substr(scheme.size());
     if (!rest.empty() && rest.front() != '/') {
         // Skip a host name such as "localhost".
-        const std::size_t slash = rest.find('/');
+        const usize slash = rest.find('/');
         if (slash == std::string_view::npos) {
             return {};
         }
@@ -445,7 +447,7 @@ std::filesystem::path path_from_file_uri(std::string_view uri) {
     }
     std::string out;
     out.reserve(rest.size());
-    for (std::size_t i = 0; i < rest.size(); ++i) {
+    for (usize i = 0; i < rest.size(); ++i) {
         if (rest[i] == '%' && i + 2 < rest.size()) {
             const int hi = hex_value(rest[i + 1]);
             const int lo = hex_value(rest[i + 2]);

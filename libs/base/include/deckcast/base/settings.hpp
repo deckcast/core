@@ -7,6 +7,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -55,10 +57,10 @@ public:
     [[nodiscard]] bool get_bool(std::string_view key, bool fallback) const;
 
     /// Gives the integer value at the key, or the fallback when it is missing or of a different type.
-    [[nodiscard]] std::int64_t get_int(std::string_view key, std::int64_t fallback) const;
+    [[nodiscard]] s64 get_int(std::string_view key, s64 fallback) const;
 
     /// Gives the number at the key, or the fallback when it is missing or of a different type.
-    [[nodiscard]] double get_double(std::string_view key, double fallback) const;
+    [[nodiscard]] f64 get_double(std::string_view key, f64 fallback) const;
 
     /// Gives the text at the key, or the fallback when it is missing or of a different type.
     [[nodiscard]] std::string get_string(std::string_view key, std::string_view fallback) const;
@@ -67,13 +69,13 @@ public:
     void set(std::string_view key, bool value);
 
     /// Sets an integer value. Missing parent objects are made.
-    void set(std::string_view key, std::int64_t value);
+    void set(std::string_view key, s64 value);
 
     /// Sets an integer value. Missing parent objects are made.
-    void set(std::string_view key, int value) { set(key, static_cast<std::int64_t>(value)); }
+    void set(std::string_view key, int value) { set(key, static_cast<s64>(value)); }
 
     /// Sets a number. Missing parent objects are made.
-    void set(std::string_view key, double value);
+    void set(std::string_view key, f64 value);
 
     /// Sets a text value. Missing parent objects are made.
     void set(std::string_view key, std::string_view value);

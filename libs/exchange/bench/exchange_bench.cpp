@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/eac.hpp>
 #include <deckcast/exchange/karma.hpp>
 #include <deckcast/exchange/mp3tag.hpp>
@@ -13,6 +14,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+using dc::s64;
+using dc::usize;
 
 namespace {
 
@@ -95,7 +99,7 @@ void BM_ImportSam1000(benchmark::State& state) {
         "CREATE TABLE historylist (ID INTEGER PRIMARY KEY, songID INTEGER, filename TEXT, date_played TEXT);");
     {
         auto t = dc::db::Transaction::begin(*sam);
-        for (std::int64_t i = 1; i <= 1000; ++i) {
+        for (s64 i = 1; i <= 1000; ++i) {
             (void)sam->run(
                 "INSERT INTO songlist VALUES (?, ?, 200000, 'Artist', ?, 'Album', '2001', 'Pop', '', '', "
                 "'', '', '', 1, '', 120, 3, 2)",
@@ -106,7 +110,7 @@ void BM_ImportSam1000(benchmark::State& state) {
                                {i, "2026-05-0" + std::to_string(p + 1) + " 10:00:00"});
             }
         }
-        for (std::int64_t c = 1; c <= 10; ++c) {
+        for (s64 c = 1; c <= 10; ++c) {
             (void)sam->run("INSERT INTO category VALUES (?, ?, 0)", {c, "Category " + std::to_string(c)});
         }
         (void)t.value().commit();
@@ -151,7 +155,7 @@ BENCHMARK(BM_ImportKarma1000)->Unit(benchmark::kMillisecond);
 void BM_ParseMp3tagCsv5000(benchmark::State& state) {
     std::vector<dc::library::Track> tracks(5000);
     for (int i = 0; i < 5000; ++i) {
-        auto& t = tracks[static_cast<std::size_t>(i)];
+        auto& t = tracks[static_cast<usize>(i)];
         t.path = "D:/Music/Album " + std::to_string(i / 10) + "/" + std::to_string(i) + ".mp3";
         t.title = "Title " + std::to_string(i);
         t.artist = "Artist";

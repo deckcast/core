@@ -7,6 +7,8 @@
 
 #include <deckcast/formats/pcm.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -18,29 +20,29 @@ namespace dc::media::test {
 
 /// Makes a stereo test signal: a different sine on each channel, quantised to 16 bits so that
 /// lossless codecs give exactly the same values back.
-inline formats::PcmAudio make_signal(std::uint32_t sample_rate, std::size_t frames) {
+inline formats::PcmAudio make_signal(u32 sample_rate, usize frames) {
     formats::PcmAudio audio;
     audio.sample_rate = sample_rate;
     audio.channels = 2;
     audio.samples.reserve(frames * 2);
-    for (std::size_t f = 0; f < frames; ++f) {
-        const double t = static_cast<double>(f) / sample_rate;
-        const double left = 0.5 * std::sin(2.0 * std::numbers::pi * 440.0 * t);
-        const double right = 0.3 * std::sin(2.0 * std::numbers::pi * 1000.0 * t);
-        audio.samples.push_back(formats::int_to_float(formats::float_to_int(static_cast<float>(left), 16), 16));
-        audio.samples.push_back(formats::int_to_float(formats::float_to_int(static_cast<float>(right), 16), 16));
+    for (usize f = 0; f < frames; ++f) {
+        const f64 t = static_cast<f64>(f) / sample_rate;
+        const f64 left = 0.5 * std::sin(2.0 * std::numbers::pi * 440.0 * t);
+        const f64 right = 0.3 * std::sin(2.0 * std::numbers::pi * 1000.0 * t);
+        audio.samples.push_back(formats::int_to_float(formats::float_to_int(static_cast<f32>(left), 16), 16));
+        audio.samples.push_back(formats::int_to_float(formats::float_to_int(static_cast<f32>(right), 16), 16));
     }
     return audio;
 }
 
 /// Gives the RMS level of one channel of interleaved stereo audio, from frame "from" to frame "to".
-inline double channel_rms(const formats::PcmAudio& audio, std::size_t channel, std::size_t from, std::size_t to) {
-    double sum = 0.0;
-    for (std::size_t f = from; f < to; ++f) {
-        const double v = audio.samples[f * audio.channels + channel];
+inline f64 channel_rms(const formats::PcmAudio& audio, usize channel, usize from, usize to) {
+    f64 sum = 0.0;
+    for (usize f = from; f < to; ++f) {
+        const f64 v = audio.samples[f * audio.channels + channel];
         sum += v * v;
     }
-    return std::sqrt(sum / static_cast<double>(to - from));
+    return std::sqrt(sum / static_cast<f64>(to - from));
 }
 
 /// Gives a path in the temporary folder for a test file.

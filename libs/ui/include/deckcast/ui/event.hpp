@@ -11,12 +11,13 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/geometry.hpp>
 
 namespace dc::ui {
 
 /// Modifier keys, as bit flags.
-enum Modifiers : std::uint8_t {
+enum Modifiers : u8 {
     mod_none = 0,     ///< No modifier key.
     mod_shift = 1,    ///< Shift.
     mod_control = 2,  ///< Control (Command on macOS for shortcuts is mapped here by the backend).
@@ -46,7 +47,7 @@ struct PointerEvent {
     PointerType type{PointerType::move};        ///< The kind of event.
     Point position;                             ///< Position in logical pixels from the top-left of the window.
     PointerButton button{PointerButton::none};  ///< The button for down and up events.
-    std::uint8_t modifiers{mod_none};           ///< The modifier keys that were held.
+    u8 modifiers{mod_none};                     ///< The modifier keys that were held.
     Point wheel;                                ///< Scroll distance for wheel events, in lines. Positive y is down.
     int clicks{1};                              ///< 1 for a single click, 2 for a double click.
 };
@@ -80,12 +81,12 @@ enum class KeyType {
 
 /// A keyboard event.
 struct KeyEvent {
-    KeyType type{KeyType::down};       ///< The kind of event.
-    Key key{Key::other};               ///< The key.
-    std::uint8_t modifiers{mod_none};  ///< The modifier keys that were held.
-    std::string text;                  ///< The UTF-8 text that the key makes, if any.
-    char character{0};  ///< For letter and digit keys: the lower-case ASCII character without modifiers, for
-                        ///< shortcuts such as Ctrl+C. 0 for other keys.
+    KeyType type{KeyType::down};  ///< The kind of event.
+    Key key{Key::other};          ///< The key.
+    u8 modifiers{mod_none};       ///< The modifier keys that were held.
+    std::string text;             ///< The UTF-8 text that the key makes, if any.
+    char character{0};            ///< For letter and digit keys: the lower-case ASCII character without modifiers, for
+                                  ///< shortcuts such as Ctrl+C. 0 for other keys.
 };
 
 /// Text that an input method composes and that is not in the document yet: for example the reading of a Japanese
@@ -93,8 +94,8 @@ struct KeyEvent {
 /// at the caret with an underline. An event with empty text ends the composition. The final text comes after it as
 /// a KeyEvent with text.
 struct CompositionEvent {
-    std::string text;      ///< The UTF-8 text that the input method composes. Empty ends the composition.
-    std::size_t caret{0};  ///< The caret in the composed text, as a byte offset.
+    std::string text;  ///< The UTF-8 text that the input method composes. Empty ends the composition.
+    usize caret{0};    ///< The caret in the composed text, as a byte offset.
 };
 
 /// The step of a drag of files from another program over a window.

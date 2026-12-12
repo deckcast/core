@@ -11,6 +11,7 @@
 #include <optional>
 #include <string_view>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/color.hpp>
 
 namespace dc::ui {
@@ -54,18 +55,18 @@ struct Palette {
 
 /// The size tokens of a theme, in logical pixels.
 struct Metrics {
-    float radius{6};           ///< Corner radius of buttons and fields.
-    float card_radius{12};     ///< Corner radius of cards and panels.
-    float control_height{32};  ///< Height of buttons.
-    float field_height{34};    ///< Height of text fields and drop-downs.
-    float padding_x{14};       ///< Space on the left and right of a button label.
-    float border{1};           ///< Width of control borders.
-    float focus_width{2};      ///< Width of the keyboard focus ring.
-    float body_size{14};       ///< Font size of body text and buttons.
-    float caption_size{13};    ///< Font size of captions.
-    float small_size{12};      ///< Font size of scale marks.
-    float heading_size{16};    ///< Font size of card titles.
-    float display_size{26};    ///< Font size of large readouts, such as the deck time.
+    f32 radius{6};           ///< Corner radius of buttons and fields.
+    f32 card_radius{12};     ///< Corner radius of cards and panels.
+    f32 control_height{32};  ///< Height of buttons.
+    f32 field_height{34};    ///< Height of text fields and drop-downs.
+    f32 padding_x{14};       ///< Space on the left and right of a button label.
+    f32 border{1};           ///< Width of control borders.
+    f32 focus_width{2};      ///< Width of the keyboard focus ring.
+    f32 body_size{14};       ///< Font size of body text and buttons.
+    f32 caption_size{13};    ///< Font size of captions.
+    f32 small_size{12};      ///< Font size of scale marks.
+    f32 heading_size{16};    ///< Font size of card titles.
+    f32 display_size{26};    ///< Font size of large readouts, such as the deck time.
 };
 
 /// The name of each color of a Palette, to change one color of a theme.
@@ -90,7 +91,7 @@ enum class ColorToken {
 };
 
 /// The number of color tokens.
-inline constexpr std::size_t color_token_count = 17;
+inline constexpr usize color_token_count = 17;
 
 /// Gives the name of a token as the theme files write it, for example "text_muted".
 [[nodiscard]] const char* to_string(ColorToken token) noexcept;
@@ -106,7 +107,7 @@ inline constexpr std::size_t color_token_count = 17;
 
 /// Gives the contrast ratio of two colors as WCAG 2 defines it, from 1 (the same) to 21 (black on white). Alpha is
 /// not used.
-[[nodiscard]] double contrast_ratio(Color a, Color b) noexcept;
+[[nodiscard]] f64 contrast_ratio(Color a, Color b) noexcept;
 
 /// Colors that replace the colors of a theme. Each token can have a color for both modes, and a color for one
 /// mode, which wins over the color for both. A token with no color keeps the color of the layer below.
@@ -140,7 +141,7 @@ public:
 
 private:
     /// Gives the index of a mode in the arrays: 0 for both, 1 for dark, 2 for light.
-    [[nodiscard]] static std::size_t slot(std::optional<Mode> mode) noexcept;
+    [[nodiscard]] static usize slot(std::optional<Mode> mode) noexcept;
 
     std::array<std::array<std::optional<Color>, color_token_count>, 3> colors_{};
 };

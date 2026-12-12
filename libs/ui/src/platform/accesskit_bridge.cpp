@@ -8,6 +8,7 @@
 #include <optional>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/widget.hpp>
 
 namespace dc::ui::detail {
@@ -52,13 +53,13 @@ namespace {
 
 /// Gives the AccessKit rectangle of a dc_ui rectangle.
 accesskit_rect to_rect(const Rect& r) noexcept {
-    return accesskit_rect{r.x, r.y, static_cast<double>(r.x) + r.width, static_cast<double>(r.y) + r.height};
+    return accesskit_rect{r.x, r.y, static_cast<f64>(r.x) + r.width, static_cast<f64>(r.y) + r.height};
 }
 
 /// Makes the window node: the scale from logical to physical pixels, the title and the children.
-accesskit_node* make_window_node(const AccessNode& node, float scale, const std::string& title) {
+accesskit_node* make_window_node(const AccessNode& node, f32 scale, const std::string& title) {
     accesskit_node* n = make_accesskit_node(node);
-    accesskit_node_set_transform(n, accesskit_affine_scale(static_cast<double>(scale)));
+    accesskit_node_set_transform(n, accesskit_affine_scale(static_cast<f64>(scale)));
     if (node.name.empty() && !title.empty()) {
         accesskit_node_set_label_with_length(n, title.data(), title.size());
     }
@@ -154,7 +155,7 @@ accesskit_node* finish_node(accesskit_node* n, const AccessNode& node) {
 }  // namespace
 
 /// Makes an AccessKit tree update from a full tree or from changes.
-accesskit_tree_update* make_accesskit_update(const AccessUpdate& update, float scale, const std::string& title) {
+accesskit_tree_update* make_accesskit_update(const AccessUpdate& update, f32 scale, const std::string& title) {
     accesskit_tree_update* u = accesskit_tree_update_with_capacity_and_focus(update.nodes.size(), update.focus);
     if (update.full) {
         accesskit_tree_update_set_tree_info(u, make_tree_info());
@@ -263,7 +264,7 @@ AccessKitAdapter::~AccessKitAdapter() {
 }
 
 /// Sends a full tree or changes, when a screen reader reads the window.
-void AccessKitAdapter::update(const AccessUpdate& update, float scale) {
+void AccessKitAdapter::update(const AccessUpdate& update, f32 scale) {
     auto* a = static_cast<Adapter*>(adapter_);
     if (a == nullptr) {
         return;

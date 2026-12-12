@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "xml.hpp"
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/object/crypto.hpp>
 #include <deckcast/object/s3.hpp>
 
@@ -25,8 +26,8 @@ std::string lower(std::string_view text) {
 }
 
 /// Reads a whole number that is 0 or more. Gives -1 for other text.
-std::int64_t to_int(std::string_view text) {
-    std::int64_t value = -1;
+s64 to_int(std::string_view text) {
+    s64 value = -1;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (error != std::errc{} || end != text.data() + text.size() || value < 0) {
         return -1;
@@ -65,7 +66,7 @@ bool is_error_body(std::string_view body) {
 ObjectInfo object_of(std::string_view xml) {
     ObjectInfo info;
     info.key = xml_text(xml, "Key");
-    info.size = std::max<std::int64_t>(0, to_int(xml_text(xml, "Size")));
+    info.size = std::max<s64>(0, to_int(xml_text(xml, "Size")));
     info.etag = xml_text(xml, "ETag");
     info.storage_class = xml_text(xml, "StorageClass");
     if (auto time = detail::parse_iso_time(xml_text(xml, "LastModified"))) {
@@ -140,7 +141,7 @@ std::string S3Client::url_of(std::string_view key, std::string_view query) const
         }
     } else {
         const auto scheme_end = location_.endpoint.find("://");
-        const std::size_t host_start = scheme_end == std::string::npos ? 0 : scheme_end + 3;
+        const usize host_start = scheme_end == std::string::npos ? 0 : scheme_end + 3;
         url = location_.endpoint.substr(0, host_start) + location_.bucket + "." +
               location_.endpoint.substr(host_start) + "/" + encode_path(key);
     }
@@ -226,7 +227,7 @@ Result<ObjectInfo> S3Client::head_object(std::string_view key) {
 }
 
 /// Reads an object, or a range of it.
-Result<std::string> S3Client::get_object(std::string_view key, std::int64_t offset, std::int64_t length) {
+Result<std::string> S3Client::get_object(std::string_view key, s64 offset, s64 length) {
     if (auto valid = check_key(key); !valid) {
         return valid.error();
     }
@@ -258,12 +259,12 @@ Result<std::string> S3Client::get_object(std::string_view key, std::int64_t offs
     }
     if (r.status == 200 && offset > 0) {
         // The service ignored the range: give the part that the caller asked for.
-        if (static_cast<std::size_t>(offset) >= r.body.size()) {
+        if (static_cast<usize>(offset) >= r.body.size()) {
             return std::string();
         }
-        r.body.erase(0, static_cast<std::size_t>(offset));
-        if (length > 0 && r.body.size() > static_cast<std::size_t>(length)) {
-            r.body.resize(static_cast<std::size_t>(length));
+        r.body.erase(0, static_cast<usize>(offset));
+        if (length > 0 && r.body.size() > static_cast<usize>(length)) {
+            r.body.resize(static_cast<usize>(length));
         }
     }
     return std::move(r.body);
@@ -305,7 +306,7 @@ Result<ObjectInfo> S3Client::put_object(std::string_view key, std::string_view b
     }
     ObjectInfo info;
     info.key = std::string(key);
-    info.size = static_cast<std::int64_t>(body.size());
+    info.size = static_cast<s64>(body.size());
     info.etag = r.header("ETag");
     info.storage_class = options.storage_class;
     info.metadata = options.metadata;
@@ -359,7 +360,7 @@ Result<UploadedPart> S3Client::upload_part(std::string_view key, std::string_vie
     if (location_.checksums) {
         part.checksum_sha256 = to_base64(digest);
     }
-    part.size = static_cast<std::int64_t>(body.size());
+    part.size = static_cast<s64>(body.size());
     net::HttpRequest request;
     request.method = "PUT";
     request.url = url_of(key, "partNumber=" + std::to_string(number) + "&uploadId=" + net::url_encode(upload_id));
@@ -438,7 +439,7 @@ Result<ObjectInfo> S3Client::complete_multipart_upload(std::string_view key, std
     auto sorted = parts;
     std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.number < b.number; });
     std::string body = "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
-    std::int64_t size = 0;
+    s64 size = 0;
     for (const auto& part : sorted) {
         body += "<Part><PartNumber>" + std::to_string(part.number) + "</PartNumber><ETag>" +
                 detail::xml_escape(part.etag) + "</ETag>";

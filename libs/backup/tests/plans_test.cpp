@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/assets/store.hpp>
 #include <deckcast/backup/plans.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -12,15 +13,17 @@
 #include "assets_test_util.hpp"
 #include "server_env.hpp"
 
+using dc::s64;
+
 namespace {
 
 using dc::ErrorCode;
 using namespace dc::backup;  // NOLINT(google-build-using-namespace): the test uses many names.
 
 /// 2027-01-04 00:00:00 UTC, a Monday.
-constexpr std::int64_t monday_ms = 1799020800000;
-constexpr std::int64_t minute_ms = 60000;
-constexpr std::int64_t hour_ms = 60 * minute_ms;
+constexpr s64 monday_ms = 1799020800000;
+constexpr s64 minute_ms = 60000;
+constexpr s64 hour_ms = 60 * minute_ms;
 
 /// Runs the plan tests on each back end, in the database of an asset store.
 class Plans : public dc::assets::test::BackendTest {
@@ -153,7 +156,7 @@ TEST_P(Plans, ClaimAndRun) {
     auto disabled = nightly();
     disabled.enabled = false;
     ASSERT_TRUE(add_plan(db, disabled, monday_ms).ok());
-    const std::int64_t first = monday_ms + 2 * hour_ms + 30 * minute_ms;
+    const s64 first = monday_ms + 2 * hour_ms + 30 * minute_ms;
     EXPECT_TRUE(due_plans(db, first - 1).value().empty());
     auto due = due_plans(db, first);
     ASSERT_TRUE(due.ok());
@@ -194,7 +197,7 @@ TEST_P(Plans, ClaimAndRun) {
     EXPECT_EQ(runs.value()[0].end_ms, first + 5 * minute_ms);
 
     // A claim that was not released ends at its time: then a different host can claim the plan.
-    const std::int64_t second = first + 24 * hour_ms;
+    const s64 second = first + 24 * hour_ms;
     ASSERT_TRUE(start_run(db, id, "keep-1", second, hour_ms).value());
     EXPECT_FALSE(start_run(db, id, "keep-2", second + hour_ms - 1).value());
     auto taken = start_run(db, id, "keep-2", second + hour_ms + 1);
@@ -210,9 +213,9 @@ TEST_P(Plans, RetriesAndAlert) {
     auto& db = store_->connection();
     const auto id = add_plan(db, nightly(), monday_ms).value();
     // Keep was stopped for three days: the plan is due one time.
-    const std::int64_t late = monday_ms + 3 * 24 * hour_ms + 10 * hour_ms;
+    const s64 late = monday_ms + 3 * 24 * hour_ms + 10 * hour_ms;
     ASSERT_EQ(due_plans(db, late).value().size(), 1U);
-    std::int64_t now = late;
+    s64 now = late;
     for (int attempt = 1; attempt <= max_retries + 1; ++attempt) {
         auto run = start_run(db, id, "keep-1", now);
         ASSERT_TRUE(run.ok() && run.value()) << attempt;

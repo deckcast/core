@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -18,10 +20,10 @@ namespace dc::assets {
 
 /// The maximum length of a relative path, in characters (Unicode code points). The index keys of
 /// the database servers set this limit.
-inline constexpr std::size_t max_rel_path_chars = 400;
+inline constexpr usize max_rel_path_chars = 400;
 
 /// The maximum length of one name of a relative path, in bytes.
-inline constexpr std::size_t max_name_bytes = 255;
+inline constexpr usize max_name_bytes = 255;
 
 /// Gives the normal form of a relative path: "\" becomes "/", and "." names and double separators
 /// go. Gives ErrorCode::invalid_argument for a path that breaks a rule: empty, not UTF-8, absolute,

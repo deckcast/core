@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <array>
 #include <cctype>
@@ -14,13 +15,13 @@ namespace {
 
 /// Gives the number of code points of UTF-8 text, or no value when the text is not valid UTF-8.
 /// Overlong forms, surrogates and values above U+10FFFF are not valid.
-std::optional<std::size_t> utf8_length(std::string_view text) noexcept {
-    std::size_t count = 0;
-    std::size_t i = 0;
+std::optional<usize> utf8_length(std::string_view text) noexcept {
+    usize count = 0;
+    usize i = 0;
     while (i < text.size()) {
         const auto lead = static_cast<unsigned char>(text[i]);
-        std::size_t extra = 0;
-        std::uint32_t value = 0;
+        usize extra = 0;
+        u32 value = 0;
         if (lead < 0x80U) {
             value = lead;
         } else if ((lead & 0xE0U) == 0xC0U) {
@@ -38,14 +39,14 @@ std::optional<std::size_t> utf8_length(std::string_view text) noexcept {
         if (i + extra >= text.size() && extra > 0) {
             return std::nullopt;
         }
-        for (std::size_t k = 1; k <= extra; ++k) {
+        for (usize k = 1; k <= extra; ++k) {
             const auto next = static_cast<unsigned char>(text[i + k]);
             if ((next & 0xC0U) != 0x80U) {
                 return std::nullopt;
             }
             value = (value << 6U) | (next & 0x3FU);
         }
-        constexpr std::array<std::uint32_t, 4> minimum = {0, 0x80, 0x800, 0x10000};
+        constexpr std::array<u32, 4> minimum = {0, 0x80, 0x800, 0x10000};
         if (value < minimum[extra] || value > 0x10FFFFU || (value >= 0xD800U && value <= 0xDFFFU)) {
             return std::nullopt;
         }
@@ -83,7 +84,7 @@ std::string ascii_upper(std::string_view text) {
 
 /// Tells if a name, without its extension, is a device name of Windows.
 bool is_device_name(std::string_view name) {
-    const std::size_t dot = name.find('.');
+    const usize dot = name.find('.');
     std::string base = ascii_upper(name.substr(0, dot));
     while (!base.empty() && base.back() == ' ') {
         base.pop_back();
@@ -99,8 +100,8 @@ bool is_device_name(std::string_view name) {
 
 /// Gives a path with "/" separators, as UTF-8.
 std::string generic_utf8(const std::filesystem::path& path) {
-    const std::u8string u8 = path.generic_u8string();
-    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+    const std::u8string utf8 = path.generic_u8string();
+    return std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size());
 }
 
 }  // namespace
@@ -133,9 +134,9 @@ Result<std::string> normalize_rel_path(std::string_view path) {
     }
     std::string out;
     out.reserve(text.size());
-    std::size_t start = 0;
+    usize start = 0;
     while (start <= text.size()) {
-        std::size_t end = text.find('/', start);
+        usize end = text.find('/', start);
         if (end == std::string::npos) {
             end = text.size();
         }
@@ -173,9 +174,9 @@ bool is_valid_rel_path(std::string_view path) {
 /// Checks each name for the characters, the end characters and the device names of Windows.
 std::vector<std::string> portable_problems(std::string_view rel_path) {
     std::vector<std::string> problems;
-    std::size_t start = 0;
+    usize start = 0;
     while (start <= rel_path.size()) {
-        std::size_t end = rel_path.find('/', start);
+        usize end = rel_path.find('/', start);
         if (end == std::string_view::npos) {
             end = rel_path.size();
         }

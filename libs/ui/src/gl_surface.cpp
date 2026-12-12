@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
+
 #include "gl_surface.hpp"
 
 #include <cstdint>
@@ -57,20 +59,19 @@ struct GlSurface::Impl {
     BindFramebufferFn bind_framebuffer{nullptr};
     ReadBufferFn read_buffer{nullptr};
     std::string device;
-    float scale{1};
+    f32 scale{1};
     int width{0};
     int height{0};
 
     /// Points the canvas at the default frame buffer with the current size.
     bool target() {
-        return canvas->target(nullptr, context->tvg_surface(), context->tvg_context(), 0,
-                              static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
-                              tvg::ColorSpace::ABGR8888S) == tvg::Result::Success;
+        return canvas->target(nullptr, context->tvg_surface(), context->tvg_context(), 0, static_cast<u32>(width),
+                              static_cast<u32>(height), tvg::ColorSpace::ABGR8888S) == tvg::Result::Success;
     }
 };
 
 /// Makes the context current, makes a ThorVG GL canvas and points it at the window.
-Result<std::unique_ptr<GlSurface>> GlSurface::create(GlContext& context, int width, int height, float scale) {
+Result<std::unique_ptr<GlSurface>> GlSurface::create(GlContext& context, int width, int height, f32 scale) {
     if (!context.make_current()) {
         return fail(ErrorCode::unsupported, "Cannot make the OpenGL context current.");
     }
@@ -111,7 +112,7 @@ GlSurface::~GlSurface() {
 }
 
 /// Points the canvas at the new size.
-void GlSurface::resize(int width, int height, float scale) {
+void GlSurface::resize(int width, int height, f32 scale) {
     impl_->scale = scale;
     if (width == impl_->width && height == impl_->height) {
         return;
@@ -161,7 +162,7 @@ Image GlSurface::read_pixels() const {
     impl_->context->make_current();
     const int w = impl_->width;
     const int h = impl_->height;
-    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+    std::vector<u8> rgba(static_cast<usize>(w) * static_cast<usize>(h) * 4);
     impl_->bind_framebuffer(gl_read_framebuffer, 0);
     if (impl_->read_buffer != nullptr) {
         impl_->read_buffer(gl_back);
@@ -172,13 +173,13 @@ Image GlSurface::read_pixels() const {
     impl_->read_pixels(0, 0, w, h, gl_rgba, gl_unsigned_byte, rgba.data());
     img.width = w;
     img.height = h;
-    img.pixels.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    img.pixels.resize(static_cast<usize>(w) * static_cast<usize>(h));
     for (int y = 0; y < h; ++y) {
-        const std::uint8_t* row = rgba.data() + static_cast<std::size_t>(h - 1 - y) * static_cast<std::size_t>(w) * 4;
+        const u8* row = rgba.data() + static_cast<usize>(h - 1 - y) * static_cast<usize>(w) * 4;
         for (int x = 0; x < w; ++x) {
-            const std::uint8_t* p = row + static_cast<std::size_t>(x) * 4;
-            img.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] = {
-                p[0], p[1], p[2], p[3]};
+            const u8* p = row + static_cast<usize>(x) * 4;
+            img.pixels[static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x)] = {p[0], p[1], p[2],
+                                                                                                 p[3]};
         }
     }
     return img;
@@ -194,7 +195,7 @@ struct GlSurface::Impl {
 };
 
 /// Fails, because this build has no ThorVG GL engine.
-Result<std::unique_ptr<GlSurface>> GlSurface::create(GlContext&, int, int, float) {
+Result<std::unique_ptr<GlSurface>> GlSurface::create(GlContext&, int, int, f32) {
     return fail(ErrorCode::unsupported, "This build of dc_ui has no OpenGL engine.");
 }
 
@@ -202,7 +203,7 @@ Result<std::unique_ptr<GlSurface>> GlSurface::create(GlContext&, int, int, float
 GlSurface::~GlSurface() = default;
 
 /// Does nothing.
-void GlSurface::resize(int, int, float) {}
+void GlSurface::resize(int, int, f32) {}
 
 /// Is never called, because create fails.
 Painter& GlSurface::begin() {

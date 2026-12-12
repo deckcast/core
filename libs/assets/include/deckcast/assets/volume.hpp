@@ -13,6 +13,7 @@
 #include <deckcast/assets/store.hpp>
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstdint>
 #include <string_view>
@@ -21,7 +22,7 @@
 namespace dc::assets {
 
 /// The result of a volume check.
-enum class VolumeHealth : std::uint8_t {
+enum class VolumeHealth : u8 {
     complete = 0,  ///< Each file has the number of copies of the volume.
     degraded = 1,  ///< A file has fewer copies, or its copies are on members that are offline on all hosts.
     at_risk = 2,   ///< A file has no present copy on a member: only missing, changed or corrupt ones.
@@ -35,12 +36,12 @@ struct VolumeCheck {
     VolumeHealth health{VolumeHealth::complete};  ///< The result.
     int members{0};                               ///< The members of the volume.
     int needed{0};                                ///< The copies that each file needs (min_copies, or all members).
-    std::int64_t files{0};                        ///< The files that have a replica on a member.
-    std::int64_t complete_files{0};               ///< Files with the copies that they need.
+    s64 files{0};                                 ///< The files that have a replica on a member.
+    s64 complete_files{0};                        ///< Files with the copies that they need.
     std::vector<FileId> degraded;                 ///< Files with fewer present copies, but at least one.
     std::vector<FileId> at_risk;                  ///< Files with no present copy, and a bad one.
     std::vector<FileId> unknown;                  ///< Files whose only copies are on members offline on all hosts.
-    std::int64_t outside_prefixes{0};             ///< Files below no channel prefix (when the volume has prefixes).
+    s64 outside_prefixes{0};                      ///< Files below no channel prefix (when the volume has prefixes).
 };
 
 /// Checks a volume: for each file that has a replica on a member, it counts the members with a

@@ -2,10 +2,14 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/testing/alloc_guard.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <memory>
 #include <vector>
+
+using dc::f32;
 
 namespace {
 
@@ -20,9 +24,9 @@ TEST(AllocGuard, CountsAllocations) {
 
 /// Checks that code without allocations gives a count of zero.
 TEST(AllocGuard, ZeroWithoutAllocations) {
-    std::vector<float> buffer(64, 1.0F);
+    std::vector<f32> buffer(64, 1.0F);
     const dc::testing::AllocGuard guard;
-    for (float& x : buffer) {
+    for (f32& x : buffer) {
         x *= 0.5F;
     }
     EXPECT_EQ(guard.count(), 0U);

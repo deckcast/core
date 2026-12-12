@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdtext.hpp>
 #include <deckcast/cd/ddp.hpp>
 #include <deckcast/cd/pq_sheet.hpp>
@@ -21,16 +22,16 @@ namespace dc::mastering {
 namespace {
 
 /// The frames that the source converts in one step.
-constexpr std::size_t block_frames = 4096;
+constexpr usize block_frames = 4096;
 
 /// Gives a number of seconds as frames at 44.1 kHz, rounded.
-std::int64_t to_frames(double seconds) {
-    return static_cast<std::int64_t>(std::llround(seconds * static_cast<double>(cd_sample_rate)));
+s64 to_frames(f64 seconds) {
+    return static_cast<s64>(std::llround(seconds * static_cast<f64>(cd_sample_rate)));
 }
 
 /// Gives the sector that has a frame.
-std::int32_t sector_of(std::int64_t frame) {
-    return static_cast<std::int32_t>(frame / frames_per_sector);
+s32 sector_of(s64 frame) {
+    return static_cast<s32>(frame / frames_per_sector);
 }
 
 /// Tells if a disc has any text for CD-TEXT.
@@ -71,30 +72,30 @@ struct SourceState {
     std::span<const formats::PcmAudio> tracks;  ///< The tracks.
     DiscPlan plan;                              ///< The plan, for the start of each track.
     std::optional<dsp::Dither> dither;          ///< The dither, when the options ask for it.
-    std::int64_t position{0};                   ///< The next frame of the stream.
-    std::size_t track{0};                       ///< The track at the position, or past the last track.
-    std::vector<float> floats;                  ///< One block of stereo floats.
-    std::vector<std::int16_t> ints;             ///< One block of 16-bit samples.
-    std::int64_t clipped{0};                    ///< Samples out of range.
+    s64 position{0};                            ///< The next frame of the stream.
+    usize track{0};                             ///< The track at the position, or past the last track.
+    std::vector<f32> floats;                    ///< One block of stereo floats.
+    std::vector<s16> ints;                      ///< One block of 16-bit samples.
+    s64 clipped{0};                             ///< Samples out of range.
 };
 
 /// Fills one block of stereo floats from the position: track audio, or silence in the pauses and
 /// after the last track.
-void fill_block(SourceState& s, std::size_t frames) {
+void fill_block(SourceState& s, usize frames) {
     s.floats.assign(frames * 2, 0.0F);
-    for (std::size_t i = 0; i < frames; ++i) {
-        const std::int64_t frame = s.position + static_cast<std::int64_t>(i);
+    for (usize i = 0; i < frames; ++i) {
+        const s64 frame = s.position + static_cast<s64>(i);
         while (s.track < s.tracks.size() &&
-               frame >= s.plan.start_frames[s.track] + static_cast<std::int64_t>(s.tracks[s.track].frames())) {
+               frame >= s.plan.start_frames[s.track] + static_cast<s64>(s.tracks[s.track].frames())) {
             ++s.track;
         }
         if (s.track >= s.tracks.size() || frame < s.plan.start_frames[s.track]) {
             continue;
         }
         const auto& audio = s.tracks[s.track];
-        const auto offset = static_cast<std::size_t>(frame - s.plan.start_frames[s.track]);
+        const auto offset = static_cast<usize>(frame - s.plan.start_frames[s.track]);
         if (audio.channels == 1) {
-            const float v = audio.samples[offset];
+            const f32 v = audio.samples[offset];
             s.floats[i * 2] = v;
             s.floats[i * 2 + 1] = v;
         } else {
@@ -106,19 +107,19 @@ void fill_block(SourceState& s, std::size_t frames) {
 
 /// Makes the source over a shared state.
 cd::BurnSource make_source(std::shared_ptr<SourceState> state) {
-    return [state = std::move(state)](std::span<std::uint8_t> out) -> Result<void> {
+    return [state = std::move(state)](std::span<u8> out) -> Result<void> {
         if (out.size() % 4 != 0) {
             return Error{ErrorCode::invalid_argument, "The audio source gives whole stereo frames only."};
         }
         SourceState& s = *state;
-        std::size_t done = 0;
+        usize done = 0;
         while (done < out.size()) {
-            const std::size_t frames = std::min(block_frames, (out.size() - done) / 4);
+            const usize frames = std::min(block_frames, (out.size() - done) / 4);
             fill_block(s, frames);
-            for (const float v : s.floats) {
+            for (const f32 v : s.floats) {
                 if (v >= 1.0F || v < -1.0F) {
-                    if (std::round(static_cast<double>(v) * 32768.0) > 32767.0 ||
-                        std::round(static_cast<double>(v) * 32768.0) < -32768.0) {
+                    if (std::round(static_cast<f64>(v) * 32768.0) > 32767.0 ||
+                        std::round(static_cast<f64>(v) * 32768.0) < -32768.0) {
                         ++s.clipped;
                     }
                 }
@@ -128,13 +129,13 @@ cd::BurnSource make_source(std::shared_ptr<SourceState> state) {
             }
             s.ints.resize(s.floats.size());
             dsp::float_to_int16(s.floats, s.ints);
-            for (std::size_t i = 0; i < s.ints.size(); ++i) {
-                const auto u = static_cast<std::uint16_t>(s.ints[i]);
-                out[done + i * 2] = static_cast<std::uint8_t>(u & 0xFFU);
-                out[done + i * 2 + 1] = static_cast<std::uint8_t>(u >> 8U);
+            for (usize i = 0; i < s.ints.size(); ++i) {
+                const auto u = static_cast<u16>(s.ints[i]);
+                out[done + i * 2] = static_cast<u8>(u & 0xFFU);
+                out[done + i * 2 + 1] = static_cast<u8>(u >> 8U);
             }
             done += frames * 4;
-            s.position += static_cast<std::int64_t>(frames);
+            s.position += static_cast<s64>(frames);
         }
         return {};
     };
@@ -174,9 +175,9 @@ Result<DiscPlan> disc_layout(std::span<const formats::PcmAudio> tracks, const Di
         return Error{ErrorCode::invalid_argument, "The disc data must have one entry for each track."};
     }
     DiscPlan plan;
-    std::vector<std::int64_t> pause_starts;
-    std::int64_t position = 0;
-    for (std::size_t i = 0; i < tracks.size(); ++i) {
+    std::vector<s64> pause_starts;
+    s64 position = 0;
+    for (usize i = 0; i < tracks.size(); ++i) {
         const auto& audio = tracks[i];
         if (audio.sample_rate != cd_sample_rate) {
             return Error{ErrorCode::invalid_argument,
@@ -188,40 +189,40 @@ Result<DiscPlan> disc_layout(std::span<const formats::PcmAudio> tracks, const Di
         if (audio.frames() == 0) {
             return Error{ErrorCode::invalid_argument, "Track " + std::to_string(i + 1) + " has no audio."};
         }
-        const double pause_s = info.tracks[i].pause_s;
+        const f64 pause_s = info.tracks[i].pause_s;
         if (pause_s < 0.0 || !std::isfinite(pause_s)) {
             return Error{ErrorCode::invalid_argument, "The pause of a track cannot be negative."};
         }
-        const std::int64_t pause = i == 0 ? 0 : to_frames(pause_s);
+        const s64 pause = i == 0 ? 0 : to_frames(pause_s);
         pause_starts.push_back(position);
         position += pause;
         plan.pause_frames.push_back(pause);
         plan.start_frames.push_back(position);
-        position += static_cast<std::int64_t>(audio.frames());
+        position += static_cast<s64>(audio.frames());
     }
     plan.frames = (position + frames_per_sector - 1) / frames_per_sector * frames_per_sector;
-    const std::int32_t total_sectors = sector_of(plan.frames);
+    const s32 total_sectors = sector_of(plan.frames);
 
     cd::DiscLayout& layout = plan.layout;
     layout.mcn = info.upc;
-    std::vector<std::int32_t> index1;
-    std::vector<std::int32_t> index0;
-    for (std::size_t i = 0; i < tracks.size(); ++i) {
+    std::vector<s32> index1;
+    std::vector<s32> index0;
+    for (usize i = 0; i < tracks.size(); ++i) {
         index1.push_back(sector_of(plan.start_frames[i]));
         index0.push_back(sector_of(pause_starts[i]));
     }
-    for (std::size_t i = 0; i < tracks.size(); ++i) {
+    for (usize i = 0; i < tracks.size(); ++i) {
         const DiscTrack& data = info.tracks[i];
         cd::BurnTrack track;
         track.pregap = i == 0 ? 0 : index1[i] - index0[i];
-        const std::int32_t end = i + 1 < tracks.size() ? index0[i + 1] : total_sectors;
+        const s32 end = i + 1 < tracks.size() ? index0[i + 1] : total_sectors;
         track.sectors = end - index1[i];
-        for (const double s : data.index_s) {
+        for (const f64 s : data.index_s) {
             if (s <= 0.0 || !std::isfinite(s)) {
                 return Error{ErrorCode::invalid_argument,
                              "An index of track " + std::to_string(i + 1) + " must be after the start of the track."};
             }
-            const std::int32_t sector = sector_of(plan.start_frames[i] + to_frames(s)) - index1[i];
+            const s32 sector = sector_of(plan.start_frames[i] + to_frames(s)) - index1[i];
             if (sector <= 0 || sector >= track.sectors || (!track.indexes.empty() && sector <= track.indexes.back())) {
                 return Error{ErrorCode::invalid_argument, "The indexes of track " + std::to_string(i + 1) +
                                                               " must increase and be inside the track."};
@@ -251,7 +252,7 @@ cd::BurnSource disc_audio_source(std::span<const formats::PcmAudio> tracks, cons
 /// Makes the plan, writes the fileset with a source that counts clipped samples, then the PQ sheets.
 Result<DdpExportReport> export_ddp(const std::filesystem::path& directory, std::span<const formats::PcmAudio> tracks,
                                    const DiscInfo& info, const DdpExportOptions& options,
-                                   const std::function<bool(double)>& progress) {
+                                   const std::function<bool(f64)>& progress) {
     auto plan = disc_layout(tracks, info);
     if (!plan) {
         return plan.error();

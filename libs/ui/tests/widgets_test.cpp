@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/choice.hpp>
 #include <deckcast/ui/label.hpp>
@@ -60,7 +61,7 @@ TEST(ToggleButton, Toggles) {
 TEST(ToggleButton, WidthIsStable) {
     Root root(test::floor_dark());
     auto& t = place(root, std::make_unique<ToggleButton>("Key lock"));
-    const float w = t.measure(root.context(), {600, 400}).width;
+    const f32 w = t.measure(root.context(), {600, 400}).width;
     t.set_on(true);
     EXPECT_EQ(t.measure(root.context(), {600, 400}).width, w);
 }
@@ -121,8 +122,8 @@ TEST(SegmentedControl, Selects) {
 TEST(Slider, DragAndKeys) {
     Root root(test::floor_dark());
     auto& s = place(root, std::make_unique<Slider>(0.0f));
-    float seen = -1;
-    s.on_change([&](float v) { seen = v; });
+    f32 seen = -1;
+    s.on_change([&](f32 v) { seen = v; });
     const Rect b = s.bounds();
     test::drag(root, {b.x + 9, b.center().y}, {b.right() - 9, b.center().y});
     EXPECT_FLOAT_EQ(s.value(), 1.0f);
@@ -165,12 +166,12 @@ TEST(Fader, JumpAndGrab) {
     Root root(test::floor_dark());
     auto& f = place(root, std::make_unique<Fader>(FaderKind::channel, 0.0f, 170.0f));
     const Rect b = f.bounds();
-    const float travel = b.height - 22;
+    const f32 travel = b.height - 22;
     // Press at the top of the travel: value 1.
     test::click(root, {b.center().x, b.y + 11});
     EXPECT_NEAR(f.value(), 1.0f, 0.001f);
     // Grab the cap 5 pixels below its center and move 74 pixels down: the value falls by 74 / travel.
-    const float cap_center = b.y + 11;
+    const f32 cap_center = b.y + 11;
     test::drag(root, {b.center().x, cap_center + 5}, {b.center().x, cap_center + 5 + 74});
     EXPECT_NEAR(f.value(), 1.0f - 74.0f / travel, 0.001f);
 }
@@ -209,7 +210,7 @@ TEST(Pad, Clicks) {
 TEST(Label, SizeFollowsText) {
     Root root(test::floor_dark());
     auto& l = place(root, std::make_unique<Label>("Remaining", TextRole::caption));
-    const float w = l.bounds().width;
+    const f32 w = l.bounds().width;
     l.set_text("Remaining time");
     EXPECT_GT(l.measure(root.context(), {600, 400}).width, w);
     EXPECT_GT(Label::style_for(TextRole::display, root.context().theme()).width, 100);

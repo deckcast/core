@@ -7,6 +7,8 @@
 
 #include <deckcast/audio/source.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -21,11 +23,11 @@ namespace dc::audio {
 class Mixer final : public AudioSource {
 public:
     /// The largest number of sources.
-    static constexpr std::size_t max_sources = 16;
+    static constexpr usize max_sources = 16;
 
     /// Makes a mixer. scratch_samples sets the size of the work buffer. A larger render() call is
     /// done in parts. This allocates.
-    explicit Mixer(std::size_t scratch_samples = 8192);
+    explicit Mixer(usize scratch_samples = 8192);
 
     Mixer(const Mixer&) = delete;
     Mixer& operator=(const Mixer&) = delete;
@@ -39,15 +41,15 @@ public:
     bool remove(AudioSource& source) noexcept;
 
     /// Gives the number of sources.
-    [[nodiscard]] std::size_t size() const noexcept;
+    [[nodiscard]] usize size() const noexcept;
 
     /// Writes the sum of all sources to interleaved. Real-time safe.
-    void render(std::span<float> interleaved, std::size_t channels) noexcept override;
+    void render(std::span<f32> interleaved, usize channels) noexcept override;
 
 private:
     std::array<std::atomic<AudioSource*>, max_sources> slots_{};
-    std::atomic<std::uint64_t> renders_{0};  // Odd while the audio thread is in render().
-    std::vector<float> scratch_;
+    std::atomic<u64> renders_{0};  // Odd while the audio thread is in render().
+    std::vector<f32> scratch_;
 };
 
 }  // namespace dc::audio

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/obs/websocket.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <array>
@@ -13,6 +15,10 @@
 
 #include "frame.hpp"
 #include "socket.hpp"
+
+using dc::u16;
+using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -31,7 +37,7 @@ public:
     /// Reads the handshake request. Gives the request text.
     std::string read_request() {
         std::string text;
-        std::array<std::uint8_t, 1024> buffer{};
+        std::array<u8, 1024> buffer{};
         while (text.find("\r\n\r\n") == std::string::npos) {
             auto n = socket_.receive(buffer, 2000);
             if (!n || n.value() == 0) {
@@ -44,19 +50,18 @@ public:
 
     /// Sends raw text.
     void send_raw(const std::string& text) {
-        (void)socket_.send_all(
-            std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+        (void)socket_.send_all(std::span<const u8>(reinterpret_cast<const u8*>(text.data()), text.size()));
     }
 
     /// Sends one unmasked frame.
     void send_frame(Opcode opcode, const std::string& payload, bool fin = true) {
-        const std::vector<std::uint8_t> bytes(payload.begin(), payload.end());
+        const std::vector<u8> bytes(payload.begin(), payload.end());
         (void)socket_.send_all(detail::encode_frame(opcode, bytes, fin, std::nullopt));
     }
 
     /// Reads one frame from the client.
     std::optional<Frame> read_frame() {
-        std::array<std::uint8_t, 4096> buffer{};
+        std::array<u8, 4096> buffer{};
         while (true) {
             auto frame = reader_.next();
             if (!frame) {
@@ -69,7 +74,7 @@ public:
             if (!n || n.value() == 0) {
                 return std::nullopt;
             }
-            reader_.feed(std::span<const std::uint8_t>(buffer.data(), n.value()));
+            reader_.feed(std::span<const u8>(buffer.data(), n.value()));
         }
     }
 
@@ -80,11 +85,11 @@ private:
 
 /// Gives the value of a header line in a request.
 std::string request_header(const std::string& request, const std::string& name) {
-    const std::size_t at = request.find(name + ": ");
+    const usize at = request.find(name + ": ");
     if (at == std::string::npos) {
         return {};
     }
-    const std::size_t start = at + name.size() + 2;
+    const usize start = at + name.size() + 2;
     return request.substr(start, request.find("\r\n", start) - start);
 }
 
@@ -142,7 +147,7 @@ public:
 
 private:
     Socket listener_;
-    std::uint16_t port_{0};
+    u16 port_{0};
     std::thread thread_;
 };
 
@@ -266,7 +271,7 @@ TEST(WebSocket, FrameWithTheHandshake) {
 
 /// A port where nothing listens gives an io error.
 TEST(WebSocket, NothingListens) {
-    std::uint16_t port = 0;
+    u16 port = 0;
     {
         auto listener = Socket::listen_local();
         ASSERT_TRUE(listener.ok());

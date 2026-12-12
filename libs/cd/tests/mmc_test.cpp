@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/mmc.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -11,35 +13,34 @@ namespace dc::cd {
 namespace {
 
 /// Gives the used bytes of a CDB as a vector, for comparisons.
-std::vector<std::uint8_t> bytes(const Cdb& cdb) {
+std::vector<u8> bytes(const Cdb& cdb) {
     const auto view = cdb.view();
     return {view.begin(), view.end()};
 }
 
 /// The simple commands have their operation codes and lengths.
 TEST(Mmc, SimpleCommands) {
-    EXPECT_EQ(bytes(test_unit_ready_cdb()), (std::vector<std::uint8_t>{0, 0, 0, 0, 0, 0}));
-    EXPECT_EQ(bytes(inquiry_cdb()), (std::vector<std::uint8_t>{0x12, 0, 0, 0, 96, 0}));
-    EXPECT_EQ(bytes(request_sense_cdb()), (std::vector<std::uint8_t>{0x03, 0, 0, 0, 18, 0}));
-    EXPECT_EQ(bytes(eject_cdb(true)), (std::vector<std::uint8_t>{0x1B, 0, 0, 0, 0x02, 0}));
-    EXPECT_EQ(bytes(eject_cdb(false)), (std::vector<std::uint8_t>{0x1B, 0, 0, 0, 0x03, 0}));
-    EXPECT_EQ(bytes(set_cd_speed_cdb(0x0B10)),
-              (std::vector<std::uint8_t>{0xBB, 0, 0x0B, 0x10, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0}));
+    EXPECT_EQ(bytes(test_unit_ready_cdb()), (std::vector<u8>{0, 0, 0, 0, 0, 0}));
+    EXPECT_EQ(bytes(inquiry_cdb()), (std::vector<u8>{0x12, 0, 0, 0, 96, 0}));
+    EXPECT_EQ(bytes(request_sense_cdb()), (std::vector<u8>{0x03, 0, 0, 0, 18, 0}));
+    EXPECT_EQ(bytes(eject_cdb(true)), (std::vector<u8>{0x1B, 0, 0, 0, 0x02, 0}));
+    EXPECT_EQ(bytes(eject_cdb(false)), (std::vector<u8>{0x1B, 0, 0, 0, 0x03, 0}));
+    EXPECT_EQ(bytes(set_cd_speed_cdb(0x0B10)), (std::vector<u8>{0xBB, 0, 0x0B, 0x10, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0}));
 }
 
 /// READ TOC puts the format, the MSF bit, the track and the length in their fields.
 TEST(Mmc, ReadToc) {
     EXPECT_EQ(bytes(read_toc_cdb(TocFormat::toc, false, 1, 804)),
-              (std::vector<std::uint8_t>{0x43, 0, 0, 0, 0, 0, 1, 0x03, 0x24, 0}));
+              (std::vector<u8>{0x43, 0, 0, 0, 0, 0, 1, 0x03, 0x24, 0}));
     EXPECT_EQ(bytes(read_toc_cdb(TocFormat::full_toc, true, 1, 0xFFFF)),
-              (std::vector<std::uint8_t>{0x43, 0x02, 0x02, 0, 0, 0, 1, 0xFF, 0xFF, 0}));
+              (std::vector<u8>{0x43, 0x02, 0x02, 0, 0, 0, 1, 0xFF, 0xFF, 0}));
     EXPECT_EQ(read_toc_cdb(TocFormat::cd_text, false, 0, 4).bytes[2], 0x05);
 }
 
 /// READ CD asks for CD-DA user data, with the C2 and sub-channel options.
 TEST(Mmc, ReadCd) {
     EXPECT_EQ(bytes(read_cd_cdb(0x12345, 26)),
-              (std::vector<std::uint8_t>{0xBE, 0x04, 0, 0x01, 0x23, 0x45, 0, 0, 26, 0x10, 0, 0}));
+              (std::vector<u8>{0xBE, 0x04, 0, 0x01, 0x23, 0x45, 0, 0, 26, 0x10, 0, 0}));
     const Cdb c2 = read_cd_cdb(0, 1, C2Mode::pointers, SubchannelMode::q);
     EXPECT_EQ(c2.bytes[9], 0x12);
     EXPECT_EQ(c2.bytes[10], 0x02);
@@ -54,7 +55,7 @@ TEST(Mmc, ReadCd) {
 /// Checks the raw read: all sector types, all fields of the sector, and the sub-channel selection.
 TEST(Mmc, BuildsRawReadCd) {
     EXPECT_EQ(bytes(read_cd_raw_cdb(16, 2, SubchannelMode::raw)),
-              (std::vector<std::uint8_t>{0xBE, 0x00, 0, 0, 0, 16, 0, 0, 2, 0xF8, 0x01, 0}));
+              (std::vector<u8>{0xBE, 0x00, 0, 0, 0, 16, 0, 0, 2, 0xF8, 0x01, 0}));
     EXPECT_EQ(read_cd_raw_cdb(0, 1).bytes[10], 0x00);
 }
 
@@ -69,7 +70,7 @@ TEST(Mmc, SectorSizes) {
 
 /// INQUIRY gives the vendor, product and revision without the spaces at the end.
 TEST(Mmc, ParsesInquiry) {
-    std::vector<std::uint8_t> data(36, ' ');
+    std::vector<u8> data(36, ' ');
     data[0] = 0x05;
     std::memcpy(&data[8], "VENDOR  ", 8);
     std::memcpy(&data[16], "CD-RW DRIVE X   ", 16);
@@ -80,12 +81,12 @@ TEST(Mmc, ParsesInquiry) {
     EXPECT_EQ(id.value().vendor, "VENDOR");
     EXPECT_EQ(id.value().product, "CD-RW DRIVE X");
     EXPECT_EQ(id.value().revision, "1.0");
-    EXPECT_FALSE(parse_inquiry(std::vector<std::uint8_t>(20)).ok());
+    EXPECT_FALSE(parse_inquiry(std::vector<u8>(20)).ok());
 }
 
 /// Fixed and descriptor sense data give the key, ASC and ASCQ.
 TEST(Mmc, ParsesSense) {
-    std::vector<std::uint8_t> fixed(18);
+    std::vector<u8> fixed(18);
     fixed[0] = 0x70;
     fixed[2] = 0x03;  // Medium error.
     fixed[12] = 0x11;
@@ -98,10 +99,10 @@ TEST(Mmc, ParsesSense) {
     EXPECT_TRUE(sense.value().is_error());
     EXPECT_STREQ(sense_key_name(3), "medium error");
 
-    const std::vector<std::uint8_t> descriptor{0x72, 0x01, 0x17, 0x01};
+    const std::vector<u8> descriptor{0x72, 0x01, 0x17, 0x01};
     ASSERT_TRUE(parse_sense(descriptor).ok());
     EXPECT_FALSE(parse_sense(descriptor).value().is_error());  // Recovered error.
-    EXPECT_FALSE(parse_sense(std::vector<std::uint8_t>{0x10, 0, 0}).ok());
+    EXPECT_FALSE(parse_sense(std::vector<u8>{0x10, 0, 0}).ok());
     EXPECT_STREQ(sense_key_name(99), "unknown");
 }
 

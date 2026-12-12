@@ -8,12 +8,13 @@
 #include <cstdint>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/geometry.hpp>
 
 namespace dc::ui {
 
 /// One step of a path.
-enum class PathVerb : std::uint8_t {
+enum class PathVerb : u8 {
     move,   ///< Starts a new outline at one point.
     line,   ///< Adds a straight line to one point.
     cubic,  ///< Adds a cubic curve: two control points and the end point.
@@ -35,11 +36,11 @@ public:
     Path& close();
 
     /// Adds a closed rectangle with round corners. A radius of 0 gives square corners.
-    Path& add_rect(const Rect& r, float radius = 0);
+    Path& add_rect(const Rect& r, f32 radius = 0);
     /// Adds a closed circle.
-    Path& add_circle(Point center, float radius);
+    Path& add_circle(Point center, f32 radius);
     /// Adds an open arc. Angles are in degrees, 0 points right and positive angles turn clockwise on screen.
-    Path& add_arc(Point center, float radius, float start_deg, float sweep_deg);
+    Path& add_arc(Point center, f32 radius, f32 start_deg, f32 sweep_deg);
 
     /// Removes all steps.
     void clear() noexcept;

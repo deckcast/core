@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dsp/loudness.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <ebur128.h>
 
 #include <algorithm>
@@ -28,7 +30,7 @@ int ebur128_channel_of(LoudnessChannel role) noexcept {
 }
 
 /// Gives the default layout for a channel count. See LoudnessOptions::layout.
-std::vector<LoudnessChannel> default_layout(std::size_t channels, bool mono_twice) {
+std::vector<LoudnessChannel> default_layout(usize channels, bool mono_twice) {
     using enum LoudnessChannel;
     if (channels == 1) {
         return {mono_twice ? dual_mono : left};
@@ -38,7 +40,7 @@ std::vector<LoudnessChannel> default_layout(std::size_t channels, bool mono_twic
     }
     static constexpr LoudnessChannel first_five[] = {left, right, center, left_surround, right_surround};
     std::vector<LoudnessChannel> layout(channels, unused);
-    for (std::size_t i = 0; i < channels && i < 5; ++i) {
+    for (usize i = 0; i < channels && i < 5; ++i) {
         layout[i] = first_five[i];
     }
     return layout;
@@ -46,8 +48,8 @@ std::vector<LoudnessChannel> default_layout(std::size_t channels, bool mono_twic
 
 /// Gives a libebur128 loudness value, or silence_lufs when the call fails.
 template <typename Fn>
-double loudness_or_silence(Fn&& fn) noexcept {
-    double out = silence_lufs;
+f64 loudness_or_silence(Fn&& fn) noexcept {
+    f64 out = silence_lufs;
     if (fn(&out) != EBUR128_SUCCESS) {
         return silence_lufs;
     }
@@ -59,18 +61,18 @@ double loudness_or_silence(Fn&& fn) noexcept {
 /// The state of a meter: the libebur128 state and the values for other threads.
 struct LoudnessMeter::State {
     ebur128_state* st{nullptr};
-    double sample_rate{0.0};
-    std::size_t channels{0};
+    f64 sample_rate{0.0};
+    usize channels{0};
     int mode{0};
     std::vector<LoudnessChannel> layout;
-    std::uint64_t frames{0};
-    std::uint64_t frames_since_publish{0};
-    std::uint64_t publish_interval{0};
+    u64 frames{0};
+    u64 frames_since_publish{0};
+    u64 publish_interval{0};
     bool publish{true};
-    std::atomic<float> momentary{static_cast<float>(silence_lufs)};
-    std::atomic<float> short_term{static_cast<float>(silence_lufs)};
-    std::atomic<float> integrated{static_cast<float>(silence_lufs)};
-    std::atomic<float> peak{0.0F};
+    std::atomic<f32> momentary{static_cast<f32>(silence_lufs)};
+    std::atomic<f32> short_term{static_cast<f32>(silence_lufs)};
+    std::atomic<f32> integrated{static_cast<f32>(silence_lufs)};
+    std::atomic<f32> peak{0.0F};
 
     /// Releases the libebur128 state.
     ~State() {
@@ -86,7 +88,7 @@ struct LoudnessMeter::State {
         if (fresh == nullptr) {
             return false;
         }
-        for (std::size_t i = 0; i < layout.size(); ++i) {
+        for (usize i = 0; i < layout.size(); ++i) {
             ebur128_set_channel(fresh, static_cast<unsigned int>(i), ebur128_channel_of(layout[i]));
         }
         if (st != nullptr) {
@@ -95,19 +97,19 @@ struct LoudnessMeter::State {
         st = fresh;
         frames = 0;
         frames_since_publish = 0;
-        momentary.store(static_cast<float>(silence_lufs), std::memory_order_relaxed);
-        short_term.store(static_cast<float>(silence_lufs), std::memory_order_relaxed);
-        integrated.store(static_cast<float>(silence_lufs), std::memory_order_relaxed);
+        momentary.store(static_cast<f32>(silence_lufs), std::memory_order_relaxed);
+        short_term.store(static_cast<f32>(silence_lufs), std::memory_order_relaxed);
+        integrated.store(static_cast<f32>(silence_lufs), std::memory_order_relaxed);
         peak.store(0.0F, std::memory_order_relaxed);
         return true;
     }
 
     /// Gives the largest peak of all channels, with the true peak when the mode has it.
-    [[nodiscard]] double max_peak() const noexcept {
+    [[nodiscard]] f64 max_peak() const noexcept {
         const bool true_peak = (mode & EBUR128_MODE_TRUE_PEAK) == EBUR128_MODE_TRUE_PEAK;
-        double result = 0.0;
-        for (std::size_t ch = 0; ch < channels; ++ch) {
-            double value = 0.0;
+        f64 result = 0.0;
+        for (usize ch = 0; ch < channels; ++ch) {
+            f64 value = 0.0;
             const auto index = static_cast<unsigned int>(ch);
             const int rc = true_peak ? ebur128_true_peak(st, index, &value) : ebur128_sample_peak(st, index, &value);
             if (rc == EBUR128_SUCCESS) {
@@ -119,7 +121,7 @@ struct LoudnessMeter::State {
 };
 
 /// Makes a meter, or gives invalid_argument for settings that are not valid.
-Result<LoudnessMeter> LoudnessMeter::create(double sample_rate, std::size_t channels, const LoudnessOptions& options) {
+Result<LoudnessMeter> LoudnessMeter::create(f64 sample_rate, usize channels, const LoudnessOptions& options) {
     if (!(sample_rate >= 8000.0 && sample_rate <= 768000.0) || std::floor(sample_rate) != sample_rate) {
         return fail(ErrorCode::invalid_argument, "The sample rate must be a whole number from 8000 to 768000 Hz.");
     }
@@ -138,7 +140,7 @@ Result<LoudnessMeter> LoudnessMeter::create(double sample_rate, std::size_t chan
         state->mode |= EBUR128_MODE_TRUE_PEAK;
     }
     state->layout = options.layout.empty() ? default_layout(channels, options.dual_mono) : options.layout;
-    state->publish_interval = static_cast<std::uint64_t>(sample_rate) / 10U;
+    state->publish_interval = static_cast<u64>(sample_rate) / 10U;
     state->publish = options.publish_readings;
     if (!state->open()) {
         return fail(ErrorCode::internal, "libebur128 could not make a meter.");
@@ -159,10 +161,10 @@ LoudnessMeter::LoudnessMeter(LoudnessMeter&& other) noexcept = default;
 LoudnessMeter& LoudnessMeter::operator=(LoudnessMeter&& other) noexcept = default;
 
 /// Measures interleaved audio and publishes new readings each 100 ms of audio.
-void LoudnessMeter::process(std::span<const float> interleaved) noexcept {
+void LoudnessMeter::process(std::span<const f32> interleaved) noexcept {
     State& s = *s_;
-    std::size_t frames = interleaved.size() / s.channels;
-    const float* data = interleaved.data();
+    usize frames = interleaved.size() / s.channels;
+    const f32* data = interleaved.data();
     if (!s.publish) {
         ebur128_add_frames_float(s.st, data, frames);
         s.frames += frames;
@@ -170,8 +172,8 @@ void LoudnessMeter::process(std::span<const float> interleaved) noexcept {
     }
     // Feed the audio in parts that end at each publish point, so the readings are exactly 100 ms apart.
     while (frames > 0) {
-        const auto until_publish = static_cast<std::size_t>(s.publish_interval - s.frames_since_publish);
-        const std::size_t part = std::min(frames, until_publish);
+        const auto until_publish = static_cast<usize>(s.publish_interval - s.frames_since_publish);
+        const usize part = std::min(frames, until_publish);
         ebur128_add_frames_float(s.st, data, part);
         data += part * s.channels;
         frames -= part;
@@ -179,32 +181,32 @@ void LoudnessMeter::process(std::span<const float> interleaved) noexcept {
         s.frames_since_publish += part;
         if (s.frames_since_publish == s.publish_interval) {
             s.frames_since_publish = 0;
-            s.momentary.store(static_cast<float>(momentary_lufs()), std::memory_order_relaxed);
-            s.short_term.store(static_cast<float>(short_term_lufs()), std::memory_order_relaxed);
-            s.integrated.store(static_cast<float>(integrated_lufs()), std::memory_order_relaxed);
-            s.peak.store(static_cast<float>(s.max_peak()), std::memory_order_relaxed);
+            s.momentary.store(static_cast<f32>(momentary_lufs()), std::memory_order_relaxed);
+            s.short_term.store(static_cast<f32>(short_term_lufs()), std::memory_order_relaxed);
+            s.integrated.store(static_cast<f32>(integrated_lufs()), std::memory_order_relaxed);
+            s.peak.store(static_cast<f32>(s.max_peak()), std::memory_order_relaxed);
         }
     }
 }
 
 /// Gives the loudness of the last 400 ms.
-double LoudnessMeter::momentary_lufs() const noexcept {
-    return loudness_or_silence([this](double* out) { return ebur128_loudness_momentary(s_->st, out); });
+f64 LoudnessMeter::momentary_lufs() const noexcept {
+    return loudness_or_silence([this](f64* out) { return ebur128_loudness_momentary(s_->st, out); });
 }
 
 /// Gives the loudness of the last 3 s.
-double LoudnessMeter::short_term_lufs() const noexcept {
-    return loudness_or_silence([this](double* out) { return ebur128_loudness_shortterm(s_->st, out); });
+f64 LoudnessMeter::short_term_lufs() const noexcept {
+    return loudness_or_silence([this](f64* out) { return ebur128_loudness_shortterm(s_->st, out); });
 }
 
 /// Gives the gated loudness of all audio.
-double LoudnessMeter::integrated_lufs() const noexcept {
-    return loudness_or_silence([this](double* out) { return ebur128_loudness_global(s_->st, out); });
+f64 LoudnessMeter::integrated_lufs() const noexcept {
+    return loudness_or_silence([this](f64* out) { return ebur128_loudness_global(s_->st, out); });
 }
 
 /// Gives the loudness range.
-double LoudnessMeter::loudness_range_lu() const noexcept {
-    double out = 0.0;
+f64 LoudnessMeter::loudness_range_lu() const noexcept {
+    f64 out = 0.0;
     if (ebur128_loudness_range(s_->st, &out) != EBUR128_SUCCESS || !std::isfinite(out)) {
         return 0.0;
     }
@@ -212,10 +214,10 @@ double LoudnessMeter::loudness_range_lu() const noexcept {
 }
 
 /// Gives the largest sample peak of all channels.
-double LoudnessMeter::sample_peak() const noexcept {
-    double result = 0.0;
-    for (std::size_t ch = 0; ch < s_->channels; ++ch) {
-        double value = 0.0;
+f64 LoudnessMeter::sample_peak() const noexcept {
+    f64 result = 0.0;
+    for (usize ch = 0; ch < s_->channels; ++ch) {
+        f64 value = 0.0;
         if (ebur128_sample_peak(s_->st, static_cast<unsigned int>(ch), &value) == EBUR128_SUCCESS) {
             result = std::max(result, value);
         }
@@ -224,7 +226,7 @@ double LoudnessMeter::sample_peak() const noexcept {
 }
 
 /// Gives the largest true peak of all channels, or the sample peak without true peak.
-double LoudnessMeter::true_peak() const noexcept {
+f64 LoudnessMeter::true_peak() const noexcept {
     return s_->max_peak();
 }
 
@@ -239,17 +241,17 @@ LoudnessReading LoudnessMeter::reading() const noexcept {
 }
 
 /// Gives the measured frame count.
-std::uint64_t LoudnessMeter::frames() const noexcept {
+u64 LoudnessMeter::frames() const noexcept {
     return s_->frames;
 }
 
 /// Gives the sample rate.
-double LoudnessMeter::sample_rate() const noexcept {
+f64 LoudnessMeter::sample_rate() const noexcept {
     return s_->sample_rate;
 }
 
 /// Gives the channel count.
-std::size_t LoudnessMeter::channels() const noexcept {
+usize LoudnessMeter::channels() const noexcept {
     return s_->channels;
 }
 
@@ -267,7 +269,7 @@ Result<void> LoudnessMeter::reset() {
 }
 
 /// Gives the gated loudness of several meters together.
-Result<double> LoudnessMeter::integrated_lufs(std::span<const LoudnessMeter* const> meters) {
+Result<f64> LoudnessMeter::integrated_lufs(std::span<const LoudnessMeter* const> meters) {
     if (meters.empty()) {
         return silence_lufs;
     }
@@ -282,7 +284,7 @@ Result<double> LoudnessMeter::integrated_lufs(std::span<const LoudnessMeter* con
         }
         states.push_back(m->s_->st);
     }
-    double out = silence_lufs;
+    f64 out = silence_lufs;
     if (ebur128_loudness_global_multiple(states.data(), states.size(), &out) != EBUR128_SUCCESS) {
         return fail(ErrorCode::internal, "libebur128 could not calculate the loudness.");
     }

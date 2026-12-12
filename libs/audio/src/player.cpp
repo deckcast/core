@@ -3,6 +3,8 @@
 
 #include <deckcast/audio/player.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <string>
 #include <utility>
@@ -13,22 +15,21 @@ namespace dc::audio {
 namespace {
 
 /// Gives the number of blocks that hold buffer_frames frames, with a minimum of 4.
-std::size_t block_count(std::size_t buffer_frames, std::size_t frames_per_block) noexcept {
-    return std::max<std::size_t>(4, (buffer_frames + frames_per_block - 1) / frames_per_block);
+usize block_count(usize buffer_frames, usize frames_per_block) noexcept {
+    return std::max<usize>(4, (buffer_frames + frames_per_block - 1) / frames_per_block);
 }
 
 /// Copies frames from one channel layout to another. A mono source goes to all target channels.
 /// Other sources go to the same channel numbers, and the target channels that are left get silence.
-void map_channels(const float* source, std::size_t source_channels, float* target, std::size_t target_channels,
-                  std::size_t frames) noexcept {
+void map_channels(const f32* source, usize source_channels, f32* target, usize target_channels, usize frames) noexcept {
     if (source_channels == target_channels) {
         std::copy(source, source + frames * source_channels, target);
         return;
     }
-    for (std::size_t f = 0; f < frames; ++f) {
-        const float* in = source + f * source_channels;
-        float* out = target + f * target_channels;
-        for (std::size_t c = 0; c < target_channels; ++c) {
+    for (usize f = 0; f < frames; ++f) {
+        const f32* in = source + f * source_channels;
+        f32* out = target + f * target_channels;
+        for (usize c = 0; c < target_channels; ++c) {
             if (source_channels == 1) {
                 out[c] = in[0];
             } else {
@@ -43,9 +44,9 @@ void map_channels(const float* source, std::size_t source_channels, float* targe
 /// Makes a player with no audio and allocates the buffer.
 Player::Player(PlayerConfig config)
     : config_(config),
-      frames_per_block_(block_samples / std::clamp<std::size_t>(config.channels, 1, max_player_channels)),
+      frames_per_block_(block_samples / std::clamp<usize>(config.channels, 1, max_player_channels)),
       ring_(block_count(config.buffer_frames, frames_per_block_)) {
-    config_.channels = static_cast<std::uint16_t>(std::clamp<std::size_t>(config_.channels, 1, max_player_channels));
+    config_.channels = static_cast<u16>(std::clamp<usize>(config_.channels, 1, max_player_channels));
 }
 
 /// Stops the loader thread.
@@ -91,15 +92,15 @@ void Player::unload() {
 }
 
 /// Moves to a frame.
-void Player::seek(std::int64_t frame) noexcept {
-    frame = std::max<std::int64_t>(frame, 0);
+void Player::seek(s64 frame) noexcept {
+    frame = std::max<s64>(frame, 0);
     seek_target_.store(frame, std::memory_order_relaxed);
     epoch_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 /// Gives the frame that plays next.
-std::int64_t Player::position() const noexcept {
-    const std::uint64_t epoch = epoch_.load(std::memory_order_acquire);
+s64 Player::position() const noexcept {
+    const u64 epoch = epoch_.load(std::memory_order_acquire);
     if (played_epoch_.load(std::memory_order_acquire) == epoch) {
         return position_.load(std::memory_order_relaxed);
     }
@@ -107,8 +108,8 @@ std::int64_t Player::position() const noexcept {
 }
 
 /// Gives the length of the audio in frames, when it is known.
-std::optional<std::int64_t> Player::length() const noexcept {
-    const std::int64_t length = length_.load(std::memory_order_relaxed);
+std::optional<s64> Player::length() const noexcept {
+    const s64 length = length_.load(std::memory_order_relaxed);
     if (length < 0) {
         return std::nullopt;
     }
@@ -160,16 +161,16 @@ void Player::stop_loader() {
 
 /// The body of the loader thread: reads blocks ahead of the audio thread and handles seeks.
 void Player::loader_main() {
-    const std::size_t source_channels = reader_->channels();
-    std::vector<float> scratch(frames_per_block_ * source_channels);
-    std::uint64_t loaded_epoch = 0;
-    std::int64_t next_frame = 0;
-    std::size_t pushed = 0;
+    const usize source_channels = reader_->channels();
+    std::vector<f32> scratch(frames_per_block_ * source_channels);
+    u64 loaded_epoch = 0;
+    s64 next_frame = 0;
+    usize pushed = 0;
     bool at_end = false;
     Block block{};
 
     while (!stop_.load(std::memory_order_relaxed)) {
-        const std::uint64_t epoch = epoch_.load(std::memory_order_acquire);
+        const u64 epoch = epoch_.load(std::memory_order_acquire);
         if (epoch != loaded_epoch) {
             next_frame = seek_target_.load(std::memory_order_relaxed);
             loaded_epoch = epoch;
@@ -196,15 +197,15 @@ void Player::loader_main() {
         if (!frames) {
             set_error(frames.error());
         }
-        const std::size_t count = frames ? frames.value() : 0;
+        const usize count = frames ? frames.value() : 0;
         if (count == 0) {
             block.frames = 0;
             block.end = true;
             at_end = true;
         } else {
             map_channels(scratch.data(), source_channels, block.data.data(), config_.channels, count);
-            block.frames = static_cast<std::uint32_t>(count);
-            next_frame += static_cast<std::int64_t>(count);
+            block.frames = static_cast<u32>(count);
+            next_frame += static_cast<s64>(count);
         }
         if (ring_.push(block)) {
             ++pushed;
@@ -213,7 +214,7 @@ void Player::loader_main() {
 }
 
 /// Removes blocks of old loads and seeks, and makes the first block of this epoch the current block.
-bool Player::next_block(std::uint64_t epoch) noexcept {
+bool Player::next_block(u64 epoch) noexcept {
     if (have_block_ && current_.epoch == epoch) {
         return true;
     }
@@ -229,9 +230,9 @@ bool Player::next_block(std::uint64_t epoch) noexcept {
 }
 
 /// Writes the next frames to interleaved. Real-time safe.
-void Player::render(std::span<float> interleaved, std::size_t channels) noexcept {
-    const std::uint64_t epoch = epoch_.load(std::memory_order_acquire);
-    const float gain = gain_target_.load(std::memory_order_relaxed);
+void Player::render(std::span<f32> interleaved, usize channels) noexcept {
+    const u64 epoch = epoch_.load(std::memory_order_acquire);
+    const f32 gain = gain_target_.load(std::memory_order_relaxed);
     if (gain != last_gain_) {
         ramp_.set_target(gain);
         last_gain_ = gain;
@@ -240,8 +241,8 @@ void Player::render(std::span<float> interleaved, std::size_t channels) noexcept
     if (channels == 0) {
         return;
     }
-    const std::size_t frames = interleaved.size() / channels;
-    std::size_t done = 0;
+    const usize frames = interleaved.size() / channels;
+    usize done = 0;
     bool reached_end = false;
 
     // Remove old blocks also when paused, so that the loader has space for the new position.
@@ -253,10 +254,10 @@ void Player::render(std::span<float> interleaved, std::size_t channels) noexcept
                 reached_end = true;
                 break;
             }
-            const std::size_t count = std::min<std::size_t>(frames - done, current_.frames - offset_);
-            map_channels(current_.data.data() + std::size_t{offset_} * config_.channels, config_.channels,
+            const usize count = std::min<usize>(frames - done, current_.frames - offset_);
+            map_channels(current_.data.data() + usize{offset_} * config_.channels, config_.channels,
                          interleaved.data() + done * channels, channels, count);
-            offset_ += static_cast<std::uint32_t>(count);
+            offset_ += static_cast<u32>(count);
             done += count;
             position_.store(current_.start_frame + offset_, std::memory_order_relaxed);
             played_epoch_.store(epoch, std::memory_order_release);
@@ -273,7 +274,7 @@ void Player::render(std::span<float> interleaved, std::size_t channels) noexcept
         ended_epoch_.store(epoch, std::memory_order_release);
     }
 
-    std::fill(interleaved.begin() + static_cast<std::ptrdiff_t>(done * channels), interleaved.end(), 0.0F);
+    std::fill(interleaved.begin() + static_cast<ssize>(done * channels), interleaved.end(), 0.0F);
     ramp_.process(interleaved, channels);
 }
 

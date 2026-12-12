@@ -12,10 +12,15 @@
 #include <utility>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 #include <deckcast/ui/window.hpp>
 
 #include "../../libs/ui/tests/gallery.hpp"
+
+using dc::f32;
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -32,11 +37,11 @@ void find_meters(ui::Widget& widget, std::vector<ui::LevelMeter*>& meters) {
 }
 
 /// Gives a test signal level from 0 to 1 for a meter channel at a time: a beat with some variation.
-float test_level(double t, int meter, int channel) {
-    const double phase = t * 2.1 + meter * 0.7 + channel * 0.35;
-    const double beat = std::pow(0.5 + 0.5 * std::sin(phase * 3.14159), 6.0);
-    const double wobble = 0.35 + 0.25 * std::sin(t * 0.9 + meter);
-    return static_cast<float>(std::min(1.0, beat * 0.9 + wobble * 0.3));
+f32 test_level(f64 t, int meter, int channel) {
+    const f64 phase = t * 2.1 + meter * 0.7 + channel * 0.35;
+    const f64 beat = std::pow(0.5 + 0.5 * std::sin(phase * 3.14159), 6.0);
+    const f64 wobble = 0.35 + 0.25 * std::sin(t * 0.9 + meter);
+    return static_cast<f32>(std::min(1.0, beat * 0.9 + wobble * 0.3));
 }
 
 }  // namespace
@@ -99,8 +104,8 @@ int main() {
     std::vector<ui::LevelMeter*> meters;
     find_meters(grid, meters);
     window.set_continuous(!meters.empty());
-    window.set_on_frame([&](double t) {
-        for (std::size_t i = 0; i < meters.size(); ++i) {
+    window.set_on_frame([&](f64 t) {
+        for (usize i = 0; i < meters.size(); ++i) {
             for (int ch = 0; ch < 2; ++ch) {
                 meters[i]->set_peak(ch, test_level(t, static_cast<int>(i), ch));
             }

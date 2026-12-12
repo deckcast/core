@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -103,7 +104,7 @@ struct Fixture {
         click(root, mid(button->bounds()));
         root.layout(kSize);
         LibrariesView* v = nullptr;
-        for (std::size_t i = 0; i < root.popup_count() && v == nullptr; ++i) {
+        for (usize i = 0; i < root.popup_count() && v == nullptr; ++i) {
             v = find_widget<LibrariesView>(root.popup(i), [](const LibrariesView&) { return true; });
         }
         EXPECT_NE(v, nullptr);

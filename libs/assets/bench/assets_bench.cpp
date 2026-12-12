@@ -6,6 +6,7 @@
 #include <deckcast/assets/scan.hpp>
 #include <deckcast/assets/store.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -16,6 +17,9 @@
 #include <string>
 #include <system_error>
 #include <vector>
+
+using dc::s64;
+using dc::usize;
 
 namespace {
 
@@ -71,7 +75,7 @@ Fixture make_fixture(int n) {
 /// Measures resolve() of one file in 100,000 files, as an engine does for each rundown item.
 void BM_Resolve(benchmark::State& state) {
     auto f = make_fixture(100000);
-    std::size_t i = 0;
+    usize i = 0;
     for (auto _ : state) {
         auto r = f.store->resolve(f.files[i % f.files.size()], f.host);
         benchmark::DoNotOptimize(r);
@@ -85,7 +89,7 @@ BENCHMARK(BM_Resolve);
 void BM_ResolveMany(benchmark::State& state) {
     auto f = make_fixture(100000);
     std::vector<FileId> batch;
-    for (std::size_t i = 0; i < 500; ++i) {
+    for (usize i = 0; i < 500; ++i) {
         batch.push_back(f.files[(i * 7919) % f.files.size()]);
     }
     for (auto _ : state) {
@@ -144,13 +148,13 @@ BENCHMARK(BM_NormalizePath);
 
 /// Measures the BLAKE3 hash of 1 MiB in memory. The scan and the copier hash each file.
 void BM_Blake3(benchmark::State& state) {
-    const std::vector<std::byte> data(std::size_t{1} << 20U, std::byte{0x5A});
+    const std::vector<std::byte> data(usize{1} << 20U, std::byte{0x5A});
     for (auto _ : state) {
         Blake3 hash;
         hash.update(data);
         benchmark::DoNotOptimize(hash.digest());
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(data.size()));
 }
 BENCHMARK(BM_Blake3);
 

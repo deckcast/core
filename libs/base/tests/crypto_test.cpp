@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/crypto.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <optional>
@@ -20,9 +22,9 @@ TEST(Sha256, NistVectors) {
     const std::string million(1000000, 'a');
     EXPECT_EQ(to_hex(sha256(million)), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
     // The same data in parts of different sizes.
-    for (const std::size_t part : {1U, 63U, 64U, 65U, 1000U}) {
+    for (const usize part : {1U, 63U, 64U, 65U, 1000U}) {
         Sha256 hash;
-        for (std::size_t pos = 0; pos < million.size(); pos += part) {
+        for (usize pos = 0; pos < million.size(); pos += part) {
             hash.update(std::string_view(million).substr(pos, part));
         }
         EXPECT_EQ(to_hex(hash.finish()), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0") << part;
@@ -31,12 +33,12 @@ TEST(Sha256, NistVectors) {
 
 /// HMAC-SHA-256 gives the test values of RFC 4231, also with a key that is longer than a block.
 TEST(Sha256, HmacRfc4231) {
-    const std::vector<std::uint8_t> key1(20, 0x0b);
+    const std::vector<u8> key1(20, 0x0b);
     EXPECT_EQ(to_hex(hmac_sha256(key1, "Hi There")),
               "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
     EXPECT_EQ(to_hex(hmac_sha256("Jefe", "what do ya want for nothing?")),
               "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
-    const std::vector<std::uint8_t> key6(131, 0xaa);
+    const std::vector<u8> key6(131, 0xaa);
     EXPECT_EQ(to_hex(hmac_sha256(key6, "Test Using Larger Than Block-Size Key - Hash Key First")),
               "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
 }
@@ -44,7 +46,7 @@ TEST(Sha256, HmacRfc4231) {
 /// Base64 gives the test values of RFC 4648.
 TEST(Sha256, Base64Rfc4648) {
     const auto encode = [](std::string_view text) {
-        return to_base64({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()});
+        return to_base64({reinterpret_cast<const u8*>(text.data()), text.size()});
     };
     EXPECT_EQ(encode(""), "");
     EXPECT_EQ(encode("f"), "Zg==");
@@ -69,9 +71,9 @@ TEST(Sha256, Base64Read) {
     EXPECT_EQ(decode("Zg=="), "f");
     EXPECT_EQ(decode("Zm8="), "fo");
     EXPECT_EQ(decode("Zm9vYmFy"), "foobar");
-    std::vector<std::uint8_t> all(256);
-    for (std::size_t i = 0; i < all.size(); ++i) {
-        all[i] = static_cast<std::uint8_t>(i);
+    std::vector<u8> all(256);
+    for (usize i = 0; i < all.size(); ++i) {
+        all[i] = static_cast<u8>(i);
     }
     EXPECT_EQ(from_base64(to_base64(all)), all);
     EXPECT_FALSE(decode("Zg="));   // Not a multiple of 4.

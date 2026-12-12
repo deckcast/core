@@ -6,6 +6,8 @@
 
 #include <deckcast/tags/serato.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <aifffile.h>
 #include <fileref.h>
 #include <flacfile.h>
@@ -33,13 +35,13 @@ namespace dc::tags {
 namespace {
 
 /// The first two bytes of a markers tag and of its decoded data.
-constexpr std::array<std::uint8_t, 2> markers_version{0x01, 0x01};
+constexpr std::array<u8, 2> markers_version{0x01, 0x01};
 
 /// The first two bytes of a beat grid tag.
-constexpr std::array<std::uint8_t, 2> beatgrid_version{0x01, 0x00};
+constexpr std::array<u8, 2> beatgrid_version{0x01, 0x00};
 
 /// The shortest content of a markers tag that Serato writes. Shorter content gets null bytes.
-constexpr std::size_t markers_min_size = 470;
+constexpr usize markers_min_size = 470;
 
 /// The base64 alphabet.
 constexpr std::string_view base64_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -53,7 +55,7 @@ int base64_value(char c) noexcept {
 /// Decodes base64 text. Line ends and padding are ignored. A text with one character after the last
 /// full group, which Serato can write, is read as if an 'A' follows. Gives nothing for other
 /// characters.
-std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view text) {
+std::optional<std::vector<u8>> base64_decode(std::string_view text) {
     std::string clean;
     clean.reserve(text.size());
     for (const char c : text) {
@@ -68,16 +70,16 @@ std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view text) {
     if (clean.size() % 4 == 1) {
         clean.push_back('A');
     }
-    std::vector<std::uint8_t> out;
+    std::vector<u8> out;
     out.reserve(clean.size() * 3 / 4);
-    std::uint32_t buffer = 0;
+    u32 buffer = 0;
     int bits = 0;
     for (const char c : clean) {
-        buffer = (buffer << 6) | static_cast<std::uint32_t>(base64_value(c));
+        buffer = (buffer << 6) | static_cast<u32>(base64_value(c));
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
-            out.push_back(static_cast<std::uint8_t>((buffer >> bits) & 0xFFU));
+            out.push_back(static_cast<u8>((buffer >> bits) & 0xFFU));
         }
     }
     return out;
@@ -85,11 +87,11 @@ std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view text) {
 
 /// Encodes bytes as base64 without padding, with a line end after each 72 characters, as Serato
 /// writes the markers tag.
-std::string base64_encode(std::span<const std::uint8_t> bytes) {
+std::string base64_encode(std::span<const u8> bytes) {
     std::string out;
-    std::uint32_t buffer = 0;
+    u32 buffer = 0;
     int bits = 0;
-    std::size_t line = 0;
+    usize line = 0;
     const auto put = [&](char c) {
         if (line == 72) {
             out.push_back('\n');
@@ -113,42 +115,41 @@ std::string base64_encode(std::span<const std::uint8_t> bytes) {
 }
 
 /// Reads a big-endian 32-bit number. The caller checks the size.
-std::uint32_t be32(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-    return (std::uint32_t{bytes[at]} << 24U) | (std::uint32_t{bytes[at + 1]} << 16U) |
-           (std::uint32_t{bytes[at + 2]} << 8U) | std::uint32_t{bytes[at + 3]};
+u32 be32(std::span<const u8> bytes, usize at) noexcept {
+    return (u32{bytes[at]} << 24U) | (u32{bytes[at + 1]} << 16U) | (u32{bytes[at + 2]} << 8U) | u32{bytes[at + 3]};
 }
 
 /// Reads a big-endian 24-bit RGB colour. The caller checks the size.
-std::uint32_t be24(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-    return (std::uint32_t{bytes[at]} << 16U) | (std::uint32_t{bytes[at + 1]} << 8U) | std::uint32_t{bytes[at + 2]};
+u32 be24(std::span<const u8> bytes, usize at) noexcept {
+    return (u32{bytes[at]} << 16U) | (u32{bytes[at + 1]} << 8U) | u32{bytes[at + 2]};
 }
 
 /// Appends a big-endian 32-bit number.
-void put32(std::vector<std::uint8_t>& out, std::uint32_t value) {
+void put32(std::vector<u8>& out, u32 value) {
     for (const unsigned shift : {24U, 16U, 8U, 0U}) {
-        out.push_back(static_cast<std::uint8_t>((value >> shift) & 0xFFU));
+        out.push_back(static_cast<u8>((value >> shift) & 0xFFU));
     }
 }
 
 /// Appends a big-endian 24-bit colour.
-void put24(std::vector<std::uint8_t>& out, std::uint32_t value) {
+void put24(std::vector<u8>& out, u32 value) {
     for (const unsigned shift : {16U, 8U, 0U}) {
-        out.push_back(static_cast<std::uint8_t>((value >> shift) & 0xFFU));
+        out.push_back(static_cast<u8>((value >> shift) & 0xFFU));
     }
 }
 
 /// Reads the text that ends with a null byte, from a position. Gives the text to the end when no
 /// null byte follows.
-std::string c_string(std::span<const std::uint8_t> bytes, std::size_t at) {
+std::string c_string(std::span<const u8> bytes, usize at) {
     std::string out;
-    for (std::size_t i = at; i < bytes.size() && bytes[i] != 0; ++i) {
+    for (usize i = at; i < bytes.size() && bytes[i] != 0; ++i) {
         out.push_back(static_cast<char>(bytes[i]));
     }
     return out;
 }
 
 /// Reads one entry of the decoded markers data into data.
-void read_entry(std::string_view type, std::span<const std::uint8_t> body, SeratoData& data) {
+void read_entry(std::string_view type, std::span<const u8> body, SeratoData& data) {
     if (type == "CUE" && body.size() >= 13) {
         data.cues.push_back({body[1], be32(body, 2), be24(body, 7), c_string(body, 12)});
     } else if (type == "LOOP" && body.size() >= 21) {
@@ -162,28 +163,28 @@ void read_entry(std::string_view type, std::span<const std::uint8_t> body, Serat
 }
 
 /// Appends one entry: the type, a null byte, the size and the body.
-void put_entry(std::vector<std::uint8_t>& out, std::string_view type, const std::vector<std::uint8_t>& body) {
+void put_entry(std::vector<u8>& out, std::string_view type, const std::vector<u8>& body) {
     out.insert(out.end(), type.begin(), type.end());
     out.push_back(0);
-    put32(out, static_cast<std::uint32_t>(body.size()));
+    put32(out, static_cast<u32>(body.size()));
     out.insert(out.end(), body.begin(), body.end());
 }
 
 /// Gives the bytes of a TagLib byte vector.
-std::span<const std::uint8_t> bytes_of(const TagLib::ByteVector& v) noexcept {
-    return {reinterpret_cast<const std::uint8_t*>(v.data()), v.size()};
+std::span<const u8> bytes_of(const TagLib::ByteVector& v) noexcept {
+    return {reinterpret_cast<const u8*>(v.data()), v.size()};
 }
 
 /// Takes the tag content out of the envelope of FLAC and MP4: base64 text that decodes to a MIME
 /// type, a null byte, the tag name and the content. Gives nothing for text that is not in that
 /// form, or for another tag name.
-std::optional<std::vector<std::uint8_t>> unwrap(std::string_view text, std::string_view name) {
+std::optional<std::vector<u8>> unwrap(std::string_view text, std::string_view name) {
     auto decoded = base64_decode(text);
     if (!decoded) {
         return std::nullopt;
     }
-    const std::span<const std::uint8_t> bytes(*decoded);
-    std::size_t at = 0;
+    const std::span<const u8> bytes(*decoded);
+    usize at = 0;
     const auto skip_string = [&]() {
         while (at < bytes.size() && bytes[at] != 0) {
             ++at;
@@ -204,19 +205,18 @@ std::optional<std::vector<std::uint8_t>> unwrap(std::string_view text, std::stri
     if (found != name) {
         return std::nullopt;
     }
-    return std::vector<std::uint8_t>(bytes.begin() + static_cast<std::ptrdiff_t>(at), bytes.end());
+    return std::vector<u8>(bytes.begin() + static_cast<ssize>(at), bytes.end());
 }
 
 /// The contents of the two Serato tags of a file.
 struct RawTags {
-    std::optional<std::vector<std::uint8_t>> markers;  ///< The "Serato Markers2" content.
-    std::optional<std::vector<std::uint8_t>> grid;     ///< The "Serato BeatGrid" content.
-    bool damaged{false};                               ///< A tag of FLAC or MP4 is not in its envelope.
+    std::optional<std::vector<u8>> markers;  ///< The "Serato Markers2" content.
+    std::optional<std::vector<u8>> grid;     ///< The "Serato BeatGrid" content.
+    bool damaged{false};                     ///< A tag of FLAC or MP4 is not in its envelope.
 };
 
 /// Takes a tag out of its envelope into a slot, or marks the tags as damaged.
-void store(std::optional<std::vector<std::uint8_t>>& slot, const std::string& text, std::string_view name,
-           RawTags& raw) {
+void store(std::optional<std::vector<u8>>& slot, const std::string& text, std::string_view name, RawTags& raw) {
     slot = unwrap(text, name);
     if (!slot) {
         raw.damaged = true;
@@ -294,11 +294,11 @@ void read_mp4(const TagLib::MP4::Tag* tag, RawTags& raw) {
 }  // namespace
 
 /// Reads the base64 data of a markers tag and its entries.
-Result<void> decode_serato_markers2(std::span<const std::uint8_t> content, SeratoData& data) {
+Result<void> decode_serato_markers2(std::span<const u8> content, SeratoData& data) {
     if (content.size() < 2 || content[0] != markers_version[0] || content[1] != markers_version[1]) {
         return fail(ErrorCode::parse, "The Serato markers tag has an unknown version.");
     }
-    std::size_t end = 2;
+    usize end = 2;
     while (end < content.size() && content[end] != 0) {
         ++end;
     }
@@ -306,8 +306,8 @@ Result<void> decode_serato_markers2(std::span<const std::uint8_t> content, Serat
     if (!decoded || decoded->size() < 2 || (*decoded)[0] != markers_version[0] || (*decoded)[1] != markers_version[1]) {
         return fail(ErrorCode::parse, "The Serato markers tag does not hold markers data.");
     }
-    const std::span<const std::uint8_t> bytes(*decoded);
-    std::size_t at = 2;
+    const std::span<const u8> bytes(*decoded);
+    usize at = 2;
     while (at < bytes.size() && bytes[at] != 0) {
         const auto type = c_string(bytes, at);
         at += type.size() + 1;
@@ -328,15 +328,15 @@ Result<void> decode_serato_markers2(std::span<const std::uint8_t> content, Serat
 
 /// Writes the entries of the data, then the base64 text, then null bytes to the size that Serato
 /// writes.
-std::vector<std::uint8_t> encode_serato_markers2(const SeratoData& data) {
-    std::vector<std::uint8_t> inner(markers_version.begin(), markers_version.end());
+std::vector<u8> encode_serato_markers2(const SeratoData& data) {
+    std::vector<u8> inner(markers_version.begin(), markers_version.end());
     if (data.track_color) {
-        std::vector<std::uint8_t> body{0};
+        std::vector<u8> body{0};
         put24(body, *data.track_color);
         put_entry(inner, "COLOR", body);
     }
     for (const auto& cue : data.cues) {
-        std::vector<std::uint8_t> body{0, cue.index};
+        std::vector<u8> body{0, cue.index};
         put32(body, cue.position_ms);
         body.push_back(0);
         put24(body, cue.color);
@@ -346,7 +346,7 @@ std::vector<std::uint8_t> encode_serato_markers2(const SeratoData& data) {
         put_entry(inner, "CUE", body);
     }
     for (const auto& loop : data.loops) {
-        std::vector<std::uint8_t> body{0, loop.index};
+        std::vector<u8> body{0, loop.index};
         put32(body, loop.start_ms);
         put32(body, loop.end_ms);
         body.insert(body.end(), {0xFF, 0xFF, 0xFF, 0xFF, 0x00});
@@ -357,10 +357,10 @@ std::vector<std::uint8_t> encode_serato_markers2(const SeratoData& data) {
         body.push_back(0);
         put_entry(inner, "LOOP", body);
     }
-    put_entry(inner, "BPMLOCK", {static_cast<std::uint8_t>(data.beat_grid_locked ? 1 : 0)});
+    put_entry(inner, "BPMLOCK", {static_cast<u8>(data.beat_grid_locked ? 1 : 0)});
     inner.push_back(0);
     const auto text = base64_encode(inner);
-    std::vector<std::uint8_t> out(markers_version.begin(), markers_version.end());
+    std::vector<u8> out(markers_version.begin(), markers_version.end());
     out.insert(out.end(), text.begin(), text.end());
     out.push_back(0);
     if (out.size() < markers_min_size) {
@@ -370,7 +370,7 @@ std::vector<std::uint8_t> encode_serato_markers2(const SeratoData& data) {
 }
 
 /// Reads the header, the markers and the footer byte of a beat grid tag.
-Result<std::vector<SeratoGridMarker>> decode_serato_beatgrid(std::span<const std::uint8_t> content) {
+Result<std::vector<SeratoGridMarker>> decode_serato_beatgrid(std::span<const u8> content) {
     if (content.size() < 6 || content[0] != beatgrid_version[0] || content[1] != beatgrid_version[1]) {
         return fail(ErrorCode::parse, "The Serato beat grid tag has an unknown version.");
     }
@@ -380,12 +380,12 @@ Result<std::vector<SeratoGridMarker>> decode_serato_beatgrid(std::span<const std
     }
     std::vector<SeratoGridMarker> out;
     out.reserve(count);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const std::size_t at = 6 + std::size_t{i} * 8;
+    for (u32 i = 0; i < count; ++i) {
+        const usize at = 6 + usize{i} * 8;
         SeratoGridMarker marker;
-        marker.position_s = std::bit_cast<float>(be32(content, at));
+        marker.position_s = std::bit_cast<f32>(be32(content, at));
         if (i + 1 == count) {
-            marker.bpm = std::bit_cast<float>(be32(content, at + 4));
+            marker.bpm = std::bit_cast<f32>(be32(content, at + 4));
         } else {
             marker.beats_to_next = be32(content, at + 4);
         }
@@ -395,26 +395,26 @@ Result<std::vector<SeratoGridMarker>> decode_serato_beatgrid(std::span<const std
 }
 
 /// Writes the header, the markers and a footer byte of 0.
-std::vector<std::uint8_t> encode_serato_beatgrid(const std::vector<SeratoGridMarker>& markers) {
-    std::vector<std::uint8_t> out(beatgrid_version.begin(), beatgrid_version.end());
-    put32(out, static_cast<std::uint32_t>(markers.size()));
-    for (std::size_t i = 0; i < markers.size(); ++i) {
-        put32(out, std::bit_cast<std::uint32_t>(markers[i].position_s));
-        put32(out, i + 1 == markers.size() ? std::bit_cast<std::uint32_t>(markers[i].bpm) : markers[i].beats_to_next);
+std::vector<u8> encode_serato_beatgrid(const std::vector<SeratoGridMarker>& markers) {
+    std::vector<u8> out(beatgrid_version.begin(), beatgrid_version.end());
+    put32(out, static_cast<u32>(markers.size()));
+    for (usize i = 0; i < markers.size(); ++i) {
+        put32(out, std::bit_cast<u32>(markers[i].position_s));
+        put32(out, i + 1 == markers.size() ? std::bit_cast<u32>(markers[i].bpm) : markers[i].beats_to_next);
     }
     out.push_back(0);
     return out;
 }
 
 /// Gives the BPM of the last marker, or the beats to the next marker over the time to it.
-double serato_grid_bpm(const std::vector<SeratoGridMarker>& markers, std::size_t index) noexcept {
+f64 serato_grid_bpm(const std::vector<SeratoGridMarker>& markers, usize index) noexcept {
     if (index >= markers.size()) {
         return 0.0;
     }
     if (index + 1 == markers.size()) {
         return markers[index].bpm;
     }
-    const double span = static_cast<double>(markers[index + 1].position_s) - markers[index].position_s;
+    const f64 span = static_cast<f64>(markers[index + 1].position_s) - markers[index].position_s;
     return span > 0.0 ? markers[index].beats_to_next * 60.0 / span : 0.0;
 }
 

@@ -2,17 +2,19 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/thread_pool.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 
 namespace dc {
 
 /// Starts the pool. A thread count of 0 uses the number of hardware threads.
-ThreadPool::ThreadPool(std::size_t thread_count) {
+ThreadPool::ThreadPool(usize thread_count) {
     if (thread_count == 0) {
         thread_count = std::max(1U, std::thread::hardware_concurrency());
     }
     workers_.reserve(thread_count);
-    for (std::size_t i = 0; i < thread_count; ++i) {
+    for (usize i = 0; i < thread_count; ++i) {
         workers_.emplace_back([this] { run_worker(); });
     }
 }

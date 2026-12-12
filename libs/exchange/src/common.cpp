@@ -3,6 +3,7 @@
 #include "common.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -110,11 +111,11 @@ void merge(library::Track& into, const library::Track& from) {
 
 /// Checks each sequence of lead and continuation bytes. Overlong forms and surrogates are not valid.
 bool is_utf8(std::string_view text) noexcept {
-    std::size_t i = 0;
+    usize i = 0;
     while (i < text.size()) {
         const auto c = static_cast<unsigned char>(text[i]);
-        std::size_t extra = 0;
-        std::uint32_t code = 0;
+        usize extra = 0;
+        u32 code = 0;
         if (c < 0x80) {
             ++i;
             continue;
@@ -134,14 +135,14 @@ bool is_utf8(std::string_view text) noexcept {
         if (i + extra >= text.size()) {
             return false;  // The sequence is cut at the end.
         }
-        for (std::size_t k = 1; k <= extra; ++k) {
+        for (usize k = 1; k <= extra; ++k) {
             const auto cc = static_cast<unsigned char>(text[i + k]);
             if ((cc & 0xC0U) != 0x80U) {
                 return false;
             }
             code = (code << 6U) | (cc & 0x3FU);
         }
-        const std::uint32_t minimum = extra == 1 ? 0x80U : extra == 2 ? 0x800U : 0x10000U;
+        const u32 minimum = extra == 1 ? 0x80U : extra == 2 ? 0x800U : 0x10000U;
         if (code < minimum || code > 0x10FFFFU || (code >= 0xD800U && code <= 0xDFFFU)) {
             return false;
         }
@@ -184,14 +185,14 @@ std::string_view trim(std::string_view text) noexcept {
 }
 
 /// Uses a stream with the classic locale.
-std::optional<double> parse_double(std::string_view text, bool whole) {
+std::optional<f64> parse_double(std::string_view text, bool whole) {
     text = trim(text);
     if (text.empty()) {
         return std::nullopt;
     }
     std::istringstream in{std::string(text)};
     in.imbue(std::locale::classic());
-    double value = 0.0;
+    f64 value = 0.0;
     in >> value;
     if (in.fail()) {
         return std::nullopt;
@@ -206,15 +207,15 @@ std::optional<double> parse_double(std::string_view text, bool whole) {
 std::string utf16_to_utf8(std::string_view b, bool big_endian) {
     std::string out;
     out.reserve(b.size() / 2);
-    const auto unit = [&](std::size_t i) {
-        const auto first = static_cast<std::uint32_t>(static_cast<unsigned char>(b[i]));
-        const auto second = static_cast<std::uint32_t>(static_cast<unsigned char>(b[i + 1]));
+    const auto unit = [&](usize i) {
+        const auto first = static_cast<u32>(static_cast<unsigned char>(b[i]));
+        const auto second = static_cast<u32>(static_cast<unsigned char>(b[i + 1]));
         return big_endian ? (first << 8U) | second : (second << 8U) | first;
     };
-    for (std::size_t i = 0; i + 1 < b.size(); i += 2) {
-        std::uint32_t c = unit(i);
+    for (usize i = 0; i + 1 < b.size(); i += 2) {
+        u32 c = unit(i);
         if (c >= 0xD800U && c <= 0xDBFFU && i + 3 < b.size()) {
-            const std::uint32_t low = unit(i + 2);
+            const u32 low = unit(i + 2);
             if (low >= 0xDC00U && low <= 0xDFFFU) {
                 c = 0x10000U + ((c - 0xD800U) << 10U) + (low - 0xDC00U);
                 i += 2;
@@ -270,13 +271,13 @@ std::string windows_separators(std::string text) {
 
 /// Reads "YYYY-MM-DD HH:MM:SS" (more digits after it are ignored) as a local time, and gives ms
 /// since 1970 (UTC). Gives no value for other text.
-std::optional<std::int64_t> local_time_ms(std::string_view text) {
+std::optional<s64> local_time_ms(std::string_view text) {
     text = detail::trim(text);
     if (text.size() < 19 || text[4] != '-' || text[7] != '-' || (text[10] != ' ' && text[10] != 'T') ||
         text[13] != ':' || text[16] != ':') {
         return std::nullopt;
     }
-    const auto part = [&](std::size_t at, std::size_t n) -> std::optional<int> {
+    const auto part = [&](usize at, usize n) -> std::optional<int> {
         int v = 0;
         const auto [end, ec] = std::from_chars(text.data() + at, text.data() + at + n, v);
         if (ec != std::errc{} || end != text.data() + at + n) {
@@ -305,7 +306,7 @@ std::optional<std::int64_t> local_time_ms(std::string_view text) {
     if (t == static_cast<std::time_t>(-1)) {
         return std::nullopt;
     }
-    return static_cast<std::int64_t>(t) * 1000;
+    return static_cast<s64>(t) * 1000;
 }
 
 /// Changes "/" to backslashes when the text starts with a drive letter and "/".
@@ -322,7 +323,7 @@ std::string windows_backslashes(std::string text) {
 std::string percent_decode(std::string_view text) {
     std::string out;
     out.reserve(text.size());
-    for (std::size_t i = 0; i < text.size(); ++i) {
+    for (usize i = 0; i < text.size(); ++i) {
         if (text[i] == '%' && i + 2 < text.size()) {
             const int hi = hex_value(text[i + 1]);
             const int lo = hex_value(text[i + 2]);

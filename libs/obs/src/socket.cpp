@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
+
 #include "socket.hpp"
 
 #include <chrono>
@@ -127,7 +129,7 @@ bool is_valid(Native s) noexcept {
 }
 
 /// Converts a timeout to the int of poll.
-int to_poll_timeout(std::uint32_t timeout_ms) noexcept {
+int to_poll_timeout(u32 timeout_ms) noexcept {
     return timeout_ms > 0x7fffffffU ? 0x7fffffff : static_cast<int>(timeout_ms);
 }
 
@@ -178,7 +180,7 @@ void Socket::close() noexcept {
 }
 
 /// Connects to a host and a port.
-Result<Socket> Socket::connect(const std::string& host, std::uint16_t port, std::uint32_t timeout_ms) {
+Result<Socket> Socket::connect(const std::string& host, u16 port, u32 timeout_ms) {
     if (!start_sockets()) {
         return Error{ErrorCode::io, "The sockets of the system did not start."};
     }
@@ -232,7 +234,7 @@ Result<Socket> Socket::connect(const std::string& host, std::uint16_t port, std:
 }
 
 /// Listens on 127.0.0.1.
-Result<Socket> Socket::listen_local(std::uint16_t port) {
+Result<Socket> Socket::listen_local(u16 port) {
     if (!start_sockets()) {
         return Error{ErrorCode::io, "The sockets of the system did not start."};
     }
@@ -253,7 +255,7 @@ Result<Socket> Socket::listen_local(std::uint16_t port) {
 }
 
 /// Waits for a connection.
-Result<Socket> Socket::accept(std::uint32_t timeout_ms) {
+Result<Socket> Socket::accept(u32 timeout_ms) {
     const int events = poll_one(native(handle_), static_cast<short>(POLLIN), to_poll_timeout(timeout_ms));
     if (events <= 0) {
         return Error{ErrorCode::io, "No connection came before the timeout."};
@@ -267,7 +269,7 @@ Result<Socket> Socket::accept(std::uint32_t timeout_ms) {
 }
 
 /// Gives the local port.
-std::uint16_t Socket::port() const {
+u16 Socket::port() const {
     sockaddr_storage address{};
     AddressSize size = static_cast<AddressSize>(sizeof address);
     if (getsockname(native(handle_), reinterpret_cast<sockaddr*>(&address), &size) != 0) {
@@ -280,17 +282,17 @@ std::uint16_t Socket::port() const {
 }
 
 /// Sends all the bytes.
-Result<void> Socket::send_all(std::span<const std::uint8_t> data) {
-    std::size_t sent = 0;
+Result<void> Socket::send_all(std::span<const u8> data) {
+    usize sent = 0;
     while (sent < data.size()) {
-        const std::size_t left = data.size() - sent;
+        const usize left = data.size() - sent;
         const int chunk = left > 0x40000000U ? 0x40000000 : static_cast<int>(left);
 #if defined(_WIN32)
         const int n = ::send(native(handle_), reinterpret_cast<const char*>(data.data() + sent), chunk, 0);
 #elif defined(MSG_NOSIGNAL)
-        const auto n = ::send(native(handle_), data.data() + sent, static_cast<std::size_t>(chunk), MSG_NOSIGNAL);
+        const auto n = ::send(native(handle_), data.data() + sent, static_cast<usize>(chunk), MSG_NOSIGNAL);
 #else
-        const auto n = ::send(native(handle_), data.data() + sent, static_cast<std::size_t>(chunk), 0);
+        const auto n = ::send(native(handle_), data.data() + sent, static_cast<usize>(chunk), 0);
 #endif
         if (n <= 0) {
 #if !defined(_WIN32)
@@ -300,25 +302,25 @@ Result<void> Socket::send_all(std::span<const std::uint8_t> data) {
 #endif
             return socket_error("Could not send on the connection");
         }
-        sent += static_cast<std::size_t>(n);
+        sent += static_cast<usize>(n);
     }
     return {};
 }
 
 /// Waits for bytes and reads them.
-Result<std::size_t> Socket::receive(std::span<std::uint8_t> buffer, std::uint32_t timeout_ms) {
+Result<usize> Socket::receive(std::span<u8> buffer, u32 timeout_ms) {
     const int events = poll_one(native(handle_), static_cast<short>(POLLIN), to_poll_timeout(timeout_ms));
     if (events < 0) {
         return socket_error("Could not wait for the connection");
     }
     if (events == 0) {
-        return std::size_t{0};
+        return usize{0};
     }
     const int size = buffer.size() > 0x40000000U ? 0x40000000 : static_cast<int>(buffer.size());
 #if defined(_WIN32)
     const int n = ::recv(native(handle_), reinterpret_cast<char*>(buffer.data()), size, 0);
 #else
-    const auto n = ::recv(native(handle_), buffer.data(), static_cast<std::size_t>(size), 0);
+    const auto n = ::recv(native(handle_), buffer.data(), static_cast<usize>(size), 0);
 #endif
     if (n == 0) {
         return Error{ErrorCode::io, "The other side closed the connection."};
@@ -326,7 +328,7 @@ Result<std::size_t> Socket::receive(std::span<std::uint8_t> buffer, std::uint32_
     if (n < 0) {
         return socket_error("Could not read from the connection");
     }
-    return static_cast<std::size_t>(n);
+    return static_cast<usize>(n);
 }
 
 }  // namespace dc::obs::detail

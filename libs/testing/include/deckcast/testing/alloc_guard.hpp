@@ -7,6 +7,8 @@
 /// Use it to prove that real-time code does not allocate.
 /// Link deckcast::testing only into test executables: it replaces the global operator new.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 
 namespace dc::testing {
@@ -24,10 +26,10 @@ public:
     AllocGuard& operator=(const AllocGuard&) = delete;
 
     /// Gives the number of allocations since the guard started.
-    [[nodiscard]] std::size_t count() const noexcept;
+    [[nodiscard]] usize count() const noexcept;
 
 private:
-    std::size_t start_;
+    usize start_;
     bool previous_;
 };
 

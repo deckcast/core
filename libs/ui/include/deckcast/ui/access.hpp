@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/geometry.hpp>
 
 namespace dc::ui {
@@ -21,7 +22,7 @@ class Root;
 enum class Role;
 
 /// The id of a node. Each widget has one id for its whole life. 0 is not an id.
-using AccessId = std::uint64_t;
+using AccessId = u64;
 
 /// The id of the window node, the root of each tree.
 inline constexpr AccessId window_access_id = 1;
@@ -40,15 +41,15 @@ enum class AccessAction {
 struct AccessRequest {
     AccessId target{0};                        ///< The node.
     AccessAction action{AccessAction::focus};  ///< What to do.
-    double value{0};                           ///< The new value for set_value.
+    f64 value{0};                              ///< The new value for set_value.
 };
 
 /// A numeric value, for sliders, meters and progress bars.
 struct AccessNumber {
-    double value{0};  ///< The value.
-    double min{0};    ///< The smallest value.
-    double max{1};    ///< The largest value.
-    double step{0};   ///< The change of one increment, or 0 when it has none.
+    f64 value{0};  ///< The value.
+    f64 min{0};    ///< The smallest value.
+    f64 max{1};    ///< The largest value.
+    f64 step{0};   ///< The change of one increment, or 0 when it has none.
 
     /// Compares all fields.
     friend bool operator==(const AccessNumber& a, const AccessNumber& b) noexcept = default;

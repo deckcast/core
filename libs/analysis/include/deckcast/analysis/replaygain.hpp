@@ -6,6 +6,7 @@
 /// ReplayGain 2.0: track gain and album gain from EBU R128 loudness.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/loudness.hpp>
 
 #include <optional>
@@ -15,17 +16,17 @@
 namespace dc::analysis {
 
 /// The ReplayGain 2.0 reference level, in LUFS. A gain moves the audio to this level.
-inline constexpr double replaygain_reference_lufs = -18.0;
+inline constexpr f64 replaygain_reference_lufs = -18.0;
 
 /// A ReplayGain value pair, as the tags store it.
 struct ReplayGain {
-    double gain_db{0.0};  ///< The gain that moves the audio to the reference level, in dB.
-    double peak{0.0};     ///< The largest peak, linear (1.0 is full scale). It can be above 1.0.
+    f64 gain_db{0.0};  ///< The gain that moves the audio to the reference level, in dB.
+    f64 peak{0.0};     ///< The largest peak, linear (1.0 is full scale). It can be above 1.0.
 };
 
 /// Gives the gain that moves audio of a loudness to the reference level. It gives no value for
 /// silence (a loudness that is not finite).
-[[nodiscard]] std::optional<double> replaygain_of(double integrated_lufs) noexcept;
+[[nodiscard]] std::optional<f64> replaygain_of(f64 integrated_lufs) noexcept;
 
 /// Gives the track gain and peak from a meter. The peak is the true peak when the meter measures
 /// it, otherwise the sample peak. It gives no value for silence.
@@ -39,10 +40,10 @@ struct ReplayGain {
 
 /// Formats a gain for a tag, for example "-6.52 dB" or "+1.30 dB". The text does not depend on
 /// the locale.
-[[nodiscard]] std::string format_replaygain_gain(double gain_db);
+[[nodiscard]] std::string format_replaygain_gain(f64 gain_db);
 
 /// Formats a peak for a tag with six decimals, for example "0.988525". The text does not depend
 /// on the locale.
-[[nodiscard]] std::string format_replaygain_peak(double peak);
+[[nodiscard]] std::string format_replaygain_peak(f64 peak);
 
 }  // namespace dc::analysis

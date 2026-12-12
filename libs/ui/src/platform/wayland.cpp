@@ -6,6 +6,8 @@
 // to ask the compositor for a title bar.
 
 #if defined(DC_UI_HAS_ACCESSKIT)
+#include <deckcast/base/types.hpp>
+
 #include "accesskit_bridge.hpp"
 #endif
 #include "code_point_entry.hpp"
@@ -48,13 +50,13 @@ constexpr std::array<const char*, 3> text_types = {"text/plain;charset=utf-8", "
 constexpr int paste_timeout_ms = 500;
 
 /// Gives the time of a monotonic clock in seconds.
-double now_seconds() {
+f64 now_seconds() {
     using namespace std::chrono;
-    return duration<double>(steady_clock::now().time_since_epoch()).count();
+    return duration<f64>(steady_clock::now().time_since_epoch()).count();
 }
 
 /// Makes an anonymous shared memory file of a size, or gives -1.
-int shared_memory(std::size_t size) {
+int shared_memory(usize size) {
     const int fd = memfd_create("dc-ui", MFD_CLOEXEC);
     if (fd < 0) {
         return -1;
@@ -72,7 +74,7 @@ class WaylandPlatform;
 struct ShmBuffer {
     wl_buffer* buffer{nullptr};
     void* data{nullptr};
-    std::size_t size{0};
+    usize size{0};
     int width{0};
     int height{0};
     bool busy{false};
@@ -102,13 +104,13 @@ public:
     [[nodiscard]] Size size() const override { return size_; }
 
     /// Gives the buffer scale.
-    [[nodiscard]] float scale() const override { return static_cast<float>(scale_); }
+    [[nodiscard]] f32 scale() const override { return static_cast<f32>(scale_); }
 
     /// Sets the title of the toplevel.
     void set_title(const std::string& title) override;
 
     /// Copies the frame into a free shared memory buffer and commits it.
-    void present(const std::uint32_t* pixels, int width, int height) override;
+    void present(const u32* pixels, int width, int height) override;
 
     /// Turns the input method on or off for this window and gives it the caret.
     void set_text_input(bool active, Rect caret) override;
@@ -135,7 +137,7 @@ public:
     void update_access(const AccessUpdate& update) override {
 #if defined(DC_UI_HAS_ACCESSKIT)
         if (access_) {
-            access_->update(update, static_cast<float>(scale_));
+            access_->update(update, static_cast<f32>(scale_));
         }
 #else
         (void)update;
@@ -172,23 +174,23 @@ public:
 
 private:
     /// Stores the size of a toplevel configure. Zero means that the client picks the size.
-    static void toplevel_configure(void* data, xdg_toplevel* toplevel, int32_t width, int32_t height, wl_array* states);
+    static void toplevel_configure(void* data, xdg_toplevel* toplevel, s32 width, s32 height, wl_array* states);
     /// Asks dc_ui if the window can close.
     static void toplevel_close(void* data, xdg_toplevel* toplevel);
     /// Ignores the bounds hint of the compositor.
-    static void toplevel_bounds(void* data, xdg_toplevel* toplevel, int32_t width, int32_t height);
+    static void toplevel_bounds(void* data, xdg_toplevel* toplevel, s32 width, s32 height);
     /// Ignores the list of window manager features.
     static void toplevel_capabilities(void* data, xdg_toplevel* toplevel, wl_array* capabilities);
     /// Acknowledges a configure and applies the new size.
-    static void surface_configure(void* data, xdg_surface* surface, uint32_t serial);
+    static void surface_configure(void* data, xdg_surface* surface, u32 serial);
     /// Records an output that the surface is now on.
     static void surface_enter(void* data, wl_surface* surface, wl_output* output);
     /// Forgets an output that the surface left.
     static void surface_leave(void* data, wl_surface* surface, wl_output* output);
     /// Ignores the preferred scale of the compositor; the output scales give it.
-    static void surface_preferred_scale(void* data, wl_surface* surface, int32_t factor);
+    static void surface_preferred_scale(void* data, wl_surface* surface, s32 factor);
     /// Ignores the preferred transform of the compositor.
-    static void surface_preferred_transform(void* data, wl_surface* surface, uint32_t transform);
+    static void surface_preferred_transform(void* data, wl_surface* surface, u32 transform);
     /// Gives a free buffer of a size, and makes one when all are busy.
     ShmBuffer* free_buffer(int width, int height);
     /// Destroys a buffer and unmaps its memory.
@@ -233,7 +235,7 @@ public:
     Result<std::unique_ptr<NativeWindow>> create_window(const WindowOptions& options, WindowEvents& events) override;
 
     /// Waits for compositor events, a wake or the next key repeat, and handles them.
-    void wait(double timeout) override;
+    void wait(f64 timeout) override;
 
     /// Writes a byte to the wake pipe.
     void wake() override;
@@ -287,7 +289,7 @@ private:
     /// An output and its scale.
     struct Output {
         wl_output* output{nullptr};
-        uint32_t name{0};
+        u32 name{0};
         int scale{1};
     };
 
@@ -297,11 +299,11 @@ private:
     /// Gives the window of a surface, or nullptr.
     [[nodiscard]] WaylandWindow* window_of(wl_surface* surface) const noexcept;
     /// Sets the cursor image for a pointer enter.
-    void set_cursor(uint32_t serial);
+    void set_cursor(u32 serial);
     /// Sends a pointer event to the window under the pointer.
     void send_pointer(PointerType type, PointerButton button = PointerButton::none, Point wheel = {});
     /// Sends the events of a key press or release.
-    void send_key(uint32_t key, bool down);
+    void send_key(u32 key, bool down);
     /// Sends a key event to the focused window, through the Ctrl+Shift+U code point entry while a widget takes
     /// text.
     void deliver(const KeyEvent& k);
@@ -312,25 +314,22 @@ private:
 
     // The callbacks of the protocol objects. Each one handles one event.
     /// Binds a global that dc_ui uses.
-    static void registry_global(void* data, wl_registry* registry, uint32_t name, const char* interface,
-                                uint32_t version);
+    static void registry_global(void* data, wl_registry* registry, u32 name, const char* interface, u32 version);
     /// Forgets an output that went away.
-    static void registry_remove(void* data, wl_registry* registry, uint32_t name);
+    static void registry_remove(void* data, wl_registry* registry, u32 name);
     /// Answers the ping of the compositor.
-    static void wm_base_ping(void* data, xdg_wm_base* base, uint32_t serial);
+    static void wm_base_ping(void* data, xdg_wm_base* base, u32 serial);
     /// Makes or destroys the pointer and the keyboard when the seat changes.
-    static void seat_capabilities(void* data, wl_seat* seat, uint32_t capabilities);
+    static void seat_capabilities(void* data, wl_seat* seat, u32 capabilities);
     /// Ignores the name of the seat.
     static void seat_name(void* data, wl_seat* seat, const char* name);
     /// Stores the scale of an output.
-    static void output_scale_event(void* data, wl_output* output, int32_t factor);
+    static void output_scale_event(void* data, wl_output* output, s32 factor);
     /// Ignores the position and the model of an output.
-    static void output_geometry(void* data, wl_output* output, int32_t x, int32_t y, int32_t width_mm,
-                                int32_t height_mm, int32_t subpixel, const char* make, const char* model,
-                                int32_t transform);
+    static void output_geometry(void* data, wl_output* output, s32 x, s32 y, s32 width_mm, s32 height_mm, s32 subpixel,
+                                const char* make, const char* model, s32 transform);
     /// Ignores the modes of an output.
-    static void output_mode(void* data, wl_output* output, uint32_t flags, int32_t width, int32_t height,
-                            int32_t refresh);
+    static void output_mode(void* data, wl_output* output, u32 flags, s32 width, s32 height, s32 refresh);
     /// Updates the scale of the windows after the output sent all its properties.
     static void output_done(void* data, wl_output* output);
     /// Ignores the name of an output.
@@ -338,54 +337,52 @@ private:
     /// Ignores the description of an output.
     static void output_description(void* data, wl_output* output, const char* description);
     /// Stores the window under the pointer and sets the cursor.
-    static void pointer_enter(void* data, wl_pointer* pointer, uint32_t serial, wl_surface* surface, wl_fixed_t x,
+    static void pointer_enter(void* data, wl_pointer* pointer, u32 serial, wl_surface* surface, wl_fixed_t x,
                               wl_fixed_t y);
     /// Sends a leave event.
-    static void pointer_leave(void* data, wl_pointer* pointer, uint32_t serial, wl_surface* surface);
+    static void pointer_leave(void* data, wl_pointer* pointer, u32 serial, wl_surface* surface);
     /// Sends a move event.
-    static void pointer_motion(void* data, wl_pointer* pointer, uint32_t time, wl_fixed_t x, wl_fixed_t y);
+    static void pointer_motion(void* data, wl_pointer* pointer, u32 time, wl_fixed_t x, wl_fixed_t y);
     /// Sends a button event.
-    static void pointer_button(void* data, wl_pointer* pointer, uint32_t serial, uint32_t time, uint32_t button,
-                               uint32_t state);
+    static void pointer_button(void* data, wl_pointer* pointer, u32 serial, u32 time, u32 button, u32 state);
     /// Sends a wheel event. Ten units of the axis are one line.
-    static void pointer_axis(void* data, wl_pointer* pointer, uint32_t time, uint32_t axis, wl_fixed_t value);
+    static void pointer_axis(void* data, wl_pointer* pointer, u32 time, u32 axis, wl_fixed_t value);
     /// Ignores the end of a pointer frame: dc_ui handles each event at once.
     static void pointer_frame(void* data, wl_pointer* pointer);
     /// Ignores the source of the axis events.
-    static void pointer_axis_source(void* data, wl_pointer* pointer, uint32_t source);
+    static void pointer_axis_source(void* data, wl_pointer* pointer, u32 source);
     /// Ignores the end of a scroll.
-    static void pointer_axis_stop(void* data, wl_pointer* pointer, uint32_t time, uint32_t axis);
+    static void pointer_axis_stop(void* data, wl_pointer* pointer, u32 time, u32 axis);
     /// Ignores the steps of a wheel; the axis values give the distance.
-    static void pointer_axis_discrete(void* data, wl_pointer* pointer, uint32_t axis, int32_t discrete);
+    static void pointer_axis_discrete(void* data, wl_pointer* pointer, u32 axis, s32 discrete);
     /// Loads the key map that the compositor sends in a file.
-    static void keyboard_keymap(void* data, wl_keyboard* keyboard, uint32_t format, int32_t fd, uint32_t size);
+    static void keyboard_keymap(void* data, wl_keyboard* keyboard, u32 format, s32 fd, u32 size);
     /// Stores the window that has the keyboard focus.
-    static void keyboard_enter(void* data, wl_keyboard* keyboard, uint32_t serial, wl_surface* surface, wl_array* keys);
+    static void keyboard_enter(void* data, wl_keyboard* keyboard, u32 serial, wl_surface* surface, wl_array* keys);
     /// Forgets the keyboard focus and stops the key repeat.
-    static void keyboard_leave(void* data, wl_keyboard* keyboard, uint32_t serial, wl_surface* surface);
+    static void keyboard_leave(void* data, wl_keyboard* keyboard, u32 serial, wl_surface* surface);
     /// Sends a key event.
-    static void keyboard_key(void* data, wl_keyboard* keyboard, uint32_t serial, uint32_t time, uint32_t key,
-                             uint32_t state);
+    static void keyboard_key(void* data, wl_keyboard* keyboard, u32 serial, u32 time, u32 key, u32 state);
     /// Stores the modifier state.
-    static void keyboard_modifiers(void* data, wl_keyboard* keyboard, uint32_t serial, uint32_t depressed,
-                                   uint32_t latched, uint32_t locked, uint32_t group);
+    static void keyboard_modifiers(void* data, wl_keyboard* keyboard, u32 serial, u32 depressed, u32 latched,
+                                   u32 locked, u32 group);
     /// Stores the key repeat rate and delay.
-    static void keyboard_repeat_info(void* data, wl_keyboard* keyboard, int32_t rate, int32_t delay);
+    static void keyboard_repeat_info(void* data, wl_keyboard* keyboard, s32 rate, s32 delay);
     /// Records a MIME type of a new data offer.
     static void offer_type(void* data, wl_data_offer* offer, const char* mime_type);
     /// Ignores the drag-and-drop actions of an offer.
-    static void offer_source_actions(void* data, wl_data_offer* offer, uint32_t actions);
+    static void offer_source_actions(void* data, wl_data_offer* offer, u32 actions);
     /// Ignores the chosen drag-and-drop action of an offer.
-    static void offer_action(void* data, wl_data_offer* offer, uint32_t action);
+    static void offer_action(void* data, wl_data_offer* offer, u32 action);
     /// Listens to a new data offer.
     static void device_data_offer(void* data, wl_data_device* device, wl_data_offer* offer);
     /// Ignores drag-and-drop: dc_ui does not take drops yet.
-    static void device_enter(void* data, wl_data_device* device, uint32_t serial, wl_surface* surface, wl_fixed_t x,
+    static void device_enter(void* data, wl_data_device* device, u32 serial, wl_surface* surface, wl_fixed_t x,
                              wl_fixed_t y, wl_data_offer* offer);
     /// Destroys the offer of a drag that left.
     static void device_leave(void* data, wl_data_device* device);
     /// Ignores the moves of a drag.
-    static void device_motion(void* data, wl_data_device* device, uint32_t time, wl_fixed_t x, wl_fixed_t y);
+    static void device_motion(void* data, wl_data_device* device, u32 time, wl_fixed_t x, wl_fixed_t y);
     /// Ignores a drop.
     static void device_drop(void* data, wl_data_device* device);
     /// Stores the offer of the new selection.
@@ -393,7 +390,7 @@ private:
     /// Ignores the target that accepts the drag of a source.
     static void source_target(void* data, wl_data_source* source, const char* mime_type);
     /// Writes the selection text to a program that pastes it.
-    static void source_send(void* data, wl_data_source* source, const char* mime_type, int32_t fd);
+    static void source_send(void* data, wl_data_source* source, const char* mime_type, s32 fd);
     /// Destroys the source after another program took the selection.
     static void source_cancelled(void* data, wl_data_source* source);
     /// Ignores the drop of a drag.
@@ -401,20 +398,19 @@ private:
     /// Ignores the end of a drag.
     static void source_dnd_finished(void* data, wl_data_source* source);
     /// Ignores the action of a drag.
-    static void source_action(void* data, wl_data_source* source, uint32_t action);
+    static void source_action(void* data, wl_data_source* source, u32 action);
     /// Stores the surface that the input method works with.
     static void text_enter(void* data, zwp_text_input_v3* input, wl_surface* surface);
     /// Forgets the surface of the input method.
     static void text_leave(void* data, zwp_text_input_v3* input, wl_surface* surface);
     /// Stores the composed text until the done event.
-    static void text_preedit(void* data, zwp_text_input_v3* input, const char* text, int32_t cursor_begin,
-                             int32_t cursor_end);
+    static void text_preedit(void* data, zwp_text_input_v3* input, const char* text, s32 cursor_begin, s32 cursor_end);
     /// Stores the final text until the done event.
     static void text_commit(void* data, zwp_text_input_v3* input, const char* text);
     /// Ignores a request to delete text around the caret: dc_ui does not give that text to the input method.
-    static void text_delete_surrounding(void* data, zwp_text_input_v3* input, uint32_t before, uint32_t after);
+    static void text_delete_surrounding(void* data, zwp_text_input_v3* input, u32 before, u32 after);
     /// Applies the stored composed and final text.
-    static void text_done(void* data, zwp_text_input_v3* input, uint32_t serial);
+    static void text_done(void* data, zwp_text_input_v3* input, u32 serial);
 
     wl_display* display_;
     std::array<int, 2> pipe_;
@@ -440,12 +436,12 @@ private:
     WaylandWindow* keyboard_focus_{nullptr};
     WaylandWindow* text_focus_{nullptr};
     Point pointer_position_{};
-    uint32_t input_serial_{0};
+    u32 input_serial_{0};
     // Key repeat: the held key, the time of its next repeat, and the rate and delay from the compositor.
-    uint32_t repeat_key_{0};
-    double repeat_next_{std::numeric_limits<double>::infinity()};
-    int32_t repeat_rate_{25};
-    int32_t repeat_delay_{600};
+    u32 repeat_key_{0};
+    f64 repeat_next_{std::numeric_limits<f64>::infinity()};
+    s32 repeat_rate_{25};
+    s32 repeat_delay_{600};
     // Clipboard: the offer of the current selection, if it has text, and the source of our own selection.
     wl_data_offer* selection_{nullptr};
     std::vector<std::pair<wl_data_offer*, std::string>> offer_types_;
@@ -453,14 +449,14 @@ private:
     std::vector<wl_data_offer*> uri_offers_;
     wl_data_offer* drag_offer_{nullptr};
     WaylandWindow* drag_window_{nullptr};
-    uint32_t drag_serial_{0};
+    u32 drag_serial_{0};
     Point drag_position_{};
     bool drag_accept_{false};
     wl_data_source* source_{nullptr};
     std::string clip_text_;
     // Input method: the state between the events and the done event.
     std::string pending_preedit_;
-    std::size_t pending_cursor_{0};
+    usize pending_cursor_{0};
     std::string pending_commit_;
     bool text_enabled_{false};
     CodePointEntry code_point_;
@@ -495,11 +491,11 @@ WaylandWindow::WaylandWindow(WaylandPlatform& platform, WindowEvents& events, co
     xdg_toplevel_add_listener(toplevel_, &top_listener, this);
     xdg_toplevel_set_app_id(toplevel_, "deckcast");
     xdg_toplevel_set_title(toplevel_, options.title.c_str());
-    xdg_toplevel_set_min_size(toplevel_, static_cast<int32_t>(options.min_size.width),
-                              static_cast<int32_t>(options.min_size.height));
+    xdg_toplevel_set_min_size(toplevel_, static_cast<s32>(options.min_size.width),
+                              static_cast<s32>(options.min_size.height));
     if (!options.resizable) {
-        xdg_toplevel_set_min_size(toplevel_, static_cast<int32_t>(size_.width), static_cast<int32_t>(size_.height));
-        xdg_toplevel_set_max_size(toplevel_, static_cast<int32_t>(size_.width), static_cast<int32_t>(size_.height));
+        xdg_toplevel_set_min_size(toplevel_, static_cast<s32>(size_.width), static_cast<s32>(size_.height));
+        xdg_toplevel_set_max_size(toplevel_, static_cast<s32>(size_.width), static_cast<s32>(size_.height));
     }
     if (platform.decorations() != nullptr) {
         // Ask for a title bar from the compositor. A compositor without the protocol shows no title bar.
@@ -568,8 +564,8 @@ ShmBuffer* WaylandWindow::free_buffer(int width, int height) {
         it = buffers_.end() - 1;
     }
     ShmBuffer& b = **it;
-    const auto stride = static_cast<std::size_t>(width) * 4;
-    const std::size_t size = stride * static_cast<std::size_t>(height);
+    const auto stride = static_cast<usize>(width) * 4;
+    const usize size = stride * static_cast<usize>(height);
     const int fd = shared_memory(size);
     if (fd < 0) {
         return nullptr;
@@ -579,8 +575,8 @@ ShmBuffer* WaylandWindow::free_buffer(int width, int height) {
         close(fd);
         return nullptr;
     }
-    wl_shm_pool* pool = wl_shm_create_pool(platform_.shm(), fd, static_cast<int32_t>(size));
-    b.buffer = wl_shm_pool_create_buffer(pool, 0, width, height, static_cast<int32_t>(stride), WL_SHM_FORMAT_XRGB8888);
+    wl_shm_pool* pool = wl_shm_create_pool(platform_.shm(), fd, static_cast<s32>(size));
+    b.buffer = wl_shm_pool_create_buffer(pool, 0, width, height, static_cast<s32>(stride), WL_SHM_FORMAT_XRGB8888);
     wl_shm_pool_destroy(pool);
     close(fd);
     wl_buffer_add_listener(b.buffer, &buffer_listener, &b);
@@ -592,7 +588,7 @@ ShmBuffer* WaylandWindow::free_buffer(int width, int height) {
 }
 
 /// Copies the frame into a buffer and commits it. XRGB8888 has the same memory order as 0xAARRGGBB values.
-void WaylandWindow::present(const std::uint32_t* pixels, int width, int height) {
+void WaylandWindow::present(const u32* pixels, int width, int height) {
     if (!configured_ || width < 1 || height < 1) {
         return;
     }
@@ -630,15 +626,15 @@ void WaylandWindow::update_scale() {
     if (scale != scale_) {
         scale_ = scale;
         if (configured_) {
-            events_.on_resize(size_, static_cast<float>(scale_));
+            events_.on_resize(size_, static_cast<f32>(scale_));
         }
     }
 }
 
 /// Stores the size that the compositor asks for.
-void WaylandWindow::toplevel_configure(void* data, xdg_toplevel*, int32_t width, int32_t height, wl_array*) {
+void WaylandWindow::toplevel_configure(void* data, xdg_toplevel*, s32 width, s32 height, wl_array*) {
     auto* w = static_cast<WaylandWindow*>(data);
-    w->pending_ = Size{static_cast<float>(width), static_cast<float>(height)};
+    w->pending_ = Size{static_cast<f32>(width), static_cast<f32>(height)};
 }
 
 /// Sends the close request.
@@ -647,13 +643,13 @@ void WaylandWindow::toplevel_close(void* data, xdg_toplevel*) {
 }
 
 /// Ignores the bounds.
-void WaylandWindow::toplevel_bounds(void*, xdg_toplevel*, int32_t, int32_t) {}
+void WaylandWindow::toplevel_bounds(void*, xdg_toplevel*, s32, s32) {}
 
 /// Ignores the capabilities.
 void WaylandWindow::toplevel_capabilities(void*, xdg_toplevel*, wl_array*) {}
 
 /// Acknowledges the configure. A size of zero keeps the current size. The first configure lets the window show.
-void WaylandWindow::surface_configure(void* data, xdg_surface* surface, uint32_t serial) {
+void WaylandWindow::surface_configure(void* data, xdg_surface* surface, u32 serial) {
     auto* w = static_cast<WaylandWindow*>(data);
     xdg_surface_ack_configure(surface, serial);
     Size next = w->size_;
@@ -664,7 +660,7 @@ void WaylandWindow::surface_configure(void* data, xdg_surface* surface, uint32_t
     w->configured_ = true;
     if (first || !(next == w->size_)) {
         w->size_ = next;
-        w->events_.on_resize(w->size_, static_cast<float>(w->scale_));
+        w->events_.on_resize(w->size_, static_cast<f32>(w->scale_));
     }
 }
 
@@ -683,10 +679,10 @@ void WaylandWindow::surface_leave(void* data, wl_surface*, wl_output* output) {
 }
 
 /// Ignores the preferred scale.
-void WaylandWindow::surface_preferred_scale(void*, wl_surface*, int32_t) {}
+void WaylandWindow::surface_preferred_scale(void*, wl_surface*, s32) {}
 
 /// Ignores the preferred transform.
-void WaylandWindow::surface_preferred_transform(void*, wl_surface*, uint32_t) {}
+void WaylandWindow::surface_preferred_transform(void*, wl_surface*, u32) {}
 
 // ---------------------------------------------------------------------------------------------------------------
 // WaylandPlatform
@@ -779,11 +775,10 @@ WaylandPlatform::~WaylandPlatform() {
 }
 
 /// Binds the globals that dc_ui uses, each at the highest version that both sides know.
-void WaylandPlatform::registry_global(void* data, wl_registry* registry, uint32_t name, const char* interface,
-                                      uint32_t version) {
+void WaylandPlatform::registry_global(void* data, wl_registry* registry, u32 name, const char* interface, u32 version) {
     auto* p = static_cast<WaylandPlatform*>(data);
     /// Binds the global at the lower of its version and the version that dc_ui knows.
-    const auto bind = [&](const wl_interface* type, uint32_t known) {
+    const auto bind = [&](const wl_interface* type, u32 known) {
         return wl_registry_bind(registry, name, type, std::min(version, known));
     };
     const std::string_view i = interface;
@@ -845,7 +840,7 @@ void WaylandPlatform::registry_global(void* data, wl_registry* registry, uint32_
 }
 
 /// Forgets an output that the compositor removed.
-void WaylandPlatform::registry_remove(void* data, wl_registry*, uint32_t name) {
+void WaylandPlatform::registry_remove(void* data, wl_registry*, u32 name) {
     auto* p = static_cast<WaylandPlatform*>(data);
     for (auto it = p->outputs_.begin(); it != p->outputs_.end(); ++it) {
         if (it->name == name) {
@@ -857,12 +852,12 @@ void WaylandPlatform::registry_remove(void* data, wl_registry*, uint32_t name) {
 }
 
 /// Answers a ping.
-void WaylandPlatform::wm_base_ping(void*, xdg_wm_base* base, uint32_t serial) {
+void WaylandPlatform::wm_base_ping(void*, xdg_wm_base* base, u32 serial) {
     xdg_wm_base_pong(base, serial);
 }
 
 /// Makes the pointer and the keyboard when the seat has them, and releases them when it loses them.
-void WaylandPlatform::seat_capabilities(void* data, wl_seat* seat, uint32_t capabilities) {
+void WaylandPlatform::seat_capabilities(void* data, wl_seat* seat, u32 capabilities) {
     auto* p = static_cast<WaylandPlatform*>(data);
     static constexpr wl_pointer_listener pointer_listener{
         .enter = pointer_enter,
@@ -910,7 +905,7 @@ void WaylandPlatform::seat_capabilities(void* data, wl_seat* seat, uint32_t capa
 void WaylandPlatform::seat_name(void*, wl_seat*, const char*) {}
 
 /// Stores the scale of an output.
-void WaylandPlatform::output_scale_event(void* data, wl_output* output, int32_t factor) {
+void WaylandPlatform::output_scale_event(void* data, wl_output* output, s32 factor) {
     auto* p = static_cast<WaylandPlatform*>(data);
     for (Output& o : p->outputs_) {
         if (o.output == output) {
@@ -920,11 +915,10 @@ void WaylandPlatform::output_scale_event(void* data, wl_output* output, int32_t 
 }
 
 /// Ignores the geometry.
-void WaylandPlatform::output_geometry(void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*,
-                                      const char*, int32_t) {}
+void WaylandPlatform::output_geometry(void*, wl_output*, s32, s32, s32, s32, s32, const char*, const char*, s32) {}
 
 /// Ignores the mode.
-void WaylandPlatform::output_mode(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t) {}
+void WaylandPlatform::output_mode(void*, wl_output*, u32, s32, s32, s32) {}
 
 /// Updates the scale of each window.
 void WaylandPlatform::output_done(void* data, wl_output*) {
@@ -992,14 +986,14 @@ void WaylandPlatform::forget(WaylandWindow* window) {
 
 /// Reads compositor events with the prepare-read protocol, so that the poll also sees the wake pipe and the next
 /// key repeat.
-void WaylandPlatform::wait(double timeout) {
+void WaylandPlatform::wait(f64 timeout) {
     while (wl_display_prepare_read(display_) != 0) {
         wl_display_dispatch_pending(display_);
     }
     wl_display_flush(display_);
-    double limit = timeout;
+    f64 limit = timeout;
     if (repeat_key_ != 0) {
-        const double until_repeat = std::max(0.0, repeat_next_ - now_seconds());
+        const f64 until_repeat = std::max(0.0, repeat_next_ - now_seconds());
         limit = limit < 0 ? until_repeat : std::min(limit, until_repeat);
     }
     const int ms = limit < 0 ? -1 : static_cast<int>(std::ceil(limit * 1000.0));
@@ -1034,7 +1028,7 @@ void WaylandPlatform::wake() {
 // --- Pointer ---------------------------------------------------------------------------------------------------
 
 /// Sets the default arrow cursor, from the cursor theme at the scale of the window.
-void WaylandPlatform::set_cursor(uint32_t serial) {
+void WaylandPlatform::set_cursor(u32 serial) {
     if (pointer_ == nullptr || pointer_focus_ == nullptr) {
         return;
     }
@@ -1064,11 +1058,10 @@ void WaylandPlatform::set_cursor(uint32_t serial) {
     }
     wl_surface_set_buffer_scale(cursor_surface_, scale);
     wl_surface_attach(cursor_surface_, wl_cursor_image_get_buffer(image), 0, 0);
-    wl_surface_damage_buffer(cursor_surface_, 0, 0, static_cast<int32_t>(image->width),
-                             static_cast<int32_t>(image->height));
+    wl_surface_damage_buffer(cursor_surface_, 0, 0, static_cast<s32>(image->width), static_cast<s32>(image->height));
     wl_surface_commit(cursor_surface_);
-    wl_pointer_set_cursor(pointer_, serial, cursor_surface_, static_cast<int32_t>(image->hotspot_x) / scale,
-                          static_cast<int32_t>(image->hotspot_y) / scale);
+    wl_pointer_set_cursor(pointer_, serial, cursor_surface_, static_cast<s32>(image->hotspot_x) / scale,
+                          static_cast<s32>(image->hotspot_y) / scale);
 }
 
 /// Sends a pointer event with the stored position and the current modifiers.
@@ -1086,32 +1079,31 @@ void WaylandPlatform::send_pointer(PointerType type, PointerButton button, Point
 }
 
 /// Stores the window and the position, and sets the cursor.
-void WaylandPlatform::pointer_enter(void* data, wl_pointer*, uint32_t serial, wl_surface* surface, wl_fixed_t x,
+void WaylandPlatform::pointer_enter(void* data, wl_pointer*, u32 serial, wl_surface* surface, wl_fixed_t x,
                                     wl_fixed_t y) {
     auto* p = static_cast<WaylandPlatform*>(data);
     p->pointer_focus_ = p->window_of(surface);
-    p->pointer_position_ = {static_cast<float>(wl_fixed_to_double(x)), static_cast<float>(wl_fixed_to_double(y))};
+    p->pointer_position_ = {static_cast<f32>(wl_fixed_to_double(x)), static_cast<f32>(wl_fixed_to_double(y))};
     p->set_cursor(serial);
     p->send_pointer(PointerType::move);
 }
 
 /// Sends a leave event and forgets the window.
-void WaylandPlatform::pointer_leave(void* data, wl_pointer*, uint32_t, wl_surface*) {
+void WaylandPlatform::pointer_leave(void* data, wl_pointer*, u32, wl_surface*) {
     auto* p = static_cast<WaylandPlatform*>(data);
     p->send_pointer(PointerType::leave);
     p->pointer_focus_ = nullptr;
 }
 
 /// Sends a move event at the new position.
-void WaylandPlatform::pointer_motion(void* data, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
+void WaylandPlatform::pointer_motion(void* data, wl_pointer*, u32, wl_fixed_t x, wl_fixed_t y) {
     auto* p = static_cast<WaylandPlatform*>(data);
-    p->pointer_position_ = {static_cast<float>(wl_fixed_to_double(x)), static_cast<float>(wl_fixed_to_double(y))};
+    p->pointer_position_ = {static_cast<f32>(wl_fixed_to_double(x)), static_cast<f32>(wl_fixed_to_double(y))};
     p->send_pointer(PointerType::move);
 }
 
 /// Sends a button event. The serial of a press lets the window set the selection.
-void WaylandPlatform::pointer_button(void* data, wl_pointer*, uint32_t serial, uint32_t, uint32_t button,
-                                     uint32_t state) {
+void WaylandPlatform::pointer_button(void* data, wl_pointer*, u32 serial, u32, u32 button, u32 state) {
     auto* p = static_cast<WaylandPlatform*>(data);
     const PointerButton b = button == BTN_LEFT     ? PointerButton::left
                             : button == BTN_RIGHT  ? PointerButton::right
@@ -1128,9 +1120,9 @@ void WaylandPlatform::pointer_button(void* data, wl_pointer*, uint32_t serial, u
 }
 
 /// Sends a wheel event in lines.
-void WaylandPlatform::pointer_axis(void* data, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
+void WaylandPlatform::pointer_axis(void* data, wl_pointer*, u32, u32 axis, wl_fixed_t value) {
     auto* p = static_cast<WaylandPlatform*>(data);
-    const auto lines = static_cast<float>(wl_fixed_to_double(value) / 10.0);
+    const auto lines = static_cast<f32>(wl_fixed_to_double(value) / 10.0);
     const Point wheel = axis == WL_POINTER_AXIS_VERTICAL_SCROLL ? Point{0, lines} : Point{lines, 0};
     p->send_pointer(PointerType::wheel, PointerButton::none, wheel);
 }
@@ -1139,18 +1131,18 @@ void WaylandPlatform::pointer_axis(void* data, wl_pointer*, uint32_t, uint32_t a
 void WaylandPlatform::pointer_frame(void*, wl_pointer*) {}
 
 /// Ignores the axis source.
-void WaylandPlatform::pointer_axis_source(void*, wl_pointer*, uint32_t) {}
+void WaylandPlatform::pointer_axis_source(void*, wl_pointer*, u32) {}
 
 /// Ignores the axis stop.
-void WaylandPlatform::pointer_axis_stop(void*, wl_pointer*, uint32_t, uint32_t) {}
+void WaylandPlatform::pointer_axis_stop(void*, wl_pointer*, u32, u32) {}
 
 /// Ignores the discrete steps.
-void WaylandPlatform::pointer_axis_discrete(void*, wl_pointer*, uint32_t, int32_t) {}
+void WaylandPlatform::pointer_axis_discrete(void*, wl_pointer*, u32, s32) {}
 
 // --- Keyboard --------------------------------------------------------------------------------------------------
 
 /// Maps the key map file and loads it.
-void WaylandPlatform::keyboard_keymap(void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) {
+void WaylandPlatform::keyboard_keymap(void* data, wl_keyboard*, u32 format, s32 fd, u32 size) {
     auto* p = static_cast<WaylandPlatform*>(data);
     if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0) {
         void* map = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
@@ -1163,7 +1155,7 @@ void WaylandPlatform::keyboard_keymap(void* data, wl_keyboard*, uint32_t format,
 }
 
 /// Stores the focused window and gives the input method its state.
-void WaylandPlatform::keyboard_enter(void* data, wl_keyboard*, uint32_t serial, wl_surface* surface, wl_array*) {
+void WaylandPlatform::keyboard_enter(void* data, wl_keyboard*, u32 serial, wl_surface* surface, wl_array*) {
     auto* p = static_cast<WaylandPlatform*>(data);
     p->keyboard_focus_ = p->window_of(surface);
     p->input_serial_ = serial;
@@ -1173,7 +1165,7 @@ void WaylandPlatform::keyboard_enter(void* data, wl_keyboard*, uint32_t serial, 
 }
 
 /// Ends a dead key composition, stops the repeat and forgets the focus.
-void WaylandPlatform::keyboard_leave(void* data, wl_keyboard*, uint32_t, wl_surface*) {
+void WaylandPlatform::keyboard_leave(void* data, wl_keyboard*, u32, wl_surface*) {
     auto* p = static_cast<WaylandPlatform*>(data);
     const bool composing = p->xkb_.reset_compose();
     const bool entering = p->code_point_.active();
@@ -1189,7 +1181,7 @@ void WaylandPlatform::keyboard_leave(void* data, wl_keyboard*, uint32_t, wl_surf
 }
 
 /// Sends the events of a key and starts or stops the repeat.
-void WaylandPlatform::keyboard_key(void* data, wl_keyboard*, uint32_t serial, uint32_t, uint32_t key, uint32_t state) {
+void WaylandPlatform::keyboard_key(void* data, wl_keyboard*, u32 serial, u32, u32 key, u32 state) {
     auto* p = static_cast<WaylandPlatform*>(data);
     const bool down = state == WL_KEYBOARD_KEY_STATE_PRESSED;
     if (down) {
@@ -1199,7 +1191,7 @@ void WaylandPlatform::keyboard_key(void* data, wl_keyboard*, uint32_t serial, ui
 }
 
 /// Sends a key event, after the composition event of a dead key. A key that repeats starts the repeat timer.
-void WaylandPlatform::send_key(uint32_t key, bool down) {
+void WaylandPlatform::send_key(u32 key, bool down) {
     if (keyboard_focus_ == nullptr) {
         return;
     }
@@ -1213,7 +1205,7 @@ void WaylandPlatform::send_key(uint32_t key, bool down) {
     }
     if (down && out.repeats && repeat_rate_ > 0) {
         repeat_key_ = key;
-        repeat_next_ = now_seconds() + static_cast<double>(repeat_delay_) / 1000.0;
+        repeat_next_ = now_seconds() + static_cast<f64>(repeat_delay_) / 1000.0;
     } else if (!down && key == repeat_key_) {
         repeat_key_ = 0;
     }
@@ -1244,11 +1236,11 @@ void WaylandPlatform::run_key_repeat() {
     if (repeat_key_ == 0 || keyboard_focus_ == nullptr) {
         return;
     }
-    const double now = now_seconds();
+    const f64 now = now_seconds();
     if (now < repeat_next_) {
         return;
     }
-    const double interval = 1.0 / static_cast<double>(repeat_rate_);
+    const f64 interval = 1.0 / static_cast<f64>(repeat_rate_);
     const KeyOutput out = xkb_.key(repeat_key_, true);
     if (out.has_key) {
         deliver(out.key);
@@ -1257,13 +1249,13 @@ void WaylandPlatform::run_key_repeat() {
 }
 
 /// Stores the modifier state.
-void WaylandPlatform::keyboard_modifiers(void* data, wl_keyboard*, uint32_t, uint32_t depressed, uint32_t latched,
-                                         uint32_t locked, uint32_t group) {
+void WaylandPlatform::keyboard_modifiers(void* data, wl_keyboard*, u32, u32 depressed, u32 latched, u32 locked,
+                                         u32 group) {
     static_cast<WaylandPlatform*>(data)->xkb_.update_modifiers(depressed, latched, locked, group);
 }
 
 /// Stores the repeat rate and delay. A rate of zero turns the repeat off.
-void WaylandPlatform::keyboard_repeat_info(void* data, wl_keyboard*, int32_t rate, int32_t delay) {
+void WaylandPlatform::keyboard_repeat_info(void* data, wl_keyboard*, s32 rate, s32 delay) {
     auto* p = static_cast<WaylandPlatform*>(data);
     p->repeat_rate_ = rate;
     p->repeat_delay_ = delay;
@@ -1298,10 +1290,10 @@ void WaylandPlatform::offer_type(void* data, wl_data_offer* offer, const char* m
 }
 
 /// Ignores the actions.
-void WaylandPlatform::offer_source_actions(void*, wl_data_offer*, uint32_t) {}
+void WaylandPlatform::offer_source_actions(void*, wl_data_offer*, u32) {}
 
 /// Ignores the action.
-void WaylandPlatform::offer_action(void*, wl_data_offer*, uint32_t) {}
+void WaylandPlatform::offer_action(void*, wl_data_offer*, u32) {}
 
 /// Listens to the types of a new offer.
 void WaylandPlatform::device_data_offer(void* data, wl_data_device*, wl_data_offer* offer) {
@@ -1316,14 +1308,14 @@ void WaylandPlatform::device_data_offer(void* data, wl_data_device*, wl_data_off
 }
 
 /// Starts a drag over a window: asks the widgets at the position and answers the compositor.
-void WaylandPlatform::device_enter(void* data, wl_data_device*, uint32_t serial, wl_surface* surface, wl_fixed_t x,
+void WaylandPlatform::device_enter(void* data, wl_data_device*, u32 serial, wl_surface* surface, wl_fixed_t x,
                                    wl_fixed_t y, wl_data_offer* offer) {
     auto* p = static_cast<WaylandPlatform*>(data);
     p->end_drag();
     p->drag_offer_ = offer;
     p->drag_window_ = p->window_of(surface);
     p->drag_serial_ = serial;
-    p->drag_position_ = {static_cast<float>(wl_fixed_to_double(x)), static_cast<float>(wl_fixed_to_double(y))};
+    p->drag_position_ = {static_cast<f32>(wl_fixed_to_double(x)), static_cast<f32>(wl_fixed_to_double(y))};
     p->drag_accept_ = false;
     const bool files =
         offer != nullptr && std::find(p->uri_offers_.begin(), p->uri_offers_.end(), offer) != p->uri_offers_.end();
@@ -1346,9 +1338,9 @@ void WaylandPlatform::device_leave(void* data, wl_data_device*) {
 }
 
 /// Asks the widgets at the new position, and answers the compositor.
-void WaylandPlatform::device_motion(void* data, wl_data_device*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
+void WaylandPlatform::device_motion(void* data, wl_data_device*, u32, wl_fixed_t x, wl_fixed_t y) {
     auto* p = static_cast<WaylandPlatform*>(data);
-    p->drag_position_ = {static_cast<float>(wl_fixed_to_double(x)), static_cast<float>(wl_fixed_to_double(y))};
+    p->drag_position_ = {static_cast<f32>(wl_fixed_to_double(x)), static_cast<f32>(wl_fixed_to_double(y))};
     if (p->drag_window_ == nullptr) {
         return;
     }
@@ -1390,7 +1382,7 @@ void WaylandPlatform::answer_drag() {
     }
     wl_data_offer_accept(drag_offer_, drag_serial_, drag_accept_ ? "text/uri-list" : nullptr);
     if (wl_data_offer_get_version(drag_offer_) >= WL_DATA_OFFER_SET_ACTIONS_SINCE_VERSION) {
-        const uint32_t copy = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+        const u32 copy = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
         wl_data_offer_set_actions(drag_offer_, drag_accept_ ? copy : 0, drag_accept_ ? copy : 0);
     }
     wl_display_flush(display_);
@@ -1455,9 +1447,9 @@ std::string WaylandPlatform::read_offer(wl_data_offer* offer, const char* type) 
     close(fds[1]);
     wl_display_flush(display_);
     std::string text;
-    const double end = now_seconds() + paste_timeout_ms / 1000.0;
+    const f64 end = now_seconds() + paste_timeout_ms / 1000.0;
     for (;;) {
-        const double left = end - now_seconds();
+        const f64 left = end - now_seconds();
         if (left <= 0) {
             break;
         }
@@ -1470,7 +1462,7 @@ std::string WaylandPlatform::read_offer(wl_data_offer* offer, const char* type) 
         if (n <= 0) {
             break;
         }
-        text.append(buffer.data(), static_cast<std::size_t>(n));
+        text.append(buffer.data(), static_cast<usize>(n));
     }
     close(fds[0]);
     return text;
@@ -1506,15 +1498,15 @@ void WaylandPlatform::set_clipboard_text(const std::string& text) {
 void WaylandPlatform::source_target(void*, wl_data_source*, const char*) {}
 
 /// Writes the text and closes the file. The pipe is blocking, so a large text waits for the reader.
-void WaylandPlatform::source_send(void* data, wl_data_source*, const char*, int32_t fd) {
+void WaylandPlatform::source_send(void* data, wl_data_source*, const char*, s32 fd) {
     auto* p = static_cast<WaylandPlatform*>(data);
-    std::size_t done = 0;
+    usize done = 0;
     while (done < p->clip_text_.size()) {
         const ssize_t n = write(fd, p->clip_text_.data() + done, p->clip_text_.size() - done);
         if (n <= 0) {
             break;
         }
-        done += static_cast<std::size_t>(n);
+        done += static_cast<usize>(n);
     }
     close(fd);
 }
@@ -1535,7 +1527,7 @@ void WaylandPlatform::source_dnd_drop_performed(void*, wl_data_source*) {}
 void WaylandPlatform::source_dnd_finished(void*, wl_data_source*) {}
 
 /// Ignores the action.
-void WaylandPlatform::source_action(void*, wl_data_source*, uint32_t) {}
+void WaylandPlatform::source_action(void*, wl_data_source*, u32) {}
 
 // --- Input method ----------------------------------------------------------------------------------------------
 
@@ -1556,9 +1548,9 @@ void WaylandPlatform::update_text_input(WaylandWindow* window) {
             text_enabled_ = true;
         }
         const Rect& c = window->caret();
-        zwp_text_input_v3_set_cursor_rectangle(text_input_, static_cast<int32_t>(c.x), static_cast<int32_t>(c.y),
-                                               static_cast<int32_t>(std::ceil(c.width)),
-                                               static_cast<int32_t>(std::ceil(c.height)));
+        zwp_text_input_v3_set_cursor_rectangle(text_input_, static_cast<s32>(c.x), static_cast<s32>(c.y),
+                                               static_cast<s32>(std::ceil(c.width)),
+                                               static_cast<s32>(std::ceil(c.height)));
         zwp_text_input_v3_commit(text_input_);
     } else if (text_enabled_) {
         zwp_text_input_v3_disable(text_input_);
@@ -1605,12 +1597,11 @@ void WaylandPlatform::text_leave(void* data, zwp_text_input_v3*, wl_surface*) {
 }
 
 /// Stores the composed text and its caret. The caret begin is a byte offset, as in dc_ui.
-void WaylandPlatform::text_preedit(void* data, zwp_text_input_v3*, const char* text, int32_t cursor_begin, int32_t) {
+void WaylandPlatform::text_preedit(void* data, zwp_text_input_v3*, const char* text, s32 cursor_begin, s32) {
     auto* p = static_cast<WaylandPlatform*>(data);
     p->pending_preedit_ = text != nullptr ? text : "";
-    p->pending_cursor_ = cursor_begin < 0
-                             ? p->pending_preedit_.size()
-                             : std::min(static_cast<std::size_t>(cursor_begin), p->pending_preedit_.size());
+    p->pending_cursor_ = cursor_begin < 0 ? p->pending_preedit_.size()
+                                          : std::min(static_cast<usize>(cursor_begin), p->pending_preedit_.size());
 }
 
 /// Stores the final text.
@@ -1619,10 +1610,10 @@ void WaylandPlatform::text_commit(void* data, zwp_text_input_v3*, const char* te
 }
 
 /// Ignores the delete request.
-void WaylandPlatform::text_delete_surrounding(void*, zwp_text_input_v3*, uint32_t, uint32_t) {}
+void WaylandPlatform::text_delete_surrounding(void*, zwp_text_input_v3*, u32, u32) {}
 
 /// Applies the stored state.
-void WaylandPlatform::text_done(void* data, zwp_text_input_v3*, uint32_t) {
+void WaylandPlatform::text_done(void* data, zwp_text_input_v3*, u32) {
     static_cast<WaylandPlatform*>(data)->apply_text_input();
 }
 

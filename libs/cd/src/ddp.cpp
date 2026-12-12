@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdtext.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/ddp.hpp>
@@ -18,32 +19,31 @@ namespace dc::cd {
 
 namespace {
 
-constexpr std::size_t id_size = 128;
-constexpr std::size_t map_packet_size = 128;
-constexpr std::size_t pq_packet_size = 64;
-constexpr std::int32_t max_sectors = 100 * 60 * 75;
+constexpr usize id_size = 128;
+constexpr usize map_packet_size = 128;
+constexpr usize pq_packet_size = 64;
+constexpr s32 max_sectors = 100 * 60 * 75;
 
 /// Writes text into a record at a position. The caller makes sure that the text fits.
-void put(std::vector<std::uint8_t>& record, std::size_t pos, std::string_view text) {
-    std::copy(text.begin(), text.end(), record.begin() + static_cast<std::ptrdiff_t>(pos));
+void put(std::vector<u8>& record, usize pos, std::string_view text) {
+    std::copy(text.begin(), text.end(), record.begin() + static_cast<ssize>(pos));
 }
 
 /// Writes a number right-aligned into a field of a record, with spaces before the digits.
-void put_number(std::vector<std::uint8_t>& record, std::size_t pos, std::size_t length, std::int64_t value) {
+void put_number(std::vector<u8>& record, usize pos, usize length, s64 value) {
     const std::string digits = std::to_string(value);
     put(record, pos + length - digits.size(), digits);
 }
 
 /// Writes a number with two digits, with a zero before one digit.
-void put_two_digits(std::vector<std::uint8_t>& record, std::size_t pos, std::int32_t value) {
-    record[pos] = static_cast<std::uint8_t>('0' + value / 10);
-    record[pos + 1] = static_cast<std::uint8_t>('0' + value % 10);
+void put_two_digits(std::vector<u8>& record, usize pos, s32 value) {
+    record[pos] = static_cast<u8>('0' + value / 10);
+    record[pos + 1] = static_cast<u8>('0' + value % 10);
 }
 
 /// Reads a field of a record as text.
-std::string field(std::span<const std::uint8_t> record, std::size_t pos, std::size_t length) {
-    return {record.begin() + static_cast<std::ptrdiff_t>(pos),
-            record.begin() + static_cast<std::ptrdiff_t>(pos + length)};
+std::string field(std::span<const u8> record, usize pos, usize length) {
+    return {record.begin() + static_cast<ssize>(pos), record.begin() + static_cast<ssize>(pos + length)};
 }
 
 /// Removes the spaces and NUL characters at the start and the end of a text.
@@ -55,13 +55,12 @@ std::string trim(std::string text) {
 }
 
 /// Reads a numeric field. A field with only spaces gives the fallback value.
-std::optional<std::int64_t> number(std::span<const std::uint8_t> record, std::size_t pos, std::size_t length,
-                                   std::int64_t fallback) {
+std::optional<s64> number(std::span<const u8> record, usize pos, usize length, s64 fallback) {
     const std::string text = trim(field(record, pos, length));
     if (text.empty()) {
         return fallback;
     }
-    std::int64_t value = 0;
+    s64 value = 0;
     for (const char c : text) {
         if (c < '0' || c > '9') {
             return std::nullopt;
@@ -123,12 +122,12 @@ std::optional<std::filesystem::path> find_file(const std::filesystem::path& dire
 }
 
 /// Reads a whole file.
-Result<std::vector<std::uint8_t>> read_file(const std::filesystem::path& file) {
+Result<std::vector<u8>> read_file(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         return fail(ErrorCode::io, "Cannot open " + path_to_utf8(file));
     }
-    std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<u8> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (in.bad()) {
         return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
     }
@@ -137,14 +136,14 @@ Result<std::vector<std::uint8_t>> read_file(const std::filesystem::path& file) {
 
 /// The checksums of one written file.
 struct FileChecksum {
-    std::string name;        ///< The file name.
-    std::string md5;         ///< The MD5, in lower-case hexadecimal digits.
-    std::uint32_t crc32{0};  ///< The CRC-32.
+    std::string name;  ///< The file name.
+    std::string md5;   ///< The MD5, in lower-case hexadecimal digits.
+    u32 crc32{0};      ///< The CRC-32.
 };
 
 /// Writes a whole file and gives its checksums.
 Result<FileChecksum> write_file(const std::filesystem::path& directory, std::string_view name,
-                                std::span<const std::uint8_t> data) {
+                                std::span<const u8> data) {
     const std::filesystem::path file = directory / path_from_utf8(name);
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
@@ -160,21 +159,21 @@ Result<FileChecksum> write_file(const std::filesystem::path& directory, std::str
 }
 
 /// Gives the bytes of a text.
-std::vector<std::uint8_t> to_bytes(std::string_view text) {
+std::vector<u8> to_bytes(std::string_view text) {
     return {text.begin(), text.end()};
 }
 
 /// Gives a CRC-32 as 8 upper-case hexadecimal digits.
-std::string crc_hex(std::uint32_t value) {
+std::string crc_hex(u32 value) {
     std::array<char, 9> text{};
     std::snprintf(text.data(), text.size(), "%08X", static_cast<unsigned>(value));
     return text.data();
 }
 
 /// Makes one map stream packet. The numeric fields that are below 0 are written as spaces.
-std::vector<std::uint8_t> map_packet(std::string_view dst, std::int64_t dsl, std::string_view sub, std::string_view dsi,
-                                     bool main_data, std::int32_t pre2, std::string_view trk) {
-    std::vector<std::uint8_t> packet(map_packet_size, ' ');
+std::vector<u8> map_packet(std::string_view dst, s64 dsl, std::string_view sub, std::string_view dsi, bool main_data,
+                           s32 pre2, std::string_view trk) {
+    std::vector<u8> packet(map_packet_size, ' ');
     put(packet, 0, "VVVM");
     put(packet, 4, dst);
     put_number(packet, 14, 8, dsl);
@@ -192,9 +191,9 @@ std::vector<std::uint8_t> map_packet(std::string_view dst, std::int64_t dsl, std
 }
 
 /// Makes one PQ packet.
-std::vector<std::uint8_t> pq_packet(std::string_view track, std::int32_t index, std::int32_t time, std::string_view c1,
-                                    std::string_view isrc, std::string_view upc) {
-    std::vector<std::uint8_t> packet(pq_packet_size, ' ');
+std::vector<u8> pq_packet(std::string_view track, s32 index, s32 time, std::string_view c1, std::string_view isrc,
+                          std::string_view upc) {
+    std::vector<u8> packet(pq_packet_size, ' ');
     put(packet, 0, "VVVS");
     put(packet, 4, track);
     put_two_digits(packet, 6, index);
@@ -215,30 +214,30 @@ std::string control_flags(const BurnTrack& track) {
 
 /// One packet of a PQ file, as parse_ddp_pq() reads it.
 struct PqEntry {
-    int track{0};          ///< The track number. 0 is the lead-in.
-    int index{0};          ///< The index.
-    std::int32_t time{0};  ///< The time in sectors.
-    std::string c1;        ///< The control flags.
-    std::string isrc;      ///< The ISRC, or empty.
+    int track{0};      ///< The track number. 0 is the lead-in.
+    int index{0};      ///< The index.
+    s32 time{0};       ///< The time in sectors.
+    std::string c1;    ///< The control flags.
+    std::string isrc;  ///< The ISRC, or empty.
 };
 
 /// Reads the main data stream and the other streams from a map stream.
 struct MapStreams {
-    std::string main_data;            ///< DSI of the main data.
-    std::int64_t dsl{0};              ///< DSL of the main data, in sectors.
-    std::int64_t dss{0};              ///< DSS of the main data.
-    std::int64_t pre2{0};             ///< PRE2 of the main data.
-    std::string pq;                   ///< DSI of the PQ file.
-    std::int64_t pq_length{-1};       ///< DSL of the PQ file, in bytes.
-    std::string cd_text;              ///< DSI of the CD-TEXT file, or empty.
-    std::int64_t cd_text_length{-1};  ///< DSL of the CD-TEXT file, in bytes.
+    std::string main_data;   ///< DSI of the main data.
+    s64 dsl{0};              ///< DSL of the main data, in sectors.
+    s64 dss{0};              ///< DSS of the main data.
+    s64 pre2{0};             ///< PRE2 of the main data.
+    std::string pq;          ///< DSI of the PQ file.
+    s64 pq_length{-1};       ///< DSL of the PQ file, in bytes.
+    std::string cd_text;     ///< DSI of the CD-TEXT file, or empty.
+    s64 cd_text_length{-1};  ///< DSL of the CD-TEXT file, in bytes.
 };
 
 /// Reads a map stream.
-Result<MapStreams> parse_map(std::span<const std::uint8_t> map) {
+Result<MapStreams> parse_map(std::span<const u8> map) {
     MapStreams out;
     int main_count = 0;
-    for (std::size_t pos = 0; pos + map_packet_size <= map.size(); pos += map_packet_size) {
+    for (usize pos = 0; pos + map_packet_size <= map.size(); pos += map_packet_size) {
         const auto packet = map.subspan(pos, map_packet_size);
         if (field(packet, 0, 4) != "VVVM") {
             continue;
@@ -285,7 +284,7 @@ Result<MapStreams> parse_map(std::span<const std::uint8_t> map) {
 }
 
 /// Reads a CD-TEXT file into the layout, or adds a warning.
-void read_cd_text(std::vector<std::uint8_t> data, DdpImage& image) {
+void read_cd_text(std::vector<u8> data, DdpImage& image) {
     if (data.size() % cd_text_pack_size == 1 && data.back() == 0) {
         data.pop_back();
     }
@@ -293,14 +292,14 @@ void read_cd_text(std::vector<std::uint8_t> data, DdpImage& image) {
         image.warnings.push_back("The CD-TEXT file has an incomplete pack at its end");
         data.resize(data.size() - data.size() % cd_text_pack_size);
     }
-    std::vector<std::uint8_t> response(4);
-    const std::size_t length = data.size() + 2;
+    std::vector<u8> response(4);
+    const usize length = data.size() + 2;
     if (length > 0xFFFF) {
         image.warnings.push_back("The CD-TEXT file is too large and was ignored");
         return;
     }
-    response[0] = static_cast<std::uint8_t>(length >> 8U);
-    response[1] = static_cast<std::uint8_t>(length & 0xFFU);
+    response[0] = static_cast<u8>(length >> 8U);
+    response[1] = static_cast<u8>(length & 0xFFU);
     response.insert(response.end(), data.begin(), data.end());
     auto text = parse_cd_text(response);
     if (!text.ok() || text.value().blocks.empty()) {
@@ -325,8 +324,8 @@ Result<std::string> file_checksum(const std::filesystem::path& file, bool crc) {
     std::vector<char> buffer(1U << 20U);
     while (in) {
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const auto count = static_cast<std::size_t>(in.gcount());
-        const std::span<const std::uint8_t> part(reinterpret_cast<const std::uint8_t*>(buffer.data()), count);
+        const auto count = static_cast<usize>(in.gcount());
+        const std::span<const u8> part(reinterpret_cast<const u8*>(buffer.data()), count);
         if (crc) {
             crc32.update(part);
         } else {
@@ -346,10 +345,10 @@ struct ChecksumLine {
 };
 
 /// Splits a text into lines, without the line ends.
-std::vector<std::string> split_lines(std::span<const std::uint8_t> data) {
+std::vector<std::string> split_lines(std::span<const u8> data) {
     std::vector<std::string> lines;
     std::string line;
-    for (const std::uint8_t b : data) {
+    for (const u8 b : data) {
         if (b == '\n') {
             lines.push_back(trim(line));
             line.clear();
@@ -363,7 +362,7 @@ std::vector<std::string> split_lines(std::span<const std::uint8_t> data) {
 
 /// Reads the lines of an MD5 file. A file with one line of only 32 hexadecimal digits gives the MD5 of
 /// the main data.
-std::vector<ChecksumLine> parse_md5_file(std::span<const std::uint8_t> data, const std::string& main_data) {
+std::vector<ChecksumLine> parse_md5_file(std::span<const u8> data, const std::string& main_data) {
     std::vector<ChecksumLine> out;
     std::vector<std::string> lines = split_lines(data);
     std::erase_if(lines, [](const std::string& line) { return line.empty(); });
@@ -376,7 +375,7 @@ std::vector<ChecksumLine> parse_md5_file(std::span<const std::uint8_t> data, con
             line[32] != ' ') {
             continue;
         }
-        std::size_t name = 33;
+        usize name = 33;
         if (line[name] == ' ' || line[name] == '*' || line[name] == '-') {
             ++name;
         }
@@ -389,10 +388,10 @@ std::vector<ChecksumLine> parse_md5_file(std::span<const std::uint8_t> data, con
 }
 
 /// Reads the lines of a CRC-32 file in INI format.
-std::vector<ChecksumLine> parse_crc_file(std::span<const std::uint8_t> data) {
+std::vector<ChecksumLine> parse_crc_file(std::span<const u8> data) {
     std::vector<ChecksumLine> out;
     for (const std::string& line : split_lines(data)) {
-        const std::size_t equal = line.rfind('=');
+        const usize equal = line.rfind('=');
         if (line.empty() || line[0] == '[' || line[0] == ';' || equal == std::string::npos) {
             continue;
         }
@@ -429,12 +428,12 @@ void add_warning(std::vector<std::string>& warnings, std::string warning) {
 }  // namespace
 
 /// Makes the DDPID record of a fileset.
-Result<std::vector<std::uint8_t>> make_ddp_id(const DiscLayout& layout, std::string_view master_id) {
+Result<std::vector<u8>> make_ddp_id(const DiscLayout& layout, std::string_view master_id) {
     if (master_id.size() > 48 ||
         !std::all_of(master_id.begin(), master_id.end(), [](unsigned char c) { return c >= 0x20 && c <= 0x7E; })) {
         return fail(ErrorCode::invalid_argument, "The master identifier must be 48 printable ASCII characters or less");
     }
-    std::vector<std::uint8_t> record(id_size, ' ');
+    std::vector<u8> record(id_size, ' ');
     put(record, 0, "DDP 2.00");
     put(record, 8, layout.mcn);
     put(record, 38, master_id);
@@ -443,15 +442,13 @@ Result<std::vector<std::uint8_t>> make_ddp_id(const DiscLayout& layout, std::str
 }
 
 /// Makes the PQ file of a fileset.
-std::vector<std::uint8_t> make_ddp_pq(const DiscLayout& layout, std::int32_t first_pregap) {
-    std::vector<std::uint8_t> out;
-    const auto add = [&out](const std::vector<std::uint8_t>& packet) {
-        out.insert(out.end(), packet.begin(), packet.end());
-    };
+std::vector<u8> make_ddp_pq(const DiscLayout& layout, s32 first_pregap) {
+    std::vector<u8> out;
+    const auto add = [&out](const std::vector<u8>& packet) { out.insert(out.end(), packet.begin(), packet.end()); };
     const std::string first_c1 = layout.tracks.empty() ? std::string("01") : control_flags(layout.tracks[0]);
     add(pq_packet("00", 0, 0, first_c1, "", layout.mcn));
-    std::int32_t time = first_pregap;
-    for (std::size_t t = 0; t < layout.tracks.size(); ++t) {
+    s32 time = first_pregap;
+    for (usize t = 0; t < layout.tracks.size(); ++t) {
         const BurnTrack& track = layout.tracks[t];
         std::array<char, 3> number{};
         std::snprintf(number.data(), number.size(), "%02d", static_cast<int>(t + 1));
@@ -466,8 +463,8 @@ std::vector<std::uint8_t> make_ddp_pq(const DiscLayout& layout, std::int32_t fir
         }
         time += track.pregap;
         add(pq_packet(number.data(), 1, time, c1, isrc, ""));
-        for (std::size_t i = 0; i < track.indexes.size(); ++i) {
-            add(pq_packet(number.data(), static_cast<std::int32_t>(i + 2), time + track.indexes[i], c1, "", ""));
+        for (usize i = 0; i < track.indexes.size(); ++i) {
+            add(pq_packet(number.data(), static_cast<s32>(i + 2), time + track.indexes[i], c1, "", ""));
         }
         time += track.sectors;
     }
@@ -476,13 +473,13 @@ std::vector<std::uint8_t> make_ddp_pq(const DiscLayout& layout, std::int32_t fir
 }
 
 /// Reads a PQ file.
-Result<DdpPq> parse_ddp_pq(std::span<const std::uint8_t> pq) {
+Result<DdpPq> parse_ddp_pq(std::span<const u8> pq) {
     DdpPq out;
     std::vector<PqEntry> entries;
-    std::optional<std::int32_t> lead_out;
-    std::int32_t previous_time = -1;
+    std::optional<s32> lead_out;
+    s32 previous_time = -1;
     int previous_index = -1;
-    for (std::size_t pos = 0; pos + pq_packet_size <= pq.size(); pos += pq_packet_size) {
+    for (usize pos = 0; pos + pq_packet_size <= pq.size(); pos += pq_packet_size) {
         const auto packet = pq.subspan(pos, pq_packet_size);
         if (field(packet, 0, 4) != "VVVS") {
             continue;
@@ -498,7 +495,7 @@ Result<DdpPq> parse_ddp_pq(std::span<const std::uint8_t> pq) {
             *frames > 74) {
             return fail(ErrorCode::parse, "The PQ file has a bad time");
         }
-        const auto time = static_cast<std::int32_t>((*minutes * 60 + *seconds) * 75 + *frames);
+        const auto time = static_cast<s32>((*minutes * 60 + *seconds) * 75 + *frames);
         const std::string upc = trim(field(packet, 32, 13));
         if (!upc.empty() && out.layout.mcn.empty()) {
             out.layout.mcn = upc;
@@ -554,7 +551,7 @@ Result<DdpPq> parse_ddp_pq(std::span<const std::uint8_t> pq) {
         tracks.back().push_back(entry);
     }
 
-    for (std::size_t t = 0; t < tracks.size(); ++t) {
+    for (usize t = 0; t < tracks.size(); ++t) {
         const auto& packets = tracks[t];
         const auto one = std::find_if(packets.begin(), packets.end(), [](const PqEntry& e) { return e.index == 1; });
         const std::string name = "Track " + std::to_string(t + 1);
@@ -562,8 +559,8 @@ Result<DdpPq> parse_ddp_pq(std::span<const std::uint8_t> pq) {
             return fail(ErrorCode::parse, name + " has no index 1");
         }
         BurnTrack track;
-        const std::int32_t start = one->time;
-        const std::int32_t end = t + 1 < tracks.size() ? tracks[t + 1].front().time : *lead_out;
+        const s32 start = one->time;
+        const s32 end = t + 1 < tracks.size() ? tracks[t + 1].front().time : *lead_out;
         track.sectors = end - start;
         if (t == 0) {
             out.first_pregap = start;
@@ -621,7 +618,7 @@ Result<void> write_ddp(const std::filesystem::path& directory, const DiscLayout&
     if (!valid.ok()) {
         return valid;
     }
-    const std::int32_t audio_sectors = layout_sectors(layout);
+    const s32 audio_sectors = layout_sectors(layout);
     if (ddp_first_pregap + audio_sectors >= max_sectors) {
         return fail(ErrorCode::invalid_argument, "A DDP fileset must be shorter than 100 minutes");
     }
@@ -637,24 +634,22 @@ Result<void> write_ddp(const std::filesystem::path& directory, const DiscLayout&
 
     std::vector<FileChecksum> checksums;
     const auto pq = make_ddp_pq(layout, ddp_first_pregap);
-    std::vector<std::uint8_t> cd_text;
+    std::vector<u8> cd_text;
     if (layout.cd_text) {
         cd_text = encode_cd_text(*layout.cd_text).value();
     }
-    const std::int32_t total = ddp_first_pregap + audio_sectors;
+    const s32 total = ddp_first_pregap + audio_sectors;
 
-    std::vector<std::uint8_t> map = map_packet("D0", total, "", ddp_main_data_name, true, ddp_first_pregap, "");
-    const auto add_packet = [&map](const std::vector<std::uint8_t>& packet) {
+    std::vector<u8> map = map_packet("D0", total, "", ddp_main_data_name, true, ddp_first_pregap, "");
+    const auto add_packet = [&map](const std::vector<u8>& packet) {
         map.insert(map.end(), packet.begin(), packet.end());
     };
-    add_packet(map_packet("S0", static_cast<std::int64_t>(pq.size()), "PQ DESCR", ddp_pq_name, false, 0, ""));
+    add_packet(map_packet("S0", static_cast<s64>(pq.size()), "PQ DESCR", ddp_pq_name, false, 0, ""));
     if (!cd_text.empty()) {
-        add_packet(
-            map_packet("S0", static_cast<std::int64_t>(cd_text.size()), "CDTEXT  ", ddp_cd_text_name, false, 0, "00"));
+        add_packet(map_packet("S0", static_cast<s64>(cd_text.size()), "CDTEXT  ", ddp_cd_text_name, false, 0, "00"));
     }
 
-    for (const auto& [name, data] :
-         std::initializer_list<std::pair<std::string_view, const std::vector<std::uint8_t>*>>{
+    for (const auto& [name, data] : std::initializer_list<std::pair<std::string_view, const std::vector<u8>*>>{
              {ddp_id_name, &id.value()}, {ddp_map_name, &map}, {ddp_pq_name, &pq}}) {
         auto written = write_file(directory, name, *data);
         if (!written.ok()) {
@@ -678,18 +673,18 @@ Result<void> write_ddp(const std::filesystem::path& directory, const DiscLayout&
     }
     Md5 md5;
     Crc32 crc;
-    std::vector<std::uint8_t> buffer(static_cast<std::size_t>(ddp_first_pregap) * sector_bytes, 0);
-    const auto emit = [&](std::span<const std::uint8_t> part) {
+    std::vector<u8> buffer(static_cast<usize>(ddp_first_pregap) * sector_bytes, 0);
+    const auto emit = [&](std::span<const u8> part) {
         out.write(reinterpret_cast<const char*>(part.data()), static_cast<std::streamsize>(part.size()));
         md5.update(part);
         crc.update(part);
     };
     emit(buffer);
-    constexpr std::int32_t sectors_per_part = 75;
-    buffer.resize(static_cast<std::size_t>(sectors_per_part) * sector_bytes);
-    for (std::int32_t s = 0; s < audio_sectors; s += sectors_per_part) {
-        const std::int32_t count = std::min(sectors_per_part, audio_sectors - s);
-        const std::span<std::uint8_t> part(buffer.data(), static_cast<std::size_t>(count) * sector_bytes);
+    constexpr s32 sectors_per_part = 75;
+    buffer.resize(static_cast<usize>(sectors_per_part) * sector_bytes);
+    for (s32 s = 0; s < audio_sectors; s += sectors_per_part) {
+        const s32 count = std::min(sectors_per_part, audio_sectors - s);
+        const std::span<u8> part(buffer.data(), static_cast<usize>(count) * sector_bytes);
         auto got = source(part);
         if (!got.ok()) {
             return got;
@@ -698,7 +693,7 @@ Result<void> write_ddp(const std::filesystem::path& directory, const DiscLayout&
         if (!out) {
             return fail(ErrorCode::io, "Cannot write " + path_to_utf8(main_file));
         }
-        if (progress && !progress(static_cast<double>(s + count) / static_cast<double>(audio_sectors))) {
+        if (progress && !progress(static_cast<f64>(s + count) / static_cast<f64>(audio_sectors))) {
             return fail(ErrorCode::conflict, "The DDP write was cancelled");
         }
     }
@@ -777,7 +772,7 @@ Result<DdpImage> read_ddp(const std::filesystem::path& directory) {
     if (!pq_data.ok()) {
         return pq_data.error();
     }
-    if (streams.pq_length >= 0 && static_cast<std::size_t>(streams.pq_length) != pq_data.value().size()) {
+    if (streams.pq_length >= 0 && static_cast<usize>(streams.pq_length) != pq_data.value().size()) {
         image.warnings.push_back("The PQ file has a different length than the map stream gives");
     }
     auto pq = parse_ddp_pq(pq_data.value());
@@ -798,7 +793,7 @@ Result<DdpImage> read_ddp(const std::filesystem::path& directory) {
     if (streams.pre2 > 0 && streams.dss + streams.pre2 != image.first_pregap) {
         image.warnings.push_back("PRE2 of the map stream does not agree with the PQ file");
     }
-    image.main_data_start = static_cast<std::int32_t>(streams.dss);
+    image.main_data_start = static_cast<s32>(streams.dss);
 
     if (image.layout.mcn.empty() && !id_upc.empty()) {
         image.layout.mcn = id_upc;
@@ -850,9 +845,9 @@ Result<BurnSource> ddp_audio_source(const DdpImage& image) {
     const auto offset = static_cast<std::streamoff>(image.first_pregap - image.main_data_start) *
                         static_cast<std::streamoff>(sector_bytes);
     in->seekg(offset);
-    BurnSource source = [in](std::span<std::uint8_t> part) -> Result<void> {
+    BurnSource source = [in](std::span<u8> part) -> Result<void> {
         in->read(reinterpret_cast<char*>(part.data()), static_cast<std::streamsize>(part.size()));
-        if (static_cast<std::size_t>(in->gcount()) != part.size()) {
+        if (static_cast<usize>(in->gcount()) != part.size()) {
             return fail(ErrorCode::io, "The main data file ended too early");
         }
         return {};

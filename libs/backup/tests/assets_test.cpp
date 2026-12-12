@@ -4,6 +4,7 @@
 #include <deckcast/assets/scan.hpp>
 #include <deckcast/assets/store.hpp>
 #include <deckcast/backup/assets.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -23,6 +24,8 @@
 #include "fake_s3.hpp"
 #endif
 
+using dc::s64;
+
 namespace {
 
 using dc::ErrorCode;
@@ -33,7 +36,7 @@ using dc::assets::test::TempFolder;
 using dc::assets::test::write_file;
 using dc::backup::BackupSelection;
 
-constexpr std::int64_t day_ms = 86400000;
+constexpr s64 day_ms = 86400000;
 
 /// The selection JSON keeps the defaults for missing fields, and refuses unknown kinds.
 TEST(BackupSelection, Json) {
@@ -201,7 +204,7 @@ TEST_P(AssetBackup, Clean) {
     set_asset(song, AssetKind::audio, AssetState::deleted);
     auto f = store_->find_file(song);
     auto asset = store_->find_asset(f.value()->asset);
-    const std::int64_t deleted_ms = asset.value()->updated_ms;
+    const s64 deleted_ms = asset.value()->updated_ms;
     const dc::backup::RetentionPolicy policy;
 
     auto early = dc::backup::clean_backup(*store_, backup_, host_, policy, deleted_ms + day_ms);
@@ -267,7 +270,7 @@ TEST_P(AssetBackup, ObjectStorage) {
     clean_options.object = &access;
     clean_options.remove_files = false;
     auto cleaned = dc::backup::clean_backup(*store_, bucket, host_, dc::backup::RetentionPolicy{0, 0, 0, 0},
-                                            std::numeric_limits<std::int64_t>::max() / 2, clean_options);
+                                            std::numeric_limits<s64>::max() / 2, clean_options);
     ASSERT_TRUE(cleaned.ok()) << cleaned.error().message;
     EXPECT_EQ(cleaned.value().removed, 1);
     EXPECT_TRUE(s3.objects.contains("media/music/song.flac"));

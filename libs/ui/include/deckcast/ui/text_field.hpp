@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/widget.hpp>
 
@@ -49,13 +50,13 @@ public:
     void on_submit(std::function<void(const std::string&)> fn) { on_submit_ = std::move(fn); }
 
     /// Gives the caret position, a byte offset in the text.
-    [[nodiscard]] std::size_t caret() const noexcept { return caret_; }
+    [[nodiscard]] usize caret() const noexcept { return caret_; }
 
     /// Gives the other end of the selection. It is the caret position when nothing is selected.
-    [[nodiscard]] std::size_t anchor() const noexcept { return anchor_; }
+    [[nodiscard]] usize anchor() const noexcept { return anchor_; }
 
     /// Selects the text from anchor to caret. Values past the end go to the end.
-    void select(std::size_t anchor, std::size_t caret) noexcept;
+    void select(usize anchor, usize caret) noexcept;
 
     /// Selects all text.
     void select_all() noexcept { select(0, text_.size()); }
@@ -64,7 +65,7 @@ public:
     [[nodiscard]] std::string selected_text() const;
 
     /// Gives the horizontal scroll of the text, in logical pixels. It changes so that the caret stays visible.
-    [[nodiscard]] float scroll_x() const noexcept { return scroll_x_; }
+    [[nodiscard]] f32 scroll_x() const noexcept { return scroll_x_; }
 
     /// Gives the text that an input method composes, or an empty text.
     [[nodiscard]] const std::string& composition() const noexcept { return preedit_; }
@@ -105,23 +106,23 @@ private:
     /// Gives the area of the text inside the box.
     [[nodiscard]] Rect text_area(const Theme& theme) const noexcept;
     /// Gives the x position of a caret stop from the start of the text.
-    [[nodiscard]] static float x_of(const TextRun& run, std::size_t text_size, std::size_t offset) noexcept;
+    [[nodiscard]] static f32 x_of(const TextRun& run, usize text_size, usize offset) noexcept;
     /// Gives the caret stop nearest to an x position from the start of the text.
-    [[nodiscard]] static std::size_t offset_at(const TextRun& run, std::size_t text_size, float x) noexcept;
+    [[nodiscard]] static usize offset_at(const TextRun& run, usize text_size, f32 x) noexcept;
     /// Gives the next caret stop after an offset.
-    [[nodiscard]] std::size_t next_stop(Context& ctx, std::size_t offset) const;
+    [[nodiscard]] usize next_stop(Context& ctx, usize offset) const;
     /// Gives the caret stop before an offset.
-    [[nodiscard]] std::size_t previous_stop(Context& ctx, std::size_t offset) const;
+    [[nodiscard]] usize previous_stop(Context& ctx, usize offset) const;
     /// Gives the end of the next word after an offset.
-    [[nodiscard]] std::size_t next_word(std::size_t offset) const noexcept;
+    [[nodiscard]] usize next_word(usize offset) const noexcept;
     /// Gives the start of the word before an offset.
-    [[nodiscard]] std::size_t previous_word(std::size_t offset) const noexcept;
+    [[nodiscard]] usize previous_word(usize offset) const noexcept;
     /// Moves the caret. With extend, the anchor stays, so the selection grows or shrinks.
-    void move_caret(Context& ctx, std::size_t offset, bool extend);
+    void move_caret(Context& ctx, usize offset, bool extend);
     /// Replaces the selection with text and calls the change function.
     void replace_selection(Context& ctx, std::string_view text);
     /// Removes the text between two offsets and calls the change function.
-    void erase(Context& ctx, std::size_t from, std::size_t to);
+    void erase(Context& ctx, usize from, usize to);
     /// Starts the caret blink again, so that the caret shows at once after a change.
     void restart_blink(Context& ctx);
     /// Gives the text as the field shows it: the composed text is at the caret.
@@ -131,16 +132,16 @@ private:
 
     std::string preedit_;
     std::string shown_;
-    std::size_t preedit_caret_{0};
+    usize preedit_caret_{0};
 
     std::string text_;
     std::string placeholder_;
     std::function<void(const std::string&)> on_change_;
     std::function<void(const std::string&)> on_submit_;
-    std::size_t caret_{0};
-    std::size_t anchor_{0};
-    mutable float scroll_x_{0};
-    double blink_start_{0};
+    usize caret_{0};
+    usize anchor_{0};
+    mutable f32 scroll_x_{0};
+    f64 blink_start_{0};
     bool caret_visible_{true};
     bool dragging_{false};
 };

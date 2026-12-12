@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "xml.hpp"
 
 #include <array>
@@ -11,12 +13,12 @@ namespace dc::object::detail {
 namespace {
 
 /// Reads a number of a fixed count of digits. Gives no value when a character is not a digit.
-std::optional<int> digits_at(std::string_view text, std::size_t pos, std::size_t count) {
+std::optional<int> digits_at(std::string_view text, usize pos, usize count) {
     if (pos + count > text.size()) {
         return std::nullopt;
     }
     int value = 0;
-    for (std::size_t i = pos; i < pos + count; ++i) {
+    for (usize i = pos; i < pos + count; ++i) {
         if (text[i] < '0' || text[i] > '9') {
             return std::nullopt;
         }
@@ -26,15 +28,14 @@ std::optional<int> digits_at(std::string_view text, std::size_t pos, std::size_t
 }
 
 /// Gives the milliseconds since 1970 of a date and a time (UTC), or no value for a bad date.
-std::optional<std::int64_t> to_ms(int year, int month, int day, int hour, int minute, int second, int ms) {
+std::optional<s64> to_ms(int year, int month, int day, int hour, int minute, int second, int ms) {
     const std::chrono::year_month_day ymd{std::chrono::year{year}, std::chrono::month{static_cast<unsigned>(month)},
                                           std::chrono::day{static_cast<unsigned>(day)}};
     if (!ymd.ok() || hour > 23 || minute > 59 || second > 60) {
         return std::nullopt;
     }
     const auto days = std::chrono::sys_days{ymd}.time_since_epoch().count();
-    return ((static_cast<std::int64_t>(days) * 24 + hour) * 60 + minute) * 60000 +
-           static_cast<std::int64_t>(second) * 1000 + ms;
+    return ((static_cast<s64>(days) * 24 + hour) * 60 + minute) * 60000 + static_cast<s64>(second) * 1000 + ms;
 }
 
 /// Adds a code point to text as UTF-8.
@@ -63,7 +64,7 @@ std::vector<std::string_view> xml_elements(std::string_view xml, std::string_vie
     std::vector<std::string_view> out;
     const std::string open = "<" + std::string(name);
     const std::string close = "</" + std::string(name) + ">";
-    std::size_t pos = 0;
+    usize pos = 0;
     while (true) {
         auto start = xml.find(open, pos);
         if (start == std::string_view::npos) {
@@ -107,7 +108,7 @@ std::string xml_text(std::string_view xml, std::string_view name) {
 std::string xml_unescape(std::string_view text) {
     std::string out;
     out.reserve(text.size());
-    for (std::size_t i = 0; i < text.size(); ++i) {
+    for (usize i = 0; i < text.size(); ++i) {
         if (text[i] != '&') {
             out += text[i];
             continue;
@@ -164,7 +165,7 @@ std::string xml_escape(std::string_view text) {
 }
 
 /// Reads a time in the ISO 8601 form of the S3 API.
-std::optional<std::int64_t> parse_iso_time(std::string_view text) {
+std::optional<s64> parse_iso_time(std::string_view text) {
     // 2009-10-12T17:50:30.000Z; the fraction is optional.
     const auto year = digits_at(text, 0, 4);
     const auto month = digits_at(text, 5, 2);
@@ -177,7 +178,7 @@ std::optional<std::int64_t> parse_iso_time(std::string_view text) {
         return std::nullopt;
     }
     int ms = 0;
-    std::size_t pos = 19;
+    usize pos = 19;
     if (pos < text.size() && text[pos] == '.') {
         int scale = 100;
         for (++pos; pos < text.size() && text[pos] >= '0' && text[pos] <= '9'; ++pos) {
@@ -192,7 +193,7 @@ std::optional<std::int64_t> parse_iso_time(std::string_view text) {
 }
 
 /// Reads an HTTP date.
-std::optional<std::int64_t> parse_http_date(std::string_view text) {
+std::optional<s64> parse_http_date(std::string_view text) {
     // Wed, 12 Oct 2009 17:50:00 GMT
     static constexpr std::array<std::string_view, 12> months{"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                                              "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -210,7 +211,7 @@ std::optional<std::int64_t> parse_http_date(std::string_view text) {
         return std::nullopt;
     }
     int month = 0;
-    for (std::size_t i = 0; i < months.size(); ++i) {
+    for (usize i = 0; i < months.size(); ++i) {
         if (rest.substr(3, 3) == months[i]) {
             month = static_cast<int>(i) + 1;
         }

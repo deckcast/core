@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/net/http.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <curl/curl.h>
 
 #include <cctype>
@@ -31,15 +33,15 @@ std::string_view trim(std::string_view text) noexcept {
 
 /// Collects the response of one transfer.
 struct Transfer {
-    HttpResponse response;    ///< The response so far.
-    std::size_t max_body{0};  ///< The largest body that the client accepts.
-    bool too_large{false};    ///< True when the body was larger than max_body.
+    HttpResponse response;  ///< The response so far.
+    usize max_body{0};      ///< The largest body that the client accepts.
+    bool too_large{false};  ///< True when the body was larger than max_body.
 };
 
 /// Receives body data from libcurl.
-std::size_t dc_net_write_body(char* data, std::size_t size, std::size_t count, void* user) {
+usize dc_net_write_body(char* data, usize size, usize count, void* user) {
     auto* transfer = static_cast<Transfer*>(user);
-    const std::size_t bytes = size * count;
+    const usize bytes = size * count;
     if (transfer->response.body.size() + bytes > transfer->max_body) {
         transfer->too_large = true;
         return 0;  // Stops the transfer.
@@ -49,9 +51,9 @@ std::size_t dc_net_write_body(char* data, std::size_t size, std::size_t count, v
 }
 
 /// Receives one header line from libcurl. A status line starts a new response (after a redirect).
-std::size_t dc_net_write_header(char* data, std::size_t size, std::size_t count, void* user) {
+usize dc_net_write_header(char* data, usize size, usize count, void* user) {
     auto* transfer = static_cast<Transfer*>(user);
-    const std::size_t bytes = size * count;
+    const usize bytes = size * count;
     const std::string_view line(data, bytes);
     if (line.starts_with("HTTP/")) {
         transfer->response.headers.clear();

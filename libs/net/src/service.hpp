@@ -7,6 +7,8 @@
 
 #include <deckcast/net/http.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
@@ -22,7 +24,7 @@ namespace dc::net::detail {
 [[nodiscard]] std::string text(const nlohmann::json& object, std::string_view key);
 
 /// Gives an integer member, or a fallback when it is missing or not a number.
-[[nodiscard]] std::int64_t integer(const nlohmann::json& object, std::string_view key, std::int64_t fallback = 0);
+[[nodiscard]] s64 integer(const nlohmann::json& object, std::string_view key, s64 fallback = 0);
 
 /// Gives a string or a number member as text, for example an ID that a service gives as a number.
 [[nodiscard]] std::string id_text(const nlohmann::json& object, std::string_view key);

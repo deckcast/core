@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dsp/fade.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/gain.hpp>
 
 #include <algorithm>
@@ -11,15 +12,15 @@
 namespace dc::dsp {
 namespace {
 
-constexpr float half_pi = std::numbers::pi_v<float> / 2.0F;
+constexpr f32 half_pi = std::numbers::pi_v<f32> / 2.0F;
 
 /// The smallest edge width of a sharp crossfader contour, as a part of the half travel.
-constexpr float min_edge = 0.02F;
+constexpr f32 min_edge = 0.02F;
 
 }  // namespace
 
 /// Gives the gain of a fade-in at position t, from 0 (start) to 1 (end).
-float fade_in_gain(FadeCurve curve, float t) noexcept {
+f32 fade_in_gain(FadeCurve curve, f32 t) noexcept {
     t = std::clamp(t, 0.0F, 1.0F);
     switch (curve) {
         case FadeCurve::linear: return t;
@@ -31,23 +32,23 @@ float fade_in_gain(FadeCurve curve, float t) noexcept {
 }
 
 /// Gives the gain of a fade-out at position t, from 0 (start) to 1 (end).
-float fade_out_gain(FadeCurve curve, float t) noexcept {
+f32 fade_out_gain(FadeCurve curve, f32 t) noexcept {
     return fade_in_gain(curve, 1.0F - std::clamp(t, 0.0F, 1.0F));
 }
 
 /// Gives the gains (outgoing, incoming) of a crossfade at position t, from 0 to 1.
-std::pair<float, float> crossfade_gains(FadeCurve curve, float t) noexcept {
+std::pair<f32, f32> crossfade_gains(FadeCurve curve, f32 t) noexcept {
     return {fade_out_gain(curve, t), fade_in_gain(curve, t)};
 }
 
 /// Gives the gains (left side, right side) of a DJ crossfader at position x, from -1 to 1.
-std::pair<float, float> crossfader_gains(float x, float contour) noexcept {
+std::pair<f32, f32> crossfader_gains(f32 x, f32 contour) noexcept {
     x = std::clamp(x, -1.0F, 1.0F);
     contour = std::clamp(contour, 0.0F, 1.0F);
     // Each side reaches full gain once the fader is "edge" away from the far end.
-    const float edge = std::max(1.0F - contour, min_edge);
-    const float left = std::min(1.0F, (1.0F - x) / 2.0F / edge);
-    const float right = std::min(1.0F, (1.0F + x) / 2.0F / edge);
+    const f32 edge = std::max(1.0F - contour, min_edge);
+    const f32 left = std::min(1.0F, (1.0F - x) / 2.0F / edge);
+    const f32 right = std::min(1.0F, (1.0F + x) / 2.0F / edge);
     return {std::sin(left * half_pi), std::sin(right * half_pi)};
 }
 

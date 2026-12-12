@@ -2,12 +2,15 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/store.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
 #include <vector>
 
 #include "assets_test_util.hpp"
+
+using dc::usize;
 
 namespace {
 
@@ -163,7 +166,7 @@ TEST_P(Resolve, Many) {
     auto many = store_->resolve_many(files, host_);
     ASSERT_TRUE(many.ok()) << many.error().message;
     ASSERT_EQ(many.value().size(), files.size());
-    for (std::size_t i = 0; i < files.size(); ++i) {
+    for (usize i = 0; i < files.size(); ++i) {
         auto one = store_->resolve(files[i], host_);
         ASSERT_EQ(one.ok(), many.value()[i].has_value()) << i;
         if (one.ok()) {

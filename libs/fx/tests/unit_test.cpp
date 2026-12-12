@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/fx/effects.hpp>
 #include <deckcast/fx/unit.hpp>
 
@@ -9,6 +10,9 @@
 #include <vector>
 
 #include "fx_test_util.hpp"
+
+using dc::f32;
+using dc::usize;
 
 namespace {
 
@@ -36,7 +40,7 @@ TEST(FxUnit, OffPassesAudio) {
 TEST(FxUnit, AddLimits) {
     dc::fx::FxUnit unit;
     EXPECT_FALSE(unit.add(nullptr).ok());
-    for (std::size_t i = 0; i < dc::fx::FxUnit::max_slots; ++i) {
+    for (usize i = 0; i < dc::fx::FxUnit::max_slots; ++i) {
         auto r = unit.add(std::make_unique<dc::fx::Filter>());
         ASSERT_TRUE(r.ok());
         EXPECT_EQ(r.value(), i);
@@ -60,7 +64,7 @@ TEST(FxUnit, EnabledEffectMatchesTheEffectAlone) {
     auto b = a;
     unit.process(a, 2);
     dc::fx::test::run(alone, b, 2, 256);
-    for (std::size_t i = 480 * 2; i < a.size(); ++i) {
+    for (usize i = 480 * 2; i < a.size(); ++i) {
         ASSERT_FLOAT_EQ(a[i], b[i]) << i;
     }
     EXPECT_NE(a[100], b[100]);  // Inside the crossfade.
@@ -91,23 +95,23 @@ TEST(FxUnit, OffClearsTheEffect) {
     unit.set_tempo(120.0);
     unit.set_enabled(0, true);
     unit.reset();
-    std::vector<float> audio(512 * 2, 0.0F);
+    std::vector<f32> audio(512 * 2, 0.0F);
     audio[0] = 1.0F;
     unit.process(audio, 2);
     unit.set_enabled(0, false);
-    std::vector<float> silence(2048 * 2, 0.0F);
+    std::vector<f32> silence(2048 * 2, 0.0F);
     unit.process(silence, 2);
     unit.set_enabled(0, true);
-    std::vector<float> later(8000 * 2, 0.0F);
+    std::vector<f32> later(8000 * 2, 0.0F);
     unit.process(later, 2);
-    for (const float s : later) {
+    for (const f32 s : later) {
         ASSERT_EQ(s, 0.0F);
     }
 }
 
 /// Checks that one large block gives the same output as many small blocks.
 TEST(FxUnit, LargeBlocksAreSplit) {
-    std::vector<float> outputs[2];
+    std::vector<f32> outputs[2];
     for (int pass = 0; pass < 2; ++pass) {
         dc::fx::FxUnit unit;
         ASSERT_TRUE(unit.add(std::make_unique<dc::fx::Flanger>()).ok());
@@ -119,8 +123,8 @@ TEST(FxUnit, LargeBlocksAreSplit) {
         if (pass == 0) {
             unit.process(audio, 2);
         } else {
-            for (std::size_t start = 0; start < audio.size(); start += 128 * 2) {
-                unit.process(std::span<float>(audio).subspan(start, 128 * 2), 2);
+            for (usize start = 0; start < audio.size(); start += 128 * 2) {
+                unit.process(std::span<f32>(audio).subspan(start, 128 * 2), 2);
             }
         }
         outputs[pass] = audio;
@@ -139,7 +143,7 @@ TEST(FxUnit, AddAfterPrepareAndTempo) {
     EXPECT_DOUBLE_EQ(unit.effect(0)->clock().bpm(), 128.0);
     unit.sync_beat(16.0);
     EXPECT_DOUBLE_EQ(unit.effect(0)->clock().beat(), 16.0);
-    std::vector<float> audio(256 * 2, 0.0F);
+    std::vector<f32> audio(256 * 2, 0.0F);
     unit.process(audio, 2);  // The gate is off, so only its clock moves.
     EXPECT_GT(unit.effect(0)->clock().beat(), 16.0);
 }

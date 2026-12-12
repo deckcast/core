@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/wav.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <cstring>
 #include <limits>
@@ -16,21 +18,21 @@ namespace {
 using detail::is_fourcc;
 using detail::read_le;
 
-constexpr std::uint16_t format_pcm = 0x0001;
-constexpr std::uint16_t format_float = 0x0003;
-constexpr std::uint16_t format_extensible = 0xFFFE;
+constexpr u16 format_pcm = 0x0001;
+constexpr u16 format_float = 0x0003;
+constexpr u16 format_extensible = 0xFFFE;
 
 /// The last 14 bytes of the KSDATAFORMAT_SUBTYPE GUIDs. The first 2 bytes are the format tag.
-constexpr std::array<std::uint8_t, 14> guid_tail{0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80,
-                                                 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
+constexpr std::array<u8, 14> guid_tail{0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80,
+                                       0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
 
 /// The fields of a fmt chunk that the decoder uses.
 struct WavFormat {
-    std::uint16_t tag{0};
-    std::uint16_t channels{0};
-    std::uint32_t sample_rate{0};
-    std::uint16_t block_align{0};
-    std::uint16_t bits{0};
+    u16 tag{0};
+    u16 channels{0};
+    u32 sample_rate{0};
+    u16 block_align{0};
+    u16 bits{0};
 };
 
 /// Parses a fmt chunk.
@@ -39,20 +41,20 @@ Result<WavFormat> parse_fmt(std::span<const std::byte> chunk) {
         return fail(ErrorCode::parse, "The WAV fmt chunk is too short.");
     }
     WavFormat f;
-    f.tag = static_cast<std::uint16_t>(read_le<2>(chunk.data()));
-    f.channels = static_cast<std::uint16_t>(read_le<2>(chunk.data() + 2));
-    f.sample_rate = static_cast<std::uint32_t>(read_le<4>(chunk.data() + 4));
-    f.block_align = static_cast<std::uint16_t>(read_le<2>(chunk.data() + 12));
-    f.bits = static_cast<std::uint16_t>(read_le<2>(chunk.data() + 14));
+    f.tag = static_cast<u16>(read_le<2>(chunk.data()));
+    f.channels = static_cast<u16>(read_le<2>(chunk.data() + 2));
+    f.sample_rate = static_cast<u32>(read_le<4>(chunk.data() + 4));
+    f.block_align = static_cast<u16>(read_le<2>(chunk.data() + 12));
+    f.bits = static_cast<u16>(read_le<2>(chunk.data() + 14));
     if (f.tag == format_extensible) {
         if (chunk.size() < 40) {
             return fail(ErrorCode::parse, "The WAV extensible fmt chunk is too short.");
         }
-        const std::uint16_t valid_bits = static_cast<std::uint16_t>(read_le<2>(chunk.data() + 18));
+        const u16 valid_bits = static_cast<u16>(read_le<2>(chunk.data() + 18));
         if (std::memcmp(chunk.data() + 26, guid_tail.data(), guid_tail.size()) != 0) {
             return fail(ErrorCode::unsupported, "The WAV sub-format is not PCM or float.");
         }
-        f.tag = static_cast<std::uint16_t>(read_le<2>(chunk.data() + 24));
+        f.tag = static_cast<u16>(read_le<2>(chunk.data() + 24));
         // The container size decides the layout. The valid bits are only information.
         static_cast<void>(valid_bits);
     }
@@ -99,13 +101,13 @@ Result<PcmAudio> decode_wav(std::span<const std::byte> bytes) {
     std::span<const std::byte> data_chunk;
     bool have_fmt = false;
     bool have_data = false;
-    std::size_t pos = 12;
+    usize pos = 12;
     while (pos + 8 <= bytes.size() && !have_data) {
         const std::byte* header = bytes.data() + pos;
         // A writer that streams can leave the size at 0 or 0xFFFFFFFF; use what is in the file.
-        const auto declared = static_cast<std::size_t>(read_le<4>(header + 4));
-        const std::size_t available = bytes.size() - pos - 8;
-        const std::size_t size = declared > available ? available : declared;
+        const auto declared = static_cast<usize>(read_le<4>(header + 4));
+        const usize available = bytes.size() - pos - 8;
+        const usize size = declared > available ? available : declared;
         const std::span<const std::byte> body = bytes.subspan(pos + 8, size);
         if (is_fourcc(header, "fmt ")) {
             fmt_chunk = body;
@@ -135,7 +137,7 @@ Result<PcmAudio> decode_wav(std::span<const std::byte> bytes) {
     if (f.channels == 0 || f.sample_rate == 0) {
         return fail(ErrorCode::parse, "The WAV file has no channels or no sample rate.");
     }
-    if (static_cast<std::size_t>(f.block_align) != f.channels * bytes_per_sample(format.value())) {
+    if (static_cast<usize>(f.block_align) != f.channels * bytes_per_sample(format.value())) {
         return fail(ErrorCode::unsupported, "The WAV block alignment does not match the sample format.");
     }
 
@@ -143,7 +145,7 @@ Result<PcmAudio> decode_wav(std::span<const std::byte> bytes) {
     audio.sample_rate = f.sample_rate;
     audio.channels = f.channels;
     audio.source_format = format.value();
-    const std::size_t whole = data_chunk.size() - data_chunk.size() % f.block_align;
+    const usize whole = data_chunk.size() - data_chunk.size() % f.block_align;
     detail::decode_samples(data_chunk.first(whole), audio.source_format, detail::Endian::little, audio.samples);
     return audio;
 }
@@ -156,21 +158,21 @@ Result<std::vector<std::byte>> encode_wav(const PcmAudio& audio, SampleFormat fo
     if (audio.channels == 0 || audio.sample_rate == 0) {
         return fail(ErrorCode::invalid_argument, "The audio has no channels or no sample rate.");
     }
-    const std::size_t sample_size = bytes_per_sample(format);
-    const std::size_t frames = audio.frames();
-    const std::size_t data_size = frames * audio.channels * sample_size;
+    const usize sample_size = bytes_per_sample(format);
+    const usize frames = audio.frames();
+    const usize data_size = frames * audio.channels * sample_size;
     const bool is_float = format == SampleFormat::float32;
     const bool extensible = audio.channels > 2 || sample_size > 2;
-    const std::size_t fmt_size = extensible ? 40 : (is_float ? 18 : 16);
-    const std::size_t fact_size = is_float ? 12 : 0;
-    const std::size_t riff_size = 4 + (8 + fmt_size) + fact_size + (8 + data_size) + (data_size & 1U);
-    if (riff_size > std::numeric_limits<std::uint32_t>::max()) {
+    const usize fmt_size = extensible ? 40 : (is_float ? 18 : 16);
+    const usize fact_size = is_float ? 12 : 0;
+    const usize riff_size = 4 + (8 + fmt_size) + fact_size + (8 + data_size) + (data_size & 1U);
+    if (riff_size > std::numeric_limits<u32>::max()) {
         return fail(ErrorCode::invalid_argument, "The audio is too long for a WAV file (4 GiB).");
     }
 
-    const auto bits = static_cast<std::uint16_t>(sample_size * 8);
-    const auto block_align = static_cast<std::uint16_t>(audio.channels * sample_size);
-    const std::uint16_t tag = is_float ? format_float : format_pcm;
+    const auto bits = static_cast<u16>(sample_size * 8);
+    const auto block_align = static_cast<u16>(audio.channels * sample_size);
+    const u16 tag = is_float ? format_float : format_pcm;
 
     std::vector<std::byte> out;
     out.reserve(riff_size + 8);
@@ -182,17 +184,17 @@ Result<std::vector<std::byte>> encode_wav(const PcmAudio& audio, SampleFormat fo
     detail::write_le<2>(out, extensible ? format_extensible : tag);
     detail::write_le<2>(out, audio.channels);
     detail::write_le<4>(out, audio.sample_rate);
-    detail::write_le<4>(out, std::uint64_t{audio.sample_rate} * block_align);
+    detail::write_le<4>(out, u64{audio.sample_rate} * block_align);
     detail::write_le<2>(out, block_align);
     detail::write_le<2>(out, bits);
     if (extensible) {
         detail::write_le<2>(out, 22);    // Size of the extension.
         detail::write_le<2>(out, bits);  // Valid bits per sample.
         // Speaker positions: the standard layouts for 1 to 8 channels, else no positions.
-        constexpr std::array<std::uint32_t, 9> masks{0x0, 0x4, 0x3, 0x7, 0x33, 0x37, 0x3F, 0x13F, 0x63F};
+        constexpr std::array<u32, 9> masks{0x0, 0x4, 0x3, 0x7, 0x33, 0x37, 0x3F, 0x13F, 0x63F};
         detail::write_le<4>(out, audio.channels < masks.size() ? masks[audio.channels] : 0U);
         detail::write_le<2>(out, tag);
-        for (const std::uint8_t b : guid_tail) {
+        for (const u8 b : guid_tail) {
             out.push_back(static_cast<std::byte>(b));
         }
     } else if (is_float) {
@@ -205,7 +207,7 @@ Result<std::vector<std::byte>> encode_wav(const PcmAudio& audio, SampleFormat fo
     }
     detail::write_fourcc(out, "data");
     detail::write_le<4>(out, data_size);
-    detail::encode_samples(std::span<const float>(audio.samples).first(frames * audio.channels), format,
+    detail::encode_samples(std::span<const f32>(audio.samples).first(frames * audio.channels), format,
                            detail::Endian::little, out);
     if ((data_size & 1U) != 0) {
         out.push_back(std::byte{0});

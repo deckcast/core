@@ -6,6 +6,7 @@
 /// Helpers that the importers and exporters share. Internal to dc_exchange.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/exchange/exchange.hpp>
 #include <deckcast/library/library.hpp>
@@ -41,7 +42,7 @@ namespace dc::exchange::detail {
 /// Reads a decimal number with a point as the decimal sign, in all locales. With whole true, the
 /// number must be all of the text; else it is at the start ("320.0kbps" gives 320). Gives no value
 /// for other text. std::from_chars for double is missing from some standard libraries.
-[[nodiscard]] std::optional<double> parse_double(std::string_view text, bool whole = true);
+[[nodiscard]] std::optional<f64> parse_double(std::string_view text, bool whole = true);
 
 /// Changes each backslash to "/" in a Windows path: a path that starts with a drive ("C:" and a
 /// backslash) or with two backslashes (a network path). Thus the path is the same on all systems,
@@ -54,7 +55,7 @@ namespace dc::exchange::detail {
 
 /// Reads a local date and time, "YYYY-MM-DD HH:MM:SS" or "YYYY-MM-DDTHH:MM:SS" (more digits after
 /// it are ignored), and gives milliseconds since 1970 (UTC). Gives no value for other text.
-[[nodiscard]] std::optional<std::int64_t> local_time_ms(std::string_view text);
+[[nodiscard]] std::optional<s64> local_time_ms(std::string_view text);
 
 /// Decodes "%XX" escapes. Invalid escapes stay as they are.
 [[nodiscard]] std::string percent_decode(std::string_view text);

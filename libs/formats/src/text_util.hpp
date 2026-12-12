@@ -5,6 +5,8 @@
 /// @file
 /// Internal helpers for line-based text formats.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <string_view>
 #include <vector>
@@ -29,7 +31,7 @@ namespace dc::formats::detail {
 /// Splits text into lines at LF. A CR before the LF stays in the line; trim() removes it.
 [[nodiscard]] inline std::vector<std::string_view> split_lines(std::string_view text) {
     std::vector<std::string_view> lines;
-    std::size_t start = 0;
+    usize start = 0;
     while (start <= text.size()) {
         const auto end = text.find('\n', start);
         if (end == std::string_view::npos) {
@@ -49,7 +51,7 @@ namespace dc::formats::detail {
     if (a.size() != b.size()) {
         return false;
     }
-    for (std::size_t i = 0; i < a.size(); ++i) {
+    for (usize i = 0; i < a.size(); ++i) {
         char x = a[i];
         char y = b[i];
         if (x >= 'a' && x <= 'z') {

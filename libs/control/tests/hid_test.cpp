@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/control/hid.hpp>
 #include <deckcast/control/hub.hpp>
 #include <deckcast/control/mapper.hpp>
@@ -12,6 +13,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+using dc::u16;
+using dc::u8;
 
 namespace {
 
@@ -29,7 +33,7 @@ using dc::control::Light;
 using dc::control::Preset;
 
 /// Gives a HID field control.
-ControlId field(std::uint8_t report, std::uint16_t byte, std::uint8_t bit, std::uint8_t size) {
+ControlId field(u8 report, u16 byte, u8 bit, u8 size) {
     return {ControlKind::hid, report, byte, bit, size};
 }
 
@@ -65,7 +69,7 @@ Preset deck_preset() {
 
 /// Checks the bit fields: little-endian bits across bytes, signed values and writes.
 TEST(Hid, Fields) {
-    const std::vector<std::uint8_t> data{0b1010'0001, 0xFF, 0x0F};
+    const std::vector<u8> data{0b1010'0001, 0xFF, 0x0F};
     EXPECT_EQ(dc::control::hid_field(data, 0, 0, 1), 1U);
     EXPECT_EQ(dc::control::hid_field(data, 0, 5, 3), 0b101U);
     EXPECT_EQ(dc::control::hid_field(data, 1, 0, 12), 0xFFFU);
@@ -74,33 +78,33 @@ TEST(Hid, Fields) {
     EXPECT_EQ(dc::control::hid_signed(0xF, 4), -1);
     EXPECT_EQ(dc::control::hid_signed(0x7, 4), 7);
     EXPECT_EQ(dc::control::hid_signed(0x80, 8), -128);
-    std::vector<std::uint8_t> out(3, 0);
+    std::vector<u8> out(3, 0);
     dc::control::set_hid_field(out, 0, 4, 8, 0xAB);
-    EXPECT_EQ(out, (std::vector<std::uint8_t>{0xB0, 0x0A, 0x00}));
+    EXPECT_EQ(out, (std::vector<u8>{0xB0, 0x0A, 0x00}));
     dc::control::set_hid_field(out, 0, 4, 4, 0);
-    EXPECT_EQ(out, (std::vector<std::uint8_t>{0x00, 0x0A, 0x00}));
+    EXPECT_EQ(out, (std::vector<u8>{0x00, 0x0A, 0x00}));
     dc::control::set_hid_field(out, 2, 0, 16, 0xFFFF);  // Only the byte that exists is written.
-    EXPECT_EQ(out, (std::vector<std::uint8_t>{0x00, 0x0A, 0xFF}));
+    EXPECT_EQ(out, (std::vector<u8>{0x00, 0x0A, 0xFF}));
 }
 
 /// Checks the descriptor reader: the top-level usage and the report IDs.
 TEST(Hid, Descriptor) {
     // Usage Page (vendor 0xFF01), Usage (1), Collection (Application), Report ID (1),
     // Report Size (8), Report Count (2), Input, End Collection.
-    const std::vector<std::uint8_t> vendor{0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85,
-                                           0x01, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02, 0xC0};
+    const std::vector<u8> vendor{0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85,
+                                 0x01, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02, 0xC0};
     const auto info = dc::control::parse_hid_descriptor(vendor);
     EXPECT_TRUE(info.report_ids);
     EXPECT_EQ(info.usage_page, 0xFF01);
     EXPECT_EQ(info.usage, 1);
     // A keyboard: Usage Page (Generic Desktop), Usage (Keyboard), Collection, no report IDs.
-    const std::vector<std::uint8_t> keyboard{0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0xC0};
+    const std::vector<u8> keyboard{0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0xC0};
     const auto k = dc::control::parse_hid_descriptor(keyboard);
     EXPECT_FALSE(k.report_ids);
     EXPECT_EQ(k.usage_page, 1);
     EXPECT_EQ(k.usage, 6);
     // A cut-off item stops the reader.
-    const std::vector<std::uint8_t> cut{0x06, 0x01};
+    const std::vector<u8> cut{0x06, 0x01};
     EXPECT_FALSE(dc::control::parse_hid_descriptor(cut).report_ids);
 }
 
@@ -158,11 +162,11 @@ TEST(HidPreset, ValidateAndJson) {
 }
 
 /// Makes report 1: the button bits, the 12-bit fader, the jog counter and the browse encoder.
-std::vector<std::uint8_t> report(bool play, bool shift, std::uint16_t fader, std::uint8_t jog, std::uint8_t browse) {
-    std::vector<std::uint8_t> r(6, 0);
-    r[0] = static_cast<std::uint8_t>((play ? 1 : 0) | (shift ? 2 : 0));
-    r[2] = static_cast<std::uint8_t>(fader & 0xFF);
-    r[3] = static_cast<std::uint8_t>(fader >> 8U);
+std::vector<u8> report(bool play, bool shift, u16 fader, u8 jog, u8 browse) {
+    std::vector<u8> r(6, 0);
+    r[0] = static_cast<u8>((play ? 1 : 0) | (shift ? 2 : 0));
+    r[2] = static_cast<u8>(fader & 0xFF);
+    r[3] = static_cast<u8>(fader >> 8U);
     r[4] = jog;
     r[5] = browse;
     return r;
@@ -196,8 +200,8 @@ TEST(HidMapper, InputReports) {
     events.clear();
     // Another report ID gives nothing. A short report reads only the fields that it holds.
     EXPECT_EQ(m.process_report(2, report(false, false, 0, 0, 0), events), 0U);
-    EXPECT_EQ(m.process_report(1, std::vector<std::uint8_t>{1}, events), 0U);
-    EXPECT_EQ(m.process_report(1, std::vector<std::uint8_t>{0}, events), 1U);
+    EXPECT_EQ(m.process_report(1, std::vector<u8>{1}, events), 0U);
+    EXPECT_EQ(m.process_report(1, std::vector<u8>{0}, events), 1U);
     EXPECT_EQ(events.back().kind, EventKind::release);
 }
 
@@ -228,7 +232,7 @@ TEST(HidMapper, Lights) {
     m.take_reports(reports);
     ASSERT_EQ(reports.size(), 1U);
     EXPECT_EQ(reports[0].id, 0x80);
-    EXPECT_EQ(reports[0].data, (std::vector<std::uint8_t>{0, 0, 0, 0x7F, 0xF0, 0, 0, 0}));
+    EXPECT_EQ(reports[0].data, (std::vector<u8>{0, 0, 0, 0x7F, 0xF0, 0, 0, 0}));
     reports.clear();
     m.feedback("play", 0, 1.0, midi);  // No change.
     m.take_reports(reports);
@@ -236,7 +240,7 @@ TEST(HidMapper, Lights) {
     m.feedback("play", 0, 0.0, midi);
     m.refresh_reports(reports);
     ASSERT_EQ(reports.size(), 1U);
-    EXPECT_EQ(reports[0].data, (std::vector<std::uint8_t>{0, 0, 0, 0, 0xF0, 0, 0, 0}));
+    EXPECT_EQ(reports[0].data, (std::vector<u8>{0, 0, 0, 0, 0xF0, 0, 0, 0}));
 }
 
 /// The shared state of a HID back end in memory.
@@ -263,8 +267,8 @@ public:
     FakeHidConnection& operator=(const FakeHidConnection&) = delete;
 
     /// Keeps the report for the test.
-    dc::Result<void> send(std::uint8_t report_id, std::span<const std::uint8_t> data) override {
-        state_->sent[id_].push_back({report_id, std::vector<std::uint8_t>(data.begin(), data.end())});
+    dc::Result<void> send(u8 report_id, std::span<const u8> data) override {
+        state_->sent[id_].push_back({report_id, std::vector<u8>(data.begin(), data.end())});
         return {};
     }
 

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <string>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/painter.hpp>
 
@@ -20,22 +21,22 @@ namespace dc::ui {
 namespace {
 
 /// The space on the left and right of a cell.
-constexpr float kCellPadX = 10;
+constexpr f32 kCellPadX = 10;
 /// The space above and below the header text.
-constexpr float kHeaderPadY = 8;
+constexpr f32 kHeaderPadY = 8;
 /// The width of the accent bar on the left of a selected row.
-constexpr float kSelectBar = 3;
+constexpr f32 kSelectBar = 3;
 /// The smallest width that a drag gives a column.
-constexpr float kMinColumn = 40;
+constexpr f32 kMinColumn = 40;
 /// The distance from a column edge that starts a resize.
-constexpr float kEdgeGrab = 4;
+constexpr f32 kEdgeGrab = 4;
 /// The width of the sort arrow and the space before it.
-constexpr float kSortArrow = 8;
-constexpr float kSortGap = 6;
+constexpr f32 kSortArrow = 8;
+constexpr f32 kSortGap = 6;
 
 /// Reads a cell as a number: digits with an optional sign, decimal point and a minutes:seconds form. Gives nothing
 /// for other text.
-std::optional<double> as_number(std::string_view s) {
+std::optional<f64> as_number(std::string_view s) {
     while (!s.empty() && s.front() == ' ') {
         s.remove_prefix(1);
     }
@@ -44,10 +45,10 @@ std::optional<double> as_number(std::string_view s) {
     }
     // Times such as 6:12 or 1:04:12 sort by their seconds.
     if (s.find(':') != std::string_view::npos) {
-        double total = 0;
-        std::size_t start = 0;
+        f64 total = 0;
+        usize start = 0;
         while (start <= s.size()) {
-            const std::size_t end = std::min(s.find(':', start), s.size());
+            const usize end = std::min(s.find(':', start), s.size());
             int part = 0;
             const auto [ptr, ec] = std::from_chars(s.data() + start, s.data() + end, part);
             if (ec != std::errc{} || ptr != s.data() + end) {
@@ -68,7 +69,7 @@ std::optional<double> as_number(std::string_view s) {
     // std::from_chars for double is missing from some standard libraries, so use strtod on a copy.
     const std::string copy(s);
     char* end = nullptr;
-    const double v = std::strtod(copy.c_str(), &end);
+    const f64 v = std::strtod(copy.c_str(), &end);
     if (end != copy.c_str() + copy.size()) {
         return std::nullopt;
     }
@@ -80,22 +81,22 @@ std::optional<double> as_number(std::string_view s) {
 // --- TableModel -------------------------------------------------------------------------
 
 /// Gives no special color.
-std::optional<Color> TableModel::cell_color(std::size_t, std::size_t) const {
+std::optional<Color> TableModel::cell_color(usize, usize) const {
     return std::nullopt;
 }
 
 /// Gives no progress.
-std::optional<float> TableModel::cell_progress(std::size_t, std::size_t) const {
+std::optional<f32> TableModel::cell_progress(usize, usize) const {
     return std::nullopt;
 }
 
 /// Does not sort.
-void TableModel::sort(std::size_t, bool) {}
+void TableModel::sort(usize, bool) {}
 
 // --- StringTableModel -------------------------------------------------------------------
 
 /// Sets one text color for all cells of a column.
-void StringTableModel::set_column_color(std::size_t column, Color color) {
+void StringTableModel::set_column_color(usize column, Color color) {
     if (colors_.size() <= column) {
         colors_.resize(column + 1);
     }
@@ -103,7 +104,7 @@ void StringTableModel::set_column_color(std::size_t column, Color color) {
 }
 
 /// Shows the cells of a column as progress bars, or as text again.
-void StringTableModel::set_progress_column(std::size_t column, bool progress) {
+void StringTableModel::set_progress_column(usize column, bool progress) {
     if (progress_.size() <= column) {
         progress_.resize(column + 1, false);
     }
@@ -111,7 +112,7 @@ void StringTableModel::set_progress_column(std::size_t column, bool progress) {
 }
 
 /// Gives the progress of a cell in a progress column: its number in percent, from 0 to 1.
-std::optional<float> StringTableModel::cell_progress(std::size_t row, std::size_t column) const {
+std::optional<f32> StringTableModel::cell_progress(usize row, usize column) const {
     if (column >= progress_.size() || !progress_[column] || column >= rows_[row].size()) {
         return std::nullopt;
     }
@@ -123,32 +124,32 @@ std::optional<float> StringTableModel::cell_progress(std::size_t row, std::size_
     if (!n) {
         return std::nullopt;
     }
-    return std::clamp(static_cast<float>(*n / 100.0), 0.0f, 1.0f);
+    return std::clamp(static_cast<f32>(*n / 100.0), 0.0f, 1.0f);
 }
 
 /// Gives the text of a cell, or an empty text for a short row.
-std::string_view StringTableModel::cell(std::size_t row, std::size_t column) const {
+std::string_view StringTableModel::cell(usize row, usize column) const {
     const auto& r = rows_[row];
     return column < r.size() ? std::string_view(r[column]) : std::string_view{};
 }
 
 /// Gives the color of the column, if it has one.
-std::optional<Color> StringTableModel::cell_color(std::size_t, std::size_t column) const {
+std::optional<Color> StringTableModel::cell_color(usize, usize column) const {
     return column < colors_.size() ? colors_[column] : std::nullopt;
 }
 
 /// Sorts the rows by a column: numbers by value before text, text without case. The keys are made once, so a
 /// comparison does not parse or copy text.
-void StringTableModel::sort(std::size_t column, bool ascending) {
+void StringTableModel::sort(usize column, bool ascending) {
     struct SortKey {
         bool is_number;
-        double number;
+        f64 number;
         std::string text;
-        std::size_t index;
+        usize index;
     };
     std::vector<SortKey> keys;
     keys.reserve(rows_.size());
-    for (std::size_t i = 0; i < rows_.size(); ++i) {
+    for (usize i = 0; i < rows_.size(); ++i) {
         const std::string_view cell =
             column < rows_[i].size() ? std::string_view(rows_[i][column]) : std::string_view{};
         const auto n = as_number(cell);
@@ -192,7 +193,7 @@ void Table::set_model(Context& ctx, std::shared_ptr<TableModel> model) {
 }
 
 /// Sorts the model by a column, clears the selection and calls the sort function.
-void Table::sort_by(Context& ctx, std::size_t column, bool ascending) {
+void Table::sort_by(Context& ctx, usize column, bool ascending) {
     if (column >= columns_.size()) {
         return;
     }
@@ -208,20 +209,20 @@ void Table::sort_by(Context& ctx, std::size_t column, bool ascending) {
 
 /// Gives the left edge and the width of each column. Flex columns share the free width, and are at least their
 /// width.
-std::vector<std::pair<float, float>> Table::column_spans() const {
-    const float total = content_width();
-    float fixed = 0;
-    float flex = 0;
+std::vector<std::pair<f32, f32>> Table::column_spans() const {
+    const f32 total = content_width();
+    f32 fixed = 0;
+    f32 flex = 0;
     for (const Column& c : columns_) {
         fixed += c.width;
         flex += c.flex;
     }
-    const float free = std::max(0.0f, total - fixed);
-    std::vector<std::pair<float, float>> spans;
+    const f32 free = std::max(0.0f, total - fixed);
+    std::vector<std::pair<f32, f32>> spans;
     spans.reserve(columns_.size());
-    float x = bounds().x;
+    f32 x = bounds().x;
     for (const Column& c : columns_) {
-        const float w = c.width + (flex > 0 ? free * c.flex / flex : 0);
+        const f32 w = c.width + (flex > 0 ? free * c.flex / flex : 0);
         spans.emplace_back(x, w);
         x += w;
     }
@@ -230,7 +231,7 @@ std::vector<std::pair<float, float>> Table::column_spans() const {
 
 /// Gives the sum of the column widths, and the height of RowList.
 Size Table::measure_content(Context& ctx, Size available) {
-    float w = 0;
+    f32 w = 0;
     for (const Column& c : columns_) {
         w += c.width;
     }
@@ -239,7 +240,7 @@ Size Table::measure_content(Context& ctx, Size available) {
 }
 
 /// Gives the caption text with padding.
-float Table::header_height(const Theme& theme) const noexcept {
+f32 Table::header_height(const Theme& theme) const noexcept {
     return std::round(theme.metrics.caption_size * 1.2f + 2 * kHeaderPadY);
 }
 
@@ -249,21 +250,21 @@ void Table::paint_header(Painter& p, Context& ctx, const Rect& r) const {
     const Palette& c = t.colors;
     const TextStyle style{t.metrics.caption_size, 600};
     const auto spans = column_spans();
-    for (std::size_t i = 0; i < columns_.size(); ++i) {
+    for (usize i = 0; i < columns_.size(); ++i) {
         const Column& col = columns_[i];
         const auto [x, w] = spans[i];
         const bool sorted = sort_column_ == i;
-        const float arrow = sorted ? kSortArrow + kSortGap : 0;
-        const float room = std::max(0.0f, w - 2 * kCellPadX - arrow);
+        const f32 arrow = sorted ? kSortArrow + kSortGap : 0;
+        const f32 room = std::max(0.0f, w - 2 * kCellPadX - arrow);
         const TextRun& run = detail::shape_fitted(ctx.font(), col.title, style, room);
-        const float tx = col.align == TextAlign::right    ? x + w - kCellPadX - run.width
-                         : col.align == TextAlign::center ? x + (w - run.width) / 2
-                                                          : x + kCellPadX;
+        const f32 tx = col.align == TextAlign::right    ? x + w - kCellPadX - run.width
+                       : col.align == TextAlign::center ? x + (w - run.width) / 2
+                                                        : x + kCellPadX;
         p.draw_text(run, {tx, detail::baseline_in(r, run)}, sorted ? c.text : c.text_muted);
         if (sorted) {
             // The arrow goes after the title, or before it in a right-aligned column.
-            const float ax = col.align == TextAlign::right ? tx - kSortGap - kSortArrow : tx + run.width + kSortGap;
-            const float cy = r.y + r.height / 2;
+            const f32 ax = col.align == TextAlign::right ? tx - kSortGap - kSortArrow : tx + run.width + kSortGap;
+            const f32 cy = r.y + r.height / 2;
             Path tri;
             if (sort_ascending_) {
                 tri.move_to({ax, cy + 2}).line_to({ax + kSortArrow / 2, cy - 2}).line_to({ax + kSortArrow, cy + 2});
@@ -280,19 +281,19 @@ void Table::paint_header(Painter& p, Context& ctx, const Rect& r) const {
 }
 
 /// Paints a 1-pixel line in the line color at the right edge of each column but the last.
-void Table::paint_column_lines(Painter& p, const Palette& c, float top, float bottom) const {
+void Table::paint_column_lines(Painter& p, const Palette& c, f32 top, f32 bottom) const {
     const auto spans = column_spans();
-    for (std::size_t i = 0; i + 1 < spans.size(); ++i) {
-        const float edge = std::round(spans[i].first + spans[i].second) - 1;
+    for (usize i = 0; i + 1 < spans.size(); ++i) {
+        const f32 edge = std::round(spans[i].first + spans[i].second) - 1;
         p.fill_rect({edge, top, 1, bottom - top}, c.line, 0);
     }
 }
 
 /// Gives the fixed-width column whose right edge is within a few pixels of x.
-std::optional<std::size_t> Table::edge_at(float x) const {
+std::optional<usize> Table::edge_at(f32 x) const {
     const auto spans = column_spans();
-    for (std::size_t i = 0; i < spans.size(); ++i) {
-        const float edge = spans[i].first + spans[i].second;
+    for (usize i = 0; i < spans.size(); ++i) {
+        const f32 edge = spans[i].first + spans[i].second;
         if (columns_[i].flex == 0 && std::abs(x - edge) <= kEdgeGrab) {
             return i;
         }
@@ -326,7 +327,7 @@ bool Table::on_header_pointer(Context& ctx, const PointerEvent& e, const Rect&) 
         return true;
     }
     const auto spans = column_spans();
-    for (std::size_t i = 0; i < spans.size(); ++i) {
+    for (usize i = 0; i < spans.size(); ++i) {
         if (e.position.x >= spans[i].first && e.position.x < spans[i].first + spans[i].second) {
             if (columns_[i].sortable) {
                 sort_by(ctx, i, sort_column_ == i ? !sort_ascending_ : true);
@@ -339,7 +340,7 @@ bool Table::on_header_pointer(Context& ctx, const PointerEvent& e, const Rect&) 
 
 /// Paints the row background, the grid lines and the cells. A selected row gets the accent tint and a bar on the
 /// left.
-void Table::paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, RowState s) const {
+void Table::paint_row(Painter& p, Context& ctx, usize row, const Rect& r, RowState s) const {
     const Theme& t = ctx.theme();
     const Palette& c = t.colors;
     const bool on = enabled();
@@ -359,7 +360,7 @@ void Table::paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, 
         p.stroke_rect(r, Stroke{c.focus, 1}, 0);
     }
     const auto spans = column_spans();
-    for (std::size_t i = 0; i < columns_.size(); ++i) {
+    for (usize i = 0; i < columns_.size(); ++i) {
         const Column& col = columns_[i];
         const auto [x, w] = spans[i];
         const TextStyle style{t.metrics.body_size, 400, 100, col.numeric};
@@ -369,9 +370,9 @@ void Table::paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, 
         }
         const TextRun& run =
             detail::shape_fitted(ctx.font(), model_->cell(row, i), style, std::max(0.0f, w - 2 * kCellPadX));
-        const float tx = col.align == TextAlign::right    ? x + w - kCellPadX - run.width
-                         : col.align == TextAlign::center ? x + (w - run.width) / 2
-                                                          : x + kCellPadX;
+        const f32 tx = col.align == TextAlign::right    ? x + w - kCellPadX - run.width
+                       : col.align == TextAlign::center ? x + (w - run.width) / 2
+                                                        : x + kCellPadX;
         Color color = c.text;
         if (const auto special = model_->cell_color(row, i)) {
             color = *special;
@@ -381,29 +382,29 @@ void Table::paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, 
 }
 
 /// Paints a progress bar in a cell: a track and a fill, and the cell text on the right in tabular digits.
-void Table::paint_progress_cell(Painter& p, Context& ctx, std::size_t row, std::size_t column, const Rect& cell,
-                                float progress) const {
+void Table::paint_progress_cell(Painter& p, Context& ctx, usize row, usize column, const Rect& cell,
+                                f32 progress) const {
     const Theme& t = ctx.theme();
     const Palette& c = t.colors;
     const bool on = enabled();
     const TextStyle style{t.metrics.caption_size, 400, 100, true};
-    const float inner = std::max(0.0f, cell.width - 2 * kCellPadX);
+    const f32 inner = std::max(0.0f, cell.width - 2 * kCellPadX);
     const std::string_view text = model_->cell(row, column);
-    float text_width = 0;
+    f32 text_width = 0;
     if (!text.empty()) {
         // The text gets at least the width of "100%", so that the bars of all rows end at the same place.
         text_width = ctx.font().shape("100%", style).width;
         const TextRun& run = detail::shape_fitted(ctx.font(), text, style, inner);
         text_width = std::max(text_width, run.width);
-        const float tx = cell.right() - kCellPadX - run.width;
+        const f32 tx = cell.right() - kCellPadX - run.width;
         p.draw_text(run, {tx, detail::baseline_in(cell, run)}, on ? c.text_muted : c.text_disabled);
     }
-    const float gap = text.empty() ? 0.0f : 8.0f;
-    const float bar_width = inner - text_width - gap;
+    const f32 gap = text.empty() ? 0.0f : 8.0f;
+    const f32 bar_width = inner - text_width - gap;
     if (bar_width < 8) {
         return;  // No room for a bar next to the text.
     }
-    constexpr float bar_height = 6;
+    constexpr f32 bar_height = 6;
     const Rect track{cell.x + kCellPadX, cell.y + std::round((cell.height - bar_height) / 2), bar_width, bar_height};
     p.fill_rect(track, c.control, bar_height / 2);
     if (progress > 0) {
@@ -412,7 +413,7 @@ void Table::paint_progress_cell(Painter& p, Context& ctx, std::size_t row, std::
             fill = *special;
         }
         // The fill is at least as wide as it is high, so that a small progress shows a round dot.
-        const float fw = std::max(bar_height, bar_width * progress);
+        const f32 fw = std::max(bar_height, bar_width * progress);
         p.fill_rect({track.x, track.y, fw, bar_height}, on ? fill : c.line_strong, bar_height / 2);
     }
 }

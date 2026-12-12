@@ -7,6 +7,8 @@
 
 #include <deckcast/analysis/track.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <map>
 #include <span>
 
@@ -21,9 +23,9 @@ inline TrackAnalysis analyse_song(const Song& song, const TrackAnalysisOptions& 
     options.key = false;
     const auto audio = render(song);
     auto analyzer = TrackAnalyzer::create(song.sample_rate, 2, options);
-    const std::span<const float> all(audio);
-    for (std::size_t at = 0; at < all.size(); at += 8192) {
-        analyzer.value().add(all.subspan(at, std::min<std::size_t>(8192, all.size() - at)));
+    const std::span<const f32> all(audio);
+    for (usize at = 0; at < all.size(); at += 8192) {
+        analyzer.value().add(all.subspan(at, std::min<usize>(8192, all.size() - at)));
     }
     return analyzer.value().finish();
 }

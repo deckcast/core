@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/widget.hpp>
 
@@ -21,39 +22,39 @@ namespace dc::ui {
 
 /// The peaks of a track, from the analysis: one value from 0 to 1 for each block of samples.
 struct WaveformData {
-    std::vector<float> peaks;   ///< The peak of each block, from 0 (silence) to 1 (full scale).
-    double peak_seconds{0.01};  ///< The length of one block in seconds.
+    std::vector<f32> peaks;  ///< The peak of each block, from 0 (silence) to 1 (full scale).
+    f64 peak_seconds{0.01};  ///< The length of one block in seconds.
 
     /// Gives the length of the track in seconds.
-    [[nodiscard]] double duration() const noexcept { return static_cast<double>(peaks.size()) * peak_seconds; }
+    [[nodiscard]] f64 duration() const noexcept { return static_cast<f64>(peaks.size()) * peak_seconds; }
 
     /// Gives the highest peak from time t0 to time t1, in seconds. Gives 0 outside the track.
-    [[nodiscard]] float max_peak(double t0, double t1) const noexcept;
+    [[nodiscard]] f32 max_peak(f64 t0, f64 t1) const noexcept;
 };
 
 /// The beat grid of a track: a constant tempo from the first beat.
 struct BeatGrid {
-    double first_beat{0};  ///< The time of the first downbeat in seconds.
-    double bpm{0};         ///< The tempo in beats per minute. 0 gives no grid.
+    f64 first_beat{0};     ///< The time of the first downbeat in seconds.
+    f64 bpm{0};            ///< The tempo in beats per minute. 0 gives no grid.
     int beats_per_bar{4};  ///< The number of beats in one bar.
 
     /// Tells if the grid has a tempo.
     [[nodiscard]] bool valid() const noexcept { return bpm > 0; }
     /// Gives the length of one beat in seconds.
-    [[nodiscard]] double beat_seconds() const noexcept { return valid() ? 60.0 / bpm : 0.0; }
+    [[nodiscard]] f64 beat_seconds() const noexcept { return valid() ? 60.0 / bpm : 0.0; }
     /// Gives the time of beat n. Beat 0 is the first downbeat; beats before it are negative.
-    [[nodiscard]] double beat_time(long long n) const noexcept;
+    [[nodiscard]] f64 beat_time(long long n) const noexcept;
     /// Gives the number of the last beat at or before time t.
-    [[nodiscard]] long long beat_at(double t) const noexcept;
+    [[nodiscard]] long long beat_at(f64 t) const noexcept;
     /// Tells if beat n is the first beat of a bar.
     [[nodiscard]] bool is_bar(long long n) const noexcept;
 };
 
 /// A hot cue: a numbered point in the track.
 struct HotCue {
-    int number{1};   ///< The number on the flag, from 1.
-    double time{0};  ///< The time in seconds.
-    Color color;     ///< The color of the flag and the line.
+    int number{1};  ///< The number on the flag, from 1.
+    f64 time{0};    ///< The time in seconds.
+    Color color;    ///< The color of the flag and the line.
 };
 
 /// Gives the standard color of hot cue n (1 to 8). The colors repeat after 8.
@@ -61,7 +62,7 @@ struct HotCue {
 
 /// Gives a time as text: "1:42" with decimals 0, "1:42.8" with decimals 1. A negative time starts with a minus
 /// sign (U+2212), as the remaining time does: "−2:11".
-[[nodiscard]] std::string format_time(double seconds, int decimals = 0);
+[[nodiscard]] std::string format_time(f64 seconds, int decimals = 0);
 
 /// The base of the waveform displays: the track data, the play position and the seek function.
 class TrackView : public Widget {
@@ -74,14 +75,14 @@ public:
     /// Sets the hot cues.
     void set_cues(std::vector<HotCue> cues) { cues_ = std::move(cues); }
     /// Sets the play position in seconds, without a call to the seek function.
-    void set_position(double seconds) noexcept { position_ = seconds; }
+    void set_position(f64 seconds) noexcept { position_ = seconds; }
     /// Sets the function to call when the user moves the play position. It gets the new position in seconds.
-    void on_seek(std::function<void(double)> fn) { on_seek_ = std::move(fn); }
+    void on_seek(std::function<void(f64)> fn) { on_seek_ = std::move(fn); }
 
     /// Gives the play position in seconds.
-    [[nodiscard]] double position() const noexcept { return position_; }
+    [[nodiscard]] f64 position() const noexcept { return position_; }
     /// Gives the length of the track in seconds.
-    [[nodiscard]] double duration() const noexcept { return data_ ? data_->duration() : 0.0; }
+    [[nodiscard]] f64 duration() const noexcept { return data_ ? data_->duration() : 0.0; }
     /// Gives the peaks, or null.
     [[nodiscard]] const WaveformData* waveform() const noexcept { return data_.get(); }
     /// Gives the beat grid.
@@ -100,11 +101,11 @@ public:
 
 protected:
     /// Gives a number that changes on each set_waveform, so that a subclass can keep values made from the data.
-    [[nodiscard]] std::uint64_t data_version() const noexcept { return data_version_; }
+    [[nodiscard]] u64 data_version() const noexcept { return data_version_; }
     /// Sets the position from user input, clamped to the track, and calls the seek function.
-    void seek(Context& ctx, double seconds);
+    void seek(Context& ctx, f64 seconds);
     /// Gives the step of the arrow keys: one beat, or one second when the track has no grid.
-    [[nodiscard]] double key_step() const noexcept;
+    [[nodiscard]] f64 key_step() const noexcept;
     /// Moves the position with the arrow keys, Page Up, Page Down, Home and End.
     bool on_key(Context& ctx, const KeyEvent& event) override;
     /// Sets the position from assistive technology.
@@ -112,11 +113,11 @@ protected:
 
 private:
     std::shared_ptr<const WaveformData> data_;
-    std::uint64_t data_version_{0};
+    u64 data_version_{0};
     BeatGrid grid_;
     std::vector<HotCue> cues_;
-    double position_{0};
-    std::function<void(double)> on_seek_;
+    f64 position_{0};
+    std::function<void(f64)> on_seek_;
 };
 
 /// The scrolling waveform of a deck: the play position is at the middle and the track moves to the left.
@@ -125,14 +126,14 @@ private:
 class ScrollingWaveform : public TrackView {
 public:
     /// Makes a waveform that shows a time span in seconds across its width.
-    explicit ScrollingWaveform(double visible_seconds = 8, float height = 150);
+    explicit ScrollingWaveform(f64 visible_seconds = 8, f32 height = 150);
 
     /// Sets the time span across the width, from 2 to 64 seconds.
-    void set_visible_seconds(double seconds) noexcept;
+    void set_visible_seconds(f64 seconds) noexcept;
     /// Gives the time span across the width.
-    [[nodiscard]] double visible_seconds() const noexcept { return visible_; }
+    [[nodiscard]] f64 visible_seconds() const noexcept { return visible_; }
     /// Gives the horizontal position of a time in the track, in window coordinates.
-    [[nodiscard]] float x_of(double seconds) const noexcept;
+    [[nodiscard]] f32 x_of(f64 seconds) const noexcept;
 
     /// Gives "Waveform", or the name from set_accessible_name.
     [[nodiscard]] std::string accessible_name() const override;
@@ -146,20 +147,20 @@ protected:
     void paint(Painter& painter, Context& ctx) const override;
 
 private:
-    double visible_;
-    float height_;
-    float drag_x_{0};
-    double drag_position_{0};
+    f64 visible_;
+    f32 height_;
+    f32 drag_x_{0};
+    f64 drag_position_{0};
 };
 
 /// The overview strip: the whole track in one row. The played part is dim. A click or a drag jumps to a point.
 class OverviewStrip : public TrackView {
 public:
     /// Makes a strip with a height in pixels.
-    explicit OverviewStrip(float height = 56);
+    explicit OverviewStrip(f32 height = 56);
 
     /// Gives the time at a horizontal position in window coordinates.
-    [[nodiscard]] double time_at(float x) const noexcept;
+    [[nodiscard]] f64 time_at(f32 x) const noexcept;
 
     /// Gives "Overview", or the name from set_accessible_name.
     [[nodiscard]] std::string accessible_name() const override;
@@ -173,10 +174,10 @@ protected:
     void paint(Painter& painter, Context& ctx) const override;
 
 private:
-    float height_;
-    mutable std::vector<float> bar_peaks_;        ///< The peak of each bar, kept between frames.
-    mutable std::uint64_t cache_version_{~0ULL};  ///< The data version of bar_peaks_.
-    mutable float cache_width_{-1};               ///< The width of bar_peaks_.
+    f32 height_;
+    mutable std::vector<f32> bar_peaks_;  ///< The peak of each bar, kept between frames.
+    mutable u64 cache_version_{~0ULL};    ///< The data version of bar_peaks_.
+    mutable f32 cache_width_{-1};         ///< The width of bar_peaks_.
 };
 
 /// The position bar of Vox and Air: a track with the played part, a thumb, the time played on the left, a caption in
@@ -184,21 +185,21 @@ private:
 class PositionBar : public Widget {
 public:
     /// Makes a bar for a track length in seconds.
-    explicit PositionBar(double duration = 0);
+    explicit PositionBar(f64 duration = 0);
 
     /// Sets the length of the track in seconds.
-    void set_duration(double seconds) noexcept { duration_ = seconds; }
+    void set_duration(f64 seconds) noexcept { duration_ = seconds; }
     /// Sets the play position in seconds, without a call to the seek function.
-    void set_position(double seconds) noexcept { position_ = seconds; }
+    void set_position(f64 seconds) noexcept { position_ = seconds; }
     /// Sets the caption in the middle, for example "Next: Dana K., song 4".
     void set_caption(std::string caption) { caption_ = std::move(caption); }
     /// Sets the function to call when the user moves the position.
-    void on_seek(std::function<void(double)> fn) { on_seek_ = std::move(fn); }
+    void on_seek(std::function<void(f64)> fn) { on_seek_ = std::move(fn); }
 
     /// Gives the play position in seconds.
-    [[nodiscard]] double position() const noexcept { return position_; }
+    [[nodiscard]] f64 position() const noexcept { return position_; }
     /// Gives the length of the track in seconds.
-    [[nodiscard]] double duration() const noexcept { return duration_; }
+    [[nodiscard]] f64 duration() const noexcept { return duration_; }
 
     /// The bar takes the focus.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
@@ -225,36 +226,36 @@ protected:
 
 private:
     /// Sets the position from user input and calls the seek function.
-    void seek(Context& ctx, double seconds);
+    void seek(Context& ctx, f64 seconds);
     /// Gives the time for a horizontal position.
-    [[nodiscard]] double time_at(float x) const noexcept;
-    double duration_;
-    double position_{0};
+    [[nodiscard]] f64 time_at(f32 x) const noexcept;
+    f64 duration_;
+    f64 position_{0};
     std::string caption_;
-    std::function<void(double)> on_seek_;
+    std::function<void(f64)> on_seek_;
 };
 
 /// The platter of Floor: a record that turns with the play position. A drag along the edge scrubs the track.
 class Platter : public Widget {
 public:
     /// Makes a platter with a diameter in pixels.
-    explicit Platter(float diameter = 140);
+    explicit Platter(f32 diameter = 140);
 
     /// Sets the play position in seconds, without a call to the seek function. The marker turns with it.
-    void set_position(double seconds) noexcept { position_ = seconds; }
+    void set_position(f64 seconds) noexcept { position_ = seconds; }
     /// Sets the length of the track in seconds, for the progress ring. 0 hides the ring.
-    void set_duration(double seconds) noexcept { duration_ = seconds; }
+    void set_duration(f64 seconds) noexcept { duration_ = seconds; }
     /// Sets the speed in turns per minute. The default is 33⅓.
-    void set_rpm(double rpm) noexcept { rpm_ = rpm > 0 ? rpm : rpm_; }
+    void set_rpm(f64 rpm) noexcept { rpm_ = rpm > 0 ? rpm : rpm_; }
     /// Sets the function to call when the user scrubs. It gets the new position in seconds.
-    void on_seek(std::function<void(double)> fn) { on_seek_ = std::move(fn); }
+    void on_seek(std::function<void(f64)> fn) { on_seek_ = std::move(fn); }
 
     /// Gives the play position in seconds.
-    [[nodiscard]] double position() const noexcept { return position_; }
+    [[nodiscard]] f64 position() const noexcept { return position_; }
     /// Gives the angle of the marker in degrees, from 0 to 360. 0 points up; positive angles turn clockwise.
-    [[nodiscard]] double marker_angle() const noexcept;
+    [[nodiscard]] f64 marker_angle() const noexcept;
     /// Gives the length of one turn in seconds.
-    [[nodiscard]] double turn_seconds() const noexcept { return 60.0 / rpm_; }
+    [[nodiscard]] f64 turn_seconds() const noexcept { return 60.0 / rpm_; }
 
     /// Gives the role for screen readers.
     [[nodiscard]] Role role() const noexcept override { return Role::slider; }
@@ -274,16 +275,16 @@ protected:
 
 private:
     /// Gives the angle of a point around the center in degrees. 0 points up.
-    [[nodiscard]] double angle_of(Point p) const noexcept;
+    [[nodiscard]] f64 angle_of(Point p) const noexcept;
     /// Tells if a point is on the disc.
     [[nodiscard]] bool on_disc(Point p) const noexcept;
-    float diameter_;
-    double position_{0};
-    double duration_{0};
-    double rpm_{100.0 / 3.0};
-    double drag_angle_{0};
+    f32 diameter_;
+    f64 position_{0};
+    f64 duration_{0};
+    f64 rpm_{100.0 / 3.0};
+    f64 drag_angle_{0};
     bool scrubbing_{false};
-    std::function<void(double)> on_seek_;
+    std::function<void(f64)> on_seek_;
 };
 
 /// The shapes of the crossfade curve.
@@ -295,13 +296,13 @@ enum class CrossfadeShape {
 
 /// The gains of the two sides of a crossfader.
 struct CrossfadeGains {
-    float a{1};  ///< The gain of side A, from 0 to 1.
-    float b{0};  ///< The gain of side B, from 0 to 1.
+    f32 a{1};  ///< The gain of side A, from 0 to 1.
+    f32 b{0};  ///< The gain of side B, from 0 to 1.
 };
 
 /// Gives the gains for a crossfader position x from 0 (side A) to 1 (side B). The audio engine and the curve widget
 /// use the same function, so the plot always shows what the mixer does.
-[[nodiscard]] CrossfadeGains crossfade_gains(CrossfadeShape shape, float x) noexcept;
+[[nodiscard]] CrossfadeGains crossfade_gains(CrossfadeShape shape, f32 x) noexcept;
 
 /// A plot of the crossfade curve: the gain of side A falls from left to right and the gain of side B rises.
 class CrossfadeCurve : public Widget {
@@ -316,7 +317,7 @@ public:
     /// Sets the names below the two ends. The defaults are "A" and "B".
     void set_labels(std::string a, std::string b);
     /// Shows the position of the crossfader as a line, or hides the line.
-    void set_position(std::optional<float> x) noexcept { position_ = x; }
+    void set_position(std::optional<f32> x) noexcept { position_ = x; }
 
     /// Gives the role for screen readers.
     [[nodiscard]] Role role() const noexcept override { return Role::label; }
@@ -335,7 +336,7 @@ private:
     CrossfadeShape shape_;
     std::string label_a_{"A"};
     std::string label_b_{"B"};
-    std::optional<float> position_;
+    std::optional<f32> position_;
 };
 
 /// The kinds of TransportButton.
@@ -348,7 +349,7 @@ enum class TransportKind {
 class TransportButton : public Pressable {
 public:
     /// Makes a button of a kind with a diameter in pixels.
-    explicit TransportButton(TransportKind kind, float diameter = 62);
+    explicit TransportButton(TransportKind kind, f32 diameter = 62);
 
     /// Shows the pause mark on the Play button, or fills the Cue button while the deck is at its cue point.
     void set_active(bool active) noexcept { active_ = active; }
@@ -370,7 +371,7 @@ protected:
 
 private:
     TransportKind kind_;
-    float diameter_;
+    f32 diameter_;
     bool active_{false};
 };
 

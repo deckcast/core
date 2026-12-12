@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/widget.hpp>
 
 namespace dc::ui {
@@ -18,7 +19,7 @@ namespace dc::ui {
 class ScrollView : public Widget {
 public:
     /// The distance of one wheel line, in logical pixels.
-    static constexpr float line_step = 40.0f;
+    static constexpr f32 line_step = 40.0f;
 
     /// Makes an empty view.
     ScrollView() = default;
@@ -31,13 +32,13 @@ public:
     }
 
     /// Gives the scroll position: the distance from the top of the content to the top of the view.
-    [[nodiscard]] float offset() const noexcept { return offset_; }
+    [[nodiscard]] f32 offset() const noexcept { return offset_; }
 
     /// Gives the largest scroll position. It is 0 when the content fits, or is less than half a pixel too tall.
-    [[nodiscard]] float max_offset() const noexcept;
+    [[nodiscard]] f32 max_offset() const noexcept;
 
     /// Scrolls to a position. With animate, the view moves there smoothly in the next frames.
-    void scroll_to(Context& ctx, float offset, bool animate = false);
+    void scroll_to(Context& ctx, f32 offset, bool animate = false);
 
     /// Gives Role::scroll_view.
     [[nodiscard]] Role role() const noexcept override { return Role::scroll_view; }
@@ -68,16 +69,16 @@ private:
     /// Gives the area of the thumb in the scroll bar.
     [[nodiscard]] Rect thumb_rect() const noexcept;
     /// Limits a position to the range from 0 to max_offset.
-    [[nodiscard]] float clamp(float offset) const noexcept;
+    [[nodiscard]] f32 clamp(f32 offset) const noexcept;
     /// Sets the position at once, puts the content there and asks for a repaint.
-    void move_to(Context& ctx, float offset);
+    void move_to(Context& ctx, f32 offset);
 
-    float offset_{0};
-    float target_{0};
-    float content_height_{0};
-    float drag_start_y_{0};
-    float drag_start_offset_{0};
-    double last_tick_{0};
+    f32 offset_{0};
+    f32 target_{0};
+    f32 content_height_{0};
+    f32 drag_start_y_{0};
+    f32 drag_start_offset_{0};
+    f64 last_tick_{0};
     bool dragging_{false};
     bool bar_hovered_{false};
 };

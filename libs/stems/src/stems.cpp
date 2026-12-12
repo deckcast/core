@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/log.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/stems/stems.hpp>
 
 #include <algorithm>
@@ -28,9 +29,9 @@ bool same_name(std::string_view a, std::string_view b) noexcept {
 /// (TRvlvr/application_data, mdx_model_data/model_data_new.json).
 struct MdxPreset {
     const char* name;
-    std::size_t n_fft;
-    std::size_t dim_f;
-    float compensate;
+    usize n_fft;
+    usize dim_f;
+    f32 compensate;
     Stem primary;
     Stem secondary;
 };
@@ -46,13 +47,13 @@ constexpr std::array<MdxPreset, 2> mdx_presets = {{
 
 /// Gives the name of a stem.
 const char* to_string(Stem stem) noexcept {
-    const auto index = static_cast<std::size_t>(stem);
+    const auto index = static_cast<usize>(stem);
     return index < stem_names.size() ? stem_names[index] : "unknown";
 }
 
 /// Gives the stem of a name.
 std::optional<Stem> parse_stem(std::string_view name) noexcept {
-    for (std::size_t i = 0; i < stem_names.size(); ++i) {
+    for (usize i = 0; i < stem_names.size(); ++i) {
         if (same_name(name, stem_names[i])) {
             return static_cast<Stem>(i);
         }
@@ -61,7 +62,7 @@ std::optional<Stem> parse_stem(std::string_view name) noexcept {
 }
 
 /// Gives the samples of a stem.
-const std::vector<float>* StemSet::find(Stem stem) const noexcept {
+const std::vector<f32>* StemSet::find(Stem stem) const noexcept {
     for (const auto& s : stems) {
         if (s.stem == stem) {
             return &s.samples;
@@ -71,11 +72,11 @@ const std::vector<float>* StemSet::find(Stem stem) const noexcept {
 }
 
 /// Gives the mix without the vocals.
-std::optional<std::vector<float>> without_vocals(const StemSet& set) {
+std::optional<std::vector<f32>> without_vocals(const StemSet& set) {
     if (const auto* instrumental = set.find(Stem::instrumental)) {
         return *instrumental;
     }
-    std::optional<std::vector<float>> sum;
+    std::optional<std::vector<f32>> sum;
     for (const auto& s : set.stems) {
         if (s.stem == Stem::vocals) {
             continue;
@@ -84,8 +85,8 @@ std::optional<std::vector<float>> without_vocals(const StemSet& set) {
             sum = s.samples;
             continue;
         }
-        const std::size_t n = std::min(sum->size(), s.samples.size());
-        for (std::size_t i = 0; i < n; ++i) {
+        const usize n = std::min(sum->size(), s.samples.size());
+        for (usize i = 0; i < n; ++i) {
             (*sum)[i] += s.samples[i];
         }
     }

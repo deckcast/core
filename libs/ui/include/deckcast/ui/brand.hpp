@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/color.hpp>
 #include <deckcast/ui/geometry.hpp>
 #include <deckcast/ui/theme.hpp>
@@ -61,7 +62,7 @@ void draw_mark(Painter& painter, Mark mark, const Rect& box, Mode mode);
 /// Draws the three emission shapes of a mark as a background flourish: scale logical pixels per unit of the 500 by
 /// 500 design grid, with the record center at center, at a strength from 0 to 1. The DeckCast symbol and core have
 /// no emission and draw nothing.
-void draw_flourish(Painter& painter, Mark mark, Point center, float scale, Mode mode, float strength);
+void draw_flourish(Painter& painter, Mark mark, Point center, f32 scale, Mode mode, f32 strength);
 
 /// Gives the center of the record of a mark that draw_mark draws in a square box.
 [[nodiscard]] Point mark_center(Mark mark, const Rect& box);
@@ -74,7 +75,7 @@ class BrandMark : public Widget {
 public:
     /// Makes the widget for a mark and a side length in logical pixels. Without a mark, the widget shows the mark of
     /// the theme product.
-    explicit BrandMark(std::optional<Mark> mark = std::nullopt, float side = 72);
+    explicit BrandMark(std::optional<Mark> mark = std::nullopt, f32 side = 72);
 
     /// Gives the mark, or no value when the widget uses the theme product.
     [[nodiscard]] std::optional<Mark> mark() const noexcept { return mark_; }
@@ -90,7 +91,7 @@ protected:
 
 private:
     std::optional<Mark> mark_;
-    float side_;
+    f32 side_;
 };
 
 /// A widget that shows a word mark: "DeckCast" in the text color and then the product name in the product color,
@@ -98,7 +99,7 @@ private:
 class WordMark : public Widget {
 public:
     /// Makes the word mark for a program name such as "DeckCast Label", at a font size in logical pixels.
-    explicit WordMark(std::string name, float size = 26);
+    explicit WordMark(std::string name, f32 size = 26);
 
     /// Gives the full name.
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
@@ -116,7 +117,7 @@ protected:
 
 private:
     std::string name_;
-    float size_;
+    f32 size_;
 };
 
 }  // namespace dc::ui

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/db/connection.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cstddef>
@@ -9,6 +11,9 @@
 #include <string>
 
 #include "db_test_util.hpp"
+
+using dc::s64;
+using dc::usize;
 
 namespace {
 
@@ -45,8 +50,7 @@ TEST(Db, ValueTypes) {
     ASSERT_TRUE(db->execute("CREATE TABLE t (v)").ok());
 
     const Blob blob{std::byte{0}, std::byte{1}, std::byte{0xff}};
-    const Value values[] = {nullptr, std::int64_t{-9007199254740993}, 3.25, std::string("Tëst ♫ \0 end", 15), blob,
-                            Blob{}};
+    const Value values[] = {nullptr, s64{-9007199254740993}, 3.25, std::string("Tëst ♫ \0 end", 15), blob, Blob{}};
     for (const Value& v : values) {
         auto inserted = db->run("INSERT INTO t (v) VALUES (?)", {v});
         ASSERT_TRUE(inserted.ok()) << inserted.error().message;
@@ -56,7 +60,7 @@ TEST(Db, ValueTypes) {
     ASSERT_TRUE(rows.ok()) << rows.error().message;
     ASSERT_EQ(rows.value().columns, std::vector<std::string>{"v"});
     ASSERT_EQ(rows.value().rows.size(), std::size(values));
-    for (std::size_t i = 0; i < std::size(values); ++i) {
+    for (usize i = 0; i < std::size(values); ++i) {
         EXPECT_EQ(rows.value().rows[i][0], values[i]) << "row " << i;
     }
 }
@@ -102,7 +106,7 @@ TEST(Db, Changes) {
     auto db = open_memory();
     ASSERT_TRUE(db);
     ASSERT_TRUE(db->execute("CREATE TABLE t (a INTEGER); INSERT INTO t VALUES (1), (2), (3);").ok());
-    auto changed = db->run("UPDATE t SET a = a + 10 WHERE a >= ?", {std::int64_t{2}});
+    auto changed = db->run("UPDATE t SET a = a + 10 WHERE a >= ?", {s64{2}});
     ASSERT_TRUE(changed.ok());
     EXPECT_EQ(changed.value(), 2);
 }
@@ -129,7 +133,7 @@ TEST(Db, Errors) {
 
     auto statement = db->prepare("SELECT ?");
     ASSERT_TRUE(statement.ok());
-    const auto range = statement.value()->bind(5, std::int64_t{1});
+    const auto range = statement.value()->bind(5, s64{1});
     ASSERT_FALSE(range.ok());
     EXPECT_EQ(range.error().code, ErrorCode::invalid_argument);
 
@@ -143,7 +147,7 @@ TEST(Db, ForeignKeys) {
     ASSERT_TRUE(db->execute("CREATE TABLE parent (id INTEGER PRIMARY KEY);"
                             "CREATE TABLE child (parent_id INTEGER REFERENCES parent(id));")
                     .ok());
-    const auto orphan = db->run("INSERT INTO child VALUES (?)", {std::int64_t{42}});
+    const auto orphan = db->run("INSERT INTO child VALUES (?)", {s64{42}});
     ASSERT_FALSE(orphan.ok());
     EXPECT_EQ(orphan.error().code, ErrorCode::conflict);
 }
@@ -153,7 +157,7 @@ TEST(Db, Transactions) {
     auto db = open_memory();
     ASSERT_TRUE(db);
     ASSERT_TRUE(db->execute("CREATE TABLE t (a INTEGER)").ok());
-    const auto count = [&db] { return std::get<std::int64_t>(db->query("SELECT COUNT(*) FROM t").value().rows[0][0]); };
+    const auto count = [&db] { return std::get<s64>(db->query("SELECT COUNT(*) FROM t").value().rows[0][0]); };
 
     {
         auto t = dc::db::Transaction::begin(*db);

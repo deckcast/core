@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstdlib>
 
@@ -22,7 +23,7 @@ std::optional<std::wstring> wide_environment(const char* name) {
     const std::wstring wide(narrow.begin(), narrow.end());
 #if defined(_MSC_VER)
     wchar_t* buffer = nullptr;
-    std::size_t size = 0;
+    usize size = 0;
     if (_wdupenv_s(&buffer, &size, wide.c_str()) != 0 || buffer == nullptr) {
         return std::nullopt;
     }

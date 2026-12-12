@@ -7,6 +7,7 @@
 /// object::S3Client as a service does, for one bucket with path-style URLs. It does not check the
 /// signatures; the dc_object tests and the MinIO tests do.
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/object/crypto.hpp>
 
@@ -22,10 +23,10 @@ namespace dc::assets::test {
 
 /// One object of the fake service.
 struct FakeObject {
-    std::string body;          ///< The content.
-    net::Fields metadata;      ///< The x-amz-meta-* headers, names in lower case without the prefix.
-    std::int64_t modified_ms;  ///< The Last-Modified time.
-    std::string etag;          ///< The ETag with quotes.
+    std::string body;      ///< The content.
+    net::Fields metadata;  ///< The x-amz-meta-* headers, names in lower case without the prefix.
+    s64 modified_ms;       ///< The Last-Modified time.
+    std::string etag;      ///< The ETag with quotes.
 };
 
 /// An S3 service in memory. Each write gets a time one second after the last one.
@@ -35,7 +36,7 @@ public:
     bool offline{false};                        ///< When true, each request fails as a connection does.
     int requests{0};                            ///< The count of requests.
     int part_uploads{0};                        ///< The count of UploadPart requests.
-    std::int64_t clock_ms{1'700'000'000'000};   ///< The time of the next write.
+    s64 clock_ms{1'700'000'000'000};            ///< The time of the next write.
 
     /// Answers one request.
     Result<net::HttpResponse> send(const net::HttpRequest& request) override {
@@ -92,13 +93,13 @@ public:
             return answer(200, it->second.body);
         }
         const auto dash = range.find('-');
-        const auto first = static_cast<std::size_t>(std::stoull(range.substr(6, dash - 6)));
+        const auto first = static_cast<usize>(std::stoull(range.substr(6, dash - 6)));
         if (first >= it->second.body.size()) {
             return answer(416);
         }
-        std::size_t last = it->second.body.size() - 1;
+        usize last = it->second.body.size() - 1;
         if (dash + 1 < range.size()) {
-            last = std::min<std::size_t>(last, static_cast<std::size_t>(std::stoull(range.substr(dash + 1))));
+            last = std::min<usize>(last, static_cast<usize>(std::stoull(range.substr(dash + 1))));
         }
         return answer(206, it->second.body.substr(first, last - first + 1));
     }
@@ -108,7 +109,7 @@ private:
     struct Upload {
         std::string key;
         net::Fields metadata;
-        std::int64_t initiated_ms;
+        s64 initiated_ms;
         std::map<int, std::string> parts;
     };
 
@@ -138,7 +139,7 @@ private:
     /// Decodes %XX in a URL part.
     static std::string decode(std::string_view text) {
         std::string out;
-        for (std::size_t i = 0; i < text.size(); ++i) {
+        for (usize i = 0; i < text.size(); ++i) {
             if (text[i] == '%' && i + 2 < text.size()) {
                 out += static_cast<char>(std::stoi(std::string(text.substr(i + 1, 2)), nullptr, 16));
                 i += 2;
@@ -152,7 +153,7 @@ private:
     /// Reads the fields of a query.
     static std::map<std::string, std::string> parse_query(std::string_view query) {
         std::map<std::string, std::string> out;
-        std::size_t pos = 0;
+        usize pos = 0;
         while (pos < query.size()) {
             const auto end = std::min(query.find('&', pos), query.size());
             const std::string_view field = query.substr(pos, end - pos);
@@ -164,7 +165,7 @@ private:
     }
 
     /// Gives an HTTP date. The day of the week is not checked by the client.
-    static std::string http_date(std::int64_t ms) {
+    static std::string http_date(s64 ms) {
         static constexpr const char* months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
         const auto seconds = std::chrono::sys_seconds{std::chrono::seconds{ms / 1000}};
@@ -180,7 +181,7 @@ private:
     }
 
     /// Gives an ISO 8601 time.
-    static std::string iso_time(std::int64_t ms) {
+    static std::string iso_time(s64 ms) {
         const auto seconds = std::chrono::sys_seconds{std::chrono::seconds{ms / 1000}};
         const auto days = std::chrono::floor<std::chrono::days>(seconds);
         const std::chrono::year_month_day ymd{days};
@@ -276,10 +277,10 @@ private:
             }
             return answer(200, body + "</ListMultipartUploadsResult>");
         }
-        const std::size_t max_keys = fields.contains("max-keys") ? std::stoul(fields.at("max-keys")) : 1000;
+        const usize max_keys = fields.contains("max-keys") ? std::stoul(fields.at("max-keys")) : 1000;
         const std::string after = fields.contains("continuation-token") ? fields.at("continuation-token") : "";
         std::string body = "<ListBucketResult>";
-        std::size_t count = 0;
+        usize count = 0;
         std::string last;
         bool truncated = false;
         for (auto it = after.empty() ? objects.begin() : objects.upper_bound(after); it != objects.end(); ++it) {

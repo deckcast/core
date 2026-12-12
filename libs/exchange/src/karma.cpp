@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/karma.hpp>
 
 #include <pugixml.hpp>
@@ -64,9 +65,9 @@ $w.Close(); $c.Close()
 /// Splits a line at each tab.
 std::vector<std::string_view> split_tabs(std::string_view line) {
     std::vector<std::string_view> out;
-    std::size_t start = 0;
+    usize start = 0;
     while (true) {
-        const std::size_t tab = line.find('\t', start);
+        const usize tab = line.find('\t', start);
         if (tab == std::string_view::npos) {
             out.push_back(line.substr(start));
             return out;
@@ -112,7 +113,7 @@ Result<library::CrateId> top_crate(library::Library& library, std::vector<librar
 }
 
 /// Gives a number as text without a decimal part when it is whole: 215 or 215.5.
-std::string number_text(double value) {
+std::string number_text(f64 value) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out.precision(15);
@@ -121,7 +122,7 @@ std::string number_text(double value) {
 }
 
 /// Gives seconds as "MM:SS", as Karma writes TimeMS.
-std::string minutes_seconds(double seconds) {
+std::string minutes_seconds(f64 seconds) {
     const auto whole = static_cast<long long>(std::floor(std::max(0.0, seconds)));
     char text[32];
     std::snprintf(text, sizeof text, "%02lld:%02lld", whole / 60, whole % 60);
@@ -168,10 +169,10 @@ Result<KarmaTables> parse_karma_tables(std::string_view dump) {
     KarmaTables tables;
     std::vector<KarmaRow>* current = nullptr;
     std::vector<std::string> columns;
-    std::size_t start = 0;
+    usize start = 0;
     int line_number = 0;
     while (start < dump.size()) {
-        std::size_t end = dump.find('\n', start);
+        usize end = dump.find('\n', start);
         if (end == std::string_view::npos) {
             end = dump.size();
         }
@@ -199,7 +200,7 @@ Result<KarmaTables> parse_karma_tables(std::string_view dump) {
         }
         const auto fields = split_tabs(line);
         KarmaRow row;
-        for (std::size_t i = 0; i < columns.size(); ++i) {
+        for (usize i = 0; i < columns.size(); ++i) {
             row.emplace(columns[i], i < fields.size() ? detail::to_utf8(fields[i]) : std::string{});
         }
         current->push_back(std::move(row));
@@ -328,9 +329,9 @@ Result<Report> import_karma(library::Library& library, const KarmaTables& tables
         return newest.error();
     }
     const auto& cell = newest.value().rows.at(0).at(0);
-    const std::int64_t after = std::holds_alternative<std::int64_t>(cell) ? std::get<std::int64_t>(cell) : 0;
+    const s64 after = std::holds_alternative<s64>(cell) ? std::get<s64>(cell) : 0;
     struct Play {
-        std::int64_t at_ms;
+        s64 at_ms;
         library::TrackId track;
     };
     std::vector<Play> plays;
@@ -369,7 +370,7 @@ Result<std::vector<KarmaPlaylistItem>> parse_karma_playlist(std::string_view xml
     const auto number = [](const pugi::xml_node& record, const char* name) {
         return detail::parse_double(detail::trim(record.child_value(name))).value_or(0.0);
     };
-    std::vector<std::pair<double, KarmaPlaylistItem>> rows;
+    std::vector<std::pair<f64, KarmaPlaylistItem>> rows;
     for (const pugi::xml_node record : doc.document_element().children("dtPlayList")) {
         KarmaPlaylistItem item;
         item.path = detail::trim(record.child_value("Path"));
@@ -496,7 +497,7 @@ Result<Report> export_karma_playlist(library::Library& library, library::Playlis
         item.title = t.title;
         item.artist = t.artist;
         item.disc_id = t.catalog_number;
-        item.time_s = static_cast<double>(t.length_ms) / 1000.0;
+        item.time_s = static_cast<f64>(t.length_ms) / 1000.0;
         items.push_back(std::move(item));
         ++report.tracks_written;
     }

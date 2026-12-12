@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/ui/about.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/image.hpp>
@@ -20,23 +21,23 @@ namespace dc::ui {
 
 namespace {
 
-constexpr float kAboutWidth = 440;
-constexpr float kLibrariesWidth = 920;
-constexpr float kListWidth = 280;
-constexpr float kLibrariesHeight = 460;
+constexpr f32 kAboutWidth = 440;
+constexpr f32 kLibrariesWidth = 920;
+constexpr f32 kListWidth = 280;
+constexpr f32 kLibrariesHeight = 460;
 constexpr int kTextRows = 22;
-constexpr float kLogoSide = 120;
+constexpr f32 kLogoSide = 120;
 /// The part of the square of a mark that has drawing in it, from top to bottom. The arcs of Air are the tallest.
-constexpr float kMarkHeight = 0.7f;
-constexpr float kWordMarkSize = 26;
+constexpr f32 kMarkHeight = 0.7f;
+constexpr f32 kWordMarkSize = 26;
 /// The strength of the background flourish on dark and on light grounds.
-constexpr float kFlourishDark = 0.07f;
-constexpr float kFlourishLight = 0.09f;
+constexpr f32 kFlourishDark = 0.07f;
+constexpr f32 kFlourishLight = 0.09f;
 /// The design-grid distance from the record center that the flourish puts at the right edge of the body.
-constexpr float kFlourishReach = 230;
+constexpr f32 kFlourishReach = 230;
 /// The space between the body of a dialog and its frame and dividers, less one pixel for the lines.
-constexpr float kBodyMargin = 19;
-constexpr float kSymbolSide = 22;
+constexpr f32 kBodyMargin = 19;
+constexpr f32 kSymbolSide = 22;
 
 /// Gives the text of the right pane for a component: the name, the licence, the web page and the licence text.
 std::string component_text(const AboutComponent& c) {
@@ -68,7 +69,7 @@ std::string program_text(const AboutInfo& info) {
 }
 
 /// Adds an empty widget of a height to a column, as extra space between two groups of lines.
-void add_space(Stack& column, float height) {
+void add_space(Stack& column, f32 height) {
     column.emplace<Spacer>(0.0f).set_fixed_size({1, height});
 }
 
@@ -77,7 +78,7 @@ void add_space(Stack& column, float height) {
 // --- AboutLogo ---------------------------------------------------------------------------
 
 /// Makes a logo with a side length, an optional image and an optional mark.
-AboutLogo::AboutLogo(float side, std::shared_ptr<const Image> image, std::optional<Mark> mark)
+AboutLogo::AboutLogo(f32 side, std::shared_ptr<const Image> image, std::optional<Mark> mark)
     : side_(side), image_(std::move(image)), mark_(mark) {
     set_accessible_name(mark_.has_value() && *mark_ != Mark::deckcast
                             ? std::string("DeckCast ") + to_string(*mark_) + " logo"
@@ -93,7 +94,7 @@ Size AboutLogo::measure_content(Context&, Size) {
 /// Gives the square of the mark: as wide as the bounds, and centered on them.
 Rect AboutLogo::mark_box() const noexcept {
     const Rect& b = bounds();
-    const float side = std::min(b.width, b.height / kMarkHeight);
+    const f32 side = std::min(b.width, b.height / kMarkHeight);
     return Rect{b.x + (b.width - side) / 2, b.y + (b.height - side) / 2, side, side};
 }
 
@@ -101,7 +102,7 @@ Rect AboutLogo::mark_box() const noexcept {
 void AboutLogo::paint(Painter& p, Context& ctx) const {
     const Rect& b = bounds();
     if (image_ != nullptr) {
-        const float side = std::min(b.width, b.height);
+        const f32 side = std::min(b.width, b.height);
         p.draw_image(image_, Rect{b.x + (b.width - side) / 2, b.y + (b.height - side) / 2, side, side});
         return;
     }
@@ -148,7 +149,7 @@ void AboutView::paint(Painter& p, Context& ctx) const {
     // The flourish starts at the record of the logo, and sits in the middle of the body from top to bottom.
     const Point center{mark_center(mark, box).x, b.y + b.height / 2};
     // The shapes reach past the right edge of the body.
-    const float scale = (b.right() - center.x) / kFlourishReach;
+    const f32 scale = (b.right() - center.x) / kFlourishReach;
     const Rect body{b.x - kBodyMargin, b.y - kBodyMargin, b.width + 2 * kBodyMargin, b.height + 2 * kBodyMargin};
     p.push_clip(body);
     draw_flourish(p, mark, center, scale, t.mode, t.mode == Mode::dark ? kFlourishDark : kFlourishLight);
@@ -189,7 +190,7 @@ LibrariesView::LibrariesView(AboutInfo info) : Stack(Axis::horizontal, 16.0f), i
 }
 
 /// Shows the licence text of a row. Row 0 is the program, row 1 is core, and row i + 2 is component i.
-void LibrariesView::show_row(std::size_t row) {
+void LibrariesView::show_row(usize row) {
     if (row >= info_.components.size() + kFirstComponentRow) {
         return;
     }

@@ -12,6 +12,7 @@
 #include <deckcast/assets/store.hpp>
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -24,29 +25,29 @@
 namespace dc::assets {
 
 /// The progress of a long operation. The callback gives false to stop it.
-using ScanProgress = std::function<bool(std::int64_t done, std::int64_t total)>;
+using ScanProgress = std::function<bool(s64 done, s64 total)>;
 
 /// The settings of scan_storage().
 struct ScanOptions {
-    bool hash{false};               ///< Computes the hash of changed and new files.
-    bool register_new{false};       ///< Makes an asset, an original file and a replica for each new file.
-    bool remove_part_files{true};   ///< Removes old part files of stopped copies. Not on a read-only storage.
-    std::int64_t part_age_s{3600};  ///< The age of a part file that the scan removes, in seconds.
-    int batch_rows{1000};           ///< The number of changes in one transaction.
-    ScanProgress progress;          ///< Called after each batch. Total is 0 while the scan walks the root.
+    bool hash{false};              ///< Computes the hash of changed and new files.
+    bool register_new{false};      ///< Makes an asset, an original file and a replica for each new file.
+    bool remove_part_files{true};  ///< Removes old part files of stopped copies. Not on a read-only storage.
+    s64 part_age_s{3600};          ///< The age of a part file that the scan removes, in seconds.
+    int batch_rows{1000};          ///< The number of changes in one transaction.
+    ScanProgress progress;         ///< Called after each batch. Total is 0 while the scan walks the root.
 };
 
 /// The result of scan_storage().
 struct ScanReport {
-    std::int64_t files{0};       ///< The files that the walk found.
-    std::int64_t unchanged{0};   ///< Replicas with the same size and time.
-    std::int64_t changed{0};     ///< Replicas that became changed: the size or time differ.
-    std::int64_t restored{0};    ///< Replicas that became present again: the file is back or its hash is the same.
-    std::int64_t corrupt{0};     ///< Replicas whose new hash differs from the hash of the file.
-    std::int64_t missing{0};     ///< Replicas that became missing.
-    std::int64_t moved{0};       ///< Missing replicas that the scan found at a new path.
-    std::int64_t registered{0};  ///< New files that became assets.
-    std::int64_t part_files_removed{0};  ///< Old part files that the scan removed.
+    s64 files{0};               ///< The files that the walk found.
+    s64 unchanged{0};           ///< Replicas with the same size and time.
+    s64 changed{0};             ///< Replicas that became changed: the size or time differ.
+    s64 restored{0};            ///< Replicas that became present again: the file is back or its hash is the same.
+    s64 corrupt{0};             ///< Replicas whose new hash differs from the hash of the file.
+    s64 missing{0};             ///< Replicas that became missing.
+    s64 moved{0};               ///< Missing replicas that the scan found at a new path.
+    s64 registered{0};          ///< New files that became assets.
+    s64 part_files_removed{0};  ///< Old part files that the scan removed.
     std::vector<std::string> new_files;  ///< New files that did not become assets, as relative paths.
     std::vector<std::string>
         warnings;           ///< Paths that are not portable or not valid, and names that differ only in case.
@@ -63,20 +64,20 @@ struct ScanReport {
 /// The settings of verify_storage().
 struct VerifyOptions {
     bool fill_missing_hash{true};              ///< Sets the hash of a file that has none from its first replica.
-    std::int64_t older_than_ms{0};             ///< Checks only replicas that were verified before this time. 0: all.
+    s64 older_than_ms{0};                      ///< Checks only replicas that were verified before this time. 0: all.
     ScanProgress progress;                     ///< Called after each replica.
     const std::atomic<bool>* cancel{nullptr};  ///< Stops the hash of a large file when it becomes true.
 };
 
 /// The result of verify_storage().
 struct VerifyReport {
-    std::int64_t checked{0};  ///< Replicas whose file the check read.
-    std::int64_t ok{0};       ///< Replicas whose hash is the hash of the file. They became present.
-    std::int64_t corrupt{0};  ///< Replicas whose hash differs. They became corrupt.
-    std::int64_t missing{0};  ///< Replicas with no file. They became missing.
-    std::int64_t filled{0};   ///< Files that had no hash and got the hash of the replica.
-    std::int64_t skipped{0};  ///< Replicas that are missing, pending or copying.
-    bool cancelled{false};    ///< True when the progress callback or the cancel flag stopped the check.
+    s64 checked{0};         ///< Replicas whose file the check read.
+    s64 ok{0};              ///< Replicas whose hash is the hash of the file. They became present.
+    s64 corrupt{0};         ///< Replicas whose hash differs. They became corrupt.
+    s64 missing{0};         ///< Replicas with no file. They became missing.
+    s64 filled{0};          ///< Files that had no hash and got the hash of the replica.
+    s64 skipped{0};         ///< Replicas that are missing, pending or copying.
+    bool cancelled{false};  ///< True when the progress callback or the cancel flag stopped the check.
 };
 
 /// Computes the hash of one replica on the host and compares it with the hash of its file. Gives
@@ -97,12 +98,12 @@ struct AdoptOptions {
 
 /// The result of adopt_tracks().
 struct AdoptReport {
-    std::int64_t tracks{0};             ///< The tracks of the library.
-    std::int64_t adopted{0};            ///< Tracks that got a new asset.
-    std::int64_t linked{0};             ///< Tracks that got the asset of a replica that was already at their path.
-    std::int64_t already_linked{0};     ///< Tracks that had an asset.
-    std::int64_t outside{0};            ///< Tracks whose path is below no online mount of the host.
-    std::int64_t links_removed{0};      ///< Links of tracks that are no longer in the library.
+    s64 tracks{0};                      ///< The tracks of the library.
+    s64 adopted{0};                     ///< Tracks that got a new asset.
+    s64 linked{0};                      ///< Tracks that got the asset of a replica that was already at their path.
+    s64 already_linked{0};              ///< Tracks that had an asset.
+    s64 outside{0};                     ///< Tracks whose path is below no online mount of the host.
+    s64 links_removed{0};               ///< Links of tracks that are no longer in the library.
     std::vector<std::string> warnings;  ///< Paths that are not valid relative paths, and files that do not exist.
     bool cancelled{false};              ///< True when the progress callback stopped the adoption.
 };

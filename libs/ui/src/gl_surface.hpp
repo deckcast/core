@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/painter.hpp>
 
@@ -23,14 +24,14 @@ class GlSurface {
 public:
     /// Makes a surface for a context. Fails when this build has no GL engine, or when ThorVG cannot use the context.
     [[nodiscard]] static Result<std::unique_ptr<GlSurface>> create(GlContext& context, int width, int height,
-                                                                   float scale);
+                                                                   f32 scale);
     /// Frees the canvas while the context is current.
     ~GlSurface();
     GlSurface(const GlSurface&) = delete;
     GlSurface& operator=(const GlSurface&) = delete;
 
     /// Changes the size in physical pixels and the scale.
-    void resize(int width, int height, float scale);
+    void resize(int width, int height, f32 scale);
 
     /// Starts a frame and gives the painter for it.
     Painter& begin();

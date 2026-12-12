@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/access.hpp>
 #include <deckcast/ui/event.hpp>
 #include <deckcast/ui/file_dialog.hpp>
@@ -74,7 +75,7 @@ public:
     [[nodiscard]] Size size() const noexcept { return size_; }
 
     /// Gives the number of physical pixels for each logical pixel, for example 2 on a Retina display.
-    [[nodiscard]] float scale() const noexcept { return scale_; }
+    [[nodiscard]] f32 scale() const noexcept { return scale_; }
 
     /// Changes the title.
     void set_title(const std::string& title);
@@ -98,13 +99,13 @@ public:
     void set_on_key(std::function<void(const KeyEvent&)> handler) { on_key_ = std::move(handler); }
 
     /// Sets the function that the window calls at the start of each frame, with the frame time in seconds.
-    void set_on_frame(std::function<void(double)> handler) { on_frame_ = std::move(handler); }
+    void set_on_frame(std::function<void(f64)> handler) { on_frame_ = std::move(handler); }
 
     /// Keeps the window painting at the frame rate, also when no event comes. Use it for live meters.
     void set_continuous(bool on) noexcept { continuous_ = on; }
 
     /// Gives the number of frames that the window showed.
-    [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }
+    [[nodiscard]] u64 frames() const noexcept { return frames_; }
 
     /// Gives the renderer that the window uses: cpu or gpu.
     [[nodiscard]] Renderer renderer() const noexcept { return renderer_; }
@@ -121,7 +122,7 @@ private:
     /// Paints the root and shows the frame when it needs a repaint, or always when force is true.
     void render(bool force);
     /// Runs the frame function and the widget animations. Returns true when the window needs more frames.
-    bool step(double now);
+    bool step(f64 now);
     /// Sends a pointer event to the root, and counts the clicks of a double click.
     void handle_pointer(PointerEvent event);
     /// Sends a key event to the root, then to the key function when the root did not use it.
@@ -136,7 +137,7 @@ private:
     /// window.
     void sync_access();
     /// Stores a new size and scale and paints the window again.
-    void handle_resize(Size size, float scale);
+    void handle_resize(Size size, f32 scale);
     /// Makes the GL context and surface. Returns an error when the GPU renderer is not available, or when the driver
     /// renders with the CPU and allow_software is false.
     Result<void> start_gpu(bool allow_software);
@@ -156,12 +157,12 @@ private:
     Renderer renderer_{Renderer::cpu};
     std::function<bool()> on_close_;
     std::function<void(const KeyEvent&)> on_key_;
-    std::function<void(double)> on_frame_;
+    std::function<void(f64)> on_frame_;
     Size size_{};
-    float scale_{1};
-    std::uint64_t frames_{0};
-    double last_click_time_{-1};
-    double next_tick_{std::numeric_limits<double>::infinity()};
+    f32 scale_{1};
+    u64 frames_{0};
+    f64 last_click_time_{-1};
+    f64 next_tick_{std::numeric_limits<f64>::infinity()};
     Point last_click_position_{};
     PointerButton last_click_button_{PointerButton::none};
     TextInputState text_input_{};
@@ -203,7 +204,7 @@ public:
 
     /// Runs one step of the event loop: waits for events up to max_wait seconds, sends them to the windows, runs the
     /// animations and paints. Returns false when no window is open or quit was called.
-    bool run_once(double max_wait);
+    bool run_once(f64 max_wait);
 
     /// Stops run after the current step.
     void quit() noexcept { quit_ = true; }
@@ -212,7 +213,7 @@ public:
     void post(std::function<void()> task);
 
     /// Gives the time of the current frame in seconds, from a steady clock.
-    [[nodiscard]] double now() const noexcept;
+    [[nodiscard]] f64 now() const noexcept;
 
 private:
     friend class Window;
@@ -225,8 +226,8 @@ private:
     std::unique_ptr<detail::Platform> platform_;
     std::shared_ptr<Shared> shared_;
     std::vector<std::unique_ptr<Window>> windows_;
-    double start_{0};
-    double last_frame_{0};
+    f64 start_{0};
+    f64 last_frame_{0};
     bool quit_{false};
 };
 

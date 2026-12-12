@@ -3,6 +3,7 @@
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/settings.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/profile.hpp>
 
 #include <charconv>
@@ -33,8 +34,8 @@ std::string_view trim(std::string_view text) noexcept {
 }
 
 /// Reads a whole number from min to max. Gives no value for other text.
-Result<std::int64_t> parse_number(std::string_view key, std::string_view text, std::int64_t min, std::int64_t max) {
-    std::int64_t value = 0;
+Result<s64> parse_number(std::string_view key, std::string_view text, s64 min, s64 max) {
+    s64 value = 0;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (ec != std::errc{} || end != text.data() + text.size() || value < min || value > max) {
         return Error{ErrorCode::invalid_argument, "The value of " + std::string(key) + " must be a number from " +
@@ -67,11 +68,11 @@ Result<void> set_key(Config& config, std::string_view key, std::string_view valu
     } else if (key == "host") {
         config.host = std::string(value);
     } else if (key == "port") {
-        auto port = parse_number(key, value, 0, std::numeric_limits<std::uint16_t>::max());
+        auto port = parse_number(key, value, 0, std::numeric_limits<u16>::max());
         if (!port) {
             return port.error();
         }
-        config.port = static_cast<std::uint16_t>(port.value());
+        config.port = static_cast<u16>(port.value());
     } else if (key == "database") {
         config.database = std::string(value);
     } else if (key == "user") {
@@ -91,7 +92,7 @@ Result<void> set_key(Config& config, std::string_view key, std::string_view valu
          : key == "wal" ? config.wal
                         : config.read_only) = flag.value();
     } else if (key == "busy_timeout_ms") {
-        auto ms = parse_number(key, value, 0, std::numeric_limits<std::int32_t>::max());
+        auto ms = parse_number(key, value, 0, std::numeric_limits<s32>::max());
         if (!ms) {
             return ms.error();
         }
@@ -195,13 +196,13 @@ Result<Backend> parse_backend(std::string_view key) {
 Result<Config> parse_connection_string(std::string_view text) {
     Config config;
     while (!text.empty()) {
-        const std::size_t end = text.find(';');
+        const usize end = text.find(';');
         const std::string_view pair = trim(text.substr(0, end));
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
         if (pair.empty()) {
             continue;
         }
-        const std::size_t eq = pair.find('=');
+        const usize eq = pair.find('=');
         if (eq == std::string_view::npos) {
             return Error{ErrorCode::invalid_argument, "\"" + std::string(pair) + "\" is not a key=value pair."};
         }
@@ -294,13 +295,13 @@ std::string profile_to_json(const Profile& profile) {
         s.set("client", path_to_utf8(c.firebird_client));
     }
     if (c.port != 0) {
-        s.set("port", static_cast<std::int64_t>(c.port));
+        s.set("port", static_cast<s64>(c.port));
     }
     if (c.busy_timeout != defaults.busy_timeout) {
-        s.set("busy_timeout_ms", static_cast<std::int64_t>(c.busy_timeout.count()));
+        s.set("busy_timeout_ms", static_cast<s64>(c.busy_timeout.count()));
     }
     if (c.connect_timeout != defaults.connect_timeout) {
-        s.set("connect_timeout_s", static_cast<std::int64_t>(c.connect_timeout.count()));
+        s.set("connect_timeout_s", static_cast<s64>(c.connect_timeout.count()));
     }
     if (c.trust_server_certificate) {
         s.set("trust", true);

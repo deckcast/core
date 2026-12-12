@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ndi/convert.hpp>
 #include <deckcast/ndi/input.hpp>
 #include <deckcast/ndi/output.hpp>
@@ -30,16 +31,15 @@ ProgramOutput::ProgramOutput(std::unique_ptr<Sender> sender, OutputOptions optio
     : sender_(std::move(sender)), options_(std::move(options)) {}
 
 /// Sends interleaved samples as planes.
-void ProgramOutput::send_audio(std::span<const float> interleaved, int channels, int sample_rate,
-                               std::int64_t timecode) {
-    if (channels <= 0 || sample_rate <= 0 || interleaved.size() < static_cast<std::size_t>(channels)) {
+void ProgramOutput::send_audio(std::span<const f32> interleaved, int channels, int sample_rate, s64 timecode) {
+    if (channels <= 0 || sample_rate <= 0 || interleaved.size() < static_cast<usize>(channels)) {
         return;
     }
     deinterleave(interleaved, channels, planar_);
     AudioFrame frame;
     frame.sample_rate = sample_rate;
     frame.channels = channels;
-    frame.samples = static_cast<int>(interleaved.size() / static_cast<std::size_t>(channels));
+    frame.samples = static_cast<int>(interleaved.size() / static_cast<usize>(channels));
     frame.timecode = timecode;
     frame.planar = planar_.data();
     frame.channel_stride = frame.samples;
@@ -47,7 +47,7 @@ void ProgramOutput::send_audio(std::span<const float> interleaved, int channels,
 }
 
 /// Sends a picture of 0xAARRGGBB pixels.
-void ProgramOutput::send_picture(std::span<const std::uint32_t> argb, int width, int height, std::int64_t timecode) {
+void ProgramOutput::send_picture(std::span<const u32> argb, int width, int height, s64 timecode) {
     VideoFrame frame = frame_from_argb(argb, width, height, scratch_);
     if (frame.data == nullptr) {
         return;
@@ -94,7 +94,7 @@ Result<ProgramInput> ProgramInput::make(Runtime& runtime, InputOptions options) 
 ProgramInput::ProgramInput(std::unique_ptr<Receiver> receiver) : receiver_(std::move(receiver)) {}
 
 /// Captures one item and converts it.
-FrameKind ProgramInput::poll(std::uint32_t timeout_ms) {
+FrameKind ProgramInput::poll(u32 timeout_ms) {
     const Capture item = receiver_->capture(timeout_ms);
     switch (item.kind) {
         case FrameKind::video:

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/assets/hash.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -13,6 +15,8 @@
 
 #include "assets_test_util.hpp"
 
+using dc::usize;
+
 namespace {
 
 using dc::ErrorCode;
@@ -23,9 +27,9 @@ using dc::assets::is_blake3_text;
 using dc::assets::test::TempFolder;
 
 /// Gives the input of the official BLAKE3 test vectors: byte i is i mod 251.
-std::vector<std::byte> vector_input(std::size_t size) {
+std::vector<std::byte> vector_input(usize size) {
     std::vector<std::byte> out(size);
-    for (std::size_t i = 0; i < size; ++i) {
+    for (usize i = 0; i < size; ++i) {
         out[i] = static_cast<std::byte>(i % 251);
     }
     return out;
@@ -33,7 +37,7 @@ std::vector<std::byte> vector_input(std::size_t size) {
 
 /// The official test vectors of BLAKE3, with the default 32-byte output.
 TEST(Blake3, TestVectors) {
-    const std::pair<std::size_t, const char*> cases[] = {
+    const std::pair<usize, const char*> cases[] = {
         {0, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"},
         {1, "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213"},
         {1023, "10108970eeda3eb932baac1428c7a2163b0e924c9a9e25b35bba72b28f70bd11"},
@@ -55,8 +59,8 @@ TEST(Blake3, Parts) {
     Blake3 whole;
     whole.update(data);
     Blake3 parts;
-    for (std::size_t i = 0; i < data.size(); i += 777) {
-        parts.update(std::span(data).subspan(i, std::min<std::size_t>(777, data.size() - i)));
+    for (usize i = 0; i < data.size(); i += 777) {
+        parts.update(std::span(data).subspan(i, std::min<usize>(777, data.size() - i)));
     }
     EXPECT_EQ(parts.text(), whole.text());
     EXPECT_EQ(parts.digest(), whole.digest());

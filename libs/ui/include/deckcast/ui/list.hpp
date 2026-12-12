@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/icon.hpp>
 #include <deckcast/ui/scroll.hpp>
 #include <deckcast/ui/widget.hpp>
@@ -41,7 +42,7 @@ struct RowState {
 class RowList : public Widget {
 public:
     /// A row index that means "no row".
-    static constexpr std::size_t no_row = static_cast<std::size_t>(-1);
+    static constexpr usize no_row = static_cast<usize>(-1);
 
     /// Makes an empty list.
     explicit RowList(SelectionMode mode);
@@ -51,26 +52,26 @@ public:
     void rows_changed(Context& ctx);
 
     /// Gives the row with the keyboard cursor, or no_row.
-    [[nodiscard]] std::size_t cursor() const noexcept { return cursor_; }
+    [[nodiscard]] usize cursor() const noexcept { return cursor_; }
     /// Tells if a row is selected.
-    [[nodiscard]] bool is_selected(std::size_t row) const noexcept;
+    [[nodiscard]] bool is_selected(usize row) const noexcept;
     /// Gives the selected rows in order.
-    [[nodiscard]] std::vector<std::size_t> selected_rows() const;
+    [[nodiscard]] std::vector<usize> selected_rows() const;
     /// Selects one row, puts the cursor on it and scrolls it into view. no_row clears the selection.
-    void select(Context& ctx, std::size_t row);
+    void select(Context& ctx, usize row);
     /// Selects one row and puts the cursor on it before the list has a layout, without a scroll or a call to the
     /// selection function. Use it to show a start state.
-    void preselect(std::size_t row);
+    void preselect(usize row);
     /// Scrolls so that a row is in view.
-    void scroll_to_row(Context& ctx, std::size_t row);
+    void scroll_to_row(Context& ctx, usize row);
 
     /// Sets the function to call when the selection changes.
     void on_selection_change(std::function<void()> fn) { on_selection_change_ = std::move(fn); }
     /// Sets the function to call on a double click or Enter, with the row.
-    void on_activate(std::function<void(std::size_t)> fn) { on_activate_ = std::move(fn); }
+    void on_activate(std::function<void(usize)> fn) { on_activate_ = std::move(fn); }
 
     /// Gives the number of rows.
-    [[nodiscard]] virtual std::size_t row_count() const = 0;
+    [[nodiscard]] virtual usize row_count() const = 0;
 
     /// Takes the keyboard focus.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
@@ -84,24 +85,24 @@ public:
 
 protected:
     /// Gives the height of one row. The default is the body text with 8 pixels above and below.
-    [[nodiscard]] virtual float row_height(const Theme& theme) const noexcept;
+    [[nodiscard]] virtual f32 row_height(const Theme& theme) const noexcept;
     /// Paints one row in its rectangle.
-    virtual void paint_row(Painter& painter, Context& ctx, std::size_t row, const Rect& r, RowState state) const = 0;
+    virtual void paint_row(Painter& painter, Context& ctx, usize row, const Rect& r, RowState state) const = 0;
     /// Gives the height of the header above the rows. The default is 0: no header.
-    [[nodiscard]] virtual float header_height(const Theme& theme) const noexcept;
+    [[nodiscard]] virtual f32 header_height(const Theme& theme) const noexcept;
     /// Paints the header. The default paints nothing.
     virtual void paint_header(Painter& painter, Context& ctx, const Rect& r) const;
     /// Handles a pointer event on the header. The default uses no event.
     virtual bool on_header_pointer(Context& ctx, const PointerEvent& event, const Rect& r);
     /// Handles a click on a row before the selection changes, for example on the expand arrow of a tree. Returns
     /// true when it used the click. The default uses no click.
-    virtual bool on_row_click(Context& ctx, std::size_t row, Point position);
+    virtual bool on_row_click(Context& ctx, usize row, Point position);
     /// Handles keys that the list does not use, for example Left and Right in a tree. The default uses no key.
     virtual bool on_row_key(Context& ctx, const KeyEvent& event);
     /// Gives the area of the rows: the bounds below the header.
     [[nodiscard]] Rect rows_area(const Theme& theme) const noexcept;
     /// Gives the width of the content area, without the space of the scroll bar.
-    [[nodiscard]] float content_width() const noexcept;
+    [[nodiscard]] f32 content_width() const noexcept;
 
     /// Gives the width of the widest row and the height of all rows, up to the available height.
     Size measure_content(Context& ctx, Size available) override;
@@ -119,24 +120,24 @@ private:
     friend class Body;
 
     /// Handles a pointer event on a row.
-    bool row_pointer(Context& ctx, std::size_t row, const PointerEvent& event);
+    bool row_pointer(Context& ctx, usize row, const PointerEvent& event);
     /// Moves the cursor to a row, and selects it or extends the selection to it.
-    void move_cursor(Context& ctx, std::size_t row, bool extend);
+    void move_cursor(Context& ctx, usize row, bool extend);
     /// Selects the rows from the anchor to the cursor, and no other rows.
-    void select_range(std::size_t from, std::size_t to);
+    void select_range(usize from, usize to);
     /// Calls the selection function and asks for a repaint.
     void selection_changed(Context& ctx);
     /// Gives the number of rows that fit in the view.
-    [[nodiscard]] std::size_t page_rows(const Theme& theme) const noexcept;
+    [[nodiscard]] usize page_rows(const Theme& theme) const noexcept;
 
     SelectionMode mode_;
     ScrollView* view_{nullptr};
     Body* body_{nullptr};
-    std::vector<std::uint8_t> selected_;
-    std::size_t cursor_{no_row};
-    std::size_t anchor_{no_row};
+    std::vector<u8> selected_;
+    usize cursor_{no_row};
+    usize anchor_{no_row};
     std::function<void()> on_selection_change_;
-    std::function<void(std::size_t)> on_activate_;
+    std::function<void(usize)> on_activate_;
 };
 
 /// One node of a Tree: a text, an icon and child nodes.
@@ -164,14 +165,14 @@ public:
     /// Gives the top-level nodes.
     [[nodiscard]] const std::vector<TreeNode>& nodes() const noexcept { return nodes_; }
     /// Gives the node of a visible row, or nullptr.
-    [[nodiscard]] const TreeNode* node_at(std::size_t row) const noexcept;
+    [[nodiscard]] const TreeNode* node_at(usize row) const noexcept;
     /// Gives the path of a visible row: the index of the node at each level.
-    [[nodiscard]] std::vector<std::size_t> path_at(std::size_t row) const;
+    [[nodiscard]] std::vector<usize> path_at(usize row) const;
     /// Expands or collapses the node of a visible row.
-    void set_expanded(Context& ctx, std::size_t row, bool expanded);
+    void set_expanded(Context& ctx, usize row, bool expanded);
 
     /// Gives the number of visible rows.
-    [[nodiscard]] std::size_t row_count() const override { return rows_.size(); }
+    [[nodiscard]] usize row_count() const override { return rows_.size(); }
     /// Gives Role::tree.
     [[nodiscard]] Role role() const noexcept override { return Role::tree; }
     /// Gives the text of the selected node for screen readers.
@@ -181,9 +182,9 @@ protected:
     /// Gives the indent, the arrow, the icon and the widest text.
     Size measure_content(Context& ctx, Size available) override;
     /// Paints the arrow, the icon and the text of a row.
-    void paint_row(Painter& painter, Context& ctx, std::size_t row, const Rect& r, RowState state) const override;
+    void paint_row(Painter& painter, Context& ctx, usize row, const Rect& r, RowState state) const override;
     /// Expands or collapses a node on a click on its arrow.
-    bool on_row_click(Context& ctx, std::size_t row, Point position) override;
+    bool on_row_click(Context& ctx, usize row, Point position) override;
     /// Expands and collapses with Left and Right.
     bool on_row_key(Context& ctx, const KeyEvent& event) override;
 
@@ -192,15 +193,15 @@ private:
     struct Row {
         TreeNode* node;
         int depth;
-        std::size_t parent;
+        usize parent;
     };
 
     /// Makes the list of visible rows again.
     void flatten();
     /// Adds a node and its visible children to the rows.
-    void add_rows(TreeNode& node, int depth, std::size_t parent);
+    void add_rows(TreeNode& node, int depth, usize parent);
     /// Gives the left edge of the arrow of a row.
-    [[nodiscard]] float arrow_x(const Row& row) const noexcept;
+    [[nodiscard]] f32 arrow_x(const Row& row) const noexcept;
 
     std::vector<TreeNode> nodes_;
     std::vector<Row> rows_;

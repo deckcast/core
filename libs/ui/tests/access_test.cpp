@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -111,7 +112,7 @@ TEST(Access, ActionsReachTheWidgets) {
     EXPECT_EQ(f.root.focused(), f.play);
     EXPECT_TRUE(f.root.perform({f.volume->access_id(), AccessAction::focus}));
     EXPECT_EQ(f.root.focused(), f.volume);
-    const float before = f.volume->value();
+    const f32 before = f.volume->value();
     EXPECT_TRUE(f.root.perform({f.volume->access_id(), AccessAction::increment}));
     EXPECT_GT(f.volume->value(), before);
     EXPECT_TRUE(f.root.perform({f.volume->access_id(), AccessAction::set_value, 0.25}));

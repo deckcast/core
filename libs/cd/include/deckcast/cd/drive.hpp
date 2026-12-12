@@ -6,6 +6,7 @@
 /// CD drives: a SCSI transport for each operating system and a Drive that sends MMC commands.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdtext.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/toc.hpp>
@@ -28,9 +29,9 @@ enum class DataDirection {
 
 /// The status of a SCSI command that the drive received.
 struct ScsiStatus {
-    int status{0};               ///< The SCSI status byte. 0 is GOOD; 2 is CHECK CONDITION.
-    Sense sense;                 ///< The sense data when the status is CHECK CONDITION.
-    std::size_t transferred{0};  ///< The number of data bytes transferred, when the system reports it.
+    int status{0};         ///< The SCSI status byte. 0 is GOOD; 2 is CHECK CONDITION.
+    Sense sense;           ///< The sense data when the status is CHECK CONDITION.
+    usize transferred{0};  ///< The number of data bytes transferred, when the system reports it.
 
     /// Tells if the command succeeded.
     [[nodiscard]] bool good() const noexcept { return status == 0; }
@@ -46,8 +47,8 @@ public:
     /// Sends a command with a data buffer. It fails with io when the system cannot send the command
     /// (the device is gone, or the system refused the request). A command that the drive refused gives
     /// a status with sense data, not a failure.
-    [[nodiscard]] virtual Result<ScsiStatus> execute(const Cdb& cdb, std::span<std::uint8_t> data,
-                                                     DataDirection direction, std::chrono::milliseconds timeout) = 0;
+    [[nodiscard]] virtual Result<ScsiStatus> execute(const Cdb& cdb, std::span<u8> data, DataDirection direction,
+                                                     std::chrono::milliseconds timeout) = 0;
 };
 
 /// Opens the SCSI transport of a drive: a device path such as "/dev/sr0" on Linux, a drive letter
@@ -90,17 +91,16 @@ public:
 
     /// Reads audio sectors with READ CD into a buffer of count * read_cd_sector_size(c2, subchannel) bytes.
     /// A drive that reports a medium error gives a failure with io and the sense in the message.
-    [[nodiscard]] Result<void> read_audio(std::int32_t lba, std::uint32_t count, C2Mode c2, SubchannelMode subchannel,
-                                          std::span<std::uint8_t> buffer);
+    [[nodiscard]] Result<void> read_audio(s32 lba, u32 count, C2Mode c2, SubchannelMode subchannel,
+                                          std::span<u8> buffer);
 
     /// Reads sectors of all types (audio and data) as on the disc with READ CD into a buffer of
     /// count * read_cd_sector_size(C2Mode::none, subchannel) bytes: 2352 bytes of each sector, then its
     /// sub-channel data. Disc images (BIN files) and CD-i discs use it.
-    [[nodiscard]] Result<void> read_raw(std::int32_t lba, std::uint32_t count, SubchannelMode subchannel,
-                                        std::span<std::uint8_t> buffer);
+    [[nodiscard]] Result<void> read_raw(s32 lba, u32 count, SubchannelMode subchannel, std::span<u8> buffer);
 
     /// Sets the read speed in kB/s (176 kB/s is 1x; 0xFFFF is the maximum).
-    [[nodiscard]] Result<void> set_speed(std::uint16_t read_kbps);
+    [[nodiscard]] Result<void> set_speed(u16 read_kbps);
 
     /// Opens or closes the tray.
     [[nodiscard]] Result<void> eject(bool open);
@@ -113,7 +113,7 @@ public:
 
     /// Sends a command and turns a refused command into an error. The error message has the sense data.
     /// Use last_sense() to see the sense data of the last refused command.
-    [[nodiscard]] Result<ScsiStatus> run(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
+    [[nodiscard]] Result<ScsiStatus> run(const Cdb& cdb, std::span<u8> data, DataDirection direction,
                                          std::chrono::milliseconds timeout = std::chrono::seconds(30));
 
     /// Gives the sense data of the last command that the drive refused.
@@ -121,7 +121,7 @@ public:
 
 private:
     /// Reads a TOC response of a format, first the header and then the whole response.
-    [[nodiscard]] Result<std::vector<std::uint8_t>> toc_response(TocFormat format, std::uint8_t track);
+    [[nodiscard]] Result<std::vector<u8>> toc_response(TocFormat format, u8 track);
 
     std::unique_ptr<ScsiTransport> transport_;
     Sense last_sense_;

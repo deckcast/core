@@ -4,6 +4,8 @@
 // dc_ui_gallery: renders the widget gallery of dc_ui to PNG files, one file per card and theme.
 // Usage: dc_ui_gallery [OUTPUT_FOLDER] [SCALE]
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -11,10 +13,13 @@
 #include "../../libs/ui/tests/gallery.hpp"
 
 /// Renders every gallery card in every product theme, in dark and light mode, and writes PNG files.
+
+using dc::f32;
+
 int main(int argc, char** argv) {
     namespace ui = dc::ui;
     const std::filesystem::path out = argc > 1 ? argv[1] : "ui-gallery";
-    const float scale = argc > 2 ? std::stof(argv[2]) : 2.0f;
+    const f32 scale = argc > 2 ? std::stof(argv[2]) : 2.0f;
     std::filesystem::create_directories(out);
     int written = 0;
     for (ui::Product p : {ui::Product::deckcast, ui::Product::air, ui::Product::floor, ui::Product::dub,

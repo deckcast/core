@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "service.hpp"
 
 namespace dc::net::detail {
@@ -21,13 +23,13 @@ std::string text(const nlohmann::json& object, std::string_view key) {
 }
 
 /// Gives an integer member, or a fallback.
-std::int64_t integer(const nlohmann::json& object, std::string_view key, std::int64_t fallback) {
+s64 integer(const nlohmann::json& object, std::string_view key, s64 fallback) {
     const auto& value = member(object, key);
     if (value.is_number_integer()) {
-        return value.get<std::int64_t>();
+        return value.get<s64>();
     }
     if (value.is_number_float()) {
-        return static_cast<std::int64_t>(value.get<double>());
+        return static_cast<s64>(value.get<f64>());
     }
     return fallback;
 }
@@ -39,7 +41,7 @@ std::string id_text(const nlohmann::json& object, std::string_view key) {
         return value.get<std::string>();
     }
     if (value.is_number_integer()) {
-        return std::to_string(value.get<std::int64_t>());
+        return std::to_string(value.get<s64>());
     }
     return {};
 }

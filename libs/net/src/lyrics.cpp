@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/net/lyrics.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include "service.hpp"
 
 #include <algorithm>
@@ -21,8 +23,8 @@ using nlohmann::json;
 constexpr std::string_view service_name = "LRCLIB";
 
 /// Reads a whole number from text. Gives nothing for other text.
-std::optional<std::int64_t> number(std::string_view text) noexcept {
-    std::int64_t value = 0;
+std::optional<s64> number(std::string_view text) noexcept {
+    s64 value = 0;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (ec != std::errc{} || end != text.data() + text.size() || text.empty()) {
         return std::nullopt;
@@ -31,7 +33,7 @@ std::optional<std::int64_t> number(std::string_view text) noexcept {
 }
 
 /// Reads a time tag such as "01:23.45", "01:23.456" or "01:23". Gives nothing for other text.
-std::optional<std::int64_t> time_tag(std::string_view tag) noexcept {
+std::optional<s64> time_tag(std::string_view tag) noexcept {
     const auto colon = tag.find(':');
     if (colon == std::string_view::npos) {
         return std::nullopt;
@@ -47,7 +49,7 @@ std::optional<std::int64_t> time_tag(std::string_view tag) noexcept {
     if (!minutes || !seconds || *minutes < 0 || *seconds < 0 || *seconds >= 60) {
         return std::nullopt;
     }
-    std::int64_t ms = (*minutes * 60 + *seconds) * 1000;
+    s64 ms = (*minutes * 60 + *seconds) * 1000;
     if (!fraction.empty()) {
         const auto value = number(fraction);
         if (!value || fraction.size() > 3 || *value < 0) {
@@ -67,7 +69,7 @@ Lyrics parse_lyrics(const json& item) {
     out.album = text(item, "albumName");
     const json& duration = member(item, "duration");
     if (duration.is_number()) {
-        out.length = std::chrono::milliseconds{std::llround(duration.get<double>() * 1000.0)};
+        out.length = std::chrono::milliseconds{std::llround(duration.get<f64>() * 1000.0)};
     }
     const json& instrumental = member(item, "instrumental");
     out.instrumental = instrumental.is_boolean() && instrumental.get<bool>();
@@ -133,7 +135,7 @@ Result<std::vector<Lyrics>> LrclibClient::search(std::string_view text_query) {
 /// Reads synchronized lyrics in LRC format.
 std::vector<LyricLine> parse_lrc(std::string_view lrc) {
     std::vector<LyricLine> lines;
-    std::int64_t offset = 0;
+    s64 offset = 0;
     while (!lrc.empty()) {
         const auto end = lrc.find('\n');
         std::string_view line = lrc.substr(0, end);
@@ -141,7 +143,7 @@ std::vector<LyricLine> parse_lrc(std::string_view lrc) {
         if (!line.empty() && line.back() == '\r') {
             line.remove_suffix(1);
         }
-        std::vector<std::int64_t> times;
+        std::vector<s64> times;
         while (line.starts_with('[')) {
             const auto close = line.find(']');
             if (close == std::string_view::npos) {
@@ -162,7 +164,7 @@ std::vector<LyricLine> parse_lrc(std::string_view lrc) {
         while (!line.empty() && line.front() == ' ') {
             line.remove_prefix(1);
         }
-        for (const std::int64_t time : times) {
+        for (const s64 time : times) {
             lines.push_back({std::chrono::milliseconds{time}, std::string(line)});
         }
     }

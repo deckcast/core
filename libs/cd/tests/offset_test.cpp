@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include "deckcast/cd/offset.hpp"
 #include "emulated_disc.hpp"
 
@@ -18,17 +19,16 @@ using test::EmulatedDisc;
 class OffsetReader final : public SectorReader {
 public:
     /// Makes a reader of a disc for a drive that needs the correction.
-    OffsetReader(const EmulatedDisc& disc, std::int32_t correction) : disc_(disc), correction_(correction) {}
+    OffsetReader(const EmulatedDisc& disc, s32 correction) : disc_(disc), correction_(correction) {}
 
     /// Gives the shifted bytes. A read outside the disc fails.
-    Result<void> read(std::int32_t lba, std::uint32_t count, std::span<std::uint8_t> audio,
-                      std::span<std::uint8_t> /*c2*/) override {
+    Result<void> read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> /*c2*/) override {
         ++reads;
-        if (lba < 0 || lba + static_cast<std::int32_t>(count) > disc_.toc.leadout || lba == fail_lba) {
+        if (lba < 0 || lba + static_cast<s32>(count) > disc_.toc.leadout || lba == fail_lba) {
             return fail(ErrorCode::io, "Emulated read error");
         }
-        const auto bytes = disc_.bytes(std::int64_t{lba} * std::int64_t{sector_bytes} - 4 * std::int64_t{correction_},
-                                       std::int64_t{count} * std::int64_t{sector_bytes});
+        const auto bytes =
+            disc_.bytes(s64{lba} * s64{sector_bytes} - 4 * s64{correction_}, s64{count} * s64{sector_bytes});
         std::memcpy(audio.data(), bytes.data(), bytes.size());
         return {};
     }
@@ -36,24 +36,24 @@ public:
     /// Gives no C2 pointers.
     bool has_c2() const noexcept override { return false; }
 
-    int reads{0};               ///< The number of read commands.
-    std::int32_t fail_lba{-1};  ///< A first LBA whose read fails.
+    int reads{0};      ///< The number of read commands.
+    s32 fail_lba{-1};  ///< A first LBA whose read fails.
 
 private:
     const EmulatedDisc& disc_;
-    std::int32_t correction_;
+    s32 correction_;
 };
 
 /// Makes the database entry of a pressing whose audio is `shift` samples later than the disc.
-AccurateRipEntry make_entry(const EmulatedDisc& disc, std::int32_t shift, int confidence) {
+AccurateRipEntry make_entry(const EmulatedDisc& disc, s32 shift, int confidence) {
     AccurateRipEntry e;
     e.id = accuraterip_disc_id(disc.toc).value();
     for (const auto index : disc.toc.audio_tracks()) {
-        const std::int64_t first = (std::int64_t{disc.toc.tracks[index].lba} + 450) * std::int64_t{sector_bytes};
+        const s64 first = (s64{disc.toc.tracks[index].lba} + 450) * s64{sector_bytes};
         AccurateRipTrack t;
         t.confidence = confidence;
         t.checksum = 1;
-        t.frame450 = frame_checksum(disc.bytes(first - 4 * std::int64_t{shift}, sector_bytes));
+        t.frame450 = frame_checksum(disc.bytes(first - 4 * s64{shift}, sector_bytes));
         e.tracks.push_back(t);
     }
     return e;
@@ -61,8 +61,8 @@ AccurateRipEntry make_entry(const EmulatedDisc& disc, std::int32_t shift, int co
 
 /// Checks the frame checksum: the multipliers 1 to 588.
 TEST(Offset, FrameChecksum) {
-    std::vector<std::uint8_t> frame(sector_bytes, 0);
-    for (std::size_t i = 0; i < frame.size(); i += 4) {
+    std::vector<u8> frame(sector_bytes, 0);
+    for (usize i = 0; i < frame.size(); i += 4) {
         frame[i] = 1;
     }
     EXPECT_EQ(frame_checksum(frame), 588U * 589U / 2U);
@@ -79,7 +79,7 @@ TEST(Offset, FrameChecksum) {
 TEST(Offset, FindsTheReadOffset) {
     EmulatedDisc disc({0, 600, 1300}, 1800);
     const std::vector<AccurateRipEntry> entries = {make_entry(disc, 0, 7)};
-    for (const std::int32_t correction : {0, 6, 667, -1164, 1858, 3000, -3000}) {
+    for (const s32 correction : {0, 6, 667, -1164, 1858, 3000, -3000}) {
         OffsetReader reader(disc, correction);
         const auto votes = detect_read_offset(reader, disc.toc, entries);
         ASSERT_TRUE(votes.ok()) << correction;
@@ -165,11 +165,11 @@ TEST(Offset, DriveOffsetList) {
     id.product = "DVDRAM GH24NSD1 ";
     EXPECT_EQ(accuraterip_drive_name(id), "HL-DT-ST - DVDRAM GH24NSD1");
 
-    std::vector<std::uint8_t> data(2 * 69, 0);
-    const auto put = [&data](std::size_t record, std::int16_t offset, std::string_view name) {
-        const std::size_t at = record * 69;
-        data[at] = static_cast<std::uint8_t>(static_cast<std::uint16_t>(offset) & 0xFFU);
-        data[at + 1] = static_cast<std::uint8_t>(static_cast<std::uint16_t>(offset) >> 8U);
+    std::vector<u8> data(2 * 69, 0);
+    const auto put = [&data](usize record, s16 offset, std::string_view name) {
+        const usize at = record * 69;
+        data[at] = static_cast<u8>(static_cast<u16>(offset) & 0xFFU);
+        data[at + 1] = static_cast<u8>(static_cast<u16>(offset) >> 8U);
         std::memcpy(data.data() + at + 2, name.data(), name.size());
         data[at + 40] = 0x7F;  // The other bytes are not read.
     };

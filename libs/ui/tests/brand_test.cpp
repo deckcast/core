@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -12,7 +13,7 @@
 namespace dc::ui {
 namespace {
 
-constexpr float kSide = 200;
+constexpr f32 kSide = 200;
 
 /// Draws a mark into a new surface of kSide by kSide on the night color, and gives the pixels.
 Image render(Mark mark, Mode mode, bool icon = false) {
@@ -29,10 +30,10 @@ Image render(Mark mark, Mode mode, bool icon = false) {
 }
 
 /// Gives the pixel at a point of the 500 by 500 design grid, inside the group of the product marks.
-Color mark_pixel(const Image& img, float x, float y) {
-    const float k = kSide / 500.0f;
-    const float gx = 250 + (x - 266) * 0.9f;
-    const float gy = 250 + (y - 250) * 0.9f;
+Color mark_pixel(const Image& img, f32 x, f32 y) {
+    const f32 k = kSide / 500.0f;
+    const f32 gx = 250 + (x - 266) * 0.9f;
+    const f32 gy = 250 + (y - 250) * 0.9f;
     return img.at(static_cast<int>(gx * k), static_cast<int>(gy * k));
 }
 
@@ -104,7 +105,7 @@ TEST(Brand, KeepAndRollPixels) {
 /// Checks the DeckCast symbol: the orange label in the middle and the inner on-air arc on the left.
 TEST(Brand, SymbolPixels) {
     const Image img = render(Mark::deckcast, Mode::dark);
-    const float k = kSide / 500.0f;
+    const f32 k = kSide / 500.0f;
     EXPECT_EQ(img.at(static_cast<int>(280 * k), static_cast<int>(250 * k)), Color::hex(0xFF5A1F));
     EXPECT_EQ(img.at(static_cast<int>(95 * k), static_cast<int>(250 * k)), Color::hex(0xFF5A1F));
     EXPECT_EQ(img.at(static_cast<int>(250 * k), static_cast<int>(250 * k)), Color::hex(0x121318));

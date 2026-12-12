@@ -12,6 +12,7 @@
 #include <deckcast/assets/types.hpp>
 #include <deckcast/backup/retention.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstdint>
 #include <string>
@@ -53,11 +54,11 @@ struct AssetBackupOptions {
 
 /// The result of run_asset_backup().
 struct AssetBackupReport {
-    std::int64_t selected{0};               ///< Files that the selection gave.
-    std::int64_t already{0};                ///< Files that had a present backup replica.
-    std::int64_t copied{0};                 ///< Files that were copied.
-    std::int64_t failed{0};                 ///< Files whose copy failed. The next run tries again.
-    std::int64_t bytes{0};                  ///< The bytes that were copied.
+    s64 selected{0};                        ///< Files that the selection gave.
+    s64 already{0};                         ///< Files that had a present backup replica.
+    s64 copied{0};                          ///< Files that were copied.
+    s64 failed{0};                          ///< Files whose copy failed. The next run tries again.
+    s64 bytes{0};                           ///< The bytes that were copied.
     std::vector<assets::FileId> no_source;  ///< Files with no present replica to copy from.
     std::vector<std::string> errors;        ///< One message for each failed copy.
     bool cancelled{false};                  ///< True when the cancel flag stopped the run.
@@ -74,18 +75,18 @@ struct AssetBackupReport {
 
 /// The settings of verify_backup_sample().
 struct SampleOptions {
-    double fraction{0.01};                  ///< The part of the backup replicas to read. The default is 1 %.
-    std::int64_t minimum{100};              ///< Read at least this number of replicas (or all, when fewer).
+    f64 fraction{0.01};                     ///< The part of the backup replicas to read. The default is 1 %.
+    s64 minimum{100};                       ///< Read at least this number of replicas (or all, when fewer).
     assets::ObjectAccess* object{nullptr};  ///< The object access of the host. Needed for a target of kind object.
 };
 
 /// The result of verify_backup_sample().
 struct SampleReport {
-    std::int64_t total{0};            ///< Present backup replicas on the storage.
-    std::int64_t checked{0};          ///< Replicas that were read.
-    std::int64_t ok{0};               ///< Replicas with the hash of their file.
-    std::int64_t corrupt{0};          ///< Replicas with a different hash. They became corrupt.
-    std::int64_t missing{0};          ///< Replicas that were not there. They became missing.
+    s64 total{0};                     ///< Present backup replicas on the storage.
+    s64 checked{0};                   ///< Replicas that were read.
+    s64 ok{0};                        ///< Replicas with the hash of their file.
+    s64 corrupt{0};                   ///< Replicas with a different hash. They became corrupt.
+    s64 missing{0};                   ///< Replicas that were not there. They became missing.
     std::vector<std::string> errors;  ///< Replicas that could not be read, with the reason.
 };
 
@@ -106,8 +107,8 @@ struct CleanOptions {
 
 /// The result of clean_backup().
 struct CleanReport {
-    std::int64_t removed{0};          ///< Backup replicas that were removed.
-    std::int64_t kept{0};             ///< Backup replicas of deleted assets that stay for now.
+    s64 removed{0};                   ///< Backup replicas that were removed.
+    s64 kept{0};                      ///< Backup replicas of deleted assets that stay for now.
     std::vector<std::string> errors;  ///< Replicas that could not be removed, with the reason.
 };
 
@@ -115,7 +116,7 @@ struct CleanReport {
 /// plan (spec 17.4, item 4). The time of the deletion is the last update of the asset. The file is
 /// removed first, then the row, so that a failed removal is tried again by the next clean-up.
 [[nodiscard]] Result<CleanReport> clean_backup(assets::AssetStore& store, assets::StorageId target, assets::HostId host,
-                                               const RetentionPolicy& policy, std::int64_t now_ms,
+                                               const RetentionPolicy& policy, s64 now_ms,
                                                const CleanOptions& options = {});
 
 }  // namespace dc::backup

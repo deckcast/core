@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/pq_sheet.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdio>
 #include <vector>
 
@@ -13,7 +15,7 @@ namespace {
 struct PqRow {
     int track{0};                    ///< The track number, or 0 for the lead-out.
     int index{0};                    ///< The index number.
-    std::int32_t lba{0};             ///< The start.
+    s32 lba{0};                      ///< The start.
     const BurnTrack* info{nullptr};  ///< The track, for index 1 rows. Null for other rows.
 };
 
@@ -21,7 +23,7 @@ struct PqRow {
 std::vector<PqRow> rows_of(const DiscLayout& layout) {
     std::vector<PqRow> rows;
     const auto starts = layout_track_starts(layout);
-    for (std::size_t t = 0; t < layout.tracks.size(); ++t) {
+    for (usize t = 0; t < layout.tracks.size(); ++t) {
         const BurnTrack& track = layout.tracks[t];
         const int number = static_cast<int>(t + 1);
         if (t == 0) {
@@ -30,7 +32,7 @@ std::vector<PqRow> rows_of(const DiscLayout& layout) {
             rows.push_back({number, 0, starts[t] - track.pregap, nullptr});
         }
         rows.push_back({number, 1, starts[t], &track});
-        for (std::size_t i = 0; i < track.indexes.size(); ++i) {
+        for (usize i = 0; i < track.indexes.size(); ++i) {
             rows.push_back({number, static_cast<int>(i + 2), starts[t] + track.indexes[i], nullptr});
         }
     }
@@ -69,12 +71,12 @@ const char* yes_no(bool value) noexcept {
 }  // namespace
 
 /// Writes an absolute disc time.
-std::string format_absolute_msf(std::int32_t lba) {
+std::string format_absolute_msf(s32 lba) {
     return format_length_msf(lba + 150);
 }
 
 /// Writes a length in sectors.
-std::string format_length_msf(std::int32_t sectors) {
+std::string format_length_msf(s32 sectors) {
     if (sectors < 0) {
         sectors = 0;
     }

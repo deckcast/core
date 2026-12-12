@@ -8,6 +8,7 @@
 /// to another through an image file.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/burn.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/cd/ripper.hpp>
@@ -23,23 +24,23 @@
 namespace dc::cd {
 
 /// Reads the Q sub-channel of one sector. A failure stops the scan.
-using QSource = std::function<Result<QSubchannel>(std::int32_t lba)>;
+using QSource = std::function<Result<QSubchannel>(s32 lba)>;
 
 /// Gives a QSource that reads the formatted Q sub-channel of a drive with READ CD.
 [[nodiscard]] QSource drive_q_source(Drive& drive);
 
 /// The settings of a layout scan.
 struct ScanOptions {
-    std::int32_t max_pregap{75 * 60};  ///< The longest pregap to look for, in sectors (60 s).
-    bool find_isrc{true};              ///< Look for the ISRC of each track and the catalogue number.
-    std::int32_t code_sectors{300};    ///< The sectors to read at the start of a track for the ISRC (4 s).
-    bool find_indexes{false};          ///< Look for index 2 and higher. This reads one sector in each index_step.
-    std::int32_t index_step{75};       ///< The distance of the index samples, in sectors (1 s).
-    int q_tries{8};                    ///< The next sectors to read when a Q is not a valid position.
+    s32 max_pregap{75 * 60};   ///< The longest pregap to look for, in sectors (60 s).
+    bool find_isrc{true};      ///< Look for the ISRC of each track and the catalogue number.
+    s32 code_sectors{300};     ///< The sectors to read at the start of a track for the ISRC (4 s).
+    bool find_indexes{false};  ///< Look for index 2 and higher. This reads one sector in each index_step.
+    s32 index_step{75};        ///< The distance of the index samples, in sectors (1 s).
+    int q_tries{8};            ///< The next sectors to read when a Q is not a valid position.
 };
 
 /// Receives the progress of a scan or a rip, 0 to 1. Return false to cancel.
-using CopyProgress = std::function<bool(double)>;
+using CopyProgress = std::function<bool(f64)>;
 
 /// Makes the layout of the audio of a disc: the tracks of the first session with their lengths,
 /// pregaps (from the Q sub-channel), ISRCs, flags from the TOC, and with options the index marks and

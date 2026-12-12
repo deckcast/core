@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/label.hpp>
 #include <deckcast/ui/layout.hpp>
@@ -141,15 +142,15 @@ TEST(Input, RepaintFlag) {
     EXPECT_TRUE(t.root.needs_repaint());
     struct NullPainter final : Painter {
         /// Does nothing.
-        void fill_rect(const Rect&, Color, float) override {}
+        void fill_rect(const Rect&, Color, f32) override {}
         /// Does nothing.
-        void stroke_rect(const Rect&, const Stroke&, float) override {}
+        void stroke_rect(const Rect&, const Stroke&, f32) override {}
         /// Does nothing.
-        void fill_circle(Point, float, Color) override {}
+        void fill_circle(Point, f32, Color) override {}
         /// Does nothing.
-        void stroke_circle(Point, float, const Stroke&) override {}
+        void stroke_circle(Point, f32, const Stroke&) override {}
         /// Does nothing.
-        void stroke_arc(Point, float, float, float, const Stroke&) override {}
+        void stroke_arc(Point, f32, f32, f32, const Stroke&) override {}
         /// Does nothing.
         void stroke_line(Point, Point, const Stroke&) override {}
         /// Does nothing.
@@ -165,7 +166,7 @@ TEST(Input, RepaintFlag) {
         /// Does nothing.
         void pop_clip() override {}
         /// Does nothing.
-        [[nodiscard]] std::size_t draw_count() const noexcept override { return 0; }
+        [[nodiscard]] usize draw_count() const noexcept override { return 0; }
     } painter;
     t.root.paint(painter);
     EXPECT_FALSE(t.root.tick(1.0));

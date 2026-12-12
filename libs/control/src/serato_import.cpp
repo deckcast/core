@@ -3,6 +3,8 @@
 
 #include <deckcast/control/serato_import.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <pugixml.hpp>
 
 #include <algorithm>
@@ -122,8 +124,8 @@ Result<SeratoImport> import_serato_xml(std::string_view text, std::string_view n
             out.notes.push_back(label + ": the channel or the control number is not valid.");
             continue;
         }
-        id.channel = static_cast<std::uint8_t>(channel - 1);
-        id.number = static_cast<std::uint16_t>(number);
+        id.channel = static_cast<u8>(channel - 1);
+        id.number = static_cast<u16>(number);
         for (const auto& userio : control.children("userio")) {
             const std::string_view event = userio.attribute("event").value();
             const bool click = event == "click";
@@ -170,8 +172,8 @@ Result<SeratoImport> import_serato_xml(std::string_view text, std::string_view n
                 light.action = action;
                 light.target = target;
                 light.control = id;
-                light.on = static_cast<std::uint8_t>(std::min(alias_value(translation, "on", 127), 127));
-                light.off = static_cast<std::uint8_t>(std::min(alias_value(translation, "off", 0), 127));
+                light.on = static_cast<u8>(std::min(alias_value(translation, "on", 127), 127));
+                light.off = static_cast<u8>(std::min(alias_value(translation, "off", 0), 127));
                 const bool repeated =
                     std::any_of(out.preset.lights.begin(), out.preset.lights.end(), [&](const Light& l) {
                         return l.action == light.action && l.target == light.target &&

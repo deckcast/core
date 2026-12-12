@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/rekordbox.hpp>
 
 #include <pugixml.hpp>
@@ -24,7 +25,7 @@ namespace {
 constexpr int rating_step = 51;
 
 /// Reads an attribute as a double. Empty or bad text gives no value.
-std::optional<double> attr_double(const pugi::xml_node& node, const char* name) {
+std::optional<f64> attr_double(const pugi::xml_node& node, const char* name) {
     const pugi::xml_attribute a = node.attribute(name);
     if (!a) {
         return std::nullopt;
@@ -33,13 +34,13 @@ std::optional<double> attr_double(const pugi::xml_node& node, const char* name) 
 }
 
 /// Reads an attribute as an integer. Empty or bad text gives no value.
-std::optional<std::int64_t> attr_int(const pugi::xml_node& node, const char* name) {
+std::optional<s64> attr_int(const pugi::xml_node& node, const char* name) {
     const pugi::xml_attribute a = node.attribute(name);
     if (!a) {
         return std::nullopt;
     }
     const std::string_view text = detail::trim(a.value());
-    std::int64_t value = 0;
+    s64 value = 0;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (ec != std::errc{} || end != text.data() + text.size() || text.empty()) {
         return std::nullopt;
@@ -48,7 +49,7 @@ std::optional<std::int64_t> attr_int(const pugi::xml_node& node, const char* nam
 }
 
 /// Gives a positive integer as an int, or no value.
-std::optional<int> positive(const std::optional<std::int64_t>& v) {
+std::optional<int> positive(const std::optional<s64>& v) {
     if (v && *v > 0 && *v < 1000000) {
         return static_cast<int>(*v);
     }
@@ -56,14 +57,14 @@ std::optional<int> positive(const std::optional<std::int64_t>& v) {
 }
 
 /// Reads a colour "0xRRGGBB" or "#RRGGBB".
-std::optional<std::uint32_t> parse_colour(std::string_view text) {
+std::optional<u32> parse_colour(std::string_view text) {
     text = detail::trim(text);
     if (text.starts_with("0x") || text.starts_with("0X")) {
         text.remove_prefix(2);
     } else if (text.starts_with('#')) {
         text.remove_prefix(1);
     }
-    std::uint32_t value = 0;
+    u32 value = 0;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value, 16);
     if (text.empty() || ec != std::errc{} || end != text.data() + text.size() || value > 0xFFFFFFU) {
         return std::nullopt;
@@ -72,22 +73,22 @@ std::optional<std::uint32_t> parse_colour(std::string_view text) {
 }
 
 /// Gives the days since 1970-01-01 of a date in the proleptic Gregorian calendar.
-std::int64_t days_from_civil(std::int64_t y, unsigned m, unsigned d) noexcept {
+s64 days_from_civil(s64 y, unsigned m, unsigned d) noexcept {
     y -= m <= 2 ? 1 : 0;
-    const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const s64 era = (y >= 0 ? y : y - 399) / 400;
     const auto yoe = static_cast<unsigned>(y - era * 400);
     const unsigned doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
     const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + static_cast<std::int64_t>(doe) - 719468;
+    return era * 146097 + static_cast<s64>(doe) - 719468;
 }
 
 /// Gives the date of a number of days since 1970-01-01 as "YYYY-MM-DD".
-std::string civil_from_days(std::int64_t z) {
+std::string civil_from_days(s64 z) {
     z += 719468;
-    const std::int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
     const auto doe = static_cast<unsigned>(z - era * 146097);
     const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const std::int64_t y = static_cast<std::int64_t>(yoe) + era * 400;
+    const s64 y = static_cast<s64>(yoe) + era * 400;
     const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     const unsigned mp = (5 * doy + 2) / 153;
     const unsigned d = doy - (153 * mp + 2) / 5 + 1;
@@ -98,7 +99,7 @@ std::string civil_from_days(std::int64_t z) {
 }
 
 /// Reads "YYYY-MM-DD" as ms since 1970 (UTC midnight). Gives 0 for other text.
-std::int64_t date_to_ms(std::string_view text) {
+s64 date_to_ms(std::string_view text) {
     int y = 0;
     unsigned m = 0;
     unsigned d = 0;
@@ -115,7 +116,7 @@ std::int64_t date_to_ms(std::string_view text) {
 }
 
 /// Writes a number with up to the given decimals, without trailing zeros after the point.
-std::string number_text(double value, int decimals) {
+std::string number_text(f64 value, int decimals) {
     char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "%.*f", decimals, value);
     return buffer;
@@ -155,7 +156,7 @@ library::Track read_track(const pugi::xml_node& node, const std::filesystem::pat
         t.sample_rate = *rate;
     }
     if (auto rating = attr_int(node, "Rating"); rating && *rating > 0) {
-        t.rating = static_cast<int>(std::clamp<std::int64_t>((*rating + rating_step / 2) / rating_step, 0, 5));
+        t.rating = static_cast<int>(std::clamp<s64>((*rating + rating_step / 2) / rating_step, 0, 5));
     }
     if (auto plays = attr_int(node, "PlayCount"); plays && *plays > 0) {
         t.play_count = *plays;
@@ -200,7 +201,7 @@ void read_marks(const pugi::xml_node& node, std::vector<library::BeatMarker>& gr
         const auto g = attr_int(mark, "Green");
         const auto b = attr_int(mark, "Blue");
         if (r && g && b) {
-            c.color = static_cast<std::uint32_t>(((*r & 0xFF) << 16) | ((*g & 0xFF) << 8) | (*b & 0xFF));
+            c.color = static_cast<u32>(((*r & 0xFF) << 16) | ((*g & 0xFF) << 8) | (*b & 0xFF));
         }
         cues.push_back(std::move(c));
     }
@@ -248,7 +249,7 @@ Result<void> read_nodes(library::Library& library, const pugi::xml_node& node,
 void write_nodes(pugi::xml_node& node, const std::vector<library::Playlist>& all,
                  std::optional<library::PlaylistId> parent,
                  const std::map<library::PlaylistId, std::vector<library::TrackId>>& entries, Report& report) {
-    std::size_t count = 0;
+    usize count = 0;
     for (const library::Playlist& p : all) {
         if (p.parent != parent) {
             continue;
@@ -268,7 +269,7 @@ void write_nodes(pugi::xml_node& node, const std::vector<library::Playlist>& all
         child.append_attribute("Type") = "1";
         child.append_attribute("KeyType") = "0";
         const auto found = entries.find(p.id);
-        const std::size_t n = found == entries.end() ? 0 : found->second.size();
+        const usize n = found == entries.end() ? 0 : found->second.size();
         child.append_attribute("Entries") = static_cast<unsigned long long>(n);
         if (found != entries.end()) {
             for (const library::TrackId id : found->second) {

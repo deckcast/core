@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/font.hpp>
 
 #include "thorvg_painter.hpp"
@@ -57,7 +58,7 @@ TEST(TextCache, SharesGlyphMasks) {
     const TextRun& run = font->shape("Quantize", {14});
     cache.begin_frame();
     (void)cache.get(run, Color::hex(0xFFFFFF), 1, 0, 0);
-    const std::size_t glyphs = cache.glyph_count();
+    const usize glyphs = cache.glyph_count();
     EXPECT_GT(glyphs, 0u);
     EXPECT_LE(glyphs, run.glyphs.size());
     (void)cache.get(run, Color::hex(0xFF3D5A), 1, 0, 0);
@@ -74,7 +75,7 @@ TEST(TextCache, DrawsTheGlyphs) {
     const TextCache::Bitmap* b = cache.get(run, Color::hex(0xFFFFFF), 1, 0, 0);
     ASSERT_NE(b, nullptr);
     int opaque = 0;
-    for (std::uint32_t p : b->pixels) {
+    for (u32 p : b->pixels) {
         opaque += (p >> 24) == 0xFF ? 1 : 0;
     }
     EXPECT_GT(opaque, 100);

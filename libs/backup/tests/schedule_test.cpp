@@ -2,9 +2,13 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/backup/schedule.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <string>
+
+using dc::s64;
 
 namespace {
 
@@ -13,10 +17,10 @@ using dc::backup::next_run_ms;
 using dc::backup::parse_cron;
 using dc::backup::TimeZone;
 
-constexpr std::int64_t now_ms = 1796891405000;  // 2026-12-10T08:30:05Z, a Thursday.
+constexpr s64 now_ms = 1796891405000;  // 2026-12-10T08:30:05Z, a Thursday.
 
 /// Gives the next run in UTC after a time, or -1 after an error.
-std::int64_t next_utc(const std::string& cron, std::int64_t after_ms) {
+s64 next_utc(const std::string& cron, s64 after_ms) {
     auto schedule = parse_cron(cron);
     EXPECT_TRUE(schedule.ok()) << cron;
     if (!schedule.ok()) {
@@ -80,7 +84,7 @@ TEST(CronSchedule, DaylightSavingTime) {
     ASSERT_TRUE(london.ok()) << london.error().message;
     auto schedule = parse_cron("30 1 * * *");
     ASSERT_TRUE(schedule.ok());
-    const auto next = [&](std::int64_t after) { return next_run_ms(schedule.value(), london.value(), after).value(); };
+    const auto next = [&](s64 after) { return next_run_ms(schedule.value(), london.value(), after).value(); };
     // 2027-03-28: 01:00 GMT becomes 02:00 BST, so 01:30 does not exist. The run is at 01:00Z.
     EXPECT_EQ(next(1806148800000), 1806195600000);
     EXPECT_EQ(next(1806195600000), 1806280200000);  // 2027-03-29 01:30 BST = 00:30Z.

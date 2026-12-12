@@ -3,6 +3,7 @@
 #include "cd_test_util.hpp"
 #include "emulated_disc.hpp"
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/cd/ripper.hpp>
 
@@ -22,14 +23,14 @@ public:
     FakeTransport(EmulatedDisc& disc, bool has_disc) : disc_(disc), has_disc_(has_disc) {}
 
     /// Answers one command.
-    Result<ScsiStatus> execute(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
+    Result<ScsiStatus> execute(const Cdb& cdb, std::span<u8> data, DataDirection direction,
                                std::chrono::milliseconds timeout) override {
         commands.push_back(cdb);
         directions.push_back(direction);
         EXPECT_GT(timeout.count(), 0);
-        const std::uint8_t op = cdb.bytes[0];
+        const u8 op = cdb.bytes[0];
         if (op == 0x12) {
-            std::vector<std::uint8_t> inquiry(36, ' ');
+            std::vector<u8> inquiry(36, ' ');
             inquiry[0] = 0x05;
             std::memcpy(&inquiry[8], "EMULATE ", 8);
             std::memcpy(&inquiry[16], "TEST DRIVE      ", 16);
@@ -45,9 +46,9 @@ public:
         }
         if (op == 0x43) {
             const int format = cdb.bytes[2] & 0x0F;
-            std::vector<std::uint8_t> response;
+            std::vector<u8> response;
             if (format == 0) {
-                std::vector<std::int32_t> lbas;
+                std::vector<s32> lbas;
                 for (const auto& t : disc_.toc.tracks) {
                     lbas.push_back(t.lba);
                 }
@@ -59,17 +60,15 @@ public:
             return ScsiStatus{};
         }
         if (op == 0xBE) {
-            const auto lba =
-                static_cast<std::int32_t>((std::uint32_t{cdb.bytes[2]} << 24U) | (std::uint32_t{cdb.bytes[3]} << 16U) |
-                                          (std::uint32_t{cdb.bytes[4]} << 8U) | cdb.bytes[5]);
-            const std::uint32_t count =
-                (std::uint32_t{cdb.bytes[6]} << 16U) | (std::uint32_t{cdb.bytes[7]} << 8U) | cdb.bytes[8];
+            const auto lba = static_cast<s32>((u32{cdb.bytes[2]} << 24U) | (u32{cdb.bytes[3]} << 16U) |
+                                              (u32{cdb.bytes[4]} << 8U) | cdb.bytes[5]);
+            const u32 count = (u32{cdb.bytes[6]} << 16U) | (u32{cdb.bytes[7]} << 8U) | cdb.bytes[8];
             const bool c2 = (cdb.bytes[9] & 0x02U) != 0;
-            const std::size_t size = c2 ? 2352 + 294 : 2352;
-            for (std::uint32_t i = 0; i < count; ++i) {
+            const usize size = c2 ? 2352 + 294 : 2352;
+            for (u32 i = 0; i < count; ++i) {
                 auto sector = data.subspan(i * size, size);
-                auto c2_part = c2 ? sector.subspan(2352, 294) : std::span<std::uint8_t>{};
-                if (!disc_.read_sector(lba + static_cast<std::int32_t>(i), sector.first(2352), c2_part)) {
+                auto c2_part = c2 ? sector.subspan(2352, 294) : std::span<u8>{};
+                if (!disc_.read_sector(lba + static_cast<s32>(i), sector.first(2352), c2_part)) {
                     return check(3, 0x11);  // Medium error: unrecovered read error.
                 }
             }
@@ -132,7 +131,7 @@ TEST(Drive, ReadsAudio) {
     EmulatedDisc disc({0}, 100);
     disc.faults[50] = test::SectorFault{0, false, false, 1};
     Drive drive(std::make_unique<FakeTransport>(disc, true));
-    std::vector<std::uint8_t> audio(2 * 2352);
+    std::vector<u8> audio(2 * 2352);
     ASSERT_TRUE(drive.read_audio(10, 2, C2Mode::none, SubchannelMode::none, audio).ok());
     EXPECT_EQ(audio, disc.bytes(10LL * 2352, 2LL * 2352));
     const auto failed = drive.read_audio(50, 1, C2Mode::none, SubchannelMode::none, audio);
@@ -151,11 +150,11 @@ TEST(Drive, SectorReaderSplitsC2AndDefeatsTheCache) {
     Drive drive(std::move(transport));
     DriveSectorReader reader(drive, true);
     EXPECT_TRUE(reader.has_c2());
-    std::vector<std::uint8_t> audio(3 * 2352);
-    std::vector<std::uint8_t> c2(3 * 294);
+    std::vector<u8> audio(3 * 2352);
+    std::vector<u8> c2(3 * 294);
     ASSERT_TRUE(reader.read(6, 3, audio, c2).ok());
     EXPECT_EQ(fake->commands.back().bytes[9], 0x12);  // User data and C2 pointers.
-    EXPECT_EQ(std::vector<std::uint8_t>(audio.begin(), audio.begin() + 2352), disc.bytes(6LL * 2352, 2352));
+    EXPECT_EQ(std::vector<u8>(audio.begin(), audio.begin() + 2352), disc.bytes(6LL * 2352, 2352));
     EXPECT_EQ(c2[0], 0);
     EXPECT_EQ(c2[294 + 12], 0xFF);  // The C2 error of sector 7.
     reader.defeat_cache(100, 5000);
@@ -171,12 +170,11 @@ TEST(Drive, RipsThroughTheDrive) {
     DriveSectorReader reader(drive, true);
     const auto toc = drive.read_toc();
     ASSERT_TRUE(toc.ok());
-    std::vector<std::uint8_t> audio;
-    const auto rip =
-        rip_track(reader, toc.value(), 1, RipOptions{}, [&](std::span<const std::uint8_t> part) -> Result<void> {
-            audio.insert(audio.end(), part.begin(), part.end());
-            return {};
-        });
+    std::vector<u8> audio;
+    const auto rip = rip_track(reader, toc.value(), 1, RipOptions{}, [&](std::span<const u8> part) -> Result<void> {
+        audio.insert(audio.end(), part.begin(), part.end());
+        return {};
+    });
     ASSERT_TRUE(rip.ok()) << rip.error().message;
     EXPECT_EQ(audio, disc.bytes(40LL * 2352, 50LL * 2352));
 }

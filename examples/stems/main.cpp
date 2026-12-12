@@ -8,6 +8,7 @@
 // release into the user data folder first, when they are not there.
 // The stems are written as <out-folder>/<stem>.wav in 32-bit float.
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/stems/models.hpp>
 #include <deckcast/stems/stems.hpp>
@@ -18,6 +19,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+using dc::f64;
 
 namespace {
 
@@ -101,7 +104,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "model: %s\n", info.name.c_str());
     const auto start = std::chrono::steady_clock::now();
     auto set = separator.value()->separate(audio.value().samples, audio.value().channels, audio.value().sample_rate,
-                                           only, [](double fraction) {
+                                           only, [](f64 fraction) {
                                                std::fprintf(stderr, "\r%5.1f %%", fraction * 100.0);
                                                return true;
                                            });
@@ -110,9 +113,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "dc_stems_separate: %s\n", set.error().message.c_str());
         return 1;
     }
-    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+    const std::chrono::duration<f64> took = std::chrono::steady_clock::now() - start;
     std::fprintf(stderr, "%.1f s of audio in %.1f s\n",
-                 static_cast<double>(set.value().frames) / dc::stems::model_sample_rate, took.count());
+                 static_cast<f64>(set.value().frames) / dc::stems::model_sample_rate, took.count());
     std::error_code ec;
     std::filesystem::create_directories(rest[1], ec);
     for (const auto& stem : set.value().stems) {

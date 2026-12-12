@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/migrate.hpp>
 #include <deckcast/formats/wav.hpp>
@@ -14,6 +15,8 @@
 
 #include "library_test_util.hpp"
 #include "schema.hpp"
+
+using dc::f64;
 
 namespace {
 
@@ -350,7 +353,7 @@ TEST(Library, ScanFile) {
     EXPECT_EQ(t.title, "Scanned");
     EXPECT_EQ(t.bpm, 128.0);
     EXPECT_EQ(t.sample_rate, 44100);
-    EXPECT_NEAR(static_cast<double>(t.length_ms), 1000.0, 1.0);
+    EXPECT_NEAR(static_cast<f64>(t.length_ms), 1000.0, 1.0);
 
     auto again = lib->scan_file(file);
     ASSERT_TRUE(again.ok());

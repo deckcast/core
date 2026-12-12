@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/color.hpp>
 
 namespace dc::ui {
@@ -25,7 +26,7 @@ struct Image {
 
     /// Gives the pixel at (x, y). The position must be inside the image.
     [[nodiscard]] Color at(int x, int y) const noexcept {
-        return pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)];
+        return pixels[static_cast<usize>(y) * static_cast<usize>(width) + static_cast<usize>(x)];
     }
 };
 
@@ -41,8 +42,8 @@ enum class ImageFormat {
 
 /// The limits that decode_image applies, so that bad data cannot make it use too much memory.
 struct DecodeLimits {
-    int max_side{16384};                 ///< The largest width or height, in pixels.
-    std::size_t max_pixels{40'000'000};  ///< The largest width * height. 40 million pixels use 160 MB.
+    int max_side{16384};           ///< The largest width or height, in pixels.
+    usize max_pixels{40'000'000};  ///< The largest width * height. 40 million pixels use 160 MB.
 };
 
 /// Decodes JPEG or PNG data in memory into an RGBA image.
@@ -61,10 +62,10 @@ enum class ImageSampling {
 
 /// A part of an image, in source pixels. x and y can have fractions.
 struct ImageArea {
-    float x{0};       ///< The left side.
-    float y{0};       ///< The top side.
-    float width{0};   ///< The width. 0 means the full image.
-    float height{0};  ///< The height. 0 means the full image.
+    f32 x{0};       ///< The left side.
+    f32 y{0};       ///< The top side.
+    f32 width{0};   ///< The width. 0 means the full image.
+    f32 height{0};  ///< The height. 0 means the full image.
 };
 
 /// Scales an area of an image to width * height pixels. The result is not premultiplied, as all images are.
@@ -82,8 +83,8 @@ Result<Image> read_png(const std::filesystem::path& file);
 struct ImageDiff {
     bool same_size{false};     ///< False when the sizes are not the same; then the other values are 0.
     int max_channel_delta{0};  ///< The largest difference of one channel of one pixel, from 0 to 255.
-    std::size_t over{0};       ///< The number of pixels with a channel difference above the tolerance.
-    double over_fraction{0};   ///< over divided by the number of pixels.
+    usize over{0};             ///< The number of pixels with a channel difference above the tolerance.
+    f64 over_fraction{0};      ///< over divided by the number of pixels.
 };
 
 /// Compares two images. A pixel counts as different when one channel differs by more than tolerance.

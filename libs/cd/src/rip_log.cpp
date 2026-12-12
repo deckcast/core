@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/rip_log.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdarg>
 #include <cstdio>
 
@@ -27,9 +29,9 @@ const char* yes_no(bool value) noexcept {
 }  // namespace
 
 /// Writes an address as minutes, seconds and frames.
-std::string format_msf(std::int32_t sectors) {
+std::string format_msf(s32 sectors) {
     const bool negative = sectors < 0;
-    const std::int32_t s = negative ? -sectors : sectors;
+    const s32 s = negative ? -sectors : sectors;
     char text[32];
     std::snprintf(text, sizeof text, "%s%02d:%02d.%02d", negative ? "-" : "", static_cast<int>(s / 4500),
                   static_cast<int>(s / 75 % 60), static_cast<int>(s % 75));
@@ -55,9 +57,9 @@ std::string format_rip_log(const RipLog& log) {
 
     append(out, "\nTOC\n");
     append(out, "  Track |   Start  |  Length  | Start LBA |  End LBA | Type\n");
-    for (std::size_t i = 0; i < log.toc.tracks.size(); ++i) {
+    for (usize i = 0; i < log.toc.tracks.size(); ++i) {
         const auto& t = log.toc.tracks[i];
-        const std::int32_t length = log.toc.track_sectors(i);
+        const s32 length = log.toc.track_sectors(i);
         append(out, "  %5d | %s | %s | %9d | %8d | %s%s\n", t.number, format_msf(t.lba).c_str(),
                format_msf(length).c_str(), static_cast<int>(t.lba), static_cast<int>(t.lba + length - 1),
                t.audio ? "audio" : "data", t.pre_emphasis ? ", pre-emphasis" : "");
@@ -98,8 +100,8 @@ std::string format_rip_log(const RipLog& log) {
         } else {
             ++suspicious;
             append(out, "  Suspicious sectors: %zu\n", r.suspicious.size());
-            const std::size_t shown = r.suspicious.size() < 20 ? r.suspicious.size() : 20;
-            for (std::size_t i = 0; i < shown; ++i) {
+            const usize shown = r.suspicious.size() < 20 ? r.suspicious.size() : 20;
+            for (usize i = 0; i < shown; ++i) {
                 append(out, "    %s (LBA %d)\n", format_msf(r.suspicious[i] - r.first_lba).c_str(),
                        static_cast<int>(r.suspicious[i]));
             }

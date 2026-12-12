@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/backup/schedule.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include "civil.hpp"
 
 #include <algorithm>
@@ -43,14 +45,14 @@ std::optional<int> read_value(std::string_view text, const FieldRange& range) {
         upper += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     }
     if (range.weekday_names != nullptr) {
-        for (std::size_t i = 0; i < range.weekday_names->size(); ++i) {
+        for (usize i = 0; i < range.weekday_names->size(); ++i) {
             if ((*range.weekday_names)[i] == upper) {
                 return static_cast<int>(i);
             }
         }
     }
     if (range.month_names) {
-        for (std::size_t i = 0; i < month_names.size(); ++i) {
+        for (usize i = 0; i < month_names.size(); ++i) {
             if (month_names[i] == upper) {
                 return static_cast<int>(i) + 1;
             }
@@ -71,10 +73,10 @@ std::optional<int> read_value(std::string_view text, const FieldRange& range) {
 
 /// Reads one field into the bits from range.low to range.high. Gives false when it is not valid.
 bool read_field(std::string_view text, const FieldRange& range, std::vector<bool>& bits) {
-    bits.assign(static_cast<std::size_t>(range.high) + 1, false);
-    std::size_t start = 0;
+    bits.assign(static_cast<usize>(range.high) + 1, false);
+    usize start = 0;
     while (start <= text.size()) {
-        const std::size_t comma = std::min(text.find(',', start), text.size());
+        const usize comma = std::min(text.find(',', start), text.size());
         const std::string_view item = text.substr(start, comma - start);
         start = comma + 1;
         std::string_view base = item;
@@ -118,7 +120,7 @@ bool read_field(std::string_view text, const FieldRange& range, std::vector<bool
             }
         }
         for (int v = first; v <= last; v += step) {
-            bits[static_cast<std::size_t>(v)] = true;
+            bits[static_cast<usize>(v)] = true;
         }
         if (comma == text.size()) {
             break;
@@ -128,9 +130,9 @@ bool read_field(std::string_view text, const FieldRange& range, std::vector<bool
 }
 
 /// Copies the bits of a field into a bitset.
-template <std::size_t N>
+template <usize N>
 void copy_bits(const std::vector<bool>& from, std::bitset<N>& to) {
-    for (std::size_t i = 0; i < N && i < from.size(); ++i) {
+    for (usize i = 0; i < N && i < from.size(); ++i) {
         to[i] = from[i];
     }
 }
@@ -138,12 +140,12 @@ void copy_bits(const std::vector<bool>& from, std::bitset<N>& to) {
 /// Splits text at runs of spaces and tabs.
 std::vector<std::string_view> split_fields(std::string_view text) {
     std::vector<std::string_view> fields;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < text.size()) {
         while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
             ++i;
         }
-        const std::size_t start = i;
+        const usize start = i;
         while (i < text.size() && text[i] != ' ' && text[i] != '\t') {
             ++i;
         }
@@ -175,14 +177,14 @@ std::string_view expand_macro(std::string_view text) {
 }
 
 /// Reads a fixed offset "+hh:mm", "-hh:mm" or "+hh". Gives no value for other text.
-std::optional<std::int64_t> fixed_offset(std::string_view text) {
+std::optional<s64> fixed_offset(std::string_view text) {
     if (text.size() != 3 && text.size() != 6) {
         return std::nullopt;
     }
     if (text[0] != '+' && text[0] != '-') {
         return std::nullopt;
     }
-    const auto digit = [&](std::size_t i) { return text[i] >= '0' && text[i] <= '9'; };
+    const auto digit = [&](usize i) { return text[i] >= '0' && text[i] <= '9'; };
     if (!digit(1) || !digit(2) || (text.size() == 6 && (text[3] != ':' || !digit(4) || !digit(5)))) {
         return std::nullopt;
     }
@@ -191,17 +193,17 @@ std::optional<std::int64_t> fixed_offset(std::string_view text) {
     if (hours > 14 || minutes > 59) {
         return std::nullopt;
     }
-    const std::int64_t seconds = hours * 3600 + minutes * 60;
+    const s64 seconds = hours * 3600 + minutes * 60;
     return text[0] == '-' ? -seconds : seconds;
 }
 
 /// Tells if a day matches the day fields of the schedule.
 bool day_matches(const CronSchedule& s, const detail::Civil& date) {
-    if (!s.months[static_cast<std::size_t>(date.month)]) {
+    if (!s.months[static_cast<usize>(date.month)]) {
         return false;
     }
-    const bool by_day = s.days[static_cast<std::size_t>(date.day)];
-    const bool by_weekday = s.weekdays[static_cast<std::size_t>(date.weekday)];
+    const bool by_day = s.days[static_cast<usize>(date.day)];
+    const bool by_weekday = s.weekdays[static_cast<usize>(date.weekday)];
     if (s.any_day && s.any_weekday) {
         return true;
     }
@@ -216,12 +218,12 @@ bool day_matches(const CronSchedule& s, const detail::Civil& date) {
 
 /// Gives the UTC time of a local time in seconds. A local time that occurs two times gives the
 /// first. A local time in a gap gives the time of the change (the first valid minute after the gap).
-std::int64_t to_utc(const TimeZone& zone, std::int64_t local_s) {
-    const std::int64_t before = zone.offset_s(local_s - 86400);
-    const std::int64_t after = zone.offset_s(local_s + 86400);
-    std::optional<std::int64_t> best;
-    for (const std::int64_t offset : {before, after}) {
-        const std::int64_t t = local_s - offset;
+s64 to_utc(const TimeZone& zone, s64 local_s) {
+    const s64 before = zone.offset_s(local_s - 86400);
+    const s64 after = zone.offset_s(local_s + 86400);
+    std::optional<s64> best;
+    for (const s64 offset : {before, after}) {
+        const s64 t = local_s - offset;
         if (zone.offset_s(t) == offset && (!best || t < *best)) {
             best = t;
         }
@@ -231,10 +233,10 @@ std::int64_t to_utc(const TimeZone& zone, std::int64_t local_s) {
     }
     if (after > before) {
         // A gap: find the first second with the new offset, in (local - after, local - before].
-        std::int64_t low = local_s - after;
-        std::int64_t high = local_s - before;
+        s64 low = local_s - after;
+        s64 high = local_s - before;
         while (low < high) {
-            const std::int64_t mid = low + (high - low) / 2;
+            const s64 mid = low + (high - low) / 2;
             if (zone.offset_s(mid) == after) {
                 high = mid;
             } else {
@@ -264,7 +266,7 @@ Result<CronSchedule> parse_cron(std::string_view text) {
                                                {0, 7, &weekday_names, false, "day of week"}}};
     CronSchedule schedule;
     std::vector<bool> bits;
-    for (std::size_t i = 0; i < fields.size(); ++i) {
+    for (usize i = 0; i < fields.size(); ++i) {
         if (!read_field(fields[i], ranges[i], bits)) {
             return fail(ErrorCode::invalid_argument, "The " + std::string(ranges[i].label) + " field \"" +
                                                          std::string(fields[i]) +
@@ -291,7 +293,7 @@ Result<CronSchedule> parse_cron(std::string_view text) {
 }
 
 /// Keeps the parts of a time zone.
-TimeZone::TimeZone(std::string name, std::int64_t fixed_offset_s, const void* zone) noexcept
+TimeZone::TimeZone(std::string name, s64 fixed_offset_s, const void* zone) noexcept
     : name_(std::move(name)), fixed_offset_s_(fixed_offset_s), zone_(zone) {}
 
 /// Gives UTC.
@@ -323,7 +325,7 @@ Result<TimeZone> TimeZone::find(std::string_view name) {
 }
 
 /// Gives the offset of the zone at a UTC time.
-std::int64_t TimeZone::offset_s(std::int64_t utc_s) const {
+s64 TimeZone::offset_s(s64 utc_s) const {
 #if defined(DC_BACKUP_HAVE_TZDB)
     if (zone_ != nullptr) {
         const auto* zone = static_cast<const std::chrono::time_zone*>(zone_);
@@ -346,27 +348,27 @@ bool has_time_zone_database() noexcept {
 }
 
 /// Walks the local days, hours and minutes after the start, and gives the first UTC time after it.
-Result<std::int64_t> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, std::int64_t after_ms) {
-    const std::int64_t after_s = detail::floor_div(after_ms, 1000);
-    const std::int64_t first_minute = detail::floor_div(after_s + zone.offset_s(after_s), 60) + 1;
-    const std::int64_t first_day = detail::floor_div(first_minute, 1440);
-    constexpr std::int64_t max_days = 8 * 366;
-    for (std::int64_t day = first_day; day < first_day + max_days; ++day) {
+Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 after_ms) {
+    const s64 after_s = detail::floor_div(after_ms, 1000);
+    const s64 first_minute = detail::floor_div(after_s + zone.offset_s(after_s), 60) + 1;
+    const s64 first_day = detail::floor_div(first_minute, 1440);
+    constexpr s64 max_days = 8 * 366;
+    for (s64 day = first_day; day < first_day + max_days; ++day) {
         const detail::Civil date = detail::civil_of_day(day);
         if (!day_matches(schedule, date)) {
             continue;
         }
-        const std::int64_t start = day == first_day ? first_minute - day * 1440 : 0;
-        for (std::int64_t minute_of_day = start; minute_of_day < 1440; ++minute_of_day) {
-            const auto hour = static_cast<std::size_t>(minute_of_day / 60);
+        const s64 start = day == first_day ? first_minute - day * 1440 : 0;
+        for (s64 minute_of_day = start; minute_of_day < 1440; ++minute_of_day) {
+            const auto hour = static_cast<usize>(minute_of_day / 60);
             if (!schedule.hours[hour]) {
-                minute_of_day = static_cast<std::int64_t>(hour) * 60 + 59;
+                minute_of_day = static_cast<s64>(hour) * 60 + 59;
                 continue;
             }
-            if (!schedule.minutes[static_cast<std::size_t>(minute_of_day % 60)]) {
+            if (!schedule.minutes[static_cast<usize>(minute_of_day % 60)]) {
                 continue;
             }
-            const std::int64_t t = to_utc(zone, (day * 1440 + minute_of_day) * 60);
+            const s64 t = to_utc(zone, (day * 1440 + minute_of_day) * 60);
             if (t > after_s) {
                 return t * 1000;
             }

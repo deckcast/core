@@ -7,6 +7,8 @@
 /// "Cookbook formulae for audio EQ biquad filter coefficients".
 /// Processing is real-time safe. Changing the coefficients is real-time safe too.
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <cstddef>
 #include <span>
@@ -18,28 +20,28 @@ enum class BiquadType { lowpass, highpass, bandpass, notch, peaking, low_shelf, 
 
 /// Normalised biquad coefficients (a0 is 1).
 struct BiquadCoeffs {
-    double b0{1.0};  ///< Feed-forward coefficient for x[n].
-    double b1{0.0};  ///< Feed-forward coefficient for x[n-1].
-    double b2{0.0};  ///< Feed-forward coefficient for x[n-2].
-    double a1{0.0};  ///< Feedback coefficient for y[n-1].
-    double a2{0.0};  ///< Feedback coefficient for y[n-2].
+    f64 b0{1.0};  ///< Feed-forward coefficient for x[n].
+    f64 b1{0.0};  ///< Feed-forward coefficient for x[n-1].
+    f64 b2{0.0};  ///< Feed-forward coefficient for x[n-2].
+    f64 a1{0.0};  ///< Feedback coefficient for y[n-1].
+    f64 a2{0.0};  ///< Feedback coefficient for y[n-2].
 };
 
 /// Calculates the coefficients of a filter.
 /// freq_hz is the corner or centre frequency, q the quality factor, and gain_db the gain
 /// for peaking and shelf filters (other types ignore it). Values outside the valid range are clamped.
-[[nodiscard]] BiquadCoeffs make_biquad(BiquadType type, double sample_rate, double freq_hz, double q,
-                                       double gain_db = 0.0) noexcept;
+[[nodiscard]] BiquadCoeffs make_biquad(BiquadType type, f64 sample_rate, f64 freq_hz, f64 q,
+                                       f64 gain_db = 0.0) noexcept;
 
 /// Gives the magnitude response of the coefficients at a frequency, in decibels.
-[[nodiscard]] double magnitude_db(const BiquadCoeffs& c, double sample_rate, double freq_hz) noexcept;
+[[nodiscard]] f64 magnitude_db(const BiquadCoeffs& c, f64 sample_rate, f64 freq_hz) noexcept;
 
 /// A biquad filter for up to max_channels channels of interleaved audio.
 /// It uses the transposed direct form II.
 class Biquad {
 public:
     /// The largest channel count that one filter can process.
-    static constexpr std::size_t max_channels = 8;
+    static constexpr usize max_channels = 8;
 
     /// Makes a filter that passes audio with no change.
     Biquad() = default;
@@ -54,12 +56,12 @@ public:
     void reset() noexcept;
 
     /// Filters interleaved audio in place. Channels above max_channels are not changed.
-    void process(std::span<float> interleaved, std::size_t channels) noexcept;
+    void process(std::span<f32> interleaved, usize channels) noexcept;
 
 private:
     BiquadCoeffs c_{};
-    std::array<double, max_channels> z1_{};
-    std::array<double, max_channels> z2_{};
+    std::array<f64, max_channels> z1_{};
+    std::array<f64, max_channels> z2_{};
 };
 
 }  // namespace dc::dsp

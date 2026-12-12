@@ -2,10 +2,15 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/pcm.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <limits>
+
+using dc::f32;
+using dc::s32;
 
 namespace {
 
@@ -20,7 +25,7 @@ TEST(Pcm, FullScale) {
     EXPECT_FLOAT_EQ(int_to_float(-128, 8), -1.0F);
     EXPECT_EQ(float_to_int(1.0F, 16), 32767);
     EXPECT_EQ(float_to_int(-1.0F, 16), -32768);
-    EXPECT_EQ(float_to_int(1.0F, 32), std::numeric_limits<std::int32_t>::max());
+    EXPECT_EQ(float_to_int(1.0F, 32), std::numeric_limits<s32>::max());
 }
 
 /// Checks that each 16-bit value survives a conversion to float and back.
@@ -42,7 +47,7 @@ TEST(Pcm, Int24RoundTripIsExact) {
 TEST(Pcm, ClampsAndNan) {
     EXPECT_EQ(float_to_int(2.0F, 16), 32767);
     EXPECT_EQ(float_to_int(-2.0F, 24), -8388608);
-    EXPECT_EQ(float_to_int(std::numeric_limits<float>::quiet_NaN(), 16), 0);
+    EXPECT_EQ(float_to_int(std::numeric_limits<f32>::quiet_NaN(), 16), 0);
 }
 
 }  // namespace

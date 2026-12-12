@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -9,6 +10,11 @@
 #include <cstdint>
 #include <vector>
 
+using dc::f32;
+using dc::f64;
+using dc::s64;
+using dc::usize;
+
 namespace {
 
 /// Makes ten seconds of stereo audio at 44.1 kHz.
@@ -17,8 +23,8 @@ dc::formats::PcmAudio make_audio() {
     audio.sample_rate = 44100;
     audio.channels = 2;
     audio.samples.resize(441000 * 2);
-    for (std::size_t i = 0; i < audio.samples.size(); ++i) {
-        audio.samples[i] = 0.5F * static_cast<float>(std::sin(static_cast<double>(i) * 0.013));
+    for (usize i = 0; i < audio.samples.size(); ++i) {
+        audio.samples[i] = 0.5F * static_cast<f32>(std::sin(static_cast<f64>(i) * 0.013));
     }
     return audio;
 }
@@ -26,14 +32,14 @@ dc::formats::PcmAudio make_audio() {
 /// Measures the conversion of float samples to 24-bit integers and back.
 void BM_FloatIntRoundTrip(benchmark::State& state) {
     const auto audio = make_audio();
-    std::vector<float> out(audio.samples.size());
+    std::vector<f32> out(audio.samples.size());
     for (auto _ : state) {
-        for (std::size_t i = 0; i < audio.samples.size(); ++i) {
+        for (usize i = 0; i < audio.samples.size(); ++i) {
             out[i] = dc::formats::int_to_float(dc::formats::float_to_int(audio.samples[i], 24), 24);
         }
         benchmark::ClobberMemory();
     }
-    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(audio.samples.size()));
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(audio.samples.size()));
 }
 BENCHMARK(BM_FloatIntRoundTrip);
 
@@ -41,10 +47,10 @@ BENCHMARK(BM_FloatIntRoundTrip);
 void BM_EncodeWav(benchmark::State& state) {
     const auto audio = make_audio();
     const auto format = state.range(0) == 16 ? dc::formats::SampleFormat::int16 : dc::formats::SampleFormat::int24;
-    std::int64_t bytes = 0;
+    s64 bytes = 0;
     for (auto _ : state) {
         auto encoded = dc::formats::encode_wav(audio, format);
-        bytes = static_cast<std::int64_t>(encoded.value().size());
+        bytes = static_cast<s64>(encoded.value().size());
         benchmark::DoNotOptimize(encoded);
     }
     state.SetBytesProcessed(state.iterations() * bytes);
@@ -59,7 +65,7 @@ void BM_DecodeWav(benchmark::State& state) {
         auto decoded = dc::formats::decode_wav(encoded);
         benchmark::DoNotOptimize(decoded);
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(encoded.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(encoded.size()));
 }
 BENCHMARK(BM_DecodeWav)->Arg(16)->Arg(24);
 

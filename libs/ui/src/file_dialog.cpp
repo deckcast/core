@@ -20,6 +20,7 @@
 #include <system_error>
 #include <utility>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/icon.hpp>
@@ -47,11 +48,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr float kDialogWidth = 780;
-constexpr float kListHeight = 320;
-constexpr float kPlacesWidth = 170;
-constexpr float kIconColumn = 30;
-constexpr float kIconSide = 16;
+constexpr f32 kDialogWidth = 780;
+constexpr f32 kListHeight = 320;
+constexpr f32 kPlacesWidth = 170;
+constexpr f32 kIconColumn = 30;
+constexpr f32 kIconSide = 16;
 
 /// The folder of the last dialog in this process. The main thread uses it only.
 fs::path& last_folder() {
@@ -82,21 +83,21 @@ constexpr bool is_digit(char c) noexcept {
 
 /// Compares two names without case, with runs of digits by value. Returns a negative number, 0 or a positive number.
 int compare_names(std::string_view a, std::string_view b) noexcept {
-    std::size_t i = 0;
-    std::size_t j = 0;
+    usize i = 0;
+    usize j = 0;
     while (i < a.size() && j < b.size()) {
         if (is_digit(a[i]) && is_digit(b[j])) {
             // Skip the leading zeros, then the longer run is the larger number.
-            std::size_t si = i;
-            std::size_t sj = j;
+            usize si = i;
+            usize sj = j;
             while (si < a.size() && a[si] == '0') {
                 ++si;
             }
             while (sj < b.size() && b[sj] == '0') {
                 ++sj;
             }
-            std::size_t ei = si;
-            std::size_t ej = sj;
+            usize ei = si;
+            usize ej = sj;
             while (ei < a.size() && is_digit(a[ei])) {
                 ++ei;
             }
@@ -128,7 +129,7 @@ int compare_names(std::string_view a, std::string_view b) noexcept {
 }
 
 /// Gives a time of the file system as seconds since 1970-01-01 UTC.
-std::int64_t to_unix_seconds(fs::file_time_type t) {
+s64 to_unix_seconds(fs::file_time_type t) {
     using namespace std::chrono;
     const auto system =
         time_point_cast<system_clock::duration>(t - fs::file_time_type::clock::now() + system_clock::now());
@@ -150,13 +151,13 @@ bool is_hidden(const fs::path& path, std::string_view name) {
 }
 
 /// Gives a size in bytes as text, for example "4.2 MB".
-std::string size_text(std::uint64_t bytes) {
+std::string size_text(u64 bytes) {
     static constexpr std::array<const char*, 5> units{"bytes", "KB", "MB", "GB", "TB"};
     if (bytes < 1000) {
         return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
     }
-    double value = static_cast<double>(bytes);
-    std::size_t unit = 0;
+    f64 value = static_cast<f64>(bytes);
+    usize unit = 0;
     while (value >= 1000 && unit + 1 < units.size()) {
         value /= 1000;
         ++unit;
@@ -167,7 +168,7 @@ std::string size_text(std::uint64_t bytes) {
 }
 
 /// Gives a time as local date and time text, for example "2026-12-09 03:47".
-std::string time_text(std::int64_t seconds) {
+std::string time_text(s64 seconds) {
     const auto t = static_cast<std::time_t>(seconds);
     std::tm local{};
 #ifdef _WIN32
@@ -304,10 +305,10 @@ public:
     [[nodiscard]] const std::vector<FolderEntry>& entries() const noexcept { return entries_; }
 
     /// Gives the number of entries.
-    [[nodiscard]] std::size_t row_count() const override { return entries_.size(); }
+    [[nodiscard]] usize row_count() const override { return entries_.size(); }
 
     /// Gives the text of a cell: the icon column is empty, then the name, the size and the time.
-    [[nodiscard]] std::string_view cell(std::size_t row, std::size_t column) const override {
+    [[nodiscard]] std::string_view cell(usize row, usize column) const override {
         switch (column) {
             case 1: return entries_[row].name;
             case 2: return sizes_[row];
@@ -317,7 +318,7 @@ public:
     }
 
     /// Sorts by a column. Folders stay first.
-    void sort(std::size_t column, bool ascending) override {
+    void sort(usize column, bool ascending) override {
         std::stable_sort(entries_.begin(), entries_.end(),
                          [column, ascending](const FolderEntry& a, const FolderEntry& b) {
                              if (a.folder != b.folder) {
@@ -384,12 +385,12 @@ protected:
         return Table::on_key(ctx, e);
     }
     /// Paints the row, then the icon in the first column.
-    void paint_row(Painter& p, Context& ctx, std::size_t row, const Rect& r, RowState s) const override {
+    void paint_row(Painter& p, Context& ctx, usize row, const Rect& r, RowState s) const override {
         Table::paint_row(p, ctx, row, r, s);
         const auto spans = column_spans();
         const bool folder = model_->entries()[row].folder;
         const Color color = folder ? ctx.theme().colors.accent : ctx.theme().colors.text_muted;
-        const float x = spans[0].first + (spans[0].second - kIconSide) / 2;
+        const f32 x = spans[0].first + (spans[0].second - kIconSide) / 2;
         draw_icon(p, folder ? Icon::folder : Icon::file, {x, r.y + (r.height - kIconSide) / 2, kIconSide, kIconSide},
                   enabled() ? color : ctx.theme().colors.text_disabled);
     }
@@ -412,10 +413,10 @@ const char* default_title(FileDialogMode mode) noexcept {
 
 /// Matches a name with a glob pattern, with a back step to the last star.
 bool matches_pattern(std::string_view name, std::string_view pattern) noexcept {
-    std::size_t n = 0;
-    std::size_t p = 0;
-    std::size_t star = std::string_view::npos;
-    std::size_t resume = 0;
+    usize n = 0;
+    usize p = 0;
+    usize star = std::string_view::npos;
+    usize resume = 0;
     while (n < name.size()) {
         if (p < pattern.size() && (pattern[p] == '?' || lower(pattern[p]) == lower(name[n]))) {
             ++n;
@@ -497,7 +498,7 @@ Result<std::vector<FolderEntry>> list_folder(const fs::path& folder, const Folde
         }
         if (!entry.folder) {
             const std::uintmax_t size = e.file_size(item_ec);
-            entry.size = item_ec ? 0 : static_cast<std::uint64_t>(size);
+            entry.size = item_ec ? 0 : static_cast<u64>(size);
         }
         const fs::file_time_type t = e.last_write_time(item_ec);
         entry.modified = item_ec ? 0 : to_unix_seconds(t);
@@ -656,7 +657,7 @@ FileBrowser::FileBrowser(FileDialogOptions options)
         }
     });
     table_->on_selection_change([this] { selection_to_name(); });
-    table_->on_activate([this](std::size_t row) {
+    table_->on_activate([this](usize row) {
         if (root() != nullptr) {
             activate_row(root()->context(), row);
         }
@@ -669,7 +670,7 @@ FileBrowser::FileBrowser(FileDialogOptions options)
         });
     }
     if (filter_box_ != nullptr) {
-        filter_box_->on_change([this](std::size_t) {
+        filter_box_->on_change([this](usize) {
             if (root() != nullptr) {
                 reload(root()->context());
             }
@@ -707,7 +708,7 @@ const FileFilter* FileBrowser::active_filter() const noexcept {
     if (options_.filters.empty()) {
         return nullptr;
     }
-    const std::size_t i = filter_box_ != nullptr ? filter_box_->selected() : 0;
+    const usize i = filter_box_ != nullptr ? filter_box_->selected() : 0;
     return i < options_.filters.size() ? &options_.filters[i] : &options_.filters.front();
 }
 
@@ -792,7 +793,7 @@ void FileBrowser::selection_to_name() {
     }
     const auto rows = table_->selected_rows();
     std::vector<const FolderEntry*> files;
-    for (const std::size_t row : rows) {
+    for (const usize row : rows) {
         if (row < model_->entries().size() && !model_->entries()[row].folder) {
             files.push_back(&model_->entries()[row]);
         }
@@ -815,7 +816,7 @@ void FileBrowser::selection_to_name() {
 }
 
 /// Opens a folder row, or accepts a file row.
-void FileBrowser::activate_row(Context& ctx, std::size_t row) {
+void FileBrowser::activate_row(Context& ctx, usize row) {
     if (row >= model_->entries().size()) {
         return;
     }
@@ -830,8 +831,8 @@ void FileBrowser::activate_row(Context& ctx, std::size_t row) {
         return;
     }
     // With more than one file selected, the selection is the choice. Else the row is the choice.
-    std::size_t files = 0;
-    for (const std::size_t r : table_->selected_rows()) {
+    usize files = 0;
+    for (const usize r : table_->selected_rows()) {
         files += r < model_->entries().size() && !model_->entries()[r].folder ? 1u : 0u;
     }
     if (name_ != nullptr && files < 2) {
@@ -855,7 +856,7 @@ std::vector<fs::path> FileBrowser::resolve(Context& ctx) {
 
     // Selected files whose names are still in the name field.
     std::vector<fs::path> selected;
-    for (const std::size_t row : rows) {
+    for (const usize row : rows) {
         if (row < entries.size() && !entries[row].folder) {
             selected.push_back(entries[row].path);
         }
