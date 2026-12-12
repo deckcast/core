@@ -70,11 +70,11 @@ std::string case_name(const ::testing::TestParamInfo<GoldenCase>& info) {
     return name;
 }
 
-/// Gives all cases: every card in dark Floor and light Ripper, and three cards at 200%.
+/// Gives all cases: every card in dark Floor and light Dub, and three cards at 200%.
 std::vector<GoldenCase> all_cases() {
     std::vector<GoldenCase> cases;
     const Theme dark = Theme::make(Product::floor, Mode::dark);
-    const Theme light = Theme::make(Product::ripper, Mode::light);
+    const Theme light = Theme::make(Product::dub, Mode::light);
     for (const auto& e : gallery::entries()) {
         cases.push_back({e, dark, 1});
         cases.push_back({e, light, 1});
