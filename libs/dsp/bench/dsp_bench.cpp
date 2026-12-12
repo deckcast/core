@@ -298,6 +298,29 @@ void BM_DsdToPcm(benchmark::State& state) {
 }
 BENCHMARK(BM_DsdToPcm)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond);
 
+/// Converts one second of stereo 44.1 kHz PCM to DSD64 (argument 1) or DSD128 (argument 2) with the order-7
+/// modulator.
+void BM_PcmToDsd(benchmark::State& state) {
+    const auto m = static_cast<dc::u32>(state.range(0));
+    std::vector<f32> pcm(44'100 * 2);
+    for (usize i = 0; i < 44'100; ++i) {
+        pcm[i * 2] = static_cast<f32>(0.5 * std::sin(static_cast<f64>(i) * 0.142));
+        pcm[i * 2 + 1] = static_cast<f32>(0.5 * std::sin(static_cast<f64>(i) * 0.031));
+    }
+    auto c = dc::dsp::PcmToDsd::make(44'100, 2'822'400 * m, 2).value();
+    std::vector<std::vector<dc::u8>> out(2);
+    for (auto _ : state) {
+        c.reset();
+        out[0].clear();
+        out[1].clear();
+        c.process(pcm, out);
+        c.finish(out);
+        benchmark::DoNotOptimize(out[0].data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(out[0].size() * 8));
+}
+BENCHMARK(BM_PcmToDsd)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
+
 /// Decodes 10 seconds of stereo HDCD audio at 44.1 kHz with peak extension and -3 dB of gain. The low bits carry a
 /// format B code every 0.25 s, scrambled as on a disc, so the decoder does all of its work.
 void BM_HdcdDecode(benchmark::State& state) {
