@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso9660.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -13,31 +15,31 @@ namespace dc::fs {
 namespace {
 
 /// The block size of ISO 9660 volumes that the reader supports.
-constexpr std::uint32_t kBlock = 2048;
+constexpr u32 kBlock = 2048;
 /// The first volume descriptor is in block 16 of the session.
-constexpr std::uint64_t kFirstDescriptor = 16;
+constexpr u64 kFirstDescriptor = 16;
 /// The reader stops after this many volume descriptors without a terminator.
 constexpr int kMaxDescriptors = 64;
 
 /// The volume descriptor types.
-enum DescriptorType : std::uint8_t { kBoot = 0, kPrimary = 1, kSupplementary = 2, kPartition = 3, kTerminator = 255 };
+enum DescriptorType : u8 { kBoot = 0, kPrimary = 1, kSupplementary = 2, kPartition = 3, kTerminator = 255 };
 
 /// The flags of a directory record.
-enum RecordFlag : std::uint8_t { kHidden = 0x01, kDirectory = 0x02, kMultiExtent = 0x80 };
+enum RecordFlag : u8 { kHidden = 0x01, kDirectory = 0x02, kMultiExtent = 0x80 };
 
 /// Reads a little-endian 16-bit value.
-std::uint32_t le16(const std::uint8_t* p) noexcept {
-    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8U);
+u32 le16(const u8* p) noexcept {
+    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U);
 }
 
 /// Reads a little-endian 32-bit value.
-std::uint32_t le32(const std::uint8_t* p) noexcept {
-    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8U) |
-           (static_cast<std::uint32_t>(p[2]) << 16U) | (static_cast<std::uint32_t>(p[3]) << 24U);
+u32 le32(const u8* p) noexcept {
+    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
+           (static_cast<u32>(p[3]) << 24U);
 }
 
 /// Gives a text field with the spaces at the end removed.
-std::string trim_text(const std::uint8_t* p, std::size_t n) {
+std::string trim_text(const u8* p, usize n) {
     std::string s(reinterpret_cast<const char*>(p), n);
     while (!s.empty() && (s.back() == ' ' || s.back() == '\0')) {
         s.pop_back();
@@ -46,8 +48,8 @@ std::string trim_text(const std::uint8_t* p, std::size_t n) {
 }
 
 /// Gives a Joliet text field with the spaces at the end removed.
-std::string trim_joliet(const std::uint8_t* p, std::size_t n) {
-    std::string s = joliet_to_utf8(std::span<const std::uint8_t>(p, n & ~static_cast<std::size_t>(1)));
+std::string trim_joliet(const u8* p, usize n) {
+    std::string s = joliet_to_utf8(std::span<const u8>(p, n & ~static_cast<usize>(1)));
     while (!s.empty() && (s.back() == ' ' || s.back() == '\0')) {
         s.pop_back();
     }
@@ -66,7 +68,7 @@ std::string clean_name(std::string name) {
 }
 
 /// Adds a code point to a UTF-8 text.
-void append_utf8(std::string& out, std::uint32_t cp) {
+void append_utf8(std::string& out, u32 cp) {
     if (cp < 0x80) {
         out.push_back(static_cast<char>(cp));
     } else if (cp < 0x800) {
@@ -87,28 +89,28 @@ void append_utf8(std::string& out, std::uint32_t cp) {
 /// The fields of one directory record.
 struct Record {
     std::string raw_name;  ///< The name bytes: ISO text, or Joliet UCS-2.
-    std::uint64_t block{0};
-    std::uint64_t length{0};
-    std::uint8_t flags{0};
+    u64 block{0};
+    u64 length{0};
+    u8 flags{0};
     DateTime date;
     bool self_or_parent{false};
 };
 
 /// Parses the record at the start of bytes. The caller checks that bytes holds the whole record.
-std::optional<Record> parse_record(std::span<const std::uint8_t> bytes) {
-    const std::size_t len = bytes[0];
+std::optional<Record> parse_record(std::span<const u8> bytes) {
+    const usize len = bytes[0];
     if (len < 34 || len > bytes.size()) {
         return std::nullopt;
     }
-    const std::size_t name_len = bytes[32];
+    const usize name_len = bytes[32];
     if (33 + name_len > len) {
         return std::nullopt;
     }
     Record r;
-    r.block = static_cast<std::uint64_t>(le32(&bytes[2])) + bytes[1];
+    r.block = static_cast<u64>(le32(&bytes[2])) + bytes[1];
     r.length = le32(&bytes[10]);
     r.flags = bytes[25];
-    r.date = parse_record_date(std::span<const std::uint8_t, 7>(&bytes[18], 7));
+    r.date = parse_record_date(std::span<const u8, 7>(&bytes[18], 7));
     r.self_or_parent = name_len == 1 && (bytes[33] == 0 || bytes[33] == 1);
     r.raw_name.assign(reinterpret_cast<const char*>(&bytes[33]), name_len);
     return r;
@@ -118,8 +120,8 @@ std::optional<Record> parse_record(std::span<const std::uint8_t> bytes) {
 Entry to_entry(const Record& r, bool joliet) {
     Entry e;
     if (joliet) {
-        const auto* p = reinterpret_cast<const std::uint8_t*>(r.raw_name.data());
-        e.name = clean_name(joliet_to_utf8(std::span<const std::uint8_t>(p, r.raw_name.size())));
+        const auto* p = reinterpret_cast<const u8*>(r.raw_name.data());
+        e.name = clean_name(joliet_to_utf8(std::span<const u8>(p, r.raw_name.size())));
     } else {
         e.name = clean_name(r.raw_name);
     }
@@ -132,7 +134,7 @@ Entry to_entry(const Record& r, bool joliet) {
 }
 
 /// Reads two text digits. Gives -1 for a character that is not a digit.
-int digits(const std::uint8_t* p, int n) noexcept {
+int digits(const u8* p, int n) noexcept {
     int v = 0;
     for (int i = 0; i < n; ++i) {
         if (p[i] < '0' || p[i] > '9') {
@@ -146,7 +148,7 @@ int digits(const std::uint8_t* p, int n) noexcept {
 }  // namespace
 
 /// Reads year since 1900, month, day, hour, minute, second and the offset in 15-minute units.
-DateTime parse_record_date(std::span<const std::uint8_t, 7> b) noexcept {
+DateTime parse_record_date(std::span<const u8, 7> b) noexcept {
     DateTime d;
     if (b[1] == 0 || b[1] > 12 || b[2] == 0 || b[2] > 31) {
         return d;
@@ -157,12 +159,12 @@ DateTime parse_record_date(std::span<const std::uint8_t, 7> b) noexcept {
     d.hour = std::min<int>(b[3], 23);
     d.minute = std::min<int>(b[4], 59);
     d.second = std::min<int>(b[5], 59);
-    d.utc_offset_min = static_cast<int>(static_cast<std::int8_t>(b[6])) * 15;
+    d.utc_offset_min = static_cast<int>(static_cast<s8>(b[6])) * 15;
     return d;
 }
 
 /// Reads "YYYYMMDDHHMMSScc" and the offset in 15-minute units. Year 0 means that the date is not set.
-DateTime parse_volume_date(std::span<const std::uint8_t, 17> b) noexcept {
+DateTime parse_volume_date(std::span<const u8, 17> b) noexcept {
     DateTime d;
     const int year = digits(&b[0], 4);
     const int month = digits(&b[4], 2);
@@ -176,18 +178,18 @@ DateTime parse_volume_date(std::span<const std::uint8_t, 17> b) noexcept {
     d.hour = std::clamp(digits(&b[8], 2), 0, 23);
     d.minute = std::clamp(digits(&b[10], 2), 0, 59);
     d.second = std::clamp(digits(&b[12], 2), 0, 59);
-    d.utc_offset_min = static_cast<int>(static_cast<std::int8_t>(b[16])) * 15;
+    d.utc_offset_min = static_cast<int>(static_cast<s8>(b[16])) * 15;
     return d;
 }
 
 /// Joins surrogate pairs. A lone surrogate becomes U+FFFD.
-std::string joliet_to_utf8(std::span<const std::uint8_t> bytes) {
+std::string joliet_to_utf8(std::span<const u8> bytes) {
     std::string out;
     out.reserve(bytes.size());
-    for (std::size_t i = 0; i + 1 < bytes.size(); i += 2) {
-        std::uint32_t cp = (static_cast<std::uint32_t>(bytes[i]) << 8U) | bytes[i + 1];
+    for (usize i = 0; i + 1 < bytes.size(); i += 2) {
+        u32 cp = (static_cast<u32>(bytes[i]) << 8U) | bytes[i + 1];
         if (cp >= 0xD800 && cp <= 0xDBFF && i + 3 < bytes.size()) {
-            const std::uint32_t low = (static_cast<std::uint32_t>(bytes[i + 2]) << 8U) | bytes[i + 3];
+            const u32 low = (static_cast<u32>(bytes[i + 2]) << 8U) | bytes[i + 3];
             if (low >= 0xDC00 && low <= 0xDFFF) {
                 cp = 0x10000 + ((cp - 0xD800) << 10U) + (low - 0xDC00);
                 i += 2;
@@ -203,11 +205,11 @@ std::string joliet_to_utf8(std::span<const std::uint8_t> bytes) {
 }
 
 /// Reads block 16 of the session and compares the standard identifier.
-bool has_iso9660(BlockSource& source, std::uint64_t session_start) {
+bool has_iso9660(BlockSource& source, u64 session_start) {
     if (source.block_size() != kBlock || source.block_count() <= session_start + kFirstDescriptor) {
         return false;
     }
-    std::array<std::uint8_t, kBlock> block{};
+    std::array<u8, kBlock> block{};
     if (!source.read(session_start + kFirstDescriptor, 1, block).ok()) {
         return false;
     }
@@ -223,12 +225,12 @@ Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
         return Error{ErrorCode::unsupported, "ISO 9660 needs 2048-byte blocks."};
     }
     IsoVolume volume(source, options);
-    std::array<std::uint8_t, kBlock> block{};
-    std::optional<std::array<std::uint8_t, 34>> primary_root;
-    std::optional<std::array<std::uint8_t, 34>> joliet_root;
+    std::array<u8, kBlock> block{};
+    std::optional<std::array<u8, 34>> primary_root;
+    std::optional<std::array<u8, 34>> joliet_root;
     std::string joliet_label;
     for (int i = 0; i < kMaxDescriptors; ++i) {
-        const std::uint64_t at = options.session_start + kFirstDescriptor + static_cast<std::uint64_t>(i);
+        const u64 at = options.session_start + kFirstDescriptor + static_cast<u64>(i);
         if (at >= source.block_count()) {
             break;
         }
@@ -238,7 +240,7 @@ Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
         if (std::memcmp(&block[1], "CD001", 5) != 0) {
             break;
         }
-        const std::uint8_t type = block[0];
+        const u8 type = block[0];
         if (type == kTerminator) {
             break;
         }
@@ -252,8 +254,8 @@ Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
             info.publisher = trim_text(&block[318], 128);
             info.preparer = trim_text(&block[446], 128);
             info.application = trim_text(&block[574], 128);
-            info.created = parse_volume_date(std::span<const std::uint8_t, 17>(&block[813], 17));
-            info.modified = parse_volume_date(std::span<const std::uint8_t, 17>(&block[830], 17));
+            info.created = parse_volume_date(std::span<const u8, 17>(&block[813], 17));
+            info.modified = parse_volume_date(std::span<const u8, 17>(&block[830], 17));
             primary_root.emplace();
             std::memcpy(primary_root->data(), &block[156], 34);
         } else if (type == kSupplementary && !joliet_root && block[88] == '%' && block[89] == '/') {
@@ -302,24 +304,24 @@ Result<std::vector<Entry>> IsoVolume::list(const Entry& folder) {
         return Error{ErrorCode::invalid_argument, "The entry is not a folder."};
     }
     const Extent extent = folder.extents.front();
-    const std::uint64_t bytes = std::min(extent.length, options_.limits.max_folder_bytes);
+    const u64 bytes = std::min(extent.length, options_.limits.max_folder_bytes);
     if (bytes < extent.length) {
         damaged_ = true;
     }
-    const std::uint64_t blocks = (bytes + kBlock - 1) / kBlock;
+    const u64 blocks = (bytes + kBlock - 1) / kBlock;
     if (extent.block >= source_->block_count() || blocks > source_->block_count() - extent.block) {
         return Error{ErrorCode::parse, "The folder is past the end of the source."};
     }
-    std::vector<std::uint8_t> data(static_cast<std::size_t>(blocks) * kBlock);
-    if (auto ok = source_->read(extent.block, static_cast<std::uint32_t>(blocks), data); !ok.ok()) {
+    std::vector<u8> data(static_cast<usize>(blocks) * kBlock);
+    if (auto ok = source_->read(extent.block, static_cast<u32>(blocks), data); !ok.ok()) {
         return ok.error();
     }
     std::vector<Entry> entries;
     bool continues = false;  // The previous record had the multi-extent flag.
-    std::size_t pos = 0;
+    usize pos = 0;
     while (pos < bytes) {
-        const std::size_t in_block = pos % kBlock;
-        const std::uint8_t len = data[pos];
+        const usize in_block = pos % kBlock;
+        const u8 len = data[pos];
         if (len == 0) {
             // The rest of the block is padding: records do not cross a block edge.
             pos += kBlock - in_block;
@@ -329,7 +331,7 @@ Result<std::vector<Entry>> IsoVolume::list(const Entry& folder) {
             damaged_ = true;
             break;
         }
-        const auto record = parse_record(std::span<const std::uint8_t>(&data[pos], len));
+        const auto record = parse_record(std::span<const u8>(&data[pos], len));
         pos += len;
         if (!record) {
             damaged_ = true;
@@ -358,9 +360,9 @@ Result<std::vector<Entry>> IsoVolume::list(const Entry& folder) {
 Result<Entry> IsoVolume::find(std::string_view path) {
     Entry current = root_;
     int depth = 0;
-    std::size_t start = 0;
+    usize start = 0;
     while (start < path.size()) {
-        const std::size_t slash = path.find('/', start);
+        const usize slash = path.find('/', start);
         const std::string_view part = path.substr(start, slash == std::string_view::npos ? path.npos : slash - start);
         start = slash == std::string_view::npos ? path.size() : slash + 1;
         if (part.empty()) {
@@ -387,18 +389,18 @@ Result<Entry> IsoVolume::find(std::string_view path) {
 }
 
 /// Finds the extent that holds the offset, then reads from each extent until out is full or the file ends.
-Result<std::size_t> IsoVolume::read(const Entry& file, std::uint64_t offset, std::span<std::uint8_t> out) {
-    std::size_t done = 0;
-    std::uint64_t base = 0;  // The file offset of the start of the extent.
+Result<usize> IsoVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
+    usize done = 0;
+    u64 base = 0;  // The file offset of the start of the extent.
     for (const auto& extent : file.extents) {
         if (done == out.size()) {
             break;
         }
-        const std::uint64_t end = base + extent.length;
-        const std::uint64_t at = offset + done;
+        const u64 end = base + extent.length;
+        const u64 at = offset + done;
         if (at < end) {
-            const std::uint64_t inner = at - base;
-            const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(out.size() - done, extent.length - inner));
+            const u64 inner = at - base;
+            const auto n = static_cast<usize>(std::min<u64>(out.size() - done, extent.length - inner));
             if (auto ok = source_->read_bytes(extent.block * kBlock + inner, out.subspan(done, n)); !ok.ok()) {
                 return ok.error();
             }
@@ -417,7 +419,7 @@ Result<void> IsoVolume::walk(const std::function<bool(const std::string&, const 
         int depth;
     };
     std::vector<Pending> stack{{"", root_, 0}};
-    std::set<std::uint64_t> seen{root_.extents.front().block};
+    std::set<u64> seen{root_.extents.front().block};
     while (!stack.empty()) {
         Pending p = std::move(stack.back());
         stack.pop_back();

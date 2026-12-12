@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/block_source.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -13,46 +15,45 @@ namespace dc::fs {
 namespace {
 
 /// Gives the error for a range that is not in the source.
-Error range_error(std::uint64_t first, std::uint32_t count, std::uint64_t total) {
+Error range_error(u64 first, u32 count, u64 total) {
     return {ErrorCode::invalid_argument, "Blocks " + std::to_string(first) + " to " + std::to_string(first + count) +
                                              " are not in a source of " + std::to_string(total) + " blocks."};
 }
 
 /// Tells if count blocks from first are in a source of total blocks, and out holds them.
-bool in_range(std::uint64_t first, std::uint32_t count, std::uint64_t total, std::size_t out_size,
-              std::uint32_t block_size) noexcept {
+bool in_range(u64 first, u32 count, u64 total, usize out_size, u32 block_size) noexcept {
     return first <= total && count <= total - first &&
-           out_size >= static_cast<std::uint64_t>(count) * static_cast<std::uint64_t>(block_size);
+           out_size >= static_cast<u64>(count) * static_cast<u64>(block_size);
 }
 
 }  // namespace
 
 /// Reads the blocks that hold the bytes, one block at a time at the edges and in one read in the middle.
-Result<void> BlockSource::read_bytes(std::uint64_t offset, std::span<std::uint8_t> out) {
-    const std::uint32_t size = block_size();
+Result<void> BlockSource::read_bytes(u64 offset, std::span<u8> out) {
+    const u32 size = block_size();
     if (size == 0) {
         return Error{ErrorCode::invalid_argument, "The source has a block size of 0."};
     }
-    std::vector<std::uint8_t> block(size);
-    std::size_t done = 0;
+    std::vector<u8> block(size);
+    usize done = 0;
     while (done < out.size()) {
-        const std::uint64_t at = offset + done;
-        const std::uint64_t index = at / size;
-        const auto skip = static_cast<std::size_t>(at % size);
-        const std::size_t left = out.size() - done;
+        const u64 at = offset + done;
+        const u64 index = at / size;
+        const auto skip = static_cast<usize>(at % size);
+        const usize left = out.size() - done;
         if (skip == 0 && left >= size) {
             // Whole blocks go straight into the output.
-            const auto whole = static_cast<std::uint32_t>(std::min<std::uint64_t>(left / size, 1024));
-            if (auto ok = read(index, whole, out.subspan(done, static_cast<std::size_t>(whole) * size)); !ok.ok()) {
+            const auto whole = static_cast<u32>(std::min<u64>(left / size, 1024));
+            if (auto ok = read(index, whole, out.subspan(done, static_cast<usize>(whole) * size)); !ok.ok()) {
                 return ok;
             }
-            done += static_cast<std::size_t>(whole) * size;
+            done += static_cast<usize>(whole) * size;
             continue;
         }
         if (auto ok = read(index, 1, block); !ok.ok()) {
             return ok;
         }
-        const std::size_t n = std::min<std::size_t>(left, size - skip);
+        const usize n = std::min<usize>(left, size - skip);
         std::memcpy(out.data() + done, block.data() + skip, n);
         done += n;
     }
@@ -60,28 +61,28 @@ Result<void> BlockSource::read_bytes(std::uint64_t offset, std::span<std::uint8_
 }
 
 /// Keeps the bytes and fills the last block with zeros.
-MemorySource::MemorySource(std::vector<std::uint8_t> bytes, std::uint32_t block_size)
+MemorySource::MemorySource(std::vector<u8> bytes, u32 block_size)
     : bytes_(std::move(bytes)), block_size_(block_size == 0 ? 1 : block_size) {
-    const std::size_t tail = bytes_.size() % block_size_;
+    const usize tail = bytes_.size() % block_size_;
     if (tail != 0) {
         bytes_.resize(bytes_.size() + (block_size_ - tail), 0);
     }
 }
 
 /// Copies the blocks from the buffer.
-Result<void> MemorySource::read(std::uint64_t first, std::uint32_t count, std::span<std::uint8_t> out) {
+Result<void> MemorySource::read(u64 first, u32 count, std::span<u8> out) {
     if (!in_range(first, count, block_count(), out.size(), block_size_)) {
         return range_error(first, count, block_count());
     }
-    const std::size_t n = static_cast<std::size_t>(count) * block_size_;
+    const usize n = static_cast<usize>(count) * block_size_;
     if (n != 0) {
-        std::memcpy(out.data(), bytes_.data() + static_cast<std::size_t>(first) * block_size_, n);
+        std::memcpy(out.data(), bytes_.data() + static_cast<usize>(first) * block_size_, n);
     }
     return {};
 }
 
 /// Opens the file and finds its size.
-Result<std::unique_ptr<FileSource>> FileSource::open(const std::filesystem::path& file, std::uint32_t block_size) {
+Result<std::unique_ptr<FileSource>> FileSource::open(const std::filesystem::path& file, u32 block_size) {
     if (block_size == 0) {
         return Error{ErrorCode::invalid_argument, "The block size must not be 0."};
     }
@@ -98,19 +99,18 @@ Result<std::unique_ptr<FileSource>> FileSource::open(const std::filesystem::path
 }
 
 /// Keeps the stream.
-FileSource::FileSource(std::unique_ptr<std::ifstream> file, std::uint32_t block_size,
-                       std::uint64_t block_count) noexcept
+FileSource::FileSource(std::unique_ptr<std::ifstream> file, u32 block_size, u64 block_count) noexcept
     : file_(std::move(file)), block_size_(block_size), block_count_(block_count) {}
 
 /// Closes the stream.
 FileSource::~FileSource() = default;
 
 /// Seeks to the first block and reads the blocks.
-Result<void> FileSource::read(std::uint64_t first, std::uint32_t count, std::span<std::uint8_t> out) {
+Result<void> FileSource::read(u64 first, u32 count, std::span<u8> out) {
     if (!in_range(first, count, block_count_, out.size(), block_size_)) {
         return range_error(first, count, block_count_);
     }
-    const auto bytes = static_cast<std::streamsize>(static_cast<std::uint64_t>(count) * block_size_);
+    const auto bytes = static_cast<std::streamsize>(static_cast<u64>(count) * block_size_);
     file_->clear();
     file_->seekg(static_cast<std::streamoff>(first * block_size_));
     file_->read(reinterpret_cast<char*>(out.data()), bytes);
@@ -121,13 +121,13 @@ Result<void> FileSource::read(std::uint64_t first, std::uint32_t count, std::spa
 }
 
 /// Cuts the range at the end of the parent.
-RangeSource::RangeSource(BlockSource& parent, std::uint64_t first, std::uint64_t count) noexcept
+RangeSource::RangeSource(BlockSource& parent, u64 first, u64 count) noexcept
     : parent_(parent),
       first_(std::min(first, parent.block_count())),
       count_(std::min(count, parent.block_count() - std::min(first, parent.block_count()))) {}
 
 /// Moves the block numbers by the start of the range.
-Result<void> RangeSource::read(std::uint64_t first, std::uint32_t count, std::span<std::uint8_t> out) {
+Result<void> RangeSource::read(u64 first, u32 count, std::span<u8> out) {
     if (!in_range(first, count, count_, out.size(), block_size())) {
         return range_error(first, count, count_);
     }
