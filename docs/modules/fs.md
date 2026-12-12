@@ -1,6 +1,6 @@
 # dc_fs
 
-`dc_fs` is layer 3 of core. It reads and writes the file systems of discs, disks and image files. It uses `dc_base`, and `dc_formats` for the DSD audio of SACD images. The plan for the full library is in [specs/disc-storage.md](../specs/disc-storage.md).
+`dc_fs` is layer 3 of core. It reads and writes the file systems of discs, disks and image files. It uses `dc_base`, and `dc_formats` for the DSD audio of SACD images. The plan for the full library is in [specs/disc-storage.md](../specs/disc-storage.md). The CD-i plan is in [specs/cdi.md](../specs/cdi.md).
 
 ## Contents
 
@@ -12,6 +12,8 @@
 | `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
+| `deckcast/fs/cdi.hpp` | `CdiSubheader`, `cdi_edc`, `cdi_encode_sector`, `cdi_fill_ecc`, `cdi_check_sector`, `CdiLabel`, `CdiEntry`, `CdiSector`, `CdiVolume` (`label`, `folders`, `list`, `find`, `walk`, `read_sectors`, `read`, `damaged`), `has_cdi`, `open_cdi`, `CdiBuilder` (`add_folder`, `add_file`, `add_realtime_file`, `build`, `valid_name`), `CdiRealtimeFile`, `CdiBuildOptions` and `CdiBuildResult` |
+| `deckcast/fs/cdi_plan.hpp` | `plan_cdi_record`, `CdiAudioStream`, `CdiPayload`, `CdiPlanOptions`, `CdiRecordPlan` and `CdiLatePayload` |
 
 ## Block sources
 
@@ -84,3 +86,15 @@ The reader is written from a clean-room description of the format, not from the 
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
 - `BM_SacdReadTrack`: read a stereo SACD track of 10 seconds as DSD.
+
+## CD-i
+
+CD-i discs (Green Book) use raw 2352-byte Mode 2 sectors. Use a `FileSource` or `MemorySource` with a block size of 2352 for a BIN file; block 0 of the source is 00:02:00.
+
+- **Sectors.** `cdi_encode_sector` writes a complete raw sector: sync, header, the two subheader copies, the data, the EDC, and for Form 1 the P and Q parity. `cdi_check_sector` finds a bad sync, a wrong address, different subheader copies, a bad EDC or a bad ECC. A Form 2 sector with an EDC of zero is good.
+- **Reader.** `open_cdi` reads the disc label from block 16 to the terminator, then the path table. `list`, `find` and `walk` read the folders. `read_sectors` gives the sectors of a file with their subheaders: from the first block, the sectors with the file number of the entry, to the EOF sector. `read` gives the Form 1 data of a file. The reader accepts a root whose second record is named 0x00 or 0x01, and does not depend on the order of the records. `CdiReadLimits` and a set of visited folders protect it from damaged images.
+- **Builder.** `CdiBuilder` writes one CD-i track from block 0: 16 message sectors, the label (one volume descriptor and the terminator), 2250 message sectors, the path table, the folders in path table order, then the files. `add_file` adds Form 1 data; `add_realtime_file` adds sectors in the order the author gives (audio, video, data and empty sectors), with a file number from 1 to 255. The builder sets EOR and EOF on the last sector of each file. `min_track_blocks` pads the track with empty Form 2 sectors (4 s by default), and `tail_message_blocks` adds the 2250 message sectors that come before CD-DA tracks.
+
+The tests check the sector bytes against the reference script of the clean-room description, whose EDC and ECC agree with every sector of a real 1995 CD-i disc. The C++ reader also read that disc (223 952 sectors, 76 folders, 1412 entries) with no bad sector. The benchmarks are `BM_CdiEdc`, `BM_CdiEncodeForm1`, `BM_CdiCheckForm1`, `BM_CdiBuild` and `BM_CdiPlanRecord`.
+
+**Real-time record planner.** `plan_cdi_record` makes the sectors of one real-time record. The player reads 75 sectors each second, and each audio stream needs one sector in every N sectors (N comes from the audio level). The planner puts the audio sectors at `first`, `first + N`, `first + 2N` and so on. Then it fills the free sectors with the video and data payloads, in the order of the input, and with empty Form 2 sectors when no payload is left. The last sector gets EOR, and EOF when `CdiPlanOptions::end_of_file` is set. A payload whose last sector comes at or after its `deadline` goes into `CdiRecordPlan::late`, so that the author can make the picture smaller, use a lower audio level or start the picture earlier. The planner refuses two audio streams that want the same sector.

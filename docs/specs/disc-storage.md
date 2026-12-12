@@ -37,7 +37,7 @@ All functions are for worker threads. Do not use them on the audio thread. Each 
 
 Read these file systems. Each reader gives the folders, the files, the sizes, the times and the extents of each file.
 
-- Discs: ISO 9660 (levels 1 to 3, more than one extent for each file), Joliet, Rock Ridge, UDF 1.02 to 2.60 (with the metadata partition), HFS and HFS+ on hybrid discs, CD-i, XDVDFS.
+- Discs: ISO 9660 (levels 1 to 3, more than one extent for each file), Joliet, Rock Ridge, UDF 1.02 to 2.60 (with the metadata partition), HFS and HFS+ on hybrid discs, CD-i (done, see [cdi.md](cdi.md)), XDVDFS.
 - Disks and cards: FAT12, FAT16, FAT32, exFAT, NTFS, HFS+, HFSX, APFS, ext2, ext3, ext4, XFS, UFS1, UFS2, Btrfs, ReFS.
 - DVD-Video and DVD-Audio: the titles and the chapters from the IFO files, next to the files.
 

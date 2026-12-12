@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/fs/cdi.hpp>
+#include <deckcast/fs/cdi_plan.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/sacd.hpp>
@@ -8,6 +10,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -118,3 +121,85 @@ void BM_SacdReadTrack(benchmark::State& state) {
 BENCHMARK(BM_SacdReadTrack);
 
 }  // namespace
+
+/// Computes the EDC of one Form 2 sector. The builder and the sector check do this for each sector.
+void BM_CdiEdc(benchmark::State& state) {
+    std::vector<u8> bytes(2332, 0x5A);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::fs::cdi_edc(bytes));
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(bytes.size()));
+}
+BENCHMARK(BM_CdiEdc);
+
+/// Writes one complete Form 1 sector with its EDC and its P and Q parity.
+void BM_CdiEncodeForm1(benchmark::State& state) {
+    std::vector<u8> data(2048);
+    for (dc::usize i = 0; i < data.size(); ++i) {
+        data[i] = static_cast<u8>(i * 7);
+    }
+    std::array<u8, dc::fs::kCdiRawSector> out{};
+    dc::u32 lbn = 0;
+    for (auto _ : state) {
+        dc::fs::cdi_encode_sector(lbn++, dc::fs::CdiSubheader{0, 0, dc::fs::cdi_submode::data, 0}, data, out);
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_CdiEncodeForm1);
+
+/// Checks one Form 1 sector, as Copy and Explore do for each sector of a CD-i image.
+void BM_CdiCheckForm1(benchmark::State& state) {
+    std::array<u8, dc::fs::kCdiRawSector> s{};
+    dc::fs::cdi_encode_sector(500, dc::fs::CdiSubheader{0, 0, dc::fs::cdi_submode::data, 0}, std::vector<u8>(2048, 3),
+                              s);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::fs::cdi_check_sector(500, s));
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_CdiCheckForm1);
+
+/// Builds a title with 20 files of 64 KiB and a real-time file of 4500 sectors (one minute).
+void BM_CdiBuild(benchmark::State& state) {
+    for (auto _ : state) {
+        dc::fs::CdiBuilder b;
+        for (int i = 0; i < 20; ++i) {
+            (void)b.add_file("/DATA/file" + std::to_string(i), 65536, {},
+                             dc::fs::bytes_reader(std::vector<u8>(65536, 1)));
+        }
+        dc::fs::CdiRealtimeFile rt;
+        for (int i = 0; i < 4500; ++i) {
+            rt.subheaders.push_back(dc::fs::CdiSubheader{0, 0, 0x62, 0x05});
+            rt.data.emplace_back(2324, static_cast<u8>(i));
+        }
+        (void)b.add_realtime_file("/DATA/movie.rtf", std::move(rt), 1, {});
+        dc::fs::MemorySink sink(dc::fs::kCdiRawSector);
+        auto r = b.build(sink, dc::fs::CdiBuildOptions{});
+        benchmark::DoNotOptimize(r.ok());
+        state.SetItemsProcessed(state.items_processed() + r.value().blocks);
+    }
+}
+BENCHMARK(BM_CdiBuild)->Unit(benchmark::kMillisecond);
+
+/// Plans one minute of level B stereo audio (one sector in 4) with a DYUV picture every second.
+void BM_CdiPlanRecord(benchmark::State& state) {
+    dc::fs::CdiAudioStream a;
+    a.coding = 0x01;
+    a.interleave = 4;
+    a.sectors.assign(4500 / 4, std::vector<u8>(2304, 1));
+    const std::vector<dc::fs::CdiAudioStream> audio{a};
+    std::vector<dc::fs::CdiPayload> pictures(60);
+    for (dc::u32 i = 0; i < pictures.size(); ++i) {
+        pictures[i].kind = dc::fs::CdiPayloadKind::video;
+        pictures[i].form2 = true;
+        pictures[i].deadline = (i + 1) * 75;
+        pictures[i].bytes.assign(384 * 280, static_cast<u8>(i));
+    }
+    for (auto _ : state) {
+        auto plan = dc::fs::plan_cdi_record(audio, pictures);
+        benchmark::DoNotOptimize(plan.ok());
+        state.SetItemsProcessed(state.items_processed() + static_cast<s64>(plan.value().record.subheaders.size()));
+    }
+}
+BENCHMARK(BM_CdiPlanRecord)->Unit(benchmark::kMillisecond);
