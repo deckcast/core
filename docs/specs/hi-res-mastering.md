@@ -63,6 +63,8 @@ The master is DSF or DSDIFF files, or PCM through the modulator (`docs/specs/dsd
 
 The output for an SACD authoring facility is a DSDIFF Edited Master: a DSDIFF file with the DSD audio, the markers (the table of contents), the text of the album and the tracks, and a unique ID. `dc_formats` adds the marker chunks and the ID chunk to the DSDIFF writer.
 
+Status: done in `dc_formats` (`DsdiffMetadata`, `encode_dsdiff`, `read_dsdiff_metadata`).
+
 ### 3.3 DST encoder
 
 DST is the lossless compression of SACD (MPEG-4 Audio DST, ISO/IEC 14496-3). A multi-channel area must use DST. A stereo area can use DST. There is no open encoder, so core gets one from the standard:

@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -59,6 +60,43 @@ struct DsdInfo {
     u32 dst_frames{0};                     ///< The number of DST frames, from the DSDIFF FRTE chunk.
 };
 
+/// The type of a DSDIFF marker (the MARK chunk of DSDIFF 1.5).
+enum class DsdMarkType : u16 {
+    track_start = 0,    ///< The start of a track.
+    track_stop = 1,     ///< The end of a track, when a pause follows it.
+    program_start = 2,  ///< The start of the program (the first track).
+    index = 4,          ///< An index point in a track.
+};
+
+/// A DSDIFF marker. The position is in DSD samples from the start of the sound data.
+struct DsdMarker {
+    u64 position{0};                             ///< The position in samples. A marker cannot be before the start.
+    DsdMarkType type{DsdMarkType::track_start};  ///< The marker type.
+    u16 channel{0};                              ///< The channel: 0 for all channels, else 1 to the channel count.
+    u16 flags{0};                                ///< The track flags. Bit 0: the track is muted (TF_Mute).
+    std::string text;                            ///< The marker text, for example the track title.
+};
+
+/// The edited-master facts of a DSDIFF file: markers, title, artist, the edited master ID and the start time
+/// code. An SACD authoring facility needs the markers (the table of contents) and the ID.
+struct DsdiffMetadata {
+    std::vector<DsdMarker> markers;  ///< The markers, in position order.
+    std::string title;               ///< The disc title (DITI chunk). Empty: no chunk.
+    std::string artist;              ///< The disc artist (DIAR chunk). Empty: no chunk.
+    std::string master_id;           ///< The edited master ID (EMID chunk), unique for each master. Empty: no chunk.
+    std::optional<u64> start_time;   ///< The absolute start time in samples (ABSS chunk). Empty: no chunk.
+
+    /// Tells if there is no metadata.
+    [[nodiscard]] bool empty() const noexcept {
+        return markers.empty() && title.empty() && artist.empty() && master_id.empty() && !start_time;
+    }
+};
+
+/// Gives the number of DSD samples in one SACD frame (1/75 second): 37632 for DSD64.
+[[nodiscard]] constexpr u64 sacd_frame_samples(u32 sample_rate) noexcept {
+    return sample_rate / 75U;
+}
+
 /// Reads the header of a DSF or DSDIFF file that is in memory, or the start of one. The bytes must
 /// hold the header up to the audio data.
 [[nodiscard]] Result<DsdInfo> probe_dsd(std::span<const std::byte> bytes);
@@ -74,8 +112,13 @@ struct DsdInfo {
 [[nodiscard]] Result<DsdAudio> decode_dsdiff(std::span<const std::byte> bytes);
 
 /// Encodes DSD audio as a DSDIFF file in memory with plain DSD. The channel IDs come from
-/// audio.channel_ids, or from the standard IDs for the channel count.
-[[nodiscard]] Result<std::vector<std::byte>> encode_dsdiff(const DsdAudio& audio);
+/// audio.channel_ids, or from the standard IDs for the channel count. Metadata that is not empty goes into an
+/// ABSS chunk and a DIIN chunk, which makes a DSDIFF Edited Master.
+[[nodiscard]] Result<std::vector<std::byte>> encode_dsdiff(const DsdAudio& audio, const DsdiffMetadata& metadata = {});
+
+/// Reads the markers, the title, the artist, the edited master ID and the start time of a DSDIFF file (plain
+/// DSD or DST). A file without them gives empty metadata.
+[[nodiscard]] Result<DsdiffMetadata> read_dsdiff_metadata(std::span<const std::byte> bytes);
 
 /// Gives the DST frames of a DSDIFF file with DST compression, in order, without a decode.
 [[nodiscard]] Result<std::vector<std::vector<std::byte>>> read_dst_frames(std::span<const std::byte> bytes);
@@ -86,8 +129,9 @@ struct DsdInfo {
 /// Encodes and writes a DSF file. A failure does not leave a part-written file.
 [[nodiscard]] Result<void> write_dsf(const std::filesystem::path& file, const DsdAudio& audio);
 
-/// Encodes and writes a DSDIFF file. A failure does not leave a part-written file.
-[[nodiscard]] Result<void> write_dsdiff(const std::filesystem::path& file, const DsdAudio& audio);
+/// Encodes and writes a DSDIFF file, with optional metadata. A failure does not leave a part-written file.
+[[nodiscard]] Result<void> write_dsdiff(const std::filesystem::path& file, const DsdAudio& audio,
+                                        const DsdiffMetadata& metadata = {});
 
 /// Gives the DSF channel type for a channel count: 1 mono, 2 stereo, 3 three channels, 4 quad, 5 four channels,
 /// 6 five channels. Gives 0 for other counts. A 5.1 file (type 7) also has 6 channels.

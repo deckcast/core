@@ -195,4 +195,58 @@ TEST(Dsd, BadInputGivesErrors) {
               ErrorCode::invalid_argument);
 }
 
+/// Checks that the markers, the title, the artist, the ID and the start time of an edited master read back.
+TEST(Dsd, EditedMasterMetadataRoundTrip) {
+    const DsdAudio audio = make_audio(2, dc::formats::sacd_frame_samples(dc::formats::kDsd64Rate) * 10);
+    dc::formats::DsdiffMetadata meta;
+    meta.title = "Rip. Tag. Mix. Sing. Cast.";
+    meta.artist = "The DeckCast Band";
+    meta.master_id = "DeckCast Dub 2026-12-12 0001";
+    meta.start_time = 3ULL * 3600 * dc::formats::kDsd64Rate + 12345;  // Past one hour, to check the hours field.
+    const u64 frame = dc::formats::sacd_frame_samples(dc::formats::kDsd64Rate);
+    meta.markers = {{0, dc::formats::DsdMarkType::program_start, 0, 0, ""},
+                    {0, dc::formats::DsdMarkType::track_start, 0, 0, "Signal Orange"},
+                    {4 * frame, dc::formats::DsdMarkType::index, 0, 0, ""},
+                    {6 * frame, dc::formats::DsdMarkType::track_start, 2, 1, "Laser Blue"}};
+    auto bytes = dc::formats::encode_dsdiff(audio, meta);
+    ASSERT_TRUE(bytes.ok()) << bytes.error().message;
+    auto back = dc::formats::read_dsdiff_metadata(bytes.value());
+    ASSERT_TRUE(back.ok()) << back.error().message;
+    EXPECT_EQ(back.value().title, meta.title);
+    EXPECT_EQ(back.value().artist, meta.artist);
+    EXPECT_EQ(back.value().master_id, meta.master_id);
+    EXPECT_EQ(back.value().start_time, meta.start_time);
+    ASSERT_EQ(back.value().markers.size(), 4U);
+    for (usize i = 0; i < 4; ++i) {
+        EXPECT_EQ(back.value().markers[i].position, meta.markers[i].position);
+        EXPECT_EQ(back.value().markers[i].type, meta.markers[i].type);
+        EXPECT_EQ(back.value().markers[i].channel, meta.markers[i].channel);
+        EXPECT_EQ(back.value().markers[i].flags, meta.markers[i].flags);
+        EXPECT_EQ(back.value().markers[i].text, meta.markers[i].text);
+    }
+    // The audio is not changed by the metadata.
+    auto audio_back = dc::formats::decode_dsdiff(bytes.value());
+    ASSERT_TRUE(audio_back.ok());
+    EXPECT_EQ(audio_back.value().channels, audio.channels);
+}
+
+/// Checks that a file without metadata gives empty metadata, and that bad markers are refused.
+TEST(Dsd, MetadataEmptyAndErrors) {
+    const DsdAudio audio = make_audio(2, 800);
+    auto plain = dc::formats::encode_dsdiff(audio);
+    ASSERT_TRUE(plain.ok());
+    auto meta = dc::formats::read_dsdiff_metadata(plain.value());
+    ASSERT_TRUE(meta.ok());
+    EXPECT_TRUE(meta.value().empty());
+    EXPECT_TRUE(dc::formats::read_dsdiff_metadata(dst_file({{1, 2}})).ok());
+    EXPECT_EQ(dc::formats::read_dsdiff_metadata(dc::formats::encode_dsf(audio).value()).error().code,
+              ErrorCode::invalid_argument);
+    dc::formats::DsdiffMetadata late;
+    late.markers = {{801, dc::formats::DsdMarkType::index, 0, 0, ""}};
+    EXPECT_EQ(dc::formats::encode_dsdiff(audio, late).error().code, ErrorCode::invalid_argument);
+    dc::formats::DsdiffMetadata channel;
+    channel.markers = {{0, dc::formats::DsdMarkType::index, 3, 0, ""}};
+    EXPECT_EQ(dc::formats::encode_dsdiff(audio, channel).error().code, ErrorCode::invalid_argument);
+}
+
 }  // namespace
