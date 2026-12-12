@@ -63,6 +63,8 @@ The master is DSF or DSDIFF files, or PCM through the modulator (`docs/specs/dsd
 - A cut on a frame edge copies the DSD bits without a change.
 - A fade, a gain or an effect changes only its region. The program converts the region to DXD, applies the change, modulates it to DSD again and joins it to the DSD bits at the two ends.
 
+Status: the region edit is done (`deckcast/dsp/dsd_edit.hpp`, see `docs/modules/dsp.md`). A join adds less than 3e-5 of full scale below 20 kHz. The DSD project in Dub is not done.
+
 ### 3.2 DSDIFF Edited Master
 
 The output for an SACD authoring facility is a DSDIFF Edited Master: a DSDIFF file with the DSD audio, the markers (the table of contents), the text of the album and the tracks, and a unique ID. `dc_formats` adds the marker chunks and the ID chunk to the DSDIFF writer.
