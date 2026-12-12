@@ -229,6 +229,9 @@ Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
     std::optional<std::array<u8, 34>> primary_root;
     std::optional<std::array<u8, 34>> joliet_root;
     std::string joliet_label;
+    // The identifiers of the Joliet descriptor: system, volume set, publisher, preparer, application, copyright,
+    // abstract and bibliographic file.
+    std::array<std::string, 8> joliet_text;
     for (int i = 0; i < kMaxDescriptors; ++i) {
         const u64 at = options.session_start + kFirstDescriptor + static_cast<u64>(i);
         if (at >= source.block_count()) {
@@ -254,8 +257,13 @@ Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
             info.publisher = trim_text(&block[318], 128);
             info.preparer = trim_text(&block[446], 128);
             info.application = trim_text(&block[574], 128);
+            info.copyright_file = trim_text(&block[702], 37);
+            info.abstract_file = trim_text(&block[739], 37);
+            info.bibliographic_file = trim_text(&block[776], 37);
             info.created = parse_volume_date(std::span<const u8, 17>(&block[813], 17));
             info.modified = parse_volume_date(std::span<const u8, 17>(&block[830], 17));
+            info.expires = parse_volume_date(std::span<const u8, 17>(&block[847], 17));
+            info.effective = parse_volume_date(std::span<const u8, 17>(&block[864], 17));
             primary_root.emplace();
             std::memcpy(primary_root->data(), &block[156], 34);
         } else if (type == kSupplementary && !joliet_root && block[88] == '%' && block[89] == '/') {
@@ -269,6 +277,10 @@ Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
             if (level != 0) {
                 volume.info_.joliet_level = level;
                 joliet_label = trim_joliet(&block[40], 32);
+                joliet_text = {trim_joliet(&block[8], 32),    trim_joliet(&block[190], 128),
+                               trim_joliet(&block[318], 128), trim_joliet(&block[446], 128),
+                               trim_joliet(&block[574], 128), trim_joliet(&block[702], 37),
+                               trim_joliet(&block[739], 37),  trim_joliet(&block[776], 37)};
                 joliet_root.emplace();
                 std::memcpy(joliet_root->data(), &block[156], 34);
             }
@@ -288,8 +300,20 @@ Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
         return Error{ErrorCode::parse, "The root folder record is not valid."};
     }
     volume.info_.joliet = use_joliet;
-    if (use_joliet && !joliet_label.empty()) {
-        volume.info_.label = joliet_label;
+    if (use_joliet) {
+        auto& info = volume.info_;
+        if (!joliet_label.empty()) {
+            info.label = joliet_label;
+        }
+        // The Joliet identifiers keep the case and the characters that ISO 9660 cannot hold.
+        std::array<std::string*, 8> fields{&info.system,        &info.volume_set,        &info.publisher,
+                                           &info.preparer,      &info.application,       &info.copyright_file,
+                                           &info.abstract_file, &info.bibliographic_file};
+        for (usize i = 0; i < fields.size(); ++i) {
+            if (!joliet_text[i].empty()) {
+                *fields[i] = joliet_text[i];
+            }
+        }
     }
     volume.root_ = to_entry(*root, false);
     volume.root_.name.clear();

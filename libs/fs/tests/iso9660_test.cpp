@@ -48,7 +48,7 @@ TEST(Iso9660, ReadsTheVolumeFacts) {
     EXPECT_TRUE(info.joliet);
     EXPECT_EQ(info.joliet_level, 3);
     EXPECT_EQ(info.label, "Test disc ÄÖ");
-    EXPECT_EQ(info.preparer, "DECKCAST TEST");
+    EXPECT_EQ(info.preparer, "DeckCast test");  // The Joliet identifier, with its case.
     EXPECT_EQ(info.block_size, 2048U);
     EXPECT_EQ(info.block_count, source.block_count());
     EXPECT_EQ(info.created, (DateTime{2026, 3, 2, 14, 30, 5, 60}));

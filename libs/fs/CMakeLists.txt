@@ -3,12 +3,16 @@
 
 dc_add_library(fs
   SOURCES
+    src/block_sink.cpp
     src/block_source.cpp
     src/iso9660.cpp
+    src/iso_builder.cpp
+    src/volume_header.cpp
   DEPS
     deckcast::base
   TESTS
     tests/iso9660_test.cpp
     tests/iso9660_fuzz_test.cpp
+    tests/iso_build_test.cpp
   BENCHMARKS
     bench/fs_bench.cpp)

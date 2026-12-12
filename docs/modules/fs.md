@@ -1,12 +1,15 @@
 # dc_fs
 
-`dc_fs` is layer 3 of core. It reads the file systems of discs, disks and image files. It uses `dc_base` and no other library. The plan for the full library is in [specs/disc-storage.md](../specs/disc-storage.md).
+`dc_fs` is layer 3 of core. It reads and writes the file systems of discs, disks and image files. It uses `dc_base` and no other library. The plan for the full library is in [specs/disc-storage.md](../specs/disc-storage.md).
 
 ## Contents
 
 | Header | Contents |
 | --- | --- |
 | `deckcast/fs/block_source.hpp` | `BlockSource` (`block_size`, `block_count`, `read`, `read_bytes`), `MemorySource`, `FileSource` and `RangeSource` |
+| `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
+| `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
+| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Block sources
@@ -34,6 +37,35 @@ The reader is safe on damaged images. A bad record ends the folder, and `damaged
 
 The reader does not read Rock Ridge, UDF or El Torito at this time. They come in the next steps of the plan.
 
+## Volume headers
+
+`VolumeHeader` holds each identifier and each date of a volume: label, system, volume set, publisher, data preparer, application, the copyright, abstract and bibliographic files, and the creation, modification, expiration and effective dates. A program can set each field.
+
+`dc_fs` does not know the name of the program. The program gives the defaults:
+
+- `default_header("DeckCast Dub 0.2.0", label, now_local())` for a new volume. The preparer and the application are the program. The creation, modification and effective dates are now. The volume does not expire.
+- `updated_header(header_of(volume.info()), now_local())` for a change to an existing volume. All fields stay, and the modification date becomes now.
+
+`now_local()` gives the local date and time with the offset from UTC.
+
+## ISO 9660 and Joliet builder
+
+`IsoBuilder` collects files and folders, then `build(sink, options)` writes one volume to a `BlockSink`.
+
+- `add_file(path, size, date, reader)` adds a file. The reader gives the data in order. `file_reader(path)` reads a file on disk, and `bytes_reader(bytes)` reads bytes in memory. `add_folder(path, date)` adds a folder. The parent folders are added when they are not there.
+- The builder keeps the date and the time zone of each file and folder. An entry without a date gets no date: the builder does not use the clock.
+- `options.header` gives the volume header. ISO 9660 writes the identifiers in upper case, and Joliet keeps them as they are.
+- `options.level` is the ISO 9660 level: 1 (8.3 names), 2 (31 characters) or 3. At level 3, a file larger than 0xFFFFF800 bytes gets more than one extent. Levels 1 and 2 refuse such a file.
+- `options.joliet` adds a Joliet tree with the full Unicode names, up to 64 characters. Two names that become the same get "~1", "~2" and so on.
+- `options.session_start` is the first block of a session on a multisession disc. Block 0 of the sink is that block, and the extents are absolute.
+
+The reader gives back each field that the builder writes. The tests build volumes and read them with `open_iso9660`.
+
 ## Benchmarks
 
-`dc_fs_bench` has `BM_IsoWalk` (open a volume with 1600 files in 40 folders and walk it) and `BM_IsoRead` (read a file of 8 MiB in parts of 64 KiB).
+`dc_fs_bench` has these benchmarks:
+
+- `BM_IsoWalk`: open a volume with 1600 files in 40 folders and walk it.
+- `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
+- `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
+- `BM_IsoBuildData`: build a volume with one file of 8 MiB.

@@ -124,6 +124,18 @@ inline std::vector<u8> build_iso(const std::vector<TestFolder>& folders, const s
         record(&d[156], joliet ? joliet_folder(0) : iso_folder(0), B, 0x02, std::string(1, '\0'));
         std::memset(&d[190], ' ', 128 * 4);
         std::memcpy(&d[446], "DECKCAST TEST", 13);
+        if (joliet) {
+            // The Joliet identifiers are UCS-2 too, and keep the case.
+            for (usize i : {usize{8}, usize{190}}) {
+                const usize end = i == 8 ? 40 : 702;
+                for (usize k = i; k < end; k += 2) {
+                    d[k] = 0;
+                    d[k + 1] = ' ';
+                }
+            }
+            const std::string p = ucs2(u"DeckCast test");
+            std::memcpy(&d[446], p.data(), p.size());
+        }
         std::memcpy(&d[813], "2026030214300500", 16);
         d[829] = 4;
     };

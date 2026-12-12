@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/iso_builder.hpp>
 
 #include <deckcast/base/types.hpp>
 
@@ -64,5 +65,38 @@ void BM_IsoRead(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(big.size));
 }
 BENCHMARK(BM_IsoRead);
+
+/// Builds a volume with 1600 small files in 40 folders and both trees, as Create › Data disc does for a disc of
+/// photos. The time is mostly the names, the sort and the folder records.
+void BM_IsoBuildManyFiles(benchmark::State& state) {
+    const dc::fs::DateTime when{2026, 12, 12, 3, 20, 0, 0};
+    const auto reader = dc::fs::bytes_reader(std::vector<dc::u8>(64, 1));
+    for (auto _ : state) {
+        dc::fs::IsoBuilder b;
+        for (int f = 0; f < 40; ++f) {
+            for (int i = 0; i < 40; ++i) {
+                (void)b.add_file("/Folder " + std::to_string(f) + "/Photo " + std::to_string(i) + ".jpg", 64, when,
+                                 reader);
+            }
+        }
+        dc::fs::MemorySink sink(2048);
+        benchmark::DoNotOptimize(b.build(sink, {}).value().blocks);
+    }
+    state.SetItemsProcessed(state.iterations() * 1600);
+}
+BENCHMARK(BM_IsoBuildManyFiles);
+
+/// Builds a volume with one file of 8 MiB, to measure the copy of file data into the sink.
+void BM_IsoBuildData(benchmark::State& state) {
+    const auto reader = dc::fs::bytes_reader(std::vector<dc::u8>(8U << 20, 7));
+    for (auto _ : state) {
+        dc::fs::IsoBuilder b;
+        (void)b.add_file("/big.bin", 8U << 20, {}, reader);
+        dc::fs::MemorySink sink(2048);
+        benchmark::DoNotOptimize(b.build(sink, {}).value().blocks);
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(8U << 20));
+}
+BENCHMARK(BM_IsoBuildData);
 
 }  // namespace
