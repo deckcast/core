@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/layout.hpp>
 #include <deckcast/ui/root.hpp>
 
@@ -12,7 +13,7 @@ namespace dc::ui {
 namespace {
 
 /// A widget with a fixed size, for layout tests.
-std::unique_ptr<Widget> box(float w, float h) {
+std::unique_ptr<Widget> box(f32 w, f32 h) {
     auto b = std::make_unique<Widget>();
     b->set_fixed_size({w, h});
     return b;

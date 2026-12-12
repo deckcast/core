@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/exchange/sam_broadcaster.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <ctime>
@@ -10,6 +12,8 @@
 
 #include "server_env.hpp"
 #include "test_util.hpp"
+
+using dc::s64;
 
 namespace {
 
@@ -84,7 +88,7 @@ std::vector<std::string> sam_schema(dc::db::Backend backend) {
 }
 
 /// Gives ms since 1970 of a local time, as the importer computes it.
-std::int64_t local_ms(int h, int m, int s) {
+s64 local_ms(int h, int m, int s) {
     std::tm tm{};
     tm.tm_year = 2026 - 1900;
     tm.tm_mon = 4;
@@ -93,7 +97,7 @@ std::int64_t local_ms(int h, int m, int s) {
     tm.tm_min = m;
     tm.tm_sec = s;
     tm.tm_isdst = -1;
-    return static_cast<std::int64_t>(std::mktime(&tm)) * 1000;
+    return static_cast<s64>(std::mktime(&tm)) * 1000;
 }
 
 /// Runs a test with the SAM database on one back end: SQLite in memory, or a test server. The

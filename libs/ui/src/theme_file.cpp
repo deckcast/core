@@ -13,6 +13,7 @@
 #include <system_error>
 
 #include <deckcast/base/folders.hpp>
+#include <deckcast/base/types.hpp>
 
 namespace dc::ui {
 
@@ -65,19 +66,18 @@ std::optional<Color> parse_color(std::string_view text) noexcept {
     if (text.size() != 3 && text.size() != 6 && text.size() != 8) {
         return std::nullopt;
     }
-    for (std::size_t i = 0; i < text.size(); ++i) {
+    for (usize i = 0; i < text.size(); ++i) {
         d[i] = hex_digit(text[i]);
         if (d[i] < 0) {
             return std::nullopt;
         }
     }
     /// Makes a channel from two digits.
-    const auto pair = [&d](std::size_t i) { return static_cast<std::uint8_t>(d[i] * 16 + d[i + 1]); };
+    const auto pair = [&d](usize i) { return static_cast<u8>(d[i] * 16 + d[i + 1]); };
     if (text.size() == 3) {
-        return Color{static_cast<std::uint8_t>(d[0] * 17), static_cast<std::uint8_t>(d[1] * 17),
-                     static_cast<std::uint8_t>(d[2] * 17), 255};
+        return Color{static_cast<u8>(d[0] * 17), static_cast<u8>(d[1] * 17), static_cast<u8>(d[2] * 17), 255};
     }
-    return Color{pair(0), pair(2), pair(4), text.size() == 8 ? pair(6) : std::uint8_t{255}};
+    return Color{pair(0), pair(2), pair(4), text.size() == 8 ? pair(6) : u8{255}};
 }
 
 /// Writes a color as "#RRGGBB" or "#RRGGBBAA".
@@ -109,7 +109,7 @@ ColorOverrides parse_theme_colors(std::string_view text, std::vector<ThemeFilePr
     }
     while (!text.empty()) {
         ++number;
-        const std::size_t end = std::min(text.find('\n'), text.size());
+        const usize end = std::min(text.find('\n'), text.size());
         const std::string_view line = trim(text.substr(0, end));
         text.remove_prefix(std::min(end + 1, text.size()));
         if (line.empty() || line.front() == '#' || line.front() == ';') {
@@ -128,7 +128,7 @@ ColorOverrides parse_theme_colors(std::string_view text, std::vector<ThemeFilePr
             }
             continue;
         }
-        const std::size_t eq = line.find('=');
+        const usize eq = line.find('=');
         if (eq == std::string_view::npos) {
             problem("The line has no \"=\". Write a line as \"token = #RRGGBB\".");
             continue;
@@ -158,7 +158,7 @@ std::string format_theme_colors(const ColorOverrides& colors) {
     /// Writes the colors of one slot.
     const auto section = [&](std::optional<Mode> mode, const char* title) {
         std::string lines;
-        for (std::size_t i = 0; i < color_token_count; ++i) {
+        for (usize i = 0; i < color_token_count; ++i) {
             const auto token = static_cast<ColorToken>(i);
             if (const auto c = colors.stored(token, mode)) {
                 lines += std::string(to_string(token)) + " = " + format_color(*c) + "\n";

@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/icon.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/painter.hpp>
@@ -28,7 +29,7 @@ class ImageView : public Widget {
 public:
     /// Makes a view with a fixed size. A height of 0 makes a square box. A width of 0 makes a square box that is as
     /// wide as the space that the layout gives.
-    explicit ImageView(float width = 160, float height = 0);
+    explicit ImageView(f32 width = 160, f32 height = 0);
 
     /// Sets the image. The view keeps a reference: do not change the pixels after this call.
     void set_image(std::shared_ptr<const Image> image);
@@ -45,7 +46,7 @@ public:
     [[nodiscard]] ImageFit fit() const noexcept { return fit_; }
 
     /// Sets the size of the box, as the constructor does.
-    void set_box_size(float width, float height = 0) noexcept;
+    void set_box_size(f32 width, f32 height = 0) noexcept;
 
     /// Sets the icon and the text of the placeholder. The text is also the name for screen readers when there is
     /// no image and no accessible name.
@@ -72,8 +73,8 @@ protected:
 private:
     std::shared_ptr<const Image> image_;
     ImageFit fit_{ImageFit::contain};
-    float width_;
-    float height_;
+    f32 width_;
+    f32 height_;
     Icon placeholder_icon_{Icon::disc};
     std::string placeholder_text_{"No cover"};
 };

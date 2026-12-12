@@ -5,6 +5,8 @@
 /// @file
 /// SHA-256 (FIPS 180-4), to check the downloaded model files.
 
+#include <deckcast/base/types.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -27,12 +29,12 @@ public:
 
 private:
     /// Processes one block of 64 bytes.
-    void block(const std::uint8_t* data) noexcept;
+    void block(const u8* data) noexcept;
 
-    std::array<std::uint32_t, 8> state_{};
-    std::array<std::uint8_t, 64> buffer_{};
-    std::size_t buffered_{0};
-    std::uint64_t total_{0};
+    std::array<u32, 8> state_{};
+    std::array<u8, 64> buffer_{};
+    usize buffered_{0};
+    u64 total_{0};
 };
 
 }  // namespace dc::stems::detail

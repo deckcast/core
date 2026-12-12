@@ -7,6 +7,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -18,7 +20,7 @@
 namespace dc::control {
 
 /// The direction of a MIDI port.
-enum class PortDirection : std::uint8_t {
+enum class PortDirection : u8 {
     input,   ///< The application reads from the port.
     output,  ///< The application writes to the port.
 };
@@ -35,7 +37,7 @@ struct MidiPort {
 
 /// Receives the bytes of an input port. The back end calls it on its own thread. The bytes are a
 /// part of the MIDI stream: a message can be split between two calls.
-using MidiReceiver = std::function<void(std::span<const std::uint8_t> bytes)>;
+using MidiReceiver = std::function<void(std::span<const u8> bytes)>;
 
 /// An open port. Destroy it to close the port. Destroying an input connection waits until the
 /// receiver is not running.
@@ -46,7 +48,7 @@ public:
 
     /// Writes bytes to an output port. The bytes must be complete MIDI messages. Gives io when the
     /// device was removed, and unsupported for an input port.
-    virtual Result<void> send(std::span<const std::uint8_t> bytes) = 0;
+    virtual Result<void> send(std::span<const u8> bytes) = 0;
 
     /// Tells if the connection still works. It is false after the device was removed.
     [[nodiscard]] virtual bool alive() const noexcept = 0;

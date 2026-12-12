@@ -23,21 +23,21 @@
 /// The part of the NDI C API that dc_ndi uses: the types, and the functions as pointers.
 /// dc_ndi finds the functions in the runtime library when the program runs.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <limits>
 
 namespace dc::ndi::api {
 
 /// Makes a FourCC code from four characters.
-constexpr std::uint32_t fourcc(char a, char b, char c, char d) noexcept {
-    return static_cast<std::uint32_t>(static_cast<std::uint8_t>(a)) |
-           (static_cast<std::uint32_t>(static_cast<std::uint8_t>(b)) << 8) |
-           (static_cast<std::uint32_t>(static_cast<std::uint8_t>(c)) << 16) |
-           (static_cast<std::uint32_t>(static_cast<std::uint8_t>(d)) << 24);
+constexpr u32 fourcc(char a, char b, char c, char d) noexcept {
+    return static_cast<u32>(static_cast<u8>(a)) | (static_cast<u32>(static_cast<u8>(b)) << 8) |
+           (static_cast<u32>(static_cast<u8>(c)) << 16) | (static_cast<u32>(static_cast<u8>(d)) << 24);
 }
 
 /// NDIlib_frame_type_e.
-enum FrameType : std::int32_t {
+enum FrameType : s32 {
     frame_none = 0,
     frame_video = 1,
     frame_audio = 2,
@@ -49,7 +49,7 @@ enum FrameType : std::int32_t {
 };
 
 /// NDIlib_FourCC_video_type_e.
-enum VideoFourCC : std::uint32_t {
+enum VideoFourCC : u32 {
     video_uyvy = fourcc('U', 'Y', 'V', 'Y'),
     video_uyva = fourcc('U', 'Y', 'V', 'A'),
     video_bgra = fourcc('B', 'G', 'R', 'A'),
@@ -60,13 +60,13 @@ enum VideoFourCC : std::uint32_t {
 };
 
 /// NDIlib_FourCC_audio_type_e.
-enum AudioFourCC : std::uint32_t {
+enum AudioFourCC : u32 {
     audio_fltp = fourcc('F', 'L', 'T', 'p'),
     audio_fourcc_max = 0x7fffffff,
 };
 
 /// NDIlib_frame_format_type_e.
-enum FrameFormat : std::int32_t {
+enum FrameFormat : s32 {
     format_interleaved = 0,
     format_progressive = 1,
     format_field_0 = 2,
@@ -75,7 +75,7 @@ enum FrameFormat : std::int32_t {
 };
 
 /// NDIlib_recv_bandwidth_e.
-enum RecvBandwidth : std::int32_t {
+enum RecvBandwidth : s32 {
     bandwidth_metadata_only = -10,
     bandwidth_audio_only = 10,
     bandwidth_lowest = 0,
@@ -84,7 +84,7 @@ enum RecvBandwidth : std::int32_t {
 };
 
 /// NDIlib_recv_color_format_e.
-enum RecvColor : std::int32_t {
+enum RecvColor : s32 {
     color_bgrx_bgra = 0,
     color_uyvy_bgra = 1,
     color_rgbx_rgba = 2,
@@ -95,7 +95,7 @@ enum RecvColor : std::int32_t {
 };
 
 /// NDIlib_send_timecode_synthesize.
-inline constexpr std::int64_t timecode_synthesize = std::numeric_limits<std::int64_t>::max();
+inline constexpr s64 timecode_synthesize = std::numeric_limits<s64>::max();
 
 /// NDIlib_source_t.
 struct SourceT {
@@ -110,13 +110,13 @@ struct VideoFrameV2 {
     VideoFourCC fourcc{video_uyvy};
     int frame_rate_n{30000};
     int frame_rate_d{1001};
-    float picture_aspect_ratio{0.0f};
+    f32 picture_aspect_ratio{0.0f};
     FrameFormat frame_format_type{format_progressive};
-    std::int64_t timecode{timecode_synthesize};
-    std::uint8_t* p_data{nullptr};
+    s64 timecode{timecode_synthesize};
+    u8* p_data{nullptr};
     int line_stride_in_bytes{0};
     const char* p_metadata{nullptr};
-    std::int64_t timestamp{0};
+    s64 timestamp{0};
 };
 
 /// NDIlib_audio_frame_v3_t.
@@ -124,18 +124,18 @@ struct AudioFrameV3 {
     int sample_rate{48000};
     int no_channels{2};
     int no_samples{0};
-    std::int64_t timecode{timecode_synthesize};
+    s64 timecode{timecode_synthesize};
     AudioFourCC fourcc{audio_fltp};
-    std::uint8_t* p_data{nullptr};
+    u8* p_data{nullptr};
     int channel_stride_in_bytes{0};
     const char* p_metadata{nullptr};
-    std::int64_t timestamp{0};
+    s64 timestamp{0};
 };
 
 /// NDIlib_metadata_frame_t.
 struct MetadataFrame {
     int length{0};
-    std::int64_t timecode{timecode_synthesize};
+    s64 timecode{timecode_synthesize};
     char* p_data{nullptr};
 };
 
@@ -182,18 +182,18 @@ struct Functions {
     void (*send_send_video_v2)(Instance, const VideoFrameV2*){nullptr};
     void (*send_send_audio_v3)(Instance, const AudioFrameV3*){nullptr};
     void (*send_send_metadata)(Instance, const MetadataFrame*){nullptr};
-    bool (*send_get_tally)(Instance, TallyT*, std::uint32_t){nullptr};
-    int (*send_get_no_connections)(Instance, std::uint32_t){nullptr};
+    bool (*send_get_tally)(Instance, TallyT*, u32){nullptr};
+    int (*send_get_no_connections)(Instance, u32){nullptr};
     void (*send_clear_connection_metadata)(Instance){nullptr};
     void (*send_add_connection_metadata)(Instance, const MetadataFrame*){nullptr};
     Instance (*find_create_v2)(const FindCreate*){nullptr};
     void (*find_destroy)(Instance){nullptr};
-    const SourceT* (*find_get_current_sources)(Instance, std::uint32_t*){nullptr};
-    bool (*find_wait_for_sources)(Instance, std::uint32_t){nullptr};
+    const SourceT* (*find_get_current_sources)(Instance, u32*){nullptr};
+    bool (*find_wait_for_sources)(Instance, u32){nullptr};
     Instance (*recv_create_v3)(const RecvCreateV3*){nullptr};
     void (*recv_destroy)(Instance){nullptr};
     void (*recv_connect)(Instance, const SourceT*){nullptr};
-    FrameType (*recv_capture_v3)(Instance, VideoFrameV2*, AudioFrameV3*, MetadataFrame*, std::uint32_t){nullptr};
+    FrameType (*recv_capture_v3)(Instance, VideoFrameV2*, AudioFrameV3*, MetadataFrame*, u32){nullptr};
     void (*recv_free_video_v2)(Instance, const VideoFrameV2*){nullptr};
     void (*recv_free_audio_v3)(Instance, const AudioFrameV3*){nullptr};
     void (*recv_free_metadata)(Instance, const MetadataFrame*){nullptr};

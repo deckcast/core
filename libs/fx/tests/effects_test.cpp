@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fx/effects.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -9,6 +11,10 @@
 #include <vector>
 
 #include "fx_test_util.hpp"
+
+using dc::f32;
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -19,9 +25,9 @@ using dc::fx::test::run;
 using dc::fx::test::sine;
 
 /// Makes mono audio with one impulse of 1.0 at frame 0.
-std::vector<float> impulse(std::size_t frames, std::size_t channels = 1) {
-    std::vector<float> audio(frames * channels, 0.0F);
-    for (std::size_t c = 0; c < channels; ++c) {
+std::vector<f32> impulse(usize frames, usize channels = 1) {
+    std::vector<f32> audio(frames * channels, 0.0F);
+    for (usize c = 0; c < channels; ++c) {
         audio[c] = 1.0F;
     }
     return audio;
@@ -61,13 +67,13 @@ TEST(Filter, SweepDoesNotClick) {
     filter.set_param(dc::fx::Filter::position, -1.0F);
     filter.reset();
     auto audio = sine(440.0, 48000);
-    const std::size_t block = 480;
-    for (std::size_t start = 0; start < audio.size(); start += block) {
-        const float pos = -1.0F + 2.0F * static_cast<float>(start) / static_cast<float>(audio.size());
+    const usize block = 480;
+    for (usize start = 0; start < audio.size(); start += block) {
+        const f32 pos = -1.0F + 2.0F * static_cast<f32>(start) / static_cast<f32>(audio.size());
         filter.set_param(dc::fx::Filter::position, pos);
-        filter.process(std::span<float>(audio).subspan(start, block), 1);
+        filter.process(std::span<f32>(audio).subspan(start, block), 1);
     }
-    for (const float s : audio) {
+    for (const f32 s : audio) {
         ASSERT_TRUE(std::isfinite(s));
         ASSERT_LT(std::abs(s), 1.5F);
     }
@@ -102,7 +108,7 @@ TEST(Echo, SendZeroLetsTheTailSpillOver) {
     auto first = impulse(100);
     run(echo, first, 1);
     echo.set_param(dc::fx::Echo::send, 0.0F);
-    std::vector<float> rest(12000, 0.0F);
+    std::vector<f32> rest(12000, 0.0F);
     rest[4000] = 1.0F;  // Audio after the send is closed. It must not echo.
     run(echo, rest, 1);
     EXPECT_NEAR(rest[5900], 1.0F, 1e-5);   // The echo of frame 0, at frame 6000.
@@ -153,11 +159,11 @@ TEST(Reverb, TailDecays) {
     prepare(reverb, 2);
     auto audio = impulse(96000, 2);
     run(reverb, audio, 2);
-    for (const float s : audio) {
+    for (const f32 s : audio) {
         ASSERT_TRUE(std::isfinite(s));
     }
-    const double early = rms_db(audio, 2, 0, 4800, 9600);
-    const double late = rms_db(audio, 2, 0, 72000, 96000);
+    const f64 early = rms_db(audio, 2, 0, 4800, 9600);
+    const f64 late = rms_db(audio, 2, 0, 72000, 96000);
     EXPECT_GT(early, -60.0);
     EXPECT_LT(late, early - 20.0);
 
@@ -207,7 +213,7 @@ TEST(Flanger, HighFeedbackStaysBounded) {
     prepare(flanger, 2);
     auto audio = sine(300.0, 96000, 2, 1.0F);
     run(flanger, audio, 2);
-    for (const float s : audio) {
+    for (const f32 s : audio) {
         ASSERT_TRUE(std::isfinite(s));
         ASSERT_LT(std::abs(s), 4.0F);
     }
@@ -215,16 +221,16 @@ TEST(Flanger, HighFeedbackStaysBounded) {
 
 /// Checks that the phaser makes notches in the spectrum when mixed with the dry audio.
 TEST(Phaser, MakesNotches) {
-    double lowest = 0.0;
-    double highest = -300.0;
-    for (double f = 60.0; f < 16000.0; f *= 1.15) {
+    f64 lowest = 0.0;
+    f64 highest = -300.0;
+    for (f64 f = 60.0; f < 16000.0; f *= 1.15) {
         dc::fx::Phaser phaser;
         phaser.set_param(dc::fx::Phaser::depth, 0.0F);
         phaser.set_param(dc::fx::Phaser::feedback, 0.0F);
         prepare(phaser, 1);
         auto audio = sine(f, 9600);
         run(phaser, audio, 1);
-        const double level = rms_db(audio, 1, 0, 4800) - rms_db(sine(f, 9600), 1, 0, 4800);
+        const f64 level = rms_db(audio, 1, 0, 4800) - rms_db(sine(f, 9600), 1, 0, 4800);
         lowest = std::min(lowest, level);
         highest = std::max(highest, level);
     }
@@ -254,7 +260,7 @@ TEST(Gate, CutsOnTheGrid) {
     gate.set_param(dc::fx::Gate::pattern, 0x5555);
     gate.set_param(dc::fx::Gate::duty, 1.0F);
     prepare(gate, 1);
-    std::vector<float> audio(24000, 1.0F);
+    std::vector<f32> audio(24000, 1.0F);
     run(gate, audio, 1);
     EXPECT_NEAR(audio[3000], 1.0F, 1e-3);  // Step 0: frames 0 to 5999.
     EXPECT_NEAR(audio[9000], 0.0F, 1e-3);  // Step 1: frames 6000 to 11999.
@@ -271,7 +277,7 @@ TEST(Gate, SyncMovesThePattern) {
     prepare(gate, 1);
     gate.sync_beat(0.25);
     gate.reset();
-    std::vector<float> audio(3000, 1.0F);
+    std::vector<f32> audio(3000, 1.0F);
     run(gate, audio, 1);
     EXPECT_NEAR(audio[2000], 0.0F, 1e-3);
 }
@@ -284,8 +290,8 @@ TEST(Bitcrusher, QuantisesAndHolds) {
     prepare(crusher, 1);
     auto audio = sine(300.0, 4800, 1, 0.9F);
     run(crusher, audio, 1);
-    for (std::size_t i = 0; i < audio.size(); ++i) {
-        const float v = audio[i] * 2.0F;
+    for (usize i = 0; i < audio.size(); ++i) {
+        const f32 v = audio[i] * 2.0F;
         EXPECT_FLOAT_EQ(v, std::round(v)) << i;
         if (i % 4 != 0) {
             EXPECT_FLOAT_EQ(audio[i], audio[i - 1]) << i;
@@ -294,10 +300,10 @@ TEST(Bitcrusher, QuantisesAndHolds) {
 }
 
 /// Makes mono audio where each frame has a different value.
-std::vector<float> ramp_signal(std::size_t frames) {
-    std::vector<float> audio(frames);
-    for (std::size_t i = 0; i < frames; ++i) {
-        audio[i] = static_cast<float>(i) * 1e-5F;
+std::vector<f32> ramp_signal(usize frames) {
+    std::vector<f32> audio(frames);
+    for (usize i = 0; i < frames; ++i) {
+        audio[i] = static_cast<f32>(i) * 1e-5F;
     }
     return audio;
 }
@@ -313,12 +319,12 @@ TEST(BeatRoll, RepeatsTheSlice) {
     roll.set_param(dc::fx::BeatRoll::active, 1.0F);
     run(roll, audio, 1);
     ASSERT_EQ(roll.slice_frames(), 6000U);
-    const std::size_t fade = 96;
-    for (std::size_t n = 0; n < 6000; ++n) {
+    const usize fade = 96;
+    for (usize n = 0; n < 6000; ++n) {
         ASSERT_FLOAT_EQ(audio[n], input[n]) << n;
     }
-    for (std::size_t n = 6000 + fade; n < audio.size(); ++n) {
-        const std::size_t pos = fade + (n - 6000 - fade) % 6000;
+    for (usize n = 6000 + fade; n < audio.size(); ++n) {
+        const usize pos = fade + (n - 6000 - fade) % 6000;
         if (pos < 6000) {
             ASSERT_FLOAT_EQ(audio[n], input[pos]) << n;
         }
@@ -338,7 +344,7 @@ TEST(BeatRoll, StopReturnsToLive) {
     const auto original = later;
     run(roll, later, 2, 480);
     EXPECT_FALSE(roll.rolling());
-    for (std::size_t i = 2400 * 2; i < later.size(); ++i) {
+    for (usize i = 2400 * 2; i < later.size(); ++i) {
         ASSERT_FLOAT_EQ(later[i], original[i]) << i;
     }
 }
@@ -350,8 +356,8 @@ TEST(BeatRoll, NoClicks) {
     roll.set_param(dc::fx::BeatRoll::beats, 0.125F);
     prepare(roll, 1);
     auto audio = sine(440.0, 48000);
-    const std::size_t block = 480;
-    for (std::size_t start = 0; start < audio.size(); start += block) {
+    const usize block = 480;
+    for (usize start = 0; start < audio.size(); start += block) {
         if (start == 4800) {
             roll.set_param(dc::fx::BeatRoll::active, 1.0F);
         }
@@ -361,7 +367,7 @@ TEST(BeatRoll, NoClicks) {
         if (start == 38400) {
             roll.set_param(dc::fx::BeatRoll::active, 0.0F);
         }
-        roll.process(std::span<float>(audio).subspan(start, block), 1);
+        roll.process(std::span<f32>(audio).subspan(start, block), 1);
     }
     EXPECT_LT(max_step(audio, 1, 0), 0.06F);
 }
@@ -373,11 +379,11 @@ TEST(BeatRoll, ShorterSliceAtLoopPoint) {
     roll.set_param(dc::fx::BeatRoll::beats, 0.5F);
     prepare(roll, 1);
     roll.set_param(dc::fx::BeatRoll::active, 1.0F);
-    std::vector<float> audio(2000, 0.0F);
+    std::vector<f32> audio(2000, 0.0F);
     run(roll, audio, 1);
     roll.set_param(dc::fx::BeatRoll::beats, 0.125F);
     EXPECT_EQ(roll.slice_frames(), 12000U);
-    std::vector<float> more(12000, 0.0F);
+    std::vector<f32> more(12000, 0.0F);
     run(roll, more, 1);
     EXPECT_EQ(roll.slice_frames(), 3000U);
 }

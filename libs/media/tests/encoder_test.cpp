@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/media/decoder.hpp>
 #include <deckcast/media/encoder.hpp>
 
@@ -11,6 +12,9 @@
 #include <string>
 
 #include "media_test_util.hpp"
+
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -107,11 +111,11 @@ TEST(Encoder, LossyRoundTrip) {
         const auto out = dc::media::decode_file(file.path(), decode_options);
         ASSERT_TRUE(out.ok()) << ext << ": " << out.error().message;
         ASSERT_EQ(out.value().channels, 2U) << ext;
-        EXPECT_NEAR(static_cast<double>(out.value().frames()), static_cast<double>(in.frames()), 2048.0) << ext;
-        const std::size_t to = std::min(in.frames(), out.value().frames()) - 4096;
-        for (std::size_t ch = 0; ch < 2; ++ch) {
-            const double want = dc::media::test::channel_rms(in, ch, 4096, to);
-            const double got = dc::media::test::channel_rms(out.value(), ch, 4096, to);
+        EXPECT_NEAR(static_cast<f64>(out.value().frames()), static_cast<f64>(in.frames()), 2048.0) << ext;
+        const usize to = std::min(in.frames(), out.value().frames()) - 4096;
+        for (usize ch = 0; ch < 2; ++ch) {
+            const f64 want = dc::media::test::channel_rms(in, ch, 4096, to);
+            const f64 got = dc::media::test::channel_rms(out.value(), ch, 4096, to);
             EXPECT_NEAR(got, want, want * 0.1) << ext << " channel " << ch;
         }
     }

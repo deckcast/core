@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "cd_test_util.hpp"
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdtext.hpp>
 
 #include <gtest/gtest.h>
@@ -17,13 +18,13 @@ public:
     /// Adds the packs of one text type: the text is cut into packs of 12 bytes.
     void text(int type, int first_track, const std::string& stream, int block = 0, bool dbcc = false) {
         int track = first_track;
-        std::size_t consumed = 0;
-        for (std::size_t i = 0; i < stream.size(); i += 12) {
+        usize consumed = 0;
+        for (usize i = 0; i < stream.size(); i += 12) {
             std::string part = stream.substr(i, 12);
             part.resize(12, '\0');
             add(type, track, block, dbcc, part);
             // The track of the next pack is the track of its first character.
-            for (std::size_t k = i; k < i + 12 && k < stream.size(); ++k, ++consumed) {
+            for (usize k = i; k < i + 12 && k < stream.size(); ++k, ++consumed) {
                 if (stream[k] == '\0') {
                     ++track;
                 }
@@ -37,16 +38,16 @@ public:
         info[0] = static_cast<char>(charset);
         info[1] = static_cast<char>(first);
         info[2] = static_cast<char>(last);
-        info[static_cast<std::size_t>(28 + block)] = static_cast<char>(language);
+        info[static_cast<usize>(28 + block)] = static_cast<char>(language);
         for (int p = 0; p < 3; ++p) {
-            add(0x8F, p, block, false, info.substr(static_cast<std::size_t>(p) * 12, 12));
+            add(0x8F, p, block, false, info.substr(static_cast<usize>(p) * 12, 12));
         }
     }
 
     /// Gives the response with its header. A pack index in corrupt gets a bad CRC.
-    std::vector<std::uint8_t> response(int corrupt = -1) const {
-        std::vector<std::uint8_t> out{0, 0, 0, 0};
-        for (std::size_t i = 0; i < packs_.size(); ++i) {
+    std::vector<u8> response(int corrupt = -1) const {
+        std::vector<u8> out{0, 0, 0, 0};
+        for (usize i = 0; i < packs_.size(); ++i) {
             auto pack = packs_[i];
             if (static_cast<int>(i) == corrupt) {
                 pack[5] ^= 0xFF;
@@ -60,16 +61,15 @@ public:
 private:
     /// Adds one pack with its CRC.
     void add(int type, int track, int block, bool dbcc, const std::string& text12) {
-        std::vector<std::uint8_t> pack{static_cast<std::uint8_t>(type), static_cast<std::uint8_t>(track),
-                                       static_cast<std::uint8_t>(sequence_++),
-                                       static_cast<std::uint8_t>((dbcc ? 0x80 : 0) | (block << 4))};
+        std::vector<u8> pack{static_cast<u8>(type), static_cast<u8>(track), static_cast<u8>(sequence_++),
+                             static_cast<u8>((dbcc ? 0x80 : 0) | (block << 4))};
         pack.insert(pack.end(), text12.begin(), text12.end());
         test::put_crc(pack);
         packs_.push_back(pack);
     }
 
     int sequence_{0};
-    std::vector<std::vector<std::uint8_t>> packs_;
+    std::vector<std::vector<u8>> packs_;
 };
 
 /// Titles and performers of the album and the tracks, with a TAB for a repeated performer.
@@ -130,8 +130,8 @@ TEST(CdText, ReadsGenre) {
     ASSERT_TRUE(text.ok());
     EXPECT_EQ(text.value().blocks[0].genre_code, 0x19);
     EXPECT_EQ(text.value().blocks[0].genre_text, "Electronic");
-    EXPECT_TRUE(parse_cd_text(std::vector<std::uint8_t>{0, 2, 0, 0}).value().blocks.empty());
-    EXPECT_FALSE(parse_cd_text(std::vector<std::uint8_t>{0}).ok());
+    EXPECT_TRUE(parse_cd_text(std::vector<u8>{0, 2, 0, 0}).value().blocks.empty());
+    EXPECT_FALSE(parse_cd_text(std::vector<u8>{0}).ok());
 }
 
 }  // namespace

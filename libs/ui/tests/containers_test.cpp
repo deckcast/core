@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -27,8 +28,8 @@ TEST(Splitter, DragMovesTheBar) {
     auto& split = root.set_content(std::make_unique<Splitter>(Axis::horizontal));
     auto& left = split.set_first(std::make_unique<Widget>());
     auto& right = split.set_second(std::make_unique<Widget>());
-    float changed = -1;
-    split.on_change([&changed](float r) { changed = r; });
+    f32 changed = -1;
+    split.on_change([&changed](f32 r) { changed = r; });
     root.layout({408, 200});
     EXPECT_FLOAT_EQ(split.bar().x, 200);
     EXPECT_FLOAT_EQ(left.bounds().width, 200);

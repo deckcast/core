@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/replaygain.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -13,10 +15,10 @@ namespace {
 
 /// Formats a value with a fixed count of decimals, with a '.' as the decimal point. With
 /// plus_sign, a value that is not negative starts with '+'.
-std::string format_fixed(double value, int decimals, bool plus_sign) {
-    const double scale = std::pow(10.0, decimals);
-    const auto scaled = static_cast<std::int64_t>(std::llround(std::fabs(value) * scale));
-    const auto factor = static_cast<std::int64_t>(scale);
+std::string format_fixed(f64 value, int decimals, bool plus_sign) {
+    const f64 scale = std::pow(10.0, decimals);
+    const auto scaled = static_cast<s64>(std::llround(std::fabs(value) * scale));
+    const auto factor = static_cast<s64>(scale);
     std::string text;
     if (value < 0.0 && scaled != 0) {
         text += '-';
@@ -27,7 +29,7 @@ std::string format_fixed(double value, int decimals, bool plus_sign) {
     if (decimals > 0) {
         std::string fraction = std::to_string(scaled % factor);
         text += '.';
-        text.append(static_cast<std::size_t>(decimals) - fraction.size(), '0');
+        text.append(static_cast<usize>(decimals) - fraction.size(), '0');
         text += fraction;
     }
     return text;
@@ -36,7 +38,7 @@ std::string format_fixed(double value, int decimals, bool plus_sign) {
 }  // namespace
 
 /// Gives the gain to the reference level, or no value for silence.
-std::optional<double> replaygain_of(double integrated_lufs) noexcept {
+std::optional<f64> replaygain_of(f64 integrated_lufs) noexcept {
     if (!std::isfinite(integrated_lufs)) {
         return std::nullopt;
     }
@@ -62,7 +64,7 @@ Result<std::optional<ReplayGain>> album_replaygain(std::span<const dsp::Loudness
     if (!gain) {
         return std::optional<ReplayGain>{};
     }
-    double peak = 0.0;
+    f64 peak = 0.0;
     for (const dsp::LoudnessMeter* track : tracks) {
         peak = std::max(peak, track->true_peak());
     }
@@ -70,12 +72,12 @@ Result<std::optional<ReplayGain>> album_replaygain(std::span<const dsp::Loudness
 }
 
 /// Formats a gain for a tag.
-std::string format_replaygain_gain(double gain_db) {
+std::string format_replaygain_gain(f64 gain_db) {
     return format_fixed(gain_db, 2, true) + " dB";
 }
 
 /// Formats a peak for a tag.
-std::string format_replaygain_peak(double peak) {
+std::string format_replaygain_peak(f64 peak) {
     return format_fixed(peak, 6, false);
 }
 

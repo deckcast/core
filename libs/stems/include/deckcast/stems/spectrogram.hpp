@@ -10,6 +10,7 @@
 /// The audio is planar stereo: all samples of the left channel, then all samples of the right.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/fft.hpp>
 
 #include <complex>
@@ -25,41 +26,41 @@ namespace dc::stems {
 /// and inverse() do not allocate.
 class DemucsSpectrogram {
 public:
-    static constexpr std::size_t fft_size = 4096;  ///< The FFT size.
-    static constexpr std::size_t hop = 1024;       ///< The hop size.
-    static constexpr std::size_t bins = 2048;      ///< The bins of each frame (the last bin is dropped).
+    static constexpr usize fft_size = 4096;  ///< The FFT size.
+    static constexpr usize hop = 1024;       ///< The hop size.
+    static constexpr usize bins = 2048;      ///< The bins of each frame (the last bin is dropped).
 
     /// Makes the transform for segments of a length in samples. Fails with invalid_argument for a
     /// segment of 2048 samples or less.
-    [[nodiscard]] static Result<DemucsSpectrogram> create(std::size_t segment);
+    [[nodiscard]] static Result<DemucsSpectrogram> create(usize segment);
 
     /// Gives the segment length in samples.
-    [[nodiscard]] std::size_t segment() const noexcept { return segment_; }
+    [[nodiscard]] usize segment() const noexcept { return segment_; }
 
     /// Gives the frame count of a segment.
-    [[nodiscard]] std::size_t frames() const noexcept { return frames_; }
+    [[nodiscard]] usize frames() const noexcept { return frames_; }
 
     /// Gives the value count of a spectrogram: 4 × bins × frames().
-    [[nodiscard]] std::size_t spectrogram_size() const noexcept { return 4 * bins * frames_; }
+    [[nodiscard]] usize spectrogram_size() const noexcept { return 4 * bins * frames_; }
 
     /// Transforms planar stereo audio (2 × segment() samples) into a spectrogram
     /// (spectrogram_size() values). Spans of the wrong size are not used.
-    void forward(std::span<const float> planar, std::span<float> spectrogram) noexcept;
+    void forward(std::span<const f32> planar, std::span<f32> spectrogram) noexcept;
 
     /// Transforms a spectrogram (spectrogram_size() values) into planar stereo audio
     /// (2 × segment() samples) and adds the audio to planar. Spans of the wrong size are not used.
-    void inverse_add(std::span<const float> spectrogram, std::span<float> planar) noexcept;
+    void inverse_add(std::span<const f32> spectrogram, std::span<f32> planar) noexcept;
 
 private:
     /// Makes the transform. Use create().
-    DemucsSpectrogram(std::size_t segment, dsp::RealFft fft);
+    DemucsSpectrogram(usize segment, dsp::RealFft fft);
 
-    std::size_t segment_;
-    std::size_t frames_;
+    usize segment_;
+    usize frames_;
     dsp::RealFft fft_;
-    std::vector<float> window_;
-    std::vector<float> frame_;
-    std::vector<std::complex<float>> spectrum_;
+    std::vector<f32> window_;
+    std::vector<f32> frame_;
+    std::vector<std::complex<f32>> spectrum_;
 };
 
 /// The STFT of MDX-Net: a Hann window, no scaling, frames centred on multiples of the hop with
@@ -72,38 +73,37 @@ public:
     /// Makes the transform. Fails with invalid_argument when the FFT size is not valid for
     /// dsp::RealFft, when dim_f is more than n_fft / 2 + 1, or when the chunk is not longer than
     /// n_fft.
-    [[nodiscard]] static Result<MdxSpectrogram> create(std::size_t n_fft, std::size_t hop, std::size_t dim_f,
-                                                       std::size_t dim_t);
+    [[nodiscard]] static Result<MdxSpectrogram> create(usize n_fft, usize hop, usize dim_f, usize dim_t);
 
     /// Gives the chunk length in samples: hop × (dim_t - 1).
-    [[nodiscard]] std::size_t chunk() const noexcept { return chunk_; }
+    [[nodiscard]] usize chunk() const noexcept { return chunk_; }
 
     /// Gives the value count of a spectrogram: 4 × dim_f × dim_t.
-    [[nodiscard]] std::size_t spectrogram_size() const noexcept { return 4 * dim_f_ * dim_t_; }
+    [[nodiscard]] usize spectrogram_size() const noexcept { return 4 * dim_f_ * dim_t_; }
 
     /// Transforms planar stereo audio (2 × chunk() samples) into a spectrogram
     /// (spectrogram_size() values). Spans of the wrong size are not used.
-    void forward(std::span<const float> planar, std::span<float> spectrogram) noexcept;
+    void forward(std::span<const f32> planar, std::span<f32> spectrogram) noexcept;
 
     /// Transforms a spectrogram (spectrogram_size() values) into planar stereo audio
     /// (2 × chunk() samples). The bins above dim_f are 0. Spans of the wrong size are not used.
-    void inverse(std::span<const float> spectrogram, std::span<float> planar) noexcept;
+    void inverse(std::span<const f32> spectrogram, std::span<f32> planar) noexcept;
 
 private:
     /// Makes the transform. Use create().
-    MdxSpectrogram(std::size_t hop, std::size_t dim_f, std::size_t dim_t, dsp::RealFft fft);
+    MdxSpectrogram(usize hop, usize dim_f, usize dim_t, dsp::RealFft fft);
 
-    std::size_t n_fft_;
-    std::size_t hop_;
-    std::size_t dim_f_;
-    std::size_t dim_t_;
-    std::size_t chunk_;
+    usize n_fft_;
+    usize hop_;
+    usize dim_f_;
+    usize dim_t_;
+    usize chunk_;
     dsp::RealFft fft_;
-    std::vector<float> window_;
-    std::vector<float> inverse_envelope_;  ///< 1 / (sum of window²) for each sample of a chunk.
-    std::vector<float> frame_;
-    std::vector<float> sum_;
-    std::vector<std::complex<float>> spectrum_;
+    std::vector<f32> window_;
+    std::vector<f32> inverse_envelope_;  ///< 1 / (sum of window²) for each sample of a chunk.
+    std::vector<f32> frame_;
+    std::vector<f32> sum_;
+    std::vector<std::complex<f32>> spectrum_;
 };
 
 }  // namespace dc::stems

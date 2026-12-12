@@ -6,6 +6,7 @@
 #include <deckcast/assets/scan.hpp>
 #include <deckcast/assets/store.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -17,6 +18,8 @@
 #include <vector>
 
 #include "assets_test_util.hpp"
+
+using dc::s64;
 
 namespace {
 
@@ -81,7 +84,7 @@ protected:
         r.file = file;
         r.storage = storage;
         r.rel_path = rel_path;
-        r.size = static_cast<std::int64_t>(text.size());
+        r.size = static_cast<s64>(text.size());
         ASSERT_TRUE(store_->add_replica(r).ok());
     }
 

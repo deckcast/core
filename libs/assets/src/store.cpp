@@ -4,6 +4,7 @@
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/store.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/migrate.hpp>
 
 #include <algorithm>
@@ -58,21 +59,21 @@ constexpr std::string_view replica_columns =
     "id, file_id, storage_id, rel_path, file_size, file_mtime, state, verified_ms, last_used_ms, pinned_until_ms";
 
 /// The number of file IDs in one query of resolve_many().
-constexpr std::size_t resolve_chunk = 100;
+constexpr usize resolve_chunk = 100;
 
 /// Gives the time now in milliseconds since 1970.
-std::int64_t now_ms() {
+s64 now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
 
 /// Gives an integer value, or 0 for NULL. Reals are truncated.
-std::int64_t as_int(const Value& value) noexcept {
-    if (const auto* i = std::get_if<std::int64_t>(&value)) {
+s64 as_int(const Value& value) noexcept {
+    if (const auto* i = std::get_if<s64>(&value)) {
         return *i;
     }
-    if (const auto* d = std::get_if<double>(&value)) {
-        return static_cast<std::int64_t>(*d);
+    if (const auto* d = std::get_if<f64>(&value)) {
+        return static_cast<s64>(*d);
     }
     return 0;
 }
@@ -87,13 +88,13 @@ std::string as_text(const Value& value) {
 
 /// Converts a Boolean to a stored integer.
 Value flag(bool value) noexcept {
-    return std::int64_t{value ? 1 : 0};
+    return s64{value ? 1 : 0};
 }
 
 /// Converts an enum to a stored integer.
 template <class E>
 Value enum_value(E value) noexcept {
-    return static_cast<std::int64_t>(value);
+    return static_cast<s64>(value);
 }
 
 /// Reads a host row.
@@ -108,7 +109,7 @@ Storage read_storage(const std::vector<Value>& row) {
     s.uuid = as_text(row[1]);
     s.name = as_text(row[2]);
     s.kind = static_cast<StorageKind>(as_int(row[3]));
-    s.purposes = static_cast<std::uint32_t>(as_int(row[4]));
+    s.purposes = static_cast<u32>(as_int(row[4]));
     s.priority = static_cast<int>(as_int(row[5]));
     s.read_only = as_int(row[6]) != 0;
     if (!std::holds_alternative<std::nullptr_t>(row[7])) {
@@ -307,7 +308,7 @@ Result<void> check_storage(const Storage& s) {
 /// Gives the owner of a storage as a value: the host ID or NULL.
 Value owner_value(const Storage& s) {
     if (s.owner_host) {
-        return std::int64_t{*s.owner_host};
+        return s64{*s.owner_host};
     }
     return nullptr;
 }
@@ -457,7 +458,7 @@ AssetStore::AssetStore(std::unique_ptr<db::Connection> db, std::unique_ptr<db::C
 AssetStore::~AssetStore() = default;
 
 /// Records a change of the module "assets".
-Result<void> AssetStore::changed(std::string_view entity, std::int64_t id, db::ChangeType type) {
+Result<void> AssetStore::changed(std::string_view entity, s64 id, db::ChangeType type) {
     return changes_->record(module, entity, id, type);
 }
 
@@ -496,7 +497,7 @@ Result<HostId> AssetStore::register_host(const Host& host) {
         }
     } else {
         if (auto ran = db_->run("INSERT INTO asset_host (uuid, name, host_role, last_seen_ms) VALUES (?, ?, ?, ?)",
-                                {host.uuid, host.name, host.role, std::int64_t{host.last_seen_ms}});
+                                {host.uuid, host.name, host.role, s64{host.last_seen_ms}});
             !ran) {
             return ran.error();
         }
@@ -576,9 +577,8 @@ Result<StorageId> AssetStore::add_storage(const Storage& storage) {
     if (auto ran =
             db_->run("INSERT INTO asset_storage (uuid, name, kind, purposes, priority, is_read_only, owner_host_id, "
                      "quota_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     {uuid, storage.name, enum_value(storage.kind), std::int64_t{storage.purposes},
-                      std::int64_t{storage.priority}, flag(storage.read_only), owner_value(storage),
-                      std::int64_t{storage.quota_bytes}});
+                     {uuid, storage.name, enum_value(storage.kind), s64{storage.purposes}, s64{storage.priority},
+                      flag(storage.read_only), owner_value(storage), s64{storage.quota_bytes}});
         !ran) {
         return ran.error();
     }
@@ -614,9 +614,8 @@ Result<void> AssetStore::update_storage(const Storage& storage) {
     if (auto ran = run_one(*db_,
                            "UPDATE asset_storage SET name = ?, kind = ?, purposes = ?, priority = ?, is_read_only = ?, "
                            "owner_host_id = ?, quota_bytes = ? WHERE id = ?",
-                           {storage.name, enum_value(storage.kind), std::int64_t{storage.purposes},
-                            std::int64_t{storage.priority}, flag(storage.read_only), owner_value(storage),
-                            std::int64_t{storage.quota_bytes}, std::int64_t{storage.id}},
+                           {storage.name, enum_value(storage.kind), s64{storage.purposes}, s64{storage.priority},
+                            flag(storage.read_only), owner_value(storage), s64{storage.quota_bytes}, s64{storage.id}},
                            "The storage does not exist.");
         !ran) {
         return ran;
@@ -770,7 +769,7 @@ Result<void> AssetStore::set_mount(const Mount& mount) {
     if (existing.value()) {
         const bool same_root = existing.value()->root == mount.root;
         const MountState state = same_root ? existing.value()->state : MountState::unknown;
-        const std::int64_t checked = same_root ? existing.value()->checked_ms : 0;
+        const s64 checked = same_root ? existing.value()->checked_ms : 0;
         if (auto ran =
                 db_->run("UPDATE asset_mount SET root_path = ?, enabled = ?, state = ?, checked_ms = ? "
                          "WHERE host_id = ? AND storage_id = ?",
@@ -779,10 +778,10 @@ Result<void> AssetStore::set_mount(const Mount& mount) {
             return ran.error();
         }
     } else {
-        if (auto ran = db_->run("INSERT INTO asset_mount (host_id, storage_id, root_path, enabled, state, checked_ms) "
-                                "VALUES (?, ?, ?, ?, ?, ?)",
-                                {mount.host, mount.storage, mount.root, flag(mount.enabled),
-                                 enum_value(MountState::unknown), std::int64_t{0}});
+        if (auto ran = db_->run(
+                "INSERT INTO asset_mount (host_id, storage_id, root_path, enabled, state, checked_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                {mount.host, mount.storage, mount.root, flag(mount.enabled), enum_value(MountState::unknown), s64{0}});
             !ran) {
             return ran.error();
         }
@@ -884,7 +883,7 @@ Result<void> AssetStore::record_mount_checks(HostId host, std::span<const MountC
                          "The host has no mount of the storage " + std::to_string(check.storage) + "."};
         }
     }
-    const std::int64_t now = now_ms();
+    const s64 now = now_ms();
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
@@ -952,8 +951,8 @@ Result<AssetId> AssetStore::add_asset(const Asset& asset) {
         return Error{ErrorCode::invalid_argument, "The asset UUID is not correct."};
     }
     const std::string uuid = asset.uuid.empty() ? make_uuid() : asset.uuid;
-    const std::int64_t now = now_ms();
-    const std::int64_t created = asset.created_ms == 0 ? now : asset.created_ms;
+    const s64 now = now_ms();
+    const s64 created = asset.created_ms == 0 ? now : asset.created_ms;
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
@@ -1001,7 +1000,7 @@ Result<std::optional<Asset>> AssetStore::find_asset_by_uuid(std::string_view uui
 }
 
 /// Counts the asset rows.
-Result<std::int64_t> AssetStore::asset_count() {
+Result<s64> AssetStore::asset_count() {
     auto rows = db_->query("SELECT COUNT(*) FROM asset");
     if (!rows) {
         return rows.error();
@@ -1029,7 +1028,7 @@ Result<std::vector<Asset>> AssetStore::find_assets(const AssetQuery& query) {
         return Error{ErrorCode::invalid_argument, "The page size must be from 1 to 500."};
     }
     std::string sql = select(asset_columns, "asset", "WHERE id > ?");
-    std::vector<Value> values{std::int64_t{query.after}};
+    std::vector<Value> values{s64{query.after}};
     if (query.kind) {
         sql += " AND kind = ?";
         values.emplace_back(enum_value(*query.kind));
@@ -1042,12 +1041,12 @@ Result<std::vector<Asset>> AssetStore::find_assets(const AssetQuery& query) {
         sql +=
             " AND EXISTS (SELECT 1 FROM asset_file f JOIN asset_replica r ON r.file_id = f.id "
             "WHERE f.asset_id = asset.id AND r.storage_id = ?)";
-        values.emplace_back(std::int64_t{*query.on_storage});
+        values.emplace_back(s64{*query.on_storage});
     }
-    std::size_t start = 0;
+    usize start = 0;
     const std::string_view text = query.text;
     while (start < text.size()) {
-        std::size_t end = text.find(' ', start);
+        usize end = text.find(' ', start);
         if (end == std::string_view::npos) {
             end = text.size();
         }
@@ -1084,7 +1083,7 @@ Result<std::vector<Asset>> AssetStore::find_assets(const AssetQuery& query) {
     }
     std::vector<Asset> out;
     const int columns = s.column_count();
-    std::vector<Value> row(static_cast<std::size_t>(columns));
+    std::vector<Value> row(static_cast<usize>(columns));
     while (true) {
         auto stepped = s.step();
         if (!stepped) {
@@ -1094,7 +1093,7 @@ Result<std::vector<Asset>> AssetStore::find_assets(const AssetQuery& query) {
             break;
         }
         for (int i = 0; i < columns; ++i) {
-            row[static_cast<std::size_t>(i)] = s.column(i);
+            row[static_cast<usize>(i)] = s.column(i);
         }
         out.push_back(read_asset(row));
     }
@@ -1215,13 +1214,13 @@ Result<ReplicaId> AssetStore::add_replica(const Replica& replica) {
 }
 
 /// Updates the state and the values that are given.
-Result<void> AssetStore::set_replica_state(ReplicaId id, ReplicaState state, std::optional<std::int64_t> size,
-                                           std::optional<std::int64_t> mtime, std::optional<std::int64_t> verified_ms) {
+Result<void> AssetStore::set_replica_state(ReplicaId id, ReplicaState state, std::optional<s64> size,
+                                           std::optional<s64> mtime, std::optional<s64> verified_ms) {
     if (!valid(state)) {
         return Error{ErrorCode::invalid_argument, "The replica state is not correct."};
     }
     // COALESCE keeps the old value for NULL, so that one statement serves all the cases.
-    auto optional = [](const std::optional<std::int64_t>& v) -> Value { return v ? Value{*v} : Value{nullptr}; };
+    auto optional = [](const std::optional<s64>& v) -> Value { return v ? Value{*v} : Value{nullptr}; };
     return logged_update(
         "UPDATE asset_replica SET state = ?, file_size = COALESCE(?, file_size), file_mtime = COALESCE(?, file_mtime), "
         "verified_ms = COALESCE(?, verified_ms) WHERE id = ?",
@@ -1240,13 +1239,13 @@ Result<void> AssetStore::move_replica(ReplicaId id, std::string_view rel_path) {
 }
 
 /// Updates the last use without a change log entry.
-Result<void> AssetStore::touch_replica(ReplicaId id, std::int64_t used_ms) {
+Result<void> AssetStore::touch_replica(ReplicaId id, s64 used_ms) {
     return run_one(*db_, "UPDATE asset_replica SET last_used_ms = ? WHERE id = ?", {used_ms, id},
                    "The replica does not exist.");
 }
 
 /// Updates the pin without a change log entry.
-Result<void> AssetStore::pin_replica(ReplicaId id, std::int64_t until_ms) {
+Result<void> AssetStore::pin_replica(ReplicaId id, s64 until_ms) {
     return run_one(*db_, "UPDATE asset_replica SET pinned_until_ms = ? WHERE id = ?", {until_ms, id},
                    "The replica does not exist.");
 }
@@ -1279,7 +1278,7 @@ Result<std::vector<Replica>> AssetStore::replicas(FileId file) {
 }
 
 /// Counts the replica rows of a storage.
-Result<std::int64_t> AssetStore::replica_count(StorageId storage) {
+Result<s64> AssetStore::replica_count(StorageId storage) {
     auto rows = db_->query("SELECT COUNT(*) FROM asset_replica WHERE storage_id = ?", {storage});
     if (!rows) {
         return rows.error();
@@ -1345,7 +1344,7 @@ Result<std::vector<TrackId>> AssetStore::asset_tracks(AssetId asset) {
 }
 
 /// Counts the links.
-Result<std::int64_t> AssetStore::linked_track_count() {
+Result<s64> AssetStore::linked_track_count() {
     auto rows = db_->query("SELECT COUNT(*) FROM track_asset", {});
     if (!rows) {
         return rows.error();
@@ -1366,7 +1365,7 @@ Volume read_volume(const std::vector<Value>& row) {
     v.id = as_int(row[0]);
     v.uuid = as_text(row[1]);
     v.name = as_text(row[2]);
-    v.purposes = static_cast<std::uint32_t>(as_int(row[3]));
+    v.purposes = static_cast<u32>(as_int(row[3]));
     v.min_copies = static_cast<int>(as_int(row[4]));
     return v;
 }
@@ -1413,7 +1412,7 @@ Result<VolumeId> AssetStore::add_volume(const Volume& volume) {
         return batch.error();
     }
     if (auto ran = db_->run("INSERT INTO asset_volume (uuid, name, purposes, min_copies) VALUES (?, ?, ?, ?)",
-                            {uuid, volume.name, std::int64_t{volume.purposes}, std::int64_t{volume.min_copies}});
+                            {uuid, volume.name, s64{volume.purposes}, s64{volume.min_copies}});
         !ran) {
         return ran.error();
     }
@@ -1437,7 +1436,7 @@ Result<void> AssetStore::update_volume(const Volume& volume) {
         return batch.error();
     }
     if (auto ran = run_one(*db_, "UPDATE asset_volume SET name = ?, purposes = ?, min_copies = ? WHERE id = ?",
-                           {volume.name, std::int64_t{volume.purposes}, std::int64_t{volume.min_copies}, volume.id},
+                           {volume.name, s64{volume.purposes}, s64{volume.min_copies}, volume.id},
                            "The volume does not exist.");
         !ran) {
         return ran;
@@ -1672,7 +1671,7 @@ Result<const AssetStore::HostView*> AssetStore::view_of(HostId host) {
         const auto kind = static_cast<StorageKind>(as_int(row[3]));
         const bool owned = !std::holds_alternative<std::nullptr_t>(row[6]) && as_int(row[6]) == host &&
                            (kind == StorageKind::local || kind == StorageKind::removable);
-        const bool cache = (static_cast<std::uint32_t>(as_int(row[4])) & purpose_cache) != 0;
+        const bool cache = (static_cast<u32>(as_int(row[4])) & purpose_cache) != 0;
         view[storage] = StorageView{as_text(row[1]),
                                     static_cast<MountState>(as_int(row[2])),
                                     {owned ? 0 : 1, cache ? 0 : 1, static_cast<int>(as_int(row[5])), storage},
@@ -1795,10 +1794,10 @@ Result<std::vector<std::optional<Resolved>>> AssetStore::resolve_many(std::span<
     std::vector<std::optional<Resolved>> out(files.size());
     std::unordered_map<FileId, std::vector<Candidate>> by_file;
     by_file.reserve(files.size());
-    for (std::size_t start = 0; start < files.size(); start += resolve_chunk) {
-        const std::size_t count = std::min(resolve_chunk, files.size() - start);
+    for (usize start = 0; start < files.size(); start += resolve_chunk) {
+        const usize count = std::min(resolve_chunk, files.size() - start);
         std::string sql = "SELECT file_id, id, storage_id, rel_path, state FROM asset_replica WHERE file_id IN (?";
-        for (std::size_t i = 1; i < count; ++i) {
+        for (usize i = 1; i < count; ++i) {
             sql += ", ?";
         }
         sql += ')';
@@ -1822,7 +1821,7 @@ Result<std::vector<std::optional<Resolved>>> AssetStore::resolve_many(std::span<
             local = std::move(prepared).value();
             s = local.get();
         }
-        for (std::size_t i = 0; i < count; ++i) {
+        for (usize i = 0; i < count; ++i) {
             if (auto bound = s->bind(static_cast<int>(i + 1), Value{files[start + i]}); !bound) {
                 (void)s->reset();
                 return bound.error();
@@ -1858,7 +1857,7 @@ Result<std::vector<std::optional<Resolved>>> AssetStore::resolve_many(std::span<
             return reset.error();
         }
     }
-    for (std::size_t i = 0; i < files.size(); ++i) {
+    for (usize i = 0; i < files.size(); ++i) {
         if (auto it = by_file.find(files[i]); it != by_file.end()) {
             out[i] = pick(it->second, options);
         }
@@ -1879,8 +1878,7 @@ Result<std::vector<Replica>> AssetStore::sources(FileId file) {
 
 /// Runs a statement that must change one row, and records the change, in one transaction.
 Result<void> AssetStore::logged_update(std::string_view sql, std::initializer_list<db::Value> values,
-                                       const char* not_found, std::string_view entity, std::int64_t id,
-                                       db::ChangeType type) {
+                                       const char* not_found, std::string_view entity, s64 id, db::ChangeType type) {
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();

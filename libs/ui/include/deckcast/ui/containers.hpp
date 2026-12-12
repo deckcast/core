@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/layout.hpp>
 #include <deckcast/ui/popup.hpp>
 #include <deckcast/ui/widget.hpp>
@@ -107,7 +108,7 @@ private:
     /// Replaces the body widget.
     void set_body_widget(std::unique_ptr<Widget> body);
     /// Gives the height of the title bar.
-    [[nodiscard]] static float bar_height(const Theme& t) noexcept;
+    [[nodiscard]] static f32 bar_height(const Theme& t) noexcept;
 
     std::string title_;
     Widget* body_{nullptr};
@@ -172,21 +173,21 @@ public:
     }
 
     /// Sets the part of the space that the first pane takes, from 0 to 1. The minimum pane size limits it.
-    void set_ratio(float ratio) noexcept;
+    void set_ratio(f32 ratio) noexcept;
     /// Gives the part of the space that the first pane takes.
-    [[nodiscard]] float ratio() const noexcept { return ratio_; }
+    [[nodiscard]] f32 ratio() const noexcept { return ratio_; }
 
     /// Sets the smallest size of each pane along the axis, in logical pixels. The default is 60.
-    void set_min_pane(float size) noexcept { min_pane_ = size; }
+    void set_min_pane(f32 size) noexcept { min_pane_ = size; }
 
     /// Sets the function that is called when the user moves the bar.
-    void on_change(std::function<void(float)> fn) { on_change_ = std::move(fn); }
+    void on_change(std::function<void(f32)> fn) { on_change_ = std::move(fn); }
 
     /// Gives the rectangle of the bar, in window coordinates.
     [[nodiscard]] Rect bar() const noexcept;
 
     /// The width of the bar, in logical pixels.
-    static constexpr float bar_size = 8;
+    static constexpr f32 bar_size = 8;
 
     /// Gives true: the bar takes the focus.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
@@ -211,20 +212,20 @@ protected:
 
 private:
     /// Puts a pane in its place in the children.
-    void set_pane(std::size_t index, std::unique_ptr<Widget> pane);
+    void set_pane(usize index, std::unique_ptr<Widget> pane);
     /// Gives the length of the space for the two panes along the axis.
-    [[nodiscard]] float space() const noexcept;
+    [[nodiscard]] f32 space() const noexcept;
     /// Moves the bar so that the first pane has a size, and calls the change function.
-    void move_to(Context& ctx, float first);
+    void move_to(Context& ctx, f32 first);
     /// Limits a ratio with the minimum pane size.
-    [[nodiscard]] float clamp_ratio(float ratio) const noexcept;
+    [[nodiscard]] f32 clamp_ratio(f32 ratio) const noexcept;
 
     Axis axis_;
     Widget* panes_[2]{nullptr, nullptr};
-    std::function<void(float)> on_change_;
-    float ratio_{0.5f};
-    float min_pane_{60};
-    float grab_{0};
+    std::function<void(f32)> on_change_;
+    f32 ratio_{0.5f};
+    f32 min_pane_{60};
+    f32 grab_{0};
 };
 
 /// The kind of a Notice. It sets the color of the bar on the left.

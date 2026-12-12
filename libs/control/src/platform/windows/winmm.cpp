@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 // The MIDI back end of Windows: the multimedia API (winmm), midiIn and midiOut.
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/control/device.hpp>
 #include <deckcast/control/midi.hpp>
 
@@ -33,13 +34,13 @@ std::string utf8(const wchar_t* text) {
     if (size <= 1) {
         return {};
     }
-    std::string out(static_cast<std::size_t>(size - 1), '\0');
+    std::string out(static_cast<usize>(size - 1), '\0');
     ::WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), size, nullptr, nullptr);
     return out;
 }
 
 /// Gives the number of bytes of a short message from its status byte.
-std::size_t short_size(std::uint8_t status) noexcept {
+usize short_size(u8 status) noexcept {
     if (status < 0xF0U) {
         const auto kind = status & 0xF0U;
         return kind == 0xC0U || kind == 0xD0U ? 2 : 3;
@@ -84,7 +85,7 @@ public:
             handle_ = nullptr;
             return fail(ErrorCode::io, "Cannot open the MIDI input.");
         }
-        for (std::size_t i = 0; i < headers_.size(); ++i) {
+        for (usize i = 0; i < headers_.size(); ++i) {
             buffers_[i].resize(sysex_buffer_bytes);
             headers_[i] = MIDIHDR{};
             headers_[i].lpData = reinterpret_cast<LPSTR>(buffers_[i].data());
@@ -99,7 +100,7 @@ public:
     }
 
     /// Refuses to write to an input.
-    Result<void> send(std::span<const std::uint8_t>) override {
+    Result<void> send(std::span<const u8>) override {
         return fail(ErrorCode::unsupported, "A MIDI input port cannot send.");
     }
 
@@ -112,15 +113,14 @@ private:
         auto* self = reinterpret_cast<WinInput*>(instance);
         if (message == MIM_DATA) {
             const auto packed = static_cast<DWORD>(param1);
-            const std::array<std::uint8_t, 3> bytes = {static_cast<std::uint8_t>(packed & 0xFFU),
-                                                       static_cast<std::uint8_t>((packed >> 8U) & 0xFFU),
-                                                       static_cast<std::uint8_t>((packed >> 16U) & 0xFFU)};
-            self->receiver_(std::span<const std::uint8_t>(bytes.data(), short_size(bytes[0])));
+            const std::array<u8, 3> bytes = {static_cast<u8>(packed & 0xFFU), static_cast<u8>((packed >> 8U) & 0xFFU),
+                                             static_cast<u8>((packed >> 16U) & 0xFFU)};
+            self->receiver_(std::span<const u8>(bytes.data(), short_size(bytes[0])));
         } else if (message == MIM_LONGDATA) {
             auto* header = reinterpret_cast<MIDIHDR*>(param1);
             if (header->dwBytesRecorded > 0 && !self->closing_) {
-                self->receiver_(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(header->lpData),
-                                                              header->dwBytesRecorded));
+                self->receiver_(
+                    std::span<const u8>(reinterpret_cast<const u8*>(header->lpData), header->dwBytesRecorded));
             }
             if (!self->closing_) {
                 ::midiInAddBuffer(self->handle_, header, sizeof(MIDIHDR));
@@ -132,7 +132,7 @@ private:
 
     MidiReceiver receiver_;
     HMIDIIN handle_{nullptr};
-    std::array<std::vector<std::uint8_t>, 4> buffers_;
+    std::array<std::vector<u8>, 4> buffers_;
     std::array<MIDIHDR, 4> headers_{};
     std::atomic<bool> alive_{true};
     std::atomic<bool> closing_{false};
@@ -157,7 +157,7 @@ public:
 
     /// Sends each message: short messages with midiOutShortMsg, system exclusive data with
     /// midiOutLongMsg.
-    Result<void> send(std::span<const std::uint8_t> bytes) override {
+    Result<void> send(std::span<const u8> bytes) override {
         std::lock_guard lock(mutex_);
         MidiParser parser(65536);
         Result<void> result;
@@ -182,7 +182,7 @@ public:
             }
             const auto e = encode(message);
             DWORD packed = 0;
-            for (std::size_t i = 0; i < e.size; ++i) {
+            for (usize i = 0; i < e.size; ++i) {
                 packed |= static_cast<DWORD>(e.bytes[i]) << (8U * i);
             }
             if (::midiOutShortMsg(handle_, packed) != MMSYSERR_NOERROR) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/mastering/mastering.hpp>
 
@@ -11,6 +12,11 @@
 #include <numbers>
 #include <vector>
 
+using dc::f32;
+using dc::f64;
+using dc::u32;
+using dc::usize;
+
 namespace {
 
 using dc::formats::PcmAudio;
@@ -18,29 +24,29 @@ using dc::mastering::MasteringReport;
 using dc::mastering::MasteringSettings;
 
 /// Makes stereo test music: two sines and noise, with a level in dBFS RMS (about).
-PcmAudio music(double seconds, double level_db, std::uint32_t seed = 11) {
+PcmAudio music(f64 seconds, f64 level_db, u32 seed = 11) {
     PcmAudio audio;
     audio.sample_rate = 44100;
     audio.channels = 2;
-    const auto frames = static_cast<std::size_t>(seconds * 44100.0);
-    const double amplitude = std::pow(10.0, level_db / 20.0);
+    const auto frames = static_cast<usize>(seconds * 44100.0);
+    const f64 amplitude = std::pow(10.0, level_db / 20.0);
     audio.samples.resize(frames * 2);
-    for (std::size_t f = 0; f < frames; ++f) {
-        const double t = static_cast<double>(f) / 44100.0;
+    for (usize f = 0; f < frames; ++f) {
+        const f64 t = static_cast<f64>(f) / 44100.0;
         seed = seed * 1664525U + 1013904223U;
-        const double noise = static_cast<double>(seed >> 8U) / 8388608.0 - 1.0;
-        const double beat = (f % 22050) < 2000 ? 4.0 : 1.0;  // A louder part twice each second, as drums.
-        const double v = amplitude * beat *
-                         (0.6 * std::sin(2.0 * std::numbers::pi * 110.0 * t) +
-                          0.3 * std::sin(2.0 * std::numbers::pi * 1760.0 * t) + 0.3 * noise);
-        audio.samples[f * 2] = static_cast<float>(v);
-        audio.samples[f * 2 + 1] = static_cast<float>(0.9 * v);
+        const f64 noise = static_cast<f64>(seed >> 8U) / 8388608.0 - 1.0;
+        const f64 beat = (f % 22050) < 2000 ? 4.0 : 1.0;  // A louder part twice each second, as drums.
+        const f64 v = amplitude * beat *
+                      (0.6 * std::sin(2.0 * std::numbers::pi * 110.0 * t) +
+                       0.3 * std::sin(2.0 * std::numbers::pi * 1760.0 * t) + 0.3 * noise);
+        audio.samples[f * 2] = static_cast<f32>(v);
+        audio.samples[f * 2 + 1] = static_cast<f32>(0.9 * v);
     }
     return audio;
 }
 
 /// Measures the integrated loudness of audio.
-double lufs(const PcmAudio& audio) {
+f64 lufs(const PcmAudio& audio) {
     auto meter = dc::dsp::LoudnessMeter::create(audio.sample_rate, audio.channels);
     EXPECT_TRUE(meter.ok());
     meter.value().process(audio.samples);
@@ -54,8 +60,8 @@ TEST(Mastering, ReachesTheLoudnessTarget) {
     settings.target_lufs = -14.0;
     settings.limiter.ceiling_db = -1.0;
     MasteringReport report;
-    std::vector<double> steps;
-    auto out = dc::mastering::master_track(input, settings, &report, [&](double p) {
+    std::vector<f64> steps;
+    auto out = dc::mastering::master_track(input, settings, &report, [&](f64 p) {
         steps.push_back(p);
         return true;
     });
@@ -71,11 +77,11 @@ TEST(Mastering, ReachesTheLoudnessTarget) {
     EXPECT_GT(report.peak_reduction_db, 0.5);      // The drums need limiting at this loudness.
     EXPECT_LT(report.output_true_peak_db, -0.95);  // The dither adds a little.
     EXPECT_LT(report.limiter_ceiling_db, -1.0);    // The chain lowered the ceiling for the true peak.
-    const auto ceiling = static_cast<float>(std::pow(10.0, report.limiter_ceiling_db / 20.0));
-    for (const float v : audio.samples) {
+    const auto ceiling = static_cast<f32>(std::pow(10.0, report.limiter_ceiling_db / 20.0));
+    for (const f32 v : audio.samples) {
         // The noise shaping filter can move a sample by up to about 34 LSB (about 0.01 dB here).
         ASSERT_LE(std::abs(v), ceiling + 40.0F / 32768.0F);
-        const double steps16 = static_cast<double>(v) * 32768.0;
+        const f64 steps16 = static_cast<f64>(v) * 32768.0;
         ASSERT_EQ(steps16, std::round(steps16));
     }
     ASSERT_FALSE(steps.empty());
@@ -123,7 +129,7 @@ TEST(Mastering, LinearPhaseEq) {
     impulse.sample_rate = 44100;
     impulse.channels = 2;
     impulse.samples.assign(44100 * 2, 0.0F);
-    const std::size_t at = 22050;
+    const usize at = 22050;
     impulse.samples[at * 2] = 0.1F;
     impulse.samples[at * 2 + 1] = 0.1F;
 
@@ -131,9 +137,9 @@ TEST(Mastering, LinearPhaseEq) {
     ASSERT_TRUE(linear.ok());
     ASSERT_EQ(linear.value().samples.size(), impulse.samples.size());
     const auto& y = linear.value().samples;
-    double asymmetry = 0.0;
-    for (std::size_t d = 1; d < 2000; ++d) {
-        asymmetry = std::max(asymmetry, static_cast<double>(std::abs(y[(at - d) * 2] - y[(at + d) * 2])));
+    f64 asymmetry = 0.0;
+    for (usize d = 1; d < 2000; ++d) {
+        asymmetry = std::max(asymmetry, static_cast<f64>(std::abs(y[(at - d) * 2] - y[(at + d) * 2])));
     }
     EXPECT_LT(asymmetry, 1e-6);
     EXPECT_GT(y[at * 2], 0.1F);
@@ -147,20 +153,20 @@ TEST(Mastering, LinearPhaseEq) {
     tone.sample_rate = 44100;
     tone.channels = 1;
     tone.samples.resize(44100);
-    for (std::size_t f = 0; f < tone.samples.size(); ++f) {
+    for (usize f = 0; f < tone.samples.size(); ++f) {
         tone.samples[f] =
-            static_cast<float>(0.1 * std::sin(2.0 * std::numbers::pi * 1000.0 * static_cast<double>(f) / 44100.0));
+            static_cast<f32>(0.1 * std::sin(2.0 * std::numbers::pi * 1000.0 * static_cast<f64>(f) / 44100.0));
     }
     for (const auto phase : {dc::mastering::EqPhase::linear, dc::mastering::EqPhase::minimum}) {
         auto settings = eq_only(phase);
         settings.linear_phase_taps = 4096;  // Even: the chain uses 4097.
         auto out = dc::mastering::master_track(tone, settings);
         ASSERT_TRUE(out.ok());
-        double in_sum = 0.0;
-        double out_sum = 0.0;
-        for (std::size_t f = 8192; f < 44100 - 8192; ++f) {
-            in_sum += static_cast<double>(tone.samples[f]) * tone.samples[f];
-            out_sum += static_cast<double>(out.value().samples[f]) * out.value().samples[f];
+        f64 in_sum = 0.0;
+        f64 out_sum = 0.0;
+        for (usize f = 8192; f < 44100 - 8192; ++f) {
+            in_sum += static_cast<f64>(tone.samples[f]) * tone.samples[f];
+            out_sum += static_cast<f64>(out.value().samples[f]) * out.value().samples[f];
         }
         EXPECT_NEAR(10.0 * std::log10(out_sum / in_sum), 6.0, 0.05);
     }
@@ -169,7 +175,7 @@ TEST(Mastering, LinearPhaseEq) {
 /// Checks that an album keeps the loudness difference of its tracks, and reaches the album target.
 TEST(Mastering, AlbumKeepsTrackDifferences) {
     const std::vector<PcmAudio> tracks{music(6.0, -24.0, 1), music(6.0, -30.0, 2)};
-    const double difference = lufs(tracks[0]) - lufs(tracks[1]);
+    const f64 difference = lufs(tracks[0]) - lufs(tracks[1]);
     MasteringSettings settings;
     settings.target_lufs = -16.0;
     settings.multiband = dc::dsp::MultibandSettings{};
@@ -194,8 +200,8 @@ TEST(Mastering, ReportsAnUnreachableTarget) {
     ASSERT_TRUE(out.ok());
     EXPECT_FALSE(report.target_reached);
     EXPECT_EQ(report.passes, 2);
-    const auto ceiling = static_cast<float>(std::pow(10.0, report.limiter_ceiling_db / 20.0));
-    for (const float v : out.value().samples) {
+    const auto ceiling = static_cast<f32>(std::pow(10.0, report.limiter_ceiling_db / 20.0));
+    for (const f32 v : out.value().samples) {
         ASSERT_LE(std::abs(v), ceiling + 1e-6F);
     }
 }
@@ -219,8 +225,7 @@ TEST(Mastering, RefusalsSilenceAndCancel) {
     EXPECT_DOUBLE_EQ(report.gain_db, 0.0);
     EXPECT_EQ(quiet.value().frames(), silence.frames());
 
-    auto cancelled =
-        dc::mastering::master_track(music(1.0, -20.0), settings, nullptr, [](double p) { return p < 0.3; });
+    auto cancelled = dc::mastering::master_track(music(1.0, -20.0), settings, nullptr, [](f64 p) { return p < 0.3; });
     ASSERT_FALSE(cancelled.ok());
     EXPECT_EQ(cancelled.error().code, dc::ErrorCode::conflict);
 }

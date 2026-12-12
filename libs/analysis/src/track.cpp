@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/track.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/denormal.hpp>
 
 #ifdef DC_ANALYSIS_HAS_MEDIA
@@ -17,7 +18,7 @@ namespace dc::analysis {
 namespace {
 
 /// The frame count of each block that analyze() and analyze_file() give to the analyser.
-constexpr std::size_t block_frames = 4096;
+constexpr usize block_frames = 4096;
 
 #ifdef DC_ANALYSIS_HAS_MEDIA
 /// Decodes a file into an analyser that is kept alive, for album analysis.
@@ -34,9 +35,9 @@ Result<std::unique_ptr<TrackAnalyzer>> analyze_into(const std::filesystem::path&
     }
     auto result = std::make_unique<TrackAnalyzer>(std::move(analyzer).value());
     if (const auto duration = d.info().duration_s) {
-        result->reserve(static_cast<std::uint64_t>(*duration * d.sample_rate()));
+        result->reserve(static_cast<u64>(*duration * d.sample_rate()));
     }
-    std::vector<float> block(block_frames * d.channels());
+    std::vector<f32> block(block_frames * d.channels());
     for (;;) {
         auto frames = d.read(block);
         if (!frames) {
@@ -45,7 +46,7 @@ Result<std::unique_ptr<TrackAnalyzer>> analyze_into(const std::filesystem::path&
         if (frames.value() == 0) {
             break;
         }
-        result->add(std::span<const float>(block).first(frames.value() * d.channels()));
+        result->add(std::span<const f32>(block).first(frames.value() * d.channels()));
     }
     return result;
 }
@@ -54,8 +55,7 @@ Result<std::unique_ptr<TrackAnalyzer>> analyze_into(const std::filesystem::path&
 }  // namespace
 
 /// Makes an analyser with a loudness meter and a waveform builder as the options ask.
-Result<TrackAnalyzer> TrackAnalyzer::create(double sample_rate, std::size_t channels,
-                                            const TrackAnalysisOptions& options) {
+Result<TrackAnalyzer> TrackAnalyzer::create(f64 sample_rate, usize channels, const TrackAnalysisOptions& options) {
     std::optional<dsp::LoudnessMeter> meter;
     if (options.loudness) {
         dsp::LoudnessOptions lo;
@@ -91,7 +91,7 @@ Result<TrackAnalyzer> TrackAnalyzer::create(double sample_rate, std::size_t chan
 }
 
 /// Makes an analyser from its parts.
-TrackAnalyzer::TrackAnalyzer(double sample_rate, std::size_t channels, std::optional<dsp::LoudnessMeter> meter,
+TrackAnalyzer::TrackAnalyzer(f64 sample_rate, usize channels, std::optional<dsp::LoudnessMeter> meter,
                              std::optional<WaveformBuilder> waveform, std::optional<TempoAnalyzer> tempo,
                              std::optional<KeyAnalyzer> key, std::optional<VocalAnalyzer> vocals,
                              const TrackAnalysisOptions& options)
@@ -108,16 +108,16 @@ TrackAnalyzer::TrackAnalyzer(double sample_rate, std::size_t channels, std::opti
       loop_options_(options.loop_options) {}
 
 /// Reserves memory for audio of a known length.
-void TrackAnalyzer::reserve(std::uint64_t total_frames) {
+void TrackAnalyzer::reserve(u64 total_frames) {
     if (waveform_) {
         waveform_->reserve(total_frames);
     }
 }
 
 /// Analyses a block of interleaved audio.
-void TrackAnalyzer::add(std::span<const float> interleaved) {
+void TrackAnalyzer::add(std::span<const f32> interleaved) {
     const dsp::DenormalGuard guard;
-    const std::size_t frames = interleaved.size() / channels_;
+    const usize frames = interleaved.size() / channels_;
     const auto whole = interleaved.first(frames * channels_);
     if (meter_) {
         meter_->process(whole);
@@ -191,9 +191,9 @@ Result<TrackAnalysis> analyze(const formats::PcmAudio& audio, const TrackAnalysi
     }
     TrackAnalyzer& a = analyzer.value();
     a.reserve(audio.frames());
-    const std::span<const float> all(audio.samples);
-    const std::size_t step = block_frames * audio.channels;
-    for (std::size_t at = 0; at < all.size(); at += step) {
+    const std::span<const f32> all(audio.samples);
+    const usize step = block_frames * audio.channels;
+    for (usize at = 0; at < all.size(); at += step) {
         a.add(all.subspan(at, std::min(step, all.size() - at)));
     }
     return a.finish();

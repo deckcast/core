@@ -5,6 +5,8 @@
 /// @file
 /// The interface for all objects that make audio for an output device.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <span>
 
@@ -19,7 +21,7 @@ public:
 
     /// Fills interleaved with the next frames of audio. interleaved.size() is a multiple of channels.
     /// When the source has no audio, it must write silence (zeros).
-    virtual void render(std::span<float> interleaved, std::size_t channels) noexcept = 0;
+    virtual void render(std::span<f32> interleaved, usize channels) noexcept = 0;
 
 protected:
     /// Makes the source.

@@ -3,6 +3,7 @@
 #include <deckcast/assets/copy.hpp>
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -62,7 +63,7 @@ std::filesystem::path part_of(const std::filesystem::path& destination) {
 }
 
 /// The result of one copy from one source.
-enum class Outcome : std::uint8_t {
+enum class Outcome : u8 {
     copied,      ///< The copy is complete.
     bad_source,  ///< The hash of the copy differs from the hash of the file.
     failed,      ///< A read or a write failed.
@@ -71,7 +72,7 @@ enum class Outcome : std::uint8_t {
 
 /// Copies one regular file to a destination and computes its hash. Gives the outcome and a message.
 Outcome copy_regular(const std::filesystem::path& from, const std::filesystem::path& to, const CopyOptions& options,
-                     std::int64_t& done, std::int64_t total, std::string& hash, std::string& message) {
+                     s64& done, s64 total, std::string& hash, std::string& message) {
     std::ifstream in(from, std::ios::binary);
     if (!in) {
         message = "Cannot open \"" + path_to_utf8(from) + "\".";
@@ -82,14 +83,14 @@ Outcome copy_regular(const std::filesystem::path& from, const std::filesystem::p
         message = "Cannot write \"" + path_to_utf8(to) + "\".";
         return Outcome::failed;
     }
-    std::vector<char> buffer(std::max<std::size_t>(options.buffer_bytes, 4096));
+    std::vector<char> buffer(std::max<usize>(options.buffer_bytes, 4096));
     Blake3 hasher;
     while (in) {
         if (options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed)) {
             return Outcome::cancelled;
         }
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const auto got = static_cast<std::size_t>(in.gcount());
+        const auto got = static_cast<usize>(in.gcount());
         if (got == 0) {
             break;
         }
@@ -99,7 +100,7 @@ Outcome copy_regular(const std::filesystem::path& from, const std::filesystem::p
             message = "Cannot write \"" + path_to_utf8(to) + "\": the disk can be full.";
             return Outcome::failed;
         }
-        done += static_cast<std::int64_t>(got);
+        done += static_cast<s64>(got);
         if (options.progress && !options.progress(done, total)) {
             return Outcome::cancelled;
         }
@@ -121,7 +122,7 @@ Outcome copy_regular(const std::filesystem::path& from, const std::filesystem::p
 struct BundleEntry {
     std::string rel_path;        ///< The path below the bundle, in the normal form.
     std::filesystem::path path;  ///< The absolute path.
-    std::int64_t size{0};        ///< The size in bytes.
+    s64 size{0};                 ///< The size in bytes.
 };
 
 /// Lists the regular files below a bundle folder, sorted by relative path.
@@ -159,7 +160,7 @@ Result<std::vector<BundleEntry>> bundle_files(const std::filesystem::path& folde
         if (size_ec) {
             return Error{ErrorCode::io, "Cannot read the size of \"" + rel.value() + "\"."};
         }
-        out.push_back(BundleEntry{std::move(rel).value(), it->path(), static_cast<std::int64_t>(size)});
+        out.push_back(BundleEntry{std::move(rel).value(), it->path(), static_cast<s64>(size)});
     }
     std::sort(out.begin(), out.end(),
               [](const BundleEntry& a, const BundleEntry& b) { return a.rel_path < b.rel_path; });
@@ -167,7 +168,7 @@ Result<std::vector<BundleEntry>> bundle_files(const std::filesystem::path& folde
 }
 
 /// Adds one line of a manifest.
-void add_manifest_line(std::string& manifest, const std::string& rel_path, std::int64_t size, const std::string& hash) {
+void add_manifest_line(std::string& manifest, const std::string& rel_path, s64 size, const std::string& hash) {
     manifest += rel_path;
     manifest += '\t';
     manifest += std::to_string(size);
@@ -178,7 +179,7 @@ void add_manifest_line(std::string& manifest, const std::string& rel_path, std::
 
 /// Copies a bundle folder to a part folder. Gives the outcome, the bytes and the manifest hash.
 Outcome copy_bundle(const std::filesystem::path& from, const std::filesystem::path& to, const CopyOptions& options,
-                    std::int64_t& done, std::int64_t total, std::string& hash, std::string& message) {
+                    s64& done, s64 total, std::string& hash, std::string& message) {
     auto files = bundle_files(from);
     if (!files) {
         message = files.error().message;
@@ -218,17 +219,17 @@ Outcome copy_bundle(const std::filesystem::path& from, const std::filesystem::pa
 }
 
 /// Gives the bytes of a source: the size of a file, or the sum of the files of a bundle.
-std::int64_t source_bytes(const std::filesystem::path& path, bool bundle) {
+s64 source_bytes(const std::filesystem::path& path, bool bundle) {
     std::error_code ec;
     if (!bundle) {
         const auto size = std::filesystem::file_size(path, ec);
-        return ec ? 0 : static_cast<std::int64_t>(size);
+        return ec ? 0 : static_cast<s64>(size);
     }
     auto files = bundle_files(path);
     if (!files) {
         return 0;
     }
-    std::int64_t total = 0;
+    s64 total = 0;
     for (const auto& f : files.value()) {
         total += f.size;
     }
@@ -261,18 +262,18 @@ bool is_cache(const Storage& storage) noexcept {
 
 /// Checks that the disk of a root has the bytes free, with the minimum free space of the policy when
 /// the storage is a cache.
-bool has_space(const std::filesystem::path& root, std::int64_t needed, const CachePolicy* policy) {
+bool has_space(const std::filesystem::path& root, s64 needed, const CachePolicy* policy) {
     std::error_code ec;
     const auto space = std::filesystem::space(root, ec);
     if (ec) {
         return true;  // The space is not known: the write itself fails when the disk is full.
     }
-    std::int64_t keep = 0;
+    s64 keep = 0;
     if (policy != nullptr) {
         keep = std::max(policy->min_free_bytes,
-                        static_cast<std::int64_t>(policy->min_free_fraction * static_cast<double>(space.capacity)));
+                        static_cast<s64>(policy->min_free_fraction * static_cast<f64>(space.capacity)));
     }
-    return static_cast<std::int64_t>(space.available) - needed >= keep;
+    return static_cast<s64>(space.available) - needed >= keep;
 }
 
 }  // namespace
@@ -395,7 +396,7 @@ Result<CopyPlan> plan_copies(AssetStore& store, StorageId target, std::span<cons
 }
 
 /// Reads the replicas of the cache, then removes the candidates one by one until there is room.
-Result<RoomReport> make_room(AssetStore& store, StorageId storage, HostId host, std::int64_t needed_bytes,
+Result<RoomReport> make_room(AssetStore& store, StorageId storage, HostId host, s64 needed_bytes,
                              const CachePolicy& policy) {
     auto found = store.find_storage(storage);
     if (!found) {
@@ -409,7 +410,7 @@ Result<RoomReport> make_room(AssetStore& store, StorageId storage, HostId host, 
         return root.error();
     }
     const std::filesystem::path root_path = path_from_utf8(root.value());
-    const std::int64_t quota = found.value()->quota_bytes;
+    const s64 quota = found.value()->quota_bytes;
     auto sizes = store.connection().query(
         "SELECT file_size FROM asset_replica WHERE storage_id = ? AND state IN (1, 4, 5, 6)", {storage});
     if (!sizes) {
@@ -437,7 +438,7 @@ Result<RoomReport> make_room(AssetStore& store, StorageId storage, HostId host, 
     }
     for (const auto& row : candidates.value().rows) {
         const auto state = static_cast<ReplicaState>(as_int(row[3]));
-        const std::int64_t others = as_int(row[4]);
+        const s64 others = as_int(row[4]);
         if (state != ReplicaState::corrupt && others == 0) {
             continue;  // The only readable copy of the file.
         }
@@ -503,7 +504,7 @@ Result<CopyResult> run_copy(AssetStore& store, ReplicaId replica, HostId host, c
     const std::filesystem::path destination = join_root(root.value(), target.rel_path);
     const std::filesystem::path part = part_of(destination);
     CopyResult result;
-    const std::int64_t needed = std::max(file.value()->size, source_bytes(sources.value().front().path, bundle));
+    const s64 needed = std::max(file.value()->size, source_bytes(sources.value().front().path, bundle));
     if (is_cache(*storage.value())) {
         auto room = make_room(store, target.storage, host, needed, options.cache);
         if (!room) {
@@ -534,8 +535,8 @@ Result<CopyResult> run_copy(AssetStore& store, ReplicaId replica, HostId host, c
     }
     const std::string& expected = file.value()->content_hash;
     for (const auto& source : sources.value()) {
-        std::int64_t done = 0;
-        const std::int64_t total = source_bytes(source.path, bundle);
+        s64 done = 0;
+        const s64 total = source_bytes(source.path, bundle);
         std::string hash;
         std::string message;
         const Outcome outcome = bundle ? copy_bundle(source.path, part, options, done, total, hash, message)
@@ -557,7 +558,7 @@ Result<CopyResult> run_copy(AssetStore& store, ReplicaId replica, HostId host, c
             continue;
         }
         // The time of the source, then the final name.
-        std::int64_t mtime = 0;
+        s64 mtime = 0;
         std::error_code time_ec;
         const auto source_time = std::filesystem::last_write_time(source.path, time_ec);
         if (!time_ec) {

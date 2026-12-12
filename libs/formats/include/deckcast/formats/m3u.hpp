@@ -10,6 +10,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -20,9 +22,9 @@ namespace dc::formats {
 
 /// One entry of a playlist.
 struct PlaylistEntry {
-    std::string location;              ///< A file path (absolute or relative to the playlist) or a URL.
-    std::optional<double> duration_s;  ///< The #EXTINF duration in seconds. No value when it is unknown (-1).
-    std::string title;                 ///< The #EXTINF title, often "Artist - Title".
+    std::string location;           ///< A file path (absolute or relative to the playlist) or a URL.
+    std::optional<f64> duration_s;  ///< The #EXTINF duration in seconds. No value when it is unknown (-1).
+    std::string title;              ///< The #EXTINF title, often "Artist - Title".
 };
 
 /// A playlist: entries in play order.

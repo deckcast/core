@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <deckcast/base/types.hpp>
 #include <deckcast/ndi/runtime.hpp>
 #include <mutex>
 #include <string>
@@ -132,7 +133,7 @@ public:
         out.frame_format_type = frame.progressive ? api::format_progressive : api::format_interleaved;
         out.timecode = frame.timecode;
         // NDI does not change the pixels; its declaration is not const.
-        out.p_data = const_cast<std::uint8_t*>(frame.data);
+        out.p_data = const_cast<u8*>(frame.data);
         out.line_stride_in_bytes = frame.stride != 0 ? frame.stride : frame.width * bytes_per_pixel(frame.format);
         f_.send_send_video_v2(instance_, &out);
     }
@@ -149,14 +150,14 @@ public:
         out.timecode = frame.timecode;
         out.fourcc = api::audio_fltp;
         // NDI does not change the samples; its declaration is not const.
-        out.p_data = reinterpret_cast<std::uint8_t*>(const_cast<float*>(frame.planar));
+        out.p_data = reinterpret_cast<u8*>(const_cast<f32*>(frame.planar));
         const int stride = frame.channel_stride != 0 ? frame.channel_stride : frame.samples;
-        out.channel_stride_in_bytes = stride * static_cast<int>(sizeof(float));
+        out.channel_stride_in_bytes = stride * static_cast<int>(sizeof(f32));
         f_.send_send_audio_v3(instance_, &out);
     }
 
     /// Sends a metadata text.
-    void send_metadata(std::string_view xml, std::int64_t timecode) override {
+    void send_metadata(std::string_view xml, s64 timecode) override {
         text_.assign(xml);
         api::MetadataFrame out;
         out.length = static_cast<int>(text_.size()) + 1;
@@ -179,10 +180,10 @@ public:
     }
 
     /// Gives the number of connected receivers.
-    int connections(std::uint32_t timeout_ms) override { return f_.send_get_no_connections(instance_, timeout_ms); }
+    int connections(u32 timeout_ms) override { return f_.send_get_no_connections(instance_, timeout_ms); }
 
     /// Gives the tally state.
-    Tally tally(std::uint32_t timeout_ms) override {
+    Tally tally(u32 timeout_ms) override {
         api::TallyT tally;
         f_.send_get_tally(instance_, &tally, timeout_ms);
         return Tally{tally.on_program, tally.on_preview};
@@ -207,18 +208,18 @@ public:
     ApiFinder& operator=(const ApiFinder&) = delete;
 
     /// Waits for a change in the list.
-    bool wait(std::uint32_t timeout_ms) override { return f_.find_wait_for_sources(instance_, timeout_ms); }
+    bool wait(u32 timeout_ms) override { return f_.find_wait_for_sources(instance_, timeout_ms); }
 
     /// Copies the current list.
     std::vector<Source> sources() override {
-        std::uint32_t count = 0;
+        u32 count = 0;
         const api::SourceT* list = f_.find_get_current_sources(instance_, &count);
         std::vector<Source> out;
         if (list == nullptr) {
             return out;
         }
         out.reserve(count);
-        for (std::uint32_t i = 0; i < count; ++i) {
+        for (u32 i = 0; i < count; ++i) {
             Source source;
             source.name = list[i].p_ndi_name != nullptr ? list[i].p_ndi_name : "";
             source.url = list[i].p_url_address != nullptr ? list[i].p_url_address : "";
@@ -258,7 +259,7 @@ public:
     }
 
     /// Captures one item.
-    Capture capture(std::uint32_t timeout_ms) override {
+    Capture capture(u32 timeout_ms) override {
         release();
         Capture out;
         const api::FrameType type = f_.recv_capture_v3(instance_, &video_, &audio_, &metadata_, timeout_ms);
@@ -282,8 +283,8 @@ public:
                 out.audio.channels = audio_.no_channels;
                 out.audio.samples = audio_.no_samples;
                 out.audio.timecode = audio_.timecode;
-                out.audio.planar = reinterpret_cast<const float*>(audio_.p_data);
-                out.audio.channel_stride = audio_.channel_stride_in_bytes / static_cast<int>(sizeof(float));
+                out.audio.planar = reinterpret_cast<const f32*>(audio_.p_data);
+                out.audio.channel_stride = audio_.channel_stride_in_bytes / static_cast<int>(sizeof(f32));
                 break;
             case FrameKind::metadata:
                 if (metadata_.p_data != nullptr) {
@@ -488,7 +489,7 @@ std::filesystem::path library_name() {
 std::string environment(const char* name) {
 #if defined(_WIN32)
     char* value = nullptr;
-    std::size_t size = 0;
+    usize size = 0;
     if (_dupenv_s(&value, &size, name) != 0 || value == nullptr) {
         return {};
     }

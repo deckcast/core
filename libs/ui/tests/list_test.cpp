@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -46,14 +47,14 @@ struct Fixture {
     }
 
     /// Gives the center of a visible row.
-    [[nodiscard]] Point row_point(std::size_t row) {
+    [[nodiscard]] Point row_point(usize row) {
         const Rect area = table->view().bounds();
-        const float rh = row_height();
-        return {area.x + 100, area.y + (static_cast<float>(row) + 0.5f) * rh - table->view().offset()};
+        const f32 rh = row_height();
+        return {area.x + 100, area.y + (static_cast<f32>(row) + 0.5f) * rh - table->view().offset()};
     }
 
     /// Gives the row height of the theme.
-    [[nodiscard]] float row_height() { return std::round(root.context().theme().metrics.body_size * 1.2f + 16); }
+    [[nodiscard]] f32 row_height() { return std::round(root.context().theme().metrics.body_size * 1.2f + 16); }
 
     Root root{test::floor_dark()};
     std::shared_ptr<StringTableModel> model;
@@ -67,7 +68,7 @@ TEST(Table, PaintsOnlyVisibleRows) {
     SoftwareSurface s1({500, 300});
     Painter& p1 = s1.begin();
     small.root.paint(p1);
-    const std::size_t small_draws = p1.draw_count();
+    const usize small_draws = p1.draw_count();
     s1.end();
     SoftwareSurface s2({500, 300});
     Painter& p = s2.begin();
@@ -84,30 +85,30 @@ TEST(Table, SelectsWithThePointer) {
     int changes = 0;
     f.table->on_selection_change([&] { ++changes; });
     test::click(f.root, f.row_point(2));
-    EXPECT_EQ(f.table->selected_rows(), (std::vector<std::size_t>{2}));
+    EXPECT_EQ(f.table->selected_rows(), (std::vector<usize>{2}));
     EXPECT_TRUE(f.table->focused());
     PointerEvent down = test::pointer(PointerType::down, f.row_point(5));
     down.modifiers = mod_shift;
     f.root.dispatch(down);
     f.root.dispatch(test::pointer(PointerType::up, f.row_point(5)));
-    EXPECT_EQ(f.table->selected_rows(), (std::vector<std::size_t>{2, 3, 4, 5}));
+    EXPECT_EQ(f.table->selected_rows(), (std::vector<usize>{2, 3, 4, 5}));
     down = test::pointer(PointerType::down, f.row_point(3));
     down.modifiers = mod_control;
     f.root.dispatch(down);
     f.root.dispatch(test::pointer(PointerType::up, f.row_point(3)));
-    EXPECT_EQ(f.table->selected_rows(), (std::vector<std::size_t>{2, 4, 5}));
+    EXPECT_EQ(f.table->selected_rows(), (std::vector<usize>{2, 4, 5}));
     EXPECT_EQ(changes, 3);
 }
 
 /// Checks that a double click and Enter call the activate function with the row.
 TEST(Table, ActivatesWithDoubleClickAndEnter) {
     Fixture f;
-    std::vector<std::size_t> activated;
-    f.table->on_activate([&](std::size_t row) { activated.push_back(row); });
+    std::vector<usize> activated;
+    f.table->on_activate([&](usize row) { activated.push_back(row); });
     test::click(f.root, f.row_point(1), 2);
     test::key(f.root, Key::down);
     test::key(f.root, Key::enter);
-    EXPECT_EQ(activated, (std::vector<std::size_t>{1, 2}));
+    EXPECT_EQ(activated, (std::vector<usize>{1, 2}));
 }
 
 /// Checks the keys: Down, Shift+Down, Page Down, End with scrolling, Home and Ctrl+A.
@@ -118,7 +119,7 @@ TEST(Table, MovesWithTheKeys) {
     EXPECT_EQ(f.table->cursor(), 0u);
     test::key(f.root, Key::down, mod_shift);
     test::key(f.root, Key::down, mod_shift);
-    EXPECT_EQ(f.table->selected_rows(), (std::vector<std::size_t>{0, 1, 2}));
+    EXPECT_EQ(f.table->selected_rows(), (std::vector<usize>{0, 1, 2}));
     test::key(f.root, Key::page_down);
     EXPECT_GT(f.table->cursor(), 5u);
     EXPECT_EQ(f.table->selected_rows().size(), 1u);
@@ -142,8 +143,8 @@ TEST(Table, SortsOnHeaderClick) {
     Fixture f(12);
     const auto spans = f.table->column_spans();
     const Point length_header{spans[3].first + spans[3].second / 2, f.table->bounds().y + 10};
-    std::vector<std::pair<std::size_t, bool>> sorts;
-    f.table->on_sort([&](std::size_t c, bool asc) { sorts.emplace_back(c, asc); });
+    std::vector<std::pair<usize, bool>> sorts;
+    f.table->on_sort([&](usize c, bool asc) { sorts.emplace_back(c, asc); });
     test::click(f.root, length_header);
     ASSERT_EQ(f.table->sort_column(), 3u);
     EXPECT_TRUE(f.table->sort_ascending());
@@ -165,8 +166,8 @@ TEST(Table, ResizesColumns) {
     auto spans = f.table->column_spans();
     EXPECT_FLOAT_EQ(spans[0].second, 40);
     EXPECT_FLOAT_EQ(spans[1].second, 500 - 40 - 70 - 70);
-    const float edge = spans[2].first + spans[2].second;
-    const float y = f.table->bounds().y + 10;
+    const f32 edge = spans[2].first + spans[2].second;
+    const f32 y = f.table->bounds().y + 10;
     test::drag(f.root, {edge, y}, {edge + 30, y});
     spans = f.table->column_spans();
     EXPECT_FLOAT_EQ(spans[2].second, 100);
@@ -175,13 +176,13 @@ TEST(Table, ResizesColumns) {
 }
 
 /// Gives the pixel at a logical position of a 500 × 300 paint of a fixture, as 0xAARRGGBB.
-std::uint32_t pixel_at(Fixture& f, Point at) {
+u32 pixel_at(Fixture& f, Point at) {
     SoftwareSurface s({500, 300});
     f.root.paint(s.begin());
     s.end();
-    const auto x = static_cast<std::size_t>(at.x);
-    const auto y = static_cast<std::size_t>(at.y);
-    return s.pixels()[y * static_cast<std::size_t>(s.width()) + x];
+    const auto x = static_cast<usize>(at.x);
+    const auto y = static_cast<usize>(at.y);
+    return s.pixels()[y * static_cast<usize>(s.width()) + x];
 }
 
 /// Checks that the grid lines are off by default, and paint a line below each row and between columns when on.
@@ -189,14 +190,14 @@ TEST(Table, PaintsGridLines) {
     Fixture f(5);
     EXPECT_EQ(f.table->grid_lines(), GridLines::none);
     const Rect area = f.table->view().bounds();
-    const float rh = f.row_height();
+    const f32 rh = f.row_height();
     const auto spans = f.table->column_spans();
     // A point on the right edge of the # column, in the second row, and a point on the bottom edge of that row
     // in empty space of the title column.
     const Point column_edge{std::round(spans[0].first + spans[0].second) - 1, area.y + 1.5f * rh};
     const Point row_edge{spans[1].first + spans[1].second - 20, area.y + 2 * rh - 1};
-    const std::uint32_t plain_column = pixel_at(f, column_edge);
-    const std::uint32_t plain_row = pixel_at(f, row_edge);
+    const u32 plain_column = pixel_at(f, column_edge);
+    const u32 plain_row = pixel_at(f, row_edge);
 
     f.table->set_grid_lines(GridLines::horizontal);
     EXPECT_EQ(pixel_at(f, column_edge), plain_column);
@@ -256,7 +257,7 @@ TEST(Table, PaintsProgressCells) {
     s.end();
     const Image img = s.to_image();
     const Rect area = table.view().bounds();
-    const float rh = std::round(root.context().theme().metrics.body_size * 1.2f + 16);
+    const f32 rh = std::round(root.context().theme().metrics.body_size * 1.2f + 16);
     const auto y = static_cast<int>(area.y + rh / 2);
     const Palette& c = root.context().theme().colors;
     EXPECT_EQ(img.at(14, y), c.accent);
@@ -281,9 +282,9 @@ TEST(Tree, ExpandsAndCollapses) {
     root.layout({300, 400});
     EXPECT_EQ(tree.row_count(), 7u);
     EXPECT_EQ(tree.node_at(3)->text, "Peak hour");
-    EXPECT_EQ(tree.path_at(3), (std::vector<std::size_t>{1, 1}));
+    EXPECT_EQ(tree.path_at(3), (std::vector<usize>{1, 1}));
     EXPECT_EQ(tree.role(), Role::tree);
-    const float rh = std::round(root.context().theme().metrics.body_size * 1.2f + 16);
+    const f32 rh = std::round(root.context().theme().metrics.body_size * 1.2f + 16);
     test::click(root, {tree.bounds().x + 14, tree.bounds().y + rh * 1.5f});
     EXPECT_EQ(tree.row_count(), 4u);
     EXPECT_EQ(tree.node_at(2)->text, "History");

@@ -6,6 +6,8 @@
 /// Musical keys: names in the standard, Camelot and Open Key notations, and the rules of
 /// harmonic mixing.
 
+#include <deckcast/base/types.hpp>
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -49,7 +51,7 @@ enum class KeyNotation {
 
 /// Gives the key of a track that plays at a speed ratio without key lock, for example 1.06 for
 /// +6 %. The key moves by the nearest whole count of semitones.
-[[nodiscard]] Key key_at_speed(Key key, double speed_ratio) noexcept;
+[[nodiscard]] Key key_at_speed(Key key, f64 speed_ratio) noexcept;
 
 /// How two keys relate on the Camelot wheel.
 enum class KeyRelation {

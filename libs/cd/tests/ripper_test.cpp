@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "emulated_disc.hpp"
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/accuraterip.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/ripper.hpp>
@@ -21,10 +22,10 @@ EmulatedDisc small_disc() {
 }
 
 /// Rips a track and gives the result and the audio.
-std::pair<Result<TrackRip>, std::vector<std::uint8_t>> rip(SectorReader& reader, const Toc& toc, std::size_t index,
-                                                           const RipOptions& options) {
-    std::vector<std::uint8_t> audio;
-    auto result = rip_track(reader, toc, index, options, [&](std::span<const std::uint8_t> part) -> Result<void> {
+std::pair<Result<TrackRip>, std::vector<u8>> rip(SectorReader& reader, const Toc& toc, usize index,
+                                                 const RipOptions& options) {
+    std::vector<u8> audio;
+    auto result = rip_track(reader, toc, index, options, [&](std::span<const u8> part) -> Result<void> {
         audio.insert(audio.end(), part.begin(), part.end());
         return {};
     });
@@ -81,13 +82,12 @@ TEST(Ripper, GivesSilenceOutsideTheDisc) {
     EmulatedReader reader(disc, false);
     auto [first, first_audio] = rip(reader, disc.toc, 0, options_with_offset(-100));
     ASSERT_TRUE(first.ok());
-    EXPECT_EQ(std::vector<std::uint8_t>(first_audio.begin(), first_audio.begin() + 400),
-              std::vector<std::uint8_t>(400, 0));
+    EXPECT_EQ(std::vector<u8>(first_audio.begin(), first_audio.begin() + 400), std::vector<u8>(400, 0));
     EXPECT_EQ(first_audio, disc.bytes(-400, 100LL * 2352));
     auto [last, last_audio] = rip(reader, disc.toc, 2, options_with_offset(100));
     ASSERT_TRUE(last.ok());
     EXPECT_EQ(last_audio, disc.bytes(250LL * 2352 + 400, 120LL * 2352));
-    EXPECT_EQ(std::vector<std::uint8_t>(last_audio.end() - 400, last_audio.end()), std::vector<std::uint8_t>(400, 0));
+    EXPECT_EQ(std::vector<u8>(last_audio.end() - 400, last_audio.end()), std::vector<u8>(400, 0));
     EXPECT_EQ(disc.reads.count(-1), 0U);
     EXPECT_EQ(disc.reads.count(370), 0U);
 }
@@ -133,7 +133,7 @@ TEST(Ripper, MarksSectorsThatNeverAgree) {
     options.max_reads = 6;
     auto [result, audio] = rip(reader, disc.toc, 1, options);
     ASSERT_TRUE(result.ok());
-    EXPECT_EQ(result.value().suspicious, std::vector<std::int32_t>{140});
+    EXPECT_EQ(result.value().suspicious, std::vector<s32>{140});
     EXPECT_EQ(disc.reads[140], 6);
     EXPECT_EQ(audio.size(), 150U * 2352U);
 }
@@ -158,11 +158,11 @@ TEST(Ripper, SectorsThatAlwaysFailAreSilence) {
     options.max_reads = 4;
     auto [result, audio] = rip(reader, disc.toc, 1, options);
     ASSERT_TRUE(result.ok());
-    EXPECT_EQ(result.value().suspicious, std::vector<std::int32_t>{110});
-    const std::size_t start = 10 * 2352;
-    EXPECT_EQ(std::vector<std::uint8_t>(audio.begin() + static_cast<std::ptrdiff_t>(start),
-                                        audio.begin() + static_cast<std::ptrdiff_t>(start + 2352)),
-              std::vector<std::uint8_t>(2352, 0));
+    EXPECT_EQ(result.value().suspicious, std::vector<s32>{110});
+    const usize start = 10 * 2352;
+    EXPECT_EQ(
+        std::vector<u8>(audio.begin() + static_cast<ssize>(start), audio.begin() + static_cast<ssize>(start + 2352)),
+        std::vector<u8>(2352, 0));
 }
 
 /// The first and last tracks use the AccurateRip skips.
@@ -180,9 +180,9 @@ TEST(Ripper, UsesTheDiscEdgesForAccurateRip) {
 TEST(Ripper, CancelsAndRefuses) {
     EmulatedDisc disc = small_disc();
     EmulatedReader reader(disc, false);
-    const auto ignore = [](std::span<const std::uint8_t>) -> Result<void> { return {}; };
+    const auto ignore = [](std::span<const u8>) -> Result<void> { return {}; };
     int calls = 0;
-    const auto cancelled = rip_track(reader, disc.toc, 0, RipOptions{}, ignore, [&](double fraction) {
+    const auto cancelled = rip_track(reader, disc.toc, 0, RipOptions{}, ignore, [&](f64 fraction) {
         ++calls;
         EXPECT_GT(fraction, 0.0);
         return calls < 2;
@@ -190,9 +190,9 @@ TEST(Ripper, CancelsAndRefuses) {
     ASSERT_FALSE(cancelled.ok());
     EXPECT_EQ(cancelled.error().code, ErrorCode::conflict);
 
-    const auto sink_failed =
-        rip_track(reader, disc.toc, 0, RipOptions{},
-                  [](std::span<const std::uint8_t>) -> Result<void> { return fail(ErrorCode::io, "disk full"); });
+    const auto sink_failed = rip_track(reader, disc.toc, 0, RipOptions{}, [](std::span<const u8>) -> Result<void> {
+        return fail(ErrorCode::io, "disk full");
+    });
     ASSERT_FALSE(sink_failed.ok());
     EXPECT_EQ(sink_failed.error().message, "disk full");
 

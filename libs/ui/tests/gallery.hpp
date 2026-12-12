@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/root.hpp>
 #include <deckcast/ui/surface.hpp>
 
@@ -20,7 +21,7 @@ namespace dc::ui::gallery {
 struct Entry {
     std::string name;                               ///< File name part, for example "buttons".
     std::function<std::unique_ptr<Widget>()> make;  ///< Makes the card.
-    float width{340};                               ///< Width of the card in logical pixels.
+    f32 width{340};                                 ///< Width of the card in logical pixels.
     std::function<void(Root&)> open{};              ///< Opens the popups of the card after the layout, or empty.
 };
 
@@ -34,6 +35,6 @@ struct Entry {
 [[nodiscard]] std::string theme_name(const Theme& theme);
 
 /// Puts a card on a page with a margin of 16 pixels, does the layout, runs one tick and renders it.
-[[nodiscard]] Image render(const Entry& entry, const Theme& theme, float scale = 1);
+[[nodiscard]] Image render(const Entry& entry, const Theme& theme, f32 scale = 1);
 
 }  // namespace dc::ui::gallery

@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstdint>
 #include <span>
 #include <string>
@@ -17,7 +19,7 @@
 namespace dc::control {
 
 /// The kinds of physical control that a preset can name.
-enum class ControlKind : std::uint8_t {
+enum class ControlKind : u8 {
     note,              ///< A note: a button or a pad.
     cc,                ///< A 7-bit control change.
     cc14,              ///< A 14-bit control change: MSB on controller n (0 to 31), LSB on n + 32.
@@ -32,17 +34,17 @@ enum class ControlKind : std::uint8_t {
 /// bit (0 to 7) and size is the number of bits (1 to 32). MIDI controls keep bit and size at 0.
 struct ControlId {
     ControlKind kind{ControlKind::note};  ///< The kind of control.
-    std::uint8_t channel{0};              ///< The channel, 0 to 15 (channel 1 is 0), or the HID report ID.
-    std::uint16_t number{0};  ///< The key or controller number. 0 to 16383 for NRPN. 0 for pitch bend and pressure.
-    std::uint8_t bit{0};      ///< HID only: the first bit in the byte, 0 to 7.
-    std::uint8_t size{0};     ///< HID only: the number of bits, 1 to 32.
+    u8 channel{0};                        ///< The channel, 0 to 15 (channel 1 is 0), or the HID report ID.
+    u16 number{0};  ///< The key or controller number. 0 to 16383 for NRPN. 0 for pitch bend and pressure.
+    u8 bit{0};      ///< HID only: the first bit in the byte, 0 to 7.
+    u8 size{0};     ///< HID only: the number of bits, 1 to 32.
 
     /// Compares two controls.
     friend constexpr bool operator==(const ControlId&, const ControlId&) = default;
 };
 
 /// How the values of a control become events.
-enum class Encoding : std::uint8_t {
+enum class Encoding : u8 {
     absolute,         ///< A position: a fader or a knob. The value is 0 to 1.
     button,           ///< Press and release. A note on with a velocity, or a CC of 64 or more, is a press.
     relative_twos,    ///< An encoder: 1 to 63 is +1 to +63, 127 to 65 is -1 to -63 (two's complement).
@@ -52,7 +54,7 @@ enum class Encoding : std::uint8_t {
 };
 
 /// What a button does.
-enum class ButtonMode : std::uint8_t {
+enum class ButtonMode : u8 {
     momentary,  ///< A press event and a release event.
     toggle,     ///< Each press changes the state between 0 and 1. The release does nothing.
 };
@@ -67,7 +69,7 @@ struct Binding {
     std::string layer;                       ///< The layer of the binding. Empty is the base layer.
     bool invert{false};                      ///< Gives 1 - value, or the negative delta.
     bool soft_takeover{false};               ///< An absolute control waits until it reaches the value.
-    double sensitivity{1.0};                 ///< The factor of the delta of an encoder.
+    f64 sensitivity{1.0};                    ///< The factor of the delta of an encoder.
 };
 
 /// A control that selects a layer, for example a shift button.
@@ -79,18 +81,18 @@ struct Modifier {
 
 /// A light, or another output of the controller, that shows a state of the application.
 struct Light {
-    std::string action;    ///< The state name of the application, for example "deck.play".
-    int target{-1};        ///< The deck, channel or slot, or -1.
-    ControlId control;     ///< The note or 7-bit CC that sets the light.
-    std::uint8_t on{127};  ///< The value for a state of 1, or the top of the scale.
-    std::uint8_t off{0};   ///< The value for a state of 0, or the bottom of the scale.
-    bool scaled{false};    ///< Sends a value between off and on, for a meter. Else on at 0.5 and more.
+    std::string action;  ///< The state name of the application, for example "deck.play".
+    int target{-1};      ///< The deck, channel or slot, or -1.
+    ControlId control;   ///< The note or 7-bit CC that sets the light.
+    u8 on{127};          ///< The value for a state of 1, or the top of the scale.
+    u8 off{0};           ///< The value for a state of 0, or the bottom of the scale.
+    bool scaled{false};  ///< Sends a value between off and on, for a meter. Else on at 0.5 and more.
 };
 
 /// An output report of a HID controller, for its lights.
 struct HidOutputReport {
-    std::uint8_t id{0};     ///< The report ID, or 0 for a device with no report IDs.
-    std::uint16_t size{0};  ///< The length of the report data after the ID, 1 to 4096 bytes.
+    u8 id{0};     ///< The report ID, or 0 for a device with no report IDs.
+    u16 size{0};  ///< The length of the report data after the ID, 1 to 4096 bytes.
 
     /// Compares two output reports.
     friend bool operator==(const HidOutputReport&, const HidOutputReport&) = default;
@@ -100,7 +102,7 @@ struct HidOutputReport {
 struct Preset {
     std::string name;                             ///< The name for people.
     std::string device;                           ///< The device name to match, without case. Empty matches no device.
-    std::uint16_t hid_usage_page{0};              ///< HID only: the usage page of the collection to open, or 0 for any.
+    u16 hid_usage_page{0};                        ///< HID only: the usage page of the collection to open, or 0 for any.
     std::vector<HidOutputReport> output_reports;  ///< HID only: the output reports of the lights.
     std::vector<Modifier> modifiers;              ///< The controls that select layers.
     std::vector<Binding> bindings;                ///< The controls and their actions.

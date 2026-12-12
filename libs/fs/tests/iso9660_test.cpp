@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso9660.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <array>
@@ -19,15 +21,15 @@ namespace dc::fs {
 namespace {
 
 /// Gives bytes 0, 1, 2 and on, so that each offset of a file has a known value.
-std::vector<std::uint8_t> counting(std::size_t n, std::uint8_t start = 0) {
-    std::vector<std::uint8_t> v(n);
+std::vector<u8> counting(usize n, u8 start = 0) {
+    std::vector<u8> v(n);
     std::iota(v.begin(), v.end(), start);
     return v;
 }
 
 /// Gives the image that most tests use: a README in the root, a DOCS folder with a Unicode Joliet
 /// name, a hidden file, and a file in three extents.
-std::vector<std::uint8_t> sample_image() {
+std::vector<u8> sample_image() {
     std::vector<test::TestFile> files;
     files.push_back({"", "README.TXT;1", u"Read me.txt", {'h', 'e', 'l', 'l', 'o'}, 0, false});
     files.push_back({"", "BIG.BIN;1", u"big file.bin", counting(3 * 2048 + 100), 2048, false});
@@ -96,14 +98,14 @@ TEST(Iso9660, JoinsTheExtentsOfALargeFile) {
     ASSERT_TRUE(big.ok()) << big.error().message;
     EXPECT_EQ(big.value().extents.size(), 4U);
     EXPECT_EQ(big.value().size, 3U * 2048U + 100U);
-    std::vector<std::uint8_t> out(static_cast<std::size_t>(big.value().size) + 50);
+    std::vector<u8> out(static_cast<usize>(big.value().size) + 50);
     auto n = volume.read(big.value(), 0, out);
     ASSERT_TRUE(n.ok());
     EXPECT_EQ(n.value(), big.value().size);
     const auto expected = counting(3 * 2048 + 100);
     EXPECT_TRUE(std::equal(expected.begin(), expected.end(), out.begin()));
     // A read that starts in the second extent and ends in the fourth.
-    std::vector<std::uint8_t> mid(4000);
+    std::vector<u8> mid(4000);
     ASSERT_EQ(volume.read(big.value(), 3000, mid).value(), big.value().size - 3000);
     EXPECT_TRUE(std::equal(expected.begin() + 3000, expected.end(), mid.begin()));
 }
@@ -113,10 +115,10 @@ TEST(Iso9660, ReadsFromAnOffset) {
     MemorySource source(sample_image(), 2048);
     auto volume = open_iso9660(source).value();
     auto notes = volume.find("/Documents ÄÖÜ/Notes – 2026.txt").value();
-    std::vector<std::uint8_t> out(10);
+    std::vector<u8> out(10);
     ASSERT_EQ(volume.read(notes, 4995, out).value(), 5U);
-    for (std::size_t i = 0; i < 5; ++i) {
-        EXPECT_EQ(out[i], static_cast<std::uint8_t>(7 + 4995 + i));
+    for (usize i = 0; i < 5; ++i) {
+        EXPECT_EQ(out[i], static_cast<u8>(7 + 4995 + i));
     }
     EXPECT_EQ(volume.read(notes, 6000, out).value(), 0U);
     EXPECT_FALSE(volume.find("/Documents ÄÖÜ/missing").ok());
@@ -145,11 +147,11 @@ TEST(Iso9660, StopsALoopInADamagedImage) {
     MemorySource first(image, 2048);
     auto volume = open_iso9660(first).value();
     const auto docs = volume.find("/Documents ÄÖÜ").value();
-    const auto root_block = static_cast<std::uint32_t>(volume.root().extents.front().block);
+    const auto root_block = static_cast<u32>(volume.root().extents.front().block);
     // Point the DOCS record of the Joliet root at the Joliet root itself.
-    const std::size_t at = static_cast<std::size_t>(root_block) * 2048;
-    for (std::size_t pos = at; pos < at + 2048 && image[pos] != 0; pos += image[pos]) {
-        if (image[pos + 2] == static_cast<std::uint8_t>(docs.extents.front().block)) {
+    const usize at = static_cast<usize>(root_block) * 2048;
+    for (usize pos = at; pos < at + 2048 && image[pos] != 0; pos += image[pos]) {
+        if (image[pos + 2] == static_cast<u8>(docs.extents.front().block)) {
             test::both32(&image[pos + 2], root_block);
         }
     }
@@ -162,7 +164,7 @@ TEST(Iso9660, StopsALoopInADamagedImage) {
 
 /// Checks that a source without a volume descriptor and a source with other blocks give errors.
 TEST(Iso9660, RefusesOtherData) {
-    MemorySource empty(std::vector<std::uint8_t>(40 * 2048, 0), 2048);
+    MemorySource empty(std::vector<u8>(40 * 2048, 0), 2048);
     EXPECT_FALSE(has_iso9660(empty));
     auto none = open_iso9660(empty);
     ASSERT_FALSE(none.ok());
@@ -173,18 +175,18 @@ TEST(Iso9660, RefusesOtherData) {
 
 /// Checks the two date formats, a date that is not set, and the offset from UTC.
 TEST(Iso9660, ParsesTheDates) {
-    const std::array<std::uint8_t, 7> record{99, 12, 31, 23, 59, 58, static_cast<std::uint8_t>(-20)};
+    const std::array<u8, 7> record{99, 12, 31, 23, 59, 58, static_cast<u8>(-20)};
     EXPECT_EQ(parse_record_date(record), (DateTime{1999, 12, 31, 23, 59, 58, -300}));
-    const std::array<std::uint8_t, 7> zero{};
+    const std::array<u8, 7> zero{};
     EXPECT_FALSE(parse_record_date(zero).valid());
-    std::array<std::uint8_t, 17> text{};
+    std::array<u8, 17> text{};
     std::memcpy(text.data(), "0000000000000000", 16);
     EXPECT_FALSE(parse_volume_date(text).valid());
 }
 
 /// Checks UCS-2 names with characters outside Latin-1 and a surrogate pair.
 TEST(Iso9660, ConvertsJolietNames) {
-    const std::vector<std::uint8_t> name{0x00, 'A', 0x20, 0x13, 0xD8, 0x3D, 0xDE, 0x00, 0xD8, 0x00};
+    const std::vector<u8> name{0x00, 'A', 0x20, 0x13, 0xD8, 0x3D, 0xDE, 0x00, 0xD8, 0x00};
     EXPECT_EQ(joliet_to_utf8(name), "A–😀\xEF\xBF\xBD");
 }
 
@@ -201,7 +203,7 @@ TEST(BlockSource, ReadsFilesAndRanges) {
     auto volume = open_iso9660(*source.value());
     ASSERT_TRUE(volume.ok());
     EXPECT_EQ(volume.value().find("/Read me.txt").value().size, 5U);
-    std::vector<std::uint8_t> block(2048);
+    std::vector<u8> block(2048);
     EXPECT_FALSE(source.value()->read(source.value()->block_count(), 1, block).ok());
 
     RangeSource range(*source.value(), 16, 3);
@@ -209,7 +211,7 @@ TEST(BlockSource, ReadsFilesAndRanges) {
     ASSERT_TRUE(range.read(0, 1, block).ok());
     EXPECT_EQ(block[0], 1);
     EXPECT_FALSE(range.read(3, 1, block).ok());
-    std::vector<std::uint8_t> bytes(6);
+    std::vector<u8> bytes(6);
     ASSERT_TRUE(range.read_bytes(2048 + 1, bytes).ok());
     EXPECT_EQ(std::string(bytes.begin(), bytes.begin() + 5), "CD001");
     source.value().reset();

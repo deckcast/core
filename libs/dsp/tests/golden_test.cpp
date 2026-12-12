@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/biquad.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -16,10 +17,14 @@
 // Compares dc_dsp output with reference files from tools/make_dsp_golden.py. That script uses
 // NumPy and SciPy, so the reference does not share code with the C++ implementation.
 
+using dc::f32;
+using dc::f64;
+using dc::usize;
+
 namespace {
 
 /// The largest permitted difference from the reference: -96 dBFS, the 16-bit noise floor.
-constexpr double tolerance = 1.0 / 65536.0;
+constexpr f64 tolerance = 1.0 / 65536.0;
 
 /// Gives the path of a file in the golden folder.
 std::filesystem::path golden(const std::string& name) {
@@ -30,9 +35,9 @@ std::filesystem::path golden(const std::string& name) {
 struct BiquadCase {
     const char* file;          ///< The reference file name.
     dc::dsp::BiquadType type;  ///< The filter type.
-    double freq;               ///< The corner or centre frequency in Hz.
-    double q;                  ///< The quality factor.
-    double gain_db;            ///< The gain for peaking and shelf filters.
+    f64 freq;                  ///< The corner or centre frequency in Hz.
+    f64 q;                     ///< The quality factor.
+    f64 gain_db;               ///< The gain for peaking and shelf filters.
 };
 
 /// Writes a case for gtest messages: its reference file name.
@@ -58,19 +63,19 @@ TEST_P(BiquadGolden, MatchesReference) {
     ASSERT_TRUE(expected.ok()) << expected.error().message;
     ASSERT_EQ(input.value().samples.size(), expected.value().samples.size());
 
-    std::vector<float> audio = input.value().samples;
+    std::vector<f32> audio = input.value().samples;
     dc::dsp::Biquad filter;
     filter.set(dc::dsp::make_biquad(c.type, input.value().sample_rate, c.freq, c.q, c.gain_db));
     // Process in blocks of 256 stereo frames, as the audio thread does, to test the kept filter state.
-    for (std::size_t first = 0; first < audio.size(); first += 512) {
-        const std::size_t count = std::min<std::size_t>(512, audio.size() - first);
-        filter.process(std::span<float>(audio.data() + first, count), 2);
+    for (usize first = 0; first < audio.size(); first += 512) {
+        const usize count = std::min<usize>(512, audio.size() - first);
+        filter.process(std::span<f32>(audio.data() + first, count), 2);
     }
 
-    double worst = 0.0;
-    std::size_t worst_index = 0;
-    for (std::size_t i = 0; i < audio.size(); ++i) {
-        const double error = std::abs(static_cast<double>(audio[i]) - expected.value().samples[i]);
+    f64 worst = 0.0;
+    usize worst_index = 0;
+    for (usize i = 0; i < audio.size(); ++i) {
+        const f64 error = std::abs(static_cast<f64>(audio[i]) - expected.value().samples[i]);
         if (error > worst) {
             worst = error;
             worst_index = i;

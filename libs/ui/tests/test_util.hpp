@@ -7,11 +7,13 @@
 
 #include <deckcast/ui/root.hpp>
 
+#include <deckcast/base/types.hpp>
+
 namespace dc::ui::test {
 
 /// Makes a pointer event.
 inline PointerEvent pointer(PointerType type, Point p, PointerButton button = PointerButton::left, int clicks = 1,
-                            std::uint8_t mods = mod_none) {
+                            u8 mods = mod_none) {
     PointerEvent e;
     e.type = type;
     e.position = p;
@@ -28,14 +30,14 @@ inline void click(Root& root, Point p, int clicks = 1) {
 }
 
 /// Sends a drag with the left button from one point to another, in one move.
-inline void drag(Root& root, Point from, Point to, std::uint8_t mods = mod_none) {
+inline void drag(Root& root, Point from, Point to, u8 mods = mod_none) {
     root.dispatch(pointer(PointerType::down, from, PointerButton::left, 1, mods));
     root.dispatch(pointer(PointerType::move, to, PointerButton::none, 1, mods));
     root.dispatch(pointer(PointerType::up, to, PointerButton::left, 1, mods));
 }
 
 /// Sends a key press (down only).
-inline bool key(Root& root, Key k, std::uint8_t mods = mod_none) {
+inline bool key(Root& root, Key k, u8 mods = mod_none) {
     KeyEvent e;
     e.key = k;
     e.modifiers = mods;

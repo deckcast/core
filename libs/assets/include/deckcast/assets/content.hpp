@@ -12,6 +12,7 @@
 #include <deckcast/assets/store.hpp>
 #include <deckcast/assets/types.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -29,7 +30,7 @@ struct FileContent {
     StorageId storage{0};      ///< The storage of the replica.
     std::string rel_path;      ///< The relative path of the replica on its storage.
     bool object{false};        ///< True when the storage is an object storage.
-    std::int64_t size{0};      ///< The size of the file in bytes.
+    s64 size{0};               ///< The size of the file in bytes.
     std::string content_hash;  ///< The content hash of the file, or empty.
     std::string media_type;    ///< The MIME type of the file, or empty.
 };
@@ -43,8 +44,8 @@ struct FileContent {
 
 /// One range of bytes.
 struct ByteRange {
-    std::int64_t offset{0};  ///< The first byte.
-    std::int64_t length{0};  ///< The number of bytes.
+    s64 offset{0};  ///< The first byte.
+    s64 length{0};  ///< The number of bytes.
 
     /// Compares all the fields.
     friend bool operator==(const ByteRange&, const ByteRange&) = default;
@@ -55,10 +56,10 @@ struct ByteRange {
 /// empty header gives no value: send the whole file. More than one range and a syntax error give
 /// invalid_argument: send the whole file (status 200). A first byte at or after the end gives
 /// conflict: answer with status 416.
-[[nodiscard]] Result<std::optional<ByteRange>> parse_range_header(std::string_view header, std::int64_t size);
+[[nodiscard]] Result<std::optional<ByteRange>> parse_range_header(std::string_view header, s64 size);
 
 /// Gives the value of the `Content-Range` header of a range: "bytes a-b/size".
-[[nodiscard]] std::string content_range_value(const ByteRange& range, std::int64_t size);
+[[nodiscard]] std::string content_range_value(const ByteRange& range, s64 size);
 
 /// Gives the value of the `Digest` header (RFC 3230) for a BLAKE3 content hash:
 /// "blake3=<Base64 of the 32 bytes>". A different hash gives an empty value.

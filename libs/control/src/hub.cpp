@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/hub.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <iterator>
 
@@ -72,10 +74,10 @@ Result<std::unique_ptr<ControllerHub>> ControllerHub::make(std::unique_ptr<MidiB
 
 /// Gives the preset with the longest matching device text among the MIDI or the HID presets. A HID
 /// preset with a usage page matches only that usage page.
-int ControllerHub::find_preset(std::string_view name, bool hid, std::uint16_t usage_page) const noexcept {
+int ControllerHub::find_preset(std::string_view name, bool hid, u16 usage_page) const noexcept {
     int best = -1;
-    std::size_t best_size = 0;
-    for (std::size_t i = 0; i < presets_.size(); ++i) {
+    usize best_size = 0;
+    for (usize i = 0; i < presets_.size(); ++i) {
         const auto& p = presets_[i];
         if (is_hid_preset(p) != hid || !preset_matches(p, name)) {
             continue;
@@ -104,7 +106,7 @@ ControllerHub::~ControllerHub() {
 }
 
 /// Reads bytes of a device: MIDI learn, or the events of its mapper.
-void ControllerHub::receive(Device& device, std::span<const std::uint8_t> bytes) {
+void ControllerHub::receive(Device& device, std::span<const u8> bytes) {
     std::lock_guard lock(mutex_);
     device.parser.feed(bytes, [&](const MidiMessage& message) {
         if (learning_) {
@@ -130,7 +132,7 @@ void ControllerHub::receive(Device& device, std::span<const std::uint8_t> bytes)
 }
 
 /// Reads one HID input report with the mapper of the device.
-void ControllerHub::receive_report(Device& device, std::uint8_t report_id, std::span<const std::uint8_t> data) {
+void ControllerHub::receive_report(Device& device, u8 report_id, std::span<const u8> data) {
     std::lock_guard lock(mutex_);
     if (learning_ || !device.mapper) {
         return;
@@ -173,7 +175,7 @@ void ControllerHub::send_messages(Device& device, const std::vector<MidiMessage>
     if (!device.out || messages.empty()) {
         return;
     }
-    std::vector<std::uint8_t> bytes;
+    std::vector<u8> bytes;
     bytes.reserve(messages.size() * 3);
     for (const auto& m : messages) {
         const auto e = encode(m);
@@ -264,22 +266,21 @@ Result<std::vector<HubChange>> ControllerHub::scan() {
         device->input = port;
         device->name = device_name(port.name);
         if (preset >= 0) {
-            auto mapper = ControlMapper::make(presets_[static_cast<std::size_t>(preset)]);
+            auto mapper = ControlMapper::make(presets_[static_cast<usize>(preset)]);
             if (!mapper) {
                 return mapper.error();
             }
             device->mapper.emplace(std::move(mapper).value());
         }
         if (const int o = find_paired_output(port, ports); o >= 0) {
-            auto out = backend_->open_output(ports[static_cast<std::size_t>(o)]);
+            auto out = backend_->open_output(ports[static_cast<usize>(o)]);
             if (out) {
-                device->output = ports[static_cast<std::size_t>(o)];
+                device->output = ports[static_cast<usize>(o)];
                 device->out = std::move(out).value();
             }
         }
         Device* raw = device.get();
-        auto in =
-            backend_->open_input(port, [this, raw](std::span<const std::uint8_t> bytes) { receive(*raw, bytes); });
+        auto in = backend_->open_input(port, [this, raw](std::span<const u8> bytes) { receive(*raw, bytes); });
         if (!in) {
             continue;  // The device is busy or was removed. The next scan tries again.
         }
@@ -304,7 +305,7 @@ void ControllerHub::scan_hid(const std::vector<HidDeviceInfo>& found, const std:
         if (preset < 0) {
             continue;
         }
-        auto mapper = ControlMapper::make(presets_[static_cast<std::size_t>(preset)]);
+        auto mapper = ControlMapper::make(presets_[static_cast<usize>(preset)]);
         if (!mapper) {
             continue;  // make() checked the presets, so this does not occur.
         }
@@ -313,8 +314,8 @@ void ControllerHub::scan_hid(const std::vector<HidDeviceInfo>& found, const std:
         device->name = info.name;
         device->mapper.emplace(std::move(mapper).value());
         Device* raw = device.get();
-        auto conn = hid_backend_->open(
-            info, [this, raw](std::uint8_t id, std::span<const std::uint8_t> data) { receive_report(*raw, id, data); });
+        auto conn =
+            hid_backend_->open(info, [this, raw](u8 id, std::span<const u8> data) { receive_report(*raw, id, data); });
         if (!conn) {
             continue;  // No permission, busy or removed. The next scan tries again.
         }
@@ -337,7 +338,7 @@ std::vector<HubDevice> ControllerHub::devices() const {
 }
 
 /// Moves the queued events to out.
-std::size_t ControllerHub::take_events(std::vector<HubEvent>& out) {
+usize ControllerHub::take_events(std::vector<HubEvent>& out) {
     std::lock_guard lock(mutex_);
     const auto count = events_.size();
     std::move(events_.begin(), events_.end(), std::back_inserter(out));
@@ -346,13 +347,13 @@ std::size_t ControllerHub::take_events(std::vector<HubEvent>& out) {
 }
 
 /// Gives the number of dropped events.
-std::uint64_t ControllerHub::dropped_events() const {
+u64 ControllerHub::dropped_events() const {
     std::lock_guard lock(mutex_);
     return dropped_;
 }
 
 /// Sends a state to the lights of all controllers.
-void ControllerHub::feedback(std::string_view action, int target, double value) {
+void ControllerHub::feedback(std::string_view action, int target, f64 value) {
     std::lock_guard lock(mutex_);
     states_[{std::string(action), target}] = value;
     std::vector<MidiMessage> messages;
@@ -367,7 +368,7 @@ void ControllerHub::feedback(std::string_view action, int target, double value) 
 }
 
 /// Gives a value of the application to all mappers.
-void ControllerHub::set_value(std::string_view action, int target, double value) {
+void ControllerHub::set_value(std::string_view action, int target, f64 value) {
     std::lock_guard lock(mutex_);
     values_[{std::string(action), target}] = value;
     for (auto& d : devices_) {

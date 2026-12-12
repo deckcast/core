@@ -16,11 +16,12 @@
 #include <vector>
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 namespace dc::ndi {
 
 /// The timecode value that tells NDI to make the timecode from the clock.
-inline constexpr std::int64_t synthesize_timecode = std::numeric_limits<std::int64_t>::max();
+inline constexpr s64 synthesize_timecode = std::numeric_limits<s64>::max();
 
 /// An NDI source on the network.
 struct Source {
@@ -41,26 +42,26 @@ enum class PixelFormat {
 
 /// One frame of video. The pixels belong to the caller (send) or to the receiver (capture).
 struct VideoFrame {
-    int width{0};                                ///< The width in pixels.
-    int height{0};                               ///< The height in pixels.
-    PixelFormat format{PixelFormat::bgra};       ///< The pixel layout.
-    int frame_rate_n{30000};                     ///< The numerator of the frame rate.
-    int frame_rate_d{1001};                      ///< The denominator of the frame rate.
-    float aspect{0.0f};                          ///< The picture aspect ratio. 0 means width / height.
-    bool progressive{true};                      ///< False for interlaced video.
-    std::int64_t timecode{synthesize_timecode};  ///< The timecode in units of 100 ns.
-    const std::uint8_t* data{nullptr};           ///< The first pixel of the top row.
-    int stride{0};                               ///< The bytes from one row to the next.
+    int width{0};                           ///< The width in pixels.
+    int height{0};                          ///< The height in pixels.
+    PixelFormat format{PixelFormat::bgra};  ///< The pixel layout.
+    int frame_rate_n{30000};                ///< The numerator of the frame rate.
+    int frame_rate_d{1001};                 ///< The denominator of the frame rate.
+    f32 aspect{0.0f};                       ///< The picture aspect ratio. 0 means width / height.
+    bool progressive{true};                 ///< False for interlaced video.
+    s64 timecode{synthesize_timecode};      ///< The timecode in units of 100 ns.
+    const u8* data{nullptr};                ///< The first pixel of the top row.
+    int stride{0};                          ///< The bytes from one row to the next.
 };
 
 /// One block of audio, with one plane of 32-bit floats for each channel.
 struct AudioFrame {
-    int sample_rate{48000};                      ///< The samples per second.
-    int channels{2};                             ///< The number of channels.
-    int samples{0};                              ///< The samples in each channel.
-    std::int64_t timecode{synthesize_timecode};  ///< The timecode in units of 100 ns.
-    const float* planar{nullptr};                ///< The first sample of channel 0.
-    int channel_stride{0};                       ///< The floats from one channel plane to the next.
+    int sample_rate{48000};             ///< The samples per second.
+    int channels{2};                    ///< The number of channels.
+    int samples{0};                     ///< The samples in each channel.
+    s64 timecode{synthesize_timecode};  ///< The timecode in units of 100 ns.
+    const f32* planar{nullptr};         ///< The first sample of channel 0.
+    int channel_stride{0};              ///< The floats from one channel plane to the next.
 };
 
 /// The tally state that the receivers report to a sender.
@@ -136,13 +137,13 @@ public:
     /// Sends one audio block. With clock_audio, it waits for the audio time.
     virtual void send_audio(const AudioFrame& frame) = 0;
     /// Sends a metadata text (XML) to the connected receivers.
-    virtual void send_metadata(std::string_view xml, std::int64_t timecode = synthesize_timecode) = 0;
+    virtual void send_metadata(std::string_view xml, s64 timecode = synthesize_timecode) = 0;
     /// Sets the metadata text (XML) that each new receiver gets when it connects.
     virtual void set_connection_metadata(std::string_view xml) = 0;
     /// Gives the number of connected receivers. It waits up to timeout_ms for one.
-    [[nodiscard]] virtual int connections(std::uint32_t timeout_ms) = 0;
+    [[nodiscard]] virtual int connections(u32 timeout_ms) = 0;
     /// Gives the tally state. It waits up to timeout_ms for a change.
-    [[nodiscard]] virtual Tally tally(std::uint32_t timeout_ms) = 0;
+    [[nodiscard]] virtual Tally tally(u32 timeout_ms) = 0;
 };
 
 /// Finds the NDI sources on the network.
@@ -151,7 +152,7 @@ public:
     /// Stops the search.
     virtual ~Finder() = default;
     /// Waits up to timeout_ms for a change in the list. Gives true when it changed.
-    virtual bool wait(std::uint32_t timeout_ms) = 0;
+    virtual bool wait(u32 timeout_ms) = 0;
     /// Gives the sources that are known now.
     [[nodiscard]] virtual std::vector<Source> sources() = 0;
 };
@@ -164,7 +165,7 @@ public:
     /// Connects to a source, or disconnects when the name is empty.
     virtual void connect(const Source& source) = 0;
     /// Waits up to timeout_ms for one item. It releases the item that the last call gave.
-    [[nodiscard]] virtual Capture capture(std::uint32_t timeout_ms) = 0;
+    [[nodiscard]] virtual Capture capture(u32 timeout_ms) = 0;
     /// Releases the item that the last capture gave.
     virtual void release() = 0;
     /// Sends a metadata text (XML) back to the source.

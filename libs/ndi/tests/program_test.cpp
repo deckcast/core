@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/ndi/input.hpp>
 #include <deckcast/ndi/output.hpp>
 
@@ -11,6 +12,10 @@
 
 #include "fake_ndi.hpp"
 #include "runtime_impl.hpp"
+
+using dc::f32;
+using dc::u32;
+using dc::u8;
 
 namespace {
 
@@ -40,15 +45,15 @@ TEST(NdiProgram, OutputClocksVideoOnly) {
 TEST(NdiProgram, OutputSendsPlanarAudio) {
     auto runtime = fake_runtime();
     auto output = std::move(ProgramOutput::make(*runtime, OutputOptions{})).value();
-    const std::vector<float> stereo{1, -1, 2, -2, 3, -3};
+    const std::vector<f32> stereo{1, -1, 2, -2, 3, -3};
     output.send_audio(stereo, 2, 48000);
     ASSERT_EQ(fake::state().audios.size(), 1u);
     EXPECT_EQ(fake::state().audios[0].no_samples, 3);
     EXPECT_EQ(fake::state().audios[0].sample_rate, 48000);
-    EXPECT_EQ(fake::state().audio_samples[0], (std::vector<float>{1, 2, 3, -1, -2, -3}));
+    EXPECT_EQ(fake::state().audio_samples[0], (std::vector<f32>{1, 2, 3, -1, -2, -3}));
     // Bad blocks are not sent.
     output.send_audio(stereo, 0, 48000);
-    output.send_audio(std::vector<float>{1}, 2, 48000);
+    output.send_audio(std::vector<f32>{1}, 2, 48000);
     EXPECT_EQ(fake::state().audios.size(), 1u);
 }
 
@@ -58,12 +63,12 @@ TEST(NdiProgram, OutputSendsPictures) {
     OutputOptions options;
     options.frame_rate_n = 25;
     auto output = std::move(ProgramOutput::make(*runtime, options)).value();
-    const std::vector<std::uint32_t> argb{0x80FF0000u, 0xFF00FF00u};
+    const std::vector<u32> argb{0x80FF0000u, 0xFF00FF00u};
     output.send_picture(argb, 2, 1);
     ASSERT_EQ(fake::state().videos.size(), 1u);
     EXPECT_EQ(fake::state().videos[0].fourcc, api::video_bgra);
     EXPECT_EQ(fake::state().videos[0].frame_rate_n, 25);
-    EXPECT_EQ(fake::state().video_bytes[0], (std::vector<std::uint8_t>{0, 0, 0xFF, 0x80, 0, 0xFF, 0, 0xFF}));
+    EXPECT_EQ(fake::state().video_bytes[0], (std::vector<u8>{0, 0, 0xFF, 0x80, 0, 0xFF, 0, 0xFF}));
     output.send_picture(argb, 2, 2);
     EXPECT_EQ(fake::state().videos.size(), 1u);
 
@@ -98,8 +103,8 @@ TEST(NdiProgram, InputConvertsItems) {
     EXPECT_EQ(fake::state().recv_create.color_format, api::color_bgrx_bgra);
     EXPECT_EQ(fake::state().recv_source, "HOST (DeckCast)");
 
-    std::vector<std::uint8_t> pixels{0x11, 0x22, 0x33, 0x44};
-    std::vector<float> planes{1, 2, 10, 20};
+    std::vector<u8> pixels{0x11, 0x22, 0x33, 0x44};
+    std::vector<f32> planes{1, 2, 10, 20};
     fake::Item video;
     video.type = api::frame_video;
     video.video.xres = 1;
@@ -114,7 +119,7 @@ TEST(NdiProgram, InputConvertsItems) {
     audio.audio.sample_rate = 44100;
     audio.audio.no_channels = 2;
     audio.audio.no_samples = 2;
-    audio.audio.p_data = reinterpret_cast<std::uint8_t*>(planes.data());
+    audio.audio.p_data = reinterpret_cast<u8*>(planes.data());
     audio.audio.channel_stride_in_bytes = 8;
     fake::Item metadata;
     metadata.type = api::frame_metadata;
@@ -124,10 +129,10 @@ TEST(NdiProgram, InputConvertsItems) {
     EXPECT_EQ(input.poll(0), FrameKind::video);
     EXPECT_EQ(input.video().width, 1);
     EXPECT_EQ(input.video().frame_rate_n, 50);
-    EXPECT_EQ(input.video().argb, (std::vector<std::uint32_t>{0x44332211u}));
+    EXPECT_EQ(input.video().argb, (std::vector<u32>{0x44332211u}));
     EXPECT_EQ(input.poll(0), FrameKind::audio);
     EXPECT_EQ(input.audio().sample_rate, 44100);
-    EXPECT_EQ(input.audio().interleaved, (std::vector<float>{1, 10, 2, 20}));
+    EXPECT_EQ(input.audio().interleaved, (std::vector<f32>{1, 10, 2, 20}));
     EXPECT_EQ(input.poll(0), FrameKind::metadata);
     ASSERT_TRUE(input.now_playing().has_value());
     EXPECT_EQ(input.now_playing()->title, "T");
@@ -140,7 +145,7 @@ TEST(NdiProgram, InputConvertsItems) {
 TEST(NdiProgram, InputCountsUnconvertedFrames) {
     auto runtime = fake_runtime();
     auto input = std::move(ProgramInput::make(*runtime, InputOptions{})).value();
-    std::vector<std::uint8_t> pixels(16);
+    std::vector<u8> pixels(16);
     fake::Item video;
     video.type = api::frame_video;
     video.video.xres = 2;

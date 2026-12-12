@@ -5,6 +5,8 @@
 /// @file
 /// Helpers that build byte buffers for the dc_formats tests.
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -27,7 +29,7 @@ public:
     }
 
     /// Appends a little-endian integer of n bytes.
-    Bytes& le(std::uint64_t v, int n) {
+    Bytes& le(u64 v, int n) {
         for (int i = 0; i < n; ++i) {
             data_.push_back(static_cast<std::byte>((v >> (8 * i)) & 0xFFU));
         }
@@ -35,7 +37,7 @@ public:
     }
 
     /// Appends a big-endian integer of n bytes.
-    Bytes& be(std::uint64_t v, int n) {
+    Bytes& be(u64 v, int n) {
         for (int i = n - 1; i >= 0; --i) {
             data_.push_back(static_cast<std::byte>((v >> (8 * i)) & 0xFFU));
         }

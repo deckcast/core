@@ -2,11 +2,15 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/about.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cctype>
 #include <string>
+
+using dc::usize;
 
 namespace dc::test {
 /// Gives the About data that dc_add_about made from tests/about_fixture.
@@ -84,7 +88,7 @@ TEST(About, ComponentsAreSorted) {
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         return s;
     };
-    for (std::size_t i = 1; i < info.components.size(); ++i) {
+    for (usize i = 1; i < info.components.size(); ++i) {
         EXPECT_LE(lower(info.components[i - 1].name), lower(info.components[i].name));
     }
 }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "platform/linux/rawmidi.hpp"
 
 #include <gtest/gtest.h>
@@ -14,6 +16,8 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+
+using dc::u8;
 
 namespace {
 
@@ -75,10 +79,10 @@ TEST_F(RawMidiTest, ReadAndWrite) {
     auto backend = dc::control::detail::make_rawmidi_backend(root_ / "dev", root_ / "proc");
     std::mutex mutex;
     std::condition_variable changed;
-    std::vector<std::uint8_t> received;
+    std::vector<u8> received;
     const MidiPort in{"rawmidi:midiC0D0", "MIDI 0-0", PortDirection::input};
     const MidiPort out{"rawmidi:midiC0D0", "MIDI 0-0", PortDirection::output};
-    auto input = backend->open_input(in, [&](std::span<const std::uint8_t> bytes) {
+    auto input = backend->open_input(in, [&](std::span<const u8> bytes) {
         std::lock_guard lock(mutex);
         received.insert(received.end(), bytes.begin(), bytes.end());
         changed.notify_all();
@@ -86,7 +90,7 @@ TEST_F(RawMidiTest, ReadAndWrite) {
     ASSERT_TRUE(input.ok()) << input.error().message;
     auto output = backend->open_output(out);
     ASSERT_TRUE(output.ok()) << output.error().message;
-    const std::vector<std::uint8_t> bytes = {0x90, 60, 100, 0xF0, 1, 2, 0xF7};
+    const std::vector<u8> bytes = {0x90, 60, 100, 0xF0, 1, 2, 0xF7};
     ASSERT_TRUE(output.value()->send(bytes).ok());
     {
         std::unique_lock lock(mutex);

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/replaygain.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <clocale>
@@ -10,6 +12,8 @@
 #include <utility>
 
 #include "analysis_test_util.hpp"
+
+using dc::f64;
 
 namespace {
 
@@ -21,7 +25,7 @@ using dc::analysis::track_replaygain;
 using dc::dsp::LoudnessMeter;
 
 /// Makes a meter that has measured a stereo 1 kHz sine of a level and a length.
-LoudnessMeter measured(double dbfs, double seconds, bool true_peak = true) {
+LoudnessMeter measured(f64 dbfs, f64 seconds, bool true_peak = true) {
     dc::dsp::LoudnessOptions options;
     options.true_peak = true_peak;
     options.publish_readings = false;

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/net/musicbrainz.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include "service.hpp"
 
 #include <algorithm>
@@ -65,11 +67,11 @@ TrackInfo parse_track(const json& track, const std::string& release_artist) {
     if (out.artist == release_artist) {
         out.artist.clear();
     }
-    std::int64_t length = integer(track, "length");
+    s64 length = integer(track, "length");
     if (length <= 0) {
         length = integer(recording, "length");
     }
-    out.length = std::chrono::milliseconds{std::max<std::int64_t>(length, 0)};
+    out.length = std::chrono::milliseconds{std::max<s64>(length, 0)};
     out.recording_id = text(recording, "id");
     out.isrcs = strings(member(recording, "isrcs"));
     return out;
@@ -91,12 +93,12 @@ ReleaseInfo parse_release(const json& release) {
         out.label = text(member(labels.front(), "label"), "name");
         out.catalog_number = text(labels.front(), "catalog-number");
     }
-    out.score = static_cast<double>(integer(release, "score")) / 100.0;
+    out.score = static_cast<f64>(integer(release, "score")) / 100.0;
     const json& media = member(release, "media");
     if (media.is_array()) {
         for (const auto& medium : media) {
             MediumInfo m;
-            m.position = static_cast<int>(integer(medium, "position", static_cast<std::int64_t>(out.media.size() + 1)));
+            m.position = static_cast<int>(integer(medium, "position", static_cast<s64>(out.media.size() + 1)));
             m.format = text(medium, "format");
             m.title = text(medium, "title");
             m.track_count = static_cast<int>(integer(medium, "track-count"));
@@ -266,7 +268,7 @@ Result<std::vector<RecordingMatch>> MusicBrainzClient::search_recordings(std::st
             match.id = text(recording, "id");
             match.title = text(recording, "title");
             match.artist = artist_credit(member(recording, "artist-credit"));
-            match.length = std::chrono::milliseconds{std::max<std::int64_t>(integer(recording, "length"), 0)};
+            match.length = std::chrono::milliseconds{std::max<s64>(integer(recording, "length"), 0)};
             match.score = static_cast<int>(integer(recording, "score"));
             match.isrcs = strings(member(recording, "isrcs"));
             const json& releases = member(recording, "releases");

@@ -4,6 +4,7 @@
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/scan.hpp>
 #include <deckcast/assets/store.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -13,6 +14,8 @@
 #include <vector>
 
 #include "assets_test_util.hpp"
+
+using dc::s64;
 
 namespace {
 
@@ -249,7 +252,7 @@ TEST_P(Scan, Cancel) {
     ScanOptions options = registering(false);
     options.batch_rows = 2;
     int calls = 0;
-    options.progress = [&](std::int64_t, std::int64_t total) {
+    options.progress = [&](s64, s64 total) {
         ++calls;
         return total == 0;
     };

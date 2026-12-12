@@ -7,6 +7,7 @@
 /// 16-bit audio stream, and a DDP fileset with a PQ sheet.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/burn.hpp>
 #include <deckcast/dsp/dither.hpp>
 #include <deckcast/formats/pcm.hpp>
@@ -21,22 +22,22 @@
 namespace dc::mastering {
 
 /// The frames of one CD sector: 2352 bytes of 16-bit stereo.
-inline constexpr std::int64_t frames_per_sector = 588;
+inline constexpr s64 frames_per_sector = 588;
 
 /// The sample rate of an audio CD.
-inline constexpr std::uint32_t cd_sample_rate = 44100;
+inline constexpr u32 cd_sample_rate = 44100;
 
 /// The data of one track of a disc.
 struct DiscTrack {
-    std::string title;            ///< The title, for CD-TEXT and the PQ sheet.
-    std::string performer;        ///< The performer, for CD-TEXT.
-    std::string songwriter;       ///< The songwriter, for CD-TEXT.
-    std::string composer;         ///< The composer, for CD-TEXT.
-    std::string isrc;             ///< The ISRC: 12 characters (A-Z and 0-9), or empty.
-    double pause_s{2.0};          ///< The silence before the track, in seconds. Not used for track 1. 0: gapless.
-    std::vector<double> index_s;  ///< Index 2 and up: seconds from the start of the track, increasing.
-    bool pre_emphasis{false};     ///< The audio has 50/15 µs pre-emphasis.
-    bool copy_permitted{false};   ///< Set the "digital copy permitted" flag.
+    std::string title;           ///< The title, for CD-TEXT and the PQ sheet.
+    std::string performer;       ///< The performer, for CD-TEXT.
+    std::string songwriter;      ///< The songwriter, for CD-TEXT.
+    std::string composer;        ///< The composer, for CD-TEXT.
+    std::string isrc;            ///< The ISRC: 12 characters (A-Z and 0-9), or empty.
+    f64 pause_s{2.0};            ///< The silence before the track, in seconds. Not used for track 1. 0: gapless.
+    std::vector<f64> index_s;    ///< Index 2 and up: seconds from the start of the track, increasing.
+    bool pre_emphasis{false};    ///< The audio has 50/15 µs pre-emphasis.
+    bool copy_permitted{false};  ///< Set the "digital copy permitted" flag.
 };
 
 /// The data of a disc.
@@ -52,15 +53,15 @@ struct DiscInfo {
 struct DiscAudioOptions {
     bool dither{false};  ///< Dither to 16 bits. Leave it false when master_album() already dithered to 16 bits.
     dsp::NoiseShaping noise_shaping{dsp::NoiseShaping::lipshitz};  ///< The noise shaping of the dither.
-    std::uint64_t seed{1};                                         ///< The seed of the dither noise.
+    u64 seed{1};                                                   ///< The seed of the dither noise.
 };
 
 /// The disc that disc_layout() makes from the tracks.
 struct DiscPlan {
-    cd::DiscLayout layout;                   ///< The layout: track lengths, pregaps, indexes, ISRCs and CD-TEXT.
-    std::vector<std::int64_t> start_frames;  ///< The first frame of the audio of each track in the stream.
-    std::vector<std::int64_t> pause_frames;  ///< The silence before each track, in frames.
-    std::int64_t frames{0};  ///< The frames of the stream, with the silence at the end to a full sector.
+    cd::DiscLayout layout;          ///< The layout: track lengths, pregaps, indexes, ISRCs and CD-TEXT.
+    std::vector<s64> start_frames;  ///< The first frame of the audio of each track in the stream.
+    std::vector<s64> pause_frames;  ///< The silence before each track, in frames.
+    s64 frames{0};                  ///< The frames of the stream, with the silence at the end to a full sector.
 };
 
 /// Makes the layout of a disc from the tracks (44.1 kHz, mono or stereo) and the disc data. The
@@ -94,8 +95,8 @@ inline constexpr std::string_view pq_sheet_csv_name = "PQSHEET.CSV";
 
 /// The result of export_ddp().
 struct DdpExportReport {
-    DiscPlan plan;            ///< The disc.
-    std::int64_t clipped{0};  ///< Samples out of the 16-bit range, which the conversion clipped.
+    DiscPlan plan;   ///< The disc.
+    s64 clipped{0};  ///< Samples out of the 16-bit range, which the conversion clipped.
 };
 
 /// Writes a mastered album as a DDP 2.00 fileset to a directory, with a PQ sheet. The directory is made
@@ -104,6 +105,6 @@ struct DdpExportReport {
 [[nodiscard]] Result<DdpExportReport> export_ddp(const std::filesystem::path& directory,
                                                  std::span<const formats::PcmAudio> tracks, const DiscInfo& info,
                                                  const DdpExportOptions& options = {},
-                                                 const std::function<bool(double)>& progress = {});
+                                                 const std::function<bool(f64)>& progress = {});
 
 }  // namespace dc::mastering

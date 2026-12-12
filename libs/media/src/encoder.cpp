@@ -3,6 +3,7 @@
 #include <deckcast/media/encoder.hpp>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <array>
@@ -152,10 +153,10 @@ struct Encoder::Impl {
     AVStream* stream{nullptr};
     std::filesystem::path target;
     std::filesystem::path temp;
-    std::uint16_t in_channels{0};
+    u16 in_channels{0};
     int frame_size{0};
     bool pad_last_frame{false};  // The encoder needs full frames, so the last frame gets silence.
-    std::int64_t next_pts{0};
+    s64 next_pts{0};
     bool header_written{false};
     bool finished{false};
 
@@ -224,18 +225,18 @@ struct Encoder::Impl {
     }
 
     /// Resamples input (or flushes the resampler when input is empty) into the FIFO.
-    Result<void> push(const float* input, int frames) {
+    Result<void> push(const f32* input, int frames) {
         const int out_max = swr_get_out_samples(swr.get(), frames);
         if (out_max <= 0) {
             return {};
         }
-        std::uint8_t** planes = nullptr;
+        u8** planes = nullptr;
         int rc = av_samples_alloc_array_and_samples(&planes, nullptr, codec->ch_layout.nb_channels, out_max,
                                                     codec->sample_fmt, 0);
         if (rc < 0) {
             return av_fail(rc, "Cannot allocate audio buffers");
         }
-        const auto* in = reinterpret_cast<const std::uint8_t*>(input);
+        const auto* in = reinterpret_cast<const u8*>(input);
         const int got = swr_convert(swr.get(), planes, out_max, input != nullptr ? &in : nullptr, frames);
         rc = got < 0 ? got : av_audio_fifo_write(fifo.get(), reinterpret_cast<void**>(planes), got);
         av_freep(&planes[0]);
@@ -356,15 +357,15 @@ Result<std::unique_ptr<Encoder>> Encoder::create(const std::filesystem::path& fi
 }
 
 /// Encodes interleaved float samples.
-Result<void> Encoder::write(std::span<const float> interleaved) {
+Result<void> Encoder::write(std::span<const f32> interleaved) {
     Impl& s = *impl_;
     if (s.finished) {
         return fail(ErrorCode::invalid_argument, "The encoder is finished");
     }
-    const std::size_t frames = interleaved.size() / s.in_channels;
-    constexpr std::size_t chunk = 1 << 16;  // Convert in chunks, so the buffers stay small.
-    for (std::size_t done = 0; done < frames; done += chunk) {
-        const std::size_t n = std::min(chunk, frames - done);
+    const usize frames = interleaved.size() / s.in_channels;
+    constexpr usize chunk = 1 << 16;  // Convert in chunks, so the buffers stay small.
+    for (usize done = 0; done < frames; done += chunk) {
+        const usize n = std::min(chunk, frames - done);
         auto r = s.push(interleaved.data() + done * s.in_channels, static_cast<int>(n));
         if (!r) {
             return r;

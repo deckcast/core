@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/cue_points.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -11,43 +13,43 @@ namespace dc::analysis {
 namespace {
 
 /// Gives a level in dBFS from a linear RMS value.
-double db_of(double rms) noexcept {
+f64 db_of(f64 rms) noexcept {
     return 20.0 * std::log10(std::max(rms, 1e-10));
 }
 
 /// Gives the time of the bar line at or before a time (or the first bar line, when the time is
 /// before it).
-double bar_before(const TrackStructure& s, double time_s) {
+f64 bar_before(const TrackStructure& s, f64 time_s) {
     const BeatGrid bars = s.downbeat_grid();
-    const double bar_s = bars.beat_length_s() * s.beats_per_bar;
-    const double n = std::floor((time_s - bars.first_beat_s) / bar_s + 1e-6);
+    const f64 bar_s = bars.beat_length_s() * s.beats_per_bar;
+    const f64 n = std::floor((time_s - bars.first_beat_s) / bar_s + 1e-6);
     return bars.first_beat_s + std::max(n, 0.0) * bar_s;
 }
 
 /// Finds the fade-out: the time after which the level (a moving mean of the RMS) stays more than
 /// fade_drop_db below the median level. Gives no value when the time is not in the last part of the
 /// track, or less than 2 s before the end.
-std::optional<double> find_fade(const Waveform& w, double start_s, double end_s, const CueOptions& o) {
-    const double bins_per_s = w.sample_rate / w.frames_per_bin;
-    const std::size_t n = w.bins.size();
-    const auto half = static_cast<std::size_t>(std::max(1.0, o.fade_window_s * bins_per_s / 2.0));
-    std::vector<double> prefix(n + 1, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        prefix[i + 1] = prefix[i] + static_cast<double>(w.bins[i].rms) * w.bins[i].rms;
+std::optional<f64> find_fade(const Waveform& w, f64 start_s, f64 end_s, const CueOptions& o) {
+    const f64 bins_per_s = w.sample_rate / w.frames_per_bin;
+    const usize n = w.bins.size();
+    const auto half = static_cast<usize>(std::max(1.0, o.fade_window_s * bins_per_s / 2.0));
+    std::vector<f64> prefix(n + 1, 0.0);
+    for (usize i = 0; i < n; ++i) {
+        prefix[i + 1] = prefix[i] + static_cast<f64>(w.bins[i].rms) * w.bins[i].rms;
     }
-    std::vector<float> level(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        const std::size_t from = i > half ? i - half : 0;
-        const std::size_t to = std::min(n, i + half + 1);
-        level[i] = static_cast<float>(db_of(std::sqrt((prefix[to] - prefix[from]) / static_cast<double>(to - from))));
+    std::vector<f32> level(n);
+    for (usize i = 0; i < n; ++i) {
+        const usize from = i > half ? i - half : 0;
+        const usize to = std::min(n, i + half + 1);
+        level[i] = static_cast<f32>(db_of(std::sqrt((prefix[to] - prefix[from]) / static_cast<f64>(to - from))));
     }
-    const auto first = static_cast<std::size_t>(std::clamp(start_s * bins_per_s, 0.0, static_cast<double>(n)));
-    const auto last = static_cast<std::size_t>(std::clamp(end_s * bins_per_s, 0.0, static_cast<double>(n)));
+    const auto first = static_cast<usize>(std::clamp(start_s * bins_per_s, 0.0, static_cast<f64>(n)));
+    const auto last = static_cast<usize>(std::clamp(end_s * bins_per_s, 0.0, static_cast<f64>(n)));
     if (last <= first + 2) {
         return std::nullopt;
     }
-    std::vector<float> audible;
-    for (std::size_t i = first; i < last; ++i) {
+    std::vector<f32> audible;
+    for (usize i = first; i < last; ++i) {
         if (level[i] > o.start_dbfs) {
             audible.push_back(level[i]);
         }
@@ -55,15 +57,15 @@ std::optional<double> find_fade(const Waveform& w, double start_s, double end_s,
     if (audible.empty()) {
         return std::nullopt;
     }
-    const std::size_t mid = audible.size() / 2;
-    std::nth_element(audible.begin(), audible.begin() + static_cast<std::ptrdiff_t>(mid), audible.end());
-    const double limit = audible[mid] - o.fade_drop_db;
-    std::size_t i = last;
+    const usize mid = audible.size() / 2;
+    std::nth_element(audible.begin(), audible.begin() + static_cast<ssize>(mid), audible.end());
+    const f64 limit = audible[mid] - o.fade_drop_db;
+    usize i = last;
     while (i > first && level[i - 1] < limit) {
         --i;
     }
-    const double fade = static_cast<double>(i) / bins_per_s;
-    const double duration = w.duration_s();
+    const f64 fade = static_cast<f64>(i) / bins_per_s;
+    const f64 duration = w.duration_s();
     if (i == last || fade < duration * (1.0 - o.max_fade_part) || end_s - fade < 2.0) {
         return std::nullopt;
     }
@@ -72,27 +74,27 @@ std::optional<double> find_fade(const Waveform& w, double start_s, double end_s,
 
 /// Finds where the vocals start: the first time where the mean activity over vocal_hold_s is at
 /// least vocal_threshold. Gives the time and the mean activity.
-std::optional<std::pair<double, double>> find_vocals(const VocalActivity& v, const CueOptions& o) {
+std::optional<std::pair<f64, f64>> find_vocals(const VocalActivity& v, const CueOptions& o) {
     if (!(v.values_per_second > 0.0) || v.values.empty()) {
         return std::nullopt;
     }
-    const auto hold = std::max<std::size_t>(1, static_cast<std::size_t>(o.vocal_hold_s * v.values_per_second));
+    const auto hold = std::max<usize>(1, static_cast<usize>(o.vocal_hold_s * v.values_per_second));
     if (v.values.size() < hold) {
         return std::nullopt;
     }
-    double sum = 0.0;
-    for (std::size_t i = 0; i < hold; ++i) {
+    f64 sum = 0.0;
+    for (usize i = 0; i < hold; ++i) {
         sum += v.values[i];
     }
-    for (std::size_t i = 0;; ++i) {
-        const double mean = sum / static_cast<double>(hold);
+    for (usize i = 0;; ++i) {
+        const f64 mean = sum / static_cast<f64>(hold);
         if (mean >= o.vocal_threshold) {
             // The vocals start at the first value of the window that is above half the threshold.
-            std::size_t at = i;
+            usize at = i;
             while (at < i + hold && v.values[at] < 0.5 * o.vocal_threshold) {
                 ++at;
             }
-            return std::make_pair(static_cast<double>(at) / v.values_per_second, std::min(mean, 1.0));
+            return std::make_pair(static_cast<f64>(at) / v.values_per_second, std::min(mean, 1.0));
         }
         if (i + hold >= v.values.size()) {
             return std::nullopt;
@@ -102,7 +104,7 @@ std::optional<std::pair<double, double>> find_vocals(const VocalActivity& v, con
 }
 
 /// Gives the kind of a section start from the section before it.
-SuggestedCueKind kind_of(const Section& previous, const Section& current, bool first, bool last, double duration_s) {
+SuggestedCueKind kind_of(const Section& previous, const Section& current, bool first, bool last, f64 duration_s) {
     if (last && current.start_s >= 0.6 * duration_s &&
         (current.energy < 0.85F * previous.energy || current.low < 0.7F * previous.low)) {
         return SuggestedCueKind::outro;
@@ -159,10 +161,10 @@ std::vector<SuggestedCue> suggest_cues(const Waveform& waveform, const TrackStru
     if (waveform.bins.empty() || !(waveform.frames_per_bin > 0.0) || !(waveform.sample_rate > 0.0)) {
         return cues;
     }
-    const double bins_per_s = waveform.sample_rate / waveform.frames_per_bin;
-    const double duration = waveform.duration_s();
-    const double start_rms = std::pow(10.0, options.start_dbfs / 20.0);
-    const double end_rms = std::pow(10.0, options.end_dbfs / 20.0);
+    const f64 bins_per_s = waveform.sample_rate / waveform.frames_per_bin;
+    const f64 duration = waveform.duration_s();
+    const f64 start_rms = std::pow(10.0, options.start_dbfs / 20.0);
+    const f64 end_rms = std::pow(10.0, options.end_dbfs / 20.0);
     const auto first = std::find_if(waveform.bins.begin(), waveform.bins.end(),
                                     [&](const WaveformBin& b) { return b.rms >= start_rms; });
     if (first == waveform.bins.end()) {
@@ -170,8 +172,8 @@ std::vector<SuggestedCue> suggest_cues(const Waveform& waveform, const TrackStru
     }
     const auto last = std::find_if(waveform.bins.rbegin(), waveform.bins.rend(),
                                    [&](const WaveformBin& b) { return b.rms >= end_rms; });
-    const double start_s = static_cast<double>(first - waveform.bins.begin()) / bins_per_s;
-    const double end_s = std::min(duration, static_cast<double>(waveform.bins.rend() - last) / bins_per_s);
+    const f64 start_s = static_cast<f64>(first - waveform.bins.begin()) / bins_per_s;
+    const f64 end_s = std::min(duration, static_cast<f64>(waveform.bins.rend() - last) / bins_per_s);
     cues.push_back({SuggestedCueKind::start, start_s, -1, 1.0});
     if (const auto fade = find_fade(waveform, start_s, end_s, options)) {
         cues.push_back({SuggestedCueKind::fade_out, *fade, -1, 0.8});
@@ -181,14 +183,14 @@ std::vector<SuggestedCue> suggest_cues(const Waveform& waveform, const TrackStru
     if (structure != nullptr && !structure->beats.empty()) {
         const TrackStructure& s = *structure;
         const BeatGrid bars = s.downbeat_grid();
-        const double bar_s = bars.beat_length_s() * s.beats_per_bar;
+        const f64 bar_s = bars.beat_length_s() * s.beats_per_bar;
         // The mix-in: the first bar line at or after the start (a small tolerance for a soft attack).
-        const double k = std::ceil((start_s - 0.05 - bars.first_beat_s) / bar_s);
-        const double mix_in = bars.first_beat_s + std::max(k, 0.0) * bar_s;
+        const f64 k = std::ceil((start_s - 0.05 - bars.first_beat_s) / bar_s);
+        const f64 mix_in = bars.first_beat_s + std::max(k, 0.0) * bar_s;
         cues.push_back({SuggestedCueKind::mix_in, mix_in, 0, s.downbeat_confidence});
 
         std::vector<SuggestedCue> sections;
-        for (std::size_t i = 1; i < s.sections.size(); ++i) {
+        for (usize i = 1; i < s.sections.size(); ++i) {
             const SuggestedCueKind kind =
                 kind_of(s.sections[i - 1], s.sections[i], i == 1, i + 1 == s.sections.size(), duration);
             sections.push_back({kind, s.sections[i].start_s, -1, s.sections[i].change});
@@ -196,7 +198,7 @@ std::vector<SuggestedCue> suggest_cues(const Waveform& waveform, const TrackStru
         if (vocals != nullptr) {
             if (const auto v = find_vocals(*vocals, options)) {
                 // The nearest bar line: a singer often starts a little before or after it.
-                const double at = bar_before(s, v->first + 0.5 * bar_s);
+                const f64 at = bar_before(s, v->first + 0.5 * bar_s);
                 const auto same = std::find_if(sections.begin(), sections.end(), [&](const SuggestedCue& c) {
                     return std::fabs(c.time_s - at) < 0.5 * bars.beat_length_s();
                 });
@@ -209,23 +211,23 @@ std::vector<SuggestedCue> suggest_cues(const Waveform& waveform, const TrackStru
             }
         }
         // The pads: the most certain section cues get a pad, in time order. The others stay memory cues.
-        std::vector<std::size_t> order(sections.size());
-        for (std::size_t i = 0; i < order.size(); ++i) {
+        std::vector<usize> order(sections.size());
+        for (usize i = 0; i < order.size(); ++i) {
             order[i] = i;
         }
         std::stable_sort(order.begin(), order.end(),
-                         [&](std::size_t a, std::size_t b) { return sections[a].confidence > sections[b].confidence; });
-        const std::size_t pads = options.hot_cues > 0 ? options.hot_cues - 1 : 0;
+                         [&](usize a, usize b) { return sections[a].confidence > sections[b].confidence; });
+        const usize pads = options.hot_cues > 0 ? options.hot_cues - 1 : 0;
         std::vector<bool> on_pad(sections.size(), false);
-        for (std::size_t i = 0; i < order.size() && i < pads; ++i) {
+        for (usize i = 0; i < order.size() && i < pads; ++i) {
             on_pad[order[i]] = is_hot(sections[order[i]].kind);
         }
-        std::vector<std::size_t> by_time(order);
+        std::vector<usize> by_time(order);
         std::sort(by_time.begin(), by_time.end(),
-                  [&](std::size_t a, std::size_t b) { return sections[a].time_s < sections[b].time_s; });
+                  [&](usize a, usize b) { return sections[a].time_s < sections[b].time_s; });
         int pad = 1;
-        std::optional<double> outro;
-        for (const std::size_t i : by_time) {
+        std::optional<f64> outro;
+        for (const usize i : by_time) {
             SuggestedCue c = sections[i];
             if (on_pad[i]) {
                 c.hot_cue = pad++;
@@ -241,12 +243,12 @@ std::vector<SuggestedCue> suggest_cues(const Waveform& waveform, const TrackStru
             }
         }
         // The mix-out: the outro, or mix_out_bars before the last bar line of the beats.
-        double mix_out = 0.0;
-        double confidence = 0.8;
+        f64 mix_out = 0.0;
+        f64 confidence = 0.8;
         if (outro) {
             mix_out = *outro;
         } else {
-            const double last_line = bar_before(s, std::min(s.beats.back().end_s, end_s));
+            const f64 last_line = bar_before(s, std::min(s.beats.back().end_s, end_s));
             mix_out = std::max(mix_in, last_line - options.mix_out_bars * bar_s);
             confidence = 0.5;
         }

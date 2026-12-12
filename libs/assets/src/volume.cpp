@@ -4,6 +4,7 @@
 #include "deckcast/assets/volume.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -24,7 +25,7 @@ using db::Value;
 /// The replicas of one file on the members of a volume.
 struct FileCopies {
     std::string rel_path;         ///< The path of the first replica, for the channel prefixes.
-    std::int64_t size{0};         ///< The size of the file.
+    s64 size{0};                  ///< The size of the file.
     std::set<StorageId> present;  ///< Members with a present replica.
     std::set<StorageId> planned;  ///< Members with a pending or copying replica.
     int bad{0};                   ///< Missing, changed or corrupt replicas on members that a host sees.
@@ -116,7 +117,7 @@ Result<VolumeState> read_volume_state(AssetStore& store, VolumeId volume) {
 struct Target {
     StorageId storage{0};  ///< The member.
     bool object{false};    ///< True for an object storage.
-    std::int64_t free{0};  ///< The free bytes, less the copies that the plan gave it.
+    s64 free{0};           ///< The free bytes, less the copies that the plan gave it.
 };
 
 /// Gives the members that the host can write now, with their free space.
@@ -136,7 +137,7 @@ Result<std::vector<Target>> targets_of(AssetStore& store, const VolumeState& sta
             continue;
         }
         if (member.kind == StorageKind::object) {
-            out.push_back(Target{member.id, true, std::numeric_limits<std::int64_t>::max()});
+            out.push_back(Target{member.id, true, std::numeric_limits<s64>::max()});
             continue;
         }
         auto root = detail::online_root(store, member.id, host);
@@ -145,8 +146,7 @@ Result<std::vector<Target>> targets_of(AssetStore& store, const VolumeState& sta
         }
         std::error_code ec;
         const auto space = std::filesystem::space(path_from_utf8(root.value()), ec);
-        const std::int64_t free =
-            ec ? std::numeric_limits<std::int64_t>::max() / 2 : static_cast<std::int64_t>(space.available);
+        const s64 free = ec ? std::numeric_limits<s64>::max() / 2 : static_cast<s64>(space.available);
         out.push_back(Target{member.id, false, free});
     }
     return out;

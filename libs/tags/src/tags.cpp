@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/tags/tags.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <aiffproperties.h>
 #include <apeproperties.h>
 #include <fileref.h>
@@ -59,10 +61,10 @@ constexpr std::array<TextField, 16> text_fields{{
 
 /// A decimal field of TrackTags and its TagLib property name.
 struct NumberField {
-    std::optional<double> TrackTags::*member;  ///< The field.
-    const char* key;                           ///< The TagLib property name.
-    int decimals;                              ///< The number of decimals to write.
-    const char* unit;                          ///< The text after the number, for example " dB".
+    std::optional<f64> TrackTags::*member;  ///< The field.
+    const char* key;                        ///< The TagLib property name.
+    int decimals;                           ///< The number of decimals to write.
+    const char* unit;                       ///< The text after the number, for example " dB".
 };
 
 /// The decimal fields of TrackTags.
@@ -129,7 +131,7 @@ std::string join(const TagLib::StringList& values) {
 
 /// Reads the integer at the start of the text, after spaces. Gives no value when there is none.
 std::optional<int> leading_int(const std::string& text) {
-    std::size_t i = 0;
+    usize i = 0;
     while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) != 0) {
         ++i;
     }
@@ -145,10 +147,10 @@ std::optional<int> leading_int(const std::string& text) {
 
 /// Reads the decimal number at the start of the text, for example "-6.20 dB". The decimal sign is a
 /// point in all locales. Gives no value when there is none.
-std::optional<double> leading_double(const std::string& text) {
+std::optional<f64> leading_double(const std::string& text) {
     std::istringstream in(text);
     in.imbue(std::locale::classic());
-    double value = 0.0;
+    f64 value = 0.0;
     in >> value;
     if (in.fail()) {
         return std::nullopt;
@@ -158,10 +160,10 @@ std::optional<double> leading_double(const std::string& text) {
 
 /// Writes a decimal number with a point as the decimal sign, and removes the zeros at the end of the
 /// fraction when trim is true.
-std::string format_double(double value, int decimals, bool trim) {
+std::string format_double(f64 value, int decimals, bool trim) {
     std::array<char, 64> buffer{};
     const int n = std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value);
-    std::string out(buffer.data(), n > 0 ? static_cast<std::size_t>(n) : 0);
+    std::string out(buffer.data(), n > 0 ? static_cast<usize>(n) : 0);
     // The C locale of the program can make the decimal sign a comma.
     std::replace(out.begin(), out.end(), ',', '.');
     if (trim && out.find('.') != std::string::npos) {
@@ -194,7 +196,7 @@ std::string first_value(const TagLib::PropertyMap& props, const char* key) {
 
 /// Converts a picture type name to the enum. An unknown name gives PictureType::other.
 PictureType picture_type_from_name(const std::string& name) {
-    for (std::size_t i = 0; i < picture_type_names.size(); ++i) {
+    for (usize i = 0; i < picture_type_names.size(); ++i) {
         if (name == picture_type_names[i]) {
             return static_cast<PictureType>(i);
         }
@@ -397,7 +399,7 @@ const Picture* TrackTags::find_picture(PictureType type) const noexcept {
 
 /// Gives the name from the table, or "Other" for a value out of range.
 const char* to_string(PictureType type) noexcept {
-    const auto i = static_cast<std::size_t>(type);
+    const auto i = static_cast<usize>(type);
     return i < picture_type_names.size() ? picture_type_names[i] : picture_type_names[0];
 }
 

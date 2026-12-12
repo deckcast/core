@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/karma.hpp>
 
 #include <gtest/gtest.h>
@@ -11,6 +12,8 @@
 #include <vector>
 
 #include "test_util.hpp"
+
+using dc::s64;
 
 namespace {
 
@@ -32,7 +35,7 @@ constexpr std::string_view sample_dump =
     "2026-05-01T20:55:00\tD:\\Filler\\chill.mp3\r\n";
 
 /// Gives ms since 1970 of a local time on 1 May 2026, as the importer computes it.
-std::int64_t local_ms(int h, int m) {
+s64 local_ms(int h, int m) {
     std::tm tm{};
     tm.tm_year = 2026 - 1900;
     tm.tm_mon = 4;
@@ -40,7 +43,7 @@ std::int64_t local_ms(int h, int m) {
     tm.tm_hour = h;
     tm.tm_min = m;
     tm.tm_isdst = -1;
-    return static_cast<std::int64_t>(std::mktime(&tm)) * 1000;
+    return static_cast<s64>(std::mktime(&tm)) * 1000;
 }
 
 /// Checks that the dump gives each table with its rows and columns.

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/aiff.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cmath>
 #include <limits>
 #include <string>
@@ -17,20 +19,20 @@ using detail::is_fourcc;
 using detail::read_be;
 
 /// The AIFF-C version timestamp that the FVER chunk must hold.
-constexpr std::uint32_t aifc_version = 0xA2805140;
+constexpr u32 aifc_version = 0xA2805140;
 
 /// The fields of a COMM chunk that the decoder uses.
 struct Comm {
-    std::uint16_t channels{0};
-    std::uint32_t frames{0};
-    std::uint16_t bits{0};
-    double sample_rate{0.0};
+    u16 channels{0};
+    u32 frames{0};
+    u16 bits{0};
+    f64 sample_rate{0.0};
     SampleFormat format{SampleFormat::int16};
     Endian endian{Endian::big};
 };
 
 /// Gives the integer sample format whose container holds the given bit count.
-Result<SampleFormat> int_format_for_bits(std::uint16_t bits) {
+Result<SampleFormat> int_format_for_bits(u16 bits) {
     if (bits >= 1 && bits <= 8) {
         return SampleFormat::int8;
     }
@@ -52,9 +54,9 @@ Result<Comm> parse_comm(std::span<const std::byte> chunk, bool is_aifc) {
         return fail(ErrorCode::parse, "The AIFF COMM chunk is too short.");
     }
     Comm c;
-    c.channels = static_cast<std::uint16_t>(read_be<2>(chunk.data()));
-    c.frames = static_cast<std::uint32_t>(read_be<4>(chunk.data() + 2));
-    c.bits = static_cast<std::uint16_t>(read_be<2>(chunk.data() + 6));
+    c.channels = static_cast<u16>(read_be<2>(chunk.data()));
+    c.frames = static_cast<u32>(read_be<4>(chunk.data() + 2));
+    c.bits = static_cast<u16>(read_be<2>(chunk.data() + 6));
     c.sample_rate = extended_to_double(chunk.subspan<8, 10>());
 
     const std::byte* type = is_aifc ? chunk.data() + 18 : nullptr;
@@ -84,39 +86,39 @@ Result<Comm> parse_comm(std::span<const std::byte> chunk, bool is_aifc) {
 }  // namespace
 
 /// Converts an 80-bit IEEE extended value to double.
-double extended_to_double(std::span<const std::byte, 10> bytes) noexcept {
-    const auto sign_exp = static_cast<std::uint32_t>(read_be<2>(bytes.data()));
-    const std::uint64_t mantissa = read_be<8>(bytes.data() + 2);
+f64 extended_to_double(std::span<const std::byte, 10> bytes) noexcept {
+    const auto sign_exp = static_cast<u32>(read_be<2>(bytes.data()));
+    const u64 mantissa = read_be<8>(bytes.data() + 2);
     const int exponent = static_cast<int>(sign_exp & 0x7FFFU);
     if (exponent == 0 && mantissa == 0) {
         return 0.0;
     }
     if (exponent == 0x7FFF) {
-        return std::numeric_limits<double>::quiet_NaN();
+        return std::numeric_limits<f64>::quiet_NaN();
     }
-    const double value = std::ldexp(static_cast<double>(mantissa), exponent - 16383 - 63);
+    const f64 value = std::ldexp(static_cast<f64>(mantissa), exponent - 16383 - 63);
     return (sign_exp & 0x8000U) != 0 ? -value : value;
 }
 
 /// Converts a value to the 80-bit IEEE extended format.
-std::array<std::byte, 10> double_to_extended(double value) noexcept {
+std::array<std::byte, 10> double_to_extended(f64 value) noexcept {
     std::array<std::byte, 10> out{};
     if (value == 0.0 || !std::isfinite(value)) {
         return out;
     }
-    std::uint32_t sign = 0;
+    u32 sign = 0;
     if (value < 0.0) {
         sign = 0x8000;
         value = -value;
     }
     int e = 0;
-    const double m = std::frexp(value, &e);  // value = m * 2^e, with m in [0.5, 1).
-    const auto mantissa = static_cast<std::uint64_t>(std::ldexp(m, 64));
-    const std::uint32_t sign_exp = sign | static_cast<std::uint32_t>(e - 1 + 16383);
+    const f64 m = std::frexp(value, &e);  // value = m * 2^e, with m in [0.5, 1).
+    const auto mantissa = static_cast<u64>(std::ldexp(m, 64));
+    const u32 sign_exp = sign | static_cast<u32>(e - 1 + 16383);
     std::vector<std::byte> tmp;
     detail::write_be<2>(tmp, sign_exp);
     detail::write_be<8>(tmp, mantissa);
-    for (std::size_t i = 0; i < out.size(); ++i) {
+    for (usize i = 0; i < out.size(); ++i) {
         out[i] = tmp[i];
     }
     return out;
@@ -136,12 +138,12 @@ Result<PcmAudio> decode_aiff(std::span<const std::byte> bytes) {
     std::span<const std::byte> ssnd_chunk;
     bool have_comm = false;
     bool have_ssnd = false;
-    std::size_t pos = 12;
+    usize pos = 12;
     while (pos + 8 <= bytes.size()) {
         const std::byte* header = bytes.data() + pos;
-        const auto declared = static_cast<std::size_t>(read_be<4>(header + 4));
-        const std::size_t available = bytes.size() - pos - 8;
-        const std::size_t size = declared > available ? available : declared;
+        const auto declared = static_cast<usize>(read_be<4>(header + 4));
+        const usize available = bytes.size() - pos - 8;
+        const usize size = declared > available ? available : declared;
         const std::span<const std::byte> body = bytes.subspan(pos + 8, size);
         if (is_fourcc(header, "COMM")) {
             comm_chunk = body;
@@ -165,7 +167,7 @@ Result<PcmAudio> decode_aiff(std::span<const std::byte> bytes) {
     }
 
     PcmAudio audio;
-    audio.sample_rate = static_cast<std::uint32_t>(std::lround(c.sample_rate));
+    audio.sample_rate = static_cast<u32>(std::lround(c.sample_rate));
     audio.channels = c.channels;
     audio.source_format = c.format;
     if (c.frames == 0) {
@@ -174,13 +176,13 @@ Result<PcmAudio> decode_aiff(std::span<const std::byte> bytes) {
     if (!have_ssnd || ssnd_chunk.size() < 8) {
         return fail(ErrorCode::parse, "The AIFF file has frames but no SSND chunk.");
     }
-    const auto offset = static_cast<std::size_t>(read_be<4>(ssnd_chunk.data()));
+    const auto offset = static_cast<usize>(read_be<4>(ssnd_chunk.data()));
     if (offset > ssnd_chunk.size() - 8) {
         return fail(ErrorCode::parse, "The AIFF SSND offset is past the end of the chunk.");
     }
     const std::span<const std::byte> data = ssnd_chunk.subspan(8 + offset);
-    const std::size_t frame_size = bytes_per_sample(c.format) * c.channels;
-    std::size_t frames = data.size() / frame_size;
+    const usize frame_size = bytes_per_sample(c.format) * c.channels;
+    usize frames = data.size() / frame_size;
     if (frames > c.frames) {
         frames = c.frames;
     }
@@ -197,17 +199,17 @@ Result<std::vector<std::byte>> encode_aiff(const PcmAudio& audio, SampleFormat f
         return fail(ErrorCode::invalid_argument, "The audio has no channels or no sample rate.");
     }
     const bool is_float = format == SampleFormat::float32;
-    const std::size_t sample_size = bytes_per_sample(format);
-    const std::size_t frames = audio.frames();
-    const std::size_t data_size = frames * audio.channels * sample_size;
+    const usize sample_size = bytes_per_sample(format);
+    const usize frames = audio.frames();
+    const usize data_size = frames * audio.channels * sample_size;
     // The compression name is a Pascal string, padded to an even length.
     constexpr std::string_view float_name = "32-bit floating point";
-    const std::size_t name_size = (1 + float_name.size() + 1) & ~std::size_t{1};
-    const std::size_t comm_size = is_float ? 22 + name_size : 18;
-    const std::size_t fver_size = is_float ? 12 : 0;
-    const std::size_t ssnd_size = 8 + data_size;
-    const std::size_t form_size = 4 + fver_size + (8 + comm_size) + (8 + ssnd_size) + (ssnd_size & 1U);
-    if (form_size > std::numeric_limits<std::uint32_t>::max() || frames > std::numeric_limits<std::uint32_t>::max()) {
+    const usize name_size = (1 + float_name.size() + 1) & ~usize{1};
+    const usize comm_size = is_float ? 22 + name_size : 18;
+    const usize fver_size = is_float ? 12 : 0;
+    const usize ssnd_size = 8 + data_size;
+    const usize form_size = 4 + fver_size + (8 + comm_size) + (8 + ssnd_size) + (ssnd_size & 1U);
+    if (form_size > std::numeric_limits<u32>::max() || frames > std::numeric_limits<u32>::max()) {
         return fail(ErrorCode::invalid_argument, "The audio is too long for an AIFF file (4 GiB).");
     }
 
@@ -226,7 +228,7 @@ Result<std::vector<std::byte>> encode_aiff(const PcmAudio& audio, SampleFormat f
     detail::write_be<2>(out, audio.channels);
     detail::write_be<4>(out, frames);
     detail::write_be<2>(out, sample_size * 8);
-    for (const std::byte b : double_to_extended(static_cast<double>(audio.sample_rate))) {
+    for (const std::byte b : double_to_extended(static_cast<f64>(audio.sample_rate))) {
         out.push_back(b);
     }
     if (is_float) {
@@ -243,7 +245,7 @@ Result<std::vector<std::byte>> encode_aiff(const PcmAudio& audio, SampleFormat f
     detail::write_be<4>(out, ssnd_size);
     detail::write_be<4>(out, 0);  // Offset.
     detail::write_be<4>(out, 0);  // Block size.
-    detail::encode_samples(std::span<const float>(audio.samples).first(frames * audio.channels), format, Endian::big,
+    detail::encode_samples(std::span<const f32>(audio.samples).first(frames * audio.channels), format, Endian::big,
                            out);
     if ((ssnd_size & 1U) != 0) {
         out.push_back(std::byte{0});

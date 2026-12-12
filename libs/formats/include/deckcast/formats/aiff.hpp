@@ -9,6 +9,7 @@
 /// NONE, twos, sowt, fl32 and fl64. Other compression types give ErrorCode::unsupported.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
 
 #include <array>
@@ -34,9 +35,9 @@ namespace dc::formats {
 [[nodiscard]] Result<void> write_aiff(const std::filesystem::path& file, const PcmAudio& audio, SampleFormat format);
 
 /// Converts the 80-bit IEEE extended value (10 bytes, big-endian) that AIFF uses for the sample rate.
-[[nodiscard]] double extended_to_double(std::span<const std::byte, 10> bytes) noexcept;
+[[nodiscard]] f64 extended_to_double(std::span<const std::byte, 10> bytes) noexcept;
 
 /// Converts a value to the 80-bit IEEE extended format (10 bytes, big-endian).
-[[nodiscard]] std::array<std::byte, 10> double_to_extended(double value) noexcept;
+[[nodiscard]] std::array<std::byte, 10> double_to_extended(f64 value) noexcept;
 
 }  // namespace dc::formats

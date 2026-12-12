@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/aiff.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/formats/wav.hpp>
@@ -18,6 +19,10 @@
 #include <numbers>
 #include <string>
 #include <system_error>
+
+using dc::f32;
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -54,7 +59,7 @@ dc::formats::PcmAudio make_audio() {
     audio.sample_rate = 44100;
     audio.channels = 2;
     for (int f = 0; f < 44100; ++f) {
-        const auto v = static_cast<float>(0.25 * std::sin(2.0 * std::numbers::pi * 440.0 * f / 44100.0));
+        const auto v = static_cast<f32>(0.25 * std::sin(2.0 * std::numbers::pi * 440.0 * f / 44100.0));
         audio.samples.push_back(v);
         audio.samples.push_back(v);
     }
@@ -62,12 +67,12 @@ dc::formats::PcmAudio make_audio() {
 }
 
 /// Makes a small picture. The bytes do not need to be a valid image for the tags.
-Picture make_picture(PictureType type, std::size_t size, const char* description) {
+Picture make_picture(PictureType type, usize size, const char* description) {
     Picture p;
     p.type = type;
     p.mime_type = "image/png";
     p.description = description;
-    for (std::size_t i = 0; i < size; ++i) {
+    for (usize i = 0; i < size; ++i) {
         p.data.push_back(static_cast<std::byte>((i * 31 + 7) & 0xff));
     }
     return p;
@@ -259,7 +264,7 @@ TEST(Tags, WavProperties) {
     EXPECT_EQ(props.value().sample_rate, 44100);
     EXPECT_EQ(props.value().channels, 2);
     EXPECT_EQ(props.value().bits_per_sample, 16);
-    EXPECT_NEAR(static_cast<double>(props.value().length_ms), 1000.0, 1.0);
+    EXPECT_NEAR(static_cast<f64>(props.value().length_ms), 1000.0, 1.0);
     EXPECT_EQ(props.value().bitrate_kbps, 1411);
 
     const auto all = dc::tags::read_file(file.path());
@@ -368,7 +373,7 @@ TEST_P(MediaRoundTrip, AllFields) {
     const auto props = dc::tags::read_properties(file.path());
     ASSERT_TRUE(props.ok());
     EXPECT_EQ(props.value().channels, 2);
-    EXPECT_NEAR(static_cast<double>(props.value().length_ms), 1000.0, 60.0);
+    EXPECT_NEAR(static_cast<f64>(props.value().length_ms), 1000.0, 60.0);
 }
 
 /// MP4 keeps no picture type or description, and its BPM is an integer.

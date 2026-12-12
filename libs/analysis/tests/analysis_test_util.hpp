@@ -7,6 +7,8 @@
 
 #include <deckcast/formats/pcm.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -19,23 +21,22 @@
 namespace dc::analysis::test {
 
 /// Gives the linear amplitude of a level in dBFS.
-inline float amplitude_of(double dbfs) {
-    return static_cast<float>(std::pow(10.0, dbfs / 20.0));
+inline f32 amplitude_of(f64 dbfs) {
+    return static_cast<f32>(std::pow(10.0, dbfs / 20.0));
 }
 
 /// Makes audio with a sine of a frequency and a level in each channel.
-inline formats::PcmAudio sine(std::uint32_t sample_rate, std::uint16_t channels, double freq_hz, double dbfs,
-                              double seconds) {
+inline formats::PcmAudio sine(u32 sample_rate, u16 channels, f64 freq_hz, f64 dbfs, f64 seconds) {
     formats::PcmAudio audio;
     audio.sample_rate = sample_rate;
     audio.channels = channels;
-    const auto frames = static_cast<std::size_t>(seconds * sample_rate);
-    const float amplitude = amplitude_of(dbfs);
+    const auto frames = static_cast<usize>(seconds * sample_rate);
+    const f32 amplitude = amplitude_of(dbfs);
     audio.samples.resize(frames * channels);
-    for (std::size_t f = 0; f < frames; ++f) {
-        const auto v = static_cast<float>(
-            amplitude * std::sin(2.0 * std::numbers::pi * freq_hz * static_cast<double>(f) / sample_rate));
-        for (std::size_t c = 0; c < channels; ++c) {
+    for (usize f = 0; f < frames; ++f) {
+        const auto v = static_cast<f32>(amplitude *
+                                        std::sin(2.0 * std::numbers::pi * freq_hz * static_cast<f64>(f) / sample_rate));
+        for (usize c = 0; c < channels; ++c) {
             audio.samples[f * channels + c] = v;
         }
     }

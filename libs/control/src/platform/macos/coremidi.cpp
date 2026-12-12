@@ -4,6 +4,8 @@
 
 #include <deckcast/control/device.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMIDI/CoreMIDI.h>
 
@@ -29,7 +31,7 @@ std::string string_property(MIDIObjectRef object, CFStringRef property) {
     std::string out;
     const CFIndex length = CFStringGetLength(value);
     const CFIndex size = CFStringGetMaximumSizeForEncoding(length, kCFStringEncodingUTF8) + 1;
-    std::vector<char> buffer(static_cast<std::size_t>(size));
+    std::vector<char> buffer(static_cast<usize>(size));
     if (CFStringGetCString(value, buffer.data(), size, kCFStringEncodingUTF8)) {
         out = buffer.data();
     }
@@ -105,7 +107,7 @@ public:
     }
 
     /// Refuses to write to an input.
-    Result<void> send(std::span<const std::uint8_t>) override {
+    Result<void> send(std::span<const u8>) override {
         return fail(ErrorCode::unsupported, "A MIDI input port cannot send.");
     }
 
@@ -122,7 +124,7 @@ private:
         auto* self = static_cast<MacInput*>(context);
         const MIDIPacket* packet = &list->packet[0];
         for (UInt32 i = 0; i < list->numPackets; ++i) {
-            self->receiver_(std::span<const std::uint8_t>(packet->data, packet->length));
+            self->receiver_(std::span<const u8>(packet->data, packet->length));
             packet = MIDIPacketNext(packet);
         }
     }
@@ -148,12 +150,12 @@ public:
     MacOutput& operator=(const MacOutput&) = delete;
 
     /// Sends the bytes in packets of at most 256 bytes.
-    Result<void> send(std::span<const std::uint8_t> bytes) override {
+    Result<void> send(std::span<const u8> bytes) override {
         std::lock_guard lock(mutex_);
-        std::size_t done = 0;
+        usize done = 0;
         while (done < bytes.size()) {
-            const std::size_t part = std::min<std::size_t>(256, bytes.size() - done);
-            alignas(MIDIPacketList) std::uint8_t storage[1024];
+            const usize part = std::min<usize>(256, bytes.size() - done);
+            alignas(MIDIPacketList) u8 storage[1024];
             auto* list = reinterpret_cast<MIDIPacketList*>(storage);
             MIDIPacket* packet = MIDIPacketListInit(list);
             packet = MIDIPacketListAdd(list, sizeof(storage), packet, 0, part, bytes.data() + done);

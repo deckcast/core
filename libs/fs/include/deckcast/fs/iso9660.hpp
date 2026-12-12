@@ -11,6 +11,7 @@
 /// two times, and the depth, the folder size and the number of entries have limits.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 
 #include <cstdint>
@@ -41,8 +42,8 @@ struct DateTime {
 
 /// A run of blocks that holds data of a file.
 struct Extent {
-    std::uint64_t block{0};   ///< The first block, from the start of the source.
-    std::uint64_t length{0};  ///< The length in bytes.
+    u64 block{0};   ///< The first block, from the start of the source.
+    u64 length{0};  ///< The length in bytes.
 };
 
 /// A file or a folder.
@@ -50,38 +51,37 @@ struct Entry {
     std::string name;             ///< The name in UTF-8, without the ";1" version.
     bool folder{false};           ///< True for a folder.
     bool hidden{false};           ///< The "existence" bit: the writer asked to hide the entry.
-    std::uint64_t size{0};        ///< The size in bytes. For a folder, the size of its records.
+    u64 size{0};                  ///< The size in bytes. For a folder, the size of its records.
     DateTime modified;            ///< The date of the record.
     std::vector<Extent> extents;  ///< Where the data is. A file of 4 GiB or more has more than one extent.
 };
 
 /// The facts of the volume, from the primary volume descriptor.
 struct VolumeInfo {
-    std::string label;             ///< The volume identifier, for example "BACKUP_2026". Joliet gives the long label.
-    std::string system;            ///< The system identifier.
-    std::string volume_set;        ///< The volume set identifier.
-    std::string publisher;         ///< The publisher identifier.
-    std::string preparer;          ///< The data preparer identifier, often the program that made the image.
-    std::string application;       ///< The application identifier.
-    std::uint64_t block_count{0};  ///< The volume space size in blocks.
-    std::uint32_t block_size{0};   ///< The logical block size, nearly always 2048.
-    DateTime created;              ///< The creation date of the volume.
-    DateTime modified;             ///< The modification date of the volume.
-    bool joliet{false};            ///< True when the reader uses the Joliet names.
-    int joliet_level{0};           ///< The Joliet level, 1 to 3, or 0 without Joliet.
+    std::string label;        ///< The volume identifier, for example "BACKUP_2026". Joliet gives the long label.
+    std::string system;       ///< The system identifier.
+    std::string volume_set;   ///< The volume set identifier.
+    std::string publisher;    ///< The publisher identifier.
+    std::string preparer;     ///< The data preparer identifier, often the program that made the image.
+    std::string application;  ///< The application identifier.
+    u64 block_count{0};       ///< The volume space size in blocks.
+    u32 block_size{0};        ///< The logical block size, nearly always 2048.
+    DateTime created;         ///< The creation date of the volume.
+    DateTime modified;        ///< The modification date of the volume.
+    bool joliet{false};       ///< True when the reader uses the Joliet names.
+    int joliet_level{0};      ///< The Joliet level, 1 to 3, or 0 without Joliet.
 };
 
 /// The limits of the reader, against damaged or hostile images.
 struct ReadLimits {
-    int max_depth{64};                          ///< The deepest folder that the reader opens.
-    std::size_t max_entries{1'000'000};         ///< The largest number of entries in one folder.
-    std::uint64_t max_folder_bytes{64u << 20};  ///< The largest folder, in bytes of records.
+    int max_depth{64};                ///< The deepest folder that the reader opens.
+    usize max_entries{1'000'000};     ///< The largest number of entries in one folder.
+    u64 max_folder_bytes{64u << 20};  ///< The largest folder, in bytes of records.
 };
 
 /// Options for open_iso9660.
 struct IsoOptions {
-    std::uint64_t session_start{
-        0};                    ///< The first block of the session. The volume descriptors start 16 blocks after it.
+    u64 session_start{0};      ///< The first block of the session. The volume descriptors start 16 blocks after it.
     bool prefer_joliet{true};  ///< Use the Joliet names when the volume has them.
     ReadLimits limits;         ///< The limits of the reader.
 };
@@ -104,7 +104,7 @@ public:
 
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result
     /// is the number of bytes read.
-    [[nodiscard]] Result<std::size_t> read(const Entry& file, std::uint64_t offset, std::span<std::uint8_t> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
 
     /// Visits all entries below the root, depth first, with the path of each entry such as
     /// "/PHOTOS/IMG_0412.JPG". visit gives false to stop the walk. A folder that the walk saw
@@ -133,15 +133,15 @@ private:
 [[nodiscard]] Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options = {});
 
 /// Tells if a source has an ISO 9660 volume at a session start: "CD001" in block 16.
-[[nodiscard]] bool has_iso9660(BlockSource& source, std::uint64_t session_start = 0);
+[[nodiscard]] bool has_iso9660(BlockSource& source, u64 session_start = 0);
 
 /// Reads the 7-byte date of a directory record. Exposed for the tests.
-[[nodiscard]] DateTime parse_record_date(std::span<const std::uint8_t, 7> bytes) noexcept;
+[[nodiscard]] DateTime parse_record_date(std::span<const u8, 7> bytes) noexcept;
 
 /// Reads the 17-byte text date of a volume descriptor. Exposed for the tests.
-[[nodiscard]] DateTime parse_volume_date(std::span<const std::uint8_t, 17> bytes) noexcept;
+[[nodiscard]] DateTime parse_volume_date(std::span<const u8, 17> bytes) noexcept;
 
 /// Converts a Joliet name (UCS-2 or UTF-16, big-endian) to UTF-8. Exposed for the tests.
-[[nodiscard]] std::string joliet_to_utf8(std::span<const std::uint8_t> bytes);
+[[nodiscard]] std::string joliet_to_utf8(std::span<const u8> bytes);
 
 }  // namespace dc::fs

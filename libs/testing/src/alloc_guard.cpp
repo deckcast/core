@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/testing/alloc_guard.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <cstdlib>
 #include <new>
@@ -20,22 +22,24 @@
 #define DC_TESTING_SANITIZER_HOOKS 0
 #endif
 
+using dc::usize;
+
 #if DC_TESTING_SANITIZER_HOOKS
 // The ASan and TSan runtimes of GCC and Clang export this function. GCC does not ship the header
 // (sanitizer/allocator_interface.h) that declares it, so it is declared here.
-extern "C" int __sanitizer_install_malloc_and_free_hooks(void (*malloc_hook)(const volatile void*, std::size_t),
+extern "C" int __sanitizer_install_malloc_and_free_hooks(void (*malloc_hook)(const volatile void*, usize),
                                                          void (*free_hook)(const volatile void*));
 #endif
 
 namespace {
 
-thread_local std::size_t t_allocations = 0;
+thread_local usize t_allocations = 0;
 thread_local bool t_counting = false;
 
 #if DC_TESTING_SANITIZER_HOOKS
 
 /// Counts one allocation when this thread counts. The sanitizer runtime calls it for each allocation.
-void on_malloc(const volatile void* /*ptr*/, std::size_t /*size*/) {
+void on_malloc(const volatile void* /*ptr*/, usize /*size*/) {
     if (t_counting) {
         ++t_allocations;
     }
@@ -52,7 +56,7 @@ void install_hooks() noexcept {
 
 #else
 /// Allocates memory and counts the allocation when this thread counts.
-void* counted_alloc(std::size_t size) {
+void* counted_alloc(usize size) {
     if (t_counting) {
         ++t_allocations;
     }
@@ -66,11 +70,11 @@ void* counted_alloc(std::size_t size) {
 }
 
 /// Allocates aligned memory and counts the allocation when this thread counts.
-void* counted_aligned_alloc(std::size_t size, std::align_val_t align) {
+void* counted_aligned_alloc(usize size, std::align_val_t align) {
     if (t_counting) {
         ++t_allocations;
     }
-    const auto alignment = static_cast<std::size_t>(align);
+    const auto alignment = static_cast<usize>(align);
     if (size == 0) {
         size = alignment;
     }
@@ -107,22 +111,22 @@ void install_hooks() noexcept {}
 #if !DC_TESTING_SANITIZER_HOOKS
 
 /// Replaces the global operator new so that allocations can be counted.
-void* operator new(std::size_t size) {
+void* operator new(usize size) {
     return counted_alloc(size);
 }
 
 /// Replaces the global array operator new so that allocations can be counted.
-void* operator new[](std::size_t size) {
+void* operator new[](usize size) {
     return counted_alloc(size);
 }
 
 /// Replaces the global aligned operator new so that allocations can be counted.
-void* operator new(std::size_t size, std::align_val_t align) {
+void* operator new(usize size, std::align_val_t align) {
     return counted_aligned_alloc(size, align);
 }
 
 /// Replaces the global aligned array operator new so that allocations can be counted.
-void* operator new[](std::size_t size, std::align_val_t align) {
+void* operator new[](usize size, std::align_val_t align) {
     return counted_aligned_alloc(size, align);
 }
 
@@ -137,12 +141,12 @@ void operator delete[](void* p) noexcept {
 }
 
 /// Releases memory from the replaced operator new (sized form).
-void operator delete(void* p, std::size_t) noexcept {
+void operator delete(void* p, usize) noexcept {
     std::free(p);
 }
 
 /// Releases memory from the replaced array operator new (sized form).
-void operator delete[](void* p, std::size_t) noexcept {
+void operator delete[](void* p, usize) noexcept {
     std::free(p);
 }
 
@@ -157,17 +161,17 @@ void operator delete[](void* p, std::align_val_t) noexcept {
 }
 
 /// Releases memory from the replaced aligned operator new (sized form).
-void operator delete(void* p, std::size_t, std::align_val_t) noexcept {
+void operator delete(void* p, usize, std::align_val_t) noexcept {
     aligned_free(p);
 }
 
 /// Releases memory from the replaced aligned array operator new (sized form).
-void operator delete[](void* p, std::size_t, std::align_val_t) noexcept {
+void operator delete[](void* p, usize, std::align_val_t) noexcept {
     aligned_free(p);
 }
 
 /// Replaces the global nothrow operator new so that allocations can be counted.
-void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+void* operator new(usize size, const std::nothrow_t&) noexcept {
     try {
         return counted_alloc(size);
     } catch (...) {
@@ -176,7 +180,7 @@ void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
 }
 
 /// Replaces the global nothrow array operator new so that allocations can be counted.
-void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
+void* operator new[](usize size, const std::nothrow_t&) noexcept {
     try {
         return counted_alloc(size);
     } catch (...) {
@@ -185,7 +189,7 @@ void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
 }
 
 /// Replaces the global nothrow aligned operator new so that allocations can be counted.
-void* operator new(std::size_t size, std::align_val_t align, const std::nothrow_t&) noexcept {
+void* operator new(usize size, std::align_val_t align, const std::nothrow_t&) noexcept {
     try {
         return counted_aligned_alloc(size, align);
     } catch (...) {
@@ -194,7 +198,7 @@ void* operator new(std::size_t size, std::align_val_t align, const std::nothrow_
 }
 
 /// Replaces the global nothrow aligned array operator new so that allocations can be counted.
-void* operator new[](std::size_t size, std::align_val_t align, const std::nothrow_t&) noexcept {
+void* operator new[](usize size, std::align_val_t align, const std::nothrow_t&) noexcept {
     try {
         return counted_aligned_alloc(size, align);
     } catch (...) {
@@ -238,7 +242,7 @@ AllocGuard::~AllocGuard() {
 }
 
 /// Gives the number of allocations since the guard started.
-std::size_t AllocGuard::count() const noexcept {
+usize AllocGuard::count() const noexcept {
     return t_allocations - start_;
 }
 

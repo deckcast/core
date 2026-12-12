@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <bitset>
 #include <cstdint>
 #include <string>
@@ -50,14 +52,14 @@ public:
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
 
     /// Gives the offset from UTC, in seconds, at a time in seconds since 1970 (UTC).
-    [[nodiscard]] std::int64_t offset_s(std::int64_t utc_s) const;
+    [[nodiscard]] s64 offset_s(s64 utc_s) const;
 
 private:
     /// Keeps the name, a fixed offset, and the IANA zone when there is one.
-    TimeZone(std::string name, std::int64_t fixed_offset_s, const void* zone) noexcept;
+    TimeZone(std::string name, s64 fixed_offset_s, const void* zone) noexcept;
 
     std::string name_;
-    std::int64_t fixed_offset_s_{0};
+    s64 fixed_offset_s_{0};
     const void* zone_{nullptr};
 };
 
@@ -72,7 +74,6 @@ private:
 /// valid minute after the gap. A local time that occurs two times, on the day that the clocks go
 /// back, runs one time: at its first occurrence. A schedule that matches no time in the next 8
 /// years (for example 30 February) gives ErrorCode::not_found.
-[[nodiscard]] Result<std::int64_t> next_run_ms(const CronSchedule& schedule, const TimeZone& zone,
-                                               std::int64_t after_ms);
+[[nodiscard]] Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 after_ms);
 
 }  // namespace dc::backup

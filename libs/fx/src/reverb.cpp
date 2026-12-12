@@ -5,6 +5,8 @@
 // the gains and the stereo spread are the published values for 44.1 kHz, scaled to the sample rate.
 #include <deckcast/fx/effects.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -22,24 +24,23 @@ constexpr std::array<ParamInfo, 5> reverb_params{{
 }};
 
 /// The comb filter lengths at 44.1 kHz.
-constexpr std::array<std::size_t, 8> comb_lengths{1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
+constexpr std::array<usize, 8> comb_lengths{1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
 
 /// The all-pass filter lengths at 44.1 kHz.
-constexpr std::array<std::size_t, 4> allpass_lengths{556, 441, 341, 225};
+constexpr std::array<usize, 4> allpass_lengths{556, 441, 341, 225};
 
 /// The extra length of the right channel lines at 44.1 kHz.
-constexpr std::size_t stereo_spread = 23;
+constexpr usize stereo_spread = 23;
 
 /// The input gain into the combs.
-constexpr float input_gain = 0.015F;
+constexpr f32 input_gain = 0.015F;
 
 /// The output gain of the wet signal.
-constexpr float wet_scale = 3.0F;
+constexpr f32 wet_scale = 3.0F;
 
 /// Scales a length at 44.1 kHz to a sample rate.
-std::size_t scaled(std::size_t length, double sample_rate) noexcept {
-    return std::max<std::size_t>(
-        1, static_cast<std::size_t>(std::lround(static_cast<double>(length) * sample_rate / 44100.0)));
+usize scaled(usize length, f64 sample_rate) noexcept {
+    return std::max<usize>(1, static_cast<usize>(std::lround(static_cast<f64>(length) * sample_rate / 44100.0)));
 }
 
 }  // namespace
@@ -56,13 +57,13 @@ std::span<const ParamInfo> Reverb::params() const noexcept {
 
 /// Allocates the comb and all-pass filters for the sample rate.
 Result<void> Reverb::on_prepare(const ProcessSpec& spec) {
-    for (std::size_t c = 0; c < max_channels; ++c) {
-        const std::size_t spread = c == 0 ? 0 : stereo_spread;
+    for (usize c = 0; c < max_channels; ++c) {
+        const usize spread = c == 0 ? 0 : stereo_spread;
         const bool used = c < spec.channels;
-        for (std::size_t i = 0; i < combs_[c].size(); ++i) {
+        for (usize i = 0; i < combs_[c].size(); ++i) {
             combs_[c][i].buffer.assign(used ? scaled(comb_lengths[i] + spread, spec.sample_rate) : 0, 0.0F);
         }
-        for (std::size_t i = 0; i < allpasses_[c].size(); ++i) {
+        for (usize i = 0; i < allpasses_[c].size(); ++i) {
             allpasses_[c][i].buffer.assign(used ? scaled(allpass_lengths[i] + spread, spec.sample_rate) : 0, 0.0F);
         }
     }
@@ -72,7 +73,7 @@ Result<void> Reverb::on_prepare(const ProcessSpec& spec) {
 }
 
 /// Applies a parameter change.
-void Reverb::on_param(std::size_t index, float value) noexcept {
+void Reverb::on_param(usize index, f32 value) noexcept {
     switch (index) {
         case size: feedback_ = value * 0.28F + 0.7F; break;
         case damping: damp_ = value * 0.4F; break;
@@ -103,17 +104,17 @@ void Reverb::on_reset() noexcept {
 }
 
 /// Gives the reverb of one input sample for one channel: the sum of the combs, then the all-passes.
-float Reverb::tick(std::size_t channel, float in) noexcept {
-    float out = 0.0F;
+f32 Reverb::tick(usize channel, f32 in) noexcept {
+    f32 out = 0.0F;
     for (Comb& comb : combs_[channel]) {
-        const float y = comb.buffer[comb.index];
+        const f32 y = comb.buffer[comb.index];
         comb.store = y * (1.0F - damp_) + comb.store * damp_;
         comb.buffer[comb.index] = in + comb.store * feedback_;
         comb.index = comb.index + 1 < comb.buffer.size() ? comb.index + 1 : 0;
         out += y;
     }
     for (AllPass& ap : allpasses_[channel]) {
-        const float y = ap.buffer[ap.index];
+        const f32 y = ap.buffer[ap.index];
         ap.buffer[ap.index] = out + y * 0.5F;
         ap.index = ap.index + 1 < ap.buffer.size() ? ap.index + 1 : 0;
         out = y - out;
@@ -122,21 +123,21 @@ float Reverb::tick(std::size_t channel, float in) noexcept {
 }
 
 /// Processes one block. The dry signal is kept and the reverb is added at the wet level.
-void Reverb::on_process(std::span<float> interleaved, std::size_t channels) noexcept {
-    const std::size_t frames = interleaved.size() / channels;
-    for (std::size_t f = 0; f < frames; ++f) {
-        const auto w = static_cast<float>(wet_.next()) * wet_scale;
-        const auto s = static_cast<float>(send_.next());
-        float* frame = &interleaved[f * channels];
+void Reverb::on_process(std::span<f32> interleaved, usize channels) noexcept {
+    const usize frames = interleaved.size() / channels;
+    for (usize f = 0; f < frames; ++f) {
+        const auto w = static_cast<f32>(wet_.next()) * wet_scale;
+        const auto s = static_cast<f32>(send_.next());
+        f32* frame = &interleaved[f * channels];
         if (channels == 1) {
             frame[0] += w * tick(0, frame[0] * s * input_gain);
             continue;
         }
-        const float in = (frame[0] + frame[1]) * s * input_gain;
-        const float left = tick(0, in);
-        const float right = tick(1, in);
-        const float wet1 = w * (width_ * 0.5F + 0.5F);
-        const float wet2 = w * ((1.0F - width_) * 0.5F);
+        const f32 in = (frame[0] + frame[1]) * s * input_gain;
+        const f32 left = tick(0, in);
+        const f32 right = tick(1, in);
+        const f32 wet1 = w * (width_ * 0.5F + 0.5F);
+        const f32 wet2 = w * ((1.0F - width_) * 0.5F);
         frame[0] += left * wet1 + right * wet2;
         frame[1] += right * wet1 + left * wet2;
     }

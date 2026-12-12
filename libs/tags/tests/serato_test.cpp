@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/aiff.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/formats/wav.hpp>
@@ -26,6 +27,10 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+
+using dc::u32;
+using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -80,25 +85,25 @@ SeratoData example() {
 }
 
 /// Gives the bytes of a vector as a TagLib byte vector.
-TagLib::ByteVector to_taglib(const std::vector<std::uint8_t>& bytes) {
+TagLib::ByteVector to_taglib(const std::vector<u8>& bytes) {
     return {reinterpret_cast<const char*>(bytes.data()), static_cast<unsigned int>(bytes.size())};
 }
 
 /// Encodes bytes as base64 with padding, for the envelope of FLAC and MP4 in the tests.
-std::string base64(const std::vector<std::uint8_t>& bytes) {
+std::string base64(const std::vector<u8>& bytes) {
     static const char* chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
-    std::size_t i = 0;
+    usize i = 0;
     for (; i + 2 < bytes.size(); i += 3) {
-        const std::uint32_t v = (std::uint32_t{bytes[i]} << 16U) | (std::uint32_t{bytes[i + 1]} << 8U) | bytes[i + 2];
+        const u32 v = (u32{bytes[i]} << 16U) | (u32{bytes[i + 1]} << 8U) | bytes[i + 2];
         for (const unsigned s : {18U, 12U, 6U, 0U}) {
             out.push_back(chars[(v >> s) & 0x3FU]);
         }
     }
     if (i < bytes.size()) {
-        std::uint32_t v = std::uint32_t{bytes[i]} << 16U;
+        u32 v = u32{bytes[i]} << 16U;
         if (i + 1 < bytes.size()) {
-            v |= std::uint32_t{bytes[i + 1]} << 8U;
+            v |= u32{bytes[i + 1]} << 8U;
         }
         out.push_back(chars[(v >> 18U) & 0x3FU]);
         out.push_back(chars[(v >> 12U) & 0x3FU]);
@@ -111,9 +116,9 @@ std::string base64(const std::vector<std::uint8_t>& bytes) {
 #if defined(DC_TAGS_TEST_WITH_MEDIA)
 /// Gives the envelope of FLAC and MP4: the MIME type, a null byte, the tag name and the content, in
 /// base64.
-std::string envelope(const char* name, const std::vector<std::uint8_t>& content) {
+std::string envelope(const char* name, const std::vector<u8>& content) {
     const std::string head = std::string("application/octet-stream") + '\0' + '\0' + name + '\0';
-    std::vector<std::uint8_t> bytes(head.begin(), head.end());
+    std::vector<u8> bytes(head.begin(), head.end());
     bytes.insert(bytes.end(), content.begin(), content.end());
     return base64(bytes);
 }
@@ -158,14 +163,14 @@ TEST(Serato, CodecRoundTrip) {
 /// Reads line ends, a text one character longer than full groups, and entries of other kinds.
 TEST(Serato, MarkersDetails) {
     // Inner data: version, an unknown entry "FLIP" of 3 bytes, a COLOR entry, and the end byte.
-    std::vector<std::uint8_t> inner{1,   1,   'F', 'L', 'I', 'P', 0, 0, 0, 0, 3,    9,    9,    9, 'C',
-                                    'O', 'L', 'O', 'R', 0,   0,   0, 0, 4, 0, 0x12, 0x34, 0x56, 0};
+    std::vector<u8> inner{1,   1,   'F', 'L', 'I', 'P', 0, 0, 0, 0, 3,    9,    9,    9, 'C',
+                          'O', 'L', 'O', 'R', 0,   0,   0, 0, 4, 0, 0x12, 0x34, 0x56, 0};
     std::string text = base64(inner);
     while (!text.empty() && text.back() == '=') {
         text.pop_back();
     }
     text.insert(8, "\n");
-    std::vector<std::uint8_t> content{1, 1};
+    std::vector<u8> content{1, 1};
     content.insert(content.end(), text.begin(), text.end());
     content.push_back(0);
     SeratoData d;
@@ -174,7 +179,7 @@ TEST(Serato, MarkersDetails) {
     EXPECT_TRUE(d.cues.empty());
 
     // Serato can write one character more than full groups of four. The reader adds an 'A'.
-    std::vector<std::uint8_t> odd{1, 1};
+    std::vector<u8> odd{1, 1};
     const std::string odd_text = base64({1, 1, 0}) + "A";
     odd.insert(odd.end(), odd_text.begin(), odd_text.end());
     SeratoData e;
@@ -184,21 +189,19 @@ TEST(Serato, MarkersDetails) {
 /// Refuses content that is not in the format.
 TEST(Serato, DamagedContent) {
     SeratoData d;
-    EXPECT_EQ(dc::tags::decode_serato_markers2(std::vector<std::uint8_t>{2, 1}, d).error().code, ErrorCode::parse);
+    EXPECT_EQ(dc::tags::decode_serato_markers2(std::vector<u8>{2, 1}, d).error().code, ErrorCode::parse);
     const std::string bad = "\x01\x01***";
-    EXPECT_EQ(dc::tags::decode_serato_markers2(std::vector<std::uint8_t>(bad.begin(), bad.end()), d).error().code,
+    EXPECT_EQ(dc::tags::decode_serato_markers2(std::vector<u8>(bad.begin(), bad.end()), d).error().code,
               ErrorCode::parse);
     // An entry that says it is longer than the tag.
     const std::string cut = base64({1, 1, 'C', 'U', 'E', 0, 0, 0, 1, 0, 1});
-    std::vector<std::uint8_t> content{1, 1};
+    std::vector<u8> content{1, 1};
     content.insert(content.end(), cut.begin(), cut.end());
     EXPECT_EQ(dc::tags::decode_serato_markers2(content, d).error().code, ErrorCode::parse);
 
-    EXPECT_EQ(dc::tags::decode_serato_beatgrid(std::vector<std::uint8_t>{1, 1, 0, 0, 0, 0}).error().code,
-              ErrorCode::parse);
-    EXPECT_EQ(dc::tags::decode_serato_beatgrid(std::vector<std::uint8_t>{1, 0, 0, 0, 0, 2, 0}).error().code,
-              ErrorCode::parse);
-    const auto empty = dc::tags::decode_serato_beatgrid(std::vector<std::uint8_t>{1, 0, 0, 0, 0, 0, 0});
+    EXPECT_EQ(dc::tags::decode_serato_beatgrid(std::vector<u8>{1, 1, 0, 0, 0, 0}).error().code, ErrorCode::parse);
+    EXPECT_EQ(dc::tags::decode_serato_beatgrid(std::vector<u8>{1, 0, 0, 0, 0, 2, 0}).error().code, ErrorCode::parse);
+    const auto empty = dc::tags::decode_serato_beatgrid(std::vector<u8>{1, 0, 0, 0, 0, 0, 0});
     ASSERT_TRUE(empty);
     EXPECT_TRUE(empty.value().empty());
 }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "hidraw.hpp"
 
 #include <fcntl.h>
@@ -25,7 +27,7 @@ namespace detail {
 namespace {
 
 /// The largest report that the reader takes, with its report ID.
-constexpr std::size_t max_report = 4097;
+constexpr usize max_report = 4097;
 
 /// Reads the input reports of an open hidraw device on a thread of its own, and writes its output
 /// reports.
@@ -55,8 +57,8 @@ public:
     HidrawConnection& operator=(const HidrawConnection&) = delete;
 
     /// Writes one output report: the report ID (0 for a device with no IDs), then the data.
-    Result<void> send(std::uint8_t report_id, std::span<const std::uint8_t> data) override {
-        std::vector<std::uint8_t> bytes(data.size() + 1, 0);
+    Result<void> send(u8 report_id, std::span<const u8> data) override {
+        std::vector<u8> bytes(data.size() + 1, 0);
         bytes[0] = report_id;
         std::copy(data.begin(), data.end(), bytes.begin() + 1);
         std::lock_guard lock(write_mutex_);
@@ -85,7 +87,7 @@ public:
 private:
     /// Reads reports until the wake pipe has a byte, the device is removed or a read fails.
     void run() {
-        std::array<std::uint8_t, max_report> buffer{};
+        std::array<u8, max_report> buffer{};
         while (true) {
             std::array<pollfd, 2> fds{{{fd_, POLLIN, 0}, {wake_read_, POLLIN, 0}}};
             const int ready = ::poll(fds.data(), fds.size(), -1);
@@ -102,11 +104,11 @@ private:
             if ((fds[0].revents & POLLIN) != 0) {
                 const auto n = ::read(fd_, buffer.data(), buffer.size());
                 if (n > 0) {
-                    const auto size = static_cast<std::size_t>(n);
+                    const auto size = static_cast<usize>(n);
                     if (report_ids_) {
-                        receiver_(buffer[0], std::span<const std::uint8_t>(buffer.data() + 1, size - 1));
+                        receiver_(buffer[0], std::span<const u8>(buffer.data() + 1, size - 1));
                     } else {
-                        receiver_(0, std::span<const std::uint8_t>(buffer.data(), size));
+                        receiver_(0, std::span<const u8>(buffer.data(), size));
                     }
                     continue;
                 }
@@ -134,15 +136,15 @@ private:
 };
 
 /// Reads all bytes of a file, or gives no bytes.
-std::vector<std::uint8_t> read_bytes(const std::filesystem::path& path) {
+std::vector<u8> read_bytes(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 /// The facts of a device folder in sysfs.
 struct SysInfo {
-    std::uint16_t vendor{0};
-    std::uint16_t product{0};
+    u16 vendor{0};
+    u16 product{0};
     std::string name;
     HidDescriptorInfo descriptor;
 };
@@ -156,8 +158,8 @@ SysInfo read_sys_info(const std::filesystem::path& folder) {
     while (std::getline(uevent, line)) {
         std::smatch m;
         if (std::regex_match(line, m, id_pattern)) {
-            info.vendor = static_cast<std::uint16_t>(std::stoul(m[2].str(), nullptr, 16) & 0xFFFFU);
-            info.product = static_cast<std::uint16_t>(std::stoul(m[3].str(), nullptr, 16) & 0xFFFFU);
+            info.vendor = static_cast<u16>(std::stoul(m[2].str(), nullptr, 16) & 0xFFFFU);
+            info.product = static_cast<u16>(std::stoul(m[3].str(), nullptr, 16) & 0xFFFFU);
         } else if (line.rfind("HID_NAME=", 0) == 0) {
             info.name = line.substr(9);
         }

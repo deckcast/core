@@ -3,6 +3,7 @@
 #include <deckcast/media/decoder.hpp>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -22,8 +23,8 @@ struct Decoder::Impl {
     PacketPtr packet{av_packet_alloc()};
     int stream_index{-1};
     MediaInfo info;
-    std::uint32_t out_rate{0};
-    std::uint16_t out_channels{0};
+    u32 out_rate{0};
+    u16 out_channels{0};
     AVChannelLayout out_layout{};
 
     // The input format that the resampler was made for.
@@ -31,13 +32,13 @@ struct Decoder::Impl {
     int swr_rate{0};
     AVChannelLayout swr_layout{};
 
-    std::vector<float> pending;      // Converted samples that read() has not given yet.
-    std::size_t pending_offset{0};   // The first sample in pending that read() has not given.
-    std::int64_t position{0};        // The output frame of the next sample that read() gives.
-    std::int64_t discard_until{-1};  // After a seek: drop output frames before this frame.
-    bool packets_done{false};        // The demuxer is at the end and the decoder has its flush packet.
-    bool decoder_done{false};        // The decoder gave all its frames.
-    bool resampler_flushed{false};   // The resampler gave its last samples.
+    std::vector<f32> pending;       // Converted samples that read() has not given yet.
+    usize pending_offset{0};        // The first sample in pending that read() has not given.
+    s64 position{0};                // The output frame of the next sample that read() gives.
+    s64 discard_until{-1};          // After a seek: drop output frames before this frame.
+    bool packets_done{false};       // The demuxer is at the end and the decoder has its flush packet.
+    bool decoder_done{false};       // The decoder gave all its frames.
+    bool resampler_flushed{false};  // The resampler gave its last samples.
 
     /// Releases the channel layouts.
     ~Impl() {
@@ -80,30 +81,29 @@ struct Decoder::Impl {
         }
         // Drop the samples that read() gave, so pending does not grow without limit.
         if (pending_offset > 0) {
-            pending.erase(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(pending_offset));
+            pending.erase(pending.begin(), pending.begin() + static_cast<ssize>(pending_offset));
             pending_offset = 0;
         }
-        const std::size_t old_size = pending.size();
-        pending.resize(old_size + static_cast<std::size_t>(out_max) * out_channels);
-        auto* out = reinterpret_cast<std::uint8_t*>(pending.data() + old_size);
-        const int got =
-            swr_convert(swr.get(), &out, out_max,
-                        f != nullptr ? const_cast<const std::uint8_t**>(f->extended_data) : nullptr, in_count);
+        const usize old_size = pending.size();
+        pending.resize(old_size + static_cast<usize>(out_max) * out_channels);
+        auto* out = reinterpret_cast<u8*>(pending.data() + old_size);
+        const int got = swr_convert(swr.get(), &out, out_max,
+                                    f != nullptr ? const_cast<const u8**>(f->extended_data) : nullptr, in_count);
         if (got < 0) {
             pending.resize(old_size);
             return av_fail(got, "Cannot resample the audio");
         }
-        pending.resize(old_size + static_cast<std::size_t>(got) * out_channels);
+        pending.resize(old_size + static_cast<usize>(got) * out_channels);
         return {};
     }
 
     /// Gives the output frame where a decoded frame starts, or -1 when the frame has no timestamp.
-    std::int64_t frame_start(const AVFrame& f) const {
+    s64 frame_start(const AVFrame& f) const {
         if (f.best_effort_timestamp == AV_NOPTS_VALUE) {
             return -1;
         }
         const AVStream* st = format->streams[stream_index];
-        const std::int64_t start = st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
+        const s64 start = st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
         return av_rescale_q(f.best_effort_timestamp - start, st->time_base, AVRational{1, static_cast<int>(out_rate)});
     }
 
@@ -127,8 +127,8 @@ struct Decoder::Impl {
                 if (!prepared) {
                     return prepared.error();
                 }
-                const std::int64_t start = frame_start(*frame);
-                const std::size_t before = pending.size() - pending_offset;
+                const s64 start = frame_start(*frame);
+                const usize before = pending.size() - pending_offset;
                 auto r = convert(frame.get());
                 av_frame_unref(frame.get());
                 if (!r) {
@@ -136,13 +136,12 @@ struct Decoder::Impl {
                 }
                 if (discard_until >= 0) {
                     // After a seek, drop the samples before the target. The first frame gives the start.
-                    const std::int64_t first = start >= 0 ? start : position;
-                    const std::size_t produced = (pending.size() - pending_offset - before) / out_channels;
-                    const std::int64_t drop =
-                        std::clamp<std::int64_t>(discard_until - first, 0, static_cast<std::int64_t>(produced));
-                    pending_offset += static_cast<std::size_t>(drop) * out_channels;
+                    const s64 first = start >= 0 ? start : position;
+                    const usize produced = (pending.size() - pending_offset - before) / out_channels;
+                    const s64 drop = std::clamp<s64>(discard_until - first, 0, static_cast<s64>(produced));
+                    pending_offset += static_cast<usize>(drop) * out_channels;
                     position = first + drop;
-                    if (first + static_cast<std::int64_t>(produced) > discard_until) {
+                    if (first + static_cast<s64>(produced) > discard_until) {
                         discard_until = -1;
                     }
                 }
@@ -233,13 +232,13 @@ Result<std::unique_ptr<Decoder>> Decoder::open(const std::filesystem::path& file
     MediaInfo& info = impl->info;
     info.container = impl->format->iformat->name;
     info.codec = avcodec_get_name(stream->codecpar->codec_id);
-    info.sample_rate = static_cast<std::uint32_t>(impl->codec->sample_rate);
-    info.channels = static_cast<std::uint16_t>(impl->codec->ch_layout.nb_channels);
+    info.sample_rate = static_cast<u32>(impl->codec->sample_rate);
+    info.channels = static_cast<u16>(impl->codec->ch_layout.nb_channels);
     info.bit_rate = impl->codec->bit_rate > 0 ? impl->codec->bit_rate : impl->format->bit_rate;
     if (stream->duration != AV_NOPTS_VALUE) {
-        info.duration_s = static_cast<double>(stream->duration) * av_q2d(stream->time_base);
+        info.duration_s = static_cast<f64>(stream->duration) * av_q2d(stream->time_base);
     } else if (impl->format->duration != AV_NOPTS_VALUE) {
-        info.duration_s = static_cast<double>(impl->format->duration) / AV_TIME_BASE;
+        info.duration_s = static_cast<f64>(impl->format->duration) / AV_TIME_BASE;
     }
     for (const AVDictionary* dict : {static_cast<const AVDictionary*>(impl->format->metadata),
                                      static_cast<const AVDictionary*>(stream->metadata)}) {
@@ -268,25 +267,25 @@ const MediaInfo& Decoder::info() const noexcept {
 }
 
 /// Gives the sample rate of the output.
-std::uint32_t Decoder::sample_rate() const noexcept {
+u32 Decoder::sample_rate() const noexcept {
     return impl_->out_rate;
 }
 
 /// Gives the channel count of the output.
-std::uint16_t Decoder::channels() const noexcept {
+u16 Decoder::channels() const noexcept {
     return impl_->out_channels;
 }
 
 /// Gives the position of the next frame that read() gives.
-std::int64_t Decoder::position() const noexcept {
+s64 Decoder::position() const noexcept {
     return impl_->position;
 }
 
 /// Decodes into interleaved float samples.
-Result<std::size_t> Decoder::read(std::span<float> interleaved) {
+Result<usize> Decoder::read(std::span<f32> interleaved) {
     Impl& s = *impl_;
-    const std::size_t want = interleaved.size() / s.out_channels;
-    std::size_t done = 0;
+    const usize want = interleaved.size() / s.out_channels;
+    usize done = 0;
     while (done < want) {
         auto more = s.fill();
         if (!more) {
@@ -295,24 +294,24 @@ Result<std::size_t> Decoder::read(std::span<float> interleaved) {
         if (!more.value()) {
             break;
         }
-        const std::size_t available = (s.pending.size() - s.pending_offset) / s.out_channels;
-        const std::size_t n = std::min(available, want - done);
-        std::copy_n(s.pending.begin() + static_cast<std::ptrdiff_t>(s.pending_offset), n * s.out_channels,
-                    interleaved.begin() + static_cast<std::ptrdiff_t>(done * s.out_channels));
+        const usize available = (s.pending.size() - s.pending_offset) / s.out_channels;
+        const usize n = std::min(available, want - done);
+        std::copy_n(s.pending.begin() + static_cast<ssize>(s.pending_offset), n * s.out_channels,
+                    interleaved.begin() + static_cast<ssize>(done * s.out_channels));
         s.pending_offset += n * s.out_channels;
-        s.position += static_cast<std::int64_t>(n);
+        s.position += static_cast<s64>(n);
         done += n;
     }
     return done;
 }
 
 /// Moves to a position, in output frames.
-Result<void> Decoder::seek(std::int64_t frame) {
+Result<void> Decoder::seek(s64 frame) {
     Impl& s = *impl_;
-    frame = std::max<std::int64_t>(frame, 0);
+    frame = std::max<s64>(frame, 0);
     const AVStream* st = s.format->streams[s.stream_index];
-    const std::int64_t start = st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
-    const std::int64_t ts = start + av_rescale_q(frame, AVRational{1, static_cast<int>(s.out_rate)}, st->time_base);
+    const s64 start = st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
+    const s64 ts = start + av_rescale_q(frame, AVRational{1, static_cast<int>(s.out_rate)}, st->time_base);
     int rc = av_seek_frame(s.format.get(), s.stream_index, ts, AVSEEK_FLAG_BACKWARD);
     if (rc < 0) {
         // Some formats can only seek by byte or from the start; try the generic seek.
@@ -345,10 +344,9 @@ Result<formats::PcmAudio> decode_file(const std::filesystem::path& file, Decoder
     audio.channels = d.channels();
     audio.source_format = formats::SampleFormat::float32;
     if (d.info().duration_s) {
-        audio.samples.reserve(static_cast<std::size_t>(*d.info().duration_s * audio.sample_rate + 1.0) *
-                              audio.channels);
+        audio.samples.reserve(static_cast<usize>(*d.info().duration_s * audio.sample_rate + 1.0) * audio.channels);
     }
-    std::vector<float> block(4096 * static_cast<std::size_t>(audio.channels));
+    std::vector<f32> block(4096 * static_cast<usize>(audio.channels));
     for (;;) {
         auto n = d.read(block);
         if (!n) {
@@ -358,7 +356,7 @@ Result<formats::PcmAudio> decode_file(const std::filesystem::path& file, Decoder
             break;
         }
         audio.samples.insert(audio.samples.end(), block.begin(),
-                             block.begin() + static_cast<std::ptrdiff_t>(n.value() * audio.channels));
+                             block.begin() + static_cast<ssize>(n.value() * audio.channels));
     }
     return audio;
 }

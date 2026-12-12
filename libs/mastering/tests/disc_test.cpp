@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/ddp.hpp>
 #include <deckcast/mastering/disc.hpp>
 
@@ -12,6 +13,15 @@
 #include <system_error>
 #include <vector>
 
+using dc::f32;
+using dc::f64;
+using dc::s16;
+using dc::s32;
+using dc::s64;
+using dc::u16;
+using dc::u8;
+using dc::usize;
+
 namespace {
 
 using dc::ErrorCode;
@@ -19,13 +29,13 @@ using dc::formats::PcmAudio;
 using namespace dc::mastering;  // NOLINT(google-build-using-namespace): the test uses many names.
 
 /// Makes a track of a constant value: each frame of channel 0 is the value, channel 1 is minus it.
-PcmAudio constant(double seconds, float value, std::uint16_t channels = 2) {
+PcmAudio constant(f64 seconds, f32 value, u16 channels = 2) {
     PcmAudio audio;
     audio.sample_rate = 44100;
     audio.channels = channels;
-    const auto frames = static_cast<std::size_t>(seconds * 44100.0 + 0.5);
+    const auto frames = static_cast<usize>(seconds * 44100.0 + 0.5);
     audio.samples.resize(frames * channels);
-    for (std::size_t f = 0; f < frames; ++f) {
+    for (usize f = 0; f < frames; ++f) {
         audio.samples[f * channels] = value;
         if (channels == 2) {
             audio.samples[f * channels + 1] = -value;
@@ -35,12 +45,12 @@ PcmAudio constant(double seconds, float value, std::uint16_t channels = 2) {
 }
 
 /// Gives the disc data of n tracks with titles and the default pause.
-DiscInfo info_of(std::size_t n) {
+DiscInfo info_of(usize n) {
     DiscInfo info;
     info.title = "Album";
     info.performer = "Artist";
     info.upc = "0123456789012";
-    for (std::size_t i = 0; i < n; ++i) {
+    for (usize i = 0; i < n; ++i) {
         DiscTrack t;
         t.title = "Track " + std::to_string(i + 1);
         info.tracks.push_back(t);
@@ -49,10 +59,10 @@ DiscInfo info_of(std::size_t n) {
 }
 
 /// Reads a whole source into bytes.
-std::vector<std::uint8_t> read_all(const dc::cd::BurnSource& source, std::int64_t frames) {
-    std::vector<std::uint8_t> out(static_cast<std::size_t>(frames) * 4);
-    for (std::size_t done = 0; done < out.size(); done += 2352 * 75) {
-        const std::size_t n = std::min<std::size_t>(2352 * 75, out.size() - done);
+std::vector<u8> read_all(const dc::cd::BurnSource& source, s64 frames) {
+    std::vector<u8> out(static_cast<usize>(frames) * 4);
+    for (usize done = 0; done < out.size(); done += 2352 * 75) {
+        const usize n = std::min<usize>(2352 * 75, out.size() - done);
         auto ok = source(std::span(out).subspan(done, n));
         EXPECT_TRUE(ok.ok());
     }
@@ -60,9 +70,9 @@ std::vector<std::uint8_t> read_all(const dc::cd::BurnSource& source, std::int64_
 }
 
 /// Gives the 16-bit sample of a channel at a frame of a stream.
-std::int16_t sample_at(const std::vector<std::uint8_t>& bytes, std::int64_t frame, int channel) {
-    const auto i = static_cast<std::size_t>(frame * 4 + channel * 2);
-    return static_cast<std::int16_t>(static_cast<std::uint16_t>(bytes[i] | (bytes[i + 1] << 8U)));
+s16 sample_at(const std::vector<u8>& bytes, s64 frame, int channel) {
+    const auto i = static_cast<usize>(frame * 4 + channel * 2);
+    return static_cast<s16>(static_cast<u16>(bytes[i] | (bytes[i + 1] << 8U)));
 }
 
 /// The pauses are silence between the tracks, a pause of 0 is gapless, and each boundary goes to
@@ -76,14 +86,14 @@ TEST(DiscLayout, Sectors) {
     auto plan = disc_layout(tracks, info);
     ASSERT_TRUE(plan.ok()) << plan.error().message;
     const auto& p = plan.value();
-    EXPECT_EQ(p.start_frames, (std::vector<std::int64_t>{0, 529200, 771750}));
-    EXPECT_EQ(p.pause_frames, (std::vector<std::int64_t>{0, 88200, 0}));
+    EXPECT_EQ(p.start_frames, (std::vector<s64>{0, 529200, 771750}));
+    EXPECT_EQ(p.pause_frames, (std::vector<s64>{0, 88200, 0}));
     EXPECT_EQ(p.frames, 1763 * 588);
     const auto& t = p.layout.tracks;
     ASSERT_EQ(t.size(), 3U);
     EXPECT_EQ(t[0].pregap, 0);
     EXPECT_EQ(t[0].sectors, 750);
-    EXPECT_EQ(t[0].indexes, (std::vector<std::int32_t>{375}));
+    EXPECT_EQ(t[0].indexes, (std::vector<s32>{375}));
     EXPECT_EQ(t[1].pregap, 150);
     EXPECT_EQ(t[1].sectors, 412);
     EXPECT_EQ(t[1].isrc, "USABC2600001");
@@ -136,7 +146,7 @@ TEST(DiscAudio, Stream) {
     auto plan = disc_layout(tracks, info);
     ASSERT_TRUE(plan.ok()) << plan.error().message;
     const auto bytes = read_all(disc_audio_source(tracks, plan.value()), plan.value().frames);
-    const std::int64_t second = plan.value().start_frames[1];
+    const s64 second = plan.value().start_frames[1];
     EXPECT_EQ(sample_at(bytes, 0, 0), 16384);
     EXPECT_EQ(sample_at(bytes, 0, 1), -16384);
     EXPECT_EQ(sample_at(bytes, second - 1, 0), 0);
@@ -164,14 +174,14 @@ TEST(DiscExport, Ddp) {
     const std::vector<PcmAudio> tracks{constant(4.5, 1.5F), constant(5.0, 0.25F)};
     DiscInfo info = info_of(2);
     info.tracks[1].isrc = "USABC2600002";
-    std::vector<double> parts;
+    std::vector<f64> parts;
     DdpExportOptions options;
-    auto report = export_ddp(dir, tracks, info, options, [&](double part) {
+    auto report = export_ddp(dir, tracks, info, options, [&](f64 part) {
         parts.push_back(part);
         return true;
     });
     ASSERT_TRUE(report.ok()) << report.error().message;
-    EXPECT_EQ(report.value().clipped, static_cast<std::int64_t>(tracks[0].samples.size()));
+    EXPECT_EQ(report.value().clipped, static_cast<s64>(tracks[0].samples.size()));
     EXPECT_FALSE(parts.empty());
     EXPECT_TRUE(std::filesystem::exists(dir / std::string(pq_sheet_text_name)));
     EXPECT_TRUE(std::filesystem::exists(dir / std::string(pq_sheet_csv_name)));
@@ -202,7 +212,7 @@ TEST(DiscExport, Ddp) {
         EXPECT_TRUE(c.ok) << c.checksum_file << " " << c.file;
     }
 
-    auto stopped = export_ddp(dir, tracks, info, options, [](double) { return false; });
+    auto stopped = export_ddp(dir, tracks, info, options, [](f64) { return false; });
     ASSERT_FALSE(stopped.ok());
     EXPECT_EQ(stopped.error().code, ErrorCode::conflict);
     std::filesystem::remove_all(dir, ec);

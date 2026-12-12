@@ -4,6 +4,8 @@
 /// @file
 /// The common item dialog of Windows. It needs COM in single-threaded apartment mode on the main thread.
 
+#include <deckcast/base/types.hpp>
+
 #include "win32_file_dialog.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -29,7 +31,7 @@ std::wstring widen(const std::string& text) {
         return {};
     }
     const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring wide(static_cast<std::size_t>(n), L'\0');
+    std::wstring wide(static_cast<usize>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), n);
     return wide;
 }
@@ -136,7 +138,7 @@ FileDialogResult show_win32_file_dialog(void* owner, const FileDialogOptions& op
             specs.push_back(win32_filter_spec(f));
         }
         std::vector<COMDLG_FILTERSPEC> list;
-        for (std::size_t i = 0; i < names.size(); ++i) {
+        for (usize i = 0; i < names.size(); ++i) {
             list.push_back({names[i].c_str(), specs[i].c_str()});
         }
         dialog->SetFileTypes(static_cast<UINT>(list.size()), list.data());

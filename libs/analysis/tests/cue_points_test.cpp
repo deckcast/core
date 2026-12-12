@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/cue_points.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -9,6 +11,9 @@
 #include <optional>
 
 #include "song_util.hpp"
+
+using dc::f32;
+using dc::f64;
 
 namespace {
 
@@ -74,12 +79,12 @@ TEST(CuePoints, StandardSong) {
 }
 
 /// Makes waveform data with an RMS level in dBFS for each second.
-Waveform level_waveform(const std::vector<double>& dbfs) {
+Waveform level_waveform(const std::vector<f64>& dbfs) {
     Waveform w;
     w.sample_rate = 100.0;
     w.frames_per_bin = 1.0;
-    for (const double db : dbfs) {
-        const auto v = static_cast<float>(std::pow(10.0, db / 20.0));
+    for (const f64 db : dbfs) {
+        const auto v = static_cast<f32>(std::pow(10.0, db / 20.0));
         for (int i = 0; i < 100; ++i) {
             w.bins.push_back({-v, v, v, v, v, v});
         }
@@ -91,7 +96,7 @@ Waveform level_waveform(const std::vector<double>& dbfs) {
 /// A track that fades out gets a fade-out point, and the start and the end skip the silence.
 /// Without a structure there are no beat cues.
 TEST(CuePoints, FadeOutWithoutTempo) {
-    std::vector<double> levels(2, -90.0);    // 2 s of silence.
+    std::vector<f64> levels(2, -90.0);       // 2 s of silence.
     levels.insert(levels.end(), 60, -14.0);  // 60 s of music.
     for (int i = 1; i <= 12; ++i) {
         levels.push_back(-14.0 - 3.0 * i);  // A fade of 3 dB each second.
@@ -113,7 +118,7 @@ TEST(CuePoints, FadeOutWithoutTempo) {
 
 /// Silence and empty data give no cues.
 TEST(CuePoints, Silence) {
-    EXPECT_TRUE(suggest_cues(level_waveform(std::vector<double>(10, -90.0)), nullptr, nullptr).empty());
+    EXPECT_TRUE(suggest_cues(level_waveform(std::vector<f64>(10, -90.0)), nullptr, nullptr).empty());
     EXPECT_TRUE(suggest_cues(Waveform{}, nullptr, nullptr).empty());
 }
 

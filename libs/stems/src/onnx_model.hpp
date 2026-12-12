@@ -8,6 +8,7 @@
 /// gives Result values instead. The ONNX Runtime headers stay out of the public headers.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/stems/stems.hpp>
 
 #include <cstdint>
@@ -22,8 +23,8 @@ namespace dc::stems::detail {
 
 /// A float tensor in memory that the caller owns.
 struct Tensor {
-    std::span<float> data;            ///< The values, in row-major order.
-    std::vector<std::int64_t> shape;  ///< The dimensions.
+    std::span<f32> data;     ///< The values, in row-major order.
+    std::vector<s64> shape;  ///< The dimensions.
 };
 
 /// One open ONNX model.
@@ -49,13 +50,13 @@ public:
     [[nodiscard]] std::optional<std::string> metadata(const std::string& key) const;
 
     /// Gives the input count of the model.
-    [[nodiscard]] std::size_t input_count() const noexcept;
+    [[nodiscard]] usize input_count() const noexcept;
 
     /// Gives the shape of an input. A dimension that the model does not fix is -1.
-    [[nodiscard]] std::vector<std::int64_t> input_shape(std::size_t index) const;
+    [[nodiscard]] std::vector<s64> input_shape(usize index) const;
 
     /// Gives the shape of an output. A dimension that the model does not fix is -1.
-    [[nodiscard]] std::vector<std::int64_t> output_shape(std::size_t index) const;
+    [[nodiscard]] std::vector<s64> output_shape(usize index) const;
 
     /// Runs the model. The inputs and outputs are in the order of the model. The output tensors
     /// must have the size of the model outputs. Fails with internal when ONNX Runtime fails.

@@ -7,6 +7,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -48,19 +50,19 @@ struct CdText {
 /// Reads the response of READ TOC format 5: a 4-byte header and 18-byte packs. Text in ISO 8859-1
 /// becomes UTF-8. Blocks with double-byte characters (MS-JIS) are skipped. A TAB character in
 /// place of text means the same text as the previous track.
-[[nodiscard]] Result<CdText> parse_cd_text(std::span<const std::uint8_t> response);
+[[nodiscard]] Result<CdText> parse_cd_text(std::span<const u8> response);
 
 /// The size of one CD-TEXT pack, in bytes.
-inline constexpr std::size_t cd_text_pack_size = 18;
+inline constexpr usize cd_text_pack_size = 18;
 
 /// Makes the CD-TEXT packs of a disc, for writing: 18 bytes for each pack, with sequence numbers, the
 /// size information (8Fh) of each block and CRCs. Each block must have a track entry for each track.
 /// UTF-8 text becomes ISO 8859-1; a character that ISO 8859-1 does not have becomes "?". It fails with
 /// invalid_argument for a bad block number or track count, and when the text needs more than 256 packs.
-[[nodiscard]] Result<std::vector<std::uint8_t>> encode_cd_text(const CdText& text);
+[[nodiscard]] Result<std::vector<u8>> encode_cd_text(const CdText& text);
 
 /// Makes the R-W sub-channel data of the lead-in from CD-TEXT packs: 96 bytes for each sector, 4 packs
 /// in each sector, 6 bits in each byte. The packs repeat, so that the sectors repeat without a break.
-[[nodiscard]] std::vector<std::uint8_t> cd_text_lead_in(std::span<const std::uint8_t> packs);
+[[nodiscard]] std::vector<u8> cd_text_lead_in(std::span<const u8> packs);
 
 }  // namespace dc::cd

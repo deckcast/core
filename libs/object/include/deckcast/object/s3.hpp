@@ -7,6 +7,7 @@
 /// Cloudflare R2 and others. It has only the operations of docs/specs/asset-storage.md, section 16.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/object/sigv4.hpp>
 
@@ -34,22 +35,22 @@ struct S3Location {
 };
 
 /// The size of a part of a multipart upload, and of a single PUT at most (64 MiB).
-inline constexpr std::int64_t s3_part_bytes = std::int64_t{64} << 20U;
+inline constexpr s64 s3_part_bytes = s64{64} << 20U;
 
 /// The size of the range of a read (8 MiB).
-inline constexpr std::int64_t s3_range_bytes = std::int64_t{8} << 20U;
+inline constexpr s64 s3_range_bytes = s64{8} << 20U;
 
 /// The most parts of a multipart upload.
 inline constexpr int s3_max_parts = 10000;
 
 /// An object, as a HEAD request or a list gives it.
 struct ObjectInfo {
-    std::string key;              ///< The key.
-    std::int64_t size{0};         ///< The size in bytes.
-    std::string etag;             ///< The ETag, with its quotes, as the service gives it.
-    std::int64_t modified_ms{0};  ///< The Last-Modified time, in milliseconds since 1970 (UTC).
-    std::string storage_class;    ///< The storage class. Empty when the service did not give it.
-    net::Fields metadata;         ///< The user metadata (x-amz-meta-*): names in lower case, without the prefix.
+    std::string key;            ///< The key.
+    s64 size{0};                ///< The size in bytes.
+    std::string etag;           ///< The ETag, with its quotes, as the service gives it.
+    s64 modified_ms{0};         ///< The Last-Modified time, in milliseconds since 1970 (UTC).
+    std::string storage_class;  ///< The storage class. Empty when the service did not give it.
+    net::Fields metadata;       ///< The user metadata (x-amz-meta-*): names in lower case, without the prefix.
 };
 
 /// The settings of a new object.
@@ -74,14 +75,14 @@ struct UploadedPart {
     int number{0};                ///< The part number: 1 to 10000.
     std::string etag;             ///< The ETag of the part, with its quotes.
     std::string checksum_sha256;  ///< The SHA-256 of the part, in Base64.
-    std::int64_t size{0};         ///< The size of the part, when list_parts() gives it.
+    s64 size{0};                  ///< The size of the part, when list_parts() gives it.
 };
 
 /// A multipart upload that did not complete.
 struct MultipartUpload {
-    std::string key;               ///< The key of the object.
-    std::string upload_id;         ///< The upload ID.
-    std::int64_t initiated_ms{0};  ///< When the upload started, in milliseconds since 1970 (UTC).
+    std::string key;        ///< The key of the object.
+    std::string upload_id;  ///< The upload ID.
+    s64 initiated_ms{0};    ///< When the upload started, in milliseconds since 1970 (UTC).
 };
 
 /// The settings of an S3Client.
@@ -118,8 +119,7 @@ public:
 
     /// Reads an object, or a range of it (GetObject). length -1 reads to the end. A range after the
     /// end gives an empty result.
-    [[nodiscard]] Result<std::string> get_object(std::string_view key, std::int64_t offset = 0,
-                                                 std::int64_t length = -1);
+    [[nodiscard]] Result<std::string> get_object(std::string_view key, s64 offset = 0, s64 length = -1);
 
     /// Writes an object of at most 5 GiB in one request (PutObject), with its SHA-256 checksum when the
     /// location permits it. It gives the ETag in the result; the other fields of the result are the

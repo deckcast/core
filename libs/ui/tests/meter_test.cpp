@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/meter.hpp>
 #include <deckcast/ui/root.hpp>
 
@@ -63,7 +64,7 @@ TEST(LevelMeter, AudioThreadWrites) {
     auto& m = root.set_content(std::make_unique<LevelMeter>(2));
     std::atomic<bool> stop{false};
     std::thread audio([&] {
-        float v = 0;
+        f32 v = 0;
         while (!stop.load()) {
             v = v > 1 ? 0 : v + 0.01f;
             m.set_peak(0, v);

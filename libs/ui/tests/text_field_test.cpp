@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -147,7 +148,7 @@ TEST(TextField, EnterSubmitsAndTabMovesOn) {
 TEST(TextField, PointerPutsTheCaretAndSelects) {
     Field f("one two three");
     const Rect b = f.field->bounds();
-    const float y = b.center().y;
+    const f32 y = b.center().y;
     test::click(f.root, {b.x + 11, y});
     EXPECT_EQ(f.field->caret(), 0u);
     test::click(f.root, {b.right() - 5, y});
@@ -180,7 +181,7 @@ TEST(TextField, CaretBlinksWithRequestedTicks) {
     Field f("x");
     f.type("y");  // Starts the blink at time 0.
     EXPECT_FALSE(f.root.tick(0.1) && false);
-    const double next = f.root.context().requested_tick();
+    const f64 next = f.root.context().requested_tick();
     EXPECT_NEAR(next, 0.53, 1e-9);
     SoftwareSurface surface({600, 200});
     f.root.paint(surface.begin());

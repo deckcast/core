@@ -18,6 +18,7 @@
 /// They are not in this version.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/exchange/exchange.hpp>
 #include <deckcast/library/library.hpp>
 
@@ -34,7 +35,7 @@ namespace dc::exchange {
 struct SeratoRecord {
     std::string tag;                     ///< The 4-letter tag, for example "otrk".
     std::string text;                    ///< The UTF-8 text of a "t", "p" or "v" record.
-    std::uint32_t number{0};             ///< The value of a "u", "s" or "b" record.
+    u32 number{0};                       ///< The value of a "u", "s" or "b" record.
     std::vector<SeratoRecord> children;  ///< The records in an "o" or "r" record.
 };
 

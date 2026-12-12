@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/fx/effects.hpp>
 #include <deckcast/fx/unit.hpp>
 
@@ -11,16 +12,20 @@
 #include <string>
 #include <vector>
 
+using dc::f32;
+using dc::f64;
+using dc::usize;
+
 namespace {
 
 /// The settings of the benchmarks: 48 kHz stereo.
 const dc::fx::ProcessSpec spec{48000.0, 1024, 2};
 
 /// Makes interleaved stereo audio of the given frame count.
-std::vector<float> make_audio(std::size_t frames) {
-    std::vector<float> audio(frames * 2);
-    for (std::size_t i = 0; i < audio.size(); ++i) {
-        audio[i] = 0.5F * static_cast<float>(std::sin(static_cast<double>(i) * 0.731));
+std::vector<f32> make_audio(usize frames) {
+    std::vector<f32> audio(frames * 2);
+    for (usize i = 0; i < audio.size(); ++i) {
+        audio[i] = 0.5F * static_cast<f32>(std::sin(static_cast<f64>(i) * 0.731));
     }
     return audio;
 }
@@ -56,7 +61,7 @@ void BM_FullUnit(benchmark::State& state) {
     static_cast<void>(unit.add(std::make_unique<dc::fx::Reverb>()));
     static_cast<void>(unit.add(std::make_unique<dc::fx::Flanger>()));
     static_cast<void>(unit.prepare(spec));
-    for (std::size_t i = 0; i < unit.size(); ++i) {
+    for (usize i = 0; i < unit.size(); ++i) {
         unit.set_enabled(i, true);
     }
     unit.reset();

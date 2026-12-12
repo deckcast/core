@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/icon.hpp>
 #include <deckcast/ui/widget.hpp>
 
@@ -109,7 +110,7 @@ private:
 class IconButton : public Pressable {
 public:
     /// Makes an icon button. primary gives the accent fill, as on the Play button.
-    explicit IconButton(Icon icon, bool primary = false, float size = 36);
+    explicit IconButton(Icon icon, bool primary = false, f32 size = 36);
 
     /// Gives the role for screen readers.
     [[nodiscard]] Role role() const noexcept override { return Role::button; }
@@ -125,7 +126,7 @@ protected:
 private:
     Icon icon_;
     bool primary_;
-    float size_;
+    f32 size_;
 };
 
 /// A performance pad of Floor or a desk button of Air: a large button with a title and a detail line.

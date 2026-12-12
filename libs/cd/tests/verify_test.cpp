@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/verify.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -10,6 +12,13 @@
 #include <vector>
 
 #include "emulated_disc.hpp"
+
+using dc::f64;
+using dc::s32;
+using dc::s64;
+using dc::u32;
+using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -42,12 +51,12 @@ EmulatedDisc two_track_disc() {
 
 /// Makes a source whose byte b is the disc byte b + 4 * shift, so that the disc audio is shift
 /// samples later than the source. Bytes before start_silence * 4 are zero.
-BurnSource shifted_source(const EmulatedDisc& disc, int shift, std::int64_t start_silence = 0) {
-    auto position = std::make_shared<std::int64_t>(0);
-    return [&disc, shift, start_silence, position](std::span<std::uint8_t> out) -> Result<void> {
+BurnSource shifted_source(const EmulatedDisc& disc, int shift, s64 start_silence = 0) {
+    auto position = std::make_shared<s64>(0);
+    return [&disc, shift, start_silence, position](std::span<u8> out) -> Result<void> {
         for (auto& byte : out) {
-            const std::int64_t b = (*position)++;
-            byte = b < start_silence * 4 ? std::uint8_t{0} : disc.byte_at(b + std::int64_t{4} * shift);
+            const s64 b = (*position)++;
+            byte = b < start_silence * 4 ? u8{0} : disc.byte_at(b + s64{4} * shift);
         }
         return {};
     };
@@ -57,18 +66,16 @@ BurnSource shifted_source(const EmulatedDisc& disc, int shift, std::int64_t star
 class SilentStartReader final : public dc::cd::SectorReader {
 public:
     /// Makes a reader whose first silent_samples samples are zero.
-    SilentStartReader(EmulatedDisc& disc, std::int64_t silent_samples)
-        : reader_(disc, false), silent_(silent_samples) {}
+    SilentStartReader(EmulatedDisc& disc, s64 silent_samples) : reader_(disc, false), silent_(silent_samples) {}
 
     /// Reads the sectors and sets the silent samples to zero.
-    Result<void> read(std::int32_t lba, std::uint32_t count, std::span<std::uint8_t> audio,
-                      std::span<std::uint8_t> c2) override {
+    Result<void> read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> c2) override {
         if (auto r = reader_.read(lba, count, audio, c2); !r) {
             return r;
         }
-        const std::int64_t first = std::int64_t{lba} * std::int64_t{dc::cd::sector_bytes};
-        for (std::size_t i = 0; i < audio.size(); ++i) {
-            if (first + static_cast<std::int64_t>(i) < silent_ * 4) {
+        const s64 first = s64{lba} * s64{dc::cd::sector_bytes};
+        for (usize i = 0; i < audio.size(); ++i) {
+            if (first + static_cast<s64>(i) < silent_ * 4) {
                 audio[i] = 0;
             }
         }
@@ -80,7 +87,7 @@ public:
 
 private:
     EmulatedReader reader_;
-    std::int64_t silent_;
+    s64 silent_;
 };
 
 /// A disc with the correct offsets is the same as the source.
@@ -163,7 +170,7 @@ TEST(VerifyDisc, ReportsADifferentSector) {
     EXPECT_FALSE(report.value().ok());
     EXPECT_TRUE(report.value().tracks[0].ok());
     ASSERT_FALSE(report.value().tracks[1].ok());
-    EXPECT_EQ(report.value().tracks[1].different_sectors, std::vector<std::int32_t>{1300});
+    EXPECT_EQ(report.value().tracks[1].different_sectors, std::vector<s32>{1300});
     EXPECT_EQ(report.value().tracks[1].different_samples, 25);  // Bytes 100 to 199 of the sector.
     EXPECT_NE(report.value().tracks[1].source_crc32, report.value().tracks[1].disc_crc32);
     EXPECT_EQ(report.value().read_retries, 2);
@@ -185,7 +192,7 @@ TEST(VerifyDisc, ReportsNoShiftForOtherAudio) {
 TEST(VerifyDisc, CanBeCancelled) {
     auto disc = two_track_disc();
     EmulatedReader reader(disc, false);
-    auto report = verify_disc(reader, two_tracks(), shifted_source(disc, 0), {}, [](double) { return false; });
+    auto report = verify_disc(reader, two_tracks(), shifted_source(disc, 0), {}, [](f64) { return false; });
     ASSERT_FALSE(report);
     EXPECT_EQ(report.error().code, ErrorCode::conflict);
 }

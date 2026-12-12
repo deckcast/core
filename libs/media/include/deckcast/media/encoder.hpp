@@ -7,6 +7,7 @@
 /// An Encoder is not for the audio thread: it allocates and does file I/O.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
 
 #include <cstdint>
@@ -40,12 +41,12 @@ enum class Codec {
 
 /// The settings of an encoder.
 struct EncoderOptions {
-    Codec codec{Codec::flac};          ///< The codec and its container.
-    std::uint32_t sample_rate{44100};  ///< The sample rate of the input.
-    std::uint16_t channels{2};         ///< The channel count of the input.
-    std::int64_t bit_rate{0};          ///< Bits per second for lossy codecs. 0 gives the default.
-    int bits_per_sample{16};           ///< 16 or 24, for lossless codecs.
-    int compression_level{-1};         ///< Codec effort, for example 0 to 12 for FLAC. -1 gives the default.
+    Codec codec{Codec::flac};   ///< The codec and its container.
+    u32 sample_rate{44100};     ///< The sample rate of the input.
+    u16 channels{2};            ///< The channel count of the input.
+    s64 bit_rate{0};            ///< Bits per second for lossy codecs. 0 gives the default.
+    int bits_per_sample{16};    ///< 16 or 24, for lossless codecs.
+    int compression_level{-1};  ///< Codec effort, for example 0 to 12 for FLAC. -1 gives the default.
     std::vector<std::pair<std::string, std::string>> tags;  ///< Metadata, for example {"artist", "..."}.
 };
 
@@ -63,7 +64,7 @@ public:
     Encoder& operator=(const Encoder&) = delete;
 
     /// Encodes interleaved float samples, in whole frames.
-    [[nodiscard]] Result<void> write(std::span<const float> interleaved);
+    [[nodiscard]] Result<void> write(std::span<const f32> interleaved);
 
     /// Encodes the remaining audio, writes the end of the file and moves it to its name.
     [[nodiscard]] Result<void> finish();

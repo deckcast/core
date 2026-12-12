@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/dsp/biquad.hpp>
 #include <deckcast/dsp/denormal.hpp>
 #include <deckcast/dsp/dither.hpp>
@@ -21,22 +22,26 @@
 #include <span>
 #include <vector>
 
+using dc::f32;
+using dc::f64;
+using dc::usize;
+
 namespace {
 
-constexpr double rate = 48000.0;
+constexpr f64 rate = 48000.0;
 
 /// Makes interleaved stereo noise-like audio of the given frame count.
-std::vector<float> make_audio(std::size_t frames) {
-    std::vector<float> audio(frames * 2);
-    for (std::size_t i = 0; i < audio.size(); ++i) {
-        audio[i] = 0.5F * static_cast<float>(std::sin(static_cast<double>(i) * 0.731));
+std::vector<f32> make_audio(usize frames) {
+    std::vector<f32> audio(frames * 2);
+    for (usize i = 0; i < audio.size(); ++i) {
+        audio[i] = 0.5F * static_cast<f32>(std::sin(static_cast<f64>(i) * 0.731));
     }
     return audio;
 }
 
 /// Gives the frame count from the benchmark argument.
-std::size_t frames_of(const benchmark::State& state) {
-    return static_cast<std::size_t>(state.range(0));
+usize frames_of(const benchmark::State& state) {
+    return static_cast<usize>(state.range(0));
 }
 
 /// Records the throughput in frames per second.
@@ -91,7 +96,7 @@ BENCHMARK(BM_GainRamp)->Arg(64)->Arg(256)->Arg(1024);
 /// Measures a gain on audio that faded to silence: the samples are denormals.
 /// The argument is 1 when a DenormalGuard flushes them to zero, as on the audio thread.
 void BM_GainSilenceTail(benchmark::State& state) {
-    std::vector<float> audio(256 * 2);
+    std::vector<f32> audio(256 * 2);
     const bool flush = state.range(0) != 0;
     for (auto _ : state) {
         std::optional<dc::dsp::DenormalGuard> guard;
@@ -159,7 +164,7 @@ void BM_RealFftMagnitudes(benchmark::State& state) {
     const auto n = frames_of(state);
     auto fft = dc::dsp::RealFft::create(n);
     const auto input = make_audio(n / 2);
-    std::vector<float> mags(n / 2 + 1);
+    std::vector<f32> mags(n / 2 + 1);
     for (auto _ : state) {
         fft.value().magnitudes(input, mags);
         benchmark::DoNotOptimize(mags.data());
@@ -228,12 +233,12 @@ void BM_Dither(benchmark::State& state) {
 BENCHMARK(BM_Dither)->Arg(512);
 
 /// Makes a linear-phase filter for a peaking band at 100 Hz, with the tap count of the mastering chain.
-std::vector<float> make_linear_eq() {
+std::vector<f32> make_linear_eq() {
     const auto band = dc::dsp::make_biquad(dc::dsp::BiquadType::peaking, rate, 100.0, 1.0, 4.0);
     const auto taps = dc::dsp::design_linear_phase_fir(
-        [&band](double hz) { return std::pow(10.0, dc::dsp::magnitude_db(band, rate, hz) / 20.0); }, rate,
+        [&band](f64 hz) { return std::pow(10.0, dc::dsp::magnitude_db(band, rate, hz) / 20.0); }, rate,
         dc::dsp::linear_phase_taps_for(rate, 100.0));
-    return taps.ok() ? taps.value() : std::vector<float>{1.0F};
+    return taps.ok() ? taps.value() : std::vector<f32>{1.0F};
 }
 
 /// Measures the design of a linear-phase EQ filter (3841 taps at 48 kHz).
@@ -249,7 +254,7 @@ BENCHMARK(BM_LinearPhaseDesign);
 void BM_FirConvolver(benchmark::State& state) {
     const auto taps = make_linear_eq();
     auto conv = dc::dsp::FirConvolver::create(taps, frames_of(state));
-    std::vector<float> block(frames_of(state), 0.25F);
+    std::vector<f32> block(frames_of(state), 0.25F);
     for (auto _ : state) {
         conv.value().process(block);
         benchmark::ClobberMemory();
@@ -276,19 +281,19 @@ BENCHMARK(BM_FilterLinearPhase)->Arg(48000);
 void BM_DsdToPcm(benchmark::State& state) {
     const auto m = static_cast<dc::u32>(state.range(0));
     auto conv = dc::dsp::DsdToPcm::make(2'822'400 * m, 44'100 * m, 2).value();
-    std::vector<dc::u8> bytes(static_cast<std::size_t>(352'800) * m);
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    std::vector<dc::u8> bytes(static_cast<usize>(352'800) * m);
+    for (usize i = 0; i < bytes.size(); ++i) {
         bytes[i] = static_cast<dc::u8>((i * 0x9DU) ^ 0x69U);
     }
     const std::span<const dc::u8> both[] = {bytes, bytes};
-    std::vector<float> out;
-    out.reserve(static_cast<std::size_t>(44'100) * m * 2 + 64);
+    std::vector<f32> out;
+    out.reserve(static_cast<usize>(44'100) * m * 2 + 64);
     for (auto _ : state) {
         out.clear();
         conv.process(both, out);
         benchmark::DoNotOptimize(out.data());
     }
-    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(bytes.size()));
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(bytes.size()));
 }
 BENCHMARK(BM_DsdToPcm)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond);
 

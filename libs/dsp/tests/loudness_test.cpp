@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dsp/loudness.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -12,6 +14,11 @@
 
 #include "test_signals.hpp"
 
+using dc::f32;
+using dc::f64;
+using dc::u64;
+using dc::usize;
+
 namespace {
 
 using dc::dsp::LoudnessChannel;
@@ -19,11 +26,11 @@ using dc::dsp::LoudnessMeter;
 using dc::dsp::LoudnessOptions;
 using dc::dsp::silence_lufs;
 
-constexpr double sr = 48000.0;
+constexpr f64 sr = 48000.0;
 
 /// Gives the linear amplitude of a level in dBFS.
-float amplitude_of(double dbfs) {
-    return static_cast<float>(std::pow(10.0, dbfs / 20.0));
+f32 amplitude_of(f64 dbfs) {
+    return static_cast<f32>(std::pow(10.0, dbfs / 20.0));
 }
 
 /// Gives options for an analysis meter: no published readings, so the tests run quickly.
@@ -34,19 +41,19 @@ LoudnessOptions analysis() {
 }
 
 /// Makes a meter and stops the test when it fails.
-LoudnessMeter make_meter(std::size_t channels, const LoudnessOptions& options = analysis()) {
+LoudnessMeter make_meter(usize channels, const LoudnessOptions& options = analysis()) {
     auto meter = LoudnessMeter::create(sr, channels, options);
     EXPECT_TRUE(meter.ok());
     return std::move(meter).value();
 }
 
 /// Feeds a 1 kHz sine of a level and a length to a meter, in blocks of 1024 frames.
-void feed_sine(LoudnessMeter& meter, double dbfs, double seconds, std::size_t channels = 2) {
-    const auto frames = static_cast<std::size_t>(seconds * sr);
+void feed_sine(LoudnessMeter& meter, f64 dbfs, f64 seconds, usize channels = 2) {
+    const auto frames = static_cast<usize>(seconds * sr);
     const auto audio = dc::dsp::test::sine(sr, 1000.0, frames, channels, amplitude_of(dbfs));
-    const std::span<const float> all(audio);
-    for (std::size_t at = 0; at < all.size(); at += 1024 * channels) {
-        meter.process(all.subspan(at, std::min<std::size_t>(1024 * channels, all.size() - at)));
+    const std::span<const f32> all(audio);
+    for (usize at = 0; at < all.size(); at += 1024 * channels) {
+        meter.process(all.subspan(at, std::min<usize>(1024 * channels, all.size() - at)));
     }
 }
 
@@ -57,7 +64,7 @@ TEST(Loudness, SineAtMinus23IsMinus23Lufs) {
     EXPECT_NEAR(meter.integrated_lufs(), -23.0, 0.1);
     EXPECT_NEAR(meter.momentary_lufs(), -23.0, 0.1);
     EXPECT_NEAR(meter.short_term_lufs(), -23.0, 0.1);
-    EXPECT_EQ(meter.frames(), static_cast<std::uint64_t>(20.0 * sr));
+    EXPECT_EQ(meter.frames(), static_cast<u64>(20.0 * sr));
 }
 
 /// EBU Tech 3341, test 3: the relative gate removes the quiet parts before and after.
@@ -95,11 +102,11 @@ TEST(Loudness, LoudnessRange) {
 /// A sine at a quarter of the sample rate, sampled at 45 degrees, has sample peaks of 0.707
 /// but a true peak of 1.0.
 TEST(Loudness, TruePeakFindsPeakBetweenSamples) {
-    constexpr std::size_t frames = 48000;
-    std::vector<float> audio(frames * 2);
-    for (std::size_t f = 0; f < frames; ++f) {
-        const double phase = std::numbers::pi / 4.0 + std::numbers::pi / 2.0 * static_cast<double>(f);
-        audio[f * 2] = audio[f * 2 + 1] = static_cast<float>(std::sin(phase));
+    constexpr usize frames = 48000;
+    std::vector<f32> audio(frames * 2);
+    for (usize f = 0; f < frames; ++f) {
+        const f64 phase = std::numbers::pi / 4.0 + std::numbers::pi / 2.0 * static_cast<f64>(f);
+        audio[f * 2] = audio[f * 2 + 1] = static_cast<f32>(std::sin(phase));
     }
     auto meter = make_meter(2);
     meter.process(audio);
@@ -130,10 +137,10 @@ TEST(Loudness, MonoAndDualMono) {
 
 /// With 6 channels the fourth channel is LFE, and the meter does not measure it.
 TEST(Loudness, SixChannelLayoutIgnoresLfe) {
-    constexpr std::size_t frames = 5 * 48000;
+    constexpr usize frames = 5 * 48000;
     const auto sine = dc::dsp::test::sine(sr, 1000.0, frames, 1, amplitude_of(-10.0));
-    std::vector<float> audio(frames * 6, 0.0F);
-    for (std::size_t f = 0; f < frames; ++f) {
+    std::vector<f32> audio(frames * 6, 0.0F);
+    for (usize f = 0; f < frames; ++f) {
         audio[f * 6 + 3] = sine[f];
     }
     auto meter = make_meter(6);

@@ -3,6 +3,7 @@
 #include "onnx_model.hpp"
 
 #include <deckcast/base/log.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <onnxruntime_cxx_api.h>
 
@@ -22,7 +23,7 @@ Ort::Env& environment() {
 }
 
 /// Gives the shape of a type, with -1 for dimensions that the model does not fix.
-std::vector<std::int64_t> shape_of(const Ort::TypeInfo& info) {
+std::vector<s64> shape_of(const Ort::TypeInfo& info) {
     return info.GetTensorTypeAndShapeInfo().GetShape();
 }
 
@@ -65,10 +66,10 @@ Result<OnnxModel> OnnxModel::open(const std::filesystem::path& file, const Runti
         state->session = Ort::Session(environment(), file.c_str(), options);
         state->memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
         Ort::AllocatorWithDefaultOptions allocator;
-        for (std::size_t i = 0; i < state->session.GetInputCount(); ++i) {
+        for (usize i = 0; i < state->session.GetInputCount(); ++i) {
             state->input_names.emplace_back(state->session.GetInputNameAllocated(i, allocator).get());
         }
-        for (std::size_t i = 0; i < state->session.GetOutputCount(); ++i) {
+        for (usize i = 0; i < state->session.GetOutputCount(); ++i) {
             state->output_names.emplace_back(state->session.GetOutputNameAllocated(i, allocator).get());
         }
         for (const auto& name : state->input_names) {
@@ -113,12 +114,12 @@ std::optional<std::string> OnnxModel::metadata(const std::string& key) const {
 }
 
 /// Gives the input count of the model.
-std::size_t OnnxModel::input_count() const noexcept {
+usize OnnxModel::input_count() const noexcept {
     return s_->input_names.size();
 }
 
 /// Gives the shape of an input.
-std::vector<std::int64_t> OnnxModel::input_shape(std::size_t index) const {
+std::vector<s64> OnnxModel::input_shape(usize index) const {
     if (index >= s_->input_names.size()) {
         return {};
     }
@@ -126,7 +127,7 @@ std::vector<std::int64_t> OnnxModel::input_shape(std::size_t index) const {
 }
 
 /// Gives the shape of an output.
-std::vector<std::int64_t> OnnxModel::output_shape(std::size_t index) const {
+std::vector<s64> OnnxModel::output_shape(usize index) const {
     if (index >= s_->output_names.size()) {
         return {};
     }
@@ -144,12 +145,12 @@ Result<void> OnnxModel::run(std::span<const Tensor> inputs, std::span<const Tens
         in.reserve(inputs.size());
         out.reserve(outputs.size());
         for (const auto& t : inputs) {
-            in.push_back(Ort::Value::CreateTensor<float>(s_->memory, t.data.data(), t.data.size(), t.shape.data(),
-                                                         t.shape.size()));
+            in.push_back(Ort::Value::CreateTensor<f32>(s_->memory, t.data.data(), t.data.size(), t.shape.data(),
+                                                       t.shape.size()));
         }
         for (const auto& t : outputs) {
-            out.push_back(Ort::Value::CreateTensor<float>(s_->memory, t.data.data(), t.data.size(), t.shape.data(),
-                                                          t.shape.size()));
+            out.push_back(Ort::Value::CreateTensor<f32>(s_->memory, t.data.data(), t.data.size(), t.shape.data(),
+                                                        t.shape.size()));
         }
         s_->session.Run(Ort::RunOptions{nullptr}, s_->input_name_ptrs.data(), in.data(), in.size(),
                         s_->output_name_ptrs.data(), out.data(), out.size());

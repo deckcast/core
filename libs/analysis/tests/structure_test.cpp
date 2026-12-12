@@ -2,11 +2,16 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/structure.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
 
 #include "song_util.hpp"
+
+using dc::f64;
+using dc::usize;
 
 namespace {
 
@@ -24,7 +29,7 @@ TEST(Structure, BeatFeatures) {
     w.frames_per_bin = 1.0;  // One bin for each 10 ms.
     w.frames = 400;
     w.bins.resize(400);
-    for (std::size_t i = 0; i < 400; ++i) {
+    for (usize i = 0; i < 400; ++i) {
         w.bins[i].rms = (i % 50) < 10 ? 0.8F : 0.2F;  // Loud for the first 0.1 s of each 0.5 s.
         w.bins[i].low = (i % 50) < 10 ? 1.0F : 0.0F;
     }
@@ -48,15 +53,15 @@ TEST(Structure, FindsSections) {
     const auto& s = *a.structure;
     const BeatGrid bars = s.downbeat_grid();
     // The downbeat grid has a bar line on the first beat of the song.
-    const double bar_s = 4.0 * bars.beat_length_s();
-    const double offset = std::remainder(bars.first_beat_s - song.first_beat_s, bar_s);
+    const f64 bar_s = 4.0 * bars.beat_length_s();
+    const f64 offset = std::remainder(bars.first_beat_s - song.first_beat_s, bar_s);
     EXPECT_LT(std::fabs(offset), 0.02) << "downbeat " << s.downbeat;
     EXPECT_GT(s.downbeat_confidence, 0.1);
 
     // The voice starts a section too (bars 20 and 44).
     ASSERT_EQ(s.sections.size(), 7U);
     const int starts[] = {0, 16, 20, 32, 40, 44, 56};
-    for (std::size_t i = 1; i < 7; ++i) {
+    for (usize i = 1; i < 7; ++i) {
         EXPECT_NEAR(s.sections[i].start_s, song.bar_s(starts[i]), 0.02) << i;
         EXPECT_GT(s.sections[i].change, 0.1) << i;
     }

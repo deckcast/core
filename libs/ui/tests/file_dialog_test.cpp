@@ -21,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -60,7 +61,7 @@ public:
     [[nodiscard]] const fs::path& path() const noexcept { return path_; }
 
     /// Writes a file with some bytes.
-    void file(const std::string& name, std::size_t bytes = 3) const {
+    void file(const std::string& name, usize bytes = 3) const {
         std::ofstream out(path_ / name, std::ios::binary);
         out << std::string(bytes, 'x');
     }
@@ -81,9 +82,9 @@ std::vector<std::string> names(const std::vector<FolderEntry>& entries) {
 }
 
 /// Gives the row of a name in the browser, or no_row.
-std::size_t row_of(const FileBrowser& browser, const std::string& name) {
+usize row_of(const FileBrowser& browser, const std::string& name) {
     const auto& entries = browser.entries();
-    for (std::size_t i = 0; i < entries.size(); ++i) {
+    for (usize i = 0; i < entries.size(); ++i) {
         if (entries[i].name == name) {
             return i;
         }
@@ -435,7 +436,7 @@ private:
 class FakePortal {
 public:
     /// Connects, takes the portal name and starts the thread.
-    explicit FakePortal(std::vector<std::string> uris, std::uint32_t response = 0)
+    explicit FakePortal(std::vector<std::string> uris, u32 response = 0)
         : api_(*detail::DBusApi::get()), uris_(std::move(uris)), response_(response) {
         detail::DBusErr err;
         api_.error_init(&err);
@@ -545,7 +546,7 @@ private:
     const detail::DBusApi& api_;
     detail::DBusConnection* conn_{nullptr};
     std::vector<std::string> uris_;
-    std::uint32_t response_;
+    u32 response_;
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::mutex mutex_;

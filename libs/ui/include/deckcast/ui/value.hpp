@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/widget.hpp>
 
 namespace dc::ui {
@@ -19,21 +20,21 @@ namespace dc::ui {
 class ValueControl : public Widget {
 public:
     /// Sets the value, clamped to 0 to 1, without a call to the change function.
-    void set_value(float value) noexcept;
+    void set_value(f32 value) noexcept;
     /// Gives the value.
-    [[nodiscard]] float value() const noexcept { return value_; }
+    [[nodiscard]] f32 value() const noexcept { return value_; }
     /// Sets the value that a double click gives. A bipolar control fills from this value.
-    void set_default(float value) noexcept;
+    void set_default(f32 value) noexcept;
     /// Gives the default value.
-    [[nodiscard]] float default_value() const noexcept { return default_; }
+    [[nodiscard]] f32 default_value() const noexcept { return default_; }
     /// Sets the change of one key step. The default is 0.01.
-    void set_step(float step) noexcept { step_ = step; }
+    void set_step(f32 step) noexcept { step_ = step; }
     /// Makes the fill start at the default value instead of 0, as on EQ knobs and the tempo fader.
     void set_bipolar(bool bipolar) noexcept { bipolar_ = bipolar; }
     /// Tells if the fill starts at the default value.
     [[nodiscard]] bool bipolar() const noexcept { return bipolar_; }
     /// Sets the function to call when the user changes the value.
-    void on_change(std::function<void(float)> fn) { on_change_ = std::move(fn); }
+    void on_change(std::function<void(f32)> fn) { on_change_ = std::move(fn); }
 
     /// Value controls take the focus.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
@@ -46,7 +47,7 @@ public:
 
 protected:
     /// Sets the value from user input and calls the change function when it changed.
-    void change(Context& ctx, float value);
+    void change(Context& ctx, f32 value);
     /// Changes the value with the keyboard.
     bool on_key(Context& ctx, const KeyEvent& event) override;
     /// Sets the value for the set_value action, and runs the other actions with the keys.
@@ -55,18 +56,18 @@ protected:
     bool on_pointer(Context& ctx, const PointerEvent& event) override;
 
 private:
-    float value_{0};
-    float default_{0};
-    float step_{0.01f};
+    f32 value_{0};
+    f32 default_{0};
+    f32 step_{0.01f};
     bool bipolar_{false};
-    std::function<void(float)> on_change_;
+    std::function<void(f32)> on_change_;
 };
 
 /// A horizontal slider with a round thumb, such as Master volume.
 class Slider : public ValueControl {
 public:
     /// Makes a slider with a start value.
-    explicit Slider(float value = 0);
+    explicit Slider(f32 value = 0);
 
 protected:
     /// Gives a height of 18 pixels and a width of 160 pixels, or the available width.
@@ -82,7 +83,7 @@ protected:
 class Knob : public ValueControl {
 public:
     /// Makes a knob with a start value and a diameter.
-    explicit Knob(float value = 0.5f, float diameter = 76);
+    explicit Knob(f32 value = 0.5f, f32 diameter = 76);
 
 protected:
     /// Gives the square size.
@@ -93,9 +94,9 @@ protected:
     void paint(Painter& painter, Context& ctx) const override;
 
 private:
-    float diameter_;
-    float drag_start_y_{0};
-    float drag_start_value_{0};
+    f32 diameter_;
+    f32 drag_start_y_{0};
+    f32 drag_start_value_{0};
 };
 
 /// The kinds of Fader.
@@ -110,7 +111,7 @@ enum class FaderKind {
 class Fader : public ValueControl {
 public:
     /// Makes a fader of a kind with a start value. length is the travel of the cap in pixels.
-    explicit Fader(FaderKind kind = FaderKind::channel, float value = 0.75f, float length = 170);
+    explicit Fader(FaderKind kind = FaderKind::channel, f32 value = 0.75f, f32 length = 170);
 
     /// Gives the kind.
     [[nodiscard]] FaderKind kind() const noexcept { return kind_; }
@@ -132,12 +133,12 @@ private:
     /// Tells if the fader moves up and down.
     [[nodiscard]] bool vertical() const noexcept { return kind_ != FaderKind::crossfader; }
     /// Gives the value for a cap center at a point.
-    [[nodiscard]] float value_at(Point p) const noexcept;
+    [[nodiscard]] f32 value_at(Point p) const noexcept;
     /// Paints the scale marks on the right of the track.
     void paint_marks(Painter& painter, Context& ctx, const Rect& track) const;
     FaderKind kind_;
-    float length_;
-    float grab_offset_{0};
+    f32 length_;
+    f32 grab_offset_{0};
     std::vector<std::string> marks_;
 };
 

@@ -4,6 +4,7 @@
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/settings.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cctype>
 #include <chrono>
@@ -17,7 +18,7 @@ namespace dc::assets {
 namespace {
 
 /// Gives the time now in milliseconds since 1970.
-std::int64_t now_ms() {
+s64 now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
@@ -75,15 +76,15 @@ std::string make_uuid() {
         std::seed_seq seed{device(), device(), device(), device(), device(), device(), device(), device()};
         return std::mt19937_64(seed);
     }();
-    std::uint64_t high = generator();
-    std::uint64_t low = generator();
+    u64 high = generator();
+    u64 low = generator();
     high = (high & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL;  // Version 4.
     low = (low & 0x3FFFFFFFFFFFFFFFULL) | 0x8000000000000000ULL;    // Variant 10.
     constexpr char digits[] = "0123456789abcdef";
     std::string out;
     out.reserve(36);
     for (int i = 0; i < 32; ++i) {
-        const std::uint64_t word = i < 16 ? high : low;
+        const u64 word = i < 16 ? high : low;
         const int shift = 60 - 4 * (i % 16);
         out += digits[(word >> static_cast<unsigned>(shift)) & 0xFU];
         if (i == 7 || i == 11 || i == 15 || i == 19) {
@@ -98,7 +99,7 @@ bool is_valid_uuid(std::string_view text) noexcept {
     if (text.size() != 36) {
         return false;
     }
-    for (std::size_t i = 0; i < text.size(); ++i) {
+    for (usize i = 0; i < text.size(); ++i) {
         if (i == 8 || i == 13 || i == 18 || i == 23) {
             if (text[i] != '-') {
                 return false;

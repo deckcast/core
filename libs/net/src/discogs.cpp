@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/net/discogs.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include "service.hpp"
 
 #include <algorithm>
@@ -62,12 +64,12 @@ std::string artist_names(const json& artists) {
 
 /// Finds the medium number in a position such as "2-05", "CD2-5" or "2.5". Gives 0 for others, such as "A1" or "7".
 int medium_of(std::string_view position) noexcept {
-    std::size_t i = 0;
+    usize i = 0;
     while (i < position.size() && std::isalpha(static_cast<unsigned char>(position[i])) != 0) {
         ++i;
     }
     int medium = 0;
-    std::size_t digits = 0;
+    usize digits = 0;
     while (i < position.size() && std::isdigit(static_cast<unsigned char>(position[i])) != 0) {
         medium = medium * 10 + (position[i] - '0');
         ++i;
@@ -301,8 +303,8 @@ Result<std::vector<ReleaseInfo>> DiscogsClient::match_disc(const ReleaseQuery& q
         return found.error();
     }
     std::vector<ReleaseInfo> releases;
-    const auto count = std::min(found.value().size(), static_cast<std::size_t>(std::max(max_candidates, 0)));
-    for (std::size_t i = 0; i < count; ++i) {
+    const auto count = std::min(found.value().size(), static_cast<usize>(std::max(max_candidates, 0)));
+    for (usize i = 0; i < count; ++i) {
         auto full = release(found.value()[i].id);
         if (!full.ok()) {
             if (full.error().code == ErrorCode::not_found) {

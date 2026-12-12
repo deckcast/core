@@ -5,6 +5,7 @@
 
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -41,17 +42,17 @@ Result<Storage> storage_of(AssetStore& store, StorageId storage) {
 }
 
 /// Copies a local file to a destination through a part file. Gives the bytes.
-Result<std::int64_t> copy_local(const std::filesystem::path& source, const std::filesystem::path& destination,
-                                const CopyOptions& options) {
+Result<s64> copy_local(const std::filesystem::path& source, const std::filesystem::path& destination,
+                       const CopyOptions& options) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(source, ec)) {
         return Error{ErrorCode::not_found, "The file \"" + path_to_utf8(source) + "\" does not exist."};
     }
-    const auto total = static_cast<std::int64_t>(std::filesystem::file_size(source, ec));
+    const auto total = static_cast<s64>(std::filesystem::file_size(source, ec));
     std::filesystem::create_directories(destination.parent_path(), ec);
     auto part = destination;
     part += path_from_utf8(kPartSuffix);
-    std::int64_t done = 0;
+    s64 done = 0;
     {
         std::ifstream in(source, std::ios::binary);
         std::ofstream out(part, std::ios::binary | std::ios::trunc);
@@ -60,7 +61,7 @@ Result<std::int64_t> copy_local(const std::filesystem::path& source, const std::
             return Error{ErrorCode::io,
                          "Cannot copy \"" + path_to_utf8(source) + "\" to \"" + path_to_utf8(destination) + "\"."};
         }
-        std::vector<char> buffer(std::max<std::size_t>(options.buffer_bytes, 4096));
+        std::vector<char> buffer(std::max<usize>(options.buffer_bytes, 4096));
         while (in) {
             in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
             const auto n = in.gcount();
@@ -101,9 +102,8 @@ bool hidden_name(const std::string& name) {
 }  // namespace
 
 /// Checks the path and the storage, then copies to the mount or uploads the object.
-Result<std::int64_t> put_storage_file(AssetStore& store, HostId host, StorageId storage, std::string_view rel_path,
-                                      const std::filesystem::path& source, ObjectAccess* object,
-                                      const CopyOptions& options) {
+Result<s64> put_storage_file(AssetStore& store, HostId host, StorageId storage, std::string_view rel_path,
+                             const std::filesystem::path& source, ObjectAccess* object, const CopyOptions& options) {
     auto path = checked_path(rel_path);
     if (!path) {
         return path.error();
@@ -134,9 +134,9 @@ Result<std::int64_t> put_storage_file(AssetStore& store, HostId host, StorageId 
 }
 
 /// Checks the path and the storage, then copies from the mount or downloads the object.
-Result<std::int64_t> get_storage_file(AssetStore& store, HostId host, StorageId storage, std::string_view rel_path,
-                                      const std::filesystem::path& destination, ObjectAccess* object,
-                                      const CopyOptions& options) {
+Result<s64> get_storage_file(AssetStore& store, HostId host, StorageId storage, std::string_view rel_path,
+                             const std::filesystem::path& destination, ObjectAccess* object,
+                             const CopyOptions& options) {
     auto path = checked_path(rel_path);
     if (!path) {
         return path.error();
@@ -292,7 +292,7 @@ Result<std::optional<StorageFile>> stat_storage_file(AssetStore& store, HostId h
 
 /// Reads the range from the file below the root of the mount, or with a ranged GET of the object.
 Result<std::string> read_storage_range(AssetStore& store, HostId host, StorageId storage, std::string_view rel_path,
-                                       std::int64_t offset, std::int64_t length, ObjectAccess* object) {
+                                       s64 offset, s64 length, ObjectAccess* object) {
     if (offset < 0 || length < 0) {
         return Error{ErrorCode::invalid_argument, "The offset and the length must not be negative."};
     }
@@ -330,9 +330,9 @@ Result<std::string> read_storage_range(AssetStore& store, HostId host, StorageId
     if (offset >= stat->first) {
         return std::string{};
     }
-    const std::int64_t count = std::min(length, stat->first - offset);
+    const s64 count = std::min(length, stat->first - offset);
     std::ifstream in(file, std::ios::binary);
-    std::string out(static_cast<std::size_t>(count), '\0');
+    std::string out(static_cast<usize>(count), '\0');
     in.seekg(offset);
     in.read(out.data(), static_cast<std::streamsize>(count));
     if (!in || in.gcount() != count) {

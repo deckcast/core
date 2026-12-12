@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/event.hpp>
 #include <deckcast/ui/file_dialog.hpp>
 #include <deckcast/ui/window.hpp>
@@ -40,7 +41,7 @@ public:
     }
     /// Receives a new size of the content area in logical pixels, or a new scale. dc_ui paints at once, because some
     /// window systems run their own loop while the user changes the size.
-    virtual void on_resize(Size size, float scale) = 0;
+    virtual void on_resize(Size size, f32 scale) = 0;
     /// Receives a request from the window system to show the window content again.
     virtual void on_expose() = 0;
     /// Receives a request from the user to close the window.
@@ -76,11 +77,11 @@ public:
     /// Gives the size of the content area in logical pixels.
     [[nodiscard]] virtual Size size() const = 0;
     /// Gives the number of physical pixels for each logical pixel.
-    [[nodiscard]] virtual float scale() const = 0;
+    [[nodiscard]] virtual f32 scale() const = 0;
     /// Changes the title.
     virtual void set_title(const std::string& title) = 0;
     /// Shows a frame. The pixels are 0xAARRGGBB values, row by row from the top, width × height physical pixels.
-    virtual void present(const std::uint32_t* pixels, int width, int height) = 0;
+    virtual void present(const u32* pixels, int width, int height) = 0;
     /// Turns the input method on or off. dc_ui calls it when the focus moves to or from a widget that takes text,
     /// and when the caret moves. The caret is in logical pixels from the top-left of the content area. The input
     /// method shows its candidate window next to it. The default does nothing.
@@ -120,7 +121,7 @@ public:
                                                                               WindowEvents& events) = 0;
     /// Waits for events up to timeout seconds and sends them to the windows. A negative timeout waits with no limit.
     /// Returns early when wake is called.
-    virtual void wait(double timeout) = 0;
+    virtual void wait(f64 timeout) = 0;
     /// Makes wait return. Any thread can call it.
     virtual void wake() = 0;
     /// Tells if the backend connects to the clipboard of the system. When it does not, the clipboard of dc_ui is a

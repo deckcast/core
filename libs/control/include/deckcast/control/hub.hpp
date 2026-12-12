@@ -7,6 +7,7 @@
 /// collects their events and sends the states of the application to their lights.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 #include <deckcast/control/device.hpp>
 #include <deckcast/control/hid.hpp>
 #include <deckcast/control/learn.hpp>
@@ -29,7 +30,7 @@ struct HubEvent {
     std::string action;                ///< The action name.
     int target{-1};                    ///< The deck, channel or slot, or -1.
     EventKind kind{EventKind::value};  ///< The kind of event.
-    double value{0.0};                 ///< The value, as the kind tells.
+    f64 value{0.0};                    ///< The value, as the kind tells.
     std::string layer;                 ///< The layer of the binding. Empty is the base layer.
 };
 
@@ -56,8 +57,8 @@ struct HubLearned {
 
 /// The settings of a hub.
 struct HubOptions {
-    bool open_unmatched{false};    ///< Also open controllers with no preset, for MIDI learn.
-    std::size_t max_events{4096};  ///< The events that the hub keeps before the oldest are dropped.
+    bool open_unmatched{false};  ///< Also open controllers with no preset, for MIDI learn.
+    usize max_events{4096};      ///< The events that the hub keeps before the oldest are dropped.
 };
 
 /// Finds and opens controllers, and connects them to the application. All functions are thread
@@ -98,18 +99,18 @@ public:
     [[nodiscard]] std::vector<HubDevice> devices() const;
 
     /// Moves the events that came since the last call to out. Gives the number of events.
-    std::size_t take_events(std::vector<HubEvent>& out);
+    usize take_events(std::vector<HubEvent>& out);
 
     /// Gives the number of events that were dropped because the application did not take them.
-    [[nodiscard]] std::uint64_t dropped_events() const;
+    [[nodiscard]] u64 dropped_events() const;
 
     /// Sends the value of a state, 0 to 1, to the lights of all controllers. The hub keeps the
     /// value for controllers that are connected later.
-    void feedback(std::string_view action, int target, double value);
+    void feedback(std::string_view action, int target, f64 value);
 
     /// Tells all mappers the value of an action, 0 to 1, for the soft takeover. The hub keeps the
     /// value for controllers that are connected later.
-    void set_value(std::string_view action, int target, double value);
+    void set_value(std::string_view action, int target, f64 value);
 
     /// Changes the preset of an open controller, for example after MIDI learn. Gives not_found
     /// for a device that is not open, the error of validate_preset() for a preset that is not
@@ -133,10 +134,10 @@ private:
                   std::vector<Preset> presets, HubOptions options);
 
     /// Reads bytes of a device. The back end calls it on its thread.
-    void receive(Device& device, std::span<const std::uint8_t> bytes);
+    void receive(Device& device, std::span<const u8> bytes);
 
     /// Reads one input report of a HID device. The back end calls it on its thread.
-    void receive_report(Device& device, std::uint8_t report_id, std::span<const std::uint8_t> data);
+    void receive_report(Device& device, u8 report_id, std::span<const u8> data);
 
     /// Adds the events of a mapper to the queue. The mutex must be locked.
     void queue_events(const Device& device);
@@ -148,7 +149,7 @@ private:
     static void send_reports(Device& device, bool all);
 
     /// Gives the index of the preset for a device name, among the MIDI or the HID presets, or -1.
-    [[nodiscard]] int find_preset(std::string_view name, bool hid, std::uint16_t usage_page) const noexcept;
+    [[nodiscard]] int find_preset(std::string_view name, bool hid, u16 usage_page) const noexcept;
 
     /// Opens the HID controllers that have a preset and are not open yet. The scan mutex must be
     /// locked.
@@ -167,9 +168,9 @@ private:
     mutable std::mutex mutex_;
     std::vector<std::unique_ptr<Device>> devices_;
     std::vector<HubEvent> events_;
-    std::map<std::pair<std::string, int>, double> states_;  ///< The last state of each light action.
-    std::map<std::pair<std::string, int>, double> values_;  ///< The last value of each action.
-    std::uint64_t dropped_{0};
+    std::map<std::pair<std::string, int>, f64> states_;  ///< The last state of each light action.
+    std::map<std::pair<std::string, int>, f64> values_;  ///< The last value of each action.
+    u64 dropped_{0};
     bool learning_{false};
     std::string learn_device_;
     ControlLearner learner_;

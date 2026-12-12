@@ -11,6 +11,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <deckcast/base/types.hpp>
+
 #include <windows.h>
 #endif
 
@@ -79,7 +81,7 @@ Error error_of(SQLSMALLINT type, SQLHANDLE handle, std::string_view what) {
         }
         message += record == 1 ? ": " : " ";
         message += utf16_to_utf8(std::u16string_view(reinterpret_cast<const char16_t*>(text),
-                                                     static_cast<std::size_t>(std::min<SQLSMALLINT>(length, 1023))));
+                                                     static_cast<usize>(std::min<SQLSMALLINT>(length, 1023))));
     }
     return Error{code, std::move(message)};
 }
@@ -104,10 +106,9 @@ bool read_parts(SQLHSTMT stmt, SQLUSMALLINT column, SQLSMALLINT c_type, std::bas
             return true;
         }
         // For text the driver ends each part with a null character, which is not data.
-        const std::size_t room = sizeof buffer - (c_type == SQL_C_WCHAR ? sizeof(Unit) : 0);
-        const std::size_t bytes = (indicator == SQL_NO_TOTAL || static_cast<std::size_t>(indicator) > room)
-                                      ? room
-                                      : static_cast<std::size_t>(indicator);
+        const usize room = sizeof buffer - (c_type == SQL_C_WCHAR ? sizeof(Unit) : 0);
+        const usize bytes =
+            (indicator == SQL_NO_TOTAL || static_cast<usize>(indicator) > room) ? room : static_cast<usize>(indicator);
         out.append(buffer, bytes / sizeof(Unit));
         if (rc == SQL_SUCCESS) {
             return true;
@@ -135,7 +136,7 @@ public:
             return Error{ErrorCode::invalid_argument,
                          "The parameter index " + std::to_string(index) + " is out of range."};
         }
-        values_[static_cast<std::size_t>(index - 1)] = value;
+        values_[static_cast<usize>(index - 1)] = value;
         return {};
     }
 
@@ -166,7 +167,7 @@ private:
     Result<bool> fetch();
 
     /// Gives the SQL type to bind a NULL to a parameter, from 0.
-    SQLSMALLINT null_type(std::size_t index);
+    SQLSMALLINT null_type(usize index);
 
     OdbcConnection& owner_;
     SQLHSTMT stmt_;
@@ -241,7 +242,7 @@ public:
 
     /// Reads @@IDENTITY, the last identity value of the session. A separate batch cannot use
     /// SCOPE_IDENTITY(), because the scope of the insert has ended.
-    std::int64_t last_insert_id() const override {
+    s64 last_insert_id() const override {
         auto* self = const_cast<OdbcConnection*>(this);
         auto statement = self->prepare("SELECT CAST(@@IDENTITY AS BIGINT)");
         if (!statement) {
@@ -252,7 +253,7 @@ public:
     }
 
     /// Gives the row count of the last statement.
-    std::int64_t changes() const override { return changes_; }
+    s64 changes() const override { return changes_; }
 
     /// Gives the transaction flag that begin(), commit() and rollback() keep.
     bool in_transaction() const override { return in_transaction_; }
@@ -279,9 +280,8 @@ public:
         if (!state) {
             return state.error();
         }
-        const bool snapshot = !state.value().rows.empty() &&
-                              std::holds_alternative<std::int64_t>(state.value().rows[0][0]) &&
-                              std::get<std::int64_t>(state.value().rows[0][0]) == 1;
+        const bool snapshot = !state.value().rows.empty() && std::holds_alternative<s64>(state.value().rows[0][0]) &&
+                              std::get<s64>(state.value().rows[0][0]) == 1;
         if (auto level = execute(snapshot ? "SET TRANSACTION ISOLATION LEVEL SNAPSHOT"
                                           : "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
             !level) {
@@ -329,7 +329,7 @@ public:
 private:
     SQLHENV env_;
     SQLHDBC dbc_;
-    std::int64_t changes_{0};
+    s64 changes_{0};
     bool in_transaction_{false};
     bool reset_isolation_{false};
 };
@@ -339,7 +339,7 @@ OdbcStatement::OdbcStatement(OdbcConnection& owner, SQLHSTMT stmt, std::string_v
     : owner_(owner), stmt_(stmt), sql_(sql) {
     SQLSMALLINT params = 0;
     if (ok(SQLNumParams(stmt, &params))) {
-        values_.resize(static_cast<std::size_t>(params));
+        values_.resize(static_cast<usize>(params));
     }
     describe_columns();
 }
@@ -359,9 +359,8 @@ void OdbcStatement::describe_columns() {
             SQLSMALLINT digits = 0;
             SQLSMALLINT nullable = 0;
             SQLDescribeColW(stmt_, c, name, 256, &length, &type, &size, &digits, &nullable);
-            names.push_back(
-                utf16_to_utf8(std::u16string_view(reinterpret_cast<const char16_t*>(name),
-                                                  static_cast<std::size_t>(std::min<SQLSMALLINT>(length, 255)))));
+            names.push_back(utf16_to_utf8(std::u16string_view(reinterpret_cast<const char16_t*>(name),
+                                                              static_cast<usize>(std::min<SQLSMALLINT>(length, 255)))));
             column_types_.push_back(type);
         }
     }
@@ -372,13 +371,13 @@ void OdbcStatement::describe_columns() {
 Result<void> OdbcStatement::execute() {
     std::vector<std::u16string> texts(values_.size());
     std::vector<SQLLEN> indicators(values_.size(), 0);
-    for (std::size_t i = 0; i < values_.size(); ++i) {
+    for (usize i = 0; i < values_.size(); ++i) {
         const auto number = static_cast<SQLUSMALLINT>(i + 1);
         Value& v = values_[i];
         SQLRETURN rc = SQL_SUCCESS;
-        if (auto* n = std::get_if<std::int64_t>(&v)) {
+        if (auto* n = std::get_if<s64>(&v)) {
             rc = SQLBindParameter(stmt_, number, SQL_PARAM_INPUT, SQL_C_SBIGINT, SQL_BIGINT, 0, 0, n, 0, nullptr);
-        } else if (auto* d = std::get_if<double>(&v)) {
+        } else if (auto* d = std::get_if<f64>(&v)) {
             rc = SQLBindParameter(stmt_, number, SQL_PARAM_INPUT, SQL_C_DOUBLE, SQL_DOUBLE, 0, 0, d, 0, nullptr);
         } else if (auto* s = std::get_if<std::string>(&v)) {
             texts[i] = utf8_to_utf16(*s);
@@ -419,11 +418,11 @@ Result<void> OdbcStatement::execute() {
 /// all types except the binary types, and VARBINARY converts to those. The function asks the driver
 /// with SQLDescribeParam(). Some drivers, for example FreeTDS, do not have it: then the function asks
 /// the server with sp_describe_undeclared_parameters, one time for each statement.
-SQLSMALLINT OdbcStatement::null_type(std::size_t index) {
+SQLSMALLINT OdbcStatement::null_type(usize index) {
     if (null_types_.empty()) {
         null_types_.assign(values_.size(), SQL_VARCHAR);
         bool described = true;
-        for (std::size_t i = 0; i < values_.size() && described; ++i) {
+        for (usize i = 0; i < values_.size() && described; ++i) {
             SQLSMALLINT type = 0;
             SQLULEN size = 0;
             SQLSMALLINT digits = 0;
@@ -440,12 +439,12 @@ SQLSMALLINT OdbcStatement::null_type(std::size_t index) {
             auto rows = owner_.query("EXEC sp_describe_undeclared_parameters @tsql = ?", {named});
             if (rows) {
                 for (const auto& row : rows.value().rows) {
-                    const auto* ordinal = std::get_if<std::int64_t>(&row.at(0));
+                    const auto* ordinal = std::get_if<s64>(&row.at(0));
                     const auto* type = std::get_if<std::string>(&row.at(3));
                     if (ordinal != nullptr && type != nullptr && *ordinal >= 1 &&
-                        *ordinal <= static_cast<std::int64_t>(values_.size()) &&
+                        *ordinal <= static_cast<s64>(values_.size()) &&
                         (type->find("binary") != std::string::npos || type->find("image") != std::string::npos)) {
-                        null_types_[static_cast<std::size_t>(*ordinal - 1)] = SQL_VARBINARY;
+                        null_types_[static_cast<usize>(*ordinal - 1)] = SQL_VARBINARY;
                     }
                 }
             }
@@ -502,7 +501,7 @@ Result<bool> OdbcStatement::fetch() {
     }
     std::vector<Value> row;
     row.reserve(column_types_.size());
-    for (std::size_t c = 0; c < column_types_.size(); ++c) {
+    for (usize c = 0; c < column_types_.size(); ++c) {
         const auto column = static_cast<SQLUSMALLINT>(c + 1);
         SQLLEN indicator = 0;
         switch (column_types_[c]) {
@@ -515,7 +514,7 @@ Result<bool> OdbcStatement::fetch() {
                 if (!ok(SQLGetData(stmt_, column, SQL_C_SBIGINT, &n, sizeof n, &indicator))) {
                     return error_of(SQL_HANDLE_STMT, stmt_, "Cannot read a column");
                 }
-                row.push_back(indicator == SQL_NULL_DATA ? Value{nullptr} : Value{static_cast<std::int64_t>(n)});
+                row.push_back(indicator == SQL_NULL_DATA ? Value{nullptr} : Value{static_cast<s64>(n)});
                 break;
             }
             case SQL_REAL:
@@ -523,7 +522,7 @@ Result<bool> OdbcStatement::fetch() {
             case SQL_DOUBLE:
             case SQL_DECIMAL:
             case SQL_NUMERIC: {
-                double d = 0.0;
+                f64 d = 0.0;
                 if (!ok(SQLGetData(stmt_, column, SQL_C_DOUBLE, &d, sizeof d, &indicator))) {
                     return error_of(SQL_HANDLE_STMT, stmt_, "Cannot read a column");
                 }

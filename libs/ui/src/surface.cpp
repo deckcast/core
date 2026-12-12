@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/surface.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cmath>
 #include <vector>
 
@@ -15,25 +17,24 @@ struct SoftwareSurface::Impl {
     detail::ThorvgEngine engine;
     std::unique_ptr<tvg::SwCanvas> canvas;
     detail::ThorvgPainter painter;
-    std::vector<std::uint32_t> pixels;
+    std::vector<u32> pixels;
     Size logical{};
-    float scale{1};
+    f32 scale{1};
     int width{0};
     int height{0};
 };
 
 /// Makes a surface with a size in logical pixels and a scale.
-SoftwareSurface::SoftwareSurface(Size logical_size, float scale) : impl_(std::make_unique<Impl>()) {
+SoftwareSurface::SoftwareSurface(Size logical_size, f32 scale) : impl_(std::make_unique<Impl>()) {
     impl_->logical = logical_size;
     impl_->scale = scale > 0 ? scale : 1.0f;
     impl_->width = std::max(1, static_cast<int>(std::lround(logical_size.width * impl_->scale)));
     impl_->height = std::max(1, static_cast<int>(std::lround(logical_size.height * impl_->scale)));
-    impl_->pixels.assign(static_cast<std::size_t>(impl_->width) * static_cast<std::size_t>(impl_->height), 0);
+    impl_->pixels.assign(static_cast<usize>(impl_->width) * static_cast<usize>(impl_->height), 0);
     impl_->canvas.reset(tvg::SwCanvas::gen());
     impl_->painter.enable_text_cache();
-    impl_->canvas->target(impl_->pixels.data(), static_cast<std::uint32_t>(impl_->width),
-                          static_cast<std::uint32_t>(impl_->width), static_cast<std::uint32_t>(impl_->height),
-                          tvg::ColorSpace::ARGB8888S);
+    impl_->canvas->target(impl_->pixels.data(), static_cast<u32>(impl_->width), static_cast<u32>(impl_->width),
+                          static_cast<u32>(impl_->height), tvg::ColorSpace::ARGB8888S);
 }
 
 /// Frees the surface.
@@ -81,12 +82,12 @@ int SoftwareSurface::height() const noexcept {
 }
 
 /// Gives the scale.
-float SoftwareSurface::scale() const noexcept {
+f32 SoftwareSurface::scale() const noexcept {
     return impl_->scale;
 }
 
 /// Gives the pixels as 0xAARRGGBB values, not premultiplied.
-std::span<const std::uint32_t> SoftwareSurface::pixels() const noexcept {
+std::span<const u32> SoftwareSurface::pixels() const noexcept {
     return impl_->pixels;
 }
 
@@ -96,9 +97,9 @@ Image SoftwareSurface::to_image() const {
     img.width = impl_->width;
     img.height = impl_->height;
     img.pixels.reserve(impl_->pixels.size());
-    for (std::uint32_t p : impl_->pixels) {
-        img.pixels.push_back({static_cast<std::uint8_t>((p >> 16) & 0xFF), static_cast<std::uint8_t>((p >> 8) & 0xFF),
-                              static_cast<std::uint8_t>(p & 0xFF), static_cast<std::uint8_t>(p >> 24)});
+    for (u32 p : impl_->pixels) {
+        img.pixels.push_back({static_cast<u8>((p >> 16) & 0xFF), static_cast<u8>((p >> 8) & 0xFF),
+                              static_cast<u8>(p & 0xFF), static_cast<u8>(p >> 24)});
     }
     return img;
 }

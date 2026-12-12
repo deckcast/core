@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdg.hpp>
 
 #include <cstdint>
@@ -16,17 +17,17 @@ namespace {
 
 /// Makes the packs of a number of sectors: CD+G packs (command 9, random instructions and data)
 /// with good parity, and an empty pack (all 0) in each tenth place, as on real discs.
-std::vector<std::uint8_t> cdg_packs(std::size_t sectors, unsigned seed = 7) {
+std::vector<u8> cdg_packs(usize sectors, unsigned seed = 7) {
     std::mt19937 rng(seed);
-    std::vector<std::uint8_t> packs(sectors * subchannel_sector_bytes, 0);
-    for (std::size_t p = 0; p < sectors * 4; ++p) {
+    std::vector<u8> packs(sectors * subchannel_sector_bytes, 0);
+    for (usize p = 0; p < sectors * 4; ++p) {
         if (p % 10 == 9) {
             continue;
         }
         auto pack = std::span(packs).subspan(p * cdg_pack_bytes, cdg_pack_bytes);
         pack[0] = cdg_command;
-        for (std::size_t i = 1; i < cdg_pack_bytes; ++i) {
-            pack[i] = static_cast<std::uint8_t>(rng() & 0x3FU);
+        for (usize i = 1; i < cdg_pack_bytes; ++i) {
+            pack[i] = static_cast<u8>(rng() & 0x3FU);
         }
         cdg_add_parity(pack);
     }
@@ -35,17 +36,17 @@ std::vector<std::uint8_t> cdg_packs(std::size_t sectors, unsigned seed = 7) {
 
 /// Checks that the parity makes a good pack, and that one changed symbol makes it bad.
 TEST(Cdg, ParityFindsAChangedSymbol) {
-    std::vector<std::uint8_t> pack(cdg_pack_bytes, 0);
+    std::vector<u8> pack(cdg_pack_bytes, 0);
     pack[0] = cdg_command;
     pack[1] = 38;
-    for (std::size_t i = 4; i < 20; ++i) {
-        pack[i] = static_cast<std::uint8_t>(i * 5 % 64);
+    for (usize i = 4; i < 20; ++i) {
+        pack[i] = static_cast<u8>(i * 5 % 64);
     }
     EXPECT_FALSE(cdg_parity_ok(pack));
     cdg_add_parity(pack);
     EXPECT_TRUE(cdg_parity_ok(pack));
     EXPECT_TRUE(is_cdg_pack(pack));
-    for (std::size_t i = 0; i < cdg_pack_bytes; ++i) {
+    for (usize i = 0; i < cdg_pack_bytes; ++i) {
         auto bad = pack;
         bad[i] ^= 0x01;
         EXPECT_FALSE(cdg_parity_ok(bad)) << "symbol " << i;
@@ -59,15 +60,15 @@ TEST(Cdg, ParityFindsAChangedSymbol) {
 
 /// Checks that the channel form and the symbol form give each other back.
 TEST(Cdg, ChannelFormRoundTrips) {
-    std::vector<std::uint8_t> symbols(subchannel_sector_bytes);
-    for (std::size_t k = 0; k < symbols.size(); ++k) {
-        symbols[k] = static_cast<std::uint8_t>(k * 37 + 11);
+    std::vector<u8> symbols(subchannel_sector_bytes);
+    for (usize k = 0; k < symbols.size(); ++k) {
+        symbols[k] = static_cast<u8>(k * 37 + 11);
     }
-    std::vector<std::uint8_t> channels(subchannel_sector_bytes);
+    std::vector<u8> channels(subchannel_sector_bytes);
     symbols_to_channels(symbols, channels);
     // Symbol 0 has P in bit 7: that is bit 7 of the first byte of channel P.
     EXPECT_EQ(channels[0] >> 7U, symbols[0] >> 7U);
-    std::vector<std::uint8_t> back(subchannel_sector_bytes);
+    std::vector<u8> back(subchannel_sector_bytes);
     channels_to_symbols(channels, back);
     EXPECT_EQ(back, symbols);
 }
@@ -75,7 +76,7 @@ TEST(Cdg, ChannelFormRoundTrips) {
 /// Checks that each layout gives the packs back, except the last packs whose delayed symbols are
 /// after the end, and that the decoder gives 4 packs for each sector.
 TEST(Cdg, EachLayoutDecodes) {
-    const std::size_t sectors = 50;
+    const usize sectors = 50;
     const auto packs = cdg_packs(sectors);
     for (const RwLayout layout : all_rw_layouts) {
         SCOPED_TRACE(to_string(layout));
@@ -83,8 +84,8 @@ TEST(Cdg, EachLayoutDecodes) {
         ASSERT_EQ(raw.size(), packs.size());
         const auto back = decode_rw(raw, layout);
         ASSERT_EQ(back.size(), packs.size());
-        const std::size_t keep = (sectors * 4 - rw_interleave_delay) * cdg_pack_bytes;
-        EXPECT_TRUE(std::equal(packs.begin(), packs.begin() + static_cast<std::ptrdiff_t>(keep), back.begin()));
+        const usize keep = (sectors * 4 - rw_interleave_delay) * cdg_pack_bytes;
+        EXPECT_TRUE(std::equal(packs.begin(), packs.begin() + static_cast<ssize>(keep), back.begin()));
     }
 }
 
@@ -92,11 +93,11 @@ TEST(Cdg, EachLayoutDecodes) {
 TEST(Cdg, StreamingMatchesTheWholeDecode) {
     const auto raw = encode_rw(cdg_packs(20), RwLayout::swap_delay);
     RwDecoder decoder(RwLayout::swap_delay);
-    std::vector<std::uint8_t> out;
-    for (std::size_t s = 0; s < 20; ++s) {
+    std::vector<u8> out;
+    for (usize s = 0; s < 20; ++s) {
         decoder.push(std::span(raw).subspan(s * subchannel_sector_bytes, subchannel_sector_bytes), out);
         // The packs whose delayed symbols have come are out: all but the last 7.
-        const std::size_t ready = (s + 1) * 4 > rw_interleave_delay ? (s + 1) * 4 - rw_interleave_delay : 0;
+        const usize ready = (s + 1) * 4 > rw_interleave_delay ? (s + 1) * 4 - rw_interleave_delay : 0;
         EXPECT_EQ(out.size(), ready * cdg_pack_bytes);
     }
     decoder.finish(out);
@@ -115,12 +116,12 @@ TEST(Cdg, DetectsTheLayout) {
         EXPECT_EQ(found->packs, 160U);
     }
     std::mt19937 rng(3);
-    std::vector<std::uint8_t> noise(40 * subchannel_sector_bytes);
+    std::vector<u8> noise(40 * subchannel_sector_bytes);
     for (auto& b : noise) {
-        b = static_cast<std::uint8_t>(rng());
+        b = static_cast<u8>(rng());
     }
     EXPECT_FALSE(detect_rw_layout(noise).has_value());
-    EXPECT_FALSE(detect_rw_layout(std::vector<std::uint8_t>(40 * subchannel_sector_bytes, 0)).has_value());
+    EXPECT_FALSE(detect_rw_layout(std::vector<u8>(40 * subchannel_sector_bytes, 0)).has_value());
 }
 
 }  // namespace

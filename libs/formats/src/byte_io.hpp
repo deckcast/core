@@ -8,6 +8,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -19,44 +21,44 @@
 namespace dc::formats::detail {
 
 /// Reads an unsigned little-endian integer of N bytes. The caller checks the bounds.
-template <std::size_t N>
-[[nodiscard]] std::uint64_t read_le(const std::byte* p) noexcept {
-    std::uint64_t v = 0;
-    for (std::size_t i = 0; i < N; ++i) {
-        v |= static_cast<std::uint64_t>(std::to_integer<std::uint8_t>(p[i])) << (8 * i);
+template <usize N>
+[[nodiscard]] u64 read_le(const std::byte* p) noexcept {
+    u64 v = 0;
+    for (usize i = 0; i < N; ++i) {
+        v |= static_cast<u64>(std::to_integer<u8>(p[i])) << (8 * i);
     }
     return v;
 }
 
 /// Reads an unsigned big-endian integer of N bytes. The caller checks the bounds.
-template <std::size_t N>
-[[nodiscard]] std::uint64_t read_be(const std::byte* p) noexcept {
-    std::uint64_t v = 0;
-    for (std::size_t i = 0; i < N; ++i) {
-        v = (v << 8) | std::to_integer<std::uint8_t>(p[i]);
+template <usize N>
+[[nodiscard]] u64 read_be(const std::byte* p) noexcept {
+    u64 v = 0;
+    for (usize i = 0; i < N; ++i) {
+        v = (v << 8) | std::to_integer<u8>(p[i]);
     }
     return v;
 }
 
 /// Extends the sign of a value that has the given number of bits.
-[[nodiscard]] inline std::int32_t sign_extend(std::uint64_t v, unsigned bits) noexcept {
-    const std::uint64_t sign = std::uint64_t{1} << (bits - 1);
-    const std::uint64_t masked = v & ((sign << 1) - 1);
-    return static_cast<std::int32_t>(static_cast<std::int64_t>(masked ^ sign) - static_cast<std::int64_t>(sign));
+[[nodiscard]] inline s32 sign_extend(u64 v, unsigned bits) noexcept {
+    const u64 sign = u64{1} << (bits - 1);
+    const u64 masked = v & ((sign << 1) - 1);
+    return static_cast<s32>(static_cast<s64>(masked ^ sign) - static_cast<s64>(sign));
 }
 
 /// Appends an unsigned little-endian integer of N bytes.
-template <std::size_t N>
-void write_le(std::vector<std::byte>& out, std::uint64_t v) {
-    for (std::size_t i = 0; i < N; ++i) {
+template <usize N>
+void write_le(std::vector<std::byte>& out, u64 v) {
+    for (usize i = 0; i < N; ++i) {
         out.push_back(static_cast<std::byte>((v >> (8 * i)) & 0xFFU));
     }
 }
 
 /// Appends an unsigned big-endian integer of N bytes.
-template <std::size_t N>
-void write_be(std::vector<std::byte>& out, std::uint64_t v) {
-    for (std::size_t i = N; i > 0; --i) {
+template <usize N>
+void write_be(std::vector<std::byte>& out, u64 v) {
+    for (usize i = N; i > 0; --i) {
         out.push_back(static_cast<std::byte>((v >> (8 * (i - 1))) & 0xFFU));
     }
 }
@@ -74,29 +76,29 @@ inline void write_fourcc(std::vector<std::byte>& out, std::string_view code) {
 }
 
 /// Gives the bits of a float as an integer.
-[[nodiscard]] inline std::uint32_t float_bits(float f) noexcept {
-    std::uint32_t v = 0;
+[[nodiscard]] inline u32 float_bits(f32 f) noexcept {
+    u32 v = 0;
     std::memcpy(&v, &f, sizeof v);
     return v;
 }
 
 /// Gives the float that has the bits.
-[[nodiscard]] inline float bits_float(std::uint32_t v) noexcept {
-    float f = 0.0F;
+[[nodiscard]] inline f32 bits_float(u32 v) noexcept {
+    f32 f = 0.0F;
     std::memcpy(&f, &v, sizeof f);
     return f;
 }
 
 /// Gives the double that has the bits.
-[[nodiscard]] inline double bits_double(std::uint64_t v) noexcept {
-    double d = 0.0;
+[[nodiscard]] inline f64 bits_double(u64 v) noexcept {
+    f64 d = 0.0;
     std::memcpy(&d, &v, sizeof d);
     return d;
 }
 
 /// Gives the bits of a double as an integer.
-[[nodiscard]] inline std::uint64_t double_bits(double d) noexcept {
-    std::uint64_t v = 0;
+[[nodiscard]] inline u64 double_bits(f64 d) noexcept {
+    u64 v = 0;
     std::memcpy(&v, &d, sizeof v);
     return v;
 }

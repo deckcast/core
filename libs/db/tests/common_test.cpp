@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
+
 #include "common.hpp"
 
 #include <gtest/gtest.h>
@@ -9,6 +11,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+using dc::f64;
+using dc::s64;
 
 namespace {
 
@@ -67,16 +72,16 @@ TEST(DbCommon, FormatDouble) {
     EXPECT_EQ(format_double(-2.5), "-2.5");
     EXPECT_EQ(parse_double(format_double(0.1)), 0.1);
     EXPECT_EQ(parse_double(format_double(1.0 / 3.0)), 1.0 / 3.0);
-    EXPECT_EQ(parse_double(format_double(std::numeric_limits<double>::max())), std::numeric_limits<double>::max());
-    EXPECT_EQ(format_double(std::numeric_limits<double>::quiet_NaN()), "NaN");
-    EXPECT_EQ(format_double(std::numeric_limits<double>::infinity()), "Infinity");
-    EXPECT_EQ(format_double(-std::numeric_limits<double>::infinity()), "-Infinity");
+    EXPECT_EQ(parse_double(format_double(std::numeric_limits<f64>::max())), std::numeric_limits<f64>::max());
+    EXPECT_EQ(format_double(std::numeric_limits<f64>::quiet_NaN()), "NaN");
+    EXPECT_EQ(format_double(std::numeric_limits<f64>::infinity()), "Infinity");
+    EXPECT_EQ(format_double(-std::numeric_limits<f64>::infinity()), "-Infinity");
 }
 
 /// Checks the number parsers, also with text that is not a number.
 TEST(DbCommon, ParseNumbers) {
     EXPECT_EQ(parse_int("42"), 42);
-    EXPECT_EQ(parse_int("-9223372036854775808"), std::numeric_limits<std::int64_t>::min());
+    EXPECT_EQ(parse_int("-9223372036854775808"), std::numeric_limits<s64>::min());
     EXPECT_EQ(parse_int(" +7"), 7);
     EXPECT_EQ(parse_int("12.75"), 12);
     EXPECT_EQ(parse_int("abc"), 0);
@@ -86,8 +91,8 @@ TEST(DbCommon, ParseNumbers) {
     EXPECT_EQ(parse_double("-1e-3"), -0.001);
     EXPECT_EQ(parse_double("x"), 0.0);
     EXPECT_TRUE(std::isnan(parse_double("NaN")));
-    EXPECT_EQ(parse_double("Infinity"), std::numeric_limits<double>::infinity());
-    EXPECT_EQ(parse_double("-Infinity"), -std::numeric_limits<double>::infinity());
+    EXPECT_EQ(parse_double("Infinity"), std::numeric_limits<f64>::infinity());
+    EXPECT_EQ(parse_double("-Infinity"), -std::numeric_limits<f64>::infinity());
 }
 
 /// Checks UTF-8 to UTF-16 and back, with characters of each length.

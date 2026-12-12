@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/library/library.hpp>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/migrate.hpp>
 #include <deckcast/tags/tags.hpp>
@@ -34,15 +35,15 @@ constexpr std::string_view track_columns =
 constexpr int track_column_count = 34;
 
 /// Gives the time now in milliseconds since 1970.
-std::int64_t now_ms() {
+s64 now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
 
 /// Gives the path in the form that the library stores: normal, with "/" separators, in UTF-8.
 std::string path_key(const std::filesystem::path& path) {
-    const std::u8string u8 = path.lexically_normal().generic_u8string();
-    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+    const std::u8string utf8 = path.lexically_normal().generic_u8string();
+    return std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size());
 }
 
 /// Converts a stored path back to a path.
@@ -57,9 +58,9 @@ Value optional_value(const std::optional<T>& v) {
         return nullptr;
     }
     if constexpr (std::is_floating_point_v<T>) {
-        return static_cast<double>(*v);
+        return static_cast<f64>(*v);
     } else {
-        return static_cast<std::int64_t>(*v);
+        return static_cast<s64>(*v);
     }
 }
 
@@ -67,8 +68,8 @@ Value optional_value(const std::optional<T>& v) {
 std::vector<Value> track_values(const Track& t) {
     return {
         path_key(t.path),
-        std::int64_t{t.file_size},
-        std::int64_t{t.file_mtime},
+        s64{t.file_size},
+        s64{t.file_mtime},
         t.title,
         t.artist,
         t.album,
@@ -90,16 +91,16 @@ std::vector<Value> track_values(const Track& t) {
         optional_value(t.bpm),
         optional_value(t.replay_gain_track),
         optional_value(t.replay_gain_album),
-        std::int64_t{t.length_ms},
-        std::int64_t{t.bitrate_kbps},
-        std::int64_t{t.sample_rate},
-        std::int64_t{t.channels},
-        std::int64_t{t.bits_per_sample},
-        std::int64_t{t.rating},
+        s64{t.length_ms},
+        s64{t.bitrate_kbps},
+        s64{t.sample_rate},
+        s64{t.channels},
+        s64{t.bits_per_sample},
+        s64{t.rating},
         optional_value(t.color),
-        std::int64_t{t.play_count},
+        s64{t.play_count},
         optional_value(t.last_played_ms),
-        std::int64_t{t.date_added_ms},
+        s64{t.date_added_ms},
     };
 }
 
@@ -112,7 +113,7 @@ std::optional<int> optional_int(const db::Statement& s, int column) {
 }
 
 /// Reads an optional real column.
-std::optional<double> optional_double(const db::Statement& s, int column) {
+std::optional<f64> optional_double(const db::Statement& s, int column) {
     if (s.is_null(column)) {
         return std::nullopt;
     }
@@ -155,7 +156,7 @@ Track read_track(const db::Statement& s) {
     t.bits_per_sample = static_cast<int>(s.column_int(c++));
     t.rating = static_cast<int>(s.column_int(c++));
     if (!s.is_null(c)) {
-        t.color = static_cast<std::uint32_t>(s.column_int(c));
+        t.color = static_cast<u32>(s.column_int(c));
     }
     ++c;
     t.play_count = s.column_int(c++);
@@ -213,8 +214,7 @@ Result<void> run_one(db::Connection& db, std::string_view sql, std::initializer_
 }
 
 /// Gives the integers of the first column of a query.
-Result<std::vector<std::int64_t>> query_ids(db::Connection& db, std::string_view sql,
-                                            std::initializer_list<Value> values) {
+Result<std::vector<s64>> query_ids(db::Connection& db, std::string_view sql, std::initializer_list<Value> values) {
     auto statement = db.prepare(sql);
     if (!statement) {
         return statement.error();
@@ -223,7 +223,7 @@ Result<std::vector<std::int64_t>> query_ids(db::Connection& db, std::string_view
     if (auto bound = s.bind_all(std::span<const Value>(values.begin(), values.size())); !bound) {
         return bound.error();
     }
-    std::vector<std::int64_t> ids;
+    std::vector<s64> ids;
     for (;;) {
         auto row = s.step();
         if (!row) {
@@ -237,14 +237,14 @@ Result<std::vector<std::int64_t>> query_ids(db::Connection& db, std::string_view
 }
 
 /// Writes the positions 0, 1, 2 and so on to the entries of a playlist, in the order of the vector.
-Result<void> write_entry_positions(db::Connection& db, const std::vector<std::int64_t>& entries) {
+Result<void> write_entry_positions(db::Connection& db, const std::vector<s64>& entries) {
     auto update = db.prepare("UPDATE playlist_entry SET sort_order = ? WHERE id = ?");
     if (!update) {
         return update.error();
     }
     db::Statement& s = *update.value();
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        const Value values[] = {static_cast<std::int64_t>(i), entries[i]};
+    for (usize i = 0; i < entries.size(); ++i) {
+        const Value values[] = {static_cast<s64>(i), entries[i]};
         if (auto bound = s.bind_all(values); !bound) {
             return bound;
         }
@@ -259,7 +259,7 @@ Result<void> write_entry_positions(db::Connection& db, const std::vector<std::in
 }
 
 /// Gives the entry IDs of a playlist in order, after a check that the playlist exists and is not a folder.
-Result<std::vector<std::int64_t>> playlist_entries(db::Connection& db, PlaylistId id) {
+Result<std::vector<s64>> playlist_entries(db::Connection& db, PlaylistId id) {
     auto kind = db.query("SELECT is_folder FROM playlist WHERE id = ?", {id});
     if (!kind) {
         return kind.error();
@@ -267,7 +267,7 @@ Result<std::vector<std::int64_t>> playlist_entries(db::Connection& db, PlaylistI
     if (kind.value().rows.empty()) {
         return Error{ErrorCode::not_found, "The playlist does not exist."};
     }
-    if (std::get<std::int64_t>(kind.value().rows[0][0]) != 0) {
+    if (std::get<s64>(kind.value().rows[0][0]) != 0) {
         return Error{ErrorCode::invalid_argument, "A playlist folder holds no tracks."};
     }
     return query_ids(db, "SELECT id FROM playlist_entry WHERE playlist_id = ? ORDER BY sort_order, id", {id});
@@ -277,12 +277,12 @@ Result<std::vector<std::int64_t>> playlist_entries(db::Connection& db, PlaylistI
 /// Words with no letter or digit are dropped, because FTS5 gives an error for an empty phrase.
 std::string fts_query(std::string_view text) {
     std::string out;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < text.size()) {
         while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) != 0) {
             ++i;
         }
-        const std::size_t start = i;
+        const usize start = i;
         while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) == 0) {
             ++i;
         }
@@ -325,12 +325,12 @@ constexpr std::string_view search_columns[] = {"title",    "artist", "album",   
 /// Splits the text into words at white space.
 std::vector<std::string_view> words_of(std::string_view text) {
     std::vector<std::string_view> words;
-    std::size_t i = 0;
+    usize i = 0;
     while (i < text.size()) {
         while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) != 0) {
             ++i;
         }
-        const std::size_t start = i;
+        const usize start = i;
         while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) == 0) {
             ++i;
         }
@@ -358,9 +358,9 @@ std::string like_pattern(std::string_view word) {
 /// Makes the search query of a server back end: each word must occur in one of the search columns.
 /// PostgreSQL uses ILIKE, Firebird CONTAINING, and MySQL and SQL Server LIKE with their
 /// case-insensitive collations.
-std::string server_search_sql(db::Backend backend, std::size_t word_count) {
+std::string server_search_sql(db::Backend backend, usize word_count) {
     std::string sql = "SELECT id FROM track WHERE ";
-    for (std::size_t w = 0; w < word_count; ++w) {
+    for (usize w = 0; w < word_count; ++w) {
         if (w > 0) {
             sql += " AND ";
         }
@@ -387,17 +387,17 @@ std::string server_search_sql(db::Backend backend, std::size_t word_count) {
 
 /// Gives the IDs of a tree of rows in a table with a parent_id column: the row and all rows below
 /// it, the deepest first.
-Result<std::vector<std::int64_t>> tree_of(db::Connection& db, std::string_view table, std::int64_t id) {
+Result<std::vector<s64>> tree_of(db::Connection& db, std::string_view table, s64 id) {
     const std::string sql = "SELECT id FROM " + std::string(table) + " WHERE parent_id = ?";
-    std::vector<std::int64_t> order{id};
-    for (std::size_t i = 0; i < order.size(); ++i) {
+    std::vector<s64> order{id};
+    for (usize i = 0; i < order.size(); ++i) {
         auto children = query_ids(db, sql, {order[i]});
         if (!children) {
             return children.error();
         }
         // A loop of push_back, because GCC 13 at -O3 gives a false stringop-overflow warning
         // for vector::insert with a range.
-        for (const std::int64_t child : children.value()) {
+        for (const s64 child : children.value()) {
             order.push_back(child);
         }
     }
@@ -407,7 +407,7 @@ Result<std::vector<std::int64_t>> tree_of(db::Connection& db, std::string_view t
 
 /// Removes a row and all rows below it, the deepest first. SQL Server cannot cascade a delete
 /// through a key that refers to its own table, so the library does it on all back ends.
-Result<void> remove_tree(db::Connection& db, std::string_view table, std::int64_t id, const char* not_found) {
+Result<void> remove_tree(db::Connection& db, std::string_view table, s64 id, const char* not_found) {
     auto batch = Batch::begin(db);
     if (!batch) {
         return batch.error();
@@ -417,7 +417,7 @@ Result<void> remove_tree(db::Connection& db, std::string_view table, std::int64_
         return tree.error();
     }
     const std::string sql = "DELETE FROM " + std::string(table) + " WHERE id = ?";
-    for (const std::int64_t row : tree.value()) {
+    for (const s64 row : tree.value()) {
         const char* message = row == id ? not_found : "A row below was removed during the delete.";
         if (auto removed = run_one(db, sql, {row}, message); !removed) {
             return removed;
@@ -540,12 +540,12 @@ Result<void> require_track(db::Connection& db, TrackId id) {
 }
 
 /// Gives a double value, or 0.0 for NULL. Integers are converted.
-double as_double(const Value& value) noexcept {
-    if (const auto* d = std::get_if<double>(&value)) {
+f64 as_double(const Value& value) noexcept {
+    if (const auto* d = std::get_if<f64>(&value)) {
         return *d;
     }
-    if (const auto* i = std::get_if<std::int64_t>(&value)) {
-        return static_cast<double>(*i);
+    if (const auto* i = std::get_if<s64>(&value)) {
+        return static_cast<f64>(*i);
     }
     return 0.0;
 }
@@ -593,13 +593,13 @@ Library::Library(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeL
     : db_(std::move(db)), changes_(std::move(changes)), statements_(std::make_unique<Statements>()) {}
 
 /// Records a change of a row of the library in the change log.
-Result<void> Library::changed(std::string_view entity, std::int64_t id, db::ChangeType type) {
+Result<void> Library::changed(std::string_view entity, s64 id, db::ChangeType type) {
     return changes_->record(module, entity, id, type);
 }
 
 /// Runs a statement that must change one row, and records the change, in one transaction.
 Result<void> Library::logged_one(std::string_view sql, std::initializer_list<db::Value> values, const char* not_found,
-                                 std::string_view entity, std::int64_t id, db::ChangeType type) {
+                                 std::string_view entity, s64 id, db::ChangeType type) {
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
@@ -615,7 +615,7 @@ Result<void> Library::logged_one(std::string_view sql, std::initializer_list<db:
 
 /// Removes a playlist or crate and the rows below it, and records the removal of the top row, in
 /// one transaction. A reader reads the tree again.
-Result<void> Library::logged_tree(std::string_view table, std::int64_t id, const char* not_found) {
+Result<void> Library::logged_tree(std::string_view table, s64 id, const char* not_found) {
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
@@ -677,7 +677,7 @@ Result<void> Library::update_track(const Track& track) {
     db::Statement& s = *statement.value();
     const ResetOnExit reset(s);
     auto values = track_values(track);
-    values.emplace_back(std::int64_t{track.id});
+    values.emplace_back(s64{track.id});
     if (auto bound = s.bind_all(values); !bound) {
         return bound;
     }
@@ -734,12 +734,12 @@ Result<std::optional<Track>> Library::find_one(std::unique_ptr<db::Statement>& s
 }
 
 /// Counts the rows.
-Result<std::int64_t> Library::track_count() {
+Result<s64> Library::track_count() {
     auto rows = db_->query("SELECT COUNT(*) FROM track");
     if (!rows) {
         return rows.error();
     }
-    return std::get<std::int64_t>(rows.value().rows[0][0]);
+    return std::get<s64>(rows.value().rows[0][0]);
 }
 
 /// Selects all IDs.
@@ -765,7 +765,7 @@ Result<ScanResult> Library::scan_file(const std::filesystem::path& path) {
     if (!existing) {
         return existing.error();
     }
-    if (existing.value() && existing.value()->file_size == static_cast<std::int64_t>(size) &&
+    if (existing.value() && existing.value()->file_size == static_cast<s64>(size) &&
         existing.value()->file_mtime == mtime) {
         return ScanResult{existing.value()->id, false, false};
     }
@@ -776,7 +776,7 @@ Result<ScanResult> Library::scan_file(const std::filesystem::path& path) {
     }
     Track t = existing.value().value_or(Track{});
     t.path = path;
-    t.file_size = static_cast<std::int64_t>(size);
+    t.file_size = static_cast<s64>(size);
     t.file_mtime = mtime;
     apply_file_tags(t, file.value());
 
@@ -794,7 +794,7 @@ Result<ScanResult> Library::scan_file(const std::filesystem::path& path) {
 }
 
 /// Inserts the history row and updates the play count and last play in one transaction.
-Result<void> Library::record_play(TrackId id, std::int64_t played_at_ms, std::string_view source) {
+Result<void> Library::record_play(TrackId id, s64 played_at_ms, std::string_view source) {
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
@@ -823,14 +823,14 @@ Result<std::vector<HistoryEntry>> Library::history(int limit) {
     const std::string sql =
         "SELECT track_id, played_at_ms, source FROM play_history ORDER BY played_at_ms DESC, id DESC" +
         std::string(limit_clause(db_->backend()));
-    auto rows = db_->query(sql, {std::int64_t{limit}});
+    auto rows = db_->query(sql, {s64{limit}});
     if (!rows) {
         return rows.error();
     }
     std::vector<HistoryEntry> out;
     out.reserve(rows.value().rows.size());
     for (const auto& row : rows.value().rows) {
-        out.push_back({std::get<std::int64_t>(row[0]), std::get<std::int64_t>(row[1]), std::get<std::string>(row[2])});
+        out.push_back({std::get<s64>(row[0]), std::get<s64>(row[1]), std::get<std::string>(row[2])});
     }
     return out;
 }
@@ -846,7 +846,7 @@ Result<PlaylistId> Library::create_playlist(std::string_view name, std::optional
         if (!kind) {
             return kind.error();
         }
-        if (kind.value().rows.empty() || std::get<std::int64_t>(kind.value().rows[0][0]) == 0) {
+        if (kind.value().rows.empty() || std::get<s64>(kind.value().rows[0][0]) == 0) {
             return Error{ErrorCode::invalid_argument, "The parent is not a playlist folder."};
         }
     }
@@ -856,11 +856,11 @@ Result<PlaylistId> Library::create_playlist(std::string_view name, std::optional
     if (!last) {
         return last.error();
     }
-    const auto* max = std::get_if<std::int64_t>(&last.value().rows.at(0).at(0));
-    const std::int64_t position = max != nullptr ? *max + 1 : 0;
-    auto inserted = db_->run(
-        "INSERT INTO playlist (name, parent_id, is_folder, sort_order) VALUES (?, ?, ?, ?)",
-        {std::string(name), parent ? Value{*parent} : Value{nullptr}, std::int64_t{is_folder ? 1 : 0}, position});
+    const auto* max = std::get_if<s64>(&last.value().rows.at(0).at(0));
+    const s64 position = max != nullptr ? *max + 1 : 0;
+    auto inserted =
+        db_->run("INSERT INTO playlist (name, parent_id, is_folder, sort_order) VALUES (?, ?, ?, ?)",
+                 {std::string(name), parent ? Value{*parent} : Value{nullptr}, s64{is_folder ? 1 : 0}, position});
     if (!inserted) {
         return inserted.error();
     }
@@ -896,13 +896,13 @@ Result<std::vector<Playlist>> Library::playlists() {
     std::vector<Playlist> out;
     for (const auto& row : rows.value().rows) {
         Playlist p;
-        p.id = std::get<std::int64_t>(row[0]);
+        p.id = std::get<s64>(row[0]);
         p.name = std::get<std::string>(row[1]);
-        if (const auto* parent = std::get_if<std::int64_t>(&row[2])) {
+        if (const auto* parent = std::get_if<s64>(&row[2])) {
             p.parent = *parent;
         }
-        p.is_folder = std::get<std::int64_t>(row[3]) != 0;
-        p.position = static_cast<int>(std::get<std::int64_t>(row[4]));
+        p.is_folder = std::get<s64>(row[3]) != 0;
+        p.position = static_cast<int>(std::get<s64>(row[4]));
         out.push_back(std::move(p));
     }
     return out;
@@ -935,7 +935,7 @@ Result<void> Library::insert_into_playlist(PlaylistId id, std::span<const TrackI
     if (!insert) {
         return insert.error();
     }
-    std::vector<std::int64_t> added;
+    std::vector<s64> added;
     for (const TrackId track : tracks) {
         const Value values[] = {id, track};
         if (auto bound = insert.value()->bind_all(values); !bound) {
@@ -974,7 +974,7 @@ Result<void> Library::remove_from_playlist(PlaylistId id, int index) {
     if (index < 0 || index >= static_cast<int>(list.size())) {
         return Error{ErrorCode::invalid_argument, "The playlist index is out of range."};
     }
-    if (auto removed = db_->run("DELETE FROM playlist_entry WHERE id = ?", {list[static_cast<std::size_t>(index)]});
+    if (auto removed = db_->run("DELETE FROM playlist_entry WHERE id = ?", {list[static_cast<usize>(index)]});
         !removed) {
         return removed.error();
     }
@@ -1003,7 +1003,7 @@ Result<void> Library::move_in_playlist(PlaylistId id, int from, int to) {
     if (from < 0 || from >= count || to < 0 || to >= count) {
         return Error{ErrorCode::invalid_argument, "The playlist index is out of range."};
     }
-    const std::int64_t entry = list[static_cast<std::size_t>(from)];
+    const s64 entry = list[static_cast<usize>(from)];
     list.erase(list.begin() + from);
     list.insert(list.begin() + to, entry);
     if (auto written = write_entry_positions(*db_, list); !written) {
@@ -1056,9 +1056,9 @@ Result<std::vector<Crate>> Library::crates() {
     std::vector<Crate> out;
     for (const auto& row : rows.value().rows) {
         Crate c;
-        c.id = std::get<std::int64_t>(row[0]);
+        c.id = std::get<s64>(row[0]);
         c.name = std::get<std::string>(row[1]);
-        if (const auto* parent = std::get_if<std::int64_t>(&row[2])) {
+        if (const auto* parent = std::get_if<s64>(&row[2])) {
             c.parent = *parent;
         }
         out.push_back(std::move(c));
@@ -1169,13 +1169,13 @@ Result<std::vector<TrackId>> Library::search(std::string_view text, const Search
         int index = 1;
         for (const std::string_view word : words) {
             const Value pattern = backend == db::Backend::firebird ? std::string(word) : like_pattern(word);
-            for (std::size_t c = 0; c < std::size(search_columns); ++c) {
+            for (usize c = 0; c < std::size(search_columns); ++c) {
                 if (auto bound = s.bind(index++, pattern); !bound) {
                     return bound.error();
                 }
             }
         }
-        if (auto bound = s.bind(index, std::int64_t{options.limit}); !bound) {
+        if (auto bound = s.bind(index, s64{options.limit}); !bound) {
             return bound.error();
         }
         std::vector<TrackId> ids;
@@ -1195,7 +1195,7 @@ Result<std::vector<TrackId>> Library::search(std::string_view text, const Search
         return std::vector<TrackId>{};
     }
     return query_ids(*db_, "SELECT rowid FROM track_fts WHERE track_fts MATCH ? ORDER BY rank LIMIT ?",
-                     {query, std::int64_t{options.limit}});
+                     {query, s64{options.limit}});
 }
 
 /// Selects the cue rows of the track in the order of their positions.
@@ -1213,8 +1213,8 @@ Result<std::vector<Cue>> Library::cues(TrackId id) {
     out.reserve(rows.value().rows.size());
     for (auto& row : rows.value().rows) {
         Cue c;
-        c.kind = static_cast<CueKind>(std::get<std::int64_t>(row[0]));
-        c.slot = static_cast<int>(std::get<std::int64_t>(row[1]));
+        c.kind = static_cast<CueKind>(std::get<s64>(row[0]));
+        c.slot = static_cast<int>(std::get<s64>(row[1]));
         c.start_ms = as_double(row[2]);
         if (!std::holds_alternative<std::nullptr_t>(row[3])) {
             c.end_ms = as_double(row[3]);
@@ -1222,8 +1222,8 @@ Result<std::vector<Cue>> Library::cues(TrackId id) {
         if (auto* name = std::get_if<std::string>(&row[4])) {
             c.name = std::move(*name);
         }
-        if (const auto* color = std::get_if<std::int64_t>(&row[5])) {
-            c.color = static_cast<std::uint32_t>(*color);
+        if (const auto* color = std::get_if<s64>(&row[5])) {
+            c.color = static_cast<u32>(*color);
         }
         out.push_back(std::move(c));
     }
@@ -1249,12 +1249,12 @@ Result<void> Library::set_cues(TrackId id, std::span<const Cue> cues) {
     }
     for (const Cue& c : cues) {
         const Value values[] = {id,
-                                std::int64_t{static_cast<std::uint8_t>(c.kind)},
-                                std::int64_t{c.slot},
+                                s64{static_cast<u8>(c.kind)},
+                                s64{c.slot},
                                 c.start_ms,
                                 c.end_ms ? Value{*c.end_ms} : Value{nullptr},
                                 c.name,
-                                c.color ? Value{std::int64_t{*c.color}} : Value{nullptr}};
+                                c.color ? Value{s64{*c.color}} : Value{nullptr}};
         if (auto bound = insert.value()->bind_all(values); !bound) {
             return bound;
         }
@@ -1284,7 +1284,7 @@ Result<std::vector<BeatMarker>> Library::beat_grid(TrackId id) {
     std::vector<BeatMarker> out;
     out.reserve(rows.value().rows.size());
     for (const auto& row : rows.value().rows) {
-        out.push_back({as_double(row[0]), as_double(row[1]), static_cast<int>(std::get<std::int64_t>(row[2]))});
+        out.push_back({as_double(row[0]), as_double(row[1]), static_cast<int>(std::get<s64>(row[2]))});
     }
     return out;
 }
@@ -1306,7 +1306,7 @@ Result<void> Library::set_beat_grid(TrackId id, std::span<const BeatMarker> mark
         return insert.error();
     }
     for (const BeatMarker& m : markers) {
-        const Value values[] = {id, m.position_ms, m.bpm, std::int64_t{m.beat_in_bar}};
+        const Value values[] = {id, m.position_ms, m.bpm, s64{m.beat_in_bar}};
         if (auto bound = insert.value()->bind_all(values); !bound) {
             return bound;
         }

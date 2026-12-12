@@ -8,6 +8,7 @@
 
 #include <deckcast/backup/schedule.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <cstdint>
 #include <span>
@@ -36,11 +37,10 @@ struct RetentionPolicy {
 /// Gives the times (milliseconds since 1970, UTC) of the archives to keep, newest first. Days,
 /// weeks and months are in the time zone of the plan. An archive that one rule keeps is kept, also
 /// when other rules do not keep it. The newest archive is always kept.
-[[nodiscard]] std::vector<std::int64_t> archives_to_keep(std::span<const std::int64_t> archive_times_ms,
-                                                         const RetentionPolicy& policy, const TimeZone& zone);
+[[nodiscard]] std::vector<s64> archives_to_keep(std::span<const s64> archive_times_ms, const RetentionPolicy& policy,
+                                                const TimeZone& zone);
 
 /// Tells if the backup replicas of an asset that was deleted at deleted_ms can be removed at now_ms.
-[[nodiscard]] bool deleted_asset_expired(std::int64_t deleted_ms, std::int64_t now_ms,
-                                         const RetentionPolicy& policy) noexcept;
+[[nodiscard]] bool deleted_asset_expired(s64 deleted_ms, s64 now_ms, const RetentionPolicy& policy) noexcept;
 
 }  // namespace dc::backup

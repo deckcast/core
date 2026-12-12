@@ -3,6 +3,8 @@
 
 #include <deckcast/ui/button.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -58,7 +60,7 @@ TextStyle button_style(const Theme& t, bool bold) noexcept {
 }
 
 /// Gives a color a little nearer to another color, for hover and press feedback.
-Color toward(Color c, Color target, float amount) noexcept {
+Color toward(Color c, Color target, f32 amount) noexcept {
     return Color::mix(c, target, amount);
 }
 
@@ -84,15 +86,15 @@ Size Button::measure_content(Context& ctx, Size) {
 void Button::paint_face(Painter& p, Context& ctx, bool lit) const {
     const Theme& t = ctx.theme();
     const Palette& c = t.colors;
-    const float r = t.metrics.radius;
+    const f32 r = t.metrics.radius;
     const Rect b = bounds();
     const bool primary = kind_ == ButtonKind::primary && !lit;
     Color fill = primary ? c.accent : c.control;
     Color border = primary ? c.accent : (lit ? c.accent : c.line_strong);
     Color text = primary ? c.on_accent : (lit ? c.accent : c.text);
     bool bold = primary || lit;
-    float border_w = lit ? 2.0f : t.metrics.border;
-    float dash = 0;
+    f32 border_w = lit ? 2.0f : t.metrics.border;
+    f32 dash = 0;
 
     if (!enabled()) {
         fill = c.surface;
@@ -142,7 +144,7 @@ void ToggleButton::paint(Painter& p, Context& ctx) const {
 // --- IconButton -------------------------------------------------------------------------
 
 /// Makes an icon button.
-IconButton::IconButton(Icon icon, bool primary, float size) : icon_(icon), primary_(primary), size_(size) {}
+IconButton::IconButton(Icon icon, bool primary, f32 size) : icon_(icon), primary_(primary), size_(size) {}
 
 /// Gives the icon name, or the name from set_accessible_name.
 std::string IconButton::accessible_name() const {
@@ -174,7 +176,7 @@ void IconButton::paint(Painter& p, Context& ctx) const {
     }
     p.fill_rect(b, fill, t.metrics.radius);
     p.stroke_rect(b, Stroke{border, 1}, t.metrics.radius);
-    const float icon = std::round(b.width * 16.0f / 36.0f);
+    const f32 icon = std::round(b.width * 16.0f / 36.0f);
     draw_icon(p, icon_, {b.x + (b.width - icon) / 2, b.y + (b.height - icon) / 2, icon, icon}, mark);
 }
 
@@ -192,8 +194,8 @@ void Pad::set_detail(std::string detail) {
 /// Gives a height of 52 pixels and the width of the longer text.
 Size Pad::measure_content(Context& ctx, Size) {
     const Theme& t = ctx.theme();
-    const float w1 = ctx.font().shape(title_, {t.metrics.body_size, 700}).width;
-    const float w2 = ctx.font().shape(detail_, {t.metrics.caption_size, 500, 100, true}).width;
+    const f32 w1 = ctx.font().shape(title_, {t.metrics.body_size, 700}).width;
+    const f32 w2 = ctx.font().shape(detail_, {t.metrics.caption_size, 500, 100, true}).width;
     return {std::max(w1, w2) + 20, 52};
 }
 

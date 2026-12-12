@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "test_util.hpp"
@@ -82,7 +83,7 @@ TEST(Deck, CrossfadeGains) {
     EXPECT_NEAR(crossfade_gains(CrossfadeShape::linear, 0.5f).a, 0.5f, 1e-6);
     EXPECT_FLOAT_EQ(crossfade_gains(CrossfadeShape::fast_cut, 0.5f).a, 1.0f);
     EXPECT_FLOAT_EQ(crossfade_gains(CrossfadeShape::fast_cut, 0.5f).b, 1.0f);
-    for (float x = 0; x <= 1; x += 0.05f) {
+    for (f32 x = 0; x <= 1; x += 0.05f) {
         const CrossfadeGains g = crossfade_gains(CrossfadeShape::smooth, x);
         EXPECT_NEAR(g.a * g.a + g.b * g.b, 1.0f, 1e-5);  // Constant power.
     }
@@ -110,8 +111,8 @@ TEST(ScrollingWaveform, ScrubZoomAndKeys) {
     w->set_beat_grid(BeatGrid{0, 120, 4});
     w->set_position(50);
     DeckFixture f(std::move(w));
-    std::vector<double> seeks;
-    f.widget->on_seek([&seeks](double s) { seeks.push_back(s); });
+    std::vector<f64> seeks;
+    f.widget->on_seek([&seeks](f64 s) { seeks.push_back(s); });
 
     // 800 pixels show 8 seconds: 100 pixels to the right is one second back.
     EXPECT_FLOAT_EQ(f.widget->x_of(50), 400);
@@ -171,8 +172,8 @@ TEST(OverviewStrip, ClickJumps) {
     auto w = std::make_unique<OverviewStrip>();
     w->set_waveform(flat_track());
     DeckFixture f(std::move(w));
-    double seek = -1;
-    f.widget->on_seek([&seek](double s) { seek = s; });
+    f64 seek = -1;
+    f.widget->on_seek([&seek](f64 s) { seek = s; });
     click(f.root, {200, 20});
     EXPECT_NEAR(seek, 25.0, 1e-6);
     drag(f.root, {400, 20}, {1000, 20});
@@ -186,8 +187,8 @@ TEST(PositionBar, SeekAndText) {
     bar->set_position(92);
     DeckFixture f(std::move(bar));
     EXPECT_EQ(f.widget->accessible_value(), "1:32 of 3:20");
-    double seek = -1;
-    f.widget->on_seek([&seek](double s) { seek = s; });
+    f64 seek = -1;
+    f.widget->on_seek([&seek](f64 s) { seek = s; });
     click(f.root, {600, 9});
     EXPECT_NEAR(seek, 150.0, 1e-6);
     f.root.set_focus(f.widget);
@@ -210,8 +211,8 @@ TEST(Platter, TurnsAndScrubs) {
     DeckFixture f(std::move(row));
     EXPECT_DOUBLE_EQ(p.turn_seconds(), 2.0);
     EXPECT_NEAR(p.marker_angle(), 90.0, 1e-9);
-    double seek = -1;
-    p.on_seek([&seek](double s) { seek = s; });
+    f64 seek = -1;
+    p.on_seek([&seek](f64 s) { seek = s; });
     const Point c = p.bounds().center();
     // From the top of the disc to the right side: a quarter turn clockwise, which is half a second.
     f.root.dispatch(pointer(PointerType::down, {c.x, c.y - 50}));
@@ -258,7 +259,7 @@ TEST(Fader, MarksWiden) {
     EXPECT_FLOAT_EQ(plain.bounds().width, 34);
     EXPECT_GT(marked.bounds().width, 34 + 20);
     // A drag on the track still moves the value.
-    const float x = marked.bounds().x + 17;
+    const f32 x = marked.bounds().x + 17;
     drag(f.root, {x, marked.bounds().y + 100}, {x, marked.bounds().y + 11});
     EXPECT_NEAR(marked.value(), 1.0f, 1e-4);
 }

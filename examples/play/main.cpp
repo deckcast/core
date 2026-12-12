@@ -8,6 +8,7 @@
 #include <deckcast/audio/file_reader.hpp>
 #include <deckcast/audio/output.hpp>
 #include <deckcast/audio/player.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -16,6 +17,9 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+using dc::s64;
+using dc::u32;
 
 namespace {
 
@@ -44,8 +48,8 @@ int list_devices() {
 }
 
 /// Gives a frame count as minutes and seconds.
-std::string format_time(std::int64_t frames, std::uint32_t rate) {
-    const auto seconds = frames / static_cast<std::int64_t>(rate);
+std::string format_time(s64 frames, u32 rate) {
+    const auto seconds = frames / static_cast<s64>(rate);
     char text[32];
     std::snprintf(text, sizeof(text), "%lld:%02lld", static_cast<long long>(seconds / 60),
                   static_cast<long long>(seconds % 60));
@@ -69,7 +73,7 @@ int main(int argc, char** argv) {
         if (arg == "--low-latency") {
             config.latency = dc::audio::Latency::low;
         } else if (arg == "--period" && i + 1 < argc) {
-            config.period_frames = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+            config.period_frames = static_cast<u32>(std::strtoul(argv[++i], nullptr, 10));
         } else if (arg.starts_with("--")) {
             return usage();
         } else {
@@ -87,7 +91,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "dc_play: %s\n", reader.error().message.c_str());
         return 1;
     }
-    const std::uint32_t rate = reader.value()->sample_rate();
+    const u32 rate = reader.value()->sample_rate();
 
     dc::audio::Player player(dc::audio::PlayerConfig{rate, 2, rate * 2U});
     if (auto loaded = player.load(std::move(reader).value()); !loaded) {

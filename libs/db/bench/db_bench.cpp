@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/db/migrate.hpp>
@@ -11,6 +12,8 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+
+using dc::s64;
 
 namespace {
 
@@ -32,7 +35,7 @@ void BM_InsertTracks(benchmark::State& state) {
         auto t = dc::db::Transaction::begin(*db);
         auto insert =
             std::move(db->prepare("INSERT INTO track (path, title, artist, bpm) VALUES (?, ?, ?, ?)")).value();
-        for (std::int64_t i = 0; i < 1000; ++i) {
+        for (s64 i = 0; i < 1000; ++i) {
             const dc::db::Value values[] = {"/music/" + std::to_string(i) + ".flac", std::string("Title"),
                                             std::string("Artist"), 120.0};
             (void)insert->bind_all(values);
@@ -55,7 +58,7 @@ void BM_RecordChanges(benchmark::State& state) {
         auto log = std::move(dc::db::ChangeLog::open(*db, "bench")).value();
         state.ResumeTiming();
         auto t = dc::db::Transaction::begin(*db);
-        for (std::int64_t i = 0; i < 1000; ++i) {
+        for (s64 i = 0; i < 1000; ++i) {
             (void)log.record("library", "track", i, dc::db::ChangeType::insert);
         }
         (void)t.value().commit();
@@ -71,7 +74,7 @@ void BM_PollNoChanges(benchmark::State& state) {
     auto log = std::move(dc::db::ChangeLog::open(*db, "bench")).value();
     {
         auto t = dc::db::Transaction::begin(*db);
-        for (std::int64_t i = 0; i < 10000; ++i) {
+        for (s64 i = 0; i < 10000; ++i) {
             (void)log.record("library", "track", i, dc::db::ChangeType::update);
         }
         (void)t.value().commit();
@@ -90,7 +93,7 @@ void BM_Poll1000Changes(benchmark::State& state) {
     auto log = std::move(dc::db::ChangeLog::open(*db, "bench")).value();
     {
         auto t = dc::db::Transaction::begin(*db);
-        for (std::int64_t i = 0; i < 1000; ++i) {
+        for (s64 i = 0; i < 1000; ++i) {
             (void)log.record("library", "track", i, dc::db::ChangeType::update);
         }
         (void)t.value().commit();
@@ -120,11 +123,11 @@ BENCHMARK(BM_MigrateUpToDate);
 /// Measures a lookup of one track by its path, with a prepared statement that runs again.
 void BM_SelectByPath(benchmark::State& state) {
     auto db = make_db();
-    for (std::int64_t i = 0; i < 10000; ++i) {
+    for (s64 i = 0; i < 10000; ++i) {
         (void)db->run("INSERT INTO track (path, title) VALUES (?, 'x')", {"/music/" + std::to_string(i) + ".flac"});
     }
     auto select = std::move(db->prepare("SELECT id, title FROM track WHERE path = ?")).value();
-    std::int64_t i = 0;
+    s64 i = 0;
     for (auto _ : state) {
         (void)select->bind(1, "/music/" + std::to_string(i++ % 10000) + ".flac");
         auto row = select->step();
@@ -144,7 +147,7 @@ void BM_NumberedParameters(benchmark::State& state) {
         int count = 0;
         benchmark::DoNotOptimize(dc::db::detail::numbered_parameters(sql, count));
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(sql.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(sql.size()));
 }
 BENCHMARK(BM_NumberedParameters);
 
@@ -157,7 +160,7 @@ void BM_Utf16RoundTrip(benchmark::State& state) {
     for (auto _ : state) {
         benchmark::DoNotOptimize(dc::db::detail::utf16_to_utf8(dc::db::detail::utf8_to_utf16(text)));
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(text.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(text.size()));
 }
 BENCHMARK(BM_Utf16RoundTrip);
 
@@ -173,7 +176,7 @@ void BM_SplitStatements(benchmark::State& state) {
     for (auto _ : state) {
         benchmark::DoNotOptimize(dc::db::detail::split_statements(script));
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(script.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(script.size()));
 }
 BENCHMARK(BM_SplitStatements);
 

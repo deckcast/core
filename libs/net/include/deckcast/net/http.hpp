@@ -7,6 +7,8 @@
 
 #include <deckcast/base/result.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -57,9 +59,9 @@ struct CurlClientOptions {
     /// The User-Agent header. Metadata services need one that names the product, its version and
     /// a contact, for example "DeckCast-Label/1.2 ( https://example.org/contact )".
     std::string user_agent;
-    std::string ca_bundle;             ///< A CA certificate file. Empty uses the default of libcurl.
-    int max_redirects{5};              ///< The most redirects to follow.
-    std::size_t max_body{64U << 20U};  ///< The largest response body, in bytes. A larger body fails with io.
+    std::string ca_bundle;       ///< A CA certificate file. Empty uses the default of libcurl.
+    int max_redirects{5};        ///< The most redirects to follow.
+    usize max_body{64U << 20U};  ///< The largest response body, in bytes. A larger body fails with io.
 };
 
 /// Makes an HTTP client that uses libcurl. One client sends one request at a time; requests from

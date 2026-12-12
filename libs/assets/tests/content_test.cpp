@@ -5,6 +5,7 @@
 #include <deckcast/assets/ingest.hpp>
 #include <deckcast/assets/storage_files.hpp>
 #include <deckcast/assets/store.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
 
@@ -13,6 +14,8 @@
 #include <string>
 
 #include "assets_test_util.hpp"
+
+using dc::s64;
 
 namespace {
 
@@ -31,7 +34,7 @@ std::optional<ByteRange> range_of(std::string_view header) {
 }
 
 /// Gives the error code of a header for a file of 1000 bytes.
-ErrorCode error_of(std::string_view header, std::int64_t size = 1000) {
+ErrorCode error_of(std::string_view header, s64 size = 1000) {
     auto parsed = parse_range_header(header, size);
     EXPECT_FALSE(parsed.ok()) << header;
     return parsed.ok() ? ErrorCode::internal : parsed.error().code;

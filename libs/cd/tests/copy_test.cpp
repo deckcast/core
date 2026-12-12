@@ -3,6 +3,7 @@
 #include "cd_test_util.hpp"
 #include "emulated_disc.hpp"
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/copy.hpp>
 
 #include <gtest/gtest.h>
@@ -21,15 +22,15 @@ namespace {
 
 /// A disc with a known layout that gives the Q sub-channel of each sector.
 struct QDisc {
-    DiscLayout truth;            ///< The real layout of the disc.
-    std::set<std::int32_t> bad;  ///< Sectors whose Q has a bad CRC.
-    int reads{0};                ///< The number of Q reads.
+    DiscLayout truth;   ///< The real layout of the disc.
+    std::set<s32> bad;  ///< Sectors whose Q has a bad CRC.
+    int reads{0};       ///< The number of Q reads.
 
     /// Gives the TOC of the disc.
     [[nodiscard]] Toc toc() const {
         Toc toc;
         const auto starts = layout_track_starts(truth);
-        for (std::size_t t = 0; t < starts.size(); ++t) {
+        for (usize t = 0; t < starts.size(); ++t) {
             TocTrack track;
             track.number = static_cast<int>(t) + 1;
             track.lba = starts[t];
@@ -43,9 +44,9 @@ struct QDisc {
 
     /// Gives the Q sub-channel of a sector: an ISRC at sectors 7 mod 50, the catalogue number at
     /// sectors 3 mod 97, and otherwise the position.
-    [[nodiscard]] QSubchannel at(std::int32_t lba) const {
+    [[nodiscard]] QSubchannel at(s32 lba) const {
         const auto starts = layout_track_starts(truth);
-        std::size_t t = 0;
+        usize t = 0;
         while (t + 1 < starts.size() && lba >= starts[t + 1] - truth.tracks[t + 1].pregap) {
             ++t;
         }
@@ -70,7 +71,7 @@ struct QDisc {
         } else {
             const auto& indexes = truth.tracks[t].indexes;
             q.index = 1 + static_cast<int>(std::count_if(indexes.begin(), indexes.end(),
-                                                         [&](std::int32_t i) { return i <= lba - starts[t]; }));
+                                                         [&](s32 i) { return i <= lba - starts[t]; }));
             q.relative = lba - starts[t];
         }
         return q;
@@ -78,7 +79,7 @@ struct QDisc {
 
     /// Gives a QSource that reads this disc.
     QSource source() {
-        return [this](std::int32_t lba) -> Result<QSubchannel> {
+        return [this](s32 lba) -> Result<QSubchannel> {
             ++reads;
             return at(lba);
         };
@@ -111,7 +112,7 @@ QDisc four_tracks() {
 void expect_same(const DiscLayout& actual, const DiscLayout& expected) {
     EXPECT_EQ(actual.mcn, expected.mcn);
     ASSERT_EQ(actual.tracks.size(), expected.tracks.size());
-    for (std::size_t t = 0; t < expected.tracks.size(); ++t) {
+    for (usize t = 0; t < expected.tracks.size(); ++t) {
         SCOPED_TRACE("track " + std::to_string(t + 1));
         EXPECT_EQ(actual.tracks[t].sectors, expected.tracks[t].sectors);
         EXPECT_EQ(actual.tracks[t].pregap, expected.tracks[t].pregap);
@@ -178,7 +179,7 @@ TEST(ScanLayout, RefusesHiddenTracksAndDataDiscs) {
 /// The progress callback can cancel the scan.
 TEST(ScanLayout, CanBeCancelled) {
     auto disc = four_tracks();
-    auto layout = scan_layout(disc.toc(), disc.source(), {}, [](double) { return false; });
+    auto layout = scan_layout(disc.toc(), disc.source(), {}, [](f64) { return false; });
     ASSERT_FALSE(layout);
     EXPECT_EQ(layout.error().code, ErrorCode::conflict);
 }
@@ -189,15 +190,15 @@ TEST(RipDisc, GivesTheWholeStream) {
     test::EmulatedReader reader(disc, true);
     RipOptions options;
     options.read_offset = 6;
-    std::vector<std::uint8_t> stream;
-    double last = -1.0;
+    std::vector<u8> stream;
+    f64 last = -1.0;
     auto rip = rip_disc(
         reader, disc.toc, options,
-        [&](std::span<const std::uint8_t> data) -> Result<void> {
+        [&](std::span<const u8> data) -> Result<void> {
             stream.insert(stream.end(), data.begin(), data.end());
             return {};
         },
-        [&](double p) {
+        [&](f64 p) {
             EXPECT_GE(p, last);
             last = p;
             return true;
@@ -205,14 +206,14 @@ TEST(RipDisc, GivesTheWholeStream) {
     ASSERT_TRUE(rip) << rip.error().message;
     EXPECT_TRUE(rip.value().ok());
     EXPECT_EQ(rip.value().tracks.size(), 2U);
-    ASSERT_EQ(stream.size(), std::size_t{1950} * sector_bytes);
-    EXPECT_EQ(stream, disc.bytes(6 * 4, static_cast<std::int64_t>(stream.size())));
+    ASSERT_EQ(stream.size(), usize{1950} * sector_bytes);
+    EXPECT_EQ(stream, disc.bytes(6 * 4, static_cast<s64>(stream.size())));
     EXPECT_LE(last, 1.0);
 }
 
 /// Gives a byte of the 12-byte Q sub-channel in BCD.
-std::uint8_t bcd(int value) {
-    return static_cast<std::uint8_t>(((value / 10) << 4) | (value % 10));
+u8 bcd(int value) {
+    return static_cast<u8>(((value / 10) << 4) | (value % 10));
 }
 
 /// A drive that answers READ TOC and READ CD (with the formatted Q sub-channel) from a disc with a
@@ -223,13 +224,11 @@ public:
     explicit CopyTransport(QDisc* disc) : disc_(disc) {}
 
     /// Answers one command.
-    Result<ScsiStatus> execute(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection,
-                               std::chrono::milliseconds) override {
-        const std::uint8_t op = cdb.bytes[0];
+    Result<ScsiStatus> execute(const Cdb& cdb, std::span<u8> data, DataDirection, std::chrono::milliseconds) override {
+        const u8 op = cdb.bytes[0];
         const auto lba32 = [&] {
-            return static_cast<std::int32_t>((std::uint32_t{cdb.bytes[2]} << 24U) |
-                                             (std::uint32_t{cdb.bytes[3]} << 16U) |
-                                             (std::uint32_t{cdb.bytes[4]} << 8U) | cdb.bytes[5]);
+            return static_cast<s32>((u32{cdb.bytes[2]} << 24U) | (u32{cdb.bytes[3]} << 16U) |
+                                    (u32{cdb.bytes[4]} << 8U) | cdb.bytes[5]);
         };
         switch (op) {
             case 0x00:
@@ -242,7 +241,7 @@ public:
                     return check(5, 0x24);
                 }
                 const Toc toc = disc_->toc();
-                std::vector<std::int32_t> lbas;
+                std::vector<s32> lbas;
                 for (const auto& t : toc.tracks) {
                     lbas.push_back(t.lba);
                 }
@@ -252,7 +251,7 @@ public:
             }
             case 0xBE: return read_cd(lba32(), cdb, data);
             case 0x51: {
-                std::vector<std::uint8_t> info(34, 0);
+                std::vector<u8> info(34, 0);
                 info[1] = 32;
                 info[17] = 97;  // Lead-in 97:26:66.
                 info[18] = 26;
@@ -264,20 +263,19 @@ public:
                 return ScsiStatus{};
             }
             case 0x5A: {
-                std::vector<std::uint8_t> sense(8 + 0x34, 0);
+                std::vector<u8> sense(8 + 0x34, 0);
                 sense[8] = 0x05;
                 sense[9] = 0x32;
                 std::memcpy(data.data(), sense.data(), std::min(data.size(), sense.size()));
                 return ScsiStatus{};
             }
             case 0x2A: {
-                const std::int32_t lba = lba32();
+                const s32 lba = lba32();
                 const int count = (cdb.bytes[7] << 8) | cdb.bytes[8];
-                const std::size_t size = data.size() / static_cast<std::size_t>(count);
+                const usize size = data.size() / static_cast<usize>(count);
                 for (int i = 0; i < count; ++i) {
-                    written[lba + i].assign(
-                        data.begin() + static_cast<std::ptrdiff_t>(i) * static_cast<std::ptrdiff_t>(size),
-                        data.begin() + static_cast<std::ptrdiff_t>(i + 1) * static_cast<std::ptrdiff_t>(size));
+                    written[lba + i].assign(data.begin() + static_cast<ssize>(i) * static_cast<ssize>(size),
+                                            data.begin() + static_cast<ssize>(i + 1) * static_cast<ssize>(size));
                 }
                 return ScsiStatus{};
             }
@@ -285,7 +283,7 @@ public:
         }
     }
 
-    std::map<std::int32_t, std::vector<std::uint8_t>> written;  ///< The written sectors by LBA.
+    std::map<s32, std::vector<u8>> written;  ///< The written sectors by LBA.
 
 private:
     /// Gives a status with CHECK CONDITION and sense data.
@@ -298,18 +296,17 @@ private:
     }
 
     /// Answers READ CD: audio bytes from the position, and the formatted Q sub-channel when asked.
-    Result<ScsiStatus> read_cd(std::int32_t lba, const Cdb& cdb, std::span<std::uint8_t> data) {
-        const std::uint32_t count =
-            (std::uint32_t{cdb.bytes[6]} << 16U) | (std::uint32_t{cdb.bytes[7]} << 8U) | cdb.bytes[8];
+    Result<ScsiStatus> read_cd(s32 lba, const Cdb& cdb, std::span<u8> data) {
+        const u32 count = (u32{cdb.bytes[6]} << 16U) | (u32{cdb.bytes[7]} << 8U) | cdb.bytes[8];
         const bool q = (cdb.bytes[10] & 0x07U) == 0x02;
         const bool c2 = (cdb.bytes[9] & 0x06U) != 0;
-        const std::size_t size = std::size_t{2352} + (c2 ? std::size_t{294} : 0U) + (q ? std::size_t{16} : 0U);
-        for (std::uint32_t i = 0; i < count; ++i) {
-            const std::int32_t s = lba + static_cast<std::int32_t>(i);
+        const usize size = usize{2352} + (c2 ? usize{294} : 0U) + (q ? usize{16} : 0U);
+        for (u32 i = 0; i < count; ++i) {
+            const s32 s = lba + static_cast<s32>(i);
             auto sector = data.subspan(i * size, size);
-            std::fill(sector.begin(), sector.end(), std::uint8_t{0});
-            for (std::size_t b = 0; b < 2352; ++b) {
-                sector[b] = static_cast<std::uint8_t>((static_cast<std::size_t>(s) * 2352 + b) * 13 >> 3);
+            std::fill(sector.begin(), sector.end(), u8{0});
+            for (usize b = 0; b < 2352; ++b) {
+                sector[b] = static_cast<u8>((static_cast<usize>(s) * 2352 + b) * 13 >> 3);
             }
             if (q) {
                 sector_q(s, sector.subspan(2352 + (c2 ? 294 : 0), 12));
@@ -319,12 +316,12 @@ private:
     }
 
     /// Writes the formatted Q of a sector: a position only, in BCD, with its CRC.
-    void sector_q(std::int32_t lba, std::span<std::uint8_t> out) const {
+    void sector_q(s32 lba, std::span<u8> out) const {
         const QSubchannel q = disc_->at(lba);
-        std::vector<std::uint8_t> bytes;
+        std::vector<u8> bytes;
         if (q.kind == QKind::position) {
-            const std::int32_t rel = q.relative;
-            const std::int32_t abs = lba + 150;
+            const s32 rel = q.relative;
+            const s32 abs = lba + 150;
             bytes = {0x01, bcd(q.track),    bcd(q.index),         bcd(rel / 4500), bcd((rel / 75) % 60), bcd(rel % 75),
                      0,    bcd(abs / 4500), bcd((abs / 75) % 60), bcd(abs % 75)};
         } else {
@@ -359,12 +356,12 @@ TEST(CopyDisc, CopiesLayoutAndAudio) {
     ASSERT_TRUE(report) << report.error().message;
     expect_same(report.value().layout, disc.truth);
     EXPECT_TRUE(report.value().rip.ok());
-    const std::int32_t total = layout_sectors(disc.truth);
+    const s32 total = layout_sectors(disc.truth);
     EXPECT_EQ(std::filesystem::file_size(image), static_cast<std::uintmax_t>(total) * sector_bytes);
-    for (const std::int32_t lba : {0, 1000, total - 1}) {
+    for (const s32 lba : {0, 1000, total - 1}) {
         ASSERT_EQ(target_state.written.count(lba), 1U) << lba;
         const auto& sector = target_state.written[lba];
-        EXPECT_EQ(sector[17], static_cast<std::uint8_t>((static_cast<std::size_t>(lba) * 2352 + 17) * 13 >> 3));
+        EXPECT_EQ(sector[17], static_cast<u8>((static_cast<usize>(lba) * 2352 + 17) * 13 >> 3));
     }
     std::filesystem::remove(image);
 }

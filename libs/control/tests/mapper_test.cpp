@@ -2,10 +2,17 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/mapper.hpp>
 
+#include <deckcast/base/types.hpp>
+
 #include <gtest/gtest.h>
 
 #include <string>
 #include <vector>
+
+using dc::f64;
+using dc::u16;
+using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -37,7 +44,7 @@ std::vector<ControlEvent> run(ControlMapper& mapper, const std::vector<MidiMessa
 }
 
 /// Makes a binding.
-Binding bind(const char* action, ControlKind kind, std::uint8_t channel, std::uint16_t number, Encoding encoding) {
+Binding bind(const char* action, ControlKind kind, u8 channel, u16 number, Encoding encoding) {
     Binding b;
     b.action = action;
     b.target = 0;
@@ -123,8 +130,8 @@ TEST(Mapper, Encoders) {
                                      dc::control::control_change(0, 2, 64), dc::control::control_change(0, 3, 3),
                                      dc::control::control_change(0, 3, 67)});
     ASSERT_EQ(events.size(), 6U);
-    const double expected[] = {3, -3, 3, -3, -1.5, 1.5};
-    for (std::size_t i = 0; i < events.size(); ++i) {
+    const f64 expected[] = {3, -3, 3, -3, -1.5, 1.5};
+    for (usize i = 0; i < events.size(); ++i) {
         EXPECT_EQ(events[i].kind, EventKind::delta);
         EXPECT_DOUBLE_EQ(events[i].value, expected[i]) << i;
     }
@@ -137,7 +144,7 @@ TEST(Mapper, Nrpn) {
     p.bindings.push_back(bind("browse", ControlKind::nrpn, 1, 1001, Encoding::relative_twos));
     p.bindings.push_back(bind("other", ControlKind::cc, 1, 7, Encoding::absolute));
     auto mapper = make(p);
-    const auto cc = [](std::uint8_t n, std::uint8_t v) { return dc::control::control_change(1, n, v); };
+    const auto cc = [](u8 n, u8 v) { return dc::control::control_change(1, n, v); };
     auto events = run(mapper, {cc(6, 10), cc(99, 7), cc(98, 104), cc(6, 64), cc(38, 1), cc(98, 105), cc(96, 0),
                                cc(97, 0), cc(6, 2), cc(101, 0), cc(6, 9), cc(7, 127)});
     ASSERT_EQ(events.size(), 6U);
@@ -166,8 +173,8 @@ TEST(Mapper, Layers) {
     banked.layer = "bank";
     p.bindings.push_back(banked);
     auto mapper = make(p);
-    const auto press = [](std::uint8_t key) { return dc::control::note_on(0, key, 127); };
-    const auto release = [](std::uint8_t key) { return dc::control::note_off(0, key); };
+    const auto press = [](u8 key) { return dc::control::note_on(0, key, 127); };
+    const auto release = [](u8 key) { return dc::control::note_off(0, key); };
     auto events = run(mapper, {press(63), press(11), release(11), press(12), release(12), release(63), press(11)});
     ASSERT_EQ(events.size(), 5U);
     EXPECT_EQ(events[0].action, "stutter");
@@ -195,7 +202,7 @@ TEST(Mapper, SoftTakeover) {
     b.soft_takeover = true;
     p.bindings.push_back(b);
     auto mapper = make(p);
-    const auto cc = [](std::uint8_t v) { return dc::control::control_change(0, 7, v); };
+    const auto cc = [](u8 v) { return dc::control::control_change(0, 7, v); };
     // No value from the application: the fader works at once.
     EXPECT_EQ(run(mapper, {cc(10)}).size(), 1U);
     // The application sets 0.8. The fader at 10 waits; it crosses 0.8 between 90 and 104.

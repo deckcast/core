@@ -5,6 +5,7 @@
 /// @file
 /// The extraction log of a rip: the drive, the settings, the TOC and the result of each track.
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/accuraterip.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/ripper.hpp>
@@ -39,7 +40,7 @@ struct RipLog {
 };
 
 /// Writes an address as minutes, seconds and frames: "12:34.56".
-[[nodiscard]] std::string format_msf(std::int32_t sectors);
+[[nodiscard]] std::string format_msf(s32 sectors);
 
 /// Writes a rip log as UTF-8 text with LF line ends.
 [[nodiscard]] std::string format_rip_log(const RipLog& log);

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/painter.hpp>
 
@@ -14,36 +15,36 @@ namespace dc::ui {
 namespace {
 
 /// The height that the content gets to measure itself, which is more than any real content.
-constexpr float unlimited = 1.0e6f;
+constexpr f32 unlimited = 1.0e6f;
 /// The width of the scroll bar, and its width while the pointer is on it.
-constexpr float bar_width = 6.0f;
-constexpr float bar_width_hot = 10.0f;
+constexpr f32 bar_width = 6.0f;
+constexpr f32 bar_width_hot = 10.0f;
 /// The space between the scroll bar and the edges of the view.
-constexpr float bar_margin = 3.0f;
+constexpr f32 bar_margin = 3.0f;
 /// The smallest height of the thumb.
-constexpr float min_thumb = 24.0f;
+constexpr f32 min_thumb = 24.0f;
 /// How fast a smooth scroll closes the distance to its target: the part of the distance left after t seconds is
 /// exp(-speed × t).
-constexpr double smooth_speed = 18.0;
+constexpr f64 smooth_speed = 18.0;
 /// The space that reveal leaves between a revealed rectangle and the edge of the view.
-constexpr float reveal_margin = 8.0f;
+constexpr f32 reveal_margin = 8.0f;
 
 }  // namespace
 
 /// Gives the largest scroll position.
-float ScrollView::max_offset() const noexcept {
+f32 ScrollView::max_offset() const noexcept {
     // Less than half a pixel of overflow comes from rounding in the layout, so it does not scroll.
-    const float over = content_height_ - bounds().height;
+    const f32 over = content_height_ - bounds().height;
     return over > 0.5f ? over : 0.0f;
 }
 
 /// Limits a position to the range from 0 to max_offset.
-float ScrollView::clamp(float offset) const noexcept {
+f32 ScrollView::clamp(f32 offset) const noexcept {
     return std::clamp(offset, 0.0f, max_offset());
 }
 
 /// Scrolls to a position, at once or smoothly.
-void ScrollView::scroll_to(Context& ctx, float offset, bool animate) {
+void ScrollView::scroll_to(Context& ctx, f32 offset, bool animate) {
     target_ = clamp(offset);
     last_tick_ = ctx.now();
     if (animate) {
@@ -54,8 +55,8 @@ void ScrollView::scroll_to(Context& ctx, float offset, bool animate) {
 }
 
 /// Sets the position, puts the content there and asks for a repaint.
-void ScrollView::move_to(Context& ctx, float offset) {
-    const float next = clamp(offset);
+void ScrollView::move_to(Context& ctx, f32 offset) {
+    const f32 next = clamp(offset);
     if (next == offset_) {
         return;
     }
@@ -97,7 +98,7 @@ Rect ScrollView::bar_rect() const noexcept {
         return {};
     }
     const Rect& b = bounds();
-    const float w = (bar_hovered_ || dragging_) ? bar_width_hot : bar_width;
+    const f32 w = (bar_hovered_ || dragging_) ? bar_width_hot : bar_width;
     return {b.right() - w - bar_margin, b.y + bar_margin, w, std::max(0.0f, b.height - 2 * bar_margin)};
 }
 
@@ -107,9 +108,9 @@ Rect ScrollView::thumb_rect() const noexcept {
     if (bar.empty()) {
         return {};
     }
-    const float h = std::max(min_thumb, bar.height * bounds().height / content_height_);
-    const float travel = bar.height - h;
-    const float y = bar.y + travel * (offset_ / max_offset());
+    const f32 h = std::max(min_thumb, bar.height * bounds().height / content_height_);
+    const f32 travel = bar.height - h;
+    const f32 y = bar.y + travel * (offset_ / max_offset());
     return {bar.x, y, bar.width, h};
 }
 
@@ -155,7 +156,7 @@ bool ScrollView::on_pointer(Context& ctx, const PointerEvent& e) {
                 drag_start_offset_ = offset_;
                 ctx.invalidate();
             } else {
-                const float page = std::max(line_step, bounds().height - line_step);
+                const f32 page = std::max(line_step, bounds().height - line_step);
                 scroll_to(ctx, target_ + (e.position.y < thumb.y ? -page : page), true);
             }
             return true;
@@ -170,9 +171,9 @@ bool ScrollView::on_pointer(Context& ctx, const PointerEvent& e) {
                 return false;
             }
             const Rect bar = bar_rect();
-            const float travel = bar.height - thumb_rect().height;
+            const f32 travel = bar.height - thumb_rect().height;
             if (travel > 0) {
-                const float offset = drag_start_offset_ + (e.position.y - drag_start_y_) * max_offset() / travel;
+                const f32 offset = drag_start_offset_ + (e.position.y - drag_start_y_) * max_offset() / travel;
                 target_ = clamp(offset);
                 move_to(ctx, target_);
             }
@@ -200,7 +201,7 @@ bool ScrollView::on_key(Context& ctx, const KeyEvent& e) {
     if (e.type != KeyType::down || max_offset() <= 0) {
         return false;
     }
-    const float page = std::max(line_step, bounds().height - line_step);
+    const f32 page = std::max(line_step, bounds().height - line_step);
     switch (e.key) {
         case Key::up: scroll_to(ctx, target_ - line_step, true); return true;
         case Key::down: scroll_to(ctx, target_ + line_step, true); return true;
@@ -214,10 +215,10 @@ bool ScrollView::on_key(Context& ctx, const KeyEvent& e) {
 
 /// Closes a part of the distance to the target that depends on the time since the last frame.
 bool ScrollView::on_tick(Context& ctx) {
-    const double now = ctx.now();
-    const double dt = std::clamp(now - last_tick_, 0.0, 0.1);
+    const f64 now = ctx.now();
+    const f64 dt = std::clamp(now - last_tick_, 0.0, 0.1);
     last_tick_ = now;
-    const float distance = target_ - offset_;
+    const f32 distance = target_ - offset_;
     if (std::abs(distance) < 0.5f) {
         if (distance != 0) {
             move_to(ctx, target_);
@@ -225,7 +226,7 @@ bool ScrollView::on_tick(Context& ctx) {
         }
         return false;
     }
-    const auto keep = static_cast<float>(std::exp(-smooth_speed * dt));
+    const auto keep = static_cast<f32>(std::exp(-smooth_speed * dt));
     move_to(ctx, target_ - distance * keep);
     return true;
 }
@@ -233,7 +234,7 @@ bool ScrollView::on_tick(Context& ctx) {
 /// Scrolls at once by the smallest distance that shows the rectangle, with a small margin.
 void ScrollView::reveal(Context& ctx, const Rect& r) {
     const Rect& b = bounds();
-    float offset = offset_;
+    f32 offset = offset_;
     if (r.y < b.y) {
         offset -= b.y - r.y + reveal_margin;
     } else if (r.bottom() > b.bottom()) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/types.hpp>
 #include <deckcast/cd/burn.hpp>
 #include <deckcast/cd/cdtext.hpp>
 
@@ -14,6 +15,14 @@
 #include <vector>
 
 #include "cd_test_util.hpp"
+
+using dc::f64;
+using dc::s32;
+using dc::ssize;
+using dc::u16;
+using dc::u32;
+using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -37,36 +46,36 @@ ScsiStatus check(int key, int asc, int ascq = 0) {
 }
 
 /// Reads a big-endian 32-bit LBA from a CDB.
-std::int32_t cdb_lba(const Cdb& cdb) {
-    return static_cast<std::int32_t>((std::uint32_t{cdb.bytes[2]} << 24U) | (std::uint32_t{cdb.bytes[3]} << 16U) |
-                                     (std::uint32_t{cdb.bytes[4]} << 8U) | cdb.bytes[5]);
+s32 cdb_lba(const Cdb& cdb) {
+    return static_cast<s32>((u32{cdb.bytes[2]} << 24U) | (u32{cdb.bytes[3]} << 16U) | (u32{cdb.bytes[4]} << 8U) |
+                            cdb.bytes[5]);
 }
 
 /// An emulated CD writer: it keeps what the program sends and checks the order of the writes.
 struct BurnerState {
-    bool blank{true};                    ///< The disc is blank.
-    bool erasable{false};                ///< The disc is a CD-RW.
-    std::int32_t lead_in_start{-11634};  ///< The lead-in start (ATIP 97:26:66).
-    std::int32_t last_lead_out{359849};  ///< The capacity (79:59:74).
-    int busy_writes{0};                  ///< Each n-th write reports "long write in progress" once.
-    int busy_polls{0};  ///< TEST UNIT READY reports "in progress" this many times after a sync or blank.
-    std::vector<std::uint8_t> mode_page;                        ///< The page of the last MODE SELECT.
-    std::vector<std::uint8_t> cue_sheet;                        ///< The last cue sheet.
-    std::uint16_t write_speed{0};                               ///< The last write speed.
-    std::map<std::int32_t, std::vector<std::uint8_t>> sectors;  ///< The written sectors by LBA.
-    std::int32_t next_lba{0};                                   ///< The LBA that the next write must have.
-    bool writing{false};                                        ///< A write has started.
-    bool synced{false};                                         ///< SYNCHRONIZE CACHE was received.
-    int blanked{-1};                                            ///< The last blanking type, or -1.
-    int write_count{0};                                 ///< The number of WRITE commands that were accepted or refused.
-    int pending_busy{0};                                ///< TEST UNIT READY answers left with "in progress".
-    std::string error;                                  ///< The first protocol error that the emulator found.
-    std::vector<std::vector<std::uint8_t>> mode_pages;  ///< The pages of all MODE SELECT commands.
-    std::vector<std::int32_t> track_nwas;               ///< The next writable addresses given for track at once.
-    std::int32_t written_end{0};                        ///< The LBA after the last written sector.
-    int link_sectors{0};      ///< Track at once: the link sectors between two tracks, after the pregap.
-    bool nwa_invalid{false};  ///< READ TRACK INFORMATION gives NWA_V = 0.
-    int close_function{-1};   ///< The close function of the last CLOSE TRACK/SESSION, or -1.
+    bool blank{true};           ///< The disc is blank.
+    bool erasable{false};       ///< The disc is a CD-RW.
+    s32 lead_in_start{-11634};  ///< The lead-in start (ATIP 97:26:66).
+    s32 last_lead_out{359849};  ///< The capacity (79:59:74).
+    int busy_writes{0};         ///< Each n-th write reports "long write in progress" once.
+    int busy_polls{0};          ///< TEST UNIT READY reports "in progress" this many times after a sync or blank.
+    std::vector<u8> mode_page;  ///< The page of the last MODE SELECT.
+    std::vector<u8> cue_sheet;  ///< The last cue sheet.
+    u16 write_speed{0};         ///< The last write speed.
+    std::map<s32, std::vector<u8>> sectors;   ///< The written sectors by LBA.
+    s32 next_lba{0};                          ///< The LBA that the next write must have.
+    bool writing{false};                      ///< A write has started.
+    bool synced{false};                       ///< SYNCHRONIZE CACHE was received.
+    int blanked{-1};                          ///< The last blanking type, or -1.
+    int write_count{0};                       ///< The number of WRITE commands that were accepted or refused.
+    int pending_busy{0};                      ///< TEST UNIT READY answers left with "in progress".
+    std::string error;                        ///< The first protocol error that the emulator found.
+    std::vector<std::vector<u8>> mode_pages;  ///< The pages of all MODE SELECT commands.
+    std::vector<s32> track_nwas;              ///< The next writable addresses given for track at once.
+    s32 written_end{0};                       ///< The LBA after the last written sector.
+    int link_sectors{0};                      ///< Track at once: the link sectors between two tracks, after the pregap.
+    bool nwa_invalid{false};                  ///< READ TRACK INFORMATION gives NWA_V = 0.
+    int close_function{-1};                   ///< The close function of the last CLOSE TRACK/SESSION, or -1.
 };
 
 /// The SCSI transport of the emulated writer.
@@ -76,7 +85,7 @@ public:
     explicit EmulatedBurner(std::shared_ptr<BurnerState> state) : state_(std::move(state)) {}
 
     /// Answers one command.
-    Result<ScsiStatus> execute(const Cdb& cdb, std::span<std::uint8_t> data, DataDirection direction,
+    Result<ScsiStatus> execute(const Cdb& cdb, std::span<u8> data, DataDirection direction,
                                std::chrono::milliseconds) override {
         BurnerState& s = *state_;
         switch (cdb.bytes[0]) {
@@ -87,26 +96,24 @@ public:
                 }
                 return ScsiStatus{};
             case 0x51: {
-                std::vector<std::uint8_t> info(34, 0);
+                std::vector<u8> info(34, 0);
                 info[1] = 32;
-                info[2] = static_cast<std::uint8_t>((s.blank ? 0 : 2) | (s.erasable ? 0x10 : 0));
-                const auto put_msf = [&](std::size_t at, std::int32_t lba) {
-                    const std::int32_t raw = lba < -150 ? lba + 450150 : lba + 150;
-                    info[at] = static_cast<std::uint8_t>(raw / 4500);
-                    info[at + 1] = static_cast<std::uint8_t>((raw / 75) % 60);
-                    info[at + 2] = static_cast<std::uint8_t>(raw % 75);
+                info[2] = static_cast<u8>((s.blank ? 0 : 2) | (s.erasable ? 0x10 : 0));
+                const auto put_msf = [&](usize at, s32 lba) {
+                    const s32 raw = lba < -150 ? lba + 450150 : lba + 150;
+                    info[at] = static_cast<u8>(raw / 4500);
+                    info[at + 1] = static_cast<u8>((raw / 75) % 60);
+                    info[at + 2] = static_cast<u8>(raw % 75);
                 };
                 put_msf(17, s.lead_in_start);
                 put_msf(21, s.last_lead_out);
                 std::copy_n(info.begin(), std::min(info.size(), data.size()), data.begin());
                 return ScsiStatus{};
             }
-            case 0xBB:
-                s.write_speed = static_cast<std::uint16_t>((cdb.bytes[4] << 8) | cdb.bytes[5]);
-                return ScsiStatus{};
+            case 0xBB: s.write_speed = static_cast<u16>((cdb.bytes[4] << 8) | cdb.bytes[5]); return ScsiStatus{};
             case 0x5A: {
                 // Header (8 bytes, no block descriptors) and a Write Parameters page from the drive.
-                std::vector<std::uint8_t> sense(8 + 0x34, 0);
+                std::vector<u8> sense(8 + 0x34, 0);
                 sense[8] = 0x85;  // PS and page 05h.
                 sense[9] = 0x32;
                 sense[10] = 0x21;  // LS_V and TAO, as an old value.
@@ -161,23 +168,23 @@ private:
 
     /// Answers READ TRACK INFORMATION for the invisible track: the next writable address is after the
     /// last track, its pregap of 150 sectors and the link sectors.
-    Result<ScsiStatus> track_information(const Cdb& cdb, std::span<std::uint8_t> data) {
+    Result<ScsiStatus> track_information(const Cdb& cdb, std::span<u8> data) {
         BurnerState& s = *state_;
         expect(
             cdb.bytes[1] == 0x01 && cdb.bytes[2] == 0 && cdb.bytes[3] == 0 && cdb.bytes[4] == 0 && cdb.bytes[5] == 0xFF,
             "READ TRACK INFORMATION not for the invisible track");
-        const std::int32_t nwa = s.track_nwas.empty() ? 0 : s.written_end + 150 + s.link_sectors;
+        const s32 nwa = s.track_nwas.empty() ? 0 : s.written_end + 150 + s.link_sectors;
         s.track_nwas.push_back(nwa);
         s.writing = true;
         s.next_lba = nwa;
-        std::vector<std::uint8_t> info(36, 0);
+        std::vector<u8> info(36, 0);
         info[1] = 34;
-        info[2] = static_cast<std::uint8_t>(s.track_nwas.size());
+        info[2] = static_cast<u8>(s.track_nwas.size());
         info[6] = 0x40;  // Blank.
         info[7] = s.nwa_invalid ? 0x00 : 0x01;
-        const auto put = [&](std::size_t at, std::int32_t value) {
-            for (std::size_t i = 0; i < 4; ++i) {
-                info[at + i] = static_cast<std::uint8_t>(static_cast<std::uint32_t>(value) >> (24U - 8U * i));
+        const auto put = [&](usize at, s32 value) {
+            for (usize i = 0; i < 4; ++i) {
+                info[at + i] = static_cast<u8>(static_cast<u32>(value) >> (24U - 8U * i));
             }
         };
         put(8, nwa);
@@ -188,13 +195,13 @@ private:
     }
 
     /// Takes one WRITE (10): the lead-in is 96 bytes for each sector, the program area 2352 bytes.
-    Result<ScsiStatus> write(const Cdb& cdb, std::span<std::uint8_t> data) {
+    Result<ScsiStatus> write(const Cdb& cdb, std::span<u8> data) {
         BurnerState& s = *state_;
         ++s.write_count;
         if (s.busy_writes > 0 && s.write_count % s.busy_writes == 0) {
             return check(2, 0x04, 0x08);  // The buffer is full: send the command again later.
         }
-        const std::int32_t lba = cdb_lba(cdb);
+        const s32 lba = cdb_lba(cdb);
         const int count = (cdb.bytes[7] << 8) | cdb.bytes[8];
         const bool tao = s.mode_page.size() > 2 && (s.mode_page[2] & 0x0F) == 0x01;
         expect(tao || !s.cue_sheet.empty(), "WRITE before SEND CUE SHEET");
@@ -206,18 +213,17 @@ private:
         expect(lba == s.next_lba,
                "WRITE at LBA " + std::to_string(lba) + " but expected " + std::to_string(s.next_lba));
         bool rw = false;  // The tracks have R-W data when their cue sheet entries have data form 40h.
-        for (std::size_t e = 0; e + 8 <= s.cue_sheet.size(); e += 8) {
-            const std::uint8_t tno = s.cue_sheet[e + 1];
+        for (usize e = 0; e + 8 <= s.cue_sheet.size(); e += 8) {
+            const u8 tno = s.cue_sheet[e + 1];
             if ((s.cue_sheet[e] & 0x0F) == 0x01 && tno >= 1 && tno <= 99) {
                 rw = rw || (s.cue_sheet[e + 3] & 0xC0) == 0x40;
             }
         }
-        const std::size_t size = lba < -150 ? 96 : (rw ? 2448 : 2352);
-        expect(data.size() == size * static_cast<std::size_t>(count), "WRITE with a bad data size");
+        const usize size = lba < -150 ? 96 : (rw ? 2448 : 2352);
+        expect(data.size() == size * static_cast<usize>(count), "WRITE with a bad data size");
         for (int i = 0; i < count; ++i) {
-            s.sectors[lba + i].assign(
-                data.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(i) * size),
-                data.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(i + 1) * size));
+            s.sectors[lba + i].assign(data.begin() + static_cast<ssize>(static_cast<usize>(i) * size),
+                                      data.begin() + static_cast<ssize>(static_cast<usize>(i + 1) * size));
         }
         s.next_lba = lba + count;
         s.written_end = s.next_lba;
@@ -249,10 +255,10 @@ DiscLayout two_tracks() {
 }
 
 /// Gives a source of audio where each byte depends on its position in the stream.
-dc::cd::BurnSource counting_source(std::size_t& position) {
-    return [&position](std::span<std::uint8_t> out) -> Result<void> {
+dc::cd::BurnSource counting_source(usize& position) {
+    return [&position](std::span<u8> out) -> Result<void> {
         for (auto& b : out) {
-            b = static_cast<std::uint8_t>((position * 7 + position / 2352) & 0xFF);
+            b = static_cast<u8>((position * 7 + position / 2352) & 0xFF);
             ++position;
         }
         return {};
@@ -260,8 +266,8 @@ dc::cd::BurnSource counting_source(std::size_t& position) {
 }
 
 /// Gives the expected byte of the counting source at a stream position.
-std::uint8_t counting_byte(std::size_t position) {
-    return static_cast<std::uint8_t>((position * 7 + position / 2352) & 0xFF);
+u8 counting_byte(usize position) {
+    return static_cast<u8>((position * 7 + position / 2352) & 0xFF);
 }
 
 /// Gives the options of a fast test: no waits.
@@ -322,7 +328,7 @@ TEST(BurnCommands, CommandBlocks) {
 TEST(BurnCommands, DiscInformation) {
     EXPECT_EQ(dc::cd::atip_msf_to_lba(97, 26, 66), -11634);
     EXPECT_EQ(dc::cd::atip_msf_to_lba(79, 59, 74), 359849);
-    std::vector<std::uint8_t> data(34, 0);
+    std::vector<u8> data(34, 0);
     data[2] = 0x10;  // Erasable, empty.
     data[17] = 97;
     data[18] = 26;
@@ -338,12 +344,12 @@ TEST(BurnCommands, DiscInformation) {
     EXPECT_EQ(info.value().last_lead_out, 359849);
     data[2] = 0x02;
     EXPECT_EQ(dc::cd::parse_disc_information(data).value().status, dc::cd::DiscStatus::complete);
-    EXPECT_FALSE(dc::cd::parse_disc_information(std::span<const std::uint8_t>(data).first(20)).ok());
+    EXPECT_FALSE(dc::cd::parse_disc_information(std::span<const u8>(data).first(20)).ok());
 }
 
 /// Checks the changes to the Write Parameters mode page.
 TEST(BurnCommands, WriteParameters) {
-    std::vector<std::uint8_t> page(0x34, 0);
+    std::vector<u8> page(0x34, 0);
     page[0] = 0x85;
     page[1] = 0x32;
     page[2] = 0x21;
@@ -368,7 +374,7 @@ TEST(BurnCommands, WriteParameters) {
 /// Checks the cue sheet of a two-track disc, entry by entry.
 TEST(CueSheet, TwoTracks) {
     const auto cue = dc::cd::make_cue_sheet(two_tracks());
-    const std::vector<std::vector<std::uint8_t>> expected = {
+    const std::vector<std::vector<u8>> expected = {
         {0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0},        // Lead-in, generated by the drive.
         {0x02, '0', '1', '2', '3', '4', '5', '6'},   // MCN, part 1.
         {0x02, '7', '8', '9', '0', '1', '2', 0x00},  // MCN, part 2.
@@ -382,16 +388,15 @@ TEST(CueSheet, TwoTracks) {
         {0x11, 0xAA, 0x01, 0x01, 0, 0, 16, 0},       // Lead-out at LBA 1050.
     };
     ASSERT_EQ(cue.size(), expected.size() * 8);
-    for (std::size_t e = 0; e < expected.size(); ++e) {
-        EXPECT_EQ(std::vector<std::uint8_t>(cue.begin() + static_cast<std::ptrdiff_t>(e * 8),
-                                            cue.begin() + static_cast<std::ptrdiff_t>(e * 8 + 8)),
+    for (usize e = 0; e < expected.size(); ++e) {
+        EXPECT_EQ(std::vector<u8>(cue.begin() + static_cast<ssize>(e * 8), cue.begin() + static_cast<ssize>(e * 8 + 8)),
                   expected[e])
             << "entry " << e;
     }
     // With CD-TEXT, the lead-in entry has data form 41h and the lead-in start time.
     const auto with_text = dc::cd::make_cue_sheet(two_tracks(), -11634);
-    EXPECT_EQ(std::vector<std::uint8_t>(with_text.begin(), with_text.begin() + 8),
-              (std::vector<std::uint8_t>{0x01, 0x00, 0x00, 0x41, 0, 97, 26, 66}));
+    EXPECT_EQ(std::vector<u8>(with_text.begin(), with_text.begin() + 8),
+              (std::vector<u8>{0x01, 0x00, 0x00, 0x41, 0, 97, 26, 66}));
 }
 
 /// Checks that bad layouts are refused with a reason.
@@ -421,7 +426,7 @@ TEST(CueSheet, RejectsBadLayouts) {
     layout.mcn = "12345";
     EXPECT_TRUE(refused(layout));
     EXPECT_EQ(dc::cd::layout_sectors(two_tracks()), 1050);
-    EXPECT_EQ(dc::cd::layout_track_starts(two_tracks()), (std::vector<std::int32_t>{0, 550}));
+    EXPECT_EQ(dc::cd::layout_track_starts(two_tracks()), (std::vector<s32>{0, 550}));
 }
 
 /// Checks that encoded CD-TEXT reads back as the same text, through the READ TOC format 5 parser.
@@ -430,7 +435,7 @@ TEST(CdTextEncode, RoundTrip) {
     const auto packs = dc::cd::encode_cd_text(text);
     ASSERT_TRUE(packs.ok()) << packs.error().message;
     ASSERT_EQ(packs.value().size() % 18, 0U);
-    std::vector<std::uint8_t> response{0, 0, 0, 0};
+    std::vector<u8> response{0, 0, 0, 0};
     response.insert(response.end(), packs.value().begin(), packs.value().end());
     dc::cd::test::set_length(response);
     const auto parsed = dc::cd::parse_cd_text(response);
@@ -454,8 +459,8 @@ TEST(CdTextEncode, RoundTrip) {
 
     // The sequence numbers count from 0, and the size information is last.
     const auto& bytes = packs.value();
-    const std::size_t count = bytes.size() / 18;
-    for (std::size_t p = 0; p < count; ++p) {
+    const usize count = bytes.size() / 18;
+    for (usize p = 0; p < count; ++p) {
         EXPECT_EQ(bytes[p * 18 + 2], p);
     }
     EXPECT_EQ(bytes[(count - 3) * 18], 0x8F);
@@ -478,7 +483,7 @@ TEST(CdTextEncode, CharacterPositionsAndFallback) {
     EXPECT_EQ(b[3], 0);
     EXPECT_EQ(b[18 + 1], 0);   // The second pack starts in the album title.
     EXPECT_EQ(b[18 + 3], 12);  // At character 12.
-    std::vector<std::uint8_t> response{0, 0, 0, 0};
+    std::vector<u8> response{0, 0, 0, 0};
     response.insert(response.end(), b.begin(), b.end());
     dc::cd::test::set_length(response);
     const auto parsed = dc::cd::parse_cd_text(response);
@@ -500,37 +505,37 @@ TEST(CdTextEncode, CharacterPositionsAndFallback) {
 }
 
 /// Unpacks one 96-byte lead-in sector to its 72 bytes (4 packs).
-std::vector<std::uint8_t> unpack_sector(const std::uint8_t* sector) {
-    std::vector<std::uint8_t> out;
-    for (std::size_t i = 0; i < 96; i += 4) {
-        const std::uint32_t bits = (std::uint32_t{sector[i]} << 18U) | (std::uint32_t{sector[i + 1]} << 12U) |
-                                   (std::uint32_t{sector[i + 2]} << 6U) | sector[i + 3];
-        out.push_back(static_cast<std::uint8_t>(bits >> 16U));
-        out.push_back(static_cast<std::uint8_t>((bits >> 8U) & 0xFFU));
-        out.push_back(static_cast<std::uint8_t>(bits & 0xFFU));
+std::vector<u8> unpack_sector(const u8* sector) {
+    std::vector<u8> out;
+    for (usize i = 0; i < 96; i += 4) {
+        const u32 bits =
+            (u32{sector[i]} << 18U) | (u32{sector[i + 1]} << 12U) | (u32{sector[i + 2]} << 6U) | sector[i + 3];
+        out.push_back(static_cast<u8>(bits >> 16U));
+        out.push_back(static_cast<u8>((bits >> 8U) & 0xFFU));
+        out.push_back(static_cast<u8>(bits & 0xFFU));
     }
     return out;
 }
 
 /// Checks the 6-bit packing of the lead-in and the length of its cycle.
 TEST(CdTextEncode, LeadInPacking) {
-    for (const std::size_t count : {4U, 5U, 6U, 8U}) {
-        std::vector<std::uint8_t> packs(count * 18);
-        for (std::size_t i = 0; i < packs.size(); ++i) {
-            packs[i] = static_cast<std::uint8_t>(i * 13 + 1);
+    for (const usize count : {4U, 5U, 6U, 8U}) {
+        std::vector<u8> packs(count * 18);
+        for (usize i = 0; i < packs.size(); ++i) {
+            packs[i] = static_cast<u8>(i * 13 + 1);
         }
         const auto lead_in = dc::cd::cd_text_lead_in(packs);
-        const std::size_t expected_sectors = count % 4 == 0 ? count / 4 : (count % 2 == 0 ? count / 2 : count);
+        const usize expected_sectors = count % 4 == 0 ? count / 4 : (count % 2 == 0 ? count / 2 : count);
         ASSERT_EQ(lead_in.size(), expected_sectors * 96) << count;
-        for (std::size_t s = 0; s < expected_sectors; ++s) {
+        for (usize s = 0; s < expected_sectors; ++s) {
             const auto data = unpack_sector(lead_in.data() + s * 96);
-            for (std::size_t j = 0; j < 4; ++j) {
-                const std::size_t pack = (s * 4 + j) % count;
-                EXPECT_TRUE(std::equal(data.begin() + static_cast<std::ptrdiff_t>(j * 18),
-                                       data.begin() + static_cast<std::ptrdiff_t>(j * 18 + 18),
-                                       packs.begin() + static_cast<std::ptrdiff_t>(pack * 18)));
+            for (usize j = 0; j < 4; ++j) {
+                const usize pack = (s * 4 + j) % count;
+                EXPECT_TRUE(std::equal(data.begin() + static_cast<ssize>(j * 18),
+                                       data.begin() + static_cast<ssize>(j * 18 + 18),
+                                       packs.begin() + static_cast<ssize>(pack * 18)));
             }
-            for (std::size_t i = 0; i < 96; ++i) {
+            for (usize i = 0; i < 96; ++i) {
                 EXPECT_EQ(lead_in[s * 96 + i] & 0xC0, 0);
             }
         }
@@ -544,11 +549,11 @@ TEST(WriteDisc, WritesLayoutAndAudio) {
     state->busy_writes = 5;
     state->busy_polls = 3;
     auto drive = make_drive(state);
-    std::size_t position = 0;
-    std::vector<double> steps;
+    usize position = 0;
+    std::vector<f64> steps;
     auto options = fast_options();
     options.write_kbps = 1764;
-    const auto result = dc::cd::write_disc(drive, two_tracks(), counting_source(position), options, [&](double p) {
+    const auto result = dc::cd::write_disc(drive, two_tracks(), counting_source(position), options, [&](f64 p) {
         steps.push_back(p);
         return true;
     });
@@ -564,10 +569,10 @@ TEST(WriteDisc, WritesLayoutAndAudio) {
     ASSERT_EQ(state->sectors.size(), 150U + 1050U);
     EXPECT_EQ(state->sectors.begin()->first, -150);
     EXPECT_TRUE(std::all_of(state->sectors[-1].begin(), state->sectors[-1].end(), [](auto b) { return b == 0; }));
-    for (const std::int32_t lba : {0, 1, 549, 1049}) {
+    for (const s32 lba : {0, 1, 549, 1049}) {
         const auto& sector = state->sectors[lba];
-        for (std::size_t i = 0; i < sector.size(); i += 97) {
-            ASSERT_EQ(sector[i], counting_byte(static_cast<std::size_t>(lba) * 2352 + i)) << lba;
+        for (usize i = 0; i < sector.size(); i += 97) {
+            ASSERT_EQ(sector[i], counting_byte(static_cast<usize>(lba) * 2352 + i)) << lba;
         }
     }
     ASSERT_FALSE(steps.empty());
@@ -581,19 +586,19 @@ TEST(WriteDisc, WritesCdTextLeadIn) {
     auto drive = make_drive(state);
     auto layout = two_tracks();
     layout.cd_text = sample_text();
-    std::size_t position = 0;
+    usize position = 0;
     ASSERT_TRUE(dc::cd::write_disc(drive, layout, counting_source(position), fast_options()).ok());
     EXPECT_TRUE(state->error.empty()) << state->error;
     EXPECT_EQ(state->mode_page[4], 0x03);
     EXPECT_EQ(state->cue_sheet[3], 0x41);
     EXPECT_EQ(state->sectors.begin()->first, -11634);
     const auto expected = dc::cd::cd_text_lead_in(dc::cd::encode_cd_text(*layout.cd_text).value());
-    const std::size_t cycle = expected.size() / 96;
-    for (std::int32_t lba = -11634; lba < -150; lba += 1001) {
+    const usize cycle = expected.size() / 96;
+    for (s32 lba = -11634; lba < -150; lba += 1001) {
         const auto& sector = state->sectors[lba];
         ASSERT_EQ(sector.size(), 96U);
-        const std::size_t k = static_cast<std::size_t>(lba + 11634) % cycle;
-        EXPECT_TRUE(std::equal(sector.begin(), sector.end(), expected.begin() + static_cast<std::ptrdiff_t>(k * 96)));
+        const usize k = static_cast<usize>(lba + 11634) % cycle;
+        EXPECT_TRUE(std::equal(sector.begin(), sector.end(), expected.begin() + static_cast<ssize>(k * 96)));
     }
     EXPECT_EQ(state->sectors.size(), 11484U + 150U + 1050U);
 }
@@ -603,12 +608,12 @@ TEST(WriteDisc, AppliesWriteOffset) {
     for (const int offset : {30, -30}) {
         auto state = std::make_shared<BurnerState>();
         auto drive = make_drive(state);
-        std::size_t position = 0;
+        usize position = 0;
         auto options = fast_options();
         options.write_offset = offset;
         ASSERT_TRUE(dc::cd::write_disc(drive, two_tracks(), counting_source(position), options).ok());
         EXPECT_EQ(position, 1050U * 2352U);  // The source gives the whole stream once.
-        const std::size_t shift = 30 * 4;
+        const usize shift = 30 * 4;
         const auto& first = state->sectors[0];
         const auto& last = state->sectors[1049];
         if (offset > 0) {
@@ -622,7 +627,7 @@ TEST(WriteDisc, AppliesWriteOffset) {
     }
     auto state = std::make_shared<BurnerState>();
     auto drive = make_drive(state);
-    std::size_t position = 0;
+    usize position = 0;
     auto options = fast_options();
     options.write_offset = dc::cd::max_write_offset + 1;
     EXPECT_FALSE(dc::cd::write_disc(drive, two_tracks(), counting_source(position), options).ok());
@@ -630,7 +635,7 @@ TEST(WriteDisc, AppliesWriteOffset) {
 
 /// Checks the refusals: a disc that is not blank, a disc that is too small, a cancel and a source failure.
 TEST(WriteDisc, Refusals) {
-    std::size_t position = 0;
+    usize position = 0;
     {
         auto state = std::make_shared<BurnerState>();
         state->blank = false;
@@ -652,7 +657,7 @@ TEST(WriteDisc, Refusals) {
         auto state = std::make_shared<BurnerState>();
         auto drive = make_drive(state);
         const auto result = dc::cd::write_disc(drive, two_tracks(), counting_source(position), fast_options(),
-                                               [](double p) { return p < 0.5; });
+                                               [](f64 p) { return p < 0.5; });
         ASSERT_FALSE(result.ok());
         EXPECT_EQ(result.error().code, ErrorCode::conflict);
         EXPECT_TRUE(state->synced);  // The drive is told to stop.
@@ -660,7 +665,7 @@ TEST(WriteDisc, Refusals) {
     {
         auto state = std::make_shared<BurnerState>();
         auto drive = make_drive(state);
-        const dc::cd::BurnSource broken = [](std::span<std::uint8_t>) -> Result<void> {
+        const dc::cd::BurnSource broken = [](std::span<u8>) -> Result<void> {
             return dc::fail(ErrorCode::io, "The source file is gone");
         };
         const auto result = dc::cd::write_disc(drive, two_tracks(), broken, fast_options());
@@ -700,11 +705,11 @@ TEST(WriteDisc, WritesRwSubcode) {
 
     auto state = std::make_shared<BurnerState>();
     auto drive = make_drive(state);
-    std::size_t position = 0;
-    std::size_t sub_position = 0;
-    const dc::cd::BurnSource subcode = [&sub_position](std::span<std::uint8_t> out) -> Result<void> {
+    usize position = 0;
+    usize sub_position = 0;
+    const dc::cd::BurnSource subcode = [&sub_position](std::span<u8> out) -> Result<void> {
         for (auto& b : out) {
-            b = static_cast<std::uint8_t>((sub_position / 96 + sub_position) & 0x3F);
+            b = static_cast<u8>((sub_position / 96 + sub_position) & 0x3F);
             ++sub_position;
         }
         return {};
@@ -716,15 +721,15 @@ TEST(WriteDisc, WritesRwSubcode) {
     EXPECT_EQ(position, 1050U * 2352U);
     ASSERT_EQ(state->sectors[-150].size(), 2448U);
     EXPECT_TRUE(std::all_of(state->sectors[-150].begin(), state->sectors[-150].end(), [](auto b) { return b == 0; }));
-    for (const std::int32_t lba : {0, 77, 1049}) {
+    for (const s32 lba : {0, 77, 1049}) {
         const auto& sector = state->sectors[lba];
         ASSERT_EQ(sector.size(), 2448U);
-        const auto base = static_cast<std::size_t>(lba);
+        const auto base = static_cast<usize>(lba);
         EXPECT_EQ(sector[0], counting_byte(base * 2352));
         EXPECT_EQ(sector[2351], counting_byte(base * 2352 + 2351));
-        for (std::size_t i = 0; i < 96; ++i) {
-            const std::size_t at = base * 96 + i;
-            ASSERT_EQ(sector[2352 + i], static_cast<std::uint8_t>((at / 96 + at) & 0x3F));
+        for (usize i = 0; i < 96; ++i) {
+            const usize at = base * 96 + i;
+            ASSERT_EQ(sector[2352 + i], static_cast<u8>((at / 96 + at) & 0x3F));
         }
     }
 
@@ -765,7 +770,7 @@ TEST(BurnTao, CommandBlocks) {
     EXPECT_EQ(track.bytes[4], 0x01);
     EXPECT_EQ(track.bytes[5], 0x02);
 
-    std::vector<std::uint8_t> data(36, 0);
+    std::vector<u8> data(36, 0);
     data[2] = 3;
     data[6] = 0x40;
     data[7] = 0x01;
@@ -783,12 +788,12 @@ TEST(BurnTao, CommandBlocks) {
     EXPECT_EQ(parsed.value().track_start, 16);
     EXPECT_EQ(parsed.value().next_writable, 300);
     EXPECT_EQ(parsed.value().free_blocks, 0x05C350);
-    EXPECT_FALSE(dc::cd::parse_track_information(std::span<const std::uint8_t>(data).first(19)));
+    EXPECT_FALSE(dc::cd::parse_track_information(std::span<const u8>(data).first(19)));
 }
 
 /// Checks the Write Parameters page for track at once: control bits, audio pause, MCN and ISRC.
 TEST(BurnTao, WriteParametersPage) {
-    std::vector<std::uint8_t> page(52, 0xEE);
+    std::vector<u8> page(52, 0xEE);
     page[0] = 0x05;
     dc::cd::WriteParameters parameters;
     parameters.write_type = dc::cd::WriteType::track_at_once;
@@ -816,7 +821,7 @@ TEST(BurnTao, WriteParametersPage) {
     EXPECT_EQ(page[3], 0x02);
     EXPECT_EQ(page[16], 0x00);
     EXPECT_EQ(page[32], 0x00);
-    EXPECT_FALSE(dc::cd::apply_write_parameters(std::span<std::uint8_t>(page).first(47), parameters));
+    EXPECT_FALSE(dc::cd::apply_write_parameters(std::span<u8>(page).first(47), parameters));
 }
 
 /// Writes two tracks at once: one mode page and one next writable address for each track, the audio
@@ -827,17 +832,17 @@ TEST(BurnTao, WritesTracks) {
     state->busy_writes = 7;
     state->busy_polls = 2;
     auto drive = make_drive(state);
-    std::size_t position = 0;
-    double last_progress = -1.0;
+    usize position = 0;
+    f64 last_progress = -1.0;
     const auto result =
-        dc::cd::write_disc_tao(drive, tao_tracks(), counting_source(position), fast_options(), [&](double p) {
+        dc::cd::write_disc_tao(drive, tao_tracks(), counting_source(position), fast_options(), [&](f64 p) {
             last_progress = p;
             return true;
         });
     ASSERT_TRUE(result) << result.error().message;
     EXPECT_EQ(state->error, "");
     EXPECT_TRUE(state->cue_sheet.empty());
-    EXPECT_EQ(state->track_nwas, (std::vector<std::int32_t>{0, 400 + 150 + 2}));
+    EXPECT_EQ(state->track_nwas, (std::vector<s32>{0, 400 + 150 + 2}));
     ASSERT_EQ(state->mode_pages.size(), 2U);
     EXPECT_EQ(state->mode_pages[0][2] & 0x0F, 0x01);
     EXPECT_EQ(state->mode_pages[0][3], 0x00);
@@ -849,14 +854,14 @@ TEST(BurnTao, WritesTracks) {
     EXPECT_EQ(state->close_function, 2);
     EXPECT_FALSE(state->blank);
     EXPECT_EQ(last_progress, 1.0);
-    EXPECT_EQ(position, std::size_t{1050} * 2352);
+    EXPECT_EQ(position, usize{1050} * 2352);
     ASSERT_EQ(state->sectors.size(), 900U);
-    for (const std::int32_t lba : {0, 399}) {
-        EXPECT_EQ(state->sectors[lba][5], counting_byte(static_cast<std::size_t>(lba) * 2352 + 5));
+    for (const s32 lba : {0, 399}) {
+        EXPECT_EQ(state->sectors[lba][5], counting_byte(static_cast<usize>(lba) * 2352 + 5));
     }
-    for (const std::int32_t i : {0, 499}) {
+    for (const s32 i : {0, 499}) {
         const auto& sector = state->sectors[552 + i];
-        EXPECT_EQ(sector[9], counting_byte(static_cast<std::size_t>(550 + i) * 2352 + 9));
+        EXPECT_EQ(sector[9], counting_byte(static_cast<usize>(550 + i) * 2352 + 9));
     }
 }
 
@@ -876,7 +881,7 @@ TEST(BurnTao, RefusesLayouts) {
     layout.tracks[1].pregap = 100;
     auto state = std::make_shared<BurnerState>();
     auto drive = make_drive(state);
-    std::size_t position = 0;
+    usize position = 0;
     const auto result = dc::cd::write_disc_tao(drive, layout, counting_source(position), fast_options());
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, ErrorCode::invalid_argument);
@@ -888,7 +893,7 @@ TEST(BurnTao, NeedsAValidNextWritableAddress) {
     auto state = std::make_shared<BurnerState>();
     state->nwa_invalid = true;
     auto drive = make_drive(state);
-    std::size_t position = 0;
+    usize position = 0;
     const auto result = dc::cd::write_disc_tao(drive, tao_tracks(), counting_source(position), fast_options());
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, ErrorCode::parse);
@@ -899,10 +904,10 @@ TEST(BurnTao, NeedsAValidNextWritableAddress) {
 TEST(BurnTao, CanBeCancelled) {
     auto state = std::make_shared<BurnerState>();
     auto drive = make_drive(state);
-    std::size_t position = 0;
+    usize position = 0;
     int calls = 0;
     const auto result = dc::cd::write_disc_tao(drive, tao_tracks(), counting_source(position), fast_options(),
-                                               [&](double) { return ++calls < 3; });
+                                               [&](f64) { return ++calls < 3; });
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, ErrorCode::conflict);
     EXPECT_TRUE(state->synced);
