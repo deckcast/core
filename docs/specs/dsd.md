@@ -11,7 +11,7 @@ The rules for SACD discs come from the clean-room study `deckcast/dub-re-psa` (a
 | DSF and DSDIFF files (section 2) | Create from DSD masters, Copy to DSD files | Label: tags. Keep: store DSD files. Players: play DSD files |
 | DSD to PCM (section 3) | Audio CD and the CD layer from DSD, FLAC from SACD | Floor and the players: play DSD files on any output |
 | DoP (section 4) | Preview on a DAC | Players: bit-exact DSD on a DAC |
-| PCM to DSD (section 5) | DSD files from PCM masters | Mastering |
+| PCM to DSD (section 5) | DSD files from PCM masters, DSD edits | Mastering (`docs/specs/hi-res-mastering.md`) |
 | SACD images (section 6) | Copy and Explore an SACD ISO | Keep: catalogue SACD images |
 
 ## 2 DSF and DSDIFF files
@@ -70,3 +70,5 @@ A burned disc is not an SACD: SACD-only players play pressed discs only. Dub can
 3. DoP output in `dc_audio`.
 4. PCM to DSD.
 5. A DST decoder.
+
+The mastering steps (DSDIFF Edited Master, DSD editing, DST encoder, SACD image writer) are in `docs/specs/hi-res-mastering.md`.
