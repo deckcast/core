@@ -17,6 +17,7 @@
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
 | `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `dop_pack` and `dop_unpack` |
+| `deckcast/dsp/hdcd.hpp` | `HdcdDecoder` (HDCD decoding), `HdcdOptions`, `HdcdChannelStats` and `HdcdReport` |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
 
 ## Real-time use
@@ -154,6 +155,18 @@ The output rate is 1, 2, 4 or 8 times the base rate. The gain is +6 dB, so SACD 
 `dop_pack` puts 16 DSD bits and a marker (`0x05` and `0xFA` in turns) in each 24-bit sample (DoP 1.1). `dop_unpack` gives the DSD bytes back, and gives `ErrorCode::parse` when the markers are not there.
 
 The benchmark `BM_DsdToPcm` measures one second of stereo DSD64 to 44.1 kHz, and of DSD256 to 176.4 kHz. `docs/specs/dsd.md` gives the plan.
+
+## HDCD
+
+`HdcdDecoder` decodes HDCD audio CDs. Make one decoder for each track, with the sample rate and the channel count (1 or 2). `process(input, output)` takes interleaved 16-bit samples and gives interleaved 32-bit samples. The blocks can have any size. `process` is real-time safe.
+
+- Each channel carries control codes in the low bit of its samples. The bits are scrambled (1 + x^5 + x^23). A code is a 32-bit sync word and a payload of 8 bits (format A) or 16 bits (format B, with a check byte).
+- A code selects peak extension and an attenuation of 0 to -7.5 dB. The code stays active for 2 s (`HdcdOptions::code_detect_ms`). A new code must come before that time ends.
+- Without a code, the output is the input times 32768: 6 dB below 32-bit full scale. Peak extension expands the samples at or above 22913 into that 6 dB of headroom. The attenuation moves 1/256 dB for each sample down and 1/32 dB for each sample up.
+- In stereo, the attenuation changes only when both channels select the same value (`HdcdOptions::process_stereo`).
+- `stats(channel)` gives the counters of a channel, and `report()` gives the summary: HDCD found, the code formats, peak extension, the largest attenuation, the transient filter bit and the rejected codes. The transient filter bit has no effect, as in all open decoders.
+
+The decoder is written from a clean-room description of the format, not from the code of other decoders. The tests put codes in test signals and check the gain steps, the timer, the stereo rule, peak extension and the rejected codes. `Hdcd.MatchesFfmpegVectors` compares the output with the FFmpeg `hdcd` filter on the 14 vectors of the clean-room work, when `DC_HDCD_VECTORS` names their folder: all samples are the same. The benchmark `BM_HdcdDecode` decodes 10 seconds of stereo audio with codes.
 
 ## Denormals
 
