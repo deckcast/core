@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_formats: WAV, AIFF, CUE sheets and M3U8 playlists.
+# dc_formats: WAV, AIFF, DSF, DSDIFF, CUE sheets and M3U8 playlists.
 
 dc_add_library(formats
   SOURCES
     src/aiff.cpp
     src/byte_io.cpp
     src/cue.cpp
+    src/dsd.cpp
     src/m3u.cpp
     src/pcm.cpp
     src/sample_codec.cpp
@@ -15,6 +16,7 @@ dc_add_library(formats
   TESTS
     tests/aiff_test.cpp
     tests/cue_test.cpp
+    tests/dsd_test.cpp
     tests/m3u_test.cpp
     tests/pcm_test.cpp
     tests/wav_test.cpp

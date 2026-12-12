@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/types.hpp>
+#include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -68,5 +69,45 @@ void BM_DecodeWav(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(encoded.size()));
 }
 BENCHMARK(BM_DecodeWav)->Arg(16)->Arg(24);
+
+/// Makes ten seconds of stereo DSD64.
+dc::formats::DsdAudio make_dsd() {
+    dc::formats::DsdAudio audio;
+    audio.samples = static_cast<dc::u64>(dc::formats::kDsd64Rate) * 10;
+    for (int c = 0; c < 2; ++c) {
+        std::vector<dc::u8> bytes(static_cast<usize>(audio.samples / 8));
+        for (usize i = 0; i < bytes.size(); ++i) {
+            bytes[i] = static_cast<dc::u8>((i * 0x9DU + static_cast<unsigned>(c)) ^ 0x69U);
+        }
+        audio.channels.push_back(std::move(bytes));
+    }
+    return audio;
+}
+
+/// Measures the encoding of ten seconds of stereo DSD64. The argument is 0 for DSF and 1 for DSDIFF.
+void BM_EncodeDsd(benchmark::State& state) {
+    const auto audio = make_dsd();
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto encoded = state.range(0) == 0 ? dc::formats::encode_dsf(audio) : dc::formats::encode_dsdiff(audio);
+        bytes = static_cast<s64>(encoded.value().size());
+        benchmark::DoNotOptimize(encoded);
+    }
+    state.SetBytesProcessed(state.iterations() * bytes);
+}
+BENCHMARK(BM_EncodeDsd)->Arg(0)->Arg(1);
+
+/// Measures the decoding of ten seconds of stereo DSD64. The argument is 0 for DSF and 1 for DSDIFF.
+void BM_DecodeDsd(benchmark::State& state) {
+    const auto audio = make_dsd();
+    const auto encoded =
+        (state.range(0) == 0 ? dc::formats::encode_dsf(audio) : dc::formats::encode_dsdiff(audio)).value();
+    for (auto _ : state) {
+        auto decoded = state.range(0) == 0 ? dc::formats::decode_dsf(encoded) : dc::formats::decode_dsdiff(encoded);
+        benchmark::DoNotOptimize(decoded);
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(encoded.size()));
+}
+BENCHMARK(BM_DecodeDsd)->Arg(0)->Arg(1);
 
 }  // namespace

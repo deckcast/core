@@ -16,6 +16,7 @@
 | `deckcast/dsp/linear_phase.hpp` | `design_linear_phase_fir`, `linear_phase_taps_for`, `FirConvolver` and `filter_linear_phase` |
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
+| `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `dop_pack` and `dop_unpack` |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
 
 ## Real-time use
@@ -140,6 +141,19 @@ The output is late by `latency()` frames (the look-ahead, 2 ms by default). The 
 | `lipshitz` | The 5-tap "improved E-weighted" filter of Lipshitz, Wannamaker and Vanderkooy (J. Audio Eng. Soc., 1991), for 44.1 kHz. It moves the noise to the frequencies where the ear is least sensitive |
 
 The random sequence comes from a seed, so the output is repeatable. Dither the audio only once, as the last step.
+
+## DSD
+
+`DsdToPcm` converts DSD bytes (first sample in bit 7) to interleaved float PCM in two FIR stages:
+
+1. A low-pass at 100 kHz with decimation to 8 times the base rate (352.8 or 384 kHz). Tables of 256 values give the sum of 8 taps from one DSD byte.
+2. A low-pass at about 21 kHz (for 44.1 kHz; 1023 taps) with decimation to the output rate. The dot product uses SSE or NEON.
+
+The output rate is 1, 2, 4 or 8 times the base rate. The gain is +6 dB, so SACD 0 dB (50 % modulation) is PCM full scale. Output sample n is at input time n: the converter has no delay, so track cuts are exact. `finish()` pushes DSD silence through the filters and gives the last samples. `make()` allocates, so make the converter before the audio thread starts.
+
+`dop_pack` puts 16 DSD bits and a marker (`0x05` and `0xFA` in turns) in each 24-bit sample (DoP 1.1). `dop_unpack` gives the DSD bytes back, and gives `ErrorCode::parse` when the markers are not there.
+
+The benchmark `BM_DsdToPcm` measures one second of stereo DSD64 to 44.1 kHz, and of DSD256 to 176.4 kHz. `docs/specs/dsd.md` gives the plan.
 
 ## Denormals
 

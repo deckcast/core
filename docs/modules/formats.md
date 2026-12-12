@@ -1,6 +1,6 @@
 # dc_formats
 
-`dc_formats` is layer 2 of core. It reads and writes the file formats that core handles without FFmpeg: uncompressed audio files, CUE sheets and playlists. It uses only `dc_base`.
+`dc_formats` is layer 2 of core. It reads and writes the file formats that core handles without FFmpeg: uncompressed audio files, DSD audio files, CUE sheets and playlists. It uses only `dc_base`.
 
 ## Contents
 
@@ -9,6 +9,7 @@
 | `deckcast/formats/pcm.hpp` | `PcmAudio`, `SampleFormat` and the integer and float sample conversions |
 | `deckcast/formats/wav.hpp` | Read and write RIFF WAVE files |
 | `deckcast/formats/aiff.hpp` | Read and write AIFF and AIFF-C files |
+| `deckcast/formats/dsd.hpp` | Read and write DSD audio in DSF and DSDIFF files, and get DST frames |
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
 
@@ -44,6 +45,18 @@ The reader accepts a data size of 0 or 0xFFFFFFFF, which streaming writers use. 
 | Write | `int8`, `int16`, `int24` and `int32` as AIFF; `float32` as AIFF-C `fl32` |
 
 The sample rate in AIFF is an 80-bit extended value. `extended_to_double` and `double_to_extended` convert it.
+
+## DSD audio
+
+`DsdAudio` holds 1-bit DSD audio: one byte vector for each channel, with the first sample in bit 7 of each byte. `samples` is the number of 1-bit samples in each channel. Silence is the byte `0x69` (`kDsdSilence`).
+
+| Format | Read | Write |
+| --- | --- | --- |
+| DSF | 1 to 6 channels, all DSD rates, either bit order. The reader ignores the ID3v2 tag | 1 to 6 channels, low bit first, blocks of 4096 bytes, no tag |
+| DSDIFF | Plain DSD, 1 to 6 channels, with the channel IDs | Plain DSD, with the channel IDs of `DsdAudio` or the standard IDs |
+| DSDIFF with DST | `probe_dsd` and `read_dst_frames` give the frames without a decode. `decode_dsdiff` gives `ErrorCode::unsupported` | No |
+
+The rates are DSD64 (2.8224 MHz) to DSD1024, and the 48 kHz family (3.072 MHz and its multiples). `probe_dsd` reads only the header, so it can identify a file from its first bytes. `docs/specs/dsd.md` gives the plan for DSD in core.
 
 ## CUE sheets
 

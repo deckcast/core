@@ -4,6 +4,7 @@
 #include <deckcast/dsp/biquad.hpp>
 #include <deckcast/dsp/denormal.hpp>
 #include <deckcast/dsp/dither.hpp>
+#include <deckcast/dsp/dsd.hpp>
 #include <deckcast/dsp/dynamics.hpp>
 #include <deckcast/dsp/eq.hpp>
 #include <deckcast/dsp/fft.hpp>
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 using dc::f32;
@@ -273,5 +275,26 @@ void BM_FilterLinearPhase(benchmark::State& state) {
     set_frames(state);
 }
 BENCHMARK(BM_FilterLinearPhase)->Arg(48000);
+
+/// Measures DSD to PCM conversion of one second of stereo DSD. The argument is the DSD rate as a multiple of 64 × 44.1
+/// kHz: 1 is DSD64 to 44.1 kHz, 4 is DSD256 to 176.4 kHz. Items are DSD bytes of each channel.
+void BM_DsdToPcm(benchmark::State& state) {
+    const auto m = static_cast<dc::u32>(state.range(0));
+    auto conv = dc::dsp::DsdToPcm::make(2'822'400 * m, 44'100 * m, 2).value();
+    std::vector<dc::u8> bytes(static_cast<usize>(352'800) * m);
+    for (usize i = 0; i < bytes.size(); ++i) {
+        bytes[i] = static_cast<dc::u8>((i * 0x9DU) ^ 0x69U);
+    }
+    const std::span<const dc::u8> both[] = {bytes, bytes};
+    std::vector<f32> out;
+    out.reserve(static_cast<usize>(44'100) * m * 2 + 64);
+    for (auto _ : state) {
+        out.clear();
+        conv.process(both, out);
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(bytes.size()));
+}
+BENCHMARK(BM_DsdToPcm)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond);
 
 }  // namespace

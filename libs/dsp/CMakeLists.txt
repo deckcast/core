@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_dsp: gain, fades, crossfader, biquad filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither.
+# dc_dsp: gain, fades, DSD to PCM, crossfader, biquad filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither.
 
 dc_add_library(dsp
   SOURCES
     src/biquad.cpp
     src/denormal.cpp
     src/dither.cpp
+    src/dsd.cpp
     src/dynamics.cpp
     src/eq.cpp
     src/fade.cpp
@@ -23,6 +24,7 @@ dc_add_library(dsp
     tests/biquad_test.cpp
     tests/denormal_test.cpp
     tests/dither_test.cpp
+    tests/dsd_test.cpp
     tests/dynamics_test.cpp
     tests/eq_test.cpp
     tests/fade_test.cpp
