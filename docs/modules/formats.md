@@ -13,6 +13,7 @@
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
 | `deckcast/formats/cdi_audio.hpp` | CD-i ADPCM audio: `CdiAudioFormat`, `cdi_audio_format`, `CdiAdpcmEncoder` and `CdiAdpcmDecoder` |
+| `deckcast/formats/os9_module.hpp` | OS-9/68000 memory modules for CD-i programs: `make_os9_program`, `make_os9_data_module`, `read_os9_module`, `os9_seal_module`, `os9_crc` and `os9_header_parity` |
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
 
 Each format has two levels of function:
@@ -113,3 +114,11 @@ These codings are for CD-i titles (Dub milestone 9). The format facts come from 
 - `encode_rgb555` and `decode_rgb555` use the two image stores: the upper bytes, then the lower bytes. The 5-bit levels are studio range: 2 is black.
 
 The benchmarks are `BM_CdiAdpcmEncode`, `BM_CdiAdpcmDecode`, `BM_CdiDyuvEncode`, `BM_CdiDyuvDecode` and `BM_CdiPaletteRl7`.
+
+**OS-9 modules.** The disc label names the program that a CD-i player starts. That program is an OS-9/68000 program module (description section 15).
+
+- `make_os9_program` puts a 0x48-byte program header, the machine code, the name and the CRC field together. The code must be position independent. `Os9ProgramSpec::entry` is the offset of the first instruction in the code.
+- `make_os9_data_module` makes a data module, for example a scene table that the program links to by name.
+- `os9_seal_module` writes the header parity (offset 0x2E) and the 24-bit CRC (the last 3 bytes, complemented). Call it after each change to a module.
+- `read_os9_module` checks the sync bytes, the size, the parity and the CRC. A correct module gives the CRC accumulator value 0x800FE3.
+- The benchmark is `BM_Os9Crc`.

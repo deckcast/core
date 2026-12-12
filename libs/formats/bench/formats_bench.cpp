@@ -4,6 +4,7 @@
 #include <deckcast/formats/cdi_audio.hpp>
 #include <deckcast/formats/cdi_image.hpp>
 #include <deckcast/formats/dsd.hpp>
+#include <deckcast/formats/os9_module.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -196,3 +197,16 @@ void BM_CdiPaletteRl7(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_CdiPaletteRl7)->Unit(benchmark::kMillisecond);
+
+/// Measures the CRC check of a 256 KiB OS-9 module (the size of a large CD-i program).
+void BM_Os9Crc(benchmark::State& state) {
+    std::vector<dc::u8> data(256 * 1024);
+    for (usize i = 0; i < data.size(); ++i) {
+        data[i] = static_cast<dc::u8>(i * 7);
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::formats::os9_crc(data));
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(data.size()));
+}
+BENCHMARK(BM_Os9Crc);

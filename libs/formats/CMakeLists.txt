@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_formats: WAV, AIFF, DSF, DSDIFF, CUE sheets, M3U8 playlists, and CD-i audio and image codings.
+# dc_formats: WAV, AIFF, DSF, DSDIFF, CUE sheets, M3U8 playlists, CD-i audio and image codings, and OS-9 modules.
 
 dc_add_library(formats
   SOURCES
@@ -10,6 +10,7 @@ dc_add_library(formats
     src/cue.cpp
     src/dsd.cpp
     src/m3u.cpp
+    src/os9_module.cpp
     src/pcm.cpp
     src/sample_codec.cpp
     src/wav.cpp
@@ -21,6 +22,7 @@ dc_add_library(formats
     tests/cue_test.cpp
     tests/dsd_test.cpp
     tests/m3u_test.cpp
+    tests/os9_test.cpp
     tests/pcm_test.cpp
     tests/wav_test.cpp
   BENCHMARKS
