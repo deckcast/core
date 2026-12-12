@@ -12,6 +12,8 @@
 | `deckcast/formats/dsd.hpp` | Read and write DSD audio in DSF and DSDIFF files, and get DST frames |
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
+| `deckcast/formats/cdi_audio.hpp` | CD-i ADPCM audio: `CdiAudioFormat`, `cdi_audio_format`, `CdiAdpcmEncoder` and `CdiAdpcmDecoder` |
+| `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
 
 Each format has two levels of function:
 
@@ -85,3 +87,29 @@ Locations are text. Use these helpers to convert between locations and files:
 ## Verification
 
 The tests use files that were built byte by byte from the format specifications. During development, the readers were also compared with FFmpeg for each supported sample format. The results were identical. FFmpeg also read the files that the writers made.
+
+## CD-i audio and images
+
+These codings are for CD-i titles (Dub milestone 9). The format facts come from the clean-room description `dub/clean-room/cdi-format.md`. The disc structure is in `dc_fs` (`deckcast/fs/cdi.hpp`).
+
+**ADPCM audio.** One audio sector holds a block of 2304 bytes: 18 sound groups of 128 bytes.
+
+| Level | Rate | Bits | Samples of each channel in one sector (mono / stereo) | One sector in (mono / stereo) |
+| --- | --- | --- | --- | --- |
+| A | 37 800 Hz | 8 | 2016 / 1008 | 4 / 2 |
+| B | 37 800 Hz | 4 | 4032 / 2016 | 8 / 4 |
+| C | 18 900 Hz | 4 | 4032 / 2016 | 16 / 8 |
+
+- `CdiAudioFormat::coding()` gives the coding byte of the sector subheader. `cdi_audio_format(byte)` reads it and refuses the reserved values, for example 0x7F of digital video sectors.
+- `CdiAdpcmEncoder::encode` takes the samples of one sector (interleaved for stereo). For each sound unit of 28 samples it tries the 4 filters and every range, and keeps the pair with the smallest error after decoding. The encoder keeps the filter history from one sector to the next.
+- `CdiAdpcmDecoder::decode` multiplies each code by 2 to the power (8 − range) for level A, or (12 − range) for levels B and C. It adds the filter prediction (gains in units of 1/64, rounded down) and limits the result to 16 bits. Its output is the same, sample for sample, as the reference script of the clean-room description.
+
+**Images.**
+
+- `encode_dyuv` converts RGB to studio-range Y, U and V. It filters U and V with (1, 2, 1) / 4 and takes one U and V sample for each pixel pair. Then it delta-codes each line with the 16-step quantiser. Each code that it selects keeps the decoded value in the range 0 to 255. The start values of each line are in `CdiDyuvImage::starts`, because the program loads them into the player and not from the pixel data.
+- `decode_dyuv` interpolates U and V between pixel pairs and gives full-range RGB.
+- `make_palette` makes a colour table with the median-cut method. `map_to_palette` gives the nearest colour of the table for each pixel.
+- `encode_clut` and `decode_clut` support CLUT4 (two pixels in each byte), CLUT7, CLUT8, RL7 and RL3. A run-length line ends with a run of length 0. A run of length 1 is not permitted: a run longer than 255 is split so that no part has length 1. When the last two pixels (RL7) or pixel pairs (RL3) of a line are not equal, the encoder repeats the second-last one.
+- `encode_rgb555` and `decode_rgb555` use the two image stores: the upper bytes, then the lower bytes. The 5-bit levels are studio range: 2 is black.
+
+The benchmarks are `BM_CdiAdpcmEncode`, `BM_CdiAdpcmDecode`, `BM_CdiDyuvEncode`, `BM_CdiDyuvDecode` and `BM_CdiPaletteRl7`.

@@ -9,8 +9,8 @@ This document is a plan. It gives the parts of core that DeckCast Dub needs to m
 | Mode 2 sectors (Form 1 and Form 2), EDC and ECC | `dc_fs`, `deckcast/fs/cdi.hpp` | Done |
 | Reader: disc label, path table, folders, files and real-time sectors | `dc_fs` | Done |
 | Builder: one CD-i track as a BIN file, with real-time files | `dc_fs` | Done |
-| ADPCM audio: levels A, B and C, mono and stereo, encode and decode | `dc_formats` | To do |
-| Images: DYUV, CLUT4, CLUT7, CLUT8, RL3, RL7 and RGB555, encode and decode | `dc_formats` | To do |
+| ADPCM audio: levels A, B and C, mono and stereo, encode and decode | `dc_formats`, `deckcast/formats/cdi_audio.hpp` | Done |
+| Images: DYUV, CLUT4, CLUT7, CLUT8, RL3, RL7 and RGB555, encode and decode; colour tables (median cut) | `dc_formats`, `deckcast/formats/cdi_image.hpp` | Done |
 | Real-time record planner: interleave audio, video and data at the disc rate, and report a record that needs more than the disc gives | `dc_fs` | To do |
 | Player engine for the disc: an original OS-9/68000 program | separate build with a 68000 toolchain | To do |
 
