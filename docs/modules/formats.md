@@ -55,8 +55,9 @@ The sample rate in AIFF is an 80-bit extended value. `extended_to_double` and `d
 | DSF | 1 to 6 channels, all DSD rates, either bit order. The reader ignores the ID3v2 tag | 1 to 6 channels, low bit first, blocks of 4096 bytes, no tag |
 | DSDIFF | Plain DSD, 1 to 6 channels, with the channel IDs | Plain DSD, with the channel IDs of `DsdAudio` or the standard IDs |
 | DSDIFF with DST | `probe_dsd` and `read_dst_frames` give the frames without a decode. `decode_dsdiff` gives `ErrorCode::unsupported` | No |
+| DSDIFF Edited Master | `read_dsdiff_metadata` gives the markers (`MARK`), the title (`DITI`), the artist (`DIAR`), the edited master ID (`EMID`) and the start time (`ABSS`) | `encode_dsdiff` and `write_dsdiff` with a `DsdiffMetadata` |
 
-The rates are DSD64 (2.8224 MHz) to DSD1024, and the 48 kHz family (3.072 MHz and its multiples). `probe_dsd` reads only the header, so it can identify a file from its first bytes. `docs/specs/dsd.md` gives the plan for DSD in core.
+The rates are DSD64 (2.8224 MHz) to DSD1024, and the 48 kHz family (3.072 MHz and its multiples). `probe_dsd` reads only the header, so it can identify a file from its first bytes. A marker position is in DSD samples. DSDIFF stores it as hours, minutes, seconds and samples, so a position is exact. Track markers for an SACD go on SACD frames: `sacd_frame_samples()` gives the samples in one frame (1/75 s). `docs/specs/dsd.md` gives the plan for DSD in core.
 
 ## CUE sheets
 

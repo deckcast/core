@@ -354,9 +354,100 @@ Result<DsdAudio> decode_dsdiff(std::span<const std::byte> bytes) {
     return audio;
 }
 
-/// Writes FRM8 with FVER, PROP (FS, CHNL, CMPR "not compressed") and the interleaved DSD chunk.
-Result<std::vector<std::byte>> encode_dsdiff(const DsdAudio& audio) {
+namespace {
+
+/// Appends a DSDIFF chunk: the ID, the big-endian size, the body and a pad byte when the size is odd.
+void put_chunk(std::vector<std::byte>& out, std::string_view id, std::span<const std::byte> body) {
+    write_fourcc(out, id);
+    write_be<8>(out, body.size());
+    out.insert(out.end(), body.begin(), body.end());
+    if (body.size() % 2 != 0) {
+        out.push_back(std::byte{0});
+    }
+}
+
+/// Appends the bytes of a text.
+void put_text(std::vector<std::byte>& out, std::string_view text) {
+    for (const char c : text) {
+        out.push_back(static_cast<std::byte>(c));
+    }
+}
+
+/// Appends a time as DSDIFF writes it: hours (2 bytes), minutes, seconds, and the samples in the second (4 bytes).
+void put_time(std::vector<std::byte>& out, u64 position, u32 rate) {
+    const u64 seconds = position / rate;
+    write_be<2>(out, seconds / 3600);
+    out.push_back(static_cast<std::byte>(seconds / 60 % 60));
+    out.push_back(static_cast<std::byte>(seconds % 60));
+    write_be<4>(out, position % rate);
+}
+
+/// Reads a time that put_time() writes. Gives the position in samples.
+u64 get_time(const std::byte* p, u32 rate) noexcept {
+    const u64 seconds = read_be<2>(p) * 3600 + std::to_integer<u64>(p[2]) * 60 + std::to_integer<u64>(p[3]);
+    return seconds * rate + read_be<4>(p + 4);
+}
+
+/// Makes the body of a DIIN chunk: EMID, the markers, DIAR and DITI.
+std::vector<std::byte> diin_body(const DsdiffMetadata& meta, u32 rate) {
+    std::vector<std::byte> body;
+    std::vector<std::byte> part;
+    if (!meta.master_id.empty()) {
+        part.clear();
+        put_text(part, meta.master_id);
+        put_chunk(body, "EMID", part);
+    }
+    for (const DsdMarker& m : meta.markers) {
+        part.clear();
+        put_time(part, m.position, rate);
+        write_be<4>(part, 0);  // The offset. The position is exact, so it is 0.
+        write_be<2>(part, static_cast<u16>(m.type));
+        write_be<2>(part, m.channel);
+        write_be<2>(part, m.flags);
+        write_be<4>(part, m.text.size());
+        put_text(part, m.text);
+        put_chunk(body, "MARK", part);
+    }
+    if (!meta.artist.empty()) {
+        part.clear();
+        write_be<4>(part, meta.artist.size());
+        put_text(part, meta.artist);
+        put_chunk(body, "DIAR", part);
+    }
+    if (!meta.title.empty()) {
+        part.clear();
+        write_be<4>(part, meta.title.size());
+        put_text(part, meta.title);
+        put_chunk(body, "DITI", part);
+    }
+    return body;
+}
+
+/// Checks the markers against the audio.
+Result<void> check_metadata(const DsdiffMetadata& meta, const DsdAudio& audio) {
+    for (const DsdMarker& m : meta.markers) {
+        if (m.position > audio.samples) {
+            return Error{ErrorCode::invalid_argument, "A marker is after the end of the audio."};
+        }
+        if (m.channel > audio.channels.size()) {
+            return Error{ErrorCode::invalid_argument, "A marker names a channel that the audio does not have."};
+        }
+        if (m.position / audio.sample_rate / 3600 > 0xFFFF) {
+            return Error{ErrorCode::invalid_argument, "A marker is too late for a DSDIFF time."};
+        }
+    }
+    return {};
+}
+
+}  // namespace
+
+/// Writes FRM8 with FVER, PROP (FS, CHNL, CMPR and ABSS), the DSD chunk with the channels interleaved byte by byte,
+/// and DIIN when there is metadata.
+Result<std::vector<std::byte>> encode_dsdiff(const DsdAudio& audio, const DsdiffMetadata& metadata) {
     if (auto ok = check_audio(audio); !ok.ok()) {
+        return ok.error();
+    }
+    if (auto ok = check_metadata(metadata, audio); !ok.ok()) {
         return ok.error();
     }
     std::vector<std::string> ids = audio.channel_ids;
@@ -368,56 +459,121 @@ Result<std::vector<std::byte>> encode_dsdiff(const DsdAudio& audio) {
     }
     const usize n = audio.channels.size();
     const u64 per_channel = bytes_for(audio.samples);
-    const u64 data_bytes = per_channel * n;
-    static constexpr std::string_view kName = "not compressed";
-    const u64 cmpr_size = 4 + 1 + kName.size();
-    const u64 chnl_size = 2 + 4 * n;
-    const u64 prop_size = 4 + (12 + 4) + (12 + chnl_size + chnl_size % 2) + (12 + cmpr_size + cmpr_size % 2);
-    const u64 form_size = 4 + (12 + 4) + (12 + prop_size) + (12 + data_bytes + data_bytes % 2);
-    std::vector<std::byte> out;
-    out.reserve(static_cast<usize>(12 + form_size));
-    write_fourcc(out, "FRM8");
-    write_be<8>(out, form_size);
-    write_fourcc(out, "DSD ");
-    write_fourcc(out, "FVER");
-    write_be<8>(out, 4);
-    write_be<4>(out, 0x01050000);
-    write_fourcc(out, "PROP");
-    write_be<8>(out, prop_size);
-    write_fourcc(out, "SND ");
-    write_fourcc(out, "FS  ");
-    write_be<8>(out, 4);
-    write_be<4>(out, audio.sample_rate);
-    write_fourcc(out, "CHNL");
-    write_be<8>(out, chnl_size);
-    write_be<2>(out, n);
+
+    std::vector<std::byte> prop;
+    std::vector<std::byte> part;
+    put_text(prop, "SND ");
+    write_be<4>(part, audio.sample_rate);
+    put_chunk(prop, "FS  ", part);
+    part.clear();
+    write_be<2>(part, n);
     for (const auto& id : ids) {
-        write_fourcc(out, id);
+        put_text(part, id);
     }
-    if (chnl_size % 2 != 0) {
-        out.push_back(std::byte{0});
+    put_chunk(prop, "CHNL", part);
+    part.clear();
+    static constexpr std::string_view kName = "not compressed";
+    put_text(part, "DSD ");
+    part.push_back(static_cast<std::byte>(kName.size()));
+    put_text(part, kName);
+    put_chunk(prop, "CMPR", part);
+    if (metadata.start_time) {
+        part.clear();
+        put_time(part, *metadata.start_time, audio.sample_rate);
+        put_chunk(prop, "ABSS", part);
     }
-    write_fourcc(out, "CMPR");
-    write_be<8>(out, cmpr_size);
-    write_fourcc(out, "DSD ");
-    out.push_back(static_cast<std::byte>(kName.size()));
-    for (const char c : kName) {
-        out.push_back(static_cast<std::byte>(c));
-    }
-    // A chunk of odd size has one pad byte. The size is a constant, so no test is necessary here.
-    static_assert((4 + 1 + kName.size()) % 2 == 1);
-    out.push_back(std::byte{0});
-    write_fourcc(out, "DSD ");
-    write_be<8>(out, data_bytes);
-    const usize at = out.size();
-    out.resize(at + static_cast<usize>(data_bytes + data_bytes % 2), std::byte{0});
-    auto* data = reinterpret_cast<u8*>(out.data() + at);
+
+    // The form header goes first, and its size is set at the end, so that the audio is copied only once.
+    std::vector<std::byte> body;
+    body.reserve(static_cast<usize>(per_channel * n + prop.size() + 256));
+    write_fourcc(body, "FRM8");
+    write_be<8>(body, 0);
+    put_text(body, "DSD ");
+    part.clear();
+    write_be<4>(part, 0x01050000);
+    put_chunk(body, "FVER", part);
+    put_chunk(body, "PROP", prop);
+    const u64 data_bytes = per_channel * n;
+    write_fourcc(body, "DSD ");
+    write_be<8>(body, data_bytes);
+    const usize at = body.size();
+    body.resize(at + static_cast<usize>(data_bytes + data_bytes % 2), std::byte{0});
+    auto* data = reinterpret_cast<u8*>(body.data() + at);
     for (u64 i = 0; i < per_channel; ++i) {
         for (usize c = 0; c < n; ++c) {
             data[i * n + c] = audio.channels[c][static_cast<usize>(i)];
         }
     }
-    return out;
+    if (!metadata.markers.empty() || !metadata.title.empty() || !metadata.artist.empty() ||
+        !metadata.master_id.empty()) {
+        put_chunk(body, "DIIN", diin_body(metadata, audio.sample_rate));
+    }
+
+    std::vector<std::byte> size;
+    write_be<8>(size, body.size() - 12);
+    std::copy(size.begin(), size.end(), body.begin() + 4);
+    return body;
+}
+
+/// Reads ABSS from PROP and EMID, MARK, DIAR and DITI from DIIN.
+Result<DsdiffMetadata> read_dsdiff_metadata(std::span<const std::byte> bytes) {
+    auto probed = probe_dsd(bytes);
+    if (!probed.ok()) {
+        return probed.error();
+    }
+    if (!probed.value().dsdiff) {
+        return Error{ErrorCode::invalid_argument, "The file is not a DSDIFF file."};
+    }
+    const u32 rate = probed.value().sample_rate;
+    const u64 form_end = std::min<u64>(bytes.size(), 12 + read_be<8>(bytes.data() + 4));
+    auto chunks = dsdiff_chunks(bytes, 16, form_end);
+    if (!chunks.ok()) {
+        return chunks.error();
+    }
+    DsdiffMetadata meta;
+    const auto text_at = [&](u64 offset, u64 size) {
+        return std::string(reinterpret_cast<const char*>(bytes.data() + offset), static_cast<usize>(size));
+    };
+    if (const Chunk* prop = find_chunk(chunks.value(), "PROP"); prop != nullptr) {
+        auto props = dsdiff_chunks(bytes, prop->offset + 4, prop->offset + prop->size);
+        if (!props.ok()) {
+            return props.error();
+        }
+        if (const Chunk* abss = find_chunk(props.value(), "ABSS"); abss != nullptr && abss->size >= 8) {
+            meta.start_time = get_time(bytes.data() + abss->offset, rate);
+        }
+    }
+    const Chunk* diin = find_chunk(chunks.value(), "DIIN");
+    if (diin == nullptr) {
+        return meta;
+    }
+    auto items = dsdiff_chunks(bytes, diin->offset, diin->offset + diin->size);
+    if (!items.ok()) {
+        return items.error();
+    }
+    for (const Chunk& c : items.value()) {
+        const std::byte* p = bytes.data() + c.offset;
+        if (c.id == "EMID") {
+            meta.master_id = text_at(c.offset, c.size);
+        } else if (c.id == "MARK" && c.size >= 22) {
+            DsdMarker m;
+            const s64 offset = static_cast<s32>(static_cast<u32>(read_be<4>(p + 8)));
+            const s64 position = static_cast<s64>(get_time(p, rate)) + offset;
+            m.position = position < 0 ? 0 : static_cast<u64>(position);
+            m.type = static_cast<DsdMarkType>(read_be<2>(p + 12));
+            m.channel = static_cast<u16>(read_be<2>(p + 14));
+            m.flags = static_cast<u16>(read_be<2>(p + 16));
+            const u64 count = std::min<u64>(read_be<4>(p + 18), c.size - 22);
+            m.text = text_at(c.offset + 22, count);
+            meta.markers.push_back(std::move(m));
+        } else if ((c.id == "DIAR" || c.id == "DITI") && c.size >= 4) {
+            const u64 count = std::min<u64>(read_be<4>(p), c.size - 4);
+            (c.id == "DIAR" ? meta.artist : meta.title) = text_at(c.offset + 4, count);
+        }
+    }
+    std::stable_sort(meta.markers.begin(), meta.markers.end(),
+                     [](const DsdMarker& a, const DsdMarker& b) { return a.position < b.position; });
+    return meta;
 }
 
 /// Gives the data of each DSTF chunk in the DST chunk.
@@ -470,8 +626,8 @@ Result<void> write_dsf(const std::filesystem::path& file, const DsdAudio& audio)
 }
 
 /// Encodes the audio and writes it through a temporary file.
-Result<void> write_dsdiff(const std::filesystem::path& file, const DsdAudio& audio) {
-    auto bytes = encode_dsdiff(audio);
+Result<void> write_dsdiff(const std::filesystem::path& file, const DsdAudio& audio, const DsdiffMetadata& metadata) {
+    auto bytes = encode_dsdiff(audio, metadata);
     if (!bytes.ok()) {
         return bytes.error();
     }

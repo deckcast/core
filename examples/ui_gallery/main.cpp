@@ -12,10 +12,9 @@
 
 #include "../../libs/ui/tests/gallery.hpp"
 
-/// Renders every gallery card in every product theme, in dark and light mode, and writes PNG files.
-
 using dc::f32;
 
+/// Renders every gallery card in every product theme, in dark and light mode, and writes PNG files.
 int main(int argc, char** argv) {
     namespace ui = dc::ui;
     const std::filesystem::path out = argc > 1 ? argv[1] : "ui-gallery";
