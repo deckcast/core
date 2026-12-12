@@ -38,6 +38,10 @@ constexpr usize kCorrectionDelay = 1;
 constexpr f64 kCorrectionTest = 0.05;
 /// The passes of the least-squares solution of the corrections: the first, then refinements.
 constexpr usize kCorrectionPasses = 4;
+/// The other offsets that the join before the range tries when its corrections do not reach kGoodJoin.
+constexpr usize kHeadRetries = 8;
+/// The join error below which the join before the range needs no other attempt.
+constexpr f64 kGoodJoin = 1e-5;
 /// The offsets near the best one that the search tries in addition, because the join error is not smooth at small
 /// scales.
 constexpr usize kExtraOffsets = 16;
@@ -585,19 +589,27 @@ Result<DsdEditResult> process_dsd_region(std::span<std::vector<u8>> channels, u3
             }
             return joins;
         };
-        const std::vector<f64> offsets = search_offsets(n, period, eval);
-        std::vector<f32> warm(dxd.begin(), dxd.begin() + static_cast<std::ptrdiff_t>((f0 - 2) * n));
-        for (usize i = 0; i < static_cast<usize>(zone); ++i) {
-            for (usize c = 0; c < n; ++c) {
-                warm[i * n + c] += static_cast<f32>(offsets[c]);
-            }
-        }
+        std::vector<f64> offsets = search_offsets(n, period, eval);
+        // The bytes of the encoder up to two frames before the range, with the offsets, and its state there.
         std::vector<std::vector<u8>> pre(n);
-        main.process(warm, pre);
+        PcmToDsd warm = encoder.value();
+        const auto warm_up = [&](const std::vector<f64>& offs) {
+            std::vector<f32> head(dxd.begin(), dxd.begin() + static_cast<std::ptrdiff_t>((f0 - 2) * n));
+            for (usize i = 0; i < static_cast<usize>(zone); ++i) {
+                for (usize c = 0; c < n; ++c) {
+                    head[i * n + c] += static_cast<f32>(offs[c]);
+                }
+            }
+            warm = encoder.value();
+            for (auto& v : pre) {
+                v.clear();
+            }
+            warm.process(head, pre);
+        };
         // Runs the encoder from two frames before the range with corrections (channel by channel, kCorrections
         // values each), and gives the bytes of each channel from the start of the window.
         const auto run = [&](const std::vector<f64>& a, PcmToDsd& e) {
-            e = main;
+            e = warm;
             std::vector<f32> rest(dxd.begin() + static_cast<std::ptrdiff_t>((f0 - 2) * n), dxd.end());
             for (usize c = 0; c < n; ++c) {
                 for (usize j = 0; j < kCorrections; ++j) {
@@ -608,19 +620,9 @@ Result<DsdEditResult> process_dsd_region(std::span<std::vector<u8>> channels, u3
             e.process(rest, bytes);
             return bytes;
         };
-        PcmToDsd trial = main;
-        std::vector<f64> zero(n * kCorrections, 0.0);
-        const auto plain = run(zero, trial);
+        // The error of each channel, without the window edges: the old bits up to the range and the new bits after
+        // it, against the reference bits.
         std::vector<std::vector<f32>> reference(n);
-        for (usize c = 0; c < n; ++c) {
-            if (start + plain[c].size() < w1) {
-                return Error{ErrorCode::internal,
-                             "The DSD edit did not get enough bits for the join before the range."};
-            }
-            decode_one(scanner.decoder, plain[c].data() + (w0 - start), w1 - w0, reference[c]);
-        }
-        // The error of each channel: the old bits up to the range and the new bits after it, against the plain new
-        // bits.
         std::vector<u8> joined;
         std::vector<f32> decoded;
         const auto errors = [&](const std::vector<std::vector<u8>>& bytes) {
@@ -645,52 +647,146 @@ Result<DsdEditResult> process_dsd_region(std::span<std::vector<u8>> channels, u3
             }
             return worst;
         };
-        const auto e0 = errors(plain);
-        // The effect of each correction on the error, measured with a test impulse on all channels at once.
-        std::vector<std::vector<std::vector<f64>>> columns(n, std::vector<std::vector<f64>>(kCorrections));
-        for (usize j = 0; j < kCorrections; ++j) {
+        // One attempt with the offsets: the least-squares corrections of each channel and their errors.
+        PcmToDsd trial = encoder.value();
+        bool short_output = false;
+        const auto attempt = [&](const std::vector<f64>& offs, std::vector<f64>& best, std::vector<f64>& best_error) {
+            warm_up(offs);
+            const auto plain = run(std::vector<f64>(n * kCorrections, 0.0), trial);
+            for (usize c = 0; c < n; ++c) {
+                if (start + plain[c].size() < w1) {
+                    short_output = true;
+                    return;
+                }
+                decode_one(scanner.decoder, plain[c].data() + (w0 - start), w1 - w0, reference[c]);
+            }
+            const auto e0 = errors(plain);
+            // The effect of each correction on the error, measured with a test impulse on all channels at once.
+            std::vector<std::vector<std::vector<f64>>> columns(n, std::vector<std::vector<f64>>(kCorrections));
+            for (usize j = 0; j < kCorrections; ++j) {
+                std::vector<f64> a(n * kCorrections, 0.0);
+                for (usize c = 0; c < n; ++c) {
+                    a[c * kCorrections + j] = kCorrectionTest;
+                }
+                const auto e = errors(run(a, trial));
+                for (usize c = 0; c < n; ++c) {
+                    columns[c][j].resize(e[c].size());
+                    for (usize i = 0; i < e[c].size(); ++i) {
+                        columns[c][j][i] = (e[c][i] - e0[c][i]) / kCorrectionTest;
+                    }
+                }
+            }
+            best.assign(n * kCorrections, 0.0);
+            best_error.resize(n);
+            for (usize c = 0; c < n; ++c) {
+                best_error[c] = largest(e0[c]);
+            }
             std::vector<f64> a(n * kCorrections, 0.0);
-            for (usize c = 0; c < n; ++c) {
-                a[c * kCorrections + j] = kCorrectionTest;
+            auto e = e0;
+            for (usize pass = 0; pass < kCorrectionPasses; ++pass) {
+                for (usize c = 0; c < n; ++c) {
+                    const auto step = least_squares(columns[c], e[c]);
+                    for (usize j = 0; j < kCorrections; ++j) {
+                        a[c * kCorrections + j] += step[j];
+                    }
+                }
+                e = errors(run(a, trial));
+                for (usize c = 0; c < n; ++c) {
+                    const f64 worst = largest(e[c]);
+                    if (worst < best_error[c]) {
+                        best_error[c] = worst;
+                        std::copy_n(a.begin() + static_cast<std::ptrdiff_t>(c * kCorrections), kCorrections,
+                                    best.begin() + static_cast<std::ptrdiff_t>(c * kCorrections));
+                    }
+                }
             }
-            const auto e = errors(run(a, trial));
+        };
+        std::vector<f64> corrections;
+        std::vector<f64> join_errors;
+        attempt(offsets, corrections, join_errors);
+        // The corrections can fail to converge from some modulator states. Then other offsets near the best one give
+        // other states. Each channel keeps its best attempt, because a channel depends only on its own offset.
+        constexpr std::array<f64, kHeadRetries> kShifts{0.002, -0.003, 0.005, -0.007, 0.011, -0.013, 0.017, -0.019};
+        for (usize retry = 0; retry < kHeadRetries && !short_output; ++retry) {
+            if (*std::max_element(join_errors.begin(), join_errors.end()) < kGoodJoin) {
+                break;
+            }
+            std::vector<f64> offs = offsets;
             for (usize c = 0; c < n; ++c) {
-                columns[c][j].resize(e[c].size());
-                for (usize i = 0; i < e[c].size(); ++i) {
-                    columns[c][j][i] = (e[c][i] - e0[c][i]) / kCorrectionTest;
+                offs[c] += kShifts[retry] * period / static_cast<f64>(kGridSteps);
+            }
+            std::vector<f64> other;
+            std::vector<f64> other_errors;
+            attempt(offs, other, other_errors);
+            for (usize c = 0; c < n && !short_output; ++c) {
+                if (other_errors[c] < join_errors[c]) {
+                    join_errors[c] = other_errors[c];
+                    offsets[c] = offs[c];
+                    std::copy_n(other.begin() + static_cast<std::ptrdiff_t>(c * kCorrections), kCorrections,
+                                corrections.begin() + static_cast<std::ptrdiff_t>(c * kCorrections));
                 }
             }
         }
-        std::vector<f64> best(n * kCorrections, 0.0);
-        std::vector<f64> best_error(n);
-        for (usize c = 0; c < n; ++c) {
-            best_error[c] = largest(e0[c]);
+        if (short_output) {
+            return Error{ErrorCode::internal, "The DSD edit did not get enough bits for the join before the range."};
         }
-        std::vector<f64> a(n * kCorrections, 0.0);
-        auto e = e0;
-        for (usize pass = 0; pass < kCorrectionPasses; ++pass) {
+        // When the corrections fail (for example near the clip limit of the modulator), the join can move into the
+        // second settle frame before the range, as after the range: offsets in the first settle frame, and a scan
+        // for the best join bit. The channels share the encoder, so the method with the smaller worst error is used.
+        const f64 corrected = *std::max_element(join_errors.begin(), join_errors.end());
+        std::vector<JoinChoice> moved(n);
+        f64 moved_worst = 1e300;
+        std::vector<f64> moved_offsets;
+        const u64 m0 = first - frame - window;  // The window of a moved join.
+        const u64 m1 = first + window;
+        if (corrected > kGoodJoin) {
+            const auto scan_eval = [&](const std::vector<f64>& offs) {
+                const auto out = run_trial(encoder.value(), dxd, n, zone, offs);
+                for (usize c = 0; c < n; ++c) {
+                    moved[c] = scanner.scan(channels[c].data() + m0, out[c].data() + (m0 - start), m1 - m0, window * 8,
+                                            (frame + window) * 8, true);
+                }
+                return moved;
+            };
+            moved_offsets = search_offsets(n, period, scan_eval);
+            const auto out = run_trial(encoder.value(), dxd, n, zone, moved_offsets);
+            scan_eval(moved_offsets);
+            moved_worst = 0.0;
             for (usize c = 0; c < n; ++c) {
-                const auto step = least_squares(columns[c], e[c]);
-                for (usize j = 0; j < kCorrections; ++j) {
-                    a[c * kCorrections + j] += step[j];
+                std::vector<u8> bits(channels[c].begin() + static_cast<std::ptrdiff_t>(m0),
+                                     channels[c].begin() + static_cast<std::ptrdiff_t>(m1));
+                for (u64 k = moved[c].bit; k < (m1 - m0) * 8; ++k) {
+                    set_bit(bits.data(), k, bit_at(out[c].data() + (m0 - start), k));
+                }
+                moved_worst = std::max(moved_worst,
+                                       scanner.largest_difference(bits.data(), out[c].data() + (m0 - start), m1 - m0));
+            }
+        }
+        std::vector<std::vector<u8>> out;
+        if (moved_worst < corrected) {
+            main = encoder.value();
+            std::vector<f32> head(dxd.begin(), dxd.begin() + static_cast<std::ptrdiff_t>(zone * n));
+            for (usize i = 0; i < static_cast<usize>(zone); ++i) {
+                for (usize c = 0; c < n; ++c) {
+                    head[i * n + c] += static_cast<f32>(moved_offsets[c]);
                 }
             }
-            e = errors(run(a, trial));
+            out.resize(n);
+            main.process(head, out);
+            main.process(std::span<const f32>(dxd).subspan(static_cast<usize>(zone) * n), out);
+            result.join_error = moved_worst;
             for (usize c = 0; c < n; ++c) {
-                const f64 worst = largest(e[c]);
-                if (worst < best_error[c]) {
-                    best_error[c] = worst;
-                    std::copy_n(a.begin() + static_cast<std::ptrdiff_t>(c * kCorrections), kCorrections,
-                                best.begin() + static_cast<std::ptrdiff_t>(c * kCorrections));
-                }
+                put_bits(channels[c], out[c], start, m0 * 8 + moved[c].bit, (start + out[c].size()) * 8, first, end,
+                         result.join_bits);
             }
-        }
-        PcmToDsd next = main;
-        const auto out = run(best, next);
-        main = std::move(next);
-        for (usize c = 0; c < n; ++c) {
-            result.join_error = std::max(result.join_error, best_error[c]);
-            put_bits(channels[c], out[c], start, first * 8, (start + out[c].size()) * 8, first, end, result.join_bits);
+        } else {
+            warm_up(offsets);
+            out = run(corrections, main);
+            result.join_error = corrected;
+            for (usize c = 0; c < n; ++c) {
+                put_bits(channels[c], out[c], start, first * 8, (start + out[c].size()) * 8, first, end,
+                         result.join_bits);
+            }
         }
         coded = start + out[0].size();
         dxd.clear();

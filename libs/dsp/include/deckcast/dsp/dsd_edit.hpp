@@ -54,11 +54,13 @@ struct DsdEditResult {
 /// its clip limit.
 ///
 /// The joins to the old bits add an error below 20 kHz of less than about 3e-5 of full scale (below the step of
-/// 16-bit audio), which the result gives:
+/// 16-bit audio), which the result gives. Audio with peaks near SACD 0 dB at the ends of the range can give a larger
+/// error, because the full-band DXD there reaches the clip limit of the modulator:
 /// - Before the range, the old bits stay up to the range. A very small DC offset in the first settle frame, whose
 ///   bits the edit does not keep, sets the modulator state at the join. Small impulses at the first DXD frames of
 ///   the range then cancel the rest of the error. Their sizes are the least-squares solution for the measured effect
-///   of each impulse.
+///   of each impulse. When they do not converge, the edit tries other offsets near the best one, and then a join
+///   in the second frame before the range, as after the range.
 /// - After the range, the new bits continue into the second frame after it, up to the bit that gives the least
 ///   error. Most of that error comes from the difference of the running sums of the two streams, so a very small DC
 ///   offset in the first frame after the range moves it, and a search finds the best offset. This offset stays in the
