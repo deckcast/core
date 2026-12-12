@@ -40,8 +40,9 @@ TEST(Os9Module, ProgramMatchesTheTestVector) {
     ASSERT_TRUE(m.ok()) << m.error().message;
     // From dub/clean-room/cdi-vectors/os9_module.py.
     EXPECT_EQ(hex(m.value()),
-              "4afc00010000005c000000000000004e055501018001000100000000000000000000000000000000000000000000"
-              "314400000048000000000000000000000400000000000000000072004e4000066364695f64656d6f00000024347e");
+              "4afc000100000068000000000000005a05550101800100010000000000000000000000000000000000000000000031"
+              "64000000480000000000000000000004000000004e0000005672004e400006000000000000000000000000636469"
+              "5f64656d6f000000f70dbf");
     EXPECT_EQ(os9_crc(m.value()), os9_crc_residue);
 
     auto info = read_os9_module(m.value());
@@ -52,7 +53,7 @@ TEST(Os9Module, ProgramMatchesTheTestVector) {
     EXPECT_EQ(info.value().attributes, 0x80);
     EXPECT_EQ(info.value().entry, os9_program_header_size);
     EXPECT_EQ(info.value().stack_size, 1024U);
-    EXPECT_EQ(info.value().size, 92U);
+    EXPECT_EQ(info.value().size, 104U);
 }
 
 /// Checks that the reader finds a bad body, header, sync or size.

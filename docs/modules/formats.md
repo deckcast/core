@@ -117,7 +117,7 @@ The benchmarks are `BM_CdiAdpcmEncode`, `BM_CdiAdpcmDecode`, `BM_CdiDyuvEncode`,
 
 **OS-9 modules.** The disc label names the program that a CD-i player starts. That program is an OS-9/68000 program module (description section 15).
 
-- `make_os9_program` puts a 0x48-byte program header, the machine code, the name and the CRC field together. The code must be position independent. `Os9ProgramSpec::entry` is the offset of the first instruction in the code.
+- `make_os9_program` puts a 0x48-byte program header, the machine code, an empty initialized-data block and an empty reference table, the name and the CRC field together. CD-RTOS reads both tables when it starts a program: with M$IData = 0 the program did not start in an emulator test with player firmware. The code must be position independent. `Os9ProgramSpec::entry` is the offset of the first instruction in the code.
 - `make_os9_data_module` makes a data module, for example a scene table that the program links to by name.
 - `os9_seal_module` writes the header parity (offset 0x2E) and the 24-bit CRC (the last 3 bytes, complemented). Call it after each change to a module.
 - `read_os9_module` checks the sync bytes, the size, the parity and the CRC. A correct module gives the CRC accumulator value 0x800FE3.

@@ -95,7 +95,9 @@ struct Os9ModuleInfo {
 /// The size field must be correct. Fails when the module is too short or the size is wrong.
 [[nodiscard]] Result<void> os9_seal_module(std::span<u8> module);
 
-/// Makes a program module (type program, language object) from machine code.
+/// Makes a program module (type program, language object) from machine code. After the code it
+/// puts an empty initialized-data block and an empty reference table, and points M$IData and
+/// M$IRefs at them: CD-RTOS does not start a program whose M$IData is 0.
 [[nodiscard]] Result<std::vector<u8>> make_os9_program(const Os9ProgramSpec& spec);
 
 /// Makes a data module that holds bytes, for a program to link to by name.

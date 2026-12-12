@@ -7,6 +7,9 @@
 namespace dc::formats {
 namespace {
 
+/// The bytes of the empty initialized-data block (8) and the empty reference table (4).
+constexpr usize kOs9EmptyTables = 12;
+
 /// The CRC polynomial without the x^24 term.
 constexpr u32 crc_poly = 0x800063;
 
@@ -155,7 +158,13 @@ Result<std::vector<u8>> make_os9_program(const Os9ProgramSpec& spec) {
     c.owner = spec.owner;
     c.system_revision = spec.system_revision;
     // The program fields are written after assembly, and then the module is sealed again.
-    auto made = assemble(spec.name, os9_program_header_size, spec.code, c);
+    // The body is the code, then an empty initialized-data block (offset 0, count 0) and an empty
+    // reference table (MS word 0, count 0). The kernel reads both tables when it starts the
+    // program, also when there is nothing to copy (cdi-format.md 15.2).
+    std::vector<u8> body = spec.code;
+    body.resize(body.size() + kOs9EmptyTables, 0);
+    const auto idata = static_cast<u32>(os9_program_header_size + spec.code.size());
+    auto made = assemble(spec.name, os9_program_header_size, body, c);
     if (!made) {
         return made;
     }
@@ -164,8 +173,8 @@ Result<std::vector<u8>> make_os9_program(const Os9ProgramSpec& spec) {
     put32(m, 0x34, 0);                                     // M$Excpt: no default trap handler.
     put32(m, 0x38, spec.data_size);                        // M$Mem
     put32(m, 0x3C, spec.stack_size);                       // M$Stack
-    put32(m, 0x40, 0);                                     // M$IData: no initialized data.
-    put32(m, 0x44, 0);                                     // M$IRefs: no references.
+    put32(m, 0x40, idata);                                 // M$IData: the empty data block.
+    put32(m, 0x44, idata + 8);                             // M$IRefs: the empty reference table.
     if (auto sealed = os9_seal_module(m); !sealed) {
         return sealed.error();
     }
