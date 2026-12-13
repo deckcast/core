@@ -83,6 +83,28 @@ TEST(Sha256, Base64Read) {
     EXPECT_FALSE(decode("Zm9-"));
 }
 
+/// Gives the same SHA-1 digest in parts of each size as in one part, also for a million "a" bytes.
+TEST(Sha1, InParts) {
+    std::string text;
+    for (int i = 0; i < 1000; ++i) {
+        text += static_cast<char>('a' + i % 26);
+    }
+    const auto whole = sha1(text);
+    for (const usize part : {1U, 7U, 55U, 56U, 63U, 64U, 65U, 200U}) {
+        Sha1 digest;
+        for (usize at = 0; at < text.size(); at += part) {
+            digest.update(std::string_view(text).substr(at, part));
+        }
+        EXPECT_EQ(digest.finish(), whole) << part;
+    }
+    Sha1 million;
+    const std::string block(1000, 'a');
+    for (int i = 0; i < 1000; ++i) {
+        million.update(block);
+    }
+    EXPECT_EQ(to_hex(million.finish()), "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
+}
+
 /// SHA-1 gives the digests of FIPS 180-2 and the WebSocket accept key of RFC 6455.
 TEST(Sha1, KnownVectors) {
     EXPECT_EQ(to_hex(sha1("")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");

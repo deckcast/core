@@ -51,6 +51,24 @@ private:
 /// A SHA-1 digest: 20 bytes.
 using Sha1Digest = std::array<u8, 20>;
 
+/// Calculates a SHA-1 digest in parts, for example of a large file. Do not use SHA-1 for security.
+class Sha1 {
+public:
+    /// Adds bytes to the digest.
+    void update(std::span<const u8> data) noexcept;
+
+    /// Adds the bytes of text to the digest.
+    void update(std::string_view data) noexcept;
+
+    /// Ends the digest and gives its 20 bytes. Call it one time, after the last update().
+    [[nodiscard]] Sha1Digest finish() noexcept;
+
+private:
+    std::array<u32, 5> state_{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U};
+    std::array<u8, 64> buffer_{};
+    u64 length_{0};
+};
+
 /// Gives the SHA-1 digest of bytes. Do not use SHA-1 for security.
 [[nodiscard]] Sha1Digest sha1(std::string_view data) noexcept;
 

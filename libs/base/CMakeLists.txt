@@ -8,6 +8,7 @@ dc_add_library(base
     src/crypto.cpp
     src/file_bytes.cpp
     src/folders.cpp
+    src/hash.cpp
     src/log.cpp
     src/path.cpp
     src/result.cpp
@@ -24,6 +25,7 @@ dc_add_library(base
     tests/crypto_test.cpp
     tests/file_bytes_test.cpp
     tests/folders_test.cpp
+    tests/hash_test.cpp
     tests/log_test.cpp
     tests/path_test.cpp
     tests/result_test.cpp
@@ -32,6 +34,7 @@ dc_add_library(base
     tests/thread_pool_test.cpp
     tests/types_test.cpp
   BENCHMARKS
+    bench/crypto_bench.cpp
     bench/file_bytes_bench.cpp
     bench/ring_buffer_bench.cpp)
 
