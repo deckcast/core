@@ -414,8 +414,10 @@ std::string format_ccd(const DiscLayout& layout) {
         if (!t.isrc.empty()) {
             out << "ISRC=" << t.isrc << "\r\n";
         }
+        // Each track after track 1 gets INDEX 0, also when it is the same as INDEX 1: libmirage takes a missing
+        // INDEX 0 as 0, and makes a pregap of all sectors before INDEX 1.
         const s32 index0 = stored_from(layout, t);
-        if (index0 < t.start) {
+        if (index0 < t.start || &t != &layout.tracks.front()) {
             out << "INDEX 0=" << index0 << "\r\n";
         }
         out << "INDEX 1=" << t.start << "\r\n";
