@@ -355,6 +355,22 @@ jobs:
           }
           Write-Host "$bad bad files"
           if ($bad -ne 0) { exit 1 }
+      - name: Check the CloneCD writer with ccd2iso (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # dc_disc_image writes an ISO file as a CloneCD image; ccd2iso takes the user data out of the IMG file again,
+        # and it must be the same as the ISO file.
+        run: |
+          sudo apt-get install -y ccd2iso genisoimage
+          tool="$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)"
+          work="$RUNNER_TEMP/clonecd"
+          mkdir -p "$work/src"
+          head -c 3000000 /dev/urandom > "$work/src/random.bin"
+          echo hello > "$work/src/a.txt"
+          genisoimage -quiet -R -J -o "$work/in.iso" "$work/src"
+          "$tool" convert "$work/in.iso" "$work/out.ccd"
+          "$tool" info "$work/out.ccd"
+          ccd2iso "$work/out.img" "$work/back.iso" > /dev/null
+          cmp "$work/in.iso" "$work/back.iso"
       - name: Boot the BIOS boot code in QEMU (Linux)
         if: matrix.preset == 'linux-gcc'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a

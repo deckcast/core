@@ -1,0 +1,700 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <deckcast/base/path.hpp>
+#include <deckcast/formats/cue.hpp>
+#include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/clonecd.hpp>
+#include <deckcast/fs/disc_image.hpp>
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+
+namespace dc::fs {
+
+namespace {
+
+/// Gives a value in binary-coded decimal.
+u8 bcd(u32 v) noexcept {
+    return static_cast<u8>(((v / 10) << 4U) | (v % 10));
+}
+
+/// Gives the mode of a track for a sector that the files do not hold.
+void make_empty_sector(const ImageTrack& track, s32 lba, std::span<u8, kRawSectorBytes> out) noexcept {
+    static constexpr std::array<u8, kUserSectorBytes> kZeros{};
+    if (track.mode == TrackMode::audio || lba < 0) {
+        std::fill(out.begin(), out.end(), u8{0});
+    } else if (track.mode == TrackMode::mode1) {
+        encode_mode1_sector(static_cast<u32>(lba), kZeros, out);
+    } else {
+        encode_mode2_form1_sector(static_cast<u32>(lba), XaSubheader{}, kZeros, out);
+    }
+}
+
+/// Writes the sync pattern and the header of a Mode 2 sector of an LBA.
+void put_mode2_header(s32 lba, std::span<u8, kRawSectorBytes> out) noexcept {
+    out[0] = 0;
+    std::fill_n(out.begin() + 1, 10, u8{0xFF});
+    out[11] = 0;
+    const auto msf = lba_to_msf(lba);
+    out[12] = bcd(msf[0]);
+    out[13] = bcd(msf[1]);
+    out[14] = bcd(msf[2]);
+    out[15] = 2;
+}
+
+/// A source of the 2048-byte user data of a data track, read through its DiscImage.
+class TrackSource final : public BlockSource {
+public:
+    /// Makes the source of count sectors from start.
+    TrackSource(DiscImage& image, s32 start, u32 count, u32 user_offset) noexcept
+        : image_(image), start_(start), count_(count), user_offset_(user_offset) {}
+
+    /// Gives 2048.
+    [[nodiscard]] u32 block_size() const noexcept override { return kUserSectorBytes; }
+    /// Gives the sectors of the track.
+    [[nodiscard]] u64 block_count() const noexcept override { return count_; }
+
+    /// Reads raw sectors and copies their user data.
+    Result<void> read(u64 first, u32 count, std::span<u8> out) override {
+        if (first + count > count_ || out.size() < u64{count} * kUserSectorBytes) {
+            return fail(ErrorCode::invalid_argument, "The read is past the end of the track");
+        }
+        std::array<u8, kRawSectorBytes> raw{};
+        for (u32 i = 0; i < count; ++i) {
+            if (auto r = image_.read_raw(start_ + static_cast<s32>(first + i), 1, raw); !r.ok()) {
+                return r;
+            }
+            std::memcpy(out.data() + usize{i} * kUserSectorBytes, raw.data() + user_offset_, kUserSectorBytes);
+        }
+        return {};
+    }
+
+private:
+    DiscImage& image_;
+    s32 start_;
+    u32 count_;
+    u32 user_offset_;
+};
+
+/// Tells if a file name ends with an extension, without case.
+bool has_extension(const std::filesystem::path& file, std::string_view ext) {
+    std::string e = file.extension().string();
+    std::transform(e.begin(), e.end(), e.begin(),
+                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+    return e == ext;
+}
+
+}  // namespace
+
+/// The names of the modes.
+const char* to_string(TrackMode mode) noexcept {
+    switch (mode) {
+        case TrackMode::audio: return "Audio";
+        case TrackMode::mode1: return "Mode 1";
+        case TrackMode::mode2: return "Mode 2";
+    }
+    return "Audio";
+}
+
+/// Searches the tracks from the first.
+std::optional<usize> DiscLayout::track_at(s32 lba) const noexcept {
+    for (usize i = 0; i < tracks.size(); ++i) {
+        if (lba >= tracks[i].pregap && lba < tracks[i].end) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+/// Searches the sessions for the number.
+std::optional<usize> DiscLayout::session_index(int number) const noexcept {
+    for (usize i = 0; i < sessions.size(); ++i) {
+        if (sessions[i].number == number) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+/// Checks the order of the tracks, their indexes, their sessions and the lead-outs.
+bool DiscLayout::valid() const noexcept {
+    if (tracks.empty() || tracks.size() > 99 || sessions.empty()) {
+        return false;
+    }
+    s32 last_end = -kLbaOffset;
+    int last_number = 0;
+    for (const auto& t : tracks) {
+        const auto session = session_index(t.session);
+        if (!session || t.number <= last_number || t.number > 99 || t.pregap < last_end || t.pregap > t.start ||
+            t.start >= t.end || t.end > sessions[*session].leadout) {
+            return false;
+        }
+        s32 at = t.start;
+        for (const s32 index : t.indexes) {
+            if (index <= at || index >= t.end) {
+                return false;
+            }
+            at = index;
+        }
+        last_end = t.end;
+        last_number = t.number;
+    }
+    for (usize i = 1; i < sessions.size(); ++i) {
+        if (sessions[i].number <= sessions[i - 1].number || sessions[i].leadout <= sessions[i - 1].leadout) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The open files of an image.
+struct DiscImage::Files {
+    std::vector<std::unique_ptr<std::ifstream>> streams;  ///< One stream for each file, opened on the first read.
+};
+
+/// Keeps the layout, the files and the extents.
+DiscImage::DiscImage(DiscLayout layout, std::vector<std::filesystem::path> files, std::vector<ImageExtent> extents)
+    : layout_(std::move(layout)),
+      files_(std::move(files)),
+      extents_(std::move(extents)),
+      open_(std::make_unique<Files>()) {
+    open_->streams.resize(files_.size());
+}
+
+/// Closes the streams.
+DiscImage::~DiscImage() = default;
+
+/// All extents have a sub-channel file.
+bool DiscImage::has_subchannel() const noexcept {
+    return !extents_.empty() &&
+           std::all_of(extents_.begin(), extents_.end(), [](const ImageExtent& e) { return e.sub_file.has_value(); });
+}
+
+namespace {
+
+/// Gives the extent that holds a sector.
+const ImageExtent* extent_at(const std::vector<ImageExtent>& extents, s32 lba) noexcept {
+    for (const auto& e : extents) {
+        if (lba >= e.first && static_cast<s64>(lba) < static_cast<s64>(e.first) + e.count) {
+            return &e;
+        }
+    }
+    return nullptr;
+}
+
+/// Reads bytes of a file of an image, and opens the file on the first read.
+Result<void> read_file(std::vector<std::unique_ptr<std::ifstream>>& streams,
+                       const std::vector<std::filesystem::path>& files, usize file, u64 offset, std::span<u8> out) {
+    if (file >= files.size()) {
+        return fail(ErrorCode::internal, "An extent names a file that the image does not have");
+    }
+    auto& stream = streams[file];
+    if (!stream) {
+        stream = std::make_unique<std::ifstream>(files[file], std::ios::binary);
+        if (!*stream) {
+            stream.reset();
+            return fail(ErrorCode::not_found, "Cannot open " + path_to_utf8(files[file]));
+        }
+    }
+    stream->clear();
+    stream->seekg(static_cast<std::streamoff>(offset));
+    stream->read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    if (static_cast<usize>(stream->gcount()) != out.size()) {
+        return fail(ErrorCode::io, "Cannot read " + path_to_utf8(files[file]) + " at byte " + std::to_string(offset));
+    }
+    return {};
+}
+
+}  // namespace
+
+/// Reads each sector from its extent, or makes it from its track.
+Result<void> DiscImage::read_raw(s32 first, u32 count, std::span<u8> out) {
+    if (out.size() < u64{count} * kRawSectorBytes) {
+        return fail(ErrorCode::invalid_argument, "The buffer is too small for the sectors");
+    }
+    for (u32 i = 0; i < count; ++i) {
+        const s32 lba = first + static_cast<s32>(i);
+        std::span<u8, kRawSectorBytes> sector(out.data() + usize{i} * kRawSectorBytes, kRawSectorBytes);
+        const ImageExtent* e = extent_at(extents_, lba);
+        if (e == nullptr) {
+            const auto track = layout_.track_at(lba);
+            if (!track) {
+                return fail(ErrorCode::not_found, "Sector " + std::to_string(lba) + " is not in a track of the image");
+            }
+            make_empty_sector(layout_.tracks[*track], lba, sector);
+            continue;
+        }
+        const u64 at = e->offset + u64(lba - e->first) * e->stride;
+        if (e->sector_bytes == kRawSectorBytes) {
+            if (auto r = read_file(open_->streams, files_, e->file, at, sector); !r.ok()) {
+                return r;
+            }
+            if (e->big_endian) {
+                for (usize b = 0; b + 1 < kRawSectorBytes; b += 2) {
+                    std::swap(sector[b], sector[b + 1]);
+                }
+            }
+        } else if (e->sector_bytes == kUserSectorBytes) {
+            std::array<u8, kUserSectorBytes> user{};
+            if (auto r = read_file(open_->streams, files_, e->file, at, user); !r.ok()) {
+                return r;
+            }
+            if (e->mode == TrackMode::mode2) {
+                encode_mode2_form1_sector(static_cast<u32>(lba), XaSubheader{}, user, sector);
+            } else {
+                encode_mode1_sector(static_cast<u32>(lba), user, sector);
+            }
+        } else if (e->sector_bytes == 2336) {
+            put_mode2_header(lba, sector);
+            if (auto r = read_file(open_->streams, files_, e->file, at, sector.subspan(16)); !r.ok()) {
+                return r;
+            }
+        } else {
+            return fail(ErrorCode::internal, "An extent has a sector size that is not 2048, 2336 or 2352");
+        }
+    }
+    return {};
+}
+
+/// Reads the stored sub-channel, or makes P and Q from the layout.
+Result<void> DiscImage::read_subchannel(s32 first, u32 count, std::span<u8> out) {
+    if (out.size() < u64{count} * kSubchannelBytes) {
+        return fail(ErrorCode::invalid_argument, "The buffer is too small for the sub-channel");
+    }
+    for (u32 i = 0; i < count; ++i) {
+        const s32 lba = first + static_cast<s32>(i);
+        std::span<u8, kSubchannelBytes> sub(out.data() + usize{i} * kSubchannelBytes, kSubchannelBytes);
+        const ImageExtent* e = extent_at(extents_, lba);
+        if (e != nullptr && e->sub_file) {
+            const u64 at = e->sub_offset + u64(lba - e->first) * e->sub_stride;
+            if (e->sub_format == SubFormat::packed) {
+                if (auto r = read_file(open_->streams, files_, *e->sub_file, at, sub); !r.ok()) {
+                    return r;
+                }
+            } else {
+                std::array<u8, kSubchannelBytes> raw{};
+                if (auto r = read_file(open_->streams, files_, *e->sub_file, at, raw); !r.ok()) {
+                    return r;
+                }
+                pack_subchannel(raw, sub);
+            }
+            continue;
+        }
+        std::fill(sub.begin(), sub.end(), u8{0});
+        const auto track = layout_.track_at(lba);
+        if (track && lba < layout_.tracks[*track].start) {
+            std::fill_n(sub.begin(), 12, u8{0xFF});  // P is set in a pause.
+        }
+        const auto q = make_q_subchannel(layout_, lba);
+        std::copy(q.begin(), q.end(), sub.begin() + 12);
+    }
+    return {};
+}
+
+/// Makes a TrackSource of the track from index 1 to its end.
+Result<std::unique_ptr<BlockSource>> DiscImage::track_source(usize track) {
+    if (track >= layout_.tracks.size()) {
+        return fail(ErrorCode::invalid_argument, "The image has no such track");
+    }
+    const auto& t = layout_.tracks[track];
+    if (t.mode == TrackMode::audio) {
+        return fail(ErrorCode::invalid_argument, "Track " + std::to_string(t.number) + " is an audio track");
+    }
+    const u32 offset = t.mode == TrackMode::mode1 ? 16 : 24;
+    return std::unique_ptr<BlockSource>(
+        std::make_unique<TrackSource>(*this, t.start, static_cast<u32>(t.end - t.start), offset));
+}
+
+/// Bit c of raw byte j * 8 + b is bit b of byte j of channel c, from the most significant bit.
+void pack_subchannel(std::span<const u8, kSubchannelBytes> raw, std::span<u8, kSubchannelBytes> packed) noexcept {
+    std::fill(packed.begin(), packed.end(), u8{0});
+    for (u32 n = 0; n < kSubchannelBytes; ++n) {
+        const u32 byte = n / 8;
+        const u32 bit = 7 - n % 8;
+        for (u32 c = 0; c < 8; ++c) {
+            if ((raw[n] >> (7 - c)) & 1U) {
+                packed[c * 12 + byte] = static_cast<u8>(packed[c * 12 + byte] | (1U << bit));
+            }
+        }
+    }
+}
+
+/// The inverse of pack_subchannel().
+void unpack_subchannel(std::span<const u8, kSubchannelBytes> packed, std::span<u8, kSubchannelBytes> raw) noexcept {
+    std::fill(raw.begin(), raw.end(), u8{0});
+    for (u32 n = 0; n < kSubchannelBytes; ++n) {
+        const u32 byte = n / 8;
+        const u32 bit = 7 - n % 8;
+        for (u32 c = 0; c < 8; ++c) {
+            if ((packed[c * 12 + byte] >> bit) & 1U) {
+                raw[n] = static_cast<u8>(raw[n] | (1U << (7 - c)));
+            }
+        }
+    }
+}
+
+/// CRC-16/CCITT from 0, most significant bit first, then inverted.
+u16 cd_crc16(std::span<const u8> bytes) noexcept {
+    u16 crc = 0;
+    for (const u8 b : bytes) {
+        crc = static_cast<u16>(crc ^ (u16{b} << 8U));
+        for (int i = 0; i < 8; ++i) {
+            crc = static_cast<u16>((crc & 0x8000U) != 0 ? (u32{crc} << 1U) ^ 0x1021U : u32{crc} << 1U);
+        }
+    }
+    return static_cast<u16>(~crc);
+}
+
+/// The track, index and times of a sector; the lead-out after the tracks of a session.
+std::array<u8, 12> make_q_subchannel(const DiscLayout& layout, s32 lba) noexcept {
+    std::array<u8, 12> q{};
+    const auto track = layout.track_at(lba);
+    s32 relative = 0;
+    if (track) {
+        const auto& t = layout.tracks[*track];
+        q[0] = static_cast<u8>((u32{t.control} << 4U) | 1U);
+        q[1] = bcd(static_cast<u32>(t.number));
+        u32 index = lba < t.start ? 0 : 1;
+        for (const s32 at : t.indexes) {
+            if (lba >= at) {
+                ++index;
+            }
+        }
+        q[2] = bcd(index);
+        relative = lba < t.start ? t.start - lba : lba - t.start;
+    } else {
+        s32 leadout = layout.end();
+        u8 control = 0;
+        for (const auto& s : layout.sessions) {
+            if (lba >= s.leadout) {
+                leadout = s.leadout;
+            }
+        }
+        for (const auto& t : layout.tracks) {
+            if (t.end <= leadout) {
+                control = t.control;
+            }
+        }
+        q[0] = static_cast<u8>((u32{control} << 4U) | 1U);
+        q[1] = 0xAA;
+        q[2] = 1;
+        relative = std::max(0, lba - leadout);
+    }
+    q[3] = bcd(static_cast<u32>(relative) / 4500);
+    q[4] = bcd(static_cast<u32>(relative) / 75 % 60);
+    q[5] = bcd(static_cast<u32>(relative) % 75);
+    const auto msf = lba_to_msf(lba);
+    q[7] = bcd(msf[0]);
+    q[8] = bcd(msf[1]);
+    q[9] = bcd(msf[2]);
+    const u16 crc = cd_crc16(std::span<const u8>(q.data(), 10));
+    q[10] = static_cast<u8>(crc >> 8U);
+    q[11] = static_cast<u8>(crc & 0xFFU);
+    return q;
+}
+
+/// LBA + 150 frames, or LBA + 450150 for the lead-in.
+std::array<u8, 3> lba_to_msf(s32 lba) noexcept {
+    const s64 f = lba >= -kLbaOffset ? s64{lba} + kLbaOffset : s64{lba} + 450150;
+    const auto frames = static_cast<u32>(std::max<s64>(0, f));
+    return {static_cast<u8>(frames / 4500 % 100), static_cast<u8>(frames / 75 % 60), static_cast<u8>(frames % 75)};
+}
+
+/// Frames - 150. Times from 90 minutes are in the lead-in.
+s32 msf_to_lba(u8 minutes, u8 seconds, u8 frames) noexcept {
+    const s32 f = (s32{minutes} * 60 + seconds) * 75 + frames;
+    return minutes >= 90 ? f - 450150 : f - kLbaOffset;
+}
+
+/// The names of the formats.
+const char* to_string(ImageFormat format) noexcept {
+    switch (format) {
+        case ImageFormat::clonecd: return "CloneCD";
+        case ImageFormat::cue: return "CUE sheet";
+        case ImageFormat::iso: return "ISO";
+        case ImageFormat::unknown: break;
+    }
+    return "Unknown";
+}
+
+/// The extension, then "CD001" at byte 32769 for an ISO without the extension.
+ImageFormat detect_image_format(const std::filesystem::path& file) {
+    if (has_extension(file, ".ccd")) {
+        return ImageFormat::clonecd;
+    }
+    if (has_extension(file, ".cue")) {
+        return ImageFormat::cue;
+    }
+    if (has_extension(file, ".img") || has_extension(file, ".sub")) {
+        auto ccd = file;
+        if (std::filesystem::exists(ccd.replace_extension(".ccd")) ||
+            std::filesystem::exists(ccd.replace_extension(".CCD"))) {
+            return ImageFormat::clonecd;
+        }
+    }
+    if (has_extension(file, ".iso")) {
+        return ImageFormat::iso;
+    }
+    std::ifstream in(file, std::ios::binary);
+    std::array<char, 5> magic{};
+    in.seekg(32769);
+    in.read(magic.data(), 5);
+    if (in && std::memcmp(magic.data(), "CD001", 5) == 0) {
+        return ImageFormat::iso;
+    }
+    return ImageFormat::unknown;
+}
+
+/// Opens the file with the reader of its format.
+Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& file) {
+    switch (detect_image_format(file)) {
+        case ImageFormat::clonecd: {
+            auto ccd = file;
+            if (!has_extension(file, ".ccd")) {
+                ccd.replace_extension(".ccd");
+                if (!std::filesystem::exists(ccd)) {
+                    ccd.replace_extension(".CCD");
+                }
+            }
+            return open_clonecd(ccd);
+        }
+        case ImageFormat::cue: return open_cue_image(file);
+        case ImageFormat::iso: return open_iso_image(file);
+        case ImageFormat::unknown: break;
+    }
+    return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));
+}
+
+/// One track of 2048-byte sectors from LBA 0.
+Result<std::unique_ptr<DiscImage>> open_iso_image(const std::filesystem::path& file) {
+    std::error_code error;
+    const u64 size = std::filesystem::file_size(file, error);
+    if (error) {
+        return fail(ErrorCode::not_found, "Cannot open " + path_to_utf8(file));
+    }
+    const u64 sectors = size / kUserSectorBytes;
+    if (sectors == 0 || sectors > 0x7FFFFFFF) {
+        return fail(ErrorCode::parse, path_to_utf8(file) + " has no whole 2048-byte sector");
+    }
+    DiscLayout layout;
+    const auto end = static_cast<s32>(sectors);
+    layout.sessions.push_back({1, end, 0});
+    ImageTrack t;
+    t.mode = TrackMode::mode1;
+    t.control = kControlData;
+    t.end = end;
+    layout.tracks.push_back(t);
+    ImageExtent e;
+    e.count = static_cast<u32>(sectors);
+    e.sector_bytes = kUserSectorBytes;
+    e.stride = kUserSectorBytes;
+    e.mode = TrackMode::mode1;
+    return std::make_unique<DiscImage>(std::move(layout), std::vector<std::filesystem::path>{file},
+                                       std::vector<ImageExtent>{e});
+}
+
+namespace {
+
+/// The mode and stored size of a CUE track type.
+struct CueType {
+    TrackMode mode{TrackMode::audio};  ///< The mode.
+    u32 sector_bytes{2352};            ///< The stored bytes of a sector.
+    u32 stride{2352};                  ///< The bytes from one sector to the next.
+    bool sub{false};                   ///< 96 bytes of raw sub-channel after each sector (CDG).
+};
+
+/// Gives the mode and the size of a CUE track type, for example MODE1/2352.
+std::optional<CueType> cue_type(std::string_view type) {
+    std::string u(type);
+    std::transform(u.begin(), u.end(), u.begin(),
+                   [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+    if (u == "AUDIO") {
+        return CueType{TrackMode::audio, 2352, 2352, false};
+    }
+    if (u == "CDG") {
+        return CueType{TrackMode::audio, 2352, 2448, true};
+    }
+    if (u == "MODE1/2048") {
+        return CueType{TrackMode::mode1, 2048, 2048, false};
+    }
+    if (u == "MODE1/2352") {
+        return CueType{TrackMode::mode1, 2352, 2352, false};
+    }
+    if (u == "MODE2/2048") {
+        return CueType{TrackMode::mode2, 2048, 2048, false};
+    }
+    if (u == "MODE2/2336" || u == "CDI/2336") {
+        return CueType{TrackMode::mode2, 2336, 2336, false};
+    }
+    if (u == "MODE2/2352" || u == "CDI/2352") {
+        return CueType{TrackMode::mode2, 2352, 2352, false};
+    }
+    return std::nullopt;
+}
+
+/// Gives the session number of a "REM SESSION nn" line, or 0.
+int rem_session(const std::vector<formats::CueRem>& rems) {
+    for (const auto& r : rems) {
+        std::string key = r.key;
+        std::transform(key.begin(), key.end(), key.begin(),
+                       [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+        if (key == "SESSION") {
+            return std::atoi(r.value.c_str());
+        }
+    }
+    return 0;
+}
+
+/// Gives the TrackControl bits of the FLAGS of a track.
+u8 cue_control(const formats::CueTrack& t, TrackMode mode) {
+    u8 control = mode == TrackMode::audio ? 0 : kControlData;
+    for (const auto& f : t.flags) {
+        if (f == "DCP") {
+            control |= kControlCopy;
+        } else if (f == "4CH") {
+            control |= kControlFourChannel;
+        } else if (f == "PRE") {
+            control |= kControlPreEmphasis;
+        }
+    }
+    return control;
+}
+
+}  // namespace
+
+/// Lays the tracks of each FILE block one after the other. A new session starts after the lead-out and the lead-in
+/// of the session before it (11,250 sectors after the first session, 6,750 after the others) and a pregap of 150
+/// sectors when the track has no pregap.
+Result<std::unique_ptr<DiscImage>> open_cue_image(const std::filesystem::path& cue) {
+    auto sheet = formats::read_cue(cue);
+    if (!sheet.ok()) {
+        return sheet.error();
+    }
+    const auto folder = cue.parent_path();
+    DiscLayout layout;
+    layout.catalog = sheet.value().catalog;
+    std::vector<std::filesystem::path> files;
+    std::vector<ImageExtent> extents;
+    s32 cursor = 0;
+    int session = std::max(1, rem_session(sheet.value().rems));
+    int next_session = 0;
+    bool first_track = true;
+    for (const auto& f : sheet.value().files) {
+        std::string ftype = f.type;
+        std::transform(ftype.begin(), ftype.end(), ftype.begin(),
+                       [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+        if (ftype != "BINARY" && ftype != "MOTOROLA") {
+            return fail(ErrorCode::unsupported, "The FILE \"" + f.path + "\" is " + f.type +
+                                                    ": only BINARY and MOTOROLA files can be opened as a disc image");
+        }
+        if (f.tracks.empty()) {
+            continue;
+        }
+        const auto path = folder / path_from_utf8(f.path);
+        std::error_code error;
+        const u64 file_bytes = std::filesystem::file_size(path, error);
+        if (error) {
+            return fail(ErrorCode::not_found, "Cannot find " + path_to_utf8(path));
+        }
+        const usize file_index = files.size();
+        files.push_back(path);
+        for (usize i = 0; i < f.tracks.size(); ++i) {
+            const auto& t = f.tracks[i];
+            const auto type = cue_type(t.type);
+            if (!type) {
+                return fail(ErrorCode::unsupported, "Track " + std::to_string(t.number) + " has the type " + t.type);
+            }
+            if (t.indexes.empty()) {
+                return fail(ErrorCode::parse, "Track " + std::to_string(t.number) + " has no INDEX");
+            }
+            if (next_session != 0 && next_session != session) {
+                if (layout.sessions.empty() || layout.sessions.back().number != session) {
+                    layout.sessions.push_back({session, cursor, 0});
+                }
+                cursor += layout.sessions.size() == 1 ? 11250 : 6750;
+                session = next_session;
+            }
+            next_session = 0;
+            const bool session_start =
+                !first_track && !layout.tracks.empty() && layout.tracks.back().session != session;
+            ImageTrack track;
+            track.number = t.number;
+            track.session = session;
+            track.mode = type->mode;
+            track.control = cue_control(t, type->mode);
+            track.isrc = t.isrc;
+            const u32 first_frames = t.indexes.front().frames;
+            u32 unstored = t.pregap.value_or(0);
+            const bool has_pregap = t.pregap.has_value() || t.indexes.front().number == 0;
+            if (session_start && !has_pregap) {
+                unstored = 150;
+            }
+            track.pregap = cursor;
+            const s32 base = cursor + static_cast<s32>(unstored);
+            track.start = base;
+            for (const auto& index : t.indexes) {
+                const s32 at = base + static_cast<s32>(index.frames - first_frames);
+                if (index.number == 1) {
+                    track.start = at;
+                } else if (index.number > 1) {
+                    track.indexes.push_back(at);
+                }
+            }
+            const u64 file_sectors = file_bytes / type->stride;
+            const u64 end_frames = i + 1 < f.tracks.size() && !f.tracks[i + 1].indexes.empty()
+                                       ? f.tracks[i + 1].indexes.front().frames
+                                       : file_sectors;
+            if (end_frames <= first_frames) {
+                return fail(ErrorCode::parse, "Track " + std::to_string(t.number) + " has no sectors in its file");
+            }
+            const u32 count = static_cast<u32>(end_frames - first_frames);
+            ImageExtent e;
+            e.first = base;
+            e.count = count;
+            e.file = file_index;
+            e.offset = u64{first_frames} * type->stride;
+            e.sector_bytes = type->sector_bytes;
+            e.stride = type->stride;
+            e.mode = type->mode;
+            e.big_endian = ftype == "MOTOROLA" && type->mode == TrackMode::audio;
+            if (type->sub) {
+                e.sub_file = file_index;
+                e.sub_offset = e.offset + type->sector_bytes;
+                e.sub_stride = type->stride;
+                e.sub_format = SubFormat::raw;
+            }
+            extents.push_back(e);
+            track.end = base + static_cast<s32>(count) + static_cast<s32>(t.postgap.value_or(0));
+            cursor = track.end;
+            layout.tracks.push_back(std::move(track));
+            first_track = false;
+            next_session = rem_session(t.rems);
+        }
+    }
+    if (layout.tracks.empty()) {
+        return fail(ErrorCode::parse, "The CUE sheet has no tracks");
+    }
+    if (layout.sessions.empty() || layout.sessions.back().number != session) {
+        layout.sessions.push_back({session, cursor, 0});
+    }
+    // Each lead-out is the end of the last track of its session; the disc type follows the modes.
+    for (auto& s : layout.sessions) {
+        for (const auto& t : layout.tracks) {
+            if (t.session == s.number) {
+                s.leadout = t.end;
+                if (t.mode == TrackMode::mode2) {
+                    s.disc_type = 0x20;
+                }
+            }
+        }
+    }
+    if (!layout.valid()) {
+        return fail(ErrorCode::parse, "The tracks of the CUE sheet do not make a valid disc");
+    }
+    return std::make_unique<DiscImage>(std::move(layout), std::move(files), std::move(extents));
+}
+
+}  // namespace dc::fs
