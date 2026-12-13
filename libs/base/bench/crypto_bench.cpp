@@ -61,6 +61,8 @@ void hash_16mib(benchmark::State& state) {
         }
         if constexpr (requires { h.finish(); }) {
             benchmark::DoNotOptimize(h.finish());
+        } else if constexpr (requires { h.value128(); }) {
+            benchmark::DoNotOptimize(h.value128());
         } else {
             benchmark::DoNotOptimize(h.value());
         }
@@ -103,5 +105,65 @@ void BM_Blake3(benchmark::State& state) {
     hash_16mib<dc::Blake3>(state);
 }
 BENCHMARK(BM_Blake3)->Unit(benchmark::kMillisecond);
+
+/// Calculates Adler-32 of 16 MiB.
+void BM_Adler32(benchmark::State& state) {
+    hash_16mib<dc::Adler32>(state);
+}
+BENCHMARK(BM_Adler32)->Unit(benchmark::kMillisecond);
+
+/// Calculates CRC-32C of 16 MiB.
+void BM_Crc32c(benchmark::State& state) {
+    hash_16mib<dc::Crc32c>(state);
+}
+BENCHMARK(BM_Crc32c)->Unit(benchmark::kMillisecond);
+
+/// Calculates SHA-224 of 16 MiB.
+void BM_Sha224(benchmark::State& state) {
+    hash_16mib<dc::Sha224>(state);
+}
+BENCHMARK(BM_Sha224)->Unit(benchmark::kMillisecond);
+
+/// Calculates SHA-384 of 16 MiB.
+void BM_Sha384(benchmark::State& state) {
+    hash_16mib<dc::Sha384>(state);
+}
+BENCHMARK(BM_Sha384)->Unit(benchmark::kMillisecond);
+
+/// Calculates SHA-512/256 of 16 MiB.
+void BM_Sha512_256(benchmark::State& state) {
+    hash_16mib<dc::Sha512_256>(state);
+}
+BENCHMARK(BM_Sha512_256)->Unit(benchmark::kMillisecond);
+
+/// Calculates SHA3-512 of 16 MiB.
+void BM_Sha3_512(benchmark::State& state) {
+    hash_16mib<dc::Sha3_512>(state);
+}
+BENCHMARK(BM_Sha3_512)->Unit(benchmark::kMillisecond);
+
+/// Calculates BLAKE2s of 16 MiB.
+void BM_Blake2s(benchmark::State& state) {
+    hash_16mib<dc::Blake2s>(state);
+}
+BENCHMARK(BM_Blake2s)->Unit(benchmark::kMillisecond);
+
+/// Calculates MD4 of 16 MiB.
+void BM_Md4(benchmark::State& state) {
+    hash_16mib<dc::Md4>(state);
+}
+BENCHMARK(BM_Md4)->Unit(benchmark::kMillisecond);
+
+/// Calculates the ED2K hash of 16 MiB.
+void BM_Ed2k(benchmark::State& state) {
+    hash_16mib<dc::Ed2k>(state);
+}
+BENCHMARK(BM_Ed2k)->Unit(benchmark::kMillisecond);
+
+/// Calculates XXH3 (64 and 128 bits) of 16 MiB.
+void BM_Xxh3(benchmark::State& state) {
+    hash_16mib<dc::Xxh3>(state);
+}
+BENCHMARK(BM_Xxh3)->Unit(benchmark::kMillisecond);
 
 }  // namespace

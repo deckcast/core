@@ -26,6 +26,8 @@ SQLite (`dc_db`) is in the public domain. It has no licence conditions.
 
 libebur128 (`dc_dsp`) has the MIT licence. Keep its copyright notice with the program.
 
+xxHash (`dc_base`, for XXH3) has the BSD-2-Clause licence. Keep its copyright notice with the program.
+
 BLAKE3 (`dc_assets`) has the choice of CC0 1.0, Apache-2.0, or Apache-2.0 with the LLVM exception. Core uses it under CC0, which has no conditions.
 
 pugixml (`dc_exchange`) has the MIT licence. Keep its copyright notice with the program.

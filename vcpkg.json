@@ -45,6 +45,7 @@
     },
     "openssl",
     "stb",
+    "xxhash",
     "zlib"
   ],
   "features": {

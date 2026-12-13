@@ -26,6 +26,12 @@ using Sha256Digest = std::array<u8, 32>;
 /// Calculates a SHA-256 digest in parts.
 class Sha256 {
 public:
+    /// Starts a SHA-256 digest.
+    Sha256() noexcept = default;
+
+    /// Starts a digest with another initial value, for SHA-224.
+    explicit Sha256(const std::array<u32, 8>& initial) noexcept : state_(initial) {}
+
     /// Adds bytes to the digest.
     void update(std::span<const u8> data) noexcept;
 

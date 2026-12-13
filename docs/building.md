@@ -69,6 +69,8 @@ Without vcpkg, CMake finds Chromaprint (for the fingerprints of `dc_analysis`) t
 
 `FetchContent` gets libebur128 for `dc_dsp` with `git`, at version 1.2.6, and builds its one C file as a static library.
 
+`FetchContent` gets xxHash for `dc_base` with `git`, at version 0.8.3. `dc_base` uses its header only, for XXH3.
+
 `FetchContent` gets BLAKE3 for `dc_assets` with `git`, at version 1.8.2, and builds its C library with the SIMD code for the processor.
 
 PFFFT for `dc_dsp` is in the repository (`ports/pffft/src`), because its Bitbucket repository is deactivated. The vcpkg presets build it with the overlay port in `ports/pffft`. Other builds compile its one C file as a static library.
@@ -163,6 +165,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 
 | Library | Third-party libraries |
 | --- | --- |
+| `dc_base` (also each other library) | xxHash (header only) |
 | `dc_dsp` (also `dc_audio`, `dc_analysis` and `dc_mastering`) | libebur128, PFFFT |
 | `dc_audio` | miniaudio |
 | `dc_media` | FFmpeg |

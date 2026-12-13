@@ -3,14 +3,18 @@
 #pragma once
 
 /// @file
-/// Checksums and digests of files, calculated in parts: CRC-16/ARC, CRC-64/XZ, SHA-512 (FIPS 180-4), SHA3-256
-/// (FIPS 202), BLAKE2b-512 (RFC 7693) and BLAKE3 (the BLAKE3 specification, 256-bit output). Each one is written from
-/// its public specification. Programs use them to make and check checksum files of images and other large files.
-/// SHA-256 and SHA-1 are in crypto.hpp, and CRC-32 and MD5 in deckcast/cd/crc.hpp.
+/// Checksums and digests of files, calculated in parts: Adler-32 (RFC 1950), CRC-16/ARC, CRC-32C, CRC-64/XZ,
+/// MD4 (RFC 1320) and the ED2K hash, SHA-224, SHA-384, SHA-512 and SHA-512/256 (FIPS 180-4), SHA3-256 and SHA3-512
+/// (FIPS 202), BLAKE2b-512 and BLAKE2s-256 (RFC 7693), BLAKE3 (the BLAKE3 specification, 256-bit output), and
+/// XXH3-64 and XXH3-128 (from the xxHash library). Each one except XXH3 is written from its public specification.
+/// Programs use them to make and check checksum files of images and other large files. SHA-256 and SHA-1 are in
+/// crypto.hpp, and CRC-32 and MD5 in deckcast/cd/crc.hpp.
 
+#include <deckcast/base/crypto.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <array>
+#include <cstddef>
 #include <span>
 #include <string_view>
 
@@ -50,6 +54,12 @@ using Sha512Digest = std::array<u8, 64>;
 /// Calculates a SHA-512 digest (FIPS 180-4) in parts.
 class Sha512 {
 public:
+    /// Starts a SHA-512 digest.
+    Sha512() noexcept;
+
+    /// Starts a digest with another initial value, for SHA-384 and SHA-512/256.
+    explicit Sha512(const std::array<u64, 8>& initial) noexcept : state_(initial) {}
+
     /// Adds bytes to the digest.
     void update(std::span<const u8> data) noexcept;
 
@@ -66,32 +76,45 @@ private:
     std::array<u64, 8> state_{};
     std::array<u8, 128> buffer_{};
     u64 length_{0};
-    bool started_{false};
 };
 
-/// A SHA3-256 digest: 32 bytes.
-using Sha3_256Digest = std::array<u8, 32>;
-
-/// Calculates a SHA3-256 digest (FIPS 202: Keccak-f[1600], rate 136 bytes) in parts.
-class Sha3_256 {
+/// Calculates a SHA-3 digest of Bytes bytes (FIPS 202: Keccak-f[1600], rate 200 - 2 * Bytes bytes) in parts.
+/// Bytes is 32 (SHA3-256) or 64 (SHA3-512).
+template <usize Bytes>
+class Sha3 {
 public:
+    /// The digest.
+    using Digest = std::array<u8, Bytes>;
+
     /// Adds bytes to the digest.
     void update(std::span<const u8> data) noexcept;
 
     /// Adds the bytes of text to the digest.
     void update(std::string_view data) noexcept;
 
-    /// Ends the digest and gives its 32 bytes. Call it one time, after the last update().
-    [[nodiscard]] Sha3_256Digest finish() noexcept;
+    /// Ends the digest and gives its bytes. Call it one time, after the last update().
+    [[nodiscard]] Digest finish() noexcept;
 
 private:
     /// Adds the full block in the buffer to the state and permutes the state.
     void absorb() noexcept;
 
     std::array<u64, 25> state_{};
-    std::array<u8, 136> buffer_{};
+    std::array<u8, 200 - 2 * Bytes> buffer_{};
     usize used_{0};
 };
+
+/// Calculates a SHA3-256 digest in parts.
+using Sha3_256 = Sha3<32>;
+/// A SHA3-256 digest: 32 bytes.
+using Sha3_256Digest = Sha3_256::Digest;
+/// Calculates a SHA3-512 digest in parts.
+using Sha3_512 = Sha3<64>;
+/// A SHA3-512 digest: 64 bytes.
+using Sha3_512Digest = Sha3_512::Digest;
+
+extern template class Sha3<32>;
+extern template class Sha3<64>;
 
 /// A BLAKE2b-512 digest: 64 bytes.
 using Blake2bDigest = std::array<u8, 64>;
@@ -148,6 +171,183 @@ private:
     std::array<std::array<u32, 8>, 54> stack_{};  ///< The chaining values of the subtrees that are complete.
     usize stack_used_{0};                         ///< The entries in stack_.
     bool started_{false};                         ///< The chunk chaining value has the key words.
+};
+
+/// Calculates an Adler-32 checksum (RFC 1950) in parts. The check value of "123456789" is 091E01DEh.
+class Adler32 {
+public:
+    /// Adds bytes to the checksum.
+    void update(std::span<const u8> data) noexcept;
+
+    /// Gives the checksum of the bytes so far.
+    [[nodiscard]] u32 value() const noexcept { return (b_ << 16U) | a_; }
+
+private:
+    u32 a_{1};
+    u32 b_{0};
+};
+
+/// Calculates a CRC-32C (Castagnoli) in parts: polynomial 1EDC6F41h, reflected, initial value and final XOR all ones,
+/// as in iSCSI, ext4 and Btrfs. The check value of "123456789" is E3069283h.
+class Crc32c {
+public:
+    /// Adds bytes to the checksum.
+    void update(std::span<const u8> data) noexcept;
+
+    /// Gives the checksum of the bytes so far.
+    [[nodiscard]] u32 value() const noexcept { return ~state_; }
+
+private:
+    u32 state_{~u32{0}};
+};
+
+/// A SHA-224 digest: 28 bytes.
+using Sha224Digest = std::array<u8, 28>;
+
+/// Calculates a SHA-224 digest (FIPS 180-4: SHA-256 with another initial value, cut to 28 bytes) in parts.
+class Sha224 {
+public:
+    /// Starts the digest.
+    Sha224() noexcept;
+
+    /// Adds bytes to the digest.
+    void update(std::span<const u8> data) noexcept { core_.update(data); }
+
+    /// Ends the digest and gives its 28 bytes. Call it one time, after the last update().
+    [[nodiscard]] Sha224Digest finish() noexcept;
+
+private:
+    Sha256 core_;
+};
+
+/// A SHA-384 digest: 48 bytes.
+using Sha384Digest = std::array<u8, 48>;
+
+/// Calculates a SHA-384 digest (FIPS 180-4: SHA-512 with another initial value, cut to 48 bytes) in parts.
+class Sha384 {
+public:
+    /// Starts the digest.
+    Sha384() noexcept;
+
+    /// Adds bytes to the digest.
+    void update(std::span<const u8> data) noexcept { core_.update(data); }
+
+    /// Ends the digest and gives its 48 bytes. Call it one time, after the last update().
+    [[nodiscard]] Sha384Digest finish() noexcept;
+
+private:
+    Sha512 core_;
+};
+
+/// A SHA-512/256 digest: 32 bytes.
+using Sha512_256Digest = std::array<u8, 32>;
+
+/// Calculates a SHA-512/256 digest (FIPS 180-4, section 5.3.6) in parts.
+class Sha512_256 {
+public:
+    /// Starts the digest.
+    Sha512_256() noexcept;
+
+    /// Adds bytes to the digest.
+    void update(std::span<const u8> data) noexcept { core_.update(data); }
+
+    /// Ends the digest and gives its 32 bytes. Call it one time, after the last update().
+    [[nodiscard]] Sha512_256Digest finish() noexcept;
+
+private:
+    Sha512 core_;
+};
+
+/// A BLAKE2s-256 digest: 32 bytes.
+using Blake2sDigest = std::array<u8, 32>;
+
+/// Calculates a BLAKE2s digest (RFC 7693) with 32 bytes of output and no key, in parts. It is the digest of
+/// "b2sum -a blake2s".
+class Blake2s {
+public:
+    /// Sets the parameters: 32 bytes of output, no key.
+    Blake2s() noexcept;
+
+    /// Adds bytes to the digest.
+    void update(std::span<const u8> data) noexcept;
+
+    /// Ends the digest and gives its 32 bytes. Call it one time, after the last update().
+    [[nodiscard]] Blake2sDigest finish() noexcept;
+
+private:
+    /// Compresses the block in the buffer. last is true for the final block.
+    void compress(bool last) noexcept;
+
+    std::array<u32, 8> h_{};
+    std::array<u8, 64> buffer_{};
+    usize used_{0};
+    u64 count_{0};
+};
+
+/// An MD4 digest: 16 bytes.
+using Md4Digest = std::array<u8, 16>;
+
+/// Calculates an MD4 digest (RFC 1320) in parts. MD4 is not secure; the ED2K hash uses it.
+class Md4 {
+public:
+    /// Adds bytes to the digest.
+    void update(std::span<const u8> data) noexcept;
+
+    /// Ends the digest and gives its 16 bytes. Call it one time, after the last update().
+    [[nodiscard]] Md4Digest finish() noexcept;
+
+private:
+    /// Processes one block of 64 bytes.
+    void block(const u8* data) noexcept;
+
+    std::array<u32, 4> state_{0x67452301U, 0xefcdab89U, 0x98badcfeU, 0x10325476U};
+    std::array<u8, 64> buffer_{};
+    u64 length_{0};
+};
+
+/// Calculates the ED2K hash (eDonkey and eMule) in parts: the MD4 of a file of at most 9,728,000 bytes, else the MD4
+/// of the MD4 digests of its parts of 9,728,000 bytes. A file of a whole number of parts gets no extra digest of an
+/// empty part (the newer form of the hash).
+class Ed2k {
+public:
+    /// The bytes of one part.
+    static constexpr u64 kPartBytes = 9'728'000;
+
+    /// Adds bytes to the hash.
+    void update(std::span<const u8> data) noexcept;
+
+    /// Ends the hash and gives its 16 bytes. Call it one time, after the last update().
+    [[nodiscard]] Md4Digest finish() noexcept;
+
+private:
+    Md4 part_;
+    u64 part_used_{0};
+    Md4 list_;
+    u64 parts_{0};
+    Md4Digest first_{};
+};
+
+/// A 128-bit XXH3 digest, high 64 bits first (the order of xxhsum).
+using Xxh3_128Digest = std::array<u8, 16>;
+
+/// Calculates XXH3 checksums (64 or 128 bits, seed 0) in parts, with the xxHash library. XXH3 is very fast and
+/// finds damage, but it is not a cryptographic digest.
+class Xxh3 {
+public:
+    /// Starts the checksum.
+    Xxh3() noexcept;
+
+    /// Adds bytes to the checksum.
+    void update(std::span<const u8> data) noexcept;
+
+    /// Gives the 64-bit checksum of the bytes so far (the value of "xxhsum -H3").
+    [[nodiscard]] u64 value64() const noexcept;
+
+    /// Gives the 128-bit checksum of the bytes so far (the value of "xxhsum -H2"), high 64 bits first.
+    [[nodiscard]] Xxh3_128Digest value128() const noexcept;
+
+private:
+    alignas(64) std::array<std::byte, 640> state_{};  ///< The XXH3 state of the library.
 };
 
 }  // namespace dc

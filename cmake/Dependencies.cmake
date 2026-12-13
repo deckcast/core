@@ -271,6 +271,26 @@ if(DC_LIB_dsp)
   endif()
 endif()
 
+# xxHash (BSD-2-Clause): the XXH3 checksums of dc_base. dc_base uses the header only (XXH_INLINE_ALL). vcpkg
+# installs it. Without vcpkg, FetchContent gets the source of version 0.8.3.
+find_package(xxHash CONFIG QUIET)
+add_library(dc_xxhash INTERFACE)
+add_library(deckcast::xxhash ALIAS dc_xxhash)
+if(xxHash_FOUND)
+  target_link_libraries(dc_xxhash INTERFACE xxHash::xxhash)
+else()
+  if(NOT DC_FETCH_DEPS)
+    message(FATAL_ERROR "xxHash not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+  endif()
+  FetchContent_Declare(xxhash
+    GIT_REPOSITORY https://github.com/Cyan4973/xxHash.git
+    GIT_TAG e626a72bc2321cd320e953a0ccf1584cad60f363 # 0.8.3
+    GIT_SHALLOW FALSE
+    SOURCE_SUBDIR do-not-build)
+  FetchContent_MakeAvailable(xxhash)
+  target_include_directories(dc_xxhash SYSTEM INTERFACE "${xxhash_SOURCE_DIR}")
+endif()
+
 # BLAKE3 (CC0 or Apache-2.0): the content hash of dc_assets, with SIMD code for x86 and Arm. vcpkg
 # installs it. Without vcpkg, FetchContent gets version 1.8.2 and builds its C library.
 if(DC_LIB_assets)
