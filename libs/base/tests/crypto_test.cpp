@@ -83,7 +83,6 @@ TEST(Sha256, Base64Read) {
     EXPECT_FALSE(decode("Zm9-"));
 }
 
-/// SHA-1 gives the digests of FIPS 180-2 and the WebSocket accept key of RFC 6455.
 /// Gives the same SHA-1 digest in parts of each size as in one part, also for a million "a" bytes.
 TEST(Sha1, InParts) {
     std::string text;
@@ -106,6 +105,7 @@ TEST(Sha1, InParts) {
     EXPECT_EQ(to_hex(million.finish()), "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
 }
 
+/// SHA-1 gives the digests of FIPS 180-2 and the WebSocket accept key of RFC 6455.
 TEST(Sha1, KnownVectors) {
     EXPECT_EQ(to_hex(sha1("")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
     EXPECT_EQ(to_hex(sha1("abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
