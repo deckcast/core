@@ -450,6 +450,23 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     if (auto ok = el_torito::check_entries(options.boot); !ok.ok()) {
         return ok.error();
     }
+    const auto find_platform = [&](BootPlatform platform) {
+        return std::find_if(options.boot.begin(), options.boot.end(),
+                            [&](const BootEntry& e) { return e.platform == platform; });
+    };
+    const auto efi_entry = find_platform(BootPlatform::efi);
+    const auto bios_entry = find_platform(BootPlatform::x86);
+    if (options.hybrid) {
+        if (efi_entry == options.boot.end() && options.hybrid_code.empty()) {
+            return Error{ErrorCode::invalid_argument, "A hybrid image needs a UEFI boot entry or BIOS boot code."};
+        }
+        if (!options.hybrid_code.empty() && bios_entry == options.boot.end()) {
+            return Error{ErrorCode::invalid_argument, "The hybrid BIOS boot code needs a BIOS boot entry."};
+        }
+        if (options.session_start != 0) {
+            return Error{ErrorCode::invalid_argument, "A hybrid image must start at block 0."};
+        }
+    }
     IsoBuildResult result;
     for (usize i = 1; i < nodes_.size(); ++i) {
         const Node& n = nodes_[i];
@@ -800,6 +817,23 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         if (boot) {
             desc += kBlock;
             el_torito::write_boot_record(std::span<u8>(desc, kBlock), abs(catalog_block));
+        }
+        if (options.hybrid) {
+            el_torito::Hybrid mbr;
+            mbr.code = options.hybrid_code;
+            if (bios_entry != options.boot.end()) {
+                mbr.bios_block = abs(boot_block[static_cast<usize>(bios_entry - options.boot.begin())]);
+            }
+            if (efi_entry != options.boot.end()) {
+                mbr.efi_block = abs(boot_block[static_cast<usize>(efi_entry - options.boot.begin())]);
+                mbr.efi_bytes = efi_entry->size;
+            }
+            mbr.total_blocks = total;
+            mbr.signature = (static_cast<u32>(udf::crc16(std::span<const u8>(
+                               reinterpret_cast<const u8*>(options.header.label.data()), options.header.label.size())))
+                           << 16U) |
+                          static_cast<u32>(total & 0xFFFFU);
+            el_torito::write_hybrid_mbr(std::span<u8>(head.data(), 512), mbr);
         }
         if (joliet) {
             desc += kBlock;

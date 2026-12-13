@@ -38,4 +38,18 @@ void write_catalog(std::span<u8> block, const std::vector<BootEntry>& entries, c
 /// volume descriptor, the block of the image, its size and the 32-bit sum from byte 64.
 void write_info_table(std::span<u8> image, u32 descriptor, u32 block);
 
+/// The values of a hybrid master boot record.
+struct Hybrid {
+    std::span<const u8> code;  ///< The BIOS boot code: up to 432 bytes. Empty for UEFI only.
+    u32 bios_block{0};         ///< The block of the BIOS boot image, when there is code.
+    u32 efi_block{0};          ///< The block of the UEFI boot image. 0: no EFI system partition.
+    u64 efi_bytes{0};          ///< The size of the UEFI boot image.
+    u64 total_blocks{0};       ///< The size of the whole image in blocks.
+    u32 signature{0};          ///< The disk signature.
+};
+
+/// Writes a master boot record into the first 512 bytes of block 0: the code, the disk signature,
+/// the partitions and 55 AA.
+void write_hybrid_mbr(std::span<u8> sector, const Hybrid& h);
+
 }  // namespace dc::fs::el_torito

@@ -210,5 +210,94 @@ TEST(ElTorito, Errors) {
     EXPECT_EQ(b.build(sink, o).error().code, ErrorCode::invalid_argument);
 }
 
+/// Builds a hybrid volume with the boot entries and the BIOS code, and gives the bytes.
+std::vector<u8> build_hybrid(const std::vector<BootEntry>& boot, std::vector<u8> code) {
+    IsoBuilder b;
+    EXPECT_TRUE(b.add_file("/README.TXT", 100, {}, bytes_reader(counting(100, 1))).ok());
+    IsoBuildOptions o;
+    o.header.label = "HYBRID";
+    o.boot = boot;
+    o.hybrid = true;
+    o.hybrid_code = std::move(code);
+    MemorySink sink(2048);
+    auto r = b.build(sink, o);
+    EXPECT_TRUE(r.ok()) << (r.ok() ? "" : r.error().message);
+    return sink.take();
+}
+
+/// Gives the boot image block of catalog entry n, where the default entry is 0 and the first section entry is 1.
+u32 boot_block(const std::vector<u8>& image, usize n) {
+    const u32 catalog = le32(image.data() + 17 * kBlock + 71);
+    const u8* c = image.data() + catalog * kBlock;
+    return le32(c + (n == 0 ? 40 : 104));
+}
+
+/// Writes only the EFI system partition when there is no BIOS code: partition 1 is type 0xEF over the UEFI image.
+/// The ISO 9660 tree still reads.
+TEST(ElTorito, HybridUefi) {
+    BootEntry uefi = entry(BootPlatform::efi, BootEmulation::none, counting(5000, 9));
+    const std::vector<u8> image = build_hybrid({uefi}, {});
+    const u8* m = image.data();
+    for (usize i = 0; i < 440; ++i) {
+        ASSERT_EQ(m[i], 0) << i;
+    }
+    EXPECT_EQ(m[510], 0x55);
+    EXPECT_EQ(m[511], 0xAA);
+    const u8* p = m + 446;
+    EXPECT_EQ(p[0], 0x00);
+    EXPECT_EQ(p[4], 0xEF);
+    EXPECT_EQ(le32(p + 8), boot_block(image, 0) * 4);
+    EXPECT_EQ(le32(p + 12), 10U);
+    for (usize i = 16; i < 64; ++i) {
+        EXPECT_EQ(p[i], 0) << i;
+    }
+    MemorySource source(image, 2048);
+    auto volume = open_iso9660(source);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    EXPECT_TRUE(volume.value().find("/README.TXT").ok());
+}
+
+/// Writes the BIOS code, the block of the BIOS image at byte 432, the active partition 1 of type 0x17 over the
+/// whole image, and the EFI system partition as partition 2.
+TEST(ElTorito, HybridBios) {
+    BootEntry bios = entry(BootPlatform::x86, BootEmulation::none, counting(2048, 3));
+    BootEntry uefi = entry(BootPlatform::efi, BootEmulation::none, counting(5000, 9));
+    const std::vector<u8> code = counting(500, 5);
+    const std::vector<u8> image = build_hybrid({bios, uefi}, code);
+    const u8* m = image.data();
+    EXPECT_EQ(std::vector<u8>(m, m + 432), std::vector<u8>(code.data(), code.data() + 432));
+    EXPECT_EQ(le32(m + 432), boot_block(image, 0) * 4);
+    EXPECT_NE(le32(m + 440), 0U);
+    const u8* p1 = m + 446;
+    EXPECT_EQ(p1[0], 0x80);
+    EXPECT_EQ(p1[4], 0x17);
+    EXPECT_EQ(le32(p1 + 8), 0U);
+    EXPECT_EQ(le32(p1 + 12), image.size() / 512);
+    const u8* p2 = p1 + 16;
+    EXPECT_EQ(p2[4], 0xEF);
+    EXPECT_EQ(le32(p2 + 8), boot_block(image, 1) * 4);
+    EXPECT_EQ(le32(p2 + 12), 10U);
+    EXPECT_EQ(m[510], 0x55);
+    EXPECT_EQ(m[511], 0xAA);
+    // The primary volume descriptor is not touched.
+    EXPECT_EQ(std::memcmp(m + 16 * kBlock + 1, "CD001", 5), 0);
+}
+
+/// Refuses a hybrid image with no UEFI entry and no code, code with no BIOS entry, and a later session.
+TEST(ElTorito, HybridErrors) {
+    IsoBuilder b;
+    MemorySink sink(2048);
+    IsoBuildOptions o;
+    o.hybrid = true;
+    o.boot = {entry(BootPlatform::x86, BootEmulation::none, counting(512, 0))};
+    EXPECT_EQ(b.build(sink, o).error().code, ErrorCode::invalid_argument);
+    o.boot = {entry(BootPlatform::efi, BootEmulation::none, counting(512, 0))};
+    o.hybrid_code = counting(432, 0);
+    EXPECT_EQ(b.build(sink, o).error().code, ErrorCode::invalid_argument);
+    o.hybrid_code.clear();
+    o.session_start = 1000;
+    EXPECT_EQ(b.build(sink, o).error().code, ErrorCode::invalid_argument);
+}
+
 }  // namespace
 }  // namespace dc::fs
