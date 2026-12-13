@@ -829,10 +829,10 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
                 mbr.efi_bytes = efi_entry->size;
             }
             mbr.total_blocks = total;
-            mbr.signature = (static_cast<u32>(udf::crc16(std::span<const u8>(
-                               reinterpret_cast<const u8*>(options.header.label.data()), options.header.label.size())))
-                           << 16U) |
-                          static_cast<u32>(total & 0xFFFFU);
+            const std::string& label = options.header.label;
+            const u32 label_crc =
+                udf::crc16(std::span<const u8>(reinterpret_cast<const u8*>(label.data()), label.size()));
+            mbr.signature = (label_crc << 16U) | static_cast<u32>(total & 0xFFFFU);
             el_torito::write_hybrid_mbr(std::span<u8>(head.data(), 512), mbr);
         }
         if (joliet) {
