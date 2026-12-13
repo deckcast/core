@@ -354,6 +354,11 @@ TEST(Ntfs, UpcaseAndHash) {
     EXPECT_EQ(t[0x03C9], 0x03A9);  // Greek omega.
     EXPECT_EQ(t[0x0451], 0x0401);  // Cyrillic io.
     EXPECT_EQ(t[0xFF41], 0xFF21);  // Fullwidth a.
+    // Values where Windows is different from the simple upper case mappings of Unicode.
+    EXPECT_EQ(t[0x00B5], 0x00B5);  // Micro sign.
+    EXPECT_EQ(t[0x0131], 0x0131);  // Dotless i.
+    EXPECT_EQ(t[0x1F80], 0x1F88);  // Greek alpha with psili and ypogegrammeni.
+    EXPECT_EQ(t[0xAB70], 0xAB70);  // Cherokee small a.
     const std::vector<u8> words{1, 0, 0, 0, 2, 0, 0, 0};
     EXPECT_EQ(ntfs_security_hash(words), (1U << 3U) + 2U);
 }

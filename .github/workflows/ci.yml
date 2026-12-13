@@ -269,6 +269,11 @@ jobs:
                 Write-Host "Different: $relative"; $bad++
               }
             }
+            if ($chkdsk -ne 0) {
+              # The VHD is a copy: let chkdsk repair it, so that the log shows what it changes.
+              Write-Host "chkdsk /f, to show the repairs:"
+              chkdsk $drive /f /x
+            }
             Write-Host "chkdsk exit code $chkdsk; $($files.Count) files compared, $bad bad"
             if ($chkdsk -ne 0 -or $bad -ne 0) { exit 1 }
           } finally {
