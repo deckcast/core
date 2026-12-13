@@ -15,7 +15,10 @@
 #include <type_traits>
 #include <utility>
 
+#include <deckcast/library/track_match.hpp>
 #include "schema.hpp"
+
+#include <map>
 
 namespace dc::library {
 
@@ -1321,6 +1324,177 @@ Result<void> Library::set_beat_grid(TrackId id, std::span<const BeatMarker> mark
         return logged;
     }
     return batch.value().commit();
+}
+
+// Fingerprints
+
+namespace {
+
+/// Gives the items of a fingerprint as little-endian bytes.
+db::Blob items_to_blob(std::span<const u32> items) {
+    db::Blob blob(items.size() * 4);
+    for (usize i = 0; i < items.size(); ++i) {
+        for (usize b = 0; b < 4; ++b) {
+            blob[i * 4 + b] = static_cast<std::byte>((items[i] >> (8 * b)) & 0xFFU);
+        }
+    }
+    return blob;
+}
+
+/// Gives the items of a fingerprint from little-endian bytes.
+std::vector<u32> items_from_blob(const db::Blob& blob) {
+    std::vector<u32> items(blob.size() / 4);
+    for (usize i = 0; i < items.size(); ++i) {
+        u32 v = 0;
+        for (usize b = 0; b < 4; ++b) {
+            v |= static_cast<u32>(std::to_integer<u8>(blob[i * 4 + b])) << (8 * b);
+        }
+        items[i] = v;
+    }
+    return items;
+}
+
+}  // namespace
+
+/// Replaces the fingerprint and the keys of a track in one transaction.
+Result<void> Library::set_fingerprint(TrackId id, const TrackFingerprint& fingerprint) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (auto exists = require_track(*db_, id); !exists) {
+        return exists;
+    }
+    for (const char* sql :
+         {"DELETE FROM track_fingerprint WHERE track_id = ?", "DELETE FROM track_fingerprint_key WHERE track_id = ?"}) {
+        if (auto removed = db_->run(sql, {id}); !removed) {
+            return removed.error();
+        }
+    }
+    if (auto added = db_->run(
+            "INSERT INTO track_fingerprint (track_id, algorithm, item_ms, duration_ms, items) VALUES (?, ?, ?, ?, ?)",
+            {id, s64{fingerprint.algorithm}, s64{fingerprint.item_ms}, fingerprint.duration_ms,
+             items_to_blob(fingerprint.items)});
+        !added) {
+        return added.error();
+    }
+    auto insert = db_->prepare("INSERT INTO track_fingerprint_key (fp_key, track_id) VALUES (?, ?)");
+    if (!insert) {
+        return insert.error();
+    }
+    for (const u32 key : fingerprint_keys(fingerprint.items)) {
+        const Value values[] = {s64{key}, id};
+        if (auto bound = insert.value()->bind_all(values); !bound) {
+            return bound;
+        }
+        if (auto ran = insert.value()->step(); !ran) {
+            return ran.error();
+        }
+        if (auto reset = insert.value()->reset(); !reset) {
+            return reset;
+        }
+    }
+    return batch.value().commit();
+}
+
+/// Reads the fingerprint row of a track.
+Result<std::optional<TrackFingerprint>> Library::fingerprint(TrackId id) {
+    auto rows =
+        db_->query("SELECT algorithm, item_ms, duration_ms, items FROM track_fingerprint WHERE track_id = ?", {id});
+    if (!rows) {
+        return rows.error();
+    }
+    if (rows.value().rows.empty()) {
+        return std::optional<TrackFingerprint>{};
+    }
+    const auto& row = rows.value().rows.front();
+    TrackFingerprint fp;
+    fp.algorithm = static_cast<s32>(std::get<s64>(row[0]));
+    fp.item_ms = static_cast<u32>(std::get<s64>(row[1]));
+    fp.duration_ms = std::get<s64>(row[2]);
+    if (const auto* blob = std::get_if<db::Blob>(&row[3])) {
+        fp.items = items_from_blob(*blob);
+    }
+    return std::optional<TrackFingerprint>(std::move(fp));
+}
+
+/// Removes the fingerprint and the keys of a track.
+Result<void> Library::remove_fingerprint(TrackId id) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    for (const char* sql :
+         {"DELETE FROM track_fingerprint WHERE track_id = ?", "DELETE FROM track_fingerprint_key WHERE track_id = ?"}) {
+        if (auto removed = db_->run(sql, {id}); !removed) {
+            return removed.error();
+        }
+    }
+    return batch.value().commit();
+}
+
+/// Selects the tracks with no fingerprint row, in the order of their IDs.
+Result<std::vector<TrackId>> Library::tracks_without_fingerprint(int limit) {
+    auto ids = query_ids(*db_,
+                         "SELECT t.id FROM track t LEFT JOIN track_fingerprint f ON f.track_id = t.id "
+                         "WHERE f.track_id IS NULL ORDER BY t.id",
+                         {});
+    if (!ids) {
+        return ids.error();
+    }
+    auto out = std::move(ids).value();
+    if (limit >= 0 && out.size() > static_cast<usize>(limit)) {
+        out.resize(static_cast<usize>(limit));
+    }
+    return out;
+}
+
+/// Counts the shared keys of each track, in groups of keys that every back end accepts in one IN list.
+Result<std::vector<FingerprintCandidate>> Library::fingerprint_candidates(std::span<const u32> keys, int limit) {
+    std::vector<u32> unique(keys.begin(), keys.end());
+    std::sort(unique.begin(), unique.end());
+    unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
+    std::map<TrackId, s64> hits;
+    constexpr usize group = 200;
+    for (usize start = 0; start < unique.size(); start += group) {
+        const usize count = std::min(group, unique.size() - start);
+        std::string sql = "SELECT track_id FROM track_fingerprint_key WHERE fp_key IN (";
+        for (usize i = 0; i < count; ++i) {
+            sql += i == 0 ? "?" : ", ?";
+        }
+        sql += ")";
+        auto statement = db_->prepare(sql);
+        if (!statement) {
+            return statement.error();
+        }
+        db::Statement& s = *statement.value();
+        for (usize i = 0; i < count; ++i) {
+            if (auto bound = s.bind(static_cast<int>(i + 1), Value{s64{unique[start + i]}}); !bound) {
+                return bound.error();
+            }
+        }
+        for (;;) {
+            auto row = s.step();
+            if (!row) {
+                return row.error();
+            }
+            if (!row.value()) {
+                break;
+            }
+            ++hits[s.column_int(0)];
+        }
+    }
+    std::vector<FingerprintCandidate> out;
+    out.reserve(hits.size());
+    for (const auto& [track, n] : hits) {
+        out.push_back({track, n});
+    }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const FingerprintCandidate& a, const FingerprintCandidate& b) { return a.hits > b.hits; });
+    if (limit >= 0 && out.size() > static_cast<usize>(limit)) {
+        out.resize(static_cast<usize>(limit));
+    }
+    return out;
 }
 
 }  // namespace dc::library

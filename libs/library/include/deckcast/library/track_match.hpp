@@ -84,12 +84,13 @@ enum class MatchKind : u8 {
 
 /// The facts of a song to match.
 struct MatchSource {
-    std::string title;           ///< The title.
-    std::string artist;          ///< The artist.
-    std::string isrc;            ///< The ISRC, or empty.
-    s64 length_ms{0};            ///< The length, or 0 when it is not known.
-    s64 size{0};                 ///< The file size, or 0.
-    std::filesystem::path path;  ///< The file, for the hash compare, or empty.
+    std::string title;             ///< The title.
+    std::string artist;            ///< The artist.
+    std::string isrc;              ///< The ISRC, or empty.
+    s64 length_ms{0};              ///< The length, or 0 when it is not known.
+    s64 size{0};                   ///< The file size, or 0.
+    std::filesystem::path path;    ///< The file, for the hash compare, or empty.
+    std::vector<u32> fingerprint;  ///< The acoustic fingerprint items, or empty (dc::analysis::fingerprint_file).
 };
 
 /// Gives the match source of a guest file.
@@ -101,6 +102,8 @@ struct MatchOptions {
     int max_candidates{100};        ///< The most tracks to read from one library for one song.
     s64 length_tolerance_ms{3000};  ///< The largest length difference of one recording.
     f64 min_similarity{0.6};        ///< The smallest word overlap of the titles for MatchKind::similar.
+    f64 fingerprint_same{0.7};      ///< The smallest audio coverage of one recording (FingerprintMatch::coverage).
+    f64 fingerprint_shared{0.3};    ///< The smallest audio coverage of two edits of one recording.
 };
 
 /// One library track that matches a song.
@@ -111,16 +114,37 @@ struct LibraryMatch {
     f64 score{0.0};                      ///< From 0 to 1. A higher score is a better match.
     std::string title;                   ///< The title of the track, for the UI.
     std::string artist;                  ///< The artist of the track, for the UI.
+    std::optional<f64> audio_coverage;   ///< The coverage of the fingerprint compare, when both had one.
 };
 
-/// Compares a song with a track by the tags and the length only (no hash). Gives no value when the
+/// The result of a compare of two fingerprints at their best alignment.
+struct FingerprintMatch {
+    f64 coverage{0.0};    ///< The part of the shorter fingerprint whose items agree (6 bit errors or fewer).
+    f64 similarity{0.0};  ///< 1 minus the bit error rate of the overlap.
+    s32 offset{0};        ///< The best alignment: item i of a is item i + offset of b.
+};
+
+/// Gives the lookup keys of fingerprint items: the high 20 bits of every stride-th item, sorted and
+/// unique. The library keeps the keys of each track with a stride of 6. A query uses a stride of 1, so
+/// it finds a track at any alignment.
+[[nodiscard]] std::vector<u32> fingerprint_keys(std::span<const u32> items, usize stride = 6);
+
+/// Compares two fingerprints at each alignment from -max_offset to max_offset items, and gives the best.
+/// A max_offset below 0 tries all alignments. Two copies of one recording in different formats give a
+/// coverage near 1. Different recordings, also a remix and its original, give a coverage near 0.
+[[nodiscard]] FingerprintMatch compare_fingerprints(std::span<const u32> a, std::span<const u32> b,
+                                                    s32 max_offset = -1);
+
+/// Compares a song with a track by the tags and the length only (no hash and no fingerprint). Gives no value when the
 /// track does not match.
 [[nodiscard]] std::optional<MatchKind> compare_track(const MatchSource& source, const Track& track,
                                                      const MatchOptions& options = {});
 
 /// Finds the tracks in each library that match a song. The candidates are the tracks with the same
-/// ISRC, the same file size, and the tracks that a search for the base title finds. The result is
-/// sorted from the best match.
+/// ISRC, the same file size, the tracks that share fingerprint keys, and the tracks that a search for the
+/// base title finds. When the song and a track both have a fingerprint, the sound decides: the same
+/// sound is the same recording (or another edit when the lengths are different) also when the tags are
+/// wrong, and a different sound is never the same recording. The result is sorted from the best match.
 [[nodiscard]] Result<std::vector<LibraryMatch>> find_library_matches(std::span<Library* const> libraries,
                                                                      const MatchSource& source,
                                                                      const MatchOptions& options = {});

@@ -31,10 +31,13 @@ namespace dc::library {
 
 /// The settings of catalog_guest_drive().
 struct GuestScanOptions {
-    int max_depth{8};                          ///< The deepest folder level below the root to search.
-    usize max_files{5000};                     ///< The most audio files to give. The scan stops after this number.
-    bool read_tags{true};                      ///< When false, the scan gives only names and sizes (the fastest).
-    const std::atomic<bool>* cancel{nullptr};  ///< When it becomes true, the scan stops.
+    int max_depth{8};       ///< The deepest folder level below the root to search.
+    usize max_files{5000};  ///< The most audio files to give. The scan stops after this number.
+    bool read_tags{true};   ///< When false, the scan gives only names and sizes (the fastest).
+    /// When set, makes the acoustic fingerprint of each file, for example with
+    /// dc::analysis::fingerprint_file(). An empty result means no fingerprint.
+    std::function<std::vector<u32>(const std::filesystem::path&)> fingerprint;
+    const std::atomic<bool>* cancel{nullptr};               ///< When it becomes true, the scan stops.
     std::function<void(usize found, usize read)> progress;  ///< Called after each file, when set.
 };
 
@@ -45,19 +48,20 @@ struct GuestFile {
     s64 size{0};                 ///< The size in bytes.
     s64 mtime{0};                ///< The modification time, in seconds since 1970.
 
-    std::string title;       ///< The title from the tags, or the file name without its extension.
-    std::string artist;      ///< The artist.
-    std::string album;       ///< The album.
-    std::string genre;       ///< The genre.
-    std::string key;         ///< The key from the tags, for example "8A".
-    std::string isrc;        ///< The ISRC from the tags, or empty.
-    std::optional<f64> bpm;  ///< The tempo from the tags.
-    s64 length_ms{0};        ///< The length in milliseconds.
-    int bitrate_kbps{0};     ///< The bit rate.
-    int sample_rate{0};      ///< The sample rate in Hz.
-    int channels{0};         ///< The number of channels.
-    bool tags_read{false};   ///< True when the tags were read.
-    std::string error;       ///< Why the tags could not be read, or empty.
+    std::string title;             ///< The title from the tags, or the file name without its extension.
+    std::string artist;            ///< The artist.
+    std::string album;             ///< The album.
+    std::string genre;             ///< The genre.
+    std::string key;               ///< The key from the tags, for example "8A".
+    std::string isrc;              ///< The ISRC from the tags, or empty.
+    std::optional<f64> bpm;        ///< The tempo from the tags.
+    s64 length_ms{0};              ///< The length in milliseconds.
+    int bitrate_kbps{0};           ///< The bit rate.
+    int sample_rate{0};            ///< The sample rate in Hz.
+    int channels{0};               ///< The number of channels.
+    bool tags_read{false};         ///< True when the tags were read.
+    std::vector<u32> fingerprint;  ///< The acoustic fingerprint items, when GuestScanOptions::fingerprint is set.
+    std::string error;             ///< Why the tags could not be read, or empty.
 };
 
 /// The audio files of a guest drive, in the order of their relative paths.

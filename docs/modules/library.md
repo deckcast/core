@@ -9,7 +9,7 @@ A `Library` is for one thread at a time, as its connection is. It is not for the
 | Header | Contents |
 | --- | --- |
 | `deckcast/library/library.hpp` | `Library`, `Track`, `Playlist`, `Crate`, `HistoryEntry`, `ScanResult` and `SearchOptions` |
-| `deckcast/library/track_match.hpp` | `parse_title`, `TitleParts`, `MixKind`, `EditKind`, `normalize_text`, `split_artists`, `compare_track`, `find_library_matches`, `match_guest_catalog`, `LibraryMatch`, `MatchKind` and `already_have`: find the tracks of one or more libraries that are the same as a song, or another edit or version of it. See [specs/removable-drives.md](../specs/removable-drives.md) section 4.1 |
+| `deckcast/library/track_match.hpp` | `parse_title`, `TitleParts`, `MixKind`, `EditKind`, `normalize_text`, `split_artists`, `compare_track`, `find_library_matches`, `match_guest_catalog`, `LibraryMatch`, `MatchKind`, `already_have`, `fingerprint_keys` and `compare_fingerprints`: find the tracks of one or more libraries that are the same as a song, or another edit or version of it. See [specs/removable-drives.md](../specs/removable-drives.md) section 4.1 |
 | `deckcast/library/guest_drive.hpp` | `catalog_guest_drive`, `GuestCatalog`, `GuestFile`, `take_guest_file`, `import_guest_file` and `guest_session_folder`: the songs on a drive that a guest gives the DJ. See [specs/removable-drives.md](../specs/removable-drives.md) |
 
 ## Open
@@ -58,6 +58,12 @@ A function that fails records no change.
 The library stores each path in a normal form: `lexically_normal()`, with "/" separators, in UTF-8. Thus `/music/./a.mp3` and `/music/a.mp3` are the same track. The library does not change the case of a path.
 
 `file_mtime` is only for change detection. Its clock is the file-system clock, not the calendar.
+
+## Fingerprints
+
+`set_fingerprint(track, fingerprint)` keeps the acoustic fingerprint of a track (from `dc::analysis::fingerprint_file()`) and its search keys. A second call replaces it, and the removal of the track removes it. `fingerprint(track)` reads it, `remove_fingerprint(track)` removes it and `tracks_without_fingerprint(limit)` gives the tracks that a background job must still do.
+
+`fingerprint_candidates(keys, limit)` gives the tracks that share the most keys with a query, with the number of keys that each shares. Make the query keys with `fingerprint_keys(items, 1)`: a query uses all items, so that it finds the stored keys at each alignment. Then `compare_fingerprints()` checks each candidate. `find_library_matches()` does all of this.
 
 ## Play history
 
@@ -125,7 +131,7 @@ t.value().commit();
 
 The SQLite schema is in `libs/library/src/schema_sqlite.cpp`, and the server schemas are in `libs/library/src/schema_servers.cpp`, as `dc_db` migrations. All schemas have the same tables and column names. The column names avoid words that MySQL, SQL Server or Firebird reserve (`musical_key`, `track_grouping`, `release_date`, `sort_order`).
 
-Version 2 renames `position` to `sort_order` in SQLite, because Firebird reserves `POSITION`. The server schemas have `sort_order` from version 1, so their version 2 is empty. Version 3 adds the tables `cue_point` and `beat_marker` on all back ends.
+Version 2 renames `position` to `sort_order` in SQLite, because Firebird reserves `POSITION`. The server schemas have `sort_order` from version 1, so their version 2 is empty. Version 3 adds the tables `cue_point` and `beat_marker` on all back ends. Version 4 adds `track_fingerprint` and `track_fingerprint_key`.
 
 The servers limit the size of an index key, so some text columns have a maximum length:
 
@@ -148,6 +154,8 @@ SQL Server does not permit a cascading delete through a key that refers to its o
 | `play_history` | One row for each play |
 | `cue_point` | Cue points and stored loops (version 3) |
 | `beat_marker` | The beat grids (version 3) |
+| `track_fingerprint` | The acoustic fingerprint of a track: the items as a BLOB of little-endian 32-bit values (version 4) |
+| `track_fingerprint_key` | The search keys of the fingerprints: the top 20 bits of every sixth item (version 4) |
 | `dc_module_version` | The schema versions of the modules (from `dc_db`) |
 | `dc_change` | The change log (from `dc_db`) |
 

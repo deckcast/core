@@ -20,6 +20,8 @@ The vcpkg FFmpeg build has only LGPL features: `avcodec`, `avformat`, `swresampl
 
 TagLib (`dc_tags`) has two licences: LGPL-2.1 or MPL-1.1. The commercial build uses it under MPL-1.1. MPL-1.1 permits static linking. If you change a TagLib source file, you must publish the changed file under MPL-1.1.
 
+Chromaprint (`dc_analysis`, option `DC_WITH_CHROMAPRINT`) has the LGPL-2.1 licence. The vcpkg port uses the FFT of FFmpeg, and the `FetchContent` build uses KissFFT (BSD). Never build it with FFTW, which has the GPL licence. A commercial build links it as a shared library, as for FFmpeg.
+
 SQLite (`dc_db`) is in the public domain. It has no licence conditions.
 
 libebur128 (`dc_dsp`) has the MIT licence. Keep its copyright notice with the program.

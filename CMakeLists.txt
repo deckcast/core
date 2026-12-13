@@ -18,6 +18,7 @@ option(DC_WITH_LINK "Build Ableton Link support (GPL-only, not in the commercial
 option(DC_WITH_STEMS "Build dc_stems: AI stem separation with ONNX Runtime" OFF)
 option(DC_WITH_ASIO "Build the ASIO audio backend" OFF)
 option(DC_WITH_FFMPEG "Build dc_media (FFmpeg decode and encode)" ON)
+option(DC_WITH_CHROMAPRINT "Build the audio fingerprints of dc_analysis with Chromaprint (LGPL-2.1)" ON)
 option(DC_WITH_NET "Build dc_net (HTTP with libcurl and metadata lookups)" ON)
 option(DC_WITH_MYSQL "Build the MySQL and MariaDB back end of dc_db (MariaDB Connector/C)" OFF)
 option(DC_WITH_POSTGRESQL "Build the PostgreSQL back end of dc_db (libpq)" OFF)

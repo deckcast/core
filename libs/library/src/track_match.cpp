@@ -251,6 +251,32 @@ std::optional<Sha256Digest> hash_file(const std::filesystem::path& file) {
     return sha.finish();
 }
 
+/// Gives the number of bits that are 1.
+int bit_count(u32 v) noexcept {
+    v = v - ((v >> 1) & 0x55555555U);
+    v = (v & 0x33333333U) + ((v >> 2) & 0x33333333U);
+    return static_cast<int>((((v + (v >> 4)) & 0x0F0F0F0FU) * 0x01010101U) >> 24);
+}
+
+/// Changes a match by tags with the result of the fingerprint compare.
+std::optional<MatchKind> with_sound(std::optional<MatchKind> by_tags, const FingerprintMatch& sound, bool same_length,
+                                    const MatchOptions& options) {
+    if (sound.coverage >= options.fingerprint_same) {
+        return same_length ? MatchKind::same_recording : MatchKind::other_edit;
+    }
+    if (sound.coverage >= options.fingerprint_shared) {
+        if (by_tags == MatchKind::different_version) {
+            return by_tags;
+        }
+        return MatchKind::other_edit;
+    }
+    // A different sound: the same name is a different recording.
+    if (by_tags == MatchKind::same_recording || by_tags == MatchKind::other_edit) {
+        return MatchKind::different_version;
+    }
+    return by_tags;
+}
+
 /// Gives the score of a match kind, with the title overlap for a similar title.
 f64 score_of(MatchKind kind, f64 similarity) {
     switch (kind) {
@@ -403,6 +429,54 @@ TitleParts parse_title(std::string_view title) {
     return parts;
 }
 
+/// Gives the lookup keys of fingerprint items.
+std::vector<u32> fingerprint_keys(std::span<const u32> items, usize stride) {
+    std::vector<u32> keys;
+    stride = std::max<usize>(stride, 1);
+    keys.reserve(items.size() / stride + 1);
+    for (usize i = 0; i < items.size(); i += stride) {
+        keys.push_back(items[i] >> 12);
+    }
+    std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    return keys;
+}
+
+/// Compares two fingerprints at each alignment and gives the best.
+FingerprintMatch compare_fingerprints(std::span<const u32> a, std::span<const u32> b, s32 max_offset) {
+    FingerprintMatch best;
+    if (a.empty() || b.empty()) {
+        return best;
+    }
+    const auto na = static_cast<s64>(a.size());
+    const auto nb = static_cast<s64>(b.size());
+    const s64 low = max_offset < 0 ? -(na - 1) : -std::min<s64>(max_offset, na - 1);
+    const s64 high = max_offset < 0 ? nb - 1 : std::min<s64>(max_offset, nb - 1);
+    const auto shorter = static_cast<f64>(std::min(na, nb));
+    s64 best_good = -1;
+    for (s64 offset = low; offset <= high; ++offset) {
+        const s64 start = std::max<s64>(0, -offset);
+        const s64 end = std::min(na, nb - offset);
+        if (end <= start) {
+            continue;
+        }
+        s64 good = 0;
+        s64 errors = 0;
+        for (s64 i = start; i < end; ++i) {
+            const int e = bit_count(a[static_cast<usize>(i)] ^ b[static_cast<usize>(i + offset)]);
+            errors += e;
+            good += e <= 6 ? 1 : 0;
+        }
+        if (good > best_good) {
+            best_good = good;
+            best.offset = static_cast<s32>(offset);
+            best.coverage = static_cast<f64>(good) / shorter;
+            best.similarity = 1.0 - static_cast<f64>(errors) / (32.0 * static_cast<f64>(end - start));
+        }
+    }
+    return best;
+}
+
 /// Gives the English name of a match kind.
 const char* to_string(MatchKind kind) noexcept {
     switch (kind) {
@@ -424,6 +498,7 @@ MatchSource match_source(const GuestFile& file) {
     source.length_ms = file.length_ms;
     source.size = file.size;
     source.path = file.path;
+    source.fingerprint = file.fingerprint;
     return source;
 }
 
@@ -497,6 +572,15 @@ Result<std::vector<LibraryMatch>> find_library_matches(std::span<Library* const>
                 return added.error();
             }
         }
+        if (!source.fingerprint.empty()) {
+            auto found = library->fingerprint_candidates(fingerprint_keys(source.fingerprint, 1), 20);
+            if (!found) {
+                return found.error();
+            }
+            for (const auto& candidate : found.value()) {
+                ids.insert(candidate.track);
+            }
+        }
         if (!query.empty()) {
             SearchOptions search;
             search.limit = options.max_candidates;
@@ -529,14 +613,29 @@ Result<std::vector<LibraryMatch>> find_library_matches(std::span<Library* const>
                     kind = MatchKind::same_file;
                 }
             }
+            std::optional<f64> coverage;
             if (!kind) {
                 kind = compare_track(source, t, options);
+                if (!source.fingerprint.empty()) {
+                    auto stored = library->fingerprint(id);
+                    if (!stored) {
+                        return stored.error();
+                    }
+                    if (stored.value() && !stored.value()->items.empty()) {
+                        const auto sound = compare_fingerprints(source.fingerprint, stored.value()->items);
+                        const bool lengths_known = source.length_ms > 0 && t.length_ms > 0;
+                        const bool same_length =
+                            !lengths_known || std::llabs(source.length_ms - t.length_ms) <= options.length_tolerance_ms;
+                        kind = with_sound(kind, sound, same_length, options);
+                        coverage = sound.coverage;
+                    }
+                }
             }
             if (!kind) {
                 continue;
             }
             const f64 similarity = overlap(parts.base, parse_title(t.title).base);
-            matches.push_back({index, id, *kind, score_of(*kind, similarity), t.title, t.artist});
+            matches.push_back({index, id, *kind, score_of(*kind, similarity), t.title, t.artist, coverage});
         }
     }
     std::stable_sort(matches.begin(), matches.end(),

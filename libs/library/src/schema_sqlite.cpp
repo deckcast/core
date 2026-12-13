@@ -152,11 +152,30 @@ CREATE TABLE beat_marker (
 CREATE INDEX beat_marker_track ON beat_marker (track_id, position_ms);
 )sql";
 
+/// Version 4: acoustic fingerprints of the tracks, and the keys that find them (track_match.hpp).
+constexpr std::string_view v4 = R"sql(
+CREATE TABLE track_fingerprint (
+    track_id INTEGER PRIMARY KEY REFERENCES track (id) ON DELETE CASCADE,
+    algorithm INTEGER NOT NULL,
+    item_ms INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    items BLOB NOT NULL
+);
+
+CREATE TABLE track_fingerprint_key (
+    fp_key INTEGER NOT NULL,
+    track_id INTEGER NOT NULL REFERENCES track (id) ON DELETE CASCADE,
+    PRIMARY KEY (fp_key, track_id)
+) WITHOUT ROWID;
+CREATE INDEX track_fingerprint_key_track ON track_fingerprint_key (track_id);
+)sql";
+
 /// The steps, in order.
 constexpr db::Migration steps[] = {
     {1, "tracks, full-text search, playlists, crates and play history", v1},
     {2, "playlist positions are sort_order", v2},
     {3, "cue points, loops and beat grids", v3},
+    {4, "acoustic fingerprints", v4},
 };
 
 }  // namespace

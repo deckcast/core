@@ -152,3 +152,50 @@ void BM_MatchGuestSong(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_MatchGuestSong)->Unit(benchmark::kMillisecond);
+
+/// Gives fingerprint items from a seed, as Chromaprint gives for 2 minutes of sound.
+std::vector<dc::u32> bench_items(dc::u32 seed, dc::usize count = 950) {
+    std::vector<dc::u32> items(count);
+    dc::u32 x = seed * 2654435761U + 1;
+    for (auto& item : items) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        item = x;
+    }
+    return items;
+}
+
+/// Compares two fingerprints of 2 minutes over all offsets, as each sound check of a candidate does.
+void BM_CompareFingerprints(benchmark::State& state) {
+    const auto a = bench_items(1);
+    auto b = bench_items(1);
+    b.erase(b.begin(), b.begin() + 7);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::library::compare_fingerprints(a, b));
+    }
+}
+BENCHMARK(BM_CompareFingerprints)->Unit(benchmark::kMicrosecond);
+
+/// Finds the fingerprint candidates of one song in a library with the argument number of fingerprints.
+void BM_FingerprintCandidates(benchmark::State& state) {
+    const auto count = static_cast<int>(state.range(0));
+    auto lib = make_library(count);
+    {
+        auto t = dc::db::Transaction::begin(lib->connection());
+        for (int i = 0; i < count; ++i) {
+            dc::library::TrackFingerprint fp;
+            fp.algorithm = 1;
+            fp.item_ms = 124;
+            fp.duration_ms = 120000;
+            fp.items = bench_items(static_cast<dc::u32>(i + 1));
+            (void)lib->set_fingerprint(i + 1, fp);
+        }
+        (void)t.value().commit();
+    }
+    const auto keys = dc::library::fingerprint_keys(bench_items(static_cast<dc::u32>(count / 2)), 1);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(lib->fingerprint_candidates(keys, 20));
+    }
+}
+BENCHMARK(BM_FingerprintCandidates)->Arg(1000)->Arg(10000)->Unit(benchmark::kMillisecond);

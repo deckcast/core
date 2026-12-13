@@ -85,7 +85,20 @@ A guest drive has no marker. The program shows its audio files at once:
 
 `already_have(matches)` is true only for `same_file` and `same_recording`. A remix of a song that the library has is a new track.
 
-Tags can be wrong or empty. An acoustic fingerprint (Chromaprint) can find the same recording when the tags are different. It is not in core at this time.
+Tags can be wrong or empty. Thus the match also compares the sound, with acoustic fingerprints:
+
+1. `catalog_guest_drive()` makes the fingerprint of each song when `GuestScanOptions::fingerprint` is set. Use `dc::analysis::fingerprint_file()` for it. The fingerprint uses the first 120 s of the song (`FingerprintOptions::max_seconds`).
+2. `Library::set_fingerprint()` keeps the fingerprint of a track, and keys for the search. A background job can find the tracks with no fingerprint with `tracks_without_fingerprint()`.
+3. `find_library_matches()` adds the tracks that share fingerprint keys with the song (`fingerprint_candidates()`) to the candidates. `compare_fingerprints()` aligns the two fingerprints and gives the coverage: the part of the shorter fingerprint that has the same sound.
+
+| Coverage | Lengths | Result |
+| --- | --- | --- |
+| 0.7 or more (`MatchOptions::fingerprint_same`) | Within 3 s | `same_recording`, also when the tags are different |
+| 0.7 or more | Different | `other_edit` |
+| 0.3 to 0.7 (`MatchOptions::fingerprint_shared`) | Any | `other_edit`, except when the tags give `different_version` (a remix can use the same parts) |
+| Less than 0.3 | Any | A tag result of `same_recording` or `other_edit` becomes `different_version` |
+
+`LibraryMatch::audio_coverage` gives the coverage, or -1 when one of the two has no fingerprint. The fingerprints come from Chromaprint, the library of the AcoustID project. A build with `DC_WITH_CHROMAPRINT=OFF` has no fingerprints (`has_fingerprints()` is false), and the match uses only the tags and the hashes.
 
 ## 5 Decks
 
@@ -102,6 +115,8 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | `Drives.*` (`dc_fs`) | The mount table parser, the path compare, the list compare, and a watcher that gives an insertion and a removal and keeps its list when a read fails |
 | `Removable.*` (`dc_assets`, all back ends) | A drive removed and connected again at a new root: offline, then online at the new root, and the replica stays present. Storages in a folder, unknown storages, guest drives and disabled mounts |
 | `TrackMatch.*` (`dc_library`) | The title parser, remixes as different versions, other edits, ISRC forms, the hash compare, and matches across two libraries |
+| `Fingerprints.*`, `FingerprintStore.*` (`dc_library`) | The alignment and coverage of two fingerprints, the store and search of fingerprints on each back end, and a sound match that wins over wrong tags |
+| `Fingerprint.*` (`dc_analysis`) | The same audio gives the same fingerprint, and a WAV and an MP3 of the same song agree |
 | `GuestDrive.*` (`dc_library`) | The catalog, its limits, copies after the drive goes back, a drive removed before the copy, and an import to the library |
 | `FileReader.InMemoryPlaysAfterFileIsRemoved` (`dc_audio`) | A track loaded on a deck plays and seeks after its file is removed |
 | `DecoderMemory.*` (`dc_media`) | Decode from memory gives the samples of the file, also after the file is removed |
@@ -113,5 +128,7 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | `BM_DetachAttachDrive` | `dc_assets` | Each drive event, in a store with 10,000 files |
 | `BM_CatalogGuestDrive` | `dc_library` | The catalog of 200 songs, with and without tags |
 | `BM_ParseTitle`, `BM_MatchGuestSong` | `dc_library` | The match of one guest song in two libraries of 10,000 tracks |
+| `BM_CompareFingerprints`, `BM_FingerprintCandidates` | `dc_library` | The sound compare of one candidate, and the key search in 1,000 and 10,000 fingerprints |
+| `BM_FingerprintAudio` | `dc_analysis` | The fingerprint of 10 s of audio |
 | `BM_ReadFileBytes` | `dc_base` | A deck load into memory (10 MiB and 50 MiB) |
 | `BM_DecodeFile`, `BM_DecodeMemory` | `dc_media` | Decode from memory must not be slower than decode from a file |

@@ -138,6 +138,9 @@ Result<GuestCatalog> catalog_guest_drive(const std::filesystem::path& root, cons
             break;
         }
         read_guest_tags(file);
+        if (options.fingerprint) {
+            file.fingerprint = options.fingerprint(file.path);
+        }
         ++read;
         if (options.progress) {
             options.progress(catalog.files.size(), read);

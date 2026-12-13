@@ -59,6 +59,8 @@ sudo apt-get install libcurl4-openssl-dev
 
 To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` and `dc_object` are not built.
 
+Without vcpkg, CMake finds Chromaprint (for the fingerprints of `dc_analysis`) through `pkg-config` (`libchromaprint-dev` on Debian and Ubuntu). When it does not find it, `FetchContent` gets Chromaprint 1.6.0 and builds it as a static library with its own FFT (KissFFT). Never build Chromaprint with FFTW, which has the GPL licence. To build without fingerprints, set `DC_WITH_CHROMAPRINT=OFF`.
+
 `FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
 
 `FetchContent` gets TagLib for `dc_tags` with `git`, at version 2.3.1, and builds it. TagLib uses zlib when CMake finds it (`zlib1g-dev` on Debian and Ubuntu).
@@ -191,6 +193,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `DC_WITH_STEMS` | OFF | Builds `dc_stems`: AI stem separation with ONNX Runtime. See [ONNX Runtime](#onnx-runtime) |
 | `DC_WITH_ASIO` | OFF | Builds the ASIO audio backend |
 | `DC_WITH_FFMPEG` | ON | Builds `dc_media`. It needs FFmpeg 6.0 or later |
+| `DC_WITH_CHROMAPRINT` | ON | Builds the acoustic fingerprints of `dc_analysis` with Chromaprint (LGPL-2.1) |
 | `DC_WITH_MYSQL` | OFF | Builds the MySQL and MariaDB back end of `dc_db` |
 | `DC_WITH_POSTGRESQL` | OFF | Builds the PostgreSQL back end of `dc_db` |
 | `DC_WITH_SQLSERVER` | OFF | Builds the SQL Server back end of `dc_db` |

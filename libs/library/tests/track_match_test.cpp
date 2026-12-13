@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -14,6 +15,7 @@
 
 #include "library_test_util.hpp"
 
+using dc::usize;
 using dc::library::EditKind;
 using dc::library::Library;
 using dc::library::MatchKind;
@@ -226,4 +228,155 @@ TEST(TrackMatch, MatchesCatalog) {
     ASSERT_EQ(all.value().size(), 2U);
     EXPECT_TRUE(dc::library::already_have(all.value()[0]));
     EXPECT_TRUE(all.value()[1].empty());
+}
+
+namespace {
+
+/// Gives random fingerprint items from a seed.
+std::vector<dc::u32> random_items(dc::u32 seed, usize count) {
+    std::vector<dc::u32> items(count);
+    dc::u32 x = seed * 2654435761U + 1;
+    for (auto& item : items) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        item = x;
+    }
+    return items;
+}
+
+/// Gives the items with two changed bits in each item, as a different encoding of the same sound gives.
+std::vector<dc::u32> reencoded(std::vector<dc::u32> items) {
+    for (usize i = 0; i < items.size(); ++i) {
+        items[i] ^= (1U << (i % 32)) | (1U << ((i * 7 + 3) % 32));
+    }
+    return items;
+}
+
+}  // namespace
+
+/// The compare finds the alignment and the coverage of the same sound, and none for a different sound.
+TEST(Fingerprints, Compare) {
+    const auto a = random_items(1, 900);
+    auto b = reencoded(a);
+    b.erase(b.begin(), b.begin() + 5);  // b starts 5 items later.
+    const auto same = dc::library::compare_fingerprints(a, b);
+    EXPECT_GT(same.coverage, 0.95);
+    EXPECT_GT(same.similarity, 0.9);
+    EXPECT_EQ(same.offset, -5);
+
+    const auto other = dc::library::compare_fingerprints(a, random_items(2, 900));
+    EXPECT_LT(other.coverage, 0.05);
+
+    // An edit that keeps the first half of the sound.
+    auto edit = a;
+    const auto tail = random_items(3, 450);
+    std::copy(tail.begin(), tail.end(), edit.begin() + 450);
+    const auto half = dc::library::compare_fingerprints(a, edit, 40);
+    EXPECT_GT(half.coverage, 0.45);
+    EXPECT_LT(half.coverage, 0.55);
+
+    EXPECT_EQ(dc::library::compare_fingerprints({}, a).coverage, 0.0);
+    const auto keys = dc::library::fingerprint_keys(a, 6);
+    EXPECT_LE(keys.size(), 150U);
+    EXPECT_TRUE(std::is_sorted(keys.begin(), keys.end()));
+}
+
+/// Runs the fingerprint storage tests on each back end.
+class FingerprintStore : public dc::library::test::BackendTest {};
+
+/// The library keeps, gives, replaces and removes the fingerprint of a track, and finds tracks by keys.
+TEST_P(FingerprintStore, KeepAndFind) {
+    auto lib = open_library();
+    ASSERT_TRUE(lib);
+    const auto first = lib->add_track(track("One", "Band"));
+    const auto second = lib->add_track(track("Two", "Band"));
+    ASSERT_TRUE(first.ok() && second.ok());
+    auto missing = lib->tracks_without_fingerprint();
+    ASSERT_TRUE(missing.ok());
+    EXPECT_EQ(missing.value(), (std::vector<dc::library::TrackId>{first.value(), second.value()}));
+
+    dc::library::TrackFingerprint fp;
+    fp.algorithm = 1;
+    fp.item_ms = 124;
+    fp.duration_ms = 120000;
+    fp.items = random_items(7, 900);
+    ASSERT_TRUE(lib->set_fingerprint(first.value(), fp).ok());
+    ASSERT_TRUE(lib->set_fingerprint(first.value(), fp).ok());  // A second write replaces the first.
+    auto read = lib->fingerprint(first.value());
+    ASSERT_TRUE(read.ok()) << read.error().message;
+    ASSERT_TRUE(read.value().has_value());
+    EXPECT_EQ(*read.value(), fp);
+    missing = lib->tracks_without_fingerprint();
+    ASSERT_TRUE(missing.ok());
+    EXPECT_EQ(missing.value(), std::vector<dc::library::TrackId>{second.value()});
+
+    dc::library::TrackFingerprint other = fp;
+    other.items = random_items(8, 900);
+    ASSERT_TRUE(lib->set_fingerprint(second.value(), other).ok());
+    const auto query = dc::library::fingerprint_keys(reencoded(fp.items), 1);
+    auto found = lib->fingerprint_candidates(query, 5);
+    ASSERT_TRUE(found.ok()) << found.error().message;
+    ASSERT_FALSE(found.value().empty());
+    EXPECT_EQ(found.value()[0].track, first.value());
+    EXPECT_GT(found.value()[0].hits, 5);
+    if (found.value().size() > 1) {
+        EXPECT_GT(found.value()[0].hits, found.value()[1].hits);
+    }
+
+    ASSERT_TRUE(lib->remove_fingerprint(first.value()).ok());
+    read = lib->fingerprint(first.value());
+    ASSERT_TRUE(read.ok());
+    EXPECT_FALSE(read.value().has_value());
+    EXPECT_EQ(lib->set_fingerprint(9999, fp).error().code, dc::ErrorCode::not_found);
+
+    // Removing a track removes its fingerprint and keys.
+    ASSERT_TRUE(lib->remove_track(second.value()).ok());
+    found = lib->fingerprint_candidates(dc::library::fingerprint_keys(other.items, 1), 5);
+    ASSERT_TRUE(found.ok());
+    EXPECT_TRUE(found.value().empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Backends, FingerprintStore, dc::library::test::all_backends(),
+                         dc::library::test::backend_name);
+
+/// The sound decides when both sides have a fingerprint: wrong tags with the same sound are the same
+/// recording, the same tags with a different sound are a different version, and a remix with its own
+/// sound is never the original.
+TEST(Fingerprints, SoundDecidesTheMatch) {
+    auto lib = open_memory();
+    ASSERT_TRUE(lib);
+    const auto original_items = random_items(11, 900);
+    const auto remix_items = random_items(12, 900);
+    dc::library::TrackFingerprint fp;
+    fp.items = original_items;
+    fp.duration_ms = 120000;
+
+    // The library has the original with wrong tags, and a different song with the same name.
+    const auto mislabeled = lib->add_track(track("Track 01", "Unknown Artist", 200000));
+    const auto namesake = lib->add_track(track("Request", "Guest Band", 200000));
+    ASSERT_TRUE(mislabeled.ok() && namesake.ok());
+    ASSERT_TRUE(lib->set_fingerprint(mislabeled.value(), fp).ok());
+    fp.items = random_items(13, 900);
+    ASSERT_TRUE(lib->set_fingerprint(namesake.value(), fp).ok());
+
+    std::vector<Library*> libraries{lib.get()};
+    MatchSource song = source("Request", "Guest Band", 200000);
+    song.fingerprint = reencoded(original_items);
+    auto matches = dc::library::find_library_matches(libraries, song);
+    ASSERT_TRUE(matches.ok()) << matches.error().message;
+    ASSERT_EQ(matches.value().size(), 2U);
+    EXPECT_EQ(matches.value()[0].track, mislabeled.value());
+    EXPECT_EQ(matches.value()[0].kind, MatchKind::same_recording);
+    ASSERT_TRUE(matches.value()[0].audio_coverage.has_value());
+    EXPECT_GT(*matches.value()[0].audio_coverage, 0.9);
+    EXPECT_EQ(matches.value()[1].track, namesake.value());
+    EXPECT_EQ(matches.value()[1].kind, MatchKind::different_version);
+    EXPECT_TRUE(dc::library::already_have(matches.value()));
+
+    MatchSource remix = source("Request (Fresh Remix)", "Guest Band", 260000);
+    remix.fingerprint = remix_items;
+    auto remix_matches = dc::library::find_library_matches(libraries, remix);
+    ASSERT_TRUE(remix_matches.ok());
+    EXPECT_FALSE(dc::library::already_have(remix_matches.value()));
 }
