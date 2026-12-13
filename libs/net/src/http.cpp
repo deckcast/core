@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <fstream>
+#include <system_error>
 #include <thread>
 
 namespace dc::net {
@@ -33,6 +35,51 @@ std::string HttpResponse::header(std::string_view name) const {
         }
     }
     return {};
+}
+
+/// Gives the ".part" file of a download.
+std::filesystem::path part_file(const std::filesystem::path& file) {
+    auto part = file;
+    part += ".part";
+    return part;
+}
+
+/// Downloads a body with send() and writes it to the file.
+Result<DownloadResult> HttpClient::download(const HttpRequest& request, const std::filesystem::path& file,
+                                            const DownloadOptions& options) {
+    const auto part = part_file(file);
+    std::error_code ec;
+    auto response = send(request);
+    if (!response) {
+        return response.error();
+    }
+    const auto& value = response.value();
+    if (value.status >= 400) {
+        std::filesystem::remove(part, ec);
+        return fail(value.status == 404 ? ErrorCode::not_found : ErrorCode::io,
+                    "The download of " + request.url + " gave the status " + std::to_string(value.status));
+    }
+    const auto total = static_cast<u64>(value.body.size());
+    if (options.progress && !options.progress(total, total)) {
+        return fail(ErrorCode::conflict, "The download of " + request.url + " was stopped");
+    }
+    {
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out.write(value.body.data(), static_cast<std::streamsize>(value.body.size()));
+        if (!out.flush()) {
+            std::filesystem::remove(part, ec);
+            return fail(ErrorCode::io, "Cannot write " + part.string());
+        }
+    }
+    std::filesystem::rename(part, file, ec);
+    if (ec) {
+        return fail(ErrorCode::io, "Cannot rename " + part.string() + ": " + ec.message());
+    }
+    DownloadResult result;
+    result.status = value.status;
+    result.bytes = total;
+    result.final_url = value.final_url.empty() ? request.url : value.final_url;
+    return result;
 }
 
 /// Encodes text for a URL.

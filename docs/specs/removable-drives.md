@@ -9,6 +9,10 @@ The parts are in core. Floor uses them first. Air, Vox and Keep can use them too
 | Drive list and drive watcher | `deckcast/fs/drives.hpp` | `dc_fs` |
 | Known drives: mounts that go offline and come back | `deckcast/assets/removable.hpp` | `dc_assets` |
 | Guest drives: catalog and copies | `deckcast/library/guest_drive.hpp` | `dc_library` |
+| Songs that the libraries have already | `deckcast/library/track_match.hpp` | `dc_library` |
+| Acoustic fingerprints | `deckcast/analysis/fingerprint.hpp` | `dc_analysis` |
+| The AcoustID database on this computer | `deckcast/library/acoustid_mirror.hpp` | `dc_library` |
+| Downloads to a file | `deckcast/net/http.hpp` (`HttpClient::download`) | `dc_net` |
 | Whole files in memory | `deckcast/base/file_bytes.hpp` | `dc_base` |
 | Decode from memory | `deckcast/media/decoder.hpp` (`Decoder::open_memory`) | `dc_media` |
 | Deck readers in memory | `deckcast/audio/file_reader.hpp` (`open_file_reader_in_memory`, `open_memory_reader`) | `dc_audio` |
@@ -100,6 +104,57 @@ Tags can be wrong or empty. Thus the match also compares the sound, with acousti
 
 `LibraryMatch::audio_coverage` gives the coverage, or -1 when one of the two has no fingerprint. The fingerprints come from Chromaprint, the library of the AcoustID project. A build with `DC_WITH_CHROMAPRINT=OFF` has no fingerprints (`has_fingerprints()` is false), and the match uses only the tags and the hashes.
 
+### 4.2 The AcoustID database on this computer
+
+A guest song that no library has can still have a name: AcoustID has about 100 million fingerprints of songs, with their MusicBrainz IDs, titles and artists. `AcoustIdMirror` keeps a copy of this database in a folder, so the lookup works with no internet connection, for example in a club.
+
+AcoustID publishes the changes of each day as six gzip JSON Lines files at `https://data.acoustid.org/YYYY/YYYY-MM/`, with an `index.json` in each month folder. The files from 2011 to now make the full database.
+
+| Table | Contents | Size of one day (December 2026) |
+| --- | --- | --- |
+| `fingerprint` | The fingerprint items and the length | 50 to 125 MB |
+| `meta` | Titles, artists and albums that users sent | 1 to 3 MB |
+| `track` | The AcoustID of each track | 0.4 to 0.7 MB |
+| `track_fingerprint` | The fingerprints of each track | 0.2 to 0.4 MB |
+| `track_mbid` | The MusicBrainz recording IDs of each track | 0.2 to 0.4 MB |
+| `track_meta` | The titles of each track | 0.7 to 1.4 MB |
+
+The full history is about 424 GB of gzip files (408 GB of fingerprints), and 2026 alone is about 23 GB. The copy needs about 1.3 times the gzip size on disk. Thus a full copy is for a host with a large disk, for example the Keep server or a NAS. A DJ laptop can keep a copy from a later day (`since`).
+
+#### Settings menu
+
+The settings menu of each program that has a library (Floor first) has an "AcoustID database" page. The page reads and writes `AcoustIdMirrorSettings` with `parse_mirror_settings()` and `mirror_settings_json()`.
+
+| Control | Setting or call |
+| --- | --- |
+| "Keep a copy of the AcoustID database" switch | `enabled`. Off by default |
+| Folder, with a "Choose" button | `folder` |
+| "Songs from": all, or a day | `since`. Empty is all, from 2011-08-01 |
+| "Update every" hours | `update_every_hours` (24) |
+| "Keep free on the disk" | `keep_free_bytes` (10 GiB) |
+| Size line: "Download 23 GB, about 30 GB on disk" | `plan_mirror_sync()`: `download_bytes` and `estimated_disk_bytes`. The page shows it before the first download |
+| State line: "1,234 files, up to 2026-12-12, updated 3 h ago, 28 GB" | `AcoustIdMirror::status()` |
+| "Update now" and "Stop" buttons, progress bar with the file name | `sync_mirror()` with a progress function; "Stop" makes the function return false |
+| Licence line | "Data from AcoustID (acoustid.org), CC BY-SA 3.0" |
+
+The program runs the sync on a worker thread, never on the UI thread or the audio thread. At start and then each hour it calls `mirror_update_due()`, and it starts a sync when the result is true. A sync that stops (the "Stop" button, the end of the program, a network failure or a full disk) keeps the files that are done. The next sync continues at the next file. A partial download continues from its `.part` file.
+
+#### Sync
+
+1. `plan_mirror_sync(mirror, fetcher, settings, utc_today())` reads the `index.json` of each month from the first day of the settings, or from the last day in the copy, to today. A month with no index is not an error. It gives the files that the copy does not have, in order: by day, then in the table order above.
+2. `sync_mirror(mirror, fetcher, settings, plan, progress)` checks the free space, downloads each file to `downloads/` in the folder, adds it to `acoustid.sqlite` in one transaction, and removes the download. A line that is not valid JSON is left out and counted (`bad_lines`).
+3. `mirror_fetcher(user_agent)` gives the downloads with libcurl (`HttpClient::download()` of `dc_net`). A test or a program can give its own `MirrorFetcher`.
+
+#### Lookup
+
+`identify(items)` finds the tracks with the same sound as a fingerprint from `dc::analysis::fingerprint_file()`. The copy keeps the top 20 bits of every 16th item as search keys. The query uses all items, takes the 20 fingerprints that share the most keys, and compares each in full with `compare_fingerprints()`. A coverage of 0.5 or more is a match. Each match gives the AcoustID, the MusicBrainz recording IDs (most sent first, not the disabled ones), and the title, artist and album that most users sent.
+
+The guest drive panel calls `identify()` for each song that has no match in the libraries, and shows the title as a hint: "AcoustID: Night Owl, Deep Night". The DJ can then search for the track in a store or in MusicBrainz with the MusicBrainz ID.
+
+#### Licence
+
+The AcoustID data has the Creative Commons Attribution-ShareAlike 3.0 licence, except the links between AcoustIDs and MusicBrainz IDs, which are CC0. The program must name AcoustID as the source where it shows the data, and a copy that the program gives to others has the same licence. The program does not send the copy to others. Check the terms at acoustid.org before the commercial release.
+
 ## 5 Decks
 
 Load each track on a deck with `open_file_reader_in_memory(path, rate, channels)` on a worker thread. The function reads the whole file with `read_file_bytes()` and decodes it from memory with `Decoder::open_memory()`. The decoder does no file I/O after this.
@@ -116,6 +171,8 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | `Removable.*` (`dc_assets`, all back ends) | A drive removed and connected again at a new root: offline, then online at the new root, and the replica stays present. Storages in a folder, unknown storages, guest drives and disabled mounts |
 | `TrackMatch.*` (`dc_library`) | The title parser, remixes as different versions, other edits, ISRC forms, the hash compare, and matches across two libraries |
 | `Fingerprints.*`, `FingerprintStore.*` (`dc_library`) | The alignment and coverage of two fingerprints, the store and search of fingerprints on each back end, and a sound match that wins over wrong tags |
+| `AcoustIdMirror.*` (`dc_library`) | The settings, the month index, a sync and a lookup by sound with the title and MusicBrainz ID, a stop and a continue, a file that is added only once, and a missing file |
+| `CurlDownload.*` (`dc_net`) | Downloads to a file, a resume of a `.part` file, a server that ignores the range, a missing file and a stop |
 | `Fingerprint.*` (`dc_analysis`) | The same audio gives the same fingerprint, and a WAV and an MP3 of the same song agree |
 | `GuestDrive.*` (`dc_library`) | The catalog, its limits, copies after the drive goes back, a drive removed before the copy, and an import to the library |
 | `FileReader.InMemoryPlaysAfterFileIsRemoved` (`dc_audio`) | A track loaded on a deck plays and seeks after its file is removed |
@@ -129,6 +186,7 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | `BM_CatalogGuestDrive` | `dc_library` | The catalog of 200 songs, with and without tags |
 | `BM_ParseTitle`, `BM_MatchGuestSong` | `dc_library` | The match of one guest song in two libraries of 10,000 tracks |
 | `BM_CompareFingerprints`, `BM_FingerprintCandidates` | `dc_library` | The sound compare of one candidate, and the key search in 1,000 and 10,000 fingerprints |
+| `BM_MirrorApplyFingerprints`, `BM_MirrorIdentify` | `dc_library` | The sync of 1,000 AcoustID fingerprints, and a lookup in a copy with 20,000 fingerprints |
 | `BM_FingerprintAudio` | `dc_analysis` | The fingerprint of 10 s of audio |
 | `BM_ReadFileBytes` | `dc_base` | A deck load into memory (10 MiB and 50 MiB) |
 | `BM_DecodeFile`, `BM_DecodeMemory` | `dc_media` | Decode from memory must not be slower than decode from a file |

@@ -8,7 +8,7 @@ The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core wit
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/net/http.hpp` | `HttpRequest`, `HttpResponse`, `HttpClient`, `make_curl_client`, `url_encode`, `query_string`, `RateLimiter`, `RetryPolicy` and `send_with_retry` |
+| `deckcast/net/http.hpp` | `HttpRequest`, `HttpResponse`, `HttpClient`, `DownloadOptions`, `DownloadResult`, `part_file`, `make_curl_client`, `url_encode`, `query_string`, `RateLimiter`, `RetryPolicy` and `send_with_retry` |
 | `deckcast/net/metadata.hpp` | `DiscToc`, `TrackInfo`, `MediumInfo`, `ReleaseInfo`, `musicbrainz_disc_id`, `musicbrainz_toc_string`, `toc_match`, `rank_releases` and `parse_duration` |
 | `deckcast/net/musicbrainz.hpp` | `ReleaseQuery`, `RecordingMatch`, `MusicBrainzClient` (with the Cover Art Archive), `CoverImage` and `parse_musicbrainz_release` |
 | `deckcast/net/discogs.hpp` | `DiscogsClient`, `parse_discogs_release` and `discogs_clean_name` |
@@ -18,12 +18,21 @@ These functions are not for the audio thread, because they wait for the network.
 
 ## HTTP
 
-`HttpClient` is an interface with one function, `send()`. `make_curl_client()` gives the libcurl client. A test or a product can give its own client, for example a client that reads saved responses.
+`HttpClient` is an interface with two functions, `send()` and `download()`. `make_curl_client()` gives the libcurl client. A test or a product can give its own client, for example a client that reads saved responses.
 
 - `send()` fails with `io` only when no response arrives: a DNS, connection, TLS or timeout failure, or a body larger than `max_body`. A status of 400 or more is a response, not a failure.
 - The client follows redirects (5 by default). `final_url` is the URL after the redirects, and `headers` are the headers of the last response.
 - libcurl uses the proxy settings of the environment (`http_proxy`, `https_proxy` and `no_proxy`).
 - One libcurl client sends one request at a time. Requests from more than one thread wait for each other. To send requests in parallel, make more than one client.
+
+`download(request, file)` writes the body of a GET request to a file, for bodies that are too large for memory (`max_body` does not apply).
+
+- The data goes to the file name with `.part` added (`part_file()`). When all data is there, the `.part` file becomes the file.
+- With `DownloadOptions::resume` (the default), an existing `.part` file continues with a `Range` request. A server that sends the whole file (status 200) replaces the `.part` file. A server that refuses the range (status 416) gets one more request from the start.
+- The progress function gets the bytes so far and the total, and returns false to stop. A stop gives `conflict` and keeps the `.part` file for a later resume.
+- A status of 404 gives `not_found`, another status of 400 or more gives `io`. Both remove the `.part` file.
+- The libcurl client writes each block when it arrives. `request.timeout` is then the longest time with no data, not the time of the whole download.
+- The implementation of the interface calls `send()` and writes the body, so a test client needs only `send()`.
 
 `RateLimiter` makes sure that requests start at least an interval apart. `send_with_retry()` sends a request through a limiter. It tries again after a failure of `send()`, or after a status of 429, 502, 503 or 504. The delay starts at `first_delay` and doubles each time, up to `max_delay`. A `Retry-After` header (in seconds) sets the delay, also up to `max_delay`.
 
@@ -97,7 +106,7 @@ A body that is not JSON gives `parse`.
 
 The service tests use `FakeHttpClient` in `libs/net/tests/fake_http.hpp`. It gives prepared responses and records the requests. The test data is invented. The tests do not connect to the services.
 
-The libcurl tests start an HTTP server on 127.0.0.1 in the test process. They are skipped on Windows, because the test server uses POSIX sockets.
+The libcurl tests start an HTTP server on 127.0.0.1 in the test process. `CurlDownload.*` checks downloads to a file, a resume of a `.part` file, a server that ignores the range, a missing file and a stop. They are skipped on Windows, because the test server uses POSIX sockets.
 
 ## Benchmarks
 

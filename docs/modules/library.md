@@ -1,6 +1,6 @@
 # dc_library
 
-`dc_library` is layer 3 of core. It keeps the music library in a `dc_db` database: tracks, playlists, crates, play history and full-text search. It uses `dc_db`, and `dc_tags` to read files.
+`dc_library` is layer 3 of core. It keeps the music library in a `dc_db` database: tracks, playlists, crates, play history and full-text search. It uses `dc_db`, and `dc_tags` to read files. The AcoustID copy uses `dc_net` to download, when the build has it.
 
 A `Library` is for one thread at a time, as its connection is. It is not for the audio thread.
 
@@ -9,6 +9,7 @@ A `Library` is for one thread at a time, as its connection is. It is not for the
 | Header | Contents |
 | --- | --- |
 | `deckcast/library/library.hpp` | `Library`, `Track`, `Playlist`, `Crate`, `HistoryEntry`, `ScanResult` and `SearchOptions` |
+| `deckcast/library/acoustid_mirror.hpp` | `AcoustIdMirror`, `AcoustIdMirrorSettings`, `plan_mirror_sync`, `sync_mirror`, `MirrorFetcher`, `mirror_fetcher`, `MirrorMatch` and `mirror_update_due`: a local copy of the AcoustID database, to name songs by their sound with no internet connection. See [specs/removable-drives.md](../specs/removable-drives.md) section 4.2 |
 | `deckcast/library/track_match.hpp` | `parse_title`, `TitleParts`, `MixKind`, `EditKind`, `normalize_text`, `split_artists`, `compare_track`, `find_library_matches`, `match_guest_catalog`, `LibraryMatch`, `MatchKind`, `already_have`, `fingerprint_keys` and `compare_fingerprints`: find the tracks of one or more libraries that are the same as a song, or another edit or version of it. See [specs/removable-drives.md](../specs/removable-drives.md) section 4.1 |
 | `deckcast/library/guest_drive.hpp` | `catalog_guest_drive`, `GuestCatalog`, `GuestFile`, `take_guest_file`, `import_guest_file` and `guest_session_folder`: the songs on a drive that a guest gives the DJ. See [specs/removable-drives.md](../specs/removable-drives.md) |
 

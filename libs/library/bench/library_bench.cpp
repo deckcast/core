@@ -4,6 +4,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/wav.hpp>
+#include <deckcast/library/acoustid_mirror.hpp>
 #include <deckcast/library/guest_drive.hpp>
 #include <deckcast/library/track_match.hpp>
 #include <deckcast/tags/tags.hpp>
@@ -199,3 +200,58 @@ void BM_FingerprintCandidates(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_FingerprintCandidates)->Arg(1000)->Arg(10000)->Unit(benchmark::kMillisecond);
+
+/// Gives the lines of an AcoustID fingerprint update file with n fingerprints, from the ID first.
+std::string mirror_lines(int first, int n) {
+    std::string text;
+    for (int id = first; id < first + n; ++id) {
+        const auto items = bench_items(static_cast<dc::u32>(id));
+        text += "{\"id\":" + std::to_string(id) + ",\"fingerprint\":[";
+        for (dc::usize i = 0; i < items.size(); ++i) {
+            text += (i == 0 ? "" : ",") + std::to_string(static_cast<dc::s32>(items[i]));
+        }
+        text += "],\"length\":120}\n";
+    }
+    return text;
+}
+
+/// Adds an AcoustID update file of 1,000 fingerprints to a copy, as the daily sync does (a day has
+/// about 15,000).
+void BM_MirrorApplyFingerprints(benchmark::State& state) {
+    const auto dir = std::filesystem::temp_directory_path() / "dc_bench_acoustid_apply";
+    std::filesystem::remove_all(dir);
+    auto mirror = std::move(dc::library::AcoustIdMirror::open(dir)).value();
+    const auto text = mirror_lines(1, 1000);
+    int run = 0;
+    for (auto _ : state) {
+        dc::library::MirrorFile file;
+        file.name = "run-" + std::to_string(run++) + "-fingerprint-update.jsonl.gz";
+        file.table = dc::library::MirrorTable::fingerprint;
+        benchmark::DoNotOptimize(mirror->apply_lines(file, text));
+    }
+    state.SetItemsProcessed(state.iterations() * 1000);
+    mirror.reset();
+    std::filesystem::remove_all(dir);
+}
+BENCHMARK(BM_MirrorApplyFingerprints)->Unit(benchmark::kMillisecond);
+
+/// Names one song by its sound in a copy with 20,000 fingerprints.
+void BM_MirrorIdentify(benchmark::State& state) {
+    const auto dir = std::filesystem::temp_directory_path() / "dc_bench_acoustid_identify";
+    std::filesystem::remove_all(dir);
+    auto mirror = std::move(dc::library::AcoustIdMirror::open(dir)).value();
+    for (int part = 0; part < 20; ++part) {
+        dc::library::MirrorFile file;
+        file.name = "part-" + std::to_string(part) + "-fingerprint-update.jsonl.gz";
+        file.table = dc::library::MirrorTable::fingerprint;
+        (void)mirror->apply_lines(file, mirror_lines(part * 1000 + 1, 1000));
+    }
+    auto query = bench_items(12345);
+    query.erase(query.begin(), query.begin() + 30);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(mirror->identify(query));
+    }
+    mirror.reset();
+    std::filesystem::remove_all(dir);
+}
+BENCHMARK(BM_MirrorIdentify)->Unit(benchmark::kMillisecond);
