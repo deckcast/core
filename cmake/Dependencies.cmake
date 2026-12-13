@@ -111,6 +111,7 @@ if(DC_LIB_analysis AND DC_WITH_CHROMAPRINT)
         URL https://github.com/acoustid/chromaprint/releases/download/v1.6.0/chromaprint-1.6.0.tar.gz
         URL_HASH SHA256=9d33482e56a1389a37a0d6742c376139fa43e3b8a63d29003222b93db2cb40da
         SOURCE_DIR "${_dc_chromaprint_src}"
+        PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_LIST_DIR}/PatchChromaprint.cmake"
         EXCLUDE_FROM_ALL)
       FetchContent_MakeAvailable(chromaprint)
       set(BUILD_SHARED_LIBS "${_dc_shared}")
