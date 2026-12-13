@@ -219,6 +219,93 @@ jobs:
           else
             ctest --preset ${{ matrix.preset }}
           fi
+      - name: Check the NTFS writer with chkdsk (Windows)
+        if: matrix.preset == 'windows-msvc-ninja'
+        shell: pwsh
+        # dc_ntfs_sample writes a VHD with an NTFS volume (write_ntfs) and the same files in a folder. Windows
+        # attaches the VHD, chkdsk checks the volume (read-only), and each file must have the hash of its copy.
+        run: |
+          $tool = Get-ChildItem build/${{ matrix.preset }} -Recurse -Filter dc_ntfs_sample.exe | Select-Object -First 1
+          $vhd = Join-Path $env:RUNNER_TEMP 'ntfs.vhd'
+          $expected = Join-Path $env:RUNNER_TEMP 'ntfs-expected'
+          & $tool.FullName $vhd $expected --large
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # The first 64 MiB keep the boot sector and all the metadata files; keep a copy to compare after a repair.
+          function Save-Head($name) {
+            New-Item -ItemType Directory -Force ntfs-chkdsk | Out-Null
+            $in = [IO.File]::OpenRead($vhd)
+            try {
+              $buffer = New-Object byte[] (64MB)
+              $count = $in.Read($buffer, 0, $buffer.Length)
+              $out = [IO.File]::Create((Join-Path (Get-Location) "ntfs-chkdsk/$name"))
+              try { $out.Write($buffer, 0, $count) } finally { $out.Close() }
+            } finally { $in.Close() }
+          }
+          Save-Head 'before.bin'
+          $image = Mount-DiskImage -ImagePath $vhd -PassThru
+          try {
+            $partition = $image | Get-Disk | Get-Partition | Where-Object Size -gt 0 | Select-Object -First 1
+            if (-not $partition.DriveLetter -or $partition.DriveLetter -eq [char]0) {
+              $partition | Add-PartitionAccessPath -AssignDriveLetter
+              $partition = Get-Partition -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber
+            }
+            $drive = "$($partition.DriveLetter):"
+            Get-Volume -DriveLetter $partition.DriveLetter | Format-List FileSystem, FileSystemLabel, Size, SizeRemaining
+            chkdsk $drive
+            $chkdsk = $LASTEXITCODE
+            # Compare the $UpCase table of the volume with the upper case table of Windows (RtlUpcaseUnicodeChar).
+            Add-Type -Namespace Nt -Name Rtl -MemberDefinition '[DllImport("ntdll.dll")] public static extern ushort RtlUpcaseUnicodeChar(ushort c);'
+            $ours = [IO.File]::ReadAllBytes("$vhd.upcase")
+            $windows = New-Object byte[] 131072
+            $differences = 0
+            for ($c = 0; $c -lt 65536; $c++) {
+              $w = [int][Nt.Rtl]::RtlUpcaseUnicodeChar([uint16]$c)
+              $windows[2 * $c] = $w -band 0xFF
+              $windows[2 * $c + 1] = $w -shr 8
+              $o = $ours[2 * $c] + 256 * $ours[2 * $c + 1]
+              if ($o -ne $w) {
+                if ($differences -lt 400) { Write-Host ('U+{0:X4}: ours U+{1:X4}, Windows U+{2:X4}' -f $c, $o, $w) }
+                $differences++
+              }
+            }
+            New-Item -ItemType Directory -Force upcase-windows | Out-Null
+            [IO.File]::WriteAllBytes('upcase-windows/upcase.bin', $windows)
+            Write-Host "$differences upper case values differ from Windows"
+            $bad = 0
+            $files = Get-ChildItem $expected -Recurse -File
+            foreach ($file in $files) {
+              $relative = $file.FullName.Substring($expected.Length + 1)
+              $copy = Join-Path "$drive\" $relative
+              if (-not (Test-Path -LiteralPath $copy)) { Write-Host "Missing: $relative"; $bad++; continue }
+              if ((Get-FileHash -LiteralPath $file.FullName -Algorithm MD5).Hash -ne (Get-FileHash -LiteralPath $copy -Algorithm MD5).Hash) {
+                Write-Host "Different: $relative"; $bad++
+              }
+            }
+            if ($chkdsk -ne 0) {
+              # The VHD is a copy: let chkdsk repair it, so that the log shows what it changes.
+              Write-Host "chkdsk /f, to show the repairs:"
+              chkdsk $drive /f /x
+            }
+            Write-Host "chkdsk exit code $chkdsk; $($files.Count) files compared, $bad bad"
+            if ($chkdsk -ne 0 -or $bad -ne 0) { exit 1 }
+          } finally {
+            Dismount-DiskImage -ImagePath $vhd | Out-Null
+            if ($chkdsk -ne 0) { Save-Head 'after.bin' }
+          }
+      - name: Upload the Windows upper case table
+        if: always() && matrix.preset == 'windows-msvc-ninja'
+        uses: actions/upload-artifact@v4
+        with:
+          name: upcase-windows
+          path: upcase-windows
+          if-no-files-found: ignore
+      - name: Upload the NTFS metadata before and after chkdsk /f
+        if: failure() && matrix.preset == 'windows-msvc-ninja'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfs-chkdsk
+          path: ntfs-chkdsk
+          if-no-files-found: ignore
       - name: Check the WIM splitter with DISM (Windows)
         if: matrix.preset == 'windows-msvc-ninja'
         shell: pwsh

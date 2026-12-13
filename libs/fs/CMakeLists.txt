@@ -16,6 +16,7 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/ntfs.cpp
     src/removable_drive.cpp
     src/sacd.cpp
     src/volume_header.cpp
@@ -36,6 +37,7 @@ dc_add_library(fs
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
     tests/fat32_test.cpp
+    tests/ntfs_test.cpp
     tests/removable_drive_test.cpp
     tests/sacd_test.cpp
     tests/wim_split_test.cpp
@@ -73,6 +75,10 @@ elseif(APPLE)
 else()
   target_sources(dc_fs PRIVATE src/platform/other/drives.cpp)
 endif()
+
+# dc_ntfs_sample: a VHD with an NTFS volume of sample files, which CI checks with chkdsk on Windows.
+add_executable(dc_ntfs_sample tools/ntfs_sample.cpp)
+target_link_libraries(dc_ntfs_sample PRIVATE deckcast::fs)
 
 # dc_wim_split: splits a WIM image into .swm parts (split_wim()); CI on Windows applies the parts with DISM.
 add_executable(dc_wim_split tools/wim_split.cpp)

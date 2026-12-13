@@ -17,6 +17,7 @@
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
 | `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code` and `clear_partition_tables` |
+| `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
@@ -173,6 +174,22 @@ The tests read back the volumes of the core builder for each revision from 1.02 
 `make_mbr()` makes the first sector of a drive with up to four partitions, the disk signature and the boot code. `no_bios_boot_code()` is the code of a drive that does not boot with BIOS: INT 18h, so the BIOS tries the next boot device. `clear_partition_tables()` writes zeros over the first and the last 64 KiB of a drive, so that no old GPT stays.
 
 The tests read back the boot sector, FSInfo, the FAT chains, the long name entries and the data. The volumes were also checked with `fsck.fat`, `mtools` and 7-Zip as black-box validators.
+
+## NTFS volumes
+
+`write_ntfs()` writes a new NTFS 3.1 volume with files and folders on a `RawDrive`. It uses the same `FatNode` list as `write_fat32()`, but a file can be 4 GiB or larger. Dub uses it for a USB drive with an ISO whose files FAT32 cannot keep. The writer was made from public documentation of the NTFS on-disk format. No NTFS source code was read.
+
+- The clusters are 4 KiB (or the sector size, when it is larger). The MFT records are 1 KiB (or the sector size). The INDX blocks are 4 KiB.
+- The clusters are used in this order: `$Boot`, `$MFT`, `$MFTMirr`, `$LogFile`, `$AttrDef`, `$Bitmap`, `$UpCase`, `$Secure:$SDS`, the MFT bitmap, the INDX blocks of the folders, then the files. Each file has one run of clusters, so `NtfsReport` gives one byte offset for each file. A small file is kept in its MFT record (offset 0), unless `NtfsOptions::small_files_in_records` is false; then each file that is not empty has clusters, so a verify can read each file at its offset.
+- The system files are in records 0 to 11. `$Extend` has `$Quota` (24), `$ObjId` (25) and `$Reparse` (26), with empty indexes. The files and folders start at record 27.
+- Each folder has a `$I30` index of `$FILE_NAME` keys in the order of `$UpCase`. A small index is in the record. A larger one is a B+ tree of INDX blocks, built from the leaves up, with `$INDEX_ALLOCATION` and `$BITMAP`.
+- All files use one security descriptor (security id 256) in `$Secure`: the owner is Administrators, and Everyone and SYSTEM have full access. `$SDS` keeps it twice (at 0 and at 256 KiB), with its `$SDH` and `$SII` entries.
+- `$LogFile` is filled with FFh. The system starts a new journal when it mounts the volume.
+- `$UpCase` is the upper case table of Windows (`ntfs_upcase.hpp`). It started from the simple upper case mappings of Unicode 15.1, and the 244 values where Windows is different (for example U+00B5, Georgian and Cherokee) were changed to the Windows values that CI read with `RtlUpcaseUnicodeChar`. `chkdsk` reports a table that is different from its own table. Names are compared with it, so two names that differ only in case are refused. A name that is a valid 8.3 name when it is in upper case (for example `readme.txt` or `EFI`) uses the Win32 and DOS name space. Each other name uses the Win32 name space and gets a DOS 8.3 short name (for example `TR_SLO~1.TXT`) in a second `$FILE_NAME` attribute, because Windows `chkdsk` reports a long name without a short name as an error. Such a file has a link count of 2, and its folder index has an entry for each name.
+- Windows file name rules apply: the characters `"*/:<>?\|` and control characters are refused. A name at the root that starts with `$` is refused, because the system files use these names.
+- The boot sector is in sector 0 and its copy is in the last sector. The boot code is `no_bios_boot_code()`, or `NtfsOptions::boot_code`.
+
+The tests read back the boot sector, the records (with the update sequence arrays), `$MFTMirr`, `$Volume`, `$UpCase`, the indexes (in order, through the B+ tree) and the data. The volumes were also checked with the `ntfs-3g` tools (`ntfsfix -n`, `ntfsls`, `ntfscat`) and 7-Zip as black-box validators. On Windows, CI runs `dc_ntfs_sample`: it writes a VHD with a volume of 2,000 files and a file of 4 GiB + 1 MiB, then Windows attaches the VHD, `chkdsk` checks the volume, and each file is compared with its copy. The step also compares `$UpCase` with the upper case table of Windows (`RtlUpcaseUnicodeChar`) and uploads that table as the `upcase-windows` artifact.
 
 ## Split Windows images
 
