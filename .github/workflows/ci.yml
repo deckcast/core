@@ -219,6 +219,43 @@ jobs:
           else
             ctest --preset ${{ matrix.preset }}
           fi
+      - name: Check the NTFS writer with chkdsk (Windows)
+        if: matrix.preset == 'windows-msvc-ninja'
+        shell: pwsh
+        # dc_ntfs_sample writes a VHD with an NTFS volume (write_ntfs) and the same files in a folder. Windows
+        # attaches the VHD, chkdsk checks the volume (read-only), and each file must have the hash of its copy.
+        run: |
+          $tool = Get-ChildItem build/${{ matrix.preset }} -Recurse -Filter dc_ntfs_sample.exe | Select-Object -First 1
+          $vhd = Join-Path $env:RUNNER_TEMP 'ntfs.vhd'
+          $expected = Join-Path $env:RUNNER_TEMP 'ntfs-expected'
+          & $tool.FullName $vhd $expected --large
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $image = Mount-DiskImage -ImagePath $vhd -PassThru
+          try {
+            $partition = $image | Get-Disk | Get-Partition | Where-Object Size -gt 0 | Select-Object -First 1
+            if (-not $partition.DriveLetter -or $partition.DriveLetter -eq [char]0) {
+              $partition | Add-PartitionAccessPath -AssignDriveLetter
+              $partition = Get-Partition -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber
+            }
+            $drive = "$($partition.DriveLetter):"
+            Get-Volume -DriveLetter $partition.DriveLetter | Format-List FileSystem, FileSystemLabel, Size, SizeRemaining
+            chkdsk $drive
+            $chkdsk = $LASTEXITCODE
+            $bad = 0
+            $files = Get-ChildItem $expected -Recurse -File
+            foreach ($file in $files) {
+              $relative = $file.FullName.Substring($expected.Length + 1)
+              $copy = Join-Path "$drive\" $relative
+              if (-not (Test-Path -LiteralPath $copy)) { Write-Host "Missing: $relative"; $bad++; continue }
+              if ((Get-FileHash -LiteralPath $file.FullName -Algorithm MD5).Hash -ne (Get-FileHash -LiteralPath $copy -Algorithm MD5).Hash) {
+                Write-Host "Different: $relative"; $bad++
+              }
+            }
+            Write-Host "chkdsk exit code $chkdsk; $($files.Count) files compared, $bad bad"
+            if ($chkdsk -ne 0 -or $bad -ne 0) { exit 1 }
+          } finally {
+            Dismount-DiskImage -ImagePath $vhd | Out-Null
+          }
       - name: Upload golden-image failures
         if: failure()
         uses: actions/upload-artifact@v4
