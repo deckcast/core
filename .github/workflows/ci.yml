@@ -68,6 +68,9 @@ jobs:
         run: find libs examples -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
       - name: Check doc summaries
         run: python3 -I tools/check_doc_summaries.py libs
+      - name: Check the BIOS boot code header
+        # libs/fs/src/boot/boot_code.hpp must be the output of NASM for the .asm files.
+        run: sudo apt-get update && sudo apt-get install -y nasm && python3 -I tools/make_boot_code.py --check
 
   build:
     name: ${{ matrix.preset }}
@@ -352,6 +355,24 @@ jobs:
           }
           Write-Host "$bad bad files"
           if ($bad -ne 0) { exit 1 }
+      - name: Boot the BIOS boot code in QEMU (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a
+        # USB drive. The test file checks the drive number, the BPB and that all of it is in memory.
+        run: |
+          sudo apt-get install -y qemu-system-x86
+          python3 -I tools/bios_boot_check.py "$(find build/${{ matrix.preset }} -name dc_fat_image -type f | head -n 1)"
+      - name: Start the Windows boot manager with the BIOS boot code (Windows)
+        if: matrix.preset == 'windows-msvc-ninja'
+        shell: pwsh
+        # The BIOS BOOTMGR of the runner goes on the images, without a BCD store. In QEMU it must show its
+        # error screen about \Boot\BCD, so it started and read the volume. BOOTMGR stays on the runner.
+        run: |
+          choco install -y --no-progress qemu
+          $env:PATH = "C:\Program Files\qemu;$env:PATH"
+          $tool = Get-ChildItem build/${{ matrix.preset }} -Recurse -Filter dc_fat_image.exe | Select-Object -First 1
+          python -I tools/bios_boot_check.py $tool.FullName --bootmgr C:\Windows\Boot\PCAT\bootmgr
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Upload golden-image failures
         if: failure()
         uses: actions/upload-artifact@v4
