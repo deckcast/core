@@ -8,9 +8,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dc::fs {
@@ -129,33 +131,38 @@ TEST(Dmg, Crc32AndAdc) {
     EXPECT_FALSE(adc_decompress(std::vector<u8>{0x83, 'A'}, out).ok());
 }
 
-/// Writes an ISO file as a DMG file (raw and zlib) and reads it back, as sectors and as a disc image.
+/// Writes an ISO file as a DMG file (raw, zlib, bzip2, LZFSE and LZMA) and reads it back, as sectors and as a disc
+/// image.
 TEST(Dmg, WritesAndReads) {
     const Folder folder("dc_dmg_write");
     const auto iso = iso_bytes(1500);
     write_file(folder / "in.iso", iso);
     auto image = open_disc_image(folder / "in.iso");
     ASSERT_TRUE(image.ok());
-    for (const auto compression : {DmgCompression::raw, DmgCompression::zlib}) {
-        const auto dmg = folder / (compression == DmgCompression::raw ? "raw.dmg" : "zlib.dmg");
+    const std::array<std::pair<DmgCompression, const char*>, 5> kinds{{{DmgCompression::raw, "raw.dmg"},
+                                                                       {DmgCompression::zlib, "zlib.dmg"},
+                                                                       {DmgCompression::bzip2, "bzip2.dmg"},
+                                                                       {DmgCompression::lzfse, "lzfse.dmg"},
+                                                                       {DmgCompression::lzma, "lzma.dmg"}}};
+    for (const auto& [compression, name] : kinds) {
+        const auto dmg = folder / name;
         DmgOptions options;
         options.compression = compression;
         options.chunk_sectors = 256;  // 128 KiB, so the run of zero sectors has whole zero chunks.
         std::vector<f64> steps;
         auto written = write_dmg(dmg, *image.value(), options, [&steps](f64 f) { steps.push_back(f); });
-#if !DC_FS_HAVE_ZLIB
-        if (compression == DmgCompression::zlib) {
+        if (!dmg_compression_available(compression)) {
+            ASSERT_FALSE(written.ok());
             EXPECT_EQ(written.error().code, ErrorCode::unsupported);
             continue;
         }
-#endif
         ASSERT_TRUE(written.ok()) << written.error().message;
         ASSERT_FALSE(steps.empty());
         EXPECT_DOUBLE_EQ(steps.back(), 1.0);
         EXPECT_EQ(detect_image_format(dmg), ImageFormat::dmg);
-        // The zero sectors take no space; zlib makes the pattern of the first 100 sectors smaller.
+        // The zero sectors take no space; each compression makes the pattern of the first 100 sectors smaller.
         EXPECT_LT(std::filesystem::file_size(dmg), iso.size() * 2 / 3);
-        if (compression == DmgCompression::zlib) {
+        if (compression != DmgCompression::raw) {
             EXPECT_LT(std::filesystem::file_size(dmg), std::filesystem::file_size(folder / "raw.dmg"));
         }
 
@@ -248,6 +255,47 @@ TEST(Dmg, ReadsTablesAndAdc) {
     EXPECT_TRUE(std::all_of(sector2.begin() + 2, sector2.end(), [](u8 b) { return b == 0; }));
     EXPECT_TRUE(std::all_of(all.begin() + 1536, all.begin() + 7 * 512, [](u8 b) { return b == 0; }));
     EXPECT_EQ(std::vector<u8>(all.begin() + 7 * 512, all.end()), raw2);
+}
+
+/// Gives a DMG file with one table of one chunk of a type, stored as the bytes, for one 512-byte sector.
+std::vector<u8> one_chunk_dmg(u32 type, const std::vector<u8>& stored) {
+    std::vector<u8> file(stored);
+    const auto table = mish(0, 1, 0, {{type, 0, 1, 0, stored.size()}, {kDmgTerminator, 1, 0, 0, 0}});
+    const std::string xml =
+        "<plist><dict><key>resource-fork</key><dict><key>blkx</key><array><dict><key>Data</key>"
+        "<data>" +
+        base64(table) + "</data></dict></array></dict></dict></plist>";
+    file.insert(file.end(), xml.begin(), xml.end());
+    std::vector<u8> koly(512, 0);
+    std::memcpy(koly.data(), "koly", 4);
+    put_be(&koly[216], stored.size(), 8);
+    put_be(&koly[224], xml.size(), 8);
+    put_be(&koly[492], 1, 8);
+    file.insert(file.end(), koly.begin(), koly.end());
+    return file;
+}
+
+/// A damaged bzip2, LZFSE or LZMA chunk gives parse, or unsupported in a build without its library. A chunk of
+/// an unknown type gives unsupported.
+TEST(Dmg, DamagedChunks) {
+    const Folder folder("dc_dmg_damaged");
+    const std::vector<u8> junk(64, 0x5A);
+    const std::array<std::pair<u32, DmgCompression>, 3> kinds{
+        {{kDmgBzip2, DmgCompression::bzip2}, {kDmgLzfse, DmgCompression::lzfse}, {kDmgLzma, DmgCompression::lzma}}};
+    for (const auto& [type, compression] : kinds) {
+        write_file(folder / "bad.dmg", one_chunk_dmg(type, junk));
+        auto source = open_dmg_source(folder / "bad.dmg");
+        ASSERT_TRUE(source.ok()) << source.error().message;
+        std::vector<u8> sector(512);
+        auto r = source.value()->read(0, 1, sector);
+        ASSERT_FALSE(r.ok());
+        EXPECT_EQ(r.error().code, dmg_compression_available(compression) ? ErrorCode::parse : ErrorCode::unsupported);
+    }
+    write_file(folder / "odd.dmg", one_chunk_dmg(0x80000009U, junk));
+    auto source = open_dmg_source(folder / "odd.dmg");
+    ASSERT_TRUE(source.ok());
+    std::vector<u8> sector(512);
+    EXPECT_EQ(source.value()->read(0, 1, sector).error().code, ErrorCode::unsupported);
 }
 
 /// Refuses a file without a trailer, an encrypted image and a missing file.

@@ -5,9 +5,9 @@
 /// @file
 /// Apple disk images (UDIF, .dmg): a data fork of chunks, a property list (XML) with one "blkx" table ("mish") for
 /// each partition, and a 512-byte trailer ("koly") at the end of the file. A table lists the chunks of its
-/// partition in 512-byte sectors: zeros, raw data, or compressed data. The reader takes zero, free, raw, zlib and
-/// ADC chunks (and needs zlib for zlib chunks); bzip2, LZFSE and LZMA chunks give unsupported. The writer makes
-/// raw (UDRO) or zlib (UDZO) images with one table.
+/// partition in 512-byte sectors: zeros, raw data, or compressed data. The reader takes zero, free, raw, ADC, zlib,
+/// bzip2, LZFSE and LZMA chunks. A chunk type that the build has no library for gives unsupported. The writer
+/// makes raw (UDRO), zlib (UDZO), bzip2 (UDBZ), LZFSE (ULFO) or LZMA (ULMO) images with one table.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -40,9 +40,15 @@ enum DmgChunkType : u32 {
 
 /// How write_dmg() stores the chunks.
 enum class DmgCompression : u8 {
-    raw,   ///< UDRO: data as it is.
-    zlib,  ///< UDZO: zlib. A chunk that zlib cannot make smaller is stored as it is.
+    raw,    ///< UDRO: data as it is.
+    zlib,   ///< UDZO: zlib.
+    bzip2,  ///< UDBZ: bzip2.
+    lzfse,  ///< ULFO: LZFSE.
+    lzma,   ///< ULMO: LZMA in an xz stream.
 };
+
+/// Tells if this build can read and write chunks of a compression.
+[[nodiscard]] bool dmg_compression_available(DmgCompression compression) noexcept;
 
 /// The options of write_dmg().
 struct DmgOptions {
@@ -59,9 +65,10 @@ struct DmgOptions {
 [[nodiscard]] Result<std::unique_ptr<DiscImage>> open_dmg(const std::filesystem::path& dmg);
 
 /// Writes the blocks of a source (512 bytes or a multiple of 512) as a DMG file with one table. A chunk of zeros is
-/// stored as a zero chunk. The file is written under a temporary name and renamed at the end. The progress gives
-/// 0 to 1. It fails with invalid_argument for a block size that is not a multiple of 512, with unsupported for zlib
-/// in a build without zlib, with io, and with conflict when cancel becomes true.
+/// stored as a zero chunk, and a chunk that the compression cannot make smaller is stored as it is. The file is
+/// written under a temporary name and renamed at the end. The progress gives 0 to 1. It fails with invalid_argument
+/// for a block size that is not a multiple of 512, with unsupported for a compression that the build does not have
+/// (see dmg_compression_available()), with io, and with conflict when cancel becomes true.
 [[nodiscard]] Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source,
                                      const DmgOptions& options = {}, const std::function<void(f64)>& progress = {},
                                      const std::atomic<bool>* cancel = nullptr);

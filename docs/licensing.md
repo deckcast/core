@@ -36,6 +36,12 @@ OpenSSL 3 (`dc_backup`, only its crypto library) has the Apache-2.0 licence, whi
 
 zlib (`dc_db`, for the database archive) has the zlib licence. It has no conditions for a binary program; do not show a changed copy as the original.
 
+bzip2 (`dc_fs`, for bzip2 chunks of DMG images) has the bzip2 licence, which is like the BSD licence. Keep its copyright notice with the program.
+
+liblzma of XZ Utils (`dc_fs`, for LZMA chunks of DMG images) has the 0BSD licence. It has no conditions.
+
+LZFSE (`dc_fs`, for LZFSE chunks of DMG images) has the BSD-3-Clause licence. Keep its copyright notice with the program. On macOS, the compression library of the system is used.
+
 libcurl (`dc_net`) has the curl licence, which is like the MIT licence. Keep its copyright notice with the program. libcurl uses a TLS library. The vcpkg port selects it for each platform; on Linux it is OpenSSL (Apache-2.0). Check the licence of the TLS library of each platform before the commercial release.
 
 The data of the metadata services has its own terms. The AcoustID database (`dc_library`, `AcoustIdMirror`) has the CC BY-SA 3.0 licence, and its links to MusicBrainz IDs are CC0: name AcoustID where the program shows the data. The AcoustID logo (`dc_ui`, `acoustid_logo.cpp`) comes from the AcoustID server source, which has the MIT licence: keep its notice (`libs/ui/third_party/acoustid-logo/LICENSE`, also in the About box). The AcoustID web service is free for open-source programs; a commercial program can need a paid plan. Read its terms before the commercial release. MusicBrainz core data is CC0. The images of the Cover Art Archive belong to their owners. Discogs data comes under the API terms of Discogs. Read these terms before the commercial release.
