@@ -5,12 +5,17 @@
 // other programs, which check them as black boxes.
 //
 // Usage: dc_disc_image info IMAGE
+//        dc_disc_image tracks IMAGE
 //        dc_disc_image convert IMAGE OUTPUT
-// The extension of OUTPUT selects the container: .ccd (CloneCD), .dmg (Apple disk image, zlib), .dmgraw (Apple disk
-// image without compression, written as OUTPUT with .dmg), or .iso, .toast and .cdr (the user data of the first data
-// track).
+// "tracks" writes one line for each track: the number, the mode, the start (index 1), the end and the FNV-1a 64-bit
+// hash of the user data (2048 bytes of each data sector, 2352 bytes of each audio sector) from the start to the end.
+// The extension of OUTPUT selects the container: .ccd (CloneCD), .mds (Alcohol 120%), .dmg (Apple disk image, zlib),
+// .dmgraw (Apple disk image without compression, written as OUTPUT with .dmg), or .iso, .toast and .cdr (the user data
+// of the first data track).
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/fs/alcohol.hpp>
+#include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
@@ -38,12 +43,42 @@ void print_layout(const DiscLayout& l) {
     }
 }
 
+/// Writes the number, the mode, the start, the end and the hash of the user data of each track.
+int print_tracks(DiscImage& image) {
+    std::vector<u8> raw(kRawSectorBytes);
+    for (const auto& t : image.layout().tracks) {
+        u64 hash = 0xCBF29CE484222325ULL;
+        for (s32 lba = t.start; lba < t.end; ++lba) {
+            if (auto r = image.read_raw(lba, 1, raw); !r.ok()) {
+                std::fprintf(stderr, "%s\n", r.error().message.c_str());
+                return 1;
+            }
+            // Mode 1 and Mode 2 Form 1 user data start at byte 16 and 24; audio is all 2352 bytes.
+            usize at = 0;
+            usize n = kRawSectorBytes;
+            if (t.mode == TrackMode::mode1) {
+                at = 16;
+                n = kUserSectorBytes;
+            } else if (t.mode == TrackMode::mode2) {
+                at = 24;
+                n = kUserSectorBytes;
+            }
+            for (usize i = at; i < at + n; ++i) {
+                hash = (hash ^ raw[i]) * 0x100000001B3ULL;
+            }
+        }
+        std::printf("%d %s %d %d %016llx\n", t.number, t.mode == TrackMode::audio ? "audio" : "data", t.start, t.end,
+                    static_cast<unsigned long long>(hash));
+    }
+    return 0;
+}
+
 }  // namespace
 
 /// Runs the command of the command line.
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fputs("Usage: dc_disc_image info IMAGE | convert IMAGE OUTPUT\n", stderr);
+        std::fputs("Usage: dc_disc_image info IMAGE | tracks IMAGE | convert IMAGE OUTPUT\n", stderr);
         return 2;
     }
     const std::string command = argv[1];
@@ -57,12 +92,17 @@ int main(int argc, char** argv) {
         print_layout(image.value()->layout());
         return 0;
     }
+    if (command == "tracks") {
+        return print_tracks(*image.value());
+    }
     if (command == "convert" && argc >= 4) {
         auto out = path_from_utf8(argv[3]);
         const auto ext = out.extension().string();
         Result<void> written;
         if (ext == ".ccd") {
             written = write_clonecd(out, *image.value());
+        } else if (ext == ".mds") {
+            written = write_alcohol(out, *image.value());
         } else if (ext == ".dmg" || ext == ".dmgraw") {
             DmgOptions options;
             options.compression = ext == ".dmg" ? DmgCompression::zlib : DmgCompression::raw;
@@ -76,6 +116,6 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    std::fputs("Usage: dc_disc_image info IMAGE | convert IMAGE OUTPUT\n", stderr);
+    std::fputs("Usage: dc_disc_image info IMAGE | tracks IMAGE | convert IMAGE OUTPUT\n", stderr);
     return 2;
 }

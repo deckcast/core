@@ -22,6 +22,8 @@
 #   version of cmake/Dependencies.cmake and cmake/ThorVG.cmake. The "-build" folders are not
 #   kept, because ccache makes them again quickly. The ONNX Runtime package of dc_stems
 #   (DC_WITH_STEMS=ON) is a FetchContent download, so this cache keeps it too.
+# - libmirage: the build of the black-box image checker (linux-gcc), one small entry for each
+#   libmirage version. A job saves it only when the entry does not exist, also when the job fails.
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -55,6 +57,9 @@ env:
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 500M
   CCACHE_BASEDIR: ${{ github.workspace }}
+  # libmirage (CDemu) release that CI uses as a black-box checker of disc image files, and its MD5 sum from SourceForge.
+  LIBMIRAGE_VERSION: "3.3.3"
+  LIBMIRAGE_MD5: "b01eb887ead1c8bbc680f244761673d3"
   # True only for a push to main. See the cache rules at the top of this file.
   SAVE_CACHES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
@@ -378,6 +383,50 @@ jobs:
             7z x -tdmg -y -o"$work/x-$kind" "$work/out-$kind.dmg" > /dev/null
             cmp "$work/in.iso" "$work/x-$kind/"*
           done
+      - name: Restore libmirage (Linux)
+        id: libmirage
+        if: matrix.preset == 'linux-gcc'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/libmirage
+          key: libmirage-${{ env.LIBMIRAGE_VERSION }}-ubuntu-24.04
+      - name: Build libmirage (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.libmirage.outputs.cache-hit != 'true'
+        # libmirage (CDemu) is only a black box that reads the image files of the next step. The release tarball is
+        # checked against the MD5 sum that SourceForge gives for it.
+        run: |
+          sudo apt-get install -y cmake pkg-config intltool gettext libglib2.0-dev libsndfile1-dev libsamplerate0-dev \
+            zlib1g-dev libbz2-dev liblzma-dev libgirepository1.0-dev gobject-introspection
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o libmirage.tar.xz \
+            "https://downloads.sourceforge.net/project/cdemu/libmirage/libmirage-$LIBMIRAGE_VERSION.tar.xz"
+          echo "$LIBMIRAGE_MD5  libmirage.tar.xz" | md5sum -c -
+          tar xf libmirage.tar.xz
+          cmake -S "libmirage-$LIBMIRAGE_VERSION" -B libmirage-build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/libmirage" -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build libmirage-build -j "$(nproc)"
+          cmake --install libmirage-build
+      - name: Save libmirage (Linux)
+        if: always() && matrix.preset == 'linux-gcc' && steps.libmirage.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/libmirage
+          key: libmirage-${{ env.LIBMIRAGE_VERSION }}-ubuntu-24.04
+      - name: Check the Alcohol and CloneCD writers with libmirage (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # mirage_check reads the images that dc_disc_image writes through the public libmirage API. Its track list
+        # (starts, ends and hashes of the user data) must be the same as the track list of the source image.
+        run: |
+          sudo apt-get install -y genisoimage libglib2.0-dev libsndfile1 libsamplerate0
+          export PKG_CONFIG_PATH="$HOME/libmirage/lib/pkgconfig" LD_LIBRARY_PATH="$HOME/libmirage/lib"
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/mirage_check" tools/mirage_check.c \
+            $(pkg-config --cflags --libs libmirage)
+          work="$RUNNER_TEMP/mirage"
+          mkdir -p "$work/src"
+          head -c 2000000 /dev/urandom > "$work/src/random.bin"
+          genisoimage -quiet -R -J -o "$work/in.iso" "$work/src"
+          python3 -I tools/disc_image_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/mirage_check" "$work/in.iso" "$work/out"
       - name: Boot the BIOS boot code in QEMU (Linux)
         if: matrix.preset == 'linux-gcc'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a
