@@ -219,7 +219,8 @@ std::string mirror_lines(int first, int n) {
 /// about 15,000).
 void BM_MirrorApplyFingerprints(benchmark::State& state) {
     const auto dir = std::filesystem::temp_directory_path() / "dc_bench_acoustid_apply";
-    std::filesystem::remove_all(dir);
+    std::error_code stale;
+    std::filesystem::remove_all(dir, stale);
     auto mirror = std::move(dc::library::AcoustIdMirror::open(dir)).value();
     const auto text = mirror_lines(1, 1000);
     int run = 0;
@@ -231,14 +232,16 @@ void BM_MirrorApplyFingerprints(benchmark::State& state) {
     }
     state.SetItemsProcessed(state.iterations() * 1000);
     mirror.reset();
-    std::filesystem::remove_all(dir);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 BENCHMARK(BM_MirrorApplyFingerprints)->Unit(benchmark::kMillisecond);
 
 /// Names one song by its sound in a copy with 20,000 fingerprints.
 void BM_MirrorIdentify(benchmark::State& state) {
     const auto dir = std::filesystem::temp_directory_path() / "dc_bench_acoustid_identify";
-    std::filesystem::remove_all(dir);
+    std::error_code stale;
+    std::filesystem::remove_all(dir, stale);
     auto mirror = std::move(dc::library::AcoustIdMirror::open(dir)).value();
     for (int part = 0; part < 20; ++part) {
         dc::library::MirrorFile file;
@@ -252,6 +255,7 @@ void BM_MirrorIdentify(benchmark::State& state) {
         benchmark::DoNotOptimize(mirror->identify(query));
     }
     mirror.reset();
-    std::filesystem::remove_all(dir);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 BENCHMARK(BM_MirrorIdentify)->Unit(benchmark::kMillisecond);

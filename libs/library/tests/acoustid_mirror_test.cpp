@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -54,7 +55,8 @@ std::string fingerprint_line(dc::s64 id, const std::vector<u32>& items, s32 leng
 /// Gives an empty folder for a test.
 std::filesystem::path test_folder(const std::string& name) {
     const auto dir = std::filesystem::temp_directory_path() / ("dc_acoustid_" + name);
-    std::filesystem::remove_all(dir);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir);
     return dir;
 }
@@ -251,7 +253,9 @@ TEST(AcoustIdMirror, SyncsAndIdentifies) {
     ASSERT_TRUE(again.ok());
     EXPECT_TRUE(again.value().files.empty());
     EXPECT_EQ(fake.requested.size(), 1U);  // Only the month of the last day.
-    std::filesystem::remove_all(dir);
+    mirror.value().reset();                // Windows cannot remove an open database file.
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 
 /// A stop keeps the files that are done, and the next sync continues with the others.
@@ -277,7 +281,9 @@ TEST(AcoustIdMirror, StopAndContinue) {
     ASSERT_TRUE(rest.ok()) << rest.error().message;
     EXPECT_EQ(rest.value().files, 4U);
     EXPECT_EQ(mirror.value()->status().value().files, 6U);
-    std::filesystem::remove_all(dir);
+    mirror.value().reset();  // Windows cannot remove an open database file.
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 
 /// A file that the copy has already changes nothing. A missing month index is not an error, but a
@@ -312,7 +318,9 @@ TEST(AcoustIdMirror, AppliesOnceAndReportsMissingFiles) {
     EXPECT_EQ(synced.error().code, ErrorCode::not_found);
     EXPECT_TRUE(mirror.value()->has_file("2026-12-01-fingerprint-update.jsonl.gz").value());
     EXPECT_FALSE(mirror.value()->has_file("2026-12-01-track_fingerprint-update.jsonl.gz").value());
-    std::filesystem::remove_all(dir);
+    mirror.value().reset();  // Windows cannot remove an open database file.
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 
 /// An update is due when the copy is on and the last update is older than the interval.
