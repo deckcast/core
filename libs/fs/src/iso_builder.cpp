@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso_builder.hpp>
 
+#include "el_torito.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -442,6 +443,13 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     if (udf && options.xa) {
         return Error{ErrorCode::unsupported, "A CD-ROM XA volume cannot have UDF."};
     }
+    const bool boot = !options.boot.empty();
+    if (boot && !iso) {
+        return Error{ErrorCode::invalid_argument, "A bootable disc needs ISO 9660."};
+    }
+    if (auto ok = el_torito::check_entries(options.boot); !ok.ok()) {
+        return ok.error();
+    }
     IsoBuildResult result;
     for (usize i = 1; i < nodes_.size(); ++i) {
         const Node& n = nodes_[i];
@@ -556,7 +564,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     // folders are then in the metadata file, which starts on a block of 32, and the mirror is a copy of it.
     constexpr u64 kPart = udf::kPartitionStart;
     const bool metadata = static_cast<u16>(options.udf) >= 0x0250;
-    u64 next = kFirstDescriptor + (iso ? 1 + (joliet ? 1 : 0) + 1 : 0);
+    u64 next = kFirstDescriptor + (iso ? 2U + (boot ? 1U : 0U) + (joliet ? 1U : 0U) : 0U);
     const u64 recognition = next;
     std::vector<u64> entry_block(nodes_.size(), 0);
     std::vector<u64> fid_block(nodes_.size(), 0);
@@ -600,6 +608,16 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         for (auto& dir : *dirs) {
             dir.block = next;
             next += dir.bytes / kBlock;
+        }
+    }
+    // The boot catalog and the boot images, before the file data.
+    const u64 catalog_block = next;
+    std::vector<u64> boot_block(options.boot.size(), 0);
+    if (boot) {
+        ++next;
+        for (usize j = 0; j < options.boot.size(); ++j) {
+            boot_block[j] = next;
+            next += blocks_for(options.boot[j].size);
         }
     }
     std::vector<u64> data_block(nodes_.size(), 0);
@@ -665,7 +683,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     // The blocks that end a record, and the first block of each file.
     result.blocks = total;
     if (iso) {
-        result.record_ends.push_back(kFirstDescriptor + 1 + (joliet ? 1 : 0));
+        result.record_ends.push_back(kFirstDescriptor + 1U + (boot ? 1U : 0U) + (joliet ? 1U : 0U));
     }
     for (const auto* dirs : {&iso_dirs, &joliet_dirs}) {
         for (const auto& dir : *dirs) {
@@ -779,6 +797,10 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     if (iso) {
         u8* desc = head.data() + kFirstDescriptor * kBlock;
         put_descriptor(desc, false, iso_dirs, iso_pt_bytes, iso_pt_l, iso_pt_m);
+        if (boot) {
+            desc += kBlock;
+            el_torito::write_boot_record(std::span<u8>(desc, kBlock), abs(catalog_block));
+        }
         if (joliet) {
             desc += kBlock;
             put_descriptor(desc, true, joliet_dirs, joliet_pt_bytes, joliet_pt_l, joliet_pt_m);
@@ -940,6 +962,37 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
                 } while (left > 0);
             }
             if (auto ok = sink->write(dir.block, data); !ok.ok()) {
+                return ok.error();
+            }
+        }
+    }
+
+    // The boot images, with the boot information table where asked, then the catalog with the partition type of each
+    // hard disk image.
+    if (boot) {
+        std::vector<u32> images;
+        std::vector<u8> system_types;
+        std::vector<u8> catalog(kBlock, 0);
+        std::vector<std::vector<u8>> data(options.boot.size());
+        for (usize j = 0; j < options.boot.size(); ++j) {
+            const BootEntry& e = options.boot[j];
+            data[j].assign(static_cast<usize>(blocks_for(e.size) * kBlock), 0);
+            if (auto ok = e.read(0, std::span<u8>(data[j].data(), static_cast<usize>(e.size))); !ok.ok()) {
+                return ok.error();
+            }
+            if (e.info_table) {
+                el_torito::write_info_table(std::span<u8>(data[j].data(), static_cast<usize>(e.size)),
+                                            abs(kFirstDescriptor), abs(boot_block[j]));
+            }
+            images.push_back(abs(boot_block[j]));
+            system_types.push_back(e.emulation == BootEmulation::hard_disk ? data[j][0x1BE + 4] : u8{0});
+        }
+        el_torito::write_catalog(catalog, options.boot, images, system_types);
+        if (auto ok = sink->write(catalog_block, catalog); !ok.ok()) {
+            return ok.error();
+        }
+        for (usize j = 0; j < options.boot.size(); ++j) {
+            if (auto ok = sink->write(boot_block[j], data[j]); !ok.ok()) {
                 return ok.error();
             }
         }

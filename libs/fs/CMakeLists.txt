@@ -6,6 +6,7 @@ dc_add_library(fs
     src/block_sink.cpp
     src/block_source.cpp
     src/cd_sector.cpp
+    src/el_torito.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
     src/udf_descriptors.cpp
@@ -18,6 +19,7 @@ dc_add_library(fs
     deckcast::formats
   TESTS
     tests/cd_sector_test.cpp
+    tests/el_torito_test.cpp
     tests/iso9660_test.cpp
     tests/iso9660_fuzz_test.cpp
     tests/iso_build_test.cpp

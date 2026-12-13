@@ -7,7 +7,7 @@
 /// 2.60) alone or as a bridge with ISO 9660. It writes a data disc, an ISO file or one session of a
 /// multisession disc through a BlockSink. It keeps the date of each file and
 /// folder, and writes each field of the VolumeHeader. Files of 4 GiB and more get more than one
-/// extent at level 3.
+/// extent at level 3. A bootable disc gets an El Torito boot catalog with BIOS and UEFI entries.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -45,6 +45,38 @@ enum class UdfRevision : u16 {
     r2_60 = 0x0260,  ///< UDF 2.60: as 2.50.
 };
 
+/// The platform of a boot entry (El Torito platform ID).
+enum class BootPlatform : u8 {
+    x86 = 0x00,       ///< A PC with a BIOS.
+    power_pc = 0x01,  ///< PowerPC.
+    mac = 0x02,       ///< Mac.
+    efi = 0xEF,       ///< A computer with UEFI firmware.
+};
+
+/// The emulation of a boot entry (El Torito boot media type).
+enum class BootEmulation : u8 {
+    none = 0,         ///< No emulation: the firmware loads the image into memory and runs it.
+    floppy_1_2 = 1,   ///< A 1.2 MB floppy disk image (1,228,800 bytes).
+    floppy_1_44 = 2,  ///< A 1.44 MB floppy disk image (1,474,560 bytes).
+    floppy_2_88 = 3,  ///< A 2.88 MB floppy disk image (2,949,120 bytes).
+    hard_disk = 4,    ///< A hard disk image with a master boot record and one partition.
+};
+
+/// One boot image of a bootable disc (El Torito). The image is on the disc, but not in the folders.
+struct BootEntry {
+    BootPlatform platform{BootPlatform::x86};      ///< The platform.
+    BootEmulation emulation{BootEmulation::none};  ///< The emulation.
+    u16 load_segment{0};                           ///< The memory segment of the load. 0 is the default, 0x07C0.
+    u16 sectors{0};          ///< The number of 512-byte sectors that the firmware loads, with no emulation. 0 gives 4
+                             ///< for x86 and the whole image (at most 65535 sectors) for the other platforms.
+    std::string id;          ///< The ID string of the platform: the developer, up to 24 characters for the first
+                             ///< entry and 28 for a section.
+    u64 size{0};             ///< The size of the image in bytes.
+    FileReader read;         ///< The data of the image.
+    bool info_table{false};  ///< Write the boot information table into bytes 8 to 63 of the image (no emulation
+                             ///< only), as ISOLINUX needs.
+};
+
 /// Options for IsoBuilder::build.
 struct IsoBuildOptions {
     VolumeHeader header;   ///< The identifiers and the dates of the volume.
@@ -57,11 +89,12 @@ struct IsoBuildOptions {
                                        ///< as the Photo CD sample discs do.
     UdfRevision udf{UdfRevision::none};  ///< Also write a UDF volume of this revision over the same file data. The
                                          ///< UDF volume needs the first 257 blocks of the session.
-    bool iso9660{true};  ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
-                         ///< then name a revision.
-    bool xa{false};      ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
-                         ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
-                         ///< all). Photo CD and CD-i Bridge discs need it.
+    std::vector<BootEntry> boot;  ///< The boot entries, at most 8: the first is the default entry. Needs ISO 9660.
+    bool iso9660{true};           ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
+                                  ///< then name a revision.
+    bool xa{false};  ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
+                     ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
+                     ///< all). Photo CD and CD-i Bridge discs need it.
 };
 
 /// The first block of a file on the disc.
