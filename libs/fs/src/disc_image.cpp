@@ -82,7 +82,8 @@ private:
 /// Tells if a file name ends with an extension, without case.
 bool has_extension(const std::filesystem::path& file, std::string_view ext) {
     std::string e = file.extension().string();
-    std::transform(e.begin(), e.end(), e.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+    std::transform(e.begin(), e.end(), e.begin(),
+                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
     return e == ext;
 }
 
@@ -508,7 +509,8 @@ struct CueType {
 /// Gives the mode and the size of a CUE track type, for example MODE1/2352.
 std::optional<CueType> cue_type(std::string_view type) {
     std::string u(type);
-    std::transform(u.begin(), u.end(), u.begin(), [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+    std::transform(u.begin(), u.end(), u.begin(),
+                   [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
     if (u == "AUDIO") {
         return CueType{TrackMode::audio, 2352, 2352, false};
     }
@@ -537,7 +539,8 @@ std::optional<CueType> cue_type(std::string_view type) {
 int rem_session(const std::vector<formats::CueRem>& rems) {
     for (const auto& r : rems) {
         std::string key = r.key;
-        std::transform(key.begin(), key.end(), key.begin(), [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+        std::transform(key.begin(), key.end(), key.begin(),
+                       [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
         if (key == "SESSION") {
             return std::atoi(r.value.c_str());
         }
