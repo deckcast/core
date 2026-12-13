@@ -8,6 +8,7 @@ dc_add_library(fs
     src/cd_sector.cpp
     src/clonecd.cpp
     src/disc_image.cpp
+    src/dmg.cpp
     src/drives.cpp
     src/el_torito.cpp
     src/iso9660.cpp
@@ -29,6 +30,7 @@ dc_add_library(fs
   TESTS
     tests/cd_sector_test.cpp
     tests/disc_image_test.cpp
+    tests/dmg_test.cpp
     tests/drives_test.cpp
     tests/el_torito_test.cpp
     tests/iso_session_test.cpp
@@ -58,6 +60,19 @@ elseif(APPLE)
 else()
   target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp)
 endif()
+
+# The DMG reader and writer use zlib for zlib chunks (UDZO) when it is there.
+if(TARGET deckcast::zlib)
+  target_link_libraries(dc_fs PRIVATE deckcast::zlib)
+  set(_dc_fs_zlib 1)
+else()
+  set(_dc_fs_zlib 0)
+endif()
+foreach(target dc_fs dc_fs_tests dc_fs_bench)
+  if(TARGET ${target})
+    target_compile_definitions(${target} PRIVATE DC_FS_HAVE_ZLIB=${_dc_fs_zlib})
+  endif()
+endforeach()
 
 # The Photo CD tests and benchmarks read the clean-room vectors in tests/photo_cd (gzip files).
 foreach(target dc_fs_tests dc_fs_bench)

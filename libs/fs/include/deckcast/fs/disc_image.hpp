@@ -14,7 +14,9 @@
 #include <deckcast/base/types.hpp>
 
 #include <array>
+#include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -109,12 +111,19 @@ struct ImageExtent {
     bool big_endian{false};  ///< Audio samples stored big-endian (CUE MOTOROLA files): the bytes are swapped.
 };
 
+/// Reads bytes of a file of an image from a byte offset into out. It must fill all of out.
+using ImageReader = std::function<Result<void>(u64 offset, std::span<u8> out)>;
+
 /// A disc in image files. A DiscImage is read only. One DiscImage must be used by one thread at a time.
 class DiscImage {
 public:
     /// Makes an image of a layout from files and the extents of the sectors in them. The files are opened on
     /// the first read.
     DiscImage(DiscLayout layout, std::vector<std::filesystem::path> files, std::vector<ImageExtent> extents);
+    /// Makes an image whose files are read through readers, one for each file: for a container that keeps its
+    /// sectors compressed. The files only name the sources.
+    DiscImage(DiscLayout layout, std::vector<std::filesystem::path> files, std::vector<ImageReader> readers,
+              std::vector<ImageExtent> extents);
     /// Closes the files.
     ~DiscImage();
     DiscImage(const DiscImage&) = delete;
@@ -145,6 +154,9 @@ public:
     [[nodiscard]] Result<std::unique_ptr<BlockSource>> track_source(usize track);
 
 private:
+    /// Reads bytes of a file of the image, through its reader or its stream.
+    Result<void> read_bytes(usize file, u64 offset, std::span<u8> out);
+
     struct Files;
     DiscLayout layout_;
     std::vector<std::filesystem::path> files_;
@@ -176,6 +188,9 @@ enum class ImageFormat : u8 {
     clonecd,  ///< CloneCD: CCD, IMG and SUB files.
     cue,      ///< A CUE sheet with BIN files.
     iso,      ///< A plain file of 2048-byte sectors: one Mode 1 data track.
+    toast,    ///< A Roxio Toast image (.toast): 2048-byte sectors of an ISO 9660, HFS or hybrid volume.
+    cdr,      ///< An Apple CD/DVD master (.cdr): 2048-byte sectors, as an ISO file.
+    dmg,      ///< An Apple disk image (UDIF, .dmg). See deckcast/fs/dmg.hpp.
 };
 
 /// Gives the name of a format, for example "CloneCD".
@@ -190,6 +205,14 @@ enum class ImageFormat : u8 {
 
 /// Opens a plain file of 2048-byte sectors (an ISO file) as one Mode 1 data track in one session.
 [[nodiscard]] Result<std::unique_ptr<DiscImage>> open_iso_image(const std::filesystem::path& file);
+
+/// Writes the 2048-byte user data of the first Mode 1 or Mode 2 track of an image as a plain file (an ISO, Toast or
+/// CDR file). The file is written under a temporary name and renamed at the end. The progress gives 0 to 1. It fails
+/// with invalid_argument for an image without a data track, with the errors of the image, with io, and with conflict
+/// when cancel becomes true.
+[[nodiscard]] Result<void> write_user_data_image(const std::filesystem::path& file, DiscImage& image,
+                                                 const std::function<void(f64)>& progress = {},
+                                                 const std::atomic<bool>* cancel = nullptr);
 
 /// Opens a CUE sheet and its BIN files (BINARY or MOTOROLA, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352 and
 /// AUDIO). "REM SESSION nn" lines start new sessions, as many programs write them. PREGAP lines make sectors that the

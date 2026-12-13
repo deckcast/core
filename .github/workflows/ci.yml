@@ -355,12 +355,12 @@ jobs:
           }
           Write-Host "$bad bad files"
           if ($bad -ne 0) { exit 1 }
-      - name: Check the CloneCD writer with ccd2iso (Linux)
+      - name: Check the CloneCD and DMG writers with ccd2iso and 7-Zip (Linux)
         if: matrix.preset == 'linux-gcc'
-        # dc_disc_image writes an ISO file as a CloneCD image; ccd2iso takes the user data out of the IMG file again,
-        # and it must be the same as the ISO file.
+        # dc_disc_image writes an ISO file as a CloneCD image and as DMG files; ccd2iso and 7-Zip take the user data
+        # out again, and it must be the same as the ISO file.
         run: |
-          sudo apt-get install -y ccd2iso genisoimage
+          sudo apt-get install -y ccd2iso genisoimage p7zip-full
           tool="$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)"
           work="$RUNNER_TEMP/clonecd"
           mkdir -p "$work/src"
@@ -371,6 +371,13 @@ jobs:
           "$tool" info "$work/out.ccd"
           ccd2iso "$work/out.img" "$work/back.iso" > /dev/null
           cmp "$work/in.iso" "$work/back.iso"
+          # 7-Zip tests the checksums of the DMG files and gives back the partition: the ISO file.
+          for kind in dmg dmgraw; do
+            "$tool" convert "$work/in.iso" "$work/out-$kind.$kind"
+            7z t -tdmg "$work/out-$kind.dmg"
+            7z x -tdmg -y -o"$work/x-$kind" "$work/out-$kind.dmg" > /dev/null
+            cmp "$work/in.iso" "$work/x-$kind/"*
+          done
       - name: Boot the BIOS boot code in QEMU (Linux)
         if: matrix.preset == 'linux-gcc'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a

@@ -7,6 +7,7 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/dmg.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -153,6 +154,7 @@ bool DiscLayout::valid() const noexcept {
 /// The open files of an image.
 struct DiscImage::Files {
     std::vector<std::unique_ptr<std::ifstream>> streams;  ///< One stream for each file, opened on the first read.
+    std::vector<ImageReader> readers;                     ///< The readers of the files, or empty.
 };
 
 /// Keeps the layout, the files and the extents.
@@ -162,6 +164,13 @@ DiscImage::DiscImage(DiscLayout layout, std::vector<std::filesystem::path> files
       extents_(std::move(extents)),
       open_(std::make_unique<Files>()) {
     open_->streams.resize(files_.size());
+}
+
+/// Keeps the layout, the readers and the extents.
+DiscImage::DiscImage(DiscLayout layout, std::vector<std::filesystem::path> files, std::vector<ImageReader> readers,
+                     std::vector<ImageExtent> extents)
+    : DiscImage(std::move(layout), std::move(files), std::move(extents)) {
+    open_->readers = std::move(readers);
 }
 
 /// Closes the streams.
@@ -210,6 +219,14 @@ Result<void> read_file(std::vector<std::unique_ptr<std::ifstream>>& streams,
 
 }  // namespace
 
+/// Uses the reader of the file when the image has readers.
+Result<void> DiscImage::read_bytes(usize file, u64 offset, std::span<u8> out) {
+    if (file < open_->readers.size() && open_->readers[file]) {
+        return open_->readers[file](offset, out);
+    }
+    return read_file(open_->streams, files_, file, offset, out);
+}
+
 /// Reads each sector from its extent, or makes it from its track.
 Result<void> DiscImage::read_raw(s32 first, u32 count, std::span<u8> out) {
     if (out.size() < u64{count} * kRawSectorBytes) {
@@ -229,7 +246,7 @@ Result<void> DiscImage::read_raw(s32 first, u32 count, std::span<u8> out) {
         }
         const u64 at = e->offset + u64(lba - e->first) * e->stride;
         if (e->sector_bytes == kRawSectorBytes) {
-            if (auto r = read_file(open_->streams, files_, e->file, at, sector); !r.ok()) {
+            if (auto r = read_bytes(e->file, at, sector); !r.ok()) {
                 return r;
             }
             if (e->big_endian) {
@@ -239,7 +256,7 @@ Result<void> DiscImage::read_raw(s32 first, u32 count, std::span<u8> out) {
             }
         } else if (e->sector_bytes == kUserSectorBytes) {
             std::array<u8, kUserSectorBytes> user{};
-            if (auto r = read_file(open_->streams, files_, e->file, at, user); !r.ok()) {
+            if (auto r = read_bytes(e->file, at, user); !r.ok()) {
                 return r;
             }
             if (e->mode == TrackMode::mode2) {
@@ -249,7 +266,7 @@ Result<void> DiscImage::read_raw(s32 first, u32 count, std::span<u8> out) {
             }
         } else if (e->sector_bytes == 2336) {
             put_mode2_header(lba, sector);
-            if (auto r = read_file(open_->streams, files_, e->file, at, sector.subspan(16)); !r.ok()) {
+            if (auto r = read_bytes(e->file, at, sector.subspan(16)); !r.ok()) {
                 return r;
             }
         } else {
@@ -271,12 +288,12 @@ Result<void> DiscImage::read_subchannel(s32 first, u32 count, std::span<u8> out)
         if (e != nullptr && e->sub_file) {
             const u64 at = e->sub_offset + u64(lba - e->first) * e->sub_stride;
             if (e->sub_format == SubFormat::packed) {
-                if (auto r = read_file(open_->streams, files_, *e->sub_file, at, sub); !r.ok()) {
+                if (auto r = read_bytes(*e->sub_file, at, sub); !r.ok()) {
                     return r;
                 }
             } else {
                 std::array<u8, kSubchannelBytes> raw{};
-                if (auto r = read_file(open_->streams, files_, *e->sub_file, at, raw); !r.ok()) {
+                if (auto r = read_bytes(*e->sub_file, at, raw); !r.ok()) {
                     return r;
                 }
                 pack_subchannel(raw, sub);
@@ -415,6 +432,9 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::clonecd: return "CloneCD";
         case ImageFormat::cue: return "CUE sheet";
         case ImageFormat::iso: return "ISO";
+        case ImageFormat::toast: return "Toast";
+        case ImageFormat::cdr: return "Apple CD/DVD master";
+        case ImageFormat::dmg: return "Apple disk image";
         case ImageFormat::unknown: break;
     }
     return "Unknown";
@@ -438,7 +458,23 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".iso")) {
         return ImageFormat::iso;
     }
+    if (has_extension(file, ".toast")) {
+        return ImageFormat::toast;
+    }
+    if (has_extension(file, ".cdr")) {
+        return ImageFormat::cdr;
+    }
+    if (has_extension(file, ".dmg")) {
+        return ImageFormat::dmg;
+    }
     std::ifstream in(file, std::ios::binary);
+    std::array<char, 4> koly{};
+    in.seekg(-512, std::ios::end);
+    in.read(koly.data(), 4);
+    if (in && std::memcmp(koly.data(), "koly", 4) == 0) {
+        return ImageFormat::dmg;
+    }
+    in.clear();
     std::array<char, 5> magic{};
     in.seekg(32769);
     in.read(magic.data(), 5);
@@ -462,7 +498,10 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
             return open_clonecd(ccd);
         }
         case ImageFormat::cue: return open_cue_image(file);
-        case ImageFormat::iso: return open_iso_image(file);
+        case ImageFormat::iso:
+        case ImageFormat::toast:
+        case ImageFormat::cdr: return open_iso_image(file);
+        case ImageFormat::dmg: return open_dmg(file);
         case ImageFormat::unknown: break;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));
@@ -494,6 +533,60 @@ Result<std::unique_ptr<DiscImage>> open_iso_image(const std::filesystem::path& f
     e.mode = TrackMode::mode1;
     return std::make_unique<DiscImage>(std::move(layout), std::vector<std::filesystem::path>{file},
                                        std::vector<ImageExtent>{e});
+}
+
+/// Copies the user data of the first data track through track_source(), 64 sectors at a time.
+Result<void> write_user_data_image(const std::filesystem::path& file, DiscImage& image,
+                                   const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+    const auto& tracks = image.layout().tracks;
+    const auto data =
+        std::find_if(tracks.begin(), tracks.end(), [](const ImageTrack& t) { return t.mode != TrackMode::audio; });
+    if (data == tracks.end()) {
+        return fail(ErrorCode::invalid_argument, "The image has no data track");
+    }
+    auto source = image.track_source(static_cast<usize>(data - tracks.begin()));
+    if (!source.ok()) {
+        return source.error();
+    }
+    auto temp = file;
+    temp += ".part";
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    const auto abandon = [&](Error error) -> Result<void> {
+        out.close();
+        std::error_code ignored;
+        std::filesystem::remove(temp, ignored);
+        return error;
+    };
+    if (!out) {
+        return abandon(fail(ErrorCode::io, "Cannot write " + path_to_utf8(file)));
+    }
+    const u64 total = source.value()->block_count();
+    std::vector<u8> buffer(usize{64} * kUserSectorBytes);
+    for (u64 at = 0; at < total;) {
+        if (cancel != nullptr && cancel->load()) {
+            return abandon(fail(ErrorCode::conflict, "The write was cancelled"));
+        }
+        const auto n = static_cast<u32>(std::min<u64>(64, total - at));
+        if (auto r = source.value()->read(at, n, buffer); !r.ok()) {
+            return abandon(r.error());
+        }
+        out.write(reinterpret_cast<const char*>(buffer.data()),
+                  static_cast<std::streamsize>(usize{n} * kUserSectorBytes));
+        if (!out) {
+            return abandon(fail(ErrorCode::io, "Cannot write " + path_to_utf8(file)));
+        }
+        at += n;
+        if (progress) {
+            progress(static_cast<f64>(at) / static_cast<f64>(total));
+        }
+    }
+    out.close();
+    std::error_code error;
+    std::filesystem::rename(temp, file, error);
+    if (error) {
+        return abandon(fail(ErrorCode::io, "Cannot rename " + path_to_utf8(temp) + ": " + error.message()));
+    }
+    return {};
 }
 
 namespace {
