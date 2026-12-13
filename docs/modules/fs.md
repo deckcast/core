@@ -15,6 +15,7 @@
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
+| `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
@@ -131,6 +132,18 @@ A new session of a multisession disc keeps the files of the earlier sessions. Th
 - Set `session_start` to the first block of the new session: on a disc, the next writable address of the drive.
 
 The tests write two sessions into one image with a gap between them. Session 2 has the new file, the replaced file and the old files. Session 1 still opens as it was.
+
+## Removable drives
+
+`list_removable_drives()` gives the USB drives and memory cards of the system, with the device name, the model, the bus, the size, the sector size and the mounted volumes. It never gives the system drive.
+
+| System | List | Open |
+| --- | --- | --- |
+| Linux | `/sys/block`: the `removable` file is 1, the device path has `/usb`, or an SD card (`mmcblkN` with `device/type` SD). Loop, RAM, optical, device mapper, RAID and NVMe devices are left out. A drive with a volume at `/`, `/boot`, `/boot/efi`, `/usr`, `/var` or `/home`, or with swap, is the system drive | Unmounts each volume (`umount2`), then opens the device with `O_EXCL`. The size comes from `BLKGETSIZE64` and the sector size from `BLKSSZGET`. At the close, `BLKRRPART` reads the partition table again |
+| Windows | `\\.\PhysicalDriveN` for N from 0 to 31: the bus of `IOCTL_STORAGE_QUERY_PROPERTY` is USB, SD or MMC, or the medium is removable. The drive of the Windows folder is the system drive | Locks and dismounts each volume (`FSCTL_LOCK_VOLUME`, `FSCTL_DISMOUNT_VOLUME`), then opens the drive without the system cache. At the close, `IOCTL_DISK_UPDATE_PROPERTIES`, then the volumes are unlocked |
+| macOS | Each whole `IOMedia` with its Disk Arbitration description: removable or ejectable media, or an external device. Virtual disks, disk images and optical media are left out. The disk of `/` is the system drive | Unmounts the whole disk with Disk Arbitration, then opens `/dev/rdiskN` |
+
+`open_removable_drive()` opens only a drive of the list. Reads and writes use whole sectors. `scan_sysfs_drives()` is the Linux scan with the paths and the texts as arguments: the tests make a sysfs folder with USB, SD, fixed, loop, optical and empty drives, a drive with swap and a drive with the root volume. `MemoryDrive` is a drive in memory for tests.
 
 ## Raw CD sectors
 
