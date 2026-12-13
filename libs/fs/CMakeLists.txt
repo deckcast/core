@@ -6,6 +6,8 @@ dc_add_library(fs
     src/block_sink.cpp
     src/block_source.cpp
     src/cd_sector.cpp
+    src/clonecd.cpp
+    src/disc_image.cpp
     src/drives.cpp
     src/el_torito.cpp
     src/iso9660.cpp
@@ -26,6 +28,7 @@ dc_add_library(fs
     deckcast::formats
   TESTS
     tests/cd_sector_test.cpp
+    tests/disc_image_test.cpp
     tests/drives_test.cpp
     tests/el_torito_test.cpp
     tests/iso_session_test.cpp
@@ -83,3 +86,7 @@ target_link_libraries(dc_ntfs_sample PRIVATE deckcast::fs)
 # dc_wim_split: splits a WIM image into .swm parts (split_wim()); CI on Windows applies the parts with DISM.
 add_executable(dc_wim_split tools/wim_split.cpp)
 target_link_libraries(dc_wim_split PRIVATE deckcast::fs)
+
+# dc_disc_image: shows the layout of a disc image or writes it as a CloneCD image; CI checks the output with ccd2iso.
+add_executable(dc_disc_image tools/disc_image.cpp)
+target_link_libraries(dc_disc_image PRIVATE deckcast::fs)

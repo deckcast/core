@@ -16,6 +16,8 @@
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
+| `deckcast/fs/disc_image.hpp` | `DiscImage`, `DiscLayout`, `ImageTrack`, `ImageSession`, `ImageExtent`, `TrackMode`, `SubFormat`, `ImageFormat`, `open_disc_image`, `detect_image_format`, `open_iso_image`, `open_cue_image`, `make_q_subchannel`, `pack_subchannel`, `unpack_subchannel`, `cd_crc16`, `lba_to_msf` and `msf_to_lba` |
+| `deckcast/fs/clonecd.hpp` | `open_clonecd`, `write_clonecd` and `format_ccd` |
 | `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code` and `clear_partition_tables` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
@@ -201,6 +203,25 @@ The tests read back the boot sector, the records (with the update sequence array
 - These images are refused: an image that is already split, an image with solid resources (an `.esd` file), and an image with a resource that is larger than a part.
 
 The tests split images that are made in memory and read back each part. A split of an image from DISM gave the same bytes as `DISM /Split-Image`, except the GUID of the set, and `wimlib-imagex verify` and `apply` accepted the parts as a black-box validator. On Windows, CI makes an image with DISM, splits it with `dc_wim_split`, and DISM applies both images from the parts; each file must have the hash of its source.
+
+## Disc images
+
+`deckcast/fs/disc_image.hpp` is one model of a CD in image files, for all image containers. A reader of a container gives a `DiscImage`: a `DiscLayout` (sessions, tracks with mode, control bits, pregap, indexes and ISRC, the catalogue number and CD-TEXT) and `ImageExtent` entries that tell where the sectors and the sub-channel are in the files.
+
+- `DiscImage::read_raw()` gives raw 2352-byte sectors. A sector stored with 2048 or 2336 bytes gets its sync, header, EDC and parity. A pregap that the files do not hold is made: zeros for audio, an empty sector for data.
+- `DiscImage::read_subchannel()` gives 96 bytes of packed sub-channel (P to W). When the image has no sub-channel, P and Q come from the layout (`make_q_subchannel()`).
+- `DiscImage::track_source()` gives the 2048-byte user data of a data track as a `BlockSource`, so the ISO 9660 and UDF readers can read a track of any image.
+- `open_disc_image()` selects the reader from the extension and the first bytes (`detect_image_format()`).
+
+| Container | Read | Write |
+| --- | --- | --- |
+| ISO (2048-byte sectors) | `open_iso_image()` | |
+| CUE sheet with BIN files (`REM SESSION` for more sessions, `PREGAP`, `MOTOROLA`, `CDG`) | `open_cue_image()` | |
+| CloneCD (CCD, IMG, SUB) | `open_clonecd()` | `write_clonecd()` |
+
+A CloneCD image has a CCD file (INI text with the full TOC: points A0h, A1h, A2h, the tracks, and B0h between sessions), an IMG file of raw sectors from LBA 0 to the last lead-out, and a SUB file with the packed sub-channel of each sector. `write_clonecd()` writes zeros for the sectors between sessions and writes the files under temporary names first.
+
+The tests open a CUE sheet with a stored pregap, an index 2 and a `PREGAP`, write it as a CloneCD image and open that again: the layout, each sector and the Q sub-channel must be the same. They also keep two sessions through a CloneCD image and open a CCD file with CD-TEXT and hexadecimal fields. On Linux, CI writes an ISO file as a CloneCD image with `dc_disc_image`, and `ccd2iso` must give the same ISO file back. `BM_CloneCdWrite` measures the write of a 16 MiB ISO file as a CloneCD image (about 185 MiB/s).
 
 ## Raw CD sectors
 
