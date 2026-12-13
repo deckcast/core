@@ -64,7 +64,7 @@ public:
     /// Undoes the update sequence array of a record or an INDX block, or gives an empty vector when a stride
     /// does not end with the update sequence number.
     static std::vector<u8> unprotect(std::vector<u8> block) {
-        const usize usa = get16(&block[0x04]);
+        const auto usa = static_cast<usize>(get16(&block[0x04]));
         const u64 usn = get16(&block[usa]);
         for (usize i = 1; i * 512 <= block.size(); ++i) {
             u8* end = &block[i * 512 - 2];
@@ -79,7 +79,7 @@ public:
 
     /// Gives the offset of an attribute of a type and a name in a record, or 0.
     static usize find(const std::vector<u8>& r, u32 type, std::u16string_view name = {}) {
-        usize at = get16(&r[0x14]);
+        auto at = static_cast<usize>(get16(&r[0x14]));
         while (at + 8 <= r.size() && get32(&r[at]) != 0xFFFFFFFF) {
             const u8* a = &r[at];
             std::u16string got;
@@ -89,7 +89,7 @@ public:
             if (get32(a) == type && got == name) {
                 return at;
             }
-            at += get32(a + 0x04);
+            at += static_cast<usize>(get32(a + 0x04));
         }
         return 0;
     }
@@ -121,7 +121,7 @@ public:
                        bytes_.begin() + first + static_cast<std::ptrdiff_t>(length * cluster_));
             run += 1 + lb + ob;
         }
-        out.resize(size);
+        out.resize(static_cast<usize>(size));
         return out;
     }
 
@@ -238,8 +238,8 @@ TEST(Ntfs, WritesVolume) {
     EXPECT_EQ(get32(&volume[name + 0x10]), 16U);
     const usize info = Volume::find(volume, 0x70);
     ASSERT_NE(info, 0U);
-    EXPECT_EQ(volume[info + get16(&volume[info + 0x14]) + 8], 3);
-    EXPECT_EQ(volume[info + get16(&volume[info + 0x14]) + 9], 1);
+    EXPECT_EQ(volume[info + static_cast<usize>(get16(&volume[info + 0x14])) + 8], 3);
+    EXPECT_EQ(volume[info + static_cast<usize>(get16(&volume[info + 0x14])) + 9], 1);
     // $UpCase and $AttrDef.
     const auto upcase = v.data(10);
     ASSERT_EQ(upcase.size(), 131072U);
@@ -262,7 +262,7 @@ TEST(Ntfs, WritesVolume) {
         EXPECT_EQ(place.path, nodes[i].path);
         const auto data = v.data(place.record);
         ASSERT_EQ(data.size(), nodes[i].size) << place.path;
-        std::vector<u8> want(nodes[i].size);
+        std::vector<u8> want(static_cast<usize>(nodes[i].size));
         if (!want.empty()) {
             ASSERT_TRUE(nodes[i].read(0, want).ok());
         }
@@ -283,7 +283,7 @@ TEST(Ntfs, SmallFilesWithClusters) {
     ASSERT_TRUE(written.ok()) << written.error().message;
     const auto& small = written.value().files[0];
     ASSERT_NE(small.offset, 0U);
-    EXPECT_EQ(drive.bytes()[small.offset + 1], static_cast<u8>(31 + 3));
+    EXPECT_EQ(drive.bytes()[static_cast<usize>(small.offset + 1)], static_cast<u8>(31 + 3));
     EXPECT_EQ(written.value().files[1].offset, 0U);
     EXPECT_EQ(Volume(drive).data(small.record).size(), 20U);
 }

@@ -120,6 +120,17 @@ constexpr u64 round_up(u64 v, u64 step) noexcept {
     return (v + step - 1) / step * step;
 }
 
+/// Rounds a size in memory up to a multiple of 8.
+constexpr usize align8(usize v) noexcept {
+    return (v + 7) / 8 * 8;
+}
+
+/// Gives a byte count of the volume as a size in memory. The values that pass here are small: the system files,
+/// a record or a part of a write.
+constexpr usize sz(u64 v) noexcept {
+    return static_cast<usize>(v);
+}
+
 /// Tells if a value is a power of two.
 bool power_of_two(u64 v) noexcept {
     return v != 0 && (v & (v - 1)) == 0;
@@ -234,7 +245,7 @@ public:
         put16(&bytes_[0x06], 1 + size / kStride);
         put16(&bytes_[0x10], sequence_of(number));
         put16(&bytes_[0x12], flags & kInUse ? 1 : 0);
-        used_ = round_up(0x30 + 2 * (1 + size / kStride), 8);
+        used_ = align8(0x30 + 2 * (1 + usize{size} / kStride));
         put16(&bytes_[0x14], used_);
         put16(&bytes_[0x16], flags);
         put32(&bytes_[0x1C], size);
@@ -246,8 +257,8 @@ public:
 
     /// Adds a resident attribute.
     Result<void> resident(u32 type, std::u16string_view name, std::span<const u8> value, bool indexed = false) {
-        const usize value_offset = round_up(0x18 + name.size() * 2, 8);
-        const usize length = round_up(value_offset + value.size(), 8);
+        const usize value_offset = align8(0x18 + name.size() * 2);
+        const usize length = align8(value_offset + value.size());
         u8* a = begin(type, length, false, name, 0x18);
         if (a == nullptr) {
             return fail(ErrorCode::invalid_argument, "An NTFS file record is full");
@@ -263,8 +274,8 @@ public:
     Result<void> non_resident(u32 type, std::u16string_view name, const std::vector<Run>& runs, u64 data_size,
                               u64 initialized, u64 cluster_bytes) {
         const auto list = run_list(runs);
-        const usize list_offset = round_up(0x40 + name.size() * 2, 8);
-        const usize length = round_up(list_offset + list.size(), 8);
+        const usize list_offset = align8(0x40 + name.size() * 2);
+        const usize length = align8(list_offset + list.size());
         u8* a = begin(type, length, true, name, 0x40);
         if (a == nullptr) {
             return fail(ErrorCode::invalid_argument, "An NTFS file record is full");
@@ -356,7 +367,7 @@ struct IndexEntry {
 /// Makes a file name index entry for a file reference and a $FILE_NAME value.
 IndexEntry name_entry(u64 file, std::span<const u8> key) {
     IndexEntry e;
-    e.bytes.assign(round_up(0x10 + key.size(), 8), 0);
+    e.bytes.assign(align8(0x10 + key.size()), 0);
     put64(&e.bytes[0], file);
     put16(&e.bytes[0x08], e.bytes.size());
     put16(&e.bytes[0x0A], key.size());
@@ -916,8 +927,8 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     // A folder record holds $STANDARD_INFORMATION (0x60 bytes), $FILE_NAME and $INDEX_ROOT; the space of the root
     // node is what is left. A large index also needs $INDEX_ALLOCATION and $BITMAP.
     const auto root_space = [rb](usize name_value_bytes, bool large) -> usize {
-        const usize header = round_up(0x30 + 2 * (1 + rb / kStride), 8);
-        const usize used = header + 0x60 + round_up(0x18 + name_value_bytes, 8) + 0x20 + 0x20 + 8;
+        const usize header = align8(0x30 + 2 * (1 + usize{rb} / kStride));
+        const usize used = header + 0x60 + align8(0x18 + name_value_bytes) + 0x20 + 0x20 + 8;
         const usize extra = large ? 0x70 + 0x30 : 0;
         return rb - used - extra;
     };
@@ -977,7 +988,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     report.used_clusters = next;
 
     // The records.
-    std::vector<u8> mft(mft_bytes, 0);
+    std::vector<u8> mft(sz(mft_bytes), 0);
     const auto put_record = [&mft, rb](u64 number, std::vector<u8> record) {
         std::copy(record.begin(), record.end(), mft.begin() + static_cast<std::ptrdiff_t>(number * rb));
     };
@@ -1010,7 +1021,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
                 !a.ok()) {
                 return a;
             }
-            std::vector<u8> bits(round_up((index.blocks.size() + 7) / 8, 8), 0);
+            std::vector<u8> bits(align8((index.blocks.size() + 7) / 8), 0);
             for (usize b = 0; b < index.blocks.size(); ++b) {
                 bits[b / 8] = static_cast<u8>(bits[b / 8] | (1U << (b % 8)));
             }
@@ -1023,9 +1034,9 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     const auto check = [](const Result<void>& r) { return r.ok(); };
 
     // $MFT: the data and the bitmap of the records in use (0 to 15, $Extend files, and the files).
-    std::vector<u8> mft_bitmap(mft_bitmap_bytes, 0);
+    std::vector<u8> mft_bitmap(sz(mft_bitmap_bytes), 0);
     const auto mark_record = [&mft_bitmap](u64 n) {
-        mft_bitmap[n / 8] = static_cast<u8>(mft_bitmap[n / 8] | (1U << (n % 8)));
+        mft_bitmap[sz(n / 8)] = static_cast<u8>(mft_bitmap[sz(n / 8)] | (1U << (n % 8)));
     };
     for (u64 n = 0; n < 16; ++n) {
         mark_record(n);
@@ -1177,7 +1188,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     }
     // The records 12 to 15 are kept for the system, and the records that are not in use are empty records.
     for (u64 n = 0; n < l.mft_records; ++n) {
-        if (std::memcmp(&mft[n * rb], "FILE", 4) != 0) {
+        if (std::memcmp(&mft[sz(n * rb)], "FILE", 4) != 0) {
             put_record(n, Record(rb, n, 0).finish());
         }
     }
@@ -1196,7 +1207,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         bool ok =
             check(r.resident(kStandardInformation, {}, si)) && check(r.resident(kFileName, {}, item.name_value, true));
         if (ok && item.resident) {
-            std::vector<u8> data(item.size);
+            std::vector<u8> data(sz(item.size));
             if (item.size > 0) {
                 const auto& node = nodes[static_cast<usize>(item.node)];
                 if (!node.read) {
@@ -1219,11 +1230,11 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     // The writes: $Boot and the copy of the boot sector, $MFT, $MFTMirr, $LogFile, $AttrDef, $Bitmap, $UpCase,
     // $SDS, the MFT bitmap, the INDX blocks, then the files.
     const auto write_at = [&drive, offset, cb](u64 lcn, std::span<const u8> data) -> Result<void> {
-        std::vector<u8> whole(round_up(data.size(), cb), 0);
+        std::vector<u8> whole(sz(round_up(data.size(), cb)), 0);
         std::copy(data.begin(), data.end(), whole.begin());
         return drive.write(offset + lcn * cb, whole);
     };
-    std::vector<u8> boot(kBootBytes, 0);
+    std::vector<u8> boot(sz(kBootBytes), 0);
     const auto first = boot_sector(l, options);
     std::copy(first.begin(), first.end(), boot.begin());
     if (auto w = write_at(boot_lcn, boot); !w.ok()) {
@@ -1235,11 +1246,11 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     if (auto w = write_at(l.mft_lcn, mft); !w.ok()) {
         return w.error();
     }
-    if (auto w = write_at(l.mirror_lcn, std::span<const u8>(mft).first(mirror_bytes)); !w.ok()) {
+    if (auto w = write_at(l.mirror_lcn, std::span<const u8>(mft).first(sz(mirror_bytes))); !w.ok()) {
         return w.error();
     }
     {
-        const std::vector<u8> ff(std::min<u64>(log_bytes, kPart), 0xFF);
+        const std::vector<u8> ff(sz(std::min<u64>(log_bytes, kPart)), 0xFF);
         for (u64 at = 0; at < log_bytes; at += ff.size()) {
             const usize n = static_cast<usize>(std::min<u64>(ff.size(), log_bytes - at));
             if (auto w = drive.write(offset + log_lcn * cb + at, std::span<const u8>(ff).first(n)); !w.ok()) {
@@ -1251,16 +1262,16 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         return w.error();
     }
     {
-        std::vector<u8> bitmap(bitmap_bytes, 0);
+        std::vector<u8> bitmap(sz(bitmap_bytes), 0);
         for (u64 c = 0; c < next; ++c) {
-            bitmap[c / 8] = static_cast<u8>(bitmap[c / 8] | (1U << (c % 8)));
+            bitmap[sz(c / 8)] = static_cast<u8>(bitmap[sz(c / 8)] | (1U << (c % 8)));
         }
         if (auto w = write_at(bitmap_lcn, bitmap); !w.ok()) {
             return w.error();
         }
     }
     {
-        std::vector<u8> table(upcase_bytes);
+        std::vector<u8> table(sz(upcase_bytes));
         const auto& upper = ntfs_upcase_table();
         for (usize i = 0; i < upper.size(); ++i) {
             put16(&table[i * 2], upper[i]);
@@ -1270,12 +1281,12 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         }
     }
     {
-        std::vector<u8> sds(sds_bytes, 0);
+        std::vector<u8> sds(sz(sds_bytes), 0);
         for (const u64 at : {u64{0}, kSdsMirror}) {
-            put32(&sds[at], sd_hash);
-            put32(&sds[at + 4], kSecurityId);
-            put64(&sds[at + 8], 0);
-            put32(&sds[at + 16], sds_entry);
+            put32(&sds[sz(at)], sd_hash);
+            put32(&sds[sz(at + 4)], kSecurityId);
+            put64(&sds[sz(at + 8)], 0);
+            put32(&sds[sz(at + 16)], sds_entry);
             std::copy(sd.begin(), sd.end(), sds.begin() + static_cast<std::ptrdiff_t>(at + 0x14));
         }
         if (auto w = write_at(sds_lcn, sds); !w.ok()) {
