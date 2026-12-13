@@ -138,7 +138,12 @@ Result<std::unique_ptr<DiscImage>> open_alcohol(const std::filesystem::path& mds
             ImageExtent x;
             x.first = t.pregap;
             x.count = stored + length;
-            x.offset = get_le(b + 0x28, 8);
+            // The start offset is the place of index 1. The stored pregap is just before it.
+            const u64 index1_at = get_le(b + 0x28, 8);
+            if (index1_at < u64{stored} * sector_size) {
+                return fail(ErrorCode::parse, "Track " + std::to_string(point) + " of the MDS file is damaged");
+            }
+            x.offset = index1_at - u64{stored} * sector_size;
             x.sector_bytes = sector_size == 2048 ? kUserSectorBytes : kRawSectorBytes;
             x.stride = sector_size;
             x.mode = t.mode;
@@ -347,7 +352,7 @@ Result<void> write_alcohol(const std::filesystem::path& mds, DiscImage& image, c
             put_le(b + 0x0C, extra, 4);
             put_le(b + 0x10, sector_size, 2);
             put_le(b + 0x24, static_cast<u64>(t.start), 4);
-            put_le(b + 0x28, offsets[i], 8);
+            put_le(b + 0x28, offsets[i] + u64(static_cast<u32>(t.start - t.pregap)) * sector_size, 8);
             put_le(b + 0x30, 1, 4);
             put_le(b + 0x34, footer_at, 4);
             const auto stored = static_cast<u32>(t.start - t.pregap);
