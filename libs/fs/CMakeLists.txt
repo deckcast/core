@@ -11,6 +11,7 @@ dc_add_library(fs
     src/iso_builder.cpp
     src/iso_session.cpp
     src/udf_descriptors.cpp
+    src/udf_reader.cpp
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
@@ -28,6 +29,7 @@ dc_add_library(fs
     tests/iso9660_fuzz_test.cpp
     tests/iso_build_test.cpp
     tests/udf_build_test.cpp
+    tests/udf_reader_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
     tests/fat32_test.cpp

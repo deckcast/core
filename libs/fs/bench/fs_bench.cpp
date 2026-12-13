@@ -7,6 +7,8 @@
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
 #include <deckcast/fs/sacd.hpp>
+#include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/volume_header.hpp>
 
 #include <deckcast/base/types.hpp>
 
@@ -271,5 +273,54 @@ void BM_Fat32Write(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * ((std::int64_t{32} << 20) + 1000 * 3000));
 }
 BENCHMARK(BM_Fat32Write)->Unit(benchmark::kMillisecond);
+
+/// Builds a UDF 2.50 volume with 1600 small files in 40 folders and one file of 8 MiB.
+std::vector<dc::u8> udf_volume() {
+    dc::fs::IsoBuilder b;
+    const dc::fs::DateTime d{2026, 12, 13, 12, 0, 0, 0};
+    for (int i = 0; i < 1600; ++i) {
+        (void)b.add_file("/folder " + std::to_string(i % 40) + "/file " + std::to_string(i) + ".txt", 100, d,
+                         dc::fs::bytes_reader(std::vector<dc::u8>(100, 1)));
+    }
+    (void)b.add_file("/sources/install.wim", 8U << 20U, d, dc::fs::bytes_reader(std::vector<dc::u8>(8U << 20U, 2)));
+    dc::fs::IsoBuildOptions o;
+    o.header = dc::fs::default_header("bench", "UDF", d);
+    o.udf = dc::fs::UdfRevision::r2_50;
+    o.iso9660 = false;
+    dc::fs::MemorySink sink(2048);
+    (void)b.build(sink, o);
+    return sink.take();
+}
+
+/// Opens a UDF 2.50 volume and walks its 1600 files in 40 folders: the file identifiers, the file entries and the
+/// metadata partition.
+void BM_UdfWalk(benchmark::State& state) {
+    dc::fs::MemorySource source(udf_volume(), 2048);
+    for (auto _ : state) {
+        auto volume = dc::fs::open_udf(source);
+        dc::usize n = 0;
+        (void)volume.value().walk([&n](const std::string&, const dc::fs::Entry&) {
+            ++n;
+            return true;
+        });
+        benchmark::DoNotOptimize(n);
+    }
+}
+BENCHMARK(BM_UdfWalk)->Unit(benchmark::kMillisecond);
+
+/// Reads the 8 MiB file of a UDF volume in 1 MiB parts, as a copy to a USB drive does.
+void BM_UdfRead(benchmark::State& state) {
+    dc::fs::MemorySource source(udf_volume(), 2048);
+    auto volume = dc::fs::open_udf(source).value();
+    const auto wim = volume.find("/sources/install.wim").value();
+    std::vector<dc::u8> buffer(1U << 20U);
+    for (auto _ : state) {
+        for (dc::u64 at = 0; at < wim.size; at += buffer.size()) {
+            benchmark::DoNotOptimize(volume.read(wim, at, buffer).value());
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(wim.size));
+}
+BENCHMARK(BM_UdfRead);
 
 }  // namespace
