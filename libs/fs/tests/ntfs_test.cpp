@@ -250,9 +250,9 @@ TEST(Ntfs, WritesVolume) {
     // The root lists the system files, itself and the files, in upper case order.
     const auto root = v.list(5);
     const std::vector<std::u16string> expected{
-        u"$AttrDef",   u"$BadClus",     u"$Bitmap",          u"$Boot", u"$Extend", u"$LogFile", u"$MFT",  u"$MFTMirr",
-        u"$Secure",    u"$UpCase",      u"$Volume",          u".",     u"EFI",     u"empty",    u"EMPTY", u"readme.txt",
-        u"README.TXT", u"TR_SLO~1.TXT", u"Très long nom.txt"};
+        u"$AttrDef", u"$BadClus", u"$Bitmap",    u"$Boot",        u"$Extend",          u"$LogFile",
+        u"$MFT",     u"$MFTMirr", u"$Secure",    u"$UpCase",      u"$Volume",          u".",
+        u"EFI",      u"empty",    u"readme.txt", u"TR_SLO~1.TXT", u"Très long nom.txt"};
     EXPECT_EQ(root, expected);
     EXPECT_EQ(v.list(11), (std::vector<std::u16string>{u"$ObjId", u"$Quota", u"$Reparse"}));
 

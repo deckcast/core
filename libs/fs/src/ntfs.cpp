@@ -884,8 +884,10 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
             if (dos_name(item.name)) {
                 continue;
             }
-            if (dos_name(item.key) && taken.insert(item.key).second) {
-                item.dos = item.key;
+            if (dos_name(item.key)) {
+                // A name that is a valid 8.3 name in upper case, such as "readme.txt", has one name in the Win32 and
+                // DOS name space, as Windows makes it. chkdsk reports a second DOS name that is equal to it.
+                taken.insert(item.key);
                 continue;
             }
             std::string utf8;

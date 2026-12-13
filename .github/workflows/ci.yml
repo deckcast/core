@@ -242,12 +242,12 @@ jobs:
             chkdsk $drive
             $chkdsk = $LASTEXITCODE
             # Compare the $UpCase table of the volume with the upper case table of Windows (RtlUpcaseUnicodeChar).
-            Add-Type -Namespace Nt -Name Rtl -MemberDefinition '[DllImport("ntdll.dll")] public static extern char RtlUpcaseUnicodeChar(char c);'
+            Add-Type -Namespace Nt -Name Rtl -MemberDefinition '[DllImport("ntdll.dll")] public static extern ushort RtlUpcaseUnicodeChar(ushort c);'
             $ours = [IO.File]::ReadAllBytes("$vhd.upcase")
             $windows = New-Object byte[] 131072
             $differences = 0
             for ($c = 0; $c -lt 65536; $c++) {
-              $w = [int][Nt.Rtl]::RtlUpcaseUnicodeChar([char]$c)
+              $w = [int][Nt.Rtl]::RtlUpcaseUnicodeChar([uint16]$c)
               $windows[2 * $c] = $w -band 0xFF
               $windows[2 * $c + 1] = $w -shr 8
               $o = $ours[2 * $c] + 256 * $ours[2 * $c + 1]
