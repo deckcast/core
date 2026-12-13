@@ -374,7 +374,10 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
             put_zeros(d, 4);
             put_le(d, name_bytes, 1);
             d.insert(d.end(), name.begin(), name.begin() + static_cast<std::ptrdiff_t>(name_bytes));
-            put_zeros(d, 19);
+            // The fields after the name. libmirage (a black-box check in CI) wants 2 in byte 11.
+            std::array<u8, 19> after{};
+            after[11] = 2;
+            d.insert(d.end(), after.begin(), after.end());
             put_le(d, 0, 4);  // Not the DiscJuggler 4 flag.
             put_zeros(d, 2);
             put_le(d, static_cast<u32>(pregap), 4);
