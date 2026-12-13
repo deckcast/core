@@ -427,6 +427,15 @@ jobs:
           genisoimage -quiet -R -J -o "$work/in.iso" "$work/src"
           python3 -I tools/disc_image_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/mirage_check" "$work/in.iso" "$work/out"
+      - name: TEMP show the libmirage parser messages for the CDI images (Linux)
+        if: always() && matrix.preset == 'linux-gcc'
+        run: |
+          export LD_LIBRARY_PATH="$HOME/libmirage/lib" G_MESSAGES_DEBUG=all MIRAGE_CHECK_DEBUG=1
+          for f in out-in out-mixed; do
+            echo "=== $f"
+            xxd -s -400 "$RUNNER_TEMP/mirage/out/$f.cdi" || true
+            "$RUNNER_TEMP/mirage_check" "$RUNNER_TEMP/mirage/out/$f.cdi" 2>&1 | grep -v "^$" | head -n 250; echo "exit ${PIPESTATUS[0]}"
+          done
       - name: Boot the BIOS boot code in QEMU (Linux)
         if: matrix.preset == 'linux-gcc'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a

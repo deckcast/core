@@ -28,7 +28,7 @@ def tracks(program: str, image: pathlib.Path) -> str:
     result = subprocess.run([program, "tracks", str(image)] if "dc_disc_image" in pathlib.Path(program).name
                             else [program, str(image)], capture_output=True, text=True, check=False)
     if result.returncode != 0:
-        raise RuntimeError(f"{program} failed on {image}: {result.stderr.strip()}")
+        raise RuntimeError(f"{program} failed on {image} (exit code {result.returncode}): {result.stderr.strip()}")
     return result.stdout
 
 
