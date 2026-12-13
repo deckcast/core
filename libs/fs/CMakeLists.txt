@@ -20,6 +20,7 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/nero.cpp
     src/ntfs.cpp
     src/removable_drive.cpp
     src/sacd.cpp
