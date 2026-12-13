@@ -18,6 +18,7 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | `deckcast/cd/crc.hpp` | `Crc32`, `Crc32SkipZero`, `crc16_ccitt` and `Md5` |
 | `deckcast/cd/ctdb.hpp` | `CtdbEntry`, `CtdbData`, `ctdb_toc`, `ctdb_lookup_url`, `parse_ctdb_response`, `CtdbTrackMatch`, `CtdbAccumulator`, the repair (`CtdbCheck`, `CtdbRepair`, `CtdbFix`, `ctdb_parity_bytes`) and the submission (`CtdbSubmitInfo`, `CtdbSubmission`, `ctdb_submit_url`, `ctdb_reduce_submission`, `ctdb_submit_body`, `parse_ctdb_submit_response`) |
 | `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
+| `deckcast/cd/drive_tools.hpp` | The drive tools: `rezero`, `lock_tray`, `synchronize_cache`, `close_disc`, `read_profiles`, `read_capabilities`, `read_region`, `set_region`, `read_format_capacities` and `format_bd_re`, with their command builders and parsers |
 | `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
 | `deckcast/cd/offset.hpp` | The read offset of a drive: `frame_checksum`, `find_read_offsets`, `detect_read_offset`, `merge_offset_votes`, `OffsetFinder`, and the AccurateRip drive offset list (`accuraterip_drive_name`, `drive_offsets_url`, `parse_drive_offsets`, `find_drive_offset`) |
 | `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
@@ -373,6 +374,25 @@ A DVD-R DL or DVD+R DL has two layers. The layer break is the number of sectors 
 `DataBurnReport::layer_break` gives the break that was set, or 0. `balanced_layer_break()` gives a break that puts half of the data on each layer, in whole blocks of 16 sectors, and not more than the largest layer 0 of a DVD+R DL (`dvd_plus_r_dl_layer0`, 2,086,912 sectors). Data that fits on layer 0 gives 0.
 
 `Drive::read_physical_format()` reads READ DISC STRUCTURE format 00h of a DVD: the book type, the number of layers, the track path (OTP or PTP) and the physical sector numbers of the data area. `PhysicalFormat::layer0_sectors()` gives the layer break of a dual-layer OTP disc, for the layer-break file of a disc image.
+
+### Drive tools
+
+`drive_tools.hpp` has the commands that a user sends to a drive outside of a read or a write.
+
+| Function | Command | Effect |
+| --- | --- | --- |
+| `rezero()` | REZERO UNIT (01h) | The drive seeks to the start of the disc |
+| `lock_tray()` | PREVENT ALLOW MEDIUM REMOVAL (1Eh) | Locks or unlocks the tray: a locked tray does not open with the eject button |
+| `synchronize_cache()` | SYNCHRONIZE CACHE (35h) | Writes the cache of the drive to the disc and waits until the drive is ready |
+| `close_disc()` | CLOSE TRACK/SESSION (5Bh), IMMED | Closes a track, the session or the disc. For the disc, the current profile gives the close function: 101b on DVD+R and DVD+R DL, 110b on BD-R, else 010b |
+| `read_profiles()` | GET CONFIGURATION (46h), RT 00b, feature 0000h | Each profile that the drive knows, and the current profile |
+| `read_capabilities()` | MODE SENSE (10), page 2Ah | The media that the drive reads and writes, the CD-DA features (C2 pointers, R-W data, ISRC, catalogue number), the tray and its lock, the buffer size and the write speeds |
+| `read_region()` | REPORT KEY (A4h), key format 08h | The region of a DVD drive (RPC Phase II), the type, and the changes that the user and the vendor have left |
+| `set_region()` | SEND KEY (A3h), key format 06h | Sets the region from 1 to 8. Each change uses one of the few changes of the drive. After the last change, the region cannot change again. Ask the user before this command |
+| `read_format_capacities()` | READ FORMAT CAPACITIES (23h) | The current capacity and the formats that FORMAT UNIT can use |
+| `format_bd_re()` | FORMAT UNIT (04h), IMMED | Formats a BD-RE with spare areas (type 30h) or without (type 31h). The blocks come from READ FORMAT CAPACITIES. A formatted disc gets subtype 00b (quick reformat), a new disc 11b (quick certification) |
+
+The tests (`libs/cd/tests/drive_tools_test.cpp`) send each command to the emulated writer: the tray lock and its state in page 2Ah, the cache with a busy drive, the profile list with the current profile, each capability bit and the write speeds, the close functions of CD-R, DVD+R, DVD+R DL and BD-R, the region (read, change, a bad region, no changes left, a drive without regions), and the format of a new and a formatted BD-RE with and without spare areas.
 
 ### PQ sheet
 
