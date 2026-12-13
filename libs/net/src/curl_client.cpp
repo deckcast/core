@@ -74,7 +74,8 @@ usize dc_net_write_header(char* data, usize size, usize count, void* user) {
 /// Opens a file with a C mode, also for a path with characters outside ASCII on Windows.
 std::FILE* open_c_file(const std::filesystem::path& path, bool append) {
 #if defined(_WIN32)
-    return ::_wfopen(path.c_str(), append ? L"ab" : L"wb");
+    std::FILE* file = nullptr;
+    return ::_wfopen_s(&file, path.c_str(), append ? L"ab" : L"wb") == 0 ? file : nullptr;
 #else
     return std::fopen(path.c_str(), append ? "ab" : "wb");
 #endif
