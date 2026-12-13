@@ -16,6 +16,7 @@
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
+| `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code` and `clear_partition_tables` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
@@ -145,6 +146,20 @@ The tests write two sessions into one image with a gap between them. Session 2 h
 
 `open_removable_drive()` opens only a drive of the list. Reads and writes use whole sectors. `scan_sysfs_drives()` is the Linux scan with the paths and the texts as arguments: the tests make a sysfs folder with USB, SD, fixed, loop, optical and empty drives, a drive with swap and a drive with the root volume. `MemoryDrive` is a drive in memory for tests.
 
+## FAT32 volumes
+
+`write_fat32()` writes a new FAT32 volume with files and folders on a `RawDrive`, from the Microsoft FAT specification (FAT32 File System Specification, version 1.03). Dub uses it for a USB drive that boots with UEFI from `\EFI\BOOT`.
+
+- `plan_fat32()` takes the cluster size of the Microsoft table: 512 bytes up to 260 MB, 4 KiB up to 8 GB, 8 KiB up to 16 GB, 16 KiB up to 32 GB and 32 KiB above. It takes a smaller cluster when the volume has fewer than 65,525 clusters, and a larger one when it has more than FAT32 allows. The data area starts at a whole cluster.
+- The root folder is at cluster 2. The other folders follow, then the files in the order of the nodes. Each file has one run of clusters, so `Fat32Report` gives one byte offset for each file. A verify can read each file from the drive at that offset.
+- A name that is a valid 8.3 name in upper case gets only a short entry. A name in lower case that is valid in upper case (`readme.txt`) keeps the short name `README.TXT` and gets long name entries. The other names get a short name with a `~N` tail and VFAT long name entries in UTF-16. Names are compared without case, as FAT does.
+- The boot sector, FSInfo and their copies at sectors 6 and 7, both FATs, the folders and the files are written. The free clusters are not written.
+- A file of 4 GiB or more is refused, because FAT32 cannot keep it.
+
+`make_mbr()` makes the first sector of a drive with up to four partitions, the disk signature and the boot code. `no_bios_boot_code()` is the code of a drive that does not boot with BIOS: INT 18h, so the BIOS tries the next boot device. `clear_partition_tables()` writes zeros over the first and the last 64 KiB of a drive, so that no old GPT stays.
+
+The tests read back the boot sector, FSInfo, the FAT chains, the long name entries and the data. The volumes were also checked with `fsck.fat`, `mtools` and 7-Zip as black-box validators.
+
 ## Raw CD sectors
 
 `cd_sector.hpp` makes raw 2352-byte sectors as ECMA-130 gives them.
@@ -221,5 +236,6 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_PhotoCdEncode16Base`: encode a 16Base Image Pac from PhotoYCC planes.
 - `BM_PhotoCdMakePac`: make a 16Base Image Pac from an RGB picture (fit, colour change and encode).
 - `BM_CdSectorEncode`: encode 256 Mode 2 Form 1 sectors (EDC and parity).
+- `BM_Fat32Write`: write a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB.
 - `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
 - `BM_DiffDrives`: compare two lists of 26 drives with one change.

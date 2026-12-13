@@ -14,6 +14,7 @@ dc_add_library(fs
     src/udf_descriptors.cpp
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
+    src/fat32.cpp
     src/removable_drive.cpp
     src/sacd.cpp
     src/volume_header.cpp
@@ -31,6 +32,7 @@ dc_add_library(fs
     tests/udf_build_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
+    tests/fat32_test.cpp
     tests/removable_drive_test.cpp
     tests/sacd_test.cpp
   BENCHMARKS

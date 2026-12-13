@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/photo_cd.hpp>
@@ -246,6 +247,32 @@ void BM_CdSectorEncode(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
 }
 BENCHMARK(BM_CdSectorEncode);
+
+/// Writes a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB to a drive in
+/// memory: the names, the FAT, the folders and the data.
+void BM_Fat32Write(benchmark::State& state) {
+    dc::fs::MemoryDrive drive(dc::u64{256} << 20);
+    std::vector<dc::fs::FatNode> nodes;
+    const auto fill = [](dc::u64 /*offset*/, std::span<dc::u8> out) -> dc::Result<void> {
+        std::fill(out.begin(), out.end(), dc::u8{0x5A});
+        return {};
+    };
+    for (int i = 0; i < 1000; ++i) {
+        nodes.push_back(
+            {"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt", false, 3000, {}, fill});
+    }
+    nodes.push_back({"sources/big.bin", false, dc::u64{32} << 20, {}, fill});
+    for (auto _ : state) {
+        auto report = dc::fs::write_fat32(drive, 0, drive.size(), nodes);
+        if (!report.ok()) {
+            state.SkipWithError("write_fat32 failed");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(state.iterations() * ((std::int64_t{32} << 20) + 1000 * 3000));
+}
+BENCHMARK(BM_Fat32Write)->Unit(benchmark::kMillisecond);
 
 }  // namespace
 
