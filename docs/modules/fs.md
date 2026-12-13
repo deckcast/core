@@ -9,7 +9,7 @@
 | `deckcast/fs/block_source.hpp` | `BlockSource` (`block_size`, `block_count`, `read`, `read_bytes`), `MemorySource`, `FileSource` and `RangeSource` |
 | `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
-| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `check_cd_sector` and `Mode2Form1Sink` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
@@ -65,6 +65,35 @@ The reader does not read Rock Ridge, UDF or El Torito at this time. They come in
 - `options.xa` makes a CD-ROM XA volume. The primary volume descriptor gets "CD-XA001" at byte 1024. Each directory record gets the 14-byte XA system use field: attributes 0x8D55 for a folder and 0x0D55 for a file (Mode 2 Form 1, read and execute for all).
 - `options.path_table_blocks` is the least number of blocks for each path table.
 - `plan(options)` places the volume as `build` does, but writes and reads nothing. The result gives the first block of each file (`file_blocks`) and the blocks that end a record (`record_ends`): the last block of each file and folder, and the volume descriptor set terminator. Use `plan` when a file must hold the blocks of other files.
+
+## UDF builder
+
+`IsoBuilder` also writes a UDF volume over the same file data. Set `options.udf` to a revision: `UdfRevision::r1_02`, `r1_50`, `r2_00` or `r2_01`. With `options.iso9660` true (the default), the result is a bridge volume: systems that read UDF use the UDF tree, and other systems use ISO 9660 and Joliet. With `options.iso9660` false, the volume has UDF alone.
+
+The layout, from the session start:
+
+| Blocks | Contents |
+| --- | --- |
+| 16 to 18 | The ISO 9660 primary descriptor, the Joliet descriptor and the terminator (bridge only) |
+| Next 3 | The volume recognition sequence: BEA01, NSR02 (before UDF 2.00) or NSR03, TEA01 |
+| 32 to 47 | The main volume descriptor sequence: primary, implementation use ("*UDF LV Info"), partition, logical volume, unallocated space and terminating descriptors |
+| 48 to 63 | The reserve volume descriptor sequence: a copy of the main sequence |
+| 64 to 65 | The logical volume integrity descriptor (closed) and a terminating descriptor |
+| 256 | The first anchor volume descriptor pointer |
+| 257 to the end | Partition 0 (read only): the file set descriptor, a terminating descriptor, one file entry for each file and folder, the file identifiers of each folder, then the ISO 9660 path tables and folders, then the file data |
+| Last block | The second anchor volume descriptor pointer |
+
+- Each descriptor has a tag with the checksum and the CRC (CRC-16, polynomial 0x1021, start value 0). Descriptor version 2 is for UDF 1.02 and 1.50; version 3 is for UDF 2.00 and 2.01.
+- Each file entry uses short allocation descriptors of up to 0x3FFFF800 bytes. A file can have 234 of them in its entry (about 234 GiB).
+- A name is OSTA compressed Unicode: 8-bit when each character is below U+0100, else 16-bit. A name of more than 254 8-bit characters or 127 UTF-16 units is refused.
+- The root folder has unique ID 0. The other files and folders get unique IDs from 16, in the order of `add_file` and `add_folder`.
+- The permissions are read for all on files, and read and execute for all on folders. The hidden flag of `add_file` and `add_folder` sets the hidden bit of the file identifier.
+- The volume identifier, the logical volume identifier and the file set identifier are the label of the header. The volume set identifier starts with 16 hex digits from the recording date and the label.
+- `options.session_start` gives absolute locations to the descriptors and the partition. The partition starts at block 257 of the session.
+- CD-ROM XA (`options.xa`) cannot have UDF.
+- UDF 2.50 and 2.60 (the metadata partition) are not written yet.
+
+Sources: ECMA-167 3rd edition (volume and file structure) and the OSTA UDF specification revision 2.01. Both are public specifications. The builder was written from these specifications, not from the code of other UDF programs. The tests read the volumes with a small UDF reader in the test file. It checks each tag, the CRC, the reserve sequence and the file data. Outside the tests, the images were also opened with 7-Zip and pycdlib.
 
 ## Raw CD sectors
 
@@ -131,6 +160,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
+- `BM_UdfBridgeManyFiles`: build a bridge volume (ISO 9660, Joliet and UDF 2.01) with 1600 small files in 40 folders.
 - `BM_SacdReadTrack`: read a stereo SACD track of 10 seconds as DSD.
 - `BM_PhotoCd16Base`: decode a Photo CD picture at 16Base (3072 x 2048).
 - `BM_PhotoCdBaseRgb`: turn a Base Photo CD picture (768 x 512) into RGB.

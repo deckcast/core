@@ -109,6 +109,28 @@ void BM_IsoBuildData(benchmark::State& state) {
 }
 BENCHMARK(BM_IsoBuildData);
 
+/// Builds a bridge volume (ISO 9660, Joliet and UDF 2.01) with 1600 small files in 40 folders. Compare it with
+/// BM_IsoBuildManyFiles: the difference is the UDF entries, the file identifiers and their CRCs.
+void BM_UdfBridgeManyFiles(benchmark::State& state) {
+    const dc::fs::DateTime when{2026, 12, 12, 3, 20, 0, 0};
+    const auto reader = dc::fs::bytes_reader(std::vector<dc::u8>(64, 1));
+    dc::fs::IsoBuildOptions options;
+    options.udf = dc::fs::UdfRevision::r2_01;
+    for (auto _ : state) {
+        dc::fs::IsoBuilder b;
+        for (int f = 0; f < 40; ++f) {
+            for (int i = 0; i < 40; ++i) {
+                (void)b.add_file("/Folder " + std::to_string(f) + "/Photo " + std::to_string(i) + ".jpg", 64, when,
+                                 reader);
+            }
+        }
+        dc::fs::MemorySink sink(2048);
+        benchmark::DoNotOptimize(b.build(sink, options).value().blocks);
+    }
+    state.SetItemsProcessed(state.iterations() * 1600);
+}
+BENCHMARK(BM_UdfBridgeManyFiles);
+
 /// Reads a stereo SACD track of 10 seconds (750 frames, 6.7 MiB of DSD) from an image in memory. Copy and Explore do
 /// this for each track of an SACD image.
 void BM_SacdReadTrack(benchmark::State& state) {

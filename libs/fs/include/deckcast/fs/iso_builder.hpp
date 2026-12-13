@@ -3,8 +3,9 @@
 #pragma once
 
 /// @file
-/// A builder for ISO 9660 volumes with the Joliet extension. It writes a data disc, an ISO file or
-/// one session of a multisession disc through a BlockSink. It keeps the date of each file and
+/// A builder for ISO 9660 volumes with the Joliet extension, and for UDF volumes (revisions 1.02 to
+/// 2.01) alone or as a bridge with ISO 9660. It writes a data disc, an ISO file or one session of a
+/// multisession disc through a BlockSink. It keeps the date of each file and
 /// folder, and writes each field of the VolumeHeader. Files of 4 GiB and more get more than one
 /// extent at level 3.
 
@@ -33,6 +34,15 @@ using FileReader = std::function<Result<void>(u64 offset, std::span<u8> out)>;
 /// Gives a FileReader for bytes in memory. The reader keeps the bytes.
 [[nodiscard]] FileReader bytes_reader(std::vector<u8> bytes);
 
+/// The UDF revisions that the builder writes. The value is the revision as BCD.
+enum class UdfRevision : u16 {
+    none = 0,        ///< No UDF volume.
+    r1_02 = 0x0102,  ///< UDF 1.02: the revision that most players and old systems read.
+    r1_50 = 0x0150,  ///< UDF 1.50.
+    r2_00 = 0x0200,  ///< UDF 2.00: descriptor version 3 ("NSR03").
+    r2_01 = 0x0201,  ///< UDF 2.01.
+};
+
 /// Options for IsoBuilder::build.
 struct IsoBuildOptions {
     VolumeHeader header;   ///< The identifiers and the dates of the volume.
@@ -43,9 +53,13 @@ struct IsoBuildOptions {
     u64 max_extent_bytes{0xFFFFF800};  ///< The largest extent. A multiple of 2048. The tests use small values.
     u64 path_table_blocks{1};          ///< The least number of blocks for each path table. The Photo CD writer uses 2,
                                        ///< as the Photo CD sample discs do.
-    bool xa{false};  ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
-                     ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
-                     ///< all). Photo CD and CD-i Bridge discs need it.
+    UdfRevision udf{UdfRevision::none};  ///< Also write a UDF volume of this revision over the same file data. The
+                                         ///< UDF volume needs the first 257 blocks of the session.
+    bool iso9660{true};  ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
+                         ///< then name a revision.
+    bool xa{false};      ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
+                         ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
+                         ///< all). Photo CD and CD-i Bridge discs need it.
 };
 
 /// The first block of a file on the disc.

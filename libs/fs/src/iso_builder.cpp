@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso_builder.hpp>
 
+#include "udf_descriptors.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -127,64 +129,6 @@ void put_volume_date(u8* p, const DateTime& d) noexcept {
     p[16] = offset_units(d);
 }
 
-/// Reads the next code point of a UTF-8 text. A bad sequence gives U+FFFD and moves one byte.
-u32 next_code_point(std::string_view s, usize& i) noexcept {
-    const auto b0 = static_cast<u8>(s[i]);
-    usize n = 0;
-    u32 cp = 0;
-    if (b0 < 0x80) {
-        ++i;
-        return b0;
-    }
-    if ((b0 & 0xE0U) == 0xC0) {
-        n = 1;
-        cp = b0 & 0x1FU;
-    } else if ((b0 & 0xF0U) == 0xE0) {
-        n = 2;
-        cp = b0 & 0x0FU;
-    } else if ((b0 & 0xF8U) == 0xF0) {
-        n = 3;
-        cp = b0 & 0x07U;
-    } else {
-        ++i;
-        return 0xFFFD;
-    }
-    if (i + n >= s.size()) {
-        ++i;
-        return 0xFFFD;
-    }
-    for (usize k = 1; k <= n; ++k) {
-        const auto b = static_cast<u8>(s[i + k]);
-        if ((b & 0xC0U) != 0x80) {
-            ++i;
-            return 0xFFFD;
-        }
-        cp = (cp << 6U) | (b & 0x3FU);
-    }
-    i += n + 1;
-    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-        return 0xFFFD;
-    }
-    return cp;
-}
-
-/// Converts UTF-8 to UTF-16 code units.
-std::u16string to_utf16(std::string_view s) {
-    std::u16string out;
-    usize i = 0;
-    while (i < s.size()) {
-        const u32 cp = next_code_point(s, i);
-        if (cp >= 0x10000) {
-            const u32 v = cp - 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (v >> 10U)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (v & 0x3FFU)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-    }
-    return out;
-}
-
 /// Changes a text into ISO 9660 characters: upper case, and '_' for each character that the set does not have.
 /// The d-characters are A to Z, 0 to 9 and '_'. The a-characters add the space and !"%&'()*+,-./:;<=>?.
 std::string to_iso_chars(std::string_view s, bool a_chars) {
@@ -192,7 +136,7 @@ std::string to_iso_chars(std::string_view s, bool a_chars) {
     std::string out;
     usize i = 0;
     while (i < s.size()) {
-        const u32 cp = next_code_point(s, i);
+        const u32 cp = udf::next_code_point(s, i);
         char c = '_';
         if (cp >= 'a' && cp <= 'z') {
             c = static_cast<char>(cp - 'a' + 'A');
@@ -222,7 +166,7 @@ void put_joliet_text(u8* p, usize n, std::string_view text) {
     if (n % 2 != 0) {
         p[n - 1] = 0;
     }
-    const std::u16string t = to_utf16(text);
+    const std::u16string t = udf::utf8_to_utf16(text);
     for (usize i = 0; i < t.size() && 2 * i + 1 < n; ++i) {
         put_be16(p + 2 * i, t[i]);
     }
@@ -231,7 +175,7 @@ void put_joliet_text(u8* p, usize n, std::string_view text) {
 /// Changes a name into a Joliet name: the characters * / : ; ? and \ become '_', and the name has at most 64
 /// UTF-16 units.
 std::u16string joliet_name(std::string_view name) {
-    std::u16string n = to_utf16(name);
+    std::u16string n = udf::utf8_to_utf16(name);
     for (auto& c : n) {
         if (c < 0x20 || c == u'*' || c == u'/' || c == u':' || c == u';' || c == u'?' || c == u'\\') {
             c = u'_';
@@ -484,6 +428,19 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         options.max_extent_bytes > 0xFFFFF800ULL) {
         return Error{ErrorCode::invalid_argument, "The largest extent must be a multiple of 2048 up to 0xFFFFF800."};
     }
+    const bool udf = options.udf != UdfRevision::none;
+    const bool iso = options.iso9660;
+    const bool joliet = iso && options.joliet;
+    if (!iso && !udf) {
+        return Error{ErrorCode::invalid_argument, "Choose ISO 9660, UDF or both."};
+    }
+    if (udf && options.udf != UdfRevision::r1_02 && options.udf != UdfRevision::r1_50 &&
+        options.udf != UdfRevision::r2_00 && options.udf != UdfRevision::r2_01) {
+        return Error{ErrorCode::unsupported, "The builder writes UDF 1.02, 1.50, 2.00 and 2.01."};
+    }
+    if (udf && options.xa) {
+        return Error{ErrorCode::unsupported, "A CD-ROM XA volume cannot have UDF."};
+    }
     IsoBuildResult result;
     for (usize i = 1; i < nodes_.size(); ++i) {
         const Node& n = nodes_[i];
@@ -492,7 +449,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             continue;
         }
         ++result.files;
-        if (n.size > options.max_extent_bytes && options.level < 3) {
+        if (iso && n.size > options.max_extent_bytes && options.level < 3) {
             return Error{ErrorCode::unsupported,
                          n.name + " is too large for one extent. Use ISO 9660 level 3 for files of 4 GiB and more."};
         }
@@ -510,16 +467,27 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         for (const usize k : folder.children) {
             const Node& n = nodes_[k];
             const usize max_len = n.folder ? (options.level == 1 ? 8 : 31) : (options.level == 1 ? 12 : 30);
-            std::string iso = unique_name(iso_name(n.name, n.folder, options.level), iso_used, max_len, n.folder);
+            std::string short_id = unique_name(iso_name(n.name, n.folder, options.level), iso_used, max_len, n.folder);
             if (!n.folder) {
-                iso += ";1";
+                short_id += ";1";
             }
-            iso_ids[k].assign(iso.begin(), iso.end());
+            iso_ids[k].assign(short_id.begin(), short_id.end());
             const std::u16string jn = unique_name(joliet_name(n.name), joliet_used, kJolietMax, n.folder);
             auto& id = joliet_ids[k];
             id.resize(jn.size() * 2);
             for (usize i = 0; i < jn.size(); ++i) {
                 put_be16(&id[2 * i], jn[i]);
+            }
+        }
+    }
+
+    // The UDF names: OSTA compressed Unicode of at most 255 bytes.
+    std::vector<std::vector<u8>> udf_ids(nodes_.size());
+    if (udf) {
+        for (usize i = 1; i < nodes_.size(); ++i) {
+            udf_ids[i] = udf::name_bytes(nodes_[i].name);
+            if (udf_ids[i].empty()) {
+                return Error{ErrorCode::invalid_argument, nodes_[i].name + " is too long for a UDF name."};
             }
         }
     }
@@ -561,8 +529,8 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         }
         return dirs;
     };
-    std::vector<DirLayout> iso_dirs = plan_tree(iso_ids);
-    std::vector<DirLayout> joliet_dirs = options.joliet ? plan_tree(joliet_ids) : std::vector<DirLayout>{};
+    std::vector<DirLayout> iso_dirs = iso ? plan_tree(iso_ids) : std::vector<DirLayout>{};
+    std::vector<DirLayout> joliet_dirs = joliet ? plan_tree(joliet_ids) : std::vector<DirLayout>{};
 
     // The size of a path table: 8 bytes, the name and a pad byte for an odd name, for each folder.
     const auto path_table_bytes = [](const std::vector<DirLayout>& dirs) {
@@ -579,12 +547,35 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         return bytes;
     };
     const u64 iso_pt_bytes = path_table_bytes(iso_dirs);
-    const u64 joliet_pt_bytes = options.joliet ? path_table_bytes(joliet_dirs) : 0;
+    const u64 joliet_pt_bytes = joliet ? path_table_bytes(joliet_dirs) : 0;
 
-    // The places of all parts, from the session start.
-    u64 next = kFirstDescriptor + 1 + (options.joliet ? 1 : 0) + 1;
-    const u64 iso_pt_blocks = std::max(blocks_for(iso_pt_bytes), options.path_table_blocks);
-    const u64 joliet_pt_blocks = options.joliet ? std::max(blocks_for(joliet_pt_bytes), options.path_table_blocks) : 0;
+    // The places of all parts, from the session start: the volume descriptors, the UDF recognition sequence, and
+    // with UDF the partition from block 257 with the file set, the UDF entries and folders.
+    u64 next = kFirstDescriptor + (iso ? 1 + (joliet ? 1 : 0) + 1 : 0);
+    const u64 recognition = next;
+    std::vector<u64> entry_block(nodes_.size(), 0);
+    std::vector<u64> fid_block(nodes_.size(), 0);
+    std::vector<u64> fid_bytes(nodes_.size(), 0);
+    if (udf) {
+        next = udf::kPartitionStart + 2;
+        for (usize i = 0; i < nodes_.size(); ++i) {
+            entry_block[i] = next++;
+        }
+        for (usize i = 0; i < nodes_.size(); ++i) {
+            if (!nodes_[i].folder) {
+                continue;
+            }
+            u64 bytes = udf::file_id_length(0);
+            for (const usize k : nodes_[i].children) {
+                bytes += udf::file_id_length(udf_ids[k].size());
+            }
+            fid_block[i] = next;
+            fid_bytes[i] = bytes;
+            next += blocks_for(bytes);
+        }
+    }
+    const u64 iso_pt_blocks = iso ? std::max(blocks_for(iso_pt_bytes), options.path_table_blocks) : 0;
+    const u64 joliet_pt_blocks = joliet ? std::max(blocks_for(joliet_pt_bytes), options.path_table_blocks) : 0;
     const u64 iso_pt_l = next;
     next += iso_pt_blocks;
     const u64 iso_pt_m = next;
@@ -606,15 +597,61 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             next += blocks_for(nodes_[i].size);
         }
     }
-    const u64 total = next;
+    // UDF ends with a second anchor in the last block.
+    const u64 last_anchor = next;
+    const u64 total = next + (udf ? 1 : 0);
     if (options.session_start + total > 0xFFFFFFFFULL) {
-        return Error{ErrorCode::unsupported, "The volume is too large for ISO 9660."};
+        return Error{ErrorCode::unsupported, "The volume is too large for ISO 9660 and UDF."};
+    }
+
+    // The UDF entries of the files: short allocation descriptors of up to 1 GiB, in one block.
+    constexpr u64 kPart = udf::kPartitionStart;
+    std::vector<udf::FileEntryInfo> entries;
+    udf::Volume volume;
+    if (udf) {
+        entries.resize(nodes_.size());
+        for (usize i = 0; i < nodes_.size(); ++i) {
+            const Node& n = nodes_[i];
+            udf::FileEntryInfo& e = entries[i];
+            e.location = static_cast<u32>(entry_block[i] - kPart);
+            e.folder = n.folder;
+            e.unique_id = i == 0 ? 0 : udf::kFirstUniqueId + i - 1;
+            if (n.folder) {
+                e.size = fid_bytes[i];
+                e.extents.push_back({static_cast<u32>(fid_bytes[i]), static_cast<u32>(fid_block[i] - kPart)});
+                e.links = 1;
+                for (const usize k : n.children) {
+                    e.links = static_cast<u16>(e.links + (nodes_[k].folder ? 1 : 0));
+                }
+                continue;
+            }
+            e.size = n.size;
+            for (u64 done = 0; done < n.size;) {
+                const u64 part = std::min(n.size - done, udf::kMaxExtent);
+                e.extents.push_back({static_cast<u32>(part), static_cast<u32>(data_block[i] + done / kBlock - kPart)});
+                done += part;
+            }
+            if (e.extents.size() > udf::kMaxExtentsPerEntry) {
+                return Error{ErrorCode::unsupported, n.name + " is too large for one UDF file entry."};
+            }
+        }
+        volume.revision = static_cast<u16>(options.udf);
+        volume.header = options.header;
+        volume.recorded = options.header.modified.valid() ? options.header.modified : options.header.created;
+        volume.session_start = options.session_start;
+        volume.partition_length = static_cast<u32>(last_anchor - kPart);
+        volume.root_entry = static_cast<u32>(entry_block[0] - kPart);
+        volume.next_unique_id = udf::kFirstUniqueId + nodes_.size() - 1;
+        volume.files = static_cast<u32>(result.files);
+        volume.folders = static_cast<u32>(result.folders + 1);
     }
     const auto abs = [&](u64 block) { return static_cast<u32>(options.session_start + block); };
 
     // The blocks that end a record, and the first block of each file.
     result.blocks = total;
-    result.record_ends.push_back(kFirstDescriptor + 1 + (options.joliet ? 1 : 0));
+    if (iso) {
+        result.record_ends.push_back(kFirstDescriptor + 1 + (joliet ? 1 : 0));
+    }
     for (const auto* dirs : {&iso_dirs, &joliet_dirs}) {
         for (const auto& dir : *dirs) {
             result.record_ends.push_back(dir.block + dir.bytes / kBlock - 1);
@@ -673,13 +710,13 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     // The volume descriptors.
     const VolumeHeader& h = options.header;
     const DateTime& root_date = h.modified.valid() ? h.modified : h.created;
-    const auto put_descriptor = [&](u8* d, bool joliet, const std::vector<DirLayout>& dirs, u64 pt_bytes, u64 pt_l,
+    const auto put_descriptor = [&](u8* d, bool is_joliet, const std::vector<DirLayout>& dirs, u64 pt_bytes, u64 pt_l,
                                     u64 pt_m) {
-        d[0] = joliet ? 2 : 1;
+        d[0] = is_joliet ? 2 : 1;
         std::memcpy(d + 1, "CD001", 5);
         d[6] = 1;
         const auto text = [&](usize at, usize n, std::string_view value, bool a_chars) {
-            if (joliet) {
+            if (is_joliet) {
                 put_joliet_text(d + at, n, value);
             } else {
                 put_text(d + at, n, value, a_chars);
@@ -688,7 +725,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         text(8, 32, h.system, true);
         text(40, 32, h.label, false);
         put_both32(d + 80, abs(total));
-        if (joliet) {
+        if (is_joliet) {
             d[88] = '%';
             d[89] = '/';
             d[90] = 'E';
@@ -713,25 +750,69 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         put_volume_date(d + 847, h.expires);
         put_volume_date(d + 864, h.effective);
         d[881] = 1;
-        if (options.xa && !joliet) {
+        if (options.xa && !is_joliet) {
             std::memcpy(d + 1024, "CD-XA001", 8);
         }
     };
 
-    std::vector<u8> head(static_cast<usize>(kFirstDescriptor + 3) * kBlock, 0);
-    u8* desc = head.data() + kFirstDescriptor * kBlock;
-    put_descriptor(desc, false, iso_dirs, iso_pt_bytes, iso_pt_l, iso_pt_m);
-    if (options.joliet) {
+    // The blocks before the partition: the volume descriptors, and with UDF the recognition sequence, both
+    // volume descriptor sequences, the integrity sequence and the first anchor.
+    std::vector<u8> head(static_cast<usize>(udf ? kPart : recognition) * kBlock, 0);
+    const auto block_span = [&](std::vector<u8>& bytes, u64 first, u64 count) {
+        return std::span<u8>(bytes.data() + first * kBlock, static_cast<usize>(count * kBlock));
+    };
+    if (iso) {
+        u8* desc = head.data() + kFirstDescriptor * kBlock;
+        put_descriptor(desc, false, iso_dirs, iso_pt_bytes, iso_pt_l, iso_pt_m);
+        if (joliet) {
+            desc += kBlock;
+            put_descriptor(desc, true, joliet_dirs, joliet_pt_bytes, joliet_pt_l, joliet_pt_m);
+        }
         desc += kBlock;
-        put_descriptor(desc, true, joliet_dirs, joliet_pt_bytes, joliet_pt_l, joliet_pt_m);
+        desc[0] = 255;
+        std::memcpy(desc + 1, "CD001", 5);
+        desc[6] = 1;
     }
-    desc += kBlock;
-    desc[0] = 255;
-    std::memcpy(desc + 1, "CD001", 5);
-    desc[6] = 1;
-    head.resize(static_cast<usize>(desc - head.data()) + kBlock);
+    if (udf) {
+        udf::write_recognition(block_span(head, recognition, 3), volume);
+        udf::write_sequence(block_span(head, udf::kMainVds, udf::kVdsBlocks), udf::kMainVds, volume);
+        udf::write_sequence(block_span(head, udf::kReserveVds, udf::kVdsBlocks), udf::kReserveVds, volume);
+        udf::write_integrity(block_span(head, udf::kIntegrity, udf::kIntegrityBlocks), volume);
+        udf::write_anchor(block_span(head, udf::kAnchor, 1), udf::kAnchor, volume);
+    }
     if (auto ok = sink->write(0, head); !ok.ok()) {
         return ok.error();
+    }
+
+    // The UDF file set, the file entries and the folders, in the order of their blocks.
+    if (udf) {
+        std::vector<u8> meta(static_cast<usize>((iso_pt_l - kPart) * kBlock), 0);
+        udf::write_file_set(block_span(meta, 0, 2), volume);
+        for (usize i = 0; i < nodes_.size(); ++i) {
+            udf::write_file_entry(block_span(meta, entry_block[i] - kPart, 1), entries[i], volume);
+        }
+        for (usize i = 0; i < nodes_.size(); ++i) {
+            const Node& n = nodes_[i];
+            if (!n.folder) {
+                continue;
+            }
+            const u64 first = fid_block[i] - kPart;
+            usize pos = 0;
+            const auto put_fid = [&](u8 characteristics, std::span<const u8> name, usize entry) {
+                const udf::FileIdInfo f{static_cast<u32>(first + pos / kBlock), characteristics, name,
+                                        entries[entry].location, entries[entry].unique_id};
+                pos += udf::write_file_id(meta.data() + first * kBlock + pos, f, volume);
+            };
+            put_fid(udf::kFolderFid | udf::kParentFid, {}, n.parent);
+            for (const usize k : n.children) {
+                const Node& c = nodes_[k];
+                const u8 bits = static_cast<u8>((c.folder ? udf::kFolderFid : 0) | (c.hidden ? udf::kHiddenFid : 0));
+                put_fid(bits, udf_ids[k], k);
+            }
+        }
+        if (auto ok = sink->write(kPart, meta); !ok.ok()) {
+            return ok.error();
+        }
     }
 
     // The path tables: little-endian and big-endian.
@@ -769,10 +850,12 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         }
         return {};
     };
-    if (auto ok = write_path_tables(iso_dirs, iso_pt_bytes, iso_pt_l, iso_pt_m); !ok.ok()) {
-        return ok.error();
+    if (iso) {
+        if (auto ok = write_path_tables(iso_dirs, iso_pt_bytes, iso_pt_l, iso_pt_m); !ok.ok()) {
+            return ok.error();
+        }
     }
-    if (options.joliet) {
+    if (joliet) {
         if (auto ok = write_path_tables(joliet_dirs, joliet_pt_bytes, joliet_pt_l, joliet_pt_m); !ok.ok()) {
             return ok.error();
         }
@@ -849,6 +932,15 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
                 return ok.error();
             }
             done += part;
+        }
+    }
+
+    // The second UDF anchor in the last block.
+    if (udf) {
+        std::vector<u8> anchor(kBlock, 0);
+        udf::write_anchor(anchor, last_anchor, volume);
+        if (auto ok = sink->write(last_anchor, anchor); !ok.ok()) {
+            return ok.error();
         }
     }
     return result;
