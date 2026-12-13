@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// Removable drives: USB drives and memory cards. list_removable_drives() gives the removable drives of
+/// the system and leaves out the system drive. open_removable_drive() unmounts (Linux and macOS) or
+/// locks and dismounts (Windows) the volumes of a drive, and gives the whole drive for raw reads and
+/// writes. See docs/specs/disc-storage.md, section 8.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dc::fs {
+
+/// The bus of a removable drive.
+enum class DriveBus {
+    unknown,  ///< The system does not tell the bus.
+    usb,      ///< USB.
+    sd,       ///< A memory card (SD or MMC) in a card reader of the computer.
+    other,    ///< Another bus, for example FireWire or Thunderbolt, of a drive that the system calls removable.
+};
+
+/// Gives the name of a bus, for example "USB".
+[[nodiscard]] const char* drive_bus_name(DriveBus bus) noexcept;
+
+/// One removable drive.
+struct RemovableDrive {
+    std::string device;  ///< The name for open_removable_drive(): "/dev/sdb", "\\.\PhysicalDrive2" or "disk4".
+    std::string model;   ///< The vendor and the product, for example "SanDisk Ultra".
+    DriveBus bus{DriveBus::unknown};   ///< The bus.
+    u64 size{0};                       ///< The size of the whole drive in bytes.
+    u32 sector_size{512};              ///< The logical sector size in bytes.
+    std::vector<std::string> volumes;  ///< The mounted volumes: mount points, or drive letters such as "E:".
+};
+
+/// Lists the removable drives: USB drives and memory cards that the system calls removable or that are on
+/// USB, and never the drive of the system. Drives with no medium (an empty card reader) are left out. A
+/// system without a back end gives an empty list.
+[[nodiscard]] std::vector<RemovableDrive> list_removable_drives();
+
+/// A whole drive, open for raw reads and writes. Offsets and lengths must be multiples of sector_size().
+class RawDrive {
+public:
+    /// Closes the drive. On Windows, it also unlocks the volumes; the system mounts them again.
+    virtual ~RawDrive() = default;
+
+    /// Gives the size of the drive in bytes.
+    [[nodiscard]] virtual u64 size() const noexcept = 0;
+
+    /// Gives the logical sector size in bytes.
+    [[nodiscard]] virtual u32 sector_size() const noexcept = 0;
+
+    /// Writes bytes at a byte offset. It fails with invalid_argument for an offset or a length that is not a
+    /// multiple of the sector size or that is after the end, and with io for an error of the drive.
+    virtual Result<void> write(u64 offset, std::span<const u8> data) = 0;
+
+    /// Reads bytes from a byte offset, with the same rules as write().
+    virtual Result<void> read(u64 offset, std::span<u8> data) = 0;
+
+    /// Writes the cache of the system and of the drive to the drive.
+    virtual Result<void> flush() = 0;
+};
+
+/// Opens a removable drive by its device name for raw reads and writes. It refuses a drive that
+/// list_removable_drives() does not give (not removable, or the system drive) with conflict. It unmounts
+/// each volume of the drive first (Linux and macOS), or locks and dismounts them (Windows). It fails with
+/// not_found for an unknown device, with conflict when a volume cannot be unmounted because another
+/// program uses it, with io when the system refuses (for example, no permission), and with unsupported on
+/// systems without a back end.
+[[nodiscard]] Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device);
+
+/// A drive in memory, for tests and for the image of a drive.
+class MemoryDrive final : public RawDrive {
+public:
+    /// Makes a drive of size bytes (rounded down to whole sectors) filled with a byte.
+    MemoryDrive(u64 size, u32 sector_size = 512, u8 fill = 0);
+
+    /// Gives the size.
+    [[nodiscard]] u64 size() const noexcept override { return bytes_.size(); }
+    /// Gives the sector size.
+    [[nodiscard]] u32 sector_size() const noexcept override { return sector_size_; }
+    /// Copies the data into the drive.
+    Result<void> write(u64 offset, std::span<const u8> data) override;
+    /// Copies the data out of the drive. A sector in bad_reads fails with io.
+    Result<void> read(u64 offset, std::span<u8> data) override;
+    /// Counts the flushes.
+    Result<void> flush() override;
+
+    /// Gives the bytes of the drive.
+    [[nodiscard]] const std::vector<u8>& bytes() const noexcept { return bytes_; }
+    /// Gives the bytes of the drive, to change them in a test.
+    [[nodiscard]] std::vector<u8>& bytes() noexcept { return bytes_; }
+    /// Gives the number of flushes.
+    [[nodiscard]] int flushes() const noexcept { return flushes_; }
+    /// Makes reads of a sector fail with io.
+    void fail_reads_of(u64 sector) { bad_reads_.push_back(sector); }
+
+private:
+    std::vector<u8> bytes_;
+    u32 sector_size_;
+    int flushes_{0};
+    std::vector<u64> bad_reads_;
+};
+
+/// Finds the removable drives in a Linux sysfs block folder (normally /sys/block), with the text of
+/// /proc/self/mounts and /proc/swaps. A drive is removable when its "removable" file is 1, or when its
+/// device path has "/usb", or for an SD card (mmcblkN with device/type "SD"). Loop, RAM, optical, device
+/// mapper and RAID devices are left out, and so are drives of size 0 and drives with a volume at /,
+/// /boot, /boot/efi, /usr, /var or /home or with swap. list_removable_drives() uses it on Linux; the tests
+/// use it with a folder that they make.
+[[nodiscard]] std::vector<RemovableDrive> scan_sysfs_drives(const std::filesystem::path& sys_block,
+                                                            std::string_view mounts, std::string_view swaps);
+
+/// Checks an offset and a length against the sector size and the size of a drive. It fails with
+/// invalid_argument and a message.
+[[nodiscard]] Result<void> check_raw_range(u64 offset, u64 length, u32 sector_size, u64 size);
+
+}  // namespace dc::fs

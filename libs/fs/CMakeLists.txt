@@ -13,6 +13,7 @@ dc_add_library(fs
     src/udf_descriptors.cpp
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
+    src/removable_drive.cpp
     src/sacd.cpp
     src/volume_header.cpp
   DEPS
@@ -28,9 +29,22 @@ dc_add_library(fs
     tests/udf_build_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
+    tests/removable_drive_test.cpp
     tests/sacd_test.cpp
   BENCHMARKS
     bench/fs_bench.cpp)
+
+# The removable drive back end of each operating system.
+if(WIN32)
+  target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp)
+elseif(APPLE)
+  target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp)
+  target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework IOKit" "-framework DiskArbitration")
+else()
+  target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp)
+endif()
 
 # The Photo CD tests and benchmarks read the clean-room vectors in tests/photo_cd (gzip files).
 foreach(target dc_fs_tests dc_fs_bench)
