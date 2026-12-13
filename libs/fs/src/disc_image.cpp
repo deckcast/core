@@ -9,6 +9,7 @@
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/nero.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -437,6 +438,7 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::cdr: return "Apple CD/DVD master";
         case ImageFormat::dmg: return "Apple disk image";
         case ImageFormat::alcohol: return "Alcohol 120%";
+        case ImageFormat::nero: return "Nero";
         case ImageFormat::unknown: break;
     }
     return "Unknown";
@@ -467,6 +469,9 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
             return ImageFormat::alcohol;
         }
     }
+    if (has_extension(file, ".nrg")) {
+        return ImageFormat::nero;
+    }
     if (has_extension(file, ".iso")) {
         return ImageFormat::iso;
     }
@@ -485,6 +490,13 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     in.read(koly.data(), 4);
     if (in && std::memcmp(koly.data(), "koly", 4) == 0) {
         return ImageFormat::dmg;
+    }
+    in.clear();
+    std::array<char, 12> footer{};
+    in.seekg(-12, std::ios::end);
+    in.read(footer.data(), 12);
+    if (in && (std::memcmp(footer.data(), "NER5", 4) == 0 || std::memcmp(footer.data() + 4, "NERO", 4) == 0)) {
+        return ImageFormat::nero;
     }
     in.clear();
     std::array<char, 5> magic{};
@@ -524,6 +536,7 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
             }
             return open_alcohol(mds);
         }
+        case ImageFormat::nero: return open_nero(file);
         case ImageFormat::unknown: break;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));

@@ -6,6 +6,7 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/nero.hpp>
 
 #include <gtest/gtest.h>
 
@@ -530,6 +531,110 @@ TEST(Alcohol, Refusals) {
     ASSERT_TRUE(write_alcohol(folder / "lone.mds", *cue.value()).ok());
     std::filesystem::remove(folder / "lone.mdf");
     EXPECT_EQ(open_alcohol(folder / "lone.mds").error().code, ErrorCode::not_found);
+}
+
+/// Writes the disc of make_cue() as a Nero image and opens it again: the indexes, the ISRC and the catalogue number
+/// stay, and the 150 sectors before LBA 0 are stored first.
+TEST(Nero, WritesAndOpens) {
+    const Folder folder("dc_nero_write");
+    auto cue = open_disc_image(make_cue(folder));
+    ASSERT_TRUE(cue.ok());
+    std::vector<f64> steps;
+    const auto nrg = folder / "copy.nrg";
+    ASSERT_TRUE(write_nero(nrg, *cue.value(), [&steps](f64 f) { steps.push_back(f); }).ok());
+    ASSERT_FALSE(steps.empty());
+    EXPECT_DOUBLE_EQ(steps.back(), 1.0);
+    EXPECT_FALSE(std::filesystem::exists(folder / "copy.nrg.part"));
+    const u64 data_bytes = u64{150 + 1200} * kRawSectorBytes;
+    ASSERT_GT(std::filesystem::file_size(nrg), data_bytes);
+
+    std::ifstream in(nrg, std::ios::binary);
+    const std::vector<u8> f((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(std::memcmp(&f[f.size() - 12], "NER5", 4), 0);
+    EXPECT_EQ(std::memcmp(&f[data_bytes], "CUEX", 4), 0);
+    // The empty Mode 1 sector of LBA -150 (00:00:00) comes first.
+    EXPECT_EQ(f[15], 1);
+    EXPECT_EQ(f[12], 0);
+    EXPECT_EQ(f[13], 0);
+    EXPECT_EQ(f[14], 0);
+
+    // The file is found without the extension too.
+    std::filesystem::copy_file(nrg, folder / "copy.bin");
+    EXPECT_EQ(detect_image_format(folder / "copy.bin"), ImageFormat::nero);
+    EXPECT_EQ(detect_image_format(nrg), ImageFormat::nero);
+    auto image = open_disc_image(nrg);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    expect_cue_layout(image.value()->layout());
+    expect_cue_sectors(*image.value());
+    EXPECT_FALSE(image.value()->has_subchannel());
+}
+
+/// Keeps the sub-channel of a CloneCD image in 2448-byte sectors, and keeps two sessions.
+TEST(Nero, KeepsSubchannelAndSessions) {
+    const Folder folder("dc_nero_sub");
+    auto cue = open_disc_image(make_cue(folder));
+    ASSERT_TRUE(cue.ok());
+    ASSERT_TRUE(write_clonecd(folder / "disc.ccd", *cue.value()).ok());
+    auto ccd = open_clonecd(folder / "disc.ccd");
+    ASSERT_TRUE(ccd.ok());
+    ASSERT_TRUE(write_nero(folder / "sub.nrg", *ccd.value()).ok());
+    auto image = open_nero(folder / "sub.nrg");
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    EXPECT_TRUE(image.value()->has_subchannel());
+    expect_cue_layout(image.value()->layout());
+    expect_cue_sectors(*image.value());
+    std::vector<u8> sub(kSubchannelBytes);
+    for (const s32 lba : {0, 400, 700, 900, 1199}) {
+        ASSERT_TRUE(image.value()->read_subchannel(lba, 1, sub).ok());
+        const auto q = make_q_subchannel(image.value()->layout(), lba);
+        EXPECT_EQ(std::memcmp(sub.data() + 12, q.data(), 12), 0) << lba;
+    }
+
+    std::vector<u8> audio;
+    for (s32 lba = 0; lba < 400; ++lba) {
+        const auto s = audio_sector(lba, 3);
+        audio.insert(audio.end(), s.begin(), s.end());
+    }
+    write_file(folder / "audio.bin", audio);
+    std::vector<u8> data;
+    const s32 data_start = 400 + 11250 + 150;
+    for (s32 lba = data_start; lba < data_start + 100; ++lba) {
+        const auto s = data_sector(lba);
+        data.insert(data.end(), s.begin(), s.end());
+    }
+    write_file(folder / "data.bin", data);
+    write_text(folder / "plus.cue",
+               "REM SESSION 01\nFILE \"audio.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+               "REM SESSION 02\nFILE \"data.bin\" BINARY\n  TRACK 02 MODE1/2352\n    INDEX 01 00:00:00\n");
+    auto plus = open_cue_image(folder / "plus.cue");
+    ASSERT_TRUE(plus.ok());
+    ASSERT_TRUE(write_nero(folder / "plus.nrg", *plus.value()).ok());
+    auto copy = open_nero(folder / "plus.nrg");
+    ASSERT_TRUE(copy.ok()) << copy.error().message;
+    const auto& c = copy.value()->layout();
+    ASSERT_EQ(c.sessions.size(), 2U);
+    EXPECT_EQ(c.sessions[0].leadout, 400);
+    EXPECT_EQ(c.sessions[1].leadout, data_start + 100);
+    ASSERT_EQ(c.tracks.size(), 2U);
+    EXPECT_EQ(c.tracks[1].session, 2);
+    EXPECT_EQ(c.tracks[1].pregap, 400 + 11250);
+    EXPECT_EQ(c.tracks[1].start, data_start);
+    std::vector<u8> raw(kRawSectorBytes);
+    ASSERT_TRUE(copy.value()->read_raw(data_start + 7, 1, raw).ok());
+    EXPECT_EQ(raw, data_sector(data_start + 7));
+    ASSERT_TRUE(copy.value()->read_raw(399, 1, raw).ok());
+    EXPECT_EQ(raw, audio_sector(399, 3));
+}
+
+/// Refuses files without a Nero footer or without tracks.
+TEST(Nero, Refusals) {
+    const Folder folder("dc_nero_refusals");
+    EXPECT_EQ(open_nero(folder / "none.nrg").error().code, ErrorCode::not_found);
+    write_text(folder / "text.nrg", "hello, this is not a Nero image");
+    EXPECT_EQ(open_nero(folder / "text.nrg").error().code, ErrorCode::parse);
+    std::vector<u8> empty = {'E', 'N', 'D', '!', 0, 0, 0, 0, 'N', 'E', 'R', '5', 0, 0, 0, 0, 0, 0, 0, 0};
+    write_file(folder / "empty.nrg", empty);
+    EXPECT_EQ(open_nero(folder / "empty.nrg").error().code, ErrorCode::parse);
 }
 
 }  // namespace
