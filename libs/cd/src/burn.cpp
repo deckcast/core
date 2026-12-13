@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/burn.hpp>
 
+#include "burn_internal.hpp"
+
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -155,8 +157,8 @@ Result<void> wait_until_ready(Drive& drive, const BurnOptions& options) {
     }
 }
 
-/// Reads the Write Parameters mode page, changes it and sends it back.
-Result<void> set_write_parameters(Drive& drive, const WriteParameters& parameters) {
+/// Reads the Write Parameters mode page, lets edit change it (from byte 0 of the page) and sends it back.
+Result<void> change_write_page(Drive& drive, const std::function<Result<void>(std::span<u8>)>& edit) {
     std::vector<u8> sense(8 + 8 + 64);
     auto status = drive.run(mode_sense10_cdb(0x05, static_cast<u16>(sense.size())), sense, DataDirection::from_device);
     if (!status.ok()) {
@@ -171,7 +173,7 @@ Result<void> set_write_parameters(Drive& drive, const WriteParameters& parameter
     std::vector<u8> select(8, 0);  // The mode parameter header: all fields 0 for MODE SELECT.
     select.insert(select.end(), sense.begin() + static_cast<ssize>(at),
                   sense.begin() + static_cast<ssize>(at + length));
-    auto applied = apply_write_parameters(std::span<u8>(select).subspan(8), parameters);
+    auto applied = edit(std::span<u8>(select).subspan(8));
     if (!applied.ok()) {
         return applied;
     }
@@ -180,6 +182,11 @@ Result<void> set_write_parameters(Drive& drive, const WriteParameters& parameter
         return status.error();
     }
     return {};
+}
+
+/// Sets the Write Parameters mode page of an audio disc.
+Result<void> set_write_parameters(Drive& drive, const WriteParameters& parameters) {
+    return change_write_page(drive, [&](std::span<u8> page) { return apply_write_parameters(page, parameters); });
 }
 
 /// Writes the parts of the disc after the cue sheet: the lead-in, the pregap of track 1 and the audio.
@@ -299,6 +306,17 @@ Result<void> sync_and_wait(Drive& drive, const BurnOptions& options) {
     return wait_until_ready(drive, options);
 }
 
+/// Gives the track information of a track: invisible_track gives the next track to write.
+Result<TrackInformation> track_information(Drive& drive, u32 track) {
+    std::vector<u8> data(36);
+    auto status =
+        drive.run(read_track_information_cdb(track, static_cast<u16>(data.size())), data, DataDirection::from_device);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return parse_track_information(data);
+}
+
 /// Gives the next writable address of the invisible track.
 Result<s32> next_writable_address(Drive& drive) {
     std::vector<u8> data(36);
@@ -318,6 +336,40 @@ Result<s32> next_writable_address(Drive& drive) {
 }
 
 }  // namespace
+
+namespace detail {
+
+/// Tells if a sense means that the drive is busy.
+bool busy(const Sense& sense) noexcept {
+    return dc::cd::busy(sense);
+}
+
+/// Sends WRITE (10), and sends it again while the drive is busy.
+Result<void> write_sectors(Drive& drive, s32 lba, u16 count, std::span<u8> data, const BurnOptions& options) {
+    return dc::cd::write_sectors(drive, lba, count, data, options);
+}
+
+/// Waits until the drive is ready.
+Result<void> wait_until_ready(Drive& drive, const BurnOptions& options) {
+    return dc::cd::wait_until_ready(drive, options);
+}
+
+/// Sends SYNCHRONIZE CACHE and waits until the drive is ready.
+Result<void> sync_and_wait(Drive& drive, const BurnOptions& options) {
+    return dc::cd::sync_and_wait(drive, options);
+}
+
+/// Changes the Write Parameters mode page.
+Result<void> change_write_page(Drive& drive, const std::function<Result<void>(std::span<u8>)>& edit) {
+    return dc::cd::change_write_page(drive, edit);
+}
+
+/// Gives the track information of a track.
+Result<TrackInformation> track_information(Drive& drive, u32 track) {
+    return dc::cd::track_information(drive, track);
+}
+
+}  // namespace detail
 
 /// Checks a layout.
 Result<void> validate_layout(const DiscLayout& layout) {

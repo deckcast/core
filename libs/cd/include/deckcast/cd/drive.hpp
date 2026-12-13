@@ -108,6 +108,10 @@ public:
     /// Reads the disc information: the status of the disc, CD-RW or not, the lead-in start and the capacity.
     [[nodiscard]] Result<DiscInformation> read_disc_information();
 
+    /// Reads the current profile with GET CONFIGURATION: the kind of the disc in the drive (see
+    /// dc::cd::profile). A drive without a disc gives profile::none.
+    [[nodiscard]] Result<u16> current_profile();
+
     /// Gives the transport, for commands that this class does not have.
     [[nodiscard]] ScsiTransport& transport() noexcept { return *transport_; }
 

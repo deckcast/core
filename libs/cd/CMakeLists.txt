@@ -5,6 +5,7 @@ dc_add_library(cd
   SOURCES
     src/accuraterip.cpp
     src/burn.cpp
+    src/data_burn.cpp
     src/cdg.cpp
     src/subcode_modes.cpp
     src/cdtext.cpp
@@ -27,6 +28,7 @@ dc_add_library(cd
   TESTS
     tests/accuraterip_test.cpp
     tests/burn_test.cpp
+    tests/data_burn_test.cpp
     tests/cdg_test.cpp
     tests/subcode_modes_test.cpp
     tests/cdtext_test.cpp

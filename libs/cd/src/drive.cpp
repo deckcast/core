@@ -197,6 +197,16 @@ Result<DiscInformation> Drive::read_disc_information() {
     return parse_disc_information(data);
 }
 
+/// Reads the current profile from the feature header of GET CONFIGURATION.
+Result<u16> Drive::current_profile() {
+    std::vector<u8> data(8);
+    auto status = run(get_configuration_cdb(0, static_cast<u16>(data.size())), data, DataDirection::from_device);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return parse_current_profile(data);
+}
+
 /// Sets the read speed.
 Result<void> Drive::set_speed(u16 read_kbps) {
     auto status = run(set_cd_speed_cdb(read_kbps), {}, DataDirection::none);

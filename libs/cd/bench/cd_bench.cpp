@@ -5,6 +5,7 @@
 #include <deckcast/cd/cdg.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/ctdb.hpp>
+#include <deckcast/cd/data_burn.hpp>
 #include <deckcast/cd/ddp.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/offset.hpp>
@@ -13,12 +14,15 @@
 #include <deckcast/cd/subcode_modes.hpp>
 #include <deckcast/cd/verify.hpp>
 
+#include "../tests/emulated_burner.hpp"
 #include "../tests/emulated_disc.hpp"
 
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <system_error>
@@ -436,5 +440,30 @@ void BM_DdpWriteMinute(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(60 * 75) * static_cast<s64>(dc::cd::sector_bytes));
 }
 BENCHMARK(BM_DdpWriteMinute)->Unit(benchmark::kMillisecond);
+
+/// Writes 16 MiB of data to an emulated DVD+R: the WRITE commands of 32 KiB, the padding and the
+/// closes. The emulated writer copies each sector, as a drive buffer does.
+void BM_WriteDataDisc16MiB(benchmark::State& state) {
+    constexpr dc::s64 sectors = 8192;
+    std::vector<u8> block(dc::cd::data_sector_bytes * 16, 0x5A);
+    for (auto _ : state) {
+        auto burner = std::make_shared<dc::cd::test::BurnerState>();
+        burner->profile = dc::cd::profile::dvd_plus_r;
+        burner->last_lead_out = 2295104;
+        auto drive = dc::cd::test::make_drive(burner);
+        dc::cd::DataBurnOptions options;
+        options.burn.poll_interval = std::chrono::milliseconds(0);
+        auto source = [&block](std::span<u8> part) -> dc::Result<void> {
+            std::copy_n(block.begin(), part.size(), part.begin());
+            return {};
+        };
+        if (!dc::cd::write_data_disc(drive, sectors, source, options).ok()) {
+            state.SkipWithError("write_data_disc failed");
+            break;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * sectors * static_cast<dc::s64>(dc::cd::data_sector_bytes));
+}
+BENCHMARK(BM_WriteDataDisc16MiB)->Unit(benchmark::kMillisecond);
 
 }  // namespace
