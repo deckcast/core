@@ -9,7 +9,8 @@
 | `deckcast/fs/block_source.hpp` | `BlockSource` (`block_size`, `block_count`, `read`, `read_bytes`), `MemorySource`, `FileSource` and `RangeSource` |
 | `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
-| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `BootEntry`, `BootPlatform`, `BootEmulation`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `add_existing_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `BootEntry`, `BootPlatform`, `BootEmulation`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/iso_session.hpp` | `SessionImport` and `import_session` |
 | `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `check_cd_sector` and `Mode2Form1Sink` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
@@ -118,6 +119,17 @@ Sources: ECMA-167 3rd edition (volume and file structure), the OSTA UDF specific
   - A hybrid image needs a UEFI entry or the BIOS code. The BIOS code needs a BIOS entry. A hybrid image must start at block 0.
 
 Sources: the El Torito Bootable CD-ROM Format Specification 1.0 (Phoenix and IBM, 1995), and the mechanics sheet of `dub-re-imgburn` for the defaults. Outside the tests, pycdlib read the catalog of a BIOS and UEFI bridge image.
+
+## Multisession discs
+
+A new session of a multisession disc keeps the files of the earlier sessions. The new session has a full set of volume descriptors and folders. Its records of the old files point to the old blocks, so only the new data uses space.
+
+- `IsoBuilder::add_existing_file(path, size, modified, extents)` adds a file of an earlier session. The extents are the blocks on the disc. The sum of their lengths must be the size. The builder writes no data for the file. Each extent must end before `session_start`.
+- `import_session(volume, builder)` (`iso_session.hpp`) adds each folder and file of an open volume. Add the new files first: a file with the same path stays, and the old file is counted in `replaced`. Open the old volume with `prefer_joliet`, so that the long names stay.
+- A volume with files of an earlier session cannot have UDF.
+- Set `session_start` to the first block of the new session: on a disc, the next writable address of the drive.
+
+The tests write two sessions into one image with a gap between them. Session 2 has the new file, the replaced file and the old files. Session 1 still opens as it was.
 
 ## Raw CD sectors
 

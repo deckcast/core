@@ -138,6 +138,13 @@ public:
     Result<void> add_file(std::string_view path, u64 size, const DateTime& modified, FileReader read,
                           bool hidden = false);
 
+    /// Adds a file of an earlier session, for a multisession disc. The extents give the blocks of the data on the
+    /// disc, and the sum of their lengths must be the size. The builder writes no data for the file: the new
+    /// directories point to the old blocks. Each extent must end before options.session_start. A volume with such a
+    /// file cannot have UDF.
+    Result<void> add_existing_file(std::string_view path, u64 size, const DateTime& modified,
+                                   std::vector<Extent> extents, bool hidden = false);
+
     /// Writes the volume to the sink, from block 0 of the sink. Block 0 of the sink is block
     /// options.session_start of the disc.
     [[nodiscard]] Result<IsoBuildResult> build(BlockSink& sink, const IsoBuildOptions& options);
@@ -153,14 +160,15 @@ public:
 private:
     /// One file or folder of the tree.
     struct Node {
-        std::string name;             ///< The name in UTF-8.
-        bool folder{false};           ///< True for a folder.
-        bool hidden{false};           ///< The hidden flag.
-        DateTime modified;            ///< The date of the entry.
-        u64 size{0};                  ///< The size of a file in bytes.
-        FileReader read;              ///< The data of a file.
-        usize parent{0};              ///< The index of the parent folder.
-        std::vector<usize> children;  ///< The indexes of the entries of a folder.
+        std::string name;              ///< The name in UTF-8.
+        bool folder{false};            ///< True for a folder.
+        bool hidden{false};            ///< The hidden flag.
+        DateTime modified;             ///< The date of the entry.
+        u64 size{0};                   ///< The size of a file in bytes.
+        FileReader read;               ///< The data of a file.
+        std::vector<Extent> existing;  ///< The blocks of a file of an earlier session. Not empty: no data is written.
+        usize parent{0};               ///< The index of the parent folder.
+        std::vector<usize> children;   ///< The indexes of the entries of a folder.
     };
 
     /// Finds or adds the folders of a path and gives the index of the last folder and the last name.

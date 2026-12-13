@@ -9,6 +9,7 @@ dc_add_library(fs
     src/el_torito.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
+    src/iso_session.cpp
     src/udf_descriptors.cpp
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
@@ -20,6 +21,7 @@ dc_add_library(fs
   TESTS
     tests/cd_sector_test.cpp
     tests/el_torito_test.cpp
+    tests/iso_session_test.cpp
     tests/iso9660_test.cpp
     tests/iso9660_fuzz_test.cpp
     tests/iso_build_test.cpp
