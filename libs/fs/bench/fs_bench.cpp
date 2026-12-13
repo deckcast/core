@@ -4,6 +4,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
 #include <deckcast/fs/sacd.hpp>
@@ -275,6 +276,35 @@ void BM_Fat32Write(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * ((std::int64_t{32} << 20) + 1000 * 3000));
 }
 BENCHMARK(BM_Fat32Write)->Unit(benchmark::kMillisecond);
+
+/// Writes an NTFS volume of 256 MiB with the files of BM_Fat32Write and one folder of 2000 files to a drive in
+/// memory: the MFT records, the indexes (with INDX blocks), the system files and the data.
+void BM_NtfsWrite(benchmark::State& state) {
+    dc::fs::MemoryDrive drive(dc::u64{256} << 20);
+    std::vector<dc::fs::FatNode> nodes;
+    const auto fill = [](dc::u64 /*offset*/, std::span<dc::u8> out) -> dc::Result<void> {
+        std::fill(out.begin(), out.end(), dc::u8{0x5A});
+        return {};
+    };
+    for (int i = 0; i < 1000; ++i) {
+        nodes.push_back(
+            {"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt", false, 3000, {}, fill});
+    }
+    for (int i = 0; i < 2000; ++i) {
+        nodes.push_back({"many/entry " + std::to_string(i) + ".dat", false, 100, {}, fill});
+    }
+    nodes.push_back({"sources/big.bin", false, dc::u64{32} << 20, {}, fill});
+    for (auto _ : state) {
+        auto report = dc::fs::write_ntfs(drive, 0, drive.size(), nodes);
+        if (!report.ok()) {
+            state.SkipWithError("write_ntfs failed");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(state.iterations() * ((std::int64_t{32} << 20) + 1000 * 3000 + 2000 * 100));
+}
+BENCHMARK(BM_NtfsWrite)->Unit(benchmark::kMillisecond);
 
 /// Builds a UDF 2.50 volume with 1600 small files in 40 folders and one file of 8 MiB.
 std::vector<dc::u8> udf_volume() {
