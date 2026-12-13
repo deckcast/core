@@ -8,7 +8,7 @@ Build it with `DC_WITH_FFMPEG=ON` (the default). It needs FFmpeg 6.0 or later. C
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/media/decoder.hpp` | `Decoder`, `DecoderOptions`, `MediaInfo` and `decode_file` |
+| `deckcast/media/decoder.hpp` | `Decoder` (`open`, `open_memory`), `DecoderOptions`, `MediaInfo` and `decode_file` |
 | `deckcast/media/encoder.hpp` | `Encoder`, `EncoderOptions`, `Codec`, `encode_file`, `has_encoder` and `ffmpeg_version` |
 | `deckcast/media/encode_queue.hpp` | `EncodeQueue`, `EncodeJob`, `run_encode_job` and `expand_output_template` |
 
@@ -25,6 +25,8 @@ These classes are not for the audio thread, because they allocate and do file I/
 - `decode_file()` decodes a whole file into a `formats::PcmAudio`.
 
 A damaged packet is skipped, as players do. A file that is not audio gives an error.
+
+`Decoder::open_memory(bytes, name)` decodes the bytes of a file in memory (`dc::SharedBytes`, from `dc::read_file_bytes()`). The decoder keeps the bytes and does no file I/O, so it continues to work when the drive of the file is removed. The name helps FFmpeg to find the format. All other functions are the same as for a file. See [specs/removable-drives.md](../specs/removable-drives.md).
 
 ## Encode
 

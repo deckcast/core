@@ -8,6 +8,8 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 
+#include <deckcast/assets/removable.hpp>
+
 #include <benchmark/benchmark.h>
 
 #include <cstddef>
@@ -188,3 +190,24 @@ void BM_ScanUnchanged(benchmark::State& state) {
 BENCHMARK(BM_ScanUnchanged)->Unit(benchmark::kMillisecond);
 
 }  // namespace
+
+/// Removes and connects again a USB drive that has a storage, in a store with 10,000 files. A DJ program
+/// does this on each event of the drive watcher, so the tracks go offline and come back at once.
+void BM_DetachAttachDrive(benchmark::State& state) {
+    auto f = make_fixture(10000);
+    const auto drive = std::filesystem::temp_directory_path() / "dc_assets_bench_drive";
+    std::filesystem::create_directories(drive);
+    const StorageId stick =
+        f.store->add_storage(Storage{0, {}, "Stick", StorageKind::removable, purpose_library, 50, false, {}}).value();
+    (void)f.store->prepare_root(stick, drive);
+    (void)f.store->set_mount(Mount{f.host, stick, dc::path_to_utf8(drive)});
+    for (auto _ : state) {
+        auto offline = detach_drive(*f.store, f.host, drive);
+        auto online = attach_drive(*f.store, f.host, drive);
+        benchmark::DoNotOptimize(offline);
+        benchmark::DoNotOptimize(online);
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(drive, ec);
+}
+BENCHMARK(BM_DetachAttachDrive)->Unit(benchmark::kMicrosecond);

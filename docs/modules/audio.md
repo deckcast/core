@@ -11,7 +11,7 @@
 | `deckcast/audio/player.hpp` | `Player` and `PlayerConfig`: plays one file or one block of audio |
 | `deckcast/audio/mixer.hpp` | `Mixer`: adds the audio of up to 16 sources |
 | `deckcast/audio/frame_reader.hpp` | `FrameReader`: the interface that the player reads, and `PcmReader` for audio in memory |
-| `deckcast/audio/file_reader.hpp` | `open_file_reader`: a `FrameReader` for files. Only in builds with FFmpeg (`DC_AUDIO_WITH_MEDIA` is defined) |
+| `deckcast/audio/file_reader.hpp` | `open_file_reader`: a `FrameReader` for files. `open_file_reader_in_memory` and `open_memory_reader`: a `FrameReader` for a file in memory, which plays when its drive is removed (see [specs/removable-drives.md](../specs/removable-drives.md)). Only in builds with FFmpeg (`DC_AUDIO_WITH_MEDIA` is defined) |
 
 ## Threads
 

@@ -23,6 +23,8 @@ TEST(CurlClient, NeedsPosixSockets) {
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 
@@ -37,9 +39,31 @@ constexpr int send_flags = MSG_NOSIGNAL;  // A closed connection gives an error,
 constexpr int send_flags = 0;  // macOS: SO_NOSIGPIPE on each connection.
 #endif
 
+/// Gives the body of the /range path: 5000 bytes of the letters a to z.
+std::string range_body() {
+    std::string body(5000, ' ');
+    for (usize i = 0; i < body.size(); ++i) {
+        body[i] = static_cast<char>('a' + i % 26);
+    }
+    return body;
+}
+
+/// Reads a whole file as text, or gives an empty text.
+std::string read_text(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// Writes text to a file.
+void write_text(const std::filesystem::path& file, const std::string& text) {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << text;
+}
+
 /// A small HTTP/1.1 server on 127.0.0.1 for the tests. It answers each connection once and closes it.
 /// Paths: /hello (200 with a header), /redirect (302 to /hello), /big (2000 bytes), /echo (the
-/// method, the request body and the User-Agent), /slow (waits 0.5 s).
+/// method, the request body and the User-Agent), /slow (waits 0.5 s), /range (range_body(), with
+/// Range requests of the form "bytes=N-").
 class LoopbackServer {
 public:
     /// Opens the socket on a free port and starts the server thread.
@@ -147,6 +171,22 @@ private:
             response = reply(200, "",
                              method + "|" + body + "|" + header_value(request, "User-Agent") + "|" +
                                  header_value(request, "X-Custom"));
+        } else if (path == "/range") {
+            const std::string full = range_body();
+            const std::string range = header_value(request, "Range");
+            if (range.starts_with("bytes=")) {
+                const auto from = static_cast<usize>(std::atoll(range.c_str() + 6));
+                if (from >= full.size()) {
+                    response = reply(416, "", "");
+                } else {
+                    response = reply(206,
+                                     "Content-Range: bytes " + std::to_string(from) + "-" +
+                                         std::to_string(full.size() - 1) + "/" + std::to_string(full.size()) + "\r\n",
+                                     full.substr(from));
+                }
+            } else {
+                response = reply(200, "", full);
+            }
         } else if (path == "/slow") {
             std::this_thread::sleep_for(500ms);
             response = reply(200, "", "late");
@@ -289,6 +329,104 @@ TEST(CurlClient, ReportsConnectionFailures) {
 }
 
 }  // namespace
+/// Gives an empty folder for the download tests.
+std::filesystem::path download_folder(const std::string& name) {
+    const auto dir = std::filesystem::temp_directory_path() / ("dc_net_download_" + name);
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    return dir;
+}
+
+/// A download writes the body to the file and leaves no ".part" file.
+TEST(CurlDownload, WritesTheFile) {
+    LoopbackServer server;
+    ASSERT_TRUE(server.ok());
+    auto client = test_client(100);  // The body limit of send() does not apply to downloads.
+    const auto dir = download_folder("writes");
+    HttpRequest request;
+    request.url = server.url("/big");
+    u64 last = 0;
+    DownloadOptions options;
+    options.progress = [&](u64 received, u64) {
+        last = received;
+        return true;
+    };
+    const auto result = client->download(request, dir / "big.bin", options);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    EXPECT_EQ(result.value().status, 200);
+    EXPECT_EQ(result.value().bytes, 2000U);
+    EXPECT_EQ(last, 2000U);
+    EXPECT_EQ(read_text(dir / "big.bin"), std::string(2000, 'x'));
+    EXPECT_FALSE(std::filesystem::exists(part_file(dir / "big.bin")));
+    std::filesystem::remove_all(dir);
+}
+
+/// A ".part" file continues with a range request. The first bytes come from the ".part" file.
+TEST(CurlDownload, ResumesAPartFile) {
+    LoopbackServer server;
+    ASSERT_TRUE(server.ok());
+    auto client = test_client();
+    const auto dir = download_folder("resume");
+    write_text(part_file(dir / "r.bin"), std::string(1000, 'Z'));
+    HttpRequest request;
+    request.url = server.url("/range");
+    const auto result = client->download(request, dir / "r.bin");
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    EXPECT_EQ(result.value().status, 206);
+    EXPECT_EQ(result.value().resumed_from, 1000U);
+    EXPECT_EQ(result.value().bytes, 5000U);
+    EXPECT_EQ(read_text(dir / "r.bin"), std::string(1000, 'Z') + range_body().substr(1000));
+    std::filesystem::remove_all(dir);
+}
+
+/// A server that ignores the range sends the whole file, which replaces the ".part" file. A ".part"
+/// file that is longer than the file starts again from the start.
+TEST(CurlDownload, StartsAgainWithoutRange) {
+    LoopbackServer server;
+    ASSERT_TRUE(server.ok());
+    auto client = test_client();
+    const auto dir = download_folder("again");
+    write_text(part_file(dir / "big.bin"), std::string(500, 'Z'));
+    HttpRequest request;
+    request.url = server.url("/big");
+    auto result = client->download(request, dir / "big.bin");
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    EXPECT_EQ(result.value().resumed_from, 0U);
+    EXPECT_EQ(read_text(dir / "big.bin"), std::string(2000, 'x'));
+
+    write_text(part_file(dir / "r.bin"), std::string(6000, 'Z'));
+    request.url = server.url("/range");
+    result = client->download(request, dir / "r.bin");
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    EXPECT_EQ(read_text(dir / "r.bin"), range_body());
+    std::filesystem::remove_all(dir);
+}
+
+/// A missing file gives not_found and leaves no file. A stop keeps the ".part" file.
+TEST(CurlDownload, FailsAndStops) {
+    LoopbackServer server;
+    ASSERT_TRUE(server.ok());
+    auto client = test_client();
+    const auto dir = download_folder("fails");
+    HttpRequest request;
+    request.url = server.url("/nothing");
+    auto result = client->download(request, dir / "n.bin");
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(result.error().code, ErrorCode::not_found);
+    EXPECT_FALSE(std::filesystem::exists(dir / "n.bin"));
+    EXPECT_FALSE(std::filesystem::exists(part_file(dir / "n.bin")));
+
+    request.url = server.url("/range");
+    DownloadOptions options;
+    options.progress = [](u64, u64) { return false; };
+    result = client->download(request, dir / "r.bin", options);
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(result.error().code, ErrorCode::conflict);
+    EXPECT_FALSE(std::filesystem::exists(dir / "r.bin"));
+    EXPECT_TRUE(std::filesystem::exists(part_file(dir / "r.bin")));
+    std::filesystem::remove_all(dir);
+}
+
 }  // namespace dc::net
 
 #endif
