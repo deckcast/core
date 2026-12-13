@@ -80,6 +80,10 @@ public:
     /// Reads the TOC (format 0).
     [[nodiscard]] Result<Toc> read_toc();
 
+    /// Reads the session information (format 1): the start of the last complete session. A multisession disc
+    /// gets its next session from the volume of that session. It works on CD, DVD and BD drives.
+    [[nodiscard]] Result<SessionInfo> read_session_info();
+
     /// Reads the full TOC (format 2), with sessions. Some drives do not support it.
     [[nodiscard]] Result<Toc> read_full_toc();
 

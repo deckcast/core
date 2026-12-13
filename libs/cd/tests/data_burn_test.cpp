@@ -113,6 +113,33 @@ TEST(DataBurn, CdPaddingAndMultisession) {
     expect_data(*state, 0, 10, 300);
 }
 
+/// Writes two sessions on a CD-R and reads the start of the last session with READ TOC format 1. The second
+/// session starts at the next writable address after the first one.
+TEST(DataBurn, SessionInfo) {
+    auto state = std::make_shared<BurnerState>();
+    auto drive = make_drive(state);
+    EXPECT_FALSE(drive.read_session_info().ok());
+    auto options = quick();
+    options.keep_appendable = true;
+    ASSERT_TRUE(write_data_disc(drive, 400, data_source(), options).ok());
+    auto first = drive.read_session_info();
+    ASSERT_TRUE(first.ok()) << first.error().message;
+    EXPECT_EQ(first.value().last_session, 1);
+    EXPECT_EQ(first.value().start, 0);
+    EXPECT_TRUE(first.value().data);
+
+    state->appendable = true;
+    auto second = write_data_disc(drive, 400, data_source(), options);
+    ASSERT_TRUE(second.ok()) << second.error().message;
+    EXPECT_TRUE(state->error.empty()) << state->error;
+    EXPECT_GT(second.value().start, 400);
+    auto last = drive.read_session_info();
+    ASSERT_TRUE(last.ok());
+    EXPECT_EQ(last.value().last_session, 2);
+    EXPECT_EQ(last.value().first_track, 2);
+    EXPECT_EQ(last.value().start, second.value().start);
+}
+
 /// Writes a DVD-R at once: RESERVE TRACK of whole 32 KiB blocks, DAO, track mode 5, and no close.
 TEST(DataBurn, DvdMinusAtOnce) {
     auto state = std::make_shared<BurnerState>();

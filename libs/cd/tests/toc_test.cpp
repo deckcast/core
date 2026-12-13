@@ -27,6 +27,19 @@ void full_entry(std::vector<u8>& out, int session, u8 control, int point, s32 lb
     out.push_back(static_cast<u8>(frames % 75));
 }
 
+/// Reads the session information of READ TOC format 1, and refuses a response with no descriptor.
+TEST(Toc, SessionInfo) {
+    const std::vector<u8> response{0, 10, 1, 2, 0, 0x14, 3, 0, 0, 0, 0x2C, 0x88};
+    auto info = parse_session_info(response);
+    ASSERT_TRUE(info.ok()) << info.error().message;
+    EXPECT_EQ(info.value().first_session, 1);
+    EXPECT_EQ(info.value().last_session, 2);
+    EXPECT_EQ(info.value().first_track, 3);
+    EXPECT_EQ(info.value().start, 11400);
+    EXPECT_TRUE(info.value().data);
+    EXPECT_FALSE(parse_session_info(std::vector<u8>{0, 2, 1, 1}).ok());
+}
+
 /// A format 0 response gives the tracks, the flags and the lead-out.
 TEST(Toc, ParsesFormatZero) {
     auto response = toc_response({0, 15213, 32164, 46442, 63264, 80339}, 95312);

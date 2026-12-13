@@ -126,6 +126,15 @@ Result<Toc> Drive::read_toc() {
     return parse_toc(data.value());
 }
 
+/// Reads the session information (format 1).
+Result<SessionInfo> Drive::read_session_info() {
+    auto data = toc_response(TocFormat::session, 0);
+    if (!data.ok()) {
+        return data.error();
+    }
+    return parse_session_info(data.value());
+}
+
 /// Reads the full TOC (format 2).
 Result<Toc> Drive::read_full_toc() {
     auto data = toc_response(TocFormat::full_toc, 1);
