@@ -313,4 +313,25 @@ TEST(DataBurn, Commands) {
     EXPECT_FALSE(dc::cd::apply_data_write_parameters(page, {}).ok());
 }
 
+/// Reads the written sectors back with READ (10), and fails on a sector that cannot be read.
+TEST(DataBurn, ReadsBack) {
+    auto state = std::make_shared<BurnerState>();
+    state->profile = profile::dvd_plus_r;
+    state->last_lead_out = 2295104;
+    auto drive = make_drive(state);
+    ASSERT_TRUE(write_data_disc(drive, 20, data_source(), quick()).ok());
+    std::vector<u8> sectors(3 * 2048);
+    ASSERT_TRUE(drive.read_data(4, 3, sectors).ok());
+    for (usize b = 0; b < sectors.size(); ++b) {
+        ASSERT_EQ(sectors[b], data_byte(4 * 2048 + static_cast<s64>(b))) << b;
+    }
+    const auto read = dc::cd::read10_cdb(0x10203, 3);
+    EXPECT_EQ(read.bytes[0], 0x28);
+    EXPECT_EQ(read.bytes[3], 0x01);
+    EXPECT_EQ(read.bytes[8], 3);
+    EXPECT_EQ(drive.read_data(0, 4, sectors).error().code, ErrorCode::invalid_argument);
+    state->bad_reads.insert(5);
+    EXPECT_FALSE(drive.read_data(4, 3, sectors).ok());
+}
+
 }  // namespace

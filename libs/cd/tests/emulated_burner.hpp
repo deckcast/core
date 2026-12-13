@@ -13,6 +13,7 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -70,6 +71,7 @@ struct BurnerState {
     std::vector<u8> format_list;              ///< The parameter list of the last FORMAT UNIT.
     std::vector<std::pair<int, int>> closes;  ///< Each CLOSE TRACK/SESSION: the close function and the track.
     std::vector<u32> info_tracks;             ///< The track number of each READ TRACK INFORMATION.
+    std::set<s32> bad_reads;                  ///< Sectors that READ (10) cannot read.
 
     /// Tells if the profile is a CD profile.
     [[nodiscard]] bool cd() const noexcept { return profile >= 0x0008 && profile <= 0x000A; }
@@ -158,6 +160,7 @@ public:
                 return ScsiStatus{};
             case 0x5D: s.cue_sheet.assign(data.begin(), data.end()); return ScsiStatus{};
             case 0x2A: return write(cdb, data);
+            case 0x28: return read(cdb, data);
             case 0x35:
                 s.synced = true;
                 s.pending_busy = s.busy_polls;
@@ -214,6 +217,23 @@ private:
         put(16, s.last_lead_out - nwa);
         put(24, s.cd() ? 0 : s.last_lead_out);
         std::copy_n(info.begin(), std::min(info.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
+    /// Answers READ (10) from the written 2048-byte sectors. A sector that was not written, or that
+    /// is in bad_reads, fails with a medium error.
+    Result<ScsiStatus> read(const Cdb& cdb, std::span<u8> data) {
+        BurnerState& s = *state_;
+        const s32 lba = cdb_lba(cdb);
+        const int count = (cdb.bytes[7] << 8) | cdb.bytes[8];
+        expect(data.size() == 2048U * static_cast<usize>(count), "READ (10) with a bad data size");
+        for (int i = 0; i < count; ++i) {
+            auto it = s.sectors.find(lba + i);
+            if (it == s.sectors.end() || it->second.size() != 2048 || s.bad_reads.count(lba + i) != 0) {
+                return check(3, 0x11);
+            }
+            std::copy(it->second.begin(), it->second.end(), data.begin() + static_cast<ssize>(i) * 2048);
+        }
         return ScsiStatus{};
     }
 
