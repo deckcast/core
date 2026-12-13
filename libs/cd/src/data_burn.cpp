@@ -81,6 +81,30 @@ Result<void> set_data_parameters(Drive& drive, DataWriteMode mode, bool cd, cons
                                      [&](std::span<u8> page) { return apply_data_write_parameters(page, parameters); });
 }
 
+/// Checks a layer break against the media and the data, and sends it to the drive.
+Result<void> send_layer_break(Drive& drive, u16 current, const DiscInformation& info, s64 padded, s32 layer_break) {
+    if (!takes_layer_break(current)) {
+        return fail(ErrorCode::invalid_argument, "Only DVD-R DL and DVD+R DL media take a layer break");
+    }
+    if (info.status != DiscStatus::empty) {
+        return fail(ErrorCode::invalid_argument, "The layer break can be set only on a blank disc");
+    }
+    if (layer_break < 0 || layer_break % data_sectors_per_write != 0) {
+        return fail(ErrorCode::invalid_argument, "The layer break must be a multiple of 16 sectors");
+    }
+    auto boundary = drive.read_layer_boundary();
+    if (!boundary.ok()) {
+        return boundary.error();
+    }
+    if (static_cast<u32>(layer_break) > boundary.value().l0_capacity) {
+        return fail(ErrorCode::invalid_argument, "The layer break is after the end of layer 0");
+    }
+    if (padded - layer_break > layer_break) {
+        return fail(ErrorCode::invalid_argument, "The layer break puts more data on layer 1 than on layer 0");
+    }
+    return drive.set_layer_break(static_cast<u32>(layer_break));
+}
+
 /// Checks the disc information of a model: a sequential disc must be blank or appendable.
 Result<DiscInformation> check_disc(Drive& drive, WriteModel model) {
     auto info = drive.read_disc_information();
@@ -97,6 +121,15 @@ Result<DiscInformation> check_disc(Drive& drive, WriteModel model) {
 }
 
 }  // namespace
+
+/// Gives a layer break that puts half of the data on each layer.
+s32 balanced_layer_break(s64 sectors, s32 l0_max) noexcept {
+    const s64 padded = round_up(std::max<s64>(sectors, 0), data_sectors_per_write);
+    if (padded <= l0_max) {
+        return 0;
+    }
+    return static_cast<s32>(std::min<s64>(round_up((padded + 1) / 2, data_sectors_per_write), l0_max));
+}
 
 /// Gives the write model of a profile.
 WriteModel write_model(u16 value) noexcept {
@@ -185,6 +218,13 @@ Result<DataBurnReport> write_data_disc(Drive& drive, s64 sectors, const DataSour
         if (!set.ok()) {
             return set.error();
         }
+    }
+    if (options.layer_break != 0) {
+        auto sent = send_layer_break(drive, report.profile, info.value(), padded, options.layer_break);
+        if (!sent.ok()) {
+            return sent.error();
+        }
+        report.layer_break = options.layer_break;
     }
     if (report.mode == DataWriteMode::at_once) {
         auto reserved =

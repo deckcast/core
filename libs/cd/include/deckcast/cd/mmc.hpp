@@ -318,4 +318,55 @@ enum class MediaFamily {
 /// of a DVD+RW, with 0xFFFFFFFF blocks).
 [[nodiscard]] std::vector<u8> format_unit_list(u8 format_type, u32 blocks, bool immediate);
 
+/// The format codes of READ DISC STRUCTURE and SEND DISC STRUCTURE for DVD media (media type 0).
+namespace disc_structure {
+inline constexpr u8 physical_format = 0x00;  ///< The physical format of one layer (ECMA-267 lead-in data).
+inline constexpr u8 layer_boundary = 0x20;   ///< The layer boundary of a DVD-R DL or DVD+R DL: the L0 capacity.
+}  // namespace disc_structure
+
+/// Makes READ DISC STRUCTURE (ADh) for DVD media: a format code, the layer, and an allocation length.
+[[nodiscard]] Cdb read_disc_structure_cdb(u8 format, u8 layer, u16 allocation) noexcept;
+
+/// Makes SEND DISC STRUCTURE (BFh) for DVD media: a format code and the length of the parameter list.
+[[nodiscard]] Cdb send_disc_structure_cdb(u8 format, u16 length) noexcept;
+
+/// The physical format of a DVD layer, from READ DISC STRUCTURE format 00h.
+struct PhysicalFormat {
+    int book_type{0};            ///< The book type: 0 DVD-ROM, 1 DVD-RAM, 2 DVD-R, 3 DVD-RW, 9 DVD+RW, 10 DVD+R,
+                                 ///< 13 DVD+RW DL, 14 DVD+R DL.
+    int layers{1};               ///< The number of layers: 1 or 2.
+    bool opposite_track{false};  ///< True for opposite track path (OTP), false for parallel track path (PTP).
+    u32 start_psn{0};            ///< The first physical sector number of the data area (30000h on most discs).
+    u32 end_psn{0};              ///< The last physical sector number of the data area.
+    u32 end_psn_layer0{0};       ///< The last physical sector number of layer 0 (dual-layer discs only).
+
+    /// Gives the number of sectors of layer 0: the layer break of a dual-layer OTP disc, or 0.
+    [[nodiscard]] s32 layer0_sectors() const noexcept {
+        if (layers < 2 || !opposite_track || end_psn_layer0 < start_psn) {
+            return 0;
+        }
+        return static_cast<s32>(end_psn_layer0 - start_psn + 1);
+    }
+};
+
+/// Reads READ DISC STRUCTURE format 00h data (4-byte header, then the physical format). It fails with
+/// parse when the data has less than 20 bytes.
+[[nodiscard]] Result<PhysicalFormat> parse_physical_format(std::span<const u8> data);
+
+/// The layer boundary of a recordable dual-layer DVD, from READ DISC STRUCTURE format 20h.
+struct LayerBoundary {
+    bool init_status{false};  ///< The INIT STATUS bit (byte 4, bit 7) as the drive gives it.
+    u32 l0_capacity{0};       ///< The L0 data area capacity in sectors: the layer break.
+};
+
+/// Reads READ DISC STRUCTURE format 20h data. It fails with parse when the data has less than 12 bytes.
+[[nodiscard]] Result<LayerBoundary> parse_layer_boundary(std::span<const u8> data);
+
+/// Makes the parameter list of SEND DISC STRUCTURE format 20h: 12 bytes with the L0 data area
+/// capacity in bytes 8 to 11.
+[[nodiscard]] std::vector<u8> layer_boundary_list(u32 l0_capacity);
+
+/// Tells if a profile is a recordable dual-layer DVD that takes a layer break (DVD-R DL and DVD+R DL).
+[[nodiscard]] bool takes_layer_break(u16 value) noexcept;
+
 }  // namespace dc::cd
