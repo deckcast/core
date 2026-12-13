@@ -54,6 +54,7 @@ struct Entry {
     u64 size{0};                  ///< The size in bytes. For a folder, the size of its records.
     DateTime modified;            ///< The date of the record.
     std::vector<Extent> extents;  ///< Where the data is. A file of 4 GiB or more has more than one extent.
+    std::vector<u8> data;         ///< The data of a small UDF file that its file entry keeps. Empty for ISO 9660.
 };
 
 /// The facts of the volume, from the primary volume descriptor.

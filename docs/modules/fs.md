@@ -17,6 +17,7 @@
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
 | `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code` and `clear_partition_tables` |
+| `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
@@ -146,6 +147,18 @@ The tests write two sessions into one image with a gap between them. Session 2 h
 
 `open_removable_drive()` opens only a drive of the list. Reads and writes use whole sectors. `scan_sysfs_drives()` is the Linux scan with the paths and the texts as arguments: the tests make a sysfs folder with USB, SD, fixed, loop, optical and empty drives, a drive with swap and a drive with the root volume. `MemoryDrive` is a drive in memory for tests.
 
+## UDF reader
+
+`open_udf()` opens the UDF volume of a source, from ECMA-167 (3rd edition) and the OSTA UDF specification. Windows installation ISOs need it: their ISO 9660 tree has only a `README.TXT`, and the files are in UDF.
+
+- The anchor is at block 256, at the last block, or 256 blocks before the last block. The reader uses the main volume descriptor sequence, or the reserve sequence when the main one is damaged.
+- Partition maps of type 1 and the metadata partition of UDF 2.50 and 2.60 are read. Sparable and virtual partitions (packet writing and VAT) give `unsupported`.
+- File entries and extended file entries with short, long and embedded allocation descriptors, and allocation extent descriptors that continue a list, are read. An extent that is not recorded reads as zeros (`kUnrecordedBlock`). A small file that its file entry keeps has its bytes in `Entry::data`.
+- Names are OSTA compressed Unicode (8-bit or 16-bit) and become UTF-8. Deleted entries and the parent entry are left out. Each tag must have its identifier and a good checksum.
+- `UdfVolume` gives the same `Entry` values as `IsoVolume`, with `list`, `find`, `read` and `walk`, and the limits of `ReadLimits`.
+
+The tests read back the volumes of the core builder for each revision from 1.02 to 2.60, with and without ISO 9660, and a volume of a session after block 0. A UDF 1.02 image of `genisoimage` and empty volumes of `mkudffs` were checked as black-box inputs.
+
 ## FAT32 volumes
 
 `write_fat32()` writes a new FAT32 volume with files and folders on a `RawDrive`, from the Microsoft FAT specification (FAT32 File System Specification, version 1.03). Dub uses it for a USB drive that boots with UEFI from `\EFI\BOOT`.
@@ -236,6 +249,8 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_PhotoCdEncode16Base`: encode a 16Base Image Pac from PhotoYCC planes.
 - `BM_PhotoCdMakePac`: make a 16Base Image Pac from an RGB picture (fit, colour change and encode).
 - `BM_CdSectorEncode`: encode 256 Mode 2 Form 1 sectors (EDC and parity).
+- `BM_UdfWalk`: open a UDF 2.50 volume and walk 1600 files in 40 folders.
+- `BM_UdfRead`: read a file of 8 MiB from a UDF volume in parts of 1 MiB.
 - `BM_Fat32Write`: write a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB.
 - `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
 - `BM_DiffDrives`: compare two lists of 26 drives with one change.
