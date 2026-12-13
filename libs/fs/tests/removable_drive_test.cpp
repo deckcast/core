@@ -50,7 +50,7 @@ public:
              const std::vector<std::string>& partitions = {}) {
         sfs::path dir = block() / name;
         if (usb) {
-            dir = root_ / "devices" / "pci0000:00" / "usb2" / "2-1" / "block" / name;
+            dir = root_ / "devices" / "pci0000_00" / "usb2" / "2-1" / "block" / name;
             sfs::create_directories(dir);
             std::error_code error;
             sfs::create_directory_symlink(dir, block() / name, error);
