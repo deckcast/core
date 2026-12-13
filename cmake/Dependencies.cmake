@@ -103,9 +103,14 @@ if(DC_LIB_analysis AND DC_WITH_CHROMAPRINT)
       set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
       set(_dc_shared "${BUILD_SHARED_LIBS}")
       set(BUILD_SHARED_LIBS OFF)
+      # FindKissFFT of Chromaprint looks in CMAKE_SOURCE_DIR, which is core here. KISSFFT_ROOT
+      # points it at the KissFFT copy in the Chromaprint sources.
+      set(_dc_chromaprint_src "${FETCHCONTENT_BASE_DIR}/chromaprint-src")
+      set(KISSFFT_ROOT "${_dc_chromaprint_src}/src/3rdparty/kissfft")
       FetchContent_Declare(chromaprint
         URL https://github.com/acoustid/chromaprint/releases/download/v1.6.0/chromaprint-1.6.0.tar.gz
         URL_HASH SHA256=9d33482e56a1389a37a0d6742c376139fa43e3b8a63d29003222b93db2cb40da
+        SOURCE_DIR "${_dc_chromaprint_src}"
         EXCLUDE_FROM_ALL)
       FetchContent_MakeAvailable(chromaprint)
       set(BUILD_SHARED_LIBS "${_dc_shared}")
