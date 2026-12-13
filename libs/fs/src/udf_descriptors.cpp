@@ -163,11 +163,11 @@ void put_extent(u8* p, u64 bytes, u64 block, const Volume& v) noexcept {
     le32(p + 4, static_cast<u32>(v.session_start + block));
 }
 
-/// Writes a long allocation descriptor of one block in partition 0, with the unique ID in its implementation use.
-void put_long_ad(u8* p, u32 block, u64 unique_id) noexcept {
+/// Writes a long allocation descriptor of one block in a partition, with the unique ID in its implementation use.
+void put_long_ad(u8* p, u32 block, u64 unique_id, u16 partition) noexcept {
     le32(p, kBlock);
     le32(p + 4, block);
-    le16(p + 8, 0);
+    le16(p + 8, partition);
     le32(p + 12, static_cast<u32>(unique_id));
 }
 
@@ -356,16 +356,31 @@ void write_sequence(std::span<u8> blocks, u64 at, const Volume& v) {
     put_dstring(d + 84, 128, h.label);
     le32(d + 212, kBlock);
     put_domain(d + 216, v);
-    put_long_ad(d + 248, 0, 0);
-    le32(d + 264, 6);
-    le32(d + 268, 1);
+    put_long_ad(d + 248, 0, 0, v.entry_partition());
+    le32(d + 264, v.metadata() ? 70 : 6);
+    le32(d + 268, v.metadata() ? 2 : 1);
     put_implementation(d + 272);
     put_extent(d + 432, kIntegrityBlocks * kBlock, kIntegrity, v);
     d[440] = 1;
     d[441] = 6;
     le16(d + 442, 1);
     le16(d + 444, 0);
-    finish_tag(d, 446, kLogicalVolume, v, loc(3));
+    if (v.metadata()) {
+        // The type 2 map of the metadata partition on partition 0, with a duplicate (mirror) and no bitmap.
+        u8* m = d + 446;
+        m[0] = 2;
+        m[1] = 64;
+        put_udf_id(m + 4, "*UDF Metadata Partition", v);
+        le16(m + 36, 1);
+        le16(m + 38, 0);
+        le32(m + 40, v.metadata_file);
+        le32(m + 44, v.metadata_mirror);
+        le32(m + 48, 0xFFFFFFFF);
+        le32(m + 52, kMetadataUnit);
+        le16(m + 56, kMetadataUnit);
+        m[58] = 1;
+    }
+    finish_tag(d, v.metadata() ? 446 + 64 : 446, kLogicalVolume, v, loc(3));
 
     // The unallocated space descriptor: no free space on a read-only volume.
     d = block(4);
@@ -413,7 +428,7 @@ void write_file_set(std::span<u8> blocks, const Volume& v) {
     put_dstring(d + 304, 32, h.label);
     put_dstring(d + 336, 32, h.copyright_file);
     put_dstring(d + 368, 32, h.abstract_file);
-    put_long_ad(d + 400, v.root_entry, 0);
+    put_long_ad(d + 400, v.root_entry, 0, v.entry_partition());
     put_domain(d + 416, v);
     finish_tag(d, kDescriptorBytes, kFileSet, v, 0);
     finish_tag(blocks.data() + kBlock, kDescriptorBytes, kTerminating, v, 1);
@@ -424,8 +439,9 @@ void write_file_entry(std::span<u8> block, const FileEntryInfo& e, const Volume&
     u8* d = block.data();
     le16(d + 16 + 4, kStrategy4);
     le16(d + 16 + 8, 1);
-    d[16 + 11] = e.folder ? kTypeFolder : kTypeFile;
-    le16(d + 16 + 18, 0);
+    d[16 + 11] = e.type != 0 ? e.type : (e.folder ? kTypeFolder : kTypeFile);
+    const bool long_ads = e.descriptors == Descriptors::long_ad;
+    le16(d + 16 + 18, long_ads ? 1 : 0);
     le32(d + 36, 0xFFFFFFFF);
     le32(d + 40, 0xFFFFFFFF);
     le32(d + 44, e.folder ? kFolderPermissions : kFilePermissions);
@@ -443,14 +459,15 @@ void write_file_entry(std::span<u8> block, const FileEntryInfo& e, const Volume&
     put_implementation(d + 128);
     le64(d + 160, e.unique_id);
     le32(d + 168, 0);
-    le32(d + 172, static_cast<u32>(e.extents.size() * 8));
+    const usize ad_bytes = long_ads ? 16 : 8;
+    le32(d + 172, static_cast<u32>(e.extents.size() * ad_bytes));
     u8* ad = d + kFileEntryBytes;
     for (const ShortExtent& x : e.extents) {
         le32(ad, x.bytes);
         le32(ad + 4, x.block);
-        ad += 8;
+        ad += ad_bytes;
     }
-    finish_tag(d, kFileEntryBytes + e.extents.size() * 8, kFileEntry, v, e.location);
+    finish_tag(d, kFileEntryBytes + e.extents.size() * ad_bytes, kFileEntry, v, e.location);
 }
 
 /// Writes the version, the characteristics, the entry and the name, then the tag.
@@ -460,7 +477,7 @@ usize write_file_id(u8* p, const FileIdInfo& f, const Volume& v) {
     le16(p + 16, 1);
     p[18] = f.characteristics;
     p[19] = static_cast<u8>(f.name.size());
-    put_long_ad(p + 20, f.entry, f.unique_id);
+    put_long_ad(p + 20, f.entry, f.unique_id, v.entry_partition());
     le16(p + 36, 0);
     std::memcpy(p + 38, f.name.data(), f.name.size());
     finish_tag(p, len, kFileId, v, f.location);

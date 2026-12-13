@@ -4,7 +4,7 @@
 
 /// @file
 /// Internal: the descriptors of a UDF volume (ECMA-167 3rd edition and the OSTA UDF
-/// specification, revisions 1.02 to 2.01). IsoBuilder places the volume and calls these
+/// specification, revisions 1.02 to 2.60). IsoBuilder places the volume and calls these
 /// functions to fill each block. Each function writes into zeroed memory.
 
 #include <deckcast/base/types.hpp>
@@ -39,6 +39,14 @@ inline constexpr u64 kPartitionStart = kAnchor + 1;
 inline constexpr u64 kMaxExtent = 0x3FFFF800;
 /// The number of short allocation descriptors that fit after a file entry in one block.
 inline constexpr usize kMaxExtentsPerEntry = (kBlock - 176) / 8;
+/// The number of long allocation descriptors that fit after a file entry in one block.
+inline constexpr usize kMaxLongExtentsPerEntry = (kBlock - 176) / 16;
+/// The allocation unit and the alignment unit of the metadata partition, in blocks.
+inline constexpr u32 kMetadataUnit = 32;
+/// The file type of the metadata file in the ICB tag.
+inline constexpr u8 kTypeMetadata = 250;
+/// The file type of the metadata mirror file in the ICB tag.
+inline constexpr u8 kTypeMetadataMirror = 251;
 /// The size of a file entry without its allocation descriptors.
 inline constexpr usize kFileEntryBytes = 176;
 /// The first unique ID of a file or a folder other than the root. UDF keeps 1 to 15 for other uses.
@@ -55,6 +63,13 @@ struct Volume {
     u64 next_unique_id{0};    ///< The next unique ID after the last file or folder.
     u32 files{0};             ///< The number of files.
     u32 folders{0};           ///< The number of folders, with the root.
+    u32 metadata_file{0};     ///< UDF 2.50 and later: the block of the metadata file entry, in partition 0.
+    u32 metadata_mirror{0};   ///< UDF 2.50 and later: the block of the metadata mirror file entry, in partition 0.
+    /// Tells if the volume has a metadata partition: UDF 2.50 and later.
+    [[nodiscard]] bool metadata() const noexcept { return revision >= 0x0250; }
+    /// Gives the partition reference of the file set, the file entries and the folders: 1 (the metadata
+    /// partition) from UDF 2.50, else 0.
+    [[nodiscard]] u16 entry_partition() const noexcept { return metadata() ? 1 : 0; }
     /// Gives the descriptor version of the tags: 2 before UDF 2.00, 3 from UDF 2.00.
     [[nodiscard]] u16 descriptor_version() const noexcept { return revision >= 0x0200 ? 3 : 2; }
 };
@@ -65,15 +80,23 @@ struct ShortExtent {
     u32 block{0};  ///< The first block, in the partition.
 };
 
+/// The kinds of allocation descriptors of a file entry.
+enum class Descriptors : u8 {
+    short_ad,  ///< Short allocation descriptors: the data is in the partition of the entry.
+    long_ad,   ///< Long allocation descriptors in partition 0: file data next to a metadata partition.
+};
+
 /// The values of one file entry.
 struct FileEntryInfo {
-    u32 location{0};                   ///< The block of the entry, in the partition.
-    bool folder{false};                ///< True for a folder.
-    u16 links{1};                      ///< The number of file identifiers that point to the entry.
-    u64 size{0};                       ///< The information length in bytes.
-    DateTime modified;                 ///< The access, modification and attribute date.
-    u64 unique_id{0};                  ///< The unique ID: 0 for the root.
-    std::vector<ShortExtent> extents;  ///< The data of the entry.
+    u32 location{0};                                 ///< The block of the entry, in the partition.
+    bool folder{false};                              ///< True for a folder.
+    u8 type{0};                                      ///< The file type of the ICB tag. 0 gives 4 (folder) or 5 (file).
+    Descriptors descriptors{Descriptors::short_ad};  ///< The kind of the allocation descriptors.
+    u16 links{1};                                    ///< The number of file identifiers that point to the entry.
+    u64 size{0};                                     ///< The information length in bytes.
+    DateTime modified;                               ///< The access, modification and attribute date.
+    u64 unique_id{0};                                ///< The unique ID: 0 for the root.
+    std::vector<ShortExtent> extents;                ///< The data of the entry.
 };
 
 /// The values of one file identifier descriptor.
