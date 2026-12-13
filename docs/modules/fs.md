@@ -17,6 +17,7 @@
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
 | `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code` and `clear_partition_tables` |
+| `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Block sources
@@ -216,6 +217,10 @@ The reader is written from a clean-room description of the format, not from the 
 
 The writer does not make 64Base, ADPCM audio or multisession discs. The tests make the Image Pacs, INFO.PCD, OVERVIEW.PCD and the whole disc image of the clean-room vectors again and compare them byte for byte.
 
+## Drives
+
+`list_drives()` gives the volumes that the computer has mounted: local disks, USB drives and memory cards. `DriveWatcher` reads the list at an interval and calls the program when a drive is connected or removed. `drive_of(drives, path)` gives the drive of a file, for example to tell if a track is on a removable drive. The platform code is in `src/platform/<os>/drives.cpp`. The use in a DJ set is in [specs/removable-drives.md](../specs/removable-drives.md).
+
 ## Benchmarks
 
 `dc_fs_bench` has these benchmarks:
@@ -232,3 +237,5 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_PhotoCdMakePac`: make a 16Base Image Pac from an RGB picture (fit, colour change and encode).
 - `BM_CdSectorEncode`: encode 256 Mode 2 Form 1 sectors (EDC and parity).
 - `BM_Fat32Write`: write a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB.
+- `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
+- `BM_DiffDrives`: compare two lists of 26 drives with one change.

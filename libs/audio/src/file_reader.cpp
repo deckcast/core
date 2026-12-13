@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/audio/file_reader.hpp>
+#include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/media/decoder.hpp>
 
@@ -53,6 +54,26 @@ Result<std::unique_ptr<FrameReader>> open_file_reader(const std::filesystem::pat
         return decoder.error();
     }
     return std::unique_ptr<FrameReader>(std::make_unique<FileReader>(std::move(decoder).value()));
+}
+
+/// Opens the bytes of an audio file in memory as a FrameReader.
+Result<std::unique_ptr<FrameReader>> open_memory_reader(SharedBytes bytes, std::string_view name, u32 sample_rate,
+                                                        u16 channels) {
+    auto decoder = media::Decoder::open_memory(std::move(bytes), name, media::DecoderOptions{sample_rate, channels});
+    if (!decoder) {
+        return decoder.error();
+    }
+    return std::unique_ptr<FrameReader>(std::make_unique<FileReader>(std::move(decoder).value()));
+}
+
+/// Reads a whole audio file into memory, then opens it as a FrameReader.
+Result<std::unique_ptr<FrameReader>> open_file_reader_in_memory(const std::filesystem::path& file, u32 sample_rate,
+                                                                u16 channels, const ReadFileOptions& options) {
+    auto bytes = read_file_bytes(file, options);
+    if (!bytes) {
+        return bytes.error();
+    }
+    return open_memory_reader(std::move(bytes).value(), path_to_utf8(file.filename()), sample_rate, channels);
 }
 
 }  // namespace dc::audio

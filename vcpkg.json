@@ -13,6 +13,7 @@
     "libebur128",
     "pffft",
     "blake3",
+    "chromaprint",
     "curl",
     {
       "name": "sqlite3",

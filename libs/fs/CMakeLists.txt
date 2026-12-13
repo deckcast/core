@@ -6,6 +6,7 @@ dc_add_library(fs
     src/block_sink.cpp
     src/block_source.cpp
     src/cd_sector.cpp
+    src/drives.cpp
     src/el_torito.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
@@ -22,6 +23,7 @@ dc_add_library(fs
     deckcast::formats
   TESTS
     tests/cd_sector_test.cpp
+    tests/drives_test.cpp
     tests/el_torito_test.cpp
     tests/iso_session_test.cpp
     tests/iso9660_test.cpp
@@ -55,3 +57,15 @@ foreach(target dc_fs_tests dc_fs_bench)
     target_link_libraries(${target} PRIVATE deckcast::zlib)
   endif()
 endforeach()
+
+# The drive list of each operating system (drives.hpp).
+if(WIN32)
+  target_sources(dc_fs PRIVATE src/platform/windows/drives.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(dc_fs PRIVATE src/platform/linux/drives.cpp)
+elseif(APPLE)
+  target_sources(dc_fs PRIVATE src/platform/macos/drives.cpp)
+  target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework DiskArbitration")
+else()
+  target_sources(dc_fs PRIVATE src/platform/other/drives.cpp)
+endif()

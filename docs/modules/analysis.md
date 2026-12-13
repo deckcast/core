@@ -19,6 +19,7 @@ It finds loudness, ReplayGain, waveform data, tempo, the beat grid, the key and 
 | `deckcast/analysis/loop_points.hpp` | `suggest_loops`, `SuggestedLoop`, `LoopOptions` and `VocalPolicy` |
 | `deckcast/analysis/beat_match.hpp` | `match_tempo`, `align_phase`, `bar_grid`, `beat_loop` and `PhaseLock` |
 | `deckcast/analysis/track.hpp` | `TrackAnalyzer`, `analyze`, `analyze_file` and `analyze_album` |
+| `deckcast/analysis/fingerprint.hpp` | `fingerprint_audio`, `fingerprint_file`, `AudioFingerprint`, `has_fingerprints` and `acoustid_text`: acoustic fingerprints with Chromaprint. See [Fingerprints](#fingerprints) |
 
 ## Track analysis
 
@@ -274,3 +275,11 @@ Without vocal data (a null pointer), the loops are not checked for vocals. `Trac
 - An integral part learns a constant tempo error, for example when the beat grid is 0.2 BPM wrong (`drift_gain`).
 
 The correction is never more than `max_nudge` (2 %). A phase error below `deadband_s` (0.5 ms) gets no new correction. `update` does not allocate, lock or throw, so it is real-time safe. Call `reset` after a load or a seek.
+
+## Fingerprints
+
+`fingerprint_audio(audio)` and `fingerprint_file(path)` make the acoustic fingerprint of a song with Chromaprint, in the default algorithm of Chromaprint, which AcoustID also uses. The fingerprint has one 32-bit item for each 124 ms of sound. Two encodings of the same recording (for example a FLAC file and an MP3 file) give items that are almost the same; a different recording gives different items. `dc_library` compares and searches the fingerprints (`compare_fingerprints`, `Library::fingerprint_candidates`).
+
+`fingerprint_file()` decodes the file at 11,025 Hz mono, which is the rate that Chromaprint uses. It reads only the first `FingerprintOptions::max_seconds` (120 s). `acoustid_text()` gives the compressed text form that the AcoustID web service and its database use.
+
+The build option `DC_WITH_CHROMAPRINT` (ON) adds Chromaprint. Without it, `has_fingerprints()` is false and the functions give `unsupported`. Chromaprint has the LGPL-2.1 licence; see [licensing.md](../licensing.md).

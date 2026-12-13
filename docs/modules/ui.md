@@ -406,6 +406,10 @@ A cell can show a progress bar, for example the rip progress of each track in Du
 
 `show_about` shows the About box of a program: the product mark, the word mark, the version, the core version and the credit line with the DeckCast symbol. Its **Open source libraries** button opens `show_libraries`: a list of the libraries and the licence text of each library. `Dialog::add_left_button` puts a button on the left of a dialog footer. See [about.md](../about.md).
 
+## AcoustID logo
+
+`acoustid_logo.hpp` draws the logo of AcoustID, the song identification service, with vectors: `draw_acoustid_logo(painter, box, mode)` and the widget `AcoustIdLogo(height)`. Programs show it where song names come from AcoustID and on the page that connects the AcoustID account. The shapes come from the AcoustID server source (MIT, in `third_party/acoustid-logo`). See [specs/removable-drives.md](../specs/removable-drives.md) section 4.3.
+
 ## Brand marks
 
 `brand.hpp` draws the marks of the DeckCast brand with vectors, so they need no image files and are sharp at all sizes. The shapes and colors come from the DeckCast brand canvas.

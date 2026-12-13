@@ -34,7 +34,7 @@ using PlaylistId = s64;
 using CrateId = s64;
 
 /// The schema version that this library code writes.
-inline constexpr int schema_version = 3;
+inline constexpr int schema_version = 4;
 
 /// The name of the schema module of the library in a shared database, and the module of its
 /// changes in the change log.
@@ -146,6 +146,23 @@ struct BeatMarker {
 
     /// Compares all the fields.
     friend bool operator==(const BeatMarker&, const BeatMarker&) = default;
+};
+
+/// The acoustic fingerprint of a track, as dc::analysis::fingerprint_file() makes it.
+struct TrackFingerprint {
+    s32 algorithm{0};        ///< The Chromaprint algorithm.
+    u32 item_ms{0};          ///< The time of one item, in milliseconds.
+    s64 duration_ms{0};      ///< The length of the audio that was fingerprinted.
+    std::vector<u32> items;  ///< The items.
+
+    /// Compares all the fields.
+    friend bool operator==(const TrackFingerprint&, const TrackFingerprint&) = default;
+};
+
+/// A track that shares fingerprint keys with a query, and the number of keys that it shares.
+struct FingerprintCandidate {
+    TrackId track{0};  ///< The track.
+    s64 hits{0};       ///< The number of shared keys.
 };
 
 /// One play of a track.
@@ -289,6 +306,25 @@ public:
 
     /// Replaces the beat grid of a track. A missing track gives ErrorCode::not_found.
     [[nodiscard]] Result<void> set_beat_grid(TrackId id, std::span<const BeatMarker> markers);
+
+    // Fingerprints
+
+    /// Replaces the fingerprint of a track and its lookup keys (fingerprint_keys() of
+    /// deckcast/library/track_match.hpp). A missing track gives ErrorCode::not_found.
+    [[nodiscard]] Result<void> set_fingerprint(TrackId id, const TrackFingerprint& fingerprint);
+
+    /// Gives the fingerprint of a track, or no value when it has none.
+    [[nodiscard]] Result<std::optional<TrackFingerprint>> fingerprint(TrackId id);
+
+    /// Removes the fingerprint of a track. A track with no fingerprint is not an error.
+    [[nodiscard]] Result<void> remove_fingerprint(TrackId id);
+
+    /// Gives up to limit tracks that have no fingerprint, by ID, for a background job.
+    [[nodiscard]] Result<std::vector<TrackId>> tracks_without_fingerprint(int limit = 100);
+
+    /// Gives the tracks that share fingerprint keys with a query, the most shared keys first.
+    [[nodiscard]] Result<std::vector<FingerprintCandidate>> fingerprint_candidates(std::span<const u32> keys,
+                                                                                   int limit = 20);
 
     // Search
 

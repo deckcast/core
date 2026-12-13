@@ -76,6 +76,56 @@ if(DC_LIB_media)
   endif()
 endif()
 
+# Chromaprint (MIT code, LGPL-2.1 as a whole): the audio fingerprints of dc_analysis. vcpkg installs it
+# with the FFT of FFmpeg (LGPL). Other builds use pkg-config (libchromaprint-dev on Debian and Ubuntu).
+# Without both, FetchContent downloads version 1.6.0 and builds it as a static library with its own
+# KISS FFT (BSD). Do not build it with FFTW: FFTW is GPL, and the commercial build cannot use it.
+if(DC_LIB_analysis AND DC_WITH_CHROMAPRINT)
+  add_library(dc_chromaprint INTERFACE)
+  add_library(deckcast::chromaprint ALIAS dc_chromaprint)
+  find_package(Chromaprint CONFIG QUIET)
+  if(Chromaprint_FOUND)
+    target_link_libraries(dc_chromaprint INTERFACE Chromaprint::chromaprint)
+  else()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(DC_CHROMAPRINT QUIET IMPORTED_TARGET libchromaprint)
+    endif()
+    if(DC_CHROMAPRINT_FOUND)
+      target_link_libraries(dc_chromaprint INTERFACE PkgConfig::DC_CHROMAPRINT)
+    else()
+      if(NOT DC_FETCH_DEPS)
+        message(FATAL_ERROR "Chromaprint not found. Use a vcpkg preset, install libchromaprint-dev, "
+                            "set DC_FETCH_DEPS=ON, or set DC_WITH_CHROMAPRINT=OFF.")
+      endif()
+      set(FFT_LIB kissfft CACHE STRING "" FORCE)
+      set(BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+      set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+      set(_dc_shared "${BUILD_SHARED_LIBS}")
+      set(BUILD_SHARED_LIBS OFF)
+      # FindKissFFT of Chromaprint looks in CMAKE_SOURCE_DIR, which is core here. KISSFFT_ROOT
+      # points it at the KissFFT copy in the Chromaprint sources.
+      set(_dc_chromaprint_src "${FETCHCONTENT_BASE_DIR}/chromaprint-src")
+      set(KISSFFT_ROOT "${_dc_chromaprint_src}/src/3rdparty/kissfft")
+      FetchContent_Declare(chromaprint
+        URL https://github.com/acoustid/chromaprint/releases/download/v1.6.0/chromaprint-1.6.0.tar.gz
+        URL_HASH SHA256=9d33482e56a1389a37a0d6742c376139fa43e3b8a63d29003222b93db2cb40da
+        SOURCE_DIR "${_dc_chromaprint_src}"
+        PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_LIST_DIR}/PatchChromaprint.cmake"
+        EXCLUDE_FROM_ALL)
+      FetchContent_MakeAvailable(chromaprint)
+      set(BUILD_SHARED_LIBS "${_dc_shared}")
+      FetchContent_GetProperties(chromaprint SOURCE_DIR _dc_chromaprint_dir)
+      target_include_directories(dc_chromaprint SYSTEM INTERFACE "${_dc_chromaprint_dir}/src")
+      target_compile_definitions(dc_chromaprint INTERFACE CHROMAPRINT_NODLL)
+      target_link_libraries(dc_chromaprint INTERFACE chromaprint)
+      dc_about_add_component(NAME chromaprint VERSION 1.6.0 LICENSE LGPL-2.1-or-later
+                             HOMEPAGE https://github.com/acoustid/chromaprint
+                             LICENSE_FILE "${_dc_chromaprint_dir}/LICENSE.md")
+    endif()
+  endif()
+endif()
+
 # miniaudio (MIT-0 or public domain): the playback devices of dc_audio. It is one header.
 # vcpkg installs it. Without vcpkg, FetchContent downloads the pinned commit of version 0.11.25.
 if(DC_LIB_audio)

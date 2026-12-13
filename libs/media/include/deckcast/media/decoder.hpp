@@ -7,6 +7,7 @@
 /// A Decoder is not for the audio thread: it allocates and does file I/O. Use it on a loader thread
 /// and pass the audio to the audio thread through a dc::RingBuffer.
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
@@ -18,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -46,6 +48,12 @@ public:
     /// Opens a file and its decoder.
     [[nodiscard]] static Result<std::unique_ptr<Decoder>> open(const std::filesystem::path& file,
                                                                DecoderOptions options = {});
+
+    /// Opens a decoder for the bytes of a file in memory. The decoder keeps the bytes. It does no file
+    /// I/O, so it continues to work when the drive of the file is removed. name is the file name, for
+    /// the messages and to help FFmpeg find the format.
+    [[nodiscard]] static Result<std::unique_ptr<Decoder>> open_memory(SharedBytes bytes, std::string_view name,
+                                                                      DecoderOptions options = {});
 
     /// Closes the file.
     ~Decoder();
@@ -78,6 +86,10 @@ private:
 
     /// Makes a decoder from its state. Use open().
     explicit Decoder(std::unique_ptr<Impl> impl) noexcept;
+
+    /// Finds the audio stream of an open input and opens its decoder.
+    [[nodiscard]] static Result<std::unique_ptr<Decoder>> finish_open(std::unique_ptr<Impl> impl,
+                                                                      const std::string& url, DecoderOptions options);
 
     std::unique_ptr<Impl> impl_;
 };

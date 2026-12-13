@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/types.hpp>
+#include <deckcast/net/acoustid.hpp>
 #include <deckcast/net/discogs.hpp>
 #include <deckcast/net/lyrics.hpp>
 #include <deckcast/net/metadata.hpp>
@@ -89,5 +90,25 @@ void BM_ParseLrc(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ParseLrc);
+
+/// Reads an AcoustID lookup with 10 results of 5 recordings each, as a guest song can give.
+void BM_ParseAcoustIdLookup(benchmark::State& state) {
+    std::string text = "{\"status\":\"ok\",\"results\":[";
+    for (int r = 0; r < 10; ++r) {
+        text += (r == 0 ? "" : ",") + std::string("{\"id\":\"id-") + std::to_string(r) +
+                "\",\"score\":0.9,\"recordings\":[";
+        for (int c = 0; c < 5; ++c) {
+            text += (c == 0 ? "" : ",") + std::string("{\"id\":\"rec-") + std::to_string(c) +
+                    "\",\"title\":\"Deep Night\",\"duration\":201,\"artists\":[{\"name\":\"Night Owl\"}],"
+                    "\"releasegroups\":[{\"title\":\"Deep Night EP\"}]}";
+        }
+        text += "]}";
+    }
+    text += "]}";
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::net::parse_acoustid_lookup(text));
+    }
+}
+BENCHMARK(BM_ParseAcoustIdLookup);
 
 }  // namespace

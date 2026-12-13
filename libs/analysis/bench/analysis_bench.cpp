@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/analysis/fingerprint.hpp>
 #include <deckcast/analysis/track.hpp>
 #include <deckcast/analysis/waveform.hpp>
 #include <deckcast/base/types.hpp>
@@ -82,5 +83,23 @@ void BM_WaveformOverview(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_WaveformOverview);
+
+/// Makes the fingerprint of 10 s of stereo audio at 44.1 kHz, as the guest drive catalog does for each
+/// song (it reads up to 120 s).
+void BM_FingerprintAudio(benchmark::State& state) {
+    if (!dc::analysis::has_fingerprints()) {
+        state.SkipWithMessage("This build has no Chromaprint");
+        return;
+    }
+    dc::formats::PcmAudio pcm;
+    pcm.sample_rate = static_cast<dc::u32>(rate);
+    pcm.channels = 2;
+    pcm.samples = make_audio();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::analysis::fingerprint_audio(pcm));
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(pcm.samples.size() / 2));
+}
+BENCHMARK(BM_FingerprintAudio)->Unit(benchmark::kMillisecond);
 
 }  // namespace
