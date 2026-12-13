@@ -461,20 +461,98 @@ CREATE INDEX cue_point_track ON cue_point (track_id, start_ms);
 CREATE INDEX beat_marker_track ON beat_marker (track_id, position_ms);
 )sql";
 
+/// Version 4 for MySQL and MariaDB: acoustic fingerprints and their keys. Safe to run again.
+constexpr std::string_view mysql_v4 = R"sql(
+CREATE TABLE IF NOT EXISTS track_fingerprint (
+    track_id BIGINT PRIMARY KEY,
+    algorithm INT NOT NULL,
+    item_ms INT NOT NULL,
+    duration_ms BIGINT NOT NULL,
+    items LONGBLOB NOT NULL,
+    FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+CREATE TABLE IF NOT EXISTS track_fingerprint_key (
+    fp_key INT NOT NULL,
+    track_id BIGINT NOT NULL,
+    PRIMARY KEY (fp_key, track_id),
+    FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+)sql";
+
+/// Version 4 for PostgreSQL.
+constexpr std::string_view postgresql_v4 = R"sql(
+CREATE TABLE track_fingerprint (
+    track_id BIGINT PRIMARY KEY,
+    algorithm INTEGER NOT NULL,
+    item_ms INTEGER NOT NULL,
+    duration_ms BIGINT NOT NULL,
+    items BYTEA NOT NULL,
+    FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+CREATE TABLE track_fingerprint_key (
+    fp_key INTEGER NOT NULL,
+    track_id BIGINT NOT NULL,
+    PRIMARY KEY (fp_key, track_id),
+    FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+CREATE INDEX track_fingerprint_key_track ON track_fingerprint_key (track_id);
+)sql";
+
+/// Version 4 for SQL Server.
+constexpr std::string_view sqlserver_v4 = R"sql(
+CREATE TABLE track_fingerprint (
+    track_id BIGINT PRIMARY KEY,
+    algorithm INT NOT NULL,
+    item_ms INT NOT NULL,
+    duration_ms BIGINT NOT NULL,
+    items VARBINARY(MAX) NOT NULL,
+    FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+CREATE TABLE track_fingerprint_key (
+    fp_key INT NOT NULL,
+    track_id BIGINT NOT NULL,
+    PRIMARY KEY (fp_key, track_id),
+    FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+CREATE INDEX track_fingerprint_key_track ON track_fingerprint_key (track_id);
+)sql";
+
+/// Version 4 for Firebird.
+constexpr std::string_view firebird_v4 = R"sql(
+CREATE TABLE track_fingerprint (
+    track_id BIGINT NOT NULL PRIMARY KEY,
+    algorithm INTEGER NOT NULL,
+    item_ms INTEGER NOT NULL,
+    duration_ms BIGINT NOT NULL,
+    items BLOB SUB_TYPE BINARY NOT NULL,
+    FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+CREATE TABLE track_fingerprint_key (
+    fp_key INTEGER NOT NULL,
+    track_id BIGINT NOT NULL,
+    PRIMARY KEY (fp_key, track_id),
+    FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+CREATE INDEX track_fingerprint_key_track ON track_fingerprint_key (track_id);
+)sql";
+
 /// The description of version 1.
 constexpr std::string_view v1_text = "tracks, playlists, crates and play history";
 /// The description of version 2.
 constexpr std::string_view v2_text = "playlist positions are sort_order (SQLite only)";
 /// The description of version 3.
 constexpr std::string_view v3_text = "cue points, loops and beat grids";
+/// The description of version 4.
+constexpr std::string_view v4_text = "acoustic fingerprints";
 
-constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}, {2, v2_text, v2_empty}, {3, v3_text, mysql_v3}};
+constexpr db::Migration mysql_steps[] = {
+    {1, v1_text, mysql_v1}, {2, v2_text, v2_empty}, {3, v3_text, mysql_v3}, {4, v4_text, mysql_v4}};
 constexpr db::Migration postgresql_steps[] = {
-    {1, v1_text, postgresql_v1}, {2, v2_text, v2_empty}, {3, v3_text, postgresql_v3}};
+    {1, v1_text, postgresql_v1}, {2, v2_text, v2_empty}, {3, v3_text, postgresql_v3}, {4, v4_text, postgresql_v4}};
 constexpr db::Migration sqlserver_steps[] = {
-    {1, v1_text, sqlserver_v1}, {2, v2_text, v2_empty}, {3, v3_text, sqlserver_v3}};
+    {1, v1_text, sqlserver_v1}, {2, v2_text, v2_empty}, {3, v3_text, sqlserver_v3}, {4, v4_text, sqlserver_v4}};
 constexpr db::Migration firebird_steps[] = {
-    {1, v1_text, firebird_v1}, {2, v2_text, v2_empty}, {3, v3_text, firebird_v3}};
+    {1, v1_text, firebird_v1}, {2, v2_text, v2_empty}, {3, v3_text, firebird_v3}, {4, v4_text, firebird_v4}};
 
 }  // namespace
 

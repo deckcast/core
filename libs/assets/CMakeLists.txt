@@ -11,6 +11,7 @@ dc_add_library(assets
     src/identity.cpp
     src/ingest.cpp
     src/paths.cpp
+    src/removable.cpp
     src/scan.cpp
     src/storage_files.cpp
     src/schema.cpp
@@ -29,6 +30,7 @@ dc_add_library(assets
     tests/identity_test.cpp
     tests/ingest_test.cpp
     tests/paths_test.cpp
+    tests/removable_test.cpp
     tests/resolve_test.cpp
     tests/scan_test.cpp
     tests/store_test.cpp

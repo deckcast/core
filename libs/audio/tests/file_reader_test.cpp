@@ -61,4 +61,38 @@ TEST(FileReader, MissingFileFails) {
     EXPECT_FALSE(reader.ok());
 }
 
+/// Checks the case of a DJ: a track from a removable drive is loaded on a deck in memory, the drive is
+/// removed (here the file is deleted) before play, and the deck then plays and seeks the whole track.
+TEST(FileReader, InMemoryPlaysAfterFileIsRemoved) {
+    const auto path = std::filesystem::temp_directory_path() / "dc_audio_test_removed_drive.wav";
+    const auto audio = make_audio(20000);
+    ASSERT_TRUE(dc::formats::write_wav(path, audio, dc::formats::SampleFormat::int16).ok());
+
+    auto reader = dc::audio::open_file_reader_in_memory(path);
+    ASSERT_TRUE(reader.ok()) << reader.error().message;
+    std::error_code ec;
+    ASSERT_TRUE(std::filesystem::remove(path, ec));  // The drive is removed.
+
+    dc::audio::Player player(dc::audio::PlayerConfig{44100, 2, 4096});
+    ASSERT_TRUE(player.load(std::move(reader).value()).ok());
+    player.seek(15000);  // Past the read-ahead buffer, so the reader must decode after the removal.
+    std::vector<f32> out(1000 * 2);
+    player.render(out, 2);  // Removes the old blocks from the buffer.
+    ASSERT_TRUE(player.wait_until_buffered(std::chrono::seconds(5)));
+    player.play();
+    player.render(out, 2);
+    for (usize i = 0; i < out.size(); ++i) {
+        ASSERT_EQ(out[i], audio.samples[15000 * 2 + i]) << "sample " << i;
+    }
+    EXPECT_FALSE(player.last_error().has_value());
+    EXPECT_EQ(player.underruns(), 0U);
+}
+
+/// Checks that a missing file gives not_found in memory mode, before a deck takes the reader.
+TEST(FileReader, InMemoryMissingFileFails) {
+    auto reader = dc::audio::open_file_reader_in_memory("/does/not/exist.flac");
+    ASSERT_FALSE(reader.ok());
+    EXPECT_EQ(reader.error().code, dc::ErrorCode::not_found);
+}
+
 }  // namespace

@@ -21,6 +21,7 @@ An `AssetStore` is for one thread at a time, as its connection is. It is not for
 | `deckcast/assets/storage_files.hpp` | `StorageFile`, `put_storage_file`, `get_storage_file`, `list_storage_files`, `remove_storage_file`, `stat_storage_file` and `read_storage_range` |
 | `deckcast/assets/ingest.hpp` | `IngestRequest`, `IngestResult` and `ingest_file` |
 | `deckcast/assets/content.hpp` | `FileContent`, `find_content`, `ByteRange`, `parse_range_header`, `content_range_value`, `digest_header_value` and `parse_digest_header` |
+| `deckcast/assets/removable.hpp` | `attach_drive`, `detach_drive`, `AttachOptions`, `AttachedStorage` and `root_contains`: removable drives that are connected and removed |
 | `deckcast/assets/volume.hpp` | `VolumeHealth`, `VolumeCheck`, `check_volume`, `VolumeSyncPlan` and `plan_volume_sync` |
 | `deckcast/assets/remote.hpp` | `RemoteSource` and `run_remote_copy`. Only when `DC_ASSETS_WITH_NET` is 1. |
 
@@ -69,6 +70,10 @@ auto checks = store->check_mounts(host.value());
 | `mismatch` | The marker has the UUID of a different storage. |
 
 A change of the root makes the state `unknown` until the next check.
+
+### Removable drives
+
+`deckcast/assets/removable.hpp` has two functions for the events of `dc::fs::DriveWatcher`. `attach_drive(store, host, root)` reads the markers on a drive that was connected, moves the mounts of the host to the root of each marker (a drive letter can change) and makes them online. A marker of an unknown storage adds a `removable` storage when `AttachOptions::add_unknown` is true. A drive with no marker gives an empty list. `detach_drive(store, host, root)` makes the mounts on a removed drive offline at once. The replicas do not change. See [specs/removable-drives.md](../specs/removable-drives.md).
 
 `remove_storage()` gives `conflict` when the storage has replicas. `remove_host()` removes the mounts of the host, and the storages that it owns stay with no owner.
 
