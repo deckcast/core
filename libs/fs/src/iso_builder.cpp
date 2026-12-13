@@ -406,6 +406,43 @@ Result<void> IsoBuilder::add_file(std::string_view path, u64 size, const DateTim
     return {};
 }
 
+/// Drops empty extents, checks that the others give the size, then adds the file with its extents and no reader.
+Result<void> IsoBuilder::add_existing_file(std::string_view path, u64 size, const DateTime& modified,
+                                           std::vector<Extent> extents, bool hidden) {
+    // An empty file has an extent of length 0 in its record: it points to no data.
+    std::erase_if(extents, [](const Extent& e) { return e.length == 0; });
+    u64 sum = 0;
+    for (const Extent& e : extents) {
+        if (e.length > 0xFFFFFFFFULL) {
+            return Error{ErrorCode::invalid_argument, "An extent of " + std::string(path) + " has a bad length."};
+        }
+        sum += e.length;
+    }
+    if (sum != size || (size != 0 && extents.empty())) {
+        return Error{ErrorCode::invalid_argument, "The extents of " + std::string(path) + " do not give its size."};
+    }
+    auto parent = parent_of(path, modified);
+    if (!parent.ok()) {
+        return parent.error();
+    }
+    const auto& [at, name] = parent.value();
+    for (const usize k : nodes_[at].children) {
+        if (nodes_[k].name == name) {
+            return Error{ErrorCode::conflict, "The volume has " + std::string(path) + " already."};
+        }
+    }
+    Node file;
+    file.name = name;
+    file.hidden = hidden;
+    file.modified = modified;
+    file.size = size;
+    file.existing = std::move(extents);
+    file.parent = at;
+    nodes_.push_back(std::move(file));
+    nodes_[at].children.push_back(nodes_.size() - 1);
+    return {};
+}
+
 /// Checks the block size of the sink, then places and writes the volume.
 Result<IsoBuildResult> IsoBuilder::build(BlockSink& sink, const IsoBuildOptions& options) {
     if (sink.block_size() != kBlock) {
@@ -465,6 +502,20 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         }
         if (options.session_start != 0) {
             return Error{ErrorCode::invalid_argument, "A hybrid image must start at block 0."};
+        }
+    }
+    for (const Node& n : nodes_) {
+        if (n.existing.empty()) {
+            continue;
+        }
+        if (udf) {
+            return Error{ErrorCode::unsupported, "A volume with files of an earlier session cannot have UDF."};
+        }
+        for (const Extent& e : n.existing) {
+            if (e.block + (e.length + kBlock - 1) / kBlock > options.session_start) {
+                return Error{ErrorCode::invalid_argument,
+                             "The file " + n.name + " of an earlier session is not before the session start."};
+            }
         }
     }
     IsoBuildResult result;
@@ -540,8 +591,10 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             u64 blocks = 1;
             for (usize i = 0; i < dir.order.size(); ++i) {
                 const Node& n = nodes_[dir.order[i]];
-                const u64 extents =
-                    n.folder || n.size == 0 ? 1 : (n.size + options.max_extent_bytes - 1) / options.max_extent_bytes;
+                const u64 extents = !n.existing.empty() ? n.existing.size()
+                                    : n.folder || n.size == 0
+                                        ? 1
+                                        : (n.size + options.max_extent_bytes - 1) / options.max_extent_bytes;
                 const usize len = record_length(dir.ids[i].size(), options.xa);
                 for (u64 e = 0; e < extents; ++e) {
                     if (used + len > kBlock) {
@@ -639,7 +692,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     }
     std::vector<u64> data_block(nodes_.size(), 0);
     for (usize i = 1; i < nodes_.size(); ++i) {
-        if (!nodes_[i].folder) {
+        if (!nodes_[i].folder && nodes_[i].existing.empty()) {
             data_block[i] = next;
             next += blocks_for(nodes_[i].size);
         }
@@ -714,6 +767,10 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         std::string path;
         for (usize k = i; k != 0; k = nodes_[k].parent) {
             path.insert(0, "/" + nodes_[k].name);
+        }
+        if (!nodes_[i].existing.empty()) {
+            result.file_blocks.push_back({path, nodes_[i].existing.front().block});
+            continue;
         }
         result.file_blocks.push_back({path, nodes_[i].size == 0 ? 0 : options.session_start + data_block[i]});
         if (nodes_[i].size != 0) {
@@ -981,6 +1038,18 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
                                       static_cast<u8>(kDirectory | hidden), dir.ids[i], options.xa);
                     continue;
                 }
+                if (!n.existing.empty()) {
+                    for (usize j = 0; j < n.existing.size(); ++j) {
+                        if (pos % kBlock + len > kBlock) {
+                            pos += kBlock - pos % kBlock;
+                        }
+                        const u8 more = j + 1 < n.existing.size() ? kMultiExtent : 0;
+                        pos += put_record(data.data() + pos, static_cast<u32>(n.existing[j].block),
+                                          static_cast<u32>(n.existing[j].length), n.modified,
+                                          static_cast<u8>(hidden | more), dir.ids[i], options.xa);
+                    }
+                    continue;
+                }
                 u64 left = n.size;
                 u64 block = data_block[k];
                 do {
@@ -1036,7 +1105,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     std::vector<u8> chunk(static_cast<usize>(kChunkBlocks) * kBlock);
     for (usize k = 1; k < nodes_.size(); ++k) {
         const Node& n = nodes_[k];
-        if (n.folder || n.size == 0) {
+        if (n.folder || n.size == 0 || !n.existing.empty()) {
             continue;
         }
         u64 done = 0;
