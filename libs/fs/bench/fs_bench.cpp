@@ -3,6 +3,7 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
@@ -515,3 +516,30 @@ void BM_CloneCdWrite(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_CloneCdWrite)->Unit(benchmark::kMillisecond);
+
+/// Writes a 16 MiB source as a DMG file with zlib chunks (UDZO), then reads all of it back.
+void BM_DmgWriteRead(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_dmg";
+    std::filesystem::create_directories(folder);
+    std::vector<u8> bytes(std::size_t{16} << 20);
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        bytes[i] = static_cast<u8>((i * 2654435761U) >> 29U);
+    }
+    dc::fs::MemorySource source(bytes, 2048);
+    std::vector<u8> back(bytes.size());
+    for (auto _ : state) {
+        auto written = dc::fs::write_dmg(folder / "out.dmg", source);
+        auto opened = dc::fs::open_dmg_source(folder / "out.dmg");
+        if (!written.ok() || !opened.ok() ||
+            !opened.value()->read(0, static_cast<dc::u32>(bytes.size() / 512), back).ok()) {
+            state.SkipWithError("The DMG write or read failed");
+            break;
+        }
+        benchmark::DoNotOptimize(back.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(bytes.size()));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_DmgWriteRead)->Unit(benchmark::kMillisecond);

@@ -16,7 +16,8 @@
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
-| `deckcast/fs/disc_image.hpp` | `DiscImage`, `DiscLayout`, `ImageTrack`, `ImageSession`, `ImageExtent`, `TrackMode`, `SubFormat`, `ImageFormat`, `open_disc_image`, `detect_image_format`, `open_iso_image`, `open_cue_image`, `make_q_subchannel`, `pack_subchannel`, `unpack_subchannel`, `cd_crc16`, `lba_to_msf` and `msf_to_lba` |
+| `deckcast/fs/disc_image.hpp` | `DiscImage`, `DiscLayout`, `ImageTrack`, `ImageSession`, `ImageExtent`, `TrackMode`, `SubFormat`, `ImageFormat`, `open_disc_image`, `detect_image_format`, `open_iso_image`, `open_cue_image`, `write_user_data_image`, `make_q_subchannel`, `pack_subchannel`, `unpack_subchannel`, `cd_crc16`, `lba_to_msf` and `msf_to_lba` |
+| `deckcast/fs/dmg.hpp` | `open_dmg`, `open_dmg_source`, `write_dmg`, `DmgOptions`, `DmgCompression`, `DmgChunkType`, `adc_decompress` and `crc32_of` |
 | `deckcast/fs/clonecd.hpp` | `open_clonecd`, `write_clonecd` and `format_ccd` |
 | `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code` and `clear_partition_tables` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
@@ -218,10 +219,14 @@ The tests split images that are made in memory and read back each part. A split 
 | ISO (2048-byte sectors) | `open_iso_image()` | |
 | CUE sheet with BIN files (`REM SESSION` for more sessions, `PREGAP`, `MOTOROLA`, `CDG`) | `open_cue_image()` | |
 | CloneCD (CCD, IMG, SUB) | `open_clonecd()` | `write_clonecd()` |
+| Roxio Toast (`.toast`) and Apple CD/DVD master (`.cdr`): 2048-byte sectors | `open_iso_image()` | `write_user_data_image()` |
+| Apple disk image (UDIF, `.dmg`) | `open_dmg()`, `open_dmg_source()` | `write_dmg()` |
+
+A DMG file (`deckcast/fs/dmg.hpp`) has a data fork of chunks, an XML property list with one `mish` table for each partition in the `blkx` array, and a 512-byte `koly` trailer. The tables list chunks of 512-byte sectors: zeros, free space, raw data, zlib or ADC. `open_dmg_source()` gives the sectors as a `BlockSource` (512-byte blocks) and expands one chunk at a time; `open_dmg()` gives them as one Mode 1 track. bzip2, LZFSE and LZMA chunks, encrypted images and sparse images give `unsupported`. `write_dmg()` writes one table with chunks of 1 MiB: zlib (UDZO) or raw (UDRO), a zero chunk for zeros, and CRC-32 checksums of the data fork, the table and the image.
 
 A CloneCD image has a CCD file (INI text with the full TOC: points A0h, A1h, A2h, the tracks, and B0h between sessions), an IMG file of raw sectors from LBA 0 to the last lead-out, and a SUB file with the packed sub-channel of each sector. `write_clonecd()` writes zeros for the sectors between sessions and writes the files under temporary names first.
 
-The tests open a CUE sheet with a stored pregap, an index 2 and a `PREGAP`, write it as a CloneCD image and open that again: the layout, each sector and the Q sub-channel must be the same. They also keep two sessions through a CloneCD image and open a CCD file with CD-TEXT and hexadecimal fields. On Linux, CI writes an ISO file as a CloneCD image with `dc_disc_image`, and `ccd2iso` must give the same ISO file back. `BM_CloneCdWrite` measures the write of a 16 MiB ISO file as a CloneCD image (about 185 MiB/s).
+The tests open a CUE sheet with a stored pregap, an index 2 and a `PREGAP`, write it as a CloneCD image and open that again: the layout, each sector and the Q sub-channel must be the same. They also keep two sessions through a CloneCD image and open a CCD file with CD-TEXT and hexadecimal fields. On Linux, CI writes an ISO file as a CloneCD image and as DMG files (zlib and raw) with `dc_disc_image`. `ccd2iso` and 7-Zip (`7z t` and `7z x`) must give the same ISO file back. The DMG tests also read a hand-made DMG file with two tables, ADC, zero, free and raw chunks. `BM_CloneCdWrite` measures the write of a 16 MiB ISO file as a CloneCD image (about 185 MiB/s).
 
 ## Raw CD sectors
 

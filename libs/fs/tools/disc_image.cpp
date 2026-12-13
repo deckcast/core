@@ -5,11 +5,15 @@
 // other programs, which check them as black boxes.
 //
 // Usage: dc_disc_image info IMAGE
-//        dc_disc_image convert IMAGE OUTPUT.ccd
+//        dc_disc_image convert IMAGE OUTPUT
+// The extension of OUTPUT selects the container: .ccd (CloneCD), .dmg (Apple disk image, zlib), .dmgraw (Apple disk
+// image without compression, written as OUTPUT with .dmg), or .iso, .toast and .cdr (the user data of the first data
+// track).
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/dmg.hpp>
 
 #include <cstdio>
 #include <string>
@@ -39,7 +43,7 @@ void print_layout(const DiscLayout& l) {
 /// Runs the command of the command line.
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fputs("Usage: dc_disc_image info IMAGE | convert IMAGE OUTPUT.ccd\n", stderr);
+        std::fputs("Usage: dc_disc_image info IMAGE | convert IMAGE OUTPUT\n", stderr);
         return 2;
     }
     const std::string command = argv[1];
@@ -54,13 +58,24 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (command == "convert" && argc >= 4) {
-        auto written = write_clonecd(path_from_utf8(argv[3]), *image.value());
+        auto out = path_from_utf8(argv[3]);
+        const auto ext = out.extension().string();
+        Result<void> written;
+        if (ext == ".ccd") {
+            written = write_clonecd(out, *image.value());
+        } else if (ext == ".dmg" || ext == ".dmgraw") {
+            DmgOptions options;
+            options.compression = ext == ".dmg" ? DmgCompression::zlib : DmgCompression::raw;
+            written = write_dmg(out.replace_extension(".dmg"), *image.value(), options);
+        } else {
+            written = write_user_data_image(out, *image.value());
+        }
         if (!written.ok()) {
             std::fprintf(stderr, "%s\n", written.error().message.c_str());
             return 1;
         }
         return 0;
     }
-    std::fputs("Usage: dc_disc_image info IMAGE | convert IMAGE OUTPUT.ccd\n", stderr);
+    std::fputs("Usage: dc_disc_image info IMAGE | convert IMAGE OUTPUT\n", stderr);
     return 2;
 }
