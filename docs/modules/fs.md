@@ -16,9 +16,9 @@
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
+| `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code`, `bios_mbr_code` and `clear_partition_tables` |
 | `deckcast/fs/disc_image.hpp` | `DiscImage`, `DiscLayout`, `ImageTrack`, `ImageSession`, `ImageExtent`, `TrackMode`, `SubFormat`, `ImageFormat`, `open_disc_image`, `detect_image_format`, `open_iso_image`, `open_cue_image`, `make_q_subchannel`, `pack_subchannel`, `unpack_subchannel`, `cd_crc16`, `lba_to_msf` and `msf_to_lba` |
 | `deckcast/fs/clonecd.hpp` | `open_clonecd`, `write_clonecd` and `format_ccd` |
-| `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code` and `clear_partition_tables` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
@@ -176,6 +176,23 @@ The tests read back the volumes of the core builder for each revision from 1.02 
 `make_mbr()` makes the first sector of a drive with up to four partitions, the disk signature and the boot code. `no_bios_boot_code()` is the code of a drive that does not boot with BIOS: INT 18h, so the BIOS tries the next boot device. `clear_partition_tables()` writes zeros over the first and the last 64 KiB of a drive, so that no old GPT stays.
 
 The tests read back the boot sector, FSInfo, the FAT chains, the long name entries and the data. The volumes were also checked with `fsck.fat`, `mtools` and 7-Zip as black-box validators.
+
+### BIOS boot
+
+With `Fat32Options::bios_boot`, the volume boots with BIOS and starts `\BOOTMGR`, the Windows boot manager. Use `bios_mbr_code()` as the MBR code, and set the boot flag of the partition. The boot code is our own: it is written from the FAT32 specification and the public description of how a loader starts BOOTMGR. The sources are `libs/fs/src/boot/mbr.asm` and `libs/fs/src/boot/fat32_vbr.asm`.
+
+1. The MBR code moves itself to 0000:0600, reads the first sector of the active partition to 0000:7C00 and jumps to it. It uses INT 13h LBA reads, or CHS reads when the BIOS has no LBA functions.
+2. The volume boot code puts the drive number in the BPB and reads its second part from sector 2 of the volume. A copy of sector 2 is at sector 8.
+3. The second part finds `BOOTMGR` in the root folder, reads all of the file to 2000:0000 through the FAT, and jumps to it with DL = the drive number. The boot sector, with a correct BPB, stays at 0000:7C00, because BOOTMGR reads it.
+
+The code needs a BIOS with INT 13h LBA functions and a 386 processor. It shows a short message and calls INT 18h when a step fails, for example when BOOTMGR is missing or does not fit in low memory.
+
+After a change to a `.asm` file, run `tools/make_boot_code.py`. It assembles the files with NASM and writes `libs/fs/src/boot/boot_code.hpp`. CI makes sure that the header agrees with the sources.
+
+CI checks the code in QEMU with `tools/bios_boot_check.py` and `dc_fat_image`:
+
+- On Linux, the images start a test file in place of BOOTMGR, as an IDE disk and as a USB drive. The test file checks DL, the BPB at 0000:7C00 and the sum of its own bytes. The root folder has 40 long names before the file, and the 64 MiB image has 512-byte clusters, so the code reads many folder clusters and many FAT entries.
+- On Windows, the images hold the BIOS BOOTMGR of the runner, without a BCD store. BOOTMGR must start and show its error screen about `\Boot\BCD`.
 
 ## NTFS volumes
 
