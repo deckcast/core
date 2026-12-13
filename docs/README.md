@@ -9,6 +9,7 @@
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
+| [specs/removable-drives.md](specs/removable-drives.md) | Removable drives in a DJ set: the drive watcher, tracks that go offline and come back, guest drives, and decks that keep the track in memory |
 | [specs/mix-assist.md](specs/mix-assist.md) | Mix assist in Air and Floor: sync, phase lock, suggested cue points and loops without vocals |
 | [specs/disc-storage.md](specs/disc-storage.md) | A plan: the `dc_fs` library for file system readers and builders, disc and disk images, file system forensics (deleted files, hidden and overwritten sessions, lost files), folder detection and removable drives, and window parts for Dub and the other programs |
 | [specs/dsd.md](specs/dsd.md) | A plan: DSD audio in core: DSF and DSDIFF files, DSD to PCM, DoP, PCM to DSD and SACD images |

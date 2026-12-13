@@ -11,6 +11,8 @@
 
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -43,6 +45,25 @@ struct HttpResponse {
     [[nodiscard]] std::string header(std::string_view name) const;
 };
 
+/// The settings of HttpClient::download().
+struct DownloadOptions {
+    /// Continue the ".part" file of an earlier download with a Range request. A server that does not
+    /// give the range sends the whole file again.
+    bool resume{true};
+    /// Called after each block of data with the bytes of the file so far and the expected total
+    /// (0 when the server does not tell it). Return false to stop the download. The ".part" file
+    /// then stays for a later resume.
+    std::function<bool(u64 received, u64 total)> progress;
+};
+
+/// The result of HttpClient::download().
+struct DownloadResult {
+    int status{0};          ///< The HTTP status of the last response: 200, or 206 for a resume.
+    u64 bytes{0};           ///< The size of the complete file.
+    u64 resumed_from{0};    ///< The bytes that came from the ".part" file of an earlier download.
+    std::string final_url;  ///< The URL after redirects.
+};
+
 /// Sends HTTP requests. The products and the tests can give their own implementation.
 class HttpClient {
 public:
@@ -52,7 +73,19 @@ public:
     /// Sends a request and gives the response. It fails with io when no response arrives, for
     /// example for a connection, DNS, TLS or timeout failure.
     [[nodiscard]] virtual Result<HttpResponse> send(const HttpRequest& request) = 0;
+
+    /// Downloads the body of a GET request to a file, for bodies that are too large for memory. The
+    /// data goes to the file name with ".part" added, which becomes the file when all data is there.
+    /// An existing file is replaced. A status of 404 gives not_found, and another status of 400 or
+    /// more gives io; both remove the ".part" file. A stop from the progress callback gives
+    /// conflict. This implementation calls send() and writes the body. The libcurl client writes
+    /// each block when it arrives, and request.timeout is then the longest time with no data.
+    [[nodiscard]] virtual Result<DownloadResult> download(const HttpRequest& request, const std::filesystem::path& file,
+                                                          const DownloadOptions& options = {});
 };
+
+/// Gives the ".part" file of a download to a file.
+[[nodiscard]] std::filesystem::path part_file(const std::filesystem::path& file);
 
 /// The settings of the libcurl client.
 struct CurlClientOptions {

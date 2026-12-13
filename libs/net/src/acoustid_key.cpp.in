@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+// Made by libs/net/CMakeLists.txt from acoustid_key.cpp.in. Do not edit.
+#include <deckcast/net/acoustid.hpp>
+
+namespace dc::net {
+
+/// Gives the application key of the build, from DECKCAST_ACOUSTID_API_KEY when CMake ran.
+std::string_view program_acoustid_key() noexcept {
+    return "@DC_ACOUSTID_APP_KEY@";
+}
+
+}  // namespace dc::net

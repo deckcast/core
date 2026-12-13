@@ -7,6 +7,8 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 
 namespace dc::net {
 namespace {
@@ -145,3 +147,27 @@ TEST(SendWithRetry, GivesTheFailureWhenEveryAttemptFails) {
 
 }  // namespace
 }  // namespace dc::net
+
+/// The download of the base class writes the body of send() to the file, and an error status gives
+/// no file.
+TEST(HttpClientDownload, WritesTheBodyOfSend) {
+    dc::net::test::FakeHttpClient client;
+    client.add(200, "body");
+    client.add(500, "error");
+    const auto dir = std::filesystem::temp_directory_path() / "dc_net_fake_download";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    dc::net::HttpRequest request;
+    request.url = "https://example.org/file";
+    const auto ok = client.download(request, dir / "f.txt");
+    ASSERT_TRUE(ok.ok()) << ok.error().message;
+    EXPECT_EQ(ok.value().bytes, 4U);
+    std::ifstream in(dir / "f.txt", std::ios::binary);
+    EXPECT_EQ(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()), "body");
+    in.close();
+    const auto bad = client.download(request, dir / "g.txt");
+    ASSERT_FALSE(bad.ok());
+    EXPECT_EQ(bad.error().code, dc::ErrorCode::io);
+    EXPECT_FALSE(std::filesystem::exists(dir / "g.txt"));
+    std::filesystem::remove_all(dir);
+}
