@@ -73,6 +73,8 @@ struct BurnerState {
     std::vector<u32> info_tracks;             ///< The track number of each READ TRACK INFORMATION.
     std::set<s32> bad_reads;                  ///< Sectors that READ (10) cannot read.
     std::vector<s32> track_starts;            ///< The first LBA of each written run of sectors: one for each track.
+    u32 l0_capacity{2086912};                 ///< DL DVD: the L0 capacity of READ DISC STRUCTURE format 20h.
+    std::vector<u32> layer_breaks;            ///< The L0 capacity of each SEND DISC STRUCTURE format 20h.
 
     /// Tells if the profile is a CD profile.
     [[nodiscard]] bool cd() const noexcept { return profile >= 0x0008 && profile <= 0x000A; }
@@ -160,6 +162,19 @@ public:
                 }
                 s.pending_busy = s.busy_polls;
                 return ScsiStatus{};
+            case 0xAD: return read_disc_structure(cdb, data);
+            case 0xBF: {
+                expect(direction == DataDirection::to_device && data.size() == 12 && cdb.bytes[7] == 0x20,
+                       "SEND DISC STRUCTURE without a layer boundary");
+                expect(s.sectors.empty(), "SEND DISC STRUCTURE after a WRITE");
+                if (!s.blank || (s.profile != 0x0015 && s.profile != 0x0016 && s.profile != 0x002B)) {
+                    return check(5, 0x30, 0x05);  // The medium does not take this structure.
+                }
+                const u32 l0 = (u32{data[8]} << 24U) | (u32{data[9]} << 16U) | (u32{data[10]} << 8U) | data[11];
+                s.layer_breaks.push_back(l0);
+                s.l0_capacity = l0;
+                return ScsiStatus{};
+            }
             case 0x5D: s.cue_sheet.assign(data.begin(), data.end()); return ScsiStatus{};
             case 0x2A: return write(cdb, data);
             case 0x28: return read(cdb, data);
@@ -240,6 +255,43 @@ private:
             toc[8 + i] = static_cast<u8>(start >> (24U - 8U * i));
         }
         std::copy_n(toc.begin(), std::min(toc.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
+    /// Answers READ DISC STRUCTURE format 00h (the physical format of an OTP disc) and format 20h (the layer
+    /// boundary). Other formats, and CD media, are refused.
+    Result<ScsiStatus> read_disc_structure(const Cdb& cdb, std::span<u8> data) {
+        BurnerState& s = *state_;
+        const bool dual = s.profile == 0x0015 || s.profile == 0x0016 || s.profile == 0x002A || s.profile == 0x002B;
+        const auto put = [&](std::vector<u8>& out, usize at, u32 value) {
+            for (usize i = 0; i < 4; ++i) {
+                out[at + i] = static_cast<u8>(value >> (24U - 8U * i));
+            }
+        };
+        std::vector<u8> out;
+        if (s.cd()) {
+            return check(5, 0x30, 0x02);
+        }
+        if (cdb.bytes[7] == 0x00) {
+            out.assign(2052, 0);
+            out[0] = 0x08;
+            out[1] = 0x02;
+            out[4] = static_cast<u8>(s.profile == 0x002B ? 0xE1 : s.profile == 0x001B ? 0xA1 : 0x21);
+            out[6] = static_cast<u8>(dual ? 0x31 : 0x01);  // Two layers, OTP; or one layer.
+            put(out, 8, 0x30000);
+            put(out, 12,
+                dual ? (~(0x30000U + s.l0_capacity - 1U) & 0x00FFFFFFU)
+                     : 0x30000U + static_cast<u32>(s.written_end) - 1U);
+            put(out, 16, dual ? 0x30000U + s.l0_capacity - 1U : 0);
+        } else if (cdb.bytes[7] == 0x20 && dual) {
+            out.assign(12, 0);
+            out[1] = 10;
+            out[4] = 0x80;
+            put(out, 8, s.l0_capacity);
+        } else {
+            return check(5, 0x24);
+        }
+        std::copy_n(out.begin(), std::min(out.size(), data.size()), data.begin());
         return ScsiStatus{};
     }
 

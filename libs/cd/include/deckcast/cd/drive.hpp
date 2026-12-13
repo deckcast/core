@@ -121,6 +121,18 @@ public:
     /// dc::cd::profile). A drive without a disc gives profile::none.
     [[nodiscard]] Result<u16> current_profile();
 
+    /// Reads the physical format of a layer of a DVD (READ DISC STRUCTURE format 00h): the book type, the
+    /// layers and the end of layer 0. It fails with the refusal of the drive for a disc that is not a DVD.
+    [[nodiscard]] Result<PhysicalFormat> read_physical_format(u8 layer = 0);
+
+    /// Reads the layer boundary of a recordable dual-layer DVD (READ DISC STRUCTURE format 20h): the L0
+    /// capacity that the drive will use.
+    [[nodiscard]] Result<LayerBoundary> read_layer_boundary();
+
+    /// Sets the layer break of a blank recordable dual-layer DVD (SEND DISC STRUCTURE format 20h): the
+    /// number of sectors on layer 0. Send it before the first write.
+    [[nodiscard]] Result<void> set_layer_break(u32 l0_sectors);
+
     /// Gives the transport, for commands that this class does not have.
     [[nodiscard]] ScsiTransport& transport() noexcept { return *transport_; }
 

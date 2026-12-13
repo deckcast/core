@@ -487,4 +487,74 @@ std::vector<u8> format_unit_list(u8 format_type, u32 blocks, bool immediate) {
     return list;
 }
 
+/// Makes READ DISC STRUCTURE for DVD media.
+Cdb read_disc_structure_cdb(u8 format, u8 layer, u16 allocation) noexcept {
+    Cdb cdb = make(0xAD, 12);
+    cdb.bytes[6] = layer;
+    cdb.bytes[7] = format;
+    cdb.bytes[8] = static_cast<u8>(allocation >> 8U);
+    cdb.bytes[9] = static_cast<u8>(allocation & 0xFFU);
+    return cdb;
+}
+
+/// Makes SEND DISC STRUCTURE for DVD media.
+Cdb send_disc_structure_cdb(u8 format, u16 length) noexcept {
+    Cdb cdb = make(0xBF, 12);
+    cdb.bytes[7] = format;
+    cdb.bytes[8] = static_cast<u8>(length >> 8U);
+    cdb.bytes[9] = static_cast<u8>(length & 0xFFU);
+    return cdb;
+}
+
+namespace {
+
+/// Reads a big-endian 32-bit value.
+u32 be32(std::span<const u8> data, usize at) noexcept {
+    return (u32{data[at]} << 24U) | (u32{data[at + 1]} << 16U) | (u32{data[at + 2]} << 8U) | data[at + 3];
+}
+
+}  // namespace
+
+/// Reads the physical format of a DVD layer.
+Result<PhysicalFormat> parse_physical_format(std::span<const u8> data) {
+    if (data.size() < 20) {
+        return fail(ErrorCode::parse, "The physical format has less than 20 bytes");
+    }
+    PhysicalFormat format;
+    format.book_type = data[4] >> 4U;
+    format.layers = ((data[6] >> 5U) & 0x03U) + 1;
+    format.opposite_track = (data[6] & 0x10U) != 0;
+    format.start_psn = be32(data, 8) & 0x00FFFFFFU;
+    format.end_psn = be32(data, 12) & 0x00FFFFFFU;
+    format.end_psn_layer0 = be32(data, 16) & 0x00FFFFFFU;
+    return format;
+}
+
+/// Reads the layer boundary of a recordable dual-layer DVD.
+Result<LayerBoundary> parse_layer_boundary(std::span<const u8> data) {
+    if (data.size() < 12) {
+        return fail(ErrorCode::parse, "The layer boundary has less than 12 bytes");
+    }
+    LayerBoundary boundary;
+    boundary.init_status = (data[4] & 0x80U) != 0;
+    boundary.l0_capacity = be32(data, 8);
+    return boundary;
+}
+
+/// Makes the parameter list of SEND DISC STRUCTURE format 20h.
+std::vector<u8> layer_boundary_list(u32 l0_capacity) {
+    std::vector<u8> list(12, 0);
+    list[1] = 10;  // The data length after bytes 0 and 1.
+    list[8] = static_cast<u8>(l0_capacity >> 24U);
+    list[9] = static_cast<u8>((l0_capacity >> 16U) & 0xFFU);
+    list[10] = static_cast<u8>((l0_capacity >> 8U) & 0xFFU);
+    list[11] = static_cast<u8>(l0_capacity & 0xFFU);
+    return list;
+}
+
+/// Tells if a profile takes a layer break.
+bool takes_layer_break(u16 value) noexcept {
+    return value == profile::dvd_r_dl || value == profile::dvd_r_dl_jump || value == profile::dvd_plus_r_dl;
+}
+
 }  // namespace dc::cd

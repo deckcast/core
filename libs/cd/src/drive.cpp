@@ -230,6 +230,39 @@ Result<u16> Drive::current_profile() {
     return parse_current_profile(data);
 }
 
+/// Reads the physical format of a DVD layer.
+Result<PhysicalFormat> Drive::read_physical_format(u8 layer) {
+    std::vector<u8> data(2052);
+    auto status = run(read_disc_structure_cdb(disc_structure::physical_format, layer, static_cast<u16>(data.size())),
+                      data, DataDirection::from_device);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return parse_physical_format(data);
+}
+
+/// Reads the layer boundary of a recordable dual-layer DVD.
+Result<LayerBoundary> Drive::read_layer_boundary() {
+    std::vector<u8> data(12);
+    auto status = run(read_disc_structure_cdb(disc_structure::layer_boundary, 0, static_cast<u16>(data.size())), data,
+                      DataDirection::from_device);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return parse_layer_boundary(data);
+}
+
+/// Sets the layer break of a blank recordable dual-layer DVD.
+Result<void> Drive::set_layer_break(u32 l0_sectors) {
+    auto list = layer_boundary_list(l0_sectors);
+    auto status = run(send_disc_structure_cdb(disc_structure::layer_boundary, static_cast<u16>(list.size())), list,
+                      DataDirection::to_device, std::chrono::seconds(60));
+    if (!status.ok()) {
+        return status.error();
+    }
+    return {};
+}
+
 /// Sets the read speed.
 Result<void> Drive::set_speed(u16 read_kbps) {
     auto status = run(set_cd_speed_cdb(read_kbps), {}, DataDirection::none);

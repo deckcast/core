@@ -361,4 +361,112 @@ TEST(DataBurn, ReadsBack) {
     EXPECT_FALSE(drive.read_data(4, 3, sectors).ok());
 }
 
+/// Sets the layer break of a blank DVD+R DL and DVD-R DL before the first write (SEND DISC STRUCTURE
+/// format 20h), and reads it back as the layer boundary and in the physical format.
+TEST(DataBurn, LayerBreak) {
+    for (const u16 kind : {profile::dvd_plus_r_dl, profile::dvd_r_dl}) {
+        auto state = std::make_shared<BurnerState>();
+        state->profile = kind;
+        state->l0_capacity = 64;
+        state->last_lead_out = 128;
+        auto drive = make_drive(state);
+        auto options = quick();
+        options.layer_break = 64;
+        auto report = write_data_disc(drive, 100, data_source(), options);
+        ASSERT_TRUE(report.ok()) << report.error().message;
+        EXPECT_TRUE(state->error.empty()) << state->error;
+        EXPECT_EQ(report.value().layer_break, 64);
+        EXPECT_EQ(state->layer_breaks, (std::vector<dc::u32>{64}));
+        expect_data(*state, 0, 100, 112);
+        auto boundary = drive.read_layer_boundary();
+        ASSERT_TRUE(boundary.ok());
+        EXPECT_EQ(boundary.value().l0_capacity, 64U);
+        auto physical = drive.read_physical_format();
+        ASSERT_TRUE(physical.ok());
+        EXPECT_EQ(physical.value().layers, 2);
+        EXPECT_TRUE(physical.value().opposite_track);
+        EXPECT_EQ(physical.value().layer0_sectors(), 64);
+    }
+
+    // No layer break: the drive keeps its value and gets no SEND DISC STRUCTURE.
+    auto state = std::make_shared<BurnerState>();
+    state->profile = profile::dvd_plus_r_dl;
+    state->last_lead_out = 128;
+    auto drive = make_drive(state);
+    auto report = write_data_disc(drive, 100, data_source(), quick());
+    ASSERT_TRUE(report.ok());
+    EXPECT_EQ(report.value().layer_break, 0);
+    EXPECT_TRUE(state->layer_breaks.empty());
+}
+
+/// Refuses a layer break on single-layer media, on a disc that is not blank, that is not a multiple of
+/// 16, that is after the end of layer 0, or that puts more data on layer 1.
+TEST(DataBurn, LayerBreakRefusals) {
+    const auto refused = [](u16 kind, bool blank, s32 layer_break) {
+        auto state = std::make_shared<BurnerState>();
+        state->profile = kind;
+        state->blank = blank;
+        state->appendable = !blank;
+        state->l0_capacity = 64;
+        state->last_lead_out = 128;
+        auto drive = make_drive(state);
+        auto options = quick();
+        options.layer_break = layer_break;
+        auto report = write_data_disc(drive, 100, data_source(), options);
+        return !report.ok() && report.error().code == ErrorCode::invalid_argument && state->sectors.empty() &&
+               state->layer_breaks.empty();
+    };
+    EXPECT_TRUE(refused(profile::dvd_plus_r, true, 64));
+    EXPECT_TRUE(refused(profile::dvd_plus_r_dl, false, 64));
+    EXPECT_TRUE(refused(profile::dvd_plus_r_dl, true, 56));
+    EXPECT_TRUE(refused(profile::dvd_plus_r_dl, true, 80));
+    EXPECT_TRUE(refused(profile::dvd_plus_r_dl, true, 48));
+    EXPECT_FALSE(refused(profile::dvd_plus_r_dl, true, 64));
+}
+
+/// Puts half of the data on each layer, in whole blocks, and no more than layer 0 can take.
+TEST(DataBurn, BalancedLayerBreak) {
+    EXPECT_EQ(dc::cd::balanced_layer_break(1000), 0);
+    EXPECT_EQ(dc::cd::balanced_layer_break(dc::cd::dvd_plus_r_dl_layer0), 0);
+    EXPECT_EQ(dc::cd::balanced_layer_break(3000000), 1500000);
+    EXPECT_EQ(dc::cd::balanced_layer_break(3000001), 1500016);
+    EXPECT_EQ(dc::cd::balanced_layer_break(4173824), 2086912);
+    EXPECT_EQ(dc::cd::balanced_layer_break(5000000), 2086912);
+    EXPECT_EQ(dc::cd::balanced_layer_break(100, 64), 64);
+}
+
+/// Makes READ and SEND DISC STRUCTURE and reads their data.
+TEST(DataBurn, DiscStructure) {
+    const auto read = dc::cd::read_disc_structure_cdb(0x20, 1, 12);
+    EXPECT_EQ(read.size, 12U);
+    EXPECT_EQ(read.bytes[0], 0xAD);
+    EXPECT_EQ(read.bytes[6], 1);
+    EXPECT_EQ(read.bytes[7], 0x20);
+    EXPECT_EQ(read.bytes[9], 12);
+    const auto send = dc::cd::send_disc_structure_cdb(0x20, 12);
+    EXPECT_EQ(send.bytes[0], 0xBF);
+    EXPECT_EQ(send.bytes[7], 0x20);
+    EXPECT_EQ(send.bytes[9], 12);
+    const auto list = dc::cd::layer_boundary_list(2086912);
+    EXPECT_EQ(list, (std::vector<u8>{0, 10, 0, 0, 0, 0, 0, 0, 0x00, 0x1F, 0xD8, 0x00}));
+    auto boundary = dc::cd::parse_layer_boundary(list);
+    ASSERT_TRUE(boundary.ok());
+    EXPECT_EQ(boundary.value().l0_capacity, 2086912U);
+    EXPECT_FALSE(boundary.value().init_status);
+    EXPECT_FALSE(dc::cd::parse_layer_boundary(std::vector<u8>(11)).ok());
+    EXPECT_FALSE(dc::cd::parse_physical_format(std::vector<u8>(19)).ok());
+    std::vector<u8> single(20, 0);
+    single[4] = 0x21;
+    single[6] = 0x01;
+    single[9] = 0x03;
+    auto format = dc::cd::parse_physical_format(single);
+    ASSERT_TRUE(format.ok());
+    EXPECT_EQ(format.value().book_type, 2);
+    EXPECT_EQ(format.value().layers, 1);
+    EXPECT_EQ(format.value().start_psn, 0x30000U);
+    EXPECT_EQ(format.value().layer0_sectors(), 0);
+    EXPECT_TRUE(dc::cd::takes_layer_break(profile::dvd_r_dl_jump));
+    EXPECT_FALSE(dc::cd::takes_layer_break(profile::dvd_plus_rw_dl));
+}
+
 }  // namespace

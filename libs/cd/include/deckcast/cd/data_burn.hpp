@@ -55,6 +55,8 @@ struct DataBurnOptions {
     BurnOptions burn;  ///< The speed, test write, BUFE and the waits. write_offset is not used.
     DataWriteMode mode{DataWriteMode::automatic};  ///< The write type.
     bool keep_appendable{false};  ///< Close the session but not the disc, so that a later session can follow.
+    s32 layer_break{
+        0};  ///< DVD-R DL and DVD+R DL: the sectors on layer 0, a multiple of 16. 0 keeps the drive's value.
 };
 
 /// The result of a data write.
@@ -66,7 +68,15 @@ struct DataBurnReport {
     s32 sectors{0};                                ///< The sectors written, with the padding.
     bool appendable{false};                        ///< The disc can take another session.
     bool formatted{false};                         ///< Dub started the background format of a new DVD+RW.
+    s32 layer_break{0};  ///< The layer break that was set, or 0 when the drive kept its own value.
 };
+
+/// The largest layer 0 of a DVD+R DL: 2,086,912 sectors.
+inline constexpr s32 dvd_plus_r_dl_layer0 = 2086912;
+
+/// Gives a layer break that puts half of the data on each layer: the sectors rounded up to 32 KiB blocks,
+/// halved and rounded up to a block. It is never more than l0_max. Data that fits on layer 0 alone gives 0.
+[[nodiscard]] s32 balanced_layer_break(s64 sectors, s32 l0_max = dvd_plus_r_dl_layer0) noexcept;
 
 /// Gives the next bytes of the data, in order. The writer asks for sectors * 2048 bytes, in parts of
 /// whole sectors. A failure stops the write.
@@ -77,7 +87,9 @@ using DataSource = BurnSource;
 /// overwrite media; a new DVD+RW gets a background format). The writer pads the data with zeros to
 /// the 32 KiB blocks of a DVD or BD, and to 300 sectors on a CD. It fails with invalid_argument for
 /// no sectors or an option that the media does not have (a test write on DVD+R, DVD+RW and BD; DAO
-/// with keep_appendable; DAO on a CD), with unsupported for a disc that cannot be written (also a
+/// with keep_appendable; DAO on a CD; a layer break on media other than DVD-R DL and DVD+R DL, on a
+/// disc that is not blank, that is not a multiple of 16, that is larger than the L0 capacity, or that
+/// puts more data on layer 1 than on layer 0), with unsupported for a disc that cannot be written (also a
 /// BD-RE that is not formatted), with conflict for a closed disc or when progress cancels, with
 /// invalid_argument when the data is larger than the free space, and with the failure of the drive
 /// or of the source.
