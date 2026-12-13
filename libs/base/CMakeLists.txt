@@ -32,6 +32,7 @@ dc_add_library(base
     tests/thread_pool_test.cpp
     tests/types_test.cpp
   BENCHMARKS
+    bench/crypto_bench.cpp
     bench/file_bytes_bench.cpp
     bench/ring_buffer_bench.cpp)
 

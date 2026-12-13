@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <algorithm>
 #include <cstring>
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/types.hpp>
@@ -61,37 +62,62 @@ void sha1_block(std::array<u32, 5>& h, const u8* block) noexcept {
 
 }  // namespace
 
-/// Calculates the SHA-1 digest of bytes.
-Sha1Digest sha1(std::string_view data) noexcept {
-    std::array<u32, 5> h{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U};
-    const auto* bytes = reinterpret_cast<const u8*>(data.data());
-    usize full = data.size() / 64 * 64;
-    for (usize i = 0; i < full; i += 64) {
-        sha1_block(h, bytes + i);
+/// Fills the block buffer and processes each full block.
+void Sha1::update(std::span<const u8> data) noexcept {
+    usize used = static_cast<usize>(length_ % 64);
+    length_ += data.size();
+    usize at = 0;
+    if (used > 0) {
+        const usize n = std::min(data.size(), 64 - used);
+        std::memcpy(buffer_.data() + used, data.data(), n);
+        at = n;
+        used += n;
+        if (used < 64) {
+            return;
+        }
+        sha1_block(state_, buffer_.data());
     }
-    // The last blocks: the remaining bytes, 0x80, zeros, and the length in bits (big-endian).
+    for (; at + 64 <= data.size(); at += 64) {
+        sha1_block(state_, data.data() + at);
+    }
+    if (at < data.size()) {
+        std::memcpy(buffer_.data(), data.data() + at, data.size() - at);
+    }
+}
+
+/// Adds the bytes of the text.
+void Sha1::update(std::string_view data) noexcept {
+    update(std::span<const u8>(reinterpret_cast<const u8*>(data.data()), data.size()));
+}
+
+/// Adds 0x80, zeros and the length in bits (big-endian), then gives the state as bytes.
+Sha1Digest Sha1::finish() noexcept {
+    const u64 bits = length_ * 8U;
+    const usize used = static_cast<usize>(length_ % 64);
     std::array<u8, 128> tail{};
-    const usize rest = data.size() - full;
-    if (rest > 0) {
-        std::memcpy(tail.data(), bytes + full, rest);
-    }
-    tail[rest] = 0x80;
-    const usize tail_size = rest < 56 ? 64 : 128;
-    const u64 bits = static_cast<u64>(data.size()) * 8U;
+    tail[0] = 0x80;
+    const usize pad = used < 56 ? 56 - used : 120 - used;
     for (usize i = 0; i < 8; ++i) {
-        tail[tail_size - 1 - i] = static_cast<u8>(bits >> (8U * i));
+        tail[pad + 7 - i] = static_cast<u8>(bits >> (8U * i));
     }
-    for (usize i = 0; i < tail_size; i += 64) {
-        sha1_block(h, tail.data() + i);
-    }
+    const u64 length = length_;
+    update(std::span<const u8>(tail.data(), pad + 8));
+    length_ = length;
     Sha1Digest out{};
     for (usize i = 0; i < 5; ++i) {
-        out[i * 4] = static_cast<u8>(h[i] >> 24U);
-        out[i * 4 + 1] = static_cast<u8>(h[i] >> 16U);
-        out[i * 4 + 2] = static_cast<u8>(h[i] >> 8U);
-        out[i * 4 + 3] = static_cast<u8>(h[i]);
+        out[i * 4] = static_cast<u8>(state_[i] >> 24U);
+        out[i * 4 + 1] = static_cast<u8>(state_[i] >> 16U);
+        out[i * 4 + 2] = static_cast<u8>(state_[i] >> 8U);
+        out[i * 4 + 3] = static_cast<u8>(state_[i]);
     }
     return out;
+}
+
+/// Calculates the SHA-1 digest of bytes.
+Sha1Digest sha1(std::string_view data) noexcept {
+    Sha1 digest;
+    digest.update(data);
+    return digest.finish();
 }
 
 }  // namespace dc

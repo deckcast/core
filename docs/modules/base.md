@@ -13,7 +13,7 @@
 | `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path` |
 | `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
-| `deckcast/base/crypto.hpp` | `dc::Sha256`, `dc::sha256()`, `dc::sha1()`, `dc::hmac_sha256()`, `dc::to_hex()`, `dc::to_base64()` and `dc::from_base64()`. `dc_object` uses them for the S3 API, `dc_db` for the database archive, `dc_net` for the MusicBrainz disc ID, and `dc_obs` for the WebSocket handshake and the OBS password. Do not use SHA-1 for security. |
+| `deckcast/base/crypto.hpp` | `dc::Sha256`, `dc::sha256()`, `dc::Sha1`, `dc::sha1()`, `dc::hmac_sha256()`, `dc::to_hex()`, `dc::to_base64()` and `dc::from_base64()`. `dc_object` uses them for the S3 API, `dc_db` for the database archive, `dc_net` for the MusicBrainz disc ID, and `dc_obs` for the WebSocket handshake and the OBS password. `dc::Sha1` gives the SHA-1 of a large file in parts, for checksum files. Do not use SHA-1 for security. `BM_Sha1` and `BM_Sha256` measure 16 MiB (about 200 and 250 MiB/s). |
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
 | `deckcast/base/types.hpp` | The short number types `dc::s8` to `dc::s64`, `dc::u8` to `dc::u64`, `dc::usize`, `dc::ssize`, `dc::f32` and `dc::f64` |
 | `deckcast/base/file_bytes.hpp` | `dc::read_file_bytes()`, `dc::ReadFileOptions` and `dc::SharedBytes`: read a whole file into memory, with a size limit, progress and a cancel flag. See [specs/removable-drives.md](../specs/removable-drives.md) |
