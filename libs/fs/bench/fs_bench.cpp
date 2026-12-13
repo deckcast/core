@@ -41,6 +41,7 @@
 using dc::s64;
 using dc::u64;
 using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -74,6 +75,97 @@ void BM_IsoWalk(benchmark::State& state) {
     state.SetItemsProcessed(entries);
 }
 BENCHMARK(BM_IsoWalk);
+
+/// Gives an image with Rock Ridge: a root folder with 2000 files, each with a long name (NM), a mode (PX) and a date
+/// (TF), as genisoimage -R writes them.
+std::vector<u8> rock_ridge_disc() {
+    namespace t = dc::fs::test;
+    constexpr dc::u32 kFiles = 2000;
+    constexpr dc::u32 kRoot = 18;
+    std::vector<std::vector<u8>> records;
+    const auto su = [](const std::string& name) {
+        std::vector<u8> out;
+        const auto add = [&out](const char* sig, const std::vector<u8>& data) {
+            out.insert(out.end(),
+                       {static_cast<u8>(sig[0]), static_cast<u8>(sig[1]), static_cast<u8>(4 + data.size()), 1});
+            out.insert(out.end(), data.begin(), data.end());
+        };
+        std::vector<u8> nm{0};
+        nm.insert(nm.end(), name.begin(), name.end());
+        add("NM", nm);
+        std::vector<u8> px(32);
+        t::both32(px.data(), 0100644);
+        t::both32(px.data() + 8, 1);
+        add("PX", px);
+        add("TF", {0x02, 126, 12, 13, 10, 20, 30, 0});
+        return out;
+    };
+    for (dc::u32 i = 0; i < kFiles; ++i) {
+        std::vector<u8> r(255);
+        const auto base = t::record(r.data(), 0, 0, 0, "F" + std::to_string(i) + ".JPG;1");
+        const auto extra = su("A photo from the holiday number " + std::to_string(i) + ".jpg");
+        std::copy(extra.begin(), extra.end(), r.begin() + static_cast<std::ptrdiff_t>(base));
+        const auto length = base + extra.size() + ((base + extra.size()) % 2);
+        r.resize(length);
+        r[0] = static_cast<u8>(length);
+        records.push_back(std::move(r));
+    }
+    // Place the records in blocks: a record does not cross the end of a block.
+    std::vector<u8> folder(2048, 0);
+    std::vector<u8> dot(64);
+    const auto dot_length = t::record(dot.data(), kRoot, 0, 0x02, std::string(1, '\0'));
+    const std::vector<u8> sp{'S', 'P', 7, 1, 0xBE, 0xEF, 0};
+    std::copy(sp.begin(), sp.end(), dot.begin() + static_cast<std::ptrdiff_t>(dot_length));
+    dot[0] = static_cast<u8>(dot_length + sp.size() + ((dot_length + sp.size()) % 2));
+    usize at = 0;
+    std::copy_n(dot.begin(), dot[0], folder.begin());
+    at += dot[0];
+    at += t::record(folder.data() + at, kRoot, 0, 0x02, std::string(1, '\1'));
+    for (const auto& r : records) {
+        if (at % 2048 + r.size() > 2048) {
+            at = (at / 2048 + 1) * 2048;
+        }
+        if (at + r.size() > folder.size()) {
+            folder.resize(folder.size() + 2048, 0);
+        }
+        std::copy(r.begin(), r.end(), folder.begin() + static_cast<std::ptrdiff_t>(at));
+        at += r.size();
+    }
+    const auto folder_bytes = static_cast<dc::u32>(folder.size());
+    t::both32(&folder[10], folder_bytes);
+    t::both32(&folder[dot[0] + 10], folder_bytes);
+    const auto blocks = kRoot + folder_bytes / 2048;
+    std::vector<u8> img(static_cast<usize>(blocks) * 2048, 0);
+    u8* pvd = &img[16 * 2048];
+    pvd[0] = 1;
+    std::memcpy(&pvd[1], "CD001", 5);
+    pvd[6] = 1;
+    t::both32(&pvd[80], blocks);
+    t::both16(&pvd[128], 2048);
+    t::record(&pvd[156], kRoot, folder_bytes, 0x02, std::string(1, '\0'));
+    u8* term = &img[17 * 2048];
+    term[0] = 255;
+    std::memcpy(&term[1], "CD001", 5);
+    term[6] = 1;
+    std::copy(folder.begin(), folder.end(), img.begin() + std::ptrdiff_t{kRoot} * 2048);
+    return img;
+}
+
+/// Opens a Rock Ridge volume and lists its root folder of 2000 files. The time is mostly the System Use entries.
+void BM_IsoWalkRockRidge(benchmark::State& state) {
+    dc::fs::MemorySource source(rock_ridge_disc(), 2048);
+    s64 entries = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_iso9660(source);
+        if (!volume.value().info().rock_ridge) {
+            state.SkipWithError("The volume has no Rock Ridge");
+            break;
+        }
+        entries += static_cast<s64>(volume.value().list(volume.value().root()).value().size());
+    }
+    state.SetItemsProcessed(entries);
+}
+BENCHMARK(BM_IsoWalkRockRidge);
 
 /// Reads a file of 8 MiB in 64 KiB parts, as an extract does.
 void BM_IsoRead(benchmark::State& state) {

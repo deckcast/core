@@ -7,11 +7,15 @@
 // Usage: dc_disc_image info IMAGE
 //        dc_disc_image tracks IMAGE
 //        dc_disc_image convert IMAGE OUTPUT
+//        dc_disc_image files IMAGE
 // "tracks" writes one line for each track: the number, the mode, the start (index 1), the end and the FNV-1a 64-bit
 // hash of the user data (2048 bytes of each data sector, 2352 bytes of each audio sector) from the start to the end.
 // The extension of OUTPUT selects the container: .ccd (CloneCD), .mds (Alcohol 120%), .nrg (Nero), .dmg (Apple disk
 // image, zlib), .dmgraw (Apple disk image without compression, written as OUTPUT with .dmg), or .iso, .toast and .cdr
 // (the user data of the first data track).
+// "files" writes one line for each entry of the ISO 9660 file system on the first data track (with Rock Ridge or
+// Joliet names when the volume has them): the path, the type (d folder, l symbolic link, f file), and the size and
+// the FNV-1a 64-bit hash of a file or the target of a link. The fields are separated by tab characters.
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/alcohol.hpp>
@@ -19,10 +23,13 @@
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/nero.hpp>
 
 #include <cstdio>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -74,12 +81,79 @@ int print_tracks(DiscImage& image) {
     return 0;
 }
 
+/// Writes the path, the type, and the size and the hash of each entry of the file system on the first data track.
+int print_files(DiscImage& image) {
+    const auto& tracks = image.layout().tracks;
+    usize track = tracks.size();
+    for (usize i = 0; i < tracks.size(); ++i) {
+        if (tracks[i].mode != TrackMode::audio) {
+            track = i;
+            break;
+        }
+    }
+    if (track == tracks.size()) {
+        std::fputs("The image has no data track\n", stderr);
+        return 1;
+    }
+    auto source = image.track_source(track);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_iso9660(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    auto& v = volume.value();
+    std::vector<u8> buffer(usize{1} << 16);
+    std::string failure;
+    auto walked = v.walk([&](const std::string& path, const Entry& entry) {
+        if (entry.folder) {
+            std::printf("%s\td\n", path.c_str());
+            return true;
+        }
+        u64 hash = 0xCBF29CE484222325ULL;
+        if (!entry.link.empty()) {
+            for (const char c : entry.link) {
+                hash = (hash ^ static_cast<u8>(c)) * 0x100000001B3ULL;
+            }
+            std::printf("%s\tl\t%zu\t%016llx\n", path.c_str(), entry.link.size(),
+                        static_cast<unsigned long long>(hash));
+            return true;
+        }
+        for (u64 at = 0; at < entry.size;) {
+            auto n = v.read(entry, at, buffer);
+            if (!n.ok() || n.value() == 0) {
+                failure = path + ": " + (n.ok() ? std::string("the read stopped early") : n.error().message);
+                return false;
+            }
+            for (usize i = 0; i < n.value(); ++i) {
+                hash = (hash ^ buffer[i]) * 0x100000001B3ULL;
+            }
+            at += n.value();
+        }
+        std::printf("%s\tf\t%llu\t%016llx\n", path.c_str(), static_cast<unsigned long long>(entry.size),
+                    static_cast<unsigned long long>(hash));
+        return true;
+    });
+    if (!walked.ok()) {
+        std::fprintf(stderr, "%s\n", walked.error().message.c_str());
+        return 1;
+    }
+    if (!failure.empty()) {
+        std::fprintf(stderr, "%s\n", failure.c_str());
+        return 1;
+    }
+    return v.damaged() ? 1 : 0;
+}
+
 }  // namespace
 
 /// Runs the command of the command line.
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fputs("Usage: dc_disc_image info IMAGE | tracks IMAGE | convert IMAGE OUTPUT\n", stderr);
+        std::fputs("Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | convert IMAGE OUTPUT\n", stderr);
         return 2;
     }
     const std::string command = argv[1];
@@ -95,6 +169,9 @@ int main(int argc, char** argv) {
     }
     if (command == "tracks") {
         return print_tracks(*image.value());
+    }
+    if (command == "files") {
+        return print_files(*image.value());
     }
     if (command == "convert" && argc >= 4) {
         auto out = path_from_utf8(argv[3]);
@@ -119,6 +196,6 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    std::fputs("Usage: dc_disc_image info IMAGE | tracks IMAGE | convert IMAGE OUTPUT\n", stderr);
+    std::fputs("Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | convert IMAGE OUTPUT\n", stderr);
     return 2;
 }

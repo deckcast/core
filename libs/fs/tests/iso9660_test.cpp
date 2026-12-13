@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <filesystem>
@@ -217,6 +218,167 @@ TEST(BlockSource, ReadsFilesAndRanges) {
     source.value().reset();
     std::error_code ec;
     std::filesystem::remove(file, ec);
+}
+
+/// Gives one SUSP entry: the signature, the length, version 1, and the data.
+std::vector<u8> susp(const char* sig, std::vector<u8> data) {
+    std::vector<u8> e{static_cast<u8>(sig[0]), static_cast<u8>(sig[1]), static_cast<u8>(4 + data.size()), 1};
+    e.insert(e.end(), data.begin(), data.end());
+    return e;
+}
+
+/// Gives the data of an NM entry: flags 0, then the name.
+std::vector<u8> nm(const std::string& name) {
+    std::vector<u8> d{0};
+    d.insert(d.end(), name.begin(), name.end());
+    return d;
+}
+
+/// Gives a both-endian 32-bit value as 8 bytes.
+std::vector<u8> both(u32 v) {
+    std::vector<u8> d(8);
+    test::both32(d.data(), v);
+    return d;
+}
+
+/// Writes one directory record with a System Use area at p and gives its length.
+usize rr_record(u8* p, u32 block, u32 length, u8 flags, const std::string& name, const std::vector<u8>& su) {
+    const usize base = test::record(p, block, length, flags, name);
+    std::memcpy(p + base, su.data(), su.size());
+    p[0] = static_cast<u8>(base + su.size() + ((base + su.size()) % 2));
+    return p[0];
+}
+
+/// Joins SUSP entries.
+std::vector<u8> join(std::initializer_list<std::vector<u8>> parts) {
+    std::vector<u8> out;
+    for (const auto& p : parts) {
+        out.insert(out.end(), p.begin(), p.end());
+    }
+    return out;
+}
+
+/// Builds a Rock Ridge image: a long name with a mode and a date, a symbolic link, a folder that Rock Ridge moved
+/// to rr_moved (CL and RE), and a name in a continuation area (CE).
+std::vector<u8> rock_ridge_image() {
+    std::vector<u8> img(23 * 2048, 0);
+    const auto blk = [&](u32 b) { return &img[static_cast<usize>(b) * 2048]; };
+    u8* pvd = blk(16);
+    pvd[0] = 1;
+    std::memcpy(&pvd[1], "CD001", 5);
+    pvd[6] = 1;
+    test::both32(&pvd[80], 23);
+    test::both16(&pvd[128], 2048);
+    test::record(&pvd[156], 18, 2048, 0x02, std::string(1, '\0'));
+    u8* term = blk(17);
+    term[0] = 255;
+    std::memcpy(&term[1], "CD001", 5);
+    term[6] = 1;
+
+    // The root folder: "." with SP, "..", then the entries.
+    u8* root = blk(18);
+    usize at = rr_record(root, 18, 2048, 0x02, std::string(1, '\0'), susp("SP", {0xBE, 0xEF, 0}));
+    at += test::record(root + at, 18, 2048, 0x02, std::string(1, '\1'));
+    const std::vector<u8> tf_date{126, 12, 13, 10, 20, 30, 0};  // 2026-12-13 10:20:30 UTC.
+    std::vector<u8> tf{0x02};
+    tf.insert(tf.end(), tf_date.begin(), tf_date.end());
+    std::vector<u8> px = join({both(0100644), both(1), both(0), both(0)});
+    at += rr_record(root + at, 22, 5, 0, "LONGFI~1.TXT;1",
+                    join({susp("NM", nm("a long file name.txt")), susp("PX", px), susp("TF", tf)}));
+    std::vector<u8> sl{0, 0x08, 0, 0, 3, 'u', 's', 'r', 0, 3, 'l', 'i', 'b'};
+    std::vector<u8> link_px = join({both(0120777), both(1), both(0), both(0)});
+    at += rr_record(root + at, 0, 0, 0, "LINK.;1", join({susp("NM", nm("link")), susp("SL", sl), susp("PX", link_px)}));
+    at += rr_record(root + at, 0, 0, 0, "DEEP.;1", join({susp("NM", nm("deep folder")), susp("CL", both(20))}));
+    at += rr_record(root + at, 19, 2048, 0x02, "RR_MOVED", susp("NM", nm("rr_moved")));
+    at += rr_record(root + at, 22, 5, 0, "CEFILE.TXT;1", susp("CE", join({both(21), both(100), both(26)})));
+    // The continuation area: an NM entry with the long name.
+    const auto continued = susp("NM", nm("continued name.txt"));
+    std::memcpy(blk(21) + 100, continued.data(), continued.size());
+    test::both32(&root[10], 2048);
+
+    // rr_moved: the parking place of the moved folder, with RE.
+    u8* moved = blk(19);
+    usize m = test::record(moved, 19, 2048, 0x02, std::string(1, '\0'));
+    m += test::record(moved + m, 18, 2048, 0x02, std::string(1, '\1'));
+    rr_record(moved + m, 20, 2048, 0x02, "DEEP", join({susp("NM", nm("deep folder")), susp("RE", {})}));
+
+    // The moved folder.
+    u8* deep = blk(20);
+    usize d = test::record(deep, 20, 2048, 0x02, std::string(1, '\0'));
+    d += test::record(deep + d, 19, 2048, 0x02, std::string(1, '\1'));
+    rr_record(deep + d, 22, 5, 0, "INNER.TXT;1", susp("NM", nm("inner.txt")));
+
+    std::memcpy(blk(22), "hello", 5);
+    return img;
+}
+
+/// Reads the Rock Ridge names, the mode, the date, a symbolic link, a moved folder and a continuation area.
+TEST(Iso9660, ReadsRockRidge) {
+    MemorySource source(rock_ridge_image(), 2048);
+    auto volume = open_iso9660(source);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    EXPECT_TRUE(volume.value().info().rock_ridge);
+    EXPECT_FALSE(volume.value().info().joliet);
+    auto root = volume.value().list(volume.value().root());
+    ASSERT_TRUE(root.ok()) << root.error().message;
+    EXPECT_FALSE(volume.value().damaged());
+    const auto& items = root.value();
+    ASSERT_EQ(items.size(), 5U);
+    EXPECT_EQ(items[0].name, "a long file name.txt");
+    EXPECT_EQ(items[0].mode, 0100644U);
+    EXPECT_EQ(items[0].modified.year, 2026);
+    EXPECT_EQ(items[0].modified.month, 12);
+    EXPECT_EQ(items[0].modified.second, 30);
+    EXPECT_EQ(items[1].name, "link");
+    EXPECT_EQ(items[1].link, "/usr/lib");
+    EXPECT_EQ(items[1].mode, 0120777U);
+    EXPECT_EQ(items[2].name, "deep folder");
+    EXPECT_TRUE(items[2].folder);
+    EXPECT_EQ(items[3].name, "rr_moved");
+    EXPECT_EQ(items[4].name, "continued name.txt");
+
+    // The moved folder is at its real place and not in rr_moved.
+    EXPECT_TRUE(volume.value().list(items[3]).value().empty());
+    auto inner = volume.value().find("/deep folder/inner.txt");
+    ASSERT_TRUE(inner.ok()) << inner.error().message;
+    std::vector<u8> text(5);
+    EXPECT_EQ(volume.value().read(inner.value(), 0, text).value(), 5U);
+    EXPECT_EQ(std::string(text.begin(), text.end()), "hello");
+    std::vector<std::string> paths;
+    ASSERT_TRUE(volume.value()
+                    .walk([&](const std::string& path, const Entry&) {
+                        paths.push_back(path);
+                        return true;
+                    })
+                    .ok());
+    EXPECT_EQ(std::count(paths.begin(), paths.end(), "/deep folder/inner.txt"), 1);
+
+    // Without Rock Ridge, the ISO 9660 names come back.
+    IsoOptions plain;
+    plain.prefer_rock_ridge = false;
+    auto iso = open_iso9660(source, plain);
+    ASSERT_TRUE(iso.ok());
+    EXPECT_FALSE(iso.value().info().rock_ridge);
+    EXPECT_EQ(iso.value().list(iso.value().root()).value()[0].name, "LONGFI~1.TXT");
+}
+
+/// A continuation area outside the volume marks the folder as damaged and keeps the ISO 9660 name.
+TEST(Iso9660, RefusesABadContinuationArea) {
+    auto image = rock_ridge_image();
+    // Point the CE entry of the last root record at block 999.
+    u8* root = &image[18 * 2048];
+    for (usize i = 0; i + 4 < 2048; ++i) {
+        if (root[i] == 'C' && root[i + 1] == 'E' && root[i + 2] == 28) {
+            test::both32(&root[i + 4], 999);
+        }
+    }
+    MemorySource source(std::move(image), 2048);
+    auto volume = open_iso9660(source);
+    ASSERT_TRUE(volume.ok());
+    auto items = volume.value().list(volume.value().root());
+    ASSERT_TRUE(items.ok());
+    EXPECT_TRUE(volume.value().damaged());
+    EXPECT_EQ(items.value().back().name, "CEFILE.TXT");
 }
 
 }  // namespace

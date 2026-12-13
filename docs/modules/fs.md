@@ -40,9 +40,9 @@ A file system reader reads all data through a `BlockSource`. A source has a bloc
 
 One source must be used by one thread at a time.
 
-## ISO 9660 and Joliet
+## ISO 9660, Joliet and Rock Ridge
 
-`open_iso9660(source, options)` reads the volume descriptors from block 16 of the session, to the terminator. It uses the Joliet names when the volume has a Joliet descriptor (levels 1, 2 and 3) and `prefer_joliet` is true. Set `session_start` to open an earlier session of a multisession disc: the descriptors are then 16 blocks after it. The extents of files are absolute block numbers on the source.
+`open_iso9660(source, options)` reads the volume descriptors from block 16 of the session, to the terminator. It uses the Rock Ridge names when the root folder has the SUSP "SP" entry and `prefer_rock_ridge` is true. Else, it uses the Joliet names when the volume has a Joliet descriptor (levels 1, 2 and 3) and `prefer_joliet` is true. Set `session_start` to open an earlier session of a multisession disc: the descriptors are then 16 blocks after it. The extents of files are absolute block numbers on the source.
 
 - `list` gives the entries of a folder without "." and "..". It removes the ";1" version from the names. A file of 4 GiB or more has a record for each extent; `list` gives one entry with all extents.
 - `find` finds an entry from a path such as `/PHOTOS/IMG_0412.JPG`.
@@ -51,7 +51,26 @@ One source must be used by one thread at a time.
 
 The reader is safe on damaged images. A bad record ends the folder, and `damaged()` is then true. `walk` does not open a folder two times, so a loop in a damaged image ends. `ReadLimits` sets the deepest folder (64), the largest number of entries in one folder (1,000,000) and the largest folder (64 MiB). The fuzz test changes random bytes of a valid image 3000 times.
 
-The reader does not read Rock Ridge, UDF or El Torito at this time. They come in the next steps of the plan.
+### Rock Ridge
+
+Rock Ridge (IEEE P1282) keeps POSIX names and attributes in the System Use area of each directory record, as the System Use Sharing Protocol (IEEE P1281) gives it. The reader uses these entries:
+
+| Entry | Use |
+| --- | --- |
+| SP | Tells that the volume uses SUSP, and gives the bytes to skip at the start of each System Use area. |
+| CE | Continues the entries in another block. The reader follows at most 16 continuation areas for one record. |
+| NM | The POSIX name. A long name can be in more than one NM entry. |
+| PX | The POSIX file mode (type and permissions) in `Entry::mode`. |
+| SL | The target of a symbolic link in `Entry::link`, for example `../lib/a.so`. |
+| TF | The modification date in `Entry::modified`. |
+| CL | A folder deeper than 8 levels that the writer moved. The reader shows it at its real place. |
+| RE | The moved folder at its parking place (often `rr_moved`). The reader does not show it there. |
+
+A bad continuation area (outside the volume or past the end of its block) marks the folder as damaged. The entry then keeps its ISO 9660 name. `VolumeInfo::rock_ridge` tells that the reader uses Rock Ridge.
+
+CI checks the reader against genisoimage, which is a black box: `tools/rock_ridge_check.py` makes a tree with deep folders, symbolic links and long names, and `dc_disc_image files` must list the same tree.
+
+The reader does not read El Torito at this time. The UDF reader is in its own section.
 
 ## Volume headers
 
@@ -323,6 +342,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 `dc_fs_bench` has these benchmarks:
 
 - `BM_IsoWalk`: open a volume with 1600 files in 40 folders and walk it.
+- `BM_IsoWalkRockRidge`: open a Rock Ridge volume and list a folder of 2000 files with NM, PX and TF entries.
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.

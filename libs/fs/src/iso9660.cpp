@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -94,6 +95,7 @@ struct Record {
     u8 flags{0};
     DateTime date;
     bool self_or_parent{false};
+    std::vector<u8> system_use;  ///< The System Use area after the name (Rock Ridge and other SUSP entries).
 };
 
 /// Parses the record at the start of bytes. The caller checks that bytes holds the whole record.
@@ -113,6 +115,12 @@ std::optional<Record> parse_record(std::span<const u8> bytes) {
     r.date = parse_record_date(std::span<const u8, 7>(&bytes[18], 7));
     r.self_or_parent = name_len == 1 && (bytes[33] == 0 || bytes[33] == 1);
     r.raw_name.assign(reinterpret_cast<const char*>(&bytes[33]), name_len);
+    // A pad byte follows a name of even length, so that the System Use area starts at an even offset.
+    const usize system_use = 33 + name_len + (name_len % 2 == 0 ? 1 : 0);
+    if (system_use < len) {
+        r.system_use.assign(bytes.begin() + static_cast<std::ptrdiff_t>(system_use),
+                            bytes.begin() + static_cast<std::ptrdiff_t>(len));
+    }
     return r;
 }
 
@@ -293,13 +301,30 @@ Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
         return Error{ErrorCode::unsupported, "The volume uses " + std::to_string(volume.info_.block_size) +
                                                  "-byte blocks. The reader supports 2048-byte blocks only."};
     }
-    const bool use_joliet = options.prefer_joliet && joliet_root.has_value();
+    // Rock Ridge: the "." record of the primary root folder starts its System Use area with an SP entry (SUSP).
+    bool rock_ridge = false;
+    if (options.prefer_rock_ridge) {
+        const auto primary = parse_record(*primary_root);
+        if (primary && primary->block < source.block_count()) {
+            if (auto ok = source.read(primary->block, 1, block); !ok.ok()) {
+                return ok.error();
+            }
+            const auto self = parse_record(std::span<const u8>(block.data(), block.size()));
+            if (self && self->system_use.size() >= 7 && self->system_use[0] == 'S' && self->system_use[1] == 'P' &&
+                self->system_use[4] == 0xBE && self->system_use[5] == 0xEF) {
+                rock_ridge = true;
+                volume.susp_skip_ = self->system_use[6];
+            }
+        }
+    }
+    const bool use_joliet = !rock_ridge && options.prefer_joliet && joliet_root.has_value();
     const auto& root_bytes = use_joliet ? *joliet_root : *primary_root;
     const auto root = parse_record(root_bytes);
     if (!root || (root->flags & kDirectory) == 0) {
         return Error{ErrorCode::parse, "The root folder record is not valid."};
     }
     volume.info_.joliet = use_joliet;
+    volume.info_.rock_ridge = rock_ridge;
     if (use_joliet) {
         auto& info = volume.info_;
         if (!joliet_label.empty()) {
@@ -365,6 +390,16 @@ Result<std::vector<Entry>> IsoVolume::list(const Entry& folder) {
             continue;
         }
         Entry entry = to_entry(*record, info_.joliet);
+        if (info_.rock_ridge) {
+            const auto area = std::span<const u8>(record->system_use);
+            auto keep = apply_rock_ridge(area.subspan(std::min(susp_skip_, area.size())), entry);
+            if (!keep.ok()) {
+                damaged_ = true;  // The entry keeps its ISO 9660 name.
+            } else if (!keep.value()) {
+                continues = false;
+                continue;
+            }
+        }
         if (continues && !entries.empty() && entries.back().name == entry.name) {
             entries.back().extents.push_back(entry.extents.front());
             entries.back().size += entry.size;
@@ -378,6 +413,116 @@ Result<std::vector<Entry>> IsoVolume::list(const Entry& folder) {
         continues = (record->flags & kMultiExtent) != 0;
     }
     return entries;
+}
+
+/// Reads the SUSP entries of an area and of its continuation areas (CE), at most 16 of them.
+Result<bool> IsoVolume::apply_rock_ridge(std::span<const u8> system_use, Entry& entry) {
+    constexpr int kMaxContinuations = 16;
+    std::string name;
+    bool has_name = false;
+    std::string link;
+    bool link_continues = false;  // The last link component goes on in the next component.
+    bool keep = true;
+    std::optional<u64> moved;  // CL: the block of a folder that Rock Ridge moved away.
+    std::vector<u8> more;
+    std::span<const u8> area = system_use;
+    for (int hop = 0;; ++hop) {
+        std::optional<std::array<u64, 3>> next;  // CE: block, offset and length.
+        usize pos = 0;
+        while (pos + 4 <= area.size()) {
+            const u8* e = &area[pos];
+            const usize len = e[2];
+            if (len < 4 || pos + len > area.size()) {
+                break;
+            }
+            const char a = static_cast<char>(e[0]);
+            const char b = static_cast<char>(e[1]);
+            if (a == 'S' && b == 'T') {
+                break;
+            }
+            if (a == 'C' && b == 'E' && len >= 28) {
+                next = std::array<u64, 3>{le32(e + 4), le32(e + 12), le32(e + 20)};
+            } else if (a == 'N' && b == 'M' && len >= 5 && (e[4] & 0x06U) == 0) {
+                name.append(reinterpret_cast<const char*>(e + 5), len - 5);
+                has_name = true;
+            } else if (a == 'P' && b == 'X' && len >= 12) {
+                entry.mode = le32(e + 4);
+            } else if (a == 'S' && b == 'L' && len >= 5) {
+                for (usize q = 5; q + 2 <= len;) {
+                    const u8 flags = e[q];
+                    const usize n = e[q + 1];
+                    if (q + 2 + n > len) {
+                        break;
+                    }
+                    std::string part;
+                    if ((flags & 0x08U) != 0) {
+                        // The root: "/" at the start, and an empty component ("a//b") in the middle.
+                        link += '/';
+                    } else {
+                        part = (flags & 0x02U) != 0   ? std::string(".")
+                               : (flags & 0x04U) != 0 ? std::string("..")
+                                                      : std::string(reinterpret_cast<const char*>(e + q + 2), n);
+                        if (!link.empty() && !link_continues && link != "/") {
+                            link += '/';
+                        }
+                        link += part;
+                    }
+                    link_continues = (flags & 0x01U) != 0;
+                    q += 2 + n;
+                }
+            } else if (a == 'T' && b == 'F' && len >= 5) {
+                // The dates follow in the order of the flag bits: creation (bit 0), modification (bit 1), ...
+                const u8 flags = e[4];
+                const usize size = (flags & 0x80U) != 0 ? 17 : 7;
+                const usize at = 5 + ((flags & 0x01U) != 0 ? size : 0);
+                if ((flags & 0x02U) != 0 && at + size <= len) {
+                    entry.modified = size == 17 ? parse_volume_date(std::span<const u8, 17>(e + at, 17))
+                                                : parse_record_date(std::span<const u8, 7>(e + at, 7));
+                }
+            } else if (a == 'C' && b == 'L' && len >= 12) {
+                moved = le32(e + 4);
+            } else if (a == 'R' && b == 'E') {
+                keep = false;
+            }
+            pos += len;
+        }
+        if (!next || hop + 1 >= kMaxContinuations) {
+            break;
+        }
+        const auto [block, offset, length] = *next;
+        if (offset >= kBlock || length > kBlock - offset || block >= source_->block_count()) {
+            return Error{ErrorCode::parse, "A Rock Ridge continuation area is outside the volume."};
+        }
+        more.assign(static_cast<usize>(length), 0);
+        if (auto ok = source_->read_bytes(block * kBlock + offset, more); !ok.ok()) {
+            return ok.error();
+        }
+        area = more;
+    }
+    if (has_name && !name.empty()) {
+        entry.name = std::move(name);
+    }
+    if (!link.empty()) {
+        entry.link = std::move(link);
+    }
+    if (moved) {
+        // The moved folder: its "." record gives the size of its records.
+        if (*moved >= source_->block_count()) {
+            return Error{ErrorCode::parse, "A moved Rock Ridge folder is outside the volume."};
+        }
+        std::array<u8, kBlock> first{};
+        if (auto ok = source_->read(*moved, 1, first); !ok.ok()) {
+            return ok.error();
+        }
+        const auto self = parse_record(std::span<const u8>(first.data(), first.size()));
+        if (!self) {
+            return Error{ErrorCode::parse, "A moved Rock Ridge folder has no \".\" record."};
+        }
+        entry.folder = true;
+        entry.size = self->length;
+        entry.extents = {{*moved, self->length}};
+    }
+    return keep;
 }
 
 /// Lists each folder of the path and finds the next name in it.
