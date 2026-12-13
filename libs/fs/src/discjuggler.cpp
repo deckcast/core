@@ -35,7 +35,7 @@ constexpr std::array<u8, 10> kTrackMark{0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF
 constexpr u32 kExtraFlag = 0x80000000;
 
 /// The medium type of a CD in the DiscJuggler 4 bytes of a track record.
-constexpr u16 kMediumCd = 0;
+constexpr u16 kMediumCd = 0x98;
 
 /// The value of the flag at the end of a version 3 record that adds 78 bytes.
 constexpr u32 kTailFlag = 0xFFFFFFFF;

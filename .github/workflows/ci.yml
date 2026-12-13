@@ -427,31 +427,6 @@ jobs:
           genisoimage -quiet -R -J -o "$work/in.iso" "$work/src"
           python3 -I tools/disc_image_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/mirage_check" "$work/in.iso" "$work/out"
-      - name: TEMP probe the CDI medium type with libmirage (Linux)
-        if: always() && matrix.preset == 'linux-gcc'
-        # Temporary black-box probe: patch the medium type of the first track record of out-in.cdi with each value
-        # and print the values that libmirage does not call invalid. Removed before merge.
-        run: |
-          export LD_LIBRARY_PATH="$HOME/libmirage/lib"
-          python3 -I - "$RUNNER_TEMP/mirage_check" "$RUNNER_TEMP/mirage/in.iso" "$RUNNER_TEMP/mirage/out/out-in.cdi" <<'PY'
-          import subprocess, sys, shutil, os
-          check, iso, cdi = sys.argv[1:4]
-          data = bytearray(open(cdi, 'rb').read())
-          name = b'out-in.cdi'
-          at = data.rfind(name) + len(name) + 29
-          work = cdi + '.probe'
-          os.makedirs(work, exist_ok=True)
-          ok = []
-          for v in list(range(0, 0x400)) + [x << 8 for x in range(4, 256)]:
-              data[at] = v & 0xFF
-              data[at + 1] = v >> 8
-              path = os.path.join(work, 'p.cdi')
-              open(path, 'wb').write(data)
-              r = subprocess.run([check, path], capture_output=True, text=True)
-              if 'invalid medium type' not in (r.stdout + r.stderr):
-                  ok.append(hex(v))
-          print('medium values accepted:', ok[:64])
-          PY
       - name: Boot the BIOS boot code in QEMU (Linux)
         if: matrix.preset == 'linux-gcc'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a
