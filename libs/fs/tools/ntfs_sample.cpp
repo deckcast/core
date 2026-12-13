@@ -11,6 +11,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/ntfs.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <filesystem>
