@@ -192,6 +192,7 @@ enum class ImageFormat : u8 {
     cdr,      ///< An Apple CD/DVD master (.cdr): 2048-byte sectors, as an ISO file.
     dmg,      ///< An Apple disk image (UDIF, .dmg). See deckcast/fs/dmg.hpp.
     alcohol,  ///< An Alcohol 120% image: MDS and MDF files. See deckcast/fs/alcohol.hpp.
+    nero,     ///< A Nero image (.nrg). See deckcast/fs/nero.hpp.
 };
 
 /// Gives the name of a format, for example "CloneCD".

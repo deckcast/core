@@ -8,6 +8,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
@@ -546,6 +547,34 @@ void BM_AlcoholWrite(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_AlcoholWrite)->Unit(benchmark::kMillisecond);
+
+/// Writes an ISO file of 16 MiB (8192 sectors) as a Nero image: each sector is encoded as a raw Mode 1 sector.
+void BM_NeroWrite(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_nero";
+    std::filesystem::create_directories(folder);
+    {
+        std::vector<u8> iso(std::size_t{8192} * 2048);
+        for (std::size_t i = 0; i < iso.size(); ++i) {
+            iso[i] = static_cast<u8>(i * 31 + (i >> 11));
+        }
+        std::ofstream out(folder / "in.iso", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(iso.data()), static_cast<std::streamsize>(iso.size()));
+    }
+    auto image = dc::fs::open_iso_image(folder / "in.iso");
+    if (!image.ok()) {
+        state.SkipWithError("Cannot open the ISO file");
+        return;
+    }
+    for (auto _ : state) {
+        auto written = dc::fs::write_nero(folder / "out.nrg", *image.value());
+        benchmark::DoNotOptimize(written);
+    }
+    state.SetBytesProcessed(state.iterations() * std::int64_t{8192} * 2352);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_NeroWrite)->Unit(benchmark::kMillisecond);
 
 /// Writes a 16 MiB source as a DMG file with zlib chunks (UDZO), then reads all of it back.
 void BM_DmgWriteRead(benchmark::State& state) {
