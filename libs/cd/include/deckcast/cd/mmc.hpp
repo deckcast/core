@@ -182,10 +182,15 @@ enum class DiscStatus {
 
 /// The result of READ DISC INFORMATION for a CD.
 struct DiscInformation {
-    DiscStatus status{DiscStatus::other};  ///< The status of the disc.
-    bool erasable{false};                  ///< True for a CD-RW.
-    s32 lead_in_start{0};                  ///< The first LBA of the lead-in of the next session (a negative LBA).
-    s32 last_lead_out{0};                  ///< The last LBA where the lead-out can start: the capacity.
+    DiscStatus status{DiscStatus::other};        ///< The status of the disc.
+    bool erasable{false};                        ///< True for a CD-RW.
+    s32 lead_in_start{0};                        ///< The first LBA of the lead-in of the next session (a negative LBA).
+    s32 last_lead_out{0};                        ///< The last LBA where the lead-out can start: the capacity.
+    DiscStatus last_session{DiscStatus::other};  ///< The state of the last session: empty, incomplete or complete.
+    int sessions{0};                             ///< The number of sessions, with an open or empty last session.
+    int first_track{0};                          ///< The number of the first track on the disc.
+    int last_session_first_track{0};             ///< The number of the first track in the last session.
+    int last_session_last_track{0};              ///< The number of the last track in the last session.
 };
 
 /// Reads READ DISC INFORMATION data. It fails with parse when the data has less than 24 bytes.

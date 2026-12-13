@@ -252,6 +252,16 @@ Result<DiscInformation> parse_disc_information(std::span<const u8> data) {
         default: info.status = DiscStatus::other; break;
     }
     info.erasable = (data[2] & 0x10U) != 0;
+    switch ((data[2] >> 2U) & 0x03U) {
+        case 0: info.last_session = DiscStatus::empty; break;
+        case 1: info.last_session = DiscStatus::incomplete; break;
+        case 3: info.last_session = DiscStatus::complete; break;
+        default: info.last_session = DiscStatus::other; break;
+    }
+    info.first_track = data[3];
+    info.sessions = data[4] | (data[9] << 8);
+    info.last_session_first_track = data[5] | (data[10] << 8);
+    info.last_session_last_track = data[6] | (data[11] << 8);
     info.lead_in_start = atip_msf_to_lba(data[17], data[18], data[19]);
     info.last_lead_out = atip_msf_to_lba(data[21], data[22], data[23]);
     return info;

@@ -343,6 +343,8 @@ Most drives put link sectors between two tracks. Thus the tracks on the disc can
 
 ### Erasing a CD-RW
 
+`Drive::read_disc_information()` gives the disc status (empty, incomplete or complete), the state of the last session, whether the disc is erasable, the number of sessions, the first track, the first and last track of the last session, the lead-in start and the capacity.
+
 `blank_disc()` erases a CD-RW with BLANK (`BlankType::minimal` takes about a minute, `BlankType::full` takes as long as a full write). It waits until the drive is ready. A disc that is not erasable gives `unsupported`.
 
 ### PQ sheet
