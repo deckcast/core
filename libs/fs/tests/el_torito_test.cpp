@@ -94,7 +94,7 @@ TEST(ElTorito, BiosAndUefi) {
     EXPECT_EQ(le16(c + 34), 0U);
     EXPECT_EQ(le16(c + 38), 4U);
     const u32 bios_block = le32(c + 40);
-    EXPECT_EQ(std::vector<u8>(image.begin() + bios_block * kBlock, image.begin() + bios_block * kBlock + 2048),
+    EXPECT_EQ(std::vector<u8>(image.data() + bios_block * kBlock, image.data() + bios_block * kBlock + 2048),
               counting(2048, 3));
     // The last section header for UEFI, with one entry that loads the whole image.
     EXPECT_EQ(c[64], 0x91);
@@ -103,7 +103,7 @@ TEST(ElTorito, BiosAndUefi) {
     EXPECT_EQ(c[96], 0x88);
     EXPECT_EQ(le16(c + 102), 10U);
     const u32 uefi_block = le32(c + 104);
-    EXPECT_EQ(std::vector<u8>(image.begin() + uefi_block * kBlock, image.begin() + uefi_block * kBlock + 5000),
+    EXPECT_EQ(std::vector<u8>(image.data() + uefi_block * kBlock, image.data() + uefi_block * kBlock + 5000),
               counting(5000, 9));
     EXPECT_EQ(c[128], 0);  // No more entries.
 
