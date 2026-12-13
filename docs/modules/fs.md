@@ -18,6 +18,7 @@
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
 | `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code` and `clear_partition_tables` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
+| `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
@@ -190,6 +191,17 @@ The tests read back the boot sector, FSInfo, the FAT chains, the long name entri
 
 The tests read back the boot sector, the records (with the update sequence arrays), `$MFTMirr`, `$Volume`, `$UpCase`, the indexes (in order, through the B+ tree) and the data. The volumes were also checked with the `ntfs-3g` tools (`ntfsfix -n`, `ntfsls`, `ntfscat`) and 7-Zip as black-box validators. On Windows, CI runs `dc_ntfs_sample`: it writes a VHD with a volume of 2,000 files and a file of 4 GiB + 1 MiB, then Windows attaches the VHD, `chkdsk` checks the volume, and each file is compared with its copy. The step also compares `$UpCase` with the upper case table of Windows (`RtlUpcaseUnicodeChar`) and uploads that table as the `upcase-windows` artifact.
 
+## Split Windows images
+
+`split_wim()` splits a Windows image (`install.wim`) into a spanned set of parts (`install.swm`, `install2.swm`, ...), so that a FAT32 drive can keep an image of 4 GiB or more. Windows Setup reads the parts in place of `install.wim`. Dub uses it for a Windows installation drive. The splitter was made from the Microsoft document "Windows Imaging File Format (WIM)".
+
+- The function reads the header, the lookup table and the XML data of the image. It does not read the resources until a part is read, so the parts can go to `write_fat32()` as `FatReader` callbacks, without a temporary file.
+- Part 1 has all the metadata resources. The file resources follow in the order of the lookup table. A new part starts when the next resource does not fit in `WimSplitOptions::max_part_bytes` (3800 MiB by default), with the header, the lookup table and the XML data of the part.
+- Each part has a new header (the spanned flag, the GUID of the set, the part number and the count of parts), the resources as they are stored in the image, a lookup table of its own resources with its part number, and a copy of the XML data. The integrity table is not kept. Nothing is decompressed.
+- These images are refused: an image that is already split, an image with solid resources (an `.esd` file), and an image with a resource that is larger than a part.
+
+The tests split images that are made in memory and read back each part. A split of an image from DISM gave the same bytes as `DISM /Split-Image`, except the GUID of the set, and `wimlib-imagex verify` and `apply` accepted the parts as a black-box validator. On Windows, CI makes an image with DISM, splits it with `dc_wim_split`, and DISM applies both images from the parts; each file must have the hash of its source.
+
 ## Raw CD sectors
 
 `cd_sector.hpp` makes raw 2352-byte sectors as ECMA-130 gives them.
@@ -269,5 +281,6 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_UdfWalk`: open a UDF 2.50 volume and walk 1600 files in 40 folders.
 - `BM_UdfRead`: read a file of 8 MiB from a UDF volume in parts of 1 MiB.
 - `BM_Fat32Write`: write a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB.
+- `BM_WimSplit`: split a WIM image of 64 MiB into parts of 16 MiB and read all the parts in pieces of 1 MiB.
 - `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
 - `BM_DiffDrives`: compare two lists of 26 drives with one change.

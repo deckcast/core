@@ -20,6 +20,7 @@ dc_add_library(fs
     src/removable_drive.cpp
     src/sacd.cpp
     src/volume_header.cpp
+    src/wim_split.cpp
   DEPS
     deckcast::base
     deckcast::formats
@@ -39,6 +40,7 @@ dc_add_library(fs
     tests/ntfs_test.cpp
     tests/removable_drive_test.cpp
     tests/sacd_test.cpp
+    tests/wim_split_test.cpp
   BENCHMARKS
     bench/fs_bench.cpp)
 
@@ -77,3 +79,7 @@ endif()
 # dc_ntfs_sample: a VHD with an NTFS volume of sample files, which CI checks with chkdsk on Windows.
 add_executable(dc_ntfs_sample tools/ntfs_sample.cpp)
 target_link_libraries(dc_ntfs_sample PRIVATE deckcast::fs)
+
+# dc_wim_split: splits a WIM image into .swm parts (split_wim()); CI on Windows applies the parts with DISM.
+add_executable(dc_wim_split tools/wim_split.cpp)
+target_link_libraries(dc_wim_split PRIVATE deckcast::fs)

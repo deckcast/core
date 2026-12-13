@@ -306,6 +306,52 @@ jobs:
           name: ntfs-chkdsk
           path: ntfs-chkdsk
           if-no-files-found: ignore
+      - name: Check the WIM splitter with DISM (Windows)
+        if: matrix.preset == 'windows-msvc-ninja'
+        shell: pwsh
+        # DISM makes an image of two images, dc_wim_split splits it into parts of 20 MiB, and DISM applies each
+        # image from the parts. Each file must have the hash of its source.
+        run: |
+          $tool = Get-ChildItem build/${{ matrix.preset }} -Recurse -Filter dc_wim_split.exe | Select-Object -First 1
+          $work = Join-Path $env:RUNNER_TEMP 'wim'
+          $sources = @((Join-Path $work 'one'), (Join-Path $work 'two'))
+          New-Item -ItemType Directory -Force "$($sources[0])/sub", $sources[1], "$work/parts" | Out-Null
+          $random = [Random]::new(1)
+          for ($i = 0; $i -lt 6; $i++) {
+            $bytes = New-Object byte[] (8MB); $random.NextBytes($bytes)
+            [IO.File]::WriteAllBytes("$($sources[0])/random $i.bin", $bytes)
+          }
+          Set-Content "$($sources[0])/a.txt" ('hello ' * 1000)
+          Set-Content "$($sources[0])/sub/b.txt" ('world ' * 1000)
+          Copy-Item "$($sources[0])/a.txt" "$($sources[0])/sub/copy of a.txt"
+          Set-Content "$($sources[1])/c.txt" 'second image'
+          Copy-Item "$($sources[0])/random 0.bin" "$($sources[1])/random 0.bin"
+          dism /English /Capture-Image /ImageFile:$work\install.wim /CaptureDir:$($sources[0]) /Name:One /Compress:max
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dism /English /Append-Image /ImageFile:$work\install.wim /CaptureDir:$($sources[1]) /Name:Two
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $tool.FullName "$work\install.wim" "$work\parts" install 20
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem "$work\parts" | Format-Table Name, Length
+          dism /English /Get-WimInfo /WimFile:$work\parts\install.swm
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $bad = 0
+          for ($index = 1; $index -le 2; $index++) {
+            $apply = Join-Path $work "apply$index"
+            New-Item -ItemType Directory -Force $apply | Out-Null
+            dism /English /Apply-Image /ImageFile:$work\parts\install.swm /SWMFile:$work\parts\install*.swm /Index:$index /ApplyDir:$apply
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $source = $sources[$index - 1]
+            foreach ($file in Get-ChildItem $source -Recurse -File) {
+              $copy = Join-Path $apply $file.FullName.Substring($source.Length + 1)
+              if (-not (Test-Path -LiteralPath $copy) -or
+                  (Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) {
+                Write-Host "Bad: image $index, $($file.Name)"; $bad++
+              }
+            }
+          }
+          Write-Host "$bad bad files"
+          if ($bad -ne 0) { exit 1 }
       - name: Upload golden-image failures
         if: failure()
         uses: actions/upload-artifact@v4

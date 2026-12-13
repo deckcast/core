@@ -10,6 +10,7 @@
 #include <deckcast/fs/sacd.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 #include <deckcast/fs/volume_header.hpp>
+#include <deckcast/fs/wim_split.hpp>
 
 #include <deckcast/base/types.hpp>
 
@@ -17,7 +18,9 @@
 
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -409,3 +412,73 @@ void BM_DiffDrives(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_DiffDrives);
+
+/// Splits a WIM image of 64 MiB (2048 resources of 32 KiB and one metadata resource) into parts of 16 MiB, and reads
+/// all the parts in pieces of 1 MiB, as a FAT32 write reads them.
+void BM_WimSplit(benchmark::State& state) {
+    using dc::u64;
+    using dc::u8;
+    constexpr u64 kResource = 32768;
+    constexpr u64 kCount = 2048;
+    std::vector<u8> wim(0xD0 + 4096 + kCount * kResource, 0x33);
+    std::fill(wim.begin(), wim.begin() + 0xD0, u8{0});
+    std::memcpy(wim.data(), "MSWIM\0\0\0", 8);
+    const auto put = [&wim](u64 at, u64 v, int n) {
+        for (int i = 0; i < n; ++i) {
+            wim[static_cast<std::size_t>(at) + static_cast<std::size_t>(i)] = static_cast<u8>(v >> (8 * i));
+        }
+    };
+    put(0x08, 0xD0, 4);
+    put(0x0C, 0x10D00, 4);
+    put(0x28, 1, 2);
+    put(0x2A, 1, 2);
+    put(0x2C, 1, 4);
+    std::vector<u8> table((kCount + 1) * 50, 0);
+    const auto entry = [&table](u64 i, u64 size, u8 flags, u64 offset) {
+        u8* e = &table[static_cast<std::size_t>(i * 50)];
+        for (int b = 0; b < 7; ++b) {
+            e[b] = static_cast<u8>(size >> (8 * b));
+        }
+        e[7] = flags;
+        for (int b = 0; b < 8; ++b) {
+            e[8 + b] = static_cast<u8>(offset >> (8 * b));
+            e[16 + b] = static_cast<u8>(size >> (8 * b));
+        }
+        e[24] = 1;
+        e[26] = 1;
+    };
+    entry(0, 4096, 2, 0xD0);
+    for (u64 i = 0; i < kCount; ++i) {
+        entry(i + 1, kResource, 0, 0xD0 + 4096 + i * kResource);
+    }
+    const u64 table_at = wim.size();
+    wim.insert(wim.end(), table.begin(), table.end());
+    put(0x30, table.size(), 7);
+    put(0x38, table_at, 8);
+    put(0x40, table.size(), 8);
+    put(0x50, wim.size(), 8);
+    const dc::fs::FatReader read = [&wim](u64 offset, std::span<u8> out) -> dc::Result<void> {
+        std::memcpy(out.data(), wim.data() + offset, out.size());
+        return {};
+    };
+    dc::fs::WimSplitOptions options;
+    options.max_part_bytes = u64{16} << 20;
+    std::vector<u8> buffer(std::size_t{1} << 20);
+    for (auto _ : state) {
+        auto parts = dc::fs::split_wim(wim.size(), read, "install", options);
+        if (!parts.ok()) {
+            state.SkipWithError(parts.error().message.c_str());
+            break;
+        }
+        for (const auto& part : parts.value()) {
+            for (u64 at = 0; at < part.size; at += buffer.size()) {
+                const auto n = static_cast<std::size_t>(std::min<u64>(buffer.size(), part.size - at));
+                auto ok = part.read(at, std::span<u8>(buffer).first(n));
+                benchmark::DoNotOptimize(ok.ok());
+            }
+        }
+        benchmark::DoNotOptimize(buffer.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(wim.size()));
+}
+BENCHMARK(BM_WimSplit)->Unit(benchmark::kMillisecond);
