@@ -120,5 +120,125 @@ TEST(Hash, Blake3) {
     expect_digest<Blake3>(pattern(100000), "6f5dee31b3e58dd4bc721afc66c71d1166724eefee6fb933f0a3bf639f49ad3d");
 }
 
+/// Gives a checksum with value() in parts of a size.
+template <typename H>
+auto value_in_parts(const std::vector<u8>& data, usize part) {
+    H h;
+    for (usize at = 0; at < data.size(); at += part) {
+        h.update(std::span<const u8>(data).subspan(at, std::min(part, data.size() - at)));
+    }
+    return h.value();
+}
+
+/// Adler-32 and CRC-32C give their check values and the values of zlib and a bit-at-a-time CRC, in each part size.
+TEST(Hash, Adler32AndCrc32c) {
+    struct Case {
+        std::vector<u8> data;
+        u32 adler;
+        u32 crc32c;
+    };
+    const std::vector<Case> cases{{{}, 0x00000001U, 0x00000000U},
+                                  {text("123456789"), 0x091E01DEU, 0xE3069283U},
+                                  {text("abc"), 0x024D0127U, 0x364B3FB7U},
+                                  {pattern(1025), 0xE045FF74U, 0xE940126FU},
+                                  {pattern(5000), 0xA375BB9BU, 0x8BA519DFU},
+                                  {pattern(100000), 0x9073984AU, 0xA5A0B3EAU}};
+    for (const auto& c : cases) {
+        for (const usize part : {usize{1}, usize{3}, usize{8}, usize{1000}, usize{5553}, c.data.size() + 1}) {
+            EXPECT_EQ(value_in_parts<Adler32>(c.data, part), c.adler) << c.data.size() << " bytes, part " << part;
+            EXPECT_EQ(value_in_parts<Crc32c>(c.data, part), c.crc32c) << c.data.size() << " bytes, part " << part;
+        }
+    }
+}
+
+/// SHA-224, SHA-384 and SHA-512/256 give the digests of FIPS 180-4 and of Python hashlib.
+TEST(Hash, Sha2Sizes) {
+    expect_digest<Sha224>({}, "d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f");
+    expect_digest<Sha224>(text("abc"), "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7");
+    expect_digest<Sha224>(pattern(5000), "20cf409cb3cd478ebde9c4c6126ade675e7f9ce93e4dcf3010d8157d");
+    expect_digest<Sha384>(
+        {}, "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b");
+    expect_digest<Sha384>(
+        text("abc"),
+        "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7");
+    expect_digest<Sha384>(
+        pattern(1025),
+        "53e754508d355aaf86cf67117bcd6b2b51a52f98635927d7819431de5479de90e4648ccba55ceabb774870cd5f8c6301");
+    expect_digest<Sha512_256>({}, "c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a");
+    expect_digest<Sha512_256>(text("abc"), "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23");
+    expect_digest<Sha512_256>(pattern(5000), "8713527b91cfdeb439a5d9e0615ac1351ca668d62984f4b006218947e4db6692");
+}
+
+/// SHA3-512 and BLAKE2s give the digests of FIPS 202, RFC 7693 and Python hashlib.
+TEST(Hash, Sha3_512AndBlake2s) {
+    expect_digest<Sha3_512>({},
+                            "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c"
+                            "3ac558f500199d95b6d3e301758586281dcd26");
+    expect_digest<Sha3_512>(text("abc"),
+                            "b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647"
+                            "e3934057340b4cf408d5a56592f8274eec53f0");
+    expect_digest<Sha3_512>(pattern(1025),
+                            "fc66e3d930ce9e1cab8808df8c185caf3109ef8bbd489ef59cd9ed50b575114fd9166e585b58d31900659abb97"
+                            "3b41ffe33338de75dd0479f410ca0f178030fa");
+    expect_digest<Blake2s>({}, "69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9");
+    expect_digest<Blake2s>(text("abc"), "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982");
+    expect_digest<Blake2s>(pattern(1025), "0a1dd9193e7365a9f51f774092dcbd8b1bcc400fbca518627e9fc0cc382da05d");
+    expect_digest<Blake2s>(pattern(5000), "7726743b8ee720531eab5a474931f1b244bf625a36f59032fac0f9d9de38c5de");
+}
+
+/// MD4 gives the digests of RFC 1320, appendix A.5, and of PyCryptodome.
+TEST(Hash, Md4) {
+    expect_digest<Md4>({}, "31d6cfe0d16ae931b73c59d7e0c089c0");
+    expect_digest<Md4>(text("abc"), "a448017aaf21d8525fc10ae87aa6729d");
+    expect_digest<Md4>(text("message digest"), "d9130a8164549fe818874806e1c7014b");
+    expect_digest<Md4>(pattern(1025), "8728e89cea154c5adf907318b8eaa458");
+    expect_digest<Md4>(pattern(5000), "68b150b8d63fc1c4d07e1f0139a1cdf0");
+}
+
+/// The ED2K hash is the MD4 of a small file, and the MD4 of the part digests of a large file.
+TEST(Hash, Ed2k) {
+    const auto hash = [](const std::vector<u8>& data, usize part) {
+        Ed2k h;
+        for (usize at = 0; at < data.size(); at += part) {
+            h.update(std::span<const u8>(data).subspan(at, std::min(part, data.size() - at)));
+        }
+        return to_hex(h.finish());
+    };
+    EXPECT_EQ(hash({}, 1), "31d6cfe0d16ae931b73c59d7e0c089c0");
+    EXPECT_EQ(hash(pattern(5000), 7), "68b150b8d63fc1c4d07e1f0139a1cdf0");
+    const auto one = pattern(Ed2k::kPartBytes);
+    const auto two = pattern(Ed2k::kPartBytes * 2);
+    const auto big = pattern(Ed2k::kPartBytes * 2 + 12345);
+    for (const usize part : {usize{65536}, usize{1000003}, big.size()}) {
+        EXPECT_EQ(hash(one, part), "89b43c7e4710c076a826d57887f725c5");
+        EXPECT_EQ(hash(two, part), "1c01530923769ffbcaa6d077e85370f9");
+        EXPECT_EQ(hash(big, part), "7f6b424b97bc54401657f5513c8c392c");
+    }
+}
+
+/// XXH3 gives the 64-bit and the 128-bit values of xxhsum, from one state, in each part size.
+TEST(Hash, Xxh3) {
+    struct Case {
+        std::vector<u8> data;
+        u64 h64;
+        std::string h128;
+    };
+    const std::vector<Case> cases{{{}, 0x2d06800538d394c2ULL, "99aa06d3014798d86001c324468d497f"},
+                                  {text("abc"), 0x78af5f94892f3950ULL, "06b05ab6733a618578af5f94892f3950"},
+                                  {text("123456789"), 0x72dcb18b67a17dffULL, "33119477ede5dcd5e9716427681d5860"},
+                                  {pattern(1025), 0xa27116bebf6da875ULL, "39da99ae778ea864a27116bebf6da875"},
+                                  {pattern(5000), 0x60e0d148668e8e5fULL, "516bb20f333cebfc60e0d148668e8e5f"}};
+    for (const auto& c : cases) {
+        for (const usize part : {usize{1}, usize{7}, usize{240}, usize{1024}, c.data.size() + 1}) {
+            Xxh3 h;
+            for (usize at = 0; at < c.data.size(); at += part) {
+                h.update(std::span<const u8>(c.data).subspan(at, std::min(part, c.data.size() - at)));
+            }
+            EXPECT_EQ(h.value64(), c.h64) << c.data.size() << " bytes, part " << part;
+            EXPECT_EQ(to_hex(h.value128()), c.h128) << c.data.size() << " bytes, part " << part;
+        }
+    }
+}
+
 }  // namespace
 }  // namespace dc

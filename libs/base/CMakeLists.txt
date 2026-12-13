@@ -19,6 +19,7 @@ dc_add_library(base
     Threads::Threads
   PRIVATE_DEPS
     nlohmann_json::nlohmann_json
+    deckcast::xxhash
   TESTS
     tests/about_test.cpp
     tests/clock_test.cpp

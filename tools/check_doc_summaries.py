@@ -24,7 +24,7 @@ FUNCTION_START = re.compile(
     r"^\s*"
     r"(?:(?:static|inline|constexpr|virtual|explicit|friend|extern|\[\[nodiscard\]\])\s+)*"
     r"(?:[\w:<>,\*&\s]+?\s+[\*&]*)?"
-    r"(?P<name>operator\s*(?:new|delete)(?:\[\])?|operator\(\)|operator[^\s(]+|[A-Za-z_~][\w:~]*)"
+    r"(?P<name>operator\s*(?:new|delete)(?:\[\])?|operator\(\)|operator[^\s(]+|[A-Za-z_~][\w:~]*(?:<[\w\s,]*>::[\w:~]+)*)"
     r"\s*\((?!\s*\*)"
 )
 TEST_MACRO = re.compile(r"^\s*(?:TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(")

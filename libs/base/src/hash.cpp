@@ -7,6 +7,24 @@
 #include <bit>
 #include <cstring>
 
+// The xxHash library, as a header only. Its code is not DeckCast code: do not show its warnings.
+#if defined(_MSC_VER)
+#pragma warning(push, 0)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#pragma GCC diagnostic ignored "-Wshadow"
+#pragma GCC diagnostic ignored "-Wpedantic"
+#endif
+#define XXH_INLINE_ALL
+#include <xxhash.h>
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
 namespace dc {
 
 namespace {
@@ -219,12 +237,11 @@ void Crc64::update(std::span<const u8> data) noexcept {
     state_ = c;
 }
 
+/// Starts with the SHA-512 initial value.
+Sha512::Sha512() noexcept : state_(kSha512Iv) {}
+
 /// Fills the buffer, and processes each full block.
 void Sha512::update(std::span<const u8> data) noexcept {
-    if (!started_) {
-        state_ = kSha512Iv;
-        started_ = true;
-    }
     usize used = static_cast<usize>(length_ % 128);
     length_ += data.size();
     usize at = 0;
@@ -253,10 +270,6 @@ void Sha512::update(std::string_view data) noexcept {
 
 /// Adds the 80h byte, the zero bytes and the 128-bit length in bits, then gives the state big-endian.
 Sha512Digest Sha512::finish() noexcept {
-    if (!started_) {
-        state_ = kSha512Iv;
-        started_ = true;
-    }
     const u64 bits = length_ * 8;
     const usize used = static_cast<usize>(length_ % 128);
     std::array<u8, 256> pad{};
@@ -318,7 +331,8 @@ void Sha512::block(const u8* data) noexcept {
 }
 
 /// Fills the buffer, and absorbs each full block.
-void Sha3_256::update(std::span<const u8> data) noexcept {
+template <usize Bytes>
+void Sha3<Bytes>::update(std::span<const u8> data) noexcept {
     for (usize at = 0; at < data.size();) {
         const usize n = std::min(data.size() - at, buffer_.size() - used_);
         std::memcpy(buffer_.data() + used_, data.data() + at, n);
@@ -331,17 +345,19 @@ void Sha3_256::update(std::span<const u8> data) noexcept {
 }
 
 /// Adds the bytes of the text.
-void Sha3_256::update(std::string_view data) noexcept {
+template <usize Bytes>
+void Sha3<Bytes>::update(std::string_view data) noexcept {
     update(bytes_of(data));
 }
 
-/// Pads with the SHA-3 domain bits 06h and the final 80h bit, absorbs, and gives the first 32 bytes of the state.
-Sha3_256Digest Sha3_256::finish() noexcept {
+/// Pads with the SHA-3 domain bits 06h and the final 80h bit, absorbs, and gives the first Bytes bytes of the state.
+template <usize Bytes>
+typename Sha3<Bytes>::Digest Sha3<Bytes>::finish() noexcept {
     std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(used_), buffer_.end(), u8{0});
     buffer_[used_] ^= 0x06;
     buffer_[buffer_.size() - 1] ^= 0x80;
     absorb();
-    Sha3_256Digest out{};
+    Digest out{};
     for (usize i = 0; i < out.size(); ++i) {
         out[i] = static_cast<u8>(state_[i / 8] >> (8U * (i % 8)));
     }
@@ -349,7 +365,8 @@ Sha3_256Digest Sha3_256::finish() noexcept {
 }
 
 /// XORs the block into the lanes, then runs the 24 rounds of Keccak-f[1600] (FIPS 202, section 3.3).
-void Sha3_256::absorb() noexcept {
+template <usize Bytes>
+void Sha3<Bytes>::absorb() noexcept {
     for (usize i = 0; i < buffer_.size() / 8; ++i) {
         state_[i] ^= load_le64(buffer_.data() + 8 * i);
     }
@@ -384,6 +401,9 @@ void Sha3_256::absorb() noexcept {
         a[0] ^= rc;
     }
 }
+
+template class Sha3<32>;
+template class Sha3<64>;
 
 /// Sets h to the IV with the parameter block: 64 bytes of output, no key, fanout and depth 1.
 Blake2b::Blake2b() noexcept : h_(kSha512Iv) {
@@ -533,6 +553,352 @@ Blake3Digest Blake3::finish() noexcept {
         store_le32(digest.data() + 4 * i, out[i]);
     }
     return digest;
+}
+
+namespace {
+
+/// The CRC-32C tables for eight bytes at a time: table 0 is the table for one byte, and table k gives the effect of a
+/// byte that is k bytes before the end of the group.
+constexpr std::array<std::array<u32, 256>, 8> make_crc32c_tables() noexcept {
+    std::array<std::array<u32, 256>, 8> t{};
+    t[0] = make_reflected_table<u32>(0x82F63B78U);
+    for (usize k = 1; k < 8; ++k) {
+        for (usize i = 0; i < 256; ++i) {
+            t[k][i] = (t[k - 1][i] >> 8U) ^ t[0][t[k - 1][i] & 0xFFU];
+        }
+    }
+    return t;
+}
+
+/// The CRC-32C tables.
+constexpr auto kCrc32cTables = make_crc32c_tables();
+
+/// The SHA-224 initial value (FIPS 180-4, section 5.3.2).
+constexpr std::array<u32, 8> kSha224Iv{0xc1059ed8U, 0x367cd507U, 0x3070dd17U, 0xf70e5939U,
+                                       0xffc00b31U, 0x68581511U, 0x64f98fa7U, 0xbefa4fa4U};
+
+/// The SHA-384 initial value (FIPS 180-4, section 5.3.4).
+constexpr std::array<u64, 8> kSha384Iv{0xcbbb9d5dc1059ed8ULL, 0x629a292a367cd507ULL, 0x9159015a3070dd17ULL,
+                                       0x152fecd8f70e5939ULL, 0x67332667ffc00b31ULL, 0x8eb44a8768581511ULL,
+                                       0xdb0c2e0d64f98fa7ULL, 0x47b5481dbefa4fa4ULL};
+
+/// The SHA-512/256 initial value (FIPS 180-4, section 5.3.6.2).
+constexpr std::array<u64, 8> kSha512_256Iv{0x22312194fc2bf72cULL, 0x9f555fa3c84c64c2ULL, 0x2393b86b6f53b151ULL,
+                                           0x963877195940eabdULL, 0x96283ee2a88effe3ULL, 0xbe5e1e2553863992ULL,
+                                           0x2b0199fc2c85b8aaULL, 0x0eb72ddc81c52ca2ULL};
+
+/// The BLAKE2s IV, the same as the SHA-256 initial value.
+constexpr std::array<u32, 8> kBlake2sIv{0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
+                                        0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
+
+/// The largest count of bytes that Adler-32 can add before the sums must be reduced (RFC 1950, NMAX).
+constexpr usize kAdlerBlock = 5552;
+
+/// The Adler-32 modulus: the largest prime below 65536.
+constexpr u32 kAdlerMod = 65521;
+
+}  // namespace
+
+/// Adds the bytes to the two sums, and reduces them after each 5552 bytes.
+void Adler32::update(std::span<const u8> data) noexcept {
+    u32 a = a_;
+    u32 b = b_;
+    for (usize at = 0; at < data.size();) {
+        const usize n = std::min(kAdlerBlock, data.size() - at);
+        for (usize i = 0; i < n; ++i) {
+            a += data[at + i];
+            b += a;
+        }
+        a %= kAdlerMod;
+        b %= kAdlerMod;
+        at += n;
+    }
+    a_ = a;
+    b_ = b;
+}
+
+/// Adds eight bytes at a time with the eight tables, then the last bytes one at a time.
+void Crc32c::update(std::span<const u8> data) noexcept {
+    u32 c = state_;
+    usize at = 0;
+    const auto& t = kCrc32cTables;
+    for (; at + 8 <= data.size(); at += 8) {
+        const u8* p = data.data() + at;
+        const u32 lo = c ^ load_le32(p);
+        const u32 hi = load_le32(p + 4);
+        c = t[7][lo & 0xFFU] ^ t[6][(lo >> 8U) & 0xFFU] ^ t[5][(lo >> 16U) & 0xFFU] ^ t[4][lo >> 24U] ^
+            t[3][hi & 0xFFU] ^ t[2][(hi >> 8U) & 0xFFU] ^ t[1][(hi >> 16U) & 0xFFU] ^ t[0][hi >> 24U];
+    }
+    for (; at < data.size(); ++at) {
+        c = t[0][(c ^ data[at]) & 0xFFU] ^ (c >> 8U);
+    }
+    state_ = c;
+}
+
+/// Starts SHA-256 with the SHA-224 initial value.
+Sha224::Sha224() noexcept : core_(kSha224Iv) {}
+
+/// Gives the first 28 bytes of the SHA-256 result.
+Sha224Digest Sha224::finish() noexcept {
+    const auto full = core_.finish();
+    Sha224Digest out{};
+    std::copy_n(full.begin(), out.size(), out.begin());
+    return out;
+}
+
+/// Starts SHA-512 with the SHA-384 initial value.
+Sha384::Sha384() noexcept : core_(kSha384Iv) {}
+
+/// Gives the first 48 bytes of the SHA-512 result.
+Sha384Digest Sha384::finish() noexcept {
+    const auto full = core_.finish();
+    Sha384Digest out{};
+    std::copy_n(full.begin(), out.size(), out.begin());
+    return out;
+}
+
+/// Starts SHA-512 with the SHA-512/256 initial value.
+Sha512_256::Sha512_256() noexcept : core_(kSha512_256Iv) {}
+
+/// Gives the first 32 bytes of the SHA-512 result.
+Sha512_256Digest Sha512_256::finish() noexcept {
+    const auto full = core_.finish();
+    Sha512_256Digest out{};
+    std::copy_n(full.begin(), out.size(), out.begin());
+    return out;
+}
+
+/// Sets h to the IV with the parameter block: 32 bytes of output, no key, fanout and depth 1.
+Blake2s::Blake2s() noexcept : h_(kBlake2sIv) {
+    h_[0] ^= 0x01010000U ^ 32U;
+}
+
+/// Keeps the last block in the buffer, so that finish() can compress it with the final flag.
+void Blake2s::update(std::span<const u8> data) noexcept {
+    for (usize at = 0; at < data.size();) {
+        if (used_ == buffer_.size()) {
+            count_ += buffer_.size();
+            compress(false);
+            used_ = 0;
+        }
+        const usize n = std::min(data.size() - at, buffer_.size() - used_);
+        std::memcpy(buffer_.data() + used_, data.data() + at, n);
+        used_ += n;
+        at += n;
+    }
+}
+
+/// Compresses the last block, padded with zeros, with the final flag, and gives h little-endian.
+Blake2sDigest Blake2s::finish() noexcept {
+    count_ += used_;
+    std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(used_), buffer_.end(), u8{0});
+    compress(true);
+    Blake2sDigest out{};
+    for (usize i = 0; i < out.size(); ++i) {
+        out[i] = static_cast<u8>(h_[i / 4] >> (8U * (i % 4)));
+    }
+    return out;
+}
+
+/// The function F of RFC 7693, section 3.2, for BLAKE2s: 32-bit words, 10 rounds, rotations 16, 12, 8 and 7.
+void Blake2s::compress(bool last) noexcept {
+    std::array<u32, 16> m{};
+    for (usize i = 0; i < 16; ++i) {
+        m[i] = load_le32(buffer_.data() + 4 * i);
+    }
+    std::array<u32, 16> v{};
+    for (usize i = 0; i < 8; ++i) {
+        v[i] = h_[i];
+        v[i + 8] = kBlake2sIv[i];
+    }
+    v[12] ^= static_cast<u32>(count_);
+    v[13] ^= static_cast<u32>(count_ >> 32U);
+    if (last) {
+        v[14] = ~v[14];
+    }
+    auto g = [&v](usize a, usize b, usize c, usize d, u32 x, u32 y) {
+        v[a] = v[a] + v[b] + x;
+        v[d] = std::rotr(v[d] ^ v[a], 16);
+        v[c] = v[c] + v[d];
+        v[b] = std::rotr(v[b] ^ v[c], 12);
+        v[a] = v[a] + v[b] + y;
+        v[d] = std::rotr(v[d] ^ v[a], 8);
+        v[c] = v[c] + v[d];
+        v[b] = std::rotr(v[b] ^ v[c], 7);
+    };
+    for (usize r = 0; r < 10; ++r) {
+        const auto& s = kBlake2Sigma[r];
+        g(0, 4, 8, 12, m[s[0]], m[s[1]]);
+        g(1, 5, 9, 13, m[s[2]], m[s[3]]);
+        g(2, 6, 10, 14, m[s[4]], m[s[5]]);
+        g(3, 7, 11, 15, m[s[6]], m[s[7]]);
+        g(0, 5, 10, 15, m[s[8]], m[s[9]]);
+        g(1, 6, 11, 12, m[s[10]], m[s[11]]);
+        g(2, 7, 8, 13, m[s[12]], m[s[13]]);
+        g(3, 4, 9, 14, m[s[14]], m[s[15]]);
+    }
+    for (usize i = 0; i < 8; ++i) {
+        h_[i] ^= v[i] ^ v[i + 8];
+    }
+}
+
+/// Fills the buffer, and processes each full block.
+void Md4::update(std::span<const u8> data) noexcept {
+    usize used = static_cast<usize>(length_ % 64);
+    length_ += data.size();
+    usize at = 0;
+    if (used > 0) {
+        const usize n = std::min(data.size(), 64 - used);
+        std::memcpy(buffer_.data() + used, data.data(), n);
+        used += n;
+        at = n;
+        if (used < 64) {
+            return;
+        }
+        block(buffer_.data());
+    }
+    for (; at + 64 <= data.size(); at += 64) {
+        block(data.data() + at);
+    }
+    if (at < data.size()) {
+        std::memcpy(buffer_.data(), data.data() + at, data.size() - at);
+    }
+}
+
+/// Adds the 80h byte, the zero bytes and the 64-bit length in bits (little-endian), then gives the state
+/// little-endian (RFC 1320, sections 3.1 to 3.5).
+Md4Digest Md4::finish() noexcept {
+    const u64 bits = length_ * 8;
+    const usize used = static_cast<usize>(length_ % 64);
+    std::array<u8, 128> pad{};
+    pad[0] = 0x80;
+    const usize pad_len = used < 56 ? 56 - used : 120 - used;
+    for (usize i = 0; i < 8; ++i) {
+        pad[pad_len + i] = static_cast<u8>(bits >> (8U * i));
+    }
+    update(std::span<const u8>(pad.data(), pad_len + 8));
+    Md4Digest out{};
+    for (usize i = 0; i < 4; ++i) {
+        store_le32(out.data() + 4 * i, state_[i]);
+    }
+    return out;
+}
+
+/// The three rounds of RFC 1320, section 3.4.
+void Md4::block(const u8* data) noexcept {
+    std::array<u32, 16> x{};
+    for (usize i = 0; i < 16; ++i) {
+        x[i] = load_le32(data + 4 * i);
+    }
+    u32 a = state_[0];
+    u32 b = state_[1];
+    u32 c = state_[2];
+    u32 d = state_[3];
+    const auto step = [](u32& w, u32 f, u32 k, int s) { w = std::rotl(w + f + k, s); };
+    constexpr std::array<int, 4> s1{3, 7, 11, 19};
+    for (usize i = 0; i < 16; i += 4) {
+        step(a, (b & c) | (~b & d), x[i], s1[0]);
+        step(d, (a & b) | (~a & c), x[i + 1], s1[1]);
+        step(c, (d & a) | (~d & b), x[i + 2], s1[2]);
+        step(b, (c & d) | (~c & a), x[i + 3], s1[3]);
+    }
+    constexpr u32 k2 = 0x5A827999U;
+    constexpr std::array<int, 4> s2{3, 5, 9, 13};
+    const auto g = [](u32 p, u32 q, u32 r) { return (p & q) | (p & r) | (q & r); };
+    for (usize i = 0; i < 4; ++i) {
+        step(a, g(b, c, d), x[i] + k2, s2[0]);
+        step(d, g(a, b, c), x[i + 4] + k2, s2[1]);
+        step(c, g(d, a, b), x[i + 8] + k2, s2[2]);
+        step(b, g(c, d, a), x[i + 12] + k2, s2[3]);
+    }
+    constexpr u32 k3 = 0x6ED9EBA1U;
+    constexpr std::array<int, 4> s3{3, 9, 11, 15};
+    constexpr std::array<usize, 4> order{0, 2, 1, 3};
+    for (const usize i : order) {
+        step(a, b ^ c ^ d, x[i] + k3, s3[0]);
+        step(d, a ^ b ^ c, x[i + 8] + k3, s3[1]);
+        step(c, d ^ a ^ b, x[i + 4] + k3, s3[2]);
+        step(b, c ^ d ^ a, x[i + 12] + k3, s3[3]);
+    }
+    state_[0] += a;
+    state_[1] += b;
+    state_[2] += c;
+    state_[3] += d;
+}
+
+/// Adds the bytes to the part, and ends each part that becomes full.
+void Ed2k::update(std::span<const u8> data) noexcept {
+    for (usize at = 0; at < data.size();) {
+        const usize n = static_cast<usize>(std::min<u64>(data.size() - at, kPartBytes - part_used_));
+        part_.update(data.subspan(at, n));
+        part_used_ += n;
+        at += n;
+        if (part_used_ == kPartBytes) {
+            const auto digest = part_.finish();
+            if (parts_ == 0) {
+                first_ = digest;
+            }
+            list_.update(digest);
+            ++parts_;
+            part_ = Md4{};
+            part_used_ = 0;
+        }
+    }
+}
+
+/// Gives the MD4 of a file of one part, else the MD4 of the list of the part digests.
+Md4Digest Ed2k::finish() noexcept {
+    if (parts_ == 0) {
+        return part_.finish();
+    }
+    if (part_used_ == 0) {
+        return parts_ == 1 ? first_ : list_.finish();
+    }
+    list_.update(part_.finish());
+    return list_.finish();
+}
+
+namespace {
+
+static_assert(sizeof(XXH3_state_t) <= 640 && alignof(XXH3_state_t) <= 64, "The XXH3 state does not fit in Xxh3");
+
+/// Gives the XXH3 state in the storage of an Xxh3.
+XXH3_state_t* xxh3_state(std::array<std::byte, 640>& storage) noexcept {
+    return reinterpret_cast<XXH3_state_t*>(storage.data());
+}
+
+/// Gives the XXH3 state in the storage of an Xxh3.
+const XXH3_state_t* xxh3_state(const std::array<std::byte, 640>& storage) noexcept {
+    return reinterpret_cast<const XXH3_state_t*>(storage.data());
+}
+
+}  // namespace
+
+/// Starts the state with seed 0 and the default secret. The 64-bit and the 128-bit digests use the same state.
+Xxh3::Xxh3() noexcept {
+    XXH3_INITSTATE(xxh3_state(state_));
+    (void)XXH3_64bits_reset(xxh3_state(state_));
+}
+
+/// Adds the bytes to the state.
+void Xxh3::update(std::span<const u8> data) noexcept {
+    (void)XXH3_64bits_update(xxh3_state(state_), data.data(), data.size());
+}
+
+/// Gives the 64-bit digest of the bytes so far.
+u64 Xxh3::value64() const noexcept {
+    return XXH3_64bits_digest(xxh3_state(state_));
+}
+
+/// Gives the 128-bit digest of the bytes so far, high 64 bits first.
+Xxh3_128Digest Xxh3::value128() const noexcept {
+    const XXH128_hash_t h = XXH3_128bits_digest(xxh3_state(state_));
+    Xxh3_128Digest out{};
+    for (usize i = 0; i < 8; ++i) {
+        out[i] = static_cast<u8>(h.high64 >> (56U - 8U * i));
+        out[i + 8] = static_cast<u8>(h.low64 >> (56U - 8U * i));
+    }
+    return out;
 }
 
 }  // namespace dc
