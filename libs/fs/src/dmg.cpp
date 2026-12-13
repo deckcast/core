@@ -17,6 +17,19 @@
 #if DC_FS_HAVE_ZLIB
 #include <zlib.h>
 #endif
+#if DC_FS_HAVE_BZIP2
+#include <bzlib.h>
+#endif
+#if DC_FS_HAVE_LZMA
+#include <lzma.h>
+#endif
+#if DC_FS_HAVE_LZFSE
+#if defined(DC_LZFSE_APPLE)
+#include <compression.h>
+#else
+#include <lzfse.h>
+#endif
+#endif
 
 namespace dc::fs {
 
@@ -39,6 +52,135 @@ void put_be(u8* p, u64 v, usize n) noexcept {
     for (usize i = 0; i < n; ++i) {
         p[n - 1 - i] = static_cast<u8>(v >> (8 * i));
     }
+}
+
+/// Expands a bzip2 chunk into out, which has the size of the expanded chunk.
+Result<void> expand_bzip2(std::span<u8> in, std::span<u8> out) {
+#if DC_FS_HAVE_BZIP2
+    auto size = static_cast<unsigned int>(out.size());
+    if (BZ2_bzBuffToBuffDecompress(reinterpret_cast<char*>(out.data()), &size, reinterpret_cast<char*>(in.data()),
+                                   static_cast<unsigned int>(in.size()), 0, 0) != BZ_OK) {
+        return fail(ErrorCode::parse, "A bzip2 chunk of the DMG image is damaged");
+    }
+    return {};
+#else
+    (void)in;
+    (void)out;
+    return fail(ErrorCode::unsupported, "This build has no bzip2 for the DMG image");
+#endif
+}
+
+/// Expands an LZMA chunk (an xz stream, or an LZMA stream of the older .lzma form) into out.
+Result<void> expand_lzma(std::span<const u8> in, std::span<u8> out) {
+#if DC_FS_HAVE_LZMA
+    lzma_stream stream = LZMA_STREAM_INIT;
+    if (lzma_auto_decoder(&stream, UINT64_MAX, 0) != LZMA_OK) {
+        return fail(ErrorCode::io, "Cannot start the LZMA decoder");
+    }
+    stream.next_in = in.data();
+    stream.avail_in = in.size();
+    stream.next_out = out.data();
+    stream.avail_out = out.size();
+    lzma_ret ret = lzma_code(&stream, LZMA_FINISH);
+    const usize written = out.size() - stream.avail_out;
+    lzma_end(&stream);
+    if ((ret != LZMA_STREAM_END && ret != LZMA_OK) || written != out.size()) {
+        return fail(ErrorCode::parse, "An LZMA chunk of the DMG image is damaged");
+    }
+    return {};
+#else
+    (void)in;
+    (void)out;
+    return fail(ErrorCode::unsupported, "This build has no LZMA for the DMG image");
+#endif
+}
+
+/// Expands an LZFSE chunk into out.
+Result<void> expand_lzfse(std::span<const u8> in, std::span<u8> out) {
+#if DC_FS_HAVE_LZFSE
+    // One byte more than the chunk: a result of the full buffer would hide data that does not fit.
+    std::vector<u8> buffer(out.size() + 1);
+#if defined(DC_LZFSE_APPLE)
+    const usize n =
+        compression_decode_buffer(buffer.data(), buffer.size(), in.data(), in.size(), nullptr, COMPRESSION_LZFSE);
+#else
+    const usize n = lzfse_decode_buffer(buffer.data(), buffer.size(), in.data(), in.size(), nullptr);
+#endif
+    if (n != out.size()) {
+        return fail(ErrorCode::parse, "An LZFSE chunk of the DMG image is damaged");
+    }
+    std::memcpy(out.data(), buffer.data(), n);
+    return {};
+#else
+    (void)in;
+    (void)out;
+    return fail(ErrorCode::unsupported, "This build has no LZFSE for the DMG image");
+#endif
+}
+
+/// Compresses a chunk with the compression into packed. Gives the chunk type, or kDmgRaw when the compression
+/// fails or does not make the chunk smaller.
+u32 pack_chunk(DmgCompression compression, std::span<const u8> in, std::vector<u8>& packed) {
+    usize size = 0;
+    u32 type = kDmgRaw;
+    switch (compression) {
+        case DmgCompression::raw: return kDmgRaw;
+        case DmgCompression::zlib: {
+#if DC_FS_HAVE_ZLIB
+            uLongf n = compressBound(static_cast<uLong>(in.size()));
+            packed.resize(n);
+            if (compress2(packed.data(), &n, in.data(), static_cast<uLong>(in.size()), Z_DEFAULT_COMPRESSION) == Z_OK) {
+                size = n;
+                type = kDmgZlib;
+            }
+#endif
+            break;
+        }
+        case DmgCompression::bzip2: {
+#if DC_FS_HAVE_BZIP2
+            auto n = static_cast<unsigned int>(in.size() + in.size() / 100 + 600);
+            packed.resize(n);
+            // bzip2 does not change the source; its interface only has no const.
+            char* source = const_cast<char*>(reinterpret_cast<const char*>(in.data()));
+            if (BZ2_bzBuffToBuffCompress(reinterpret_cast<char*>(packed.data()), &n, source,
+                                         static_cast<unsigned int>(in.size()), 9, 0, 0) == BZ_OK) {
+                size = n;
+                type = kDmgBzip2;
+            }
+#endif
+            break;
+        }
+        case DmgCompression::lzfse: {
+#if DC_FS_HAVE_LZFSE
+            packed.resize(in.size());
+#if defined(DC_LZFSE_APPLE)
+            size = compression_encode_buffer(packed.data(), packed.size(), in.data(), in.size(), nullptr,
+                                             COMPRESSION_LZFSE);
+#else
+            size = lzfse_encode_buffer(packed.data(), packed.size(), in.data(), in.size(), nullptr);
+#endif
+            type = kDmgLzfse;
+#endif
+            break;
+        }
+        case DmgCompression::lzma: {
+#if DC_FS_HAVE_LZMA
+            packed.resize(lzma_stream_buffer_bound(in.size()));
+            usize n = 0;
+            if (lzma_easy_buffer_encode(6, LZMA_CHECK_CRC32, nullptr, in.data(), in.size(), packed.data(), &n,
+                                        packed.size()) == LZMA_OK) {
+                size = n;
+                type = kDmgLzma;
+            }
+#endif
+            break;
+        }
+    }
+    if (size == 0 || size >= in.size()) {
+        return kDmgRaw;
+    }
+    packed.resize(size);
+    return type;
 }
 
 /// Gives the value of a base64 character, or -1 for a character that base64 skips.
@@ -185,30 +327,32 @@ private:
             return r;
         }
         cache_.assign(static_cast<usize>(chunk.sectors * kSector), 0);
-        if (chunk.type == kDmgAdc) {
-            auto n = adc_decompress(packed, cache_);
-            if (!n.ok()) {
-                return n.error();
+        switch (chunk.type) {
+            case kDmgAdc: {
+                auto n = adc_decompress(packed, cache_);
+                if (!n.ok()) {
+                    return n.error();
+                }
+                return {};
             }
-            return {};
-        }
-        if (chunk.type == kDmgZlib) {
+            case kDmgZlib: {
 #if DC_FS_HAVE_ZLIB
-            uLongf size = static_cast<uLongf>(cache_.size());
-            if (uncompress(cache_.data(), &size, packed.data(), static_cast<uLong>(packed.size())) != Z_OK) {
-                return fail(ErrorCode::parse, "A zlib chunk of the DMG image is damaged");
-            }
-            return {};
+                uLongf size = static_cast<uLongf>(cache_.size());
+                if (uncompress(cache_.data(), &size, packed.data(), static_cast<uLong>(packed.size())) != Z_OK) {
+                    return fail(ErrorCode::parse, "A zlib chunk of the DMG image is damaged");
+                }
+                return {};
 #else
-            return fail(ErrorCode::unsupported, "This build has no zlib for the DMG image");
+                return fail(ErrorCode::unsupported, "This build has no zlib for the DMG image");
 #endif
+            }
+            case kDmgBzip2: return expand_bzip2(packed, cache_);
+            case kDmgLzfse: return expand_lzfse(packed, cache_);
+            case kDmgLzma: return expand_lzma(packed, cache_);
+            default:
+                return fail(ErrorCode::unsupported, "The DMG image has chunks of type " + std::to_string(chunk.type) +
+                                                        ", which Dub cannot read");
         }
-        const char* name = chunk.type == kDmgBzip2   ? "bzip2"
-                           : chunk.type == kDmgLzfse ? "LZFSE"
-                           : chunk.type == kDmgLzma  ? "LZMA"
-                                                     : "an unknown";
-        return fail(ErrorCode::unsupported,
-                    std::string("The DMG image has ") + name + " chunks, which Dub cannot read yet");
     }
 
     /// Reads bytes of the file.
@@ -426,6 +570,18 @@ Result<std::unique_ptr<DiscImage>> open_dmg(const std::filesystem::path& dmg) {
                                        std::vector<ImageReader>{std::move(reader)}, std::vector<ImageExtent>{e});
 }
 
+/// Gives true for raw, and for each compression whose library is in the build.
+bool dmg_compression_available(DmgCompression compression) noexcept {
+    switch (compression) {
+        case DmgCompression::raw: return true;
+        case DmgCompression::zlib: return DC_FS_HAVE_ZLIB != 0;
+        case DmgCompression::bzip2: return DC_FS_HAVE_BZIP2 != 0;
+        case DmgCompression::lzfse: return DC_FS_HAVE_LZFSE != 0;
+        case DmgCompression::lzma: return DC_FS_HAVE_LZMA != 0;
+    }
+    return false;
+}
+
 /// Writes the chunks to the data fork, then the property list with the table, then the trailer.
 Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, const DmgOptions& options,
                        const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
@@ -433,11 +589,9 @@ Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, co
     if (bs == 0 || bs % kSector != 0) {
         return fail(ErrorCode::invalid_argument, "The block size is not a multiple of 512");
     }
-#if !DC_FS_HAVE_ZLIB
-    if (options.compression == DmgCompression::zlib) {
-        return fail(ErrorCode::unsupported, "This build has no zlib for a compressed DMG image");
+    if (!dmg_compression_available(options.compression)) {
+        return fail(ErrorCode::unsupported, "This build cannot write this compression in a DMG image");
     }
-#endif
     const u32 per_block = bs / kSector;
     const u32 chunk_sectors = std::max<u32>(per_block, options.chunk_sectors / per_block * per_block);
     const u32 chunk_blocks = chunk_sectors / per_block;
@@ -488,19 +642,10 @@ Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, co
             continue;
         }
         std::span<const u8> stored = chunk;
-        u32 type = kDmgRaw;
-#if DC_FS_HAVE_ZLIB
-        if (options.compression == DmgCompression::zlib) {
-            uLongf size = compressBound(static_cast<uLong>(chunk.size()));
-            packed.resize(size);
-            if (compress2(packed.data(), &size, chunk.data(), static_cast<uLong>(chunk.size()),
-                          Z_DEFAULT_COMPRESSION) == Z_OK &&
-                size < chunk.size()) {
-                stored = std::span<const u8>(packed.data(), size);
-                type = kDmgZlib;
-            }
+        const u32 type = pack_chunk(options.compression, chunk, packed);
+        if (type != kDmgRaw) {
+            stored = packed;
         }
-#endif
         out.write(reinterpret_cast<const char*>(stored.data()), static_cast<std::streamsize>(stored.size()));
         if (!out) {
             return abandon(fail(ErrorCode::io, "Cannot write " + path_to_utf8(dmg)));

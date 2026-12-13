@@ -576,8 +576,15 @@ void BM_NeroWrite(benchmark::State& state) {
 }
 BENCHMARK(BM_NeroWrite)->Unit(benchmark::kMillisecond);
 
-/// Writes a 16 MiB source as a DMG file with zlib chunks (UDZO), then reads all of it back.
+/// Writes a 16 MiB source as a DMG file with the chunk compression of the argument (0 raw, 1 zlib, 2 bzip2,
+/// 3 LZFSE, 4 LZMA), then reads all of it back.
 void BM_DmgWriteRead(benchmark::State& state) {
+    dc::fs::DmgOptions options;
+    options.compression = static_cast<dc::fs::DmgCompression>(state.range(0));
+    if (!dc::fs::dmg_compression_available(options.compression)) {
+        state.SkipWithError("This build does not have the compression");
+        return;
+    }
     using dc::u8;
     const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_dmg";
     std::filesystem::create_directories(folder);
@@ -588,7 +595,7 @@ void BM_DmgWriteRead(benchmark::State& state) {
     dc::fs::MemorySource source(bytes, 2048);
     std::vector<u8> back(bytes.size());
     for (auto _ : state) {
-        auto written = dc::fs::write_dmg(folder / "out.dmg", source);
+        auto written = dc::fs::write_dmg(folder / "out.dmg", source, options);
         auto opened = dc::fs::open_dmg_source(folder / "out.dmg");
         if (!written.ok() || !opened.ok() ||
             !opened.value()->read(0, static_cast<dc::u32>(bytes.size() / 512), back).ok()) {
@@ -601,4 +608,4 @@ void BM_DmgWriteRead(benchmark::State& state) {
     std::error_code ignored;
     std::filesystem::remove_all(folder, ignored);
 }
-BENCHMARK(BM_DmgWriteRead)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_DmgWriteRead)->DenseRange(0, 4)->Unit(benchmark::kMillisecond);
