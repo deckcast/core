@@ -4,7 +4,7 @@
 
 /// @file
 /// A builder for ISO 9660 volumes with the Joliet extension, and for UDF volumes (revisions 1.02 to
-/// 2.01) alone or as a bridge with ISO 9660. It writes a data disc, an ISO file or one session of a
+/// 2.60) alone or as a bridge with ISO 9660. It writes a data disc, an ISO file or one session of a
 /// multisession disc through a BlockSink. It keeps the date of each file and
 /// folder, and writes each field of the VolumeHeader. Files of 4 GiB and more get more than one
 /// extent at level 3.
@@ -41,6 +41,8 @@ enum class UdfRevision : u16 {
     r1_50 = 0x0150,  ///< UDF 1.50.
     r2_00 = 0x0200,  ///< UDF 2.00: descriptor version 3 ("NSR03").
     r2_01 = 0x0201,  ///< UDF 2.01.
+    r2_50 = 0x0250,  ///< UDF 2.50: the file entries and the folders are in a metadata partition with a mirror.
+    r2_60 = 0x0260,  ///< UDF 2.60: as 2.50.
 };
 
 /// Options for IsoBuilder::build.

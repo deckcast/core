@@ -68,7 +68,7 @@ The reader does not read Rock Ridge, UDF or El Torito at this time. They come in
 
 ## UDF builder
 
-`IsoBuilder` also writes a UDF volume over the same file data. Set `options.udf` to a revision: `UdfRevision::r1_02`, `r1_50`, `r2_00` or `r2_01`. With `options.iso9660` true (the default), the result is a bridge volume: systems that read UDF use the UDF tree, and other systems use ISO 9660 and Joliet. With `options.iso9660` false, the volume has UDF alone.
+`IsoBuilder` also writes a UDF volume over the same file data. Set `options.udf` to a revision: `UdfRevision::r1_02`, `r1_50`, `r2_00`, `r2_01`, `r2_50` or `r2_60`. With `options.iso9660` true (the default), the result is a bridge volume: systems that read UDF use the UDF tree, and other systems use ISO 9660 and Joliet. With `options.iso9660` false, the volume has UDF alone.
 
 The layout, from the session start:
 
@@ -80,20 +80,26 @@ The layout, from the session start:
 | 48 to 63 | The reserve volume descriptor sequence: a copy of the main sequence |
 | 64 to 65 | The logical volume integrity descriptor (closed) and a terminating descriptor |
 | 256 | The first anchor volume descriptor pointer |
-| 257 to the end | Partition 0 (read only): the file set descriptor, a terminating descriptor, one file entry for each file and folder, the file identifiers of each folder, then the ISO 9660 path tables and folders, then the file data |
+| 257 to the end | Partition 0 (read only): the file set descriptor, a terminating descriptor, one file entry for each file and folder, the file identifiers of each folder, then the ISO 9660 path tables and folders, then the file data. From UDF 2.50 the start is different: see below |
 | Last block | The second anchor volume descriptor pointer |
 
 - Each descriptor has a tag with the checksum and the CRC (CRC-16, polynomial 0x1021, start value 0). Descriptor version 2 is for UDF 1.02 and 1.50; version 3 is for UDF 2.00 and 2.01.
-- Each file entry uses short allocation descriptors of up to 0x3FFFF800 bytes. A file can have 234 of them in its entry (about 234 GiB).
+- Each file entry uses short allocation descriptors of up to 0x3FFFF800 bytes. A file can have 234 of them in its entry (about 234 GiB). From UDF 2.50, a file uses long allocation descriptors: 117 of them (about 117 GiB).
 - A name is OSTA compressed Unicode: 8-bit when each character is below U+0100, else 16-bit. A name of more than 254 8-bit characters or 127 UTF-16 units is refused.
 - The root folder has unique ID 0. The other files and folders get unique IDs from 16, in the order of `add_file` and `add_folder`.
 - The permissions are read for all on files, and read and execute for all on folders. The hidden flag of `add_file` and `add_folder` sets the hidden bit of the file identifier.
 - The volume identifier, the logical volume identifier and the file set identifier are the label of the header. The volume set identifier starts with 16 hex digits from the recording date and the label.
 - `options.session_start` gives absolute locations to the descriptors and the partition. The partition starts at block 257 of the session.
 - CD-ROM XA (`options.xa`) cannot have UDF.
-- UDF 2.50 and 2.60 (the metadata partition) are not written yet.
 
-Sources: ECMA-167 3rd edition (volume and file structure) and the OSTA UDF specification revision 2.01. Both are public specifications. The builder was written from these specifications, not from the code of other UDF programs. The tests read the volumes with a small UDF reader in the test file. It checks each tag, the CRC, the reserve sequence and the file data. Outside the tests, the images were also opened with 7-Zip and pycdlib.
+UDF 2.50 and 2.60 put the file set, the file entries and the folders in a metadata partition:
+
+- The logical volume descriptor has two partition maps: map 0 (type 1) is partition 0, and map 1 (type 2, "*UDF Metadata Partition") is the metadata partition on partition 0. The allocation unit and the alignment unit are 32 blocks. The duplicate flag is set, and there is no metadata bitmap file (0xFFFFFFFF), as the volume is read only.
+- Block 0 of partition 0 is the file entry of the metadata file (file type 250). Block 1 is the file entry of the metadata mirror file (file type 251).
+- The metadata file starts at block 32 of partition 0. Its size is a multiple of 32 blocks. The mirror file follows it, with the same bytes.
+- The file set descriptor, the file identifiers and the root entry point to partition reference 1. The file entry of a file has long allocation descriptors to its data in partition 0.
+
+Sources: ECMA-167 3rd edition (volume and file structure), the OSTA UDF specification revision 2.01, and revision 2.60 for the metadata partition. Both are public specifications. The builder was written from these specifications, not from the code of other UDF programs. The tests read the volumes with a small UDF reader in the test file. It checks each tag, the CRC, the reserve sequence and the file data. Outside the tests, the images were also opened with 7-Zip (all revisions) and pycdlib (1.02 to 2.01; pycdlib does not read the metadata partition).
 
 ## Raw CD sectors
 

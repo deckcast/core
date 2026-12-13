@@ -435,8 +435,9 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         return Error{ErrorCode::invalid_argument, "Choose ISO 9660, UDF or both."};
     }
     if (udf && options.udf != UdfRevision::r1_02 && options.udf != UdfRevision::r1_50 &&
-        options.udf != UdfRevision::r2_00 && options.udf != UdfRevision::r2_01) {
-        return Error{ErrorCode::unsupported, "The builder writes UDF 1.02, 1.50, 2.00 and 2.01."};
+        options.udf != UdfRevision::r2_00 && options.udf != UdfRevision::r2_01 && options.udf != UdfRevision::r2_50 &&
+        options.udf != UdfRevision::r2_60) {
+        return Error{ErrorCode::unsupported, "The builder writes UDF 1.02, 1.50, 2.00, 2.01, 2.50 and 2.60."};
     }
     if (udf && options.xa) {
         return Error{ErrorCode::unsupported, "A CD-ROM XA volume cannot have UDF."};
@@ -550,14 +551,21 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     const u64 joliet_pt_bytes = joliet ? path_table_bytes(joliet_dirs) : 0;
 
     // The places of all parts, from the session start: the volume descriptors, the UDF recognition sequence, and
-    // with UDF the partition from block 257 with the file set, the UDF entries and folders.
+    // with UDF the partition from block 257 with the file set, the UDF entries and folders. From UDF 2.50, the
+    // partition starts with the entries of the metadata file and its mirror. The file set, the entries and the
+    // folders are then in the metadata file, which starts on a block of 32, and the mirror is a copy of it.
+    constexpr u64 kPart = udf::kPartitionStart;
+    const bool metadata = static_cast<u16>(options.udf) >= 0x0250;
     u64 next = kFirstDescriptor + (iso ? 1 + (joliet ? 1 : 0) + 1 : 0);
     const u64 recognition = next;
     std::vector<u64> entry_block(nodes_.size(), 0);
     std::vector<u64> fid_block(nodes_.size(), 0);
     std::vector<u64> fid_bytes(nodes_.size(), 0);
+    u64 meta_base = kPart;
+    u64 meta_blocks = 0;
     if (udf) {
-        next = udf::kPartitionStart + 2;
+        meta_base = metadata ? kPart + udf::kMetadataUnit : kPart;
+        next = meta_base + 2;
         for (usize i = 0; i < nodes_.size(); ++i) {
             entry_block[i] = next++;
         }
@@ -572,6 +580,10 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             fid_block[i] = next;
             fid_bytes[i] = bytes;
             next += blocks_for(bytes);
+        }
+        if (metadata) {
+            meta_blocks = (next - meta_base + udf::kMetadataUnit - 1) / udf::kMetadataUnit * udf::kMetadataUnit;
+            next = meta_base + 2 * meta_blocks;
         }
     }
     const u64 iso_pt_blocks = iso ? std::max(blocks_for(iso_pt_bytes), options.path_table_blocks) : 0;
@@ -604,8 +616,8 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         return Error{ErrorCode::unsupported, "The volume is too large for ISO 9660 and UDF."};
     }
 
-    // The UDF entries of the files: short allocation descriptors of up to 1 GiB, in one block.
-    constexpr u64 kPart = udf::kPartitionStart;
+    // The UDF entries of the files: allocation descriptors of up to 1 GiB, in one block. Next to a metadata
+    // partition, the data of a file is in partition 0, so the entry uses long allocation descriptors.
     std::vector<udf::FileEntryInfo> entries;
     udf::Volume volume;
     if (udf) {
@@ -613,12 +625,12 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         for (usize i = 0; i < nodes_.size(); ++i) {
             const Node& n = nodes_[i];
             udf::FileEntryInfo& e = entries[i];
-            e.location = static_cast<u32>(entry_block[i] - kPart);
+            e.location = static_cast<u32>(entry_block[i] - meta_base);
             e.folder = n.folder;
             e.unique_id = i == 0 ? 0 : udf::kFirstUniqueId + i - 1;
             if (n.folder) {
                 e.size = fid_bytes[i];
-                e.extents.push_back({static_cast<u32>(fid_bytes[i]), static_cast<u32>(fid_block[i] - kPart)});
+                e.extents.push_back({static_cast<u32>(fid_bytes[i]), static_cast<u32>(fid_block[i] - meta_base)});
                 e.links = 1;
                 for (const usize k : n.children) {
                     e.links = static_cast<u16>(e.links + (nodes_[k].folder ? 1 : 0));
@@ -626,12 +638,13 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
                 continue;
             }
             e.size = n.size;
+            e.descriptors = metadata ? udf::Descriptors::long_ad : udf::Descriptors::short_ad;
             for (u64 done = 0; done < n.size;) {
                 const u64 part = std::min(n.size - done, udf::kMaxExtent);
                 e.extents.push_back({static_cast<u32>(part), static_cast<u32>(data_block[i] + done / kBlock - kPart)});
                 done += part;
             }
-            if (e.extents.size() > udf::kMaxExtentsPerEntry) {
+            if (e.extents.size() > (metadata ? udf::kMaxLongExtentsPerEntry : udf::kMaxExtentsPerEntry)) {
                 return Error{ErrorCode::unsupported, n.name + " is too large for one UDF file entry."};
             }
         }
@@ -640,7 +653,9 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
         volume.recorded = options.header.modified.valid() ? options.header.modified : options.header.created;
         volume.session_start = options.session_start;
         volume.partition_length = static_cast<u32>(last_anchor - kPart);
-        volume.root_entry = static_cast<u32>(entry_block[0] - kPart);
+        volume.root_entry = static_cast<u32>(entry_block[0] - meta_base);
+        volume.metadata_file = 0;
+        volume.metadata_mirror = 1;
         volume.next_unique_id = udf::kFirstUniqueId + nodes_.size() - 1;
         volume.files = static_cast<u32>(result.files);
         volume.folders = static_cast<u32>(result.folders + 1);
@@ -787,7 +802,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
     // The UDF file set, the file entries and the folders, in the order of their blocks.
     if (udf) {
         std::vector<u8> meta(static_cast<usize>((iso_pt_l - kPart) * kBlock), 0);
-        udf::write_file_set(block_span(meta, 0, 2), volume);
+        udf::write_file_set(block_span(meta, meta_base - kPart, 2), volume);
         for (usize i = 0; i < nodes_.size(); ++i) {
             udf::write_file_entry(block_span(meta, entry_block[i] - kPart, 1), entries[i], volume);
         }
@@ -797,9 +812,10 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
                 continue;
             }
             const u64 first = fid_block[i] - kPart;
+            const u64 location = fid_block[i] - meta_base;
             usize pos = 0;
             const auto put_fid = [&](u8 characteristics, std::span<const u8> name, usize entry) {
-                const udf::FileIdInfo f{static_cast<u32>(first + pos / kBlock), characteristics, name,
+                const udf::FileIdInfo f{static_cast<u32>(location + pos / kBlock), characteristics, name,
                                         entries[entry].location, entries[entry].unique_id};
                 pos += udf::write_file_id(meta.data() + first * kBlock + pos, f, volume);
             };
@@ -808,6 +824,24 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
                 const Node& c = nodes_[k];
                 const u8 bits = static_cast<u8>((c.folder ? udf::kFolderFid : 0) | (c.hidden ? udf::kHiddenFid : 0));
                 put_fid(bits, udf_ids[k], k);
+            }
+        }
+        if (metadata) {
+            // The entries of the metadata file and its mirror in blocks 0 and 1 of partition 0, and the copy.
+            const u64 base = meta_base - kPart;
+            const auto bytes = static_cast<std::ptrdiff_t>(meta_blocks * kBlock);
+            std::copy(meta.begin() + static_cast<std::ptrdiff_t>(base * kBlock),
+                      meta.begin() + static_cast<std::ptrdiff_t>(base * kBlock) + bytes,
+                      meta.begin() + static_cast<std::ptrdiff_t>(base * kBlock) + bytes);
+            for (const u32 mirror : {0U, 1U}) {
+                udf::FileEntryInfo e;
+                e.location = mirror;
+                e.type = mirror == 0 ? udf::kTypeMetadata : udf::kTypeMetadataMirror;
+                e.size = meta_blocks * kBlock;
+                e.modified = volume.recorded;
+                e.extents.push_back(
+                    {static_cast<u32>(meta_blocks * kBlock), static_cast<u32>(base + mirror * meta_blocks)});
+                udf::write_file_entry(block_span(meta, mirror, 1), e, volume);
             }
         }
         if (auto ok = sink->write(kPart, meta); !ok.ok()) {

@@ -168,8 +168,21 @@ public:
                 domain = std::string(reinterpret_cast<const char*>(d + 217), 19);
                 domain_revision = le16(d + 216 + 24);
                 file_set = le32(d + 248 + 4);
+                file_set_partition = le16(d + 248 + 8);
                 integrity = le32(d + 436);
+                maps = le32(d + 268);
                 EXPECT_EQ(d[440], 1);
+                if (maps == 2) {
+                    // The type 2 map of the metadata partition.
+                    const u8* m = d + 446;
+                    EXPECT_EQ(m[0], 2);
+                    EXPECT_EQ(m[1], 64);
+                    EXPECT_EQ(std::string(reinterpret_cast<const char*>(m + 5), 23), "*UDF Metadata Partition");
+                    metadata_file = le32(m + 40);
+                    metadata_mirror = le32(m + 44);
+                    EXPECT_EQ(le32(m + 48), 0xFFFFFFFFU);
+                    EXPECT_EQ(m[58] & 1U, 1U);  // The mirror is a duplicate.
+                }
             } else if (id == 8) {
                 break;
             }
@@ -183,7 +196,23 @@ public:
         folders = le32(lvid + 88 + 36);
         min_read = le16(lvid + 88 + 40);
 
-        const u8* fsd = part(file_set);
+        if (maps == 2) {
+            // The metadata file and its mirror: one extent each, with the same bytes.
+            const u8* fe = part(metadata_file);
+            check_tag(fe, 261, metadata_file);
+            EXPECT_EQ(fe[16 + 11], 250);
+            const u8* mirror = part(metadata_mirror);
+            check_tag(mirror, 261, metadata_mirror);
+            EXPECT_EQ(mirror[16 + 11], 251);
+            EXPECT_EQ(le32(fe + 172), 8U);
+            metadata_start = le32(fe + 176 + 4);
+            const u32 bytes = le32(fe + 176);
+            EXPECT_EQ(metadata_start % 32, 0U);
+            EXPECT_EQ(bytes % (32 * kBlock), 0U);
+            EXPECT_EQ(std::memcmp(part(metadata_start), part(le32(mirror + 176 + 4)), bytes), 0);
+        }
+        EXPECT_EQ(file_set_partition, maps == 2 ? 1U : 0U);
+        const u8* fsd = meta(file_set);
         check_tag(fsd, 256, file_set);
         file_set_id = dstring(fsd + 304, 32);
         root = le32(fsd + 400 + 4);
@@ -193,22 +222,28 @@ public:
     /// Gives block b of the partition.
     [[nodiscard]] const u8* part(u32 b) const { return block(partition_start + b); }
 
-    /// Reads the file entry at block b of the partition, with its data.
+    /// Gives block b of the partition of the file entries: the metadata partition when there is one.
+    [[nodiscard]] const u8* meta(u32 b) const { return maps == 2 ? part(metadata_start + b) : part(b); }
+
+    /// Reads the file entry at block b of the partition of the entries, with its data.
     [[nodiscard]] UdfFile entry(u32 b) const {
-        const u8* fe = part(b);
+        const u8* fe = meta(b);
         check_tag(fe, 261, b);
         UdfFile f;
         f.folder = fe[16 + 11] == 4;
         f.links = static_cast<u16>(le16(fe + 48));
         f.size = le64(fe + 56);
         f.unique_id = le64(fe + 160);
-        EXPECT_EQ(le16(fe + 16 + 18) & 7U, 0U);  // Short allocation descriptors.
+        // Short allocation descriptors are in the partition of the entry. Long ones name their partition: file data
+        // next to a metadata partition is in partition 0.
+        const u32 kind = le16(fe + 16 + 18) & 7U;
+        EXPECT_EQ(kind, !f.folder && maps == 2 ? 1U : 0U);
         const u32 ea = le32(fe + 168);
         const u32 ads = le32(fe + 172);
-        for (u32 i = 0; i < ads; i += 8) {
+        for (u32 i = 0; i < ads; i += kind == 1 ? 16 : 8) {
             const u8* ad = fe + 176 + ea + i;
             const u32 bytes = le32(ad) & 0x3FFFFFFFU;
-            const u8* data = part(le32(ad + 4));
+            const u8* data = kind == 1 && le16(ad + 8) == 0 ? part(le32(ad + 4)) : meta(le32(ad + 4));
             f.data.insert(f.data.end(), data, data + bytes);
         }
         EXPECT_EQ(f.data.size(), f.size);
@@ -227,7 +262,7 @@ public:
             std::map<std::string, std::pair<u32, bool>> names;
             if (f.folder) {
                 usize pos = 0;
-                const u8* fe = part(at);
+                const u8* fe = meta(at);
                 const u32 dir_block = le32(fe + 176 + le32(fe + 168) + 4);
                 bool first_fid = true;
                 while (pos < f.data.size()) {
@@ -236,6 +271,7 @@ public:
                     const u8 bits = fid[18];
                     const u8 len = fid[19];
                     const u32 icb = le32(fid + 24);
+                    EXPECT_EQ(le16(fid + 28), maps == 2 ? 1U : 0U);
                     const u32 iu = le16(fid + 36);
                     if (first_fid) {
                         EXPECT_EQ(bits & 0x08U, 0x08U);  // The parent comes first.
@@ -263,23 +299,28 @@ public:
         }
     }
 
-    u16 version{0};           ///< The descriptor version of the tags.
-    std::string volume_id;    ///< The volume identifier of the primary volume descriptor.
-    std::string volume_set;   ///< The volume set identifier.
-    std::string logical_id;   ///< The logical volume identifier.
-    std::string file_set_id;  ///< The file set identifier.
-    std::string contents;     ///< The partition contents: "+NSR02" or "+NSR03".
-    std::string domain;       ///< The domain identifier.
-    u32 domain_revision{0};   ///< The revision of the domain identifier.
-    u32 partition_start{0};   ///< The first block of the partition.
-    u32 partition_length{0};  ///< The number of blocks of the partition.
-    u32 file_set{0};          ///< The block of the file set descriptor in the partition.
-    u32 integrity{0};         ///< The block of the integrity descriptor.
-    u32 root{0};              ///< The block of the root file entry in the partition.
-    u64 next_unique_id{0};    ///< The next unique ID of the integrity descriptor.
-    u32 files{0};             ///< The number of files of the integrity descriptor.
-    u32 folders{0};           ///< The number of folders of the integrity descriptor.
-    u32 min_read{0};          ///< The least UDF revision that reads the volume.
+    u16 version{0};             ///< The descriptor version of the tags.
+    std::string volume_id;      ///< The volume identifier of the primary volume descriptor.
+    std::string volume_set;     ///< The volume set identifier.
+    std::string logical_id;     ///< The logical volume identifier.
+    std::string file_set_id;    ///< The file set identifier.
+    std::string contents;       ///< The partition contents: "+NSR02" or "+NSR03".
+    std::string domain;         ///< The domain identifier.
+    u32 domain_revision{0};     ///< The revision of the domain identifier.
+    u32 partition_start{0};     ///< The first block of the partition.
+    u32 partition_length{0};    ///< The number of blocks of the partition.
+    u32 file_set{0};            ///< The block of the file set descriptor in the partition.
+    u32 file_set_partition{0};  ///< The partition reference of the file set descriptor.
+    u32 maps{0};                ///< The number of partition maps: 2 with a metadata partition.
+    u32 metadata_file{0};       ///< The block of the metadata file entry in partition 0.
+    u32 metadata_mirror{0};     ///< The block of the metadata mirror file entry in partition 0.
+    u32 metadata_start{0};      ///< The first block of the metadata partition in partition 0.
+    u32 integrity{0};           ///< The block of the integrity descriptor.
+    u32 root{0};                ///< The block of the root file entry in the partition.
+    u64 next_unique_id{0};      ///< The next unique ID of the integrity descriptor.
+    u32 files{0};               ///< The number of files of the integrity descriptor.
+    u32 folders{0};             ///< The number of folders of the integrity descriptor.
+    u32 min_read{0};            ///< The least UDF revision that reads the volume.
 
 private:
     const std::vector<u8>& image_;
@@ -404,7 +445,8 @@ TEST(UdfBuild, UdfAlone) {
 /// Writes each revision, and a session that starts after block 0: the locations are absolute.
 TEST(UdfBuild, RevisionsAndSessionStart) {
     for (const auto [revision, version] :
-         {std::pair{UdfRevision::r1_50, 2}, std::pair{UdfRevision::r2_00, 3}, std::pair{UdfRevision::r2_01, 3}}) {
+         {std::pair{UdfRevision::r1_50, 2}, std::pair{UdfRevision::r2_00, 3}, std::pair{UdfRevision::r2_01, 3},
+          std::pair{UdfRevision::r2_50, 3}, std::pair{UdfRevision::r2_60, 3}}) {
         IsoBuilder b = sample_builder();
         IsoBuildOptions o = udf_options(revision);
         o.session_start = 11400;
@@ -414,10 +456,44 @@ TEST(UdfBuild, RevisionsAndSessionStart) {
         EXPECT_EQ(udf.version, version);
         EXPECT_EQ(udf.domain_revision, static_cast<u32>(revision));
         EXPECT_EQ(udf.partition_start, 11400U + 257U);
+        EXPECT_EQ(udf.maps, static_cast<u16>(revision) >= 0x0250 ? 2U : 1U);
+        EXPECT_EQ(udf.min_read, static_cast<u32>(revision));
         const auto photo = udf.find("/Photos/2026/写真 ünïcode.jpg");
         ASSERT_TRUE(photo.has_value());
         EXPECT_EQ(photo->data, counting(4096));
     }
+}
+
+/// Writes a UDF 2.50 bridge volume: the entries and folders are in the metadata partition, the file data in
+/// partition 0, and the ISO 9660 tree reads the same data.
+TEST(UdfBuild, MetadataPartition) {
+    IsoBuilder b = sample_builder();
+    const std::vector<u8> image = build(b, udf_options(UdfRevision::r2_50));
+    UdfReader udf(image);
+    udf.open();
+    EXPECT_EQ(udf.maps, 2U);
+    EXPECT_EQ(udf.metadata_file, 0U);
+    EXPECT_EQ(udf.metadata_mirror, 1U);
+    EXPECT_EQ(udf.metadata_start, 32U);
+    EXPECT_EQ(udf.contents, "+NSR03");
+    const auto rootdir = udf.find("/");
+    ASSERT_TRUE(rootdir.has_value());
+    EXPECT_EQ(rootdir->names, (std::vector<std::string>{"Docs", "Photos", "secret.txt"}));
+    const auto thesis = udf.find("/Docs/thesis final version.docx");
+    ASSERT_TRUE(thesis.has_value());
+    EXPECT_EQ(thesis->data, counting(5000, 7));
+    const auto secret = udf.find("/secret.txt");
+    ASSERT_TRUE(secret.has_value());
+    EXPECT_TRUE(secret->hidden);
+
+    MemorySource source(image, 2048);
+    auto iso = open_iso9660(source);
+    ASSERT_TRUE(iso.ok());
+    auto e = iso.value().find("/Docs/thesis final version.docx");
+    ASSERT_TRUE(e.ok());
+    std::vector<u8> data(5000);
+    ASSERT_TRUE(iso.value().read(e.value(), 0, data).ok());
+    EXPECT_EQ(data, counting(5000, 7));
 }
 
 /// Refuses options that cannot be written, and names that UDF cannot hold.
@@ -430,7 +506,7 @@ TEST(UdfBuild, Errors) {
     o = udf_options(UdfRevision::r1_02);
     o.xa = true;
     EXPECT_EQ(b.build(sink, o).error().code, ErrorCode::unsupported);
-    o = udf_options(static_cast<UdfRevision>(0x0250));
+    o = udf_options(static_cast<UdfRevision>(0x0300));
     EXPECT_EQ(b.build(sink, o).error().code, ErrorCode::unsupported);
 
     IsoBuilder longer;
