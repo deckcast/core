@@ -444,7 +444,7 @@ TEST(UdfBuild, UdfAlone) {
 
 /// Writes each revision, and a session that starts after block 0: the locations are absolute.
 TEST(UdfBuild, RevisionsAndSessionStart) {
-    for (const auto [revision, version] :
+    for (const auto& [revision, version] :
          {std::pair{UdfRevision::r1_50, 2}, std::pair{UdfRevision::r2_00, 3}, std::pair{UdfRevision::r2_01, 3},
           std::pair{UdfRevision::r2_50, 3}, std::pair{UdfRevision::r2_60, 3}}) {
         IsoBuilder b = sample_builder();
