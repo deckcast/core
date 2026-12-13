@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace dc::cd {
 
@@ -103,6 +104,9 @@ enum class TocFormat : u8 {
 /// Makes WRITE (10) (2Ah) of count sectors from an LBA. The LBA can be negative (the lead-in).
 [[nodiscard]] Cdb write10_cdb(s32 lba, u16 count) noexcept;
 
+/// Makes READ (10) (28h) of count data sectors (2048 bytes each) from an LBA.
+[[nodiscard]] Cdb read10_cdb(s32 lba, u16 count) noexcept;
+
 /// Makes SYNCHRONIZE CACHE (35h). With immediate, the drive returns before the cache is written.
 [[nodiscard]] Cdb synchronize_cache_cdb(bool immediate) noexcept;
 
@@ -126,8 +130,10 @@ inline constexpr u32 invisible_track = 0xFF;
 
 /// The close functions of CLOSE TRACK/SESSION.
 enum class CloseFunction : u8 {
-    track = 0x1,    ///< Close a track.
-    session = 0x2,  ///< Close the session: the drive writes the lead-in and the lead-out.
+    track = 0x1,             ///< Close a track.
+    session = 0x2,           ///< Close the session: the drive writes the lead-in and the lead-out.
+    finalize_minimal = 0x5,  ///< DVD+R: close the session and finalize the disc with the minimal radius.
+    finalize = 0x6,          ///< BD-R: close the session and finalize the disc.
 };
 
 /// Makes CLOSE TRACK/SESSION (5Bh). With immediate, the drive returns at once and closes in the background.
@@ -182,10 +188,16 @@ enum class DiscStatus {
 
 /// The result of READ DISC INFORMATION for a CD.
 struct DiscInformation {
-    DiscStatus status{DiscStatus::other};  ///< The status of the disc.
-    bool erasable{false};                  ///< True for a CD-RW.
-    s32 lead_in_start{0};                  ///< The first LBA of the lead-in of the next session (a negative LBA).
-    s32 last_lead_out{0};                  ///< The last LBA where the lead-out can start: the capacity.
+    DiscStatus status{DiscStatus::other};        ///< The status of the disc.
+    bool erasable{false};                        ///< True for a CD-RW.
+    s32 lead_in_start{0};                        ///< The first LBA of the lead-in of the next session (a negative LBA).
+    s32 last_lead_out{0};                        ///< The last LBA where the lead-out can start: the capacity.
+    DiscStatus last_session{DiscStatus::other};  ///< The state of the last session: empty, incomplete or complete.
+    int sessions{0};                             ///< The number of sessions, with an open or empty last session.
+    int first_track{0};                          ///< The number of the first track on the disc.
+    int last_session_first_track{0};             ///< The number of the first track in the last session.
+    int last_session_last_track{0};              ///< The number of the last track in the last session.
+    int background_format{0};  ///< BG format status: 0 not formatted, 1 stopped, 2 in progress, 3 done (DVD+RW).
 };
 
 /// Reads READ DISC INFORMATION data. It fails with parse when the data has less than 24 bytes.
@@ -199,6 +211,7 @@ struct TrackInformation {
     s32 track_start{0};               ///< The first LBA of the track.
     s32 next_writable{0};             ///< The next writable address (NWA).
     s32 free_blocks{0};               ///< The sectors that can still be written in the track.
+    s32 track_size{0};                ///< The size of the track in sectors (28 bytes or more), or 0.
 };
 
 /// Reads READ TRACK INFORMATION data. It fails with parse when the data has less than 20 bytes.
@@ -206,6 +219,7 @@ struct TrackInformation {
 
 /// The write types of the Write Parameters mode page.
 enum class WriteType : u8 {
+    incremental = 0x0,      ///< Packet or incremental writing (DVD-R and DVD-RW sequential).
     track_at_once = 0x1,    ///< Track at once (TAO).
     session_at_once = 0x2,  ///< Session at once (SAO), also known as disc at once (DAO).
 };
@@ -229,5 +243,79 @@ struct WriteParameters {
 /// ISRC (bytes 32 to 47, TCVAL 80h). The other bytes stay as the drive gave them. It fails with
 /// invalid_argument when the page is not page 05h or has less than 16 bytes (48 bytes for track at once).
 [[nodiscard]] Result<void> apply_write_parameters(std::span<u8> page, const WriteParameters& parameters);
+
+/// The values that a data writer sets in the Write Parameters mode page (05h).
+struct DataWriteParameters {
+    WriteType write_type{WriteType::track_at_once};  ///< The write type.
+    bool test_write{false};                          ///< Simulate: the laser stays at read power.
+    bool underrun_protection{true};                  ///< BUFE: the drive stops and continues when its buffer is empty.
+    bool multisession{false};   ///< Multi-session 11b: the disc stays appendable. 00b: the disc is closed.
+    u8 track_mode{4};           ///< The track mode: 4 for a CD data track, 5 for DVD-R and DVD-RW.
+    bool fixed_packets{false};  ///< Incremental DVD: LS_V with a link size of 16, FP, and packets of 16 sectors.
+};
+
+/// Changes a Write Parameters mode page (05h, from byte 0 of the page) for a data track: write type,
+/// test write, BUFE, multi-session, track mode, data block type 8 (Mode 1, 2048 bytes), session
+/// format 00h, and for fixed packets the link size (byte 5) and the packet size (bytes 10 to 13). The
+/// other bytes stay as the drive gave them. It fails with invalid_argument when the page is not page
+/// 05h or has less than 16 bytes.
+[[nodiscard]] Result<void> apply_data_write_parameters(std::span<u8> page, const DataWriteParameters& parameters);
+
+/// The media profiles of GET CONFIGURATION that Dub knows (MMC-6, Table 92).
+namespace profile {
+inline constexpr u16 none = 0x0000;               ///< No disc.
+inline constexpr u16 cd_rom = 0x0008;             ///< CD-ROM.
+inline constexpr u16 cd_r = 0x0009;               ///< CD-R.
+inline constexpr u16 cd_rw = 0x000A;              ///< CD-RW.
+inline constexpr u16 dvd_rom = 0x0010;            ///< DVD-ROM.
+inline constexpr u16 dvd_r = 0x0011;              ///< DVD-R sequential recording.
+inline constexpr u16 dvd_ram = 0x0012;            ///< DVD-RAM.
+inline constexpr u16 dvd_rw_overwrite = 0x0013;   ///< DVD-RW restricted overwrite.
+inline constexpr u16 dvd_rw_sequential = 0x0014;  ///< DVD-RW sequential recording.
+inline constexpr u16 dvd_r_dl = 0x0015;           ///< DVD-R dual layer sequential recording.
+inline constexpr u16 dvd_r_dl_jump = 0x0016;      ///< DVD-R dual layer jump recording.
+inline constexpr u16 dvd_plus_rw = 0x001A;        ///< DVD+RW.
+inline constexpr u16 dvd_plus_r = 0x001B;         ///< DVD+R.
+inline constexpr u16 dvd_plus_rw_dl = 0x002A;     ///< DVD+RW dual layer.
+inline constexpr u16 dvd_plus_r_dl = 0x002B;      ///< DVD+R dual layer.
+inline constexpr u16 bd_rom = 0x0040;             ///< BD-ROM.
+inline constexpr u16 bd_r_sequential = 0x0041;    ///< BD-R sequential recording mode (SRM).
+inline constexpr u16 bd_r_random = 0x0042;        ///< BD-R random recording mode (RRM).
+inline constexpr u16 bd_re = 0x0043;              ///< BD-RE.
+}  // namespace profile
+
+/// The kinds of media.
+enum class MediaFamily {
+    none,  ///< No disc, or a profile that Dub does not know.
+    cd,    ///< CD-ROM, CD-R and CD-RW.
+    dvd,   ///< All DVD profiles.
+    bd,    ///< All BD profiles.
+};
+
+/// Gives the kind of the media of a profile.
+[[nodiscard]] MediaFamily media_family(u16 value) noexcept;
+
+/// Gives the name of a profile for logs and the window, for example "DVD+R DL". An unknown profile
+/// gives "Unknown media".
+[[nodiscard]] const char* profile_name(u16 value) noexcept;
+
+/// Makes GET CONFIGURATION (46h) with RT 10b: the feature header and the one feature of the number.
+/// The header gives the current profile.
+[[nodiscard]] Cdb get_configuration_cdb(u16 feature, u16 allocation) noexcept;
+
+/// Reads the current profile from the feature header of GET CONFIGURATION (bytes 6 and 7). It fails
+/// with parse when the data has less than 8 bytes.
+[[nodiscard]] Result<u16> parse_current_profile(std::span<const u8> data);
+
+/// Makes RESERVE TRACK (53h) with RMZ 0 and ARSV 0: the size of the next track in sectors.
+[[nodiscard]] Cdb reserve_track_cdb(u32 sectors) noexcept;
+
+/// Makes FORMAT UNIT (04h) with FmtData: a parameter list of 12 bytes follows (see format_unit_list()).
+[[nodiscard]] Cdb format_unit_cdb() noexcept;
+
+/// Makes the parameter list of FORMAT UNIT: the format list header (with IMMED) and one format
+/// descriptor with the number of blocks and the format type (for example 26h, the background format
+/// of a DVD+RW, with 0xFFFFFFFF blocks).
+[[nodiscard]] std::vector<u8> format_unit_list(u8 format_type, u32 blocks, bool immediate);
 
 }  // namespace dc::cd

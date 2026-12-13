@@ -3,8 +3,8 @@
 #pragma once
 
 /// @file
-/// An emulated CD writer for the burn tests: it keeps the commands and the sectors that a program
-/// sends, and it records the first error in the order of the commands.
+/// An emulated CD, DVD and BD writer for the burn tests: it keeps the commands and the sectors that a
+/// program sends, and it records the first error in the order of the commands.
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/drive.hpp>
@@ -13,6 +13,7 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -61,6 +62,19 @@ struct BurnerState {
     int link_sectors{0};                      ///< Track at once: the link sectors between two tracks, after the pregap.
     bool nwa_invalid{false};                  ///< READ TRACK INFORMATION gives NWA_V = 0.
     int close_function{-1};                   ///< The close function of the last CLOSE TRACK/SESSION, or -1.
+    u16 profile{0x0009};                      ///< The current profile of GET CONFIGURATION (CD-R).
+    bool appendable{false};                   ///< READ DISC INFORMATION gives an incomplete (appendable) disc.
+    int last_track{1};                        ///< The last track in the last session of READ DISC INFORMATION.
+    int background_format{3};                 ///< The BG format status of READ DISC INFORMATION.
+    s32 data_start{0};                        ///< DVD and BD: the next writable address of the empty disc.
+    u32 reserved{0};                          ///< The size of the last RESERVE TRACK, or 0.
+    std::vector<u8> format_list;              ///< The parameter list of the last FORMAT UNIT.
+    std::vector<std::pair<int, int>> closes;  ///< Each CLOSE TRACK/SESSION: the close function and the track.
+    std::vector<u32> info_tracks;             ///< The track number of each READ TRACK INFORMATION.
+    std::set<s32> bad_reads;                  ///< Sectors that READ (10) cannot read.
+
+    /// Tells if the profile is a CD profile.
+    [[nodiscard]] bool cd() const noexcept { return profile >= 0x0008 && profile <= 0x000A; }
 };
 
 /// The SCSI transport of the emulated writer.
@@ -83,7 +97,9 @@ public:
             case 0x51: {
                 std::vector<u8> info(34, 0);
                 info[1] = 32;
-                info[2] = static_cast<u8>((s.blank ? 0 : 2) | (s.erasable ? 0x10 : 0));
+                info[2] = static_cast<u8>((s.blank ? 0 : (s.appendable ? 1 : 2)) | (s.erasable ? 0x10 : 0));
+                info[6] = static_cast<u8>(s.last_track);
+                info[7] = static_cast<u8>(s.background_format);
                 const auto put_msf = [&](usize at, s32 lba) {
                     const s32 raw = lba < -150 ? lba + 450150 : lba + 150;
                     info[at] = static_cast<u8>(raw / 4500);
@@ -116,8 +132,26 @@ public:
                 s.mode_pages.push_back(s.mode_page);
                 return ScsiStatus{};
             case 0x52: return track_information(cdb, data);
+            case 0x46: {
+                std::vector<u8> header(8, 0);
+                header[3] = 4;
+                header[6] = static_cast<u8>(s.profile >> 8U);
+                header[7] = static_cast<u8>(s.profile & 0xFFU);
+                std::copy_n(header.begin(), std::min(header.size(), data.size()), data.begin());
+                return ScsiStatus{};
+            }
+            case 0x53:
+                s.reserved =
+                    (u32{cdb.bytes[5]} << 24U) | (u32{cdb.bytes[6]} << 16U) | (u32{cdb.bytes[7]} << 8U) | cdb.bytes[8];
+                return ScsiStatus{};
+            case 0x04:
+                expect(direction == DataDirection::to_device && data.size() == 12, "FORMAT UNIT without a list");
+                s.format_list.assign(data.begin(), data.end());
+                s.background_format = 2;
+                return ScsiStatus{};
             case 0x5B:
                 s.close_function = cdb.bytes[2];
+                s.closes.emplace_back(cdb.bytes[2], (cdb.bytes[4] << 8) | cdb.bytes[5]);
                 expect((cdb.bytes[1] & 0x01) != 0, "CLOSE TRACK/SESSION without IMMED");
                 if (s.close_function == 2) {
                     s.blank = false;
@@ -126,6 +160,7 @@ public:
                 return ScsiStatus{};
             case 0x5D: s.cue_sheet.assign(data.begin(), data.end()); return ScsiStatus{};
             case 0x2A: return write(cdb, data);
+            case 0x28: return read(cdb, data);
             case 0x35:
                 s.synced = true;
                 s.pending_busy = s.busy_polls;
@@ -151,14 +186,19 @@ private:
         }
     }
 
-    /// Answers READ TRACK INFORMATION for the invisible track: the next writable address is after the
-    /// last track, its pregap of 150 sectors and the link sectors.
+    /// Answers READ TRACK INFORMATION. On a CD it must ask for the invisible track: the next writable
+    /// address is after the last track, its pregap of 150 sectors and the link sectors. On a DVD or BD
+    /// the next writable address is data_start, or the end of the data.
     Result<ScsiStatus> track_information(const Cdb& cdb, std::span<u8> data) {
         BurnerState& s = *state_;
-        expect(
-            cdb.bytes[1] == 0x01 && cdb.bytes[2] == 0 && cdb.bytes[3] == 0 && cdb.bytes[4] == 0 && cdb.bytes[5] == 0xFF,
-            "READ TRACK INFORMATION not for the invisible track");
-        const s32 nwa = s.track_nwas.empty() ? 0 : s.written_end + 150 + s.link_sectors;
+        const u32 asked =
+            (u32{cdb.bytes[2]} << 24U) | (u32{cdb.bytes[3]} << 16U) | (u32{cdb.bytes[4]} << 8U) | cdb.bytes[5];
+        s.info_tracks.push_back(asked);
+        expect(cdb.bytes[1] == 0x01 && (!s.cd() || asked == 0xFF),
+               "READ TRACK INFORMATION not for the invisible track");
+        const s32 nwa = !s.cd()                ? std::max(s.data_start, s.written_end)
+                        : s.track_nwas.empty() ? 0
+                                               : s.written_end + 150 + s.link_sectors;
         s.track_nwas.push_back(nwa);
         s.writing = true;
         s.next_lba = nwa;
@@ -175,7 +215,25 @@ private:
         put(8, nwa);
         put(12, nwa);
         put(16, s.last_lead_out - nwa);
+        put(24, s.cd() ? 0 : s.last_lead_out);
         std::copy_n(info.begin(), std::min(info.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
+    /// Answers READ (10) from the written 2048-byte sectors. A sector that was not written, or that
+    /// is in bad_reads, fails with a medium error.
+    Result<ScsiStatus> read(const Cdb& cdb, std::span<u8> data) {
+        BurnerState& s = *state_;
+        const s32 lba = cdb_lba(cdb);
+        const int count = (cdb.bytes[7] << 8) | cdb.bytes[8];
+        expect(data.size() == 2048U * static_cast<usize>(count), "READ (10) with a bad data size");
+        for (int i = 0; i < count; ++i) {
+            auto it = s.sectors.find(lba + i);
+            if (it == s.sectors.end() || it->second.size() != 2048 || s.bad_reads.count(lba + i) != 0) {
+                return check(3, 0x11);
+            }
+            std::copy(it->second.begin(), it->second.end(), data.begin() + static_cast<ssize>(i) * 2048);
+        }
         return ScsiStatus{};
     }
 
@@ -189,8 +247,9 @@ private:
         const s32 lba = cdb_lba(cdb);
         const int count = (cdb.bytes[7] << 8) | cdb.bytes[8];
         const bool tao = s.mode_page.size() > 2 && (s.mode_page[2] & 0x0F) == 0x01;
-        expect(tao || !s.cue_sheet.empty(), "WRITE before SEND CUE SHEET");
-        expect(!tao || !s.track_nwas.empty(), "WRITE before READ TRACK INFORMATION");
+        const bool data_blocks = !s.cd() || (s.mode_page.size() > 4 && (s.mode_page[4] & 0x0F) == 0x08);
+        expect(tao || data_blocks || !s.cue_sheet.empty(), "WRITE before SEND CUE SHEET");
+        expect(!(tao || data_blocks) || !s.track_nwas.empty(), "WRITE before READ TRACK INFORMATION");
         if (!s.writing) {
             s.writing = true;
             s.next_lba = lba;
@@ -204,7 +263,7 @@ private:
                 rw = rw || (s.cue_sheet[e + 3] & 0xC0) == 0x40;
             }
         }
-        const usize size = lba < -150 ? 96 : (rw ? 2448 : 2352);
+        const usize size = data_blocks ? 2048 : (lba < -150 ? 96 : (rw ? 2448 : 2352));
         expect(data.size() == size * static_cast<usize>(count), "WRITE with a bad data size");
         for (int i = 0; i < count; ++i) {
             s.sectors[lba + i].assign(data.begin() + static_cast<ssize>(static_cast<usize>(i) * size),

@@ -187,6 +187,20 @@ Result<void> Drive::read_raw(s32 lba, u32 count, SubchannelMode subchannel, std:
     return {};
 }
 
+/// Reads data sectors with READ (10).
+Result<void> Drive::read_data(s32 lba, u16 count, std::span<u8> buffer) {
+    const usize needed = usize{count} * 2048U;
+    if (buffer.size() < needed) {
+        return fail(ErrorCode::invalid_argument, "The buffer is too small for the sectors");
+    }
+    const auto timeout = std::chrono::milliseconds(10000 + 100 * static_cast<s64>(count));
+    auto status = run(read10_cdb(lba, count), buffer.first(needed), DataDirection::from_device, timeout);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return {};
+}
+
 /// Reads the disc information.
 Result<DiscInformation> Drive::read_disc_information() {
     std::vector<u8> data(34);
@@ -195,6 +209,16 @@ Result<DiscInformation> Drive::read_disc_information() {
         return status.error();
     }
     return parse_disc_information(data);
+}
+
+/// Reads the current profile from the feature header of GET CONFIGURATION.
+Result<u16> Drive::current_profile() {
+    std::vector<u8> data(8);
+    auto status = run(get_configuration_cdb(0, static_cast<u16>(data.size())), data, DataDirection::from_device);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return parse_current_profile(data);
 }
 
 /// Sets the read speed.

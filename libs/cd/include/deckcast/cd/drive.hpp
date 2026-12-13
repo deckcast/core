@@ -99,6 +99,11 @@ public:
     /// sub-channel data. Disc images (BIN files) and CD-i discs use it.
     [[nodiscard]] Result<void> read_raw(s32 lba, u32 count, SubchannelMode subchannel, std::span<u8> buffer);
 
+    /// Reads count data sectors (2048 bytes each, Mode 1 or DVD and BD) from an LBA with READ (10).
+    /// The buffer must have count * 2048 bytes. It fails with invalid_argument for a small buffer, and
+    /// with the failure of the drive.
+    [[nodiscard]] Result<void> read_data(s32 lba, u16 count, std::span<u8> buffer);
+
     /// Sets the read speed in kB/s (176 kB/s is 1x; 0xFFFF is the maximum).
     [[nodiscard]] Result<void> set_speed(u16 read_kbps);
 
@@ -107,6 +112,10 @@ public:
 
     /// Reads the disc information: the status of the disc, CD-RW or not, the lead-in start and the capacity.
     [[nodiscard]] Result<DiscInformation> read_disc_information();
+
+    /// Reads the current profile with GET CONFIGURATION: the kind of the disc in the drive (see
+    /// dc::cd::profile). A drive without a disc gives profile::none.
+    [[nodiscard]] Result<u16> current_profile();
 
     /// Gives the transport, for commands that this class does not have.
     [[nodiscard]] ScsiTransport& transport() noexcept { return *transport_; }

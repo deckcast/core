@@ -9,7 +9,7 @@
 | `deckcast/fs/block_source.hpp` | `BlockSource` (`block_size`, `block_count`, `read`, `read_bytes`), `MemorySource`, `FileSource` and `RangeSource` |
 | `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
-| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `BootEntry`, `BootPlatform`, `BootEmulation`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `check_cd_sector` and `Mode2Form1Sink` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
@@ -66,6 +66,59 @@ The reader does not read Rock Ridge, UDF or El Torito at this time. They come in
 - `options.xa` makes a CD-ROM XA volume. The primary volume descriptor gets "CD-XA001" at byte 1024. Each directory record gets the 14-byte XA system use field: attributes 0x8D55 for a folder and 0x0D55 for a file (Mode 2 Form 1, read and execute for all).
 - `options.path_table_blocks` is the least number of blocks for each path table.
 - `plan(options)` places the volume as `build` does, but writes and reads nothing. The result gives the first block of each file (`file_blocks`) and the blocks that end a record (`record_ends`): the last block of each file and folder, and the volume descriptor set terminator. Use `plan` when a file must hold the blocks of other files.
+
+## UDF builder
+
+`IsoBuilder` also writes a UDF volume over the same file data. Set `options.udf` to a revision: `UdfRevision::r1_02`, `r1_50`, `r2_00`, `r2_01`, `r2_50` or `r2_60`. With `options.iso9660` true (the default), the result is a bridge volume: systems that read UDF use the UDF tree, and other systems use ISO 9660 and Joliet. With `options.iso9660` false, the volume has UDF alone.
+
+The layout, from the session start:
+
+| Blocks | Contents |
+| --- | --- |
+| 16 to 18 | The ISO 9660 primary descriptor, the Joliet descriptor and the terminator (bridge only) |
+| Next 3 | The volume recognition sequence: BEA01, NSR02 (before UDF 2.00) or NSR03, TEA01 |
+| 32 to 47 | The main volume descriptor sequence: primary, implementation use ("*UDF LV Info"), partition, logical volume, unallocated space and terminating descriptors |
+| 48 to 63 | The reserve volume descriptor sequence: a copy of the main sequence |
+| 64 to 65 | The logical volume integrity descriptor (closed) and a terminating descriptor |
+| 256 | The first anchor volume descriptor pointer |
+| 257 to the end | Partition 0 (read only): the file set descriptor, a terminating descriptor, one file entry for each file and folder, the file identifiers of each folder, then the ISO 9660 path tables and folders, then the file data. From UDF 2.50 the start is different: see below |
+| Last block | The second anchor volume descriptor pointer |
+
+- Each descriptor has a tag with the checksum and the CRC (CRC-16, polynomial 0x1021, start value 0). Descriptor version 2 is for UDF 1.02 and 1.50; version 3 is for UDF 2.00 and 2.01.
+- Each file entry uses short allocation descriptors of up to 0x3FFFF800 bytes. A file can have 234 of them in its entry (about 234 GiB). From UDF 2.50, a file uses long allocation descriptors: 117 of them (about 117 GiB).
+- A name is OSTA compressed Unicode: 8-bit when each character is below U+0100, else 16-bit. A name of more than 254 8-bit characters or 127 UTF-16 units is refused.
+- The root folder has unique ID 0. The other files and folders get unique IDs from 16, in the order of `add_file` and `add_folder`.
+- The permissions are read for all on files, and read and execute for all on folders. The hidden flag of `add_file` and `add_folder` sets the hidden bit of the file identifier.
+- The volume identifier, the logical volume identifier and the file set identifier are the label of the header. The volume set identifier starts with 16 hex digits from the recording date and the label.
+- `options.session_start` gives absolute locations to the descriptors and the partition. The partition starts at block 257 of the session.
+- CD-ROM XA (`options.xa`) cannot have UDF.
+
+UDF 2.50 and 2.60 put the file set, the file entries and the folders in a metadata partition:
+
+- The logical volume descriptor has two partition maps: map 0 (type 1) is partition 0, and map 1 (type 2, "*UDF Metadata Partition") is the metadata partition on partition 0. The allocation unit and the alignment unit are 32 blocks. The duplicate flag is set, and there is no metadata bitmap file (0xFFFFFFFF), as the volume is read only.
+- Block 0 of partition 0 is the file entry of the metadata file (file type 250). Block 1 is the file entry of the metadata mirror file (file type 251).
+- The metadata file starts at block 32 of partition 0. Its size is a multiple of 32 blocks. The mirror file follows it, with the same bytes.
+- The file set descriptor, the file identifiers and the root entry point to partition reference 1. The file entry of a file has long allocation descriptors to its data in partition 0.
+
+Sources: ECMA-167 3rd edition (volume and file structure), the OSTA UDF specification revision 2.01, and revision 2.60 for the metadata partition. Both are public specifications. The builder was written from these specifications, not from the code of other UDF programs. The tests read the volumes with a small UDF reader in the test file. It checks each tag, the CRC, the reserve sequence and the file data. Outside the tests, the images were also opened with 7-Zip (all revisions) and pycdlib (1.02 to 2.01; pycdlib does not read the metadata partition).
+
+## Bootable discs
+
+`options.boot` makes a bootable disc as the El Torito Bootable CD-ROM Format Specification 1.0 gives it. Each `BootEntry` has a platform (`x86`, `power_pc`, `mac` or `efi`), an emulation (`none`, the three floppy sizes or `hard_disk`) and the image (`size` and `read`). The image is on the disc but not in the folders. A bootable disc needs ISO 9660; it can also have Joliet and UDF.
+
+- The boot record volume descriptor follows the primary volume descriptor in block 17. Joliet and the terminator follow it.
+- The boot catalog and the images come after the folders and before the file data.
+- The first entry is the default entry. The validation entry gets its platform and its `id` (up to 24 characters). The other entries get section headers: one header for each run of entries with the same platform, with 0x90, and 0x91 on the last header. A catalog has at most 8 entries. A common disc has a BIOS entry (`x86`) and a UEFI entry (`efi`).
+- `load_segment` 0 means the default segment, 0x07C0. With no emulation, `sectors` 0 gives 4 sectors of 512 bytes for `x86` and the whole image (at most 65535 sectors) for the other platforms. An emulated floppy or hard disk loads 1 sector.
+- A floppy image must have the exact size: 1,228,800, 1,474,560 or 2,949,120 bytes. The system type of a hard disk entry is the type of the first partition in the master boot record of the image.
+- `info_table` writes the boot information table into bytes 8 to 63 of an image with no emulation, as ISOLINUX needs it: the block of the primary volume descriptor, the block of the image, the size of the image, and the 32-bit sum of the words from byte 64.
+- `hybrid` writes a master boot record into the first 512 bytes of the image, so that the same image also boots from a USB drive. The ISO 9660 system area is otherwise empty, so the volume does not change.
+  - The first UEFI entry becomes an EFI system partition (type 0xEF) over its image.
+  - `hybrid_code` is BIOS boot code in the form of the `isohdpfx.bin` file of SYSLINUX. Its first 432 bytes go to the start of the record, and the 512-byte sector of the first BIOS image goes into bytes 432 to 435. Partition 1 is then active, of type 0x17, and covers the whole image. The EFI system partition becomes partition 2.
+  - The disk signature at byte 440 comes from the volume label and the size of the image.
+  - A hybrid image needs a UEFI entry or the BIOS code. The BIOS code needs a BIOS entry. A hybrid image must start at block 0.
+
+Sources: the El Torito Bootable CD-ROM Format Specification 1.0 (Phoenix and IBM, 1995), and the mechanics sheet of `dub-re-imgburn` for the defaults. Outside the tests, pycdlib read the catalog of a BIOS and UEFI bridge image.
 
 ## Raw CD sectors
 
@@ -136,6 +189,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
+- `BM_UdfBridgeManyFiles`: build a bridge volume (ISO 9660, Joliet and UDF 2.01) with 1600 small files in 40 folders.
 - `BM_SacdReadTrack`: read a stereo SACD track of 10 seconds as DSD.
 - `BM_PhotoCd16Base`: decode a Photo CD picture at 16Base (3072 x 2048).
 - `BM_PhotoCdBaseRgb`: turn a Base Photo CD picture (768 x 512) into RGB.

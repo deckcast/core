@@ -175,6 +175,13 @@ Cdb write10_cdb(s32 lba, u16 count) noexcept {
     return cdb;
 }
 
+/// Makes READ (10) of data sectors.
+Cdb read10_cdb(s32 lba, u16 count) noexcept {
+    Cdb cdb = write10_cdb(lba, count);
+    cdb.bytes[0] = 0x28;
+    return cdb;
+}
+
 /// Makes SYNCHRONIZE CACHE.
 Cdb synchronize_cache_cdb(bool immediate) noexcept {
     Cdb cdb = make(0x35, 10);
@@ -236,6 +243,9 @@ Result<TrackInformation> parse_track_information(std::span<const u8> data) {
     info.track_start = be32(8);
     info.next_writable = be32(12);
     info.free_blocks = be32(16);
+    if (data.size() >= 28) {
+        info.track_size = be32(24);
+    }
     return info;
 }
 
@@ -252,8 +262,19 @@ Result<DiscInformation> parse_disc_information(std::span<const u8> data) {
         default: info.status = DiscStatus::other; break;
     }
     info.erasable = (data[2] & 0x10U) != 0;
+    switch ((data[2] >> 2U) & 0x03U) {
+        case 0: info.last_session = DiscStatus::empty; break;
+        case 1: info.last_session = DiscStatus::incomplete; break;
+        case 3: info.last_session = DiscStatus::complete; break;
+        default: info.last_session = DiscStatus::other; break;
+    }
+    info.first_track = data[3];
+    info.sessions = data[4] | (data[9] << 8);
+    info.last_session_first_track = data[5] | (data[10] << 8);
+    info.last_session_last_track = data[6] | (data[11] << 8);
     info.lead_in_start = atip_msf_to_lba(data[17], data[18], data[19]);
     info.last_lead_out = atip_msf_to_lba(data[21], data[22], data[23]);
+    info.background_format = data[7] & 0x03U;
     return info;
 }
 
@@ -343,6 +364,127 @@ const char* sense_key_name(int key) noexcept {
                                               "blank check",    "vendor specific", "copy aborted",   "aborted command",
                                               "equal",          "volume overflow", "miscompare",     "completed"};
     return key >= 0 && key < 16 ? names[key] : "unknown";
+}
+
+/// Changes a Write Parameters mode page for a data track.
+Result<void> apply_data_write_parameters(std::span<u8> page, const DataWriteParameters& parameters) {
+    if (page.size() < 16U || (page[0] & 0x3FU) != 0x05) {
+        return fail(ErrorCode::invalid_argument, "The data is not a Write Parameters mode page");
+    }
+    page[0] = static_cast<u8>(page[0] & 0x3FU);  // Clear PS; byte 0 bit 6 is reserved.
+    auto byte2 = static_cast<u8>((page[2] & 0x80U) | static_cast<u8>(parameters.write_type));
+    if (parameters.test_write) {
+        byte2 = static_cast<u8>(byte2 | 0x10U);
+    }
+    if (parameters.underrun_protection) {
+        byte2 = static_cast<u8>(byte2 | 0x40U);
+    }
+    if (parameters.fixed_packets) {
+        byte2 = static_cast<u8>(byte2 | 0x20U);  // LS_V: the link size is valid.
+    }
+    page[2] = byte2;
+    // Multi-session (bits 7 and 6), FP (bit 5), Copy 0 and the track mode (bits 3 to 0).
+    page[3] = static_cast<u8>((parameters.multisession ? 0xC0U : 0x00U) | (parameters.fixed_packets ? 0x20U : 0x00U) |
+                              (parameters.track_mode & 0x0FU));
+    page[4] = static_cast<u8>((page[4] & 0xF0U) | 0x08U);  // Data block type 8: Mode 1, 2048 bytes.
+    page[5] = parameters.fixed_packets ? 16 : 0;           // The link size.
+    page[8] = 0x00;                                        // Session format: CD-DA or CD-ROM.
+    const u32 packet = parameters.fixed_packets ? 16U : 0U;
+    page[10] = static_cast<u8>(packet >> 24U);
+    page[11] = static_cast<u8>((packet >> 16U) & 0xFFU);
+    page[12] = static_cast<u8>((packet >> 8U) & 0xFFU);
+    page[13] = static_cast<u8>(packet & 0xFFU);
+    return {};
+}
+
+/// Gives the kind of the media of a profile.
+MediaFamily media_family(u16 value) noexcept {
+    if (value >= 0x0008 && value <= 0x000A) {
+        return MediaFamily::cd;
+    }
+    if ((value >= 0x0010 && value <= 0x0016) || value == 0x001A || value == 0x001B || value == 0x002A ||
+        value == 0x002B) {
+        return MediaFamily::dvd;
+    }
+    if (value >= 0x0040 && value <= 0x0043) {
+        return MediaFamily::bd;
+    }
+    return MediaFamily::none;
+}
+
+/// Gives the name of a profile.
+const char* profile_name(u16 value) noexcept {
+    switch (value) {
+        case profile::none: return "No disc";
+        case profile::cd_rom: return "CD-ROM";
+        case profile::cd_r: return "CD-R";
+        case profile::cd_rw: return "CD-RW";
+        case profile::dvd_rom: return "DVD-ROM";
+        case profile::dvd_r: return "DVD-R";
+        case profile::dvd_ram: return "DVD-RAM";
+        case profile::dvd_rw_overwrite: return "DVD-RW (restricted overwrite)";
+        case profile::dvd_rw_sequential: return "DVD-RW (sequential)";
+        case profile::dvd_r_dl: return "DVD-R DL";
+        case profile::dvd_r_dl_jump: return "DVD-R DL (layer jump)";
+        case profile::dvd_plus_rw: return "DVD+RW";
+        case profile::dvd_plus_r: return "DVD+R";
+        case profile::dvd_plus_rw_dl: return "DVD+RW DL";
+        case profile::dvd_plus_r_dl: return "DVD+R DL";
+        case profile::bd_rom: return "BD-ROM";
+        case profile::bd_r_sequential: return "BD-R";
+        case profile::bd_r_random: return "BD-R (random recording)";
+        case profile::bd_re: return "BD-RE";
+        default: return "Unknown media";
+    }
+}
+
+/// Makes GET CONFIGURATION with RT 10b.
+Cdb get_configuration_cdb(u16 feature, u16 allocation) noexcept {
+    Cdb cdb = make(0x46, 10);
+    cdb.bytes[1] = 0x02;  // RT 10b: the header and the feature of the number.
+    cdb.bytes[2] = static_cast<u8>(feature >> 8U);
+    cdb.bytes[3] = static_cast<u8>(feature & 0xFFU);
+    cdb.bytes[7] = static_cast<u8>(allocation >> 8U);
+    cdb.bytes[8] = static_cast<u8>(allocation & 0xFFU);
+    return cdb;
+}
+
+/// Reads the current profile from the feature header.
+Result<u16> parse_current_profile(std::span<const u8> data) {
+    if (data.size() < 8) {
+        return fail(ErrorCode::parse, "The configuration has less than 8 bytes");
+    }
+    return static_cast<u16>((u16{data[6]} << 8U) | data[7]);
+}
+
+/// Makes RESERVE TRACK with a size in sectors.
+Cdb reserve_track_cdb(u32 sectors) noexcept {
+    Cdb cdb = make(0x53, 10);
+    cdb.bytes[5] = static_cast<u8>(sectors >> 24U);
+    cdb.bytes[6] = static_cast<u8>((sectors >> 16U) & 0xFFU);
+    cdb.bytes[7] = static_cast<u8>((sectors >> 8U) & 0xFFU);
+    cdb.bytes[8] = static_cast<u8>(sectors & 0xFFU);
+    return cdb;
+}
+
+/// Makes FORMAT UNIT with FmtData.
+Cdb format_unit_cdb() noexcept {
+    Cdb cdb = make(0x04, 6);
+    cdb.bytes[1] = 0x11;  // FmtData, and format code 001b.
+    return cdb;
+}
+
+/// Makes the parameter list of FORMAT UNIT.
+std::vector<u8> format_unit_list(u8 format_type, u32 blocks, bool immediate) {
+    std::vector<u8> list(12, 0);
+    list[1] = immediate ? 0x02 : 0x00;  // IMMED.
+    list[3] = 8;                        // The length of the format descriptor.
+    list[4] = static_cast<u8>(blocks >> 24U);
+    list[5] = static_cast<u8>((blocks >> 16U) & 0xFFU);
+    list[6] = static_cast<u8>((blocks >> 8U) & 0xFFU);
+    list[7] = static_cast<u8>(blocks & 0xFFU);
+    list[8] = static_cast<u8>(format_type << 2U);  // The format type is in bits 7 to 2.
+    return list;
 }
 
 }  // namespace dc::cd
