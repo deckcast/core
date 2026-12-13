@@ -34,6 +34,9 @@ constexpr std::array<u8, 10> kTrackMark{0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF
 /// The value of the flag after the name that adds 8 bytes (DiscJuggler 4).
 constexpr u32 kExtraFlag = 0x80000000;
 
+/// The medium type of a CD in the DiscJuggler 4 bytes of a track record.
+constexpr u16 kMediumCd = 0;
+
 /// The value of the flag at the end of a version 3 record that adds 78 bytes.
 constexpr u32 kTailFlag = 0xFFFFFFFF;
 
@@ -378,7 +381,11 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
             std::array<u8, 19> after{};
             after[11] = 2;
             d.insert(d.end(), after.begin(), after.end());
-            put_le(d, 0, 4);  // Not the DiscJuggler 4 flag.
+            // The DiscJuggler 4 flag and its 8 bytes, which libmirage (a black-box check in CI) wants. The medium
+            // type is in the last 2 bytes.
+            put_le(d, kExtraFlag, 4);
+            put_zeros(d, 6);
+            put_le(d, kMediumCd, 2);
             put_zeros(d, 2);
             put_le(d, static_cast<u32>(pregap), 4);
             put_le(d, static_cast<u32>(length), 4);

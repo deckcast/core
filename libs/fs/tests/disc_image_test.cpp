@@ -808,7 +808,7 @@ TEST(DiscJuggler, Refusals) {
     std::ifstream in(folder / "good.cdi", std::ios::binary);
     std::vector<u8> f((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const usize total_at =
-        u64{150 + 1200} * kRawSectorBytes + 2 + 2 + 4 + 20 + 4 + 1 + 8 + 19 + 4 + 2 + 4 + 4 + 6 + 4 + 12 + 4;
+        u64{150 + 1200} * kRawSectorBytes + 2 + 2 + 4 + 20 + 4 + 1 + 8 + 19 + 4 + 8 + 2 + 4 + 4 + 6 + 4 + 12 + 4;
     f[total_at + 2] = 0x7F;
     write_file(folder / "long.cdi", f);
     EXPECT_EQ(open_discjuggler(folder / "long.cdi").error().code, ErrorCode::parse);
