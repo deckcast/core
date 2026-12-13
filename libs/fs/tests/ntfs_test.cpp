@@ -194,7 +194,7 @@ private:
 /// Writes a volume and checks the boot sector, its copy, the system files, the folders and the data.
 TEST(Ntfs, WritesVolume) {
     MemoryDrive drive(u64{40} << 20, 512, 0xEE);
-    std::vector<FatNode> nodes{file("EFI/BOOT/BOOTX64.EFI", 100000, 1), file("readme.txt", 150, 2), file("empty", 0, 4),
+    std::vector<FatNode> nodes{file("EFI/BOOT/BOOTX64.EFI", 100000, 1), file("readme.txt", 100, 2), file("empty", 0, 4),
                                file("Tr\xC3\xA8s long nom.txt", 10, 7)};
     NtfsOptions options;
     options.label = "DeckCast";
@@ -250,8 +250,9 @@ TEST(Ntfs, WritesVolume) {
     // The root lists the system files, itself and the files, in upper case order.
     const auto root = v.list(5);
     const std::vector<std::u16string> expected{
-        u"$AttrDef", u"$BadClus", u"$Bitmap", u"$Boot", u"$Extend", u"$LogFile", u"$MFT",       u"$MFTMirr",
-        u"$Secure",  u"$UpCase",  u"$Volume", u".",     u"EFI",     u"empty",    u"readme.txt", u"Très long nom.txt"};
+        u"$AttrDef",   u"$BadClus",     u"$Bitmap",          u"$Boot", u"$Extend", u"$LogFile", u"$MFT",  u"$MFTMirr",
+        u"$Secure",    u"$UpCase",      u"$Volume",          u".",     u"EFI",     u"empty",    u"EMPTY", u"readme.txt",
+        u"README.TXT", u"TR_SLO~1.TXT", u"Très long nom.txt"};
     EXPECT_EQ(root, expected);
     EXPECT_EQ(v.list(11), (std::vector<std::u16string>{u"$ObjId", u"$Quota", u"$Reparse"}));
 
@@ -300,8 +301,20 @@ TEST(Ntfs, LargeFolder) {
     const Volume v(drive);
     const u64 folder = written.value().files.front().record - 1;
     const auto names = v.list(folder);
-    ASSERT_EQ(names.size(), 3000U);
-    EXPECT_TRUE(std::is_sorted(names.begin(), names.end()));
+    // Each file has a long name and a DOS 8.3 name.
+    ASSERT_EQ(names.size(), 6000U);
+    EXPECT_EQ(std::count_if(names.begin(), names.end(),
+                            [](const std::u16string& n) { return n.starts_with(u"file number "); }),
+              3000);
+    std::vector<std::u16string> upper;
+    for (const auto& n : names) {
+        std::u16string u;
+        for (const char16_t ch : n) {
+            u += ch >= u'a' && ch <= u'z' ? static_cast<char16_t>(ch - 32) : ch;
+        }
+        upper.push_back(u);
+    }
+    EXPECT_TRUE(std::is_sorted(upper.begin(), upper.end()));
     EXPECT_TRUE(std::adjacent_find(names.begin(), names.end()) == names.end());
     const auto data = v.data(written.value().files[2999].record);
     ASSERT_EQ(data.size(), 300U);

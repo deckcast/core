@@ -16,6 +16,7 @@
 #include <cstring>
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
 
 namespace dc::fs {
@@ -251,6 +252,9 @@ public:
         put32(&bytes_[0x1C], size);
         put32(&bytes_[0x2C], number);
     }
+
+    /// Sets the hard link count: the directory entries that point to the record.
+    void set_links(u16 links) noexcept { put16(&bytes_[0x12], links); }
 
     /// Gives the free bytes, less the end marker.
     [[nodiscard]] usize free() const noexcept { return bytes_.size() - used_ - 8; }
@@ -542,6 +546,8 @@ struct Item {
     u64 clusters{0};              ///< The clusters of a non-resident file.
     bool resident{false};         ///< The data is in the record.
     std::vector<u8> name_value;   ///< The $FILE_NAME value.
+    std::u16string dos;           ///< The DOS (8.3) name of a name that is not a valid 8.3 name, or empty.
+    std::vector<u8> dos_value;    ///< The $FILE_NAME value of the DOS name, or empty.
 };
 
 /// Builds the tree of the nodes. Item 0 is the root folder.
@@ -848,7 +854,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     const auto clusters_of = [cb](u64 size) { return std::max<u64>(1, (size + cb - 1) / cb); };
 
     // The $FILE_NAME values of the files, and the places of their data.
-    const usize resident_limit = rb - 0x38 - 0x60 - 0x18 - 0x42 - 2 * 255 - 0x18 - 8 - 8;
+    const usize resident_limit = rb - 0x38 - 0x60 - 0x18 - 0x42 - 2 * 255 - 0x78 - 0x18 - 8 - 8;
     for (usize i = 1; i < items.size(); ++i) {
         Item& item = items[i];
         if (!item.folder && (item.size > resident_limit || (!options.small_files_in_records && item.size > 0))) {
@@ -860,16 +866,67 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
 
     // The folder indexes. Each folder gets the file name entries of its children in collation order.
     std::vector<FolderIndex> indexes(items.size());
+    // Each name that is not a valid 8.3 name gets a DOS name ("LONGNA~1.TXT") that no other name of the folder
+    // has, as Windows makes them.
+    for (usize f = 0; f < items.size(); ++f) {
+        if (!items[f].folder) {
+            continue;
+        }
+        std::set<std::u16string> taken;
+        std::map<std::string, u32> next_tail;
+        for (const usize c : items[f].children) {
+            if (dos_name(items[c].name)) {
+                taken.insert(items[c].key);
+            }
+        }
+        for (const usize c : items[f].children) {
+            Item& item = items[c];
+            if (dos_name(item.name)) {
+                continue;
+            }
+            if (dos_name(item.key) && taken.insert(item.key).second) {
+                item.dos = item.key;
+                continue;
+            }
+            std::string utf8;
+            for (const char16_t ch : item.name) {
+                utf8 += ch < 0x80 ? static_cast<char>(ch) : '_';
+            }
+            const auto plain = fat_short_name(utf8, 0);
+            u32& first_tail = next_tail[std::string(plain.data(), plain.size())];
+            for (u32 tail = std::max<u32>(first_tail, 1); tail < 1000000; ++tail) {
+                first_tail = tail + 1;
+                const auto short_name = fat_short_name(utf8, tail);
+                std::u16string candidate;
+                for (usize i = 0; i < 8 && short_name[i] != ' '; ++i) {
+                    candidate += static_cast<char16_t>(static_cast<unsigned char>(short_name[i]));
+                }
+                if (short_name[8] != ' ') {
+                    candidate += u'.';
+                    for (usize i = 8; i < 11 && short_name[i] != ' '; ++i) {
+                        candidate += static_cast<char16_t>(static_cast<unsigned char>(short_name[i]));
+                    }
+                }
+                if (taken.insert(candidate).second) {
+                    item.dos = std::move(candidate);
+                    break;
+                }
+            }
+        }
+    }
     const auto set_name = [&](Item& item) {
         const u64 parent = reference(items[item.parent].record, sequence_of(items[item.parent].record));
         const u64 time = nt_time(item.modified, options.formatted.valid() ? options.formatted : fallback);
-        const u8 space = dos_name(item.name) ? 3 : 1;
-        if (item.folder) {
-            item.name_value = file_name(parent, time, 0, 0, kDirectoryFlag, item.name, space);
-        } else if (item.resident) {
-            item.name_value = file_name(parent, time, round_up(item.size, 8), item.size, kArchive, item.name, space);
-        } else {
-            item.name_value = file_name(parent, time, item.clusters * cb, item.size, kArchive, item.name, space);
+        u64 allocated = 0;
+        u32 flags = kDirectoryFlag;
+        if (!item.folder) {
+            allocated = item.resident ? round_up(item.size, 8) : item.clusters * cb;
+            flags = kArchive;
+        }
+        const u64 size = item.folder ? 0 : item.size;
+        item.name_value = file_name(parent, time, allocated, size, flags, item.name, item.dos.empty() ? 3 : 1);
+        if (!item.dos.empty()) {
+            item.dos_value = file_name(parent, time, allocated, size, flags, item.dos, 2);
         }
     };
     for (usize i = 1; i < items.size(); ++i) {
@@ -914,6 +971,9 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         for (const usize c : items[folder].children) {
             const u64 ref = reference(items[c].record, sequence_of(items[c].record));
             list.emplace_back(items[c].key, name_entry(ref, items[c].name_value));
+            if (!items[c].dos.empty()) {
+                list.emplace_back(items[c].dos, name_entry(ref, items[c].dos_value));
+            }
         }
         std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         std::vector<IndexEntry> out;
@@ -926,11 +986,11 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
 
     // A folder record holds $STANDARD_INFORMATION (0x60 bytes), $FILE_NAME and $INDEX_ROOT; the space of the root
     // node is what is left. A large index also needs $INDEX_ALLOCATION and $BITMAP.
-    const auto root_space = [rb](usize name_value_bytes, bool large) -> usize {
+    const auto root_space = [rb](usize name_attribute_bytes, bool large) -> usize {
         const usize header = align8(0x30 + 2 * (1 + usize{rb} / kStride));
-        const usize used = header + 0x60 + align8(0x18 + name_value_bytes) + 0x20 + 0x20 + 8;
-        const usize extra = large ? 0x70 + 0x30 : 0;
-        return rb - used - extra;
+        const usize used = header + 0x60 + name_attribute_bytes + 0x20 + 0x20 + 8;
+        const usize extra = large ? 0x50 + 0x28 + 0x10 : 0;
+        return used + extra + 0x18 > rb ? 0 : rb - used - extra;
     };
     const auto make_index = [&](usize folder, std::vector<IndexEntry> entries, usize name_bytes) {
         FolderIndex index;
@@ -939,7 +999,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
             index.root = std::move(all);
             return index;
         }
-        index.root = build_tree(std::move(entries), root_space(name_bytes, true), index.blocks);
+        index.root = build_tree(std::move(entries), std::max<usize>(root_space(name_bytes, true), 0x18), index.blocks);
         index.lcn = take(index.blocks.size() * kIndexBlock);
         (void)folder;
         return index;
@@ -957,7 +1017,13 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
                 }
             }
         }
-        const usize name_bytes = i == 0 ? system_names[kRoot].size() : items[i].name_value.size();
+        usize name_bytes = align8(0x18 + (i == 0 ? system_names[kRoot].size() : items[i].name_value.size()));
+        if (i != 0 && !items[i].dos.empty()) {
+            name_bytes += align8(0x18 + items[i].dos_value.size());
+        }
+        if (root_space(name_bytes, true) == 0) {
+            return fail(ErrorCode::invalid_argument, "A folder name is too long for an NTFS folder record");
+        }
         indexes[i] = make_index(i, sorted_entries(i, std::move(extra)), name_bytes);
     }
     std::vector<std::pair<std::u16string, IndexEntry>> extend_list;
@@ -1142,7 +1208,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         return a.error();
     }
     const auto folder_record = [&](u64 number, std::span<const u8> si, std::span<const u8> name,
-                                   const FolderIndex& index) -> Result<void> {
+                                   std::span<const u8> dos, const FolderIndex& index) -> Result<void> {
         Record r(rb, number, kInUse | kDirectoryRecord);
         if (auto a = r.resident(kStandardInformation, {}, si); !a.ok()) {
             return a;
@@ -1150,16 +1216,22 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         if (auto a = r.resident(kFileName, {}, name, true); !a.ok()) {
             return a;
         }
+        if (!dos.empty()) {
+            if (auto a = r.resident(kFileName, {}, dos, true); !a.ok()) {
+                return a;
+            }
+            r.set_links(2);
+        }
         if (auto a = index_attributes(r, kFileName, kCollateFileName, u"$I30", index); !a.ok()) {
             return a;
         }
         put_record(number, r.finish());
         return {};
     };
-    if (auto a = folder_record(kRoot, si_system, system_names[kRoot], indexes[0]); !a.ok()) {
+    if (auto a = folder_record(kRoot, si_system, system_names[kRoot], {}, indexes[0]); !a.ok()) {
         return a.error();
     }
-    if (auto a = folder_record(kExtend, si_system, system_names[kExtend], extend_index); !a.ok()) {
+    if (auto a = folder_record(kExtend, si_system, system_names[kExtend], {}, extend_index); !a.ok()) {
         return a.error();
     }
     const auto view_record = [&](u64 number, std::vector<std::pair<std::u16string_view, u32>> views) -> Result<void> {
@@ -1198,7 +1270,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
             standard_information(nt_time(item.modified, options.formatted.valid() ? options.formatted : fallback),
                                  item.folder ? 0 : kArchive);
         if (item.folder) {
-            if (auto a = folder_record(item.record, si, item.name_value, indexes[i]); !a.ok()) {
+            if (auto a = folder_record(item.record, si, item.name_value, item.dos_value, indexes[i]); !a.ok()) {
                 return a.error();
             }
             continue;
@@ -1206,6 +1278,10 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         Record r(rb, item.record, kInUse);
         bool ok =
             check(r.resident(kStandardInformation, {}, si)) && check(r.resident(kFileName, {}, item.name_value, true));
+        if (ok && !item.dos.empty()) {
+            ok = check(r.resident(kFileName, {}, item.dos_value, true));
+            r.set_links(2);
+        }
         if (ok && item.resident) {
             std::vector<u8> data(sz(item.size));
             if (item.size > 0) {

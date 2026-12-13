@@ -241,6 +241,24 @@ jobs:
             Get-Volume -DriveLetter $partition.DriveLetter | Format-List FileSystem, FileSystemLabel, Size, SizeRemaining
             chkdsk $drive
             $chkdsk = $LASTEXITCODE
+            # Compare the $UpCase table of the volume with the upper case table of Windows (RtlUpcaseUnicodeChar).
+            Add-Type -Namespace Nt -Name Rtl -MemberDefinition '[DllImport("ntdll.dll")] public static extern char RtlUpcaseUnicodeChar(char c);'
+            $ours = [IO.File]::ReadAllBytes("$vhd.upcase")
+            $windows = New-Object byte[] 131072
+            $differences = 0
+            for ($c = 0; $c -lt 65536; $c++) {
+              $w = [int][Nt.Rtl]::RtlUpcaseUnicodeChar([char]$c)
+              $windows[2 * $c] = $w -band 0xFF
+              $windows[2 * $c + 1] = $w -shr 8
+              $o = $ours[2 * $c] + 256 * $ours[2 * $c + 1]
+              if ($o -ne $w) {
+                if ($differences -lt 400) { Write-Host ('U+{0:X4}: ours U+{1:X4}, Windows U+{2:X4}' -f $c, $o, $w) }
+                $differences++
+              }
+            }
+            New-Item -ItemType Directory -Force upcase-windows | Out-Null
+            [IO.File]::WriteAllBytes('upcase-windows/upcase.bin', $windows)
+            Write-Host "$differences upper case values differ from Windows"
             $bad = 0
             $files = Get-ChildItem $expected -Recurse -File
             foreach ($file in $files) {
@@ -256,6 +274,13 @@ jobs:
           } finally {
             Dismount-DiskImage -ImagePath $vhd | Out-Null
           }
+      - name: Upload the Windows upper case table
+        if: always() && matrix.preset == 'windows-msvc-ninja'
+        uses: actions/upload-artifact@v4
+        with:
+          name: upcase-windows
+          path: upcase-windows
+          if-no-files-found: ignore
       - name: Upload golden-image failures
         if: failure()
         uses: actions/upload-artifact@v4

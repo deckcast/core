@@ -7,6 +7,7 @@
 //
 // Usage: dc_ntfs_sample VHD FOLDER [--large]
 //   --large adds a file of 4 GiB + 1 MiB.
+// The tool also writes the $UpCase table of the volume to VHD.upcase (65,536 little-endian 16-bit values).
 
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/ntfs.hpp>
@@ -196,6 +197,11 @@ int main(int argc, char** argv) {
         const auto footer = vhd_footer(disk);
         (void)drive.write(disk, footer);
         (void)drive.flush();
+    }
+    {
+        const auto upcase = ntfs_upcase_table();
+        std::ofstream out(std::filesystem::path(vhd).concat(".upcase"), std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(upcase.data()), static_cast<std::streamsize>(upcase.size() * 2));
     }
     const std::filesystem::path folder = argv[2];
     std::vector<u8> buffer(u64{4} << 20);
