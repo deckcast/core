@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -226,6 +227,47 @@ TEST(Fat32, Refusals) {
     EXPECT_EQ(cancelled.error().code, ErrorCode::conflict);
     // An empty volume is good.
     EXPECT_TRUE(write({}).ok());
+}
+
+/// Puts the BIOS boot code in the MBR and in the volume, and keeps the BPB. tools/bios_boot_check.py boots it.
+TEST(Fat32, BiosBoot) {
+    const auto mbr_code = bios_mbr_code();
+    ASSERT_GT(mbr_code.size(), 0U);
+    ASSERT_LE(mbr_code.size(), 440U);
+    const std::vector<MbrPartition> parts{{0x0C, true, 2048, 129024}};
+    auto mbr = make_mbr(parts, mbr_code, 0x12345678);
+    ASSERT_TRUE(mbr.ok());
+    EXPECT_TRUE(std::equal(mbr_code.begin(), mbr_code.end(), mbr.value().begin()));
+    EXPECT_EQ(get32(&mbr.value()[440]), 0x12345678U);
+
+    MemoryDrive drive(u64{40} << 20, 512, 0xEE);
+    Fat32Options options;
+    options.hidden_sectors = 2048;
+    options.bios_boot = true;
+    auto written = write_fat32(drive, 0, drive.size(), {file("bootmgr", 5000, 1)}, options);
+    ASSERT_TRUE(written.ok()) << written.error().message;
+    const u8* v = drive.bytes().data();
+    // The jump to byte 90, the BPB, the code and the signature.
+    EXPECT_EQ(v[0], 0xEB);
+    EXPECT_EQ(v[1], 0x58);
+    EXPECT_EQ(get16(v + 11), 512U);
+    EXPECT_EQ(get32(v + 28), 2048U);
+    EXPECT_EQ(v[64], 0x80);
+    EXPECT_NE(v[90], 0xCD);  // Not the INT 18h code.
+    EXPECT_EQ(get16(v + 510), 0xAA55U);
+    // The second part at sector 2 ends with 55h AAh and has the name of the loader. The copies are the same.
+    const std::string second(reinterpret_cast<const char*>(v + 2 * 512), 512);
+    EXPECT_NE(second.find("BOOTMGR    "), std::string::npos);
+    EXPECT_EQ(get16(v + 2 * 512 + 510), 0xAA55U);
+    EXPECT_TRUE(std::equal(v, v + 3 * 512, v + 6 * 512));  // Sectors 6, 7 and 8 are copies of 0, 1 and 2.
+    // The FSInfo sector stays at sector 1, and its copy at sector 7.
+    EXPECT_EQ(get32(v + 512), 0x41615252U);
+    EXPECT_EQ(get32(v + 7 * 512), 0x41615252U);
+
+    // Without the option, the volume has the INT 18h code and no second part.
+    ASSERT_TRUE(write_fat32(drive, 0, drive.size(), {}, {}).ok());
+    EXPECT_EQ(v[90], 0xCD);
+    EXPECT_EQ(get16(v + 2 * 512 + 510), 0U);
 }
 
 /// Clears the first and the last 64 KiB of a drive.

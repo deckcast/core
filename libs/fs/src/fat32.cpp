@@ -6,6 +6,7 @@
 
 #include <deckcast/fs/fat32.hpp>
 
+#include "boot/boot_code.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -184,8 +185,13 @@ std::vector<u8> boot_sector(const Fat32Layout& l, const Fat32Options& options, s
     put32(&s[67], options.volume_id);
     std::memcpy(&s[71], label.data(), 11);
     std::memcpy(&s[82], "FAT32   ", 8);
-    const auto code = no_bios_boot_code();
-    std::copy(code.begin(), code.end(), s.begin() + 90);
+    if (options.bios_boot) {
+        // Bytes 90 to 509 of the first part of the FAT32 boot code; the BPB above stays.
+        std::copy(boot::kFat32Code.begin() + 90, boot::kFat32Code.begin() + 510, s.begin() + 90);
+    } else {
+        const auto code = no_bios_boot_code();
+        std::copy(code.begin(), code.end(), s.begin() + 90);
+    }
     s[510] = 0x55;
     s[511] = 0xAA;
     return s;
@@ -478,13 +484,18 @@ Result<Fat32Report> write_fat32(RawDrive& drive, u64 offset, u64 bytes, const st
         make_records(items, f, parent_of[f], label, cb);
     }
 
-    // The reserved area: the boot sector, FSInfo, and their copies at sectors 6 and 7.
+    // The reserved area: the boot sector, FSInfo, and their copies at sectors 6 and 7. With BIOS boot, sector 2
+    // and its copy at sector 8 have the second part of the boot code.
     std::vector<u8> reserved(static_cast<usize>(u64{l.reserved_sectors} * ss), 0);
     const auto boot = boot_sector(l, options, label);
     const auto info = fsinfo_sector(ss, l.clusters - report.used_clusters, static_cast<u32>(next));
     for (const u64 at : {u64{0}, u64{6}}) {
         std::copy(boot.begin(), boot.end(), reserved.begin() + static_cast<std::ptrdiff_t>(at * ss));
         std::copy(info.begin(), info.end(), reserved.begin() + static_cast<std::ptrdiff_t>((at + 1) * ss));
+        if (options.bios_boot) {
+            std::copy(boot::kFat32Code.begin() + 512, boot::kFat32Code.end(),
+                      reserved.begin() + static_cast<std::ptrdiff_t>((at + 2) * ss));
+        }
     }
     if (auto w = drive.write(offset, reserved); !w.ok()) {
         return w.error();
@@ -685,6 +696,11 @@ Result<std::array<u8, 512>> make_mbr(std::span<const MbrPartition> partitions, s
 std::span<const u8> no_bios_boot_code() noexcept {
     static constexpr std::array<u8, 5> kCode{0xCD, 0x18, 0xF4, 0xEB, 0xFD};
     return kCode;
+}
+
+/// The code of mbr.asm.
+std::span<const u8> bios_mbr_code() noexcept {
+    return boot::kMbrCode;
 }
 
 /// Writes zeros over the first and the last 64 KiB of the drive.

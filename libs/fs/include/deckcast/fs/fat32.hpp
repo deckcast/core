@@ -41,6 +41,10 @@ struct Fat32Options {
     u32 volume_id{0};              ///< The volume serial number.
     u32 cluster_bytes{0};          ///< The cluster size in bytes. 0 selects the size of the Microsoft table.
     u32 hidden_sectors{0};         ///< The sectors before the volume on the drive: the first sector of the partition.
+    /// Puts BIOS boot code on the volume that starts \BOOTMGR, the Windows boot manager, with INT 13h LBA reads.
+    /// The code is in the boot sector and in sector 2 (with copies at sectors 6 and 8). hidden_sectors must be
+    /// correct. When false, the boot code calls INT 18h.
+    bool bios_boot{false};
 };
 
 /// The places of a FAT32 volume, in sectors from its start.
@@ -124,6 +128,11 @@ struct MbrPartition {
 /// Gives the boot code of an MBR or of a volume boot sector that does not boot with BIOS: it calls INT 18h, so
 /// the BIOS tries the next boot device.
 [[nodiscard]] std::span<const u8> no_bios_boot_code() noexcept;
+
+/// Gives the BIOS boot code of an MBR that starts the active partition: it reads the first sector of the
+/// partition to 0000:7C00 (LBA, or CHS when the BIOS has no LBA functions) and jumps to it with DL = the drive.
+/// Use it with a volume that has Fat32Options::bios_boot.
+[[nodiscard]] std::span<const u8> bios_mbr_code() noexcept;
 
 /// Writes zeros over the partition tables of a drive: the first 64 KiB (the MBR and the GPT) and the last 64 KiB
 /// (the copy of the GPT), so that no old table stays after a new MBR.

@@ -105,3 +105,6 @@ target_link_libraries(dc_wim_split PRIVATE deckcast::fs)
 # dc_disc_image: shows the layout of a disc image or writes it as a CloneCD image; CI checks the output with ccd2iso.
 add_executable(dc_disc_image tools/disc_image.cpp)
 target_link_libraries(dc_disc_image PRIVATE deckcast::fs)
+# dc_fat_image: a drive image with one FAT32 partition; with --bios it has the BIOS boot code, which CI boots in QEMU.
+add_executable(dc_fat_image tools/fat_image.cpp)
+target_link_libraries(dc_fat_image PRIVATE deckcast::fs)
