@@ -75,6 +75,14 @@ struct BurnerState {
     std::vector<s32> track_starts;            ///< The first LBA of each written run of sectors: one for each track.
     u32 l0_capacity{2086912};                 ///< DL DVD: the L0 capacity of READ DISC STRUCTURE format 20h.
     std::vector<u32> layer_breaks;            ///< The L0 capacity of each SEND DISC STRUCTURE format 20h.
+    bool rezeroed{false};                     ///< REZERO UNIT was received.
+    bool tray_locked{false};                  ///< The last PREVENT ALLOW MEDIUM REMOVAL locked the tray.
+    std::vector<u16> profiles{0x0009, 0x000A, 0x0011, 0x001B, 0x002B, 0x0041, 0x0043};  ///< The profile list.
+    bool regions{true};           ///< The drive has DVD regions (RPC Phase II).
+    u8 region_mask{0xFE};         ///< The region mask of REPORT KEY: region 1.
+    int region_changes{4};        ///< The region changes that the user has left.
+    std::vector<u8> region_sent;  ///< The parameter list of the last SEND KEY.
+    bool bd_formatted{false};     ///< READ FORMAT CAPACITIES of a BD-RE gives a formatted disc.
 
     /// Tells if the profile is a CD profile.
     [[nodiscard]] bool cd() const noexcept { return profile >= 0x0008 && profile <= 0x000A; }
@@ -116,6 +124,9 @@ public:
             }
             case 0xBB: s.write_speed = static_cast<u16>((cdb.bytes[4] << 8) | cdb.bytes[5]); return ScsiStatus{};
             case 0x5A: {
+                if ((cdb.bytes[2] & 0x3F) == 0x2A) {
+                    return capabilities(data);
+                }
                 // Header (8 bytes, no block descriptors) and a Write Parameters page from the drive.
                 std::vector<u8> sense(8 + 0x34, 0);
                 sense[8] = 0x85;  // PS and page 05h.
@@ -136,7 +147,24 @@ public:
                 return ScsiStatus{};
             case 0x52: return track_information(cdb, data);
             case 0x43: return read_toc(cdb, data);
+            case 0x01: s.rezeroed = true; return ScsiStatus{};
+            case 0x1E: s.tray_locked = (cdb.bytes[4] & 0x01) != 0; return ScsiStatus{};
+            case 0xA4: return report_key(cdb, data);
+            case 0xA3:
+                expect(direction == DataDirection::to_device && data.size() == 8 && (cdb.bytes[10] & 0x3F) == 0x06,
+                       "SEND KEY without a region");
+                if (!s.regions || s.region_changes == 0) {
+                    return check(5, 0x6F, 0x04);
+                }
+                s.region_sent.assign(data.begin(), data.end());
+                s.region_mask = data[4];
+                --s.region_changes;
+                return ScsiStatus{};
+            case 0x23: return format_capacities(data);
             case 0x46: {
+                if ((cdb.bytes[1] & 0x03) == 0) {
+                    return profile_list(data);
+                }
                 std::vector<u8> header(8, 0);
                 header[3] = 4;
                 header[6] = static_cast<u8>(s.profile >> 8U);
@@ -255,6 +283,94 @@ private:
             toc[8 + i] = static_cast<u8>(start >> (24U - 8U * i));
         }
         std::copy_n(toc.begin(), std::min(toc.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
+    /// Answers GET CONFIGURATION with RT 00b: the header and the profile list (feature 0000h).
+    Result<ScsiStatus> profile_list(std::span<u8> data) {
+        BurnerState& s = *state_;
+        std::vector<u8> out(8 + 4 + 4 * s.profiles.size(), 0);
+        const auto length = static_cast<u32>(out.size() - 4);
+        out[2] = static_cast<u8>(length >> 8U);
+        out[3] = static_cast<u8>(length & 0xFFU);
+        out[6] = static_cast<u8>(s.profile >> 8U);
+        out[7] = static_cast<u8>(s.profile & 0xFFU);
+        out[10] = 0x03;  // Persistent and current.
+        out[11] = static_cast<u8>(4 * s.profiles.size());
+        for (usize i = 0; i < s.profiles.size(); ++i) {
+            out[12 + 4 * i] = static_cast<u8>(s.profiles[i] >> 8U);
+            out[13 + 4 * i] = static_cast<u8>(s.profiles[i] & 0xFFU);
+            out[14 + 4 * i] = s.profiles[i] == s.profile ? 0x01 : 0x00;
+        }
+        std::copy_n(out.begin(), std::min(out.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
+    /// Answers MODE SENSE (10) page 2Ah: a CD and DVD writer with a tray, C2 pointers, R-W data, a buffer of
+    /// 2048 kB, the lock state and two write speeds.
+    Result<ScsiStatus> capabilities(std::span<u8> data) {
+        BurnerState& s = *state_;
+        std::vector<u8> out(8 + 40, 0);
+        out[1] = static_cast<u8>(out.size() - 2);
+        auto page = std::span<u8>(out).subspan(8);
+        page[0] = 0x2A;
+        page[1] = 38;
+        page[2] = 0x3B;  // CD-R, CD-RW, DVD-ROM, DVD-R and DVD-RAM read.
+        page[3] = 0x17;  // CD-R, CD-RW, test write and DVD-R write.
+        page[4] = 0x40;  // Multisession.
+        page[5] = 0x3F;  // CD-DA commands, accurate stream, R-W, de-interleaved R-W, C2 pointers, ISRC.
+        page[6] = static_cast<u8>(0x20 | 0x08 | 0x01 | (s.tray_locked ? 0x02 : 0x00));  // Tray, eject, lock.
+        page[12] = 0x08;                                                                // 2048 kB.
+        page[28] = 0x1B;  // The write speed that is set: 7056 kB/s (40x CD), 1B90h.
+        page[29] = 0x90;
+        page[31] = 2;
+        page[34] = 0x1B;
+        page[35] = 0x90;
+        page[38] = 0x0D;
+        page[39] = 0xC8;
+        std::copy_n(out.begin(), std::min(out.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
+    /// Answers REPORT KEY key format 08h (the RPC state). A drive without regions refuses it.
+    Result<ScsiStatus> report_key(const Cdb& cdb, std::span<u8> data) {
+        BurnerState& s = *state_;
+        if (!s.regions || (cdb.bytes[10] & 0x3F) != 0x08) {
+            return check(5, 0x24);
+        }
+        std::vector<u8> out(8, 0);
+        out[1] = 6;
+        const int type = s.region_mask == 0xFF ? 0 : (s.region_changes == 0 ? 3 : (s.region_changes == 1 ? 2 : 1));
+        out[4] = static_cast<u8>((type << 6) | (4 << 3) | s.region_changes);
+        out[5] = s.region_mask;
+        out[6] = 0x01;
+        std::copy_n(out.begin(), std::min(out.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
+    /// Answers READ FORMAT CAPACITIES: a BD-RE with format types 30h and 31h, and others with no formats.
+    Result<ScsiStatus> format_capacities(std::span<u8> data) {
+        BurnerState& s = *state_;
+        std::vector<u8> out(12, 0);
+        const auto put = [&](usize at, u32 value) {
+            for (usize i = 0; i < 4; ++i) {
+                out[at + i] = static_cast<u8>(value >> (24U - 8U * i));
+            }
+        };
+        put(4, 12219392);
+        out[8] = static_cast<u8>(s.bd_formatted ? 0x02 : 0x01);
+        out[10] = 0x08;  // Block length 2048.
+        if (s.profile == 0x0043) {
+            out.resize(28, 0);
+            put(12, 11826176);
+            out[16] = 0x30 << 2;
+            out[19] = 0x00;
+            out[18] = 0x30;  // Spare area parameter 3000h.
+            put(20, 12219392);
+            out[24] = 0x31 << 2;
+        }
+        out[3] = static_cast<u8>(out.size() - 4);
+        std::copy_n(out.begin(), std::min(out.size(), data.size()), data.begin());
         return ScsiStatus{};
     }
 

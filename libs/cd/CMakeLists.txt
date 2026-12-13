@@ -15,6 +15,7 @@ dc_add_library(cd
     src/ctdb_rs.cpp
     src/ddp.cpp
     src/drive.cpp
+    src/drive_tools.cpp
     src/mmc.cpp
     src/offset.cpp
     src/pq_sheet.cpp
@@ -39,6 +40,7 @@ dc_add_library(cd
     tests/ddp_fuzz_test.cpp
     tests/ddp_test.cpp
     tests/drive_test.cpp
+    tests/drive_tools_test.cpp
     tests/mmc_test.cpp
     tests/offset_test.cpp
     tests/pq_sheet_test.cpp
