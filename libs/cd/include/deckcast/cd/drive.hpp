@@ -99,6 +99,11 @@ public:
     /// sub-channel data. Disc images (BIN files) and CD-i discs use it.
     [[nodiscard]] Result<void> read_raw(s32 lba, u32 count, SubchannelMode subchannel, std::span<u8> buffer);
 
+    /// Reads count data sectors (2048 bytes each, Mode 1 or DVD and BD) from an LBA with READ (10).
+    /// The buffer must have count * 2048 bytes. It fails with invalid_argument for a small buffer, and
+    /// with the failure of the drive.
+    [[nodiscard]] Result<void> read_data(s32 lba, u16 count, std::span<u8> buffer);
+
     /// Sets the read speed in kB/s (176 kB/s is 1x; 0xFFFF is the maximum).
     [[nodiscard]] Result<void> set_speed(u16 read_kbps);
 

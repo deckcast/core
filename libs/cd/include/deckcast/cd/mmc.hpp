@@ -104,6 +104,9 @@ enum class TocFormat : u8 {
 /// Makes WRITE (10) (2Ah) of count sectors from an LBA. The LBA can be negative (the lead-in).
 [[nodiscard]] Cdb write10_cdb(s32 lba, u16 count) noexcept;
 
+/// Makes READ (10) (28h) of count data sectors (2048 bytes each) from an LBA.
+[[nodiscard]] Cdb read10_cdb(s32 lba, u16 count) noexcept;
+
 /// Makes SYNCHRONIZE CACHE (35h). With immediate, the drive returns before the cache is written.
 [[nodiscard]] Cdb synchronize_cache_cdb(bool immediate) noexcept;
 

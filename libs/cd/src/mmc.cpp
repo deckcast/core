@@ -175,6 +175,13 @@ Cdb write10_cdb(s32 lba, u16 count) noexcept {
     return cdb;
 }
 
+/// Makes READ (10) of data sectors.
+Cdb read10_cdb(s32 lba, u16 count) noexcept {
+    Cdb cdb = write10_cdb(lba, count);
+    cdb.bytes[0] = 0x28;
+    return cdb;
+}
+
 /// Makes SYNCHRONIZE CACHE.
 Cdb synchronize_cache_cdb(bool immediate) noexcept {
     Cdb cdb = make(0x35, 10);
