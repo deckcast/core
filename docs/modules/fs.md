@@ -111,7 +111,11 @@ Sources: ECMA-167 3rd edition (volume and file structure), the OSTA UDF specific
 - `load_segment` 0 means the default segment, 0x07C0. With no emulation, `sectors` 0 gives 4 sectors of 512 bytes for `x86` and the whole image (at most 65535 sectors) for the other platforms. An emulated floppy or hard disk loads 1 sector.
 - A floppy image must have the exact size: 1,228,800, 1,474,560 or 2,949,120 bytes. The system type of a hard disk entry is the type of the first partition in the master boot record of the image.
 - `info_table` writes the boot information table into bytes 8 to 63 of an image with no emulation, as ISOLINUX needs it: the block of the primary volume descriptor, the block of the image, the size of the image, and the 32-bit sum of the words from byte 64.
-- The hybrid partition table for USB sticks is not written yet.
+- `hybrid` writes a master boot record into the first 512 bytes of the image, so that the same image also boots from a USB drive. The ISO 9660 system area is otherwise empty, so the volume does not change.
+  - The first UEFI entry becomes an EFI system partition (type 0xEF) over its image.
+  - `hybrid_code` is BIOS boot code in the form of the `isohdpfx.bin` file of SYSLINUX. Its first 432 bytes go to the start of the record, and the 512-byte sector of the first BIOS image goes into bytes 432 to 435. Partition 1 is then active, of type 0x17, and covers the whole image. The EFI system partition becomes partition 2.
+  - The disk signature at byte 440 comes from the volume label and the size of the image.
+  - A hybrid image needs a UEFI entry or the BIOS code. The BIOS code needs a BIOS entry. A hybrid image must start at block 0.
 
 Sources: the El Torito Bootable CD-ROM Format Specification 1.0 (Phoenix and IBM, 1995), and the mechanics sheet of `dub-re-imgburn` for the defaults. Outside the tests, pycdlib read the catalog of a BIOS and UEFI bridge image.
 

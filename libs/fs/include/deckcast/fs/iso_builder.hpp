@@ -90,11 +90,18 @@ struct IsoBuildOptions {
     UdfRevision udf{UdfRevision::none};  ///< Also write a UDF volume of this revision over the same file data. The
                                          ///< UDF volume needs the first 257 blocks of the session.
     std::vector<BootEntry> boot;  ///< The boot entries, at most 8: the first is the default entry. Needs ISO 9660.
-    bool iso9660{true};           ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
-                                  ///< then name a revision.
-    bool xa{false};  ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
-                     ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
-                     ///< all). Photo CD and CD-i Bridge discs need it.
+    /// Write a hybrid partition table into the first 512 bytes, so that the image also boots from a USB drive. The
+    /// first UEFI boot entry becomes an EFI system partition (type 0xEF). Needs a UEFI entry, or hybrid_code.
+    bool hybrid{false};
+    /// The BIOS boot code of a hybrid image, such as the isohdpfx.bin file of SYSLINUX: its first 432 bytes go into
+    /// the master boot record, with the 512-byte sector of the BIOS boot image at byte 432. Partition 1 is then an
+    /// active partition of type 0x17 over the whole image. Needs a BIOS (x86) boot entry. Empty: UEFI only.
+    std::vector<u8> hybrid_code;
+    bool iso9660{true};  ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
+                         ///< then name a revision.
+    bool xa{false};      ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
+                         ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
+                         ///< all). Photo CD and CD-i Bridge discs need it.
 };
 
 /// The first block of a file on the disc.

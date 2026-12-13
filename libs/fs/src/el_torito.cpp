@@ -56,7 +56,55 @@ void put_entry(u8* p, const BootEntry& e, u32 image, u8 system_type) noexcept {
     le32(p + 8, image);
 }
 
+/// Writes the 3-byte CHS address of a 512-byte sector, with 255 heads and 63 sectors for each track. A sector past
+/// cylinder 1023 gets the largest address.
+void put_chs(u8* p, u64 sector) noexcept {
+    u64 cylinder = sector / (255 * 63);
+    u64 head = (sector / 63) % 255;
+    u64 s = sector % 63 + 1;
+    if (cylinder > 1023) {
+        cylinder = 1023;
+        head = 254;
+        s = 63;
+    }
+    p[0] = static_cast<u8>(head);
+    p[1] = static_cast<u8>(s | ((cylinder >> 2U) & 0xC0U));
+    p[2] = static_cast<u8>(cylinder);
+}
+
+/// Writes one partition entry: the boot flag, the type, the CHS and LBA start and the size in 512-byte sectors.
+void put_partition(u8* p, bool active, u8 type, u64 start, u64 sectors) noexcept {
+    p[0] = active ? 0x80 : 0x00;
+    put_chs(p + 1, start);
+    p[4] = type;
+    put_chs(p + 5, start + sectors - 1);
+    le32(p + 8, static_cast<u32>(start));
+    le32(p + 12, static_cast<u32>(std::min<u64>(sectors, 0xFFFFFFFF)));
+}
+
 }  // namespace
+
+/// Writes the code and the boot image sector, the signature, partition 1 over the whole image with code, the EFI
+/// system partition, and 55 AA.
+void write_hybrid_mbr(std::span<u8> sector, const Hybrid& h) {
+    u8* p = sector.data();
+    std::fill(p, p + 512, u8{0});
+    if (!h.code.empty()) {
+        std::memcpy(p, h.code.data(), std::min<usize>(h.code.size(), 432));
+        le32(p + 432, h.bios_block * 4);
+    }
+    le32(p + 440, h.signature);
+    u8* entry = p + 446;
+    if (!h.code.empty()) {
+        put_partition(entry, true, 0x17, 0, h.total_blocks * 4);
+        entry += 16;
+    }
+    if (h.efi_block != 0) {
+        put_partition(entry, false, 0xEF, static_cast<u64>(h.efi_block) * 4, (h.efi_bytes + 511) / 512);
+    }
+    p[510] = 0x55;
+    p[511] = 0xAA;
+}
 
 /// Checks the count, then each entry.
 Result<void> check_entries(const std::vector<BootEntry>& entries) {
