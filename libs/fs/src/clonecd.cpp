@@ -191,6 +191,18 @@ Result<std::unique_ptr<DiscImage>> open_clonecd(const std::filesystem::path& ccd
     }
     std::sort(layout.tracks.begin(), layout.tracks.end(),
               [](const ImageTrack& a, const ImageTrack& b) { return a.number < b.number; });
+    // The stored sectors of each session (the first stored sector), and the 150-sector pregap of the first track of
+    // a later session, which the IMG file does not hold.
+    std::vector<s32> stored_first;
+    for (usize i = 0; i < layout.tracks.size(); ++i) {
+        auto& t = layout.tracks[i];
+        if (i == 0 || layout.tracks[i - 1].session != t.session) {
+            stored_first.push_back(i == 0 ? 0 : t.pregap);
+            if (i != 0) {
+                t.pregap = std::min(t.pregap, t.start - static_cast<s32>(kSectorAddressOffset));
+            }
+        }
+    }
     for (usize i = 0; i < layout.tracks.size(); ++i) {
         auto& t = layout.tracks[i];
         const auto s = layout.session_index(t.session);
@@ -236,17 +248,68 @@ Result<std::unique_ptr<DiscImage>> open_clonecd(const std::filesystem::path& ccd
         return fail(ErrorCode::parse, path_to_utf8(*img) + " has no whole 2352-byte sector");
     }
     std::vector<std::filesystem::path> files{*img};
-    ImageExtent e;
-    e.count = static_cast<u32>(std::min<u64>(img_sectors, 0x7FFFFFFF));
+    std::optional<usize> sub_file;
     if (const auto sub = sibling(ccd, {".sub", ".SUB", ".Sub"})) {
         const u64 sub_bytes = std::filesystem::file_size(*sub, error);
-        if (!error && sub_bytes >= u64{e.count} * kSubchannelBytes) {
+        if (!error && sub_bytes >= img_sectors * kSubchannelBytes) {
             files.push_back(*sub);
-            e.sub_file = 1;
+            sub_file = 1;
         }
     }
-    return std::make_unique<DiscImage>(std::move(layout), std::move(files), std::vector<ImageExtent>{e});
+    // An IMG file as large as the disc holds all sectors from LBA 0 (also the sectors between the sessions).
+    // Otherwise it holds the sessions one after the other: each one from its first stored sector to its lead-out.
+    std::vector<ImageExtent> extents;
+    if (img_sectors >= static_cast<u64>(layout.end()) || layout.sessions.size() == 1) {
+        ImageExtent e;
+        e.count = static_cast<u32>(std::min<u64>(img_sectors, 0x7FFFFFFF));
+        e.sub_file = sub_file;
+        extents.push_back(e);
+    } else {
+        u64 at = 0;
+        for (usize s = 0; s < layout.sessions.size() && s < stored_first.size(); ++s) {
+            ImageExtent e;
+            e.first = stored_first[s];
+            e.count = static_cast<u32>(std::max(layout.sessions[s].leadout - e.first, 0));
+            e.offset = at * kRawSectorBytes;
+            e.sub_file = sub_file;
+            e.sub_offset = at * kSubchannelBytes;
+            extents.push_back(e);
+            at += e.count;
+        }
+    }
+    return std::make_unique<DiscImage>(std::move(layout), std::move(files), std::move(extents));
 }
+
+namespace {
+
+/// Gives the first sector of a track that a CloneCD IMG file holds: the pregap, but not the 150 sectors at the start
+/// of the pregap of the first track of a later session.
+s32 stored_from(const DiscLayout& layout, const ImageTrack& t) {
+    const auto i = static_cast<usize>(&t - layout.tracks.data());
+    const bool session_start = i > 0 && layout.tracks[i - 1].session != t.session;
+    if (session_start && t.start - t.pregap >= static_cast<s32>(kSectorAddressOffset)) {
+        return t.pregap + static_cast<s32>(kSectorAddressOffset);
+    }
+    return t.pregap;
+}
+
+/// Gives the first stored sector of the next session when lba is at or after the lead-out of a session and before
+/// that sector, or lba.
+s32 next_session_start(const DiscLayout& layout, s32 lba) {
+    for (usize i = 1; i < layout.tracks.size(); ++i) {
+        const auto& t = layout.tracks[i];
+        if (t.session == layout.tracks[i - 1].session) {
+            continue;
+        }
+        const s32 from = stored_from(layout, t);
+        if (lba >= layout.tracks[i - 1].end && lba < from) {
+            return from;
+        }
+    }
+    return lba;
+}
+
+}  // namespace
 
 /// [CloneCD], [Disc], [CDText], [Session n], [Entry n] (A0h, A1h, A2h, the tracks, and B0h before another
 /// session), then [TRACK n].
@@ -351,8 +414,11 @@ std::string format_ccd(const DiscLayout& layout) {
         if (!t.isrc.empty()) {
             out << "ISRC=" << t.isrc << "\r\n";
         }
-        if (t.pregap < t.start) {
-            out << "INDEX 0=" << t.pregap << "\r\n";
+        // Each track after track 1 gets INDEX 0, also when it is the same as INDEX 1: libmirage takes a missing
+        // INDEX 0 as 0, and makes a pregap of all sectors before INDEX 1.
+        const s32 index0 = stored_from(layout, t);
+        if (index0 < t.start || &t != &layout.tracks.front()) {
+            out << "INDEX 0=" << index0 << "\r\n";
         }
         out << "INDEX 1=" << t.start << "\r\n";
         for (usize k = 0; k < t.indexes.size(); ++k) {
@@ -402,6 +468,12 @@ Result<void> write_clonecd(const std::filesystem::path& ccd, DiscImage& image, c
         if (cancel != nullptr && cancel->load()) {
             remove_parts();
             return fail(ErrorCode::conflict, "The write was cancelled");
+        }
+        // The IMG file does not hold the sectors from the lead-out of a session to the first stored sector of the
+        // next session.
+        if (const auto next = next_session_start(layout, lba); next > lba) {
+            lba = next;
+            continue;
         }
         const bool in_track = layout.track_at(lba).has_value();
         u32 n = 1;

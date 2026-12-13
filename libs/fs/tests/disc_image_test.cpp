@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
@@ -314,6 +315,10 @@ TEST(DiscImage, KeepsSessions) {
     EXPECT_EQ(l.sessions[1].leadout, data_start + 100);
 
     ASSERT_TRUE(write_clonecd(folder / "plus.ccd", *image.value()).ok());
+    // The IMG file holds the sessions one after the other, without the lead-out, the lead-in and the first 150
+    // sectors of the pregap of track 2 (as libmirage reads CloneCD images).
+    EXPECT_EQ(std::filesystem::file_size(folder / "plus.img"), u64{400 + 100} * kRawSectorBytes);
+    EXPECT_EQ(std::filesystem::file_size(folder / "plus.sub"), u64{400 + 100} * kSubchannelBytes);
     auto copy = open_clonecd(folder / "plus.ccd");
     ASSERT_TRUE(copy.ok()) << copy.error().message;
     const auto& c = copy.value()->layout();
@@ -323,6 +328,7 @@ TEST(DiscImage, KeepsSessions) {
     ASSERT_EQ(c.tracks.size(), 2U);
     EXPECT_EQ(c.tracks[1].session, 2);
     EXPECT_EQ(c.tracks[1].start, data_start);
+    EXPECT_EQ(c.tracks[1].pregap, 400 + 11250);
     EXPECT_EQ(c.tracks[0].end, 400);
     std::vector<u8> raw(kRawSectorBytes);
     ASSERT_TRUE(copy.value()->read_raw(data_start + 7, 1, raw).ok());
@@ -402,6 +408,133 @@ TEST(DiscImage, Refusals) {
     write_text(folder / "empty.ccd", "[CloneCD]\nVersion=3\n[Disc]\nTocEntries=0\n");
     EXPECT_EQ(open_clonecd(folder / "empty.ccd").error().code, ErrorCode::parse);
     EXPECT_EQ(open_clonecd(folder / "none.ccd").error().code, ErrorCode::not_found);
+}
+
+/// Writes the disc of make_cue() as an Alcohol image and opens it again: the MDF file holds the stored sectors, and
+/// the MDS file gives the same tracks.
+TEST(Alcohol, WritesAndOpens) {
+    const Folder folder("dc_alcohol_write");
+    auto cue = open_disc_image(make_cue(folder));
+    ASSERT_TRUE(cue.ok());
+    std::vector<f64> steps;
+    const auto mds = folder / "copy.mds";
+    ASSERT_TRUE(write_alcohol(mds, *cue.value(), [&steps](f64 f) { steps.push_back(f); }).ok());
+    ASSERT_FALSE(steps.empty());
+    EXPECT_DOUBLE_EQ(steps.back(), 1.0);
+    EXPECT_EQ(std::filesystem::file_size(folder / "copy.mdf"), u64{1200} * kRawSectorBytes);
+    EXPECT_FALSE(std::filesystem::exists(folder / "copy.mdf.part"));
+    EXPECT_FALSE(std::filesystem::exists(folder / "copy.mds.part"));
+
+    EXPECT_EQ(detect_image_format(mds), ImageFormat::alcohol);
+    EXPECT_EQ(detect_image_format(folder / "copy.mdf"), ImageFormat::alcohol);
+    auto image = open_disc_image(folder / "copy.mdf");
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    const auto& l = image.value()->layout();
+    ASSERT_EQ(l.tracks.size(), 3U);
+    ASSERT_EQ(l.sessions.size(), 1U);
+    EXPECT_EQ(l.tracks[0].mode, TrackMode::mode1);
+    EXPECT_EQ(l.tracks[0].control, kControlData);
+    EXPECT_EQ(l.tracks[0].pregap, 0);
+    EXPECT_EQ(l.tracks[0].start, 0);
+    EXPECT_EQ(l.tracks[0].end, 300);
+    EXPECT_EQ(l.tracks[1].mode, TrackMode::audio);
+    EXPECT_EQ(l.tracks[1].control, kControlCopy | kControlPreEmphasis);
+    EXPECT_EQ(l.tracks[1].pregap, 300);
+    EXPECT_EQ(l.tracks[1].start, 450);
+    EXPECT_EQ(l.tracks[1].end, 850);
+    EXPECT_EQ(l.tracks[2].pregap, 850);
+    EXPECT_EQ(l.tracks[2].start, 1000);
+    EXPECT_EQ(l.tracks[2].end, 1200);
+    EXPECT_EQ(l.sessions[0].leadout, 1200);
+    expect_cue_sectors(*image.value());
+    EXPECT_FALSE(image.value()->has_subchannel());
+
+    // The header, the A2h entry with the lead-out at 00:18:00 (LBA 1200) and the name of the data file.
+    std::ifstream in(mds, std::ios::binary);
+    const std::vector<u8> m((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    ASSERT_GT(m.size(), 0x58U + 24U + 6U * 80U);
+    EXPECT_EQ(std::memcmp(m.data(), "MEDIA DESCRIPTOR", 16), 0);
+    const u8* a2 = &m[0x58 + 24 + 2 * 80];
+    EXPECT_EQ(a2[4], 0xA2);
+    EXPECT_EQ(a2[9], 0);
+    EXPECT_EQ(a2[10], 18);
+    EXPECT_EQ(a2[11], 0);
+    EXPECT_EQ(std::memcmp(&m[m.size() - 6], "*.mdf", 6), 0);
+}
+
+/// Keeps the sub-channel of a CloneCD image in 2448-byte sectors, and keeps two sessions.
+TEST(Alcohol, KeepsSubchannelAndSessions) {
+    const Folder folder("dc_alcohol_sub");
+    auto cue = open_disc_image(make_cue(folder));
+    ASSERT_TRUE(cue.ok());
+    ASSERT_TRUE(write_clonecd(folder / "disc.ccd", *cue.value()).ok());
+    auto ccd = open_clonecd(folder / "disc.ccd");
+    ASSERT_TRUE(ccd.ok());
+    ASSERT_TRUE(write_alcohol(folder / "sub.mds", *ccd.value()).ok());
+    EXPECT_EQ(std::filesystem::file_size(folder / "sub.mdf"), u64{1200} * 2448);
+    auto image = open_alcohol(folder / "sub.mds");
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    EXPECT_TRUE(image.value()->has_subchannel());
+    expect_cue_sectors(*image.value());
+    std::vector<u8> sub(kSubchannelBytes);
+    for (const s32 lba : {0, 400, 700, 900, 1199}) {
+        ASSERT_TRUE(image.value()->read_subchannel(lba, 1, sub).ok());
+        const auto q = make_q_subchannel(ccd.value()->layout(), lba);  // The MDS file has no index 2.
+        EXPECT_EQ(std::memcmp(sub.data() + 12, q.data(), 12), 0) << lba;
+    }
+
+    std::vector<u8> audio;
+    for (s32 lba = 0; lba < 400; ++lba) {
+        const auto s = audio_sector(lba, 3);
+        audio.insert(audio.end(), s.begin(), s.end());
+    }
+    write_file(folder / "audio.bin", audio);
+    std::vector<u8> data;
+    const s32 data_start = 400 + 11250 + 150;
+    for (s32 lba = data_start; lba < data_start + 100; ++lba) {
+        const auto s = data_sector(lba);
+        data.insert(data.end(), s.begin(), s.end());
+    }
+    write_file(folder / "data.bin", data);
+    write_text(folder / "plus.cue",
+               "REM SESSION 01\nFILE \"audio.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+               "REM SESSION 02\nFILE \"data.bin\" BINARY\n  TRACK 02 MODE1/2352\n    INDEX 01 00:00:00\n");
+    auto plus = open_cue_image(folder / "plus.cue");
+    ASSERT_TRUE(plus.ok());
+    ASSERT_TRUE(write_alcohol(folder / "plus.mds", *plus.value()).ok());
+    auto copy = open_alcohol(folder / "plus.mds");
+    ASSERT_TRUE(copy.ok()) << copy.error().message;
+    const auto& c = copy.value()->layout();
+    ASSERT_EQ(c.sessions.size(), 2U);
+    EXPECT_EQ(c.sessions[0].leadout, 400);
+    EXPECT_EQ(c.sessions[1].leadout, data_start + 100);
+    ASSERT_EQ(c.tracks.size(), 2U);
+    EXPECT_EQ(c.tracks[1].session, 2);
+    EXPECT_EQ(c.tracks[1].pregap, 400 + 11250);
+    EXPECT_EQ(c.tracks[1].start, data_start);
+    std::vector<u8> raw(kRawSectorBytes);
+    ASSERT_TRUE(copy.value()->read_raw(data_start + 7, 1, raw).ok());
+    EXPECT_EQ(raw, data_sector(data_start + 7));
+    ASSERT_TRUE(copy.value()->read_raw(399, 1, raw).ok());
+    EXPECT_EQ(raw, audio_sector(399, 3));
+}
+
+/// Refuses files that are not MDS version 1 files, and an MDS file without its data file.
+TEST(Alcohol, Refusals) {
+    const Folder folder("dc_alcohol_refusals");
+    EXPECT_EQ(open_alcohol(folder / "none.mds").error().code, ErrorCode::not_found);
+    write_text(folder / "text.mds", "hello");
+    EXPECT_EQ(open_alcohol(folder / "text.mds").error().code, ErrorCode::parse);
+    std::vector<u8> v2(0x58, 0);
+    std::memcpy(v2.data(), "MEDIA DESCRIPTOR", 16);
+    v2[0x10] = 2;
+    write_file(folder / "v2.mds", v2);
+    EXPECT_EQ(open_alcohol(folder / "v2.mds").error().code, ErrorCode::unsupported);
+    auto cue = open_disc_image(make_cue(folder));
+    ASSERT_TRUE(cue.ok());
+    ASSERT_TRUE(write_alcohol(folder / "lone.mds", *cue.value()).ok());
+    std::filesystem::remove(folder / "lone.mdf");
+    EXPECT_EQ(open_alcohol(folder / "lone.mds").error().code, ErrorCode::not_found);
 }
 
 }  // namespace

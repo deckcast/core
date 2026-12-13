@@ -3,6 +3,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/cue.hpp>
+#include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
@@ -435,6 +436,7 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::toast: return "Toast";
         case ImageFormat::cdr: return "Apple CD/DVD master";
         case ImageFormat::dmg: return "Apple disk image";
+        case ImageFormat::alcohol: return "Alcohol 120%";
         case ImageFormat::unknown: break;
     }
     return "Unknown";
@@ -453,6 +455,16 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
         if (std::filesystem::exists(ccd.replace_extension(".ccd")) ||
             std::filesystem::exists(ccd.replace_extension(".CCD"))) {
             return ImageFormat::clonecd;
+        }
+    }
+    if (has_extension(file, ".mds")) {
+        return ImageFormat::alcohol;
+    }
+    if (has_extension(file, ".mdf")) {
+        auto mds = file;
+        if (std::filesystem::exists(mds.replace_extension(".mds")) ||
+            std::filesystem::exists(mds.replace_extension(".MDS"))) {
+            return ImageFormat::alcohol;
         }
     }
     if (has_extension(file, ".iso")) {
@@ -502,6 +514,16 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
         case ImageFormat::toast:
         case ImageFormat::cdr: return open_iso_image(file);
         case ImageFormat::dmg: return open_dmg(file);
+        case ImageFormat::alcohol: {
+            auto mds = file;
+            if (!has_extension(file, ".mds")) {
+                mds.replace_extension(".mds");
+                if (!std::filesystem::exists(mds)) {
+                    mds.replace_extension(".MDS");
+                }
+            }
+            return open_alcohol(mds);
+        }
         case ImageFormat::unknown: break;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));

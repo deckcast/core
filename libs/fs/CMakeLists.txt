@@ -6,6 +6,7 @@ dc_add_library(fs
     src/block_sink.cpp
     src/block_source.cpp
     src/cd_sector.cpp
+    src/alcohol.cpp
     src/clonecd.cpp
     src/disc_image.cpp
     src/dmg.cpp
