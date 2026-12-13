@@ -28,11 +28,11 @@ using FatReader = std::function<Result<void>(u64 offset, std::span<u8> out)>;
 
 /// A file or a folder to put on a FAT32 volume.
 struct FatNode {
-    std::string path;   ///< The path with '/' between the names and no '/' at the start, for example "EFI/BOOT".
-    bool folder{false}; ///< True for a folder. A folder of a file path that is not in the list is made.
-    u64 size{0};        ///< The size of a file in bytes. It must be less than 4 GiB.
-    DateTime modified;  ///< The date of the entry. A date that is not set or before 1980 gives 1980-01-01.
-    FatReader read;     ///< Gives the data of a file. Not used for a folder or an empty file.
+    std::string path;    ///< The path with '/' between the names and no '/' at the start, for example "EFI/BOOT".
+    bool folder{false};  ///< True for a folder. A folder of a file path that is not in the list is made.
+    u64 size{0};         ///< The size of a file in bytes. It must be less than 4 GiB.
+    DateTime modified;   ///< The date of the entry. A date that is not set or before 1980 gives 1980-01-01.
+    FatReader read;      ///< Gives the data of a file. Not used for a folder or an empty file.
 };
 
 /// The options of a new FAT32 volume.
@@ -45,12 +45,12 @@ struct Fat32Options {
 
 /// The places of a FAT32 volume, in sectors from its start.
 struct Fat32Layout {
-    u32 sector_size{512};          ///< The bytes of a sector.
-    u64 sectors{0};                ///< The sectors of the volume.
-    u32 sectors_per_cluster{0};    ///< The sectors of a cluster.
-    u32 reserved_sectors{32};      ///< The sectors before the first FAT, with the boot sector and FSInfo.
-    u32 fat_sectors{0};            ///< The sectors of one FAT. The volume has two.
-    u32 clusters{0};               ///< The data clusters, numbered from 2.
+    u32 sector_size{512};        ///< The bytes of a sector.
+    u64 sectors{0};              ///< The sectors of the volume.
+    u32 sectors_per_cluster{0};  ///< The sectors of a cluster.
+    u32 reserved_sectors{32};    ///< The sectors before the first FAT, with the boot sector and FSInfo.
+    u32 fat_sectors{0};          ///< The sectors of one FAT. The volume has two.
+    u32 clusters{0};             ///< The data clusters, numbered from 2.
 
     /// Gives the bytes of a cluster.
     [[nodiscard]] u64 cluster_bytes() const noexcept { return u64{sectors_per_cluster} * sector_size; }

@@ -13,13 +13,19 @@ namespace dc::fs {
 namespace {
 
 /// Reads a 16-bit little-endian value.
-u32 get16(const u8* p) { return u32{p[0]} | (u32{p[1]} << 8); }
+u32 get16(const u8* p) {
+    return u32{p[0]} | (u32{p[1]} << 8);
+}
 
 /// Reads a 32-bit little-endian value.
-u32 get32(const u8* p) { return get16(p) | (get16(p + 2) << 16); }
+u32 get32(const u8* p) {
+    return get16(p) | (get16(p + 2) << 16);
+}
 
 /// Gives the 11 bytes of a short name as text.
-std::string text(const std::array<char, 11>& name) { return std::string(name.data(), name.size()); }
+std::string text(const std::array<char, 11>& name) {
+    return std::string(name.data(), name.size());
+}
 
 /// Makes a file node whose byte i is (i * 31 + seed) mod 256.
 FatNode file(std::string path, u64 size, u8 seed) {
@@ -129,8 +135,8 @@ TEST(Fat32, WritesVolume) {
     options.hidden_sectors = 2048;
     const u64 offset = u64{1} << 20;
     std::vector<f64> steps;
-    auto written = write_fat32(drive, offset, drive.size() - offset, nodes, options,
-                               [&steps](f64 f) { steps.push_back(f); });
+    auto written =
+        write_fat32(drive, offset, drive.size() - offset, nodes, options, [&steps](f64 f) { steps.push_back(f); });
     ASSERT_TRUE(written.ok()) << written.error().message;
     const auto& report = written.value();
     const auto& l = report.layout;

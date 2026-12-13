@@ -45,7 +45,9 @@ void put32(u8* p, u32 v) noexcept {
 }
 
 /// Tells if a value is a power of two.
-bool power_of_two(u64 v) noexcept { return v != 0 && (v & (v - 1)) == 0; }
+bool power_of_two(u64 v) noexcept {
+    return v != 0 && (v & (v - 1)) == 0;
+}
 
 /// Tells if a character can be in a short name (other than the letters, which are upper case there).
 bool short_char(char c) noexcept {
@@ -56,7 +58,9 @@ bool short_char(char c) noexcept {
 }
 
 /// Puts an ASCII letter in upper case.
-char upper(char c) noexcept { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; }
+char upper(char c) noexcept {
+    return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+}
 
 /// Gives a name in ASCII upper case, to compare names as FAT does.
 std::string fold(std::string_view name) {
@@ -73,7 +77,8 @@ bool bad_long_name(std::string_view name) noexcept {
         return true;
     }
     return std::any_of(name.begin(), name.end(), [](char c) {
-        return static_cast<unsigned char>(c) < 0x20 || std::string_view("\\/:*?\"<>|").find(c) != std::string_view::npos;
+        return static_cast<unsigned char>(c) < 0x20 ||
+               std::string_view("\\/:*?\"<>|").find(c) != std::string_view::npos;
     });
 }
 
@@ -100,18 +105,18 @@ u32 fat_time(const DateTime& d) noexcept {
 
 /// One file or folder of the tree.
 struct Item {
-    std::string name;            ///< The long name.
-    bool folder{false};          ///< True for a folder.
-    u64 size{0};                 ///< The bytes of a file.
-    DateTime modified;           ///< The date.
-    s64 node{-1};                ///< The index of the node, or -1 for a folder that a path made.
-    std::vector<usize> children; ///< The items in the folder, in the order of the nodes.
+    std::string name;                   ///< The long name.
+    bool folder{false};                 ///< True for a folder.
+    u64 size{0};                        ///< The bytes of a file.
+    DateTime modified;                  ///< The date.
+    s64 node{-1};                       ///< The index of the node, or -1 for a folder that a path made.
+    std::vector<usize> children;        ///< The items in the folder, in the order of the nodes.
     std::array<char, 11> short_name{};  ///< The short name.
-    bool long_name{false};       ///< The item has long name entries.
-    std::u16string utf16;        ///< The long name in UTF-16.
-    u32 first_cluster{0};        ///< The first cluster, or 0.
-    u32 cluster_count{0};        ///< The clusters.
-    std::vector<u8> records;     ///< The directory entries of a folder.
+    bool long_name{false};              ///< The item has long name entries.
+    std::u16string utf16;               ///< The long name in UTF-16.
+    u32 first_cluster{0};               ///< The first cluster, or 0.
+    u32 cluster_count{0};               ///< The clusters.
+    std::vector<u8> records;            ///< The directory entries of a folder.
 };
 
 /// Gives the count of long name entries of an item.
@@ -232,7 +237,8 @@ Result<std::vector<Item>> build_tree(const std::vector<FatNode>& nodes) {
             const std::string_view name = rest.substr(0, slash);
             const bool last = slash == std::string_view::npos;
             if (bad_long_name(name) || name.size() > 255) {
-                return fail(ErrorCode::invalid_argument, "The path \"" + node.path + "\" has a name that FAT cannot keep");
+                return fail(ErrorCode::invalid_argument,
+                            "The path \"" + node.path + "\" has a name that FAT cannot keep");
             }
             const std::string key = fold(name);
             const auto found = names[parent].find(key);
@@ -289,7 +295,8 @@ Result<void> name_items(std::vector<Item>& items, u64 cluster_bytes) {
             item.long_name = fat_needs_long_name(item.name);
             item.utf16 = udf::utf8_to_utf16(item.name);
             if (item.utf16.size() > 255) {
-                return fail(ErrorCode::invalid_argument, "The name \"" + item.name + "\" is longer than 255 characters");
+                return fail(ErrorCode::invalid_argument,
+                            "The name \"" + item.name + "\" is longer than 255 characters");
             }
             // A name that is a valid 8.3 name in upper case keeps that short name without a tail.
             const bool plain = !fat_needs_long_name(fold(item.name));
@@ -307,7 +314,8 @@ Result<void> name_items(std::vector<Item>& items, u64 cluster_bytes) {
         if (entries > kMaxFolderEntries) {
             return fail(ErrorCode::invalid_argument, "A folder has more entries than FAT allows");
         }
-        folder.cluster_count = static_cast<u32>(std::max<u64>(1, (entries * kEntry + cluster_bytes - 1) / cluster_bytes));
+        folder.cluster_count =
+            static_cast<u32>(std::max<u64>(1, (entries * kEntry + cluster_bytes - 1) / cluster_bytes));
     }
     return {};
 }
@@ -339,7 +347,9 @@ void make_records(std::vector<Item>& items, usize index, usize parent, std::span
 }
 
 /// Tells if the cancel flag is set.
-bool stopped(const std::atomic<bool>* cancel) noexcept { return cancel != nullptr && cancel->load(); }
+bool stopped(const std::atomic<bool>* cancel) noexcept {
+    return cancel != nullptr && cancel->load();
+}
 
 }  // namespace
 
@@ -384,9 +394,9 @@ Result<Fat32Layout> plan_fat32(u64 bytes, u32 sector_size, u32 cluster_bytes) {
                 size /= 2;
                 continue;
             }
-            return fail(ErrorCode::invalid_argument,
-                        sectors > 0xFFFFFFFFULL ? "The volume has more sectors than FAT32 allows"
-                                                : "The volume is too small for FAT32 (at least about 33 MB)");
+            return fail(ErrorCode::invalid_argument, sectors > 0xFFFFFFFFULL
+                                                         ? "The volume has more sectors than FAT32 allows"
+                                                         : "The volume is too small for FAT32 (at least about 33 MB)");
         }
         l.clusters = static_cast<u32>(clusters);
         return l;
@@ -512,7 +522,8 @@ Result<Fat32Report> write_fat32(RawDrive& drive, u64 offset, u64 bytes, const st
                     ++run;
                 }
                 if (run < runs.size() && cluster >= runs[run].first) {
-                    value = cluster + 1 < u64{runs[run].first} + runs[run].count ? static_cast<u32>(cluster + 1) : kEndOfChain;
+                    value = cluster + 1 < u64{runs[run].first} + runs[run].count ? static_cast<u32>(cluster + 1)
+                                                                                 : kEndOfChain;
                 }
             }
             put32(&part[i * 4], value);
@@ -555,7 +566,8 @@ Result<Fat32Report> write_fat32(RawDrive& drive, u64 offset, u64 bytes, const st
             if (auto r = node.read(at, std::span<u8>(buffer).first(static_cast<usize>(data))); !r.ok()) {
                 return r.error();
             }
-            if (auto w = drive.write(offset + place.offset + at, std::span<const u8>(buffer).first(static_cast<usize>(whole)));
+            if (auto w = drive.write(offset + place.offset + at,
+                                     std::span<const u8>(buffer).first(static_cast<usize>(whole)));
                 !w.ok()) {
                 return w.error();
             }

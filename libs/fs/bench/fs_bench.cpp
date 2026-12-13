@@ -256,8 +256,8 @@ void BM_Fat32Write(benchmark::State& state) {
         return {};
     };
     for (int i = 0; i < 1000; ++i) {
-        nodes.push_back({"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt", false,
-                         3000, {}, fill});
+        nodes.push_back(
+            {"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt", false, 3000, {}, fill});
     }
     nodes.push_back({"sources/big.bin", false, dc::u64{32} << 20, {}, fill});
     for (auto _ : state) {
