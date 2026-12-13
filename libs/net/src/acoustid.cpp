@@ -137,6 +137,11 @@ std::string_view to_string(AcoustIdKeyState state) noexcept {
     return "unknown";
 }
 
+/// Gives the application key to use.
+std::string acoustid_app_key(std::string_view setting) {
+    return std::string(setting.empty() ? program_acoustid_key() : setting);
+}
+
 /// Tells if an error needs the user to connect the account.
 bool acoustid_needs_user(const Error& error) noexcept {
     return error.code == ErrorCode::unsupported && std::string_view(error.message).starts_with(needs_user_text);

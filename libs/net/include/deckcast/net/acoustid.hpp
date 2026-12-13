@@ -81,6 +81,26 @@ inline constexpr s32 acoustid_error_invalid_user_key = 6;    ///< The user key i
 inline constexpr s32 acoustid_error_too_many_requests = 14;  ///< The rate limit refused the request.
 inline constexpr s32 acoustid_error_user_key_required = 21;  ///< The lookup needs a user key.
 
+/// The website of AcoustID, for the credit line and the logo link.
+inline constexpr std::string_view acoustid_website = "https://acoustid.org";
+
+/// The page where a user types the code of request_link().
+inline constexpr std::string_view acoustid_link_page = "https://acoustid.org/link";
+
+/// The page where a user sees and disconnects the programs that use the account.
+inline constexpr std::string_view acoustid_apps_page = "https://acoustid.org/my-keys";
+
+/// The credit line that a program shows next to names from AcoustID.
+inline constexpr std::string_view acoustid_credit = "Song identification by AcoustID (acoustid.org)";
+
+/// Gives the application key of this build: the value of the environment variable
+/// DECKCAST_ACOUSTID_API_KEY when CMake configured the build, or an empty text.
+[[nodiscard]] std::string_view program_acoustid_key() noexcept;
+
+/// Gives the application key to use: the key of a setting when it is not empty, otherwise the key
+/// of the build.
+[[nodiscard]] std::string acoustid_app_key(std::string_view setting);
+
 /// Tells if an error of AcoustIdClient means that the user must connect the account (again): no
 /// user key, a wrong user key, or a key that is not approved. The program then shows "Connect".
 [[nodiscard]] bool acoustid_needs_user(const Error& error) noexcept;

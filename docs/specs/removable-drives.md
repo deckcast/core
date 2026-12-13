@@ -14,6 +14,7 @@ The parts are in core. Floor uses them first. Air, Vox and Keep can use them too
 | The AcoustID database on this computer | `deckcast/library/acoustid_mirror.hpp` | `dc_library` |
 | Downloads to a file | `deckcast/net/http.hpp` (`HttpClient::download`) | `dc_net` |
 | The AcoustID web service | `deckcast/net/acoustid.hpp` | `dc_net` |
+| The AcoustID logo | `deckcast/ui/acoustid_logo.hpp` | `dc_ui` |
 | Whole files in memory | `deckcast/base/file_bytes.hpp` | `dc_base` |
 | Decode from memory | `deckcast/media/decoder.hpp` (`Decoder::open_memory`) | `dc_media` |
 | Deck readers in memory | `deckcast/audio/file_reader.hpp` (`open_file_reader_in_memory`, `open_memory_reader`) | `dc_audio` |
@@ -175,17 +176,42 @@ Each request has two keys, which the client sends in the headers `Acoustid-App-K
 
 | Key | Owner | Where it comes from |
 | --- | --- | --- |
-| Application key | The program | The developer registers the program at acoustid.org once and ships the key with the program. A setting (`app_key`) can replace it |
+| Application key | The program | The developer registers the program at acoustid.org once. The release build gets the key from the environment variable `DECKCAST_ACOUSTID_API_KEY` (see below). A setting (`app_key`) can replace it |
 | User key | The DJ | The DJ connects an AcoustID account once, on the settings page. Never ship a user key |
+
+The build reads `DECKCAST_ACOUSTID_API_KEY` when CMake configures `dc_net`, and writes the key to a generated source file in the build folder; `program_acoustid_key()` gives it, and `acoustid_app_key(settings.app_key)` gives the key to use. The key is not in the CMake cache or the source tree. A build without the variable has no key: the online lookup is then off, and the local copy still works. The DeckCast organisation keeps the key as the GitHub secret `DECKCAST_ACOUSTID_API_KEY`. A release job of a product sets it for the configure step:
+
+```yaml
+- name: Configure
+  env:
+    DECKCAST_ACOUSTID_API_KEY: ${{ secrets.DECKCAST_ACOUSTID_API_KEY }}
+  run: cmake --preset release
+```
+
+Pull requests from forks get no secrets, so their builds have no key. The key is in the program file, as AcoustID expects for an application key; it is not a password. A new key needs a new configure step (`cmake --fresh` or a new build folder).
 
 AcoustID needs the user key for each lookup from 1 January 2027. A lookup without a key, or with a wrong one, fails with `unsupported`, and `acoustid_needs_user(error)` is true. The program then shows "Connect your AcoustID account" on the guest drive panel and on the settings page.
 
 #### Connect the account
 
 1. The DJ clicks "Connect". The program calls `request_link(computer name)` and gets a new user key, a short code (for example `WT14-9E3S`) and an address.
-2. The page shows the code, the address `acoustid.org/link` and a QR code of the address. The DJ approves on a phone or another computer, with a free AcoustID account.
+2. The page shows the code and the address `acoustid.org/link` (`acoustid_link_page`), and a button that opens the `url` of the link in the browser. The DJ approves on a phone or on this computer, with a free AcoustID account.
 3. The program calls `link_status(user key)` every 5 seconds. `pending` continues until the time in `expires`. `approved` saves the key in `user_key`. `declined`, `expired`, `revoked` and `unknown` remove the key and show "Connect" again.
 4. When a lookup later gives `acoustid_needs_user()`, the program checks the key with `link_status()`. A key that was not used for a year expires, and the DJ can disconnect the program on the AcoustID website.
+
+#### Branding
+
+AcoustID asks for no special branding, but the program names it everywhere its data shows:
+
+| Place | What the program shows |
+| --- | --- |
+| The "AcoustID account" part of the settings page | The AcoustID logo (`dc::ui::AcoustIdLogo`, 24 px high) at the top, as a link to `acoustid_website`. Then "Connect DeckCast to your free AcoustID account to name songs from guest drives." |
+| The connect step | The logo, the code in large letters, "Go to acoustid.org/link and type this code", the "Open in browser" button, and the time left until `expires` |
+| A connected account | "Connected to AcoustID" with the logo, a "Disconnect" button (removes `user_key`), and a link "Manage on AcoustID" to `acoustid_apps_page` |
+| A song name from AcoustID on the guest drive panel | A small logo (12 px) next to the name, and the tooltip `acoustid_credit` |
+| The About box, "Open source libraries" | The AcoustID logo (MIT) and the AcoustID data (CC BY-SA 3.0) |
+
+`draw_acoustid_logo()` draws the logo with vectors at any size. In dark mode the letters "Acoust" are cream (`acoustid_text_color()`), so they can be read on dark backgrounds; "id" stays AcoustID red (`acoustid_red`). The logo comes from the AcoustID server source (MIT); the About box lists it. The program never puts the logo on its own icons, and never says that AcoustID endorses DeckCast.
 
 #### Limits
 
@@ -210,6 +236,7 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | `TrackMatch.*` (`dc_library`) | The title parser, remixes as different versions, other edits, ISRC forms, the hash compare, and matches across two libraries |
 | `Fingerprints.*`, `FingerprintStore.*` (`dc_library`) | The alignment and coverage of two fingerprints, the store and search of fingerprints on each back end, and a sound match that wins over wrong tags |
 | `AcoustIdMirror.*` (`dc_library`) | The settings, the month index, a sync and a lookup by sound with the title and MusicBrainz ID, a stop and a continue, a file that is added only once, and a missing file |
+| `AcoustIdLogo.*` (`dc_ui`) | The logo fills its box in the middle, with the text color and the red of "id" in both modes, and the widget size |
 | `AcoustId.*` (`dc_net`) | A lookup with the keys in headers and the results best first, the error codes of the service, the connect flow with a code and the key states |
 | `CurlDownload.*` (`dc_net`) | Downloads to a file, a resume of a `.part` file, a server that ignores the range, a missing file and a stop |
 | `Fingerprint.*` (`dc_analysis`) | The same audio gives the same fingerprint, and a WAV and an MP3 of the same song agree |

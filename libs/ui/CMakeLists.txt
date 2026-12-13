@@ -78,6 +78,7 @@ add_custom_command(
 dc_add_library(ui
   SOURCES
     src/about.cpp
+    src/acoustid_logo.cpp
     src/brand.cpp
     src/button.cpp
     src/choice.cpp
@@ -121,6 +122,7 @@ dc_add_library(ui
     harfbuzz::harfbuzz
   TESTS
     tests/about_test.cpp
+    tests/acoustid_logo_test.cpp
     tests/brand_test.cpp
     tests/containers_test.cpp
     tests/font_test.cpp
@@ -243,3 +245,7 @@ if(TARGET dc_ui_tests)
   # The image tests encode their JPEG and PNG data with stb_image_write.
   target_link_libraries(dc_ui_tests PRIVATE deckcast::thorvg deckcast::stb)
 endif()
+
+# The AcoustID logo of acoustid_logo.cpp comes from the AcoustID server (MIT).
+dc_about_add_component(NAME "AcoustID logo" KIND data LICENSE MIT HOMEPAGE https://acoustid.org
+                       LICENSE_FILE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/acoustid-logo/LICENSE")

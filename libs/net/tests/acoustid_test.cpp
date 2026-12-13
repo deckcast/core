@@ -158,3 +158,9 @@ TEST(AcoustId, ParserRefusesOtherText) {
 }
 
 }  // namespace dc::net
+
+/// A setting replaces the application key of the build; an empty setting keeps it.
+TEST(AcoustIdKey, SettingReplacesTheKeyOfTheBuild) {
+    EXPECT_EQ(dc::net::acoustid_app_key("venue-key"), "venue-key");
+    EXPECT_EQ(dc::net::acoustid_app_key(""), std::string(dc::net::program_acoustid_key()));
+}

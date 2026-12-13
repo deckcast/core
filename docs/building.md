@@ -182,6 +182,10 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 
 `DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF`, `DC_WITH_NDI=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object`), `dc_ndi` and `dc_ui`. `dc_stems` is built only when `DC_WITH_STEMS` is ON. The configure step writes the list of libraries that it builds.
 
+## AcoustID application key
+
+The online song lookup of `dc_net` needs the application key of DeckCast at AcoustID. Set the environment variable `DECKCAST_ACOUSTID_API_KEY` before CMake configures the build. The key goes to a generated source file in the build folder, not to the CMake cache. Without it, the build has no key and the online lookup is off. Release jobs take it from the organisation secret of the same name. See [specs/removable-drives.md](specs/removable-drives.md) section 4.3.
+
 ## Options
 
 | Option | Default | Effect |

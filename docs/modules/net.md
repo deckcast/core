@@ -95,6 +95,8 @@ Before the commercial release, read the API terms of Discogs again. They limit c
 - `lookup(fingerprint, duration_s)` gives the AcoustID tracks of a fingerprint, best first, with their MusicBrainz recordings and albums.
 - `request_link(device)` and `link_status(user_key)` connect the AcoustID account of the user: the user approves a short code at acoustid.org/link.
 - A response with the status "error" gives an error code from the code of the service: 6 (wrong user key) and 21 (user key required) give `unsupported`, and `acoustid_needs_user()` is true for them. 4 (wrong application key) gives `internal`, 14 (rate limit) gives `conflict`, 1 to 3 give `invalid_argument` and the others give `io`.
+- `program_acoustid_key()` gives the application key of the build, from the environment variable `DECKCAST_ACOUSTID_API_KEY` when CMake configured `dc_net`. `acoustid_app_key(setting)` gives the key of a setting, or the key of the build when the setting is empty.
+- `acoustid_website`, `acoustid_link_page`, `acoustid_apps_page` and `acoustid_credit` are the links and the credit line that the program shows.
 - The client sends at most one request in each `interval` (334 ms: AcoustID permits about 3 each second).
 
 [specs/removable-drives.md](../specs/removable-drives.md) section 4.3 tells how a program uses the client.

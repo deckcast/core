@@ -2,8 +2,27 @@
 # dc_net: HTTP with libcurl, rate limits and retries, and metadata lookups:
 # MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID.
 
+# The application key of AcoustID comes from the environment variable DECKCAST_ACOUSTID_API_KEY when
+# CMake configures the build (the release jobs set it from the secret of the organization). It goes to a
+# generated source file in the build folder, never to the cache or the source tree. Without it, the
+# program has no key, and the online lookup is off until a setting gives one.
+set(DC_ACOUSTID_APP_KEY "$ENV{DECKCAST_ACOUSTID_API_KEY}")
+if(NOT DC_ACOUSTID_APP_KEY MATCHES "^[A-Za-z0-9_-]*$")
+  message(WARNING "DECKCAST_ACOUSTID_API_KEY has characters that an AcoustID key cannot have. The build has no key.")
+  set(DC_ACOUSTID_APP_KEY "")
+endif()
+if(DC_ACOUSTID_APP_KEY STREQUAL "")
+  message(STATUS "dc_net: no AcoustID application key (DECKCAST_ACOUSTID_API_KEY is not set)")
+else()
+  message(STATUS "dc_net: the build has an AcoustID application key")
+endif()
+set(_dc_acoustid_key_cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/acoustid_key.cpp")
+configure_file(src/acoustid_key.cpp.in "${_dc_acoustid_key_cpp}" @ONLY)
+unset(DC_ACOUSTID_APP_KEY)
+
 dc_add_library(net
   SOURCES
+    ${_dc_acoustid_key_cpp}
     src/acoustid.cpp
     src/curl_client.cpp
     src/discogs.cpp
