@@ -1,6 +1,6 @@
 # dc_net
 
-`dc_net` is layer 3 of core. It sends HTTP requests and gets metadata from web services: MusicBrainz, the Cover Art Archive, Discogs and LRCLIB. It uses `dc_base`. libcurl sends the requests and nlohmann/json reads the responses. Both are private dependencies: the public headers do not include their headers.
+`dc_net` is layer 3 of core. It sends HTTP requests and gets metadata from web services: MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID. It uses `dc_base`. libcurl sends the requests and nlohmann/json reads the responses. Both are private dependencies: the public headers do not include their headers.
 
 The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core without `dc_net` and without libcurl.
 
@@ -9,6 +9,7 @@ The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core wit
 | Header | Contents |
 | --- | --- |
 | `deckcast/net/http.hpp` | `HttpRequest`, `HttpResponse`, `HttpClient`, `DownloadOptions`, `DownloadResult`, `part_file`, `make_curl_client`, `url_encode`, `query_string`, `RateLimiter`, `RetryPolicy` and `send_with_retry` |
+| `deckcast/net/acoustid.hpp` | `AcoustIdClient`, `AcoustIdOptions`, `AcoustIdResult`, `AcoustIdRecording`, `AcoustIdLink`, `AcoustIdKeyState`, `acoustid_needs_user` and `parse_acoustid_lookup`: find songs by their fingerprints, and connect the AcoustID account of the user |
 | `deckcast/net/metadata.hpp` | `DiscToc`, `TrackInfo`, `MediumInfo`, `ReleaseInfo`, `musicbrainz_disc_id`, `musicbrainz_toc_string`, `toc_match`, `rank_releases` and `parse_duration` |
 | `deckcast/net/musicbrainz.hpp` | `ReleaseQuery`, `RecordingMatch`, `MusicBrainzClient` (with the Cover Art Archive), `CoverImage` and `parse_musicbrainz_release` |
 | `deckcast/net/discogs.hpp` | `DiscogsClient`, `parse_discogs_release` and `discogs_clean_name` |
@@ -87,6 +88,17 @@ Before the commercial release, read the API terms of Discogs again. They limit c
 
 `parse_lrc()` reads synchronized lyrics in LRC format. It reads the time tags `[mm:ss]`, `[mm:ss.x]`, `[mm:ss.xx]` and `[mm:ss.xxx]`, more than one tag on one line, and the `[offset:ms]` tag. It skips other tags, such as `[ar:...]`. The lines are sorted by time.
 
+## AcoustID
+
+`AcoustIdClient` uses web service version 2 with JSON. It sends POST requests with the fields in the body, and the application key and the user key in the headers `Acoustid-App-Key` and `Acoustid-User-Key`.
+
+- `lookup(fingerprint, duration_s)` gives the AcoustID tracks of a fingerprint, best first, with their MusicBrainz recordings and albums.
+- `request_link(device)` and `link_status(user_key)` connect the AcoustID account of the user: the user approves a short code at acoustid.org/link.
+- A response with the status "error" gives an error code from the code of the service: 6 (wrong user key) and 21 (user key required) give `unsupported`, and `acoustid_needs_user()` is true for them. 4 (wrong application key) gives `internal`, 14 (rate limit) gives `conflict`, 1 to 3 give `invalid_argument` and the others give `io`.
+- The client sends at most one request in each `interval` (334 ms: AcoustID permits about 3 each second).
+
+[specs/removable-drives.md](../specs/removable-drives.md) section 4.3 tells how a program uses the client.
+
 ## Errors
 
 The service clients turn the HTTP status into an error code:
@@ -110,4 +122,4 @@ The libcurl tests start an HTTP server on 127.0.0.1 in the test process. `CurlDo
 
 ## Benchmarks
 
-`dc_net_bench` measures the disc ID, the reading of a MusicBrainz release with 40 tracks, the ranking of 25 releases, and the reading of 200 lines of LRC.
+`dc_net_bench` measures the disc ID, the reading of an AcoustID lookup with 10 results, the reading of a MusicBrainz release with 40 tracks, the ranking of 25 releases, and the reading of 200 lines of LRC.

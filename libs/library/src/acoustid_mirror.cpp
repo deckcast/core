@@ -213,6 +213,12 @@ Result<AcoustIdMirrorSettings> parse_mirror_settings(std::string_view text) {
             settings.update_every_hours = value.get<s32>();
         } else if (key == "keep_free_bytes" && value.is_number_unsigned()) {
             settings.keep_free_bytes = value.get<u64>();
+        } else if (key == "online_lookup" && value.is_boolean()) {
+            settings.online_lookup = value.get<bool>();
+        } else if (key == "user_key" && value.is_string()) {
+            settings.user_key = value.get<std::string>();
+        } else if (key == "app_key" && value.is_string()) {
+            settings.app_key = value.get<std::string>();
         } else if (key == "base_url" && value.is_string()) {
             settings.base_url = value.get<std::string>();
         } else {
@@ -232,6 +238,9 @@ std::string mirror_settings_json(const AcoustIdMirrorSettings& settings) {
     root["update_every_hours"] = settings.update_every_hours;
     root["keep_free_bytes"] = settings.keep_free_bytes;
     root["base_url"] = settings.base_url;
+    root["online_lookup"] = settings.online_lookup;
+    root["user_key"] = settings.user_key;
+    root["app_key"] = settings.app_key;
     return root.dump(2);
 }
 

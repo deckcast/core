@@ -27,8 +27,18 @@ inline constexpr std::string_view acoustid_data_url = "https://data.acoustid.org
 /// The first day of the AcoustID update files.
 inline constexpr std::string_view acoustid_first_day = "2011-08-01";
 
-/// The settings of the AcoustID copy, as a settings page shows them.
+/// The AcoustID settings of a program, as its settings page shows them: the online lookup and the
+/// local copy.
 struct AcoustIdMirrorSettings {
+    /// Find guest songs with the AcoustID web service (dc::net::AcoustIdClient) when the computer has
+    /// internet. The local copy is the fallback.
+    bool online_lookup{true};
+    /// The key of the AcoustID account of the user, from the "Connect" button (request_link()) or
+    /// pasted. Empty: not connected. From 2027-01-01 an online lookup needs it.
+    std::string user_key;
+    /// An application key that replaces the key of the program, for example for a venue with its own
+    /// registration. Empty uses the key of the program.
+    std::string app_key;
     bool enabled{false};           ///< Download and update the copy.
     std::filesystem::path folder;  ///< The folder of the copy: acoustid.sqlite and the downloads.
     /// The first day to download, "YYYY-MM-DD". Empty gives all days from acoustid_first_day. A later

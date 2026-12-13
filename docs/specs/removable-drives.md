@@ -13,6 +13,7 @@ The parts are in core. Floor uses them first. Air, Vox and Keep can use them too
 | Acoustic fingerprints | `deckcast/analysis/fingerprint.hpp` | `dc_analysis` |
 | The AcoustID database on this computer | `deckcast/library/acoustid_mirror.hpp` | `dc_library` |
 | Downloads to a file | `deckcast/net/http.hpp` (`HttpClient::download`) | `dc_net` |
+| The AcoustID web service | `deckcast/net/acoustid.hpp` | `dc_net` |
 | Whole files in memory | `deckcast/base/file_bytes.hpp` | `dc_base` |
 | Decode from memory | `deckcast/media/decoder.hpp` (`Decoder::open_memory`) | `dc_media` |
 | Deck readers in memory | `deckcast/audio/file_reader.hpp` (`open_file_reader_in_memory`, `open_memory_reader`) | `dc_audio` |
@@ -135,6 +136,9 @@ The settings menu of each program that has a library (Floor first) has an "Acous
 | Size line: "Download 23 GB, about 30 GB on disk" | `plan_mirror_sync()`: `download_bytes` and `estimated_disk_bytes`. The page shows it before the first download |
 | State line: "1,234 files, up to 2026-12-12, updated 3 h ago, 28 GB" | `AcoustIdMirror::status()` |
 | "Update now" and "Stop" buttons, progress bar with the file name | `sync_mirror()` with a progress function; "Stop" makes the function return false |
+| "Look up songs online" switch | `online_lookup`. On by default (section 4.3) |
+| "AcoustID account": "Connect" button, state line, "Disconnect" button | `user_key`. Section 4.3 gives the connect steps |
+| "Application key" (advanced) | `app_key`. Empty uses the key of the program |
 | Licence line | "Data from AcoustID (acoustid.org), CC BY-SA 3.0" |
 
 The program runs the sync on a worker thread, never on the UI thread or the audio thread. At start and then each hour it calls `mirror_update_due()`, and it starts a sync when the result is true. A sync that stops (the "Stop" button, the end of the program, a network failure or a full disk) keeps the files that are done. The next sync continues at the next file. A partial download continues from its `.part` file.
@@ -155,6 +159,40 @@ The guest drive panel calls `identify()` for each song that has no match in the 
 
 The AcoustID data has the Creative Commons Attribution-ShareAlike 3.0 licence, except the links between AcoustIDs and MusicBrainz IDs, which are CC0. The program must name AcoustID as the source where it shows the data, and a copy that the program gives to others has the same licence. The program does not send the copy to others. Check the terms at acoustid.org before the commercial release.
 
+### 4.3 The AcoustID web service
+
+With internet, the program finds a guest song at the AcoustID web service, and needs no copy of the database. `dc::net::AcoustIdClient::lookup(fingerprint, duration_s)` sends the fingerprint in its text form (`dc::analysis::acoustid_text()`) and the length of the file. It gives the AcoustID tracks best first (`score`, 0 to 1), with their MusicBrainz recordings: the ID, title, artists, length and albums.
+
+The order of the lookups for a song that no library has:
+
+1. When `online_lookup` is on and the computer has internet: the web service. Use the result with the best score of 0.5 or more.
+2. When the web service fails with `io` (no internet), or with `unsupported` (no connected account): the local copy (`AcoustIdMirror::identify()`, section 4.2), when it is on.
+3. Otherwise the song has no name from AcoustID. The panel shows the tags of the file.
+
+#### Keys
+
+Each request has two keys, which the client sends in the headers `Acoustid-App-Key` and `Acoustid-User-Key`, never in the URL.
+
+| Key | Owner | Where it comes from |
+| --- | --- | --- |
+| Application key | The program | The developer registers the program at acoustid.org once and ships the key with the program. A setting (`app_key`) can replace it |
+| User key | The DJ | The DJ connects an AcoustID account once, on the settings page. Never ship a user key |
+
+AcoustID needs the user key for each lookup from 1 January 2027. A lookup without a key, or with a wrong one, fails with `unsupported`, and `acoustid_needs_user(error)` is true. The program then shows "Connect your AcoustID account" on the guest drive panel and on the settings page.
+
+#### Connect the account
+
+1. The DJ clicks "Connect". The program calls `request_link(computer name)` and gets a new user key, a short code (for example `WT14-9E3S`) and an address.
+2. The page shows the code, the address `acoustid.org/link` and a QR code of the address. The DJ approves on a phone or another computer, with a free AcoustID account.
+3. The program calls `link_status(user key)` every 5 seconds. `pending` continues until the time in `expires`. `approved` saves the key in `user_key`. `declined`, `expired`, `revoked` and `unknown` remove the key and show "Connect" again.
+4. When a lookup later gives `acoustid_needs_user()`, the program checks the key with `link_status()`. A key that was not used for a year expires, and the DJ can disconnect the program on the AcoustID website.
+
+#### Limits
+
+The client sends at most 3 requests each second (`AcoustIdOptions::interval`). A refusal for the rate limit (status 429) gets a longer wait each time, and then gives `conflict`. A guest drive with 30 songs takes about 10 s. The program looks up the songs on a worker thread, in the order of the list, and shows each name when it comes.
+
+The data of the web service has the same licence as the database (section 4.2). Read the terms of the service at acoustid.org before the commercial release: a commercial program can need a paid plan.
+
 ## 5 Decks
 
 Load each track on a deck with `open_file_reader_in_memory(path, rate, channels)` on a worker thread. The function reads the whole file with `read_file_bytes()` and decodes it from memory with `Decoder::open_memory()`. The decoder does no file I/O after this.
@@ -172,6 +210,7 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | `TrackMatch.*` (`dc_library`) | The title parser, remixes as different versions, other edits, ISRC forms, the hash compare, and matches across two libraries |
 | `Fingerprints.*`, `FingerprintStore.*` (`dc_library`) | The alignment and coverage of two fingerprints, the store and search of fingerprints on each back end, and a sound match that wins over wrong tags |
 | `AcoustIdMirror.*` (`dc_library`) | The settings, the month index, a sync and a lookup by sound with the title and MusicBrainz ID, a stop and a continue, a file that is added only once, and a missing file |
+| `AcoustId.*` (`dc_net`) | A lookup with the keys in headers and the results best first, the error codes of the service, the connect flow with a code and the key states |
 | `CurlDownload.*` (`dc_net`) | Downloads to a file, a resume of a `.part` file, a server that ignores the range, a missing file and a stop |
 | `Fingerprint.*` (`dc_analysis`) | The same audio gives the same fingerprint, and a WAV and an MP3 of the same song agree |
 | `GuestDrive.*` (`dc_library`) | The catalog, its limits, copies after the drive goes back, a drive removed before the copy, and an import to the library |
@@ -186,6 +225,7 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | `BM_CatalogGuestDrive` | `dc_library` | The catalog of 200 songs, with and without tags |
 | `BM_ParseTitle`, `BM_MatchGuestSong` | `dc_library` | The match of one guest song in two libraries of 10,000 tracks |
 | `BM_CompareFingerprints`, `BM_FingerprintCandidates` | `dc_library` | The sound compare of one candidate, and the key search in 1,000 and 10,000 fingerprints |
+| `BM_ParseAcoustIdLookup` | `dc_net` | The response of one online lookup with 10 results |
 | `BM_MirrorApplyFingerprints`, `BM_MirrorIdentify` | `dc_library` | The sync of 1,000 AcoustID fingerprints, and a lookup in a copy with 20,000 fingerprints |
 | `BM_FingerprintAudio` | `dc_analysis` | The fingerprint of 10 s of audio |
 | `BM_ReadFileBytes` | `dc_base` | A deck load into memory (10 MiB and 50 MiB) |

@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_net: HTTP with libcurl, rate limits and retries, and metadata lookups:
-# MusicBrainz, the Cover Art Archive, Discogs and LRCLIB.
+# MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID.
 
 dc_add_library(net
   SOURCES
+    src/acoustid.cpp
     src/curl_client.cpp
     src/discogs.cpp
     src/http.cpp
@@ -17,6 +18,7 @@ dc_add_library(net
     CURL::libcurl
     nlohmann_json::nlohmann_json
   TESTS
+    tests/acoustid_test.cpp
     tests/curl_client_test.cpp
     tests/discogs_test.cpp
     tests/http_test.cpp

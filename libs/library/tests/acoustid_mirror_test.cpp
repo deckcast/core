@@ -162,12 +162,17 @@ TEST(AcoustIdMirror, SettingsRoundTrip) {
     settings.folder = "/data/acoustid";
     settings.since = "2024-01-01";
     settings.update_every_hours = 12;
+    settings.online_lookup = false;
+    settings.user_key = "UzBdV3X80J";
     const auto read = parse_mirror_settings(mirror_settings_json(settings));
     ASSERT_TRUE(read.ok()) << read.error().message;
     EXPECT_TRUE(read.value().enabled);
     EXPECT_EQ(read.value().folder, settings.folder);
     EXPECT_EQ(read.value().since, "2024-01-01");
     EXPECT_EQ(read.value().update_every_hours, 12);
+    EXPECT_FALSE(read.value().online_lookup);
+    EXPECT_EQ(read.value().user_key, "UzBdV3X80J");
+    EXPECT_TRUE(read.value().app_key.empty());
     EXPECT_EQ(read.value().base_url, std::string(acoustid_data_url));
     EXPECT_EQ(parse_mirror_settings("{\"enable\":true}").error().code, ErrorCode::invalid_argument);
     EXPECT_EQ(parse_mirror_settings("{\"since\":\"2024-1-1\"}").error().code, ErrorCode::invalid_argument);
