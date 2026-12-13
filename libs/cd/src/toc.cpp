@@ -43,6 +43,25 @@ Result<std::span<const u8>> body(std::span<const u8> response, usize entry) {
 
 }  // namespace
 
+/// Reads the header and the one descriptor.
+Result<SessionInfo> parse_session_info(std::span<const u8> response) {
+    auto data = body(response, 8);
+    if (!data.ok()) {
+        return data.error();
+    }
+    if (data.value().size() != 8) {
+        return fail(ErrorCode::parse, "The session information has no track descriptor");
+    }
+    const auto d = data.value();
+    SessionInfo info;
+    info.first_session = response[2];
+    info.last_session = response[3];
+    info.first_track = d[2];
+    info.data = (d[1] & 0x04U) != 0;
+    info.start = static_cast<s32>(be32(d, 4));
+    return info;
+}
+
 /// Gives the sector after the last sector of a track.
 s32 Toc::track_end(usize index) const noexcept {
     if (index >= tracks.size()) {

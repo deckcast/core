@@ -9,7 +9,7 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | Header | Contents |
 | --- | --- |
 | `deckcast/cd/mmc.hpp` | `Cdb`, the command builders (`test_unit_ready_cdb`, `inquiry_cdb`, `request_sense_cdb`, `read_toc_cdb`, `read_cd_cdb`, `read_cd_raw_cdb`, `set_cd_speed_cdb`, `eject_cdb`, and for writing `mode_sense10_cdb`, `mode_select10_cdb`, `send_cue_sheet_cdb`, `write10_cdb`, `synchronize_cache_cdb`, `read_disc_information_cdb`, `blank_cdb`, `read_track_information_cdb`, `close_track_session_cdb`), `parse_inquiry`, `parse_sense`, `parse_disc_information`, `parse_track_information`, `apply_write_parameters`, `msf_to_lba`, `atip_msf_to_lba` and the sector sizes |
-| `deckcast/cd/toc.hpp` | `TocTrack`, `DiscType`, `Toc`, `parse_toc` and `parse_full_toc` |
+| `deckcast/cd/toc.hpp` | `TocTrack`, `DiscType`, `Toc`, `SessionInfo`, `parse_toc`, `parse_full_toc` and `parse_session_info` |
 | `deckcast/cd/cdg.hpp` | `RwLayout`, `cdg_parity_ok`, `is_cdg_pack`, `cdg_add_parity`, `channels_to_symbols`, `symbols_to_channels`, `RwDecoder`, `decode_rw`, `encode_rw`, `RwDetection` and `detect_rw_layout` |
 | `deckcast/cd/subcode_modes.hpp` | `SubcodeScan`, `scan_subcode`, `subcode_kind`, `MidiByte`, `midi_pack_bytes`, `make_midi_pack`, `extract_midi`, `midi_to_smf`, `pack_midi`, `midi_window_peak`, `SubcodeColor` and `CdgScreen` |
 | `deckcast/cd/subchannel.hpp` | `QSubchannel`, `decode_q` and `q_from_raw` |
@@ -67,7 +67,7 @@ If another program does not let the disc unmount, or holds the drive, the open f
 
 `list_cd_drives()` gives the device names. `Drive` sends the MMC commands and decodes the responses:
 
-- `identity()`, `ready()`, `read_toc()`, `read_full_toc()`, `read_best_toc()`, `read_cd_text()`, `read_audio()`, `set_speed()` and `eject()`.
+- `identity()`, `ready()`, `read_toc()`, `read_full_toc()`, `read_best_toc()`, `read_session_info()` (READ TOC format 1: the start of the last session, for a new session of a multisession disc), `read_cd_text()`, `read_audio()`, `set_speed()` and `eject()`.
 - A command that the drive refuses gives an error with the sense key, ASC and ASCQ in the message. No disc (ASC 3Ah) gives `not_found`. An illegal request gives `unsupported`. Not ready and unit attention give `conflict`, because a retry can succeed. Other errors, such as a medium error, give `io`.
 - `read_best_toc()` uses the full TOC when the drive gives it, and otherwise format 0.
 

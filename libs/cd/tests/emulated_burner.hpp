@@ -72,6 +72,7 @@ struct BurnerState {
     std::vector<std::pair<int, int>> closes;  ///< Each CLOSE TRACK/SESSION: the close function and the track.
     std::vector<u32> info_tracks;             ///< The track number of each READ TRACK INFORMATION.
     std::set<s32> bad_reads;                  ///< Sectors that READ (10) cannot read.
+    std::vector<s32> track_starts;            ///< The first LBA of each written run of sectors: one for each track.
 
     /// Tells if the profile is a CD profile.
     [[nodiscard]] bool cd() const noexcept { return profile >= 0x0008 && profile <= 0x000A; }
@@ -132,6 +133,7 @@ public:
                 s.mode_pages.push_back(s.mode_page);
                 return ScsiStatus{};
             case 0x52: return track_information(cdb, data);
+            case 0x43: return read_toc(cdb, data);
             case 0x46: {
                 std::vector<u8> header(8, 0);
                 header[3] = 4;
@@ -220,6 +222,27 @@ private:
         return ScsiStatus{};
     }
 
+    /// Answers READ TOC format 1 (session information): the last written track is the first track of the last
+    /// session. Other formats, and a disc with no written track, are refused.
+    Result<ScsiStatus> read_toc(const Cdb& cdb, std::span<u8> data) {
+        BurnerState& s = *state_;
+        if ((cdb.bytes[2] & 0x0F) != 1 || s.track_starts.empty()) {
+            return check(5, 0x24);
+        }
+        std::vector<u8> toc(12, 0);
+        toc[1] = 10;
+        toc[2] = 1;
+        toc[3] = static_cast<u8>(s.track_starts.size());
+        toc[5] = 0x14;  // ADR 1, data track.
+        toc[6] = static_cast<u8>(s.track_starts.size());
+        const auto start = static_cast<u32>(s.track_starts.back());
+        for (usize i = 0; i < 4; ++i) {
+            toc[8 + i] = static_cast<u8>(start >> (24U - 8U * i));
+        }
+        std::copy_n(toc.begin(), std::min(toc.size(), data.size()), data.begin());
+        return ScsiStatus{};
+    }
+
     /// Answers READ (10) from the written 2048-byte sectors. A sector that was not written, or that
     /// is in bad_reads, fails with a medium error.
     Result<ScsiStatus> read(const Cdb& cdb, std::span<u8> data) {
@@ -265,6 +288,9 @@ private:
         }
         const usize size = data_blocks ? 2048 : (lba < -150 ? 96 : (rw ? 2448 : 2352));
         expect(data.size() == size * static_cast<usize>(count), "WRITE with a bad data size");
+        if (data_blocks && lba >= 0 && (s.track_starts.empty() || lba != s.written_end)) {
+            s.track_starts.push_back(lba);
+        }
         for (int i = 0; i < count; ++i) {
             s.sectors[lba + i].assign(data.begin() + static_cast<ssize>(static_cast<usize>(i) * size),
                                       data.begin() + static_cast<ssize>(static_cast<usize>(i + 1) * size));

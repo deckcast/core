@@ -82,6 +82,19 @@ struct Toc {
 /// a last track with data after audio tracks gets session 2 (an enhanced CD).
 [[nodiscard]] Result<Toc> parse_toc(std::span<const u8> response);
 
+/// The last session of a disc, from READ TOC format 1 (session information).
+struct SessionInfo {
+    int first_session{0};  ///< The number of the first complete session.
+    int last_session{0};   ///< The number of the last complete session.
+    int first_track{0};    ///< The number of the first track of the last session.
+    s32 start{0};          ///< The start LBA of the first track of the last session.
+    bool data{false};      ///< The first track of the last session is a data track.
+};
+
+/// Reads the response of READ TOC format 1 with LBA addresses: a 4-byte header and one 8-byte
+/// descriptor. It fails with parse for a short response.
+[[nodiscard]] Result<SessionInfo> parse_session_info(std::span<const u8> response);
+
 /// Reads the response of READ TOC format 2 (full TOC): a 4-byte header and 11-byte descriptors
 /// with the Q sub-channel entries of the lead-in of each session. It gives session numbers and the
 /// lead-out of each session.
