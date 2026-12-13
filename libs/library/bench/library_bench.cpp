@@ -2,10 +2,17 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/library/library.hpp>
 
+#include <deckcast/base/types.hpp>
+#include <deckcast/formats/wav.hpp>
+#include <deckcast/library/guest_drive.hpp>
+#include <deckcast/tags/tags.hpp>
+
 #include <benchmark/benchmark.h>
 
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
 
 namespace {
 
@@ -74,3 +81,45 @@ void BM_FindTrack(benchmark::State& state) {
 BENCHMARK(BM_FindTrack);
 
 }  // namespace
+
+namespace {
+
+/// Makes a guest drive in the temporary folder with n short tagged WAV files in 4 folders.
+std::filesystem::path make_guest_drive(int n) {
+    const auto root = std::filesystem::temp_directory_path() / ("dc_library_bench_guest_" + std::to_string(n));
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+    dc::formats::PcmAudio audio;
+    audio.sample_rate = 44100;
+    audio.channels = 2;
+    audio.samples.assign(441 * 2, 0.1F);
+    for (int i = 0; i < n; ++i) {
+        const auto folder = root / ("Folder " + std::to_string(i % 4));
+        std::filesystem::create_directories(folder);
+        const auto file = folder / ("Song " + std::to_string(i) + ".wav");
+        (void)dc::formats::write_wav(file, audio, dc::formats::SampleFormat::int16);
+        dc::tags::TrackTags tags;
+        tags.title = make_track(i).title;
+        tags.artist = make_track(i).artist;
+        tags.bpm = 124.0;
+        (void)dc::tags::write_tags(file, tags);
+    }
+    return root;
+}
+
+}  // namespace
+
+/// Makes the catalog of a guest drive with 200 songs. The argument 1 reads the tags, 0 gives names only.
+void BM_CatalogGuestDrive(benchmark::State& state) {
+    const auto root = make_guest_drive(200);
+    dc::library::GuestScanOptions options;
+    options.read_tags = state.range(0) != 0;
+    for (auto _ : state) {
+        auto catalog = dc::library::catalog_guest_drive(root, options);
+        benchmark::DoNotOptimize(catalog);
+    }
+    state.SetItemsProcessed(static_cast<dc::s64>(state.iterations()) * 200);
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+}
+BENCHMARK(BM_CatalogGuestDrive)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);

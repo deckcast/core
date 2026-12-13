@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
 
 #include "ffmpeg.hpp"
 
@@ -14,8 +17,61 @@ namespace dc::media {
 
 using namespace detail;
 
+namespace detail {
+
+/// The bytes of a file in memory, and the FFmpeg I/O context that reads them. The decoder reads a
+/// file that is in memory without the file system, so a removed drive cannot stop it.
+struct MemoryInput {
+    SharedBytes bytes;         ///< The bytes of the file.
+    s64 position{0};           ///< The next byte that FFmpeg reads.
+    AVIOContext* io{nullptr};  ///< The I/O context. It owns its buffer.
+
+    /// Frees the I/O context and its buffer.
+    ~MemoryInput() {
+        if (io != nullptr) {
+            av_freep(&io->buffer);
+            avio_context_free(&io);
+        }
+    }
+
+    /// Copies the next bytes for FFmpeg. Gives AVERROR_EOF at the end.
+    static int read(void* opaque, u8* buffer, int size) {
+        auto* self = static_cast<MemoryInput*>(opaque);
+        const auto total = static_cast<s64>(self->bytes->size());
+        const s64 count = std::min<s64>(size, total - self->position);
+        if (count <= 0) {
+            return AVERROR_EOF;
+        }
+        std::memcpy(buffer, self->bytes->data() + self->position, static_cast<usize>(count));
+        self->position += count;
+        return static_cast<int>(count);
+    }
+
+    /// Moves the read position for FFmpeg, or gives the size with AVSEEK_SIZE.
+    static s64 seek(void* opaque, s64 offset, int whence) {
+        auto* self = static_cast<MemoryInput*>(opaque);
+        const auto total = static_cast<s64>(self->bytes->size());
+        s64 target = 0;
+        switch (whence & ~AVSEEK_FORCE) {
+            case AVSEEK_SIZE: return total;
+            case SEEK_SET: target = offset; break;
+            case SEEK_CUR: target = self->position + offset; break;
+            case SEEK_END: target = total + offset; break;
+            default: return AVERROR(EINVAL);
+        }
+        if (target < 0 || target > total) {
+            return AVERROR(EINVAL);
+        }
+        self->position = target;
+        return target;
+    }
+};
+
+}  // namespace detail
+
 /// The state of a decoder.
 struct Decoder::Impl {
+    std::unique_ptr<MemoryInput> memory;  // Declared before format, so that it is freed after format.
     InputPtr format;
     CodecPtr codec;
     SwrPtr swr;
@@ -194,12 +250,57 @@ Result<std::unique_ptr<Decoder>> Decoder::open(const std::filesystem::path& file
     }
     const std::string url = path_to_utf8(file);  // FFmpeg takes UTF-8 file names on all platforms.
     AVFormatContext* raw = nullptr;
-    int rc = avformat_open_input(&raw, url.c_str(), nullptr, nullptr);
+    const int rc = avformat_open_input(&raw, url.c_str(), nullptr, nullptr);
     if (rc < 0) {
         return av_fail(rc, "Cannot open " + url);
     }
     impl->format.reset(raw);
-    rc = avformat_find_stream_info(impl->format.get(), nullptr);
+    return finish_open(std::move(impl), url, options);
+}
+
+/// Opens a decoder for the bytes of a file in memory.
+Result<std::unique_ptr<Decoder>> Decoder::open_memory(SharedBytes bytes, std::string_view name,
+                                                      DecoderOptions options) {
+    if (!bytes || bytes->empty()) {
+        return fail(ErrorCode::invalid_argument, "No bytes to decode for " + std::string(name));
+    }
+    auto impl = std::make_unique<Impl>();
+    if (!impl->frame || !impl->packet) {
+        return fail(ErrorCode::internal, "Out of memory for FFmpeg frames");
+    }
+    constexpr int io_buffer_bytes = 64 * 1024;
+    impl->memory = std::make_unique<MemoryInput>();
+    impl->memory->bytes = std::move(bytes);
+    auto* buffer = static_cast<u8*>(av_malloc(io_buffer_bytes));
+    if (buffer == nullptr) {
+        return fail(ErrorCode::internal, "Out of memory for the FFmpeg I/O buffer");
+    }
+    impl->memory->io = avio_alloc_context(buffer, io_buffer_bytes, 0, impl->memory.get(), &MemoryInput::read, nullptr,
+                                          &MemoryInput::seek);
+    if (impl->memory->io == nullptr) {
+        av_free(buffer);
+        return fail(ErrorCode::internal, "Out of memory for the FFmpeg I/O context");
+    }
+    AVFormatContext* raw = avformat_alloc_context();
+    if (raw == nullptr) {
+        return fail(ErrorCode::internal, "Out of memory for the FFmpeg format context");
+    }
+    raw->pb = impl->memory->io;
+    raw->flags |= AVFMT_FLAG_CUSTOM_IO;
+    // The name helps FFmpeg to find the format of files with no clear header, for example raw AAC.
+    const std::string url(name);
+    const int rc = avformat_open_input(&raw, url.c_str(), nullptr, nullptr);
+    if (rc < 0) {
+        return av_fail(rc, "Cannot open " + url + " from memory");  // avformat_open_input freed raw.
+    }
+    impl->format.reset(raw);
+    return finish_open(std::move(impl), url, options);
+}
+
+/// Finds the audio stream of an open input and opens its decoder.
+Result<std::unique_ptr<Decoder>> Decoder::finish_open(std::unique_ptr<Impl> impl, const std::string& url,
+                                                      DecoderOptions options) {
+    int rc = avformat_find_stream_info(impl->format.get(), nullptr);
     if (rc < 0) {
         return av_fail(rc, "Cannot read the streams of " + url);
     }

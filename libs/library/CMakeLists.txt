@@ -3,6 +3,7 @@
 
 dc_add_library(library
   SOURCES
+    src/guest_drive.cpp
     src/library.cpp
     src/schema_sqlite.cpp
     src/schema_servers.cpp
@@ -12,6 +13,7 @@ dc_add_library(library
   PRIVATE_DEPS
     deckcast::tags
   TESTS
+    tests/guest_drive_test.cpp
     tests/library_test.cpp
     tests/playlist_test.cpp
     tests/search_test.cpp
@@ -20,7 +22,10 @@ dc_add_library(library
     deckcast::tags
   TEST_LOCK database_servers
   BENCHMARKS
-    bench/library_bench.cpp)
+    bench/library_bench.cpp
+  BENCH_DEPS
+    deckcast::formats
+    deckcast::tags)
 
 if(TARGET dc_library_tests)
   # The server tests use the server settings of the dc_db tests. The migration test uses the

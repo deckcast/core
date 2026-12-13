@@ -9,6 +9,7 @@ A `Library` is for one thread at a time, as its connection is. It is not for the
 | Header | Contents |
 | --- | --- |
 | `deckcast/library/library.hpp` | `Library`, `Track`, `Playlist`, `Crate`, `HistoryEntry`, `ScanResult` and `SearchOptions` |
+| `deckcast/library/guest_drive.hpp` | `catalog_guest_drive`, `GuestCatalog`, `GuestFile`, `take_guest_file`, `import_guest_file` and `guest_session_folder`: the songs on a drive that a guest gives the DJ. See [specs/removable-drives.md](../specs/removable-drives.md) |
 
 ## Open
 

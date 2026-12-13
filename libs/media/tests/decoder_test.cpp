@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/media/decoder.hpp>
@@ -8,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <memory>
 #include <vector>
 
 #include "media_test_util.hpp"
@@ -150,3 +152,57 @@ TEST(Decoder, ReportsErrors) {
 }
 
 }  // namespace
+
+/// Checks that a decoder for the bytes of a file in memory gives the same samples as the file.
+TEST(DecoderMemory, DecodesSameAsFile) {
+    const TempFile file("memory.wav");
+    const auto in = write_wav(file);
+    auto bytes = dc::read_file_bytes(file.path());
+    ASSERT_TRUE(bytes.ok());
+    auto d = Decoder::open_memory(bytes.value(), "memory.wav");
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    EXPECT_EQ(d.value()->info().container, "wav");
+    std::vector<f32> out;
+    std::vector<f32> block(1000 * 2);
+    for (;;) {
+        auto got = d.value()->read(block);
+        ASSERT_TRUE(got.ok());
+        if (got.value() == 0) {
+            break;
+        }
+        out.insert(out.end(), block.begin(), block.begin() + static_cast<ssize>(got.value() * 2));
+    }
+    EXPECT_EQ(out, in.samples);
+}
+
+/// Checks that a decoder in memory continues and seeks when the file is gone, as on a removed drive.
+TEST(DecoderMemory, WorksAfterFileIsRemoved) {
+    std::vector<f32> expected;
+    dc::SharedBytes bytes;
+    {
+        const TempFile file("removed.wav");
+        expected = write_wav(file).samples;
+        auto read = dc::read_file_bytes(file.path());
+        ASSERT_TRUE(read.ok());
+        bytes = read.value();
+    }  // The file is removed here.
+    auto d = Decoder::open_memory(bytes, "removed.wav");
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    ASSERT_TRUE(d.value()->seek(22050).ok());
+    std::vector<f32> block(100 * 2);
+    auto got = d.value()->read(block);
+    ASSERT_TRUE(got.ok());
+    ASSERT_EQ(got.value(), 100U);
+    for (usize i = 0; i < block.size(); ++i) {
+        EXPECT_EQ(block[i], expected[22050 * 2 + i]);
+    }
+}
+
+/// Checks that no bytes and bytes that are not audio give errors.
+TEST(DecoderMemory, RefusesBadBytes) {
+    EXPECT_FALSE(Decoder::open_memory(nullptr, "none.wav").ok());
+    auto empty = std::make_shared<const std::vector<dc::u8>>();
+    EXPECT_FALSE(Decoder::open_memory(empty, "empty.wav").ok());
+    auto junk = std::make_shared<const std::vector<dc::u8>>(4096, dc::u8{0x5A});
+    EXPECT_FALSE(Decoder::open_memory(junk, "junk.bin").ok());
+}
