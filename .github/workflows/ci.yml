@@ -412,7 +412,7 @@ jobs:
         with:
           path: ~/libmirage
           key: libmirage-${{ env.LIBMIRAGE_VERSION }}-ubuntu-24.04
-      - name: Check the Alcohol, Nero and CloneCD writers with libmirage (Linux)
+      - name: Check the Alcohol, Nero, DiscJuggler and CloneCD writers with libmirage (Linux)
         if: matrix.preset == 'linux-gcc'
         # mirage_check reads the images that dc_disc_image writes through the public libmirage API. Its track list
         # (starts, ends and hashes of the user data) must be the same as the track list of the source image.

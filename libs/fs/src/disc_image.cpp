@@ -8,6 +8,7 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/nero.hpp>
 
@@ -439,6 +440,7 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::dmg: return "Apple disk image";
         case ImageFormat::alcohol: return "Alcohol 120%";
         case ImageFormat::nero: return "Nero";
+        case ImageFormat::discjuggler: return "DiscJuggler";
         case ImageFormat::unknown: break;
     }
     return "Unknown";
@@ -471,6 +473,9 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     }
     if (has_extension(file, ".nrg")) {
         return ImageFormat::nero;
+    }
+    if (has_extension(file, ".cdi")) {
+        return ImageFormat::discjuggler;
     }
     if (has_extension(file, ".iso")) {
         return ImageFormat::iso;
@@ -537,6 +542,7 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
             return open_alcohol(mds);
         }
         case ImageFormat::nero: return open_nero(file);
+        case ImageFormat::discjuggler: return open_discjuggler(file);
         case ImageFormat::unknown: break;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));

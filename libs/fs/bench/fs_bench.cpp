@@ -4,6 +4,7 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso9660.hpp>
@@ -575,6 +576,41 @@ void BM_NeroWrite(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_NeroWrite)->Unit(benchmark::kMillisecond);
+
+/// Writes an ISO file of 16 MiB (8192 sectors) as a DiscJuggler image (each sector encoded as a raw Mode 1 sector),
+/// then opens the image and reads all sectors back.
+void BM_DiscJugglerWriteRead(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_cdi";
+    std::filesystem::create_directories(folder);
+    {
+        std::vector<u8> iso(std::size_t{8192} * 2048);
+        for (std::size_t i = 0; i < iso.size(); ++i) {
+            iso[i] = static_cast<u8>(i * 31 + (i >> 11));
+        }
+        std::ofstream out(folder / "in.iso", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(iso.data()), static_cast<std::streamsize>(iso.size()));
+    }
+    auto image = dc::fs::open_iso_image(folder / "in.iso");
+    if (!image.ok()) {
+        state.SkipWithError("Cannot open the ISO file");
+        return;
+    }
+    std::vector<u8> raw(std::size_t{8192} * 2352);
+    for (auto _ : state) {
+        auto written = dc::fs::write_discjuggler(folder / "out.cdi", *image.value());
+        auto opened = dc::fs::open_discjuggler(folder / "out.cdi");
+        if (!written.ok() || !opened.ok() || !opened.value()->read_raw(0, 8192, raw).ok()) {
+            state.SkipWithError("The DiscJuggler write or read failed");
+            break;
+        }
+        benchmark::DoNotOptimize(raw.data());
+    }
+    state.SetBytesProcessed(state.iterations() * std::int64_t{8192} * 2352 * 2);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_DiscJugglerWriteRead)->Unit(benchmark::kMillisecond);
 
 /// Writes a 16 MiB source as a DMG file with zlib chunks (UDZO), then reads all of it back.
 void BM_DmgWriteRead(benchmark::State& state) {
