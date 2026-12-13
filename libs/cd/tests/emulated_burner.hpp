@@ -83,6 +83,9 @@ struct BurnerState {
     int region_changes{4};        ///< The region changes that the user has left.
     std::vector<u8> region_sent;  ///< The parameter list of the last SEND KEY.
     bool bd_formatted{false};     ///< READ FORMAT CAPACITIES of a BD-RE gives a formatted disc.
+    int sao_sessions{0};          ///< CD sessions that a session-at-once write closed with multi-session 11b.
+    s32 session_gap_extra{0};     ///< Sectors that the drive adds to the gap before the next session.
+    std::vector<std::vector<u8>> cue_sheets;  ///< All cue sheets, in order.
 
     /// Tells if the profile is a CD profile.
     [[nodiscard]] bool cd() const noexcept { return profile >= 0x0008 && profile <= 0x000A; }
@@ -203,7 +206,10 @@ public:
                 s.l0_capacity = l0;
                 return ScsiStatus{};
             }
-            case 0x5D: s.cue_sheet.assign(data.begin(), data.end()); return ScsiStatus{};
+            case 0x5D:
+                s.cue_sheet.assign(data.begin(), data.end());
+                s.cue_sheets.push_back(s.cue_sheet);
+                return ScsiStatus{};
             case 0x2A: return write(cdb, data);
             case 0x28: return read(cdb, data);
             case 0x35:
@@ -211,6 +217,14 @@ public:
                 s.pending_busy = s.busy_polls;
                 if (s.writing) {
                     s.blank = false;
+                    // A CD session at once with multi-session 11b leaves the disc appendable.
+                    const bool sao = s.mode_page.size() > 3 && (s.mode_page[2] & 0x0F) == 0x02;
+                    if (s.cd() && sao) {
+                        s.appendable = (s.mode_page[3] & 0xC0) == 0xC0;
+                        if (s.appendable) {
+                            ++s.sao_sessions;
+                        }
+                    }
                 }
                 return ScsiStatus{};
             case 0xA1:
@@ -241,12 +255,18 @@ private:
         s.info_tracks.push_back(asked);
         expect(cdb.bytes[1] == 0x01 && (!s.cd() || asked == 0xFF),
                "READ TRACK INFORMATION not for the invisible track");
-        const s32 nwa = !s.cd()                ? std::max(s.data_start, s.written_end)
+        // After a session: the lead-out (6750 sectors after the first session, 2250 after the others), the
+        // lead-in of the next session (4500) and its pregap (150).
+        const s32 nwa = !s.cd() ? std::max(s.data_start, s.written_end)
+                        : s.sao_sessions > 0
+                            ? s.written_end + (s.sao_sessions == 1 ? 11400 : 6900) + s.session_gap_extra
                         : s.track_nwas.empty() ? 0
                                                : s.written_end + 150 + s.link_sectors;
         s.track_nwas.push_back(nwa);
         s.writing = true;
-        s.next_lba = nwa;
+        // Session at once writes the pregap of the first track before the next writable address.
+        const bool sao = s.mode_page.size() > 2 && (s.mode_page[2] & 0x0F) == 0x02;
+        s.next_lba = s.cd() && sao ? nwa - 150 : nwa;
         std::vector<u8> info(36, 0);
         info[1] = 34;
         info[2] = static_cast<u8>(s.track_nwas.size());
