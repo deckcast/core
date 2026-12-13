@@ -431,8 +431,9 @@ private:
         return ScsiStatus{};
     }
 
-    /// Answers READ (10) from the written 2048-byte sectors. A sector that was not written, or that
-    /// is in bad_reads, fails with a medium error.
+    /// Answers READ (10) from the written 2048-byte sectors, or from the user data of raw 2352-byte data
+    /// sectors (bytes 16 to 2063 for Mode 1, 24 to 2071 for Mode 2 Form 1). A sector that was not written,
+    /// an audio sector, or a sector in bad_reads fails with a medium error.
     Result<ScsiStatus> read(const Cdb& cdb, std::span<u8> data) {
         BurnerState& s = *state_;
         const s32 lba = cdb_lba(cdb);
@@ -440,10 +441,19 @@ private:
         expect(data.size() == 2048U * static_cast<usize>(count), "READ (10) with a bad data size");
         for (int i = 0; i < count; ++i) {
             auto it = s.sectors.find(lba + i);
-            if (it == s.sectors.end() || it->second.size() != 2048 || s.bad_reads.count(lba + i) != 0) {
+            if (it == s.sectors.end() || s.bad_reads.count(lba + i) != 0) {
                 return check(3, 0x11);
             }
-            std::copy(it->second.begin(), it->second.end(), data.begin() + static_cast<ssize>(i) * 2048);
+            const std::vector<u8>& sector = it->second;
+            usize from = 0;
+            if (sector.size() == 2352 && sector[15] == 1) {
+                from = 16;
+            } else if (sector.size() == 2352 && sector[15] == 2 && (sector[18] & 0x20) == 0) {
+                from = 24;
+            } else if (sector.size() != 2048) {
+                return check(3, 0x11);
+            }
+            std::copy_n(sector.begin() + static_cast<ssize>(from), 2048, data.begin() + static_cast<ssize>(i) * 2048);
         }
         return ScsiStatus{};
     }
