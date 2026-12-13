@@ -230,6 +230,18 @@ jobs:
           $expected = Join-Path $env:RUNNER_TEMP 'ntfs-expected'
           & $tool.FullName $vhd $expected --large
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # The first 64 MiB keep the boot sector and all the metadata files; keep a copy to compare after a repair.
+          function Save-Head($name) {
+            New-Item -ItemType Directory -Force ntfs-chkdsk | Out-Null
+            $in = [IO.File]::OpenRead($vhd)
+            try {
+              $buffer = New-Object byte[] (64MB)
+              $count = $in.Read($buffer, 0, $buffer.Length)
+              $out = [IO.File]::Create((Join-Path (Get-Location) "ntfs-chkdsk/$name"))
+              try { $out.Write($buffer, 0, $count) } finally { $out.Close() }
+            } finally { $in.Close() }
+          }
+          Save-Head 'before.bin'
           $image = Mount-DiskImage -ImagePath $vhd -PassThru
           try {
             $partition = $image | Get-Disk | Get-Partition | Where-Object Size -gt 0 | Select-Object -First 1
@@ -278,6 +290,7 @@ jobs:
             if ($chkdsk -ne 0 -or $bad -ne 0) { exit 1 }
           } finally {
             Dismount-DiskImage -ImagePath $vhd | Out-Null
+            if ($chkdsk -ne 0) { Save-Head 'after.bin' }
           }
       - name: Upload the Windows upper case table
         if: always() && matrix.preset == 'windows-msvc-ninja'
@@ -285,6 +298,13 @@ jobs:
         with:
           name: upcase-windows
           path: upcase-windows
+          if-no-files-found: ignore
+      - name: Upload the NTFS metadata before and after chkdsk /f
+        if: failure() && matrix.preset == 'windows-msvc-ninja'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfs-chkdsk
+          path: ntfs-chkdsk
           if-no-files-found: ignore
       - name: Upload golden-image failures
         if: failure()

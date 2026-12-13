@@ -82,6 +82,7 @@ constexpr u32 kViewIndexFlag = 0x20000000;
 /// The record flags.
 constexpr u16 kInUse = 0x01;
 constexpr u16 kDirectoryRecord = 0x02;
+constexpr u16 kExtensionRecord = 0x04;  ///< A file in $Extend.
 constexpr u16 kViewIndexRecord = 0x08;
 
 /// The collation rules.
@@ -1237,7 +1238,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         return a.error();
     }
     const auto view_record = [&](u64 number, std::vector<std::pair<std::u16string_view, u32>> views) -> Result<void> {
-        Record r(rb, number, kInUse | kViewIndexRecord);
+        Record r(rb, number, kInUse | kExtensionRecord | kViewIndexRecord);
         if (auto a = r.resident(kStandardInformation, {}, si_system); !a.ok()) {
             return a;
         }
@@ -1260,7 +1261,15 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
             return a.error();
         }
     }
-    // The records 12 to 15 are kept for the system, and the records that are not in use are empty records.
+    // The records 12 to 15 are kept for the system: they are in use, with $STANDARD_INFORMATION and an empty $DATA,
+    // and no name. The records that are not in use are empty records.
+    for (u64 n = 12; n < 16; ++n) {
+        Record r(rb, n, kInUse);
+        if (!check(r.resident(kStandardInformation, {}, si_system)) || !check(r.resident(kData, {}, {}))) {
+            return fail(ErrorCode::invalid_argument, "The NTFS record is too small");
+        }
+        put_record(n, r.finish());
+    }
     for (u64 n = 0; n < l.mft_records; ++n) {
         if (std::memcmp(&mft[sz(n * rb)], "FILE", 4) != 0) {
             put_record(n, Record(rb, n, 0).finish());
