@@ -9,7 +9,7 @@
 | `deckcast/fs/block_source.hpp` | `BlockSource` (`block_size`, `block_count`, `read`, `read_bytes`), `MemorySource`, `FileSource` and `RangeSource` |
 | `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
-| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `BootEntry`, `BootPlatform`, `BootEmulation`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `check_cd_sector` and `Mode2Form1Sink` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
@@ -100,6 +100,20 @@ UDF 2.50 and 2.60 put the file set, the file entries and the folders in a metada
 - The file set descriptor, the file identifiers and the root entry point to partition reference 1. The file entry of a file has long allocation descriptors to its data in partition 0.
 
 Sources: ECMA-167 3rd edition (volume and file structure), the OSTA UDF specification revision 2.01, and revision 2.60 for the metadata partition. Both are public specifications. The builder was written from these specifications, not from the code of other UDF programs. The tests read the volumes with a small UDF reader in the test file. It checks each tag, the CRC, the reserve sequence and the file data. Outside the tests, the images were also opened with 7-Zip (all revisions) and pycdlib (1.02 to 2.01; pycdlib does not read the metadata partition).
+
+## Bootable discs
+
+`options.boot` makes a bootable disc as the El Torito Bootable CD-ROM Format Specification 1.0 gives it. Each `BootEntry` has a platform (`x86`, `power_pc`, `mac` or `efi`), an emulation (`none`, the three floppy sizes or `hard_disk`) and the image (`size` and `read`). The image is on the disc but not in the folders. A bootable disc needs ISO 9660; it can also have Joliet and UDF.
+
+- The boot record volume descriptor follows the primary volume descriptor in block 17. Joliet and the terminator follow it.
+- The boot catalog and the images come after the folders and before the file data.
+- The first entry is the default entry. The validation entry gets its platform and its `id` (up to 24 characters). The other entries get section headers: one header for each run of entries with the same platform, with 0x90, and 0x91 on the last header. A catalog has at most 8 entries. A common disc has a BIOS entry (`x86`) and a UEFI entry (`efi`).
+- `load_segment` 0 means the default segment, 0x07C0. With no emulation, `sectors` 0 gives 4 sectors of 512 bytes for `x86` and the whole image (at most 65535 sectors) for the other platforms. An emulated floppy or hard disk loads 1 sector.
+- A floppy image must have the exact size: 1,228,800, 1,474,560 or 2,949,120 bytes. The system type of a hard disk entry is the type of the first partition in the master boot record of the image.
+- `info_table` writes the boot information table into bytes 8 to 63 of an image with no emulation, as ISOLINUX needs it: the block of the primary volume descriptor, the block of the image, the size of the image, and the 32-bit sum of the words from byte 64.
+- The hybrid partition table for USB sticks is not written yet.
+
+Sources: the El Torito Bootable CD-ROM Format Specification 1.0 (Phoenix and IBM, 1995), and the mechanics sheet of `dub-re-imgburn` for the defaults. Outside the tests, pycdlib read the catalog of a BIOS and UEFI bridge image.
 
 ## Raw CD sectors
 
