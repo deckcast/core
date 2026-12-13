@@ -316,6 +316,10 @@ TEST(DiscImage, KeepsSessions) {
     EXPECT_EQ(l.sessions[1].leadout, data_start + 100);
 
     ASSERT_TRUE(write_clonecd(folder / "plus.ccd", *image.value()).ok());
+    // The IMG file holds the sessions one after the other, without the lead-out, the lead-in and the first 150
+    // sectors of the pregap of track 2 (as libmirage reads CloneCD images).
+    EXPECT_EQ(std::filesystem::file_size(folder / "plus.img"), u64{400 + 100} * kRawSectorBytes);
+    EXPECT_EQ(std::filesystem::file_size(folder / "plus.sub"), u64{400 + 100} * kSubchannelBytes);
     auto copy = open_clonecd(folder / "plus.ccd");
     ASSERT_TRUE(copy.ok()) << copy.error().message;
     const auto& c = copy.value()->layout();
@@ -325,6 +329,7 @@ TEST(DiscImage, KeepsSessions) {
     ASSERT_EQ(c.tracks.size(), 2U);
     EXPECT_EQ(c.tracks[1].session, 2);
     EXPECT_EQ(c.tracks[1].start, data_start);
+    EXPECT_EQ(c.tracks[1].pregap, 400 + 11250);
     EXPECT_EQ(c.tracks[0].end, 400);
     std::vector<u8> raw(kRawSectorBytes);
     ASSERT_TRUE(copy.value()->read_raw(data_start + 7, 1, raw).ok());
