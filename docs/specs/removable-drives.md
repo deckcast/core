@@ -65,8 +65,27 @@ A guest drive has no marker. The program shows its audio files at once:
 
 `take_guest_file()` reads the whole file into memory, writes it to a `.part` file, reads it again to compare, and then renames it. A drive that is removed during the copy gives an error and leaves no file. `TakenFile::bytes` keeps the bytes in memory, so the program can also load the copy on a deck with no new read. An existing name gets a number: `Song (2).mp3`.
 
-3. The program runs the analysis of `dc_analysis` (tempo, beat grid, key, waveform) on the copies, not on the drive.
-4. When the copies are done, no file is open on the drive. The program tells the DJ that the drive can go back to the guest.
+3. The program shows for each song if the connected libraries have it already (section 4.1).
+4. The program runs the analysis of `dc_analysis` (tempo, beat grid, key, waveform) on the copies, not on the drive.
+5. When the copies are done, no file is open on the drive. The program tells the DJ that the drive can go back to the guest.
+
+### 4.1 Songs that the libraries have already
+
+`match_guest_catalog(libraries, catalog)` compares each guest song with the tracks of one or more libraries, for example the library of this computer and the shared library of the venue. `find_library_matches()` does the same for one song. The candidates in each library are the tracks with the same ISRC, the tracks with the same file size, and the tracks that a search for the base title finds.
+
+`parse_title()` splits a title into its base, its mix and its edit. A mix is a different track: a remix (with the name of the remixer), a live, acoustic, instrumental or a cappella version. An edit is the same track in a different length or content: extended, radio, clean or remastered. "Original Mix" and a title with no mix words are the same. Featured artists ("feat.", "ft.") count as artists.
+
+| Kind | Rule | The DJ has the song |
+| --- | --- | --- |
+| `same_file` | Same file size and same SHA-256 | Yes |
+| `same_recording` | Same ISRC, or the same base title, artist, mix and edit, and lengths within 3 s | Yes |
+| `other_edit` | Same base title, artist and mix, but a different edit or length | No: offer it as an edit |
+| `different_version` | Same base title and artist, different mix: a remix and the original, or two remixes | No: it is a different track |
+| `similar` | Titles that share most words, and the same artist | No: show it as a hint |
+
+`already_have(matches)` is true only for `same_file` and `same_recording`. A remix of a song that the library has is a new track.
+
+Tags can be wrong or empty. An acoustic fingerprint (Chromaprint) can find the same recording when the tags are different. It is not in core at this time.
 
 ## 5 Decks
 
@@ -82,6 +101,7 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | --- | --- |
 | `Drives.*` (`dc_fs`) | The mount table parser, the path compare, the list compare, and a watcher that gives an insertion and a removal and keeps its list when a read fails |
 | `Removable.*` (`dc_assets`, all back ends) | A drive removed and connected again at a new root: offline, then online at the new root, and the replica stays present. Storages in a folder, unknown storages, guest drives and disabled mounts |
+| `TrackMatch.*` (`dc_library`) | The title parser, remixes as different versions, other edits, ISRC forms, the hash compare, and matches across two libraries |
 | `GuestDrive.*` (`dc_library`) | The catalog, its limits, copies after the drive goes back, a drive removed before the copy, and an import to the library |
 | `FileReader.InMemoryPlaysAfterFileIsRemoved` (`dc_audio`) | A track loaded on a deck plays and seeks after its file is removed |
 | `DecoderMemory.*` (`dc_media`) | Decode from memory gives the samples of the file, also after the file is removed |
@@ -92,5 +112,6 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 | `BM_ParseMountinfo`, `BM_DiffDrives` | `dc_fs` | Each read of the watcher |
 | `BM_DetachAttachDrive` | `dc_assets` | Each drive event, in a store with 10,000 files |
 | `BM_CatalogGuestDrive` | `dc_library` | The catalog of 200 songs, with and without tags |
+| `BM_ParseTitle`, `BM_MatchGuestSong` | `dc_library` | The match of one guest song in two libraries of 10,000 tracks |
 | `BM_ReadFileBytes` | `dc_base` | A deck load into memory (10 MiB and 50 MiB) |
 | `BM_DecodeFile`, `BM_DecodeMemory` | `dc_media` | Decode from memory must not be slower than decode from a file |

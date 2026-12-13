@@ -7,6 +7,7 @@ dc_add_library(library
     src/library.cpp
     src/schema_sqlite.cpp
     src/schema_servers.cpp
+    src/track_match.cpp
   DEPS
     deckcast::base
     deckcast::db
@@ -17,6 +18,7 @@ dc_add_library(library
     tests/library_test.cpp
     tests/playlist_test.cpp
     tests/search_test.cpp
+    tests/track_match_test.cpp
   TEST_DEPS
     deckcast::formats
     deckcast::tags

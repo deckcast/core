@@ -50,6 +50,7 @@ struct GuestFile {
     std::string album;       ///< The album.
     std::string genre;       ///< The genre.
     std::string key;         ///< The key from the tags, for example "8A".
+    std::string isrc;        ///< The ISRC from the tags, or empty.
     std::optional<f64> bpm;  ///< The tempo from the tags.
     s64 length_ms{0};        ///< The length in milliseconds.
     int bitrate_kbps{0};     ///< The bit rate.

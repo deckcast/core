@@ -68,6 +68,7 @@ void read_guest_tags(GuestFile& file) {
     file.album = t.album;
     file.genre = t.genre;
     file.key = t.key;
+    file.isrc = t.isrc;
     file.bpm = t.bpm;
     file.length_ms = p.length_ms;
     file.bitrate_kbps = p.bitrate_kbps;

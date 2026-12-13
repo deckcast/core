@@ -5,6 +5,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/library/guest_drive.hpp>
+#include <deckcast/library/track_match.hpp>
 #include <deckcast/tags/tags.hpp>
 
 #include <benchmark/benchmark.h>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace {
 
@@ -123,3 +125,30 @@ void BM_CatalogGuestDrive(benchmark::State& state) {
     std::filesystem::remove_all(root, ec);
 }
 BENCHMARK(BM_CatalogGuestDrive)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Splits a long title with a remix, an edit and a featured artist into its parts.
+void BM_ParseTitle(benchmark::State& state) {
+    for (auto _ : state) {
+        auto parts = dc::library::parse_title("Deep Night Groove (feat. Someone & Other) [DJ Name Remix] (Radio Edit)");
+        benchmark::DoNotOptimize(parts);
+    }
+}
+BENCHMARK(BM_ParseTitle);
+
+/// Finds the matches of one guest song in two libraries of 10,000 tracks, by tags (no hashes), as the
+/// guest drive panel does for each song.
+void BM_MatchGuestSong(benchmark::State& state) {
+    auto first = make_library(10000);
+    auto second = make_library(10000);
+    std::vector<dc::library::Library*> libraries{first.get(), second.get()};
+    dc::library::MatchSource source;
+    source.title = "Deep Night (Someone Remix)";
+    source.artist = "artist deep";
+    dc::library::MatchOptions options;
+    options.compare_hashes = false;
+    for (auto _ : state) {
+        auto matches = dc::library::find_library_matches(libraries, source, options);
+        benchmark::DoNotOptimize(matches);
+    }
+}
+BENCHMARK(BM_MatchGuestSong)->Unit(benchmark::kMillisecond);
