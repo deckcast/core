@@ -245,7 +245,21 @@ TEST(Ntfs, WritesVolume) {
     ASSERT_EQ(upcase.size(), 131072U);
     EXPECT_EQ(get16(&upcase[u'a' * 2]), u'A');
     EXPECT_EQ(get16(&upcase[u'è' * 2]), u'È');
-    EXPECT_EQ(v.data(4).size(), 2560U);
+    const auto attrdef = v.data(4);
+    ASSERT_EQ(attrdef.size(), 2560U);
+    EXPECT_EQ(get32(&attrdef[2 * 160 + 128]), 0x30U);  // $FILE_NAME,
+    EXPECT_EQ(get32(&attrdef[2 * 160 + 132]), 0U);     // with the binary collation, as Windows has it.
+    // $Bitmap: the bits after the last cluster are set.
+    const auto bitmap = v.data(6);
+    const u64 clusters = (get64(&b[0x28]) * 512) / v.cluster();
+    ASSERT_EQ(bitmap.size() % 8, 0U);
+    for (u64 c = clusters; c < bitmap.size() * 8; ++c) {
+        EXPECT_TRUE(bitmap[static_cast<usize>(c / 8)] & (1U << (c % 8))) << c;
+    }
+    // The records 12 to 15 are in use, with no links; $Quota is a view index in $Extend.
+    EXPECT_EQ(get16(&v.record(12)[0x16]), 1U);
+    EXPECT_EQ(get16(&v.record(12)[0x12]), 0U);
+    EXPECT_EQ(get16(&v.record(24)[0x16]), 0x0DU);
 
     // The root lists the system files, itself and the files, in upper case order.
     const auto root = v.list(5);

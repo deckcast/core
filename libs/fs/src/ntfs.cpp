@@ -666,7 +666,7 @@ std::vector<u8> attribute_definitions() {
     const std::array<Def, 15> defs{{
         {u"$STANDARD_INFORMATION", 0x10, 0, 0x40, 0x30, 0x48},
         {u"$ATTRIBUTE_LIST", 0x20, 0, 0x80, 0, kAny},
-        {u"$FILE_NAME", 0x30, 1, 0x42, 0x44, 0x242},
+        {u"$FILE_NAME", 0x30, 0, 0x42, 0x44, 0x242},
         {u"$OBJECT_ID", 0x40, 0, 0x40, 0, 0x100},
         {u"$SECURITY_DESCRIPTOR", 0x50, 0, 0x80, 0, kAny},
         {u"$VOLUME_NAME", 0x60, 0, 0x40, 2, 0x100},
@@ -1062,6 +1062,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         std::copy(record.begin(), record.end(), mft.begin() + static_cast<std::ptrdiff_t>(number * rb));
     };
     const auto si_system = standard_information(now, kHidden | kSystem);
+    const auto si_view = standard_information(now, kHidden | kSystem | kViewIndexFlag);
     const auto data_record = [&](u64 number, std::vector<Run> runs, u64 size, u64 initialized) -> Result<void> {
         Record r(rb, number, kInUse);
         if (auto a = r.resident(kStandardInformation, {}, si_system); !a.ok()) {
@@ -1239,7 +1240,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     }
     const auto view_record = [&](u64 number, std::vector<std::pair<std::u16string_view, u32>> views) -> Result<void> {
         Record r(rb, number, kInUse | kExtensionRecord | kViewIndexRecord);
-        if (auto a = r.resident(kStandardInformation, {}, si_system); !a.ok()) {
+        if (auto a = r.resident(kStandardInformation, {}, si_view); !a.ok()) {
             return a;
         }
         if (auto a = r.resident(kFileName, {}, system_names[number], true); !a.ok()) {
@@ -1265,6 +1266,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     // and no name. The records that are not in use are empty records.
     for (u64 n = 12; n < 16; ++n) {
         Record r(rb, n, kInUse);
+        r.set_links(0);
         if (!check(r.resident(kStandardInformation, {}, si_system)) || !check(r.resident(kData, {}, {}))) {
             return fail(ErrorCode::invalid_argument, "The NTFS record is too small");
         }
@@ -1350,8 +1352,15 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     }
     {
         std::vector<u8> bitmap(sz(bitmap_bytes), 0);
-        for (u64 c = 0; c < next; ++c) {
+        // The clusters in use, and the bits after the last cluster of the volume, which are set as Windows sets them.
+        const auto mark = [&bitmap](u64 c) {
             bitmap[sz(c / 8)] = static_cast<u8>(bitmap[sz(c / 8)] | (1U << (c % 8)));
+        };
+        for (u64 c = 0; c < next; ++c) {
+            mark(c);
+        }
+        for (u64 c = l.clusters; c < bitmap_bytes * 8; ++c) {
+            mark(c);
         }
         if (auto w = write_at(bitmap_lcn, bitmap); !w.ok()) {
             return w.error();
