@@ -32,6 +32,8 @@ struct NtfsOptions {
     DateTime formatted;             ///< The date of the system files. A date that is not set gives 2000-01-01.
     std::span<const u8> boot_code;  ///< The BIOS boot code after the BPB (at most 426 bytes), or empty for code
                                     ///< that gives control back to the BIOS (INT 18h).
+    bool small_files_in_records{true};  ///< Keeps a small file in its MFT record. When false, each file that is
+                                        ///< not empty has clusters, so NtfsPlacement gives an offset for it.
 };
 
 /// The places of an NTFS volume.

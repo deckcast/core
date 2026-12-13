@@ -840,7 +840,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     const usize resident_limit = rb - 0x38 - 0x60 - 0x18 - 0x42 - 2 * 255 - 0x18 - 8 - 8;
     for (usize i = 1; i < items.size(); ++i) {
         Item& item = items[i];
-        if (!item.folder && item.size > resident_limit) {
+        if (!item.folder && (item.size > resident_limit || (!options.small_files_in_records && item.size > 0))) {
             item.clusters = (item.size + cb - 1) / cb;
         } else if (!item.folder) {
             item.resident = true;

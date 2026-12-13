@@ -274,6 +274,20 @@ TEST(Ntfs, WritesVolume) {
     EXPECT_DOUBLE_EQ(steps.back(), 1.0);
 }
 
+/// Gives clusters to small files when small_files_in_records is false; an empty file stays without clusters.
+TEST(Ntfs, SmallFilesWithClusters) {
+    MemoryDrive drive(u64{16} << 20);
+    NtfsOptions options;
+    options.small_files_in_records = false;
+    auto written = write_ntfs(drive, 0, drive.size(), {file("small.txt", 20, 3), file("empty", 0, 4)}, options);
+    ASSERT_TRUE(written.ok()) << written.error().message;
+    const auto& small = written.value().files[0];
+    ASSERT_NE(small.offset, 0U);
+    EXPECT_EQ(drive.bytes()[small.offset + 1], static_cast<u8>(31 + 3));
+    EXPECT_EQ(written.value().files[1].offset, 0U);
+    EXPECT_EQ(Volume(drive).data(small.record).size(), 20U);
+}
+
 /// Writes a folder of 3,000 files, whose index has more than one level of INDX blocks, and lists it in order.
 TEST(Ntfs, LargeFolder) {
     MemoryDrive drive(u64{48} << 20);
