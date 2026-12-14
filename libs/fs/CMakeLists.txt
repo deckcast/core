@@ -19,6 +19,8 @@ dc_add_library(fs
     src/cd_sector.cpp
     src/alcohol.cpp
     src/archive.cpp
+    src/cfb_archive.cpp
+    src/stuffit.cpp
     src/mac_archive.cpp
     src/clonecd.cpp
     src/disc_containers.cpp

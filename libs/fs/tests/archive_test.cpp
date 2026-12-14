@@ -2,11 +2,13 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "archive_internal.hpp"
+#include "stuffit_writer.hpp"
 
 #include <deckcast/fs/archive.hpp>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <fstream>
@@ -510,6 +512,404 @@ TEST(Archive, ReadsAnEncryptedZip) {
 }
 
 #endif
+
+/// Writes a little-endian value of n bytes.
+void put_le_n(std::vector<u8>& b, usize at, u64 v, usize n) {
+    for (usize i = 0; i < n; ++i) {
+        b[at + i] = static_cast<u8>(v >> (8 * i));
+    }
+}
+
+/// Writes a directory entry of a compound file at a byte offset.
+void put_cfb_entry(std::vector<u8>& b, usize at, const std::u16string& name, u8 type, u32 left, u32 right, u32 child,
+                   u32 start, u64 size) {
+    for (usize i = 0; i < name.size(); ++i) {
+        put_le_n(b, at + 2 * i, name[i], 2);
+    }
+    put_le_n(b, at + 64, 2 * (name.size() + 1), 2);
+    b[at + 66] = type;
+    b[at + 67] = 1;
+    put_le_n(b, at + 68, left, 4);
+    put_le_n(b, at + 72, right, 4);
+    put_le_n(b, at + 76, child, 4);
+    put_le_n(b, at + 108, 133800000000000000ULL, 8);  // 2024-12-30, as a FILETIME.
+    put_le_n(b, at + 116, start, 4);
+    put_le_n(b, at + 120, size, 8);
+}
+
+/// The streams of the test compound file.
+struct CfbStreams {
+    std::vector<u8> mini_data = random_bytes(100, 31);  ///< "Docs/[5]small", in the mini stream.
+    std::vector<u8> table = random_bytes(50, 32);       ///< "!Ab5", an MSI name, in the mini stream.
+    std::vector<u8> big = random_bytes(10000, 33);      ///< "big.bin", in 20 sectors that are not all in order.
+};
+
+/// Makes a version 3 compound file ([MS-CFB]): sector 0 is the FAT, 1 and 2 the directory, 3 the mini FAT, 4 the
+/// mini stream and 5 to 24 the big stream, in the order 5 to 14, 20 to 24, then 15 to 19.
+std::vector<u8> make_cfb(const CfbStreams& s) {
+    constexpr u32 kEnd = 0xFFFFFFFE;
+    constexpr u32 kNone = 0xFFFFFFFF;
+    std::vector<u8> b(512 * 26, 0);
+    const std::array<u8, 8> sig{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+    std::copy(sig.begin(), sig.end(), b.begin());
+    put_le_n(b, 24, 0x3E, 2);
+    put_le_n(b, 26, 3, 2);
+    put_le_n(b, 28, 0xFFFE, 2);
+    put_le_n(b, 30, 9, 2);
+    put_le_n(b, 32, 6, 2);
+    put_le_n(b, 44, 1, 4);
+    put_le_n(b, 48, 1, 4);
+    put_le_n(b, 56, 4096, 4);
+    put_le_n(b, 60, 3, 4);
+    put_le_n(b, 64, 1, 4);
+    put_le_n(b, 68, kEnd, 4);
+    for (usize i = 0; i < 109; ++i) {
+        put_le_n(b, 76 + 4 * i, i == 0 ? 0 : kNone, 4);
+    }
+    /// Gives the byte offset of a sector.
+    const auto sector = [](usize n) { return (n + 1) * 512; };
+    std::vector<u32> fat(128, kNone);
+    fat[0] = 0xFFFFFFFD;
+    fat[1] = 2;
+    fat[2] = kEnd;
+    fat[3] = kEnd;
+    fat[4] = kEnd;
+    std::vector<u32> chain;
+    for (u32 i = 5; i < 15; ++i) {
+        chain.push_back(i);
+    }
+    for (u32 i = 20; i < 25; ++i) {
+        chain.push_back(i);
+    }
+    for (u32 i = 15; i < 20; ++i) {
+        chain.push_back(i);
+    }
+    for (usize i = 0; i < chain.size(); ++i) {
+        fat[chain[i]] = i + 1 < chain.size() ? chain[i + 1] : kEnd;
+        const usize from = i * 512;
+        const usize n = std::min<usize>(512, s.big.size() - from);
+        std::copy_n(s.big.begin() + static_cast<std::ptrdiff_t>(from), n,
+                    b.begin() + static_cast<std::ptrdiff_t>(sector(chain[i])));
+    }
+    for (usize i = 0; i < fat.size(); ++i) {
+        put_le_n(b, sector(0) + 4 * i, fat[i], 4);
+    }
+    put_cfb_entry(b, sector(1), u"Root Entry", 5, kNone, kNone, 1, 4, 192);
+    put_cfb_entry(b, sector(1) + 128, u"Docs", 1, kNone, 3, 2, 0, 0);
+    put_cfb_entry(b, sector(1) + 256, u"\x0005small", 2, kNone, kNone, kNone, 0, s.mini_data.size());
+    put_cfb_entry(b, sector(1) + 384, u"big.bin", 2, kNone, 4, kNone, 5, s.big.size());
+    put_cfb_entry(b, sector(2), std::u16string{0x4840, 0x414A, 0x4805}, 2, kNone, kNone, kNone, 2, s.table.size());
+    const std::array<u32, 3> mini_fat{1, kEnd, kEnd};
+    for (usize i = 0; i < 128; ++i) {
+        put_le_n(b, sector(3) + 4 * i, i < mini_fat.size() ? mini_fat[i] : kNone, 4);
+    }
+    std::copy(s.mini_data.begin(), s.mini_data.end(), b.begin() + static_cast<std::ptrdiff_t>(sector(4)));
+    std::copy(s.table.begin(), s.table.end(), b.begin() + static_cast<std::ptrdiff_t>(sector(4) + 128));
+    return b;
+}
+
+/// Opens a compound file with a storage, mini streams, a fragmented stream and an MSI name, and refuses damage.
+TEST(Archive, OpensACompoundFile) {
+    Folder dir("dc_archive_cfb");
+    const CfbStreams s;
+    const auto bytes = make_cfb(s);
+    write_file(dir / "test.msi", bytes);
+    EXPECT_TRUE(looks_like_archive(dir / "test.msi"));
+    auto opened = open_archive(dir / "test.msi");
+    ASSERT_TRUE(opened) << opened.error().message;
+    Archive& a = *opened.value();
+    EXPECT_EQ(a.info().format, ArchiveFormat::msi);
+    EXPECT_STREQ(to_string(a.info().format), "Windows Installer");
+    EXPECT_EQ(a.info().files, 3U);
+    EXPECT_EQ(a.info().bytes, 10150U);
+    auto docs = a.find("Docs");
+    ASSERT_TRUE(docs);
+    EXPECT_TRUE(a.entries()[docs.value()].folder);
+    auto tiny = a.find("Docs/[5]small");
+    ASSERT_TRUE(tiny);
+    EXPECT_EQ(a.entries()[tiny.value()].modified.year, 2024);
+    EXPECT_EQ(read_all(a, tiny.value(), ArchiveFork::data, 7), s.mini_data);
+    auto table = a.find("!Ab5");
+    ASSERT_TRUE(table);
+    EXPECT_EQ(read_all(a, table.value(), ArchiveFork::data), s.table);
+    auto big = a.find("big.bin");
+    ASSERT_TRUE(big);
+    EXPECT_EQ(read_all(a, big.value(), ArchiveFork::data, 1000), s.big);
+    EXPECT_EQ(read_all(a, big.value(), ArchiveFork::data, 65536), s.big);
+    std::vector<u8> part(300);
+    auto n = a.read(big.value(), 9900, part);
+    ASSERT_TRUE(n);
+    EXPECT_EQ(n.value(), 100U);
+    EXPECT_TRUE(std::equal(part.begin(), part.begin() + 100, s.big.end() - 100));
+
+    // A loop in the chain of the big stream.
+    auto looped = bytes;
+    put_le_n(looped, 512 + 4 * 14, 5, 4);
+    write_file(dir / "loop.msi", looped);
+    auto l = open_archive(dir / "loop.msi");
+    ASSERT_TRUE(l) << l.error().message;
+    auto lb = l.value()->find("big.bin");
+    ASSERT_TRUE(lb);
+    std::vector<u8> all(10000);
+    auto r = l.value()->read(lb.value(), 0, all);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code, ErrorCode::parse);
+
+    // A directory tree that points to itself, and a header with a wrong sector size.
+    auto tree = bytes;
+    put_le_n(tree, 1024 + 128 + 72, 1, 4);
+    write_file(dir / "tree.msi", tree);
+    EXPECT_FALSE(open_archive(dir / "tree.msi"));
+    auto shift = bytes;
+    put_le_n(shift, 30, 10, 2);
+    write_file(dir / "shift.msi", shift);
+    EXPECT_FALSE(open_archive(dir / "shift.msi"));
+
+    // Each byte of the header changed in turn gives a result, not a crash.
+    for (usize i = 0; i < 512; i += 3) {
+        auto damaged = bytes;
+        damaged[i] ^= 0x5A;
+        write_file(dir / "damaged.msi", damaged);
+        auto d = open_archive(dir / "damaged.msi");
+        if (d) {
+            for (usize k = 0; k < d.value()->entries().size(); ++k) {
+                if (!d.value()->entries()[k].folder) {
+                    std::vector<u8> buffer(4096);
+                    (void)d.value()->read(k, 0, buffer);
+                }
+            }
+        }
+    }
+}
+
+/// Gives text with repeats, for the compressors.
+std::vector<u8> sit_text(usize size, u32 seed) {
+    static constexpr std::array<std::string_view, 8> kWords{"disc ",      "track ",  "sector ", "StuffIt ",
+                                                            "Macintosh ", "folder ", "fork ",   "\r"};
+    std::mt19937 rng(seed);
+    std::vector<u8> out;
+    while (out.size() < size) {
+        if (rng() % 5 == 0) {
+            out.push_back(static_cast<u8>(rng()));
+            continue;
+        }
+        const auto w = kWords[rng() % kWords.size()];
+        out.insert(out.end(), w.begin(), w.end());
+    }
+    out.resize(size);
+    return out;
+}
+
+/// Opens an archive file and gives it, or fails the test.
+std::unique_ptr<Archive> open_or_fail(const std::filesystem::path& file) {
+    auto opened = open_archive(file);
+    EXPECT_TRUE(opened) << (opened ? "" : opened.error().message);
+    return opened ? std::move(opened.value()) : nullptr;
+}
+
+/// Gives the old-format test archive: a folder with a file of methods 1 and 3, and a file of methods 13 and 0.
+std::vector<test::SitItem> classic_items() {
+    std::vector<test::SitItem> items(4);
+    items[0].name = "Docs";
+    items[0].kind = 1;
+    items[1].name = "Read Me";
+    items[1].data.method = 1;
+    items[1].data.plain = bytes_of(std::string(300, 'x') + "a\x90" + std::string(2, '\x90') + std::string(9, 'y'));
+    items[1].data.packed = test::sit_rle90(items[1].data.plain);
+    items[1].resource.method = 3;
+    items[1].resource.plain = bytes_of("abacabbbcaaacb");
+    items[1].resource.packed = test::sit_huffman_abc(items[1].resource.plain, 'a', 'b', 'c');
+    items[2].kind = 2;
+    items[3].name = "Big/File";
+    items[3].type = "APPL";
+    items[3].creator = "DcDc";
+    items[3].data.method = 13;
+    items[3].data.plain = sit_text(200000, 7);
+    items[3].data.packed = test::sit_method13(items[3].data.plain);
+    items[3].resource.plain = random_bytes(777, 3);
+    return items;
+}
+
+/// Opens StuffIt archives of the old format, alone, in a MacBinary file and in a BinHex file, and reads each method.
+TEST(Archive, OpensStuffIt) {
+    Folder dir("dc_archive_stuffit");
+    const auto items = classic_items();
+    const auto sit = test::make_classic_sit(items);
+    write_file(dir / "test.sit", sit);
+    write_file(dir / "test.sit.bin", make_macbinary(1, "test.sit", sit, {}));
+    write_file(dir / "test2.bin", make_macbinary(2, "test.sit", sit, {}));
+    write_file(dir / "test.sit.hqx", bytes_of(make_binhex("test.sit", sit, {})));
+    // An unpadded MacBinary file with other bytes in the unused part of the header, as on old FTP sites.
+    auto loose = make_macbinary(1, "test.sit", sit, {});
+    loose.resize(128 + sit.size());
+    loose[110] = 0x18;
+    write_file(dir / "loose.sit", loose);
+    for (const char* name : {"test.sit", "test.sit.bin", "test2.bin", "test.sit.hqx", "loose.sit"}) {
+        SCOPED_TRACE(name);
+        EXPECT_TRUE(looks_like_archive(dir / name));
+        auto a = open_or_fail(dir / name);
+        ASSERT_TRUE(a);
+        EXPECT_EQ(a->info().format, ArchiveFormat::stuffit);
+        EXPECT_STREQ(to_string(a->info().format), "StuffIt");
+        EXPECT_EQ(a->info().files, 2U);
+        auto docs = a->find("Docs");
+        ASSERT_TRUE(docs);
+        EXPECT_TRUE(a->entries()[docs.value()].folder);
+        auto readme = a->find("Docs/Read Me");
+        ASSERT_TRUE(readme);
+        EXPECT_EQ(read_all(*a, readme.value(), ArchiveFork::data, 7), items[1].data.plain);
+        EXPECT_EQ(read_all(*a, readme.value(), ArchiveFork::resource), items[1].resource.plain);
+        auto big = a->find("Big:File");
+        ASSERT_TRUE(big);
+        const ArchiveEntry& e = a->entries()[big.value()];
+        EXPECT_EQ(e.mac_type, "APPL");
+        EXPECT_EQ(e.mac_creator, "DcDc");
+        EXPECT_EQ(e.size, 200000U);
+        EXPECT_EQ(e.resource_size, 777U);
+        EXPECT_EQ(read_all(*a, big.value(), ArchiveFork::data, 65536), items[3].data.plain);
+        EXPECT_EQ(read_all(*a, big.value(), ArchiveFork::resource, 100), items[3].resource.plain);
+        // Backward reads use the kept fork.
+        std::vector<u8> part(1000);
+        auto n = a->read(big.value(), 150000, part);
+        ASSERT_TRUE(n);
+        EXPECT_TRUE(std::equal(part.begin(), part.end(), items[3].data.plain.begin() + 150000));
+    }
+}
+
+/// Reads each predefined code set of method 13.
+TEST(Archive, ReadsEachStuffItCodeSet) {
+    Folder dir("dc_archive_stuffit_sets");
+    for (unsigned set = 1; set <= 5; ++set) {
+        SCOPED_TRACE(set);
+        std::vector<test::SitItem> items(1);
+        items[0].name = "f";
+        items[0].data.method = 13;
+        items[0].data.plain = sit_text(30000, set);
+        items[0].data.packed = test::sit_method13(items[0].data.plain, set, 4096);
+        write_file(dir / "set.sit", test::make_classic_sit(items));
+        auto a = open_or_fail(dir / "set.sit");
+        ASSERT_TRUE(a);
+        EXPECT_EQ(read_all(*a, 0, ArchiveFork::data), items[0].data.plain);
+    }
+}
+
+/// Opens a StuffIt 5 archive with a folder, a UTF-8 name and forks of methods 0 and 13.
+TEST(Archive, OpensStuffIt5) {
+    Folder dir("dc_archive_stuffit5");
+    std::vector<test::Sit5Item> items(3);
+    items[0].item.name = "Folder";
+    items[0].item.kind = 1;
+    items[1].parent = 0;
+    items[1].item.name = "Caf\xC3\xA9";
+    items[1].item.data.plain = bytes_of("stored data");
+    items[1].item.resource.method = 13;
+    items[1].item.resource.plain = sit_text(5000, 11);
+    items[1].item.resource.packed = test::sit_method13(items[1].item.resource.plain);
+    items[2].item.name = "Top";
+    items[2].item.data.method = 13;
+    items[2].item.data.plain = sit_text(9000, 12);
+    items[2].item.data.packed = test::sit_method13(items[2].item.data.plain);
+    const auto bytes = test::make_sit5(items);
+    write_file(dir / "test.sit", bytes);
+    auto a = open_or_fail(dir / "test.sit");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->info().format, ArchiveFormat::stuffit5);
+    EXPECT_STREQ(to_string(a->info().format), "StuffIt 5");
+    auto cafe = a->find("Folder/Caf\xC3\xA9");
+    ASSERT_TRUE(cafe);
+    EXPECT_EQ(read_all(*a, cafe.value(), ArchiveFork::data), items[1].item.data.plain);
+    EXPECT_EQ(read_all(*a, cafe.value(), ArchiveFork::resource), items[1].item.resource.plain);
+    auto top = a->find("Top");
+    ASSERT_TRUE(top);
+    EXPECT_EQ(read_all(*a, top.value(), ArchiveFork::data), items[2].item.data.plain);
+
+    // A header with a wrong CRC-16 is refused.
+    auto bad = bytes;
+    bad[100 + 14] ^= 1;
+    write_file(dir / "bad.sit", bad);
+    EXPECT_FALSE(open_archive(dir / "bad.sit"));
+}
+
+/// Refuses damaged StuffIt archives with an error, and reads changed compressed data without a crash.
+TEST(Archive, RefusesDamagedStuffIt) {
+    Folder dir("dc_archive_stuffit_bad");
+    auto items = classic_items();
+    const auto sit = test::make_classic_sit(items);
+
+    // A file header with a wrong CRC-16.
+    auto header = sit;
+    header[22 + 112 + 5] ^= 1;
+    write_file(dir / "header.sit", header);
+    EXPECT_FALSE(open_archive(dir / "header.sit"));
+
+    // A changed byte of the compressed data: the CRC-16 of the fork is wrong, or the decoder stops.
+    auto data = sit;
+    data[data.size() - 5000] ^= 0x10;
+    write_file(dir / "data.sit", data);
+    auto a = open_or_fail(dir / "data.sit");
+    ASSERT_TRUE(a);
+    std::vector<u8> all(200000);
+    auto r = a->read(a->find("Big:File").value(), 0, all);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code, ErrorCode::parse);
+
+    // Encrypted forks and methods with no write-up give unsupported.
+    items[3].data.method = 13 | 0x10;
+    items[1].data.method = 5;
+    write_file(dir / "other.sit", test::make_classic_sit(items));
+    auto o = open_or_fail(dir / "other.sit");
+    ASSERT_TRUE(o);
+    EXPECT_TRUE(o->info().encrypted);
+    for (const char* name : {"Big:File", "Docs/Read Me"}) {
+        auto x = o->read(o->find(name).value(), 0, all);
+        ASSERT_FALSE(x);
+        EXPECT_EQ(x.error().code, ErrorCode::unsupported);
+    }
+
+    // Random compressed data for each method gives a result, not a crash.
+    for (const u8 method : {u8{1}, u8{2}, u8{3}, u8{13}, u8{15}}) {
+        for (u32 seed = 0; seed < 40; ++seed) {
+            std::vector<test::SitItem> r1(1);
+            r1[0].name = "r";
+            r1[0].data.method = method;
+            r1[0].data.plain = std::vector<u8>(5000, 0);
+            std::mt19937 rng(seed);
+            r1[0].data.packed.resize(64 + seed * 37);
+            for (u8& b : r1[0].data.packed) {
+                b = static_cast<u8>(rng());
+            }
+            if (method == 15) {
+                r1[0].data.packed[0] = 'A';
+                r1[0].data.packed[1] = 's';
+            }
+            if (method == 13) {
+                r1[0].data.packed[0] = static_cast<u8>((seed % 6) << 4 | (seed & 0x0F));
+            }
+            write_file(dir / "random.sit", test::make_classic_sit(r1));
+            auto x = open_archive(dir / "random.sit");
+            ASSERT_TRUE(x);
+            std::vector<u8> buffer(5000);
+            (void)x.value()->read(0, 0, buffer);
+        }
+    }
+
+    // Each changed byte of the method 13 data gives a result, not a crash.
+    std::vector<test::SitItem> small13(1);
+    small13[0].name = "s";
+    small13[0].data.method = 13;
+    small13[0].data.plain = sit_text(3000, 5);
+    small13[0].data.packed = test::sit_method13(small13[0].data.plain);
+    const auto base = test::make_classic_sit(small13);
+    for (usize i = 22 + 112; i < base.size(); i += 7) {
+        auto damaged = base;
+        damaged[i] ^= 0xA5;
+        write_file(dir / "damaged.sit", damaged);
+        auto x = open_archive(dir / "damaged.sit");
+        ASSERT_TRUE(x);
+        std::vector<u8> buffer(3000);
+        (void)x.value()->read(0, 0, buffer);
+    }
+}
 
 }  // namespace
 }  // namespace dc::fs

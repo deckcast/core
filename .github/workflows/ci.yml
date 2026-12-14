@@ -413,6 +413,35 @@ jobs:
           command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
           python3 -I tools/archive_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/archives"
+      - name: Check the compound file reader with wixl and 7-Zip (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # wixl (msitools) makes Windows Installer packages with an embedded cabinet, and 7-Zip extracts their streams.
+        # "dc_disc_image archive-files" must list the same streams with the same data, and the same files in the cabinet.
+        run: |
+          command -v wixl >/dev/null || sudo apt-get install -y wixl
+          command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
+          python3 -I tools/msi_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/msi"
+      - name: Restore the StuffIt samples (Linux)
+        id: stuffit-samples
+        if: matrix.preset == 'linux-gcc'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/stuffit
+          key: stuffit-samples-${{ hashFiles('tools/stuffit_check.py') }}
+      - name: Check the StuffIt reader with real archives (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # Pinned freeware archives from the Info-Mac mirror (by SHA-256, kept only in the cache) must open and read in
+        # full. Each fork has a CRC, so a correct read checks each decoder. See tools/stuffit_check.py.
+        run: |
+          python3 -I tools/stuffit_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/stuffit"
+      - name: Save the StuffIt samples (Linux)
+        if: always() && matrix.preset == 'linux-gcc' && steps.stuffit-samples.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/stuffit
+          key: stuffit-samples-${{ hashFiles('tools/stuffit_check.py') }}
       - name: Check the FAT reader with mkfs.fat and mtools (Linux)
         if: matrix.preset == 'linux-gcc'
         # mkfs.fat makes FAT12, FAT16 and FAT32 volumes and mcopy puts a tree with long names in them; "dc_disc_image

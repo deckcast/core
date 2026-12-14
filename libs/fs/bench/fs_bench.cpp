@@ -35,6 +35,7 @@
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -52,6 +53,7 @@
 #include "../tests/hfsplus_image.hpp"
 #include "../tests/iso_builder.hpp"
 #include "../tests/sacd_image.hpp"
+#include "../tests/stuffit_writer.hpp"
 
 using dc::s64;
 using dc::u64;
@@ -1481,6 +1483,147 @@ void BM_ArchiveTarRead(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_ArchiveTarRead)->Unit(benchmark::kMillisecond);
+
+/// Writes a version 4 compound file (4 KiB sectors) with one 32 MiB stream and reads the stream back in 64 KiB parts:
+/// the chain of the FAT and the reads of runs of sectors, as for a cabinet in an MSI package.
+void BM_CfbRead(benchmark::State& state) {
+    using dc::u32;
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_cfb";
+    std::filesystem::create_directories(folder);
+    constexpr std::size_t kSector = 4096;
+    constexpr std::size_t kSize = std::size_t{32} << 20;
+    constexpr u32 kFatSectors = 9;
+    constexpr u32 kDirSector = kFatSectors;
+    constexpr u32 kFirstData = kDirSector + 1;
+    constexpr u32 kDataSectors = static_cast<u32>(kSize / kSector);
+    std::vector<u8> file((1 + kFirstData + kDataSectors) * kSector, 0);
+    /// Writes a little-endian value.
+    const auto put = [&file](std::size_t at, std::uint64_t v, std::size_t n) {
+        for (std::size_t i = 0; i < n; ++i) {
+            file[at + i] = static_cast<u8>(v >> (8 * i));
+        }
+    };
+    const std::array<u8, 8> sig{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+    std::copy(sig.begin(), sig.end(), file.begin());
+    put(24, 0x3E, 2);
+    put(26, 4, 2);
+    put(28, 0xFFFE, 2);
+    put(30, 12, 2);
+    put(32, 6, 2);
+    put(44, kFatSectors, 4);
+    put(48, kDirSector, 4);
+    put(56, 4096, 4);
+    put(60, 0xFFFFFFFE, 4);
+    put(68, 0xFFFFFFFE, 4);
+    for (u32 i = 0; i < 109; ++i) {
+        put(76 + 4 * i, i < kFatSectors ? i : 0xFFFFFFFF, 4);
+    }
+    for (u32 i = 0; i < kFatSectors * 1024; ++i) {
+        u32 next = 0xFFFFFFFF;
+        if (i < kFatSectors) {
+            next = 0xFFFFFFFD;
+        } else if (i == kDirSector || i == kFirstData + kDataSectors - 1) {
+            next = 0xFFFFFFFE;
+        } else if (i >= kFirstData && i < kFirstData + kDataSectors) {
+            next = i + 1;
+        }
+        put(kSector + 4 * std::size_t{i}, next, 4);
+    }
+    const std::size_t dir = (std::size_t{kDirSector} + 1) * kSector;
+    const std::u16string root = u"Root Entry";
+    const std::u16string name = u"big.bin";
+    for (std::size_t i = 0; i < root.size(); ++i) {
+        put(dir + 2 * i, root[i], 2);
+    }
+    put(dir + 64, 2 * (root.size() + 1), 2);
+    file[dir + 66] = 5;
+    put(dir + 68, 0xFFFFFFFF, 4);
+    put(dir + 72, 0xFFFFFFFF, 4);
+    put(dir + 76, 1, 4);
+    put(dir + 116, 0xFFFFFFFE, 4);
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        put(dir + 128 + 2 * i, name[i], 2);
+    }
+    put(dir + 128 + 64, 2 * (name.size() + 1), 2);
+    file[dir + 128 + 66] = 2;
+    put(dir + 128 + 68, 0xFFFFFFFF, 4);
+    put(dir + 128 + 72, 0xFFFFFFFF, 4);
+    put(dir + 128 + 76, 0xFFFFFFFF, 4);
+    put(dir + 128 + 116, kFirstData, 4);
+    put(dir + 128 + 120, kSize, 8);
+    for (std::size_t i = 0; i < kSize; ++i) {
+        file[(std::size_t{kFirstData} + 1) * kSector + i] = static_cast<u8>((i * 2654435761U) >> 29U);
+    }
+    {
+        std::ofstream out(folder / "bench.msi", std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+    }
+    std::vector<u8> part(64 * 1024);
+    for (auto _ : state) {
+        auto archive = dc::fs::open_archive(folder / "bench.msi");
+        if (!archive.ok()) {
+            state.SkipWithError(archive.error().message.c_str());
+            break;
+        }
+        for (std::size_t at = 0; at < kSize; at += part.size()) {
+            if (!archive.value()->read(0, at, part).ok()) {
+                state.SkipWithError("The read failed");
+                break;
+            }
+        }
+        benchmark::DoNotOptimize(part.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kSize));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_CfbRead)->Unit(benchmark::kMillisecond);
+
+/// Writes a StuffIt archive with an 8 MiB data fork of method 13 (text-like bytes with repeats) and reads the fork in
+/// 64 KiB parts: the prefix codes, the matches and the CRC-16 check of the method 13 decoder.
+void BM_StuffItMethod13(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_stuffit";
+    std::filesystem::create_directories(folder);
+    constexpr std::size_t kSize = std::size_t{8} << 20;
+    std::vector<u8> data(kSize);
+    std::uint32_t x = 1;
+    for (std::size_t i = 0; i < kSize; ++i) {
+        x = x * 1103515245U + 12345U;
+        // Lines of a small alphabet with a copy of an earlier part now and then, as in text and code.
+        data[i] = (x >> 28U) == 0 && i > 300 ? data[i - 200 - (x >> 20U) % 64] : static_cast<u8>('a' + (x >> 24U) % 20);
+    }
+    std::vector<dc::fs::test::SitItem> items(1);
+    items[0].name = "bench";
+    items[0].data.method = 13;
+    items[0].data.plain = data;
+    items[0].data.packed = dc::fs::test::sit_method13(data);
+    {
+        const auto sit = dc::fs::test::make_classic_sit(items);
+        std::ofstream out(folder / "bench.sit", std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(sit.data()), static_cast<std::streamsize>(sit.size()));
+    }
+    std::vector<u8> part(64 * 1024);
+    for (auto _ : state) {
+        auto archive = dc::fs::open_archive(folder / "bench.sit");
+        if (!archive.ok()) {
+            state.SkipWithError(archive.error().message.c_str());
+            break;
+        }
+        for (std::size_t at = 0; at < kSize; at += part.size()) {
+            if (!archive.value()->read(0, at, part).ok()) {
+                state.SkipWithError("The read failed");
+                break;
+            }
+        }
+        benchmark::DoNotOptimize(part.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kSize));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_StuffItMethod13)->Unit(benchmark::kMillisecond);
 
 /// Decodes a BinHex 4.0 file with a 4 MiB data fork (with runs) and reads the fork: the 6-bit decoder, the run
 /// decoder and the CRC checks.

@@ -560,6 +560,10 @@ const char* to_string(ArchiveFormat format) noexcept {
         case ArchiveFormat::binhex: return "BinHex";
         case ArchiveFormat::applesingle: return "AppleSingle";
         case ArchiveFormat::appledouble: return "AppleDouble";
+        case ArchiveFormat::cfb: return "Compound File";
+        case ArchiveFormat::msi: return "Windows Installer";
+        case ArchiveFormat::stuffit: return "StuffIt";
+        case ArchiveFormat::stuffit5: return "StuffIt 5";
         case ArchiveFormat::unknown: break;
     }
     return "unknown";
@@ -651,6 +655,9 @@ Result<std::unique_ptr<Archive>> open_archive(const std::filesystem::path& file,
     }
     const auto& [bytes, size] = head.value();
     const std::span<const u8> first(bytes.data(), static_cast<usize>(std::min<u64>(size, kHeadBytes)));
+    if (u64 start = 0, length = 0; detail::macbinary_stuffit(first, size, start, length)) {
+        return detail::open_stuffit(file, start, length, options);
+    }
     ArchiveFormat mac = detail::sniff_mac_archive(first, size);
     std::string ext = file.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -660,6 +667,12 @@ Result<std::unique_ptr<Archive>> open_archive(const std::filesystem::path& file,
     }
     if (mac != ArchiveFormat::unknown) {
         return detail::open_mac_archive(file, mac, options);
+    }
+    if (detail::sniff_cfb(first)) {
+        return detail::open_cfb(file, options);
+    }
+    if (detail::sniff_stuffit(first)) {
+        return detail::open_stuffit(file, 0, size, options);
     }
 #if DC_FS_HAVE_LIBARCHIVE
     auto opened = LibArchive::open(file, false, options);
@@ -690,16 +703,20 @@ bool looks_like_archive(const std::filesystem::path& file) {
     }
     const auto& [bytes, size] = head.value();
     const std::span<const u8> first(bytes.data(), static_cast<usize>(std::min<u64>(size, kHeadBytes)));
-    return detail::sniff_mac_archive(first, size) != ArchiveFormat::unknown || has_magic(first);
+    u64 start = 0;
+    u64 length = 0;
+    return detail::macbinary_stuffit(first, size, start, length) ||
+           detail::sniff_mac_archive(first, size) != ArchiveFormat::unknown || detail::sniff_cfb(first) ||
+           detail::sniff_stuffit(first) || has_magic(first);
 }
 
 /// Lists the extensions of the formats of the reader.
 const std::vector<std::string>& archive_extensions() {
     static const std::vector<std::string> kExtensions{
-        ".zip", ".zipx", ".jar",    ".apk", ".7z",  ".rar",    ".tar",     ".tgz",    ".tbz2",   ".tbz",
-        ".txz", ".tlz",  ".tzst",   ".gz",  ".bz2", ".xz",     ".lzma",    ".lz",     ".z",      ".zst",
-        ".lz4", ".cpio", ".cab",    ".lha", ".lzh", ".xar",    ".pkg",     ".xip",    ".ar",     ".deb",
-        ".rpm", ".warc", ".macbin", ".hqx", ".as",  ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"};
+        ".zip", ".zipx", ".jar", ".apk", ".7z",  ".rar",  ".tar", ".tgz",    ".tbz2",    ".tbz",    ".txz",
+        ".tlz", ".tzst", ".gz",  ".bz2", ".xz",  ".lzma", ".lz",  ".z",      ".zst",     ".lz4",    ".cpio",
+        ".cab", ".lha",  ".lzh", ".xar", ".pkg", ".xip",  ".ar",  ".deb",    ".rpm",     ".warc",   ".macbin",
+        ".hqx", ".as",   ".msi", ".msm", ".msp", ".sit",  ".sea", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"};
     return kExtensions;
 }
 

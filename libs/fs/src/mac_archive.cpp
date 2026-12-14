@@ -86,6 +86,8 @@ u64 pad128(u64 bytes) noexcept {
     return (bytes + kMacBinaryBlock - 1) / kMacBinaryBlock * kMacBinaryBlock;
 }
 
+}  // namespace
+
 /// Gives the date of a Macintosh time (seconds since 1904-01-01, local time). 0 gives no date.
 DateTime mac_date(u32 seconds) {
     return seconds == 0 ? DateTime{} : date_from_unix(static_cast<s64>(seconds) - kMacEpochTo1970);
@@ -103,6 +105,8 @@ std::string mac_name(std::span<const u8> bytes) {
 std::string four_cc(const u8* p) {
     return mac_roman_to_utf8(std::span<const u8>(p, 4));
 }
+
+namespace {
 
 /// Gives the name of a file without the AppleDouble "._" at the start or the ".adf" at the end.
 std::string base_name(const std::filesystem::path& file) {
@@ -158,7 +162,9 @@ bool parse_macbinary(std::span<const u8> h, u64 size, MacBinaryHeader& out) {
     }
     const u64 data_start = kMacBinaryBlock + pad128(secondary);
     const u64 resource_start = data_start + pad128(data);
-    if (resource_start + resource > size || (data == 0 && resource == 0 && size > kMacBinaryBlock * 1024)) {
+    // The last fork is often not padded to 128 bytes at the end of the file.
+    const u64 end = resource == 0 ? data_start + data : resource_start + resource;
+    if (end > size || (data == 0 && resource == 0 && size > kMacBinaryBlock * 1024)) {
         return false;
     }
     out = {version, data_start, data, resource};
@@ -501,6 +507,28 @@ ArchiveFormat sniff_mac_archive(std::span<const u8> head, u64 size) {
     return ArchiveFormat::unknown;
 }
 
+/// Uses the MacBinary header when it is valid. Old FTP sites also have MacBinary files with other bytes in the unused
+/// part of the header or with no padding between the forks; for these, the StuffIt magic numbers at byte 128 and the
+/// fixed zero bytes of the header are the check.
+bool macbinary_stuffit(std::span<const u8> head, u64 size, u64& start, u64& length) noexcept {
+    MacBinaryHeader header;
+    if (parse_macbinary(head, size, header)) {
+        start = header.data_start;
+        length = header.data;
+    } else {
+        if (head.size() < kMacBinaryBlock || head[0] != 0 || head[1] == 0 || head[1] > kMaxMacName || head[74] != 0 ||
+            head[82] != 0) {
+            return false;
+        }
+        start = kMacBinaryBlock;
+        length = be32(&head[83]);
+    }
+    if (length < 22 || start > size || length > size - start || start >= head.size()) {
+        return false;
+    }
+    return sniff_stuffit(head.subspan(static_cast<usize>(start)));
+}
+
 /// Opens the file and gives it to the reader of its format.
 Result<std::unique_ptr<Archive>> open_mac_archive(const std::filesystem::path& file, ArchiveFormat format,
                                                   const ArchiveOptions& options) {
@@ -525,6 +553,10 @@ Result<std::unique_ptr<Archive>> open_mac_archive(const std::filesystem::path& f
             auto decoded = decode_binhex(text, options.max_memory_bytes);
             if (!decoded) {
                 return decoded.error();
+            }
+            // A StuffIt archive in a BinHex file (.sit.hqx) opens as the archive.
+            if (sniff_stuffit(decoded.value().data)) {
+                return open_stuffit(std::move(decoded.value().data), options);
             }
             return std::unique_ptr<Archive>(std::make_unique<MacMemoryArchive>(std::move(decoded).value()));
         }
