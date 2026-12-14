@@ -716,6 +716,8 @@ TEST(DiscJuggler, KeepsSessions) {
     ASSERT_EQ(c.tracks.size(), 2U);
     EXPECT_EQ(c.tracks[1].session, 2);
     EXPECT_EQ(c.tracks[1].start, data_start);
+    // The stored pregap of track 2 also holds the session gap; the track keeps its own pregap.
+    EXPECT_EQ(c.tracks[1].pregap, plus.value()->layout().tracks[1].pregap);
     std::vector<u8> raw(kRawSectorBytes);
     ASSERT_TRUE(copy.value()->read_raw(data_start + 7, 1, raw).ok());
     EXPECT_EQ(raw, data_sector(data_start + 7));

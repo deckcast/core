@@ -26,7 +26,7 @@ constexpr u32 kVersion35 = 0x80000006;
 constexpr s32 kLeadPregap = 150;
 
 /// The sectors from the lead-out of a session to the pregap of the first track of the next session: the lead-out
-/// (6750) and the lead-in (4500) of the next session.
+/// (6750) and the lead-in (4500) of the next session. The image stores them in the pregap of that first track.
 constexpr s32 kSessionGap = 6750 + 4500;
 
 /// The start mark of a track record. It comes two times.
@@ -281,31 +281,40 @@ Result<std::unique_ptr<DiscImage>> open_discjuggler(const std::filesystem::path&
                 start = std::max<s32>(r.pregap - kLeadPregap, 0);
             } else if (field - r.pregap >= previous) {
                 start = field;
+            } else if (ti == 0 && r.pregap >= kSessionGap) {
+                start = previous + r.pregap;  // The pregap holds the gap of the session.
             } else {
                 start = previous + (ti == 0 ? kSessionGap : 0) + r.pregap;
             }
+            // The first sector of the track on the disc. The pregap of the first track of a later session also holds
+            // the lead-out and the lead-in before it; they are not part of the track.
+            const s32 stored_first = start - r.pregap;
+            const s32 track_first = first_of_disc ? std::max<s32>(stored_first, 0)
+                                    : ti == 0
+                                        ? std::max<s32>(stored_first, std::min<s32>(previous + kSessionGap, start))
+                                        : stored_first;
             ImageTrack t;
             t.number = number;
             t.session = session.number;
             t.mode = r.mode == 0 ? TrackMode::audio : r.mode == 1 ? TrackMode::mode1 : TrackMode::mode2;
             t.control = t.mode == TrackMode::audio ? u8{0} : u8{kControlData};
             t.start = start;
-            t.pregap = first_of_disc ? std::max<s32>(start - r.pregap, 0) : start - r.pregap;
+            t.pregap = track_first;
             t.end = start + r.length;
             if (t.mode == TrackMode::mode2) {
                 session.disc_type = 0x20;
             }
 
             ImageExtent x;
-            x.first = start - r.pregap;
+            x.first = stored_first;
             x.count = static_cast<u32>(r.pregap + r.length);
             x.offset = offset;
             x.sector_bytes = std::min<u32>(bytes, kRawSectorBytes);
             x.stride = bytes;
             x.mode = t.mode;
-            if (x.first < 0) {
-                const auto skip = static_cast<u32>(std::min<s64>(-static_cast<s64>(x.first), x.count));
-                x.first = 0;
+            if (x.first < track_first) {
+                const auto skip = static_cast<u32>(std::min<s64>(static_cast<s64>(track_first) - x.first, x.count));
+                x.first = track_first;
                 x.count -= skip;
                 x.offset += u64{skip} * bytes;
             }
@@ -355,9 +364,20 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
         return abandon(fail(ErrorCode::io, "Cannot write " + path_to_utf8(cdi)));
     }
 
-    // The first stored sector of each track: track 1 from LBA -150.
+    // The first stored sector of each track: track 1 from LBA -150, and the first track of a later session from
+    // the end of the previous session, so that its pregap holds the lead-out and the lead-in (libmirage, a
+    // black-box check in CI, places the track after the previous one by the stored pregap).
     const auto first_stored = [&layout](usize i) {
-        return i == 0 ? std::min(-kLeadPregap, layout.tracks[0].pregap) : layout.tracks[i].pregap;
+        if (i == 0) {
+            return std::min(-kLeadPregap, layout.tracks[0].pregap);
+        }
+        const auto& t = layout.tracks[i];
+        const auto& before = layout.tracks[i - 1];
+        return t.session != before.session ? std::min(before.end, t.pregap) : t.pregap;
+    };
+    // The end of the stored sectors that are not on the disc: the pregap before LBA 0, or the gap of a session.
+    const auto filled_end = [&layout](usize i) {
+        return i > 0 && layout.tracks[i].session != layout.tracks[i - 1].session ? layout.tracks[i].pregap : 0;
     };
     u64 total = 0;
     for (usize i = 0; i < layout.tracks.size(); ++i) {
@@ -369,14 +389,16 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
     const std::array<u8, kUserSectorBytes> zeros{};
     for (usize ti = 0; ti < layout.tracks.size(); ++ti) {
         const auto& t = layout.tracks[ti];
+        const s32 fill_end = filled_end(ti);
         for (s32 lba = first_stored(ti); lba < t.end;) {
             if (cancel != nullptr && cancel->load()) {
                 return abandon(fail(ErrorCode::conflict, "The write was cancelled"));
             }
-            const auto count = static_cast<u32>(std::min<s32>(lba < 0 ? -lba : static_cast<s32>(kRun), t.end - lba));
+            const auto count =
+                static_cast<u32>(std::min<s32>(lba < fill_end ? fill_end - lba : static_cast<s32>(kRun), t.end - lba));
             const auto n = std::min<u32>(count, kRun);
-            if (lba < 0) {
-                // The pregap before LBA 0: silence, or empty Mode 1 sectors for a data track.
+            if (lba < fill_end) {
+                // Sectors that are not on the disc: silence, or empty Mode 1 sectors for a data track.
                 for (u32 i = 0; i < n; ++i) {
                     auto s = std::span<u8, kRawSectorBytes>(raw.data() + usize{i} * kRawSectorBytes, kRawSectorBytes);
                     if (t.mode == TrackMode::audio) {

@@ -444,11 +444,6 @@ jobs:
           genisoimage -quiet -R -J -o "$work/in.iso" "$work/src"
           python3 -I tools/disc_image_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/mirage_check" "$work/in.iso" "$work/out"
-      - name: TEMP probe the session start field of the CDI images (Linux)
-        if: always() && matrix.preset == 'linux-gcc'
-        run: |
-          export LD_LIBRARY_PATH="$HOME/libmirage/lib"
-          python3 -I -u tools/cdi_probe.py "$RUNNER_TEMP/mirage_check" "$RUNNER_TEMP/mirage/out/out-sessions.cdi" "$RUNNER_TEMP/probe"
       - name: Boot the BIOS boot code in QEMU (Linux)
         if: matrix.preset == 'linux-gcc'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a
