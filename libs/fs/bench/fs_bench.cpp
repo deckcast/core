@@ -8,6 +8,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat32.hpp>
@@ -278,6 +279,58 @@ void BM_HfsPlusRead(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(file.size));
 }
 BENCHMARK(BM_HfsPlusRead);
+
+/// Makes a high density Ensoniq disk (3200 blocks) with one file of 1500 blocks in every second block, so that the
+/// reader follows the FAT for each block.
+std::vector<dc::u8> ensoniq_bench_disk() {
+    constexpr dc::usize kB = 512;
+    std::vector<dc::u8> img(3200 * kB, 0);
+    /// Writes a big-endian value of n bytes.
+    const auto put = [&img](dc::usize at, dc::u32 v, dc::usize n) {
+        for (dc::usize i = 0; i < n; ++i) {
+            img[at + i] = static_cast<dc::u8>(v >> (8 * (n - 1 - i)));
+        }
+    };
+    put(kB + 10, 512, 4);
+    put(kB + 14, 3200, 4);
+    img[kB + 38] = 'I';
+    img[kB + 39] = 'D';
+    img[2 * kB + 28] = 'O';
+    img[2 * kB + 29] = 'S';
+    const dc::usize entry = 3 * kB;
+    img[entry + 1] = 23;
+    std::copy_n("BIG BANK    ", 12, img.begin() + entry + 2);
+    put(entry + 14, 1500, 2);
+    put(entry + 16, 1, 2);
+    put(entry + 18, 100, 4);
+    for (dc::u32 i = 0; i < 1500; ++i) {
+        const dc::u32 block = 100 + 2 * i;
+        put((5 + block / 170) * kB + (block % 170) * 3, i + 1 == 1500 ? 1 : block + 2, 3);
+    }
+    return img;
+}
+
+/// Opens an Ensoniq disk with a file of 1500 blocks that is not contiguous (the FAT chain) and reads the file in
+/// 64 KiB parts.
+void BM_EnsoniqRead(benchmark::State& state) {
+    dc::fs::MemorySource source(ensoniq_bench_disk(), 512);
+    std::vector<u8> buffer(64 << 10);
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_ensoniq(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        const auto file = volume.value().find("/BIG BANK").value();
+        for (u64 at = 0; at < file.size; at += buffer.size()) {
+            benchmark::DoNotOptimize(volume.value().read(file, at, buffer).value());
+        }
+        bytes += static_cast<s64>(file.size);
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_EnsoniqRead);
 
 /// Reads a file of 8 MiB in 64 KiB parts, as an extract does.
 void BM_IsoRead(benchmark::State& state) {
