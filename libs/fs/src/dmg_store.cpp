@@ -813,16 +813,18 @@ Result<std::shared_ptr<ByteStore>> open_sparse_image(std::shared_ptr<ByteStore> 
     }
     const u64 band_bytes = band_sectors * 512;
     const u64 bands = (sectors + band_sectors - 1) / band_sectors;
-    const u64 header = std::max<u64>(4096, (64 + bands * 4 + 4095) / 4096 * 4096);
+    // The 4096-byte header holds the band number of each band slot in the file, in the order of the slots.
+    constexpr u64 header = 4096;
+    constexpr u64 slots = (header - 64) / 4;
     if (header > store->size() || bands > (u64{1} << 26)) {
         return fail(ErrorCode::parse, "The sparse image has a damaged band table");
     }
-    std::vector<u8> table(static_cast<usize>(bands * 4));
+    std::array<u8, header - 64> table{};
     if (auto r = store->read(64, table); !r.ok()) {
         return r.error();
     }
     std::vector<s64> index(static_cast<usize>(bands), -1);
-    for (u64 i = 0; i < bands; ++i) {
+    for (u64 i = 0; i < slots; ++i) {
         const u64 number = be(&table[static_cast<usize>(i * 4)], 4);
         if (number != 0 && number <= bands) {
             index[static_cast<usize>(number - 1)] = static_cast<s64>(i);

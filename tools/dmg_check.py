@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Checks the DMG reader and writer against hdiutil, which is a black box here.
+
+The script runs on macOS. hdiutil makes a small HFS+ disk image and a raw copy
+of its sectors (UDTO). Then:
+
+1. hdiutil converts the image to each kind: UDRO, UDCO (ADC), UDZO, UDBZ, ULFO,
+   ULMO, a sparse image, a sparse image with small bands, a sparse bundle,
+   encrypted images (AES-128 and AES-256: UDZO, UDRO, sparse image, sparse
+   bundle) and a segmented image. "dc_dmg raw" must give the same sectors as
+   the raw copy.
+2. "dc_dmg write" writes the raw copy as raw, zlib, bzip2, LZFSE and LZMA
+   images, and as encrypted images (AES-128 and AES-256). hdiutil converts each
+   back to raw sectors, which must be the same as the raw copy.
+
+Usage: dmg_check.py DC_DMG WORK_FOLDER
+"""
+
+import os
+import pathlib
+import subprocess
+import sys
+
+PASSWORD = "deckcast"
+
+
+def run(args: list, password: bool = False, timeout: int = 300) -> subprocess.CompletedProcess:
+    """Runs a command. With password, the password goes to its standard input. Stops it after timeout seconds."""
+    return subprocess.run([str(a) for a in args], input=PASSWORD if password else "", text=True,
+                          capture_output=True, timeout=timeout, check=False)
+
+
+def same_sectors(raw: bytes, got: bytes) -> bool:
+    """Tells if got holds the raw sectors; got can have more zero sectors at the end (a sparse image rounds up)."""
+    return got[:len(raw)] == raw and got[len(raw):].count(0) == len(got) - len(raw)
+
+
+def main() -> int:
+    """Makes the images, runs the checks and gives 1 when one fails."""
+    tool, work = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2])
+    work.mkdir(parents=True, exist_ok=True)
+    os.chdir(work)
+    src = work / "src"
+    src.mkdir(exist_ok=True)
+    (src / "random.bin").write_bytes(os.urandom(3_000_000))
+    (src / "text.txt").write_bytes(b"DeckCast sample text\n" * 100_000)
+    for name in ("base.dmg", "raw.cdr"):
+        if (work / name).exists():
+            (work / name).unlink()
+    r = run(["hdiutil", "create", "-size", "12m", "-fs", "HFS+", "-volname", "DUB", "-srcfolder", src,
+             "-format", "UDRW", "base.dmg"])
+    if r.returncode != 0:
+        print(r.stdout, r.stderr)
+        return 1
+    run(["hdiutil", "convert", "base.dmg", "-format", "UDTO", "-o", "raw"])
+    raw = (work / "raw.cdr").read_bytes()
+    failures = 0
+
+    # 1. Images that hdiutil makes, read by dc_dmg.
+    made = []
+    for kind in ("UDRO", "UDCO", "UDZO", "UDBZ", "ULFO", "ULMO", "UDSP", "UDSB"):
+        made.append((f"plain-{kind}", ["-format", kind], False))
+    made.append(("smallband", ["-format", "UDSP", "-imagekey", "sparse-band-size=16"], False))
+    for kind in ("UDZO", "UDRO", "UDSP", "UDSB"):
+        for bits in ("128", "256"):
+            made.append((f"enc{bits}-{kind}", ["-format", kind, "-encryption", f"AES-{bits}", "-stdinpass"], True))
+    for name, args, password in made:
+        r = run(["hdiutil", "convert", "base.dmg", *args, "-o", name], password)
+        if r.returncode != 0:
+            print(f"SKIP {name}: hdiutil cannot make it: {r.stderr.strip()}")
+            continue
+        image = next(p for p in work.iterdir()
+                     if p.name.startswith(name + ".") and p.suffix in (".dmg", ".sparseimage", ".sparsebundle"))
+        failures += check_read(tool, image, raw, password)
+    r = run(["hdiutil", "segment", "-segmentSize", "3m", "-o", "seg", "plain-UDZO.dmg"])
+    if r.returncode == 0:
+        failures += check_read(tool, work / "seg.dmg", raw, False)
+    r = run(["hdiutil", "segment", "-segmentSize", "3m", "-encryption", "AES-128", "-stdinpass", "-o", "segenc",
+             "plain-UDZO.dmg"], True)
+    if r.returncode == 0:
+        failures += check_read(tool, work / "segenc.dmg", raw, True)
+
+    # 2. Images that dc_dmg writes, read by hdiutil.
+    written = [(f"ours-{c}", [c], False) for c in ("raw", "zlib", "bzip2", "lzfse", "lzma")]
+    written += [(f"ours-aes{b}", ["zlib", PASSWORD, b], True) for b in ("128", "256")]
+    for name, args, password in written:
+        r = run([tool, "write", "raw.cdr", f"{name}.dmg", *args])
+        if r.returncode != 0:
+            print(f"FAIL {name}: dc_dmg cannot write it: {r.stderr.strip()}")
+            failures += 1
+            continue
+        back = work / f"{name}-back.cdr"
+        if back.exists():
+            back.unlink()
+        info = run(["hdiutil", "imageinfo", *(["-stdinpass"] if password else []), f"{name}.dmg"], password, 60)
+        r = run(["hdiutil", "convert", f"{name}.dmg", *(["-stdinpass"] if password else []), "-format", "UDTO",
+                 "-o", back.with_suffix("")], password)
+        if r.returncode != 0 or not back.exists() or not same_sectors(raw, back.read_bytes()):
+            print(f"FAIL {name}: hdiutil does not give back the sectors: {r.stderr.strip()} {info.stderr.strip()}")
+            failures += 1
+        else:
+            print(f"ok   {name} (hdiutil reads it)")
+    print(f"{failures} failures")
+    return 1 if failures else 0
+
+
+def check_read(tool: pathlib.Path, image: pathlib.Path, raw: bytes, password: bool) -> int:
+    """Reads an image with dc_dmg and compares its sectors with the raw copy. Gives 1 for a failure."""
+    out = image.parent / (image.name + ".raw")
+    r = run([tool, "raw", image, out, *([PASSWORD] if password else [])])
+    if r.returncode != 0:
+        print(f"FAIL {image.name}: {r.stderr.strip()}")
+        return 1
+    if not same_sectors(raw, out.read_bytes()):
+        print(f"FAIL {image.name}: other sectors ({out.stat().st_size} bytes, {len(raw)} expected)")
+        return 1
+    print(f"ok   {image.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
