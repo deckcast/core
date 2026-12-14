@@ -27,8 +27,6 @@ constexpr u64 kMdbOffset = 1024;
 constexpr u32 kRootParent = 1;
 /// The catalog node ID of the root folder.
 constexpr u32 kRootId = 2;
-/// The file ID of the extents overflow file.
-constexpr u32 kExtentsFile = 3;
 /// The file ID of the catalog file.
 constexpr u32 kCatalogFile = 4;
 /// The largest catalog or extents file that the reader loads.
