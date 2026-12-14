@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "archive_internal.hpp"
+#include "arj_writer.hpp"
 #include "chm_writer.hpp"
 #include "squashfs_writer.hpp"
 #include "stuffit_writer.hpp"
@@ -1125,6 +1126,126 @@ TEST(Archive, RefusesDamagedChm) {
             }
         }
     }
+}
+
+/// Gives the items of the ARJ test archive: stored files, method 1 and method 4 files, a DOS name with "\" and a code
+/// page 437 byte, a folder and an empty file.
+std::vector<test::ArjItem> arj_items() {
+    std::vector<test::ArjItem> items;
+    items.push_back({"readme.txt", bytes_of("ARJ test archive\n"), 0});
+    items.push_back({"docs/text.txt", sit_text(200000, 1), 1});
+    items.push_back({"docs/fast.txt", sit_text(70000, 2), 4});
+    items.push_back({"random.bin", random_bytes(30000, 3), 1});
+    items.push_back({"random4.bin", random_bytes(20000, 4), 4});
+    items.push_back({"docs", {}, 0, 3});
+    items.push_back({"empty", {}, 1});
+    std::vector<u8> runs(100000, 'x');
+    for (usize i = 0; i < runs.size(); i += 777) {
+        runs[i] = static_cast<u8>(i);
+    }
+    items.push_back({"runs.bin", runs, 1});
+    test::ArjItem dos{"DOS\\M\x81LLER.TXT", sit_text(5000, 5), 1, 0, 0};
+    dos.stamp = (u32{(2001 - 1980) << 9 | 9 << 5 | 18} << 16) | (12U << 11) | (30U << 5) | 5U;
+    items.push_back(dos);
+    return items;
+}
+
+/// Opens an ARJ archive: stored files, methods 1 and 4, a folder, MS-DOS and UNIX names and dates.
+TEST(Archive, OpensArj) {
+    Folder dir("dc_archive_arj");
+    const auto items = arj_items();
+    write_file(dir / "test.arj", test::make_arj(items));
+    EXPECT_TRUE(looks_like_archive(dir / "test.arj"));
+    auto a = open_or_fail(dir / "test.arj");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->info().format, ArchiveFormat::arj);
+    EXPECT_STREQ(to_string(a->info().format), "ARJ");
+    EXPECT_EQ(a->info().files, 8U);
+    for (const auto& item : items) {
+        const std::string path = item.host == 0 ? "DOS/M\xC3\xBCLLER.TXT" : item.name;
+        SCOPED_TRACE(path);
+        auto i = a->find(path);
+        ASSERT_TRUE(i);
+        const ArchiveEntry& e = a->entries()[i.value()];
+        EXPECT_EQ(e.folder, item.type == 3);
+        if (item.type != 3) {
+            EXPECT_EQ(e.size, item.data.size());
+            EXPECT_EQ(read_all(*a, i.value(), ArchiveFork::data, 7000), item.data);
+        }
+        if (item.host == 0) {
+            EXPECT_EQ(e.modified.year, 2001);
+            EXPECT_EQ(e.modified.month, 9);
+            EXPECT_EQ(e.modified.day, 18);
+            EXPECT_EQ(e.modified.hour, 12);
+            EXPECT_EQ(e.modified.second, 10);
+            EXPECT_EQ(e.mode, 0U);
+        } else {
+            EXPECT_EQ(e.modified.year, 2023);
+            EXPECT_EQ(e.mode, item.type == 3 ? 040755U : 0100644U);
+        }
+    }
+}
+
+/// Opens a self-extracting ARJ archive, and refuses to read an encrypted file.
+TEST(Archive, OpensArjSfxAndRefusesGarbled) {
+    Folder dir("dc_archive_arj_sfx");
+    std::vector<test::ArjItem> items = arj_items();
+    items[1].flags = 0x11;
+    std::vector<u8> sfx(5000, 0x90);
+    sfx[0] = 'M';
+    sfx[1] = 'Z';
+    const std::string id = "aRJsfX";
+    std::copy(id.begin(), id.end(), sfx.begin() + 40);
+    sfx[1234] = 0x60;  // A false header id before the archive.
+    sfx[1235] = 0xEA;
+    const auto archive = test::make_arj(items);
+    sfx.insert(sfx.end(), archive.begin(), archive.end());
+    write_file(dir / "setup.exe", sfx);
+    EXPECT_TRUE(looks_like_archive(dir / "setup.exe"));
+    auto a = open_or_fail(dir / "setup.exe");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->info().format, ArchiveFormat::arj);
+    EXPECT_TRUE(a->info().encrypted);
+    auto text = a->find("docs/text.txt");
+    ASSERT_TRUE(text);
+    EXPECT_TRUE(a->entries()[text.value()].encrypted);
+    std::vector<u8> buffer(100);
+    auto r = a->read(text.value(), 0, buffer);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code, ErrorCode::unsupported);
+    auto fast = a->find("docs/fast.txt");
+    ASSERT_TRUE(fast);
+    EXPECT_EQ(read_all(*a, fast.value(), ArchiveFork::data), items[2].data);
+}
+
+/// Refuses damaged ARJ archives, and reads archives with changed bytes without a crash.
+TEST(Archive, RefusesDamagedArj) {
+    Folder dir("dc_archive_arj_bad");
+    const auto archive = test::make_arj(arj_items());
+    for (usize i = 0; i < archive.size(); i += i < 200 ? 2 : 997) {
+        auto damaged = archive;
+        damaged[i] ^= 0x5A;
+        write_file(dir / "damaged.arj", damaged);
+        auto d = open_archive(dir / "damaged.arj");
+        if (d) {
+            std::vector<u8> buffer(300000);
+            for (usize k = 0; k < d.value()->entries().size(); ++k) {
+                if (!d.value()->entries()[k].folder) {
+                    (void)d.value()->read(k, 0, buffer);
+                }
+            }
+        }
+    }
+    // A changed byte in the compressed data gives a damaged block or a wrong CRC.
+    auto bad = archive;
+    bad[bad.size() / 2] ^= 0x01;
+    write_file(dir / "bad.arj", bad);
+    auto b = open_or_fail(dir / "bad.arj");
+    ASSERT_TRUE(b);
+    auto text = b->find("docs/text.txt");
+    ASSERT_TRUE(text);
+    std::vector<u8> buffer(1000);
+    EXPECT_FALSE(b->read(text.value(), 0, buffer));
 }
 
 }  // namespace
