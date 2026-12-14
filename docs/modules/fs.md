@@ -310,6 +310,18 @@ The tests delete records of a volume of `write_ntfs()` by hand: a file in its re
 
 The tests build each format from its specification, put them at aligned offsets in random bytes, split one file around a used part, and search random data with damaged headers. CI makes files with Pillow (JPEG, progressive JPEG, PNG, GIF and BMP), the zipfile and wave modules of Python, and 7-Zip (black boxes). `tools/lost_check.py` checks that `dc_disc_image lost` finds them in a raw image and in the free clusters of a FAT volume after `mdel`.
 
+### Earlier sessions
+
+A multisession disc shows the file system of its last session. The data of the earlier sessions stays on the disc. `session_scan.hpp` finds it (section 6.2 of the plan):
+
+- `find_session_volumes` finds the ISO 9660 volume of each session. The source gives the 2048-byte user data, where block N is sector N. The search tries the session starts of the TOC, then the start after each volume plus 11,400 blocks (lead-out, lead-in and pregap).
+- With `SessionScanOptions::full_scan`, the search also reads each block for a primary volume descriptor. Use it when the TOC is damaged, or when a session is not at the usual gap.
+- A volume counts only when its root folder is after its volume descriptors. Thus an ISO image that is a file of the disc is not a session.
+- `earlier_session_files` compares each earlier volume with the last one. It gives the files that the last session does not show (deleted), and the files that it shows with other data (`RecoveredFile::replaced`). The kind is `earlier_session`, `RecoveredFile::session` gives the session, and the confidence is high.
+- A file that more sessions keep with the same data is given once, from its newest earlier session.
+
+The tests write three sessions with `IsoBuilder`: a file that a later session keeps, replaces or drops, a session that only the full scan finds, and an ISO image as a file. CI writes three sessions with `genisoimage -C` and `-M` (black box). `tools/session_check.py` compares `dc_disc_image sessions` with the files of the earlier sessions.
+
 ## exFAT reader
 
 `open_exfat()` opens an exFAT volume, from the Microsoft "exFAT File System Specification" (2019). SDXC memory cards, USB drives and camera media use it.

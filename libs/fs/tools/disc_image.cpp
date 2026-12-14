@@ -36,6 +36,11 @@
 // "ntfs-deleted" writes the same lines for the NTFS volume of a volume image file (NtfsVolume::deleted()).
 // "lost" writes the same lines for the files that find_lost_files() finds in the free space of a FAT, exFAT or NTFS
 // volume image file, or in the whole file when it has none of them. Its first line gives the kind of space.
+// "sessions" reads a user-data image file of 2048-byte blocks where block N is sector N (the sessions of a
+// multisession disc, with zero blocks between them), finds the ISO 9660 volume of each session with a full scan
+// (find_session_volumes()), and writes one line for each volume: "session", the number, the first block, the blocks
+// and the label. Then it writes the files of the earlier sessions (earlier_session_files()) as "fat-deleted" does,
+// with the session number and "replaced" or "deleted" before each line.
 // "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
 // then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the MBR
 // type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
@@ -60,6 +65,7 @@
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
 #include <deckcast/fs/recover.hpp>
+#include <deckcast/fs/session_scan.hpp>
 
 #include <algorithm>
 #include <array>
@@ -426,6 +432,39 @@ int print_lost(const char* file) {
     return print_recovered(items.value(), s);
 }
 
+/// Writes the session volumes of a user-data image file and the files of its earlier sessions.
+int print_sessions(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 2048);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    BlockSource& s = *source.value();
+    SessionScanOptions options;
+    options.full_scan = true;
+    auto volumes = find_session_volumes(s, {}, options);
+    if (!volumes.ok()) {
+        std::fprintf(stderr, "%s\n", volumes.error().message.c_str());
+        return 1;
+    }
+    for (const auto& v : volumes.value()) {
+        std::printf("session\t%d\t%llu\t%llu\t%s\n", v.session, static_cast<unsigned long long>(v.start),
+                    static_cast<unsigned long long>(v.blocks), v.label.c_str());
+    }
+    auto items = earlier_session_files(s, volumes.value());
+    if (!items.ok()) {
+        std::fprintf(stderr, "%s\n", items.error().message.c_str());
+        return 1;
+    }
+    for (const auto& item : items.value()) {
+        std::printf("%d\t%s\t", item.session, item.replaced ? "replaced" : "deleted");
+        if (const int status = print_recovered({item}, s); status != 0) {
+            return status;
+        }
+    }
+    return 0;
+}
+
 /// Writes the deleted files and folders of the FAT volume of a volume image file.
 int print_fat_deleted(const char* file) {
     auto source = FileSource::open(path_from_utf8(file), 512);
@@ -542,7 +581,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-            "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | "
+            "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
             "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfsplus-files IMAGE | archive-files "
             "ARCHIVE | partitions DISK | "
             "convert IMAGE OUTPUT\n",
@@ -558,6 +597,9 @@ int main(int argc, char** argv) {
     }
     if (command == "fat-deleted") {
         return print_fat_deleted(argv[2]);
+    }
+    if (command == "sessions") {
+        return print_sessions(argv[2]);
     }
     if (command == "lost") {
         return print_lost(argv[2]);
@@ -638,9 +680,9 @@ int main(int argc, char** argv) {
     }
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-        "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | "
-        "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfsplus-files IMAGE | archive-files ARCHIVE | "
-        "partitions DISK | "
+        "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
+        "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfsplus-files IMAGE | archive-files "
+        "ARCHIVE | partitions DISK | "
         "convert IMAGE OUTPUT\n",
         stderr);
     return 2;

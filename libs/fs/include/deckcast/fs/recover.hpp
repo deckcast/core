@@ -51,6 +51,8 @@ struct RecoveredFile {
     RecoveredKind kind{RecoveredKind::deleted};  ///< Where the item comes from.
     Confidence confidence{Confidence::low};      ///< How sure the scan is about the data.
     bool name_guessed{false};                    ///< A part of the name is not known; "_" stands for it.
+    int session{0};        ///< For a file of an earlier session: the number of its session, from 1.
+    bool replaced{false};  ///< For a file of an earlier session: a later session has a file with this path.
 };
 
 /// Reads bytes of a recovered file from a byte offset, through its extents. The read stops at the end of the file;

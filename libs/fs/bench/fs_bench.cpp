@@ -26,6 +26,7 @@
 #include <deckcast/fs/raw_image.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/sacd.hpp>
+#include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 #include <deckcast/fs/volume_header.hpp>
 #include <deckcast/fs/wim_split.hpp>
@@ -902,6 +903,54 @@ void BM_LostFileSearch(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(bytes.size()));
 }
 BENCHMARK(BM_LostFileSearch)->Unit(benchmark::kMillisecond);
+
+/// Searches a disc of two sessions (about 48 MiB) with the full scan, then lists the 500 files of session 1 that
+/// session 2 does not have.
+void BM_SessionScan(benchmark::State& state) {
+    static const std::vector<dc::u8> disc = [] {
+        dc::fs::IsoBuilder first;
+        for (int i = 0; i < 500; ++i) {
+            const std::string name = "/F" + std::to_string(i / 50) + "/FILE" + std::to_string(i) + ".BIN";
+            (void)first.add_file(name, 4096, {},
+                                 dc::fs::bytes_reader(std::vector<dc::u8>(4096, static_cast<dc::u8>(i))));
+        }
+        dc::fs::MemorySink sink1(2048);
+        auto r1 = first.build(sink1, {});
+        std::vector<dc::u8> d = sink1.take();
+        dc::fs::IsoBuilder second;
+        (void)second.add_file("/NEW.BIN", 4096, {}, dc::fs::bytes_reader(std::vector<dc::u8>(4096, 7)));
+        dc::fs::IsoBuildOptions o;
+        o.session_start = (r1.ok() ? r1.value().blocks : 0) + dc::fs::kSessionGap;
+        dc::fs::MemorySink sink2(2048);
+        (void)second.build(sink2, o);
+        d.resize(static_cast<dc::usize>(o.session_start) * 2048, 0);
+        const std::vector<dc::u8> s2 = sink2.take();
+        d.insert(d.end(), s2.begin(), s2.end());
+        d.resize(d.size() + dc::usize{12000} * 2048, 0);
+        return d;
+    }();
+    dc::fs::MemorySource source(disc, 2048);
+    dc::fs::SessionScanOptions options;
+    options.full_scan = true;
+    dc::usize count = 0;
+    for (auto _ : state) {
+        auto volumes = dc::fs::find_session_volumes(source, {}, options);
+        if (!volumes.ok() || volumes.value().size() != 2) {
+            state.SkipWithError("find_session_volumes failed");
+            break;
+        }
+        auto files = dc::fs::earlier_session_files(source, volumes.value());
+        if (!files.ok()) {
+            state.SkipWithError("earlier_session_files failed");
+            break;
+        }
+        count = files.value().size();
+        benchmark::DoNotOptimize(files);
+    }
+    state.counters["files"] = static_cast<double>(count);
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(disc.size()));
+}
+BENCHMARK(BM_SessionScan)->Unit(benchmark::kMillisecond);
 
 /// Makes 4 MiB of LZNT1 chunks: in each chunk, 16 literal bytes, then back references of 16 bytes to them, with the
 /// offset and length bits that each position of the chunk uses.

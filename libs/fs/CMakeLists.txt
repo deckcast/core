@@ -53,6 +53,7 @@ dc_add_library(fs
     src/fat_reader.cpp
     src/recover.cpp
     src/carve.cpp
+    src/session_scan.cpp
     src/ntfs_reader.cpp
     src/partition.cpp
     src/isobuster.cpp
@@ -82,6 +83,7 @@ dc_add_library(fs
     tests/exfat_reader_test.cpp
     tests/fat_reader_test.cpp
     tests/carve_test.cpp
+    tests/session_scan_test.cpp
     tests/ntfs_reader_test.cpp
     tests/hfs_test.cpp
     tests/hfsplus_test.cpp
