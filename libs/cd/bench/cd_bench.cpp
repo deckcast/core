@@ -7,6 +7,7 @@
 #include <deckcast/cd/ctdb.hpp>
 #include <deckcast/cd/data_burn.hpp>
 #include <deckcast/cd/ddp.hpp>
+#include <deckcast/cd/image_burn.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/offset.hpp>
 #include <deckcast/cd/ripper.hpp>
@@ -465,5 +466,38 @@ void BM_WriteDataDisc16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * sectors * static_cast<dc::s64>(dc::cd::data_sector_bytes));
 }
 BENCHMARK(BM_WriteDataDisc16MiB)->Unit(benchmark::kMillisecond);
+
+/// Writes a two-session image of 7200 raw sectors (about 16 MiB) to an emulated CD-R: the cue sheets,
+/// the WRITE commands of 26 sectors and the session closes. The emulated writer copies each sector.
+void BM_WriteImageDisc(benchmark::State& state) {
+    dc::cd::RawTrack audio;
+    audio.end = 3600;
+    dc::cd::RawTrack data;
+    data.form = dc::cd::SectorForm::mode1;
+    data.control = 0x04;
+    data.pregap = data.start = 3600 + 11400;
+    data.end = data.start + 3600;
+    dc::cd::RawDiscLayout layout;
+    layout.sessions.resize(2);
+    layout.sessions[0].tracks = {audio};
+    layout.sessions[1].tracks = {data};
+    std::vector<u8> block(2352 * 26, 0x5A);
+    for (auto _ : state) {
+        auto burner = std::make_shared<dc::cd::test::BurnerState>();
+        auto drive = dc::cd::test::make_drive(burner);
+        dc::cd::ImageBurnOptions options;
+        options.burn.poll_interval = std::chrono::milliseconds(0);
+        auto source = [&block](dc::s32, std::span<u8> part) -> dc::Result<void> {
+            std::copy_n(block.begin(), part.size(), part.begin());
+            return {};
+        };
+        if (!dc::cd::write_image_disc(drive, layout, source, options).ok()) {
+            state.SkipWithError("write_image_disc failed");
+            break;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * 7200 * 2352);
+}
+BENCHMARK(BM_WriteImageDisc)->Unit(benchmark::kMillisecond);
 
 }  // namespace

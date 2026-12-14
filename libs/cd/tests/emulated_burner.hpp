@@ -83,6 +83,9 @@ struct BurnerState {
     int region_changes{4};        ///< The region changes that the user has left.
     std::vector<u8> region_sent;  ///< The parameter list of the last SEND KEY.
     bool bd_formatted{false};     ///< READ FORMAT CAPACITIES of a BD-RE gives a formatted disc.
+    int sao_sessions{0};          ///< CD sessions that a session-at-once write closed with multi-session 11b.
+    s32 session_gap_extra{0};     ///< Sectors that the drive adds to the gap before the next session.
+    std::vector<std::vector<u8>> cue_sheets;  ///< All cue sheets, in order.
 
     /// Tells if the profile is a CD profile.
     [[nodiscard]] bool cd() const noexcept { return profile >= 0x0008 && profile <= 0x000A; }
@@ -203,7 +206,10 @@ public:
                 s.l0_capacity = l0;
                 return ScsiStatus{};
             }
-            case 0x5D: s.cue_sheet.assign(data.begin(), data.end()); return ScsiStatus{};
+            case 0x5D:
+                s.cue_sheet.assign(data.begin(), data.end());
+                s.cue_sheets.push_back(s.cue_sheet);
+                return ScsiStatus{};
             case 0x2A: return write(cdb, data);
             case 0x28: return read(cdb, data);
             case 0x35:
@@ -211,6 +217,14 @@ public:
                 s.pending_busy = s.busy_polls;
                 if (s.writing) {
                     s.blank = false;
+                    // A CD session at once with multi-session 11b leaves the disc appendable.
+                    const bool sao = s.mode_page.size() > 3 && (s.mode_page[2] & 0x0F) == 0x02;
+                    if (s.cd() && sao) {
+                        s.appendable = (s.mode_page[3] & 0xC0) == 0xC0;
+                        if (s.appendable) {
+                            ++s.sao_sessions;
+                        }
+                    }
                 }
                 return ScsiStatus{};
             case 0xA1:
@@ -241,12 +255,18 @@ private:
         s.info_tracks.push_back(asked);
         expect(cdb.bytes[1] == 0x01 && (!s.cd() || asked == 0xFF),
                "READ TRACK INFORMATION not for the invisible track");
-        const s32 nwa = !s.cd()                ? std::max(s.data_start, s.written_end)
+        // After a session: the lead-out (6750 sectors after the first session, 2250 after the others), the
+        // lead-in of the next session (4500) and its pregap (150).
+        const s32 nwa = !s.cd() ? std::max(s.data_start, s.written_end)
+                        : s.sao_sessions > 0
+                            ? s.written_end + (s.sao_sessions == 1 ? 11400 : 6900) + s.session_gap_extra
                         : s.track_nwas.empty() ? 0
                                                : s.written_end + 150 + s.link_sectors;
         s.track_nwas.push_back(nwa);
         s.writing = true;
-        s.next_lba = nwa;
+        // Session at once writes the pregap of the first track before the next writable address.
+        const bool sao = s.mode_page.size() > 2 && (s.mode_page[2] & 0x0F) == 0x02;
+        s.next_lba = s.cd() && sao ? nwa - 150 : nwa;
         std::vector<u8> info(36, 0);
         info[1] = 34;
         info[2] = static_cast<u8>(s.track_nwas.size());
@@ -411,8 +431,9 @@ private:
         return ScsiStatus{};
     }
 
-    /// Answers READ (10) from the written 2048-byte sectors. A sector that was not written, or that
-    /// is in bad_reads, fails with a medium error.
+    /// Answers READ (10) from the written 2048-byte sectors, or from the user data of raw 2352-byte data
+    /// sectors (bytes 16 to 2063 for Mode 1, 24 to 2071 for Mode 2 Form 1). A sector that was not written,
+    /// an audio sector, or a sector in bad_reads fails with a medium error.
     Result<ScsiStatus> read(const Cdb& cdb, std::span<u8> data) {
         BurnerState& s = *state_;
         const s32 lba = cdb_lba(cdb);
@@ -420,10 +441,19 @@ private:
         expect(data.size() == 2048U * static_cast<usize>(count), "READ (10) with a bad data size");
         for (int i = 0; i < count; ++i) {
             auto it = s.sectors.find(lba + i);
-            if (it == s.sectors.end() || it->second.size() != 2048 || s.bad_reads.count(lba + i) != 0) {
+            if (it == s.sectors.end() || s.bad_reads.count(lba + i) != 0) {
                 return check(3, 0x11);
             }
-            std::copy(it->second.begin(), it->second.end(), data.begin() + static_cast<ssize>(i) * 2048);
+            const std::vector<u8>& sector = it->second;
+            usize from = 0;
+            if (sector.size() == 2352 && sector[15] == 1) {
+                from = 16;
+            } else if (sector.size() == 2352 && sector[15] == 2 && (sector[18] & 0x20) == 0) {
+                from = 24;
+            } else if (sector.size() != 2048) {
+                return check(3, 0x11);
+            }
+            std::copy_n(sector.begin() + static_cast<ssize>(from), 2048, data.begin() + static_cast<ssize>(i) * 2048);
         }
         return ScsiStatus{};
     }

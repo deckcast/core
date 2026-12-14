@@ -109,9 +109,14 @@ int main(int argc, char** argv) {
             written = write_discjuggler(out, *image.value());
         } else if (ext == ".mds") {
             written = write_alcohol(out, *image.value());
-        } else if (ext == ".dmg" || ext == ".dmgraw") {
+        } else if (ext.rfind(".dmg", 0) == 0) {
+            // .dmg is zlib; .dmgraw, .dmgbz2, .dmglzfse and .dmglzma name the other chunk types.
             DmgOptions options;
-            options.compression = ext == ".dmg" ? DmgCompression::zlib : DmgCompression::raw;
+            options.compression = ext == ".dmgraw"     ? DmgCompression::raw
+                                  : ext == ".dmgbz2"   ? DmgCompression::bzip2
+                                  : ext == ".dmglzfse" ? DmgCompression::lzfse
+                                  : ext == ".dmglzma"  ? DmgCompression::lzma
+                                                       : DmgCompression::zlib;
             written = write_dmg(out.replace_extension(".dmg"), *image.value(), options);
         } else {
             written = write_user_data_image(out, *image.value());

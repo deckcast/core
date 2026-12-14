@@ -352,6 +352,56 @@ if(DC_LIB_db OR DC_LIB_fs)
   endif()
 endif()
 
+# bzip2 (bzip2 licence), liblzma of XZ Utils (0BSD) and LZFSE (BSD-3-Clause): the bzip2, LZMA and LZFSE chunks
+# of DMG images in dc_fs. vcpkg installs them. A build without vcpkg uses bzip2 and liblzma of the system
+# (libbz2-dev and liblzma-dev on Debian and Ubuntu). For LZFSE, macOS uses its compression library, and other
+# systems get the source of version 1.0 with FetchContent (DC_FETCH_DEPS). Without a library, the DMG reader
+# gives unsupported for its chunks.
+if(DC_LIB_fs)
+  find_package(BZip2 QUIET)
+  if(BZIP2_FOUND)
+    add_library(dc_bzip2 INTERFACE)
+    add_library(deckcast::bzip2 ALIAS dc_bzip2)
+    target_link_libraries(dc_bzip2 INTERFACE BZip2::BZip2)
+  endif()
+  find_package(LibLZMA QUIET)
+  if(LIBLZMA_FOUND)
+    add_library(dc_lzma INTERFACE)
+    add_library(deckcast::lzma ALIAS dc_lzma)
+    target_link_libraries(dc_lzma INTERFACE LibLZMA::LibLZMA)
+  endif()
+  find_path(DC_LZFSE_INCLUDE_DIR lzfse.h)
+  find_library(DC_LZFSE_LIBRARY NAMES lzfse)
+  if(DC_LZFSE_INCLUDE_DIR AND DC_LZFSE_LIBRARY)
+    add_library(dc_lzfse INTERFACE)
+    add_library(deckcast::lzfse ALIAS dc_lzfse)
+    target_include_directories(dc_lzfse SYSTEM INTERFACE "${DC_LZFSE_INCLUDE_DIR}")
+    target_link_libraries(dc_lzfse INTERFACE "${DC_LZFSE_LIBRARY}")
+  elseif(APPLE)
+    add_library(dc_lzfse INTERFACE)
+    add_library(deckcast::lzfse ALIAS dc_lzfse)
+    target_compile_definitions(dc_lzfse INTERFACE DC_LZFSE_APPLE=1)
+    target_link_libraries(dc_lzfse INTERFACE compression)
+  elseif(DC_FETCH_DEPS)
+    FetchContent_Declare(lzfse
+      GIT_REPOSITORY https://github.com/lzfse/lzfse.git
+      GIT_TAG 88e2d2788b4021d0b2eb9fe2d97352ae9190f128 # lzfse-1.0
+      SOURCE_SUBDIR do-not-build)
+    FetchContent_MakeAvailable(lzfse)
+    enable_language(C)
+    file(GLOB _dc_lzfse_sources "${lzfse_SOURCE_DIR}/src/lzfse_*.c" "${lzfse_SOURCE_DIR}/src/lzvn_*.c")
+    list(FILTER _dc_lzfse_sources EXCLUDE REGEX "lzfse_main\\.c$")
+    add_library(dc_lzfse_impl STATIC ${_dc_lzfse_sources})
+    target_include_directories(dc_lzfse_impl SYSTEM PUBLIC "${lzfse_SOURCE_DIR}/src")
+    set_target_properties(dc_lzfse_impl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # Third-party code: do not show its warnings.
+    target_compile_options(dc_lzfse_impl PRIVATE $<$<C_COMPILER_ID:MSVC>:/w> $<$<NOT:$<C_COMPILER_ID:MSVC>>:-w>)
+    add_library(dc_lzfse INTERFACE)
+    add_library(deckcast::lzfse ALIAS dc_lzfse)
+    target_link_libraries(dc_lzfse INTERFACE dc_lzfse_impl)
+  endif()
+endif()
+
 if(DC_LIB_db)
   find_package(unofficial-sqlite3 CONFIG QUIET)
   add_library(dc_sqlite3 INTERFACE)

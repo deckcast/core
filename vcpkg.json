@@ -11,8 +11,14 @@
     "gtest",
     "miniaudio",
     "libebur128",
+    "liblzma",
+    {
+      "name": "lzfse",
+      "platform": "!arm"
+    },
     "pffft",
     "blake3",
+    "bzip2",
     "chromaprint",
     "curl",
     {
