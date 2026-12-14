@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::fs {
@@ -153,6 +154,53 @@ void put_le(std::vector<u8>& out, u64 v, usize n) {
 /// Appends n zero bytes.
 void put_zeros(std::vector<u8>& out, usize n) {
     out.insert(out.end(), n, u8{0});
+}
+
+/// Appends the end of a version 3 track record: 5 bytes, the flag of the 78 extra bytes, and the 78 bytes. The
+/// values are the ones that libmirage (a black-box check in CI) expects: 44100 Hz, 16 bits and 2 channels among
+/// them. Readers that follow the flag skip the 78 bytes.
+void put_extension(std::vector<u8>& out) {
+    std::array<u8, 87> e{};
+    std::fill(e.begin() + 1, e.begin() + 9, u8{0xFF});  // Bytes 5 to 8 are the flag FFFFFFFF.
+    e[9] = 1;
+    e[13] = 0x80;
+    e[17] = 2;
+    e[21] = 0x10;
+    e[25] = 0x44;  // 44100, little-endian.
+    e[26] = 0xAC;
+    std::fill(e.begin() + 71, e.begin() + 75, u8{0xFF});
+    out.insert(out.end(), e.begin(), e.end());
+}
+
+/// Appends the disc block that libmirage (a black-box check in CI) reads after the last session: a session with no
+/// tracks, the two start marks, the track count, the file name, the disc fields (the lead-out as the capacity and the
+/// length, and the medium type), an empty volume ID, the MCN fields and the CD-TEXT length.
+void put_disc_block(std::vector<u8>& d, const DiscLayout& layout, std::string_view name) {
+    put_le(d, 0, 2);
+    put_zeros(d, 5);
+    d.insert(d.end(), kTrackMark.begin(), kTrackMark.end());
+    d.insert(d.end(), kTrackMark.begin(), kTrackMark.end());
+    put_zeros(d, 3);
+    put_le(d, std::min<usize>(layout.tracks.size(), 99), 1);
+    put_le(d, name.size(), 1);
+    d.insert(d.end(), name.begin(), name.end());
+    const auto leadout = static_cast<u32>(layout.sessions.back().leadout);
+    std::array<u8, 35> disc{};
+    disc[11] = 2;
+    disc[22] = 0x80;  // The flag 0x80000000.
+    std::array<u8, 4> value{static_cast<u8>(leadout), static_cast<u8>(leadout >> 8U), static_cast<u8>(leadout >> 16U),
+                            static_cast<u8>(leadout >> 24U)};
+    std::copy(value.begin(), value.end(), disc.begin() + 23);  // The capacity.
+    disc[29] = static_cast<u8>(kMediumCd);
+    std::copy(value.begin(), value.end(), disc.begin() + 31);  // The disc length.
+    d.insert(d.end(), disc.begin(), disc.end());
+    put_le(d, 0, 1);  // The volume ID: empty.
+    const std::array<u8, 9> after_id{0, 1, 0, 0, 0, 1, 0, 0, 0};
+    d.insert(d.end(), after_id.begin(), after_id.end());
+    put_zeros(d, 13);  // The MCN.
+    put_le(d, 0, 4);   // The MCN is not valid.
+    put_le(d, 0, 4);   // No CD-TEXT.
+    put_zeros(d, 8);
 }
 
 }  // namespace
@@ -399,11 +447,13 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
             put_zeros(d, 16);
             put_le(d, 2, 4);  // 2352-byte sectors.
             put_zeros(d, 29);
-            put_zeros(d, 5);
-            put_le(d, 0, 4);  // Not the flag of the 78 extra bytes.
+            put_extension(d);
         }
-        put_zeros(d, 13);
+        // libmirage (a black-box check in CI) reads 12 bytes after the last record of a session; a session that
+        // another session follows gets 13 bytes, as the session trailer of version 3.
+        put_zeros(d, &session == &layout.sessions.back() ? 12 : 13);
     }
+    put_disc_block(d, layout, name.substr(0, name_bytes));
     put_le(d, kVersion35, 4);
     put_le(d, d.size() + 4, 4);  // From the descriptor to the end of the file, with the trailer.
     data.write(reinterpret_cast<const char*>(d.data()), static_cast<std::streamsize>(d.size()));
