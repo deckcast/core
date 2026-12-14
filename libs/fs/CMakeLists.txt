@@ -22,6 +22,8 @@ dc_add_library(fs
     src/cfb_archive.cpp
     src/stuffit.cpp
     src/squashfs_archive.cpp
+    src/chm_archive.cpp
+    src/lzx.cpp
     src/mac_archive.cpp
     src/clonecd.cpp
     src/disc_containers.cpp
