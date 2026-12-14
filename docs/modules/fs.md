@@ -26,6 +26,7 @@
 | `deckcast/fs/packed_image.hpp` | `PackedFormat`, `detect_packed_format`, `PackedInfo`, `packed_info`, `open_packed_source`, `open_packed_image`, `PackOptions`, `write_packed_image` and `disc_image_of_source` |
 | `deckcast/fs/virtual_disk.hpp` | `VirtualDiskFormat`, `detect_virtual_disk`, `VirtualDiskInfo`, `virtual_disk_info`, `open_virtual_disk`, `open_virtual_disk_image`, `VirtualDiskOptions` and `write_virtual_disk` |
 | `deckcast/fs/disc_containers.hpp` | `open_blindwrite` and `open_winoncd` |
+| `deckcast/fs/isobuster.hpp` | `IbpTrack`, `IbpInfo`, `read_ibp`, `open_ibp`, `IbpWriteOptions`, `write_ibp`, `IbDumpInfo`, `read_ib_dump`, `open_ib_dump`, `write_ib_dump` and `ibp_checksum` |
 | `deckcast/fs/raw_image.hpp` | `open_gdi_image`, `open_raw_image`, `open_scanned_image`, `find_cd_sync` and `classify_raw_sectors` |
 | `deckcast/fs/ewf.hpp` | `EwfImage`, `EwfInfo`, `EwfCase`, `EwfMedia`, `open_ewf`, `verify_ewf`, `write_ewf`, `EwfWriteOptions`, `LogicalEvidence`, `LogicalFileInfo`, `verify_logical`, `logical_sources`, `write_logical`, `ewf_segment_extension` and `is_ewf_file` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
@@ -339,6 +340,7 @@ The tests split images that are made in memory and read back each part. A split 
 | WinOnCD (`.c2d`) | `open_winoncd()` | |
 | Pinnacle InstantCopy (`.pdi`), Global Image (`.gi`), Easy CD Creator (`.cif`), Virtual CD (`.vc4`, `.fcd`), Gear (`.p01`), PlexTools (`.pxi`), Prassi (`.gcd`), Rimage (`.rmg`): from the sectors, estimated | `open_scanned_image()` | |
 | EnCase forensic image (`.E01`, `.Ex01`, `.s01`): see [Forensic images](#forensic-images-e01-ex01-l01) | `open_ewf()`, `EwfImage::open()` | `write_ewf()` |
+| IsoBuster managed image (`.ibp` and `.ibq`) and debug dump (`.ibdat` and `.ibadr`): see [IsoBuster images](#isobuster-images) | `open_ibp()`, `open_ib_dump()` | `write_ibp()`, `write_ib_dump()` |
 
 A DMG file (`deckcast/fs/dmg.hpp`) has a data fork of chunks, an XML property list with one `mish` table for each partition in the `blkx` array, and a 512-byte `koly` trailer. The tables list chunks of 512-byte sectors: zeros, free space, raw data, ADC, zlib, bzip2, LZFSE or LZMA. `open_dmg_source()` gives the sectors as a `BlockSource` (512-byte blocks) and expands one chunk at a time; `open_dmg()` gives them as one Mode 1 track.
 
@@ -390,6 +392,21 @@ The tests open a CUE sheet with a stored pregap, an index 2 and a `PREGAP`, writ
 On Linux, CI also builds libmirage (CDemu) and uses it only as a black box. `tools/mirage_check.c` reads an image through the public libmirage API, and `tools/disc_image_check.py` writes an ISO file, a mixed-mode CUE disc and a CUE disc with two sessions as Alcohol, Nero and CloneCD images. For each image, `dc_disc_image tracks` of the source, `dc_disc_image tracks` of the image and `mirage_check` must give the same tracks: the start, the end and a hash of the user data of each track.
 
 `BM_CloneCdWrite`, `BM_AlcoholWrite` and `BM_NeroWrite` measure the write of a 16 MiB ISO file as a CloneCD image (about 185 MiB/s), an Alcohol image and a Nero image (each about 200 MiB/s).
+
+### IsoBuster images
+
+`deckcast/fs/isobuster.hpp` reads and writes the two kinds of IsoBuster image. The layouts come from the format description of the IsoBuster reference (`IBP_IBQ_FORMAT.md` in `dub-re-buster`). No code of IsoBuster or of the reference was read. No file that IsoBuster made was compared with the description yet, and CI has no IsoBuster to check the files.
+
+- **Managed image.** The `.ibp` file has a plain prefix of 58h bytes (the signature `IBP file`, the version, the checksum and the key bytes), a header block of E8h bytes XORed with a key byte, one track record of 100 bytes for each track (bytes 1 to 62h XORed with byte 0), the CD-TEXT (a READ TOC format 5 response), the sector bitmap (a set bit is a missing sector) and a bitmap index entry. The `.ibq` file holds sector k (LBA k) at byte k × the block size, with no header. It can be split: `name.ibq`, `name.ibq01`, `name.ibq02`, ... (or `name01.ibq`, ...).
+- `read_ibp()` gives the header, the track records and the counts of missing sectors: `unreadable` below the scan range, `not_read` at or after the scan range or after the end of the IBQ file. The checksum of the header block must agree (a CRC-32 table used shifting left from the seed 22Bh, `ibp_checksum()`).
+- `open_ibp()` makes the tracks from the records. A data track gets its mode from the mode code, else from the header of its first sector. The gap after the track before in the same session becomes the pregap; the first track of a later session gets a pregap of 150 sectors. A version 5 file stores the first track from LBA 0 with its real start at 34h; the reader moves it back. A missing sector reads as zeros. A block device (a hard disk or a flash drive) opens as one Mode 1 track of 2048-byte sectors. A managed clone (version 4) without an IBQ file gives `not_found` with the device id of its destination drive.
+- `write_ibp()` writes 2048-byte sectors when all tracks are Mode 1, else raw 2352-byte sectors, from LBA 0 to the end of the disc. The sectors of each track from its pregap are stored; the other sectors (the lead-out and the lead-in between sessions) are marked missing. It writes version 2 (version 5 when the first track starts after LBA 0), sub-version 5, the key bytes that IsoBuster writes, and the CD-TEXT. Indexes after index 1, ISRCs and the catalogue number are not kept. `IbpWriteOptions::part_bytes` splits the IBQ file.
+- **Debug dump.** The `.ibdat` file has a header of 30h bytes (the signature, the version, the block size, the raw block size, the device type and the blocks of the medium), then the blocks. The `.ibadr` file has the LBA of each block (64 bits in version 2, 32 bits in version 1). `open_ib_dump()` gives one track: Mode 1 user data for blocks of 512, 1024, 2048 or 4096 bytes, Mode 2 for 2336 bytes, and the mode of the first sector for 2352 bytes. A block that the dump does not hold reads as zeros; when an LBA is stored twice, the first block wins. `write_ib_dump()` writes the user data of the first data track.
+- `open_disc_image()` and `detect_image_format()` know the formats as `ImageFormat::isobuster` and `ImageFormat::isobuster_dump`, also from the signatures of a file without the extension. `dc_disc_image convert IMAGE OUT.ibp` and `OUT.ibdat` write them.
+
+The tests write a CD with a data track, an audio track and two sessions, check the prefix and the checksum, and open it again: the tracks, the pregaps and the sectors must be the same. They split an ISO file into parts of 1 MiB, open an IBP file made from the description without the writer (version 5, key byte 27h, a mode from the sector headers, CD-TEXT, a missing range, a scan range and a short IBQ file), open a block device and a managed clone, refuse damaged files, and write and open debug dumps of 2048, 512 and 2352-byte blocks.
+
+`BM_IbpWriteRead` measures the write of a 16 MiB ISO file as an IBP image and the read of all its sectors (about 100 MiB/s; the encode of the raw sectors takes most of the time). `BM_IbqSparseRead` reads the image with every second sector missing (about 200 MiB/s).
 
 ## Compressed ISOs and virtual disks
 
