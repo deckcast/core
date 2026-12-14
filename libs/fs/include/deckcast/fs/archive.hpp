@@ -12,9 +12,9 @@
 /// also in a MacBinary or BinHex file). A Macintosh file has a data fork and a resource fork; read() gives each fork.
 /// It also reads Compound File Binary files ([MS-CFB]): Windows Installer
 /// packages (MSI, MSM, MSP) and Office 97 to 2003 documents, with a folder for each storage and a file for each stream,
-/// SquashFS 4.0 images and Compiled HTML Help (CHM) files.
-/// A build without libarchive opens only the Macintosh formats, StuffIt archives, compound files, SquashFS images and
-/// CHM files.
+/// SquashFS 4.0 images, Compiled HTML Help (CHM) files and ARJ archives.
+/// A build without libarchive opens only the Macintosh formats, StuffIt archives, compound files, SquashFS images, CHM
+/// files and ARJ archives.
 ///
 /// The reader never changes the archive. Use one archive from one thread at a time.
 
@@ -57,6 +57,7 @@ enum class ArchiveFormat {
     stuffit5,     ///< StuffIt 5 and later (the format that starts with "StuffIt (c)1997-").
     squashfs,     ///< A SquashFS 4.0 image (gzip, LZMA, LZO, xz, LZ4 or zstd), read as an archive.
     chm,          ///< Microsoft Compiled HTML Help (CHM, the ITSF format), uncompressed or LZX compressed.
+    arj,          ///< ARJ (methods 0 to 4), also self-extracting.
 };
 
 /// Gives the name of a format, for example "7z".

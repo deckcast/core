@@ -439,6 +439,14 @@ jobs:
           command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
           python3 -I tools/chm_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/chm"
+      - name: Check the ARJ reader with arj (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # arj (ARJ 3.10 for Linux) makes archives of one tree with each method and as a self-extracting program;
+        # "dc_disc_image archive-files" must list the same files with the same data. See tools/arj_check.py.
+        run: |
+          command -v arj >/dev/null || sudo apt-get install -y arj
+          python3 -I tools/arj_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/arj"
       - name: Restore the StuffIt samples (Linux)
         id: stuffit-samples
         if: matrix.preset == 'linux-gcc'
