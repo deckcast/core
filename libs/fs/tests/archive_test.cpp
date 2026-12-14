@@ -269,9 +269,9 @@ TEST(Archive, OpensBinHex) {
     EXPECT_EQ(bad.error().code, ErrorCode::parse);
 
     // The memory limit stops a file that is too large.
-    ArchiveOptions small;
-    small.max_memory_bytes = 1000;
-    EXPECT_FALSE(open_archive(file, small));
+    ArchiveOptions tight;
+    tight.max_memory_bytes = 1000;
+    EXPECT_FALSE(open_archive(file, tight));
 }
 
 /// Opens an AppleSingle file and an AppleDouble header file.
