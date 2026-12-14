@@ -384,6 +384,14 @@ jobs:
             7z x -tdmg -y -o"$work/x-$kind" "$work/out-$kind.dmg" > /dev/null
             cmp "$work/in.iso" "$work/x-$kind/"*
           done
+      - name: Check the Rock Ridge reader with genisoimage (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # genisoimage writes a tree with deep folders, symbolic links and long names as an ISO file with Rock Ridge;
+        # "dc_disc_image files" must list the same tree.
+        run: |
+          sudo apt-get install -y genisoimage
+          python3 -I tools/rock_ridge_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/rockridge"
       - name: Restore libmirage (Linux)
         id: libmirage
         if: matrix.preset == 'linux-gcc'
