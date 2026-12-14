@@ -29,6 +29,7 @@ jobs:
               printf 'deckcast' | t 120 hdiutil convert base.dmg -format $f -encryption $k -stdinpass -o "enc-$k-$f" || echo "FAILED enc $k $f"
             done
           done
+          t 120 hdiutil convert base.dmg -format UDSP -imagekey sparse-band-size=16 -o smallband || echo "FAILED smallband"
           t 120 hdiutil segment -segmentSize 3m -o seg plain-UDZO.dmg || echo "FAILED segment"
           printf 'deckcast' | t 120 hdiutil segment -segmentSize 3m -encryption AES-128 -stdinpass -o segenc plain-UDZO.dmg || echo "FAILED segment enc"
                     t 300 hdiutil create -size 40g -type SPARSE -fs HFS+ -volname BIG big || echo "FAILED big"
