@@ -360,7 +360,7 @@ Result<Keys> unlock_v1(ByteStore& store, std::string_view password) {
         return fail(ErrorCode::invalid_argument, "The password of the disk image is wrong");
     }
     Keys k;
-    k.aes.assign(dek->begin(), dek->begin() + block_bits / 8);
+    k.aes.assign(dek->begin(), dek->begin() + static_cast<std::ptrdiff_t>(block_bits / 8));
     k.hmac.assign(mac->begin(), mac->begin() + 20);
     k.block_bytes = static_cast<u32>(be(&f[16], 4));
     k.data_offset = be(&f[1256], 4);
@@ -421,8 +421,9 @@ Result<Keys> unlock_v2(ByteStore& store, std::string_view password) {
             return fail(ErrorCode::invalid_argument, "The password of the disk image is wrong");
         }
         Keys k;
-        k.aes.assign(keys->begin(), keys->begin() + block_bits / 8);
-        k.hmac.assign(keys->begin() + block_bits / 8, keys->begin() + static_cast<std::ptrdiff_t>(need));
+        k.aes.assign(keys->begin(), keys->begin() + static_cast<std::ptrdiff_t>(block_bits / 8));
+        k.hmac.assign(keys->begin() + static_cast<std::ptrdiff_t>(block_bits / 8),
+                      keys->begin() + static_cast<std::ptrdiff_t>(need));
         k.block_bytes = static_cast<u32>(be(&h[52], 4));
         k.data_size = be(&h[56], 8);
         k.data_offset = be(&h[64], 8);

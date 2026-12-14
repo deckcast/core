@@ -176,10 +176,10 @@ std::vector<u8> sparse_image(const std::vector<u8>& bytes, u32 band_sectors) {
         if (zeros) {
             continue;
         }
-        put_be(&out[64 + slot * 4], band + 1, 4);
+        put_be(&out[static_cast<usize>(64 + slot * 4)], band + 1, 4);
         out.insert(out.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at),
                    bytes.begin() + static_cast<std::ptrdiff_t>(at + n));
-        out.resize(4096 + (slot + 1) * band_bytes, 0);
+        out.resize(static_cast<usize>(4096 + (slot + 1) * band_bytes), 0);
         ++slot;
     }
     return out;
