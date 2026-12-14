@@ -29,6 +29,7 @@
 | `deckcast/fs/raw_image.hpp` | `open_gdi_image`, `open_raw_image`, `open_scanned_image`, `find_cd_sync` and `classify_raw_sectors` |
 | `deckcast/fs/ewf.hpp` | `EwfImage`, `EwfInfo`, `EwfCase`, `EwfMedia`, `open_ewf`, `verify_ewf`, `write_ewf`, `EwfWriteOptions`, `LogicalEvidence`, `LogicalFileInfo`, `verify_logical`, `logical_sources`, `write_logical`, `ewf_segment_extension` and `is_ewf_file` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
+| `deckcast/fs/ntfs_reader.hpp` | `NtfsInfo`, `NtfsRun`, `NtfsStream`, `NtfsVolume` (`info`, `root`, `list`, `find`, `read`, `data_stream`, `walk`), `open_ntfs`, `has_ntfs`, `read_ntfs_stream` and `lznt1_decompress` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`), `open_fat` and `has_fat` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
@@ -277,6 +278,19 @@ CI checks the code in QEMU with `tools/bios_boot_check.py` and `dc_fat_image`:
 
 The tests read back the boot sector, the records (with the update sequence arrays), `$MFTMirr`, `$Volume`, `$UpCase`, the indexes (in order, through the B+ tree) and the data. The volumes were also checked with the `ntfs-3g` tools (`ntfsfix -n`, `ntfsls`, `ntfscat`) and 7-Zip as black-box validators. On Windows, CI runs `dc_ntfs_sample`: it writes a VHD with a volume of 2,000 files and a file of 4 GiB + 1 MiB, then Windows attaches the VHD, `chkdsk` checks the volume, and each file is compared with its copy. The step also compares `$UpCase` with the upper case table of Windows (`RtlUpcaseUnicodeChar`) and uploads that table as the `upcase-windows` artifact.
 
+## NTFS reader
+
+`open_ntfs()` opens an NTFS volume, from public documentation of the NTFS on-disk format and the LZNT1 algorithm of Microsoft "[MS-XCA] Xpress Compression Algorithm" (section 2.5). The hard disks of Windows computers and USB drives with large files use it. No NTFS source code was read.
+
+- The reader checks the boot sector, then reads MFT record 0 at the cluster of the boot sector. The `$DATA` runs of record 0 give the place of each other record. A large MFT has more runs in extension records; the attribute list of record 0 names them.
+- Each record and each INDX block must have its signature and a valid update sequence array. A stride whose last two bytes are not the update sequence number gives `parse`, because the write of the block did not end.
+- A file with an attribute list gets the attributes of its extension records too. The parts of a non-resident attribute in more than one record become one list of runs.
+- `list` goes through the `$I30` B+ tree from `$INDEX_ROOT` and the INDX blocks of `$INDEX_ALLOCATION`. It leaves out the DOS 8.3 names, and in the root folder the system files (records 0 to 15). The hidden and system flags set `Entry::hidden`. The size of a file comes from its `$DATA` attribute, because the size in the index can be old. Dates are UTC.
+- `read` reads the unnamed `$DATA` stream: in the record, in runs, sparse (zeros), or compressed in units of 16 clusters with LZNT1. The bytes after the initialized size read as zeros. An encrypted (EFS) file gives `unsupported`. Other named streams and reparse points are not read; a junction shows as a folder.
+- `Entry::id` is the MFT record number. `find` ignores the case of ASCII letters.
+
+The reader is safe on damaged volumes: run lists that go outside the volume, attribute lengths that go outside a record, index entries that point outside the index and LZNT1 back references before the start of a chunk give `parse`. Index blocks that were seen already are not read again, so a loop in the tree stops. The tests read volumes of `write_ntfs()` (clusters of 512 and 4096 bytes, 600 files in one folder), expand LZNT1 data of a test compressor, read a compressed stream with a sparse and a stored unit, and change bytes at random. CI makes volumes with `mkntfs` (clusters of 512, 4096 and 65536 bytes, and one with compression) and copies 305 files into them with `ntfscp`, including a compressed text file of 2.2 MB (both are black boxes). `tools/ntfs_check.py` compares `dc_disc_image ntfs-files` with the source files.
+
 ## Split Windows images
 
 `split_wim()` splits a Windows image (`install.wim`) into a spanned set of parts (`install.swm`, `install2.swm`, ...), so that a FAT32 drive can keep an image of 4 GiB or more. Windows Setup reads the parts in place of `install.wim`. Dub uses it for a Windows installation drive. The splitter was made from the Microsoft document "Windows Imaging File Format (WIM)".
@@ -516,6 +530,9 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_CdSectorEncode`: encode 256 Mode 2 Form 1 sectors (EDC and parity).
 - `BM_UdfWalk`: open a UDF 2.50 volume and walk 1600 files in 40 folders.
 - `BM_UdfRead`: read a file of 8 MiB from a UDF volume in parts of 1 MiB.
+- `BM_NtfsOpenWalk`: open an NTFS volume of 96 MiB and walk its 1000 files in 20 folders.
+- `BM_NtfsRead`: read a file of 32 MiB from an NTFS volume in parts of 64 KiB.
+- `BM_Lznt1Decompress`: expand 4 MiB of LZNT1 data.
 - `BM_Fat32Write`: write a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB.
 - `BM_WimSplit`: split a WIM image of 64 MiB into parts of 16 MiB and read all the parts in pieces of 1 MiB.
 - `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
