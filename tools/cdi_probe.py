@@ -4,6 +4,7 @@
 """TEMP: makes variants of the track record tail of a DiscJuggler image that core wrote, and runs the black-box
 libmirage check on each variant. It finds the layout that libmirage reads. Remove it before the merge."""
 
+import os
 import struct
 import subprocess
 import sys
@@ -35,13 +36,14 @@ def parse(path: Path):
     return data, sessions
 
 
-def build(data: bytes, sessions, lead: bytes, tail: bytes, trailer: bytes, final: bytes) -> bytes:
-    """Writes the image again with the leading block, the tail and the session trailer of a variant."""
+def build(data: bytes, sessions, lead: bytes, tail: bytes, trailer: bytes, final: bytes, first=None) -> bytes:
+    """Writes the image again with the leading block, the tail and the session trailer of a variant. With first,
+    the first track of each session gets that leading block."""
     d = bytearray(struct.pack("<H", len(sessions)))
     for records in sessions:
         d += struct.pack("<H", len(records))
-        for r in records:
-            d += lead + r + tail
+        for i, r in enumerate(records):
+            d += (first if first is not None and i == 0 else lead) + r + tail
         d += trailer
     d += final
     d += struct.pack("<I", 0x80000006)
@@ -53,7 +55,20 @@ def main() -> int:
     """Runs each variant of each image and prints the result of the check."""
     check, out = sys.argv[1], Path(sys.argv[2])
     ext = bytes(78)
+    pattern = bytes(range(0x20, 0x20 + 90))
+    lead1 = struct.pack("<I", 1) + bytes(8)
+    leadff = b"\xff" * 12
+    ff78 = bytes(5) + b"\xff" * 4 + ext
+    # name: (lead, tail, trailer, final, first lead)
     variants = {
+        "A-lead12": (lead1, ff78, bytes(13), b"", bytes(4)),
+        "B-leadff": (leadff, ff78, bytes(13), b"", bytes(4)),
+        "C-lead12-tr12": (lead1, ff78, bytes(12), b"", bytes(4)),
+        "D-lead12-tr14": (lead1, ff78, bytes(14), b"", bytes(4)),
+        "P-pattern": (bytes(4), bytes(9) + pattern, bytes(13), b"", None),
+    }
+    debug = {"A-lead12", "P-pattern"}
+    old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
         "ext78": (bytes(4), bytes(5) + b"\xff" * 4 + ext, bytes(13), b""),
         "ext78+lead12": (struct.pack("<I", 1) + bytes(8), bytes(5) + b"\xff" * 4 + ext, bytes(13), b""),
@@ -66,15 +81,21 @@ def main() -> int:
     }
     for image in sorted(out.glob("*.cdi")):
         data, sessions = parse(image)
-        for name, (lead, tail, trailer, final) in variants.items():
+        for name, (lead, tail, trailer, final, first) in variants.items():
             variant = image.with_name(f"{image.stem}-{name}.cdi.probe")
             target = variant.with_suffix("")
             target = target.with_name(target.name)  # Ends in .cdi.
-            target.write_bytes(build(data, sessions, lead, tail, trailer, final))
+            target.write_bytes(build(data, sessions, lead, tail, trailer, final, first))
             r = subprocess.run([check, str(target)], capture_output=True, text=True)
             lines = [x for x in (r.stdout + r.stderr).splitlines() if "CRITICAL" in x or "Invalid" in x or "mismatch" in x]
             print(f"{image.name:16} {name:14} exit {r.returncode}  {' | '.join(lines)[:300]}")
             print("    " + r.stdout.strip().replace("\n", " ; ")[:300])
+            if name in debug and "mixed" in image.name:
+                env = dict(os.environ, G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
+                r = subprocess.run([check, str(target)], capture_output=True, text=True, env=env)
+                for x in (r.stdout + r.stderr).splitlines():
+                    if "CDI-Parser" in x:
+                        print("      " + x.split("CDI-Parser: ", 1)[-1][:160])
             target.unlink()
     return 0
 
