@@ -38,6 +38,7 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/partition.cpp
     src/nero.cpp
     src/discjuggler.cpp
     src/raw_image.cpp
@@ -73,6 +74,7 @@ dc_add_library(fs
     tests/raw_image_test.cpp
     tests/fat32_test.cpp
     tests/ntfs_test.cpp
+    tests/partition_test.cpp
     tests/removable_drive_test.cpp
     tests/sacd_test.cpp
     tests/wim_split_test.cpp

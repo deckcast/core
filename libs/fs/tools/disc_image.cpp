@@ -17,6 +17,10 @@
 // Joliet names when the volume has them): the path, the type (d folder, l symbolic link, f file), and the size and
 // the FNV-1a 64-bit hash of a file or the target of a link. The fields are separated by tab characters.
 // "hfs-files" writes the same lines for the HFS volume of the first data track (the data fork of each file).
+// "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
+// then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the MBR
+// type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
+// characters.
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/alcohol.hpp>
@@ -28,7 +32,9 @@
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/nero.hpp>
+#include <deckcast/fs/partition.hpp>
 
+#include <array>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -184,17 +190,52 @@ int print_hfs_files(DiscImage& image) {
     return 1;
 }
 
+/// Writes the partition table of a raw disk image file.
+int print_partitions(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto table = read_partitions(*source.value());
+    if (!table.ok()) {
+        std::fprintf(stderr, "%s\n", table.error().message.c_str());
+        return 1;
+    }
+    const auto& t = table.value();
+    std::printf("%s%s\n", to_string(t.scheme), t.backup_gpt ? " backup" : "");
+    for (const auto& p : t.partitions) {
+        std::string type;
+        if (t.scheme == PartitionScheme::mbr) {
+            std::array<char, 8> hex{};
+            std::snprintf(hex.data(), hex.size(), "%02x", p.mbr_type);
+            type = hex.data();
+        } else if (t.scheme == PartitionScheme::gpt) {
+            type = guid_text(p.type_guid);
+        } else {
+            type = p.type;
+        }
+        std::printf("%u\t%llu\t%llu\t%s\t%s\n", p.number, static_cast<unsigned long long>(p.offset / 512),
+                    static_cast<unsigned long long>(p.bytes / 512), type.c_str(), p.name.c_str());
+    }
+    return 0;
+}
+
 }  // namespace
 
 /// Runs the command of the command line.
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
-            "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | convert IMAGE OUTPUT\n",
+            "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | partitions DISK | "
+            "convert IMAGE OUTPUT\n",
             stderr);
         return 2;
     }
     const std::string command = argv[1];
+    if (command == "partitions") {
+        return print_partitions(argv[2]);
+    }
     auto image = open_disc_image(path_from_utf8(argv[2]));
     if (!image.ok()) {
         std::fprintf(stderr, "%s\n", image.error().message.c_str());
@@ -245,7 +286,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     std::fputs(
-        "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | convert IMAGE OUTPUT\n",
+        "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | partitions DISK | convert "
+        "IMAGE OUTPUT\n",
         stderr);
     return 2;
 }
