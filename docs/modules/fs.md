@@ -35,6 +35,7 @@
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`), `open_fat` and `has_fat` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
+| `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry` (with `id`, the HFS catalog node ID), `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
@@ -215,9 +216,23 @@ The tests build each kind of table, a damaged primary GPT, a GPT with 4096-byte 
 - The reader loads the extents overflow file and the catalog file, and reads all leaf records of the catalog through the chain of leaf nodes. A fork with more than three extents gets the other extents from the extents overflow file.
 - Names are Mac Roman and become UTF-8. A `/` in a name becomes `:`, as the Finder shows it, so that each name is one part of a path. Dates are local time from 1904.
 - `HfsVolume` gives the same `Entry` values as `IsoVolume`, with `list` (folders first), `find`, `read` (the data fork) and `walk`. `Entry::id` is the catalog node ID. For HFS, `Extent::block` is a byte offset in the source, because an allocation block does not always start at a source block. `read_resource` reads the resource fork, and `file_info` gives the Finder type and creator.
-- The invisible Finder flag sets `Entry::hidden`. An HFS volume that wraps HFS+ gives `unsupported`.
+- The invisible Finder flag sets `Entry::hidden`. An HFS volume that wraps HFS+ gives `unsupported`. Use `open_hfsplus()` for it.
 
 The reader is safe on damaged volumes: a broken leaf chain, a bad record offset and a fork that is shorter than its size give `parse`. The tests build volumes with both forks, an extent in the extents overflow file, an Apple partition map and 600 files in many leaf nodes. CI makes a hybrid image of 400 files with `genisoimage -hfs` (a black box) and compares `dc_disc_image hfs-files` with the source tree (`tools/hfs_check.py`).
+
+## HFS+ reader
+
+`open_hfsplus()` opens an HFS+ or HFSX volume (Mac OS Extended), from Apple Technical Note TN1150 "HFS Plus Volume Format". Mac hard disks, Mac OS X install discs and most DMG files use it.
+
+- The volume header is at byte 1024 of the volume. It has the signature "H+" (HFS+) or "HX" (HFSX, which can compare names with case). The volume starts at byte 0 of the source, inside an HFS wrapper (the HFS master directory block points to the embedded volume), or in a partition of an Apple partition map, a GPT or an MBR.
+- The reader reads the catalog B-tree and the extents overflow B-tree. It finds the records of a folder with a search from the index nodes, then reads the leaf nodes in their chain while the parent ID is the same. It keeps a small cache of nodes. A fork with more than eight extents gets the other extents from the extents overflow file.
+- Names are UTF-16 and become UTF-8. A `/` in a name becomes `:`, as the Finder shows it. The reader does not change the Unicode form: HFS+ keeps names decomposed (NFD).
+- A file hard link (Finder type "hlnk", creator "hfs+") reads the data of its node "iNode<N>" in the private folder. A folder hard link ("fdrp", "MACS") lists the folder "dir_<N>". The two private folders are not shown. A symbolic link gives `Entry::link` from its data fork.
+- `HfsPlusVolume` gives the same `Entry` values as `IsoVolume`, with `list` (folders first), `find`, `read` (the data fork) and `walk`. `Entry::id` is the catalog node ID. `read_resource` reads the resource fork, and `file_info` gives the Finder type, creator and flags, the resource fork size and the hard link and compression flags.
+- `HfsPlusInfo` gives the label (from the thread record of the root folder), the block size and counts, the dates, and the HFSX, case-sensitive, journaled and wrapped flags.
+- The reader does not replay the journal. It reads the volume as the last clean write left it. It does not read files that macOS compressed (decmpfs): TN1150 does not describe that format, so a read of such a file gives `unsupported`.
+
+The reader is safe on damaged volumes: a node size that is not valid, a bad record offset, a loop in the leaf chain, a tree that is too deep and a fork that is shorter than its size give `parse`. The tests build volumes with both forks, fragmented forks in the extents overflow file, hard links, folder links, symbolic links, HFSX, an HFS wrapper and an MBR partition. On macOS, CI makes HFS+, journaled HFS+ and HFSX images with `hdiutil` (a black box), with no partition map, a GPT and an Apple partition map, and compares `dc_disc_image hfsplus-files` with the source tree (`tools/hfsplus_check.py`).
 
 ## FAT reader
 
@@ -528,6 +543,8 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_IsoWalk`: open a volume with 1600 files in 40 folders and walk it.
 - `BM_IsoWalkRockRidge`: open a Rock Ridge volume and list a folder of 2000 files with NM, PX and TF entries.
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
+- `BM_HfsPlusOpenWalk`: open an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes) and walk it.
+- `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.

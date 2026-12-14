@@ -12,6 +12,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
+#include <deckcast/fs/hfsplus.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/nero.hpp>
@@ -45,6 +46,7 @@
 
 #include "../tests/exfat_image.hpp"
 #include "../tests/hfs_image.hpp"
+#include "../tests/hfsplus_image.hpp"
 #include "../tests/iso_builder.hpp"
 #include "../tests/sacd_image.hpp"
 
@@ -205,6 +207,68 @@ void BM_HfsOpenWalk(benchmark::State& state) {
     state.SetItemsProcessed(walked);
 }
 BENCHMARK(BM_HfsOpenWalk);
+
+/// Makes an HFS+ entry of the benchmarks.
+dc::fs::test::HfsPlusTestEntry hfsplus_entry(dc::u32 parent, dc::u32 id, const std::string& name, bool folder,
+                                             std::vector<dc::u8> data) {
+    dc::fs::test::HfsPlusTestEntry e;
+    e.parent = parent;
+    e.id = id;
+    e.name.assign(name.begin(), name.end());
+    e.folder = folder;
+    e.data = std::move(data);
+    return e;
+}
+
+/// Opens an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes, with index nodes) and walks it: the
+/// B-tree search and the leaf records of each folder.
+void BM_HfsPlusOpenWalk(benchmark::State& state) {
+    std::vector<dc::fs::test::HfsPlusTestEntry> entries;
+    dc::u32 id = 16;
+    for (int f = 0; f < 20; ++f) {
+        const dc::u32 folder = id++;
+        entries.push_back(hfsplus_entry(2, folder, "Folder " + std::to_string(f), true, {}));
+        for (int i = 0; i < 100; ++i) {
+            entries.push_back(
+                hfsplus_entry(folder, id++, "Photo " + std::to_string(i), false, std::vector<dc::u8>(100, 1)));
+        }
+    }
+    dc::fs::test::HfsPlusTestOptions options;
+    options.node_size = 4096;
+    dc::fs::MemorySource source(dc::fs::test::build_hfsplus(entries, options), 512);
+    s64 walked = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_hfsplus(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        (void)volume.value().walk([&walked](const std::string&, const dc::fs::Entry&) {
+            ++walked;
+            return true;
+        });
+    }
+    state.SetItemsProcessed(walked);
+}
+BENCHMARK(BM_HfsPlusOpenWalk);
+
+/// Reads a file of 8 MiB with 16384 extents (one for each 512-byte block, most in the extents overflow file) in 64 KiB
+/// parts.
+void BM_HfsPlusRead(benchmark::State& state) {
+    auto big = hfsplus_entry(2, 16, "big.bin", false, std::vector<dc::u8>(8u << 20, 7));
+    big.fragmented = true;
+    dc::fs::MemorySource source(dc::fs::test::build_hfsplus({big}), 512);
+    auto volume = dc::fs::open_hfsplus(source).value();
+    const auto file = volume.find("/big.bin").value();
+    std::vector<u8> buffer(64 << 10);
+    for (auto _ : state) {
+        for (u64 at = 0; at < file.size; at += buffer.size()) {
+            benchmark::DoNotOptimize(volume.read(file, at, buffer).value());
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(file.size));
+}
+BENCHMARK(BM_HfsPlusRead);
 
 /// Reads a file of 8 MiB in 64 KiB parts, as an extract does.
 void BM_IsoRead(benchmark::State& state) {
