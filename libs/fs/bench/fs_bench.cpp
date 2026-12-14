@@ -875,6 +875,71 @@ void BM_ExfatRead(benchmark::State& state) {
 }
 BENCHMARK(BM_ExfatRead)->Unit(benchmark::kMillisecond);
 
+/// Gives an exFAT volume of 64 MiB in memory, made once: 20 folders of 50 deleted files of 3000 bytes (the InUse
+/// bits of their entry sets are clear). The volume has no allocation bitmap, so the scan uses the FAT.
+const std::vector<dc::u8>& exfat_deleted_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::test::ExfatImage img(131072);
+        std::vector<dc::u8> small(3000);
+        std::vector<dc::u8> root;
+        for (int f = 0; f < 20; ++f) {
+            std::vector<dc::u8> folder;
+            for (int i = 0; i < 50; ++i) {
+                for (dc::usize k = 0; k < small.size(); ++k) {
+                    small[k] = static_cast<dc::u8>((k + static_cast<dc::usize>(i)) * 2654435761U >> 24U);
+                }
+                const dc::u32 at = img.allocate(1, false);
+                img.write_data(at, small, false);
+                std::u16string name = u"file number ";
+                for (const char c : std::to_string(f * 50 + i) + ".txt") {
+                    name.push_back(static_cast<char16_t>(c));
+                }
+                auto set = dc::fs::test::ExfatImage::entry_set(name, 0x20, at, small.size(), small.size(), true);
+                for (dc::usize e = 0; e < set.size(); e += 32) {
+                    set[e] &= 0x7F;
+                }
+                folder.insert(folder.end(), set.begin(), set.end());
+            }
+            const auto clusters = static_cast<dc::u32>((folder.size() + 4095) / 4096);
+            const dc::u32 at = img.allocate(clusters, true);
+            img.write_data(at, folder, true);
+            std::u16string name = u"folder ";
+            for (const char c : std::to_string(f)) {
+                name.push_back(static_cast<char16_t>(c));
+            }
+            const auto set = dc::fs::test::ExfatImage::entry_set(name, 0x10, at, dc::u64{clusters} * 4096,
+                                                                 dc::u64{clusters} * 4096, false);
+            root.insert(root.end(), set.begin(), set.end());
+        }
+        std::copy(root.begin(), root.end(), img.bytes.begin() + static_cast<std::ptrdiff_t>(img.cluster_at(4)));
+        return img.bytes;
+    }();
+    return bytes;
+}
+
+/// Finds the 1000 deleted files of exfat_deleted_volume() with ExfatVolume::deleted(): the entry sets, their
+/// checksums with the InUse bits set again, the free clusters and the check of the data.
+void BM_ExfatDeletedScan(benchmark::State& state) {
+    dc::fs::MemorySource source(exfat_deleted_volume(), 512);
+    auto volume = dc::fs::open_exfat(source);
+    if (!volume.ok()) {
+        state.SkipWithError("open_exfat failed");
+        return;
+    }
+    dc::usize count = 0;
+    for (auto _ : state) {
+        auto items = volume.value().deleted();
+        if (!items.ok()) {
+            state.SkipWithError("deleted failed");
+            break;
+        }
+        count = items.value().size();
+        benchmark::DoNotOptimize(items);
+    }
+    state.counters["files"] = static_cast<double>(count);
+}
+BENCHMARK(BM_ExfatDeletedScan)->Unit(benchmark::kMillisecond);
+
 /// Builds a UDF 2.50 volume with 1600 small files in 40 folders and one file of 8 MiB.
 std::vector<dc::u8> udf_volume() {
     dc::fs::IsoBuilder b;

@@ -17,10 +17,15 @@ namespace {
 constexpr usize kEntryBytes = 32;
 /// The entry types (with the InUse bit) that the reader uses.
 constexpr u8 kTypeEnd = 0x00;
+constexpr u8 kTypeBitmap = 0x81;
 constexpr u8 kTypeVolumeLabel = 0x83;
 constexpr u8 kTypeFile = 0x85;
 constexpr u8 kTypeStream = 0xC0;
 constexpr u8 kTypeFileName = 0xC1;
+/// The InUse bit of an entry type, which a delete clears.
+constexpr u8 kInUse = 0x80;
+/// The free clusters after the first cluster that deleted() reads to complete a file with a FAT chain.
+constexpr u64 kProbeClusters = 65536;
 /// The file attributes.
 constexpr u16 kAttrHidden = 0x0002;
 constexpr u16 kAttrSystem = 0x0004;
@@ -470,6 +475,324 @@ Result<void> ExfatVolume::walk(const std::function<bool(const std::string& path,
         return {};
     };
     return go(root_, "", 0);
+}
+
+/// Finds the Allocation Bitmap entry of the root folder and reads the bitmap of the first FAT.
+Result<void> ExfatVolume::load_bitmap() {
+    if (bitmap_loaded_) {
+        return {};
+    }
+    bitmap_loaded_ = true;
+    auto root = folder_bytes(root_);
+    if (!root.ok()) {
+        return root.error();
+    }
+    const auto& r = root.value();
+    for (usize at = 0; at + kEntryBytes <= r.size() && r[at] != kTypeEnd; at += kEntryBytes) {
+        // Bit 0 of the flags is 0 for the bitmap of the first FAT.
+        if (r[at] != kTypeBitmap || (r[at + 1] & 1U) != 0) {
+            continue;
+        }
+        const u32 first = le32(r.data() + at + 20);
+        const u64 size = le64(r.data() + at + 24);
+        const u64 needed = (u64{info_.clusters} + 7) / 8;
+        if (first < 2 || first >= u64{info_.clusters} + 2 || size < needed || size > (u64{1} << 30U)) {
+            break;
+        }
+        // The bitmap is in a chain of the FAT (or one cluster after the other); read it cluster by cluster.
+        bitmap_.resize(static_cast<usize>(needed));
+        std::set<u32> seen;
+        u32 cluster = first;
+        for (u64 done = 0; done < needed;) {
+            const u64 n = std::min<u64>(info_.cluster_bytes, needed - done);
+            if (auto rd = source_->read_bytes(
+                    cluster_offset(cluster),
+                    std::span<u8>(bitmap_).subspan(static_cast<usize>(done), static_cast<usize>(n)));
+                !rd.ok()) {
+                return rd.error();
+            }
+            done += n;
+            if (done >= needed) {
+                break;
+            }
+            auto next = next_cluster(cluster);
+            if (!next.ok()) {
+                return next.error();
+            }
+            cluster = chain_ends(next.value()) ? cluster + 1 : next.value();
+            if (cluster >= u64{info_.clusters} + 2 || !seen.insert(cluster).second) {
+                bitmap_.clear();
+                break;
+            }
+        }
+        break;
+    }
+    return {};
+}
+
+/// Reads the bit of the cluster, or its FAT entry without a bitmap.
+Result<bool> ExfatVolume::cluster_used(u32 cluster) {
+    if (!bitmap_.empty()) {
+        const u64 bit = cluster - 2ULL;
+        return (bitmap_[static_cast<usize>(bit / 8)] & (1U << (bit % 8))) != 0;
+    }
+    auto next = next_cluster(cluster);
+    if (!next.ok()) {
+        return next.error();
+    }
+    return next.value() != 0;
+}
+
+/// Takes the run without a FAT chain, the old FAT chain, or the first cluster and the next free clusters.
+Result<std::optional<std::pair<std::vector<Extent>, Confidence>>> ExfatVolume::deleted_ranges(u32 first, u64 size,
+                                                                                              bool contiguous) {
+    using Found = std::optional<std::pair<std::vector<Extent>, Confidence>>;
+    const u64 end = u64{info_.clusters} + 2;
+    if (size == 0 || first < 2 || first >= end) {
+        return Found{};
+    }
+    const u64 need = (size + info_.cluster_bytes - 1) / info_.cluster_bytes;
+    auto first_used = cluster_used(first);
+    if (!first_used.ok()) {
+        return first_used.error();
+    }
+    if (first_used.value()) {
+        return Found{};  // A live file uses the first cluster now.
+    }
+    std::vector<Extent> ranges;
+    const auto add = [&](u64 cluster) {
+        const u64 offset = cluster_offset(static_cast<u32>(cluster));
+        if (!ranges.empty() && ranges.back().block + ranges.back().length == offset) {
+            ranges.back().length += info_.cluster_bytes;
+        } else {
+            ranges.push_back({offset, info_.cluster_bytes});
+        }
+    };
+    /// Cuts the last range at the end of the file.
+    const auto trim = [&]() { ranges.back().length -= need * info_.cluster_bytes - size; };
+    if (contiguous) {
+        if (first + need > end) {
+            return Found{};
+        }
+        bool overwritten = false;
+        for (u64 c = first; c < first + need; ++c) {
+            auto used = cluster_used(static_cast<u32>(c));
+            if (!used.ok()) {
+                return used.error();
+            }
+            overwritten = overwritten || used.value();
+            add(c);
+        }
+        trim();
+        return Found{{std::move(ranges), overwritten ? Confidence::low : Confidence::high}};
+    }
+    // The FAT chain, when the delete left it and each of its clusters is free.
+    {
+        std::set<u32> seen;
+        u32 cluster = first;
+        bool chain_ok = true;
+        for (u64 n = 0; n < need; ++n) {
+            auto used = cluster_used(cluster);
+            if (!used.ok()) {
+                return used.error();
+            }
+            if (used.value() || !seen.insert(cluster).second) {
+                chain_ok = false;
+                break;
+            }
+            add(cluster);
+            if (n + 1 == need) {
+                break;
+            }
+            auto next = next_cluster(cluster);
+            if (!next.ok()) {
+                return next.error();
+            }
+            if (chain_ends(next.value())) {
+                chain_ok = false;
+                break;
+            }
+            cluster = next.value();
+        }
+        if (chain_ok) {
+            trim();
+            return Found{{std::move(ranges), Confidence::high}};
+        }
+        ranges.clear();
+    }
+    u64 got = 0;
+    bool skipped = false;
+    for (u64 c = first, probed = 0; got < need && c < end && probed < need + kProbeClusters; ++c, ++probed) {
+        auto used = cluster_used(static_cast<u32>(c));
+        if (!used.ok()) {
+            return used.error();
+        }
+        if (used.value()) {
+            skipped = true;
+            continue;
+        }
+        add(c);
+        ++got;
+    }
+    if (got < need) {
+        return Found{};
+    }
+    trim();
+    return Found{{std::move(ranges), skipped ? Confidence::medium : Confidence::high}};
+}
+
+/// Reads each entry set: deleted sets (and each set of a deleted folder) with a valid checksum give items.
+Result<void> ExfatVolume::scan_folder(const ScanFolder& folder, std::vector<ScanFolder>& todo, std::set<u32>& seen,
+                                      std::vector<RecoveredFile>& out) {
+    const auto& b = folder.bytes;
+    for (usize at = 0; at + kEntryBytes <= b.size() && out.size() < limits_.max_entries; at += kEntryBytes) {
+        const u8 type = b[at];
+        if (type == kTypeEnd) {
+            break;
+        }
+        const bool deleted_set = type == (kTypeFile & ~kInUse);
+        if (!deleted_set && !(folder.gone && type == kTypeFile)) {
+            continue;
+        }
+        const usize secondary = b[at + 1];
+        if (secondary < 2 || secondary > 18 || at + (secondary + 1) * kEntryBytes > b.size()) {
+            continue;
+        }
+        // The set as it was in use: each type with the InUse bit again.
+        std::vector<u8> set(b.begin() + static_cast<std::ptrdiff_t>(at),
+                            b.begin() + static_cast<std::ptrdiff_t>(at + (secondary + 1) * kEntryBytes));
+        for (usize i = 0; i <= secondary; ++i) {
+            set[i * kEntryBytes] |= kInUse;
+        }
+        const u8* stream = set.data() + kEntryBytes;
+        if (le16(set.data() + 2) != set_checksum(set) || stream[0] != kTypeStream) {
+            continue;
+        }
+        const usize name_length = stream[3];
+        std::vector<u16> name;
+        for (usize i = 2; i <= secondary && name.size() < name_length; ++i) {
+            const u8* n = set.data() + i * kEntryBytes;
+            if (n[0] != kTypeFileName) {
+                break;
+            }
+            for (usize c = 0; c < kNameChars && name.size() < name_length; ++c) {
+                name.push_back(le16(n + 2 + 2 * c));
+            }
+        }
+        if (name_length == 0 || name.size() != name_length) {
+            continue;
+        }
+        at += secondary * kEntryBytes;
+        const u16 attributes = le16(set.data() + 4);
+        RecoveredFile item;
+        item.entry.name = utf16_to_utf8(name);
+        item.entry.folder = (attributes & kAttrDirectory) != 0;
+        item.entry.hidden = (attributes & (kAttrHidden | kAttrSystem)) != 0;
+        item.entry.modified = exfat_date(le32(set.data() + 12), set[21], set[23]);
+        item.entry.mode = attributes;
+        item.path = folder.path + "/" + item.entry.name;
+        item.kind = RecoveredKind::deleted;
+        const u32 first = le32(stream + 20);
+        const u64 size = le64(stream + 24);
+        const bool contiguous = (stream[1] & kNoFatChain) != 0;
+        if (item.entry.folder) {
+            if (folder.depth >= limits_.max_depth || first < 2 || first >= u64{info_.clusters} + 2 ||
+                !seen.insert(first).second) {
+                continue;
+            }
+            auto ranges = deleted_ranges(first, std::min(size, limits_.max_folder_bytes), contiguous);
+            if (!ranges.ok()) {
+                return ranges.error();
+            }
+            if (!ranges.value().has_value()) {
+                continue;
+            }
+            std::vector<u8> bytes;
+            for (const auto& e : ranges.value()->first) {
+                const usize start = bytes.size();
+                bytes.resize(start + static_cast<usize>(e.length));
+                if (auto rd = source_->read_bytes(e.block, std::span<u8>(bytes).subspan(start)); !rd.ok()) {
+                    return rd.error();
+                }
+            }
+            item.entry.id = first;
+            item.entry.extents = std::move(ranges.value()->first);
+            item.confidence = std::min(ranges.value()->second, Confidence::medium);
+            todo.push_back({std::move(bytes), item.path, true, folder.depth + 1, {}});
+            out.push_back(std::move(item));
+            continue;
+        }
+        item.entry.size = size;
+        auto ranges = deleted_ranges(first, size, contiguous);
+        if (!ranges.ok()) {
+            return ranges.error();
+        }
+        if (!ranges.value().has_value()) {
+            continue;
+        }
+        auto meaningful = has_meaningful_data(*source_, ranges.value()->first);
+        if (!meaningful.ok()) {
+            return meaningful.error();
+        }
+        if (!meaningful.value()) {
+            continue;
+        }
+        std::array<u8, 16> head{};
+        const auto& front = ranges.value()->first.front();
+        const usize head_size = static_cast<usize>(std::min<u64>(head.size(), front.length));
+        if (auto rd = source_->read_bytes(front.block, std::span<u8>(head.data(), head_size)); !rd.ok()) {
+            return rd.error();
+        }
+        item.entry.id = first;
+        item.entry.extents = std::move(ranges.value()->first);
+        item.confidence = ranges.value()->second;
+        if (header_matches(item.entry.name, std::span<const u8>(head.data(), head_size)) == false) {
+            item.confidence = Confidence::low;
+        }
+        out.push_back(std::move(item));
+    }
+    return {};
+}
+
+/// Reads the root folder, then each folder of the queue: the deleted sets, then the live subfolders.
+Result<std::vector<RecoveredFile>> ExfatVolume::deleted() {
+    if (auto r = load_bitmap(); !r.ok()) {
+        return r.error();
+    }
+    std::vector<RecoveredFile> out;
+    std::set<u32> seen{static_cast<u32>(root_.id)};
+    auto root = folder_bytes(root_);
+    if (!root.ok()) {
+        return root.error();
+    }
+    std::vector<ScanFolder> todo;
+    todo.push_back({std::move(root.value()), "", false, 0, root_});
+    while (!todo.empty() && out.size() < limits_.max_entries) {
+        const ScanFolder folder = std::move(todo.back());
+        todo.pop_back();
+        if (auto r = scan_folder(folder, todo, seen, out); !r.ok()) {
+            return r.error();
+        }
+        if (folder.gone || folder.depth >= limits_.max_depth) {
+            continue;
+        }
+        auto items = list(folder.entry);
+        if (!items.ok()) {
+            return items.error();
+        }
+        for (const auto& e : items.value()) {
+            if (!e.folder || e.id < 2 || !seen.insert(static_cast<u32>(e.id)).second) {
+                continue;
+            }
+            auto bytes = folder_bytes(e);
+            if (!bytes.ok()) {
+                return bytes.error();
+            }
+            todo.push_back({std::move(bytes.value()), folder.path + "/" + e.name, false, folder.depth + 1, e});
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const RecoveredFile& x, const RecoveredFile& y) { return x.path < y.path; });
+    return out;
 }
 
 /// Reads the main boot sector, sets the regions, and takes the label from the root folder.

@@ -499,6 +499,14 @@ jobs:
           command -v mkfs.exfat >/dev/null || sudo apt-get install -y exfatprogs
           python3 -I tools/exfat_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/exfat"
+      - name: Check the deleted-file scan of the exFAT reader with the Linux driver (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # The exFAT driver of the Linux kernel writes files and deletes some of them through a loop mount;
+        # "dc_disc_image exfat-deleted" must give the deleted files with their names, sizes and data.
+        run: |
+          command -v mkfs.exfat >/dev/null || sudo apt-get install -y exfatprogs
+          python3 -I tools/exfat_deleted_check.py \
+            "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" "$RUNNER_TEMP/exfat-deleted"
       - name: Check the partition table reader with sfdisk (Linux)
         if: matrix.preset == 'linux-gcc'
         # sfdisk writes MBR (with logical partitions) and GPT images; "dc_disc_image partitions" must give the same
