@@ -6,7 +6,7 @@ The script makes source images: an ISO file, a CUE sheet of a mixed-mode
 disc (a Mode 1 track, an audio track with a stored pregap and an audio track
 with a pregap that the file does not hold) and a CUE sheet with two sessions.
 dc_disc_image writes each source as an Alcohol image (MDS, MDF), a Nero
-image (NRG) and a CloneCD image, and the CloneCD image of the mixed-mode
+image (NRG), a DiscJuggler image (CDI) and a CloneCD image, and the CloneCD image of the mixed-mode
 disc again as Alcohol and Nero images with the sub-channel. For each file, three track lists must be
 the same: "dc_disc_image tracks" of the source, "dc_disc_image tracks" of the
 file, and the output of mirage_check, which reads the file with libmirage.
@@ -28,7 +28,7 @@ def tracks(program: str, image: pathlib.Path) -> str:
     result = subprocess.run([program, "tracks", str(image)] if "dc_disc_image" in pathlib.Path(program).name
                             else [program, str(image)], capture_output=True, text=True, check=False)
     if result.returncode != 0:
-        raise RuntimeError(f"{program} failed on {image}: {result.stderr.strip()}")
+        raise RuntimeError(f"{program} failed on {image} (exit code {result.returncode}): {result.stderr.strip()}")
     return result.stdout
 
 
@@ -76,7 +76,7 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     checks: list[tuple[pathlib.Path, pathlib.Path]] = []
     for source in make_sources(tool, iso, work):
-        for kind in ("mds", "nrg", "ccd"):
+        for kind in ("mds", "nrg", "cdi", "ccd"):
             output = work / f"out-{source.stem}.{kind}"
             convert(tool, source, output)
             checks.append((source, output))

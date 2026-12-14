@@ -6,10 +6,12 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/nero.hpp>
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -629,6 +631,189 @@ TEST(Nero, KeepsSubchannelAndSessions) {
     EXPECT_EQ(raw, data_sector(data_start + 7));
     ASSERT_TRUE(copy.value()->read_raw(399, 1, raw).ok());
     EXPECT_EQ(raw, audio_sector(399, 3));
+}
+
+/// Checks the sessions, tracks, modes and pregaps that a DiscJuggler image keeps of the disc of make_cue().
+void expect_cdi_layout(const DiscLayout& l) {
+    ASSERT_EQ(l.tracks.size(), 3U);
+    ASSERT_EQ(l.sessions.size(), 1U);
+    EXPECT_EQ(l.tracks[0].mode, TrackMode::mode1);
+    EXPECT_EQ(l.tracks[0].control, kControlData);
+    EXPECT_EQ(l.tracks[0].pregap, 0);
+    EXPECT_EQ(l.tracks[0].start, 0);
+    EXPECT_EQ(l.tracks[0].end, 300);
+    EXPECT_EQ(l.tracks[1].mode, TrackMode::audio);
+    EXPECT_EQ(l.tracks[1].pregap, 300);
+    EXPECT_EQ(l.tracks[1].start, 450);
+    EXPECT_EQ(l.tracks[1].end, 850);
+    EXPECT_EQ(l.tracks[2].pregap, 850);
+    EXPECT_EQ(l.tracks[2].start, 1000);
+    EXPECT_EQ(l.tracks[2].end, 1200);
+    EXPECT_EQ(l.sessions[0].leadout, 1200);
+}
+
+/// Writes the disc of make_cue() as a DiscJuggler image and opens it again: the version 3.5 trailer, the stored
+/// sectors before LBA 0, the tracks and each sector.
+TEST(DiscJuggler, WritesAndOpens) {
+    const Folder folder("dc_cdi_write");
+    auto cue = open_disc_image(make_cue(folder));
+    ASSERT_TRUE(cue.ok());
+    std::vector<f64> steps;
+    const auto cdi = folder / "copy.cdi";
+    ASSERT_TRUE(write_discjuggler(cdi, *cue.value(), [&steps](f64 f) { steps.push_back(f); }).ok());
+    ASSERT_FALSE(steps.empty());
+    EXPECT_DOUBLE_EQ(steps.back(), 1.0);
+    EXPECT_FALSE(std::filesystem::exists(folder / "copy.cdi.part"));
+    const u64 data_bytes = u64{150 + 1200} * kRawSectorBytes;
+
+    std::ifstream in(cdi, std::ios::binary);
+    const std::vector<u8> f((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    ASSERT_GT(f.size(), data_bytes + 8);
+    EXPECT_EQ(f[f.size() - 8], 0x06);
+    EXPECT_EQ(f[f.size() - 5], 0x80);
+    const u32 back = u32{f[f.size() - 4]} | (u32{f[f.size() - 3]} << 8U) | (u32{f[f.size() - 2]} << 16U) |
+                     (u32{f[f.size() - 1]} << 24U);
+    EXPECT_EQ(f.size() - back, data_bytes);  // The descriptor follows the sectors.
+    EXPECT_EQ(f[data_bytes], 1);             // One session.
+    EXPECT_EQ(f[15], 1);                     // The empty Mode 1 sector of LBA -150 comes first.
+
+    EXPECT_EQ(detect_image_format(cdi), ImageFormat::discjuggler);
+    auto image = open_disc_image(cdi);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    expect_cdi_layout(image.value()->layout());
+    expect_cue_sectors(*image.value());
+    EXPECT_FALSE(image.value()->has_subchannel());
+}
+
+/// Keeps two sessions: the data track of session 2 stays after the gap of the lead-out and the lead-in.
+TEST(DiscJuggler, KeepsSessions) {
+    const Folder folder("dc_cdi_sessions");
+    std::vector<u8> audio;
+    for (s32 lba = 0; lba < 400; ++lba) {
+        const auto s = audio_sector(lba, 3);
+        audio.insert(audio.end(), s.begin(), s.end());
+    }
+    write_file(folder / "audio.bin", audio);
+    std::vector<u8> data;
+    const s32 data_start = 400 + 11250 + 150;
+    for (s32 lba = data_start; lba < data_start + 100; ++lba) {
+        const auto s = data_sector(lba);
+        data.insert(data.end(), s.begin(), s.end());
+    }
+    write_file(folder / "data.bin", data);
+    write_text(folder / "plus.cue",
+               "REM SESSION 01\nFILE \"audio.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+               "REM SESSION 02\nFILE \"data.bin\" BINARY\n  TRACK 02 MODE1/2352\n    INDEX 01 00:00:00\n");
+    auto plus = open_cue_image(folder / "plus.cue");
+    ASSERT_TRUE(plus.ok());
+    ASSERT_TRUE(write_discjuggler(folder / "plus.cdi", *plus.value()).ok());
+    auto copy = open_discjuggler(folder / "plus.cdi");
+    ASSERT_TRUE(copy.ok()) << copy.error().message;
+    const auto& c = copy.value()->layout();
+    ASSERT_EQ(c.sessions.size(), 2U);
+    EXPECT_EQ(c.sessions[0].leadout, 400);
+    EXPECT_EQ(c.sessions[1].leadout, data_start + 100);
+    ASSERT_EQ(c.tracks.size(), 2U);
+    EXPECT_EQ(c.tracks[1].session, 2);
+    EXPECT_EQ(c.tracks[1].start, data_start);
+    // The stored pregap of track 2 also holds the session gap; the track keeps its own pregap.
+    EXPECT_EQ(c.tracks[1].pregap, plus.value()->layout().tracks[1].pregap);
+    std::vector<u8> raw(kRawSectorBytes);
+    ASSERT_TRUE(copy.value()->read_raw(data_start + 7, 1, raw).ok());
+    EXPECT_EQ(raw, data_sector(data_start + 7));
+    ASSERT_TRUE(copy.value()->read_raw(399, 1, raw).ok());
+    EXPECT_EQ(raw, audio_sector(399, 3));
+}
+
+/// Appends a little-endian value of n bytes.
+void put_le(std::vector<u8>& out, u64 v, usize n) {
+    for (usize i = 0; i < n; ++i) {
+        out.push_back(static_cast<u8>(v >> (8 * i)));
+    }
+}
+
+/// Reads a version 2 image made by hand: one Mode 1 track of 2048-byte sectors with a pregap of 150, a record with
+/// the optional leading block and the DiscJuggler 4 block, then an open session.
+TEST(DiscJuggler, ReadsVersion2) {
+    const Folder folder("dc_cdi_v2");
+    std::vector<u8> file;
+    for (s32 lba = -150; lba < 50; ++lba) {
+        std::vector<u8> user(kUserSectorBytes, static_cast<u8>(lba + 150));
+        file.insert(file.end(), user.begin(), user.end());
+    }
+    const u64 descriptor = file.size();
+    put_le(file, 2, 2);  // Two sessions; the second is open.
+    put_le(file, 1, 2);
+    put_le(file, 7, 4);  // A leading value that is not 0: 8 more bytes.
+    file.insert(file.end(), 8, 0xAB);
+    const std::array<u8, 10> mark{0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF};
+    file.insert(file.end(), mark.begin(), mark.end());
+    file.insert(file.end(), mark.begin(), mark.end());
+    file.insert(file.end(), 4, 0);
+    put_le(file, 3, 1);
+    file.insert(file.end(), {'a', 'b', 'c'});
+    file.insert(file.end(), 19, 0);
+    put_le(file, 0x80000000U, 4);  // The DiscJuggler 4 flag: 8 more bytes.
+    file.insert(file.end(), 8, 0x11);
+    file.insert(file.end(), 2, 0);
+    put_le(file, 150, 4);  // The pregap.
+    put_le(file, 50, 4);   // The length.
+    file.insert(file.end(), 6, 0);
+    put_le(file, 1, 4);  // Mode 1.
+    file.insert(file.end(), 12, 0);
+    put_le(file, 0, 4);    // The start.
+    put_le(file, 200, 4);  // The stored sectors.
+    file.insert(file.end(), 16, 0);
+    put_le(file, 0, 4);  // 2048-byte sectors.
+    file.insert(file.end(), 29, 0);
+    file.insert(file.end(), 12, 0);  // The session trailer of version 2.
+    put_le(file, 0, 2);              // The open session.
+    file.insert(file.end(), 12, 0);
+    put_le(file, 0x80000004U, 4);
+    put_le(file, descriptor, 4);
+    write_file(folder / "old.cdi", file);
+
+    auto image = open_discjuggler(folder / "old.cdi");
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    const auto& l = image.value()->layout();
+    ASSERT_EQ(l.sessions.size(), 1U);
+    ASSERT_EQ(l.tracks.size(), 1U);
+    EXPECT_EQ(l.tracks[0].mode, TrackMode::mode1);
+    EXPECT_EQ(l.tracks[0].start, 0);
+    EXPECT_EQ(l.tracks[0].end, 50);
+    std::vector<u8> raw(kRawSectorBytes);
+    ASSERT_TRUE(image.value()->read_raw(10, 1, raw).ok());
+    EXPECT_EQ(raw[16], 160);
+    EXPECT_EQ(raw[16 + 2047], 160);
+    EXPECT_EQ(raw[15], 1);
+}
+
+/// Refuses a missing file, a file without a trailer, a damaged descriptor and tracks past the descriptor.
+TEST(DiscJuggler, Refusals) {
+    const Folder folder("dc_cdi_refusals");
+    EXPECT_EQ(open_discjuggler(folder / "none.cdi").error().code, ErrorCode::not_found);
+    write_text(folder / "text.cdi", "hello, this is not a DiscJuggler image");
+    EXPECT_EQ(open_discjuggler(folder / "text.cdi").error().code, ErrorCode::parse);
+    std::vector<u8> bad;
+    put_le(bad, 1, 2);
+    put_le(bad, 1, 2);
+    bad.insert(bad.end(), 40, 0x55);  // No start marks.
+    put_le(bad, 0x80000006U, 4);
+    put_le(bad, bad.size() + 4, 4);
+    write_file(folder / "bad.cdi", bad);
+    EXPECT_EQ(open_discjuggler(folder / "bad.cdi").error().code, ErrorCode::parse);
+
+    // A good image whose track claims more sectors than the file has.
+    auto cue = open_disc_image(make_cue(folder));
+    ASSERT_TRUE(cue.ok());
+    ASSERT_TRUE(write_discjuggler(folder / "good.cdi", *cue.value()).ok());
+    std::ifstream in(folder / "good.cdi", std::ios::binary);
+    std::vector<u8> f((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const usize total_at =
+        u64{150 + 1200} * kRawSectorBytes + 2 + 2 + 4 + 20 + 4 + 1 + 8 + 19 + 4 + 8 + 2 + 4 + 4 + 6 + 4 + 12 + 4;
+    f[total_at + 2] = 0x7F;
+    write_file(folder / "long.cdi", f);
+    EXPECT_EQ(open_discjuggler(folder / "long.cdi").error().code, ErrorCode::parse);
 }
 
 /// Refuses files without a Nero footer or without tracks.

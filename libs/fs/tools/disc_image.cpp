@@ -10,9 +10,9 @@
 //        dc_disc_image files IMAGE
 // "tracks" writes one line for each track: the number, the mode, the start (index 1), the end and the FNV-1a 64-bit
 // hash of the user data (2048 bytes of each data sector, 2352 bytes of each audio sector) from the start to the end.
-// The extension of OUTPUT selects the container: .ccd (CloneCD), .mds (Alcohol 120%), .nrg (Nero), .dmg (Apple disk
-// image, zlib), .dmgraw (Apple disk image without compression, written as OUTPUT with .dmg), or .iso, .toast and .cdr
-// (the user data of the first data track).
+// The extension of OUTPUT selects the container: .ccd (CloneCD), .mds (Alcohol 120%), .nrg (Nero), .cdi (DiscJuggler),
+// .dmg (Apple disk image, zlib), .dmgraw (Apple disk image without compression, written as OUTPUT with .dmg), or .iso,
+// .toast and .cdr (the user data of the first data track).
 // "files" writes one line for each entry of the ISO 9660 file system on the first data track (with Rock Ridge or
 // Joliet names when the volume has them): the path, the type (d folder, l symbolic link, f file), and the size and
 // the FNV-1a 64-bit hash of a file or the target of a link. The fields are separated by tab characters.
@@ -23,6 +23,7 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
@@ -221,6 +222,8 @@ int main(int argc, char** argv) {
             written = write_clonecd(out, *image.value());
         } else if (ext == ".nrg") {
             written = write_nero(out, *image.value());
+        } else if (ext == ".cdi") {
+            written = write_discjuggler(out, *image.value());
         } else if (ext == ".mds") {
             written = write_alcohol(out, *image.value());
         } else if (ext.rfind(".dmg", 0) == 0) {

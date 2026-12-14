@@ -187,16 +187,17 @@ void unpack_subchannel(std::span<const u8, kSubchannelBytes> packed, std::span<u
 
 /// The image containers that open_disc_image() knows.
 enum class ImageFormat : u8 {
-    unknown,  ///< Not a known container.
-    clonecd,  ///< CloneCD: CCD, IMG and SUB files.
-    cue,      ///< A CUE sheet with BIN files.
-    iso,      ///< A plain file of 2048-byte sectors: one Mode 1 data track.
-    toast,    ///< A Roxio Toast image (.toast): 2048-byte sectors of an ISO 9660, HFS or hybrid volume.
-    cdr,      ///< An Apple CD/DVD master (.cdr): 2048-byte sectors, as an ISO file.
-    dmg,      ///< An Apple disk image: UDIF (.dmg), sparse image or bundle, Disk Copy 4.2. See deckcast/fs/dmg.hpp.
-    alcohol,  ///< An Alcohol 120% image: MDS and MDF files. See deckcast/fs/alcohol.hpp.
-    nero,     ///< A Nero image (.nrg). See deckcast/fs/nero.hpp.
-    ewf,      ///< An EnCase forensic image of sectors (.E01, .Ex01, .s01). See deckcast/fs/ewf.hpp.
+    unknown,      ///< Not a known container.
+    clonecd,      ///< CloneCD: CCD, IMG and SUB files.
+    cue,          ///< A CUE sheet with BIN files.
+    iso,          ///< A plain file of 2048-byte sectors: one Mode 1 data track.
+    toast,        ///< A Roxio Toast image (.toast): 2048-byte sectors of an ISO 9660, HFS or hybrid volume.
+    cdr,          ///< An Apple CD/DVD master (.cdr): 2048-byte sectors, as an ISO file.
+    dmg,          ///< An Apple disk image: UDIF (.dmg), sparse image or bundle, Disk Copy 4.2. See deckcast/fs/dmg.hpp.
+    alcohol,      ///< An Alcohol 120% image: MDS and MDF files. See deckcast/fs/alcohol.hpp.
+    nero,         ///< A Nero image (.nrg). See deckcast/fs/nero.hpp.
+    discjuggler,  ///< A DiscJuggler image (.cdi). See deckcast/fs/discjuggler.hpp.
+    ewf,          ///< An EnCase forensic image of sectors (.E01, .Ex01, .s01). See deckcast/fs/ewf.hpp.
 
     // Images without a descriptor, and other containers. See raw_image.hpp and disc_containers.hpp.
     gdi,              ///< A GD-ROM image: a .gdi file and its track files.

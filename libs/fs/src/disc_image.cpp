@@ -9,6 +9,7 @@
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/nero.hpp>
@@ -477,6 +478,7 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::dmg: return "Apple disk image";
         case ImageFormat::alcohol: return "Alcohol 120%";
         case ImageFormat::nero: return "Nero";
+        case ImageFormat::discjuggler: return "DiscJuggler";
         case ImageFormat::cso: return "CISO";
         case ImageFormat::zso: return "ZISO";
         case ImageFormat::jso: return "JSO";
@@ -577,6 +579,9 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".nrg")) {
         return ImageFormat::nero;
     }
+    if (has_extension(file, ".cdi")) {
+        return ImageFormat::discjuggler;
+    }
     // Apple images found by their content: an encrypted container, a sparse image or a Disk Copy 4.2 image.
     if (auto store = dmg::open_file_store(file); store.ok()) {
         auto& s = *store.value();
@@ -673,6 +678,7 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
             return open_alcohol(mds);
         }
         case ImageFormat::nero: return open_nero(file);
+        case ImageFormat::discjuggler: return open_discjuggler(file);
         case ImageFormat::cso:
         case ImageFormat::zso:
         case ImageFormat::jso:

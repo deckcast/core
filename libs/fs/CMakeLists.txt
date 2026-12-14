@@ -39,6 +39,7 @@ dc_add_library(fs
     src/photo_cd_writer.cpp
     src/fat32.cpp
     src/nero.cpp
+    src/discjuggler.cpp
     src/raw_image.cpp
     src/ntfs.cpp
     src/removable_drive.cpp
