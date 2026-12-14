@@ -84,6 +84,8 @@ Read and write ISO, BIN and CUE (more than one file, track and session), CloneCD
 
 Each container gives a `BlockSource` for each track or each partition, and the sub-channel when the image has it.
 
+Status: the compressed ISOs (CSO, ZSO, JSO, DAX, ISZ, gzip, bzip2 and ZIP) and the disk images (VHD, VHDX, VMDK, VDI, QCOW and QCOW2) are done. See [modules/fs.md](../modules/fs.md#compressed-isos-and-virtual-disks). JSO and ISZ are read only.
+
 ## 6 Forensics
 
 The forensic scans are read only. They never write to the source. To change a volume, use section 4.1. Each recovered item has a kind (deleted, lost, earlier session), a confidence, and the extents that it was read from, so that a program can show where the data came from.
