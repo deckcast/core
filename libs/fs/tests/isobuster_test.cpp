@@ -369,14 +369,17 @@ TEST(IsoBuster, WritesUserDataInParts) {
     EXPECT_EQ(info.value().data_files.size(), 3U);
     EXPECT_EQ(info.value().unreadable + info.value().not_read, 0U);
 
-    auto image = open_ibp(folder / "data.ibp");
-    ASSERT_TRUE(image.ok()) << image.error().message;
-    auto source = image.value()->track_source(0);
-    ASSERT_TRUE(source.ok());
-    ASSERT_EQ(source.value()->block_count(), 1500U);
-    std::vector<u8> all(usize{1500} * 2048);
-    ASSERT_TRUE(source.value()->read(0, 1500, all).ok());
-    EXPECT_EQ(all, read_file(folder / "in.iso"));
+    {
+        // The image is closed at the end of the block, so that Windows can rename its files.
+        auto image = open_ibp(folder / "data.ibp");
+        ASSERT_TRUE(image.ok()) << image.error().message;
+        auto source = image.value()->track_source(0);
+        ASSERT_TRUE(source.ok());
+        ASSERT_EQ(source.value()->block_count(), 1500U);
+        std::vector<u8> all(usize{1500} * 2048);
+        ASSERT_TRUE(source.value()->read(0, 1500, all).ok());
+        EXPECT_EQ(all, read_file(folder / "in.iso"));
+    }
 
     // The other numbering of parts: data01.ibq, data02.ibq.
     std::filesystem::rename(folder / "data.ibq01", folder / "data01.ibq");
