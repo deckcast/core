@@ -69,23 +69,28 @@ def ext_template() -> bytes:
     return bytes(t)
 
 
-def build_disc(data: bytes, sessions, trailer: int, extra: int) -> bytes:
-    """Writes the sessions with a trailer of trailer zero bytes, then a disc block: a session with no tracks, 15 session
-    bytes, 12 bytes before the file name, the file name, 28 bytes after it and extra zero bytes."""
+def build_disc(data: bytes, sessions, window: int) -> bytes:
+    """Writes the layout that libmirage reads: sessions after the first start with 5 zero bytes, each track ends with
+    the 87-byte extension, the last track of a session with 12 more bytes, and a disc block follows. The 109 bytes
+    after the file name of the disc block are zero, except 12 bytes from window that get the values A0, A1, ..."""
     d = bytearray(struct.pack("<H", len(sessions)))
     name = b""
-    for records in sessions:
+    for k, records in enumerate(sessions):
         d += struct.pack("<H", len(records))
+        d += bytes(5 if k else 0)
         for r in records:
             name = r[25:25 + r[24]]
             d += bytes(4) + r + ext_template()
-        d += bytes(trailer)
-    fields = bytearray(15)  # Starts with the track count 0.
-    fields[9], fields[13], fields[14] = 1, 0xFF, 0xFF
-    d += fields
-    d += bytes([0xFF, 0xFF, 0, 0, 1, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF])
+        d += bytes(12)
+    d += struct.pack("<H", 0) + bytes(5)
+    d += b"\x00\x00\x01\x00\x00\x00\xff\xff\xff\xff" * 2
     d += bytes([len(name)]) + name
-    d += bytes(extra)
+    tail = bytearray(109)
+    if window >= 0:
+        for j in range(12):
+            if window + j < len(tail):
+                tail[window + j] = 0xA0 + j
+    d += tail
     d += struct.pack("<I", 0x80000006)
     d += struct.pack("<I", len(d) + 4)
     return data + bytes(d)
@@ -101,7 +106,7 @@ def main() -> int:
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
     variants = {}
-    fields = {"T12-K200": (12, 200), "T12-K120": (12, 120)}
+    fields = {f"W{w:03}": (w,) for w in [-1] + list(range(0, 109, 12))}
     debug = set(fields)
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
@@ -127,7 +132,7 @@ def main() -> int:
             lines = [x for x in (r.stdout + r.stderr).splitlines() if "CRITICAL" in x or "Invalid" in x or "mismatch" in x]
             print(f"{image.name:16} {name:14} exit {r.returncode}  {' | '.join(lines)[:300]}")
             print("    " + r.stdout.strip().replace("\n", " ; ")[:300])
-            if name in debug:
+            if name in debug and ("in.cdi" in image.name or name == "W-01"):
                 env = dict(os.environ, G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
                 r = subprocess.run([check, str(target)], capture_output=True, text=True, env=env)
                 shown = [x.split("CDI-Parser: ", 1)[-1].strip()[:90] for x in (r.stdout + r.stderr).splitlines()
