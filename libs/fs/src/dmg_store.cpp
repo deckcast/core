@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -436,15 +435,6 @@ Result<Keys> unlock_v2(ByteStore& store, std::string_view password) {
         k.block_bytes = static_cast<u32>(be(&h[52], 4));
         k.data_size = be(&h[56], 8);
         k.data_offset = be(&h[64], 8);
-#ifndef _WIN32
-        if (std::getenv("DC_DMG_DEBUG_KEYS") != nullptr) {  // TEMP: the hdiutil check finds the IV numbers.
-            std::fprintf(stderr, "hmac=");
-            for (const u8 b : k.hmac) {
-                std::fprintf(stderr, "%02x", b);
-            }
-            std::fprintf(stderr, "\n");
-        }
-#endif
         return k;
     }
     return fail(ErrorCode::unsupported, has_password ? "The key protector of the disk image is damaged"

@@ -12,7 +12,8 @@ of its sectors (UDTO). Then:
    the raw copy.
 2. "dc_dmg write" writes the raw copy as raw, zlib, bzip2, LZFSE and LZMA
    images, and as encrypted images (AES-128 and AES-256). hdiutil converts each
-   back to raw sectors, which must be the same as the raw copy.
+   back to raw sectors (an encrypted image is attached with the password and
+   its disk device is copied), which must be the same as the raw copy.
 
 Usage: dmg_check.py DC_DMG WORK_FOLDER
 """
@@ -80,29 +81,6 @@ def show_difference(raw: bytes, got: bytes) -> None:
         print(f"    first bad sector got: {got[bad[0]:bad[0] + 32].hex()}")
 
 
-def find_iv(raw: bytes, got: bytes, log: str) -> None:
-    """TEMP: for a sector where only the first 16 bytes are wrong, finds the block number of the IV that hdiutil
-    used. The log has the HMAC key that dc_dmg prints when DC_DMG_DEBUG_KEYS is set."""
-    import hashlib
-    import hmac
-    key = next((ln.split("=", 1)[1].strip() for ln in log.splitlines() if ln.startswith("hmac=")), "")
-    if not key:
-        print("    no HMAC key in the log")
-        return
-    k = bytes.fromhex(key)
-    table = {int.from_bytes(hmac.new(k, n.to_bytes(4, "big"), hashlib.sha1).digest()[:16], "big"): n
-             for n in range(1 << 21)}
-    shown = 0
-    for i in range(0, len(raw), 512):
-        a, b = raw[i:i + 512], got[i:i + 512]
-        if a == b or a[16:] != b[16:] or shown >= 12:
-            continue
-        shown += 1
-        diff = int.from_bytes(a[:16], "big") ^ int.from_bytes(b[:16], "big")
-        hits = [(n, table[iv ^ diff]) for iv, n in table.items() if iv ^ diff in table]
-        print(f"    sector {i:#x} (disk block {i // 512}): IV blocks (ours, hdiutil) {hits[:3]}")
-
-
 def same_sectors(raw: bytes, got: bytes) -> bool:
     """Tells if got holds the raw sectors; got can have more zero sectors at the end (a sparse image rounds up)."""
     return got[:len(raw)] == raw and got[len(raw):].count(0) == len(got) - len(raw)
@@ -111,7 +89,6 @@ def same_sectors(raw: bytes, got: bytes) -> bool:
 def main() -> int:
     """Makes the images, runs the checks and gives 1 when one fails."""
     tool, work = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2])
-    os.environ["DC_DMG_DEBUG_KEYS"] = "1"  # TEMP: find_iv() needs the HMAC key.
     work.mkdir(parents=True, exist_ok=True)
     os.chdir(work)
     src = work / "src"
@@ -154,12 +131,6 @@ def main() -> int:
     if r.returncode == 0:
         failures += check_read(tool, work / "segenc.dmg", raw, True)
 
-    # TEMP: the same read of an encrypted image that hdiutil made, to check the commands.
-    control = work / "control-back.cdr"
-    r = read_encrypted(work / "enc128-UDZO.dmg", control)
-    print(f"control: exit {r.returncode}, same {control.exists() and same_sectors(raw, control.read_bytes())} "
-          f"{r.stderr.strip()[-300:]}")
-
     # 2. Images that dc_dmg writes, read by hdiutil.
     written = [(f"ours-{c}", [c], False) for c in ("raw", "zlib", "bzip2", "lzfse", "lzma")]
     written += [(f"ours-aes{b}", ["zlib", PASSWORD, b], True) for b in ("128", "256")]
@@ -200,9 +171,6 @@ def check_read(tool: pathlib.Path, image: pathlib.Path, raw: bytes, password: bo
     if not same_sectors(raw, out.read_bytes()):
         print(f"FAIL {image.name}: other sectors ({out.stat().st_size} bytes, {len(raw)} expected)")
         show_difference(raw, out.read_bytes())
-        if password:
-            keys = run([tool, "raw", image, out, PASSWORD], False)
-            find_iv(raw, out.read_bytes(), keys.stderr)
         return 1
     print(f"ok   {image.name}")
     return 0
