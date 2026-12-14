@@ -173,8 +173,7 @@ CREATE INDEX track_fingerprint_key_track ON track_fingerprint_key (track_id);
 /// Version 5: each program has its own play history and play statistics. play_log holds the plays
 /// with the program, a snapshot of the tags, and a track that can be NULL (an item that is not in
 /// the library, or a track that was removed). play_stats holds the count and the last play of each
-/// track in each program. The rows of play_history are copied with a program from their source;
-/// play_history and the columns track.play_count and track.last_played_ms are no longer written.
+/// track in each program. Version 6 fills them from play_history.
 constexpr std::string_view v5 = R"sql(
 CREATE TABLE play_log (
     id INTEGER PRIMARY KEY,
@@ -198,8 +197,15 @@ CREATE TABLE play_stats (
 ) WITHOUT ROWID;
 CREATE INDEX play_stats_app_count ON play_stats (app, play_count, last_played_ms);
 
+)sql";
+
+/// Version 6: copies the rows of play_history to play_log, with a program from their source, and
+/// makes play_stats from them. play_history and the columns track.play_count and
+/// track.last_played_ms are no longer written. This is a step of its own, because Firebird cannot
+/// use a table in the transaction that creates it. The copies run only into empty tables.
+constexpr std::string_view v6 = R"sql(
 INSERT INTO play_log (app, track_id, played_at_ms, source, title, artist, album)
-SELECT CASE
+SELECT TRIM(CASE
         WHEN h.source = 'sam' OR h.source LIKE 'air%' THEN 'air'
         WHEN h.source = 'karma' OR h.source LIKE 'vox%' THEN 'vox'
         WHEN h.source LIKE 'floor%' THEN 'floor'
@@ -208,7 +214,7 @@ SELECT CASE
         WHEN h.source LIKE 'label%' THEN 'label'
         WHEN h.source LIKE 'keep%' THEN 'keep'
         ELSE 'legacy'
-    END, h.track_id, h.played_at_ms, h.source, t.title, t.artist, t.album
+    END), h.track_id, h.played_at_ms, h.source, t.title, t.artist, t.album
 FROM play_history h JOIN track t ON t.id = h.track_id
 WHERE NOT EXISTS (SELECT 1 FROM play_log)
 ORDER BY h.id;
@@ -225,6 +231,7 @@ constexpr db::Migration steps[] = {
     {3, "cue points, loops and beat grids", v3},
     {4, "acoustic fingerprints", v4},
     {5, "play history and statistics for each program", v5},
+    {6, "copy the old play history to each program", v6},
 };
 
 }  // namespace

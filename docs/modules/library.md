@@ -92,7 +92,7 @@ A program has a name with the rules of the `dc_db` module names: 1 to 100 charac
 
 A program that needs more data for each play (for example the item kind and the request data of Air) keeps it in a table of its own module, keyed to the ID of the play. Use `ON DELETE CASCADE` on that key.
 
-Version 5 of the schema copies the plays of `play_history` to `play_log`. It gives each play a program from its source: `sam` and `air...` give `air`, `karma` and `vox...` give `vox`, `floor...` gives `floor`, and so on. A different source gives `legacy`. The statistics of each program come from the copied plays. The columns `track.play_count` and `track.last_played_ms` stay in the table, but the library does not read or write them.
+Version 6 of the schema copies the plays of `play_history` to `play_log`. It gives each play a program from its source: `sam` and `air...` give `air`, `karma` and `vox...` give `vox`, `floor...` gives `floor`, and so on. A different source gives `legacy`. The statistics of each program come from the copied plays. The columns `track.play_count` and `track.last_played_ms` stay in the table, but the library does not read or write them.
 
 ## Playlists
 
@@ -176,7 +176,7 @@ SQL Server does not permit a cascading delete through a key that refers to its o
 | `crate`, `crate_track` | Crates and their tracks |
 | `play_log` | One row for each play: the program, the track (or NULL), the time, the source and a snapshot of the title, artist and album (version 5) |
 | `play_stats` | The play count and the last play of each track in each program (version 5) |
-| `play_history` | The plays of version 1 to 4. Version 5 copies them to `play_log` and does not write this table again |
+| `play_history` | The plays of version 1 to 4. Version 6 copies them to `play_log` and does not write this table again |
 | `cue_point` | Cue points and stored loops (version 3) |
 | `beat_marker` | The beat grids (version 3) |
 | `track_fingerprint` | The acoustic fingerprint of a track: the items as a BLOB of little-endian 32-bit values (version 4) |

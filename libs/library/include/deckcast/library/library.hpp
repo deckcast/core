@@ -57,7 +57,7 @@ using PlaylistId = s64;
 using CrateId = s64;
 
 /// The schema version that this library code writes.
-inline constexpr int schema_version = 5;
+inline constexpr int schema_version = 6;
 
 /// The name of the schema module of the library in a shared database, and the module of its
 /// changes in the change log.

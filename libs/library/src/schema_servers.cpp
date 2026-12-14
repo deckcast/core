@@ -537,7 +537,7 @@ CREATE INDEX track_fingerprint_key_track ON track_fingerprint_key (track_id);
 )sql";
 
 /// Version 5 for MySQL and MariaDB: play history and statistics for each program. Safe to run
-/// again: the copies run only into empty tables.
+/// again.
 constexpr std::string_view mysql_v5 = R"sql(
 CREATE TABLE IF NOT EXISTS play_log (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -560,24 +560,6 @@ CREATE TABLE IF NOT EXISTS play_stats (
     KEY play_stats_app_count (app, play_count, last_played_ms),
     FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
-INSERT INTO play_log (app, track_id, played_at_ms, source, title, artist, album)
-SELECT CASE
-        WHEN h.source = 'sam' OR h.source LIKE 'air%' THEN 'air'
-        WHEN h.source = 'karma' OR h.source LIKE 'vox%' THEN 'vox'
-        WHEN h.source LIKE 'floor%' THEN 'floor'
-        WHEN h.source LIKE 'roll%' THEN 'roll'
-        WHEN h.source LIKE 'dub%' THEN 'dub'
-        WHEN h.source LIKE 'label%' THEN 'label'
-        WHEN h.source LIKE 'keep%' THEN 'keep'
-        ELSE 'legacy'
-    END, h.track_id, h.played_at_ms, h.source, t.title, t.artist, t.album
-FROM play_history h JOIN track t ON t.id = h.track_id
-WHERE NOT EXISTS (SELECT 1 FROM play_log)
-ORDER BY h.id;
-INSERT INTO play_stats (track_id, app, play_count, last_played_ms)
-SELECT track_id, app, COUNT(*), MAX(played_at_ms) FROM play_log
-WHERE track_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM play_stats)
-GROUP BY track_id, app;
 )sql";
 
 /// Version 5 for PostgreSQL.
@@ -602,24 +584,6 @@ CREATE TABLE play_stats (
     PRIMARY KEY (track_id, app)
 );
 CREATE INDEX play_stats_app_count ON play_stats (app, play_count, last_played_ms);
-INSERT INTO play_log (app, track_id, played_at_ms, source, title, artist, album)
-SELECT CASE
-        WHEN h.source = 'sam' OR h.source LIKE 'air%' THEN 'air'
-        WHEN h.source = 'karma' OR h.source LIKE 'vox%' THEN 'vox'
-        WHEN h.source LIKE 'floor%' THEN 'floor'
-        WHEN h.source LIKE 'roll%' THEN 'roll'
-        WHEN h.source LIKE 'dub%' THEN 'dub'
-        WHEN h.source LIKE 'label%' THEN 'label'
-        WHEN h.source LIKE 'keep%' THEN 'keep'
-        ELSE 'legacy'
-    END, h.track_id, h.played_at_ms, h.source, t.title, t.artist, t.album
-FROM play_history h JOIN track t ON t.id = h.track_id
-WHERE NOT EXISTS (SELECT 1 FROM play_log)
-ORDER BY h.id;
-INSERT INTO play_stats (track_id, app, play_count, last_played_ms)
-SELECT track_id, app, COUNT(*), MAX(played_at_ms) FROM play_log
-WHERE track_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM play_stats)
-GROUP BY track_id, app;
 )sql";
 
 /// Version 5 for SQL Server.
@@ -644,24 +608,6 @@ CREATE TABLE play_stats (
     PRIMARY KEY (track_id, app)
 );
 CREATE INDEX play_stats_app_count ON play_stats (app, play_count, last_played_ms);
-INSERT INTO play_log (app, track_id, played_at_ms, source, title, artist, album)
-SELECT CASE
-        WHEN h.source = 'sam' OR h.source LIKE 'air%' THEN 'air'
-        WHEN h.source = 'karma' OR h.source LIKE 'vox%' THEN 'vox'
-        WHEN h.source LIKE 'floor%' THEN 'floor'
-        WHEN h.source LIKE 'roll%' THEN 'roll'
-        WHEN h.source LIKE 'dub%' THEN 'dub'
-        WHEN h.source LIKE 'label%' THEN 'label'
-        WHEN h.source LIKE 'keep%' THEN 'keep'
-        ELSE 'legacy'
-    END, h.track_id, h.played_at_ms, h.source, t.title, t.artist, t.album
-FROM play_history h JOIN track t ON t.id = h.track_id
-WHERE NOT EXISTS (SELECT 1 FROM play_log)
-ORDER BY h.id;
-INSERT INTO play_stats (track_id, app, play_count, last_played_ms)
-SELECT track_id, app, COUNT(*), MAX(played_at_ms) FROM play_log
-WHERE track_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM play_stats)
-GROUP BY track_id, app;
 )sql";
 
 /// Version 5 for Firebird. The foreign keys make the indexes on track_id.
@@ -685,8 +631,13 @@ CREATE TABLE play_stats (
     PRIMARY KEY (track_id, app)
 );
 CREATE INDEX play_stats_app_count ON play_stats (app, play_count, last_played_ms);
+)sql";
+
+/// Version 6 for all servers: copies the old play history (see the SQLite schema). Safe to run
+/// again: the copies run only into empty tables.
+constexpr std::string_view servers_v6 = R"sql(
 INSERT INTO play_log (app, track_id, played_at_ms, source, title, artist, album)
-SELECT CASE
+SELECT TRIM(CASE
         WHEN h.source = 'sam' OR h.source LIKE 'air%' THEN 'air'
         WHEN h.source = 'karma' OR h.source LIKE 'vox%' THEN 'vox'
         WHEN h.source LIKE 'floor%' THEN 'floor'
@@ -695,7 +646,7 @@ SELECT CASE
         WHEN h.source LIKE 'label%' THEN 'label'
         WHEN h.source LIKE 'keep%' THEN 'keep'
         ELSE 'legacy'
-    END, h.track_id, h.played_at_ms, h.source, t.title, t.artist, t.album
+    END), h.track_id, h.played_at_ms, h.source, t.title, t.artist, t.album
 FROM play_history h JOIN track t ON t.id = h.track_id
 WHERE NOT EXISTS (SELECT 1 FROM play_log)
 ORDER BY h.id;
@@ -715,27 +666,20 @@ constexpr std::string_view v3_text = "cue points, loops and beat grids";
 constexpr std::string_view v4_text = "acoustic fingerprints";
 /// The description of version 5.
 constexpr std::string_view v5_text = "play history and statistics for each program";
+/// The description of version 6.
+constexpr std::string_view v6_text = "copy the old play history to each program";
 
-constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1},
-                                         {2, v2_text, v2_empty},
-                                         {3, v3_text, mysql_v3},
-                                         {4, v4_text, mysql_v4},
-                                         {5, v5_text, mysql_v5}};
-constexpr db::Migration postgresql_steps[] = {{1, v1_text, postgresql_v1},
-                                              {2, v2_text, v2_empty},
-                                              {3, v3_text, postgresql_v3},
-                                              {4, v4_text, postgresql_v4},
-                                              {5, v5_text, postgresql_v5}};
-constexpr db::Migration sqlserver_steps[] = {{1, v1_text, sqlserver_v1},
-                                             {2, v2_text, v2_empty},
-                                             {3, v3_text, sqlserver_v3},
-                                             {4, v4_text, sqlserver_v4},
-                                             {5, v5_text, sqlserver_v5}};
-constexpr db::Migration firebird_steps[] = {{1, v1_text, firebird_v1},
-                                            {2, v2_text, v2_empty},
-                                            {3, v3_text, firebird_v3},
-                                            {4, v4_text, firebird_v4},
-                                            {5, v5_text, firebird_v5}};
+constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}, {2, v2_text, v2_empty}, {3, v3_text, mysql_v3},
+                                         {4, v4_text, mysql_v4}, {5, v5_text, mysql_v5}, {6, v6_text, servers_v6}};
+constexpr db::Migration postgresql_steps[] = {{1, v1_text, postgresql_v1}, {2, v2_text, v2_empty},
+                                              {3, v3_text, postgresql_v3}, {4, v4_text, postgresql_v4},
+                                              {5, v5_text, postgresql_v5}, {6, v6_text, servers_v6}};
+constexpr db::Migration sqlserver_steps[] = {{1, v1_text, sqlserver_v1}, {2, v2_text, v2_empty},
+                                             {3, v3_text, sqlserver_v3}, {4, v4_text, sqlserver_v4},
+                                             {5, v5_text, sqlserver_v5}, {6, v6_text, servers_v6}};
+constexpr db::Migration firebird_steps[] = {{1, v1_text, firebird_v1}, {2, v2_text, v2_empty},
+                                            {3, v3_text, firebird_v3}, {4, v4_text, firebird_v4},
+                                            {5, v5_text, firebird_v5}, {6, v6_text, servers_v6}};
 
 }  // namespace
 
