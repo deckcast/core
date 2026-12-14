@@ -39,6 +39,7 @@ constexpr u64 kRecordMask = 0x0000FFFFFFFFFFFFULL;
 constexpr u64 kRecordMft = 0;
 constexpr u64 kRecordVolume = 3;
 constexpr u64 kRecordRoot = 5;
+constexpr u64 kRecordBitmap = 6;
 /// The first record that is not a system file. The root folder does not show the records below it.
 constexpr u64 kFirstUserRecord = 16;
 /// The bytes of one stride of an update sequence array.
@@ -414,8 +415,20 @@ std::optional<NameKey> name_key(u64 reference, std::span<const u8> key) {
 /// Keeps the source and the limits.
 NtfsVolume::NtfsVolume(BlockSource& source, ReadLimits limits) noexcept : source_(&source), limits_(limits) {}
 
-/// Reads the bytes of the record from the $DATA stream of $MFT, then applies the update sequence array.
+/// Reads the record and checks its in-use flag.
 Result<std::vector<u8>> NtfsVolume::read_record(u64 number) {
+    auto r = read_any_record(number);
+    if (!r.ok()) {
+        return r.error();
+    }
+    if ((le16(r.value().data() + 0x16) & 0x0001U) == 0) {
+        return fail(ErrorCode::not_found, "MFT record " + std::to_string(number) + " is not in use");
+    }
+    return r;
+}
+
+/// Reads the bytes of the record from the $DATA stream of $MFT, then applies the update sequence array.
+Result<std::vector<u8>> NtfsVolume::read_any_record(u64 number) {
     const u64 at = number * info_.record_bytes;
     if (number > mft_bytes_ / info_.record_bytes || at + info_.record_bytes > mft_bytes_) {
         return fail(ErrorCode::not_found, "The MFT has no record " + std::to_string(number));
@@ -433,9 +446,6 @@ Result<std::vector<u8>> NtfsVolume::read_record(u64 number) {
     }
     if (auto f = apply_fixups(r, "FILE"); !f.ok()) {
         return f.error();
-    }
-    if ((le16(r.data() + 0x16) & 0x0001U) == 0) {
-        return fail(ErrorCode::not_found, "MFT record " + std::to_string(number) + " is not in use");
     }
     return r;
 }
@@ -770,6 +780,206 @@ Result<void> NtfsVolume::walk(const std::function<bool(const std::string& path, 
         return {};
     };
     return go(root_, "", 0);
+}
+
+namespace {
+
+/// A deleted MFT record that deleted() keeps: its name, its parent and its data.
+struct DeadRecord {
+    std::string name;                           ///< The Win32 or POSIX name.
+    u64 parent{0};                              ///< The record of the parent folder.
+    bool folder{false};                         ///< The record is a folder.
+    bool hidden{false};                         ///< The hidden or the system flag.
+    DateTime modified;                          ///< The date of the $FILE_NAME.
+    std::optional<NtfsVolume::Attribute> data;  ///< The unnamed $DATA attribute.
+};
+
+/// Gives the path of a folder record: "" for the root, the path of a live folder, or the path of a deleted folder
+/// from its parents. "/?" stands for a parent that is neither.
+std::string folder_path(u64 record, const std::map<u64, std::string>& live, const std::map<u64, DeadRecord>& dead,
+                        int depth) {
+    if (record == kRecordRoot) {
+        return "";
+    }
+    if (const auto it = live.find(record); it != live.end()) {
+        return it->second;
+    }
+    const auto it = dead.find(record);
+    if (it == dead.end() || !it->second.folder || depth > 64) {
+        return "/?";
+    }
+    return folder_path(it->second.parent, live, dead, depth + 1) + "/" + it->second.name;
+}
+
+}  // namespace
+
+/// Reads $Bitmap and the live folders, then each record that is not in use, then makes the items.
+Result<std::vector<RecoveredFile>> NtfsVolume::deleted() {
+    // $Bitmap: one bit for each cluster of the volume.
+    std::vector<u8> bitmap;
+    {
+        auto stream = data_stream(kRecordBitmap);
+        if (!stream.ok()) {
+            return stream.error();
+        }
+        const u64 needed = (info_.clusters + 7) / 8;
+        if (stream.value().size < needed || needed > (u64{1} << 32U)) {
+            return fail(ErrorCode::parse, "The $Bitmap of the NTFS volume is too small");
+        }
+        bitmap.resize(static_cast<usize>(needed));
+        u64 unit = ~u64{0};
+        std::vector<u8> cache;
+        auto n = read_ntfs_stream(*source_, info_.cluster_bytes, stream.value(), 0, bitmap, unit, cache);
+        if (!n.ok()) {
+            return n.error();
+        }
+    }
+    /// Tells if a cluster is in use, or out of the volume.
+    const auto used = [&](u64 cluster) {
+        return cluster >= info_.clusters || (bitmap[static_cast<usize>(cluster / 8)] & (1U << (cluster % 8))) != 0;
+    };
+    // The live folders and their paths. A folder that does not open (for example, an index entry of a deleted
+    // folder that the delete left) is left out, and the scan goes on.
+    std::map<u64, std::string> live;
+    std::vector<std::pair<Entry, int>> folders{{root_, 0}};
+    while (!folders.empty() && live.size() < limits_.max_entries) {
+        const auto [folder, depth] = folders.back();
+        folders.pop_back();
+        auto items = list(folder);
+        if (!items.ok() || depth >= limits_.max_depth) {
+            continue;
+        }
+        const std::string base = folder.id == kRecordRoot ? "" : live[folder.id];
+        for (const auto& e : items.value()) {
+            if (e.folder && live.emplace(e.id, base + "/" + e.name).second) {
+                folders.emplace_back(e, depth + 1);
+            }
+        }
+    }
+    std::map<u64, DeadRecord> dead;
+    const u64 count = mft_bytes_ / info_.record_bytes;
+    for (u64 number = kFirstUserRecord; number < count && dead.size() < limits_.max_entries; ++number) {
+        auto r = read_any_record(number);
+        if (!r.ok()) {
+            continue;  // A record that was never used has no FILE signature.
+        }
+        const auto& rec = r.value();
+        if ((le16(rec.data() + 0x16) & 0x0001U) != 0 || (le64(rec.data() + 0x20) & kRecordMask) != 0) {
+            continue;
+        }
+        auto parsed = parse_attributes(rec, info_.clusters, info_.cluster_bytes);
+        if (!parsed.ok()) {
+            continue;
+        }
+        DeadRecord d;
+        d.folder = (le16(rec.data() + 0x16) & 0x0002U) != 0;
+        bool named = false;
+        for (auto& raw : parsed.value()) {
+            auto& a = raw.attribute;
+            if (a.type == kAttrFileName && a.resident && a.value.size() >= 0x42 && !named) {
+                const usize length = a.value[0x40];
+                if (a.value[0x41] == kNamespaceDos || length == 0 || 0x42 + 2 * length > a.value.size()) {
+                    continue;
+                }
+                d.name = utf16_to_utf8(units_of(a.value.data() + 0x42, length));
+                d.parent = le64(a.value.data()) & kRecordMask;
+                d.hidden = (le32(a.value.data() + 0x38) & (kNameHidden | kNameSystem)) != 0;
+                d.modified = ntfs_date(le64(a.value.data() + 0x10));
+                named = true;
+            } else if (a.type == kAttrData && a.name.empty() && raw.start_vcn == 0 && !d.data) {
+                d.data = std::move(a);
+            }
+        }
+        if (named) {
+            dead.emplace(number, std::move(d));
+        }
+    }
+    std::vector<RecoveredFile> out;
+    for (const auto& [number, d] : dead) {
+        RecoveredFile item;
+        item.entry.name = d.name;
+        item.entry.folder = d.folder;
+        item.entry.hidden = d.hidden;
+        item.entry.modified = d.modified;
+        item.entry.id = number;
+        item.path = folder_path(d.parent, live, dead, 0) + "/" + d.name;
+        item.kind = RecoveredKind::deleted;
+        if (d.folder) {
+            item.confidence = Confidence::medium;
+            out.push_back(std::move(item));
+            continue;
+        }
+        if (!d.data || (d.data->flags & (kFlagCompressed | kFlagEncrypted)) != 0) {
+            continue;
+        }
+        const auto& a = *d.data;
+        item.confidence = Confidence::high;
+        std::array<u8, 16> head{};
+        usize head_size = 0;
+        if (a.resident) {
+            if (a.value.empty() ||
+                std::all_of(a.value.begin(), a.value.end(), [&](u8 b) { return b == a.value.front(); })) {
+                continue;
+            }
+            item.entry.size = a.value.size();
+            item.entry.data = a.value;
+            head_size = std::min(head.size(), a.value.size());
+            std::copy_n(a.value.begin(), head_size, head.begin());
+        } else {
+            if (a.size == 0 || a.runs.empty() ||
+                std::any_of(a.runs.begin(), a.runs.end(), [](const NtfsRun& run) { return run.sparse; })) {
+                continue;
+            }
+            bool first_used = used(a.runs.front().lcn);
+            bool any_used = false;
+            u64 have = 0;
+            for (const auto& run : a.runs) {
+                for (u64 c = 0; c < run.length && !any_used; ++c) {
+                    any_used = used(run.lcn + c);
+                }
+                if (run.lcn + run.length > info_.clusters) {
+                    first_used = true;  // A run out of the volume: the record is damaged.
+                }
+                item.entry.extents.push_back({run.lcn * info_.cluster_bytes, run.length * info_.cluster_bytes});
+                have += run.length * info_.cluster_bytes;
+            }
+            if (first_used || have < a.size) {
+                continue;
+            }
+            // The last ranges end at the end of the file.
+            u64 extra = have - a.size;
+            while (extra > 0) {
+                const u64 cut = std::min(extra, item.entry.extents.back().length);
+                item.entry.extents.back().length -= cut;
+                extra -= cut;
+                if (item.entry.extents.back().length == 0) {
+                    item.entry.extents.pop_back();
+                }
+            }
+            item.entry.size = a.size;
+            auto meaningful = has_meaningful_data(*source_, item.entry.extents);
+            if (!meaningful.ok()) {
+                return meaningful.error();
+            }
+            if (!meaningful.value()) {
+                continue;
+            }
+            const auto& front = item.entry.extents.front();
+            head_size = static_cast<usize>(std::min<u64>(head.size(), front.length));
+            if (auto rd = source_->read_bytes(front.block, std::span<u8>(head.data(), head_size)); !rd.ok()) {
+                return rd.error();
+            }
+            if (any_used) {
+                item.confidence = Confidence::low;
+            }
+        }
+        if (header_matches(item.entry.name, std::span<const u8>(head.data(), head_size)) == false) {
+            item.confidence = Confidence::low;
+        }
+        out.push_back(std::move(item));
+    }
+    std::sort(out.begin(), out.end(), [](const RecoveredFile& x, const RecoveredFile& y) { return x.path < y.path; });
+    return out;
 }
 
 namespace {

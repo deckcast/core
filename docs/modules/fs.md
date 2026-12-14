@@ -31,7 +31,7 @@
 | `deckcast/fs/raw_image.hpp` | `open_gdi_image`, `open_raw_image`, `open_scanned_image`, `find_cd_sync` and `classify_raw_sectors` |
 | `deckcast/fs/ewf.hpp` | `EwfImage`, `EwfInfo`, `EwfCase`, `EwfMedia`, `open_ewf`, `verify_ewf`, `write_ewf`, `EwfWriteOptions`, `LogicalEvidence`, `LogicalFileInfo`, `verify_logical`, `logical_sources`, `write_logical`, `ewf_segment_extension` and `is_ewf_file` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
-| `deckcast/fs/ntfs_reader.hpp` | `NtfsInfo`, `NtfsRun`, `NtfsStream`, `NtfsVolume` (`info`, `root`, `list`, `find`, `read`, `data_stream`, `walk`), `open_ntfs`, `has_ntfs`, `read_ntfs_stream` and `lznt1_decompress` |
+| `deckcast/fs/ntfs_reader.hpp` | `NtfsInfo`, `NtfsRun`, `NtfsStream`, `NtfsVolume` (`info`, `root`, `list`, `find`, `read`, `data_stream`, `walk`, `deleted`), `open_ntfs`, `has_ntfs`, `read_ntfs_stream` and `lznt1_decompress` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `deleted`), `open_exfat` and `has_exfat` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`), `open_fat` and `has_fat` |
@@ -274,6 +274,16 @@ The tests delete files of the hand-made floppy: long and short names, a file tha
 - A volume without an allocation bitmap uses the FAT: a cluster is free when its FAT entry is 0.
 
 The tests make a volume with an allocation bitmap and each of these cases. CI writes files with the exFAT driver of the Linux kernel through a loop mount and deletes some of them: small files, a file in a FAT chain, and a folder with 40 files (black box). `tools/exfat_deleted_check.py` compares `dc_disc_image exfat-deleted` with the deleted files.
+
+`NtfsVolume::deleted` finds the deleted files and folders of an NTFS volume:
+
+- A delete clears the in-use flag of the MFT record and the bits of its clusters in `$Bitmap`. The record keeps the name, the parent folder and the runs.
+- The scan reads each record that is not in use and is not an extension record.
+- The path comes from the parent references: live folders, then deleted folders. "/?" stands for a parent that is not known any more.
+- The data of a small file is in its record (`Entry::data`); the data of a larger file is in its runs (`Entry::extents`). The confidence is low when a live file uses some of its clusters.
+- The scan drops a file whose first cluster is in use, a file without data or with data of one byte value only, and compressed, encrypted and sparse files. Names from the slack of the `$I30` indexes are not read yet.
+
+The tests delete records of a volume of `write_ntfs()` by hand: a file in its record, a file in runs, a deleted folder with a file, and a file whose clusters are still in use. CI writes files with ntfs-3g and deletes some of them, with a folder (black box). `tools/ntfs_deleted_check.py` compares `dc_disc_image ntfs-deleted` with the deleted files.
 
 ## exFAT reader
 
@@ -640,6 +650,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
 - `BM_FatDeletedScan`: find 1000 deleted files of a FAT32 volume with `FatVolume::deleted` (long names, free clusters, and the check of the data).
 - `BM_ExfatDeletedScan`: find 1000 deleted files of an exFAT volume with `ExfatVolume::deleted` (the entry sets, their checksums, the free clusters and the check of the data).
+- `BM_NtfsDeletedScan`: find 1000 deleted files of an NTFS volume with `NtfsVolume::deleted` (the MFT records, `$Bitmap`, the parent paths and the check of the data).
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.

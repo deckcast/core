@@ -14,6 +14,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/recover.hpp>
 
 #include <functional>
 #include <span>
@@ -80,6 +81,15 @@ public:
     /// gives false to stop the walk. A folder that the walk saw already and a folder deeper than the limit are not
     /// opened.
     [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
+    /// Finds the deleted files and folders (docs/specs/disc-storage.md, section 6.1). A delete clears the in-use
+    /// flag of the MFT record and the bits of its clusters in $Bitmap, so the record keeps the name, the parent
+    /// folder and the runs. The scan reads each record that is not in use and not an extension record. The path
+    /// comes from the parent references: live folders, then deleted folders; "/?" stands for a parent that is not
+    /// known any more. The data of a small file is in the record (Entry::data); the data of a larger file is in its
+    /// runs (Entry::extents). The confidence is low when a live file uses some of its clusters. The scan drops a file
+    /// whose first cluster is in use, a file without data or with data of one byte value only, and compressed,
+    /// encrypted and sparse files. It does not write to the source.
+    [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
 
     /// One attribute of a file record, with the parts of an attribute list put together.
     struct Attribute {
@@ -103,6 +113,8 @@ private:
 
     /// Reads an MFT file record and applies its update sequence array. A record that is not in use gives not_found.
     [[nodiscard]] Result<std::vector<u8>> read_record(u64 number);
+    /// Reads an MFT file record and applies its update sequence array, also when it is not in use.
+    [[nodiscard]] Result<std::vector<u8>> read_any_record(u64 number);
     /// Gives the attributes of a file record, with those of its extension records (attribute list).
     [[nodiscard]] Result<std::vector<Attribute>> attributes(u64 number);
     /// Reads the whole value of an attribute (resident or non-resident), up to a limit of bytes.

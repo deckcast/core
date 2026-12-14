@@ -93,7 +93,8 @@ const char* to_string(Confidence confidence) noexcept {
     return "low";
 }
 
-/// Skips the extents before the offset, then copies from each extent in turn.
+/// Copies from Entry::data when the file has no extents; else skips the extents before the offset, then copies from
+/// each extent in turn.
 Result<usize> read_recovered(BlockSource& source, const RecoveredFile& file, u64 offset, std::span<u8> out) {
     if (file.entry.folder) {
         return fail(ErrorCode::invalid_argument, file.entry.name + " is a folder");
@@ -102,6 +103,11 @@ Result<usize> read_recovered(BlockSource& source, const RecoveredFile& file, u64
         return usize{0};
     }
     const u64 want = std::min<u64>(out.size(), file.entry.size - offset);
+    if (file.entry.extents.empty() && file.entry.data.size() >= file.entry.size) {
+        std::copy_n(file.entry.data.begin() + static_cast<std::ptrdiff_t>(offset), static_cast<usize>(want),
+                    out.begin());
+        return static_cast<usize>(want);
+    }
     u64 done = 0;
     u64 start = 0;  // The file offset of the extent.
     for (const auto& e : file.entry.extents) {
