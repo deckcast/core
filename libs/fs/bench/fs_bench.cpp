@@ -7,6 +7,7 @@
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/nero.hpp>
@@ -36,6 +37,7 @@
 #include <zlib.h>
 #endif
 
+#include "../tests/hfs_image.hpp"
 #include "../tests/iso_builder.hpp"
 #include "../tests/sacd_image.hpp"
 
@@ -167,6 +169,35 @@ void BM_IsoWalkRockRidge(benchmark::State& state) {
     state.SetItemsProcessed(entries);
 }
 BENCHMARK(BM_IsoWalkRockRidge);
+
+/// Opens an HFS volume with 2000 files in 20 folders and walks it, as the image browser does for a Mac CD. The time
+/// is mostly the catalog leaf records.
+void BM_HfsOpenWalk(benchmark::State& state) {
+    std::vector<dc::fs::test::HfsTestEntry> entries;
+    dc::u32 id = 16;
+    for (int f = 0; f < 20; ++f) {
+        const dc::u32 folder = id++;
+        entries.push_back({2, folder, "Folder " + std::to_string(f), true, {}});
+        for (int i = 0; i < 100; ++i) {
+            entries.push_back({folder, id++, "Photo " + std::to_string(i), false, std::vector<dc::u8>(100, 1)});
+        }
+    }
+    dc::fs::MemorySource source(dc::fs::test::build_hfs("Bench", entries), 2048);
+    s64 walked = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_hfs(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        (void)volume.value().walk([&walked](const std::string&, const dc::fs::Entry&) {
+            ++walked;
+            return true;
+        });
+    }
+    state.SetItemsProcessed(walked);
+}
+BENCHMARK(BM_HfsOpenWalk);
 
 /// Reads a file of 8 MiB in 64 KiB parts, as an extract does.
 void BM_IsoRead(benchmark::State& state) {

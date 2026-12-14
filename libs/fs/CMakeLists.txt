@@ -12,6 +12,7 @@ dc_add_library(fs
     src/dmg.cpp
     src/drives.cpp
     src/el_torito.cpp
+    src/hfs.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
     src/iso_session.cpp
@@ -36,6 +37,7 @@ dc_add_library(fs
     tests/dmg_test.cpp
     tests/drives_test.cpp
     tests/el_torito_test.cpp
+    tests/hfs_test.cpp
     tests/iso_session_test.cpp
     tests/iso9660_test.cpp
     tests/iso9660_fuzz_test.cpp

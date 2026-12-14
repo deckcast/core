@@ -16,6 +16,7 @@
 // "files" writes one line for each entry of the ISO 9660 file system on the first data track (with Rock Ridge or
 // Joliet names when the volume has them): the path, the type (d folder, l symbolic link, f file), and the size and
 // the FNV-1a 64-bit hash of a file or the target of a link. The fields are separated by tab characters.
+// "hfs-files" writes the same lines for the HFS volume of the first data track (the data fork of each file).
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/alcohol.hpp>
@@ -24,6 +25,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/nero.hpp>
 
@@ -82,31 +84,9 @@ int print_tracks(DiscImage& image) {
     return 0;
 }
 
-/// Writes the path, the type, and the size and the hash of each entry of the file system on the first data track.
-int print_files(DiscImage& image) {
-    const auto& tracks = image.layout().tracks;
-    usize track = tracks.size();
-    for (usize i = 0; i < tracks.size(); ++i) {
-        if (tracks[i].mode != TrackMode::audio) {
-            track = i;
-            break;
-        }
-    }
-    if (track == tracks.size()) {
-        std::fputs("The image has no data track\n", stderr);
-        return 1;
-    }
-    auto source = image.track_source(track);
-    if (!source.ok()) {
-        std::fprintf(stderr, "%s\n", source.error().message.c_str());
-        return 1;
-    }
-    auto volume = open_iso9660(*source.value());
-    if (!volume.ok()) {
-        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
-        return 1;
-    }
-    auto& v = volume.value();
+/// Writes one line for each entry of a volume (ISO 9660 or HFS): the path, the type, the size and the hash.
+template <typename Volume>
+int print_walk(Volume& v) {
     std::vector<u8> buffer(usize{1} << 16);
     std::string failure;
     auto walked = v.walk([&](const std::string& path, const Entry& entry) {
@@ -146,7 +126,59 @@ int print_files(DiscImage& image) {
         std::fprintf(stderr, "%s\n", failure.c_str());
         return 1;
     }
-    return v.damaged() ? 1 : 0;
+    return 0;
+}
+
+/// Writes the path, the type, and the size and the hash of each entry of the file system on the first data track.
+int print_files(DiscImage& image) {
+    const auto& tracks = image.layout().tracks;
+    usize track = tracks.size();
+    for (usize i = 0; i < tracks.size(); ++i) {
+        if (tracks[i].mode != TrackMode::audio) {
+            track = i;
+            break;
+        }
+    }
+    if (track == tracks.size()) {
+        std::fputs("The image has no data track\n", stderr);
+        return 1;
+    }
+    auto source = image.track_source(track);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_iso9660(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    auto& v = volume.value();
+    const int status = print_walk(v);
+    return status != 0 || v.damaged() ? 1 : 0;
+}
+
+/// Writes the entries of the HFS volume of the first data track, as print_files() does for ISO 9660.
+int print_hfs_files(DiscImage& image) {
+    const auto& tracks = image.layout().tracks;
+    for (usize i = 0; i < tracks.size(); ++i) {
+        if (tracks[i].mode == TrackMode::audio) {
+            continue;
+        }
+        auto source = image.track_source(i);
+        if (!source.ok()) {
+            std::fprintf(stderr, "%s\n", source.error().message.c_str());
+            return 1;
+        }
+        auto volume = open_hfs(*source.value());
+        if (!volume.ok()) {
+            std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+            return 1;
+        }
+        return print_walk(volume.value());
+    }
+    std::fputs("The image has no data track\n", stderr);
+    return 1;
 }
 
 }  // namespace
@@ -154,7 +186,9 @@ int print_files(DiscImage& image) {
 /// Runs the command of the command line.
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fputs("Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | convert IMAGE OUTPUT\n", stderr);
+        std::fputs(
+            "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | convert IMAGE OUTPUT\n",
+            stderr);
         return 2;
     }
     const std::string command = argv[1];
@@ -173,6 +207,9 @@ int main(int argc, char** argv) {
     }
     if (command == "files") {
         return print_files(*image.value());
+    }
+    if (command == "hfs-files") {
+        return print_hfs_files(*image.value());
     }
     if (command == "convert" && argc >= 4) {
         auto out = path_from_utf8(argv[3]);
@@ -204,6 +241,8 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    std::fputs("Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | convert IMAGE OUTPUT\n", stderr);
+    std::fputs(
+        "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | convert IMAGE OUTPUT\n",
+        stderr);
     return 2;
 }
