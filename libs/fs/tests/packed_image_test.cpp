@@ -173,7 +173,7 @@ TEST_P(PackRoundTrip, WritesAndReadsBack) {
     std::mt19937 random(3);
     for (int i = 0; i < 40; ++i) {
         const u64 first = random() % 300;
-        const u32 count = 1 + random() % static_cast<u32>(std::min<u64>(9, 301 - first));
+        const u32 count = 1 + static_cast<u32>(random() % std::min<u64>(9, 301 - first));
         std::vector<u8> part(count * kUserSectorBytes);
         ASSERT_TRUE(s.read(first, count, part).ok());
         EXPECT_TRUE(std::equal(part.begin(), part.end(), bytes.begin() + static_cast<std::ptrdiff_t>(first * 2048)));
@@ -194,11 +194,23 @@ PackOptions pack(PackedFormat format, u8 cso_version = 1, u32 block = 2048) {
     return o;
 }
 
-/// Gives the formats and options of the round trip.
+/// Tells if the build has the compression library that a format needs to write.
+bool available(PackedFormat format) {
+    switch (format) {
+        case PackedFormat::bzip2: return detail::have_bzip2();
+        case PackedFormat::zso: return true;
+        default: return detail::have_zlib();
+    }
+}
+
+/// Gives the formats and options of the round trip that the build can write.
 std::vector<PackOptions> pack_cases() {
-    return {pack(PackedFormat::cso),   pack(PackedFormat::cso, 2), pack(PackedFormat::cso, 1, 16384),
-            pack(PackedFormat::zso),   pack(PackedFormat::dax),    pack(PackedFormat::gzip),
-            pack(PackedFormat::bzip2), pack(PackedFormat::zip)};
+    std::vector<PackOptions> all{pack(PackedFormat::cso),           pack(PackedFormat::cso, 2),
+                                 pack(PackedFormat::cso, 1, 16384), pack(PackedFormat::zso),
+                                 pack(PackedFormat::dax),           pack(PackedFormat::gzip),
+                                 pack(PackedFormat::bzip2),         pack(PackedFormat::zip)};
+    std::erase_if(all, [](const PackOptions& o) { return !available(o.format); });
+    return all;
 }
 
 INSTANTIATE_TEST_SUITE_P(Formats, PackRoundTrip, ::testing::ValuesIn(pack_cases()));
@@ -213,6 +225,9 @@ TEST(PackedImage, ReadsTheLastBlockOfASizeThatIsNotAMultiple) {
     MemorySource source(bytes, 8);
     for (PackedFormat f : {PackedFormat::cso, PackedFormat::zso, PackedFormat::gzip, PackedFormat::bzip2,
                            PackedFormat::zip, PackedFormat::dax}) {
+        if (!available(f)) {
+            continue;
+        }
         const auto file = folder / (std::string("odd.") + to_string(f));
         ASSERT_TRUE(write_packed_image(file, source, pack(f)).ok()) << to_string(f);
         auto opened = open_packed_source(file);
@@ -229,6 +244,9 @@ TEST(PackedImage, ReadsMultiMemberGzipAndMultiStreamBzip2) {
     const auto a = image_bytes(17, 1);
     const auto b = image_bytes(23, 2);
     for (PackedFormat f : {PackedFormat::gzip, PackedFormat::bzip2}) {
+        if (!available(f)) {
+            continue;
+        }
         MemorySource sa(a, kUserSectorBytes);
         MemorySource sb(b, kUserSectorBytes);
         ASSERT_TRUE(write_packed_image(folder / "a", sa, pack(f)).ok());
@@ -306,6 +324,9 @@ TEST(PackedImage, RejectsDamagedFiles) {
     std::mt19937 random(11);
     for (PackedFormat f : {PackedFormat::cso, PackedFormat::zso, PackedFormat::dax, PackedFormat::gzip,
                            PackedFormat::bzip2, PackedFormat::zip}) {
+        if (!available(f)) {
+            continue;
+        }
         const auto file = folder / "d";
         auto w = write_packed_image(file, source, pack(f));
         ASSERT_TRUE(w.ok()) << to_string(f) << ": " << w.error().message;
@@ -367,6 +388,9 @@ TEST(PackedImage, OpenDiscImageKnowsTheNewFormatsWithoutTheirExtensions) {
     }};
     for (const auto& c : cases) {
         const auto file = folder / c.name;
+        if (c.packed != PackedFormat::unknown && !available(c.packed)) {
+            continue;
+        }
         if (c.packed != PackedFormat::unknown) {
             ASSERT_TRUE(write_packed_image(file, source, pack(c.packed)).ok()) << c.name;
         } else {

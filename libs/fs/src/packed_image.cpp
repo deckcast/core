@@ -502,7 +502,8 @@ Result<void> write_table(OutputFile& out, BlockSource& source, const PackOptions
         const std::span<const u8> plain(block.data(), dax ? block_bytes : used);
         // Pad to the alignment of the index shift.
         if (out.size() % align != 0) {
-            if (auto r = out.append(std::span<const u8>(padding).first(align - out.size() % align)); !r.ok()) {
+            if (auto r = out.append(std::span<const u8>(padding).first(static_cast<usize>(align - out.size() % align)));
+                !r.ok()) {
                 return r;
             }
         }
@@ -547,7 +548,8 @@ Result<void> write_table(OutputFile& out, BlockSource& source, const PackOptions
         report(progress, i + 1, count);
     }
     if (out.size() % align != 0) {
-        if (auto r = out.append(std::span<const u8>(padding).first(align - out.size() % align)); !r.ok()) {
+        if (auto r = out.append(std::span<const u8>(padding).first(static_cast<usize>(align - out.size() % align)));
+            !r.ok()) {
             return r;
         }
     }
