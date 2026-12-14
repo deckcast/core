@@ -195,6 +195,9 @@ const EVP_CIPHER* cbc_cipher(u32 algorithm, u32 key_bits) noexcept {
     if (algorithm == kAlgAes && key_bits == 128) {
         return EVP_aes_128_cbc();
     }
+    if (algorithm == kAlgAes && key_bits == 192) {
+        return EVP_aes_192_cbc();
+    }
     if (algorithm == kAlgAes && key_bits == 256) {
         return EVP_aes_256_cbc();
     }
@@ -646,7 +649,8 @@ Result<std::shared_ptr<ByteStore>> open_encrypted(std::shared_ptr<ByteStore> sto
 }
 
 /// Writes the header and the password key protector (version 2) or the footer (version 1) around the encrypted
-/// blocks. The keys are random. The key protector wraps them with 3DES and a PBKDF2 key of the password.
+/// blocks. The keys are random. The key protector of version 2 wraps them with AES-192 and a PBKDF2 key of the
+/// password, as current hdiutil does (it refuses 3DES). The footer of version 1 wraps them with 3DES.
 Result<void> encrypt_store(ByteStore& plain, const std::filesystem::path& file, const EncryptOptions& options) {
 #if DC_FS_HAVE_OPENSSL
     if (options.password.empty()) {
@@ -673,7 +677,7 @@ Result<void> encrypt_store(ByteStore& plain, const std::filesystem::path& file, 
         std::vector<u8> keys = aes;
         keys.insert(keys.end(), hmac.begin(), hmac.end());
         keys.insert(keys.end(), {'C', 'K', 'I', 'E', 0});
-        const auto wrapped = run_cbc(EVP_des_ede3_cbc(), kek, iv, keys, true, true);
+        const auto wrapped = run_cbc(EVP_aes_192_cbc(), kek, iv, keys, true, true);
         if (!wrapped || wrapped->size() > 64) {
             return fail(ErrorCode::internal, "Cannot wrap the keys of the disk image");
         }
@@ -704,7 +708,7 @@ Result<void> encrypt_store(ByteStore& plain, const std::filesystem::path& file, 
         put(p + 48, iv.size(), 4);
         std::memcpy(p + 52, iv.data(), iv.size());
         put(p + 84, 192, 4);
-        put(p + 88, kAlg3des, 4);
+        put(p + 88, kAlgAes, 4);
         put(p + 92, 7, 4);  // PKCS #7 padding.
         put(p + 96, 6, 4);  // CBC with an 8-byte IV and padding.
         put(p + 100, wrapped->size(), 4);
