@@ -24,11 +24,12 @@ import sys
 import unicodedata
 
 IMAGES = [
-    # (name, hdiutil -fs, hdiutil -layout, first field of the first line)
-    ("plain", "HFS+", "NONE", "HFS+"),
-    ("journaled-gpt", "Journaled HFS+", "GPTSPUD", "HFS+"),
-    ("apple-map", "HFS+", "SPUD", "HFS+"),
-    ("case-sensitive", "Case-sensitive Journaled HFS+", "GPTSPUD", "HFSX"),
+    # (name, hdiutil -fs, hdiutil -layout, hdiutil -format, first field of the first line). UDRW is a raw image
+    # without a UDIF trailer; UDRO and UDZO are UDIF images (uncompressed and zlib).
+    ("plain", "HFS+", "NONE", "UDRW", "HFS+"),
+    ("journaled-gpt", "Journaled HFS+", "GPTSPUD", "UDZO", "HFS+"),
+    ("apple-map", "HFS+", "SPUD", "UDRO", "HFS+"),
+    ("case-sensitive", "Case-sensitive Journaled HFS+", "GPTSPUD", "UDZO", "HFSX"),
 ]
 LABEL = "DC HFS Test"
 
@@ -94,10 +95,10 @@ def main() -> int:
     make_tree(src)
     expected = tree_lines(src)
     failures = 0
-    for name, fs, layout, kind in IMAGES:
+    for name, fs, layout, form, kind in IMAGES:
         image = work / f"{name}.dmg"
         subprocess.run(["hdiutil", "create", "-quiet", "-fs", fs, "-layout", layout, "-volname", LABEL, "-srcfolder",
-                        str(src), "-format", "UDRW", "-ov", str(image)], check=True)
+                        str(src), "-format", form, "-ov", str(image)], check=True)
         out = subprocess.run([tool, "hfsplus-files", str(image)], capture_output=True, check=False)
         if out.returncode != 0:
             print(f"{name}: dc_disc_image failed: {out.stderr.decode(errors='replace')}")

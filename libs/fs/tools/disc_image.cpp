@@ -214,12 +214,15 @@ int print_hfsplus_files(const char* file) {
     std::unique_ptr<BlockSource> source;
     if (ext == ".dmg" || ext == ".sparseimage") {
         auto dmg = open_dmg_source(path);
-        if (!dmg.ok()) {
+        if (dmg.ok()) {
+            source = std::move(dmg.value());
+        } else if (ext == ".sparseimage") {
             std::fprintf(stderr, "%s\n", dmg.error().message.c_str());
             return 1;
         }
-        source = std::move(dmg.value());
-    } else {
+    }
+    // A read-write DMG (UDRW) has no UDIF trailer: it is a raw image.
+    if (!source) {
         auto raw = FileSource::open(path, 512);
         if (!raw.ok()) {
             std::fprintf(stderr, "%s\n", raw.error().message.c_str());
