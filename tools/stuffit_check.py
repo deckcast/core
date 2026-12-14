@@ -10,6 +10,12 @@ resource forks, and read all of each fork. Each fork of a StuffIt archive has
 a CRC (CRC-16, or a CRC-32 in method 15), and the reader refuses a fork whose
 CRC is wrong. Thus a correct read of all forks is a check of each decoder.
 
+When unar (The Unarchiver, a black box here) is installed, the script also
+extracts each archive with unar and compares the data forks and the resource
+forks (from the AppleDouble files of unar) with the forks that dc_disc_image
+reads: the same sizes and hashes. The names are not compared, because the two
+programs change Macintosh names in different ways.
+
 The archives cover methods 0, 2, 3, 13 and 15, the old format and StuffIt 5,
 folders, and the wrappers MacBinary (also with no padding and with other bytes
 in the unused header bytes) and BinHex.
@@ -19,6 +25,8 @@ Usage: stuffit_check.py DC_DISC_IMAGE CACHE_FOLDER
 
 import hashlib
 import pathlib
+import shutil
+import struct
 import subprocess
 import sys
 import urllib.request
@@ -28,13 +36,13 @@ BASE = "https://ftp.funet.fi/pub/mac/"
 # Path on the mirror, SHA-256, expected format, files, resource forks, and what the archive checks.
 ARCHIVES = [
     ("arcers/unzip101.sit", "ceba1c3f655af025169a7dec22043ab9e7a0b64bf75d54ab0e60faa0c923e150",
-     "StuffIt", 7, 3, "methods 0, 2 and 3, folders, MacBinary II"),
+     "StuffIt", 7, 3, "methods 0, 2 and 3, folders, MacBinary II (unar 1.10 crashes on it)"),
     ("arcers/desea10.sit", "8b3b355277dc6ff4dd3d3e29257a5e8e393c79c2590933a7d018d543e4bb443f",
      "StuffIt", 2, 2, "methods 2 and 3"),
     ("arcers/sitdoc.sit", "14e15401c17957f1eac742134cf9c794e6a3d4a73daded2c9311e2ce62dc37ee",
-     "StuffIt", 2, 1, "MacBinary with no padding between the forks"),
+     "StuffIt", 2, 1, "MacBinary with no padding between the forks (unar 1.10 cannot read it)"),
     ("arcers/autounstuffit151.sit", "8d920797e6f0e0c86722b520def5b564da72ceff7f76790afa12b71488d28edc",
-     "StuffIt", 2, 2, "MacBinary with other bytes in the unused header bytes"),
+     "StuffIt", 2, 2, "MacBinary with other bytes in the unused header bytes (unar 1.10 cannot read it)"),
     ("info-mac/cmp/suntar-223.hqx", "34cacfbd7f30f63151fe437bbb1af9ae12c819d5359c257c8d26164c5575c1e6",
      "StuffIt", 9, 4, "method 13 in BinHex"),
     ("info-mac/cmp/mac-binhex-osax-11.hqx", "7644f17ca4951fcf4a986a166df19836d372d40c9495865918df305a0ac85b3c",
@@ -46,6 +54,10 @@ ARCHIVES = [
     ("info-mac/cmp/stuffIt-commands-osax-55.hqx", "c43ca3a3087fcd17e7df4b888c343c8875527c9f8c575e22170d03d929030d92",
      "StuffIt 5", 3, 3, "StuffIt 5 resource forks"),
 ]
+
+# The archives that unar 1.10 does not open, or crashes on (unzip101.sit, with a segmentation fault when its output
+# goes to a pipe), so the unar comparison skips them. desea10.sit has the same methods as unzip101.sit.
+NOT_FOR_UNAR = {"sitdoc.sit", "autounstuffit151.sit", "unzip101.sit"}
 
 
 def sha256(path: pathlib.Path) -> str:
@@ -71,6 +83,63 @@ def fetch(cache: pathlib.Path, name: str, digest: str) -> pathlib.Path | None:
     return path
 
 
+def fnv1a(data: bytes) -> str:
+    """Gives the FNV-1a 64-bit hash of data as 16 hexadecimal digits."""
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def apple_double_resource(data: bytes) -> bytes | None:
+    """Gives the resource fork (entry 2) of an AppleDouble file, or None when the bytes are not AppleDouble."""
+    if len(data) < 26 or struct.unpack(">I", data[:4])[0] != 0x00051607:
+        return None
+    count = struct.unpack(">H", data[24:26])[0]
+    for i in range(count):
+        entry, offset, length = struct.unpack(">III", data[26 + 12 * i:38 + 12 * i])
+        if entry == 2:
+            return data[offset:offset + length]
+    return b""
+
+
+def unar_forks(path: pathlib.Path, out: pathlib.Path) -> list[str] | None:
+    """Extracts an archive with unar and gives its forks as sorted "kind size hash" lines (d for a data fork, r for a
+    non-empty resource fork). unar writes no file for an empty data fork, so empty forks are left out."""
+    shutil.rmtree(out, ignore_errors=True)
+    done = subprocess.run(["unar", "-f", "-D", "-k", "visible", "-o", str(out), str(path)],
+                          capture_output=True, check=False)
+    if done.returncode != 0:
+        print(f"{path.name}: unar failed: {done.stderr.decode(errors='replace').strip()}")
+        return None
+    forks = []
+    for file in out.rglob("*"):
+        if not file.is_file() or file.is_symlink():
+            continue
+        data = file.read_bytes()
+        if file.name.endswith(".rsrc"):
+            resource = apple_double_resource(data)
+            if resource is not None:
+                if resource:
+                    forks.append(f"r {len(resource)} {fnv1a(resource)}")
+                continue
+        if data:
+            forks.append(f"d {len(data)} {fnv1a(data)}")
+    return sorted(forks)
+
+
+def dc_forks(lines: list[str]) -> list[str]:
+    """Gives the non-empty forks of a dc_disc_image listing as sorted "kind size hash" lines."""
+    forks = []
+    for line in lines[1:]:
+        parts = line.split("\t")
+        if parts[1] == "f" and parts[2] != "0":
+            forks.append(f"d {parts[2]} {parts[3]}")
+        elif parts[1] == "r" and parts[2] != "0":
+            forks.append(f"r {parts[2]} {parts[3]}")
+    return sorted(forks)
+
+
 def check(tool: str, path: pathlib.Path, form: str, files: int, forks: int) -> bool:
     """Lists and reads an archive with dc_disc_image and compares the format and the counts."""
     out = subprocess.run([tool, "archive-files", str(path)], capture_output=True, check=False)
@@ -86,6 +155,20 @@ def check(tool: str, path: pathlib.Path, form: str, files: int, forks: int) -> b
               f"expected {form!r}, {files}, {forks}")
         return False
     print(f"{path.name}: OK ({files} files, {forks} resource forks, all CRCs correct)")
+    if shutil.which("unar") is None or path.name in NOT_FOR_UNAR:
+        return True
+    theirs = unar_forks(path, path.parent / "unar-out" / path.name)
+    if theirs is None:
+        return False
+    ours = dc_forks(lines)
+    if theirs != ours:
+        print(f"{path.name}: DIFFERENT from unar")
+        for line in sorted(set(theirs) - set(ours))[:20]:
+            print(f"  only unar: {line}")
+        for line in sorted(set(ours) - set(theirs))[:20]:
+            print(f"  only dc:   {line}")
+        return False
+    print(f"{path.name}: the same forks as unar ({len(ours)})")
     return True
 
 

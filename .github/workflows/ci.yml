@@ -432,8 +432,10 @@ jobs:
       - name: Check the StuffIt reader with real archives (Linux)
         if: matrix.preset == 'linux-gcc'
         # Pinned freeware archives from the Info-Mac mirror (by SHA-256, kept only in the cache) must open and read in
-        # full. Each fork has a CRC, so a correct read checks each decoder. See tools/stuffit_check.py.
+        # full. Each fork has a CRC, so a correct read checks each decoder. unar (The Unarchiver, a black box) must
+        # extract the same forks. See tools/stuffit_check.py.
         run: |
+          command -v unar >/dev/null || sudo apt-get install -y unar
           python3 -I tools/stuffit_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/stuffit"
       - name: Save the StuffIt samples (Linux)
