@@ -537,9 +537,9 @@ void put_cfb_entry(std::vector<u8>& b, usize at, const std::u16string& name, u8 
 
 /// The streams of the test compound file.
 struct CfbStreams {
-    std::vector<u8> small = random_bytes(100, 31);  ///< "Docs/[5]small", in the mini stream.
-    std::vector<u8> table = random_bytes(50, 32);   ///< "!Ab5", an MSI name, in the mini stream.
-    std::vector<u8> big = random_bytes(10000, 33);  ///< "big.bin", in 20 sectors that are not all in order.
+    std::vector<u8> mini_data = random_bytes(100, 31);  ///< "Docs/[5]small", in the mini stream.
+    std::vector<u8> table = random_bytes(50, 32);       ///< "!Ab5", an MSI name, in the mini stream.
+    std::vector<u8> big = random_bytes(10000, 33);      ///< "big.bin", in 20 sectors that are not all in order.
 };
 
 /// Makes a version 3 compound file ([MS-CFB]): sector 0 is the FAT, 1 and 2 the directory, 3 the mini FAT, 4 the
@@ -594,14 +594,14 @@ std::vector<u8> make_cfb(const CfbStreams& s) {
     }
     put_cfb_entry(b, sector(1), u"Root Entry", 5, kNone, kNone, 1, 4, 192);
     put_cfb_entry(b, sector(1) + 128, u"Docs", 1, kNone, 3, 2, 0, 0);
-    put_cfb_entry(b, sector(1) + 256, u"\x0005small", 2, kNone, kNone, kNone, 0, s.small.size());
+    put_cfb_entry(b, sector(1) + 256, u"\x0005small", 2, kNone, kNone, kNone, 0, s.mini_data.size());
     put_cfb_entry(b, sector(1) + 384, u"big.bin", 2, kNone, 4, kNone, 5, s.big.size());
     put_cfb_entry(b, sector(2), std::u16string{0x4840, 0x414A, 0x4805}, 2, kNone, kNone, kNone, 2, s.table.size());
     const std::array<u32, 3> mini_fat{1, kEnd, kEnd};
     for (usize i = 0; i < 128; ++i) {
         put_le_n(b, sector(3) + 4 * i, i < mini_fat.size() ? mini_fat[i] : kNone, 4);
     }
-    std::copy(s.small.begin(), s.small.end(), b.begin() + static_cast<std::ptrdiff_t>(sector(4)));
+    std::copy(s.mini_data.begin(), s.mini_data.end(), b.begin() + static_cast<std::ptrdiff_t>(sector(4)));
     std::copy(s.table.begin(), s.table.end(), b.begin() + static_cast<std::ptrdiff_t>(sector(4) + 128));
     return b;
 }
@@ -623,10 +623,10 @@ TEST(Archive, OpensACompoundFile) {
     auto docs = a.find("Docs");
     ASSERT_TRUE(docs);
     EXPECT_TRUE(a.entries()[docs.value()].folder);
-    auto small = a.find("Docs/[5]small");
-    ASSERT_TRUE(small);
-    EXPECT_EQ(a.entries()[small.value()].modified.year, 2024);
-    EXPECT_EQ(read_all(a, small.value(), ArchiveFork::data, 7), s.small);
+    auto tiny = a.find("Docs/[5]small");
+    ASSERT_TRUE(tiny);
+    EXPECT_EQ(a.entries()[tiny.value()].modified.year, 2024);
+    EXPECT_EQ(read_all(a, tiny.value(), ArchiveFork::data, 7), s.mini_data);
     auto table = a.find("!Ab5");
     ASSERT_TRUE(table);
     EXPECT_EQ(read_all(a, table.value(), ArchiveFork::data), s.table);
