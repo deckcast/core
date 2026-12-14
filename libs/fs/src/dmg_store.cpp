@@ -689,7 +689,7 @@ Result<void> encrypt_store(ByteStore& plain, const std::filesystem::path& file, 
         put(h + 16, 5, 4);   // CBC with an IV.
         put(h + 20, kAlgAes, 4);
         put(h + 24, options.key_bits, 4);
-        put(h + 28, 7, 4);  // HMAC-SHA1.
+        put(h + 28, 0x5b, 4);  // The value that hdiutil writes for HMAC-SHA1 IVs.
         put(h + 32, 160, 4);
         std::memcpy(h + 36, uuid.data(), 16);
         put(h + 52, kWriteBlockBytes, 4);

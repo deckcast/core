@@ -44,6 +44,25 @@ def show_head(image: pathlib.Path) -> None:
         print(f"    {at:04x}: {data[at:at + 32].hex()}")
 
 
+def show_difference(raw: bytes, got: bytes) -> None:
+    """Prints where the sectors of got differ from the raw copy, and where the known text is in each."""
+    bad = [i for i in range(0, len(raw), 512) if raw[i:i + 512] != got[i:i + 512]]
+    zero = sum(1 for i in bad if got[i:i + 512].count(0) == 512)
+    runs = []
+    for i in bad:
+        if runs and runs[-1][1] == i:
+            runs[-1][1] = i + 512
+        else:
+            runs.append([i, i + 512])
+    print(f"    {len(bad)} sectors differ ({zero} of them are zero in dc_dmg), ranges: "
+          + " ".join(f"{a:#x}-{b:#x}" for a, b in runs[:12]))
+    mark = b"DeckCast sample text"
+    print(f"    text in raw at {raw.find(mark):#x}, in dc_dmg at {got.find(mark):#x}")
+    if bad:
+        print(f"    first bad sector raw: {raw[bad[0]:bad[0] + 32].hex()}")
+        print(f"    first bad sector got: {got[bad[0]:bad[0] + 32].hex()}")
+
+
 def same_sectors(raw: bytes, got: bytes) -> bool:
     """Tells if got holds the raw sectors; got can have more zero sectors at the end (a sparse image rounds up)."""
     return got[:len(raw)] == raw and got[len(raw):].count(0) == len(got) - len(raw)
@@ -131,6 +150,7 @@ def check_read(tool: pathlib.Path, image: pathlib.Path, raw: bytes, password: bo
         return 1
     if not same_sectors(raw, out.read_bytes()):
         print(f"FAIL {image.name}: other sectors ({out.stat().st_size} bytes, {len(raw)} expected)")
+        show_difference(raw, out.read_bytes())
         return 1
     print(f"ok   {image.name}")
     return 0
