@@ -346,7 +346,7 @@ Result<std::optional<PartitionTable>> read_gpt_at(BlockSource& source, u32 secto
         return std::optional<PartitionTable>{};
     }
     const u32 stored = le32(header.data() + 16);
-    std::vector<u8> copy(header.begin(), header.begin() + header_size);
+    std::vector<u8> copy(header.begin(), header.begin() + static_cast<std::ptrdiff_t>(header_size));
     std::fill(copy.begin() + 16, copy.begin() + 20, u8{0});
     if (gpt_crc32(copy) != stored || le64(header.data() + 24) != lba) {
         return std::optional<PartitionTable>{};
