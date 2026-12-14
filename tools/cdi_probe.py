@@ -80,15 +80,12 @@ def build_disc(data: bytes, sessions, trailer: int, extra: int) -> bytes:
             name = r[25:25 + r[24]]
             d += bytes(4) + r + ext_template()
         d += bytes(trailer)
-    d += struct.pack("<H", 0)
-    fields = bytearray(15)
+    fields = bytearray(15)  # Starts with the track count 0.
     fields[9], fields[13], fields[14] = 1, 0xFF, 0xFF
     d += fields
     d += bytes([0xFF, 0xFF, 0, 0, 1, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF])
     d += bytes([len(name)]) + name
-    post = bytearray(28)
-    post[11], post[22] = 2, 0x80
-    d += post + bytes(extra)
+    d += bytes(extra)
     d += struct.pack("<I", 0x80000006)
     d += struct.pack("<I", len(d) + 4)
     return data + bytes(d)
@@ -104,7 +101,7 @@ def main() -> int:
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
     variants = {}
-    fields = {f"T{t}-K{k:02}": (t, k) for t in (12, 13) for k in (0, 40)}
+    fields = {"T12-K200": (12, 200), "T12-K120": (12, 120)}
     debug = set(fields)
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
