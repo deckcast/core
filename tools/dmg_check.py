@@ -26,9 +26,22 @@ PASSWORD = "deckcast"
 
 
 def run(args: list, password: bool = False, timeout: int = 300) -> subprocess.CompletedProcess:
-    """Runs a command. With password, the password goes to its standard input. Stops it after timeout seconds."""
-    return subprocess.run([str(a) for a in args], input=PASSWORD if password else "", text=True,
-                          capture_output=True, timeout=timeout, check=False)
+    """Runs a command. With password, the password goes to its standard input. Stops it after timeout seconds; a
+    command that waits gives exit code 124."""
+    try:
+        return subprocess.run([str(a) for a in args], input=PASSWORD if password else "", text=True,
+                              capture_output=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 124, "", "the command waited too long")
+
+
+def show_head(image: pathlib.Path) -> None:
+    """Prints the first 768 bytes of an encrypted file (the token file of a bundle) in hexadecimal, to find the
+    fields that hdiutil writes."""
+    path = image / "token" if image.is_dir() else image
+    data = path.read_bytes()[:768]
+    for at in range(0, len(data), 32):
+        print(f"    {at:04x}: {data[at:at + 32].hex()}")
 
 
 def same_sectors(raw: bytes, got: bytes) -> bool:
@@ -94,8 +107,10 @@ def main() -> int:
         if back.exists():
             back.unlink()
         info = run(["hdiutil", "imageinfo", *(["-stdinpass"] if password else []), f"{name}.dmg"], password, 60)
+        if password:
+            show_head(work / f"{name}.dmg")
         r = run(["hdiutil", "convert", f"{name}.dmg", *(["-stdinpass"] if password else []), "-format", "UDTO",
-                 "-o", back.with_suffix("")], password)
+                 "-o", back.with_suffix("")], password, 120)
         if r.returncode != 0 or not back.exists() or not same_sectors(raw, back.read_bytes()):
             print(f"FAIL {name}: hdiutil does not give back the sectors: {r.stderr.strip()} {info.stderr.strip()}")
             failures += 1
@@ -111,6 +126,8 @@ def check_read(tool: pathlib.Path, image: pathlib.Path, raw: bytes, password: bo
     r = run([tool, "raw", image, out, *([PASSWORD] if password else [])])
     if r.returncode != 0:
         print(f"FAIL {image.name}: {r.stderr.strip()}")
+        if password:
+            show_head(image)
         return 1
     if not same_sectors(raw, out.read_bytes()):
         print(f"FAIL {image.name}: other sectors ({out.stat().st_size} bytes, {len(raw)} expected)")
