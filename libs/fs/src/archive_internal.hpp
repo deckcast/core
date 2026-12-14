@@ -74,6 +74,16 @@ namespace dc::fs::detail {
 [[nodiscard]] Result<std::unique_ptr<Archive>> open_chm(const std::filesystem::path& file,
                                                         const ArchiveOptions& options);
 
+/// Tells if the first bytes of a file are the main header of an ARJ archive (the header id and a correct CRC).
+[[nodiscard]] bool sniff_arj(std::span<const u8> head) noexcept;
+
+/// Tells if the first bytes of a file are an ARJ self-extracting program: "MZ" and "aRJsfX" in the first 1000 bytes.
+[[nodiscard]] bool arj_sfx(std::span<const u8> head) noexcept;
+
+/// Opens an ARJ archive, also a self-extracting one: stored files and files of methods 1 to 4.
+[[nodiscard]] Result<std::unique_ptr<Archive>> open_arj(const std::filesystem::path& file,
+                                                        const ArchiveOptions& options);
+
 /// Gives the CRC-16 of the XMODEM kind (polynomial 0x1021, start 0, no reflection) of bytes, from a start value.
 [[nodiscard]] u16 crc16_xmodem(std::span<const u8> bytes, u16 crc = 0) noexcept;
 

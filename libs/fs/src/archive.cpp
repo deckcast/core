@@ -566,6 +566,7 @@ const char* to_string(ArchiveFormat format) noexcept {
         case ArchiveFormat::stuffit5: return "StuffIt 5";
         case ArchiveFormat::squashfs: return "SquashFS";
         case ArchiveFormat::chm: return "CHM";
+        case ArchiveFormat::arj: return "ARJ";
         case ArchiveFormat::unknown: break;
     }
     return "unknown";
@@ -682,6 +683,10 @@ Result<std::unique_ptr<Archive>> open_archive(const std::filesystem::path& file,
     if (detail::sniff_chm(first)) {
         return detail::open_chm(file, options);
     }
+    // A self-extracting ARJ archive: a DOS or Windows one has an identification string; others (Linux) need ".arj".
+    if (detail::sniff_arj(first) || detail::arj_sfx(first) || ext == ".arj") {
+        return detail::open_arj(file, options);
+    }
 #if DC_FS_HAVE_LIBARCHIVE
     auto opened = LibArchive::open(file, false, options);
     if (opened) {
@@ -716,7 +721,7 @@ bool looks_like_archive(const std::filesystem::path& file) {
     return detail::macbinary_stuffit(first, size, start, length) ||
            detail::sniff_mac_archive(first, size) != ArchiveFormat::unknown || detail::sniff_cfb(first) ||
            detail::sniff_stuffit(first) || detail::sniff_squashfs(first) || detail::sniff_chm(first) ||
-           has_magic(first);
+           detail::sniff_arj(first) || detail::arj_sfx(first) || has_magic(first);
 }
 
 /// Lists the extensions of the formats of the reader.
