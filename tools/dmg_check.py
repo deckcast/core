@@ -48,6 +48,19 @@ def show_head(image: pathlib.Path) -> None:
         print(f"    {at:04x}: {data[at:at + 32].hex()}")
 
 
+def read_encrypted(image: pathlib.Path, out: pathlib.Path) -> subprocess.CompletedProcess:
+    """Gives the sectors of an encrypted image as hdiutil sees them: "hdiutil convert -stdinpass" takes the password
+    for the new image, so the image is attached with the password and its whole-disk device is copied."""
+    r = run(["hdiutil", "attach", "-stdinpass", "-nomount", "-readonly", "-noverify", "-noautofsck", image], True, 120)
+    devices = [ln.split()[0] for ln in r.stdout.splitlines() if ln.startswith("/dev/disk")]
+    if r.returncode != 0 or not devices:
+        return r
+    disk = min(devices, key=len)
+    copy = run(["dd", f"if={disk.replace('/dev/disk', '/dev/rdisk')}", f"of={out}", "bs=1m"], False, 120)
+    run(["hdiutil", "detach", disk], False, 60)
+    return copy
+
+
 def show_difference(raw: bytes, got: bytes) -> None:
     """Prints where the sectors of got differ from the raw copy, and where the known text is in each."""
     bad = [i for i in range(0, len(raw), 512) if raw[i:i + 512] != got[i:i + 512]]
@@ -141,12 +154,11 @@ def main() -> int:
     if r.returncode == 0:
         failures += check_read(tool, work / "segenc.dmg", raw, True)
 
-    # TEMP: the same hdiutil command on an encrypted image that hdiutil made, to check the command itself.
+    # TEMP: the same read of an encrypted image that hdiutil made, to check the commands.
     control = work / "control-back.cdr"
-    r = run(["hdiutil", "convert", "enc128-UDZO.dmg", "-stdinpass", "-format", "UDTO", "-o", control.with_suffix("")],
-            True, 120)
-    print(f"control: hdiutil converts its own encrypted image: exit {r.returncode}, "
-          f"same {control.exists() and same_sectors(raw, control.read_bytes())} {r.stderr.strip()[-300:]}")
+    r = read_encrypted(work / "enc128-UDZO.dmg", control)
+    print(f"control: exit {r.returncode}, same {control.exists() and same_sectors(raw, control.read_bytes())} "
+          f"{r.stderr.strip()[-300:]}")
 
     # 2. Images that dc_dmg writes, read by hdiutil.
     written = [(f"ours-{c}", [c], False) for c in ("raw", "zlib", "bzip2", "lzfse", "lzma")]
@@ -163,8 +175,10 @@ def main() -> int:
         info = run(["hdiutil", "imageinfo", *(["-stdinpass"] if password else []), f"{name}.dmg"], password, 60)
         if password:
             show_head(work / f"{name}.dmg")
-        r = run(["hdiutil", "convert", f"{name}.dmg", *(["-stdinpass", "-debug"] if password else []), "-format",
-                 "UDTO", "-o", back.with_suffix("")], password, 120)
+        if password:
+            r = read_encrypted(work / f"{name}.dmg", back)
+        else:
+            r = run(["hdiutil", "convert", f"{name}.dmg", "-format", "UDTO", "-o", back.with_suffix("")], False, 120)
         if r.returncode != 0 or not back.exists() or not same_sectors(raw, back.read_bytes()):
             print(f"FAIL {name}: hdiutil does not give back the sectors: {r.stderr.strip()} {info.stderr.strip()}")
             failures += 1
