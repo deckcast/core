@@ -10,6 +10,7 @@
 #include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/raw_image.hpp>
@@ -497,6 +498,7 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::virtual_cd: return "Virtual CD";
         case ImageFormat::gear: return "Gear";
         case ImageFormat::plextools: return "PlexTools";
+        case ImageFormat::ewf: return "EnCase forensic image";
         case ImageFormat::unknown: break;
     }
     return "Unknown";
@@ -598,6 +600,10 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".dmg")) {
         return ImageFormat::dmg;
     }
+    if (has_extension(file, ".e01") || has_extension(file, ".ex01") || has_extension(file, ".s01") ||
+        is_ewf_file(file)) {
+        return ImageFormat::ewf;
+    }
     std::ifstream in(file, std::ios::binary);
     std::array<char, 4> koly{};
     in.seekg(-512, std::ios::end);
@@ -675,6 +681,7 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
         case ImageFormat::virtual_cd:
         case ImageFormat::gear:
         case ImageFormat::plextools: return open_scanned_image(file);
+        case ImageFormat::ewf: return open_ewf(file);
         case ImageFormat::unknown: break;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));
