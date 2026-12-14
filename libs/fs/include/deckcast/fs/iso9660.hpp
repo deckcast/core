@@ -55,6 +55,8 @@ struct Entry {
     DateTime modified;            ///< The date of the record.
     std::vector<Extent> extents;  ///< Where the data is. A file of 4 GiB or more has more than one extent.
     std::vector<u8> data;         ///< The data of a small UDF file that its file entry keeps. Empty for ISO 9660.
+    u32 mode{0};                  ///< The POSIX file mode of Rock Ridge (type and permissions), or 0 without it.
+    std::string link;             ///< The target of a Rock Ridge symbolic link, for example "../lib/a.so", or empty.
 };
 
 /// The facts of the volume, from the primary volume descriptor.
@@ -76,6 +78,7 @@ struct VolumeInfo {
     DateTime effective;              ///< The date from which the volume can be used.
     bool joliet{false};              ///< True when the reader uses the Joliet names and identifiers.
     int joliet_level{0};             ///< The Joliet level, 1 to 3, or 0 without Joliet.
+    bool rock_ridge{false};          ///< True when the reader uses the Rock Ridge names, modes, links and dates.
 };
 
 /// The limits of the reader, against damaged or hostile images.
@@ -88,8 +91,11 @@ struct ReadLimits {
 /// Options for open_iso9660.
 struct IsoOptions {
     u64 session_start{0};      ///< The first block of the session. The volume descriptors start 16 blocks after it.
-    bool prefer_joliet{true};  ///< Use the Joliet names when the volume has them.
-    ReadLimits limits;         ///< The limits of the reader.
+    bool prefer_joliet{true};  ///< Use the Joliet names when the volume has them (and no Rock Ridge is used).
+    /// Use the Rock Ridge names, modes, symbolic links and dates when the volume has them. They keep the POSIX names
+    /// and win over Joliet. The folders that Rock Ridge moved away (deeper than 8 levels) show at their real place.
+    bool prefer_rock_ridge{true};
+    ReadLimits limits;  ///< The limits of the reader.
 };
 
 /// An open ISO 9660 volume. The source must live longer than the volume.
@@ -127,11 +133,17 @@ private:
     /// Keeps the source and the options.
     IsoVolume(BlockSource& source, IsoOptions options) noexcept;
 
+    /// Reads the System Use entries of a record (and their continuation areas) into an entry: the name (NM), the
+    /// mode (PX), the link (SL), the modification date (TF) and a moved folder (CL). Gives false for an entry that
+    /// Rock Ridge hides (RE: the moved folder at its parking place).
+    [[nodiscard]] Result<bool> apply_rock_ridge(std::span<const u8> system_use, Entry& entry);
+
     BlockSource* source_;
     IsoOptions options_;
     VolumeInfo info_;
     Entry root_;
     bool damaged_{false};
+    usize susp_skip_{0};  ///< The bytes to skip at the start of each System Use area (the SP entry of the root).
 };
 
 /// Opens the ISO 9660 volume of a source. The source block size must be 2048 bytes. A source
