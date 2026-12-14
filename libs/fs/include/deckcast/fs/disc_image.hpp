@@ -190,7 +190,7 @@ enum class ImageFormat : u8 {
     iso,      ///< A plain file of 2048-byte sectors: one Mode 1 data track.
     toast,    ///< A Roxio Toast image (.toast): 2048-byte sectors of an ISO 9660, HFS or hybrid volume.
     cdr,      ///< An Apple CD/DVD master (.cdr): 2048-byte sectors, as an ISO file.
-    dmg,      ///< An Apple disk image (UDIF, .dmg). See deckcast/fs/dmg.hpp.
+    dmg,      ///< An Apple disk image: UDIF (.dmg), sparse image or bundle, Disk Copy 4.2. See deckcast/fs/dmg.hpp.
     alcohol,  ///< An Alcohol 120% image: MDS and MDF files. See deckcast/fs/alcohol.hpp.
     nero,     ///< A Nero image (.nrg). See deckcast/fs/nero.hpp.
 };
@@ -201,9 +201,19 @@ enum class ImageFormat : u8 {
 /// Gives the format of a file from its extension and its first bytes.
 [[nodiscard]] ImageFormat detect_image_format(const std::filesystem::path& file);
 
+/// The options of open_disc_image().
+struct ImageOpenOptions {
+    std::string password;  ///< The password of an encrypted image (an encrypted DMG, sparse image or bundle).
+};
+
 /// Opens a disc image of any format that detect_image_format() knows. It fails with invalid_argument for an
-/// unknown format, and with the errors of the reader of the format.
-[[nodiscard]] Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& file);
+/// unknown format, for an encrypted image without its password or with a wrong password, and with the errors of
+/// the reader of the format.
+[[nodiscard]] Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& file,
+                                                                 const ImageOpenOptions& options = {});
+
+/// Tells if an image is encrypted, so that open_disc_image() needs its password.
+[[nodiscard]] bool image_needs_password(const std::filesystem::path& file);
 
 /// Opens a plain file of 2048-byte sectors (an ISO file) as one Mode 1 data track in one session.
 [[nodiscard]] Result<std::unique_ptr<DiscImage>> open_iso_image(const std::filesystem::path& file);

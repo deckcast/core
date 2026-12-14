@@ -8,36 +8,41 @@ permissions:
 jobs:
   samples:
     runs-on: macos-latest
+    timeout-minutes: 25
     steps:
       - name: Make the samples
+        timeout-minutes: 15
         run: |
           set -x
+          exec </dev/null
+          t() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           w="$RUNNER_TEMP/s"; mkdir -p "$w/src" && cd "$w"
           head -c 3000000 /dev/urandom > src/random.bin
           yes "DeckCast sample text" | head -c 2000000 > src/text.txt
-          hdiutil create -size 12m -fs HFS+ -volname DUB -srcfolder src -format UDRW base.dmg
-          hdiutil convert base.dmg -format UDTO -o raw
+          t 180 hdiutil create -size 12m -fs HFS+ -volname DUB -srcfolder src -format UDRW base.dmg
+          t 120 hdiutil convert base.dmg -format UDTO -o raw
           for f in UDRO UDCO UDZO UDBZ ULFO ULMO UDSP UDSB; do
-            hdiutil convert base.dmg -format $f -o "plain-$f" || echo "FAILED $f"
+            t 120 hdiutil convert base.dmg -format $f -o "plain-$f" || echo "FAILED $f"
           done
           for f in UDZO UDRO UDSP UDSB; do
             for k in AES-128 AES-256; do
-              printf 'deckcast' | hdiutil convert base.dmg -format $f -encryption $k -stdinpass -o "enc-$k-$f" || echo "FAILED enc $k $f"
+              printf 'deckcast' | t 120 hdiutil convert base.dmg -format $f -encryption $k -stdinpass -o "enc-$k-$f" || echo "FAILED enc $k $f"
             done
           done
-          hdiutil segment -segmentSize 3m -o seg plain-UDZO.dmg || echo "FAILED segment"
-          printf 'deckcast' | hdiutil segment -segmentSize 3m -encryption AES-128 -stdinpass -o segenc plain-UDZO.dmg || echo "FAILED segment enc"
-          cp plain-UDZO.dmg unflat.dmg && hdiutil unflatten unflat.dmg || echo "FAILED unflatten"
+          t 120 hdiutil segment -segmentSize 3m -o seg plain-UDZO.dmg || echo "FAILED segment"
+          printf 'deckcast' | t 120 hdiutil segment -segmentSize 3m -encryption AES-128 -stdinpass -o segenc plain-UDZO.dmg || echo "FAILED segment enc"
+          cp plain-UDZO.dmg unflat.dmg && t 120 hdiutil unflatten unflat.dmg || echo "FAILED unflatten"
           xattr -l unflat.dmg | head -n 3 || true
           xattr -px com.apple.ResourceFork unflat.dmg > unflat.rsrc.hex || echo "FAILED rsrc"
-          hdiutil create -size 40g -type SPARSE -fs HFS+ -volname BIG big || echo "FAILED big"
-          printf 'deckcast' | hdiutil create -size 40g -type SPARSEBUNDLE -fs HFS+ -volname BIGE -encryption AES-256 -stdinpass bigenc || echo "FAILED bigenc"
+          t 300 hdiutil create -size 40g -type SPARSE -fs HFS+ -volname BIG big || echo "FAILED big"
+          printf 'deckcast' | t 300 hdiutil create -size 40g -type SPARSEBUNDLE -fs HFS+ -volname BIGE -encryption AES-256 -stdinpass bigenc || echo "FAILED bigenc"
           hdiutil convert -help 2>&1 | head -n 80 || true
           for f in *.dmg *.sparseimage *.cdr; do echo "== $f"; ls -l "$f"; hdiutil imageinfo "$f" 2>&1 | head -n 40; done
           ls -laR
           cd "$RUNNER_TEMP" && tar -czf samples.tgz s --exclude=s/src --exclude=s/big.sparseimage
           truncate -s 1m "$w/big.sparseimage" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: dmg-samples
           path: |

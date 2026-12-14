@@ -6,6 +6,8 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/dmg.hpp>
 
+#include "dmg_store.hpp"
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -246,7 +248,8 @@ std::string base64_encode(std::span<const u8> bytes) {
     return out;
 }
 
-/// One chunk of a table, with its sectors from the start of the image and its bytes from the start of the file.
+/// One chunk of a table, with its sectors from the start of the image and its bytes from the start of the data
+/// stream (the data forks of the segments one after the other).
 struct Chunk {
     u32 type{0};     ///< The DmgChunkType.
     u64 sector{0};   ///< The first sector.
@@ -258,9 +261,9 @@ struct Chunk {
 /// The 512-byte sectors of a DMG file, read chunk by chunk. The last chunk that was expanded stays in memory.
 class DmgSource final : public BlockSource {
 public:
-    /// Keeps the file and the chunks, in order of their sectors.
-    DmgSource(std::unique_ptr<std::ifstream> file, std::vector<Chunk> chunks, u64 sectors)
-        : file_(std::move(file)), chunks_(std::move(chunks)), sectors_(sectors) {}
+    /// Keeps the data stream and the chunks, in order of their sectors.
+    DmgSource(std::shared_ptr<dmg::ByteStore> data, std::vector<Chunk> chunks, u64 sectors)
+        : data_(std::move(data)), chunks_(std::move(chunks)), sectors_(sectors) {}
 
     /// Gives 512.
     [[nodiscard]] u32 block_size() const noexcept override { return kSector; }
@@ -306,7 +309,7 @@ private:
         switch (chunk.type) {
             case kDmgZero:
             case kDmgFree: std::fill(out.begin(), out.end(), u8{0}); return {};
-            case kDmgRaw: return read_file(chunk.offset + skip, out);
+            case kDmgRaw: return data_->read(chunk.offset + skip, out);
             default: break;
         }
         if (cached_ != &chunk) {
@@ -323,7 +326,7 @@ private:
     /// Expands a compressed chunk into the cache.
     Result<void> expand(const Chunk& chunk) {
         std::vector<u8> packed(static_cast<usize>(chunk.length));
-        if (auto r = read_file(chunk.offset, packed); !r.ok()) {
+        if (auto r = data_->read(chunk.offset, packed); !r.ok()) {
             return r;
         }
         cache_.assign(static_cast<usize>(chunk.sectors * kSector), 0);
@@ -355,18 +358,7 @@ private:
         }
     }
 
-    /// Reads bytes of the file.
-    Result<void> read_file(u64 offset, std::span<u8> out) {
-        file_->clear();
-        file_->seekg(static_cast<std::streamoff>(offset));
-        file_->read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
-        if (static_cast<usize>(file_->gcount()) != out.size()) {
-            return fail(ErrorCode::io, "Cannot read the DMG image at byte " + std::to_string(offset));
-        }
-        return {};
-    }
-
-    std::unique_ptr<std::ifstream> file_;
+    std::shared_ptr<dmg::ByteStore> data_;
     std::vector<Chunk> chunks_;
     u64 sectors_;
     const Chunk* cached_{nullptr};
@@ -452,90 +444,276 @@ u32 crc32_of(std::span<const u8> bytes, u32 crc) noexcept {
     return ~crc;
 }
 
-/// Reads the trailer, then the XML property list, then each "mish" table of the "blkx" array.
-Result<std::unique_ptr<BlockSource>> open_dmg_source(const std::filesystem::path& dmg) {
-    auto file = std::make_unique<std::ifstream>(dmg, std::ios::binary);
-    if (!*file) {
-        return fail(ErrorCode::not_found, "Cannot open " + path_to_utf8(dmg));
-    }
-    file->seekg(0, std::ios::end);
-    const auto size = static_cast<u64>(file->tellg());
-    if (size < kKolyBytes) {
-        return fail(ErrorCode::parse, path_to_utf8(dmg) + " is not a DMG image");
-    }
-    std::array<u8, kKolyBytes> koly{};
-    file->seekg(static_cast<std::streamoff>(size - kKolyBytes));
-    file->read(reinterpret_cast<char*>(koly.data()), kKolyBytes);
-    if (!*file || std::memcmp(koly.data(), "koly", 4) != 0) {
-        std::array<char, 8> head{};
-        file->clear();
-        file->seekg(0);
-        file->read(head.data(), 8);
-        if (std::memcmp(head.data(), "encrcdsa", 8) == 0 || std::memcmp(head.data() + 4, "sprs", 4) == 0) {
-            return fail(ErrorCode::unsupported, path_to_utf8(dmg) + " is an encrypted or sparse disk image");
+namespace {
+
+/// The 512-byte blocks of a store (a raw image, a sparse image or a sparse bundle). The last block gets zeros after
+/// the end of the store.
+class StoreSource final : public BlockSource {
+public:
+    /// Keeps the store.
+    explicit StoreSource(std::shared_ptr<dmg::ByteStore> store) : store_(std::move(store)) {}
+
+    /// Gives 512.
+    [[nodiscard]] u32 block_size() const noexcept override { return kSector; }
+    /// Gives the blocks of the store, the last one counted when it is short.
+    [[nodiscard]] u64 block_count() const noexcept override { return (store_->size() + kSector - 1) / kSector; }
+
+    /// Reads the blocks; the bytes after the end of the store are zeros.
+    Result<void> read(u64 first, u32 count, std::span<u8> out) override {
+        if (first + count > block_count() || out.size() < u64{count} * kSector) {
+            return fail(ErrorCode::invalid_argument, "The read is past the end of the disk image");
         }
-        return fail(ErrorCode::parse, path_to_utf8(dmg) + " has no UDIF trailer (koly)");
+        const u64 at = first * kSector;
+        const u64 want = u64{count} * kSector;
+        const u64 have = std::min(want, store_->size() - at);
+        std::fill(out.begin() + static_cast<std::ptrdiff_t>(have), out.begin() + static_cast<std::ptrdiff_t>(want),
+                  u8{0});
+        return store_->read(at, out.first(static_cast<usize>(have)));
     }
+
+private:
+    std::shared_ptr<dmg::ByteStore> store_;
+};
+
+/// Adds the chunks of one "mish" table. The offsets are in the data stream of stream bytes.
+Result<void> add_table(std::span<const u8> mish, u64 stream, const std::string& name, std::vector<Chunk>& chunks,
+                       u64& sectors) {
+    if (mish.size() < 204 || std::memcmp(mish.data(), "mish", 4) != 0) {
+        return fail(ErrorCode::parse, name + " has a damaged blkx table");
+    }
+    const u64 first = get_be(&mish[8], 8);
+    const u64 base = get_be(&mish[24], 8);
+    const u64 count = get_be(&mish[200], 4);
+    if (mish.size() < 204 + count * 40) {
+        return fail(ErrorCode::parse, name + " has a short blkx table");
+    }
+    for (u64 i = 0; i < count; ++i) {
+        const u8* c = &mish[static_cast<usize>(204 + i * 40)];
+        Chunk chunk;
+        chunk.type = static_cast<u32>(get_be(c, 4));
+        if (chunk.type == kDmgComment || chunk.type == kDmgTerminator) {
+            continue;
+        }
+        chunk.sector = first + get_be(c + 8, 8);
+        chunk.sectors = get_be(c + 16, 8);
+        chunk.offset = base + get_be(c + 24, 8);
+        chunk.length = get_be(c + 32, 8);
+        if (chunk.sectors == 0) {
+            continue;
+        }
+        const bool stored = chunk.type != kDmgZero && chunk.type != kDmgFree;
+        if ((stored && chunk.offset + chunk.length > stream) || chunk.sectors > (u64{1} << 24)) {
+            return fail(ErrorCode::parse, name + " has a chunk outside the file");
+        }
+        sectors = std::max(sectors, chunk.sector + chunk.sectors);
+        chunks.push_back(chunk);
+    }
+    return {};
+}
+
+/// Gives the resource fork of a file that the file system keeps beside it: the AppleDouble file "._NAME" (RFC 1740,
+/// entry 2), or the named fork of macOS. Gives an empty vector when there is none.
+std::vector<u8> outside_resource_fork(const std::filesystem::path& file) {
+    std::vector<u8> fork;
+    auto read_all = [](const std::filesystem::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        return std::vector<u8>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    const auto bytes = read_all(file.parent_path() / ("._" + path_to_utf8(file.filename())));
+    if (bytes.size() >= 26 && get_be(bytes.data(), 4) == 0x00051607) {
+        const u64 count = get_be(&bytes[24], 2);
+        for (u64 i = 0; i < count && 26 + i * 12 + 12 <= bytes.size(); ++i) {
+            const u8* e = &bytes[static_cast<usize>(26 + i * 12)];
+            const u64 offset = get_be(e + 4, 4);
+            const u64 length = get_be(e + 8, 4);
+            if (get_be(e, 4) == 2 && offset + length <= bytes.size()) {
+                fork.assign(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+                            bytes.begin() + static_cast<std::ptrdiff_t>(offset + length));
+                return fork;
+            }
+        }
+    }
+#if defined(__APPLE__)
+    fork = read_all(file / "..namedfork" / "rsrc");
+#endif
+    return fork;
+}
+
+/// Opens a file as a store, and decrypts it when it is an encrypted container.
+Result<std::shared_ptr<dmg::ByteStore>> open_plain(const std::filesystem::path& file, std::string_view password) {
+    auto store = dmg::open_file_store(file);
+    if (!store.ok()) {
+        return store.error();
+    }
+    if (dmg::encryption_of(*store.value()) == dmg::Encryption::none) {
+        return store;
+    }
+    return dmg::open_encrypted(std::move(store).value(), password);
+}
+
+/// Reads the 512-byte trailer at the end of a store. Gives false when there is no "koly" trailer.
+bool read_koly(dmg::ByteStore& store, std::array<u8, kKolyBytes>& koly) {
+    return store.size() >= kKolyBytes && store.read(store.size() - kKolyBytes, koly).ok() &&
+           std::memcmp(koly.data(), "koly", 4) == 0;
+}
+
+/// Reads a UDIF image: the trailer, the data forks of all segments, then the tables from the XML property list or,
+/// in older images, from the resource fork.
+Result<std::unique_ptr<BlockSource>> open_udif(const std::filesystem::path& dmg, std::shared_ptr<dmg::ByteStore> store,
+                                               const std::array<u8, kKolyBytes>& koly, std::string_view password) {
+    const std::string name = path_to_utf8(dmg);
+    const u64 size = store->size();
     const u64 data_fork = get_be(&koly[24], 8);
+    const u64 data_bytes = get_be(&koly[32], 8);
+    const u64 rsrc_offset = get_be(&koly[40], 8);
+    const u64 rsrc_bytes = get_be(&koly[48], 8);
+    const u64 segment_count = get_be(&koly[60], 4);
     const u64 xml_offset = get_be(&koly[216], 8);
     const u64 xml_length = get_be(&koly[224], 8);
-    const u64 total = get_be(&koly[492], 8);
-    if (xml_length == 0 || xml_offset + xml_length > size || xml_length > (u64{64} << 20)) {
-        return fail(ErrorCode::unsupported, path_to_utf8(dmg) + " has no XML property list");
+    // The data stream: the data fork of each segment, one after the other.
+    std::shared_ptr<dmg::ByteStore> stream;
+    if (segment_count > 1) {
+        if (segment_count > 100000) {
+            return fail(ErrorCode::parse, name + " has a damaged segment count");
+        }
+        std::vector<std::shared_ptr<dmg::ByteStore>> parts{dmg::slice_store(store, data_fork, data_bytes)};
+        std::string stem = path_to_utf8(dmg.stem());
+        for (u64 k = 2; k <= segment_count; ++k) {
+            char number[24];
+            std::snprintf(number, sizeof number, k < 1000 ? "%03llu" : "%llu", static_cast<unsigned long long>(k));
+            const auto part = dmg.parent_path() / path_from_utf8(stem + "." + number + ".dmgpart");
+            auto opened = open_plain(part, password);
+            if (!opened.ok()) {
+                return opened.error();
+            }
+            std::array<u8, kKolyBytes> k2{};
+            if (!read_koly(*opened.value(), k2)) {
+                return fail(ErrorCode::parse, path_to_utf8(part) + " has no UDIF trailer (koly)");
+            }
+            parts.push_back(dmg::slice_store(opened.value(), get_be(&k2[24], 8), get_be(&k2[32], 8)));
+        }
+        stream = dmg::concat_store(std::move(parts));
+    } else {
+        stream = dmg::slice_store(store, data_fork, size - std::min(data_fork, size));
     }
-    std::string xml(static_cast<usize>(xml_length), '\0');
-    file->seekg(static_cast<std::streamoff>(xml_offset));
-    file->read(xml.data(), static_cast<std::streamsize>(xml_length));
-    const usize blkx = xml.find("<key>blkx</key>");
-    if (!*file || blkx == std::string::npos) {
-        return fail(ErrorCode::parse, path_to_utf8(dmg) + " has no blkx table");
+    // The tables.
+    std::vector<std::vector<u8>> tables;
+    if (xml_length != 0 && xml_offset + xml_length <= size && xml_length <= (u64{64} << 20)) {
+        std::string xml(static_cast<usize>(xml_length), '\0');
+        if (auto r = store->read(xml_offset, std::span<u8>(reinterpret_cast<u8*>(xml.data()), xml.size())); !r.ok()) {
+            return r.error();
+        }
+        const usize blkx = xml.find("<key>blkx</key>");
+        if (blkx == std::string::npos) {
+            return fail(ErrorCode::parse, name + " has no blkx table");
+        }
+        const usize array_end = xml.find("</array>", blkx);
+        usize at = blkx;
+        while (const auto text = next_data(xml, at, array_end)) {
+            tables.push_back(base64_decode(*text));
+        }
+    } else {
+        std::vector<u8> fork;
+        if (rsrc_bytes != 0 && rsrc_offset + rsrc_bytes <= size && rsrc_bytes <= (u64{64} << 20)) {
+            fork.resize(static_cast<usize>(rsrc_bytes));
+            if (auto r = store->read(rsrc_offset, fork); !r.ok()) {
+                return r.error();
+            }
+        } else {
+            fork = outside_resource_fork(dmg);
+        }
+        if (fork.empty()) {
+            return fail(ErrorCode::parse, name + " has no XML property list and no resource fork");
+        }
+        auto blkx = dmg::resource_fork_blkx(fork);
+        if (!blkx.ok()) {
+            return blkx.error();
+        }
+        tables = std::move(blkx).value();
     }
-    const usize array_end = xml.find("</array>", blkx);
     std::vector<Chunk> chunks;
-    u64 sectors = total;
-    usize at = blkx;
-    while (const auto text = next_data(xml, at, array_end)) {
-        const auto mish = base64_decode(*text);
-        if (mish.size() < 204 || std::memcmp(mish.data(), "mish", 4) != 0) {
-            return fail(ErrorCode::parse, path_to_utf8(dmg) + " has a damaged blkx table");
-        }
-        const u64 first = get_be(&mish[8], 8);
-        const u64 base = get_be(&mish[24], 8);
-        const u64 count = get_be(&mish[200], 4);
-        if (mish.size() < 204 + count * 40) {
-            return fail(ErrorCode::parse, path_to_utf8(dmg) + " has a short blkx table");
-        }
-        for (u64 i = 0; i < count; ++i) {
-            const u8* c = &mish[static_cast<usize>(204 + i * 40)];
-            Chunk chunk;
-            chunk.type = static_cast<u32>(get_be(c, 4));
-            if (chunk.type == kDmgComment || chunk.type == kDmgTerminator) {
-                continue;
-            }
-            chunk.sector = first + get_be(c + 8, 8);
-            chunk.sectors = get_be(c + 16, 8);
-            chunk.offset = data_fork + base + get_be(c + 24, 8);
-            chunk.length = get_be(c + 32, 8);
-            if (chunk.sectors == 0) {
-                continue;
-            }
-            if (chunk.offset + chunk.length > size || chunk.sectors > (u64{1} << 24)) {
-                return fail(ErrorCode::parse, path_to_utf8(dmg) + " has a chunk outside the file");
-            }
-            sectors = std::max(sectors, chunk.sector + chunk.sectors);
-            chunks.push_back(chunk);
+    u64 sectors = get_be(&koly[492], 8);
+    for (const auto& mish : tables) {
+        if (auto r = add_table(mish, stream->size(), name, chunks, sectors); !r.ok()) {
+            return r.error();
         }
     }
     if (chunks.empty()) {
-        return fail(ErrorCode::parse, path_to_utf8(dmg) + " has no chunks");
+        return fail(ErrorCode::parse, name + " has no chunks");
     }
     std::sort(chunks.begin(), chunks.end(), [](const Chunk& a, const Chunk& b) { return a.sector < b.sector; });
-    return std::unique_ptr<BlockSource>(std::make_unique<DmgSource>(std::move(file), std::move(chunks), sectors));
+    return std::unique_ptr<BlockSource>(std::make_unique<DmgSource>(std::move(stream), std::move(chunks), sectors));
+}
+
+}  // namespace
+
+/// A sparse bundle folder; else an encrypted container (needs the password); else a sparse image, a UDIF image, a
+/// Disk Copy 4.2 image or, inside an encrypted container, raw sectors.
+Result<std::unique_ptr<BlockSource>> open_dmg_source(const std::filesystem::path& dmg, const DmgOpenOptions& options) {
+    if (dmg::is_sparse_bundle(dmg)) {
+        auto bundle = dmg::open_sparse_bundle(dmg, options.password);
+        if (!bundle.ok()) {
+            return bundle.error();
+        }
+        return std::unique_ptr<BlockSource>(std::make_unique<StoreSource>(std::move(bundle).value()));
+    }
+    auto file = dmg::open_file_store(dmg);
+    if (!file.ok()) {
+        return file.error();
+    }
+    std::shared_ptr<dmg::ByteStore> store = std::move(file).value();
+    const bool encrypted = dmg::encryption_of(*store) != dmg::Encryption::none;
+    if (encrypted) {
+        auto plain = dmg::open_encrypted(store, options.password);
+        if (!plain.ok()) {
+            return plain.error();
+        }
+        store = std::move(plain).value();
+    }
+    if (dmg::is_sparse_image(*store)) {
+        auto sparse = dmg::open_sparse_image(store);
+        if (!sparse.ok()) {
+            return sparse.error();
+        }
+        return std::unique_ptr<BlockSource>(std::make_unique<StoreSource>(std::move(sparse).value()));
+    }
+    std::array<u8, kKolyBytes> koly{};
+    if (read_koly(*store, koly)) {
+        return open_udif(dmg, std::move(store), koly, options.password);
+    }
+    if (dmg::is_diskcopy42(*store)) {
+        auto data = dmg::open_diskcopy42(store);
+        if (!data.ok()) {
+            return data.error();
+        }
+        return std::unique_ptr<BlockSource>(std::make_unique<StoreSource>(std::move(data).value()));
+    }
+    if (encrypted) {
+        return std::unique_ptr<BlockSource>(std::make_unique<StoreSource>(std::move(store)));
+    }
+    if (store->size() < kKolyBytes) {
+        return fail(ErrorCode::parse, path_to_utf8(dmg) + " is not a DMG image");
+    }
+    return fail(ErrorCode::parse, path_to_utf8(dmg) + " has no UDIF trailer (koly)");
+}
+
+/// An encrypted file, or a sparse bundle with an encrypted token file.
+bool dmg_needs_password(const std::filesystem::path& dmg) {
+    if (dmg::is_sparse_bundle(dmg)) {
+        return dmg::sparse_bundle_encrypted(dmg);
+    }
+    auto file = dmg::open_file_store(dmg);
+    return file.ok() && dmg::encryption_of(*file.value()) != dmg::Encryption::none;
+}
+
+/// True when the build links OpenSSL.
+bool dmg_encryption_available() noexcept {
+    return dmg::encryption_available();
 }
 
 /// One Mode 1 track over the DMG sectors, four for each 2048-byte sector.
-Result<std::unique_ptr<DiscImage>> open_dmg(const std::filesystem::path& dmg) {
-    auto opened = open_dmg_source(dmg);
+Result<std::unique_ptr<DiscImage>> open_dmg(const std::filesystem::path& dmg, const DmgOpenOptions& options) {
+    auto opened = open_dmg_source(dmg, options);
     if (!opened.ok()) {
         return opened.error();
     }
@@ -585,6 +763,52 @@ bool dmg_compression_available(DmgCompression compression) noexcept {
 /// Writes the chunks to the data fork, then the property list with the table, then the trailer.
 Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, const DmgOptions& options,
                        const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+    if (!options.password.empty()) {
+        // An encrypted image: the plain image first, then the container around it.
+        if (!dmg::encryption_available()) {
+            return fail(ErrorCode::unsupported, "This build has no OpenSSL for encrypted disk images");
+        }
+        if (options.key_bits != 128 && options.key_bits != 256) {
+            return fail(ErrorCode::invalid_argument, "The key of an encrypted disk image has 128 or 256 bits");
+        }
+        auto plain = dmg;
+        plain += ".plain.part";
+        DmgOptions inner = options;
+        inner.password.clear();
+        const auto part = [&progress](f64 p) {
+            if (progress) {
+                progress(p * 0.9);
+            }
+        };
+        if (auto r = write_dmg(plain, source, inner, part, cancel); !r.ok()) {
+            return r;
+        }
+        auto temp = dmg;
+        temp += ".part";
+        Result<void> sealed{};
+        {
+            auto store = dmg::open_file_store(plain);
+            sealed = store.ok() ? dmg::encrypt_store(*store.value(), temp,
+                                                     {options.password, options.key_bits, 1000, dmg::Encryption::v2})
+                                : Result<void>(store.error());
+        }
+        std::error_code ignored;
+        std::filesystem::remove(plain, ignored);
+        if (!sealed.ok()) {
+            std::filesystem::remove(temp, ignored);
+            return sealed;
+        }
+        std::error_code error;
+        std::filesystem::rename(temp, dmg, error);
+        if (error) {
+            std::filesystem::remove(temp, ignored);
+            return fail(ErrorCode::io, "Cannot rename " + path_to_utf8(temp) + ": " + error.message());
+        }
+        if (progress) {
+            progress(1.0);
+        }
+        return {};
+    }
     const u32 bs = source.block_size();
     if (bs == 0 || bs % kSector != 0) {
         return fail(ErrorCode::invalid_argument, "The block size is not a multiple of 512");
@@ -717,6 +941,73 @@ Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, co
     }
     if (progress) {
         progress(1.0);
+    }
+    return {};
+}
+
+/// Adds each 16-bit word, then rotates the sum right by one bit.
+u32 diskcopy42_checksum(std::span<const u8> bytes) noexcept {
+    u32 sum = 0;
+    for (usize i = 0; i + 1 < bytes.size(); i += 2) {
+        sum += (u32{bytes[i]} << 8U) | bytes[i + 1];
+        sum = (sum >> 1U) | (sum << 31U);
+    }
+    return sum;
+}
+
+/// Reads the source two times: once for the checksum of the header, once for the data.
+Result<void> write_diskcopy42(const std::filesystem::path& file, BlockSource& source, std::string_view name) {
+    const u32 bs = source.block_size();
+    const u64 bytes = source.block_count() * bs;
+    if (bs == 0 || bs % kSector != 0 || bytes == 0 || bytes > 0xFFFFFFFFULL) {
+        return fail(ErrorCode::invalid_argument, "A Disk Copy 4.2 image holds 512-byte sectors, at most 4 GiB");
+    }
+    constexpr u64 kRun = 256;
+    std::vector<u8> buffer(static_cast<usize>(kRun * bs));
+    u32 sum = 0;
+    for (u64 b = 0; b < source.block_count(); b += kRun) {
+        const auto n = static_cast<u32>(std::min<u64>(kRun, source.block_count() - b));
+        if (auto r = source.read(b, n, buffer); !r.ok()) {
+            return r;
+        }
+        for (usize i = 0; i < usize{n} * bs; i += 2) {
+            sum += (u32{buffer[i]} << 8U) | buffer[i + 1];
+            sum = (sum >> 1U) | (sum << 31U);
+        }
+    }
+    std::array<u8, 84> h{};
+    const usize length = std::min<usize>(name.size(), 63);
+    h[0] = static_cast<u8>(length);
+    std::memcpy(&h[1], name.data(), length);
+    put_be(&h[64], bytes, 4);
+    put_be(&h[72], sum, 4);
+    h[80] = bytes == 409600 ? 0 : bytes == 819200 ? 1 : bytes == 737280 ? 2 : bytes == 1474560 ? 3 : 0xFF;
+    h[81] = bytes == 409600 ? 0x02 : 0x22;
+    put_be(&h[82], 0x0100, 2);
+    auto temp = file;
+    temp += ".part";
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(h.data()), static_cast<std::streamsize>(h.size()));
+    for (u64 b = 0; b < source.block_count() && out; b += kRun) {
+        const auto n = static_cast<u32>(std::min<u64>(kRun, source.block_count() - b));
+        if (auto r = source.read(b, n, buffer); !r.ok()) {
+            out.close();
+            std::error_code ignored;
+            std::filesystem::remove(temp, ignored);
+            return r;
+        }
+        out.write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::streamsize>(usize{n} * bs));
+    }
+    out.close();
+    std::error_code error;
+    if (!out) {
+        std::filesystem::remove(temp, error);
+        return fail(ErrorCode::io, "Cannot write " + path_to_utf8(file));
+    }
+    std::filesystem::rename(temp, file, error);
+    if (error) {
+        std::filesystem::remove(temp, error);
+        return fail(ErrorCode::io, "Cannot rename " + path_to_utf8(temp));
     }
     return {};
 }
