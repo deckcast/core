@@ -19,6 +19,8 @@
 // "hfs-files" writes the same lines for the HFS volume of the first data track (the data fork of each file).
 // "fat-files" writes the same lines for the FAT12, FAT16 or FAT32 volume of a volume image file (not a disc image
 // container), and a first line with the FAT type and the label.
+// "ntfs-files" writes the same lines for the NTFS volume of a volume image file, and a first line with "NTFS", the
+// version and the label.
 // "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
 // then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the MBR
 // type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
@@ -35,6 +37,7 @@
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/nero.hpp>
+#include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
 
 #include <array>
@@ -209,6 +212,23 @@ int print_fat_files(const char* file) {
     return print_walk(volume.value());
 }
 
+/// Writes the version, the label and the entries of the NTFS volume of a volume image file.
+int print_ntfs_files(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_ntfs(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    const auto& info = volume.value().info();
+    std::printf("NTFS %u.%u\t%s\n", info.major, info.minor, info.label.c_str());
+    return print_walk(volume.value());
+}
+
 /// Writes the partition table of a raw disk image file.
 int print_partitions(const char* file) {
     auto source = FileSource::open(path_from_utf8(file), 512);
@@ -247,13 +267,16 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-            "partitions DISK | convert IMAGE OUTPUT\n",
+            "ntfs-files VOLUME | partitions DISK | convert IMAGE OUTPUT\n",
             stderr);
         return 2;
     }
     const std::string command = argv[1];
     if (command == "fat-files") {
         return print_fat_files(argv[2]);
+    }
+    if (command == "ntfs-files") {
+        return print_ntfs_files(argv[2]);
     }
     if (command == "partitions") {
         return print_partitions(argv[2]);
@@ -309,7 +332,7 @@ int main(int argc, char** argv) {
     }
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-        "partitions DISK | convert IMAGE OUTPUT\n",
+        "ntfs-files VOLUME | partitions DISK | convert IMAGE OUTPUT\n",
         stderr);
     return 2;
 }

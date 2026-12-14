@@ -15,6 +15,7 @@
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
+#include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
 #include <deckcast/fs/raw_image.hpp>
@@ -507,6 +508,131 @@ void BM_NtfsWrite(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * ((std::int64_t{32} << 20) + 1000 * 3000 + 2000 * 100));
 }
 BENCHMARK(BM_NtfsWrite)->Unit(benchmark::kMillisecond);
+
+/// Gives an NTFS volume of 96 MiB in memory with 1000 small files in 20 folders and one file of 32 MiB, made once.
+const std::vector<dc::u8>& ntfs_bench_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::MemoryDrive drive(dc::u64{96} << 20);
+        std::vector<dc::fs::FatNode> nodes;
+        const auto fill = [](dc::u64 /*offset*/, std::span<dc::u8> out) -> dc::Result<void> {
+            std::fill(out.begin(), out.end(), dc::u8{0x5A});
+            return {};
+        };
+        for (int i = 0; i < 1000; ++i) {
+            nodes.push_back({"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt",
+                             false,
+                             3000,
+                             {},
+                             fill});
+        }
+        nodes.push_back({"sources/big.bin", false, dc::u64{32} << 20, {}, fill});
+        (void)dc::fs::write_ntfs(drive, 0, drive.size(), nodes);
+        return drive.bytes();
+    }();
+    return bytes;
+}
+
+/// Opens the NTFS volume of ntfs_bench_volume() and walks all 1000 files and 21 folders: the MFT records, the
+/// $I30 indexes with their INDX blocks, and the record of each file for its size.
+void BM_NtfsOpenWalk(benchmark::State& state) {
+    dc::fs::MemorySource source(ntfs_bench_volume(), 512);
+    for (auto _ : state) {
+        auto volume = dc::fs::open_ntfs(source);
+        if (!volume.ok()) {
+            state.SkipWithError("open_ntfs failed");
+            break;
+        }
+        dc::usize count = 0;
+        auto walked = volume.value().walk([&](const std::string&, const dc::fs::Entry&) {
+            ++count;
+            return true;
+        });
+        benchmark::DoNotOptimize(walked);
+        benchmark::DoNotOptimize(count);
+    }
+}
+BENCHMARK(BM_NtfsOpenWalk)->Unit(benchmark::kMillisecond);
+
+/// Reads the file of 32 MiB of ntfs_bench_volume() in 64 KiB reads: the run lookup and the copies.
+void BM_NtfsRead(benchmark::State& state) {
+    dc::fs::MemorySource source(ntfs_bench_volume(), 512);
+    auto volume = dc::fs::open_ntfs(source);
+    auto file = volume.ok() ? volume.value().find("/sources/big.bin") : dc::Result<dc::fs::Entry>(volume.error());
+    if (!file.ok()) {
+        state.SkipWithError("open_ntfs or find failed");
+        return;
+    }
+    std::vector<dc::u8> buffer(64 * 1024);
+    for (auto _ : state) {
+        for (dc::u64 at = 0; at < file.value().size; at += buffer.size()) {
+            auto n = volume.value().read(file.value(), at, buffer);
+            benchmark::DoNotOptimize(n);
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(file.value().size));
+}
+BENCHMARK(BM_NtfsRead)->Unit(benchmark::kMillisecond);
+
+/// Makes 4 MiB of LZNT1 chunks: in each chunk, 16 literal bytes, then back references of 16 bytes to them, with the
+/// offset and length bits that each position of the chunk uses.
+std::vector<dc::u8> lznt1_bench_data() {
+    std::vector<dc::u8> out;
+    for (int chunk = 0; chunk < 1024; ++chunk) {
+        std::vector<dc::u8> body;
+        dc::usize pos = 0;
+        for (int group = 0; group < 2; ++group) {
+            body.push_back(0);
+            for (int i = 0; i < 8; ++i) {
+                body.push_back(static_cast<dc::u8>(static_cast<dc::usize>(chunk) + pos));
+                ++pos;
+            }
+        }
+        while (pos < 4096) {
+            const dc::usize flag_at = body.size();
+            body.push_back(0);
+            for (unsigned bit = 0; bit < 8 && pos < 4096; ++bit) {
+                unsigned offset_bits = 4;
+                for (dc::usize p = pos - 1; p >= 0x10; p >>= 1U) {
+                    ++offset_bits;
+                }
+                const dc::usize length = std::min<dc::usize>(16, 4096 - pos);
+                if (length < 3) {
+                    body.push_back(0x20);
+                    ++pos;
+                    continue;
+                }
+                const auto token = static_cast<dc::u16>(((16U - 1U) << (16U - offset_bits)) | (length - 3));
+                body.push_back(static_cast<dc::u8>(token & 0xFFU));
+                body.push_back(static_cast<dc::u8>(token >> 8U));
+                body[flag_at] = static_cast<dc::u8>(body[flag_at] | (1U << bit));
+                pos += length;
+            }
+        }
+        const auto header = static_cast<dc::u16>((body.size() - 1) | 0xB000U);
+        out.push_back(static_cast<dc::u8>(header & 0xFFU));
+        out.push_back(static_cast<dc::u8>(header >> 8U));
+        out.insert(out.end(), body.begin(), body.end());
+    }
+    out.push_back(0);
+    out.push_back(0);
+    return out;
+}
+
+/// Expands 4 MiB of LZNT1 data, as a read of a compressed NTFS file does.
+void BM_Lznt1Decompress(benchmark::State& state) {
+    const auto packed = lznt1_bench_data();
+    std::vector<dc::u8> out(dc::usize{4} << 20);
+    for (auto _ : state) {
+        auto n = dc::fs::lznt1_decompress(packed, out);
+        if (!n.ok() || n.value() != out.size()) {
+            state.SkipWithError("lznt1_decompress failed");
+            break;
+        }
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(out.size()));
+}
+BENCHMARK(BM_Lznt1Decompress)->Unit(benchmark::kMillisecond);
 
 /// Builds a UDF 2.50 volume with 1600 small files in 40 folders and one file of 8 MiB.
 std::vector<dc::u8> udf_volume() {
