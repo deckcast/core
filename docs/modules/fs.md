@@ -249,6 +249,8 @@ The reader is safe on damaged volumes: a node size that is not valid, a bad reco
 
 The reader is safe on damaged disks: a bad block size, a file that starts outside the disk and a short FAT chain give `parse`. A damaged directory entry is left out, and the other entries stay. The tests build EPS and VFX-SD disks with contiguous files, files in parts, folders and damaged entries. `dc_disc_image ensoniq-files FLOPPY` lists a disk.
 
+`detect_image_format()` gives `iso` (a plain file of sectors) for a floppy image file with the extension .img, .ima, .vfd, .flp or .dsk when the file is whole 512-byte sectors and has no other format. Then the image browser of Dub finds the file system of the floppy (FAT or an Ensoniq disk).
+
 ## FAT reader
 
 `open_fat()` opens a FAT12, FAT16 or FAT32 volume, from the Microsoft FAT specification (FAT32 File System Specification, version 1.03). Floppy disk images, memory cards, USB drives and the partitions of hard disk images use it.

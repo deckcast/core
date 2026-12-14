@@ -562,8 +562,9 @@ bool has_koly(const std::filesystem::path& file) {
 }  // namespace
 
 /// The extension, then the signature of a compressed ISO or a virtual disk, then the footers of DMG and Nero, "CD001"
-/// at byte 32769 for an ISO without the extension, and a raw data sector at byte 0 for raw sectors (a .bin or .img file
-/// without a CUE sheet). A DMG file is not examined for a compressed format, because a bzip2 DMG starts with "BZh".
+/// at byte 32769 for an ISO without the extension, a raw data sector at byte 0 for raw sectors (a .bin or .img file
+/// without a CUE sheet), and the extension of a floppy disk image for a plain file of 512-byte sectors. A DMG file is
+/// not examined for a compressed format, because a bzip2 DMG starts with "BZh".
 ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".ccd")) {
         return ImageFormat::clonecd;
@@ -663,7 +664,19 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
         return ImageFormat::iso;
     }
     in.close();
-    return starts_with_sync(file) ? ImageFormat::raw : ImageFormat::unknown;
+    if (starts_with_sync(file)) {
+        return ImageFormat::raw;
+    }
+    // A floppy disk image (.img, .ima, .vfd, .flp or .dsk) is a plain file of 512-byte sectors. It reads as a file of
+    // user data, and the image browser finds its file system (FAT, an Ensoniq disk and others).
+    for (const char* ext : {".img", ".ima", ".vfd", ".flp", ".dsk"}) {
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(file, ec);
+        if (has_extension(file, ext) && !ec && size >= kUserSectorBytes && size % 512 == 0) {
+            return ImageFormat::iso;
+        }
+    }
+    return ImageFormat::unknown;
 }
 
 /// An encrypted DMG file, sparse image or sparse bundle.
