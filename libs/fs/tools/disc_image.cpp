@@ -17,6 +17,8 @@
 // Joliet names when the volume has them): the path, the type (d folder, l symbolic link, f file), and the size and
 // the FNV-1a 64-bit hash of a file or the target of a link. The fields are separated by tab characters.
 // "hfs-files" writes the same lines for the HFS volume of the first data track (the data fork of each file).
+// "fat-files" writes the same lines for the FAT12, FAT16 or FAT32 volume of a volume image file (not a disc image
+// container), and a first line with the FAT type and the label.
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/alcohol.hpp>
@@ -25,6 +27,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/nero.hpp>
@@ -184,17 +187,37 @@ int print_hfs_files(DiscImage& image) {
     return 1;
 }
 
+/// Writes the type, the label and the entries of the FAT volume of a volume image file.
+int print_fat_files(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_fat(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    std::printf("%s\t%s\n", to_string(volume.value().info().type), volume.value().info().label.c_str());
+    return print_walk(volume.value());
+}
+
 }  // namespace
 
 /// Runs the command of the command line.
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
-            "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | convert IMAGE OUTPUT\n",
+            "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
+            "convert IMAGE OUTPUT\n",
             stderr);
         return 2;
     }
     const std::string command = argv[1];
+    if (command == "fat-files") {
+        return print_fat_files(argv[2]);
+    }
     auto image = open_disc_image(path_from_utf8(argv[2]));
     if (!image.ok()) {
         std::fprintf(stderr, "%s\n", image.error().message.c_str());
@@ -245,7 +268,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     std::fputs(
-        "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | convert IMAGE OUTPUT\n",
+        "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | convert "
+        "IMAGE OUTPUT\n",
         stderr);
     return 2;
 }

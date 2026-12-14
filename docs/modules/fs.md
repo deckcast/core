@@ -30,6 +30,7 @@
 | `deckcast/fs/ewf.hpp` | `EwfImage`, `EwfInfo`, `EwfCase`, `EwfMedia`, `open_ewf`, `verify_ewf`, `write_ewf`, `EwfWriteOptions`, `LogicalEvidence`, `LogicalFileInfo`, `verify_logical`, `logical_sources`, `write_logical`, `ewf_segment_extension` and `is_ewf_file` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
+| `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`), `open_fat` and `has_fat` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
@@ -203,6 +204,19 @@ The tests read back the volumes of the core builder for each revision from 1.02 
 - The invisible Finder flag sets `Entry::hidden`. An HFS volume that wraps HFS+ gives `unsupported`.
 
 The reader is safe on damaged volumes: a broken leaf chain, a bad record offset and a fork that is shorter than its size give `parse`. The tests build volumes with both forks, an extent in the extents overflow file, an Apple partition map and 600 files in many leaf nodes. CI makes a hybrid image of 400 files with `genisoimage -hfs` (a black box) and compares `dc_disc_image hfs-files` with the source tree (`tools/hfs_check.py`).
+
+## FAT reader
+
+`open_fat()` opens a FAT12, FAT16 or FAT32 volume, from the Microsoft FAT specification (FAT32 File System Specification, version 1.03). Floppy disk images, memory cards, USB drives and the partitions of hard disk images use it.
+
+- The reader finds the FAT type from the count of clusters, as the specification tells: fewer than 4,085 clusters is FAT12, fewer than 65,525 is FAT16, and more is FAT32. The label and the OEM name in the BPB do not change the type.
+- The root folder of FAT12 and FAT16 is a fixed area after the FATs. The root folder of FAT32 is a cluster chain that starts at the root cluster of the BPB.
+- Long names come from the VFAT entries in UTF-16. The reader uses a long name only when the order numbers follow each other and the checksum agrees with the short name. Short names are code page 437 and become UTF-8. The Windows NT flags for a small base name and a small extension are used. A first byte of 0x05 is 0xE5.
+- The label comes from the volume ID entry in the root folder, or else from the BPB.
+- `FatVolume` gives the same `Entry` values as `IsoVolume`, with `list` (folders first), `find` (case is ignored for ASCII letters), `read`, `extents` and `walk`. `Entry::id` is the first cluster. As for HFS, `Extent::block` is a byte offset in the source. The hidden and system flags set `Entry::hidden`.
+- exFAT gives `unsupported`. NTFS and a sector that is not a FAT boot sector give `parse`.
+
+The reader is safe on damaged volumes: a cluster chain that loops or goes out of the volume stops, a folder chain has a maximum length, and a file that is longer than its chain gives `parse`. The tests build a FAT12 floppy by hand, read a FAT32 volume of `write_fat32()`, and change bytes at random. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat` and copies a tree with long names to them with `mcopy` (both are black boxes). `tools/fat_check.py` compares `dc_disc_image fat-files` with the source tree.
 
 ## FAT32 volumes
 
@@ -476,6 +490,8 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_IsoWalk`: open a volume with 1600 files in 40 folders and walk it.
 - `BM_IsoWalkRockRidge`: open a Rock Ridge volume and list a folder of 2000 files with NM, PX and TF entries.
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
+- `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
+- `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.

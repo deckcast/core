@@ -1,0 +1,649 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "deckcast/fs/fat_reader.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <set>
+#include <utility>
+
+namespace dc::fs {
+
+namespace {
+
+/// The bytes of one folder record.
+constexpr usize kRecordBytes = 32;
+/// The attribute bits of a folder record.
+constexpr u8 kAttrReadOnly = 0x01;
+constexpr u8 kAttrHidden = 0x02;
+constexpr u8 kAttrSystem = 0x04;
+constexpr u8 kAttrVolumeId = 0x08;
+constexpr u8 kAttrDirectory = 0x10;
+constexpr u8 kAttrLongName = kAttrReadOnly | kAttrHidden | kAttrSystem | kAttrVolumeId;
+/// The largest number of FAT sectors that the cache keeps before it starts again.
+constexpr usize kFatCacheSectors = 4096;
+
+/// The Unicode code points of the bytes 80h to FFh of code page 437, the OEM code page of short names.
+constexpr std::array<u16, 128> kCp437High{
+    0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE,
+    0x00EC, 0x00C4, 0x00C5, 0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9, 0x00FF, 0x00D6,
+    0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192, 0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA,
+    0x00BA, 0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB, 0x2591, 0x2592, 0x2593, 0x2502,
+    0x2524, 0x2561, 0x2562, 0x2556, 0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510, 0x2514,
+    0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F, 0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550,
+    0x256C, 0x2567, 0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B, 0x256A, 0x2518, 0x250C,
+    0x2588, 0x2584, 0x258C, 0x2590, 0x2580, 0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4,
+    0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229, 0x2261, 0x00B1, 0x2265, 0x2264, 0x2320,
+    0x2321, 0x00F7, 0x2248, 0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
+};
+
+/// Reads a little-endian u16.
+u16 le16(const u8* p) noexcept {
+    return static_cast<u16>(p[0] | (p[1] << 8U));
+}
+
+/// Reads a little-endian u32.
+u32 le32(const u8* p) noexcept {
+    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
+           (static_cast<u32>(p[3]) << 24U);
+}
+
+/// Appends a code point to UTF-8 text.
+void put_utf8(std::string& out, u32 c) {
+    if (c < 0x80) {
+        out.push_back(static_cast<char>(c));
+    } else if (c < 0x800) {
+        out.push_back(static_cast<char>(0xC0 | (c >> 6U)));
+        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
+    } else if (c < 0x10000) {
+        out.push_back(static_cast<char>(0xE0 | (c >> 12U)));
+        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
+    } else {
+        out.push_back(static_cast<char>(0xF0 | (c >> 18U)));
+        out.push_back(static_cast<char>(0x80 | ((c >> 12U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
+    }
+}
+
+/// Appends a byte of code page 437 to UTF-8 text.
+void put_cp437(std::string& out, u8 b) {
+    put_utf8(out, b < 0x80 ? b : kCp437High[b - 0x80]);
+}
+
+/// Gives the text of the bytes of a short name part, without the spaces at the end. lower makes ASCII letters small
+/// (the Windows NT flags of byte 12).
+std::string short_part(const u8* p, usize size, bool lower) {
+    usize n = size;
+    while (n > 0 && p[n - 1] == ' ') {
+        --n;
+    }
+    std::string out;
+    for (usize i = 0; i < n; ++i) {
+        u8 b = p[i];
+        if (i == 0 && b == 0x05) {
+            b = 0xE5;  // 05h in the first byte stands for E5h, which marks a deleted record.
+        }
+        if (lower && b >= 'A' && b <= 'Z') {
+            b = static_cast<u8>(b - 'A' + 'a');
+        }
+        put_cp437(out, b);
+    }
+    return out;
+}
+
+/// Gives the name of a short folder record: the base, a dot and the extension when it has one.
+std::string short_name(const u8* r) {
+    std::string name = short_part(r, 8, (r[12] & 0x08U) != 0);
+    const std::string ext = short_part(r + 8, 3, (r[12] & 0x10U) != 0);
+    if (!ext.empty()) {
+        name += "." + ext;
+    }
+    return name;
+}
+
+/// Gives the checksum of the 11 bytes of a short name, which each long name record of it keeps.
+u8 name_checksum(const u8* r) noexcept {
+    u8 sum = 0;
+    for (int i = 0; i < 11; ++i) {
+        sum = static_cast<u8>(((sum & 1U) != 0 ? 0x80U : 0U) + (sum >> 1U) + r[i]);
+    }
+    return sum;
+}
+
+/// Gives the 13 UCS-2 characters of a long name record.
+std::array<u16, 13> long_chars(const u8* r) noexcept {
+    std::array<u16, 13> c{};
+    static constexpr std::array<u8, 13> kAt{1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
+    for (usize i = 0; i < c.size(); ++i) {
+        c[i] = le16(r + kAt[i]);
+    }
+    return c;
+}
+
+/// Gives the UTF-8 text of UTF-16 code units up to the first zero or FFFFh.
+std::string utf16_text(const std::vector<u16>& units) {
+    std::string out;
+    for (usize i = 0; i < units.size(); ++i) {
+        u32 c = units[i];
+        if (c == 0 || c == 0xFFFF) {
+            break;
+        }
+        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
+            c = 0x10000 + ((c - 0xD800) << 10U) + (units[i + 1] - 0xDC00U);
+            ++i;
+        } else if (c >= 0xD800 && c < 0xE000) {
+            c = 0xFFFD;
+        }
+        put_utf8(out, c);
+    }
+    return out;
+}
+
+/// Gives the date and time of a FAT date and time pair: the year from 1980, the month, the day, and the time in
+/// 2-second steps.
+DateTime fat_date(u16 date, u16 time) noexcept {
+    DateTime d;
+    if (date == 0) {
+        return d;
+    }
+    d.year = 1980 + (date >> 9U);
+    d.month = static_cast<int>(std::clamp((date >> 5U) & 0x0FU, 1U, 12U));
+    d.day = static_cast<int>(std::clamp(date & 0x1FU, 1U, 31U));
+    d.hour = static_cast<int>(std::min((time >> 11U) & 0x1FU, 23U));
+    d.minute = static_cast<int>(std::min((time >> 5U) & 0x3FU, 59U));
+    d.second = static_cast<int>(std::min((time & 0x1FU) * 2U, 59U));
+    return d;
+}
+
+/// Makes ASCII letters small, for a comparison that ignores their case.
+std::string fold(std::string_view text) {
+    std::string out(text);
+    for (auto& c : out) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return out;
+}
+
+/// The fields of a boot sector that open_fat() uses.
+struct Bpb {
+    u32 sector_bytes{0};
+    u32 cluster_sectors{0};
+    u32 reserved{0};
+    u32 fats{0};
+    u32 root_entries{0};
+    u64 sectors{0};
+    u32 fat_sectors{0};
+    u32 root_cluster{0};
+    u64 data_sectors{0};
+    u32 clusters{0};
+    FatType type{FatType::fat12};
+};
+
+/// Reads and checks the BIOS parameter block, and finds the FAT type from the count of clusters (section 3.5 of the
+/// specification). It gives unsupported for exFAT and parse for a sector that is not a FAT boot sector.
+Result<Bpb> parse_bpb(const std::array<u8, 512>& s) {
+    if (std::memcmp(s.data() + 3, "EXFAT   ", 8) == 0) {
+        return fail(ErrorCode::unsupported, "The volume is exFAT, which Dub does not read yet");
+    }
+    if (!(s[0] == 0xEB && s[2] == 0x90) && s[0] != 0xE9 && s[0] != 0xEB) {
+        return fail(ErrorCode::parse, "No FAT boot sector: the first byte is not a jump");
+    }
+    Bpb b;
+    b.sector_bytes = le16(s.data() + 11);
+    b.cluster_sectors = s[13];
+    b.reserved = le16(s.data() + 14);
+    b.fats = s[16];
+    b.root_entries = le16(s.data() + 17);
+    b.sectors = le16(s.data() + 19) != 0 ? le16(s.data() + 19) : le32(s.data() + 32);
+    b.fat_sectors = le16(s.data() + 22) != 0 ? le16(s.data() + 22) : le32(s.data() + 36);
+    const bool sector_ok =
+        b.sector_bytes == 512 || b.sector_bytes == 1024 || b.sector_bytes == 2048 || b.sector_bytes == 4096;
+    const bool cluster_ok = b.cluster_sectors != 0 && (b.cluster_sectors & (b.cluster_sectors - 1)) == 0;
+    if (!sector_ok || !cluster_ok || b.reserved == 0 || b.fats == 0 || b.fats > 4 || b.fat_sectors == 0 ||
+        b.sectors == 0) {
+        return fail(ErrorCode::parse, "No FAT boot sector: the BIOS parameter block is not valid");
+    }
+    if (std::memcmp(s.data() + 3, "NTFS    ", 8) == 0) {
+        return fail(ErrorCode::parse, "The volume is NTFS, not FAT");
+    }
+    const u64 root_sectors = (static_cast<u64>(b.root_entries) * kRecordBytes + b.sector_bytes - 1) / b.sector_bytes;
+    const u64 meta = b.reserved + static_cast<u64>(b.fats) * b.fat_sectors + root_sectors;
+    if (meta >= b.sectors) {
+        return fail(ErrorCode::parse, "The FAT volume has no data region");
+    }
+    b.data_sectors = b.sectors - meta;
+    const u64 clusters = b.data_sectors / b.cluster_sectors;
+    if (clusters == 0 || clusters > 0x0FFFFFF5U) {
+        return fail(ErrorCode::parse, "The FAT volume has a count of clusters that is not valid");
+    }
+    b.clusters = static_cast<u32>(clusters);
+    b.type = clusters < 4085 ? FatType::fat12 : clusters < 65525 ? FatType::fat16 : FatType::fat32;
+    if (b.type == FatType::fat32) {
+        b.root_cluster = le32(s.data() + 44);
+        if (b.root_cluster < 2 || b.root_cluster >= b.clusters + 2) {
+            return fail(ErrorCode::parse, "The FAT32 root cluster is not valid");
+        }
+    } else if (b.root_entries == 0) {
+        return fail(ErrorCode::parse, "The FAT12 or FAT16 volume has no root folder");
+    }
+    // The FAT must hold an entry for each cluster.
+    const u64 needed = b.type == FatType::fat12   ? (static_cast<u64>(b.clusters) + 2) * 3 / 2
+                       : b.type == FatType::fat16 ? (static_cast<u64>(b.clusters) + 2) * 2
+                                                  : (static_cast<u64>(b.clusters) + 2) * 4;
+    if (static_cast<u64>(b.fat_sectors) * b.sector_bytes < needed) {
+        return fail(ErrorCode::parse, "The FAT is smaller than the count of clusters");
+    }
+    return b;
+}
+
+}  // namespace
+
+/// Gives the name of the type.
+const char* to_string(FatType type) noexcept {
+    switch (type) {
+        case FatType::fat12: return "FAT12";
+        case FatType::fat16: return "FAT16";
+        case FatType::fat32: return "FAT32";
+    }
+    return "FAT";
+}
+
+/// Keeps the source and the limits.
+FatVolume::FatVolume(BlockSource& source, ReadLimits limits) noexcept : source_(&source), limits_(limits) {}
+
+/// Gives the offset of cluster 2 plus the clusters before this one.
+u64 FatVolume::cluster_offset(u32 cluster) const noexcept {
+    return data_offset_ + static_cast<u64>(cluster - 2) * info_.cluster_bytes;
+}
+
+/// Tells if a FAT value is not a next cluster in the volume.
+bool FatVolume::chain_ends(u32 value) const noexcept {
+    return value < 2 || value >= info_.clusters + 2;
+}
+
+/// Reads the FAT entry of the cluster from the first FAT, through the sector cache. A FAT12 entry can cross two
+/// sectors.
+Result<u32> FatVolume::next_cluster(u32 cluster) {
+    const u64 at = info_.type == FatType::fat12   ? static_cast<u64>(cluster) * 3 / 2
+                   : info_.type == FatType::fat16 ? static_cast<u64>(cluster) * 2
+                                                  : static_cast<u64>(cluster) * 4;
+    const usize size = info_.type == FatType::fat32 ? 4 : 2;
+    std::array<u8, 4> bytes{};
+    for (usize i = 0; i < size; ++i) {
+        const u64 offset = at + i;
+        const u64 sector = offset / info_.sector_bytes;
+        auto it = fat_cache_.find(sector);
+        if (it == fat_cache_.end()) {
+            if (fat_cache_.size() >= kFatCacheSectors) {
+                fat_cache_.clear();
+            }
+            std::vector<u8> data(info_.sector_bytes);
+            if (auto r = source_->read_bytes(fat_offset_ + sector * info_.sector_bytes, data); !r.ok()) {
+                return r.error();
+            }
+            it = fat_cache_.emplace(sector, std::move(data)).first;
+        }
+        bytes[i] = it->second[offset % info_.sector_bytes];
+    }
+    switch (info_.type) {
+        case FatType::fat12: {
+            const u16 v = le16(bytes.data());
+            const u32 e = (cluster & 1U) != 0 ? v >> 4U : v & 0x0FFFU;
+            return e >= 0xFF7 ? 0x0FFFFFFFU : e;
+        }
+        case FatType::fat16: {
+            const u32 e = le16(bytes.data());
+            return e >= 0xFFF7 ? 0x0FFFFFFFU : e;
+        }
+        case FatType::fat32: return le32(bytes.data()) & 0x0FFFFFFFU;
+    }
+    return 0x0FFFFFFFU;
+}
+
+/// Follows the chain of the entry and joins clusters that follow each other into one range.
+Result<std::vector<Extent>> FatVolume::extents(const Entry& entry) {
+    std::vector<Extent> out;
+    if (entry.id < 2 || entry.id >= info_.clusters + 2ULL) {
+        return out;
+    }
+    const u64 limit = entry.folder ? limits_.max_folder_bytes : entry.size;
+    u64 have = 0;
+    u32 cluster = static_cast<u32>(entry.id);
+    for (u32 n = 0; n <= info_.clusters && have < limit; ++n) {
+        const u64 offset = cluster_offset(cluster);
+        if (!out.empty() && out.back().block + out.back().length == offset) {
+            out.back().length += info_.cluster_bytes;
+        } else {
+            out.push_back({offset, info_.cluster_bytes});
+        }
+        have += info_.cluster_bytes;
+        auto next = next_cluster(cluster);
+        if (!next.ok()) {
+            return next.error();
+        }
+        if (chain_ends(next.value())) {
+            break;
+        }
+        cluster = next.value();
+    }
+    if (!entry.folder) {
+        if (have < entry.size) {
+            return fail(ErrorCode::parse, "The cluster chain of " + entry.name + " is shorter than the file");
+        }
+        // The last range ends at the end of the file.
+        u64 extra = have - entry.size;
+        while (extra > 0 && !out.empty()) {
+            const u64 cut = std::min(extra, out.back().length);
+            out.back().length -= cut;
+            extra -= cut;
+            if (out.back().length == 0) {
+                out.pop_back();
+            }
+        }
+    }
+    return out;
+}
+
+/// Reads the fixed root region, or the clusters of the folder up to the limit.
+Result<std::vector<u8>> FatVolume::folder_bytes(const Entry& folder) {
+    if (folder.id == 0) {
+        if (info_.type == FatType::fat32) {
+            return std::vector<u8>{};
+        }
+        std::vector<u8> out(static_cast<usize>(root_entries_) * kRecordBytes);
+        if (auto r = source_->read_bytes(root_offset_, out); !r.ok()) {
+            return r.error();
+        }
+        return out;
+    }
+    auto ranges = extents(folder);
+    if (!ranges.ok()) {
+        return ranges.error();
+    }
+    std::vector<u8> out;
+    for (const auto& e : ranges.value()) {
+        if (out.size() + e.length > limits_.max_folder_bytes) {
+            break;
+        }
+        const usize at = out.size();
+        out.resize(at + static_cast<usize>(e.length));
+        if (auto r = source_->read_bytes(e.block, std::span<u8>(out).subspan(at)); !r.ok()) {
+            return r.error();
+        }
+    }
+    return out;
+}
+
+/// Reads the records: long name records before a short record give its long name when their checksum agrees.
+Result<std::vector<Entry>> FatVolume::list(const Entry& folder) {
+    if (!folder.folder) {
+        return fail(ErrorCode::invalid_argument, folder.name + " is not a folder");
+    }
+    auto bytes = folder_bytes(folder);
+    if (!bytes.ok()) {
+        return bytes.error();
+    }
+    const auto& b = bytes.value();
+    std::vector<Entry> out;
+    std::vector<u16> long_name;
+    int expect = 0;         // The ordinal of the next long name record, or 0.
+    bool complete = false;  // All long name records were read; the short record comes next.
+    u8 checksum = 0;
+    for (usize at = 0; at + kRecordBytes <= b.size(); at += kRecordBytes) {
+        const u8* r = b.data() + at;
+        if (r[0] == 0x00) {
+            break;
+        }
+        if (r[0] == 0xE5) {
+            expect = 0;
+            complete = false;
+            continue;
+        }
+        const u8 attr = r[11];
+        if ((attr & 0x3FU) == kAttrLongName) {
+            const int ordinal = r[0] & 0x3F;
+            if ((r[0] & 0x40U) != 0) {
+                // The last record of a long name comes first; a name has at most 20 records (255 characters).
+                expect = ordinal >= 1 && ordinal <= 20 ? ordinal : 0;
+                checksum = r[13];
+                long_name.assign(static_cast<usize>(expect) * 13, 0xFFFF);
+            }
+            complete = false;
+            if (expect == 0 || ordinal != expect || r[13] != checksum) {
+                expect = 0;
+                continue;
+            }
+            const auto chars = long_chars(r);
+            std::copy(chars.begin(), chars.end(), long_name.begin() + (ordinal - 1) * 13);
+            --expect;
+            complete = expect == 0;
+            continue;
+        }
+        const bool has_long = complete && name_checksum(r) == checksum;
+        expect = 0;
+        complete = false;
+        if ((attr & kAttrVolumeId) != 0) {
+            continue;
+        }
+        Entry e;
+        e.name = has_long ? utf16_text(long_name) : short_name(r);
+        if (e.name.empty() || e.name == "." || e.name == "..") {
+            continue;
+        }
+        e.folder = (attr & kAttrDirectory) != 0;
+        e.hidden = (attr & kAttrHidden) != 0;
+        e.size = e.folder ? 0 : le32(r + 28);
+        e.modified = fat_date(le16(r + 24), le16(r + 22));
+        u32 first = le16(r + 26);
+        if (info_.type == FatType::fat32) {
+            first |= static_cast<u32>(le16(r + 20)) << 16U;
+        }
+        e.id = first;
+        e.mode = attr;
+        out.push_back(std::move(e));
+        if (out.size() >= limits_.max_entries) {
+            break;
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Entry& x, const Entry& y) { return x.folder && !y.folder; });
+    return out;
+}
+
+/// Finds each part of the path in its folder, without regard to the case of ASCII letters.
+Result<Entry> FatVolume::find(std::string_view path) {
+    Entry current = root_;
+    usize at = 0;
+    int depth = 0;
+    while (at < path.size()) {
+        while (at < path.size() && path[at] == '/') {
+            ++at;
+        }
+        if (at >= path.size()) {
+            break;
+        }
+        const usize end = std::min(path.find('/', at), path.size());
+        const std::string part = fold(path.substr(at, end - at));
+        at = end;
+        if (++depth > limits_.max_depth) {
+            return fail(ErrorCode::not_found, "The path is too deep");
+        }
+        auto items = list(current);
+        if (!items.ok()) {
+            return items.error();
+        }
+        auto it = std::find_if(items.value().begin(), items.value().end(),
+                               [&](const Entry& e) { return fold(e.name) == part; });
+        if (it == items.value().end()) {
+            return fail(ErrorCode::not_found, "No entry " + std::string(path));
+        }
+        current = *it;
+    }
+    return current;
+}
+
+/// Finds the cluster of the offset from the start of the chain, or from the cluster of the last read of the same
+/// file when the offset is after it, then copies cluster by cluster.
+Result<usize> FatVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
+    if (file.folder) {
+        return fail(ErrorCode::invalid_argument, file.name + " is a folder");
+    }
+    if (offset >= file.size || out.empty()) {
+        return usize{0};
+    }
+    const u64 want = std::min<u64>(out.size(), file.size - offset);
+    if (file.id < 2 || file.id >= info_.clusters + 2ULL) {
+        return fail(ErrorCode::parse, "The file " + file.name + " has no valid first cluster");
+    }
+    const u64 index = offset / info_.cluster_bytes;
+    u32 cluster = static_cast<u32>(file.id);
+    u64 at = 0;
+    if (last_first_ == file.id && last_index_ <= index) {
+        cluster = last_cluster_;
+        at = last_index_;
+    }
+    for (; at < index; ++at) {
+        auto next = next_cluster(cluster);
+        if (!next.ok()) {
+            return next.error();
+        }
+        if (chain_ends(next.value())) {
+            return fail(ErrorCode::parse, "The cluster chain of " + file.name + " is shorter than the file");
+        }
+        cluster = next.value();
+    }
+    u64 done = 0;
+    u64 inside = offset % info_.cluster_bytes;
+    while (done < want) {
+        const u64 n = std::min<u64>(want - done, info_.cluster_bytes - inside);
+        if (auto r = source_->read_bytes(cluster_offset(cluster) + inside,
+                                         out.subspan(static_cast<usize>(done), static_cast<usize>(n)));
+            !r.ok()) {
+            return r.error();
+        }
+        done += n;
+        inside = 0;
+        last_first_ = static_cast<u32>(file.id);
+        last_index_ = at;
+        last_cluster_ = cluster;
+        if (done < want) {
+            auto next = next_cluster(cluster);
+            if (!next.ok()) {
+                return next.error();
+            }
+            if (chain_ends(next.value())) {
+                return fail(ErrorCode::parse, "The cluster chain of " + file.name + " is shorter than the file");
+            }
+            cluster = next.value();
+            ++at;
+        }
+    }
+    return static_cast<usize>(done);
+}
+
+/// Lists each folder once, depth first.
+Result<void> FatVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) {
+    bool stop = false;
+    std::set<u64> seen;
+    std::function<Result<void>(const Entry&, const std::string&, int)> go =
+        [&](const Entry& folder, const std::string& base, int depth) -> Result<void> {
+        if (depth > limits_.max_depth || !seen.insert(folder.id).second) {
+            return {};
+        }
+        auto items = list(folder);
+        if (!items.ok()) {
+            return items.error();
+        }
+        for (const auto& e : items.value()) {
+            if (stop) {
+                break;
+            }
+            const std::string path = base + "/" + e.name;
+            if (!visit(path, e)) {
+                stop = true;
+                break;
+            }
+            if (e.folder && e.id != 0) {
+                if (auto r = go(e, path, depth + 1); !r.ok()) {
+                    return r;
+                }
+            }
+        }
+        return {};
+    };
+    return go(root_, "", 0);
+}
+
+/// Reads the boot sector, sets the regions, and takes the label from the root folder.
+Result<FatVolume> open_fat(BlockSource& source, const ReadLimits& limits) {
+    std::array<u8, 512> s{};
+    if (source.block_count() * source.block_size() < s.size()) {
+        return fail(ErrorCode::parse, "The source is too small for a FAT volume");
+    }
+    if (auto r = source.read_bytes(0, s); !r.ok()) {
+        return r.error();
+    }
+    auto bpb = parse_bpb(s);
+    if (!bpb.ok()) {
+        return bpb.error();
+    }
+    const auto& b = bpb.value();
+    FatVolume v(source, limits);
+    v.info_.type = b.type;
+    v.info_.sector_bytes = b.sector_bytes;
+    v.info_.cluster_bytes = b.sector_bytes * b.cluster_sectors;
+    v.info_.clusters = b.clusters;
+    v.info_.sectors = b.sectors;
+    v.info_.fats = b.fats;
+    v.info_.oem = std::string(reinterpret_cast<const char*>(s.data() + 3), 8);
+    while (!v.info_.oem.empty() && (v.info_.oem.back() == ' ' || v.info_.oem.back() == '\0')) {
+        v.info_.oem.pop_back();
+    }
+    const usize ext = b.type == FatType::fat32 ? 64 : 36;  // The extended boot record fields.
+    if (s[ext + 2] == 0x29) {
+        v.info_.serial = le32(s.data() + ext + 3);
+        v.info_.label = short_part(s.data() + ext + 7, 11, false);
+        if (v.info_.label == "NO NAME") {
+            v.info_.label.clear();
+        }
+    }
+    v.fat_offset_ = static_cast<u64>(b.reserved) * b.sector_bytes;
+    v.root_offset_ = v.fat_offset_ + static_cast<u64>(b.fats) * b.fat_sectors * b.sector_bytes;
+    v.root_entries_ = b.root_entries;
+    const u64 root_sectors = (static_cast<u64>(b.root_entries) * kRecordBytes + b.sector_bytes - 1) / b.sector_bytes;
+    v.data_offset_ = v.root_offset_ + root_sectors * b.sector_bytes;
+    v.root_.name = "/";
+    v.root_.folder = true;
+    v.root_.id = b.type == FatType::fat32 ? b.root_cluster : 0;
+    // The volume label record of the root folder wins over the boot sector, as Windows shows it.
+    auto root = v.folder_bytes(v.root_);
+    if (!root.ok()) {
+        return root.error();
+    }
+    const auto& r = root.value();
+    for (usize at = 0; at + kRecordBytes <= r.size() && r[at] != 0; at += kRecordBytes) {
+        const u8 attr = r[at + 11];
+        if (r[at] != 0xE5 && (attr & 0x3FU) != kAttrLongName &&
+            (attr & (kAttrVolumeId | kAttrDirectory)) == kAttrVolumeId) {
+            v.info_.label = short_part(r.data() + at, 11, false);
+            break;
+        }
+    }
+    return v;
+}
+
+/// Tells if the boot sector passes the checks of open_fat().
+bool has_fat(BlockSource& source) {
+    std::array<u8, 512> s{};
+    if (source.block_count() * source.block_size() < s.size() || !source.read_bytes(0, s).ok()) {
+        return false;
+    }
+    return parse_bpb(s).ok();
+}
+
+}  // namespace dc::fs

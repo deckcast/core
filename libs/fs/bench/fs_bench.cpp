@@ -9,6 +9,7 @@
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
@@ -413,6 +414,70 @@ void BM_Fat32Write(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * ((std::int64_t{32} << 20) + 1000 * 3000));
 }
 BENCHMARK(BM_Fat32Write)->Unit(benchmark::kMillisecond);
+
+/// Gives a FAT32 volume of 128 MiB in memory with 1000 small files in 20 folders and one file of 32 MiB, made once.
+const std::vector<dc::u8>& fat_bench_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        std::vector<dc::fs::FatNode> nodes;
+        const auto fill = [](dc::u64 /*offset*/, std::span<dc::u8> out) -> dc::Result<void> {
+            std::fill(out.begin(), out.end(), dc::u8{0x5A});
+            return {};
+        };
+        for (int i = 0; i < 1000; ++i) {
+            nodes.push_back({"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt",
+                             false,
+                             3000,
+                             {},
+                             fill});
+        }
+        nodes.push_back({"sources/big.bin", false, dc::u64{32} << 20, {}, fill});
+        (void)dc::fs::write_fat32(drive, 0, drive.size(), nodes);
+        return drive.bytes();
+    }();
+    return bytes;
+}
+
+/// Opens the FAT32 volume of fat_bench_volume() and walks all 1000 files and 21 folders: the boot sector, the long
+/// names and the cluster chains of the folders.
+void BM_FatOpenWalk(benchmark::State& state) {
+    dc::fs::MemorySource source(fat_bench_volume(), 512);
+    for (auto _ : state) {
+        auto volume = dc::fs::open_fat(source);
+        if (!volume.ok()) {
+            state.SkipWithError("open_fat failed");
+            break;
+        }
+        dc::usize count = 0;
+        auto walked = volume.value().walk([&](const std::string&, const dc::fs::Entry&) {
+            ++count;
+            return true;
+        });
+        benchmark::DoNotOptimize(walked);
+        benchmark::DoNotOptimize(count);
+    }
+}
+BENCHMARK(BM_FatOpenWalk)->Unit(benchmark::kMillisecond);
+
+/// Reads the file of 32 MiB of fat_bench_volume() in 64 KiB reads: the cluster chain and the copies.
+void BM_FatRead(benchmark::State& state) {
+    dc::fs::MemorySource source(fat_bench_volume(), 512);
+    auto volume = dc::fs::open_fat(source);
+    auto file = volume.ok() ? volume.value().find("/sources/big.bin") : dc::Result<dc::fs::Entry>(volume.error());
+    if (!file.ok()) {
+        state.SkipWithError("open_fat or find failed");
+        return;
+    }
+    std::vector<dc::u8> buffer(64 * 1024);
+    for (auto _ : state) {
+        for (dc::u64 at = 0; at < file.value().size; at += buffer.size()) {
+            auto n = volume.value().read(file.value(), at, buffer);
+            benchmark::DoNotOptimize(n);
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(file.value().size));
+}
+BENCHMARK(BM_FatRead)->Unit(benchmark::kMillisecond);
 
 /// Writes an NTFS volume of 256 MiB with the files of BM_Fat32Write and one folder of 2000 files to a drive in
 /// memory: the MFT records, the indexes (with INDX blocks), the system files and the data.

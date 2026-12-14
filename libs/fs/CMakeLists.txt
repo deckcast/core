@@ -38,6 +38,7 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/fat_reader.cpp
     src/nero.cpp
     src/discjuggler.cpp
     src/raw_image.cpp
@@ -59,6 +60,7 @@ dc_add_library(fs
     tests/drives_test.cpp
     tests/el_torito_test.cpp
     tests/ewf_test.cpp
+    tests/fat_reader_test.cpp
     tests/hfs_test.cpp
     tests/iso_session_test.cpp
     tests/iso9660_test.cpp
