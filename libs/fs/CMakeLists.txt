@@ -21,6 +21,7 @@ dc_add_library(fs
     src/archive.cpp
     src/cfb_archive.cpp
     src/stuffit.cpp
+    src/squashfs_archive.cpp
     src/mac_archive.cpp
     src/clonecd.cpp
     src/disc_containers.cpp
@@ -125,6 +126,13 @@ foreach(lib bzip2 lzma lzfse)
     set(_dc_fs_${lib} 0)
   endif()
 endforeach()
+# The SquashFS reader uses libzstd for zstd images when it is there.
+if(TARGET deckcast::zstd)
+  target_link_libraries(dc_fs PRIVATE deckcast::zstd)
+  set(_dc_fs_zstd 1)
+else()
+  set(_dc_fs_zstd 0)
+endif()
 # The archive reader uses libarchive for the formats that are not Macintosh formats when it is there.
 if(TARGET deckcast::libarchive)
   target_link_libraries(dc_fs PRIVATE deckcast::libarchive)
@@ -151,7 +159,7 @@ foreach(target dc_fs dc_fs_tests dc_fs_bench)
   if(TARGET ${target})
     target_compile_definitions(${target} PRIVATE DC_FS_HAVE_ZLIB=${_dc_fs_zlib} DC_FS_HAVE_BZIP2=${_dc_fs_bzip2}
                                                  DC_FS_HAVE_LZMA=${_dc_fs_lzma} DC_FS_HAVE_LZFSE=${_dc_fs_lzfse}
-                                                 DC_FS_HAVE_OPENSSL=${_dc_fs_openssl}
+                                                 DC_FS_HAVE_OPENSSL=${_dc_fs_openssl} DC_FS_HAVE_ZSTD=${_dc_fs_zstd}
                                                  DC_FS_HAVE_LIBARCHIVE=${_dc_fs_libarchive})
   endif()
 endforeach()

@@ -11,8 +11,9 @@
 /// BinHex 4.0 (RFC 1741), AppleSingle and AppleDouble (RFC 1740), and StuffIt archives (1.5 to 4, and 5 and later,
 /// also in a MacBinary or BinHex file). A Macintosh file has a data fork and a resource fork; read() gives each fork.
 /// It also reads Compound File Binary files ([MS-CFB]): Windows Installer
-/// packages (MSI, MSM, MSP) and Office 97 to 2003 documents, with a folder for each storage and a file for each stream.
-/// A build without libarchive opens only the Macintosh formats, StuffIt archives and compound files.
+/// packages (MSI, MSM, MSP) and Office 97 to 2003 documents, with a folder for each storage and a file for each stream,
+/// and SquashFS 4.0 images.
+/// A build without libarchive opens only the Macintosh formats, StuffIt archives, compound files and SquashFS images.
 ///
 /// The reader never changes the archive. Use one archive from one thread at a time.
 
@@ -53,6 +54,7 @@ enum class ArchiveFormat {
     msi,          ///< A Windows Installer package (MSI, MSM, MSP): a compound file with packed stream names.
     stuffit,      ///< StuffIt 1.5 to 4 (the old format), also in a MacBinary or BinHex file.
     stuffit5,     ///< StuffIt 5 and later (the format that starts with "StuffIt (c)1997-").
+    squashfs,     ///< A SquashFS 4.0 image (gzip, LZMA, LZO, xz, LZ4 or zstd), read as an archive.
 };
 
 /// Gives the name of a format, for example "7z".
