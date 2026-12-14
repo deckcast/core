@@ -320,7 +320,7 @@ TEST(Hfs, ReadsManyLeafNodes) {
     ASSERT_TRUE(v.walk([&](const std::string& path, const Entry& e) {
                      if (!e.folder) {
                          ++files;
-                         const auto& want = entries[e.id - 16].data;
+                         const auto& want = entries[static_cast<usize>(e.id - 16)].data;
                          std::vector<u8> got(static_cast<usize>(e.size));
                          if (!v.read(e, 0, got).ok() || got != want) {
                              failure = path;
