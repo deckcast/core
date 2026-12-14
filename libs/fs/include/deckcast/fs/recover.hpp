@@ -62,6 +62,25 @@ struct RecoveredFile {
 /// stops at the first byte that is not the same as the first byte.
 [[nodiscard]] Result<bool> has_meaningful_data(BlockSource& source, const std::vector<Extent>& extents);
 
+/// The settings of find_lost_files().
+struct LostFileOptions {
+    u32 alignment{512};                 ///< The step of the search: 512 on disks, 2048 on discs.
+    u64 max_file_bytes{u64{1} << 30U};  ///< The largest file that the search gives.
+    usize max_files{100'000};           ///< The largest number of files that the search gives.
+};
+
+/// Searches byte ranges of a source for files by their headers (docs/specs/disc-storage.md, section 6.3). The formats
+/// are JPEG, PNG, GIF, BMP, WAV, AVI, WebP, MP3 (with an ID3 tag), MP4 and QuickTime, Ogg, FLAC, PDF, ZIP (with the
+/// Office Open XML, OpenDocument, EPUB and JAR kinds) and 7z. The ranges are searched as one stream, in their order:
+/// a file can go on from the end of one range to the start of the next, as the free clusters of a volume do. Give
+/// the free space of a volume, or one range for a whole source. The search looks for a header at each multiple of
+/// the alignment. The end of a file comes from its structure (the chunks, the boxes, the frames, the end of the
+/// central directory); the confidence is high then. The end of a FLAC file and of a PDF file is a guess (the next
+/// header or a sector of zeros); the confidence is low or medium. Each item has the kind lost and a name such as
+/// "lost_00012a00.jpg" from the byte offset of its first byte. The search does not write to the source.
+[[nodiscard]] Result<std::vector<RecoveredFile>> find_lost_files(BlockSource& source, const std::vector<Extent>& ranges,
+                                                                 const LostFileOptions& options = {});
+
 /// Tells if the first bytes of a file agree with the extension of its name, for example FF D8 FF for ".jpg". Gives
 /// nullopt when the extension is not in the table of known headers.
 [[nodiscard]] std::optional<bool> header_matches(std::string_view name, std::span<const u8> head);

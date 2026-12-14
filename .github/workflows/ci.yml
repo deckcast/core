@@ -485,6 +485,15 @@ jobs:
           command -v mkfs.fat >/dev/null && command -v mdeltree >/dev/null || sudo apt-get install -y dosfstools mtools
           python3 -I tools/fat_deleted_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/fat-deleted"
+      - name: Check the search for lost files with Pillow, Python and mtools (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # Pillow, zipfile, wave and 7-Zip write files; "dc_disc_image lost" must find them in a raw image and in the
+        # free clusters of a FAT volume after mdel, with the same sizes and data.
+        run: |
+          python3 -I -c "import PIL" 2>/dev/null || sudo apt-get install -y python3-pil
+          command -v mkfs.fat >/dev/null && command -v mcopy >/dev/null || sudo apt-get install -y dosfstools mtools
+          python3 -I tools/lost_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/lost"
       - name: Check the NTFS reader with mkntfs and ntfscp (Linux)
         if: matrix.preset == 'linux-gcc'
         # mkntfs makes NTFS volumes (clusters of 512, 4096 and 65536 bytes, and one with compression) and ntfscp copies

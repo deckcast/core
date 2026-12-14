@@ -813,27 +813,55 @@ std::string folder_path(u64 record, const std::map<u64, std::string>& live, cons
 
 }  // namespace
 
-/// Reads $Bitmap and the live folders, then each record that is not in use, then makes the items.
-Result<std::vector<RecoveredFile>> NtfsVolume::deleted() {
-    // $Bitmap: one bit for each cluster of the volume.
-    std::vector<u8> bitmap;
-    {
-        auto stream = data_stream(kRecordBitmap);
-        if (!stream.ok()) {
-            return stream.error();
+/// Reads the unnamed $DATA stream of record 6.
+Result<std::vector<u8>> NtfsVolume::cluster_bitmap() {
+    auto stream = data_stream(kRecordBitmap);
+    if (!stream.ok()) {
+        return stream.error();
+    }
+    const u64 needed = (info_.clusters + 7) / 8;
+    if (stream.value().size < needed || needed > (u64{1} << 32U)) {
+        return fail(ErrorCode::parse, "The $Bitmap of the NTFS volume is too small");
+    }
+    std::vector<u8> bitmap(static_cast<usize>(needed));
+    u64 unit = ~u64{0};
+    std::vector<u8> cache;
+    auto n = read_ntfs_stream(*source_, info_.cluster_bytes, stream.value(), 0, bitmap, unit, cache);
+    if (!n.ok()) {
+        return n.error();
+    }
+    return bitmap;
+}
+
+/// Reads $Bitmap and joins the free clusters.
+Result<std::vector<Extent>> NtfsVolume::free_space() {
+    auto bitmap = cluster_bitmap();
+    if (!bitmap.ok()) {
+        return bitmap.error();
+    }
+    const auto& b = bitmap.value();
+    std::vector<Extent> out;
+    for (u64 c = 0; c < info_.clusters; ++c) {
+        if ((b[static_cast<usize>(c / 8)] & (1U << (c % 8))) != 0) {
+            continue;
         }
-        const u64 needed = (info_.clusters + 7) / 8;
-        if (stream.value().size < needed || needed > (u64{1} << 32U)) {
-            return fail(ErrorCode::parse, "The $Bitmap of the NTFS volume is too small");
-        }
-        bitmap.resize(static_cast<usize>(needed));
-        u64 unit = ~u64{0};
-        std::vector<u8> cache;
-        auto n = read_ntfs_stream(*source_, info_.cluster_bytes, stream.value(), 0, bitmap, unit, cache);
-        if (!n.ok()) {
-            return n.error();
+        const u64 offset = c * info_.cluster_bytes;
+        if (!out.empty() && out.back().block + out.back().length == offset) {
+            out.back().length += info_.cluster_bytes;
+        } else {
+            out.push_back({offset, info_.cluster_bytes});
         }
     }
+    return out;
+}
+
+/// Reads $Bitmap and the live folders, then each record that is not in use, then makes the items.
+Result<std::vector<RecoveredFile>> NtfsVolume::deleted() {
+    auto loaded = cluster_bitmap();
+    if (!loaded.ok()) {
+        return loaded.error();
+    }
+    const std::vector<u8> bitmap = std::move(loaded).value();
     /// Tells if a cluster is in use, or out of the volume.
     const auto used = [&](u64 cluster) {
         return cluster >= info_.clusters || (bitmap[static_cast<usize>(cluster / 8)] & (1U << (cluster % 8))) != 0;

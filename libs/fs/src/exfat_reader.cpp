@@ -795,6 +795,30 @@ Result<std::vector<RecoveredFile>> ExfatVolume::deleted() {
     return out;
 }
 
+/// Reads the bit of each cluster of the cluster heap.
+Result<std::vector<Extent>> ExfatVolume::free_space() {
+    if (auto r = load_bitmap(); !r.ok()) {
+        return r.error();
+    }
+    std::vector<Extent> out;
+    for (u64 c = 2; c < u64{info_.clusters} + 2; ++c) {
+        auto used = cluster_used(static_cast<u32>(c));
+        if (!used.ok()) {
+            return used.error();
+        }
+        if (used.value()) {
+            continue;
+        }
+        const u64 offset = cluster_offset(static_cast<u32>(c));
+        if (!out.empty() && out.back().block + out.back().length == offset) {
+            out.back().length += info_.cluster_bytes;
+        } else {
+            out.push_back({offset, info_.cluster_bytes});
+        }
+    }
+    return out;
+}
+
 /// Reads the main boot sector, sets the regions, and takes the label from the root folder.
 Result<ExfatVolume> open_exfat(BlockSource& source, const ReadLimits& limits) {
     std::array<u8, 512> s{};

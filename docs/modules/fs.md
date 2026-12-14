@@ -31,11 +31,11 @@
 | `deckcast/fs/raw_image.hpp` | `open_gdi_image`, `open_raw_image`, `open_scanned_image`, `find_cd_sync` and `classify_raw_sectors` |
 | `deckcast/fs/ewf.hpp` | `EwfImage`, `EwfInfo`, `EwfCase`, `EwfMedia`, `open_ewf`, `verify_ewf`, `write_ewf`, `EwfWriteOptions`, `LogicalEvidence`, `LogicalFileInfo`, `verify_logical`, `logical_sources`, `write_logical`, `ewf_segment_extension` and `is_ewf_file` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
-| `deckcast/fs/ntfs_reader.hpp` | `NtfsInfo`, `NtfsRun`, `NtfsStream`, `NtfsVolume` (`info`, `root`, `list`, `find`, `read`, `data_stream`, `walk`, `deleted`), `open_ntfs`, `has_ntfs`, `read_ntfs_stream` and `lznt1_decompress` |
+| `deckcast/fs/ntfs_reader.hpp` | `NtfsInfo`, `NtfsRun`, `NtfsStream`, `NtfsVolume` (`info`, `root`, `list`, `find`, `read`, `data_stream`, `walk`, `deleted`, `free_space`), `open_ntfs`, `has_ntfs`, `read_ntfs_stream` and `lznt1_decompress` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
-| `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `deleted`), `open_exfat` and `has_exfat` |
-| `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`), `open_fat` and `has_fat` |
-| `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data` and `header_matches` |
+| `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `deleted`, `free_space`), `open_exfat` and `has_exfat` |
+| `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`, `free_space`), `open_fat` and `has_fat` |
+| `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
@@ -284,6 +284,19 @@ The tests make a volume with an allocation bitmap and each of these cases. CI wr
 - The scan drops a file whose first cluster is in use, a file without data or with data of one byte value only, and compressed, encrypted and sparse files. Names from the slack of the `$I30` indexes are not read yet.
 
 The tests delete records of a volume of `write_ntfs()` by hand: a file in its record, a file in runs, a deleted folder with a file, and a file whose clusters are still in use. CI writes files with ntfs-3g and deletes some of them, with a folder (black box). `tools/ntfs_deleted_check.py` compares `dc_disc_image ntfs-deleted` with the deleted files.
+
+### Lost files
+
+`find_lost_files` searches byte ranges of a source for files by their headers (section 6.3 of the plan):
+
+- The formats are JPEG, PNG, GIF, BMP, WAV, AVI, WebP, MP3 with an ID3 tag, MP4 and QuickTime, Ogg (Vorbis, Opus, Theora), FLAC, PDF, ZIP (with the Word, Excel, PowerPoint, OpenDocument, EPUB and JAR kinds) and 7z.
+- The search looks for a header at each multiple of the alignment (512 bytes on disks, 2048 on discs).
+- The ranges are one stream. Give the free space of a volume (`free_space` of `FatVolume`, `ExfatVolume` or `NtfsVolume`), and a file can go on across the used clusters between two free ranges. Give one range to search a whole source.
+- The end of most files comes from their structure: the JPEG markers and the entropy-coded data, the PNG chunks, the GIF blocks, the RIFF size, the MP4 boxes, the MPEG audio frames, the Ogg pages, the ZIP central directory and the 7z start header. The confidence is high.
+- FLAC and PDF have no length in their structure. A FLAC file ends at the next header or at a sector of zeros (low). A PDF file ends at its last "%%EOF" before that (medium).
+- A JPEG file whose parts are around live clusters is not joined yet.
+
+The tests build each format from its specification, put them at aligned offsets in random bytes, split one file around a used part, and search random data with damaged headers. CI makes files with Pillow (JPEG, progressive JPEG, PNG, GIF and BMP), the zipfile and wave modules of Python, and 7-Zip (black boxes). `tools/lost_check.py` checks that `dc_disc_image lost` finds them in a raw image and in the free clusters of a FAT volume after `mdel`.
 
 ## exFAT reader
 
@@ -651,6 +664,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_FatDeletedScan`: find 1000 deleted files of a FAT32 volume with `FatVolume::deleted` (long names, free clusters, and the check of the data).
 - `BM_ExfatDeletedScan`: find 1000 deleted files of an exFAT volume with `ExfatVolume::deleted` (the entry sets, their checksums, the free clusters and the check of the data).
 - `BM_NtfsDeletedScan`: find 1000 deleted files of an NTFS volume with `NtfsVolume::deleted` (the MFT records, `$Bitmap`, the parent paths and the check of the data).
+- `BM_LostFileSearch`: search 64 MiB for lost files, with a JPEG file of 64 KiB in each MiB.
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
