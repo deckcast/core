@@ -57,6 +57,7 @@ struct Entry {
     std::vector<u8> data;         ///< The data of a small UDF file that its file entry keeps. Empty for ISO 9660.
     u32 mode{0};                  ///< The POSIX file mode of Rock Ridge (type and permissions), or 0 without it.
     std::string link;             ///< The target of a Rock Ridge symbolic link, for example "../lib/a.so", or empty.
+    u64 id{0};                    ///< The node ID of the file system (the HFS catalog node ID), or 0.
 };
 
 /// The facts of the volume, from the primary volume descriptor.

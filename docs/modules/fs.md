@@ -24,9 +24,10 @@
 | `deckcast/fs/nero.hpp` | `open_nero` and `write_nero` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
+| `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
-| `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry`, `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
+| `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry` (with `id`, the HFS catalog node ID), `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Block sources
 
@@ -184,6 +185,18 @@ The tests write two sessions into one image with a gap between them. Session 2 h
 - `UdfVolume` gives the same `Entry` values as `IsoVolume`, with `list`, `find`, `read` and `walk`, and the limits of `ReadLimits`.
 
 The tests read back the volumes of the core builder for each revision from 1.02 to 2.60, with and without ISO 9660, and a volume of a session after block 0. A UDF 1.02 image of `genisoimage` and empty volumes of `mkudffs` were checked as black-box inputs.
+
+## HFS reader
+
+`open_hfs()` opens an HFS volume (Mac OS Standard), from "Inside Macintosh: Files", chapter 2. Mac CDs and hybrid ISO 9660 and HFS CDs use it.
+
+- The master directory block is at byte 1024 of the volume. The volume starts at byte 0 of the source, or in the first `Apple_HFS` partition of an Apple partition map (as on a hybrid CD). The reader tries the partition map entries in 512-byte steps and in steps of the map block size.
+- The reader loads the extents overflow file and the catalog file, and reads all leaf records of the catalog through the chain of leaf nodes. A fork with more than three extents gets the other extents from the extents overflow file.
+- Names are Mac Roman and become UTF-8. A `/` in a name becomes `:`, as the Finder shows it, so that each name is one part of a path. Dates are local time from 1904.
+- `HfsVolume` gives the same `Entry` values as `IsoVolume`, with `list` (folders first), `find`, `read` (the data fork) and `walk`. `Entry::id` is the catalog node ID. For HFS, `Extent::block` is a byte offset in the source, because an allocation block does not always start at a source block. `read_resource` reads the resource fork, and `file_info` gives the Finder type and creator.
+- The invisible Finder flag sets `Entry::hidden`. An HFS volume that wraps HFS+ gives `unsupported`.
+
+The reader is safe on damaged volumes: a broken leaf chain, a bad record offset and a fork that is shorter than its size give `parse`. The tests build volumes with both forks, an extent in the extents overflow file, an Apple partition map and 600 files in many leaf nodes. CI makes a hybrid image of 400 files with `genisoimage -hfs` (a black box) and compares `dc_disc_image hfs-files` with the source tree (`tools/hfs_check.py`).
 
 ## FAT32 volumes
 
@@ -345,6 +358,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 
 - `BM_IsoWalk`: open a volume with 1600 files in 40 folders and walk it.
 - `BM_IsoWalkRockRidge`: open a Rock Ridge volume and list a folder of 2000 files with NM, PX and TF entries.
+- `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
