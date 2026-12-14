@@ -180,7 +180,7 @@ struct TestVolume {
         for (u32 i = 0; i < 4; ++i) {
             const u32 at = i < 3 ? 20 + 2 * i : 26;
             const usize n = std::min<usize>(512, big.size() - i * 512);
-            std::copy_n(big.begin() + i * 512, n, img.begin() + static_cast<std::ptrdiff_t>(block_at(at)));
+            std::copy_n(big.begin() + static_cast<std::ptrdiff_t>(i * 512), n, img.begin() + static_cast<std::ptrdiff_t>(block_at(at)));
         }
         std::copy(note.begin(), note.end(), img.begin() + static_cast<std::ptrdiff_t>(block_at(30)));
     }
