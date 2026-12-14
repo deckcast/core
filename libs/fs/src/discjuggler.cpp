@@ -386,7 +386,9 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
             put_le(d, kExtraFlag, 4);
             put_zeros(d, 6);
             put_le(d, kMediumCd, 2);
-            put_zeros(d, 2);
+            // libmirage (a black-box check in CI) reads the number of indices here: index 0 is the pregap and
+            // index 1 is the length.
+            put_le(d, 2, 2);
             put_le(d, static_cast<u32>(pregap), 4);
             put_le(d, static_cast<u32>(length), 4);
             put_zeros(d, 6);
