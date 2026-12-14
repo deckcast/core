@@ -448,7 +448,7 @@ jobs:
         if: always() && matrix.preset == 'linux-gcc'
         run: |
           export LD_LIBRARY_PATH="$HOME/libmirage/lib"
-          python3 -I tools/cdi_probe.py "$RUNNER_TEMP/mirage_check" "$RUNNER_TEMP/mirage/out/out-sessions.cdi" "$RUNNER_TEMP/probe"
+          python3 -I -u tools/cdi_probe.py "$RUNNER_TEMP/mirage_check" "$RUNNER_TEMP/mirage/out/out-sessions.cdi" "$RUNNER_TEMP/probe"
       - name: Boot the BIOS boot code in QEMU (Linux)
         if: matrix.preset == 'linux-gcc'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a
