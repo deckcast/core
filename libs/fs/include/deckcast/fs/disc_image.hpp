@@ -207,9 +207,11 @@ enum class ImageFormat : u8 {
     global_image,     ///< A Global Image image (.gi).
     winoncd,          ///< A WinOnCD image (.c2d).
     easy_cd_creator,  ///< An Easy CD Creator image (.cif).
-    virtual_cd,       ///< A Virtual CD image (.vc4).
+    virtual_cd,       ///< A Virtual CD image (.vc4, and the older .fcd).
     gear,             ///< A Gear image (.p01).
     plextools,        ///< A PlexTools image (.pxi).
+    prassi,           ///< A Prassi CD Right! or CD Rep image (.gcd).
+    rimage,           ///< A Rimage image (.rmg).
 
     // Compressed ISOs and virtual disks. See packed_image.hpp and virtual_disk.hpp.
     cso,    ///< A CISO file (.cso), version 1 or 2. See deckcast/fs/packed_image.hpp.

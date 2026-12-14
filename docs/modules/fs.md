@@ -285,7 +285,7 @@ The tests split images that are made in memory and read back each part. A split 
 | Raw sectors (`.tao`, `.dao`, `.raw`, `.2352`, `.2448`, `.bin` or `.img` without a CUE or CCD file) | `open_raw_image()` | |
 | BlindWrite 5 and 6 (`.b5t`, `.b5i`, `.b6t`, `.b6i`) | `open_blindwrite()` | |
 | WinOnCD (`.c2d`) | `open_winoncd()` | |
-| Pinnacle InstantCopy (`.pdi`), Global Image (`.gi`), Easy CD Creator (`.cif`), Virtual CD (`.vc4`), Gear (`.p01`), PlexTools (`.pxi`): from the sectors, estimated | `open_scanned_image()` | |
+| Pinnacle InstantCopy (`.pdi`), Global Image (`.gi`), Easy CD Creator (`.cif`), Virtual CD (`.vc4`, `.fcd`), Gear (`.p01`), PlexTools (`.pxi`), Prassi (`.gcd`), Rimage (`.rmg`): from the sectors, estimated | `open_scanned_image()` | |
 | EnCase forensic image (`.E01`, `.Ex01`, `.s01`): see [Forensic images](#forensic-images-e01-ex01-l01) | `open_ewf()`, `EwfImage::open()` | `write_ewf()` |
 
 A DMG file (`deckcast/fs/dmg.hpp`) has a data fork of chunks, an XML property list with one `mish` table for each partition in the `blkx` array, and a 512-byte `koly` trailer. The tables list chunks of 512-byte sectors: zeros, free space, raw data, ADC, zlib, bzip2, LZFSE or LZMA. `open_dmg_source()` gives the sectors as a `BlockSource` (512-byte blocks) and expands one chunk at a time; `open_dmg()` gives them as one Mode 1 track.
