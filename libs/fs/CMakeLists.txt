@@ -8,6 +8,7 @@ dc_add_library(fs
     src/cd_sector.cpp
     src/alcohol.cpp
     src/clonecd.cpp
+    src/disc_containers.cpp
     src/disc_image.cpp
     src/dmg.cpp
     src/drives.cpp
@@ -33,6 +34,7 @@ dc_add_library(fs
     deckcast::formats
   TESTS
     tests/cd_sector_test.cpp
+    tests/disc_containers_test.cpp
     tests/disc_image_test.cpp
     tests/dmg_test.cpp
     tests/drives_test.cpp
@@ -95,6 +97,13 @@ foreach(target dc_fs_tests dc_fs_bench)
   if(TARGET ${target} AND TARGET deckcast::zlib)
     target_compile_definitions(${target} PRIVATE DC_PHOTO_CD_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/photo_cd")
     target_link_libraries(${target} PRIVATE deckcast::zlib)
+  endif()
+endforeach()
+
+# The disc container tests read the clean-room vectors of BlindWrite and WinOnCD images in tests/disc_containers.
+foreach(target dc_fs_tests dc_fs_bench)
+  if(TARGET ${target})
+    target_compile_definitions(${target} PRIVATE DC_DISC_CONTAINER_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/disc_containers")
   endif()
 endforeach()
 

@@ -1,0 +1,170 @@
+{
+  "c2d_v1": {
+    "container": "WinOnCD",
+    "files": {
+      "c2d_v1.c2d": "8c225a81f6f8034113d9635fdc8a449220482b7db216826fb54a10290b4a61ba"
+    },
+    "open": "c2d_v1.c2d",
+    "result": "ok",
+    "tracks": [
+      {
+        "session": 1,
+        "number": 1,
+        "mode": "mode1",
+        "start": 0,
+        "length": 10,
+        "stored_pregap": 0,
+        "sector_size": 2352
+      },
+      {
+        "session": 1,
+        "number": 2,
+        "mode": "audio",
+        "start": 15,
+        "length": 12,
+        "stored_pregap": 5,
+        "sector_size": 2352
+      }
+    ],
+    "probes": [
+      {
+        "lba": 3,
+        "file": "c2d_v1.c2d",
+        "offset": 7568,
+        "first_bytes": "00ffffffffffffffffffff000002030104040404"
+      },
+      {
+        "lba": 12,
+        "file": "c2d_v1.c2d",
+        "offset": 28736,
+        "first_bytes": "4040404040404040404040404040404040404040"
+      },
+      {
+        "lba": 24,
+        "file": "c2d_v1.c2d",
+        "offset": 56960,
+        "first_bytes": "4444444444444444444444444444444444444444"
+      }
+    ]
+  },
+  "c2d_v2_compressed": {
+    "container": "WinOnCD",
+    "files": {
+      "c2d_v2_compressed.c2d": "2729332b58681c776396c4d91ae66c980376f67cc5ad525bfb046e473fa2a152"
+    },
+    "open": "c2d_v2_compressed.c2d",
+    "result": "reject: compression flag set (section 4.5)"
+  },
+  "bw6_v1": {
+    "container": "BlindWrite 6",
+    "files": {
+      "bw6.b6t": "d5b2577514a72840467635b193f24e59408c4d788068cc2c65c16d20d051cbed",
+      "bw6.b6i": "813f27d3c670467298624a9d502896c78736d4b88f887d03ab1696f9353fc355",
+      "bw6-01.b6i": "8efeb5363d69f6d978e16c0c091fdeff7bf963c59b29e7762f882de83a28a4f3"
+    },
+    "open": "bw6.b6t",
+    "result": "ok",
+    "notes": "Names are UTF-16LE, length in characters. One name has upper case (BW6-01.B6I).",
+    "tracks": [
+      {
+        "session": 1,
+        "number": 1,
+        "mode": "mode1",
+        "start": 0,
+        "length": 20,
+        "stored_pregap": 0,
+        "sector_size": 2448,
+        "subchannel": true
+      },
+      {
+        "session": 1,
+        "number": 2,
+        "mode": "audio",
+        "start": 20,
+        "length": 10,
+        "stored_pregap": 0,
+        "sector_size": 2352
+      },
+      {
+        "session": 1,
+        "number": 3,
+        "mode": "audio",
+        "start": 30,
+        "length": 8,
+        "stored_pregap": 0,
+        "sector_size": 2352
+      },
+      {
+        "session": 2,
+        "number": 4,
+        "mode": "mode1",
+        "start": 11438,
+        "length": 12,
+        "stored_pregap": 150,
+        "sector_size": 2352
+      }
+    ],
+    "probes": [
+      {
+        "lba": 5,
+        "file": "bw6.b6i",
+        "offset": 12240,
+        "first_bytes": "00ffffffffffffffffffff000002050106060606",
+        "q": "410101000005000002055bc0"
+      },
+      {
+        "lba": 25,
+        "file": "bw6-01.b6i",
+        "offset": 11760,
+        "first_bytes": "2222222222222222222222222222222222222222"
+      },
+      {
+        "lba": 31,
+        "file": "bw6-01.b6i",
+        "offset": 25872,
+        "first_bytes": "3333333333333333333333333333333333333333"
+      },
+      {
+        "lba": 11300,
+        "file": "bw6-01.b6i",
+        "offset": 70560,
+        "first_bytes": "00ffffffffffffffffffff000232500165656565"
+      },
+      {
+        "lba": 11440,
+        "file": "bw6-01.b6i",
+        "offset": 399840,
+        "first_bytes": "00ffffffffffffffffffff000234400129292929"
+      }
+    ]
+  },
+  "bw5_v1": {
+    "container": "BlindWrite 5",
+    "files": {
+      "bw5.b5t": "e24b09c8b5a71569769ca8b7bc9dbf6ca8e0e77948b7b4846d35bdae3b9c99eb",
+      "bw5.b5i": "8be36f0f49f57fed58163e086c3603cb8bbbe689e780e578b238e1da131cff19"
+    },
+    "open": "bw5.b5t",
+    "result": "ok",
+    "notes": "ASCII name (encoding 2 of section 3.4, not confirmed on real files). Sector size not stated: found from the file (2048).",
+    "tracks": [
+      {
+        "session": 1,
+        "number": 1,
+        "mode": "mode1",
+        "start": 0,
+        "length": 30,
+        "stored_pregap": 0,
+        "sector_size": 2048
+      }
+    ],
+    "probes": [
+      {
+        "lba": 7,
+        "file": "bw5.b5i",
+        "offset": 14336,
+        "first_bytes": "0808080808080808080808080808080808080808"
+      }
+    ]
+  }
+}

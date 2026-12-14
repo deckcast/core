@@ -578,6 +578,20 @@ std::optional<usize> find_cd_sync(std::span<const u8> bytes) noexcept {
     return std::nullopt;
 }
 
+/// The packed form first, then the raw form.
+std::optional<SubFormat> subchannel_format(std::span<const u8> sub) noexcept {
+    if (sub.size() < kSubchannelBytes) {
+        return std::nullopt;
+    }
+    if (parse_q(sub.data(), SubFormat::packed).lba != kNoHeader) {
+        return SubFormat::packed;
+    }
+    if (parse_q(sub.data(), SubFormat::raw).lba != kNoHeader) {
+        return SubFormat::raw;
+    }
+    return std::nullopt;
+}
+
 /// The header of each sector at the start of each stride.
 void classify_raw_sectors(std::span<const u8> bytes, u32 stride, std::span<s32> lbas, std::span<u8> modes) noexcept {
     const usize count = std::min({bytes.size() / stride, lbas.size(), modes.size()});

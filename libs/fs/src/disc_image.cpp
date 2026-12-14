@@ -7,6 +7,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
+#include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/nero.hpp>
@@ -588,10 +589,10 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
         case ImageFormat::nero: return open_nero(file);
         case ImageFormat::gdi: return open_gdi_image(file);
         case ImageFormat::raw: return open_raw_image(file);
-        case ImageFormat::blindwrite:
+        case ImageFormat::blindwrite: return open_blindwrite(file);
+        case ImageFormat::winoncd: return open_winoncd(file);
         case ImageFormat::pinnacle:
         case ImageFormat::global_image:
-        case ImageFormat::winoncd:
         case ImageFormat::easy_cd_creator:
         case ImageFormat::virtual_cd:
         case ImageFormat::gear:

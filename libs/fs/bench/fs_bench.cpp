@@ -3,6 +3,7 @@
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
+#include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/fat32.hpp>
@@ -804,5 +805,19 @@ void BM_OpenScannedImage(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_OpenScannedImage)->Unit(benchmark::kMillisecond);
+
+/// Opens the BlindWrite vector with two sessions: the search of the descriptor for its data blocks and sessions.
+void BM_OpenBlindWrite(benchmark::State& state) {
+    const auto file = std::filesystem::path(DC_DISC_CONTAINER_VECTORS) / "bw6.b6t";
+    for (auto _ : state) {
+        auto image = dc::fs::open_blindwrite(file);
+        if (!image.ok()) {
+            state.SkipWithError("The BlindWrite open failed");
+            break;
+        }
+        benchmark::DoNotOptimize(image.value().get());
+    }
+}
+BENCHMARK(BM_OpenBlindWrite);
 
 }  // namespace

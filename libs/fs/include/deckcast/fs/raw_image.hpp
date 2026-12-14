@@ -14,12 +14,12 @@
 ///   sector. When the image has the sub-channel, the tracks, the indexes and the times come from the Q channel.
 ///   When it does not, the sync and the header of each data sector give the data tracks, and the other sectors are
 ///   audio.
-/// - Containers with a descriptor that is not published: BlindWrite (.b5t, .b5i, .b6t, .b6i), Pinnacle InstantCopy
-///   (.pdi), Global Image (.gi), WinOnCD (.c2d), Easy CD Creator (.cif), Virtual CD (.vc4), Gear (.p01) and
-///   PlexTools (.pxi). dc_fs does not read their descriptors. It finds the sectors in the data from the sync
-///   and the header of each sector (ECMA-130), or from the ISO 9660 or UDF volume descriptors of a disc of 2048-byte
-///   sectors. The layout of such an image has DiscLayout::estimated set. An audio track before the first data
-///   track, and a data file that is compressed, are not found.
+/// - Containers with a descriptor that is not published: Pinnacle InstantCopy (.pdi), Global Image (.gi), Easy CD
+///   Creator (.cif), Virtual CD (.vc4), Gear (.p01) and PlexTools (.pxi), and BlindWrite and WinOnCD files whose
+///   tables are not usable (see deckcast/fs/disc_containers.hpp). dc_fs does not read their descriptors. It finds the
+///   sectors in the data from the sync and the header of each sector (ECMA-130), or from the ISO 9660 or UDF volume
+///   descriptors of a disc of 2048-byte sectors. The layout of such an image has DiscLayout::estimated set. An audio
+///   track before the first data track, and a data file that is compressed, are not found.
 ///
 /// The rules come from ECMA-130 and from public descriptions of the GDI text format only. No code, and no
 /// reader of another program, was examined.
@@ -59,6 +59,10 @@ inline constexpr u64 kScanWindowBytes = u64{64} << 20U;
 /// Finds the first raw sector in bytes: the 12-byte sync, a BCD time and mode 1 or 2. It gives the offset of the
 /// sync, or nothing. The last 15 bytes cannot start a sector.
 [[nodiscard]] std::optional<usize> find_cd_sync(std::span<const u8> bytes) noexcept;
+
+/// Gives the format of 96 bytes of sub-channel whose Q channel (ADR 1) has a correct CRC: packed or raw. It gives
+/// nothing when the Q channel is not usable in either format.
+[[nodiscard]] std::optional<SubFormat> subchannel_format(std::span<const u8> sub) noexcept;
 
 /// The value that classify_raw_sectors() gives for a sector without a sync and a valid header.
 inline constexpr s32 kNoHeader = -0x7FFFFFFF - 1;

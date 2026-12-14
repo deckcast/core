@@ -197,7 +197,7 @@ enum class ImageFormat : u8 {
     alcohol,  ///< An Alcohol 120% image: MDS and MDF files. See deckcast/fs/alcohol.hpp.
     nero,     ///< A Nero image (.nrg). See deckcast/fs/nero.hpp.
 
-    // Images without a descriptor, and containers that dc_fs reads from their sectors. See raw_image.hpp.
+    // Images without a descriptor, and other containers. See raw_image.hpp and disc_containers.hpp.
     gdi,              ///< A GD-ROM image: a .gdi file and its track files.
     raw,              ///< Raw 2352-byte or 2448-byte sectors (.tao, .dao, .raw, .2352, .2448, .bin, .img).
     blindwrite,       ///< A BlindWrite image (.b5t, .b5i, .b6t, .b6i).
