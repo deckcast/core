@@ -491,6 +491,14 @@ jobs:
           command -v mkntfs >/dev/null && command -v ntfscp >/dev/null || sudo apt-get install -y ntfs-3g
           python3 -I tools/ntfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/ntfs"
+      - name: Check the deleted-file scan of the NTFS reader with ntfs-3g (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # ntfs-3g mounts NTFS volumes, writes files and deletes some of them; "dc_disc_image ntfs-deleted" must give
+        # the deleted files with their paths, sizes and data.
+        run: |
+          command -v mkntfs >/dev/null && command -v ntfs-3g >/dev/null || sudo apt-get install -y ntfs-3g
+          python3 -I tools/ntfs_deleted_check.py \
+            "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" "$RUNNER_TEMP/ntfs-deleted"
       - name: Check the exFAT reader with mkfs.exfat and the Linux exFAT driver (Linux)
         if: matrix.preset == 'linux-gcc'
         # mkfs.exfat makes exFAT volumes (clusters of 4 KiB and 32 KiB), the exFAT driver of the kernel writes a tree

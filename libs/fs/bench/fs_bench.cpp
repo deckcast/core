@@ -732,6 +732,89 @@ void BM_NtfsRead(benchmark::State& state) {
 }
 BENCHMARK(BM_NtfsRead)->Unit(benchmark::kMillisecond);
 
+/// Gives an NTFS volume of 64 MiB in memory, made once, with 1000 deleted files of 3000 bytes in 20 folders: the
+/// in-use flags of their MFT records and the bits of their clusters in $Bitmap are clear. The writer puts $MFT and
+/// $Bitmap in one run each.
+const std::vector<dc::u8>& ntfs_deleted_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::MemoryDrive drive(dc::u64{64} << 20);
+        std::vector<dc::fs::FatNode> nodes;
+        const auto fill = [](dc::u64 offset, std::span<dc::u8> out) -> dc::Result<void> {
+            for (dc::usize i = 0; i < out.size(); ++i) {
+                out[i] = static_cast<dc::u8>((offset + i) * 2654435761U >> 24U);
+            }
+            return {};
+        };
+        for (int i = 0; i < 1000; ++i) {
+            nodes.push_back({"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt",
+                             false,
+                             3000,
+                             {},
+                             fill});
+        }
+        (void)dc::fs::write_ntfs(drive, 0, drive.size(), nodes);
+        std::vector<dc::u8> b = drive.bytes();
+        dc::fs::MemorySource source(b, 512);
+        auto volume = dc::fs::open_ntfs(source);
+        if (!volume.ok()) {
+            return b;
+        }
+        auto& v = volume.value();
+        auto bitmap = v.data_stream(6);
+        if (!bitmap.ok() || bitmap.value().runs.empty()) {
+            return b;
+        }
+        const dc::u64 bitmap_at = bitmap.value().runs[0].lcn * v.info().cluster_bytes;
+        dc::u64 mft_lcn = 0;
+        for (int i = 7; i >= 0; --i) {
+            mft_lcn = (mft_lcn << 8U) | b[static_cast<dc::usize>(0x30 + i)];
+        }
+        std::vector<dc::u64> records;
+        (void)v.walk([&](const std::string&, const dc::fs::Entry& e) {
+            if (!e.folder) {
+                records.push_back(e.id);
+            }
+            return true;
+        });
+        for (const dc::u64 record : records) {
+            auto stream = v.data_stream(record);
+            if (stream.ok()) {
+                for (const auto& run : stream.value().runs) {
+                    for (dc::u64 c = run.lcn; c < run.lcn + run.length; ++c) {
+                        b[static_cast<dc::usize>(bitmap_at + c / 8)] &= static_cast<dc::u8>(~(1U << (c % 8)));
+                    }
+                }
+            }
+            b[static_cast<dc::usize>(mft_lcn * v.info().cluster_bytes + record * v.info().record_bytes + 0x16)] &= 0xFE;
+        }
+        return b;
+    }();
+    return bytes;
+}
+
+/// Finds the 1000 deleted files of ntfs_deleted_volume() with NtfsVolume::deleted(): the MFT records, $Bitmap, the
+/// paths of the parent folders and the check of the data.
+void BM_NtfsDeletedScan(benchmark::State& state) {
+    dc::fs::MemorySource source(ntfs_deleted_volume(), 512);
+    auto volume = dc::fs::open_ntfs(source);
+    if (!volume.ok()) {
+        state.SkipWithError("open_ntfs failed");
+        return;
+    }
+    dc::usize count = 0;
+    for (auto _ : state) {
+        auto items = volume.value().deleted();
+        if (!items.ok()) {
+            state.SkipWithError("deleted failed");
+            break;
+        }
+        count = items.value().size();
+        benchmark::DoNotOptimize(items);
+    }
+    state.counters["files"] = static_cast<double>(count);
+}
+BENCHMARK(BM_NtfsDeletedScan)->Unit(benchmark::kMillisecond);
+
 /// Makes 4 MiB of LZNT1 chunks: in each chunk, 16 literal bytes, then back references of 16 bytes to them, with the
 /// offset and length bits that each position of the chunk uses.
 std::vector<dc::u8> lznt1_bench_data() {

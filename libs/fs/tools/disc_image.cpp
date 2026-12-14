@@ -31,6 +31,7 @@
 // volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash of a file.
 // The fields are separated by tab characters.
 // "exfat-deleted" writes the same lines for the exFAT volume of a volume image file (ExfatVolume::deleted()).
+// "ntfs-deleted" writes the same lines for the NTFS volume of a volume image file (NtfsVolume::deleted()).
 // "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
 // then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the MBR
 // type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
@@ -390,6 +391,21 @@ int print_exfat_deleted(const char* file) {
     return print_deleted(volume.value(), *source.value());
 }
 
+/// Writes the deleted files and folders of the NTFS volume of a volume image file.
+int print_ntfs_deleted(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_ntfs(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    return print_deleted(volume.value(), *source.value());
+}
+
 /// Writes the label and the entries of the exFAT volume of a volume image file.
 int print_exfat_files(const char* file) {
     auto source = FileSource::open(path_from_utf8(file), 512);
@@ -461,7 +477,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-            "fat-deleted VOLUME | exfat-deleted VOLUME | "
+            "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | "
             "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
             "convert IMAGE OUTPUT\n",
             stderr);
@@ -473,6 +489,9 @@ int main(int argc, char** argv) {
     }
     if (command == "fat-deleted") {
         return print_fat_deleted(argv[2]);
+    }
+    if (command == "ntfs-deleted") {
+        return print_ntfs_deleted(argv[2]);
     }
     if (command == "exfat-deleted") {
         return print_exfat_deleted(argv[2]);
@@ -547,7 +566,7 @@ int main(int argc, char** argv) {
     }
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-        "fat-deleted VOLUME | exfat-deleted VOLUME | "
+        "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | "
         "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
         "convert IMAGE OUTPUT\n",
         stderr);

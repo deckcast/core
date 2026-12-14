@@ -4,6 +4,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 
 #include <gtest/gtest.h>
@@ -315,6 +316,96 @@ TEST(NtfsReader, ReadsCompressedAndSparseStreams) {
     EXPECT_EQ(read_ntfs_stream(source, kCluster, plain, 0, out, unit, cache).error().code, ErrorCode::unsupported);
 }
 
+/// Deletes files of a volume of the writer by hand, as Windows does: the in-use flag of the MFT record is cleared,
+/// and the bits of its clusters in $Bitmap when free_clusters is true. The writer puts $MFT in one run.
+void delete_record(std::vector<u8>& bytes, NtfsVolume& v, u64 record, bool free_clusters) {
+    const u64 mft_lcn = static_cast<u64>(bytes[0x30]) | (static_cast<u64>(bytes[0x31]) << 8U) |
+                        (static_cast<u64>(bytes[0x32]) << 16U) | (static_cast<u64>(bytes[0x33]) << 24U);
+    const usize at = static_cast<usize>(mft_lcn * v.info().cluster_bytes + record * v.info().record_bytes);
+    ASSERT_EQ(std::string(bytes.begin() + static_cast<std::ptrdiff_t>(at),
+                          bytes.begin() + static_cast<std::ptrdiff_t>(at + 4)),
+              "FILE");
+    bytes[at + 0x16] &= 0xFE;
+    if (!free_clusters) {
+        return;
+    }
+    auto stream = v.data_stream(record);
+    auto bitmap = v.data_stream(6);
+    ASSERT_TRUE(stream.ok() && bitmap.ok());
+    ASSERT_EQ(bitmap.value().runs.size(), 1U);
+    const u64 bitmap_at = bitmap.value().runs[0].lcn * v.info().cluster_bytes;
+    for (const auto& run : stream.value().runs) {
+        for (u64 c = run.lcn; c < run.lcn + run.length; ++c) {
+            bytes[static_cast<usize>(bitmap_at + c / 8)] &= static_cast<u8>(~(1U << (c % 8)));
+        }
+    }
+}
+
+/// Finds deleted files: a file in its record (74 bytes), files in runs, a deleted folder with a deleted file, and not a
+/// file whose clusters are still in use.
+TEST(NtfsReader, FindsDeletedFiles) {
+    auto drive = written_volume(4096, true);
+    auto bytes = drive.bytes();
+    std::map<std::string, u64> records;
+    {
+        MemorySource source(bytes, 512);
+        auto opened = open_ntfs(source);
+        ASSERT_TRUE(opened.ok()) << opened.error().message;
+        ASSERT_TRUE(opened.value()
+                        .walk([&](const std::string& path, const Entry& e) {
+                            records[path] = e.id;
+                            return true;
+                        })
+                        .ok());
+        auto& v = opened.value();
+        delete_record(bytes, v, records["/readme.txt"], true);
+        delete_record(bytes, v, records["/Data/big.bin"], true);
+        delete_record(bytes, v, records["/Data/Unicode \xC3\xA9t\xC3\xA9 \xE2\x82\xAC.txt"], false);
+        delete_record(bytes, v, records["/Many/file number 2.dat"], true);
+        delete_record(bytes, v, records["/Many"], false);
+    }
+    MemorySource source(bytes, 512);
+    auto opened = open_ntfs(source);
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    auto found = opened.value().deleted();
+    ASSERT_TRUE(found.ok()) << found.error().message;
+    const auto& items = found.value();
+    std::vector<std::string> paths;
+    for (const auto& item : items) {
+        paths.push_back(item.path + " " + to_string(item.confidence));
+    }
+    ASSERT_EQ(paths, (std::vector<std::string>{"/Data/big.bin high", "/Many medium", "/Many/file number 2.dat high",
+                                               "/readme.txt high"}));
+    /// Checks all of a recovered file against the data of its seed.
+    const auto check = [&](const RecoveredFile& item, u64 size, u8 seed) {
+        ASSERT_EQ(item.entry.size, size);
+        std::vector<u8> buffer(65536);
+        for (u64 at = 0; at < size; at += buffer.size()) {
+            auto n = read_recovered(source, item, at, buffer);
+            ASSERT_TRUE(n.ok()) << n.error().message;
+            for (usize i = 0; i < n.value(); ++i) {
+                ASSERT_EQ(buffer[i], data_byte(at + i, seed)) << item.path << " at " << at + i;
+            }
+        }
+    };
+    check(items[0], 3u << 20U, 2);
+    EXPECT_FALSE(items[0].entry.extents.empty());
+    EXPECT_TRUE(items[1].entry.folder);
+    check(items[2], 2 * 37, 4);
+    EXPECT_TRUE(items[2].entry.extents.empty());
+    check(items[3], 300, 1);
+    EXPECT_EQ(items[3].entry.modified.year, 2026);
+
+    // A volume with nothing deleted.
+    auto plain = written_volume(512, false);
+    MemorySource plain_source(plain.bytes(), 512);
+    auto plain_volume = open_ntfs(plain_source);
+    ASSERT_TRUE(plain_volume.ok());
+    auto none = plain_volume.value().deleted();
+    ASSERT_TRUE(none.ok()) << none.error().message;
+    EXPECT_TRUE(none.value().empty());
+}
+
 /// Refuses a FAT32 volume and an empty source.
 TEST(NtfsReader, RefusesOtherVolumes) {
     MemoryDrive drive(u64{40} << 20U);
@@ -354,6 +445,7 @@ TEST(NtfsReader, SurvivesDamagedVolumes) {
             }
             return true;
         });
+        (void)v.value().deleted();
     }
 }
 

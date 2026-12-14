@@ -45,7 +45,8 @@ struct RecoveredFile {
     /// The path, such as "/DOCS/REPORT.TXT", with the folders that the scan knows.
     std::string path;
     /// The name, the type, the size and the date. Entry::extents gives the byte ranges of the data in the source, in
-    /// the order of the file (Extent::block is a byte offset). For a folder, the ranges of its records.
+    /// the order of the file (Extent::block is a byte offset). For a folder, the ranges of its records. A file
+    /// without extents can keep its data in Entry::data, for example an NTFS file whose data is in its MFT record.
     Entry entry;
     RecoveredKind kind{RecoveredKind::deleted};  ///< Where the item comes from.
     Confidence confidence{Confidence::low};      ///< How sure the scan is about the data.
