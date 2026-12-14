@@ -151,7 +151,15 @@ private:
 };
 #else
 /// Windows: libarchive keeps names as UTF-16, so it needs no locale.
-struct Utf8Scope {};
+class Utf8Scope {
+public:
+    /// Does nothing. The constructor is not trivial, so that a scope variable is not an unused variable.
+    Utf8Scope() noexcept {}
+    /// Does nothing.
+    ~Utf8Scope() {}
+    Utf8Scope(const Utf8Scope&) = delete;
+    Utf8Scope& operator=(const Utf8Scope&) = delete;
+};
 #endif
 
 /// Closes and frees a libarchive reader.
@@ -481,7 +489,7 @@ private:
         const std::vector<usize> moved = finish_entries();
         ordinals_.assign(entries_.size(), -1);
         for (usize i = 0; i < moved.size(); ++i) {
-            if (moved[i] != std::numeric_limits<usize>::max()) {
+            if (moved[i] != (std::numeric_limits<usize>::max)()) {
                 ordinals_[moved[i]] = ordinals[i];
             }
         }
@@ -591,7 +599,7 @@ Result<usize> Archive::find(std::string_view path) const {
 
 /// Keeps the first entry of each folder path, adds the missing parent folders, and counts the files and bytes.
 std::vector<usize> Archive::finish_entries() {
-    std::vector<usize> moved(entries_.size(), std::numeric_limits<usize>::max());
+    std::vector<usize> moved(entries_.size(), (std::numeric_limits<usize>::max)());
     std::vector<ArchiveEntry> kept;
     kept.reserve(entries_.size());
     std::map<std::string, usize, std::less<>> folders;

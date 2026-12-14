@@ -303,10 +303,10 @@ Result<BinHexFile> decode_binhex(std::string_view text, u64 limit) {
     if (resource_start + resource + 2 > b.size()) {
         return fail(ErrorCode::parse, "The BinHex forks are cut off");
     }
-    const auto data_bytes = all.subspan(data_start, data);
-    const auto resource_bytes = all.subspan(resource_start, resource);
-    if (crc16_xmodem(data_bytes) != be16(&b[data_start + data]) ||
-        crc16_xmodem(resource_bytes) != be16(&b[resource_start + resource])) {
+    const auto data_bytes = all.subspan(static_cast<usize>(data_start), static_cast<usize>(data));
+    const auto resource_bytes = all.subspan(static_cast<usize>(resource_start), static_cast<usize>(resource));
+    if (crc16_xmodem(data_bytes) != be16(&b[static_cast<usize>(data_start + data)]) ||
+        crc16_xmodem(resource_bytes) != be16(&b[static_cast<usize>(resource_start + resource)])) {
         return fail(ErrorCode::parse, "A fork of the BinHex file has a wrong CRC");
     }
     out.data.assign(data_bytes.begin(), data_bytes.end());
@@ -442,7 +442,7 @@ Result<std::unique_ptr<Archive>> open_applesingle(std::unique_ptr<RandomFile> fi
             resource_start = offset;
             e.resource_size = length;
         } else if (id == kAsRealName && length > 0 && length <= 255) {
-            std::vector<u8> name(length);
+            std::vector<u8> name(static_cast<usize>(length));
             if (auto ok = file->read(offset, name); !ok) {
                 return ok.error();
             }
