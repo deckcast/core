@@ -22,6 +22,7 @@ dc_add_library(fs
     src/photo_cd_writer.cpp
     src/fat32.cpp
     src/nero.cpp
+    src/raw_image.cpp
     src/ntfs.cpp
     src/removable_drive.cpp
     src/sacd.cpp
@@ -45,6 +46,7 @@ dc_add_library(fs
     tests/udf_reader_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
+    tests/raw_image_test.cpp
     tests/fat32_test.cpp
     tests/ntfs_test.cpp
     tests/removable_drive_test.cpp
