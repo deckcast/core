@@ -13,6 +13,8 @@
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace dc::fs::detail {
 
@@ -34,6 +36,29 @@ namespace dc::fs::detail {
 /// each stream is a file.
 [[nodiscard]] Result<std::unique_ptr<Archive>> open_cfb(const std::filesystem::path& file,
                                                         const ArchiveOptions& options);
+
+/// Gives the date of a Macintosh time (seconds since 1904-01-01, local time). 0 gives no date.
+[[nodiscard]] DateTime mac_date(u32 seconds);
+
+/// Gives the name of a Macintosh file as one part of a path: Mac Roman to UTF-8, "/" to ":".
+[[nodiscard]] std::string mac_name(std::span<const u8> bytes);
+
+/// Gives the four Finder characters of a type or a creator.
+[[nodiscard]] std::string four_cc(const u8* p);
+
+/// Tells if the first bytes of a file are the start of a StuffIt archive (1.5 to 4, or 5 and later).
+[[nodiscard]] bool sniff_stuffit(std::span<const u8> head) noexcept;
+
+/// Opens a StuffIt archive that starts at a byte offset of a file (128 for an archive in a MacBinary file) and has at
+/// most size bytes.
+[[nodiscard]] Result<std::unique_ptr<Archive>> open_stuffit(const std::filesystem::path& file, u64 offset, u64 size,
+                                                            const ArchiveOptions& options);
+
+/// Tells if a file is a MacBinary file whose data fork is a StuffIt archive, and gives the place of the data fork.
+[[nodiscard]] bool macbinary_stuffit(std::span<const u8> head, u64 size, u64& start, u64& length) noexcept;
+
+/// Opens a StuffIt archive that is in memory (for example the data fork of a BinHex file).
+[[nodiscard]] Result<std::unique_ptr<Archive>> open_stuffit(std::vector<u8> bytes, const ArchiveOptions& options);
 
 /// Gives the CRC-16 of the XMODEM kind (polynomial 0x1021, start 0, no reflection) of bytes, from a start value.
 [[nodiscard]] u16 crc16_xmodem(std::span<const u8> bytes, u16 crc = 0) noexcept;

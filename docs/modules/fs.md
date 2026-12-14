@@ -477,6 +477,7 @@ The unit tests write each format and read it back, read hand-made JSO, ISZ, diff
 | BinHex 4.0 (`.hqx`, RFC 1741) | dc_fs |
 | AppleSingle and AppleDouble (RFC 1740) | dc_fs |
 | Compound File Binary ([MS-CFB]): Windows Installer packages (`.msi`, `.msm`, `.msp`), Office 97 to 2003 documents and other OLE files | dc_fs |
+| StuffIt 1.5 to 4 and StuffIt 5 and later (`.sit`, `.sea`), alone or in a MacBinary or BinHex file (`.sit.bin`, `.sit.hqx`) | dc_fs |
 
 Rules:
 
@@ -488,9 +489,12 @@ Rules:
 - `clean_archive_path()` removes "/" at the start, empty parts and "." parts. A ".." part stays. The caller must not write outside its folder.
 - `ArchiveOptions::max_entries` limits the entries, and `ArchiveOptions::max_memory_bytes` limits a decoded BinHex file. The reader keeps a BinHex file in memory, because the format has no index.
 - A compound file shows each storage as a folder and each stream as a file. Windows Installer packs the names of its streams into the UTF-16 units 0x3800 to 0x4840. The reader unpacks them, so that the names are the table names ("!File", "!_StringData") and the names of the cabinets ("data.cab"). A control character in a name shows as "[N]", for example "[5]SummaryInformation". The format is `msi` when a name is packed, else `cfb`. A cabinet in a package opens as a CAB archive when the caller extracts it.
-- A build without libarchive opens only the Macintosh formats and compound files. The other formats give `unsupported`.
+- A StuffIt archive opens as the archive, also when it is the data fork of a MacBinary or BinHex file. The reader expands compression methods 0 (none), 1 (RLE90), 2 (LZW), 3 (Huffman), 13 (LZSS and Huffman) and 15 (Arsenic). Methods 5 and 8 have no public description, and encrypted files cannot be read. These give `unsupported` when the caller reads the file. The reader checks the CRC of each header and each fork, and gives `parse` when a CRC is wrong. The reader keeps the last expanded fork in memory, to a limit of `ArchiveOptions::max_memory_bytes`. The format is `stuffit` for the old format and `stuffit5` for StuffIt 5 and later.
+- A build without libarchive opens only the Macintosh formats, StuffIt archives and compound files. The other formats give `unsupported`.
 
 The MacBinary, BinHex, AppleSingle and AppleDouble readers come from the public format descriptions. The compound file reader comes from the Microsoft Open Specification [MS-CFB]. It reads versions 3 and 4 (sectors of 512 bytes and 4 KiB), the DIFAT chain, the mini stream and the directory tree, and refuses loops in chains and in the tree with `parse`. The unit tests write archives of each format with libarchive and read them back, also backward and forward in one file. They read hand-made MacBinary, BinHex, AppleSingle, AppleDouble and compound files, and refuse damaged files and wrong passwords. On Linux, CI makes Windows Installer packages with `wixl` (msitools, a black box), extracts their streams with 7-Zip, and compares them with `dc_disc_image archive-files`, and the embedded cabinet with the source files (`tools/msi_check.py`).
+
+The StuffIt reader comes from the public format write-ups of the XADMaster project wiki ("StuffItFormat", "StuffIt5Format", "Rle90Algorithm", "CompressAlgorithm", "StuffItAlgorithm3", "StuffItAlgorithm13" and "StuffItArsenicAlgorithm"). No decoder source code was used. The write-ups give the CRC-16 polynomial as 0x1021, but the CRC values of real archives agree only with polynomial 0x8005, low bit first (the "ARC" CRC-16). The reader uses that CRC. The header CRC of a StuffIt 5 entry is over the header with the CRC field set to zero. The unit tests write archives of both formats with a small test writer (`tests/stuffit_writer.hpp`, methods 0, 1, 3 and 13 with each predefined code set) and read them back alone, in MacBinary and in BinHex. They refuse damaged headers and forks, and read random compressed data of each method without a crash. On Linux, CI downloads pinned freeware archives from the Info-Mac mirror (by SHA-256, kept only in the CI cache) and reads each fork in full (`tools/stuffit_check.py`). Each fork has a CRC, so this checks methods 0, 2, 3, 13 and 15 against data that StuffIt itself wrote.
 
 ## Forensic images (E01, Ex01, L01)
 
@@ -620,6 +624,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_ArchiveTarRead`: read a file of 32 MiB from a TAR archive in parts of 64 KiB.
 - `BM_BinHexDecode`: decode a BinHex 4.0 file with a data fork of 4 MiB.
 - `BM_CfbRead`: read a stream of 32 MiB from a compound file with 4 KiB sectors in parts of 64 KiB.
+- `BM_StuffItMethod13`: expand an 8 MiB StuffIt fork of method 13 and check its CRC-16, read in parts of 64 KiB.
 - `BM_Lz4Compress` and `BM_Lz4Decompress`: compress and expand a 16 MiB image in LZ4 blocks of 2048 bytes.
 - `BM_PackedRead` and `BM_PackedWrite`: read and write a 16 MiB image as CSO, ZSO, DAX, gzip, bzip2 and ZIP.
 - `BM_VirtualDiskRead` and `BM_VirtualDiskWrite`: read and write a 16 MiB image as a dynamic VHD, VHDX, VMDK, VDI and QCOW2 disk.

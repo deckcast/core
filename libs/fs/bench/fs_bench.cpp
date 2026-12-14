@@ -53,6 +53,7 @@
 #include "../tests/hfsplus_image.hpp"
 #include "../tests/iso_builder.hpp"
 #include "../tests/sacd_image.hpp"
+#include "../tests/stuffit_writer.hpp"
 
 using dc::s64;
 using dc::u64;
@@ -1578,6 +1579,51 @@ void BM_CfbRead(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_CfbRead)->Unit(benchmark::kMillisecond);
+
+/// Writes a StuffIt archive with an 8 MiB data fork of method 13 (text-like bytes with repeats) and reads the fork in
+/// 64 KiB parts: the prefix codes, the matches and the CRC-16 check of the method 13 decoder.
+void BM_StuffItMethod13(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_stuffit";
+    std::filesystem::create_directories(folder);
+    constexpr std::size_t kSize = std::size_t{8} << 20;
+    std::vector<u8> data(kSize);
+    std::uint32_t x = 1;
+    for (std::size_t i = 0; i < kSize; ++i) {
+        x = x * 1103515245U + 12345U;
+        // Lines of a small alphabet with a copy of an earlier part now and then, as in text and code.
+        data[i] = (x >> 28U) == 0 && i > 300 ? data[i - 200 - (x >> 20U) % 64] : static_cast<u8>('a' + (x >> 24U) % 20);
+    }
+    std::vector<dc::fs::test::SitItem> items(1);
+    items[0].name = "bench";
+    items[0].data.method = 13;
+    items[0].data.plain = data;
+    items[0].data.packed = dc::fs::test::sit_method13(data);
+    {
+        const auto sit = dc::fs::test::make_classic_sit(items);
+        std::ofstream out(folder / "bench.sit", std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(sit.data()), static_cast<std::streamsize>(sit.size()));
+    }
+    std::vector<u8> part(64 * 1024);
+    for (auto _ : state) {
+        auto archive = dc::fs::open_archive(folder / "bench.sit");
+        if (!archive.ok()) {
+            state.SkipWithError(archive.error().message.c_str());
+            break;
+        }
+        for (std::size_t at = 0; at < kSize; at += part.size()) {
+            if (!archive.value()->read(0, at, part).ok()) {
+                state.SkipWithError("The read failed");
+                break;
+            }
+        }
+        benchmark::DoNotOptimize(part.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kSize));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_StuffItMethod13)->Unit(benchmark::kMillisecond);
 
 /// Decodes a BinHex 4.0 file with a 4 MiB data fork (with runs) and reads the fork: the 6-bit decoder, the run
 /// decoder and the CRC checks.

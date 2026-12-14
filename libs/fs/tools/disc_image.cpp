@@ -208,6 +208,24 @@ int print_hfs_files(DiscImage& image) {
     return 1;
 }
 
+/// Reads all of a fork of an archive entry and adds its bytes to an FNV-1a hash. It writes the error and gives false
+/// when a read fails.
+bool hash_fork(Archive& a, usize index, u64 size, ArchiveFork fork, std::vector<u8>& buffer, u64& hash) {
+    for (u64 at = 0; at < size;) {
+        auto n = a.read(index, at, buffer, fork);
+        if (!n.ok() || n.value() == 0) {
+            std::fprintf(stderr, "%s: %s\n", a.entries()[index].path.c_str(),
+                         n.ok() ? "the read stopped early" : n.error().message.c_str());
+            return false;
+        }
+        for (usize k = 0; k < n.value(); ++k) {
+            hash = (hash ^ buffer[k]) * 0x100000001B3ULL;
+        }
+        at += n.value();
+    }
+    return true;
+}
+
 /// Writes the format, the filters and the entries of an archive, as print_files() does for ISO 9660.
 int print_archive_files(const char* file) {
     auto opened = open_archive(path_from_utf8(file));
@@ -236,20 +254,19 @@ int print_archive_files(const char* file) {
             std::printf("/%s\tl\t%zu\t%016llx\n", e.path.c_str(), e.link.size(), static_cast<unsigned long long>(hash));
             continue;
         }
-        for (u64 at = 0; at < e.size;) {
-            auto n = a.read(i, at, buffer);
-            if (!n.ok() || n.value() == 0) {
-                std::fprintf(stderr, "%s: %s\n", e.path.c_str(),
-                             n.ok() ? "the read stopped early" : n.error().message.c_str());
-                return 1;
-            }
-            for (usize k = 0; k < n.value(); ++k) {
-                hash = (hash ^ buffer[k]) * 0x100000001B3ULL;
-            }
-            at += n.value();
+        if (!hash_fork(a, i, e.size, ArchiveFork::data, buffer, hash)) {
+            return 1;
         }
         std::printf("/%s\tf\t%llu\t%016llx\n", e.path.c_str(), static_cast<unsigned long long>(e.size),
                     static_cast<unsigned long long>(hash));
+        if (e.resource_size > 0) {
+            u64 resource_hash = 0xCBF29CE484222325ULL;
+            if (!hash_fork(a, i, e.resource_size, ArchiveFork::resource, buffer, resource_hash)) {
+                return 1;
+            }
+            std::printf("/%s\tr\t%llu\t%016llx\n", e.path.c_str(), static_cast<unsigned long long>(e.resource_size),
+                        static_cast<unsigned long long>(resource_hash));
+        }
     }
     return 0;
 }

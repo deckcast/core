@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "archive_internal.hpp"
+#include "stuffit_writer.hpp"
 
 #include <deckcast/fs/archive.hpp>
 
@@ -678,6 +679,235 @@ TEST(Archive, OpensACompoundFile) {
                 }
             }
         }
+    }
+}
+
+/// Gives text with repeats, for the compressors.
+std::vector<u8> sit_text(usize size, u32 seed) {
+    static constexpr std::array<std::string_view, 8> kWords{"disc ",      "track ",  "sector ", "StuffIt ",
+                                                            "Macintosh ", "folder ", "fork ",   "\r"};
+    std::mt19937 rng(seed);
+    std::vector<u8> out;
+    while (out.size() < size) {
+        if (rng() % 5 == 0) {
+            out.push_back(static_cast<u8>(rng()));
+            continue;
+        }
+        const auto w = kWords[rng() % kWords.size()];
+        out.insert(out.end(), w.begin(), w.end());
+    }
+    out.resize(size);
+    return out;
+}
+
+/// Opens an archive file and gives it, or fails the test.
+std::unique_ptr<Archive> open_or_fail(const std::filesystem::path& file) {
+    auto opened = open_archive(file);
+    EXPECT_TRUE(opened) << (opened ? "" : opened.error().message);
+    return opened ? std::move(opened.value()) : nullptr;
+}
+
+/// Gives the old-format test archive: a folder with a file of methods 1 and 3, and a file of methods 13 and 0.
+std::vector<test::SitItem> classic_items() {
+    std::vector<test::SitItem> items(4);
+    items[0].name = "Docs";
+    items[0].kind = 1;
+    items[1].name = "Read Me";
+    items[1].data.method = 1;
+    items[1].data.plain = bytes_of(std::string(300, 'x') + "a\x90" + std::string(2, '\x90') + std::string(9, 'y'));
+    items[1].data.packed = test::sit_rle90(items[1].data.plain);
+    items[1].resource.method = 3;
+    items[1].resource.plain = bytes_of("abacabbbcaaacb");
+    items[1].resource.packed = test::sit_huffman_abc(items[1].resource.plain, 'a', 'b', 'c');
+    items[2].kind = 2;
+    items[3].name = "Big/File";
+    items[3].type = "APPL";
+    items[3].creator = "DcDc";
+    items[3].data.method = 13;
+    items[3].data.plain = sit_text(200000, 7);
+    items[3].data.packed = test::sit_method13(items[3].data.plain);
+    items[3].resource.plain = random_bytes(777, 3);
+    return items;
+}
+
+/// Opens StuffIt archives of the old format, alone, in a MacBinary file and in a BinHex file, and reads each method.
+TEST(Archive, OpensStuffIt) {
+    Folder dir("dc_archive_stuffit");
+    const auto items = classic_items();
+    const auto sit = test::make_classic_sit(items);
+    write_file(dir / "test.sit", sit);
+    write_file(dir / "test.sit.bin", make_macbinary(1, "test.sit", sit, {}));
+    write_file(dir / "test2.bin", make_macbinary(2, "test.sit", sit, {}));
+    write_file(dir / "test.sit.hqx", bytes_of(make_binhex("test.sit", sit, {})));
+    // An unpadded MacBinary file with other bytes in the unused part of the header, as on old FTP sites.
+    auto loose = make_macbinary(1, "test.sit", sit, {});
+    loose.resize(128 + sit.size());
+    loose[110] = 0x18;
+    write_file(dir / "loose.sit", loose);
+    for (const char* name : {"test.sit", "test.sit.bin", "test2.bin", "test.sit.hqx", "loose.sit"}) {
+        SCOPED_TRACE(name);
+        EXPECT_TRUE(looks_like_archive(dir / name));
+        auto a = open_or_fail(dir / name);
+        ASSERT_TRUE(a);
+        EXPECT_EQ(a->info().format, ArchiveFormat::stuffit);
+        EXPECT_STREQ(to_string(a->info().format), "StuffIt");
+        EXPECT_EQ(a->info().files, 2U);
+        auto docs = a->find("Docs");
+        ASSERT_TRUE(docs);
+        EXPECT_TRUE(a->entries()[docs.value()].folder);
+        auto readme = a->find("Docs/Read Me");
+        ASSERT_TRUE(readme);
+        EXPECT_EQ(read_all(*a, readme.value(), ArchiveFork::data, 7), items[1].data.plain);
+        EXPECT_EQ(read_all(*a, readme.value(), ArchiveFork::resource), items[1].resource.plain);
+        auto big = a->find("Big:File");
+        ASSERT_TRUE(big);
+        const ArchiveEntry& e = a->entries()[big.value()];
+        EXPECT_EQ(e.mac_type, "APPL");
+        EXPECT_EQ(e.mac_creator, "DcDc");
+        EXPECT_EQ(e.size, 200000U);
+        EXPECT_EQ(e.resource_size, 777U);
+        EXPECT_EQ(read_all(*a, big.value(), ArchiveFork::data, 65536), items[3].data.plain);
+        EXPECT_EQ(read_all(*a, big.value(), ArchiveFork::resource, 100), items[3].resource.plain);
+        // Backward reads use the kept fork.
+        std::vector<u8> part(1000);
+        auto n = a->read(big.value(), 150000, part);
+        ASSERT_TRUE(n);
+        EXPECT_TRUE(std::equal(part.begin(), part.end(), items[3].data.plain.begin() + 150000));
+    }
+}
+
+/// Reads each predefined code set of method 13.
+TEST(Archive, ReadsEachStuffItCodeSet) {
+    Folder dir("dc_archive_stuffit_sets");
+    for (unsigned set = 1; set <= 5; ++set) {
+        SCOPED_TRACE(set);
+        std::vector<test::SitItem> items(1);
+        items[0].name = "f";
+        items[0].data.method = 13;
+        items[0].data.plain = sit_text(30000, set);
+        items[0].data.packed = test::sit_method13(items[0].data.plain, set, 4096);
+        write_file(dir / "set.sit", test::make_classic_sit(items));
+        auto a = open_or_fail(dir / "set.sit");
+        ASSERT_TRUE(a);
+        EXPECT_EQ(read_all(*a, 0, ArchiveFork::data), items[0].data.plain);
+    }
+}
+
+/// Opens a StuffIt 5 archive with a folder, a UTF-8 name and forks of methods 0 and 13.
+TEST(Archive, OpensStuffIt5) {
+    Folder dir("dc_archive_stuffit5");
+    std::vector<test::Sit5Item> items(3);
+    items[0].item.name = "Folder";
+    items[0].item.kind = 1;
+    items[1].parent = 0;
+    items[1].item.name = "Caf\xC3\xA9";
+    items[1].item.data.plain = bytes_of("stored data");
+    items[1].item.resource.method = 13;
+    items[1].item.resource.plain = sit_text(5000, 11);
+    items[1].item.resource.packed = test::sit_method13(items[1].item.resource.plain);
+    items[2].item.name = "Top";
+    items[2].item.data.method = 13;
+    items[2].item.data.plain = sit_text(9000, 12);
+    items[2].item.data.packed = test::sit_method13(items[2].item.data.plain);
+    const auto bytes = test::make_sit5(items);
+    write_file(dir / "test.sit", bytes);
+    auto a = open_or_fail(dir / "test.sit");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->info().format, ArchiveFormat::stuffit5);
+    EXPECT_STREQ(to_string(a->info().format), "StuffIt 5");
+    auto cafe = a->find("Folder/Caf\xC3\xA9");
+    ASSERT_TRUE(cafe);
+    EXPECT_EQ(read_all(*a, cafe.value(), ArchiveFork::data), items[1].item.data.plain);
+    EXPECT_EQ(read_all(*a, cafe.value(), ArchiveFork::resource), items[1].item.resource.plain);
+    auto top = a->find("Top");
+    ASSERT_TRUE(top);
+    EXPECT_EQ(read_all(*a, top.value(), ArchiveFork::data), items[2].item.data.plain);
+
+    // A header with a wrong CRC-16 is refused.
+    auto bad = bytes;
+    bad[100 + 14] ^= 1;
+    write_file(dir / "bad.sit", bad);
+    EXPECT_FALSE(open_archive(dir / "bad.sit"));
+}
+
+/// Refuses damaged StuffIt archives with an error, and reads changed compressed data without a crash.
+TEST(Archive, RefusesDamagedStuffIt) {
+    Folder dir("dc_archive_stuffit_bad");
+    auto items = classic_items();
+    const auto sit = test::make_classic_sit(items);
+
+    // A file header with a wrong CRC-16.
+    auto header = sit;
+    header[22 + 112 + 5] ^= 1;
+    write_file(dir / "header.sit", header);
+    EXPECT_FALSE(open_archive(dir / "header.sit"));
+
+    // A changed byte of the compressed data: the CRC-16 of the fork is wrong, or the decoder stops.
+    auto data = sit;
+    data[data.size() - 5000] ^= 0x10;
+    write_file(dir / "data.sit", data);
+    auto a = open_or_fail(dir / "data.sit");
+    ASSERT_TRUE(a);
+    std::vector<u8> all(200000);
+    auto r = a->read(a->find("Big:File").value(), 0, all);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code, ErrorCode::parse);
+
+    // Encrypted forks and methods with no write-up give unsupported.
+    items[3].data.method = 13 | 0x10;
+    items[1].data.method = 5;
+    write_file(dir / "other.sit", test::make_classic_sit(items));
+    auto o = open_or_fail(dir / "other.sit");
+    ASSERT_TRUE(o);
+    EXPECT_TRUE(o->info().encrypted);
+    for (const char* name : {"Big:File", "Docs/Read Me"}) {
+        auto x = o->read(o->find(name).value(), 0, all);
+        ASSERT_FALSE(x);
+        EXPECT_EQ(x.error().code, ErrorCode::unsupported);
+    }
+
+    // Random compressed data for each method gives a result, not a crash.
+    for (const u8 method : {u8{1}, u8{2}, u8{3}, u8{13}, u8{15}}) {
+        for (u32 seed = 0; seed < 40; ++seed) {
+            std::vector<test::SitItem> r1(1);
+            r1[0].name = "r";
+            r1[0].data.method = method;
+            r1[0].data.plain = std::vector<u8>(5000, 0);
+            std::mt19937 rng(seed);
+            r1[0].data.packed.resize(64 + seed * 37);
+            for (u8& b : r1[0].data.packed) {
+                b = static_cast<u8>(rng());
+            }
+            if (method == 15) {
+                r1[0].data.packed[0] = 'A';
+                r1[0].data.packed[1] = 's';
+            }
+            if (method == 13) {
+                r1[0].data.packed[0] = static_cast<u8>((seed % 6) << 4 | (seed & 0x0F));
+            }
+            write_file(dir / "random.sit", test::make_classic_sit(r1));
+            auto x = open_archive(dir / "random.sit");
+            ASSERT_TRUE(x);
+            std::vector<u8> buffer(5000);
+            (void)x.value()->read(0, 0, buffer);
+        }
+    }
+
+    // Each changed byte of the method 13 data gives a result, not a crash.
+    std::vector<test::SitItem> small13(1);
+    small13[0].name = "s";
+    small13[0].data.method = 13;
+    small13[0].data.plain = sit_text(3000, 5);
+    small13[0].data.packed = test::sit_method13(small13[0].data.plain);
+    const auto base = test::make_classic_sit(small13);
+    for (usize i = 22 + 112; i < base.size(); i += 7) {
+        auto damaged = base;
+        damaged[i] ^= 0xA5;
+        write_file(dir / "damaged.sit", damaged);
+        auto x = open_archive(dir / "damaged.sit");
+        ASSERT_TRUE(x);
+        std::vector<u8> buffer(3000);
+        (void)x.value()->read(0, 0, buffer);
     }
 }
 
