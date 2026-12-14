@@ -59,17 +59,36 @@ def end_of(record: bytes) -> int:
     return start + length
 
 
-def build_shift(data: bytes, sessions, end: int) -> bytes:
-    """Writes the image with a 4-byte zero leading value and the 78-byte extension in each record, and end zero bytes
-    after the last record of each session."""
+def ext_template() -> bytes:
+    """Gives the 87 bytes after Q+89 with the values that libmirage expects: 5 bytes, the flag FFFFFFFF and the 78-byte
+    extension."""
+    t = bytearray(87)
+    t[1:9] = b"\xff" * 8
+    t[9], t[13], t[17], t[21], t[25], t[26] = 1, 0x80, 2, 0x10, 0x44, 0xAC
+    t[71:75] = b"\xff" * 4
+    return bytes(t)
+
+
+def build_disc(data: bytes, sessions, trailer: int, extra: int) -> bytes:
+    """Writes the sessions with a trailer of trailer zero bytes, then a disc block: a session with no tracks, 15 session
+    bytes, 12 bytes before the file name, the file name, 28 bytes after it and extra zero bytes."""
     d = bytearray(struct.pack("<H", len(sessions)))
+    name = b""
     for records in sessions:
         d += struct.pack("<H", len(records))
-        for i, r in enumerate(records):
-            last = i + 1 == len(records)
-            d += bytes(4) + r + bytes(5) + b"\xff" * 4 + bytes(78)
-            if last:
-                d += bytes(end)
+        for r in records:
+            name = r[25:25 + r[24]]
+            d += bytes(4) + r + ext_template()
+        d += bytes(trailer)
+    d += struct.pack("<H", 0)
+    fields = bytearray(15)
+    fields[9], fields[13], fields[14] = 1, 0xFF, 0xFF
+    d += fields
+    d += bytes([0xFF, 0xFF, 0, 0, 1, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF])
+    d += bytes([len(name)]) + name
+    post = bytearray(28)
+    post[11], post[22] = 2, 0x80
+    d += post + bytes(extra)
     d += struct.pack("<I", 0x80000006)
     d += struct.pack("<I", len(d) + 4)
     return data + bytes(d)
@@ -85,10 +104,8 @@ def main() -> int:
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
     variants = {}
-    fields = {f"E{e:02}": (e,) for e in range(0, 31)}
+    fields = {f"T{t}-K{k:02}": (t, k) for t in (12, 13) for k in (0, 40)}
     debug = set(fields)
-    keep = ("Loading", "track mode", "medium type", "number of indices", "number of tracks", "session type",
-            "not the last", "address", "number of sessions")
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
         "ext78": (bytes(4), bytes(5) + b"\xff" * 4 + ext, bytes(13), b""),
@@ -103,7 +120,7 @@ def main() -> int:
     for image in sorted(out.glob("*.cdi")):
         data, sessions = parse(image)
         jobs = [(n, lambda v=v: build(data, sessions, *v[:4], v[4])) for n, v in variants.items()]
-        jobs += [(n, lambda v=v: build_shift(data, sessions, *v)) for n, v in fields.items()]
+        jobs += [(n, lambda v=v: build_disc(data, sessions, *v)) for n, v in fields.items()]
         for name, make in jobs:
             variant = image.with_name(f"{image.stem}-{name}.cdi.probe")
             target = variant.with_suffix("")
@@ -113,12 +130,14 @@ def main() -> int:
             lines = [x for x in (r.stdout + r.stderr).splitlines() if "CRITICAL" in x or "Invalid" in x or "mismatch" in x]
             print(f"{image.name:16} {name:14} exit {r.returncode}  {' | '.join(lines)[:300]}")
             print("    " + r.stdout.strip().replace("\n", " ; ")[:300])
-            if name in debug and r.returncode != 0:
+            if name in debug:
                 env = dict(os.environ, G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
                 r = subprocess.run([check, str(target)], capture_output=True, text=True, env=env)
-                shown = [x.split("CDI-Parser: ", 1)[-1].strip()[:40] for x in (r.stdout + r.stderr).splitlines()
-                         if "CDI-Parser" in x and any(k in x for k in keep)]
-                print("      " + " / ".join(shown)[:900])
+                shown = [x.split("CDI-Parser: ", 1)[-1].strip()[:90] for x in (r.stdout + r.stderr).splitlines()
+                         if "CDI-Parser" in x and "field [" not in x]
+                if any("disc block" in x for x in shown):
+                    shown = shown[next(i for i, x in enumerate(shown) if "disc block" in x):]
+                print("      " + " / ".join(shown)[:2500])
             target.unlink()
     return 0
 
