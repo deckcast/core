@@ -7,6 +7,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
@@ -856,4 +857,98 @@ void BM_OpenBlindWrite(benchmark::State& state) {
 }
 BENCHMARK(BM_OpenBlindWrite);
 
+/// Gives 16 MiB of disk data: a third random, a third zeros and a third text-like, as a used drive has.
+std::vector<u8> ewf_media() {
+    std::vector<u8> data(std::size_t{16} << 20U);
+    dc::u32 x = 2026;
+    for (usize i = 0; i < data.size(); ++i) {
+        const usize part = (i / 65536) % 3;
+        x = x * 1103515245U + 12345U;
+        data[i] = part == 0 ? static_cast<u8>(x >> 24U) : (part == 1 ? u8{0} : static_cast<u8>("DeckCast "[i % 9]));
+    }
+    return data;
+}
+
+/// Writes an E01 image of a 16 MiB source and opens it.
+dc::Result<std::unique_ptr<dc::fs::EwfImage>> ewf_image(const std::filesystem::path& folder,
+                                                        const std::vector<u8>& data) {
+    dc::fs::MemorySource source(data, 512);
+    auto written = dc::fs::write_ewf(folder / "bench.E01", source);
+    if (!written.ok()) {
+        return written.error();
+    }
+    return dc::fs::EwfImage::open(written.value().files[0]);
+}
+
 }  // namespace
+
+/// Writes 16 MiB as an E01 (argument 1) or Ex01 (argument 2) image with fast zlib compression: the hot path of an
+/// acquisition (read, MD5 and SHA-1, compress, write).
+void BM_EwfWrite(benchmark::State& state) {
+    const auto data = ewf_media();
+    dc::fs::MemorySource source(data, 512);
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_ewf_write";
+    std::filesystem::create_directories(folder);
+    dc::fs::EwfWriteOptions options;
+    options.version = static_cast<int>(state.range(0));
+    for (auto _ : state) {
+        auto report = dc::fs::write_ewf(folder / "bench.E01", source, options);
+        if (!report.ok()) {
+            state.SkipWithError("write_ewf failed");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_EwfWrite)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
+
+/// Reads all sectors of a 16 MiB E01 image in runs of 64 KiB: the chunk expansion and the chunk cache.
+void BM_EwfRead(benchmark::State& state) {
+    const auto data = ewf_media();
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_ewf_read";
+    std::filesystem::create_directories(folder);
+    auto image = ewf_image(folder, data);
+    if (!image.ok()) {
+        state.SkipWithError("The EWF image could not be made");
+        return;
+    }
+    std::vector<u8> buffer(65536);
+    for (auto _ : state) {
+        for (u64 at = 0; at < data.size(); at += buffer.size()) {
+            auto r = image.value()->read(at / 512, 128, buffer);
+            benchmark::DoNotOptimize(r.ok());
+        }
+        benchmark::DoNotOptimize(buffer.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_EwfRead)->Unit(benchmark::kMillisecond);
+
+/// Checks a 16 MiB E01 image: each chunk, and the MD5 and SHA-1 of all media data (verify_ewf()).
+void BM_EwfVerify(benchmark::State& state) {
+    const auto data = ewf_media();
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_ewf_verify";
+    std::filesystem::create_directories(folder);
+    auto image = ewf_image(folder, data);
+    if (!image.ok()) {
+        state.SkipWithError("The EWF image could not be made");
+        return;
+    }
+    for (auto _ : state) {
+        auto report = dc::fs::verify_ewf(*image.value());
+        if (!report.ok() || !report.value().ok()) {
+            state.SkipWithError("verify_ewf failed");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_EwfVerify)->Unit(benchmark::kMillisecond);

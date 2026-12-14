@@ -27,6 +27,7 @@
 | `deckcast/fs/virtual_disk.hpp` | `VirtualDiskFormat`, `detect_virtual_disk`, `VirtualDiskInfo`, `virtual_disk_info`, `open_virtual_disk`, `open_virtual_disk_image`, `VirtualDiskOptions` and `write_virtual_disk` |
 | `deckcast/fs/disc_containers.hpp` | `open_blindwrite` and `open_winoncd` |
 | `deckcast/fs/raw_image.hpp` | `open_gdi_image`, `open_raw_image`, `open_scanned_image`, `find_cd_sync` and `classify_raw_sectors` |
+| `deckcast/fs/ewf.hpp` | `EwfImage`, `EwfInfo`, `EwfCase`, `EwfMedia`, `open_ewf`, `verify_ewf`, `write_ewf`, `EwfWriteOptions`, `LogicalEvidence`, `LogicalFileInfo`, `verify_logical`, `logical_sources`, `write_logical`, `ewf_segment_extension` and `is_ewf_file` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -285,6 +286,7 @@ The tests split images that are made in memory and read back each part. A split 
 | BlindWrite 5 and 6 (`.b5t`, `.b5i`, `.b6t`, `.b6i`) | `open_blindwrite()` | |
 | WinOnCD (`.c2d`) | `open_winoncd()` | |
 | Pinnacle InstantCopy (`.pdi`), Global Image (`.gi`), Easy CD Creator (`.cif`), Virtual CD (`.vc4`), Gear (`.p01`), PlexTools (`.pxi`): from the sectors, estimated | `open_scanned_image()` | |
+| EnCase forensic image (`.E01`, `.Ex01`, `.s01`): see [Forensic images](#forensic-images-e01-ex01-l01) | `open_ewf()`, `EwfImage::open()` | `write_ewf()` |
 
 A DMG file (`deckcast/fs/dmg.hpp`) has a data fork of chunks, an XML property list with one `mish` table for each partition in the `blkx` array, and a 512-byte `koly` trailer. The tables list chunks of 512-byte sectors: zeros, free space, raw data, ADC, zlib, bzip2, LZFSE or LZMA. `open_dmg_source()` gives the sectors as a `BlockSource` (512-byte blocks) and expands one chunk at a time; `open_dmg()` gives them as one Mode 1 track. Encrypted images and sparse images give `unsupported`. `write_dmg()` writes one table with chunks of 1 MiB: raw (UDRO), zlib (UDZO), bzip2 (UDBZ), LZFSE (ULFO) or LZMA (ULMO), a zero chunk for zeros, and CRC-32 checksums of the data fork, the table and the image. A chunk that the compression does not make smaller is stored raw.
 
@@ -360,6 +362,38 @@ Write rules:
 - JSO and ISZ writes give `invalid_argument`.
 
 The unit tests write each format and read it back, read hand-made JSO, ISZ, differencing VHD and VHDX log files, and refuse damaged files. On Linux, CI runs `tools/image_pack_check.py` with `dc_image_pack` as a black-box check. `qemu-img` must read the VHD, VHDX, VMDK, VDI and QCOW2 files that `dc_image_pack` writes, and `dc_image_pack` must read the files that `qemu-img` writes, including a QCOW2 overlay and a VMDK delta. gzip, bzip2, pbzip2, unzip and 7-Zip check the gzip, bzip2 and ZIP files in the same way. The CSO, ZSO, JSO, DAX and ISZ layouts come from public format descriptions. `maxcso` checks CSO and ZSO when it is on the PATH.
+
+## Forensic images (E01, Ex01, L01)
+
+`deckcast/fs/ewf.hpp` reads and writes the Expert Witness Compression Format (EWF) of EnCase and other acquisition programs. An image is a set of segment files (`.E01`, `.E02`, ..., `.E99`, `.EAA`, ...). Each file starts with a signature and holds sections. The media data is kept in chunks of 32 KiB (64 sectors of 512 bytes, by default). Each chunk is zlib data or the data with an Adler-32 checksum. The image also keeps the case facts and the MD5 and SHA-1 digests that the acquisition program calculated.
+
+| Kind | Extension | Read | Write |
+| --- | --- | --- | --- |
+| EWF version 1, sectors (EnCase 1 to 7, FTK Imager, linen, ewfacquire; also SMART `.s01`) | `.E01` | `EwfImage::open()`, `open_ewf()` | `write_ewf()` (EnCase 6 layout) |
+| EWF version 2, sectors (EnCase 7 and later) | `.Ex01` | `EwfImage::open()`, `open_ewf()` | `write_ewf()` with `version = 2` |
+| Logical evidence, version 1 (EnCase 5 to 7) | `.L01` | `LogicalEvidence::open()` | `write_logical()` |
+| Logical evidence, version 2 | `.Lx01` | `LogicalEvidence::open()` | |
+
+- `EwfImage` is a `BlockSource` of the sectors of the media. It also reads the media data as bytes (`read_media()`), and one chunk at a time (`read_chunk()`). A cache keeps the last chunk. A chunk with a bad checksum or bad zlib data gives `parse`. A missing segment file gives `not_found`. An encrypted EWF2 image and bzip2 chunks give `unsupported`.
+- `open_ewf()` gives an image of sectors as one Mode 1 track of 2048-byte sectors, as `open_dmg()` does. `open_disc_image()` and `detect_image_format()` know the format as `ImageFormat::ewf`. Thus the image browser, the converter and the burner of a program accept an E01 file of a CD or DVD.
+- `verify_ewf()` reads each chunk, checks its checksum, and calculates the MD5 and SHA-1 of the media data. Then it compares them with the stored digests (the `hash`, `digest` and `xhash` sections of version 1; the MD5 and SHA-1 sections of version 2).
+- `write_ewf()` writes a `BlockSource` or the first data track of a `DiscImage`. Version 1 writes the EnCase 6 layout: two `header2` sections (UTF-16), a `header` section, `volume`, groups of `sectors`, `table` and `table2` (16 375 chunks at most in one table), `data`, `error2`, `digest`, `hash` and `done`. Version 2 writes the device information, the case data, the sector data and sector tables (chunks aligned to 16 bytes), the error table, the MD5 and SHA-1 sections and `done`. A full segment file ends with `next`, and the next file starts. The writer stores a chunk as it is (with its Adler-32) when zlib does not make it smaller. The files are written under temporary names and renamed at the end.
+- `LogicalEvidence` reads the entry list of an L01 file (the `ltree` section: UTF-16 text with the categories `rec`, `perm`, `srce`, `sub` and `entry`) or of an Lx01 file (the single files section). The tags of each entry are found from the tag line, so the order of EnCase 5, 6 and 7 is read. The data of a file comes from the media data through its binary extents (`be`), its duplicate data offset (`du`), or one byte that fills the file (the sparse flag). `verify_logical()` compares the MD5 of each file with its stored MD5, and checks all chunks and the digests of the media data.
+- `write_logical()` writes files and folders (from `logical_sources()` of a folder on the disk) as an L01 file: the data of the files one after the other in the chunks, and one entry for each file and folder with its size, its modification time, its MD5 and its extent.
+
+The format is written from the public description of the format by Joachim Metz (the "Expert Witness Compression Format (EWF)" and "EWF2" documents of the libyal project, GNU FDL). No code of another implementation was read. The description does not explain all fields. These parts come from black-box tests with libewf (see below):
+
+- The previous section offset of a version 2 section descriptor is the offset of the descriptor of the previous section. The reader also accepts a previous section that ends where the next one starts.
+- The entry of a version 2 sector table gives the offset in the segment file and the stored bytes, with the 4 bytes of the Adler-32 of a chunk that is not compressed.
+- The root of the `perm` category of an L01 entry list needs the permission type `10`: libewf refuses an empty type.
+
+The writer does not write EWF2 encryption, bzip2 chunks, Lx01 files, the session section of optical discs, or EnCase 7 `ltypes` and `map` sections. An L01 image of EnCase that keeps a block size other than 512 bytes in its volume section was not tested.
+
+The tests write images of each version and compression with chunks of 32 KiB to 128 KiB, and read them back: the sectors, the case facts, the read errors and the digests. They also split an image into segment files of 1 MiB, find a damaged chunk, refuse a missing segment and a short file, read a hand-made image of the original SMART layout (chunks in the table section), write and read L01 files, and read a hand-made L01 entry list in the EnCase 7 order with a file in two extents, a sparse file and a duplicate file.
+
+On Linux, CI checks the formats with libewf as a black box (`tools/ewf_check.py`): the `ewf-tools` package (ewfacquire, ewfverify) and the `pyewf` module of the `libewf-python` package. ewfacquire writes E01 images (no, fast and best compression, many segment files, an optical disc with 2048-byte sectors), and `dc_ewf export` must give back the source. `dc_ewf write` writes E01 and Ex01 images; ewfverify must accept the E01 images, and pyewf must read the same data and case number from each image. `dc_ewf logical` writes a folder tree as an L01 file, and pyewf must list the same files with the same data and MD5.
+
+`BM_EwfWrite` measures the write of 16 MiB as an E01 and an Ex01 image with fast compression (the MD5, the SHA-1, zlib level 1 and the file writes). `BM_EwfRead` reads all sectors of the image, and `BM_EwfVerify` checks it with `verify_ewf()`. In a Release build on a 4-core Linux computer, the write gives about 85 MiB/s, the read about 2.2 GiB/s and the check about 140 MiB/s. MD5 and SHA-1 take most of the time of the write and of the check.
 
 ## Raw CD sectors
 
