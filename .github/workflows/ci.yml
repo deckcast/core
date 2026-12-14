@@ -400,6 +400,14 @@ jobs:
           sudo apt-get install -y genisoimage
           python3 -I tools/hfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/hfs"
+      - name: Check the compressed ISOs and virtual disks with qemu-img and 7-Zip (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # dc_image_pack writes an image as VHD, VHDX, VMDK, VDI, QCOW2, gzip, bzip2 and ZIP; qemu-img, gzip, bzip2,
+        # unzip and 7-Zip must read the same bytes back. dc_image_pack must also read the files that those tools write.
+        run: |
+          sudo apt-get install -y qemu-utils p7zip-full pbzip2 unzip
+          python3 -I tools/image_pack_check.py "$(find build/${{ matrix.preset }} -name dc_image_pack -type f | head -n 1)" \
+            "$RUNNER_TEMP/image_pack"
       - name: Restore libmirage (Linux)
         id: libmirage
         if: matrix.preset == 'linux-gcc'
