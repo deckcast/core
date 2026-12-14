@@ -8,6 +8,7 @@
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/ewf.hpp>
+#include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
@@ -42,6 +43,7 @@
 #include <zlib.h>
 #endif
 
+#include "../tests/exfat_image.hpp"
 #include "../tests/hfs_image.hpp"
 #include "../tests/iso_builder.hpp"
 #include "../tests/sacd_image.hpp"
@@ -633,6 +635,88 @@ void BM_Lznt1Decompress(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(out.size()));
 }
 BENCHMARK(BM_Lznt1Decompress)->Unit(benchmark::kMillisecond);
+
+/// Gives an exFAT volume of 128 MiB in memory, made once: 20 folders of 50 files of 3000 bytes, and a file of 32 MiB
+/// whose clusters are in a FAT chain (every second cluster).
+const std::vector<dc::u8>& exfat_bench_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::test::ExfatImage img(262144);
+        const std::vector<dc::u8> small(3000, 0x5A);
+        std::vector<dc::u8> root;
+        for (int f = 0; f < 20; ++f) {
+            std::vector<dc::u8> folder;
+            for (int i = 0; i < 50; ++i) {
+                const dc::u32 at = img.allocate(1, false);
+                img.write_data(at, small, false);
+                std::u16string name = u"file number ";
+                for (const char c : std::to_string(f * 50 + i) + ".txt") {
+                    name.push_back(static_cast<char16_t>(c));
+                }
+                const auto set = dc::fs::test::ExfatImage::entry_set(name, 0x20, at, small.size(), small.size(), true);
+                folder.insert(folder.end(), set.begin(), set.end());
+            }
+            const auto clusters = static_cast<dc::u32>((folder.size() + 4095) / 4096);
+            const dc::u32 at = img.allocate(clusters, false);
+            img.write_data(at, folder, false);
+            std::u16string name = u"folder ";
+            for (const char c : std::to_string(f)) {
+                name.push_back(static_cast<char16_t>(c));
+            }
+            const auto set = dc::fs::test::ExfatImage::entry_set(name, 0x10, at, dc::u64{clusters} * 4096,
+                                                                 dc::u64{clusters} * 4096, true);
+            root.insert(root.end(), set.begin(), set.end());
+        }
+        const std::vector<dc::u8> big(dc::usize{32} << 20, 0xA5);
+        const dc::u32 big_at = img.allocate(static_cast<dc::u32>(big.size() / 4096), true);
+        img.write_data(big_at, big, true);
+        const auto set = dc::fs::test::ExfatImage::entry_set(u"big.bin", 0x20, big_at, big.size(), big.size(), false);
+        root.insert(root.end(), set.begin(), set.end());
+        std::copy(root.begin(), root.end(), img.bytes.begin() + static_cast<std::ptrdiff_t>(img.cluster_at(4)));
+        return img.bytes;
+    }();
+    return bytes;
+}
+
+/// Opens the exFAT volume of exfat_bench_volume() and walks its 1000 files and 20 folders: the entry sets and
+/// their checksums.
+void BM_ExfatOpenWalk(benchmark::State& state) {
+    dc::fs::MemorySource source(exfat_bench_volume(), 512);
+    for (auto _ : state) {
+        auto volume = dc::fs::open_exfat(source);
+        if (!volume.ok()) {
+            state.SkipWithError("open_exfat failed");
+            break;
+        }
+        dc::usize count = 0;
+        auto walked = volume.value().walk([&](const std::string&, const dc::fs::Entry&) {
+            ++count;
+            return true;
+        });
+        benchmark::DoNotOptimize(walked);
+        benchmark::DoNotOptimize(count);
+    }
+}
+BENCHMARK(BM_ExfatOpenWalk)->Unit(benchmark::kMillisecond);
+
+/// Reads the file of 32 MiB of exfat_bench_volume() in 64 KiB reads along its FAT chain.
+void BM_ExfatRead(benchmark::State& state) {
+    dc::fs::MemorySource source(exfat_bench_volume(), 512);
+    auto volume = dc::fs::open_exfat(source);
+    auto file = volume.ok() ? volume.value().find("/big.bin") : dc::Result<dc::fs::Entry>(volume.error());
+    if (!file.ok()) {
+        state.SkipWithError("open_exfat or find failed");
+        return;
+    }
+    std::vector<dc::u8> buffer(64 * 1024);
+    for (auto _ : state) {
+        for (dc::u64 at = 0; at < file.value().size; at += buffer.size()) {
+            auto n = volume.value().read(file.value(), at, buffer);
+            benchmark::DoNotOptimize(n);
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(file.value().size));
+}
+BENCHMARK(BM_ExfatRead)->Unit(benchmark::kMillisecond);
 
 /// Builds a UDF 2.50 volume with 1600 small files in 40 folders and one file of 8 MiB.
 std::vector<dc::u8> udf_volume() {

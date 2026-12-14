@@ -38,6 +38,7 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/exfat_reader.cpp
     src/fat_reader.cpp
     src/ntfs_reader.cpp
     src/partition.cpp
@@ -62,6 +63,7 @@ dc_add_library(fs
     tests/drives_test.cpp
     tests/el_torito_test.cpp
     tests/ewf_test.cpp
+    tests/exfat_reader_test.cpp
     tests/fat_reader_test.cpp
     tests/ntfs_reader_test.cpp
     tests/hfs_test.cpp
