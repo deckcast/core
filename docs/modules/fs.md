@@ -31,6 +31,7 @@
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`), `open_fat` and `has_fat` |
+| `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
@@ -192,6 +193,17 @@ The tests write two sessions into one image with a gap between them. Session 2 h
 - `UdfVolume` gives the same `Entry` values as `IsoVolume`, with `list`, `find`, `read` and `walk`, and the limits of `ReadLimits`.
 
 The tests read back the volumes of the core builder for each revision from 1.02 to 2.60, with and without ISO 9660, and a volume of a session after block 0. A UDF 1.02 image of `genisoimage` and empty volumes of `mkudffs` were checked as black-box inputs.
+
+## Partition tables
+
+`read_partitions()` finds the partition table of a disk, a memory card or a disk image, and gives each partition as a byte range. `partition_source()` gives the partition as a source of 512-byte blocks for a file system reader. The layouts come from public specifications: the IBM PC partition table convention (MBR and extended boot records), the UEFI Specification, chapter 5 (GPT), and "Inside Macintosh: Devices" (Apple partition map).
+
+- **GPT.** The reader looks for the header at LBA 1 with 512-byte and 4096-byte sectors. It checks the "EFI PART" signature, the header CRC-32, the "my LBA" field and the CRC-32 of the entry array (at most 1 MiB). When the primary header or array is bad, it reads the backup header in the last sector and sets `backup_gpt`. Entries with a zero type GUID are empty. The names are UTF-16LE and become UTF-8. The type text names the common GUIDs (EFI system, Microsoft basic data, Linux, Apple HFS+ and APFS, and others), else it is the GUID.
+- **Apple partition map.** Block 0 has the "ER" driver descriptor map with the block size. The map entries ("PM") start at block 1; the first entry gives the number of entries (at most 256). `Apple_Free` and `Apple_Void` entries are left out.
+- **MBR.** The sector must end with 55h AAh, each entry must have the flag 00h or 80h, an entry with a type must have a start and a size, and the entries must not overlap. A FAT or NTFS boot sector almost never passes, so a volume without a table gives the scheme `none`. An extended partition (05h, 0Fh, 85h) is a chain of extended boot records: the logical partition is relative to its record, the link is relative to the extended partition. The reader stops at a loop, at a link out of the extended partition and after 128 records. Logical partitions have the numbers 5 and up.
+- A GPT is read first, because a GPT disk has a protective MBR (type EEh). A partition that ends after the source is cut at its end.
+
+The tests build each kind of table, a damaged primary GPT, a GPT with 4096-byte sectors, a loop in the extended chain, a FAT32 boot sector without a table, and 200 tables with random damage. CI makes MBR and GPT images with `sfdisk` (a black box) and compares `dc_disc_image partitions` with `sfdisk --json` (`tools/partition_check.py`).
 
 ## HFS reader
 

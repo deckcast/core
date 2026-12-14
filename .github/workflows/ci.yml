@@ -412,6 +412,15 @@ jobs:
           command -v mkfs.fat >/dev/null && command -v mcopy >/dev/null || sudo apt-get install -y dosfstools mtools
           python3 -I tools/fat_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/fat"
+      - name: Check the partition table reader with sfdisk (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # sfdisk writes MBR (with logical partitions) and GPT images; "dc_disc_image partitions" must give the same
+        # partitions as "sfdisk --json", also from the backup GPT when the primary header is damaged.
+        run: |
+          command -v sfdisk >/dev/null || sudo apt-get install -y fdisk
+          command -v mkfs.fat >/dev/null || sudo apt-get install -y dosfstools
+          python3 -I tools/partition_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/partitions"
       - name: Check the DMG reader and writer with hdiutil (macOS)
         if: matrix.preset == 'macos-clang'
         # hdiutil makes each kind of Apple disk image (compressed, sparse, sparse bundle, segmented, encrypted), and
