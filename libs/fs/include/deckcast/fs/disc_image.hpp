@@ -77,6 +77,9 @@ struct DiscLayout {
     std::string catalog;                 ///< The media catalogue number (13 digits), or empty.
     /// The CD-TEXT packs of the lead-in of the first session: 18 bytes for each pack, with the CRC.
     std::vector<u8> cd_text;
+    /// Tells that the reader did not read the descriptor of the container: it made the layout from the sectors in
+    /// the data (see deckcast/fs/raw_image.hpp). The tracks can be different from the tracks of the original disc.
+    bool estimated{false};
 
     /// Gives the track (an index into tracks) that holds a sector, from its pregap to its end.
     [[nodiscard]] std::optional<usize> track_at(s32 lba) const noexcept;
@@ -193,19 +196,33 @@ enum class ImageFormat : u8 {
     dmg,      ///< An Apple disk image (UDIF, .dmg). See deckcast/fs/dmg.hpp.
     alcohol,  ///< An Alcohol 120% image: MDS and MDF files. See deckcast/fs/alcohol.hpp.
     nero,     ///< A Nero image (.nrg). See deckcast/fs/nero.hpp.
-    cso,      ///< A CISO file (.cso), version 1 or 2. See deckcast/fs/packed_image.hpp.
-    zso,      ///< A ZISO file (.zso): LZ4 blocks.
-    jso,      ///< A JSO file (.jso): LZO or zlib blocks.
-    dax,      ///< A DAX file (.dax): zlib frames.
-    isz,      ///< A compressed ISO of UltraISO (.isz, with .i01 segments).
-    gzip,     ///< A gzip file (.gz) that holds one image.
-    bzip2,    ///< A bzip2 file (.bz2) that holds one image.
-    zip,      ///< A ZIP archive (.zip) that holds an image.
-    vhd,      ///< A Virtual PC disk (.vhd). See deckcast/fs/virtual_disk.hpp.
-    vhdx,     ///< A Hyper-V disk (.vhdx).
-    vmdk,     ///< A VMware disk (.vmdk).
-    vdi,      ///< A VirtualBox disk (.vdi).
-    qcow,     ///< A QEMU disk (.qcow or .qcow2).
+
+    // Images without a descriptor, and other containers. See raw_image.hpp and disc_containers.hpp.
+    gdi,              ///< A GD-ROM image: a .gdi file and its track files.
+    raw,              ///< Raw 2352-byte or 2448-byte sectors (.tao, .dao, .raw, .2352, .2448, .bin, .img).
+    blindwrite,       ///< A BlindWrite image (.b5t, .b5i, .b6t, .b6i).
+    pinnacle,         ///< A Pinnacle InstantCopy image (.pdi).
+    global_image,     ///< A Global Image image (.gi).
+    winoncd,          ///< A WinOnCD image (.c2d).
+    easy_cd_creator,  ///< An Easy CD Creator image (.cif).
+    virtual_cd,       ///< A Virtual CD image (.vc4).
+    gear,             ///< A Gear image (.p01).
+    plextools,        ///< A PlexTools image (.pxi).
+
+    // Compressed ISOs and virtual disks. See packed_image.hpp and virtual_disk.hpp.
+    cso,    ///< A CISO file (.cso), version 1 or 2. See deckcast/fs/packed_image.hpp.
+    zso,    ///< A ZISO file (.zso): LZ4 blocks.
+    jso,    ///< A JSO file (.jso): LZO or zlib blocks.
+    dax,    ///< A DAX file (.dax): zlib frames.
+    isz,    ///< A compressed ISO of UltraISO (.isz, with .i01 segments).
+    gzip,   ///< A gzip file (.gz) that holds one image.
+    bzip2,  ///< A bzip2 file (.bz2) that holds one image.
+    zip,    ///< A ZIP archive (.zip) that holds an image.
+    vhd,    ///< A Virtual PC disk (.vhd). See deckcast/fs/virtual_disk.hpp.
+    vhdx,   ///< A Hyper-V disk (.vhdx).
+    vmdk,   ///< A VMware disk (.vmdk).
+    vdi,    ///< A VirtualBox disk (.vdi).
+    qcow,   ///< A QEMU disk (.qcow or .qcow2).
 };
 
 /// Gives the name of a format, for example "CloneCD".
