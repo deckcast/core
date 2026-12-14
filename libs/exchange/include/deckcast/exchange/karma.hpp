@@ -34,8 +34,11 @@
 
 namespace dc::exchange {
 
-/// The origin of the plays that the import adds to the play history.
+/// The source of the plays that the import adds to the play history.
 inline constexpr std::string_view karma_history_source = "karma";
+
+/// The program whose play history and statistics get the plays of Karma: the karaoke program, Vox.
+inline constexpr std::string_view karma_stats_app = library::apps::vox;
 
 /// One row of a Karma table: the value of each column as text. A NULL value is an empty text.
 /// Dates have the format "YYYY-MM-DDTHH:MM:SS" in local time.
@@ -65,8 +68,9 @@ using KarmaTables = std::map<std::string, std::vector<KarmaRow>, std::less<>>;
 ///
 /// - Each row of Media becomes a track: Path, Title, Artist, and DiscID as the catalogue number.
 /// - Each media category becomes a crate, with the songs of the category.
-/// - Each row of SingerHistory and FillerHistory becomes a play (record_play()) with the source
-///   "karma". A second import adds only the plays after the newest play with that source.
+/// - Each row of SingerHistory and FillerHistory becomes a play of Vox (record_play()) with the
+///   source "karma". A second import adds only the plays after the newest play of Vox with that
+///   source.
 ///
 /// Windows paths get "/" separators, so that a path map can match them.
 [[nodiscard]] Result<Report> import_karma(library::Library& library, const KarmaTables& tables,

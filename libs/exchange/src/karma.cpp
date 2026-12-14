@@ -323,8 +323,8 @@ Result<Report> import_karma(library::Library& library, const KarmaTables& tables
     }
 
     // Only the plays after the newest play of an earlier import.
-    auto newest = library.connection().query("SELECT MAX(played_at_ms) FROM play_history WHERE source = ?",
-                                             {std::string(karma_history_source)});
+    auto newest = library.connection().query("SELECT MAX(played_at_ms) FROM play_log WHERE app = ? AND source = ?",
+                                             {std::string(karma_stats_app), std::string(karma_history_source)});
     if (!newest) {
         return newest.error();
     }
@@ -350,7 +350,12 @@ Result<Report> import_karma(library::Library& library, const KarmaTables& tables
     }
     std::stable_sort(plays.begin(), plays.end(), [](const Play& a, const Play& b) { return a.at_ms < b.at_ms; });
     for (const Play& p : plays) {
-        if (auto recorded = library.record_play(p.track, p.at_ms, karma_history_source); !recorded) {
+        library::PlayRecord play;
+        play.app = karma_stats_app;
+        play.track = p.track;
+        play.played_at_ms = p.at_ms;
+        play.source = karma_history_source;
+        if (auto recorded = library.record_play(play); !recorded) {
             return recorded.error();
         }
     }

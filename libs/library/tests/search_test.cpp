@@ -69,7 +69,13 @@ TEST(Search, FollowsChanges) {
     EXPECT_EQ(lib->search("after techno").value(), std::vector<TrackId>{a});
 
     // A change to a field outside the index does not touch it.
-    ASSERT_TRUE(lib->record_play(a, 1).ok());
+    t.rating = 3;
+    ASSERT_TRUE(lib->update_track(t).ok());
+    dc::library::PlayRecord play;
+    play.app = dc::library::apps::floor;
+    play.track = a;
+    play.played_at_ms = 1;
+    ASSERT_TRUE(lib->record_play(play).ok());
     EXPECT_EQ(lib->search("after").value(), std::vector<TrackId>{a});
 
     ASSERT_TRUE(lib->remove_track(a).ok());

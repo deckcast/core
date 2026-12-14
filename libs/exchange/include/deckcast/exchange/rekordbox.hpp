@@ -26,6 +26,11 @@
 
 namespace dc::exchange {
 
+/// The program whose play statistics hold the PlayCount of rekordbox: the DJ program, Floor. An
+/// import raises the play count of Floor to PlayCount when it is lower. An export writes the play
+/// count of Floor.
+inline constexpr std::string_view rekordbox_stats_app = library::apps::floor;
+
 /// Imports rekordbox XML text into the library. Playlists and folders are added below the folder
 /// parent, or at the top level. Text that is not a DJ_PLAYLISTS document gives ErrorCode::parse.
 [[nodiscard]] Result<Report> import_rekordbox_xml_text(library::Library& library, std::string_view xml,

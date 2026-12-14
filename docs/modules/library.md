@@ -8,7 +8,7 @@ A `Library` is for one thread at a time, as its connection is. It is not for the
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/library/library.hpp` | `Library`, `Track`, `Playlist`, `Crate`, `HistoryEntry`, `ScanResult` and `SearchOptions` |
+| `deckcast/library/library.hpp` | `Library`, `Track`, `Playlist`, `Crate`, `PlayRecord`, `HistoryEntry`, `HistoryQuery`, `PlayStats`, `ScanResult` and `SearchOptions` |
 | `deckcast/library/acoustid_mirror.hpp` | `AcoustIdMirror`, `AcoustIdMirrorSettings`, `plan_mirror_sync`, `sync_mirror`, `MirrorFetcher`, `mirror_fetcher`, `MirrorMatch` and `mirror_update_due`: a local copy of the AcoustID database, to name songs by their sound with no internet connection. See [specs/removable-drives.md](../specs/removable-drives.md) section 4.2 |
 | `deckcast/library/track_match.hpp` | `parse_title`, `TitleParts`, `MixKind`, `EditKind`, `normalize_text`, `split_artists`, `compare_track`, `find_library_matches`, `match_guest_catalog`, `LibraryMatch`, `MatchKind`, `already_have`, `fingerprint_keys` and `compare_fingerprints`: find the tracks of one or more libraries that are the same as a song, or another edit or version of it. See [specs/removable-drives.md](../specs/removable-drives.md) section 4.1 |
 | `deckcast/library/guest_drive.hpp` | `catalog_guest_drive`, `GuestCatalog`, `GuestFile`, `take_guest_file`, `import_guest_file` and `guest_session_folder`: the songs on a drive that a guest gives the DJ. See [specs/removable-drives.md](../specs/removable-drives.md) |
@@ -37,24 +37,26 @@ Each change records a row in the change log of the database (see [db.md](db.md#c
 
 | Entity | Changes |
 | --- | --- |
-| `track` | `insert`: `add_track()` and a new file of `scan_file()`. `update`: `update_track()`, a changed file of `scan_file()` and `record_play()`. `remove`: `remove_track()`. |
+| `track` | `insert`: `add_track()` and a new file of `scan_file()`. `update`: `update_track()` and a changed file of `scan_file()`. `remove`: `remove_track()`. |
 | `playlist` | `insert`: `create_playlist()`. `update`: `rename_playlist()` and each change of the entries. `remove`: `remove_playlist()`. The change names the top playlist only: read the playlist tree again. |
 | `crate` | `insert`: `create_crate()`. `update`: `rename_crate()`, `add_to_crate()` and `remove_from_crate()`. `remove`: `remove_crate()`, as for playlists. |
+| `play_log` | `insert`: `record_play()`. The ID is the ID of the play. Read the program of the play with `history()`. |
+| `play_stats` | `update`: `set_play_stats()`. The ID is the track. |
 
 A function that fails records no change.
 
 ## Tracks
 
-`Track` holds the file (path, size and time), the tags, the audio properties and the library data: rating (0 to 5), colour, play count, last play and date added.
+`Track` holds the file (path, size and time), the tags, the audio properties and the library data: rating (0 to 5), colour and date added. The play statistics are not in `Track`, because each program has its own (see "Play history").
 
 | Function | Effect |
 | --- | --- |
 | `add_track()` | Adds a track. A path that is already in the library gives `conflict`. When `date_added_ms` is 0, it becomes now. |
 | `update_track()` | Writes all the fields of a track. A missing ID gives `not_found`. |
-| `remove_track()` | Removes a track, and its playlist entries, crate entries and history. |
+| `remove_track()` | Removes a track, and its playlist entries, crate entries and play statistics. Its plays stay in the play log, with no track. |
 | `find_track()`, `find_track_by_path()` | Give the track, or no value. |
 | `track_count()` | Gives the number of tracks. |
-| `scan_file()` | Adds a file, or reads its tags again when its size or time changed. The rating, colour, plays and date added stay. |
+| `scan_file()` | Adds a file, or reads its tags again when its size or time changed. The rating, colour, date added and play statistics stay. |
 
 The library stores each path in a normal form: `lexically_normal()`, with "/" separators, in UTF-8. Thus `/music/./a.mp3` and `/music/a.mp3` are the same track. The library does not change the case of a path.
 
@@ -68,9 +70,29 @@ The library stores each path in a normal form: `lexically_normal()`, with "/" se
 
 ## Play history
 
-`record_play(id, played_at_ms, source)` adds a history entry, adds 1 to the play count and sets the last play. An older play does not move the last play back. `source` tells which program or deck played the track, for example `floor:deck1`.
+Each DeckCast program has its own play history and its own play statistics. A play in one program does not change the history or the statistics of a different program. Thus a song that Air plays on air does not count as a play in Floor.
 
-`history(limit)` gives the plays from the newest to the oldest.
+A program has a name with the rules of the `dc_db` module names: 1 to 100 characters of `a` to `z`, `0` to `9`, `.`, `_` and `-` (`is_valid_app()`). `dc::library::apps` has the names of the DeckCast programs: `air`, `floor`, `vox`, `roll`, `dub`, `label` and `keep`. `legacy` holds the plays of an older library whose source names no program.
+
+| Function | Effect |
+| --- | --- |
+| `record_play(play)` | Adds a play of `play.app` to the play log and gives its ID. When the play has a track, it adds 1 to the play count of the track in that program and sets its last play. An older play does not move the last play back. |
+| `history(query)` | Gives the plays of `query.app` from the newest to the oldest, at most `query.limit`. `since_ms` keeps only the plays at or after a time. `track` keeps only the plays of one track. |
+| `play_stats(app, track)` | Gives the play count and the last play of a track in one program. A track that the program did not play gives 0 and no last play. |
+| `set_play_stats(app, track, stats)` | Sets the statistics of a track in one program, for example from an import. The play log does not change. |
+| `most_played(app, limit)` | Gives the tracks that one program played the most, with their statistics. |
+
+`PlayRecord` has these fields:
+
+- `app`: the program.
+- `track`: the track, or no value for an item that is not in the library, for example a jingle or an advert.
+- `played_at_ms`: the start of the play, in milliseconds since 1970.
+- `source`: the deck or the input in the program, for example `deck1`. It can be empty.
+- `title`, `artist`, `album`: the tags at the time of the play. When `track` has a value and `title` is empty, `record_play()` copies the tags of the track. Thus the history shows what played, also after the tags change or the track is removed.
+
+A program that needs more data for each play (for example the item kind and the request data of Air) keeps it in a table of its own module, keyed to the ID of the play. Use `ON DELETE CASCADE` on that key.
+
+Version 6 of the schema copies the plays of `play_history` to `play_log`. It gives each play a program from its source: `sam` and `air...` give `air`, `karma` and `vox...` give `vox`, `floor...` gives `floor`, and so on. A different source gives `legacy`. The statistics of each program come from the copied plays. The columns `track.play_count` and `track.last_played_ms` stay in the table, but the library does not read or write them.
 
 ## Playlists
 
@@ -112,7 +134,7 @@ A change of the cues or the grid records an `update` of the track in the change 
 
 `search(text)` finds the tracks that contain all the words of the text, best matches first. Each word matches the start of a word in the title, artist, album, album artist, genre, composer, label, comment, grouping or key. Case and accents are ignored: "beyonce" finds "Beyoncé". Characters with a meaning in the search syntax (quotes, brackets, `*`, `-`, `AND`, `OR`, `NOT`) are only text. `SearchOptions::limit` sets the maximum number of results (default 200).
 
-SQLite uses an FTS5 index, which triggers keep up to date. A change to a field that is not in the index, for example the play count, does not touch the index.
+SQLite uses an FTS5 index, which triggers keep up to date. A change to a field that is not in the index, for example the rating, does not touch the index.
 
 The server back ends have no search index. Each word must occur somewhere in one of the same fields (not only at the start of a word), and the results come in the order of artist and title. Case is ignored. Accents are ignored only where the collation of the server ignores them: the default collation of MariaDB does, the defaults of PostgreSQL, SQL Server and Firebird do not. PostgreSQL uses `ILIKE`, Firebird `CONTAINING`, and MySQL and SQL Server `LIKE` with their case-insensitive default collations. The search reads every row, which is fast enough for a DJ library of some 100,000 tracks.
 
@@ -152,7 +174,9 @@ SQL Server does not permit a cascading delete through a key that refers to its o
 | `track_fts` | The FTS5 search index of `track` (SQLite only) |
 | `playlist`, `playlist_entry` | Playlists, folders and their ordered entries |
 | `crate`, `crate_track` | Crates and their tracks |
-| `play_history` | One row for each play |
+| `play_log` | One row for each play: the program, the track (or NULL), the time, the source and a snapshot of the title, artist and album (version 5) |
+| `play_stats` | The play count and the last play of each track in each program (version 5) |
+| `play_history` | The plays of version 1 to 4. Version 6 copies them to `play_log` and does not write this table again |
 | `cue_point` | Cue points and stored loops (version 3) |
 | `beat_marker` | The beat grids (version 3) |
 | `track_fingerprint` | The acoustic fingerprint of a track: the items as a BLOB of little-endian 32-bit values (version 4) |
@@ -162,7 +186,7 @@ SQL Server does not permit a cascading delete through a key that refers to its o
 
 ## Benchmarks
 
-`dc_library_bench` measures `add_track()` in one transaction, a two-word search in 20,000 tracks and `find_track()`. `add_track()` also writes one change log row, which adds about a quarter to its time. The library keeps the prepared statements of the frequent operations, so that it does not prepare them again for each call.
+`dc_library_bench` measures `add_track()` in one transaction, a two-word search in 20,000 tracks and `find_track()`. For the play history, it measures `record_play()`, `history()` with a time limit (the start of Air: about 100 plays from a log of 200,000), `play_stats()` and `most_played()`. `add_track()` also writes one change log row, which adds about a quarter to its time. The library keeps the prepared statements of the frequent operations, so that it does not prepare them again for each call.
 
 ## Tests
 

@@ -83,7 +83,8 @@ TEST(Karma, Import) {
     EXPECT_EQ(song.value()->title, "Song One");
     EXPECT_EQ(song.value()->artist, "Singer A");
     EXPECT_EQ(song.value()->catalog_number, "SC8123-05");
-    EXPECT_EQ(song.value()->play_count, 1);
+    EXPECT_EQ(lib->play_stats(dc::library::apps::vox, song.value()->id).value().play_count, 1);
+    EXPECT_EQ(lib->play_stats(dc::library::apps::floor, song.value()->id).value().play_count, 0);
 
     auto crates = lib->crates();
     ASSERT_TRUE(crates.ok());
@@ -94,7 +95,8 @@ TEST(Karma, Import) {
         EXPECT_EQ(tracks.value().size(), 1U) << c.name;
     }
 
-    auto history = lib->history();
+    const dc::library::HistoryQuery vox{std::string(dc::library::apps::vox), {}, {}, 100};
+    auto history = lib->history(vox);
     ASSERT_TRUE(history.ok());
     ASSERT_EQ(history.value().size(), 2U);
     EXPECT_EQ(history.value()[0].played_at_ms, local_ms(21, 0));
@@ -105,7 +107,7 @@ TEST(Karma, Import) {
     ASSERT_TRUE(again.ok()) << again.error().message;
     EXPECT_EQ(again.value().tracks_added, 0);
     EXPECT_EQ(again.value().crates, 0);
-    EXPECT_EQ(lib->history().value().size(), 2U);
+    EXPECT_EQ(lib->history(vox).value().size(), 2U);
 
     EXPECT_FALSE(dc::exchange::import_karma(*lib, dc::exchange::KarmaTables{}).ok());
 }

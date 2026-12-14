@@ -68,8 +68,7 @@ void merge_optional(std::optional<T>& into, const std::optional<T>& from) {
     }
 }
 
-/// Copies the fields of the incoming track that have a value. The library data of plays and the
-/// date added stay.
+/// Copies the fields of the incoming track that have a value. The date added stays.
 void merge(library::Track& into, const library::Track& from) {
     merge_text(into.title, from.title);
     merge_text(into.artist, from.artist);
@@ -465,6 +464,20 @@ Result<library::TrackId> find_or_add(library::Library& library, const library::T
         }
     }
     return t.id;
+}
+
+/// Reads the statistics of the program and writes the higher count.
+Result<void> raise_play_count(library::Library& library, std::string_view app, library::TrackId id, s64 count) {
+    auto stats = library.play_stats(app, id);
+    if (!stats) {
+        return stats.error();
+    }
+    if (stats.value().play_count >= count) {
+        return {};
+    }
+    library::PlayStats raised = stats.value();
+    raised.play_count = count;
+    return library.set_play_stats(app, id, raised);
 }
 
 }  // namespace dc::exchange::detail

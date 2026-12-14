@@ -81,7 +81,8 @@ TEST(Rekordbox, Import) {
     EXPECT_EQ(t->bitrate_kbps, 320);
     EXPECT_EQ(t->sample_rate, 44100);
     EXPECT_EQ(t->comment, "nice");
-    EXPECT_EQ(t->play_count, 7);
+    EXPECT_EQ(lib->play_stats(dc::library::apps::floor, t->id).value().play_count, 7);
+    EXPECT_EQ(lib->play_stats(dc::library::apps::air, t->id).value().play_count, 0);
     EXPECT_EQ(t->rating, 4);
     EXPECT_EQ(t->key, "8A");
     EXPECT_EQ(t->label, "Lbl");

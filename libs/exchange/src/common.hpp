@@ -92,8 +92,13 @@ private:
 
 /// Finds the track with the path of the incoming track, or adds it. When the track exists and
 /// options.update_existing is true, copies the fields of the incoming track that have a value into
-/// it. The play count, last play and date added of the library stay. Counts the result in report.
+/// it. The date added and the play statistics of the library stay. Counts the result in report.
 [[nodiscard]] Result<library::TrackId> find_or_add(library::Library& library, const library::Track& incoming,
                                                    const ImportOptions& options, Report& report);
+
+/// Raises the play count of a track in one program to count, when the count in the library is
+/// lower. A program can count plays that its history no longer has. The last play stays.
+[[nodiscard]] Result<void> raise_play_count(library::Library& library, std::string_view app, library::TrackId id,
+                                            s64 count);
 
 }  // namespace dc::exchange::detail

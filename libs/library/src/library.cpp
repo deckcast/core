@@ -22,6 +22,11 @@
 
 namespace dc::library {
 
+/// Uses the rules of the module names of dc_db.
+bool is_valid_app(std::string_view app) noexcept {
+    return db::is_valid_module(app);
+}
+
 namespace {
 
 using db::Value;
@@ -31,11 +36,10 @@ constexpr std::string_view track_columns =
     "path, file_size, file_mtime, title, artist, album, album_artist, genre, composer, comment, "
     "track_grouping, label, isrc, catalog_number, barcode, musical_key, release_date, track_number, "
     "track_total, disc_number, disc_total, bpm, replay_gain_track, replay_gain_album, length_ms, "
-    "bitrate_kbps, sample_rate, channels, bits_per_sample, rating, color, play_count, last_played_ms, "
-    "date_added_ms";
+    "bitrate_kbps, sample_rate, channels, bits_per_sample, rating, color, date_added_ms";
 
 /// The number of columns in track_columns.
-constexpr int track_column_count = 34;
+constexpr int track_column_count = 32;
 
 /// Gives the time now in milliseconds since 1970.
 s64 now_ms() {
@@ -101,8 +105,6 @@ std::vector<Value> track_values(const Track& t) {
         s64{t.bits_per_sample},
         s64{t.rating},
         optional_value(t.color),
-        s64{t.play_count},
-        optional_value(t.last_played_ms),
         s64{t.date_added_ms},
     };
 }
@@ -160,11 +162,6 @@ Track read_track(const db::Statement& s) {
     t.rating = static_cast<int>(s.column_int(c++));
     if (!s.is_null(c)) {
         t.color = static_cast<u32>(s.column_int(c));
-    }
-    ++c;
-    t.play_count = s.column_int(c++);
-    if (!s.is_null(c)) {
-        t.last_played_ms = s.column_int(c);
     }
     ++c;
     t.date_added_ms = s.column_int(c++);
@@ -561,6 +558,11 @@ struct Library::Statements {
     std::unique_ptr<db::Statement> update_track;   ///< update_track_sql().
     std::unique_ptr<db::Statement> track_by_id;    ///< SELECT of a track by ID.
     std::unique_ptr<db::Statement> track_by_path;  ///< SELECT of a track by path.
+    std::unique_ptr<db::Statement> bump_stats;     ///< bump_stats_sql.
+    std::unique_ptr<db::Statement> insert_stats;   ///< insert_stats_sql.
+    std::unique_ptr<db::Statement> play_snapshot;  ///< play_snapshot_sql.
+    std::unique_ptr<db::Statement> insert_play;    ///< insert_play_sql.
+    std::unique_ptr<db::Statement> read_stats;     ///< read_stats_sql.
 };
 
 /// Opens the connection, then uses it.
@@ -796,44 +798,258 @@ Result<ScanResult> Library::scan_file(const std::filesystem::path& path) {
     return ScanResult{id.value(), true, false};
 }
 
-/// Inserts the history row and updates the play count and last play in one transaction.
-Result<void> Library::record_play(TrackId id, s64 played_at_ms, std::string_view source) {
+namespace {
+
+/// Adds 1 to the play count of a track in one program, and moves its last play forward.
+constexpr std::string_view bump_stats_sql =
+    "UPDATE play_stats SET play_count = play_count + 1, last_played_ms = CASE WHEN last_played_ms IS NULL OR "
+    "last_played_ms < ? THEN ? ELSE last_played_ms END WHERE track_id = ? AND app = ?";
+
+/// Adds the first play of a track in one program.
+constexpr std::string_view insert_stats_sql =
+    "INSERT INTO play_stats (track_id, app, play_count, last_played_ms) VALUES (?, ?, 1, ?)";
+
+/// Reads the tags of a track for the snapshot in the play log.
+constexpr std::string_view play_snapshot_sql = "SELECT title, artist, album FROM track WHERE id = ?";
+
+/// Adds one row to the play log.
+constexpr std::string_view insert_play_sql =
+    "INSERT INTO play_log (app, track_id, played_at_ms, source, title, artist, album) VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+/// Reads the play statistics of a track in one program.
+constexpr std::string_view read_stats_sql =
+    "SELECT play_count, last_played_ms FROM play_stats WHERE track_id = ? AND app = ?";
+
+/// Runs a kept statement that gives no rows, and gives the number of rows that it changed.
+Result<s64> run_kept(db::Connection& db, std::unique_ptr<db::Statement>& slot, std::string_view sql,
+                     std::initializer_list<Value> values) {
+    auto statement = kept(db, slot, sql);
+    if (!statement) {
+        return statement.error();
+    }
+    db::Statement& s = *statement.value();
+    const ResetOnExit reset(s);
+    if (auto bound = s.bind_all(std::span<const Value>(values.begin(), values.size())); !bound) {
+        return bound.error();
+    }
+    if (auto ran = s.step(); !ran) {
+        return ran.error();
+    }
+    return db.changes();
+}
+
+/// Gives an optional integer cell of a query: NULL gives no value.
+std::optional<s64> optional_cell(const Value& v) {
+    if (const auto* i = std::get_if<s64>(&v)) {
+        return *i;
+    }
+    return std::nullopt;
+}
+
+/// Gives the error for a program name that is not valid.
+Error invalid_app(std::string_view app) {
+    return Error{ErrorCode::invalid_argument, "The program name \"" + std::string(app) + "\" is not valid."};
+}
+
+}  // namespace
+
+/// Checks the program name, reads the snapshot of the track, updates the play statistics of the
+/// program and inserts the play log row, in one transaction.
+Result<PlayId> Library::record_play(const PlayRecord& play) {
+    if (!is_valid_app(play.app)) {
+        return invalid_app(play.app);
+    }
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
     }
-    if (auto changed = run_one(*db_,
-                               "UPDATE track SET play_count = play_count + 1, last_played_ms = CASE WHEN "
-                               "last_played_ms IS NULL OR last_played_ms < ? THEN ? ELSE last_played_ms END "
-                               "WHERE id = ?",
-                               {played_at_ms, played_at_ms, id}, "The track is not in the library.");
-        !changed) {
-        return changed;
+    std::string title = play.title;
+    std::string artist = play.artist;
+    std::string album = play.album;
+    if (play.track) {
+        const TrackId track = *play.track;
+        auto statement = kept(*db_, statements_->play_snapshot, play_snapshot_sql);
+        if (!statement) {
+            return statement.error();
+        }
+        db::Statement& s = *statement.value();
+        const ResetOnExit reset(s);
+        if (auto bound = s.bind(1, track); !bound) {
+            return bound.error();
+        }
+        auto row = s.step();
+        if (!row) {
+            return row.error();
+        }
+        if (!row.value()) {
+            return Error{ErrorCode::not_found, "The track is not in the library."};
+        }
+        if (title.empty()) {
+            title = s.column_text(0);
+            artist = s.column_text(1);
+            album = s.column_text(2);
+        }
+        auto bumped = run_kept(*db_, statements_->bump_stats, bump_stats_sql,
+                               {play.played_at_ms, play.played_at_ms, track, play.app});
+        if (!bumped) {
+            return bumped.error();
+        }
+        if (bumped.value() == 0) {
+            auto inserted =
+                run_kept(*db_, statements_->insert_stats, insert_stats_sql, {track, play.app, play.played_at_ms});
+            if (!inserted) {
+                return inserted.error();
+            }
+        }
     }
-    if (auto inserted = db_->run("INSERT INTO play_history (track_id, played_at_ms, source) VALUES (?, ?, ?)",
-                                 {id, played_at_ms, std::string(source)});
-        !inserted) {
+    const Value track_value = play.track ? Value{*play.track} : Value{nullptr};
+    auto inserted = run_kept(*db_, statements_->insert_play, insert_play_sql,
+                             {play.app, track_value, play.played_at_ms, play.source, title, artist, album});
+    if (!inserted) {
         return inserted.error();
     }
-    if (auto logged = changed("track", id, db::ChangeType::update); !logged) {
+    const PlayId id = db_->last_insert_id();
+    if (auto logged = changed("play_log", id, db::ChangeType::insert); !logged) {
+        return logged.error();
+    }
+    if (auto committed = batch.value().commit(); !committed) {
+        return committed.error();
+    }
+    return id;
+}
+
+/// Selects the newest plays of one program, with the optional time and track filters.
+Result<std::vector<HistoryEntry>> Library::history(const HistoryQuery& query) {
+    if (!is_valid_app(query.app)) {
+        return invalid_app(query.app);
+    }
+    std::string sql = "SELECT id, track_id, played_at_ms, source, title, artist, album FROM play_log WHERE app = ?";
+    std::vector<Value> values{query.app};
+    if (query.since_ms) {
+        sql += " AND played_at_ms >= ?";
+        values.emplace_back(*query.since_ms);
+    }
+    if (query.track) {
+        sql += " AND track_id = ?";
+        values.emplace_back(*query.track);
+    }
+    sql += " ORDER BY played_at_ms DESC, id DESC";
+    sql += limit_clause(db_->backend());
+    values.emplace_back(s64{query.limit});
+
+    auto statement = db_->prepare(sql);
+    if (!statement) {
+        return statement.error();
+    }
+    db::Statement& s = *statement.value();
+    if (auto bound = s.bind_all(values); !bound) {
+        return bound.error();
+    }
+    std::vector<HistoryEntry> out;
+    for (;;) {
+        auto row = s.step();
+        if (!row) {
+            return row.error();
+        }
+        if (!row.value()) {
+            return out;
+        }
+        HistoryEntry e;
+        e.id = s.column_int(0);
+        e.app = query.app;
+        if (!s.is_null(1)) {
+            e.track = s.column_int(1);
+        }
+        e.played_at_ms = s.column_int(2);
+        e.source = s.column_text(3);
+        e.title = s.column_text(4);
+        e.artist = s.column_text(5);
+        e.album = s.column_text(6);
+        out.push_back(std::move(e));
+    }
+}
+
+/// Reads the row of play_stats. No row gives empty statistics.
+Result<PlayStats> Library::play_stats(std::string_view app, TrackId id) {
+    if (!is_valid_app(app)) {
+        return invalid_app(app);
+    }
+    auto statement = kept(*db_, statements_->read_stats, read_stats_sql);
+    if (!statement) {
+        return statement.error();
+    }
+    db::Statement& s = *statement.value();
+    const ResetOnExit reset(s);
+    const Value values[] = {id, std::string(app)};
+    if (auto bound = s.bind_all(values); !bound) {
+        return bound.error();
+    }
+    auto row = s.step();
+    if (!row) {
+        return row.error();
+    }
+    PlayStats stats;
+    if (row.value()) {
+        stats.play_count = s.column_int(0);
+        if (!s.is_null(1)) {
+            stats.last_played_ms = s.column_int(1);
+        }
+    }
+    return stats;
+}
+
+/// Checks the track, then replaces the row of play_stats, in one transaction.
+Result<void> Library::set_play_stats(std::string_view app, TrackId id, const PlayStats& stats) {
+    if (!is_valid_app(app)) {
+        return invalid_app(app);
+    }
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    auto exists = db_->query("SELECT id FROM track WHERE id = ?", {id});
+    if (!exists) {
+        return exists.error();
+    }
+    if (exists.value().rows.empty()) {
+        return Error{ErrorCode::not_found, "The track is not in the library."};
+    }
+    const std::string name(app);
+    if (auto removed = db_->run("DELETE FROM play_stats WHERE track_id = ? AND app = ?", {id, name}); !removed) {
+        return removed.error();
+    }
+    if (stats.play_count > 0 || stats.last_played_ms) {
+        if (auto inserted =
+                db_->run("INSERT INTO play_stats (track_id, app, play_count, last_played_ms) VALUES (?, ?, ?, ?)",
+                         {id, name, stats.play_count, optional_value(stats.last_played_ms)});
+            !inserted) {
+            return inserted.error();
+        }
+    }
+    if (auto logged = changed("play_stats", id, db::ChangeType::update); !logged) {
         return logged;
     }
     return batch.value().commit();
 }
 
-/// Selects the newest plays.
-Result<std::vector<HistoryEntry>> Library::history(int limit) {
+/// Selects the rows of play_stats of one program with the highest counts.
+Result<std::vector<std::pair<TrackId, PlayStats>>> Library::most_played(std::string_view app, int limit) {
+    if (!is_valid_app(app)) {
+        return invalid_app(app);
+    }
     const std::string sql =
-        "SELECT track_id, played_at_ms, source FROM play_history ORDER BY played_at_ms DESC, id DESC" +
+        "SELECT track_id, play_count, last_played_ms FROM play_stats WHERE app = ? AND play_count > 0 "
+        "ORDER BY play_count DESC, last_played_ms DESC, track_id DESC" +
         std::string(limit_clause(db_->backend()));
-    auto rows = db_->query(sql, {s64{limit}});
+    auto rows = db_->query(sql, {std::string(app), s64{limit}});
     if (!rows) {
         return rows.error();
     }
-    std::vector<HistoryEntry> out;
+    std::vector<std::pair<TrackId, PlayStats>> out;
     out.reserve(rows.value().rows.size());
     for (const auto& row : rows.value().rows) {
-        out.push_back({std::get<s64>(row[0]), std::get<s64>(row[1]), std::get<std::string>(row[2])});
+        out.emplace_back(optional_cell(row[0]).value_or(0),
+                         PlayStats{optional_cell(row[1]).value_or(0), optional_cell(row[2])});
     }
     return out;
 }

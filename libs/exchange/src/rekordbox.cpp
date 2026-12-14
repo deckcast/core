@@ -158,9 +158,6 @@ library::Track read_track(const pugi::xml_node& node, const std::filesystem::pat
     if (auto rating = attr_int(node, "Rating"); rating && *rating > 0) {
         t.rating = static_cast<int>(std::clamp<s64>((*rating + rating_step / 2) / rating_step, 0, 5));
     }
-    if (auto plays = attr_int(node, "PlayCount"); plays && *plays > 0) {
-        t.play_count = *plays;
-    }
     t.color = parse_colour(node.attribute("Colour").value());
     t.date_added_ms = date_to_ms(node.attribute("DateAdded").value());
     return t;
@@ -323,6 +320,11 @@ Result<Report> import_rekordbox_xml_text(library::Library& library, std::string_
         if (!id) {
             return id.error();
         }
+        if (auto plays = attr_int(node, "PlayCount"); plays && *plays > 0) {
+            if (auto raised = detail::raise_play_count(library, rekordbox_stats_app, id.value(), *plays); !raised) {
+                return raised.error();
+            }
+        }
         by_key[node.attribute("TrackID").value()] = id.value();
         by_location[location] = id.value();
         if (!options.import_cues) {
@@ -394,6 +396,10 @@ Result<std::string> export_rekordbox_xml_text(library::Library& library, const E
             continue;
         }
         const library::Track& t = *found.value();
+        auto stats = library.play_stats(rekordbox_stats_app, id);
+        if (!stats) {
+            return stats.error();
+        }
         pugi::xml_node node = collection.append_child("TRACK");
         node.append_attribute("TrackID") = static_cast<long long>(t.id);
         node.append_attribute("Name") = t.title.c_str();
@@ -426,7 +432,7 @@ Result<std::string> export_rekordbox_xml_text(library::Library& library, const E
             node.append_attribute("SampleRate") = t.sample_rate;
         }
         text_attr(node, "Comments", t.comment);
-        node.append_attribute("PlayCount") = static_cast<long long>(t.play_count);
+        node.append_attribute("PlayCount") = static_cast<long long>(stats.value().play_count);
         node.append_attribute("Rating") = std::clamp(t.rating, 0, 5) * rating_step;
         node.append_attribute("Location") = detail::file_url(map_path(t.path, options.path_prefixes)).c_str();
         text_attr(node, "Tonality", t.key);
