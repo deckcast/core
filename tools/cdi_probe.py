@@ -26,7 +26,7 @@ def run(check: str, path: Path, debug: bool = False) -> str:
     if debug:
         env.update(G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
     try:
-        r = subprocess.run([check, str(path)], capture_output=True, text=True, env=env, timeout=10)
+        r = subprocess.run([check, str(path)], capture_output=True, text=True, env=env, timeout=3)
     except subprocess.TimeoutExpired:
         return "timeout"
     return f"exit {r.returncode}: " + (r.stdout + (r.stderr if debug else "")).strip()
@@ -41,12 +41,10 @@ def main() -> int:
     end1 = q + 89 + 87  # The end of the record of session 1.
     q2 = end1 + 13 + 2 + 4 + 25 + blob[end1 + 13 + 2 + 4 + 24] + 19 + 4 + 8
     print("=== session 2 count", struct.unpack_from("<H", blob, end1 + 13)[0], "start", struct.unpack_from("<I", blob, q2 + 32)[0])
-    places = [o for o in range(end1, end1 + 19) if blob[o] == 0]
-    places += [o for o in range(q2 + 10, q2 + 176) if blob[o] == 0 and not (q2 + 10 <= o < q2 + 14)]
-    places += [o for o in range(q2 + 176, q2 + 176 + 12)]
+    places = list(range(end1, q2 + 176 + 12))
     base = run(check, image)
     print("=== base", base.replace("\n", " ; "))
-    for value in (11650, 11800, 1):
+    for value in (11400, 11550, 11800, 150, 0):
         for o in places:
             if o + 4 > len(blob) - 8:
                 continue
@@ -55,10 +53,11 @@ def main() -> int:
             path = work / f"v-{value}-{o}.cdi"
             path.write_bytes(v)
             r = run(check, path)
-            if r != base:
-                where = f"S1end+{o - end1}" if o < q2 - 200 else f"Q2+{o - q2}"
-                print(f"{where} = {value}: {r.replace(chr(10), ' ; ')[:200]}")
             path.unlink()
+            lines = r.split("\n")
+            moved = [ln for ln in lines if ln.startswith("2 ") and " 550 " not in ln]
+            if r.startswith("exit 0") and moved:
+                print(f"S1end+{o - end1} (Q2+{o - q2}) = {value}: {r.replace(chr(10), ' ; ')[:200]}")
     return 0
 
 
