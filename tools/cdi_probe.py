@@ -59,19 +59,17 @@ def end_of(record: bytes) -> int:
     return start + length
 
 
-def build_shift(data: bytes, sessions, gap: int, lead: bool) -> bytes:
-    """Writes the image with gap zero bytes after the 78-byte extension of each track that another track follows.
-    With lead, each record starts with a 4-byte zero leading value; else only the first record of a session does.
-    The last track of a session gets 12 zero bytes and a 13-byte zero trailer."""
+def build_shift(data: bytes, sessions, end: int) -> bytes:
+    """Writes the image with a 4-byte zero leading value and the 78-byte extension in each record, and end zero bytes
+    after the last record of each session."""
     d = bytearray(struct.pack("<H", len(sessions)))
     for records in sessions:
         d += struct.pack("<H", len(records))
         for i, r in enumerate(records):
             last = i + 1 == len(records)
-            if i == 0 or lead:
-                d += bytes(4)
-            d += r + bytes(5) + b"\xff" * 4 + bytes(78)
-            d += bytes(12 + 13) if last else bytes(gap)
+            d += bytes(4) + r + bytes(5) + b"\xff" * 4 + bytes(78)
+            if last:
+                d += bytes(end)
     d += struct.pack("<I", 0x80000006)
     d += struct.pack("<I", len(d) + 4)
     return data + bytes(d)
@@ -87,9 +85,10 @@ def main() -> int:
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
     variants = {}
-    fields = {f"G{g:02}-{'L' if lead else 'N'}": (g, lead) for lead in (False, True) for g in range(0, 25)}
+    fields = {f"E{e:02}": (e,) for e in range(0, 31)}
     debug = set(fields)
-    keep = ("Loading track", "track mode", "medium type", "number of indices")
+    keep = ("Loading", "track mode", "medium type", "number of indices", "number of tracks", "session type",
+            "not the last", "address", "number of sessions")
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
         "ext78": (bytes(4), bytes(5) + b"\xff" * 4 + ext, bytes(13), b""),
@@ -114,12 +113,12 @@ def main() -> int:
             lines = [x for x in (r.stdout + r.stderr).splitlines() if "CRITICAL" in x or "Invalid" in x or "mismatch" in x]
             print(f"{image.name:16} {name:14} exit {r.returncode}  {' | '.join(lines)[:300]}")
             print("    " + r.stdout.strip().replace("\n", " ; ")[:300])
-            if name in debug and "mixed" in image.name:
+            if name in debug and r.returncode != 0:
                 env = dict(os.environ, G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
                 r = subprocess.run([check, str(target)], capture_output=True, text=True, env=env)
                 shown = [x.split("CDI-Parser: ", 1)[-1].strip()[:40] for x in (r.stdout + r.stderr).splitlines()
                          if "CDI-Parser" in x and any(k in x for k in keep)]
-                print("      " + " / ".join(shown)[:400])
+                print("      " + " / ".join(shown)[:900])
             target.unlink()
     return 0
 
