@@ -95,9 +95,11 @@ Result<std::pair<std::array<u8, kHeadBytes>, u64>> read_head(const std::filesyst
     return std::pair{head, opened.value()->size()};
 }
 
+#if DC_FS_HAVE_LIBARCHIVE
+
 /// Gives the name of the file in a compressed file with no archive: the name without the extension of the
 /// compression (".tgz" gives ".tar").
-[[maybe_unused]] std::string inner_name(const std::filesystem::path& file) {
+std::string inner_name(const std::filesystem::path& file) {
     std::string name = file.filename().string();
     std::string lower = name;
     std::transform(lower.begin(), lower.end(), lower.begin(),
@@ -114,8 +116,6 @@ Result<std::pair<std::array<u8, kHeadBytes>, u64>> read_head(const std::filesyst
     }
     return name.empty() ? std::string("data") : name;
 }
-
-#if DC_FS_HAVE_LIBARCHIVE
 
 #ifndef _WIN32
 /// Gives a locale whose character type is UTF-8, or 0 when the system has none.
