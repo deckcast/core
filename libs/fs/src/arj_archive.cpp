@@ -411,10 +411,6 @@ private:
         f.method = b[5];
         f.flags = b[4];
         f.crc = le32(&b[20]);
-        if (f.method != 0 && !e.folder && !filter_added_) {
-            info_.filters.emplace_back("ARJ");
-            filter_added_ = true;
-        }
         entries_.push_back(std::move(e));
         data_.push_back(f);
         return {};
@@ -450,7 +446,6 @@ private:
     std::unique_ptr<RandomFile> file_;
     ArchiveOptions options_;
     bool ansi_{false};           // The names use code page 1252, not 437.
-    bool filter_added_{false};   // info_.filters has "ARJ".
     u64 packed_{0};              // The compressed bytes of the last file header.
     std::vector<ArjFile> data_;  // By entry.
     std::vector<u8> cache_;      // The expanded data of the last file.
