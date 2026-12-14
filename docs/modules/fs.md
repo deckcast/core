@@ -23,6 +23,7 @@
 | `deckcast/fs/alcohol.hpp` | `open_alcohol` and `write_alcohol` |
 | `deckcast/fs/nero.hpp` | `open_nero` and `write_nero` |
 | `deckcast/fs/discjuggler.hpp` | `open_discjuggler` and `write_discjuggler` |
+| `deckcast/fs/archive.hpp` | `ArchiveFormat`, `ArchiveFork`, `ArchiveEntry`, `ArchiveInfo`, `ArchiveOptions`, `Archive` (`info`, `entries`, `find`, `read`), `open_archive`, `looks_like_archive`, `archive_extensions` and `clean_archive_path` |
 | `deckcast/fs/packed_image.hpp` | `PackedFormat`, `detect_packed_format`, `PackedInfo`, `packed_info`, `open_packed_source`, `open_packed_image`, `PackOptions`, `write_packed_image` and `disc_image_of_source` |
 | `deckcast/fs/virtual_disk.hpp` | `VirtualDiskFormat`, `detect_virtual_disk`, `VirtualDiskInfo`, `virtual_disk_info`, `open_virtual_disk`, `open_virtual_disk_image`, `VirtualDiskOptions` and `write_virtual_disk` |
 | `deckcast/fs/disc_containers.hpp` | `open_blindwrite` and `open_winoncd` |
@@ -460,6 +461,35 @@ Write rules:
 
 The unit tests write each format and read it back, read hand-made JSO, ISZ, differencing VHD and VHDX log files, and refuse damaged files. On Linux, CI runs `tools/image_pack_check.py` with `dc_image_pack` as a black-box check. `qemu-img` must read the VHD, VHDX, VMDK, VDI and QCOW2 files that `dc_image_pack` writes, and `dc_image_pack` must read the files that `qemu-img` writes, including a QCOW2 overlay and a VMDK delta. gzip, bzip2, pbzip2, unzip and 7-Zip check the gzip, bzip2 and ZIP files in the same way. The CSO, ZSO, JSO, DAX and ISZ layouts come from public format descriptions. `maxcso` checks CSO and ZSO when it is on the PATH.
 
+## Archives
+
+`deckcast/fs/archive.hpp` lists the files of an archive and reads them. `open_archive()` finds the format from the first bytes of the file, so the extension can be different. An `Archive` gives all entries in the order of the archive (`entries()`). It adds an entry for each folder that holds files but has no entry of its own. `read()` reads bytes of a file from a byte offset.
+
+| Format | Reader |
+| --- | --- |
+| ZIP (also `.jar` and `.apk`), with ZipCrypto and AES encryption | libarchive |
+| 7z | libarchive |
+| RAR 1.5 to 4, and RAR 5 | libarchive |
+| TAR, CPIO, AR (and Debian packages), RPM, WARC and ISO 9660 | libarchive |
+| Microsoft Cabinet (`.cab`), LHA and LZH, XAR (`.pkg`, `.xip`) | libarchive |
+| One compressed file: gzip, bzip2, xz, lzma, lzip, compress (`.Z`), zstd and LZ4, with or without TAR in it | libarchive |
+| MacBinary I, II and III (`.bin`, `.macbin`) | dc_fs |
+| BinHex 4.0 (`.hqx`, RFC 1741) | dc_fs |
+| AppleSingle and AppleDouble (RFC 1740) | dc_fs |
+
+Rules:
+
+- The reader uses only the decoders inside libarchive. It never starts an outside program.
+- A Macintosh file has a data fork and a resource fork. `read()` with `ArchiveFork::resource` reads the resource fork. `ArchiveEntry` gives the Finder type, creator and flags. A "/" in a Macintosh name becomes ":".
+- A read that comes after the previous read of the same file continues the decoding. A read before it starts the decoding again from the start of the archive. Thus a sequential read is fast, also in a solid 7z or RAR archive.
+- An encrypted file with no password or a wrong password (`ArchiveOptions::password`) gives `invalid_argument`.
+- A hard link (TAR, CPIO) reads the data of the file that it names. A symbolic link gives its target in `ArchiveEntry::link`.
+- `clean_archive_path()` removes "/" at the start, empty parts and "." parts. A ".." part stays. The caller must not write outside its folder.
+- `ArchiveOptions::max_entries` limits the entries, and `ArchiveOptions::max_memory_bytes` limits a decoded BinHex file. The reader keeps a BinHex file in memory, because the format has no index.
+- A build without libarchive opens only the Macintosh formats. The other formats give `unsupported`.
+
+The MacBinary, BinHex, AppleSingle and AppleDouble readers come from the public format descriptions. The unit tests write archives of each format with libarchive and read them back, also backward and forward in one file. They read hand-made MacBinary, BinHex, AppleSingle and AppleDouble files, and refuse damaged files and wrong passwords.
+
 ## Forensic images (E01, Ex01, L01)
 
 `deckcast/fs/ewf.hpp` reads and writes the Expert Witness Compression Format (EWF) of EnCase and other acquisition programs. An image is a set of segment files (`.E01`, `.E02`, ..., `.E99`, `.EAA`, ...). Each file starts with a signature and holds sections. The media data is kept in chunks of 32 KiB (64 sectors of 512 bytes, by default). Each chunk is zlib data or the data with an Adler-32 checksum. The image also keeps the case facts and the MD5 and SHA-1 digests that the acquisition program calculated.
@@ -585,6 +615,8 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_WimSplit`: split a WIM image of 64 MiB into parts of 16 MiB and read all the parts in pieces of 1 MiB.
 - `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
 - `BM_DiffDrives`: compare two lists of 26 drives with one change.
+- `BM_ArchiveTarRead`: read a file of 32 MiB from a TAR archive in parts of 64 KiB.
+- `BM_BinHexDecode`: decode a BinHex 4.0 file with a data fork of 4 MiB.
 - `BM_Lz4Compress` and `BM_Lz4Decompress`: compress and expand a 16 MiB image in LZ4 blocks of 2048 bytes.
 - `BM_PackedRead` and `BM_PackedWrite`: read and write a 16 MiB image as CSO, ZSO, DAX, gzip, bzip2 and ZIP.
 - `BM_VirtualDiskRead` and `BM_VirtualDiskWrite`: read and write a 16 MiB image as a dynamic VHD, VHDX, VMDK, VDI and QCOW2 disk.

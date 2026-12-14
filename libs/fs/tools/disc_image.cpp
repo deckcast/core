@@ -23,6 +23,8 @@
 // the label.
 // "ntfs-files" writes the same lines for the NTFS volume of a volume image file, and a first line with "NTFS", the
 // version and the label.
+// "archive-files" writes the same lines for the files of an archive (archive.hpp), and a first line with the format
+// and the filters. Files are read in parts of 64 KiB.
 // "hfsplus-files" writes the same lines for the HFS+ volume of a DMG file (any kind that dc_fs reads) or of a raw disk
 // or volume image file, and a first line with "HFS+" or "HFSX" and the label.
 // "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
@@ -32,6 +34,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/alcohol.hpp>
+#include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
@@ -205,6 +208,52 @@ int print_hfs_files(DiscImage& image) {
     return 1;
 }
 
+/// Writes the format, the filters and the entries of an archive, as print_files() does for ISO 9660.
+int print_archive_files(const char* file) {
+    auto opened = open_archive(path_from_utf8(file));
+    if (!opened.ok()) {
+        std::fprintf(stderr, "%s\n", opened.error().message.c_str());
+        return 1;
+    }
+    Archive& a = *opened.value();
+    std::string filters;
+    for (const std::string& f : a.info().filters) {
+        filters += (filters.empty() ? "" : ",") + f;
+    }
+    std::printf("%s\t%s\n", to_string(a.info().format), filters.c_str());
+    std::vector<u8> buffer(usize{1} << 16);
+    for (usize i = 0; i < a.entries().size(); ++i) {
+        const ArchiveEntry& e = a.entries()[i];
+        u64 hash = 0xCBF29CE484222325ULL;
+        if (e.folder) {
+            std::printf("/%s\td\n", e.path.c_str());
+            continue;
+        }
+        if (!e.link.empty()) {
+            for (const char c : e.link) {
+                hash = (hash ^ static_cast<u8>(c)) * 0x100000001B3ULL;
+            }
+            std::printf("/%s\tl\t%zu\t%016llx\n", e.path.c_str(), e.link.size(), static_cast<unsigned long long>(hash));
+            continue;
+        }
+        for (u64 at = 0; at < e.size;) {
+            auto n = a.read(i, at, buffer);
+            if (!n.ok() || n.value() == 0) {
+                std::fprintf(stderr, "%s: %s\n", e.path.c_str(),
+                             n.ok() ? "the read stopped early" : n.error().message.c_str());
+                return 1;
+            }
+            for (usize k = 0; k < n.value(); ++k) {
+                hash = (hash ^ buffer[k]) * 0x100000001B3ULL;
+            }
+            at += n.value();
+        }
+        std::printf("/%s\tf\t%llu\t%016llx\n", e.path.c_str(), static_cast<unsigned long long>(e.size),
+                    static_cast<unsigned long long>(hash));
+    }
+    return 0;
+}
+
 /// Writes the kind, the label and the entries of the HFS+ volume of a DMG file or a raw image file.
 int print_hfsplus_files(const char* file) {
     const auto path = path_from_utf8(file);
@@ -326,7 +375,8 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-            "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | partitions DISK | convert IMAGE OUTPUT\n",
+            "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
+            "convert IMAGE OUTPUT\n",
             stderr);
         return 2;
     }
@@ -339,6 +389,9 @@ int main(int argc, char** argv) {
     }
     if (command == "ntfs-files") {
         return print_ntfs_files(argv[2]);
+    }
+    if (command == "archive-files") {
+        return print_archive_files(argv[2]);
     }
     if (command == "hfsplus-files") {
         return print_hfsplus_files(argv[2]);
@@ -401,7 +454,8 @@ int main(int argc, char** argv) {
     }
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-        "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | partitions DISK | convert IMAGE OUTPUT\n",
+        "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
+        "convert IMAGE OUTPUT\n",
         stderr);
     return 2;
 }

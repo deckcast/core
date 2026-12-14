@@ -40,6 +40,8 @@ bzip2 (`dc_fs`, for bzip2 chunks of DMG images) has the bzip2 licence, which is 
 
 liblzma of XZ Utils (`dc_fs`, for LZMA chunks of DMG images) has the 0BSD licence. It has no conditions.
 
+libarchive (`dc_fs`, for the archive reader: ZIP, 7z, RAR, TAR and more) has the BSD-2-Clause licence. Keep its copyright notice with the program. It uses zlib, bzip2, liblzma, LZ4 (BSD-2-Clause), zstd (BSD-3-Clause), libxml2 (MIT, for XAR) and OpenSSL (Apache-2.0, for encrypted ZIP files).
+
 LZFSE (`dc_fs`, for LZFSE chunks of DMG images) has the BSD-3-Clause licence. Keep its copyright notice with the program. On macOS, the compression library of the system is used.
 
 libcurl (`dc_net`) has the curl licence, which is like the MIT licence. Keep its copyright notice with the program. libcurl uses a TLS library. The vcpkg port selects it for each platform; on Linux it is OpenSSL (Apache-2.0). Check the licence of the TLS library of each platform before the commercial release.

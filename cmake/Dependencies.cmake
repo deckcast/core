@@ -373,6 +373,15 @@ if(DC_LIB_fs)
     add_library(deckcast::lzma ALIAS dc_lzma)
     target_link_libraries(dc_lzma INTERFACE LibLZMA::LibLZMA)
   endif()
+  # libarchive (BSD-2-Clause): the archive formats of dc_fs (ZIP, 7z, RAR, TAR, CAB and more, see archive.hpp).
+  # vcpkg installs it; a build without vcpkg uses the system library (libarchive-dev on Debian and Ubuntu). Without
+  # it, dc_fs opens only the Macintosh archive formats.
+  find_package(LibArchive QUIET)
+  if(LibArchive_FOUND)
+    add_library(dc_libarchive INTERFACE)
+    add_library(deckcast::libarchive ALIAS dc_libarchive)
+    target_link_libraries(dc_libarchive INTERFACE LibArchive::LibArchive)
+  endif()
   find_path(DC_LZFSE_INCLUDE_DIR lzfse.h)
   find_library(DC_LZFSE_LIBRARY NAMES lzfse)
   if(DC_LZFSE_INCLUDE_DIR AND DC_LZFSE_LIBRARY)

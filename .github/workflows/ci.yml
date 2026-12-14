@@ -404,6 +404,15 @@ jobs:
           sudo apt-get install -y genisoimage
           python3 -I tools/hfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/hfs"
+      - name: Check the archive reader with 7-Zip (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # 7-Zip writes a tree as 7z (LZMA2, PPMd, BZip2), ZIP (Deflate, BZip2, LZMA) and TAR archives, TAR in gzip,
+        # bzip2 and xz, and one gzip and xz file; the tarfile module adds links. "dc_disc_image archive-files" must list
+        # the same tree with the same data.
+        run: |
+          command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
+          python3 -I tools/archive_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/archives"
       - name: Check the FAT reader with mkfs.fat and mtools (Linux)
         if: matrix.preset == 'linux-gcc'
         # mkfs.fat makes FAT12, FAT16 and FAT32 volumes and mcopy puts a tree with long names in them; "dc_disc_image

@@ -11,6 +11,18 @@
     "gtest",
     "miniaudio",
     "libebur128",
+    {
+      "name": "libarchive",
+      "default-features": false,
+      "features": [
+        "bzip2",
+        "crypto",
+        "lz4",
+        "lzma",
+        "xar",
+        "zstd"
+      ]
+    },
     "liblzma",
     {
       "name": "lzfse",
