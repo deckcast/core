@@ -69,7 +69,7 @@ def ext_template() -> bytes:
     return bytes(t)
 
 
-def build_disc(data: bytes, sessions, window: int) -> bytes:
+def build_disc(data: bytes, sessions, window: int, keep_name: bool) -> bytes:
     """Writes the layout that libmirage reads: sessions after the first start with 5 zero bytes, each track ends with
     the 87-byte extension, the last track of a session with 12 more bytes, and a disc block follows. The 109 bytes
     after the file name of the disc block are zero, except 12 bytes from window that get the values A0, A1, ..."""
@@ -84,6 +84,8 @@ def build_disc(data: bytes, sessions, window: int) -> bytes:
         d += bytes(12)
     d += struct.pack("<H", 0) + bytes(5)
     d += b"\x00\x00\x01\x00\x00\x00\xff\xff\xff\xff" * 2
+    if not keep_name:
+        name = b""
     d += bytes([len(name)]) + name
     tail = bytearray(109)
     if window >= 0:
@@ -106,7 +108,7 @@ def main() -> int:
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
     variants = {}
-    fields = {f"W{w:03}": (w,) for w in [-1] + list(range(0, 109, 12))}
+    fields = {f"N{int(k)}-W{w:03}": (w, k) for k in (False, True) for w in [-1] + list(range(0, 109, 12))}
     debug = set(fields)
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
@@ -132,7 +134,7 @@ def main() -> int:
             lines = [x for x in (r.stdout + r.stderr).splitlines() if "CRITICAL" in x or "Invalid" in x or "mismatch" in x]
             print(f"{image.name:16} {name:14} exit {r.returncode}  {' | '.join(lines)[:300]}")
             print("    " + r.stdout.strip().replace("\n", " ; ")[:300])
-            if name in debug and ("in.cdi" in image.name or name == "W-01"):
+            if name in debug and ("in.cdi" in image.name or "W-01" in name):
                 env = dict(os.environ, G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
                 r = subprocess.run([check, str(target)], capture_output=True, text=True, env=env)
                 shown = [x.split("CDI-Parser: ", 1)[-1].strip()[:90] for x in (r.stdout + r.stderr).splitlines()
