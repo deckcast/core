@@ -27,6 +27,9 @@
 // and the filters. Files are read in parts of 64 KiB.
 // "hfsplus-files" writes the same lines for the HFS+ volume of a DMG file (any kind that dc_fs reads) or of a raw disk
 // or volume image file, and a first line with "HFS+" or "HFSX" and the label.
+// "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT volume of a
+// volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash of a file.
+// The fields are separated by tab characters.
 // "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
 // then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the MBR
 // type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
@@ -49,6 +52,7 @@
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
+#include <deckcast/fs/recover.hpp>
 
 #include <algorithm>
 #include <array>
@@ -321,6 +325,48 @@ int print_fat_files(const char* file) {
     return print_walk(volume.value());
 }
 
+/// Writes the deleted files and folders of the FAT volume of a volume image file.
+int print_fat_deleted(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_fat(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    auto items = volume.value().deleted();
+    if (!items.ok()) {
+        std::fprintf(stderr, "%s\n", items.error().message.c_str());
+        return 1;
+    }
+    std::vector<u8> buffer(usize{1} << 16);
+    for (const auto& item : items.value()) {
+        if (item.entry.folder) {
+            std::printf("%s\td\t%s\n", item.path.c_str(), to_string(item.confidence));
+            continue;
+        }
+        u64 hash = 0xCBF29CE484222325ULL;
+        for (u64 at = 0; at < item.entry.size;) {
+            auto n = read_recovered(*source.value(), item, at, buffer);
+            if (!n.ok() || n.value() == 0) {
+                std::fprintf(stderr, "%s: %s\n", item.path.c_str(),
+                             n.ok() ? "the read stopped early" : n.error().message.c_str());
+                return 1;
+            }
+            for (usize i = 0; i < n.value(); ++i) {
+                hash = (hash ^ buffer[i]) * 0x100000001B3ULL;
+            }
+            at += n.value();
+        }
+        std::printf("%s\tf\t%s\t%llu\t%016llx\n", item.path.c_str(), to_string(item.confidence),
+                    static_cast<unsigned long long>(item.entry.size), static_cast<unsigned long long>(hash));
+    }
+    return 0;
+}
+
 /// Writes the label and the entries of the exFAT volume of a volume image file.
 int print_exfat_files(const char* file) {
     auto source = FileSource::open(path_from_utf8(file), 512);
@@ -392,6 +438,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
+            "fat-deleted VOLUME | "
             "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
             "convert IMAGE OUTPUT\n",
             stderr);
@@ -400,6 +447,9 @@ int main(int argc, char** argv) {
     const std::string command = argv[1];
     if (command == "fat-files") {
         return print_fat_files(argv[2]);
+    }
+    if (command == "fat-deleted") {
+        return print_fat_deleted(argv[2]);
     }
     if (command == "exfat-files") {
         return print_exfat_files(argv[2]);
@@ -471,6 +521,7 @@ int main(int argc, char** argv) {
     }
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
+        "fat-deleted VOLUME | "
         "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
         "convert IMAGE OUTPUT\n",
         stderr);

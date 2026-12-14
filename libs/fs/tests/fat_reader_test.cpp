@@ -6,6 +6,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/recover.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -218,6 +219,125 @@ TEST(FatReader, ReadsAFat12Floppy) {
               (std::vector<std::string>{"/DOCS", "/DOCS/Notes \xc3\xa4.txt", "/readme.txt", "/A long file name.data"}));
 }
 
+/// Writes E5h over the first byte of count records from a byte offset, as a delete does.
+void mark_deleted(Floppy& f, usize at, usize count) {
+    for (usize i = 0; i < count; ++i) {
+        f.bytes[at + i * 32] = 0xE5;
+    }
+}
+
+/// The deleted files of the floppy: a long name and its first letter come back, the first letter of a short name
+/// becomes "_", a file skips a used cluster, a deleted folder gives its records, and files whose data is gone, empty
+/// or written over are not in the list.
+TEST(FatReader, FindsDeletedFiles) {
+    Floppy f = make_floppy();
+    const usize root = 19 * 512;
+    // GONE.TXT (cluster 9, 10 bytes) of make_floppy() now has data.
+    const auto gone = pattern(10, 9);
+    std::copy(gone.begin(), gone.end(), f.bytes.begin() + Floppy::cluster_step(9));
+    // "Holiday photo.jpg": 700 bytes in the free clusters 10 and 11, with a JPEG header.
+    auto photo = pattern(700, 10);
+    photo[0] = 0xFF;
+    photo[1] = 0xD8;
+    photo[2] = 0xFF;
+    std::copy(photo.begin(), photo.end(), f.bytes.begin() + Floppy::cluster_step(10));
+    usize at = f.long_name(root + 224, u"Holiday photo.jpg", "HOLIDA~1JPG");
+    f.record(at, "HOLIDA~1JPG", 0x20, 10, 700);
+    mark_deleted(f, root + 224, 3);
+    // SPLIT.BIN: 1500 bytes from cluster 12; the live LIVE.BIN uses cluster 13, so the data goes on in 14 and 15.
+    const auto split = pattern(1500, 12);
+    std::copy(split.begin(), split.begin() + 512, f.bytes.begin() + Floppy::cluster_step(12));
+    std::copy(split.begin() + 512, split.end(), f.bytes.begin() + Floppy::cluster_step(14));
+    f.record(root + 320, "SPLIT   BIN", 0x20, 12, 1500);
+    mark_deleted(f, root + 320, 1);
+    f.record(root + 352, "LIVE    BIN", 0x20, 13, 5);
+    f.set_fat(13, 0xFFF);
+    std::fill_n(f.bytes.begin() + Floppy::cluster_step(13), 5, u8{0x41});
+    // OVER.TXT starts in cluster 2, which README.TXT uses now.
+    f.record(root + 384, "OVER    TXT", 0x20, 2, 50);
+    mark_deleted(f, root + 384, 1);
+    // FAKE.PNG has no PNG header.
+    const auto fake = pattern(300, 16);
+    std::copy(fake.begin(), fake.end(), f.bytes.begin() + Floppy::cluster_step(16));
+    f.record(root + 416, "FAKE    PNG", 0x20, 16, 300);
+    mark_deleted(f, root + 416, 1);
+    // The deleted folder OLD (cluster 20) with INSIDE.BIN (cluster 21), whose record the delete did not change.
+    f.record(root + 448, "OLD        ", 0x10, 20, 0);
+    mark_deleted(f, root + 448, 1);
+    const usize old = Floppy::cluster_at(20);
+    f.record(old, ".          ", 0x10, 20, 0);
+    f.record(old + 32, "..         ", 0x10, 0, 0);
+    f.record(old + 64, "INSIDE  BIN", 0x20, 21, 400);
+    const auto inside = pattern(400, 21);
+    std::copy(inside.begin(), inside.end(), f.bytes.begin() + Floppy::cluster_step(21));
+    // EMPTY.TXT has no data.
+    f.record(root + 480, "EMPTY   TXT", 0x20, 0, 0);
+    mark_deleted(f, root + 480, 1);
+
+    MemorySource source(f.bytes, 512);
+    auto opened = open_fat(source);
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    auto found = opened.value().deleted();
+    ASSERT_TRUE(found.ok()) << found.error().message;
+    const auto& items = found.value();
+    std::vector<std::string> paths;
+    for (const auto& item : items) {
+        paths.push_back(item.path);
+        EXPECT_EQ(item.kind, RecoveredKind::deleted);
+    }
+    ASSERT_EQ(paths, (std::vector<std::string>{"/Holiday photo.jpg", "/_AKE.PNG", "/_LD", "/_LD/INSIDE.BIN",
+                                               "/_ONE.TXT", "/_PLIT.BIN"}));
+
+    /// Reads all of a recovered file.
+    const auto read_item = [&](const RecoveredFile& item) {
+        std::vector<u8> out(static_cast<usize>(item.entry.size));
+        auto n = read_recovered(source, item, 0, out);
+        EXPECT_TRUE(n.ok() && n.value() == out.size());
+        return out;
+    };
+    EXPECT_EQ(items[0].confidence, Confidence::high);
+    EXPECT_FALSE(items[0].name_guessed);
+    EXPECT_EQ(items[0].entry.modified.year, 2026);
+    EXPECT_EQ(read_item(items[0]), photo);
+    EXPECT_EQ(items[1].confidence, Confidence::low);
+    EXPECT_TRUE(items[1].name_guessed);
+    EXPECT_EQ(read_item(items[1]), fake);
+    EXPECT_TRUE(items[2].entry.folder);
+    EXPECT_EQ(items[2].confidence, Confidence::medium);
+    EXPECT_EQ(items[3].confidence, Confidence::high);
+    EXPECT_EQ(read_item(items[3]), inside);
+    EXPECT_EQ(read_item(items[4]), gone);
+    EXPECT_EQ(items[5].confidence, Confidence::medium);
+    ASSERT_EQ(items[5].entry.extents.size(), 2U);
+    EXPECT_EQ(items[5].entry.extents[1].block, Floppy::cluster_at(14));
+    EXPECT_EQ(read_item(items[5]), split);
+    std::vector<u8> part(100);
+    auto n = read_recovered(source, items[5], 480, part);
+    ASSERT_TRUE(n.ok());
+    EXPECT_TRUE(std::equal(part.begin(), part.end(), split.begin() + 480));
+    EXPECT_STREQ(to_string(items[5].confidence), "medium");
+    EXPECT_STREQ(to_string(items[5].kind), "deleted");
+
+    // The live files are the same as before.
+    auto live = opened.value().list(opened.value().root());
+    ASSERT_TRUE(live.ok());
+    EXPECT_EQ(live.value().size(), 4U);
+}
+
+/// The headers of known extensions, and extensions without a known header.
+TEST(FatReader, ChecksHeadersOfExtensions) {
+    const std::vector<u8> jpeg{0xFF, 0xD8, 0xFF, 0xE0};
+    const std::vector<u8> mp4{0, 0, 0, 0x20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'};
+    const std::vector<u8> sync{0xFF, 0xFB, 0x90, 0x00};
+    EXPECT_EQ(header_matches("a.JPG", jpeg), true);
+    EXPECT_EQ(header_matches("a.png", jpeg), false);
+    EXPECT_EQ(header_matches("clip.m4a", mp4), true);
+    EXPECT_EQ(header_matches("song.mp3", sync), true);
+    EXPECT_EQ(header_matches("notes.txt", jpeg), std::nullopt);
+    EXPECT_EQ(header_matches("noext", jpeg), std::nullopt);
+    EXPECT_EQ(header_matches("short.pdf", std::vector<u8>{'%'}), false);
+}
+
 /// A FAT32 volume of write_fat32(): folders, long names, and files of many clusters.
 TEST(FatReader, ReadsAFat32VolumeOfTheWriter) {
     MemoryDrive drive(80U << 20U);
@@ -305,7 +425,8 @@ TEST(FatReader, StopsAtLoops) {
     EXPECT_EQ(v2.value().read(file.value(), 0, out).error().code, ErrorCode::parse);
 }
 
-/// Random damage in the boot sector, the FATs and the folders does not crash the reader or make it loop.
+/// Random damage in the boot sector, the FATs and the folders does not crash the reader or the deleted-file scan, or
+/// make them loop.
 TEST(FatReader, SurvivesDamagedVolumes) {
     u32 x = 99;
     for (int round = 0; round < 300; ++round) {
@@ -334,6 +455,14 @@ TEST(FatReader, SurvivesDamagedVolumes) {
             }
             return true;
         });
+        auto lost = v.deleted();
+        if (lost.ok()) {
+            for (const auto& item : lost.value()) {
+                if (!item.entry.folder) {
+                    (void)read_recovered(source, item, 0, buffer);
+                }
+            }
+        }
     }
 }
 
