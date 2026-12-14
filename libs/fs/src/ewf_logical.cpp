@@ -238,11 +238,11 @@ Entry LogicalEvidence::entry_of(usize index) const {
 
 /// Gives the children of a folder entry.
 Result<std::vector<Entry>> LogicalEvidence::list(const Entry& folder) const {
-    if (folder.id >= nodes_.size() || !nodes_[folder.id].folder) {
+    if (folder.id >= nodes_.size() || !nodes_[static_cast<usize>(folder.id)].folder) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder of the logical evidence");
     }
     std::vector<Entry> out;
-    for (const usize c : nodes_[folder.id].children) {
+    for (const usize c : nodes_[static_cast<usize>(folder.id)].children) {
         out.push_back(entry_of(c));
     }
     return out;
@@ -276,10 +276,10 @@ Result<Entry> LogicalEvidence::find(std::string_view path) const {
 
 /// Maps the file offset through the extents of the file into the media data.
 Result<usize> LogicalEvidence::read(const Entry& file, u64 offset, std::span<u8> out) {
-    if (file.id >= nodes_.size() || nodes_[file.id].folder) {
+    if (file.id >= nodes_.size() || nodes_[static_cast<usize>(file.id)].folder) {
         return fail(ErrorCode::invalid_argument, "The entry is not a file of the logical evidence");
     }
-    const Node& n = nodes_[file.id];
+    const Node& n = nodes_[static_cast<usize>(file.id)];
     if (offset >= n.size || out.empty()) {
         return usize{0};
     }
@@ -330,7 +330,7 @@ Result<LogicalFileInfo> LogicalEvidence::file_info(const Entry& entry) const {
     if (entry.id >= nodes_.size()) {
         return fail(ErrorCode::invalid_argument, "The entry is not in the logical evidence");
     }
-    const Node& n = nodes_[entry.id];
+    const Node& n = nodes_[static_cast<usize>(entry.id)];
     LogicalFileInfo info;
     info.id = entry.id;
     info.folder = n.folder;
@@ -348,7 +348,7 @@ Result<LogicalFileInfo> LogicalEvidence::file_info(const Entry& entry) const {
         info.sha1 = n.sha1;
     }
     std::vector<std::string> names;
-    for (usize at = entry.id; at != 0 && names.size() <= nodes_.size(); at = nodes_[at].parent) {
+    for (usize at = static_cast<usize>(entry.id); at != 0 && names.size() <= nodes_.size(); at = nodes_[at].parent) {
         names.push_back(entry_of(at).name);
     }
     for (auto it = names.rbegin(); it != names.rend(); ++it) {

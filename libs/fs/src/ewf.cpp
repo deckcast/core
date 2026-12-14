@@ -654,7 +654,8 @@ Result<std::unique_ptr<EwfImage>> EwfImage::open(const std::filesystem::path& fi
         std::array<u8, kHeader2Bytes> head{};
         const usize head_bytes = version == 2 || number == 1 ? kHeader2Bytes : kHeader1Bytes;
         if (auto r =
-                read_at(*seg.value(), 0, std::span<u8>(head).first(std::min<usize>(head_bytes, seg.value()->size)));
+                read_at(*seg.value(), 0,
+                        std::span<u8>(head).first(static_cast<usize>(std::min<u64>(head_bytes, seg.value()->size))));
             !r.ok()) {
             return fail(ErrorCode::parse, path_to_utf8(path) + " is not an EWF segment file");
         }
