@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// A FAT12, FAT16 and FAT32 reader, from the Microsoft "FAT32 File System Specification" (version 1.03): the BIOS
+/// parameter block, the FAT type from the count of clusters, the cluster chains of the file allocation table, the
+/// fixed root folder of FAT12 and FAT16, the root cluster of FAT32, short names (8.3, with the lowercase flags of
+/// Windows NT) and long names. Memory cards, USB drives, floppies and the EFI system partitions of hard disks use
+/// it. The reader gives the same Entry values as the ISO 9660 reader.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+#include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/iso9660.hpp>
+
+#include <functional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace dc::fs {
+
+/// The kind of FAT, from the count of clusters.
+enum class FatType : u8 {
+    fat12,  ///< Fewer than 4085 clusters.
+    fat16,  ///< Fewer than 65525 clusters.
+    fat32,  ///< 65525 clusters or more.
+};
+
+/// Gives "FAT12", "FAT16" or "FAT32".
+[[nodiscard]] const char* to_string(FatType type) noexcept;
+
+/// The facts of a FAT volume, from its boot sector.
+struct FatInfo {
+    FatType type{FatType::fat12};  ///< The kind of FAT.
+    std::string label;             ///< The volume label of the root folder, else of the boot sector, else empty.
+    std::string oem;               ///< The OEM name of the boot sector, for example "MSWIN4.1" or "mkfs.fat".
+    u32 serial{0};                 ///< The volume serial number.
+    u32 sector_bytes{512};         ///< The bytes of one sector: 512, 1024, 2048 or 4096.
+    u32 cluster_bytes{0};          ///< The bytes of one cluster.
+    u32 clusters{0};               ///< The count of clusters of the data region.
+    u64 sectors{0};                ///< The sectors of the volume.
+    u32 fats{0};                   ///< The copies of the FAT.
+};
+
+/// An open FAT volume. The source must live longer than the volume. For FAT, Entry::id is the first cluster of the
+/// entry (0 for an empty file and for the fixed root folder), and Entry::extents is empty: read() follows the
+/// cluster chain. Dates are local time; FAT keeps no offset from UTC.
+class FatVolume {
+public:
+    /// Gives the facts of the volume.
+    [[nodiscard]] const FatInfo& info() const noexcept { return info_; }
+    /// Gives the root folder.
+    [[nodiscard]] const Entry& root() const noexcept { return root_; }
+    /// Lists a folder: the long name of each entry (else the short name), without ".", "..", the volume label and
+    /// deleted entries.
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
+    /// Finds an entry from a path such as "/EFI/BOOT/BOOTX64.EFI". The names match without regard to the case of
+    /// ASCII letters, as on Windows.
+    [[nodiscard]] Result<Entry> find(std::string_view path);
+    /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result is the number of
+    /// bytes read. A chain that is shorter than the file gives parse.
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    /// Gives the byte ranges of the data of a file or a folder in the source, from its cluster chain. A file with no
+    /// cluster gives no range. Here Extent::block is a byte offset in the source.
+    [[nodiscard]] Result<std::vector<Extent>> extents(const Entry& entry);
+    /// Visits all entries below the root, depth first, with the path of each entry such as "/EFI/BOOT". visit gives
+    /// false to stop the walk. A folder that the walk saw already and a folder deeper than the limit are not opened.
+    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
+
+private:
+    /// Lets open_fat fill the volume.
+    friend Result<FatVolume> open_fat(BlockSource& source, const ReadLimits& limits);
+
+    /// Keeps the source and the limits.
+    FatVolume(BlockSource& source, ReadLimits limits) noexcept;
+
+    /// Gives the FAT entry of a cluster: the next cluster, or a value of the end-of-chain range.
+    [[nodiscard]] Result<u32> next_cluster(u32 cluster);
+    /// Tells if a FAT entry ends a chain (end of chain, bad cluster, free, or out of the volume).
+    [[nodiscard]] bool chain_ends(u32 value) const noexcept;
+    /// Gives the byte offset of a cluster in the source.
+    [[nodiscard]] u64 cluster_offset(u32 cluster) const noexcept;
+    /// Reads the records of a folder: the fixed root region, or the clusters of its chain.
+    [[nodiscard]] Result<std::vector<u8>> folder_bytes(const Entry& folder);
+
+    BlockSource* source_;
+    ReadLimits limits_;
+    FatInfo info_;
+    Entry root_;
+    u64 fat_offset_{0};    ///< The byte offset of the first FAT.
+    u64 root_offset_{0};   ///< FAT12 and FAT16: the byte offset of the fixed root folder.
+    u32 root_entries_{0};  ///< FAT12 and FAT16: the records of the fixed root folder.
+    u64 data_offset_{0};   ///< The byte offset of cluster 2.
+    std::unordered_map<u64, std::vector<u8>> fat_cache_;  ///< FAT sectors that were read, by sector.
+    u32 last_first_{0};                                   ///< read(): the first cluster of the last file read.
+    u64 last_index_{0};                                   ///< read(): the index of the last cluster in its chain.
+    u32 last_cluster_{0};                                 ///< read(): the last cluster.
+};
+
+/// Opens the FAT12, FAT16 or FAT32 volume at the start of a source. It checks the boot sector (the jump, the bytes
+/// of a sector, the sectors of a cluster, the reserved sectors and the FATs), finds the FAT type from the count of
+/// clusters, and reads the root folder for the label. It fails with parse for a source without FAT and with
+/// unsupported for an exFAT volume.
+[[nodiscard]] Result<FatVolume> open_fat(BlockSource& source, const ReadLimits& limits = {});
+
+/// Tells if the first sector of a source is a FAT boot sector that open_fat() accepts.
+[[nodiscard]] bool has_fat(BlockSource& source);
+
+}  // namespace dc::fs
