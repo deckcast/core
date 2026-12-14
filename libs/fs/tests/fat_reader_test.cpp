@@ -152,7 +152,7 @@ Floppy make_floppy() {
 
 /// Reads all of a file.
 std::vector<u8> read_all(FatVolume& v, const Entry& e) {
-    std::vector<u8> out(e.size);
+    std::vector<u8> out(static_cast<usize>(e.size));
     auto n = v.read(e, 0, out);
     EXPECT_TRUE(n.ok()) << (n.ok() ? "" : n.error().message);
     return out;

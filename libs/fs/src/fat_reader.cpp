@@ -289,7 +289,7 @@ Result<u32> FatVolume::next_cluster(u32 cluster) {
             }
             it = fat_cache_.emplace(sector, std::move(data)).first;
         }
-        bytes[i] = it->second[offset % info_.sector_bytes];
+        bytes[i] = it->second[static_cast<usize>(offset % info_.sector_bytes)];
     }
     switch (info_.type) {
         case FatType::fat12: {
