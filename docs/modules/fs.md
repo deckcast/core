@@ -31,6 +31,7 @@
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/ntfs_reader.hpp` | `NtfsInfo`, `NtfsRun`, `NtfsStream`, `NtfsVolume` (`info`, `root`, `list`, `find`, `read`, `data_stream`, `walk`), `open_ntfs`, `has_ntfs`, `read_ntfs_stream` and `lznt1_decompress` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
+| `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `open_exfat` and `has_exfat` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`), `open_fat` and `has_fat` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -230,6 +231,17 @@ The reader is safe on damaged volumes: a broken leaf chain, a bad record offset 
 - exFAT gives `unsupported`. NTFS and a sector that is not a FAT boot sector give `parse`.
 
 The reader is safe on damaged volumes: a cluster chain that loops or goes out of the volume stops, a folder chain has a maximum length, and a file that is longer than its chain gives `parse`. The tests build a FAT12 floppy by hand, read a FAT32 volume of `write_fat32()`, and change bytes at random. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat` and copies a tree with long names to them with `mcopy` (both are black boxes). `tools/fat_check.py` compares `dc_disc_image fat-files` with the source tree.
+
+## exFAT reader
+
+`open_exfat()` opens an exFAT volume, from the Microsoft "exFAT File System Specification" (2019). SDXC memory cards, USB drives and camera media use it.
+
+- The reader checks the main boot sector: the name `EXFAT`, the 53 zero bytes where FAT keeps its BIOS parameter block, the sector and cluster shifts, the FAT and the cluster heap, the root cluster and revision 1.
+- A folder has entry sets: a File entry, a Stream Extension entry and up to 17 File Name entries of 15 UTF-16 characters. The reader uses a set only when its checksum is valid. The label comes from the Volume Label entry of the root folder.
+- A file or a folder with the NoFatChain flag has its clusters one after the other; other data follows the FAT chain. The bytes after the valid data length read as zeros.
+- `ExfatVolume` gives the same `Entry` values as `IsoVolume`, with `list` (folders first), `find` (case is ignored for ASCII letters), `read` and `walk`. `Entry::id` is the first cluster. Dates have the offset from UTC when the volume keeps it. The hidden and system flags set `Entry::hidden`.
+
+The reader is safe on damaged volumes: a FAT chain that loops stops, data that goes past the cluster heap gives `parse`, and an entry set with a bad checksum is left out. The tests build exFAT volumes from the specification (`tests/exfat_image.hpp`): a root folder in a chain of two clusters, a long name in four File Name entries, a valid data length that is shorter than the file, a folder of 200 files in a chain, a loop, and random changes. CI makes volumes with `mkfs.exfat` (clusters of 4 KiB and 32 KiB), writes a tree into them with the exFAT driver of the Linux kernel through a loop mount (both are black boxes), and compares `dc_disc_image exfat-files` with the tree (`tools/exfat_check.py`). Two large files are written in turns, so that the driver keeps them in FAT chains.
 
 ## FAT32 volumes
 
@@ -530,6 +542,8 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_CdSectorEncode`: encode 256 Mode 2 Form 1 sectors (EDC and parity).
 - `BM_UdfWalk`: open a UDF 2.50 volume and walk 1600 files in 40 folders.
 - `BM_UdfRead`: read a file of 8 MiB from a UDF volume in parts of 1 MiB.
+- `BM_ExfatOpenWalk`: open an exFAT volume of 128 MiB and walk its 1000 files in 20 folders.
+- `BM_ExfatRead`: read a file of 32 MiB along its FAT chain in parts of 64 KiB.
 - `BM_NtfsOpenWalk`: open an NTFS volume of 96 MiB and walk its 1000 files in 20 folders.
 - `BM_NtfsRead`: read a file of 32 MiB from an NTFS volume in parts of 64 KiB.
 - `BM_Lznt1Decompress`: expand 4 MiB of LZNT1 data.

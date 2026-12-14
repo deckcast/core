@@ -19,6 +19,8 @@
 // "hfs-files" writes the same lines for the HFS volume of the first data track (the data fork of each file).
 // "fat-files" writes the same lines for the FAT12, FAT16 or FAT32 volume of a volume image file (not a disc image
 // container), and a first line with the FAT type and the label.
+// "exfat-files" writes the same lines for the exFAT volume of a volume image file, and a first line with "exFAT" and
+// the label.
 // "ntfs-files" writes the same lines for the NTFS volume of a volume image file, and a first line with "NTFS", the
 // version and the label.
 // "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
@@ -33,6 +35,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
@@ -212,6 +215,22 @@ int print_fat_files(const char* file) {
     return print_walk(volume.value());
 }
 
+/// Writes the label and the entries of the exFAT volume of a volume image file.
+int print_exfat_files(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_exfat(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    std::printf("exFAT\t%s\n", volume.value().info().label.c_str());
+    return print_walk(volume.value());
+}
+
 /// Writes the version, the label and the entries of the NTFS volume of a volume image file.
 int print_ntfs_files(const char* file) {
     auto source = FileSource::open(path_from_utf8(file), 512);
@@ -267,13 +286,16 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-            "ntfs-files VOLUME | partitions DISK | convert IMAGE OUTPUT\n",
+            "exfat-files VOLUME | ntfs-files VOLUME | partitions DISK | convert IMAGE OUTPUT\n",
             stderr);
         return 2;
     }
     const std::string command = argv[1];
     if (command == "fat-files") {
         return print_fat_files(argv[2]);
+    }
+    if (command == "exfat-files") {
+        return print_exfat_files(argv[2]);
     }
     if (command == "ntfs-files") {
         return print_ntfs_files(argv[2]);
@@ -332,7 +354,7 @@ int main(int argc, char** argv) {
     }
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-        "ntfs-files VOLUME | partitions DISK | convert IMAGE OUTPUT\n",
+        "exfat-files VOLUME | ntfs-files VOLUME | partitions DISK | convert IMAGE OUTPUT\n",
         stderr);
     return 2;
 }
