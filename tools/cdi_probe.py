@@ -61,13 +61,12 @@ def main() -> int:
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
     variants = {
-        "A-lead12": (lead1, ff78, bytes(13), b"", bytes(4)),
-        "B-leadff": (leadff, ff78, bytes(13), b"", bytes(4)),
-        "C-lead12-tr12": (lead1, ff78, bytes(12), b"", bytes(4)),
-        "D-lead12-tr14": (lead1, ff78, bytes(14), b"", bytes(4)),
-        "P-pattern": (bytes(4), bytes(9) + pattern, bytes(13), b"", None),
+        "E-u32-1-1": (struct.pack("<III", 1, 1, 0), ff78, bytes(13), b"", bytes(4)),
+        "F-u32-2-1": (struct.pack("<III", 2, 1, 0), ff78, bytes(13), b"", bytes(4)),
+        "G-u8-1-1": (bytes([1, 1]) + bytes(10), ff78, bytes(13), b"", bytes(4)),
+        "H-u16-1-1": (struct.pack("<HHII", 1, 1, 0, 0), ff78, bytes(13), b"", bytes(4)),
     }
-    debug = {"A-lead12", "P-pattern"}
+    debug = {"E-u32-1-1", "G-u8-1-1"}
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
         "ext78": (bytes(4), bytes(5) + b"\xff" * 4 + ext, bytes(13), b""),
