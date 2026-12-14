@@ -227,7 +227,8 @@ TEST(VirtualDisk, ReadsADifferencingVhdWithItsBitmaps) {
     ASSERT_TRUE(info->parent.has_value());
     EXPECT_EQ(info->parent->filename(), "parent.vhd");
     EXPECT_EQ(read_all(*opened.value(), size), expected);
-    // Without the parent, the open fails with not_found.
+    // Without the parent, the open fails with not_found. Close the chain first: Windows does not remove an open file.
+    opened.value().reset();
     std::filesystem::remove(folder / "parent.vhd");
     EXPECT_EQ(open_virtual_disk(folder / "child.vhd").error().code, ErrorCode::not_found);
 }
