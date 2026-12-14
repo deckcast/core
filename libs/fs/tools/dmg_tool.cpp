@@ -15,10 +15,12 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/dmg.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 

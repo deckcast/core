@@ -7,12 +7,15 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <optional>
 #include <random>
+#include <string>
 
 #if DC_FS_HAVE_OPENSSL
 #include <openssl/evp.h>
