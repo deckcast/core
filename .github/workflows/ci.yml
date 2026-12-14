@@ -477,6 +477,14 @@ jobs:
           command -v mkfs.fat >/dev/null && command -v mcopy >/dev/null || sudo apt-get install -y dosfstools mtools
           python3 -I tools/fat_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/fat"
+      - name: Check the deleted-file scan of the FAT reader with mtools (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # mcopy puts files in FAT12, FAT16 and FAT32 volumes, and mdel and mdeltree delete some of them;
+        # "dc_disc_image fat-deleted" must give the deleted files with their names, sizes and data.
+        run: |
+          command -v mkfs.fat >/dev/null && command -v mdeltree >/dev/null || sudo apt-get install -y dosfstools mtools
+          python3 -I tools/fat_deleted_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/fat-deleted"
       - name: Check the NTFS reader with mkntfs and ntfscp (Linux)
         if: matrix.preset == 'linux-gcc'
         # mkntfs makes NTFS volumes (clusters of 512, 4096 and 65536 bytes, and one with compression) and ntfscp copies

@@ -13,8 +13,11 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/recover.hpp>
 
 #include <functional>
+#include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -70,8 +73,35 @@ public:
     /// Visits all entries below the root, depth first, with the path of each entry such as "/EFI/BOOT". visit gives
     /// false to stop the walk. A folder that the walk saw already and a folder deeper than the limit are not opened.
     [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
+    /// Finds the deleted files and folders (docs/specs/disc-storage.md, section 6.1). It reads the deleted records of
+    /// each live folder, and of each deleted folder whose first cluster is still free. A long name comes back from
+    /// its long name records; the checksum of the short name then gives the first letter, which the delete wrote
+    /// over. Without them, "_" stands for the first letter. The data of a file is its first cluster, then the next
+    /// free clusters until the size is complete. A deleted folder gives the records of its first cluster. While they
+    /// have no end mark, the next free cluster (in the next 4096 clusters) that looks like records and does not start
+    /// another folder gives more records. The
+    /// scan drops a file whose first cluster is in use, a file without enough free clusters, and a file whose data
+    /// is empty or one byte value only. It does not write to the source.
+    [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
 
 private:
+    /// A folder that deleted() reads.
+    struct ScanFolder {
+        std::vector<u8> bytes;  ///< The records.
+        std::string path;       ///< The path, or empty text for the root folder.
+        bool gone{false};       ///< True for a deleted folder: each record in it is deleted too.
+        int depth{0};           ///< The depth below the root folder.
+        Entry entry;            ///< A live folder: its entry, for list().
+    };
+
+    /// Reads the records of a folder for deleted(): gives the deleted items and queues the folders to read next.
+    [[nodiscard]] Result<void> scan_folder(const ScanFolder& folder, std::vector<ScanFolder>& todo, std::set<u32>& seen,
+                                           std::vector<RecoveredFile>& out);
+    /// Gives the item of a deleted file record, or nullopt when its data is not there any more.
+    [[nodiscard]] Result<std::optional<RecoveredFile>> recover_file(RecoveredFile item, u32 first);
+    /// Tells if the FAT entry of a cluster is 0 (free).
+    [[nodiscard]] Result<bool> cluster_free(u32 cluster);
+
     /// Lets open_fat fill the volume.
     friend Result<FatVolume> open_fat(BlockSource& source, const ReadLimits& limits);
 

@@ -34,7 +34,8 @@
 | `deckcast/fs/ntfs_reader.hpp` | `NtfsInfo`, `NtfsRun`, `NtfsStream`, `NtfsVolume` (`info`, `root`, `list`, `find`, `read`, `data_stream`, `walk`), `open_ntfs`, `has_ntfs`, `read_ntfs_stream` and `lznt1_decompress` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `open_exfat` and `has_exfat` |
-| `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`), `open_fat` and `has_fat` |
+| `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`), `open_fat` and `has_fat` |
+| `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
@@ -248,6 +249,21 @@ The reader is safe on damaged volumes: a node size that is not valid, a bad reco
 - exFAT gives `unsupported`. NTFS and a sector that is not a FAT boot sector give `parse`.
 
 The reader is safe on damaged volumes: a cluster chain that loops or goes out of the volume stops, a folder chain has a maximum length, and a file that is longer than its chain gives `parse`. The tests build a FAT12 floppy by hand, read a FAT32 volume of `write_fat32()`, and change bytes at random. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat` and copies a tree with long names to them with `mcopy` (both are black boxes). `tools/fat_check.py` compares `dc_disc_image fat-files` with the source tree.
+
+## Deleted files
+
+The forensic scans of [disc-storage.md](../specs/disc-storage.md), section 6, give `RecoveredFile` values: the path, an `Entry` whose extents tell where the data is, the kind (deleted, lost or earlier session), the confidence (low, medium or high), and `name_guessed`. `read_recovered` reads the data through the extents. The scans do not write to the source.
+
+`FatVolume::deleted` finds the deleted files and folders of a FAT12, FAT16 or FAT32 volume:
+
+- It reads the deleted records of each live folder, and of each deleted folder whose first cluster is still free and starts with the "." record.
+- A delete writes E5h over the first byte of each record. The long name records before a short record give the long name. The checksum of the short name gives the first letter back. Without long name records, "_" stands for the first letter, and `name_guessed` is true.
+- The data of a file is its first cluster, then the next free clusters until the size is complete. The confidence is high when the clusters follow each other, and medium when the scan skips a used cluster.
+- The scan drops a file whose first cluster is in use, a file without enough free clusters, and a file whose data is empty or one byte value only (`has_meaningful_data`).
+- When the first bytes do not agree with the extension (`header_matches`, for example FF D8 FF for `.jpg`), the confidence is low.
+- A deleted folder that fills its first cluster goes on in the next free cluster (in the next 4096 clusters) that looks like records and does not start another folder.
+
+The tests delete files of the hand-made floppy: long and short names, a file that skips a used cluster, a deleted folder, and files that are written over, empty or have a wrong header. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat`, copies files with `mcopy` and deletes them with `mdel` and `mdeltree` (black boxes). `tools/fat_deleted_check.py` compares `dc_disc_image fat-deleted` with the deleted files.
 
 ## exFAT reader
 
@@ -612,6 +628,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
+- `BM_FatDeletedScan`: find 1000 deleted files of a FAT32 volume with `FatVolume::deleted` (long names, free clusters, and the check of the data).
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.

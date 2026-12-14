@@ -22,6 +22,8 @@ constexpr u8 kAttrSystem = 0x04;
 constexpr u8 kAttrVolumeId = 0x08;
 constexpr u8 kAttrDirectory = 0x10;
 constexpr u8 kAttrLongName = kAttrReadOnly | kAttrHidden | kAttrSystem | kAttrVolumeId;
+/// The free clusters after the last cluster of a deleted folder that deleted() reads to find its next cluster.
+constexpr u64 kFolderProbe = 4096;
 /// The largest number of FAT sectors that the cache keeps before it starts again.
 constexpr usize kFatCacheSectors = 4096;
 
@@ -157,6 +159,111 @@ DateTime fat_date(u16 date, u16 time) noexcept {
     d.minute = static_cast<int>(std::min((time >> 5U) & 0x3FU, 59U));
     d.second = static_cast<int>(std::min((time & 0x1FU) * 2U, 59U));
     return d;
+}
+
+/// Tells if a cluster looks like more records of a folder: at least one record, each record up to the end mark
+/// with valid attribute bits, and short names without control characters.
+bool looks_like_records(const std::vector<u8>& b) {
+    if (b.empty() || b[0] == 0x00) {
+        return false;
+    }
+    for (usize at = 0; at + kRecordBytes <= b.size(); at += kRecordBytes) {
+        const u8* r = b.data() + at;
+        if (r[0] == 0x00) {
+            return true;
+        }
+        if ((r[11] & 0xC0U) != 0) {
+            return false;
+        }
+        if ((r[11] & 0x3FU) == kAttrLongName) {
+            continue;
+        }
+        for (usize i = r[0] == 0xE5 || r[0] == 0x05 ? 1 : 0; i < 11; ++i) {
+            if (r[i] < 0x20) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// Tells if folder records have the end mark: a record whose first byte is 0.
+bool has_end_mark(const std::vector<u8>& b) {
+    for (usize at = 0; at + kRecordBytes <= b.size(); at += kRecordBytes) {
+        if (b[at] == 0x00) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The name of a deleted record.
+struct DeletedName {
+    std::string text;     ///< The long name, else the short name.
+    bool guessed{false};  ///< The first letter of the short name is not known and "_" stands for it.
+};
+
+/// Gives the name of the short record at a byte offset of the folder records. The long name records just before it,
+/// with the same checksum, give the long name; the nearest one holds the first 13 characters. A delete writes E5h
+/// over the first byte of each record, so the ordinals are lost and the first letter of the short name too. The
+/// checksum of the long name records gives that letter back: the letter that makes the checksum agree, the
+/// uppercase first letter of the long name when that one agrees. Without long name records, "_" stands for it.
+DeletedName deleted_name(const std::vector<u8>& b, usize at) {
+    std::array<u8, 11> s{};
+    std::memcpy(s.data(), b.data() + at, s.size());
+    std::vector<const u8*> parts;
+    for (usize j = at; j >= kRecordBytes && parts.size() < 20;) {
+        j -= kRecordBytes;
+        const u8* p = b.data() + j;
+        if ((p[11] & 0x3FU) != kAttrLongName || (!parts.empty() && p[13] != parts[0][13])) {
+            break;
+        }
+        parts.push_back(p);
+        if (p[0] != 0xE5 && (p[0] & 0x40U) != 0) {
+            break;  // An intact last record ends the name.
+        }
+    }
+    std::vector<u16> units;
+    for (const u8* p : parts) {
+        const auto chars = long_chars(p);
+        units.insert(units.end(), chars.begin(), chars.end());
+    }
+    const std::string long_text = utf16_text(units);
+    DeletedName out;
+    bool long_ok = false;
+    if (s[0] != 0xE5) {
+        long_ok = !parts.empty() && name_checksum(s.data()) == parts[0][13];
+    } else if (!parts.empty()) {
+        // Try the uppercase first letter of the long name first, then each byte that a short name can hold.
+        int want = long_text.empty() ? -1 : static_cast<u8>(long_text[0]);
+        if (want >= 'a' && want <= 'z') {
+            want = want - 'a' + 'A';
+        }
+        int found = -1;
+        for (int c = 0x20; c <= 0xFF && found != want; ++c) {
+            s[0] = static_cast<u8>(c == 0xE5 ? 0x05 : c);
+            if (c != 0x20 && name_checksum(s.data()) == parts[0][13] && (found < 0 || c == want)) {
+                found = c;
+            }
+        }
+        long_ok = found >= 0;
+        s[0] = long_ok ? static_cast<u8>(found) : static_cast<u8>('_');
+    } else {
+        s[0] = '_';
+    }
+    if (long_ok && !long_text.empty()) {
+        out.text = long_text;
+        return out;
+    }
+    if (s[0] == 0xE5) {
+        s[0] = '_';
+    }
+    out.guessed = b[at] == 0xE5 && !long_ok;
+    std::array<u8, 32> record{};
+    std::memcpy(record.data(), b.data() + at, record.size());
+    std::memcpy(record.data(), s.data(), s.size());
+    out.text = short_name(record.data());
+    return out;
 }
 
 /// Makes ASCII letters small, for a comparison that ignores their case.
@@ -577,6 +684,215 @@ Result<void> FatVolume::walk(const std::function<bool(const std::string& path, c
         return {};
     };
     return go(root_, "", 0);
+}
+
+/// Reads the FAT entry of the cluster.
+Result<bool> FatVolume::cluster_free(u32 cluster) {
+    auto next = next_cluster(cluster);
+    if (!next.ok()) {
+        return next.error();
+    }
+    return next.value() == 0;
+}
+
+/// Takes the first cluster and the free clusters after it, then checks the data and its header.
+Result<std::optional<RecoveredFile>> FatVolume::recover_file(RecoveredFile item, u32 first) {
+    const u64 size = item.entry.size;
+    if (size == 0 || first < 2 || first >= info_.clusters + 2ULL) {
+        return std::optional<RecoveredFile>{};
+    }
+    const u64 need = (size + info_.cluster_bytes - 1) / info_.cluster_bytes;
+    // A guess that skips more used clusters than this is not useful.
+    const u64 probe_limit = need + 65536;
+    u64 got = 0;
+    bool skipped = false;
+    std::vector<Extent> ranges;
+    for (u64 c = first, probed = 0; got < need && c < info_.clusters + 2ULL && probed < probe_limit; ++c, ++probed) {
+        auto free = cluster_free(static_cast<u32>(c));
+        if (!free.ok()) {
+            return free.error();
+        }
+        if (!free.value()) {
+            if (c == first) {
+                return std::optional<RecoveredFile>{};  // A live file uses the first cluster now.
+            }
+            skipped = true;
+            continue;
+        }
+        const u64 offset = cluster_offset(static_cast<u32>(c));
+        if (!ranges.empty() && ranges.back().block + ranges.back().length == offset) {
+            ranges.back().length += info_.cluster_bytes;
+        } else {
+            ranges.push_back({offset, info_.cluster_bytes});
+        }
+        ++got;
+    }
+    if (got < need) {
+        return std::optional<RecoveredFile>{};
+    }
+    u64 extra = need * info_.cluster_bytes - size;
+    ranges.back().length -= extra;
+    auto meaningful = has_meaningful_data(*source_, ranges);
+    if (!meaningful.ok()) {
+        return meaningful.error();
+    }
+    if (!meaningful.value()) {
+        return std::optional<RecoveredFile>{};
+    }
+    std::array<u8, 16> head{};
+    const usize head_size = static_cast<usize>(std::min<u64>(head.size(), ranges.front().length));
+    if (auto r = source_->read_bytes(ranges.front().block, std::span<u8>(head.data(), head_size)); !r.ok()) {
+        return r.error();
+    }
+    item.entry.extents = std::move(ranges);
+    item.entry.id = first;
+    item.confidence = skipped ? Confidence::medium : Confidence::high;
+    if (header_matches(item.entry.name, std::span<const u8>(head.data(), head_size)) == false) {
+        item.confidence = Confidence::low;
+    }
+    return std::optional<RecoveredFile>(std::move(item));
+}
+
+/// Reads each record: deleted records give items, live folders and deleted folders go to the queue.
+Result<void> FatVolume::scan_folder(const ScanFolder& folder, std::vector<ScanFolder>& todo, std::set<u32>& seen,
+                                    std::vector<RecoveredFile>& out) {
+    const auto& b = folder.bytes;
+    for (usize at = 0; at + kRecordBytes <= b.size() && out.size() < limits_.max_entries; at += kRecordBytes) {
+        const u8* r = b.data() + at;
+        if (r[0] == 0x00) {
+            break;
+        }
+        const u8 attr = r[11];
+        if ((attr & 0x3FU) == kAttrLongName || (attr & kAttrVolumeId) != 0 || r[0] == '.') {
+            continue;
+        }
+        u32 first = le16(r + 26);
+        if (info_.type == FatType::fat32) {
+            first |= static_cast<u32>(le16(r + 20)) << 16U;
+        }
+        const bool is_folder = (attr & kAttrDirectory) != 0;
+        const bool deleted = r[0] == 0xE5 || folder.gone;
+        if (!deleted) {
+            continue;  // deleted() reads the live folders.
+        }
+        const DeletedName name = deleted_name(b, at);
+        RecoveredFile item;
+        item.entry.name = name.text;
+        item.entry.folder = is_folder;
+        item.entry.hidden = (attr & kAttrHidden) != 0;
+        item.entry.size = is_folder ? 0 : le32(r + 28);
+        item.entry.modified = fat_date(le16(r + 24), le16(r + 22));
+        item.entry.mode = attr;
+        item.path = folder.path + "/" + name.text;
+        item.kind = RecoveredKind::deleted;
+        item.name_guessed = name.guessed;
+        if (!is_folder) {
+            auto file = recover_file(std::move(item), first);
+            if (!file.ok()) {
+                return file.error();
+            }
+            if (file.value().has_value()) {
+                out.push_back(std::move(*file.value()));
+            }
+            continue;
+        }
+        // A deleted folder: its first cluster must be free and start with the "." record.
+        if (first < 2 || first >= info_.clusters + 2ULL || folder.depth >= limits_.max_depth ||
+            !seen.insert(first).second) {
+            continue;
+        }
+        auto free = cluster_free(first);
+        if (!free.ok()) {
+            return free.error();
+        }
+        if (!free.value()) {
+            continue;
+        }
+        std::vector<u8> bytes(info_.cluster_bytes);
+        if (auto rd = source_->read_bytes(cluster_offset(first), bytes); !rd.ok()) {
+            return rd.error();
+        }
+        if (std::memcmp(bytes.data(), ".          ", 11) != 0 || (bytes[11] & kAttrDirectory) == 0) {
+            continue;
+        }
+        item.entry.id = first;
+        item.entry.extents.push_back({cluster_offset(first), info_.cluster_bytes});
+        item.confidence = Confidence::medium;
+        // While the records have no end mark, the folder goes on in a later cluster. Its chain is lost, so take the
+        // next free clusters that look like records and do not start another folder. A folder grows when a file is
+        // added, so the next cluster can be after the data of its files.
+        u64 probed = 0;
+        for (u64 c = first + 1ULL; !has_end_mark(bytes) && c < info_.clusters + 2ULL && probed < kFolderProbe &&
+                                   bytes.size() + info_.cluster_bytes <= limits_.max_folder_bytes;
+             ++c, ++probed) {
+            auto next_free = cluster_free(static_cast<u32>(c));
+            if (!next_free.ok()) {
+                return next_free.error();
+            }
+            if (!next_free.value()) {
+                continue;
+            }
+            std::vector<u8> more(info_.cluster_bytes);
+            if (auto rd = source_->read_bytes(cluster_offset(static_cast<u32>(c)), more); !rd.ok()) {
+                return rd.error();
+            }
+            if (more[0] == '.' || !looks_like_records(more)) {
+                continue;
+            }
+            bytes.insert(bytes.end(), more.begin(), more.end());
+            const u64 offset = cluster_offset(static_cast<u32>(c));
+            if (item.entry.extents.back().block + item.entry.extents.back().length == offset) {
+                item.entry.extents.back().length += info_.cluster_bytes;
+            } else {
+                item.entry.extents.push_back({offset, info_.cluster_bytes});
+            }
+            probed = 0;
+        }
+        todo.push_back({std::move(bytes), item.path, true, folder.depth + 1, {}});
+        out.push_back(std::move(item));
+    }
+    return {};
+}
+
+/// Reads the root folder, then each folder of the queue.
+Result<std::vector<RecoveredFile>> FatVolume::deleted() {
+    std::vector<RecoveredFile> out;
+    std::set<u32> seen;
+    if (root_.id != 0) {
+        seen.insert(static_cast<u32>(root_.id));
+    }
+    auto root = folder_bytes(root_);
+    if (!root.ok()) {
+        return root.error();
+    }
+    std::vector<ScanFolder> todo;
+    todo.push_back({std::move(root.value()), "", false, 0, root_});
+    while (!todo.empty() && out.size() < limits_.max_entries) {
+        const ScanFolder folder = std::move(todo.back());
+        todo.pop_back();
+        if (auto r = scan_folder(folder, todo, seen, out); !r.ok()) {
+            return r.error();
+        }
+        if (folder.gone || folder.depth >= limits_.max_depth) {
+            continue;
+        }
+        auto items = list(folder.entry);
+        if (!items.ok()) {
+            return items.error();
+        }
+        for (const auto& e : items.value()) {
+            if (!e.folder || e.id < 2 || e.id >= info_.clusters + 2ULL || !seen.insert(static_cast<u32>(e.id)).second) {
+                continue;
+            }
+            auto bytes = folder_bytes(e);
+            if (!bytes.ok()) {
+                return bytes.error();
+            }
+            todo.push_back({std::move(bytes.value()), folder.path + "/" + e.name, false, folder.depth + 1, e});
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const RecoveredFile& x, const RecoveredFile& y) { return x.path < y.path; });
+    return out;
 }
 
 /// Reads the boot sector, sets the regions, and takes the label from the root folder.

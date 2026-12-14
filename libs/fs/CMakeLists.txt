@@ -50,6 +50,7 @@ dc_add_library(fs
     src/fat32.cpp
     src/exfat_reader.cpp
     src/fat_reader.cpp
+    src/recover.cpp
     src/ntfs_reader.cpp
     src/partition.cpp
     src/isobuster.cpp

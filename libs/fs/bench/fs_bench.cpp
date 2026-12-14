@@ -554,6 +554,91 @@ void BM_FatRead(benchmark::State& state) {
 }
 BENCHMARK(BM_FatRead)->Unit(benchmark::kMillisecond);
 
+/// Gives the FAT32 volume of fat_bench_volume() after a delete of the 1000 small files, made once: E5h in the
+/// first byte of their records, and 0 in the FAT entries of their clusters. Their data is not one byte value, so the
+/// scan reads all of it.
+const std::vector<dc::u8>& fat_deleted_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        std::vector<dc::u8> b = fat_bench_volume();
+        dc::fs::MemorySource source(b, 512);
+        auto volume = dc::fs::open_fat(source);
+        if (!volume.ok()) {
+            return b;
+        }
+        const auto le = [&](dc::usize at, int n) {
+            dc::u32 v = 0;
+            for (int i = n - 1; i >= 0; --i) {
+                v = (v << 8U) | b[at + static_cast<dc::usize>(i)];
+            }
+            return v;
+        };
+        const dc::u64 fat_at = static_cast<dc::u64>(le(14, 2)) * 512;
+        const dc::u64 fat_bytes = static_cast<dc::u64>(le(36, 4)) * 512;
+        const dc::u32 fats = b[16];
+        const dc::u32 cluster_bytes = volume.value().info().cluster_bytes;
+        std::vector<dc::fs::Extent> folders;
+        std::vector<dc::fs::Extent> files;
+        (void)volume.value().walk([&](const std::string& path, const dc::fs::Entry& e) {
+            if (path.rfind("/folder ", 0) != 0) {
+                return true;
+            }
+            auto ranges = volume.value().extents(e);
+            if (ranges.ok()) {
+                auto& to = e.folder ? folders : files;
+                to.insert(to.end(), ranges.value().begin(), ranges.value().end());
+            }
+            return true;
+        });
+        // The first cluster of the data region follows the FATs.
+        const dc::u64 data_at = fat_at + fats * fat_bytes;
+        for (const auto& r : files) {
+            for (dc::u64 at = r.block; at < r.block + r.length; at += cluster_bytes) {
+                for (dc::usize i = 0; i < cluster_bytes && at + i < b.size(); ++i) {
+                    b[static_cast<dc::usize>(at + i)] = static_cast<dc::u8>((at + i) * 2654435761U >> 24U);
+                }
+                const dc::u64 cluster = (at - data_at) / cluster_bytes + 2;
+                for (dc::u32 f = 0; f < fats; ++f) {
+                    std::fill_n(b.begin() + static_cast<std::ptrdiff_t>(fat_at + f * fat_bytes + cluster * 4), 4,
+                                dc::u8{0});
+                }
+            }
+        }
+        for (const auto& r : folders) {
+            for (dc::u64 at = r.block; at + 32 <= r.block + r.length; at += 32) {
+                const auto i = static_cast<dc::usize>(at);
+                if (b[i] != 0x00 && b[i] != '.') {
+                    b[i] = 0xE5;
+                }
+            }
+        }
+        return b;
+    }();
+    return bytes;
+}
+
+/// Finds the 1000 deleted files of fat_deleted_volume() with FatVolume::deleted(): the deleted records, the long
+/// names, the free clusters and the check of the data.
+void BM_FatDeletedScan(benchmark::State& state) {
+    dc::fs::MemorySource source(fat_deleted_volume(), 512);
+    auto volume = dc::fs::open_fat(source);
+    if (!volume.ok()) {
+        state.SkipWithError("open_fat failed");
+        return;
+    }
+    dc::usize count = 0;
+    for (auto _ : state) {
+        auto items = volume.value().deleted();
+        if (!items.ok()) {
+            state.SkipWithError("deleted failed");
+            break;
+        }
+        count = items.value().size();
+        benchmark::DoNotOptimize(items);
+    }
+    state.counters["files"] = static_cast<double>(count);
+}
+BENCHMARK(BM_FatDeletedScan)->Unit(benchmark::kMillisecond);
+
 /// Writes an NTFS volume of 256 MiB with the files of BM_Fat32Write and one folder of 2000 files to a drive in
 /// memory: the MFT records, the indexes (with INDX blocks), the system files and the data.
 void BM_NtfsWrite(benchmark::State& state) {
