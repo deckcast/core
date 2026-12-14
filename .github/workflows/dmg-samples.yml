@@ -31,13 +31,10 @@ jobs:
           done
           t 120 hdiutil segment -segmentSize 3m -o seg plain-UDZO.dmg || echo "FAILED segment"
           printf 'deckcast' | t 120 hdiutil segment -segmentSize 3m -encryption AES-128 -stdinpass -o segenc plain-UDZO.dmg || echo "FAILED segment enc"
-          cp plain-UDZO.dmg unflat.dmg && t 120 hdiutil unflatten unflat.dmg || echo "FAILED unflatten"
-          xattr -l unflat.dmg | head -n 3 || true
-          xattr -px com.apple.ResourceFork unflat.dmg > unflat.rsrc.hex || echo "FAILED rsrc"
-          t 300 hdiutil create -size 40g -type SPARSE -fs HFS+ -volname BIG big || echo "FAILED big"
+                    t 300 hdiutil create -size 40g -type SPARSE -fs HFS+ -volname BIG big || echo "FAILED big"
           printf 'deckcast' | t 300 hdiutil create -size 40g -type SPARSEBUNDLE -fs HFS+ -volname BIGE -encryption AES-256 -stdinpass bigenc || echo "FAILED bigenc"
-          hdiutil convert -help 2>&1 | head -n 80 || true
-          for f in *.dmg *.sparseimage *.cdr; do echo "== $f"; ls -l "$f"; hdiutil imageinfo "$f" 2>&1 | head -n 40; done
+          t 30 hdiutil convert -help 2>&1 | head -n 80 || true
+          for f in *.dmg *.sparseimage *.cdr; do echo "== $f"; ls -l "$f"; printf 'deckcast' | t 30 hdiutil imageinfo -stdinpass "$f" 2>&1 | head -n 40; done
           ls -laR
           cd "$RUNNER_TEMP" && tar -czf samples.tgz s --exclude=s/src --exclude=s/big.sparseimage
           truncate -s 1m "$w/big.sparseimage" 2>/dev/null || true
