@@ -70,7 +70,7 @@ public:
     void set_fat(u32 cluster, u32 value) {
         for (u32 copy = 0; copy < 2; ++copy) {
             const usize at = 512 + copy * 9 * 512 + cluster * 3 / 2;
-            u32 v = bytes[at] | (bytes[at + 1] << 8U);
+            u32 v = static_cast<u32>(bytes[at]) | (static_cast<u32>(bytes[at + 1]) << 8U);
             v = (cluster & 1U) != 0 ? (v & 0x000FU) | (value << 4U) : (v & 0xF000U) | value;
             put16(bytes, at, v);
         }
@@ -78,6 +78,8 @@ public:
 
     /// Gives the byte offset of a cluster.
     static usize cluster_at(u32 cluster) { return (33 + cluster - 2) * 512; }
+    /// Gives cluster_at() as an iterator offset.
+    static std::ptrdiff_t cluster_step(u32 cluster) { return static_cast<std::ptrdiff_t>(cluster_at(cluster)); }
 
     /// Writes a short record at a byte offset.
     void record(usize at, const char (&name)[12], u8 attr, u32 cluster, u32 size, u8 nt = 0) {
@@ -127,7 +129,7 @@ Floppy make_floppy() {
     const usize root = 19 * 512;
     f.record(root, "FLOPPY 2026", 0x08, 0, 0);
     f.record(root + 32, "README  TXT", 0x20, 2, static_cast<u32>(kReadme.size()), 0x18);
-    std::copy(kReadme.begin(), kReadme.end(), f.bytes.begin() + Floppy::cluster_at(2));
+    std::copy(kReadme.begin(), kReadme.end(), f.bytes.begin() + Floppy::cluster_step(2));
     f.set_fat(2, 0xFFF);
     usize at = f.long_name(root + 64, u"A long file name.data", "ALONGF~1DAT");
     f.record(at, "ALONGF~1DAT", 0x20, 5, static_cast<u32>(kLong.size()));
@@ -135,9 +137,9 @@ Floppy make_floppy() {
     f.set_fat(5, 3);
     f.set_fat(3, 7);
     f.set_fat(7, 0xFFF);
-    std::copy(kLong.begin(), kLong.begin() + 512, f.bytes.begin() + Floppy::cluster_at(5));
-    std::copy(kLong.begin() + 512, kLong.begin() + 1024, f.bytes.begin() + Floppy::cluster_at(3));
-    std::copy(kLong.begin() + 1024, kLong.end(), f.bytes.begin() + Floppy::cluster_at(7));
+    std::copy(kLong.begin(), kLong.begin() + 512, f.bytes.begin() + Floppy::cluster_step(5));
+    std::copy(kLong.begin() + 512, kLong.begin() + 1024, f.bytes.begin() + Floppy::cluster_step(3));
+    std::copy(kLong.begin() + 1024, kLong.end(), f.bytes.begin() + Floppy::cluster_step(7));
     f.record(at + 32, "GONE    TXT", 0x20, 9, 10);
     f.bytes[at + 32] = 0xE5;
     f.record(at + 64, "DOCS       ", 0x10 | 0x02, 4, 0);
