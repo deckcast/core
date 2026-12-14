@@ -71,6 +71,9 @@ public:
     /// without enough free clusters, and a file whose data is empty or one byte value only. It does not write to the
     /// source.
     [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
+    /// Gives the byte ranges of the free clusters of the allocation bitmap (else of the FAT), joined where they follow
+    /// each other, for find_lost_files(). Extent::block is a byte offset in the source.
+    [[nodiscard]] Result<std::vector<Extent>> free_space();
 
 private:
     /// Lets open_exfat fill the volume.

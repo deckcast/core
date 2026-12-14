@@ -23,6 +23,7 @@
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
 #include <deckcast/fs/raw_image.hpp>
+#include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/sacd.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 #include <deckcast/fs/volume_header.hpp>
@@ -814,6 +815,40 @@ void BM_NtfsDeletedScan(benchmark::State& state) {
     state.counters["files"] = static_cast<double>(count);
 }
 BENCHMARK(BM_NtfsDeletedScan)->Unit(benchmark::kMillisecond);
+
+/// Searches 64 MiB of random bytes for lost files: a JPEG-like file of 64 KiB (markers, then entropy-coded data
+/// that the search must read to its end) at the start of each MiB, and random sectors in between.
+void BM_LostFileSearch(benchmark::State& state) {
+    static const std::vector<dc::u8> bytes = [] {
+        std::vector<dc::u8> b(dc::usize{64} << 20);
+        dc::u32 x = 1;
+        for (auto& v : b) {
+            x = x * 1664525U + 1013904223U;
+            v = static_cast<dc::u8>((x >> 24U) % 0xFE);
+        }
+        for (dc::usize at = 0; at < b.size(); at += dc::usize{1} << 20) {
+            const dc::u8 head[] = {0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x02};
+            std::copy(std::begin(head), std::end(head), b.begin() + static_cast<std::ptrdiff_t>(at));
+            b[at + 65534] = 0xFF;
+            b[at + 65535] = 0xD9;
+        }
+        return b;
+    }();
+    dc::fs::MemorySource source(bytes, 512);
+    dc::usize count = 0;
+    for (auto _ : state) {
+        auto items = dc::fs::find_lost_files(source, {{0, bytes.size()}});
+        if (!items.ok()) {
+            state.SkipWithError("find_lost_files failed");
+            break;
+        }
+        count = items.value().size();
+        benchmark::DoNotOptimize(items);
+    }
+    state.counters["files"] = static_cast<double>(count);
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(bytes.size()));
+}
+BENCHMARK(BM_LostFileSearch)->Unit(benchmark::kMillisecond);
 
 /// Makes 4 MiB of LZNT1 chunks: in each chunk, 16 literal bytes, then back references of 16 bytes to them, with the
 /// offset and length bits that each position of the chunk uses.

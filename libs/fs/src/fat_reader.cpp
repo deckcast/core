@@ -895,6 +895,27 @@ Result<std::vector<RecoveredFile>> FatVolume::deleted() {
     return out;
 }
 
+/// Reads the FAT entry of each cluster of the data region.
+Result<std::vector<Extent>> FatVolume::free_space() {
+    std::vector<Extent> out;
+    for (u64 c = 2; c < info_.clusters + 2ULL; ++c) {
+        auto free = cluster_free(static_cast<u32>(c));
+        if (!free.ok()) {
+            return free.error();
+        }
+        if (!free.value()) {
+            continue;
+        }
+        const u64 offset = cluster_offset(static_cast<u32>(c));
+        if (!out.empty() && out.back().block + out.back().length == offset) {
+            out.back().length += info_.cluster_bytes;
+        } else {
+            out.push_back({offset, info_.cluster_bytes});
+        }
+    }
+    return out;
+}
+
 /// Reads the boot sector, sets the regions, and takes the label from the root folder.
 Result<FatVolume> open_fat(BlockSource& source, const ReadLimits& limits) {
     std::array<u8, 512> s{};

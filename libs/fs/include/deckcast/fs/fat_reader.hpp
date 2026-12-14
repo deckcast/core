@@ -83,6 +83,9 @@ public:
     /// scan drops a file whose first cluster is in use, a file without enough free clusters, and a file whose data
     /// is empty or one byte value only. It does not write to the source.
     [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
+    /// Gives the byte ranges of the free clusters (FAT entry 0), joined where they follow each other, for
+    /// find_lost_files(). Extent::block is a byte offset in the source.
+    [[nodiscard]] Result<std::vector<Extent>> free_space();
 
 private:
     /// A folder that deleted() reads.

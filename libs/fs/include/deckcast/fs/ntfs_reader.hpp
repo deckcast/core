@@ -90,6 +90,9 @@ public:
     /// whose first cluster is in use, a file without data or with data of one byte value only, and compressed,
     /// encrypted and sparse files. It does not write to the source.
     [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
+    /// Gives the byte ranges of the free clusters of $Bitmap, joined where they follow each other, for
+    /// find_lost_files(). Extent::block is a byte offset in the source.
+    [[nodiscard]] Result<std::vector<Extent>> free_space();
 
     /// One attribute of a file record, with the parts of an attribute list put together.
     struct Attribute {
@@ -113,6 +116,8 @@ private:
 
     /// Reads an MFT file record and applies its update sequence array. A record that is not in use gives not_found.
     [[nodiscard]] Result<std::vector<u8>> read_record(u64 number);
+    /// Reads $Bitmap: one bit for each cluster of the volume.
+    [[nodiscard]] Result<std::vector<u8>> cluster_bitmap();
     /// Reads an MFT file record and applies its update sequence array, also when it is not in use.
     [[nodiscard]] Result<std::vector<u8>> read_any_record(u64 number);
     /// Gives the attributes of a file record, with those of its extension records (attribute list).

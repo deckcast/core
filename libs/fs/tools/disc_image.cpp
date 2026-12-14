@@ -32,6 +32,8 @@
 // The fields are separated by tab characters.
 // "exfat-deleted" writes the same lines for the exFAT volume of a volume image file (ExfatVolume::deleted()).
 // "ntfs-deleted" writes the same lines for the NTFS volume of a volume image file (NtfsVolume::deleted()).
+// "lost" writes the same lines for the files that find_lost_files() finds in the free space of a FAT, exFAT or NTFS
+// volume image file, or in the whole file when it has none of them. Its first line gives the kind of space.
 // "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
 // then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the MBR
 // type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
@@ -327,17 +329,11 @@ int print_fat_files(const char* file) {
     return print_walk(volume.value());
 }
 
-/// Writes one line for each deleted file or folder that the deleted() scan of a volume finds: the path, the type, the
-/// confidence, and the size and the hash of a file.
-template <typename Volume>
-int print_deleted(Volume& volume, BlockSource& source) {
-    auto items = volume.deleted();
-    if (!items.ok()) {
-        std::fprintf(stderr, "%s\n", items.error().message.c_str());
-        return 1;
-    }
+/// Writes one line for each recovered file or folder: the path, the type, the confidence, and the size and the hash
+/// of a file.
+int print_recovered(const std::vector<RecoveredFile>& items, BlockSource& source) {
     std::vector<u8> buffer(usize{1} << 16);
-    for (const auto& item : items.value()) {
+    for (const auto& item : items) {
         if (item.entry.folder) {
             std::printf("%s\td\t%s\n", item.path.c_str(), to_string(item.confidence));
             continue;
@@ -359,6 +355,55 @@ int print_deleted(Volume& volume, BlockSource& source) {
                     static_cast<unsigned long long>(item.entry.size), static_cast<unsigned long long>(hash));
     }
     return 0;
+}
+
+/// Writes one line for each deleted file or folder that the deleted() scan of a volume finds, as print_recovered()
+/// does.
+template <typename Volume>
+int print_deleted(Volume& volume, BlockSource& source) {
+    auto items = volume.deleted();
+    if (!items.ok()) {
+        std::fprintf(stderr, "%s\n", items.error().message.c_str());
+        return 1;
+    }
+    return print_recovered(items.value(), source);
+}
+
+/// Writes the lost files of the free space of a FAT, exFAT or NTFS volume image file, or of the whole file when it
+/// has none of them, as print_recovered() does. The first line gives the kind of space that was searched.
+int print_lost(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    BlockSource& s = *source.value();
+    Result<std::vector<Extent>> space = std::vector<Extent>{{0, s.block_count() * s.block_size()}};
+    const char* kind = "raw";
+    if (has_ntfs(s)) {
+        auto v = open_ntfs(s);
+        space = v.ok() ? v.value().free_space() : Result<std::vector<Extent>>(v.error());
+        kind = "NTFS free space";
+    } else if (has_exfat(s)) {
+        auto v = open_exfat(s);
+        space = v.ok() ? v.value().free_space() : Result<std::vector<Extent>>(v.error());
+        kind = "exFAT free space";
+    } else if (has_fat(s)) {
+        auto v = open_fat(s);
+        space = v.ok() ? v.value().free_space() : Result<std::vector<Extent>>(v.error());
+        kind = "FAT free space";
+    }
+    if (!space.ok()) {
+        std::fprintf(stderr, "%s\n", space.error().message.c_str());
+        return 1;
+    }
+    auto items = find_lost_files(s, space.value());
+    if (!items.ok()) {
+        std::fprintf(stderr, "%s\n", items.error().message.c_str());
+        return 1;
+    }
+    std::printf("%s\n", kind);
+    return print_recovered(items.value(), s);
 }
 
 /// Writes the deleted files and folders of the FAT volume of a volume image file.
@@ -477,7 +522,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-            "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | "
+            "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | "
             "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
             "convert IMAGE OUTPUT\n",
             stderr);
@@ -489,6 +534,9 @@ int main(int argc, char** argv) {
     }
     if (command == "fat-deleted") {
         return print_fat_deleted(argv[2]);
+    }
+    if (command == "lost") {
+        return print_lost(argv[2]);
     }
     if (command == "ntfs-deleted") {
         return print_ntfs_deleted(argv[2]);
@@ -566,7 +614,7 @@ int main(int argc, char** argv) {
     }
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
-        "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | "
+        "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | "
         "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
         "convert IMAGE OUTPUT\n",
         stderr);
