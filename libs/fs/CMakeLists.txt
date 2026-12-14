@@ -44,6 +44,7 @@ dc_add_library(fs
     src/fat_reader.cpp
     src/ntfs_reader.cpp
     src/partition.cpp
+    src/isobuster.cpp
     src/nero.cpp
     src/discjuggler.cpp
     src/raw_image.cpp
@@ -66,6 +67,7 @@ dc_add_library(fs
     tests/drives_test.cpp
     tests/el_torito_test.cpp
     tests/ewf_test.cpp
+    tests/isobuster_test.cpp
     tests/exfat_reader_test.cpp
     tests/fat_reader_test.cpp
     tests/ntfs_reader_test.cpp
