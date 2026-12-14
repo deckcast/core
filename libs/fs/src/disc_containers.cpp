@@ -333,7 +333,11 @@ std::unique_ptr<DiscImage> read_blindwrite(const std::filesystem::path& descript
         if (!file) {
             return nullptr;
         }
-        const auto known = std::find(files.begin(), files.end(), *file);
+        // On a file system without case (macOS, Windows), two names that differ in case are one file.
+        const auto known = std::find_if(files.begin(), files.end(), [&](const std::filesystem::path& f) {
+            std::error_code same_error;
+            return f == *file || std::filesystem::equivalent(f, *file, same_error);
+        });
         b.file = static_cast<usize>(known - files.begin());
         if (known == files.end()) {
             files.push_back(*file);

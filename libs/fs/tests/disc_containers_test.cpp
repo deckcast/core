@@ -111,6 +111,29 @@ TEST(BlindWrite, ReadsTwoSessionsAndTwoDataFiles) {
     EXPECT_TRUE(std::equal(q.begin(), q.end(), sub.begin() + 12));
 }
 
+/// On a file system without case, the descriptor names one data file in two cases: it is one file of the image. A
+/// symbolic link with the other case makes the same on any file system.
+TEST(BlindWrite, KeepsOneFileForTwoCasesOfItsName) {
+    const auto folder = std::filesystem::temp_directory_path() / "dc_bw_case";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    for (const char* name : {"bw6.b6t", "bw6.b6i", "bw6-01.b6i"}) {
+        std::filesystem::copy_file(vector(name), folder / name);
+    }
+    std::error_code error;
+    std::filesystem::create_symlink("bw6-01.b6i", folder / "BW6-01.B6I", error);
+    if (error) {
+        std::filesystem::remove_all(folder);
+        GTEST_SKIP() << "This file system has no case or no symbolic links: " << error.message();
+    }
+    {
+        auto image = open_blindwrite(folder / "bw6.b6t");
+        ASSERT_TRUE(image) << image.error().message;
+        EXPECT_EQ(image.value()->files().size(), 2U);
+    }
+    std::filesystem::remove_all(folder);
+}
+
 /// A data file of a BlindWrite image opens through the descriptor of the same name.
 TEST(BlindWrite, OpensTheDescriptorOfADataFile) {
     auto image = open_disc_image(vector("bw6.b6i"));
