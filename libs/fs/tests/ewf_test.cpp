@@ -187,7 +187,9 @@ TEST(Ewf, SplitsIntoSegmentFiles) {
         EXPECT_EQ(image.value()->info().segments, written.value().files.size());
         EXPECT_EQ(media_of(*image.value()), data);
 
-        // A missing segment file makes the image incomplete.
+        // A missing segment file makes the image incomplete. Close the image first: Windows cannot remove an open
+        // file.
+        image.value().reset();
         std::filesystem::remove(written.value().files[2]);
         auto broken = EwfImage::open(written.value().files[0]);
         ASSERT_FALSE(broken.ok());
