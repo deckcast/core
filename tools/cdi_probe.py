@@ -69,7 +69,7 @@ def ext_template() -> bytes:
     return bytes(t)
 
 
-def build_disc(data: bytes, sessions, values: bool) -> bytes:
+def build_disc(data: bytes, sessions, values: bool, gap: int, lead_after: int) -> bytes:
     """Writes the layout that libmirage reads. A session starts with its track count and 4 zero bytes (the first
     session) or 5 zero bytes (the other sessions); later tracks start with a 4-byte zero value. Each track ends with
     the 87-byte extension, the last track of a session with 12 more bytes. The disc block follows. With values, the
@@ -83,11 +83,11 @@ def build_disc(data: bytes, sessions, values: bool) -> bytes:
         d += struct.pack("<H", len(records))
         for i, r in enumerate(records):
             name = r[25:25 + r[24]]
-            lead = bytes(5) if k and i == 0 else bytes(4)
+            lead = bytes(lead_after) if k and i == 0 else bytes(4)
             d += lead + r + ext_template()
             tracks += 1
             end = end_of(r)
-        d += bytes(12)
+        d += bytes(12 if k + 1 == len(sessions) else gap)
     d += struct.pack("<H", 0) + bytes(5) + mark + mark
     d += bytes([0, 0, 0, tracks if values else 0])
     d += bytes([len(name)]) + name
@@ -117,7 +117,7 @@ def main() -> int:
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
     variants = {}
-    fields = {"F0": (False,), "F1": (True,)}
+    fields = {f"G{g}-L{l}": (True, g, l) for g in (12, 13) for l in (4, 5)}
     debug = set(fields)
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
