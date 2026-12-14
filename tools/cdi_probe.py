@@ -25,7 +25,10 @@ def run(check: str, path: Path, debug: bool = False) -> str:
     env = dict(os.environ)
     if debug:
         env.update(G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
-    r = subprocess.run([check, str(path)], capture_output=True, text=True, env=env)
+    try:
+        r = subprocess.run([check, str(path)], capture_output=True, text=True, env=env, timeout=10)
+    except subprocess.TimeoutExpired:
+        return "timeout"
     return f"exit {r.returncode}: " + (r.stdout + (r.stderr if debug else "")).strip()
 
 
@@ -43,7 +46,7 @@ def main() -> int:
     places += [o for o in range(q2 + 176, q2 + 176 + 12)]
     base = run(check, image)
     print("=== base", base.replace("\n", " ; "))
-    for value in (11650, 11800, 11250, 11400, 6750, 4500, 1):
+    for value in (11650, 11800, 1):
         for o in places:
             if o + 4 > len(blob) - 8:
                 continue
