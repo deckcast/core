@@ -445,6 +445,9 @@ jobs:
             xxd -s -400 "$RUNNER_TEMP/mirage/out/$f.cdi" || true
             "$RUNNER_TEMP/mirage_check" "$RUNNER_TEMP/mirage/out/$f.cdi" 2>&1 | grep -v "^$" | head -n 250; echo "exit ${PIPESTATUS[0]}"
           done
+          unset G_MESSAGES_DEBUG MIRAGE_CHECK_DEBUG
+          mkdir -p "$RUNNER_TEMP/probe" && cp "$RUNNER_TEMP"/mirage/out/*.cdi "$RUNNER_TEMP/probe/"
+          python3 -I tools/cdi_probe.py "$RUNNER_TEMP/mirage_check" "$RUNNER_TEMP/probe"
       - name: Boot the BIOS boot code in QEMU (Linux)
         if: matrix.preset == 'linux-gcc'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a
