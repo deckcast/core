@@ -3,6 +3,7 @@
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
+#include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/ewf.hpp>
@@ -14,6 +15,7 @@
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
+#include <deckcast/fs/raw_image.hpp>
 #include <deckcast/fs/sacd.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 #include <deckcast/fs/volume_header.hpp>
@@ -735,6 +737,89 @@ void BM_DmgWriteRead(benchmark::State& state) {
 BENCHMARK(BM_DmgWriteRead)->DenseRange(0, 4)->Unit(benchmark::kMillisecond);
 
 namespace {
+
+/// Gives bytes like audio samples, without a sync pattern: the worst case of a search for the first sector.
+std::vector<u8> audio_like(usize size) {
+    std::vector<u8> bytes(size);
+    for (usize i = 0; i < size; ++i) {
+        bytes[i] = static_cast<u8>((i * 2654435761U) >> 24U);
+    }
+    return bytes;
+}
+
+/// Gives count raw Mode 1 sectors from LBA 0, with stride bytes from one to the next.
+std::vector<u8> raw_data_sectors(dc::u32 count, dc::u32 stride) {
+    std::vector<u8> bytes(usize{count} * stride);
+    std::array<u8, dc::fs::kUserSectorBytes> user{};
+    for (dc::u32 i = 0; i < count; ++i) {
+        dc::fs::encode_mode1_sector(
+            i, user, std::span<u8, dc::fs::kRawSectorBytes>(bytes.data() + usize{i} * stride, dc::fs::kRawSectorBytes));
+    }
+    return bytes;
+}
+
+/// Searches 8 MiB of audio for a raw sector. A container of an audio CD makes the scan search all of its window.
+void BM_FindCdSync(benchmark::State& state) {
+    const auto bytes = audio_like(usize{8} << 20U);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::fs::find_cd_sync(bytes));
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(bytes.size()));
+}
+BENCHMARK(BM_FindCdSync)->Unit(benchmark::kMillisecond);
+
+/// Examines the headers of 4096 raw sectors, as the scan of a raw image or a container does for each sector.
+void BM_ClassifyRawSectors(benchmark::State& state) {
+    const auto stride = static_cast<dc::u32>(state.range(0));
+    const auto bytes = raw_data_sectors(4096, stride);
+    std::vector<dc::s32> lbas(4096);
+    std::vector<u8> modes(4096);
+    for (auto _ : state) {
+        dc::fs::classify_raw_sectors(bytes, stride, lbas, modes);
+        benchmark::DoNotOptimize(lbas.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 4096);
+}
+BENCHMARK(BM_ClassifyRawSectors)->Arg(2352)->Arg(2448);
+
+/// Opens a container of 20000 raw sectors after a descriptor of 4 KiB: the full scan of the data at open.
+void BM_OpenScannedImage(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dc_bench_scanned";
+    std::filesystem::create_directories(folder);
+    auto bytes = audio_like(4096);
+    const auto sectors = raw_data_sectors(20000, dc::fs::kRawSectorBytes);
+    bytes.insert(bytes.end(), sectors.begin(), sectors.end());
+    {
+        std::ofstream out(folder / "disc.pdi", std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    for (auto _ : state) {
+        auto image = dc::fs::open_scanned_image(folder / "disc.pdi");
+        if (!image.ok()) {
+            state.SkipWithError("The scan failed");
+            break;
+        }
+        benchmark::DoNotOptimize(image.value().get());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(bytes.size()));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_OpenScannedImage)->Unit(benchmark::kMillisecond);
+
+/// Opens the BlindWrite vector with two sessions: the search of the descriptor for its data blocks and sessions.
+void BM_OpenBlindWrite(benchmark::State& state) {
+    const auto file = std::filesystem::path(DC_DISC_CONTAINER_VECTORS) / "bw6.b6t";
+    for (auto _ : state) {
+        auto image = dc::fs::open_blindwrite(file);
+        if (!image.ok()) {
+            state.SkipWithError("The BlindWrite open failed");
+            break;
+        }
+        benchmark::DoNotOptimize(image.value().get());
+    }
+}
+BENCHMARK(BM_OpenBlindWrite);
 
 /// Gives 16 MiB of disk data: a third random, a third zeros and a third text-like, as a used drive has.
 std::vector<u8> ewf_media() {

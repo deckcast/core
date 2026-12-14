@@ -7,14 +7,18 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
+#include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/nero.hpp>
+#include <deckcast/fs/raw_image.hpp>
 
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <string_view>
+#include <utility>
 
 namespace dc::fs {
 
@@ -89,6 +93,35 @@ bool has_extension(const std::filesystem::path& file, std::string_view ext) {
     std::transform(e.begin(), e.end(), e.begin(),
                    [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
     return e == ext;
+}
+
+/// The extensions of the raw images and of the containers that dc_fs reads from their sectors.
+constexpr std::array<std::pair<std::string_view, ImageFormat>, 17> kExtensionFormats{{
+    {".tao", ImageFormat::raw},
+    {".dao", ImageFormat::raw},
+    {".raw", ImageFormat::raw},
+    {".2352", ImageFormat::raw},
+    {".2448", ImageFormat::raw},
+    {".b5t", ImageFormat::blindwrite},
+    {".b5i", ImageFormat::blindwrite},
+    {".b6t", ImageFormat::blindwrite},
+    {".b6i", ImageFormat::blindwrite},
+    {".pdi", ImageFormat::pinnacle},
+    {".gi", ImageFormat::global_image},
+    {".c2d", ImageFormat::winoncd},
+    {".cif", ImageFormat::easy_cd_creator},
+    {".vc4", ImageFormat::virtual_cd},
+    {".p01", ImageFormat::gear},
+    {".pxi", ImageFormat::plextools},
+    {".gdi", ImageFormat::gdi},
+}};
+
+/// Tells if a file starts with a raw data sector: the sync bytes and a valid header.
+bool starts_with_sync(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::array<u8, 16> head{};
+    in.read(reinterpret_cast<char*>(head.data()), head.size());
+    return in && find_cd_sync(head) == usize{0};
 }
 
 }  // namespace
@@ -440,13 +473,24 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::dmg: return "Apple disk image";
         case ImageFormat::alcohol: return "Alcohol 120%";
         case ImageFormat::nero: return "Nero";
+        case ImageFormat::gdi: return "GDI";
+        case ImageFormat::raw: return "Raw sectors";
+        case ImageFormat::blindwrite: return "BlindWrite";
+        case ImageFormat::pinnacle: return "Pinnacle InstantCopy";
+        case ImageFormat::global_image: return "Global Image";
+        case ImageFormat::winoncd: return "WinOnCD";
+        case ImageFormat::easy_cd_creator: return "Easy CD Creator";
+        case ImageFormat::virtual_cd: return "Virtual CD";
+        case ImageFormat::gear: return "Gear";
+        case ImageFormat::plextools: return "PlexTools";
         case ImageFormat::ewf: return "EnCase forensic image";
         case ImageFormat::unknown: break;
     }
     return "Unknown";
 }
 
-/// The extension, then "CD001" at byte 32769 for an ISO without the extension.
+/// The extension, then the footers of DMG and Nero, "CD001" at byte 32769 for an ISO without the extension, and a raw
+/// data sector at byte 0 for raw sectors (a .bin or .img file without a CUE sheet).
 ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".ccd")) {
         return ImageFormat::clonecd;
@@ -473,6 +517,11 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     }
     if (has_extension(file, ".nrg")) {
         return ImageFormat::nero;
+    }
+    for (const auto& [ext, format] : kExtensionFormats) {
+        if (has_extension(file, ext)) {
+            return format;
+        }
     }
     if (has_extension(file, ".iso")) {
         return ImageFormat::iso;
@@ -511,7 +560,8 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (in && std::memcmp(magic.data(), "CD001", 5) == 0) {
         return ImageFormat::iso;
     }
-    return ImageFormat::unknown;
+    in.close();
+    return starts_with_sync(file) ? ImageFormat::raw : ImageFormat::unknown;
 }
 
 /// Opens the file with the reader of its format.
@@ -543,6 +593,16 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
             return open_alcohol(mds);
         }
         case ImageFormat::nero: return open_nero(file);
+        case ImageFormat::gdi: return open_gdi_image(file);
+        case ImageFormat::raw: return open_raw_image(file);
+        case ImageFormat::blindwrite: return open_blindwrite(file);
+        case ImageFormat::winoncd: return open_winoncd(file);
+        case ImageFormat::pinnacle:
+        case ImageFormat::global_image:
+        case ImageFormat::easy_cd_creator:
+        case ImageFormat::virtual_cd:
+        case ImageFormat::gear:
+        case ImageFormat::plextools: return open_scanned_image(file);
         case ImageFormat::ewf: return open_ewf(file);
         case ImageFormat::unknown: break;
     }
