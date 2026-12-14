@@ -51,6 +51,41 @@ def build(data: bytes, sessions, lead: bytes, tail: bytes, trailer: bytes, final
     return data + bytes(d)
 
 
+def end_of(record: bytes) -> int:
+    """Gives the sector after the track of a record: its start plus its length (Q+32 and Q+6)."""
+    q = len(record) - 89
+    start = struct.unpack_from("<I", record, q + 32)[0]
+    length = struct.unpack_from("<I", record, q + 6)[0]
+    return start + length
+
+
+def build_fields(data: bytes, sessions, trailer_size: int, session_type: int) -> bytes:
+    """Writes the image with the 78-byte extension and the 12 bytes that libmirage reads at the end of each track:
+    the session type (byte 0), "not the last track" (byte 6) and the address at the end (bytes 8 to 11). For a track
+    that another track follows, these 12 bytes are the leading block of the next record; for the last track of a
+    session, they are the start of the session trailer."""
+    d = bytearray(struct.pack("<H", len(sessions)))
+    for records in sessions:
+        d += struct.pack("<H", len(records))
+        for i, r in enumerate(records):
+            if i == 0:
+                d += bytes(4)
+            d += r + bytes(5) + b"\xff" * 4 + bytes(78)
+            block = bytearray(12)
+            block[0] = session_type
+            block[6] = 1 if i + 1 < len(records) else 0
+            struct.pack_into("<I", block, 8, end_of(r))
+            if i + 1 < len(records):
+                if not any(block[:4]):
+                    block[1] = 1
+                d += block
+            else:
+                d += block[:trailer_size] + bytes(max(0, trailer_size - 12))
+    d += struct.pack("<I", 0x80000006)
+    d += struct.pack("<I", len(d) + 4)
+    return data + bytes(d)
+
+
 def main() -> int:
     """Runs each variant of each image and prints the result of the check."""
     check, out = sys.argv[1], Path(sys.argv[2])
@@ -60,13 +95,9 @@ def main() -> int:
     leadff = b"\xff" * 12
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
-    variants = {
-        "E-u32-1-1": (struct.pack("<III", 1, 1, 0), ff78, bytes(13), b"", bytes(4)),
-        "F-u32-2-1": (struct.pack("<III", 2, 1, 0), ff78, bytes(13), b"", bytes(4)),
-        "G-u8-1-1": (bytes([1, 1]) + bytes(10), ff78, bytes(13), b"", bytes(4)),
-        "H-u16-1-1": (struct.pack("<HHII", 1, 1, 0, 0), ff78, bytes(13), b"", bytes(4)),
-    }
-    debug = {"E-u32-1-1", "G-u8-1-1"}
+    variants = {}
+    fields = {"V13-t2": (13, 2), "V12-t2": (12, 2), "V14-t2": (14, 2), "V13-t0": (13, 0), "V13-t1": (13, 1)}
+    debug = {"V13-t2"}
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
         "ext78": (bytes(4), bytes(5) + b"\xff" * 4 + ext, bytes(13), b""),
@@ -80,16 +111,18 @@ def main() -> int:
     }
     for image in sorted(out.glob("*.cdi")):
         data, sessions = parse(image)
-        for name, (lead, tail, trailer, final, first) in variants.items():
+        jobs = [(n, lambda v=v: build(data, sessions, *v[:4], v[4])) for n, v in variants.items()]
+        jobs += [(n, lambda v=v: build_fields(data, sessions, *v)) for n, v in fields.items()]
+        for name, make in jobs:
             variant = image.with_name(f"{image.stem}-{name}.cdi.probe")
             target = variant.with_suffix("")
             target = target.with_name(target.name)  # Ends in .cdi.
-            target.write_bytes(build(data, sessions, lead, tail, trailer, final, first))
+            target.write_bytes(make())
             r = subprocess.run([check, str(target)], capture_output=True, text=True)
             lines = [x for x in (r.stdout + r.stderr).splitlines() if "CRITICAL" in x or "Invalid" in x or "mismatch" in x]
             print(f"{image.name:16} {name:14} exit {r.returncode}  {' | '.join(lines)[:300]}")
             print("    " + r.stdout.strip().replace("\n", " ; ")[:300])
-            if name in debug and "mixed" in image.name:
+            if name in debug and "in.cdi" not in image.name:
                 env = dict(os.environ, G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
                 r = subprocess.run([check, str(target)], capture_output=True, text=True, env=env)
                 for x in (r.stdout + r.stderr).splitlines():
