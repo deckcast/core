@@ -34,7 +34,7 @@ Not in this version: the binary rekordbox database (`master.db`) and its device 
 
 ## Tracks
 
-An importer finds a track by its path. When the library has the path, the track gets the imported tags, rating and colour (`ImportOptions::update_existing`). The play count, last play and date added of the library stay. When the library does not have the path, the importer adds the track with the data of the source. It does not read the file. Use `Library::scan_file()` later to read the tags of the file.
+An importer finds a track by its path. When the library has the path, the track gets the imported tags, rating and colour (`ImportOptions::update_existing`). The date added and the play statistics of the library stay. When the library does not have the path, the importer adds the track with the data of the source. It does not read the file. Use `Library::scan_file()` later to read the tags of the file.
 
 Paths that come from a different computer need a path map. `ImportOptions::path_prefixes` changes the start of each path; the first match is used, and case counts:
 
@@ -70,7 +70,7 @@ rekordbox writes the XML with "File > Export Collection in xml format", and read
 | `Rating` 0, 51, 102, 153, 204, 255 | 0 to 5 stars. |
 | `Colour` `0xRRGGBB` | The colour. |
 | `DateAdded` `YYYY-MM-DD` | The date added (midnight UTC) of a new track. |
-| `PlayCount` | The play count of a new track. |
+| `PlayCount` | The play count of Floor (`rekordbox_stats_app`), when it is higher than the count in the library. The export writes the play count of Floor. |
 | `Location` `file://localhost/...` | The path. |
 | `TEMPO` `Inizio` (s), `Bpm`, `Battito` | A beat marker. |
 | `POSITION_MARK` `Type` 0, `Num` -1 | A memory cue. |
@@ -111,9 +111,9 @@ auto report = dc::exchange::import_sam_broadcaster(*library, *connection.value()
 | --- | --- |
 | `songlist` `filename` | The path. A Windows path gets "/" separators, so that a path map can match it: `D:\Music\a.mp3` is `D:/Music/a.mp3`. |
 | `songlist` `duration` (ms), `artist`, `title`, `album`, `albumyear`, `genre`, `label`, `composer`, `ISRC`, `UPC`, `catalog`, `trackno`, `info`, `bpm`, `rating` | The tags. `UPC` is the barcode, `catalog` the catalogue number, `info` the comment. |
-| `songlist` `count_played` | The play count, when it is higher than the count from the history. |
+| `songlist` `count_played` | The play count of Air (`sam_stats_app`), when it is higher than the count from the history. |
 | `category`, `categorylist` | Crates, in the tree of `parentID`. A crate with the same name in the same parent is used again. |
-| `historylist` `date_played` (local time) | A play with the source `sam`. A second import adds only the plays after the newest play with that source. |
+| `historylist` `date_played` (local time) | A play of Air with the source `sam`. A second import adds only the plays after the newest play of Air with that source. |
 
 The queue (`queuelist`), the song types (`songtype`: song, jingle, advert and others) and the play limits are not in the library. They come with the tables of Air.
 
@@ -145,7 +145,7 @@ The table dump has one line `#TABLE`, the table name and the column names for ea
 | `Media` `Path` | The path. A Windows path gets "/" separators, so that a path map can match it. |
 | `Media` `Title`, `Artist`, `DiscID` | The title, the artist and the catalogue number. |
 | `MediaCategories`, `Media` `MediaCategory` | A crate at the top level for each category, with its songs. A crate with the same name is used again. |
-| `SingerHistory` and `FillerHistory` `TimeStamp`, `MediaPath` | A play with the source `karma`. A second import adds only the plays after the newest play with that source. |
+| `SingerHistory` and `FillerHistory` `TimeStamp`, `MediaPath` | A play of Vox (`karma_stats_app`) with the source `karma`. A second import adds only the plays after the newest play of Vox with that source. |
 
 `import_karma_playlist()` reads a `.kpl` file into a playlist with the name of the file. `export_karma_playlist()` writes a playlist as a `.kpl` file that Karma can open. A path with a drive letter gets backslashes again. Each `dtPlayList` record has `Place`, `Singer`, `Path`, `Title`, `Artist`, `DiscID`, `Time` (s), `TimeMS` (`MM:SS`), `AP` (auto play), `Pitch`, `Tempo`, `StartPoint` and `EndPoint`.
 

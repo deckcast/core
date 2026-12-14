@@ -64,8 +64,6 @@ Track full_track() {
     t.bits_per_sample = 16;
     t.rating = 4;
     t.color = 0xff8800;
-    t.play_count = 7;
-    t.last_played_ms = 1700000123456;
     t.date_added_ms = 1690000000000;
     return t;
 }
@@ -103,7 +101,6 @@ TEST_P(Tracks, Defaults) {
     const Track t = *lib->find_track(id).value();
     EXPECT_FALSE(t.bpm);
     EXPECT_FALSE(t.color);
-    EXPECT_FALSE(t.last_played_ms);
     EXPECT_FALSE(t.track_number);
     EXPECT_GT(t.date_added_ms, 1'600'000'000'000);
 }
@@ -198,31 +195,121 @@ TEST_P(Tracks, CuesAndBeatGrid) {
     EXPECT_TRUE(lib->beat_grid(again).value().empty());
 }
 
-/// Checks play counts, the last play and the history order.
+/// Gives a play of a track in a program.
+dc::library::PlayRecord play_of(std::string_view app, dc::library::TrackId track, dc::s64 at_ms,
+                                std::string_view source = {}) {
+    dc::library::PlayRecord p;
+    p.app = app;
+    p.track = track;
+    p.played_at_ms = at_ms;
+    p.source = source;
+    return p;
+}
+
+/// Checks play counts, the last play, the history order and the snapshot of the tags.
 TEST_P(Tracks, History) {
+    namespace apps = dc::library::apps;
+    using dc::library::HistoryEntry;
+    using dc::library::HistoryQuery;
+    using dc::library::PlayStats;
     auto lib = open_library();
     ASSERT_TRUE(lib);
-    const auto a = add(*lib, "/a.mp3");
-    const auto b = add(*lib, "/b.mp3");
-    ASSERT_TRUE(lib->record_play(a, 1000, "floor:deck1").ok());
-    ASSERT_TRUE(lib->record_play(b, 2000, "floor:deck2").ok());
-    ASSERT_TRUE(lib->record_play(a, 3000).ok());
+    const auto a = add(*lib, "/a.mp3", "Song A", "Artist A");
+    const auto b = add(*lib, "/b.mp3", "Song B", "Artist B");
+    const auto p1 = lib->record_play(play_of(apps::floor, a, 1000, "deck1"));
+    ASSERT_TRUE(p1.ok()) << p1.error().message;
+    const auto p2 = lib->record_play(play_of(apps::floor, b, 2000, "deck2"));
+    ASSERT_TRUE(p2.ok());
+    const auto p3 = lib->record_play(play_of(apps::floor, a, 3000));
+    ASSERT_TRUE(p3.ok());
     // A play with an older time does not move the last play back.
-    ASSERT_TRUE(lib->record_play(a, 500).ok());
-    EXPECT_EQ(lib->record_play(99, 1).error().code, ErrorCode::not_found);
+    ASSERT_TRUE(lib->record_play(play_of(apps::floor, a, 500)).ok());
+    EXPECT_EQ(lib->record_play(play_of(apps::floor, 99, 1)).error().code, ErrorCode::not_found);
+    EXPECT_EQ(lib->record_play(play_of("Not Valid", a, 1)).error().code, ErrorCode::invalid_argument);
 
-    const Track ta = *lib->find_track(a).value();
-    EXPECT_EQ(ta.play_count, 3);
-    EXPECT_EQ(ta.last_played_ms, 3000);
+    EXPECT_EQ(lib->play_stats(apps::floor, a).value(), (PlayStats{3, 3000}));
+    EXPECT_EQ(lib->play_stats(apps::floor, b).value(), (PlayStats{1, 2000}));
 
-    const auto h = lib->history(3).value();
+    const auto h = lib->history({std::string(apps::floor), {}, {}, 3}).value();
     ASSERT_EQ(h.size(), 3u);
-    EXPECT_EQ(h[0], (dc::library::HistoryEntry{a, 3000, ""}));
-    EXPECT_EQ(h[1], (dc::library::HistoryEntry{b, 2000, "floor:deck2"}));
-    EXPECT_EQ(h[2], (dc::library::HistoryEntry{a, 1000, "floor:deck1"}));
+    const std::string floor(apps::floor);
+    EXPECT_EQ(h[0], (HistoryEntry{p3.value(), floor, a, 3000, "", "Song A", "Artist A", ""}));
+    EXPECT_EQ(h[1], (HistoryEntry{p2.value(), floor, b, 2000, "deck2", "Song B", "Artist B", ""}));
+    EXPECT_EQ(h[2], (HistoryEntry{p1.value(), floor, a, 1000, "deck1", "Song A", "Artist A", ""}));
 
+    // The time and track filters.
+    EXPECT_EQ(lib->history({floor, 2000, {}, 10}).value().size(), 2u);
+    EXPECT_EQ(lib->history({floor, {}, a, 10}).value().size(), 3u);
+    EXPECT_EQ(lib->history({floor, 1500, a, 10}).value().size(), 1u);
+
+    // The snapshot stays when the tags change.
+    Track changed = *lib->find_track(a).value();
+    changed.title = "Renamed";
+    ASSERT_TRUE(lib->update_track(changed).ok());
+    EXPECT_EQ(lib->history({floor, {}, a, 1}).value()[0].title, "Song A");
+
+    // A removed track takes its statistics with it. Its plays stay, with no track.
     ASSERT_TRUE(lib->remove_track(a).ok());
-    EXPECT_EQ(lib->history().value().size(), 1u);
+    const auto after = lib->history({floor, {}, {}, 10}).value();
+    ASSERT_EQ(after.size(), 4u);
+    EXPECT_FALSE(after[0].track);
+    EXPECT_EQ(after[0].title, "Song A");
+    EXPECT_EQ(after[1].track, b);
+}
+
+/// Checks that each program has its own history and its own statistics.
+TEST_P(Tracks, HistoryIsSeparatePerProgram) {
+    namespace apps = dc::library::apps;
+    using dc::library::PlayStats;
+    auto lib = open_library();
+    ASSERT_TRUE(lib);
+    const auto a = add(*lib, "/a.mp3", "Song A");
+    ASSERT_TRUE(lib->record_play(play_of(apps::air, a, 1000)).ok());
+    ASSERT_TRUE(lib->record_play(play_of(apps::air, a, 2000)).ok());
+    ASSERT_TRUE(lib->record_play(play_of(apps::floor, a, 1500)).ok());
+
+    EXPECT_EQ(lib->play_stats(apps::air, a).value(), (PlayStats{2, 2000}));
+    EXPECT_EQ(lib->play_stats(apps::floor, a).value(), (PlayStats{1, 1500}));
+    EXPECT_EQ(lib->play_stats(apps::vox, a).value(), (PlayStats{}));
+
+    EXPECT_EQ(lib->history({std::string(apps::air), {}, {}, 10}).value().size(), 2u);
+    EXPECT_EQ(lib->history({std::string(apps::floor), {}, {}, 10}).value().size(), 1u);
+    EXPECT_TRUE(lib->history({std::string(apps::vox), {}, {}, 10}).value().empty());
+
+    const auto top = lib->most_played(apps::air).value();
+    ASSERT_EQ(top.size(), 1u);
+    EXPECT_EQ(top[0].first, a);
+    EXPECT_EQ(top[0].second, (PlayStats{2, 2000}));
+    EXPECT_TRUE(lib->most_played(apps::vox).value().empty());
+}
+
+/// Checks a play of an item that is not in the library, and set_play_stats().
+TEST_P(Tracks, PlayWithoutTrackAndSetStats) {
+    namespace apps = dc::library::apps;
+    using dc::library::PlayStats;
+    auto lib = open_library();
+    ASSERT_TRUE(lib);
+    dc::library::PlayRecord jingle;
+    jingle.app = apps::air;
+    jingle.played_at_ms = 5000;
+    jingle.title = "Station ID";
+    const auto id = lib->record_play(jingle);
+    ASSERT_TRUE(id.ok()) << id.error().message;
+    const auto h = lib->history({std::string(apps::air), {}, {}, 10}).value();
+    ASSERT_EQ(h.size(), 1u);
+    EXPECT_EQ(h[0].id, id.value());
+    EXPECT_FALSE(h[0].track);
+    EXPECT_EQ(h[0].title, "Station ID");
+
+    const auto a = add(*lib, "/a.mp3");
+    ASSERT_TRUE(lib->set_play_stats(apps::floor, a, {7, 1234}).ok());
+    EXPECT_EQ(lib->play_stats(apps::floor, a).value(), (PlayStats{7, 1234}));
+    ASSERT_TRUE(lib->set_play_stats(apps::floor, a, {9, std::nullopt}).ok());
+    EXPECT_EQ(lib->play_stats(apps::floor, a).value(), (PlayStats{9, std::nullopt}));
+    ASSERT_TRUE(lib->set_play_stats(apps::floor, a, {}).ok());
+    EXPECT_EQ(lib->play_stats(apps::floor, a).value(), (PlayStats{}));
+    EXPECT_EQ(lib->set_play_stats(apps::floor, 99, {1, 1}).error().code, ErrorCode::not_found);
+    EXPECT_TRUE(lib->history({std::string(apps::floor), {}, {}, 10}).value().empty());
 }
 
 /// Checks that the library keeps its data in a file and opens it again without a second migration.
@@ -273,6 +360,49 @@ TEST(Library, MigrateVersion1) {
         ASSERT_EQ(lists.value().size(), 1U);
         EXPECT_EQ(lists.value()[0].name, "Old");
         EXPECT_EQ(lists.value()[0].position, 7);
+    }
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+        std::filesystem::remove(file.string() + suffix, ec);
+    }
+}
+
+/// Checks the migration of a version 4 SQLite library: the old plays get a program from their source
+/// and the statistics come from them.
+TEST(Library, MigrateVersion4Plays) {
+    namespace apps = dc::library::apps;
+    using dc::library::PlayStats;
+    const auto file = std::filesystem::temp_directory_path() / "dc_library_test_v4.sqlite";
+    std::error_code ec;
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+        std::filesystem::remove(file.string() + suffix, ec);
+    }
+    dc::db::Config config;
+    config.file = file;
+    {
+        auto db = dc::db::Connection::open(config);
+        ASSERT_TRUE(db.ok()) << db.error().message;
+        auto migrated = dc::db::migrate(*db.value(), dc::library::detail::sqlite_schema().first(4));
+        ASSERT_TRUE(migrated.ok()) << migrated.error().message;
+        ASSERT_TRUE(db.value()
+                        ->run("INSERT INTO track (id, path, title, play_count, date_added_ms) "
+                              "VALUES (1, '/a.mp3', 'Old', 3, 1)")
+                        .ok());
+        ASSERT_TRUE(db.value()
+                        ->run("INSERT INTO play_history (track_id, played_at_ms, source) VALUES "
+                              "(1, 100, 'sam'), (1, 200, 'floor:deck1'), (1, 300, 'karma'), (1, 400, '')")
+                        .ok());
+    }
+    {
+        auto lib = Library::open(config);
+        ASSERT_TRUE(lib.ok()) << lib.error().message;
+        EXPECT_EQ(lib.value()->play_stats(apps::air, 1).value(), (PlayStats{1, 100}));
+        EXPECT_EQ(lib.value()->play_stats(apps::floor, 1).value(), (PlayStats{1, 200}));
+        EXPECT_EQ(lib.value()->play_stats(apps::vox, 1).value(), (PlayStats{1, 300}));
+        EXPECT_EQ(lib.value()->play_stats(apps::legacy, 1).value(), (PlayStats{1, 400}));
+        const auto floor = lib.value()->history({std::string(apps::floor), {}, {}, 10}).value();
+        ASSERT_EQ(floor.size(), 1u);
+        EXPECT_EQ(floor[0].source, "floor:deck1");
+        EXPECT_EQ(floor[0].title, "Old");
     }
     for (const char* suffix : {"", "-wal", "-shm"}) {
         std::filesystem::remove(file.string() + suffix, ec);

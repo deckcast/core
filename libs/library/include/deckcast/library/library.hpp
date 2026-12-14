@@ -20,12 +20,35 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dc::library {
 
 /// The ID of a track in the library. IDs start at 1.
 using TrackId = s64;
+
+/// The ID of one play in the play log.
+using PlayId = s64;
+
+/// The names of the DeckCast programs that record plays. Each program has its own play history and
+/// its own play statistics: a play in one program does not change the statistics of a different
+/// program. A different name is also valid: see is_valid_app().
+namespace apps {
+inline constexpr std::string_view air = "air";      ///< DeckCast Air, broadcast playout.
+inline constexpr std::string_view floor = "floor";  ///< DeckCast Floor, DJ performance.
+inline constexpr std::string_view vox = "vox";      ///< DeckCast Vox, karaoke.
+inline constexpr std::string_view roll = "roll";    ///< DeckCast Roll.
+inline constexpr std::string_view dub = "dub";      ///< DeckCast Dub, disc tools.
+inline constexpr std::string_view label = "label";  ///< DeckCast Label, the tag editor.
+inline constexpr std::string_view keep = "keep";    ///< DeckCast Keep, the media server.
+/// The name of the plays of an older library, from before plays had a program.
+inline constexpr std::string_view legacy = "legacy";
+}  // namespace apps
+
+/// Tells if a program name is valid: 1 to 100 characters of a to z, 0 to 9, ".", "_" and "-".
+/// These are the rules of the module names of dc_db.
+[[nodiscard]] bool is_valid_app(std::string_view app) noexcept;
 
 /// The ID of a playlist or a playlist folder.
 using PlaylistId = s64;
@@ -34,7 +57,7 @@ using PlaylistId = s64;
 using CrateId = s64;
 
 /// The schema version that this library code writes.
-inline constexpr int schema_version = 4;
+inline constexpr int schema_version = 5;
 
 /// The name of the schema module of the library in a shared database, and the module of its
 /// changes in the change log.
@@ -75,11 +98,9 @@ struct Track {
     int channels{0};         ///< The number of channels.
     int bits_per_sample{0};  ///< The sample size of lossless formats, or 0.
 
-    int rating{0};                      ///< The rating from 0 (none) to 5 stars.
-    std::optional<u32> color;           ///< A colour label as 0xRRGGBB.
-    s64 play_count{0};                  ///< How many times the track was played. record_play() changes it.
-    std::optional<s64> last_played_ms;  ///< The last play, in milliseconds since 1970.
-    s64 date_added_ms{0};               ///< When the track was added, in milliseconds since 1970.
+    int rating{0};             ///< The rating from 0 (none) to 5 stars.
+    std::optional<u32> color;  ///< A colour label as 0xRRGGBB.
+    s64 date_added_ms{0};      ///< When the track was added, in milliseconds since 1970.
 
     /// Compares all the fields.
     friend bool operator==(const Track&, const Track&) = default;
@@ -165,14 +186,52 @@ struct FingerprintCandidate {
     s64 hits{0};       ///< The number of shared keys.
 };
 
-/// One play of a track.
+/// One play to record with record_play().
+///
+/// When track has a value and title is empty, record_play() copies the title, artist and album of
+/// the track. Thus the history shows what played, also after the tags change or the track is
+/// removed. An item that is not in the library (for example a jingle or an advert) has no track and
+/// gives its own title.
+struct PlayRecord {
+    std::string app;               ///< The program that played it, for example apps::air.
+    std::optional<TrackId> track;  ///< The track, or no value for an item that is not in the library.
+    s64 played_at_ms{0};           ///< When the play started, in milliseconds since 1970.
+    std::string source;            ///< The deck or the input in the program, for example "deck1". Can be empty.
+    std::string title;             ///< The title at the time of the play.
+    std::string artist;            ///< The artist at the time of the play.
+    std::string album;             ///< The album at the time of the play.
+};
+
+/// One play in the play log of a program.
 struct HistoryEntry {
-    TrackId track{0};     ///< The track.
-    s64 played_at_ms{0};  ///< When the play started, in milliseconds since 1970.
-    std::string source;   ///< Which program or deck played it, for example "floor:deck1".
+    PlayId id{0};                  ///< The ID of the play. A program can key its own data to it.
+    std::string app;               ///< The program that played it.
+    std::optional<TrackId> track;  ///< The track, or no value when the item is not in the library (any more).
+    s64 played_at_ms{0};           ///< When the play started, in milliseconds since 1970.
+    std::string source;            ///< The deck or the input in the program.
+    std::string title;             ///< The title at the time of the play.
+    std::string artist;            ///< The artist at the time of the play.
+    std::string album;             ///< The album at the time of the play.
 
     /// Compares all the fields.
     friend bool operator==(const HistoryEntry&, const HistoryEntry&) = default;
+};
+
+/// The settings of history().
+struct HistoryQuery {
+    std::string app;               ///< The program. history() gives the plays of this program only.
+    std::optional<s64> since_ms;   ///< When it has a value: only the plays at or after this time.
+    std::optional<TrackId> track;  ///< When it has a value: only the plays of this track.
+    int limit{100};                ///< The maximum number of plays.
+};
+
+/// The play statistics of one track in one program.
+struct PlayStats {
+    s64 play_count{0};                  ///< How many times the program played the track.
+    std::optional<s64> last_played_ms;  ///< The last play in the program, in milliseconds since 1970.
+
+    /// Compares all the fields.
+    friend bool operator==(const PlayStats&, const PlayStats&) = default;
 };
 
 /// The settings of search().
@@ -211,11 +270,12 @@ public:
     /// When date_added_ms is 0, the library sets it to now. Gives the new ID.
     [[nodiscard]] Result<TrackId> add_track(const Track& track);
 
-    /// Writes all the fields of a track that is in the library. play_count and last_played_ms change
-    /// too: use record_play() for plays.
+    /// Writes all the fields of a track that is in the library. The play statistics do not change:
+    /// use record_play() for plays.
     [[nodiscard]] Result<void> update_track(const Track& track);
 
-    /// Removes a track. Its playlist entries, crate entries and history go too.
+    /// Removes a track. Its playlist entries, crate entries and play statistics go too. Its plays stay
+    /// in the play log with their snapshot, and with no track.
     [[nodiscard]] Result<void> remove_track(TrackId id);
 
     /// Gives the track, or no value when the ID is not in the library.
@@ -231,16 +291,34 @@ public:
     [[nodiscard]] Result<std::vector<TrackId>> track_ids();
 
     /// Adds a file to the library, or reads its tags again when its size or time changed.
-    /// The library data (rating, colour, plays, date added) stays.
+    /// The library data (rating, colour, date added) and the play statistics stay.
     [[nodiscard]] Result<ScanResult> scan_file(const std::filesystem::path& path);
 
     // History
 
-    /// Records a play: adds a history entry, adds 1 to the play count and sets the last play.
-    [[nodiscard]] Result<void> record_play(TrackId id, s64 played_at_ms, std::string_view source = {});
+    /// Records a play of one program: adds an entry to the play log of the program. When the play
+    /// has a track, it also adds 1 to the play count of the track in that program and sets its last
+    /// play. The statistics of the other programs do not change. Gives the ID of the play.
+    ///
+    /// Gives ErrorCode::invalid_argument for a program name that is not valid, and
+    /// ErrorCode::not_found for a track that is not in the library.
+    [[nodiscard]] Result<PlayId> record_play(const PlayRecord& play);
 
-    /// Gives the plays from the newest to the oldest, at most limit entries.
-    [[nodiscard]] Result<std::vector<HistoryEntry>> history(int limit = 100);
+    /// Gives the plays of one program from the newest to the oldest, at most query.limit entries.
+    /// The plays of the other programs are not in the result.
+    [[nodiscard]] Result<std::vector<HistoryEntry>> history(const HistoryQuery& query);
+
+    /// Gives the play statistics of a track in one program. A track that the program did not play
+    /// gives a play count of 0 and no last play.
+    [[nodiscard]] Result<PlayStats> play_stats(std::string_view app, TrackId id);
+
+    /// Sets the play statistics of a track in one program, for example from an import. The play log
+    /// does not change. Gives ErrorCode::not_found for a track that is not in the library.
+    [[nodiscard]] Result<void> set_play_stats(std::string_view app, TrackId id, const PlayStats& stats);
+
+    /// Gives the tracks that one program played the most, from the highest play count down, at most
+    /// limit tracks. Equal counts are ordered by the newest last play first, then by the highest track ID.
+    [[nodiscard]] Result<std::vector<std::pair<TrackId, PlayStats>>> most_played(std::string_view app, int limit = 100);
 
     // Playlists
 

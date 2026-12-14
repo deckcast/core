@@ -172,8 +172,10 @@ TEST_P(SamBroadcaster, Import) {
     EXPECT_EQ(one->comment, "note");
     EXPECT_EQ(one->bpm, 120.0);
     EXPECT_EQ(one->rating, 4);
-    EXPECT_EQ(one->play_count, 9);  // SAM counted more plays than its history has.
-    EXPECT_EQ(one->last_played_ms, local_ms(10, 0, 0));
+    const auto stats = lib->play_stats(dc::library::apps::air, one->id).value();
+    EXPECT_EQ(stats.play_count, 9);  // SAM counted more plays than its history has.
+    EXPECT_EQ(stats.last_played_ms, local_ms(10, 0, 0));
+    EXPECT_EQ(lib->play_stats(dc::library::apps::floor, one->id).value().play_count, 0);
 
     auto crates = lib->crates().value();
     ASSERT_EQ(crates.size(), 3U);
@@ -189,7 +191,8 @@ TEST_P(SamBroadcaster, Import) {
     EXPECT_EQ(oldies.parent, music.id);
     EXPECT_EQ(lib->crate_tracks(oldies.id).value().size(), 1U);
 
-    auto history = lib->history().value();
+    const dc::library::HistoryQuery air{std::string(dc::library::apps::air), {}, {}, 100};
+    auto history = lib->history(air).value();
     ASSERT_EQ(history.size(), 2U);
     EXPECT_EQ(history[0].source, "sam");
     EXPECT_EQ(history[0].played_at_ms, local_ms(10, 3, 35));
@@ -199,8 +202,8 @@ TEST_P(SamBroadcaster, Import) {
     ASSERT_TRUE(again.ok()) << again.error().message;
     EXPECT_EQ(again.value().tracks_added, 0);
     EXPECT_EQ(again.value().crates, 0);
-    EXPECT_EQ(lib->history().value().size(), 2U);
-    EXPECT_EQ(lib->find_track(one->id).value()->play_count, 9);
+    EXPECT_EQ(lib->history(air).value().size(), 2U);
+    EXPECT_EQ(lib->play_stats(dc::library::apps::air, one->id).value().play_count, 9);
 }
 
 /// Gives a test name for a back end, without spaces.

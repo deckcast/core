@@ -83,6 +83,77 @@ void BM_FindTrack(benchmark::State& state) {
 }
 BENCHMARK(BM_FindTrack);
 
+/// Makes a play of one track in one program.
+dc::library::PlayRecord play_of(std::string_view app, dc::library::TrackId track, dc::s64 at_ms) {
+    dc::library::PlayRecord p;
+    p.app = app;
+    p.track = track;
+    p.played_at_ms = at_ms;
+    p.source = "deck1";
+    return p;
+}
+
+/// Measures record_play(): the snapshot, the statistics of the program and the play log row, each
+/// in its own transaction, as a program logs a play.
+void BM_RecordPlay(benchmark::State& state) {
+    auto lib = make_library(10000);
+    dc::s64 at = 1;
+    dc::library::TrackId track = 1;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(lib->record_play(play_of(dc::library::apps::air, track, at++)));
+        track = track % 10000 + 1;
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_RecordPlay);
+
+/// Fills a library of 10000 tracks with plays of four programs: plays_per_app plays each.
+std::unique_ptr<dc::library::Library> make_played_library(int plays_per_app) {
+    auto lib = make_library(10000);
+    auto t = dc::db::Transaction::begin(lib->connection());
+    constexpr std::string_view programs[] = {dc::library::apps::air, dc::library::apps::floor, dc::library::apps::vox,
+                                             dc::library::apps::roll};
+    for (int i = 0; i < plays_per_app; ++i) {
+        for (const std::string_view app : programs) {
+            (void)lib->record_play(play_of(app, i % 10000 + 1, i * 1000));
+        }
+    }
+    (void)t.value().commit();
+    return lib;
+}
+
+/// Measures history() of one program with a time lower bound: the start of Air, which reads its
+/// last 6 hours of plays (about 100) from a log of 4 x 50000 plays.
+void BM_HistorySince(benchmark::State& state) {
+    auto lib = make_played_library(50000);
+    const dc::s64 since = (50000 - 100) * 1000;
+    const dc::library::HistoryQuery query{std::string(dc::library::apps::air), since, {}, 1000};
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(lib->history(query));
+    }
+}
+BENCHMARK(BM_HistorySince)->Unit(benchmark::kMicrosecond);
+
+/// Measures play_stats() of one track in one program, from 4 x 50000 plays.
+void BM_PlayStats(benchmark::State& state) {
+    auto lib = make_played_library(50000);
+    dc::library::TrackId track = 1;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(lib->play_stats(dc::library::apps::floor, track));
+        track = track % 10000 + 1;
+    }
+}
+BENCHMARK(BM_PlayStats);
+
+/// Measures most_played() of one program: the 100 tracks with the most plays, from 4 x 50000 plays.
+void BM_MostPlayed(benchmark::State& state) {
+    auto lib = make_played_library(50000);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(lib->most_played(dc::library::apps::vox, 100));
+    }
+}
+BENCHMARK(BM_MostPlayed)->Unit(benchmark::kMicrosecond);
+
 }  // namespace
 
 namespace {

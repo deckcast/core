@@ -74,7 +74,6 @@ library::Track track_from(const std::vector<db::Value>& r, const ImportOptions& 
         t.bpm = static_cast<f64>(bpm);
     }
     t.rating = static_cast<int>(std::clamp<s64>(int_of(r[16]), 0, 5));
-    t.play_count = std::max<s64>(0, int_of(r[17]));
     return t;
 }
 
@@ -158,10 +157,9 @@ Result<Report> import_sam_broadcaster(library::Library& library, db::Connection&
         if (text_of(r[1]).empty()) {
             continue;
         }
-        library::Track incoming = track_from(r, options);
+        const library::Track incoming = track_from(r, options);
         // The history adds the plays. The count of SAM is applied at the end.
-        const s64 count = incoming.play_count;
-        incoming.play_count = 0;
+        const s64 count = std::max<s64>(0, int_of(r[17]));
         auto id = detail::find_or_add(library, incoming, options, report);
         if (!id) {
             return id.error();
@@ -194,8 +192,8 @@ Result<Report> import_sam_broadcaster(library::Library& library, db::Connection&
     }
 
     // Only the plays after the newest play of an earlier import.
-    auto newest = library.connection().query("SELECT MAX(played_at_ms) FROM play_history WHERE source = ?",
-                                             {std::string(sam_history_source)});
+    auto newest = library.connection().query("SELECT MAX(played_at_ms) FROM play_log WHERE app = ? AND source = ?",
+                                             {std::string(sam_stats_app), std::string(sam_history_source)});
     if (!newest) {
         return newest.error();
     }
@@ -220,7 +218,12 @@ Result<Report> import_sam_broadcaster(library::Library& library, db::Connection&
         if (!id) {
             continue;  // A song that is no longer in the songlist.
         }
-        if (auto recorded = library.record_play(*id, *when, sam_history_source); !recorded) {
+        library::PlayRecord play;
+        play.app = sam_stats_app;
+        play.track = *id;
+        play.played_at_ms = *when;
+        play.source = sam_history_source;
+        if (auto recorded = library.record_play(play); !recorded) {
             return recorded.error();
         }
         played.insert(*id);
@@ -228,16 +231,8 @@ Result<Report> import_sam_broadcaster(library::Library& library, db::Connection&
     // record_play() counts each play. SAM also counts plays that its history no longer has: keep
     // the higher count.
     for (const auto& [id, count] : sam_plays) {
-        auto t = library.find_track(id);
-        if (!t) {
-            return t.error();
-        }
-        if (t.value() && t.value()->play_count < count) {
-            library::Track changed = *t.value();
-            changed.play_count = count;
-            if (auto updated = library.update_track(changed); !updated) {
-                return updated.error();
-            }
+        if (auto raised = detail::raise_play_count(library, sam_stats_app, id, count); !raised) {
+            return raised.error();
         }
     }
     if (auto committed = batch.value().commit(); !committed) {

@@ -21,15 +21,19 @@
 
 namespace dc::exchange {
 
-/// The origin of the plays that the import adds to the play history.
+/// The source of the plays that the import adds to the play history.
 inline constexpr std::string_view sam_history_source = "sam";
+
+/// The program whose play history and statistics get the plays of SAM: the broadcast program, Air.
+inline constexpr std::string_view sam_stats_app = library::apps::air;
 
 /// Imports a SAM Broadcaster database into the library:
 ///
-/// - Each row of songlist becomes a track, with its tags, rating and play count.
+/// - Each row of songlist becomes a track, with its tags and rating. Its play count goes to the play
+///   statistics of Air (sam_stats_app), when it is higher than the count there.
 /// - Each category becomes a crate, in the tree of parentID, with its songs.
-/// - Each row of historylist becomes a play (record_play()) with the source "sam". A second import
-///   adds only the plays after the newest play with that source.
+/// - Each row of historylist becomes a play of Air (record_play()) with the source "sam". A second
+///   import adds only the plays after the newest play of Air with that source.
 ///
 /// The connection is the SAM database. It must not be the connection of the library.
 [[nodiscard]] Result<Report> import_sam_broadcaster(library::Library& library, db::Connection& sam,
