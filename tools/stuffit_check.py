@@ -66,7 +66,10 @@ def sha256(path: pathlib.Path) -> str:
 
 
 def fetch(cache: pathlib.Path, name: str, digest: str) -> pathlib.Path | None:
-    """Gives the cached copy of an archive, and downloads it first when the cache does not have it."""
+    """Gives the cached copy of an archive, and downloads it first when the cache does not have it.
+
+    Gives None when the download fails. Stops the script when the SHA-256 is not the pinned value.
+    """
     path = cache / pathlib.PurePosixPath(name).name
     if path.exists() and sha256(path) == digest:
         return path
@@ -79,7 +82,7 @@ def fetch(cache: pathlib.Path, name: str, digest: str) -> pathlib.Path | None:
     if sha256(path) != digest:
         print(f"{name}: the SHA-256 is not the pinned value")
         path.unlink()
-        return None
+        sys.exit(1)
     return path
 
 
@@ -181,10 +184,17 @@ def main() -> int:
     cache = pathlib.Path(sys.argv[2])
     cache.mkdir(parents=True, exist_ok=True)
     ok = True
+    skipped = 0
     for name, digest, form, files, forks, what in ARCHIVES:
         print(f"{name}: {what}")
         path = fetch(cache, name, digest)
-        ok = path is not None and check(tool, path, form, files, forks) and ok
+        if path is None:
+            skipped += 1
+            continue
+        ok = check(tool, path, form, files, forks) and ok
+    if skipped:
+        # A download failure is a network fault, not a reader fault. Tell CI, but do not fail.
+        print(f"::warning::{skipped} of {len(ARCHIVES)} StuffIt samples were not available and were not checked")
     return 0 if ok else 1
 
 
