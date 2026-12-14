@@ -59,29 +59,19 @@ def end_of(record: bytes) -> int:
     return start + length
 
 
-def build_short(data: bytes, sessions, session_type: int, trailer_size: int, drop_mark: bool) -> bytes:
-    """Writes the image with a track tail of 89 bytes after Q+89: 5 bytes, the flag FFFFFFFF, 78 bytes and 2 bytes
-    (the session type and 0). The next record follows with no leading block. With drop_mark, the tail is 99 bytes
-    (the 12 bytes have the session type, "not the last track" and the end address) and the next record starts at its
-    second mark. After the last track of a session comes a zero trailer of trailer_size bytes."""
+def build_shift(data: bytes, sessions, gap: int, lead: bool) -> bytes:
+    """Writes the image with gap zero bytes after the 78-byte extension of each track that another track follows.
+    With lead, each record starts with a 4-byte zero leading value; else only the first record of a session does.
+    The last track of a session gets 12 zero bytes and a 13-byte zero trailer."""
     d = bytearray(struct.pack("<H", len(sessions)))
     for records in sessions:
         d += struct.pack("<H", len(records))
-        d += bytes(4)
         for i, r in enumerate(records):
             last = i + 1 == len(records)
-            body = r[10:] if drop_mark and i > 0 else r
-            d += body + bytes(5) + b"\xff" * 4 + bytes(78)
-            if drop_mark and not last:
-                block = bytearray(12)
-                block[0] = session_type
-                block[6] = 1
-                struct.pack_into("<I", block, 8, end_of(r))
-                d += block
-            else:
-                d += bytes([session_type, 0])
-            if last:
-                d += bytes(trailer_size)
+            if i == 0 or lead:
+                d += bytes(4)
+            d += r + bytes(5) + b"\xff" * 4 + bytes(78)
+            d += bytes(12 + 13) if last else bytes(gap)
     d += struct.pack("<I", 0x80000006)
     d += struct.pack("<I", len(d) + 4)
     return data + bytes(d)
@@ -97,11 +87,9 @@ def main() -> int:
     ff78 = bytes(5) + b"\xff" * 4 + ext
     # name: (lead, tail, trailer, final, first lead)
     variants = {}
-    fields = {"X2-t2-tr13": (2, 13, False), "X2-t0-tr13": (0, 13, False), "X2-t2-tr23": (2, 23, False),
-              "X2-t0-tr23": (0, 23, False), "A-t2-tr23": (2, 23, True), "A-t2-tr13": (2, 13, True)}
+    fields = {f"G{g:02}-{'L' if lead else 'N'}": (g, lead) for lead in (False, True) for g in range(0, 25)}
     debug = set(fields)
-    keep = ("Loading", "number of", "track mode", "track start", "track length", "session type", "not the last",
-            "address", "mismatch", "Invalid", "CRITICAL", "medium type", "index ")
+    keep = ("Loading track", "track mode", "medium type", "number of indices")
     old_variants = {
         "now": (bytes(4), bytes(9), bytes(13), b""),
         "ext78": (bytes(4), bytes(5) + b"\xff" * 4 + ext, bytes(13), b""),
@@ -116,7 +104,7 @@ def main() -> int:
     for image in sorted(out.glob("*.cdi")):
         data, sessions = parse(image)
         jobs = [(n, lambda v=v: build(data, sessions, *v[:4], v[4])) for n, v in variants.items()]
-        jobs += [(n, lambda v=v: build_short(data, sessions, *v)) for n, v in fields.items()]
+        jobs += [(n, lambda v=v: build_shift(data, sessions, *v)) for n, v in fields.items()]
         for name, make in jobs:
             variant = image.with_name(f"{image.stem}-{name}.cdi.probe")
             target = variant.with_suffix("")
@@ -126,13 +114,12 @@ def main() -> int:
             lines = [x for x in (r.stdout + r.stderr).splitlines() if "CRITICAL" in x or "Invalid" in x or "mismatch" in x]
             print(f"{image.name:16} {name:14} exit {r.returncode}  {' | '.join(lines)[:300]}")
             print("    " + r.stdout.strip().replace("\n", " ; ")[:300])
-            if name in debug and "in.cdi" not in image.name:
+            if name in debug and "mixed" in image.name:
                 env = dict(os.environ, G_MESSAGES_DEBUG="all", MIRAGE_CHECK_DEBUG="1")
                 r = subprocess.run([check, str(target)], capture_output=True, text=True, env=env)
-                shown = [x.split("CDI-Parser: ", 1)[-1][:120] for x in (r.stdout + r.stderr).splitlines()
+                shown = [x.split("CDI-Parser: ", 1)[-1].strip()[:40] for x in (r.stdout + r.stderr).splitlines()
                          if "CDI-Parser" in x and any(k in x for k in keep)]
-                for x in shown[:80]:
-                    print("      " + x)
+                print("      " + " / ".join(shown)[:400])
             target.unlink()
     return 0
 
