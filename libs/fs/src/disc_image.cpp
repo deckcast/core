@@ -10,8 +10,11 @@
 #include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/nero.hpp>
+#include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/raw_image.hpp>
+#include <deckcast/fs/virtual_disk.hpp>
 
 #include "dmg_store.hpp"
 
@@ -474,6 +477,19 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::dmg: return "Apple disk image";
         case ImageFormat::alcohol: return "Alcohol 120%";
         case ImageFormat::nero: return "Nero";
+        case ImageFormat::cso: return "CISO";
+        case ImageFormat::zso: return "ZISO";
+        case ImageFormat::jso: return "JSO";
+        case ImageFormat::dax: return "DAX";
+        case ImageFormat::isz: return "ISZ";
+        case ImageFormat::gzip: return "gzip";
+        case ImageFormat::bzip2: return "bzip2";
+        case ImageFormat::zip: return "ZIP";
+        case ImageFormat::vhd: return "VHD";
+        case ImageFormat::vhdx: return "VHDX";
+        case ImageFormat::vmdk: return "VMDK";
+        case ImageFormat::vdi: return "VDI";
+        case ImageFormat::qcow: return "QCOW";
         case ImageFormat::gdi: return "GDI";
         case ImageFormat::raw: return "Raw sectors";
         case ImageFormat::blindwrite: return "BlindWrite";
@@ -484,13 +500,56 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::virtual_cd: return "Virtual CD";
         case ImageFormat::gear: return "Gear";
         case ImageFormat::plextools: return "PlexTools";
+        case ImageFormat::ewf: return "EnCase forensic image";
         case ImageFormat::unknown: break;
     }
     return "Unknown";
 }
 
-/// The extension, then the footers of DMG and Nero, "CD001" at byte 32769 for an ISO without the extension, and a raw
-/// data sector at byte 0 for raw sectors (a .bin or .img file without a CUE sheet).
+namespace {
+/// Gives the image format of a compressed ISO format.
+ImageFormat image_format_of(PackedFormat format) noexcept {
+    switch (format) {
+        case PackedFormat::cso: return ImageFormat::cso;
+        case PackedFormat::zso: return ImageFormat::zso;
+        case PackedFormat::jso: return ImageFormat::jso;
+        case PackedFormat::dax: return ImageFormat::dax;
+        case PackedFormat::isz: return ImageFormat::isz;
+        case PackedFormat::gzip: return ImageFormat::gzip;
+        case PackedFormat::bzip2: return ImageFormat::bzip2;
+        case PackedFormat::zip: return ImageFormat::zip;
+        case PackedFormat::unknown: break;
+    }
+    return ImageFormat::unknown;
+}
+
+/// Gives the image format of a virtual disk format.
+ImageFormat image_format_of(VirtualDiskFormat format) noexcept {
+    switch (format) {
+        case VirtualDiskFormat::vhd: return ImageFormat::vhd;
+        case VirtualDiskFormat::vhdx: return ImageFormat::vhdx;
+        case VirtualDiskFormat::vmdk: return ImageFormat::vmdk;
+        case VirtualDiskFormat::vdi: return ImageFormat::vdi;
+        case VirtualDiskFormat::qcow:
+        case VirtualDiskFormat::qcow2: return ImageFormat::qcow;
+        case VirtualDiskFormat::unknown: break;
+    }
+    return ImageFormat::unknown;
+}
+
+/// Gives true when the file ends with the "koly" trailer of a DMG file.
+bool has_koly(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::array<char, 4> koly{};
+    in.seekg(-512, std::ios::end);
+    in.read(koly.data(), 4);
+    return in && std::memcmp(koly.data(), "koly", 4) == 0;
+}
+}  // namespace
+
+/// The extension, then the signature of a compressed ISO or a virtual disk, then the footers of DMG and Nero, "CD001"
+/// at byte 32769 for an ISO without the extension, and a raw data sector at byte 0 for raw sectors (a .bin or .img file
+/// without a CUE sheet). A DMG file is not examined for a compressed format, because a bzip2 DMG starts with "BZh".
 ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".ccd")) {
         return ImageFormat::clonecd;
@@ -530,6 +589,14 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
             return format;
         }
     }
+    if (!has_extension(file, ".dmg") && !has_koly(file)) {
+        if (const auto packed = detect_packed_format(file); packed != PackedFormat::unknown) {
+            return image_format_of(packed);
+        }
+        if (const auto disk = detect_virtual_disk(file); disk != VirtualDiskFormat::unknown) {
+            return image_format_of(disk);
+        }
+    }
     if (has_extension(file, ".iso")) {
         return ImageFormat::iso;
     }
@@ -542,6 +609,10 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".dmg") || has_extension(file, ".sparseimage") || has_extension(file, ".sparsebundle") ||
         has_extension(file, ".image") || dmg::is_sparse_bundle(file)) {
         return ImageFormat::dmg;
+    }
+    if (has_extension(file, ".e01") || has_extension(file, ".ex01") || has_extension(file, ".s01") ||
+        is_ewf_file(file)) {
+        return ImageFormat::ewf;
     }
     std::ifstream in(file, std::ios::binary);
     std::array<char, 4> koly{};
@@ -602,6 +673,19 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
             return open_alcohol(mds);
         }
         case ImageFormat::nero: return open_nero(file);
+        case ImageFormat::cso:
+        case ImageFormat::zso:
+        case ImageFormat::jso:
+        case ImageFormat::dax:
+        case ImageFormat::isz:
+        case ImageFormat::gzip:
+        case ImageFormat::bzip2:
+        case ImageFormat::zip: return open_packed_image(file);
+        case ImageFormat::vhd:
+        case ImageFormat::vhdx:
+        case ImageFormat::vmdk:
+        case ImageFormat::vdi:
+        case ImageFormat::qcow: return open_virtual_disk_image(file);
         case ImageFormat::gdi: return open_gdi_image(file);
         case ImageFormat::raw: return open_raw_image(file);
         case ImageFormat::blindwrite: return open_blindwrite(file);
@@ -612,6 +696,7 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
         case ImageFormat::virtual_cd:
         case ImageFormat::gear:
         case ImageFormat::plextools: return open_scanned_image(file);
+        case ImageFormat::ewf: return open_ewf(file);
         case ImageFormat::unknown: break;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));

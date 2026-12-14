@@ -5,6 +5,17 @@ dc_add_library(fs
   SOURCES
     src/block_sink.cpp
     src/block_source.cpp
+    src/byte_source.cpp
+    src/codecs.cpp
+    src/image_io.cpp
+    src/packed_image.cpp
+    src/stream_image.cpp
+    src/qcow.cpp
+    src/vdi.cpp
+    src/vhd.cpp
+    src/vhdx.cpp
+    src/virtual_disk.cpp
+    src/vmdk.cpp
     src/cd_sector.cpp
     src/alcohol.cpp
     src/clonecd.cpp
@@ -14,6 +25,10 @@ dc_add_library(fs
     src/dmg_store.cpp
     src/drives.cpp
     src/el_torito.cpp
+    src/ewf.cpp
+    src/ewf_common.cpp
+    src/ewf_logical.cpp
+    src/ewf_write.cpp
     src/hfs.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
@@ -32,6 +47,7 @@ dc_add_library(fs
     src/wim_split.cpp
   DEPS
     deckcast::base
+    deckcast::cd
     deckcast::formats
   TESTS
     tests/cd_sector_test.cpp
@@ -41,13 +57,16 @@ dc_add_library(fs
     tests/dmg_kinds_test.cpp
     tests/drives_test.cpp
     tests/el_torito_test.cpp
+    tests/ewf_test.cpp
     tests/hfs_test.cpp
     tests/iso_session_test.cpp
     tests/iso9660_test.cpp
     tests/iso9660_fuzz_test.cpp
     tests/iso_build_test.cpp
     tests/udf_build_test.cpp
+    tests/virtual_disk_test.cpp
     tests/udf_reader_test.cpp
+    tests/packed_image_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
     tests/raw_image_test.cpp
@@ -57,7 +76,8 @@ dc_add_library(fs
     tests/sacd_test.cpp
     tests/wim_split_test.cpp
   BENCHMARKS
-    bench/fs_bench.cpp)
+    bench/fs_bench.cpp
+    bench/image_pack_bench.cpp)
 
 # The removable drive back end of each operating system.
 if(WIN32)
@@ -150,3 +170,11 @@ target_link_libraries(dc_dmg PRIVATE deckcast::fs)
 # dc_fat_image: a drive image with one FAT32 partition; with --bios it has the BIOS boot code, which CI boots in QEMU.
 add_executable(dc_fat_image tools/fat_image.cpp)
 target_link_libraries(dc_fat_image PRIVATE deckcast::fs)
+# dc_ewf: reads and writes EWF forensic images (E01, Ex01, L01); CI checks them with libewf as a black box.
+add_executable(dc_ewf tools/ewf.cpp)
+target_link_libraries(dc_ewf PRIVATE deckcast::fs deckcast::cd)
+
+# dc_image_pack: writes and reads compressed images (CSO, ZSO, DAX, GZ, BZ2, ZIP) and virtual disks (VHD, VHDX, VMDK,
+# VDI, QCOW2); CI checks them with qemu-img, 7-Zip, gzip, bzip2, unzip and maxcso.
+add_executable(dc_image_pack tools/image_pack.cpp)
+target_link_libraries(dc_image_pack PRIVATE deckcast::fs)
