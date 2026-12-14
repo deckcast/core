@@ -9,6 +9,7 @@
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/nero.hpp>
 
 #include <algorithm>
@@ -439,6 +440,7 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::dmg: return "Apple disk image";
         case ImageFormat::alcohol: return "Alcohol 120%";
         case ImageFormat::nero: return "Nero";
+        case ImageFormat::ewf: return "EnCase forensic image";
         case ImageFormat::unknown: break;
     }
     return "Unknown";
@@ -483,6 +485,10 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     }
     if (has_extension(file, ".dmg")) {
         return ImageFormat::dmg;
+    }
+    if (has_extension(file, ".e01") || has_extension(file, ".ex01") || has_extension(file, ".s01") ||
+        is_ewf_file(file)) {
+        return ImageFormat::ewf;
     }
     std::ifstream in(file, std::ios::binary);
     std::array<char, 4> koly{};
@@ -537,6 +543,7 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
             return open_alcohol(mds);
         }
         case ImageFormat::nero: return open_nero(file);
+        case ImageFormat::ewf: return open_ewf(file);
         case ImageFormat::unknown: break;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));

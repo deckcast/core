@@ -24,6 +24,8 @@
 #   (DC_WITH_STEMS=ON) is a FetchContent download, so this cache keeps it too.
 # - libmirage: the build of the black-box image checker (linux-gcc), one small entry for each
 #   libmirage version. A job saves it only when the entry does not exist, also when the job fails.
+# - pyewf: the pip cache of the black-box EWF checker (linux-gcc), one entry for each libewf-python
+#   version, saved in the same way.
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -57,6 +59,8 @@ env:
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 500M
   CCACHE_BASEDIR: ${{ github.workspace }}
+  # libewf-python (pyewf) release that CI uses as a black-box checker of EWF images (E01, Ex01, L01).
+  LIBEWF_PYTHON_VERSION: "20260924"
   # libmirage (CDemu) release that CI uses as a black-box checker of disc image files, and its MD5 sum from SourceForge.
   LIBMIRAGE_VERSION: "3.3.3"
   LIBMIRAGE_MD5: "b01eb887ead1c8bbc680f244761673d3"
@@ -400,6 +404,29 @@ jobs:
           sudo apt-get install -y genisoimage
           python3 -I tools/hfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/hfs"
+      - name: Restore the pip cache of pyewf (Linux)
+        id: pyewf
+        if: matrix.preset == 'linux-gcc'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/pip
+          key: pyewf-${{ env.LIBEWF_PYTHON_VERSION }}-ubuntu-24.04
+      - name: Check the EWF reader and writers with libewf (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # libewf is only a black box: ewfacquire writes E01 images that dc_ewf must read, and ewfverify and pyewf
+        # (a newer libewf) must read the E01, Ex01 and L01 images that dc_ewf writes. See tools/ewf_check.py.
+        run: |
+          sudo apt-get install -y ewf-tools
+          python3 -m venv "$RUNNER_TEMP/ewf-venv"
+          "$RUNNER_TEMP/ewf-venv/bin/pip" install "libewf-python==$LIBEWF_PYTHON_VERSION"
+          "$RUNNER_TEMP/ewf-venv/bin/python" -I tools/ewf_check.py "$(find build/${{ matrix.preset }} -name dc_ewf -type f | head -n 1)" \
+            "$RUNNER_TEMP/ewf"
+      - name: Save the pip cache of pyewf (Linux)
+        if: always() && matrix.preset == 'linux-gcc' && steps.pyewf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/pip
+          key: pyewf-${{ env.LIBEWF_PYTHON_VERSION }}-ubuntu-24.04
       - name: Restore libmirage (Linux)
         id: libmirage
         if: matrix.preset == 'linux-gcc'
