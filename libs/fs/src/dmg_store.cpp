@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -251,7 +252,8 @@ struct Keys {
 /// The decrypted data of a container: each block is AES-CBC with the IV HMAC-SHA1(key, block number).
 class EncryptedStore final : public ByteStore {
 public:
-    /// Keeps the store of encrypted blocks and the keys. With holes, a block of zeros stays zeros (sparse bundles).
+    /// Keeps the store of encrypted blocks and the keys. With holes, a block of zeros stays zeros: hdiutil leaves
+    /// the unused parts of a sparse image or a sparse bundle as zeros.
     EncryptedStore(std::shared_ptr<ByteStore> store, Keys keys, bool holes)
         : store_(std::move(store)),
           keys_(std::move(keys)),
@@ -433,6 +435,13 @@ Result<Keys> unlock_v2(ByteStore& store, std::string_view password) {
         k.block_bytes = static_cast<u32>(be(&h[52], 4));
         k.data_size = be(&h[56], 8);
         k.data_offset = be(&h[64], 8);
+        if (std::getenv("DC_DMG_DEBUG_KEYS") != nullptr) {  // TEMP: the hdiutil check finds the IV numbers.
+            std::fprintf(stderr, "hmac=");
+            for (const u8 b : k.hmac) {
+                std::fprintf(stderr, "%02x", b);
+            }
+            std::fprintf(stderr, "\n");
+        }
         return k;
     }
     return fail(ErrorCode::unsupported, has_password ? "The key protector of the disk image is damaged"
@@ -642,7 +651,7 @@ Result<std::shared_ptr<ByteStore>> open_encrypted(std::shared_ptr<ByteStore> sto
     }
 #if DC_FS_HAVE_OPENSSL
     return std::shared_ptr<ByteStore>(
-        std::make_shared<EncryptedStore>(std::move(store), std::move(keys).value(), false));
+        std::make_shared<EncryptedStore>(std::move(store), std::move(keys).value(), true));
 #else
     return fail(ErrorCode::unsupported, "This build has no OpenSSL for encrypted disk images");
 #endif

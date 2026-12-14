@@ -31,8 +31,12 @@ def run(args: list, password: bool = False, timeout: int = 300) -> subprocess.Co
     try:
         return subprocess.run([str(a) for a in args], input=PASSWORD if password else "", text=True,
                               capture_output=True, timeout=timeout, check=False)
-    except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(args, 124, "", "the command waited too long")
+    except subprocess.TimeoutExpired as e:
+        def text(b) -> str:
+            """Gives the output that the command wrote before it was stopped."""
+            return b.decode(errors="replace") if isinstance(b, bytes) else (b or "")
+        return subprocess.CompletedProcess(args, 124, text(e.stdout),
+                                           "the command waited too long; " + text(e.stderr)[-4000:])
 
 
 def show_head(image: pathlib.Path) -> None:
@@ -63,6 +67,29 @@ def show_difference(raw: bytes, got: bytes) -> None:
         print(f"    first bad sector got: {got[bad[0]:bad[0] + 32].hex()}")
 
 
+def find_iv(raw: bytes, got: bytes, log: str) -> None:
+    """TEMP: for a sector where only the first 16 bytes are wrong, finds the block number of the IV that hdiutil
+    used. The log has the HMAC key that dc_dmg prints when DC_DMG_DEBUG_KEYS is set."""
+    import hashlib
+    import hmac
+    key = next((ln.split("=", 1)[1].strip() for ln in log.splitlines() if ln.startswith("hmac=")), "")
+    if not key:
+        print("    no HMAC key in the log")
+        return
+    k = bytes.fromhex(key)
+    table = {int.from_bytes(hmac.new(k, n.to_bytes(4, "big"), hashlib.sha1).digest()[:16], "big"): n
+             for n in range(1 << 21)}
+    shown = 0
+    for i in range(0, len(raw), 512):
+        a, b = raw[i:i + 512], got[i:i + 512]
+        if a == b or a[16:] != b[16:] or shown >= 12:
+            continue
+        shown += 1
+        diff = int.from_bytes(a[:16], "big") ^ int.from_bytes(b[:16], "big")
+        hits = [(n, table[iv ^ diff]) for iv, n in table.items() if iv ^ diff in table]
+        print(f"    sector {i:#x} (disk block {i // 512}): IV blocks (ours, hdiutil) {hits[:3]}")
+
+
 def same_sectors(raw: bytes, got: bytes) -> bool:
     """Tells if got holds the raw sectors; got can have more zero sectors at the end (a sparse image rounds up)."""
     return got[:len(raw)] == raw and got[len(raw):].count(0) == len(got) - len(raw)
@@ -71,6 +98,7 @@ def same_sectors(raw: bytes, got: bytes) -> bool:
 def main() -> int:
     """Makes the images, runs the checks and gives 1 when one fails."""
     tool, work = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2])
+    os.environ["DC_DMG_DEBUG_KEYS"] = "1"  # TEMP: find_iv() needs the HMAC key.
     work.mkdir(parents=True, exist_ok=True)
     os.chdir(work)
     src = work / "src"
@@ -128,8 +156,8 @@ def main() -> int:
         info = run(["hdiutil", "imageinfo", *(["-stdinpass"] if password else []), f"{name}.dmg"], password, 60)
         if password:
             show_head(work / f"{name}.dmg")
-        r = run(["hdiutil", "convert", f"{name}.dmg", *(["-stdinpass"] if password else []), "-format", "UDTO",
-                 "-o", back.with_suffix("")], password, 120)
+        r = run(["hdiutil", "convert", f"{name}.dmg", *(["-stdinpass", "-debug"] if password else []), "-format",
+                 "UDTO", "-o", back.with_suffix("")], password, 120)
         if r.returncode != 0 or not back.exists() or not same_sectors(raw, back.read_bytes()):
             print(f"FAIL {name}: hdiutil does not give back the sectors: {r.stderr.strip()} {info.stderr.strip()}")
             failures += 1
@@ -151,6 +179,9 @@ def check_read(tool: pathlib.Path, image: pathlib.Path, raw: bytes, password: bo
     if not same_sectors(raw, out.read_bytes()):
         print(f"FAIL {image.name}: other sectors ({out.stat().st_size} bytes, {len(raw)} expected)")
         show_difference(raw, out.read_bytes())
+        if password:
+            keys = run([tool, "raw", image, out, PASSWORD], False)
+            find_iv(raw, out.read_bytes(), keys.stderr)
         return 1
     print(f"ok   {image.name}")
     return 0
