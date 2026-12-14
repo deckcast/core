@@ -7,7 +7,7 @@
 // the image files that DeckCast writes. Only the public API of libmirage is used.
 //
 // Usage: mirage_check IMAGE...
-// With MIRAGE_CHECK_DEBUG set in the environment, libmirage writes its parser messages to stdout.
+// With MIRAGE_CHECK_DEBUG set in the environment, libmirage writes its parser messages (with G_MESSAGES_DEBUG=all, to stderr).
 
 #include <mirage/mirage.h>
 
@@ -60,7 +60,6 @@ int main(int argc, char** argv) {
     if (getenv("MIRAGE_CHECK_DEBUG") != NULL) {
         mirage_context_set_debug_domain(context, "mirage_check");
         mirage_context_set_debug_mask(context, 0xFFFF);
-        mirage_context_set_debug_to_stdout(context, TRUE);
     }
     MirageDisc* disc = mirage_context_load_image(context, argv + 1, &error);
     if (disc == NULL) {
