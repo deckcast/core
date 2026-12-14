@@ -52,6 +52,9 @@ void print_layout(const DiscLayout& l) {
     if (!l.catalog.empty()) {
         std::printf("Catalog: %s\n", l.catalog.c_str());
     }
+    if (l.estimated) {
+        std::printf("Layout: estimated from the sectors (the descriptor of the container is not read)\n");
+    }
 }
 
 /// Writes the number, the mode, the start, the end and the hash of the user data of each track.
