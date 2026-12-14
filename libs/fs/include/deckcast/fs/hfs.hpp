@@ -8,8 +8,8 @@
 /// master directory block, the catalog B-tree and the extents overflow B-tree. It reads HFS volumes on Mac CDs, on
 /// hybrid ISO 9660 and HFS CDs (inside an Apple partition map) and in floppy and disk images. It reads the data fork
 /// of each file; the resource fork and the Finder type and creator are in HfsFile. It does not read HFS+ (an HFS
-/// volume that wraps an HFS+ volume fails with unsupported). The reader gives the same Entry values as the ISO 9660
-/// reader, so that the image browser can use it.
+/// volume that wraps an HFS+ volume fails with unsupported; hfsplus.hpp reads it). The reader gives the same Entry
+/// values as the ISO 9660 reader, so that the image browser can use it.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>

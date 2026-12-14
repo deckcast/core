@@ -445,6 +445,14 @@ jobs:
         run: |
           python3 -I tools/dmg_check.py "$(find build/${{ matrix.preset }} -name dc_dmg -type f | head -n 1)" \
             "$RUNNER_TEMP/dmg"
+      - name: Check the HFS+ reader with hdiutil (macOS)
+        if: matrix.preset == 'macos-clang'
+        # hdiutil makes HFS+, journaled HFS+ and case-sensitive HFSX volumes, with and without a partition map, and
+        # dc_disc_image must list the same files with the same bytes, links included.
+        timeout-minutes: 15
+        run: |
+          python3 -I tools/hfsplus_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/hfsplus"
       - name: Check the compressed ISOs and virtual disks with qemu-img and 7-Zip (Linux)
         if: matrix.preset == 'linux-gcc'
         # dc_image_pack writes an image as VHD, VHDX, VMDK, VDI, QCOW2, gzip, bzip2 and ZIP; qemu-img, gzip, bzip2,
