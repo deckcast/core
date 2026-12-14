@@ -327,13 +327,16 @@ endif()
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
 # zlib (zlib licence): the gzip compression of the database archive of dc_db. vcpkg installs it. A
 # build without vcpkg uses the zlib of the system (zlib1g-dev on Debian and Ubuntu; macOS has it).
-# OpenSSL (Apache-2.0): only its crypto library, for AES-256-GCM and random keys in dc_backup. vcpkg
-# installs it. A build without vcpkg uses the OpenSSL of the system (libssl-dev on Debian and Ubuntu).
-if(DC_LIB_backup)
+# OpenSSL (Apache-2.0): only its crypto library, for AES-256-GCM and random keys in dc_backup, and for encrypted
+# DMG images in dc_fs (optional there). vcpkg installs it. A build without vcpkg uses the OpenSSL of the system
+# (libssl-dev on Debian and Ubuntu).
+if(DC_LIB_backup OR DC_LIB_fs)
   find_package(OpenSSL 3.0 QUIET COMPONENTS Crypto)
-  if(NOT OpenSSL_FOUND)
-    message(FATAL_ERROR "OpenSSL not found. Use a vcpkg preset, or install the OpenSSL development files.")
-  endif()
+endif()
+if(DC_LIB_backup AND NOT OpenSSL_FOUND)
+  message(FATAL_ERROR "OpenSSL not found. Use a vcpkg preset, or install the OpenSSL development files.")
+endif()
+if(OpenSSL_FOUND)
   add_library(dc_openssl_crypto INTERFACE)
   add_library(deckcast::openssl_crypto ALIAS dc_openssl_crypto)
   target_link_libraries(dc_openssl_crypto INTERFACE OpenSSL::Crypto)

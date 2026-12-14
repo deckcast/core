@@ -18,7 +18,7 @@
 | `deckcast/fs/removable_drive.hpp` | `DriveBus`, `drive_bus_name`, `RemovableDrive`, `list_removable_drives`, `scan_sysfs_drives`, `RawDrive` (`size`, `sector_size`, `write`, `read`, `flush`), `open_removable_drive`, `MemoryDrive` and `check_raw_range` |
 | `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code`, `bios_mbr_code` and `clear_partition_tables` |
 | `deckcast/fs/disc_image.hpp` | `DiscImage`, `DiscLayout`, `ImageTrack`, `ImageSession`, `ImageExtent`, `TrackMode`, `SubFormat`, `ImageFormat`, `open_disc_image`, `detect_image_format`, `open_iso_image`, `open_cue_image`, `write_user_data_image`, `make_q_subchannel`, `pack_subchannel`, `unpack_subchannel`, `cd_crc16`, `lba_to_msf` and `msf_to_lba` |
-| `deckcast/fs/dmg.hpp` | `open_dmg`, `open_dmg_source`, `write_dmg`, `DmgOptions`, `DmgCompression`, `DmgChunkType`, `dmg_compression_available`, `adc_decompress` and `crc32_of` |
+| `deckcast/fs/dmg.hpp` | `open_dmg`, `open_dmg_source`, `write_dmg`, `DmgOptions`, `DmgCompression`, `DmgChunkType`, `dmg_compression_available`, `DmgOpenOptions`, `dmg_needs_password`, `dmg_encryption_available`, `write_diskcopy42`, `diskcopy42_checksum`, `adc_decompress` and `crc32_of` |
 | `deckcast/fs/clonecd.hpp` | `open_clonecd`, `write_clonecd` and `format_ccd` |
 | `deckcast/fs/alcohol.hpp` | `open_alcohol` and `write_alcohol` |
 | `deckcast/fs/nero.hpp` | `open_nero` and `write_nero` |
@@ -277,7 +277,7 @@ The tests split images that are made in memory and read back each part. A split 
 | CUE sheet with BIN files (`REM SESSION` for more sessions, `PREGAP`, `MOTOROLA`, `CDG`) | `open_cue_image()` | |
 | CloneCD (CCD, IMG, SUB) | `open_clonecd()` | `write_clonecd()` |
 | Roxio Toast (`.toast`) and Apple CD/DVD master (`.cdr`): 2048-byte sectors | `open_iso_image()` | `write_user_data_image()` |
-| Apple disk image (UDIF, `.dmg`) | `open_dmg()`, `open_dmg_source()` | `write_dmg()` |
+| Apple disk image (UDIF `.dmg`, `.sparseimage`, `.sparsebundle`, Disk Copy 4.2 `.image`) | `open_dmg()`, `open_dmg_source()` | `write_dmg()`, `write_diskcopy42()` |
 | Alcohol 120% (MDS version 1, MDF) | `open_alcohol()` | `write_alcohol()` |
 | Nero (`.nrg`, versions 1 and 2) | `open_nero()` | `write_nero()` |
 | DiscJuggler (`.cdi`, versions 2, 3 and 3.5) | `open_discjuggler()` | `write_discjuggler()` |
@@ -288,7 +288,20 @@ The tests split images that are made in memory and read back each part. A split 
 | Pinnacle InstantCopy (`.pdi`), Global Image (`.gi`), Easy CD Creator (`.cif`), Virtual CD (`.vc4`), Gear (`.p01`), PlexTools (`.pxi`): from the sectors, estimated | `open_scanned_image()` | |
 | EnCase forensic image (`.E01`, `.Ex01`, `.s01`): see [Forensic images](#forensic-images-e01-ex01-l01) | `open_ewf()`, `EwfImage::open()` | `write_ewf()` |
 
-A DMG file (`deckcast/fs/dmg.hpp`) has a data fork of chunks, an XML property list with one `mish` table for each partition in the `blkx` array, and a 512-byte `koly` trailer. The tables list chunks of 512-byte sectors: zeros, free space, raw data, ADC, zlib, bzip2, LZFSE or LZMA. `open_dmg_source()` gives the sectors as a `BlockSource` (512-byte blocks) and expands one chunk at a time; `open_dmg()` gives them as one Mode 1 track. Encrypted images and sparse images give `unsupported`. `write_dmg()` writes one table with chunks of 1 MiB: raw (UDRO), zlib (UDZO), bzip2 (UDBZ), LZFSE (ULFO) or LZMA (ULMO), a zero chunk for zeros, and CRC-32 checksums of the data fork, the table and the image. A chunk that the compression does not make smaller is stored raw.
+A DMG file (`deckcast/fs/dmg.hpp`) has a data fork of chunks, an XML property list with one `mish` table for each partition in the `blkx` array, and a 512-byte `koly` trailer. The tables list chunks of 512-byte sectors: zeros, free space, raw data, ADC, zlib, bzip2, LZFSE or LZMA. `open_dmg_source()` gives the sectors as a `BlockSource` (512-byte blocks) and expands one chunk at a time; `open_dmg()` gives them as one Mode 1 track.
+
+The reader also opens these kinds. The layouts come from public format descriptions (the Keramics format notes and the Disk Copy 4.2 notes of the 68kMLA wiki). CI on macOS checks them against hdiutil as a black box.
+
+- Segmented images: the first file (`NAME.dmg`) and `NAME.002.dmgpart` and after. The trailer gives the segment count. The data forks of the segments make one data stream, and a chunk can go on in the next segment.
+- Older UDIF images keep the tables in a resource fork, not in an XML property list. The fork is in the file (a flattened image), in an AppleDouble file `._NAME` (entry 2), or in the named fork of macOS.
+- Sparse images (`sprs` at byte 0): a 4096-byte header with the sectors of a band, the media sectors and the band number of each band slot in the file. A band that the image does not hold is zeros.
+- Sparse bundles: a folder with `Info.plist` (`band-size` and `size`) and a `bands` folder with one file for each band, named in hexadecimal. A missing or short band file gives zeros.
+- Disk Copy 4.2 images: an 84-byte header (the name, the data size, the tag size, two checksums, the encoding, the format byte and the magic word 0100h), then the data, then the tags. The reader gives the data.
+- Encrypted images: a version 1 container (a 1276-byte `cdsaencr` footer) or a version 2 container (an `encrcdsa` header with key protectors). The password key protector has PBKDF2-HMAC-SHA1 with a salt and an iteration count, and the key encryption key unwraps the AES key and the HMAC key with AES-192-CBC or 3DES-CBC (version 1 with 3DES as RFC 3217 does). Each data block (512 or 4096 bytes) is AES-128 or AES-256 in CBC mode; its IV is the first 16 bytes of HMAC-SHA1(HMAC key, block number). Inside the container there is a UDIF image, a sparse image or raw sectors. An encrypted sparse bundle has the container header in its `token` file, and the bands hold the encrypted blocks.
+
+`DmgOpenOptions::password` gives the password. An encrypted image without a password, or with a wrong password, gives `invalid_argument`. `dmg_needs_password()` tells if a file or a bundle is encrypted. `open_disc_image()` takes `ImageOpenOptions::password`, and `image_needs_password()` tells if an image needs it. The crypto comes from OpenSSL; `dmg_encryption_available()` tells if the build has it. A build without OpenSSL gives `unsupported` for encrypted images.
+
+With `DmgOptions::password`, `write_dmg()` writes the image, then encrypts it as a version 2 container: random AES and HMAC keys, an AES-192 key protector with a PBKDF2 key of the password (hdiutil refuses a 3DES key protector), and 512-byte blocks. `DmgOptions::key_bits` is 128 or 256. `write_diskcopy42()` writes a Disk Copy 4.2 image with the data checksum and without tags. NDIF images (Disk Copy 6) are not read: no public description of their table was found. `write_dmg()` writes one table with chunks of 1 MiB: raw (UDRO), zlib (UDZO), bzip2 (UDBZ), LZFSE (ULFO) or LZMA (ULMO), a zero chunk for zeros, and CRC-32 checksums of the data fork, the table and the image. A chunk that the compression does not make smaller is stored raw.
 
 The compressions use libraries: zlib, bzip2, liblzma (XZ Utils) and LZFSE. On macOS, LZFSE comes from the compression library of the system. `dmg_compression_available()` tells which compressions the build has. A chunk of a compression that the build does not have gives `unsupported`. An LZMA chunk is an xz stream; the reader also reads the older `.lzma` form.
 

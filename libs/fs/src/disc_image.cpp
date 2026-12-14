@@ -17,6 +17,8 @@
 #include <deckcast/fs/raw_image.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
+#include "dmg_store.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -580,6 +582,13 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".cdi")) {
         return ImageFormat::discjuggler;
     }
+    // Apple images found by their content: an encrypted container, a sparse image or a Disk Copy 4.2 image.
+    if (auto store = dmg::open_file_store(file); store.ok()) {
+        auto& s = *store.value();
+        if (dmg::encryption_of(s) != dmg::Encryption::none || dmg::is_sparse_image(s) || dmg::is_diskcopy42(s)) {
+            return ImageFormat::dmg;
+        }
+    }
     for (const auto& [ext, format] : kExtensionFormats) {
         if (has_extension(file, ext)) {
             return format;
@@ -602,7 +611,8 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (has_extension(file, ".cdr")) {
         return ImageFormat::cdr;
     }
-    if (has_extension(file, ".dmg")) {
+    if (has_extension(file, ".dmg") || has_extension(file, ".sparseimage") || has_extension(file, ".sparsebundle") ||
+        has_extension(file, ".image") || dmg::is_sparse_bundle(file)) {
         return ImageFormat::dmg;
     }
     if (has_extension(file, ".e01") || has_extension(file, ".ex01") || has_extension(file, ".s01") ||
@@ -634,8 +644,13 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     return starts_with_sync(file) ? ImageFormat::raw : ImageFormat::unknown;
 }
 
+/// An encrypted DMG file, sparse image or sparse bundle.
+bool image_needs_password(const std::filesystem::path& file) {
+    return detect_image_format(file) == ImageFormat::dmg && dmg_needs_password(file);
+}
+
 /// Opens the file with the reader of its format.
-Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& file) {
+Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& file, const ImageOpenOptions& options) {
     switch (detect_image_format(file)) {
         case ImageFormat::clonecd: {
             auto ccd = file;
@@ -651,7 +666,7 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
         case ImageFormat::iso:
         case ImageFormat::toast:
         case ImageFormat::cdr: return open_iso_image(file);
-        case ImageFormat::dmg: return open_dmg(file);
+        case ImageFormat::dmg: return open_dmg(file, {options.password});
         case ImageFormat::alcohol: {
             auto mds = file;
             if (!has_extension(file, ".mds")) {

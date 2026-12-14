@@ -298,7 +298,8 @@ TEST(Dmg, DamagedChunks) {
     EXPECT_EQ(source.value()->read(0, 1, sector).error().code, ErrorCode::unsupported);
 }
 
-/// Refuses a file without a trailer, an encrypted image and a missing file.
+/// Refuses a file without a trailer, an encrypted image without its password or with a cipher that Dub does not
+/// know, and a missing file.
 TEST(Dmg, Refusals) {
     const Folder folder("dc_dmg_refusals");
     write_file(folder / "plain.dmg", std::vector<u8>(4096, 1));
@@ -306,7 +307,9 @@ TEST(Dmg, Refusals) {
     std::vector<u8> encrypted(4096, 0);
     std::memcpy(encrypted.data(), "encrcdsa", 8);
     write_file(folder / "secret.dmg", encrypted);
-    EXPECT_EQ(open_dmg_source(folder / "secret.dmg").error().code, ErrorCode::unsupported);
+    EXPECT_EQ(open_dmg_source(folder / "secret.dmg").error().code,
+              dmg_encryption_available() ? ErrorCode::invalid_argument : ErrorCode::unsupported);
+    EXPECT_EQ(open_dmg_source(folder / "secret.dmg", {"pw"}).error().code, ErrorCode::unsupported);
     EXPECT_EQ(open_dmg_source(folder / "none.dmg").error().code, ErrorCode::not_found);
     MemorySource odd(std::vector<u8>(300, 0), 100);
     EXPECT_EQ(write_dmg(folder / "odd.dmg", odd).error().code, ErrorCode::invalid_argument);
