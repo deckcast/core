@@ -41,23 +41,27 @@ def main() -> int:
     end1 = q + 89 + 87  # The end of the record of session 1.
     q2 = end1 + 13 + 2 + 4 + 25 + blob[end1 + 13 + 2 + 4 + 24] + 19 + 4 + 8
     print("=== session 2 count", struct.unpack_from("<H", blob, end1 + 13)[0], "start", struct.unpack_from("<I", blob, q2 + 32)[0])
-    places = list(range(end1, q2 + 176 + 12))
     base = run(check, image)
     print("=== base", base.replace("\n", " ; "))
-    for value in (11400, 11550, 11800, 150, 0):
-        for o in places:
-            if o + 4 > len(blob) - 8:
-                continue
+    pregap, length, total = (struct.unpack_from("<I", blob, q2 + o)[0] for o in (2, 6, 36))
+    desc = struct.unpack_from("<I", blob, len(blob) - 4)[0]
+    data_end = len(blob) - desc
+    print(f"=== pregap {pregap} length {length} total {total} data end {data_end}")
+    gap = 11400 - pregap
+    for sector in (0, 2048, 2336, 2352):
+        for new_total in (total, total + gap):
             v = bytearray(blob)
-            struct.pack_into("<I", v, o, value)
-            path = work / f"v-{value}-{o}.cdi"
+            struct.pack_into("<I", v, q2 + 2, 11400)
+            struct.pack_into("<I", v, q2 + 36, new_total)
+            if sector:
+                at = data_end - total * sector
+                v[at:at] = bytes(gap * sector)
+            path = work / "v.cdi"
             path.write_bytes(v)
             r = run(check, path)
-            path.unlink()
-            lines = r.split("\n")
-            moved = [ln for ln in lines if ln.startswith("2 ") and " 550 " not in ln]
-            if r.startswith("exit 0") and moved:
-                print(f"S1end+{o - end1} (Q2+{o - q2}) = {value}: {r.replace(chr(10), ' ; ')[:200]}")
+            print(f"sector {sector} total {new_total}: {r.replace(chr(10), ' ; ')[:200]}")
+            if sector == 2352 and new_total != total:
+                print(run(check, path, debug=True)[-3000:])
     return 0
 
 
