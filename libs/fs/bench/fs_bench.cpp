@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/alcohol.hpp>
+#include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/disc_containers.hpp>
@@ -33,6 +34,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1263,3 +1265,130 @@ void BM_EwfVerify(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_EwfVerify)->Unit(benchmark::kMillisecond);
+
+/// Writes a TAR file of one 32 MiB file (ustar headers, no compression) and reads the file back in 64 KiB parts
+/// through the archive reader: the cost of the reader around libarchive.
+void BM_ArchiveTarRead(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_tar";
+    std::filesystem::create_directories(folder);
+    const std::size_t size = std::size_t{32} << 20;
+    std::vector<u8> tar(512, 0);
+    std::memcpy(tar.data(), "big.bin", 7);
+    std::snprintf(reinterpret_cast<char*>(&tar[100]), 8, "%07o", 0644);
+    std::snprintf(reinterpret_cast<char*>(&tar[108]), 8, "%07o", 0);
+    std::snprintf(reinterpret_cast<char*>(&tar[116]), 8, "%07o", 0);
+    std::snprintf(reinterpret_cast<char*>(&tar[124]), 12, "%011zo", size);
+    std::snprintf(reinterpret_cast<char*>(&tar[136]), 12, "%011o", 0);
+    tar[156] = '0';
+    std::memcpy(&tar[257],
+                "ustar\0"
+                "00",
+                8);
+    std::memset(&tar[148], ' ', 8);
+    unsigned sum = 0;
+    for (std::size_t i = 0; i < 512; ++i) {
+        sum += tar[i];
+    }
+    std::snprintf(reinterpret_cast<char*>(&tar[148]), 8, "%06o", sum);
+    tar[155] = ' ';
+    tar.resize(512 + size + 1024, 0);
+    for (std::size_t i = 0; i < size; ++i) {
+        tar[512 + i] = static_cast<u8>((i * 2654435761U) >> 29U);
+    }
+    {
+        std::ofstream out(folder / "bench.tar", std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(tar.data()), static_cast<std::streamsize>(tar.size()));
+    }
+    std::vector<u8> part(64 * 1024);
+    for (auto _ : state) {
+        auto archive = dc::fs::open_archive(folder / "bench.tar");
+        if (!archive.ok()) {
+            state.SkipWithError("This build reads no TAR files (no libarchive)");
+            break;
+        }
+        for (std::size_t at = 0; at < size; at += part.size()) {
+            if (!archive.value()->read(0, at, part).ok()) {
+                state.SkipWithError("The TAR read failed");
+                break;
+            }
+        }
+        benchmark::DoNotOptimize(part.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(size));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_ArchiveTarRead)->Unit(benchmark::kMillisecond);
+
+/// Decodes a BinHex 4.0 file with a 4 MiB data fork (with runs) and reads the fork: the 6-bit decoder, the run
+/// decoder and the CRC checks.
+void BM_BinHexDecode(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_binhex";
+    std::filesystem::create_directories(folder);
+    const std::size_t size = std::size_t{4} << 20;
+    std::vector<u8> data(size);
+    for (std::size_t i = 0; i < size; ++i) {
+        // Text-like bytes with no 0x90 (the run marker), and a run of 64 equal bytes in each 512.
+        data[i] = static_cast<u8>(i % 512 < 64 ? 'x' : 'a' + (i * 7 % 23));
+    }
+    /// The CRC of BinHex (XMODEM).
+    const auto crc = [](const std::vector<u8>& bytes) {
+        unsigned c = 0;
+        for (const u8 b : bytes) {
+            c ^= static_cast<unsigned>(b) << 8;
+            for (int k = 0; k < 8; ++k) {
+                c = (c & 0x8000U) != 0 ? ((c << 1) ^ 0x1021U) & 0xFFFFU : (c << 1) & 0xFFFFU;
+            }
+        }
+        return c;
+    };
+    std::vector<u8> stream{4, 'B', 'e', 'n', 'c', 0, 'T', 'E', 'X', 'T', 't', 't', 'x', 't', 0, 0};
+    for (int k = 3; k >= 0; --k) {
+        stream.push_back(static_cast<u8>(size >> (8 * k)));
+    }
+    stream.insert(stream.end(), {0, 0, 0, 0});
+    const unsigned header_crc = crc(stream);
+    stream.push_back(static_cast<u8>(header_crc >> 8));
+    stream.push_back(static_cast<u8>(header_crc));
+    stream.insert(stream.end(), data.begin(), data.end());
+    const unsigned data_crc = crc(data);
+    stream.insert(stream.end(), {static_cast<u8>(data_crc >> 8), static_cast<u8>(data_crc), 0, 0});
+    const std::string alphabet = "!\"#$%&'()*+,-012345689@ABCDEFGHIJKLMNPQRSTUVXYZ[`abcdefhijklmpqr";
+    std::string text = "(This file must be converted with BinHex 4.0)\n:";
+    unsigned bits = 0;
+    int count = 0;
+    for (const u8 b : stream) {
+        bits = ((bits << 8) | b) & 0xFFFFFFU;
+        count += 8;
+        while (count >= 6) {
+            count -= 6;
+            text += alphabet[(bits >> count) & 0x3F];
+            if (text.size() % 65 == 0) {
+                text += '\n';
+            }
+        }
+    }
+    if (count > 0) {
+        text += alphabet[(bits << (6 - count)) & 0x3F];
+    }
+    text += ":\n";
+    {
+        std::ofstream out(folder / "bench.hqx", std::ios::binary | std::ios::trunc);
+        out << text;
+    }
+    std::vector<u8> back(size);
+    for (auto _ : state) {
+        auto archive = dc::fs::open_archive(folder / "bench.hqx");
+        if (!archive.ok() || !archive.value()->read(0, 0, back).ok()) {
+            state.SkipWithError("The BinHex decode failed");
+            break;
+        }
+        benchmark::DoNotOptimize(back.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(size));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_BinHexDecode)->Unit(benchmark::kMillisecond);
