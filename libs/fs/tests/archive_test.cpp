@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "archive_internal.hpp"
+#include "squashfs_writer.hpp"
 #include "stuffit_writer.hpp"
 
 #include <deckcast/fs/archive.hpp>
@@ -908,6 +909,94 @@ TEST(Archive, RefusesDamagedStuffIt) {
         ASSERT_TRUE(x);
         std::vector<u8> buffer(3000);
         (void)x.value()->read(0, 0, buffer);
+    }
+}
+
+/// Gives the items of the SquashFS test image: folders, files of many blocks with and without a tail end, a sparse
+/// file, a symbolic link and a folder of 600 files (more than one folder header and metadata block).
+std::vector<test::SquashItem> squash_items() {
+    std::vector<test::SquashItem> items;
+    items.push_back({"Docs", 1, {}});
+    items.push_back({"Docs/report.txt", 0, sit_text(10000, 1)});
+    items.push_back({"Docs/exact.bin", 0, random_bytes(8192, 2)});
+    items.push_back({"Docs/no tail.bin", 0, sit_text(9000, 3), 1700000000, false});
+    std::vector<u8> sparse(20000, 0);
+    sparse[0] = 1;
+    sparse[19999] = 2;
+    items.push_back({"sparse.img", 0, sparse});
+    items.push_back({"empty", 0, {}});
+    items.push_back({"link", 2, bytes_of("Docs/report.txt")});
+    items.push_back({"many", 1, {}});
+    for (int i = 0; i < 600; ++i) {
+        items.push_back({"many/file " + std::to_string(1000 + i), 0, random_bytes(static_cast<usize>(i % 50), 4)});
+    }
+    return items;
+}
+
+/// Opens a SquashFS image: folders, data blocks, fragments, a sparse file, a symbolic link and a large folder.
+TEST(Archive, OpensSquashFs) {
+    Folder dir("dc_archive_squashfs");
+    const auto items = squash_items();
+    write_file(dir / "test.sqfs", test::make_squashfs(items));
+    EXPECT_TRUE(looks_like_archive(dir / "test.sqfs"));
+    auto a = open_or_fail(dir / "test.sqfs");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->info().format, ArchiveFormat::squashfs);
+    EXPECT_STREQ(to_string(a->info().format), "SquashFS");
+    ASSERT_EQ(a->info().filters.size(), 1U);
+    EXPECT_EQ(a->info().filters[0], "LZ4");
+    EXPECT_EQ(a->info().files, 606U);
+    for (const auto& item : items) {
+        SCOPED_TRACE(item.path);
+        auto i = a->find(item.path);
+        ASSERT_TRUE(i);
+        const ArchiveEntry& e = a->entries()[i.value()];
+        EXPECT_EQ(e.folder, item.kind == 1);
+        EXPECT_EQ(e.modified.year, 2023);
+        if (item.kind == 0) {
+            EXPECT_EQ(e.size, item.data.size());
+            EXPECT_EQ(e.mode, 0100644U);
+            EXPECT_EQ(read_all(*a, i.value(), ArchiveFork::data, 1000), item.data);
+        } else if (item.kind == 2) {
+            EXPECT_EQ(e.link, "Docs/report.txt");
+            EXPECT_EQ(e.mode, 0120644U);
+        }
+    }
+    // A read across the end of a block and into the tail end.
+    auto report = a->find("Docs/report.txt");
+    std::vector<u8> part(5000);
+    auto n = a->read(report.value(), 7000, part);
+    ASSERT_TRUE(n);
+    EXPECT_EQ(n.value(), 3000U);
+    EXPECT_TRUE(std::equal(part.begin(), part.begin() + 3000, items[1].data.begin() + 7000));
+}
+
+/// Refuses damaged SquashFS images, and reads images with changed bytes without a crash.
+TEST(Archive, RefusesDamagedSquashFs) {
+    Folder dir("dc_archive_squashfs_bad");
+    const auto image = test::make_squashfs(squash_items());
+    // A wrong block size, a wrong version, and an unknown compressor.
+    for (const auto& [at, value] : std::vector<std::pair<usize, u8>>{{22, 13}, {28, 3}, {20, 9}}) {
+        auto bad = image;
+        bad[at] = value;
+        write_file(dir / "bad.sqfs", bad);
+        EXPECT_FALSE(open_archive(dir / "bad.sqfs"));
+    }
+    // Changed bytes in the superblock and in the tables.
+    const usize tables = static_cast<usize>(image[64] | image[65] << 8 | image[66] << 16);
+    for (usize i = 0; i < image.size(); i += i < 96 ? 1 : (i < tables ? 997 : 61)) {
+        auto damaged = image;
+        damaged[i] ^= 0x5A;
+        write_file(dir / "damaged.sqfs", damaged);
+        auto d = open_archive(dir / "damaged.sqfs");
+        if (d) {
+            std::vector<u8> buffer(20000);
+            for (usize k = 0; k < d.value()->entries().size(); k += 37) {
+                if (!d.value()->entries()[k].folder) {
+                    (void)d.value()->read(k, 0, buffer);
+                }
+            }
+        }
     }
 }
 

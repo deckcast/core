@@ -24,6 +24,7 @@
       ]
     },
     "liblzma",
+    "zstd",
     {
       "name": "lzfse",
       "platform": "!arm"

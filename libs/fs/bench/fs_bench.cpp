@@ -53,6 +53,7 @@
 #include "../tests/hfsplus_image.hpp"
 #include "../tests/iso_builder.hpp"
 #include "../tests/sacd_image.hpp"
+#include "../tests/squashfs_writer.hpp"
 #include "../tests/stuffit_writer.hpp"
 
 using dc::s64;
@@ -1624,6 +1625,48 @@ void BM_StuffItMethod13(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_StuffItMethod13)->Unit(benchmark::kMillisecond);
+
+/// Writes a SquashFS image with one 16 MiB file in LZ4 blocks of 128 KiB (text-like bytes) and reads the file in 64 KiB
+/// parts: the block list, the block reads and the LZ4 decoder.
+void BM_SquashFsRead(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_squashfs";
+    std::filesystem::create_directories(folder);
+    constexpr std::size_t kSize = std::size_t{16} << 20;
+    std::vector<dc::fs::test::SquashItem> items(1);
+    items[0].path = "data.bin";
+    items[0].data.resize(kSize);
+    std::uint32_t x = 7;
+    for (std::size_t i = 0; i < kSize; ++i) {
+        x = x * 1103515245U + 12345U;
+        items[0].data[i] = (x >> 28U) == 0 && i > 300 ? items[0].data[i - 200 - (x >> 20U) % 64]
+                                                      : static_cast<u8>('a' + (x >> 24U) % 20);
+    }
+    {
+        const auto image = dc::fs::test::make_squashfs(items, 131072);
+        std::ofstream out(folder / "bench.sqfs", std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(image.data()), static_cast<std::streamsize>(image.size()));
+    }
+    std::vector<u8> part(64 * 1024);
+    for (auto _ : state) {
+        auto archive = dc::fs::open_archive(folder / "bench.sqfs");
+        if (!archive.ok()) {
+            state.SkipWithError(archive.error().message.c_str());
+            break;
+        }
+        for (std::size_t at = 0; at < kSize; at += part.size()) {
+            if (!archive.value()->read(0, at, part).ok()) {
+                state.SkipWithError("The read failed");
+                break;
+            }
+        }
+        benchmark::DoNotOptimize(part.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kSize));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_SquashFsRead)->Unit(benchmark::kMillisecond);
 
 /// Decodes a BinHex 4.0 file with a 4 MiB data fork (with runs) and reads the fork: the 6-bit decoder, the run
 /// decoder and the CRC checks.
