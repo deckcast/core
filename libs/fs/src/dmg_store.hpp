@@ -71,6 +71,7 @@ struct EncryptOptions {
     u32 key_bits{256};                   ///< 128 or 256: AES-128 or AES-256.
     u32 iterations{1000};                ///< The PBKDF2 iterations of the password key.
     Encryption version{Encryption::v2};  ///< v2 (header) or v1 (footer).
+    u64 band_blocks{0};  ///< Not 0: the IV numbers start again at 0 after each band of this many blocks.
 };
 
 /// Writes the bytes of a store as an encrypted container to a file. The progress gives 0 to 1. It fails with

@@ -141,6 +141,13 @@ def main() -> int:
     if r.returncode == 0:
         failures += check_read(tool, work / "segenc.dmg", raw, True)
 
+    # TEMP: the same hdiutil command on an encrypted image that hdiutil made, to check the command itself.
+    control = work / "control-back.cdr"
+    r = run(["hdiutil", "convert", "enc128-UDZO.dmg", "-stdinpass", "-format", "UDTO", "-o", control.with_suffix("")],
+            True, 120)
+    print(f"control: hdiutil converts its own encrypted image: exit {r.returncode}, "
+          f"same {control.exists() and same_sectors(raw, control.read_bytes())} {r.stderr.strip()[-300:]}")
+
     # 2. Images that dc_dmg writes, read by hdiutil.
     written = [(f"ours-{c}", [c], False) for c in ("raw", "zlib", "bzip2", "lzfse", "lzma")]
     written += [(f"ours-aes{b}", ["zlib", PASSWORD, b], True) for b in ("128", "256")]

@@ -245,6 +245,7 @@ struct Keys {
     u32 block_bytes{0};    ///< The size of a block.
     u64 data_offset{0};    ///< The first byte of the data in the container.
     u64 data_size{0};      ///< The bytes of plain data.
+    u64 band_blocks{0};    ///< Not 0: the IV numbers start again at 0 in each band of this many blocks.
 };
 
 #if DC_FS_HAVE_OPENSSL
@@ -305,7 +306,7 @@ private:
             return {};
         }
         std::array<u8, 4> number{};
-        put(number.data(), block, 4);
+        put(number.data(), keys_.band_blocks != 0 ? block % keys_.band_blocks : block, 4);
         std::array<u8, EVP_MAX_MD_SIZE> mac{};
         unsigned mac_bytes = 0;
         HMAC(EVP_sha1(), keys_.hmac.data(), static_cast<int>(keys_.hmac.size()), number.data(), number.size(),
@@ -435,6 +436,7 @@ Result<Keys> unlock_v2(ByteStore& store, std::string_view password) {
         k.block_bytes = static_cast<u32>(be(&h[52], 4));
         k.data_size = be(&h[56], 8);
         k.data_offset = be(&h[64], 8);
+#ifndef _WIN32
         if (std::getenv("DC_DMG_DEBUG_KEYS") != nullptr) {  // TEMP: the hdiutil check finds the IV numbers.
             std::fprintf(stderr, "hmac=");
             for (const u8 b : k.hmac) {
@@ -442,6 +444,7 @@ Result<Keys> unlock_v2(ByteStore& store, std::string_view password) {
             }
             std::fprintf(stderr, "\n");
         }
+#endif
         return k;
     }
     return fail(ErrorCode::unsupported, has_password ? "The key protector of the disk image is damaged"
@@ -740,7 +743,7 @@ Result<void> encrypt_store(ByteStore& plain, const std::filesystem::path& file, 
             return r;
         }
         std::array<u8, 4> number{};
-        put(number.data(), b, 4);
+        put(number.data(), options.band_blocks != 0 ? b % options.band_blocks : b, 4);
         std::array<u8, EVP_MAX_MD_SIZE> mac{};
         unsigned mac_bytes = 0;
         HMAC(EVP_sha1(), hmac.data(), static_cast<int>(hmac.size()), number.data(), number.size(), mac.data(),
@@ -892,6 +895,7 @@ Result<std::shared_ptr<ByteStore>> open_sparse_bundle(const std::filesystem::pat
     Keys k = std::move(keys).value();
     k.data_offset = 0;
     k.data_size = std::min(k.data_size == 0 ? *size : k.data_size, *size);
+    k.band_blocks = *band / k.block_bytes;  // hdiutil numbers the IVs of each band file from 0.
     return std::shared_ptr<ByteStore>(std::make_shared<EncryptedStore>(std::move(bands), std::move(k), true));
 #else
     return fail(ErrorCode::unsupported, "This build has no OpenSSL for encrypted disk images");

@@ -269,7 +269,8 @@ TEST(DmgKinds, EncryptedSparseBundle) {
     const Folder folder("dc_dmg_bundle_enc");
     const auto bytes = media(1024);
     auto plain = dmg::memory_store(bytes);
-    ASSERT_TRUE(dmg::encrypt_store(*plain, folder / "c", {"pw", 128, 1000, dmg::Encryption::v2}).ok());
+    // hdiutil numbers the IVs of each band from 0.
+    ASSERT_TRUE(dmg::encrypt_store(*plain, folder / "c", {"pw", 128, 1000, dmg::Encryption::v2, 128}).ok());
     const auto container = read_file(folder / "c");
     const std::vector<u8> token(container.begin(), container.begin() + 122368);
     const std::vector<u8> sealed(container.begin() + 122368, container.end());
