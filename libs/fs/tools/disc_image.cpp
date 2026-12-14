@@ -39,6 +39,7 @@
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
@@ -334,6 +335,10 @@ int main(int argc, char** argv) {
             written = write_discjuggler(out, *image.value());
         } else if (ext == ".mds") {
             written = write_alcohol(out, *image.value());
+        } else if (ext == ".ibp") {
+            written = write_ibp(out, *image.value());
+        } else if (ext == ".ibdat") {
+            written = write_ib_dump(out, *image.value());
         } else if (ext.rfind(".dmg", 0) == 0) {
             // .dmg is zlib; .dmgraw, .dmgbz2, .dmglzfse and .dmglzma name the other chunk types.
             DmgOptions options;

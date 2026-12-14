@@ -80,7 +80,7 @@ When a builder changes an existing volume, it keeps the existing header and sets
 
 ## 5 Image containers
 
-Read and write ISO, BIN and CUE (more than one file, track and session), CloneCD (CCD, IMG and SUB) and Alcohol (MDS and MDF). Read Nero (NRG), DiscJuggler (CDI), BlindWrite (B5T and B6T), GDI, PDI, GI, C2D and ISZ. Read and write the disk images VHD (fixed, dynamic and differencing), VHDX, VMDK, VDI, QCOW2, CSO, ZSO and DAX. Read the forensic images E01, Ex01, L01 and Lx01.
+Read and write ISO, BIN and CUE (more than one file, track and session), CloneCD (CCD, IMG and SUB) and Alcohol (MDS and MDF). Read Nero (NRG), DiscJuggler (CDI), BlindWrite (B5T and B6T), GDI, PDI, GI, C2D and ISZ. Read and write IsoBuster images (IBP and IBQ) and IsoBuster debug dumps (IBDAT and IBADR). Read and write the disk images VHD (fixed, dynamic and differencing), VHDX, VMDK, VDI, QCOW2, CSO, ZSO and DAX. Read the forensic images E01, Ex01, L01 and Lx01.
 
 Each container gives a `BlockSource` for each track or each partition, and the sub-channel when the image has it.
 
