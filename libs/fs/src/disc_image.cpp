@@ -12,6 +12,7 @@
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/ewf.hpp>
+#include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/raw_image.hpp>
@@ -101,7 +102,7 @@ bool has_extension(const std::filesystem::path& file, std::string_view ext) {
 }
 
 /// The extensions of the raw images and of the containers that dc_fs reads from their sectors.
-constexpr std::array<std::pair<std::string_view, ImageFormat>, 20> kExtensionFormats{{
+constexpr std::array<std::pair<std::string_view, ImageFormat>, 24> kExtensionFormats{{
     {".tao", ImageFormat::raw},
     {".dao", ImageFormat::raw},
     {".raw", ImageFormat::raw},
@@ -122,6 +123,10 @@ constexpr std::array<std::pair<std::string_view, ImageFormat>, 20> kExtensionFor
     {".gcd", ImageFormat::prassi},
     {".rmg", ImageFormat::rimage},
     {".gdi", ImageFormat::gdi},
+    {".ibp", ImageFormat::isobuster},
+    {".ibq", ImageFormat::isobuster},
+    {".ibdat", ImageFormat::isobuster_dump},
+    {".ibadr", ImageFormat::isobuster_dump},
 }};
 
 /// Tells if a file starts with a raw data sector: the sync bytes and a valid header.
@@ -507,6 +512,8 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::plextools: return "PlexTools";
         case ImageFormat::prassi: return "Prassi";
         case ImageFormat::rimage: return "Rimage";
+        case ImageFormat::isobuster: return "IsoBuster";
+        case ImageFormat::isobuster_dump: return "IsoBuster debug dump";
         case ImageFormat::ewf: return "EnCase forensic image";
         case ImageFormat::unknown: break;
     }
@@ -625,6 +632,16 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
         return ImageFormat::ewf;
     }
     std::ifstream in(file, std::ios::binary);
+    // The signatures of an IBP file ("IBP file") and of the .ibdat file of a debug dump.
+    std::array<char, 26> head{};
+    in.read(head.data(), head.size());
+    if (in && std::memcmp(head.data(), "IBP file\0\0\xAA\xBB\xCC\xDD\xEE\xFF", 16) == 0) {
+        return ImageFormat::isobuster;
+    }
+    if (in && std::memcmp(head.data(), "ISOBUSTER DEBUG DUMP FILE ", 26) == 0) {
+        return ImageFormat::isobuster_dump;
+    }
+    in.clear();
     std::array<char, 4> koly{};
     in.seekg(-512, std::ios::end);
     in.read(koly.data(), 4);
@@ -710,6 +727,8 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
         case ImageFormat::prassi:
         case ImageFormat::rimage: return open_scanned_image(file);
         case ImageFormat::ewf: return open_ewf(file);
+        case ImageFormat::isobuster: return open_ibp(file);
+        case ImageFormat::isobuster_dump: return open_ib_dump(file);
         case ImageFormat::unknown: break;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));

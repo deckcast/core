@@ -15,6 +15,7 @@
 #include <deckcast/fs/hfsplus.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
@@ -1041,6 +1042,102 @@ void BM_NeroWrite(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_NeroWrite)->Unit(benchmark::kMillisecond);
+
+/// Writes an ISO file of 16 MiB (8192 sectors) as an IsoBuster image (an IBP file and 2048-byte sectors in the IBQ
+/// file), then opens the image and reads all sectors back through the sector map.
+void BM_IbpWriteRead(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_ibp";
+    std::filesystem::create_directories(folder);
+    {
+        std::vector<u8> iso(std::size_t{8192} * 2048);
+        for (std::size_t i = 0; i < iso.size(); ++i) {
+            iso[i] = static_cast<u8>(i * 31 + (i >> 11));
+        }
+        std::ofstream out(folder / "in.iso", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(iso.data()), static_cast<std::streamsize>(iso.size()));
+    }
+    auto image = dc::fs::open_iso_image(folder / "in.iso");
+    if (!image.ok()) {
+        state.SkipWithError("Cannot open the ISO file");
+        return;
+    }
+    std::vector<u8> raw(std::size_t{64} * 2352);
+    for (auto _ : state) {
+        auto written = dc::fs::write_ibp(folder / "out.ibp", *image.value());
+        if (!written.ok()) {
+            state.SkipWithError("Cannot write the IBP image");
+            break;
+        }
+        auto copy = dc::fs::open_ibp(folder / "out.ibp");
+        if (!copy.ok()) {
+            state.SkipWithError("Cannot open the IBP image");
+            break;
+        }
+        for (dc::s32 lba = 0; lba < 8192; lba += 64) {
+            auto r = copy.value()->read_raw(lba, 64, raw);
+            benchmark::DoNotOptimize(r);
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * std::int64_t{8192} * 2048);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_IbpWriteRead)->Unit(benchmark::kMillisecond);
+
+/// Reads 16 MiB of 2048-byte sectors from an IBQ file in which every second sector is missing: the reader joins the
+/// runs of the sector map and fills the missing sectors with zeros.
+void BM_IbqSparseRead(benchmark::State& state) {
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_ibq";
+    std::filesystem::create_directories(folder);
+    {
+        std::vector<u8> iso(std::size_t{8192} * 2048, 0x5A);
+        std::ofstream out(folder / "in.iso", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(iso.data()), static_cast<std::streamsize>(iso.size()));
+    }
+    auto image = dc::fs::open_iso_image(folder / "in.iso");
+    if (!image.ok() || !dc::fs::write_ibp(folder / "out.ibp", *image.value()).ok()) {
+        state.SkipWithError("Cannot write the IBP image");
+        return;
+    }
+    // Mark every second sector missing in the bitmap (index kind 3), and fix the checksum.
+    {
+        std::fstream f(folder / "out.ibp", std::ios::in | std::ios::out | std::ios::binary);
+        std::vector<u8> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        /// Reads a little-endian field of the plain header block.
+        const auto get = [&b](std::size_t at, std::size_t n) {
+            std::uint64_t v = 0;
+            for (std::size_t i = 0; i < n; ++i) {
+                v |= std::uint64_t{static_cast<u8>(b[at + i] ^ 0x14)} << (8 * i);
+            }
+            return v;
+        };
+        const auto bitmap = static_cast<std::size_t>(get(0x60, 8));
+        const auto index = static_cast<std::size_t>(get(0xF0, 8));
+        std::fill_n(b.begin() + static_cast<std::ptrdiff_t>(bitmap), 1024, u8{0xAA});
+        b[index] = 3;
+        f.seekp(0);
+        f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+    }
+    auto copy = dc::fs::open_ibp(folder / "out.ibp");
+    if (!copy.ok()) {
+        state.SkipWithError("Cannot open the IBP image");
+        return;
+    }
+    auto source = copy.value()->track_source(0);
+    std::vector<u8> user(std::size_t{256} * 2048);
+    for (auto _ : state) {
+        for (std::uint64_t first = 0; first < 8192; first += 256) {
+            auto r = source.value()->read(first, 256, user);
+            benchmark::DoNotOptimize(r);
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * std::int64_t{8192} * 2048);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_IbqSparseRead)->Unit(benchmark::kMillisecond);
 
 /// Writes an ISO file of 16 MiB (8192 sectors) as a DiscJuggler image (each sector encoded as a raw Mode 1 sector),
 /// then opens the image and reads all sectors back.

@@ -212,6 +212,8 @@ enum class ImageFormat : u8 {
     plextools,        ///< A PlexTools image (.pxi).
     prassi,           ///< A Prassi CD Right! or CD Rep image (.gcd).
     rimage,           ///< A Rimage image (.rmg).
+    isobuster,        ///< An IsoBuster managed image: .ibp and .ibq files. See deckcast/fs/isobuster.hpp.
+    isobuster_dump,   ///< An IsoBuster debug dump: .ibdat and .ibadr files.
 
     // Compressed ISOs and virtual disks. See packed_image.hpp and virtual_disk.hpp.
     cso,    ///< A CISO file (.cso), version 1 or 2. See deckcast/fs/packed_image.hpp.
