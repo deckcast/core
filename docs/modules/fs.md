@@ -22,6 +22,8 @@
 | `deckcast/fs/clonecd.hpp` | `open_clonecd`, `write_clonecd` and `format_ccd` |
 | `deckcast/fs/alcohol.hpp` | `open_alcohol` and `write_alcohol` |
 | `deckcast/fs/nero.hpp` | `open_nero` and `write_nero` |
+| `deckcast/fs/packed_image.hpp` | `PackedFormat`, `detect_packed_format`, `PackedInfo`, `packed_info`, `open_packed_source`, `open_packed_image`, `PackOptions`, `write_packed_image` and `disc_image_of_source` |
+| `deckcast/fs/virtual_disk.hpp` | `VirtualDiskFormat`, `detect_virtual_disk`, `VirtualDiskInfo`, `virtual_disk_info`, `open_virtual_disk`, `open_virtual_disk_image`, `VirtualDiskOptions` and `write_virtual_disk` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -291,6 +293,43 @@ On Linux, CI also builds libmirage (CDemu) and uses it only as a black box. `too
 
 `BM_CloneCdWrite`, `BM_AlcoholWrite` and `BM_NeroWrite` measure the write of a 16 MiB ISO file as a CloneCD image (about 185 MiB/s), an Alcohol image and a Nero image (each about 200 MiB/s).
 
+## Compressed ISOs and virtual disks
+
+`deckcast/fs/packed_image.hpp` reads and writes ISO files in a compressed container. `deckcast/fs/virtual_disk.hpp` reads and writes virtual hard disks. Both give a `BlockSource` of the bytes of the image (`open_packed_source()` and `open_virtual_disk()`). `open_packed_image()` and `open_virtual_disk_image()` give a `DiscImage` with one track: a raw CD track of the mode of the first sector when the bytes are raw 2352-byte sectors, else a Mode 1 track of 2048-byte sectors. `open_disc_image()` opens all of these formats. It finds them by their signature, so the extension can be different.
+
+| Format | Read | Write |
+| --- | --- | --- |
+| CISO (`.cso`), version 1 (deflate) and version 2 (deflate and LZ4) | Yes | Yes |
+| ZISO (`.zso`): LZ4 blocks | Yes | Yes |
+| JSO (`.jso`): LZO1X or zlib blocks | Yes | No |
+| DAX (`.dax`): zlib frames of 8 KiB, versions 0, 1 and 2, with the areas that are not compressed | Yes | Yes (version 1, or 2 from 4 GiB) |
+| UltraISO (`.isz`): zlib, bzip2, zero and stored chunks, segment files `.i01` and up | Yes | No |
+| gzip (`.gz`), with more than one member | Yes | Yes |
+| bzip2 (`.bz2`), with more than one stream | Yes | Yes |
+| ZIP (`.zip`, ZIP64): stored, deflate and bzip2 entries | Yes | Yes |
+| VHD (`.vhd`): fixed, dynamic and differencing | Yes | Yes (fixed and dynamic) |
+| VHDX (`.vhdx`): fixed, dynamic and differencing, with the log replayed | Yes | Yes (fixed and dynamic) |
+| VMDK (`.vmdk`): monolithic and split sparse, stream-optimized, flat and delta | Yes | Yes (sparse, stream-optimized and flat) |
+| VDI (`.vdi`): fixed, dynamic and differencing | Yes | Yes (fixed and dynamic) |
+| QCOW (`.qcow`) version 1, and QCOW2 (`.qcow2`) versions 2 and 3 with compressed clusters, extended L2 entries and a backing file | Yes | Yes (QCOW2 version 3, with or without compression) |
+
+Read rules:
+
+- The block formats (CSO, ZSO, JSO, DAX and ISZ) read the index at the start and expand one block for each read. The reader keeps the last block.
+- The gzip reader makes an access point each 8 MiB on the first pass. A read after that starts at the nearest access point. The first open reads the full file one time to get the size.
+- The bzip2 reader finds each block by its 48-bit signature. It expands the blocks on all processor cores on the first open, to get the size of each block. After that, a read expands only the blocks that it needs.
+- The ZIP reader selects the entry with an image extension. If there is none, it selects the largest entry. An encrypted entry gives `unsupported`.
+- A differencing disk opens its parent from the name in the file (VHD, VHDX, VMDK and QCOW2) or from the UUID in the same folder (VDI). A chain can have 16 parents. A missing parent gives `not_found`.
+- Encrypted disks, QCOW2 clusters compressed with zstd and QCOW2 external data files give `unsupported`.
+
+Write rules:
+
+- `write_packed_image()` and `write_virtual_disk()` write to `<file>.part` and rename the file at the end. A failure or a cancel removes the temporary file.
+- A block that is all zeros is not stored in the virtual disks. CSO and DAX store a block as plain data when the compressed block is not smaller. CSO version 2 keeps the smaller of deflate and LZ4.
+- JSO and ISZ writes give `invalid_argument`.
+
+The unit tests write each format and read it back, read hand-made JSO, ISZ, differencing VHD and VHDX log files, and refuse damaged files. On Linux, CI runs `tools/image_pack_check.py` with `dc_image_pack` as a black-box check. `qemu-img` must read the VHD, VHDX, VMDK, VDI and QCOW2 files that `dc_image_pack` writes, and `dc_image_pack` must read the files that `qemu-img` writes, including a QCOW2 overlay and a VMDK delta. gzip, bzip2, pbzip2, unzip and 7-Zip check the gzip, bzip2 and ZIP files in the same way. The CSO, ZSO, JSO, DAX and ISZ layouts come from public format descriptions. `maxcso` checks CSO and ZSO when it is on the PATH.
+
 ## Raw CD sectors
 
 `cd_sector.hpp` makes raw 2352-byte sectors as ECMA-130 gives them.
@@ -375,3 +414,6 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_WimSplit`: split a WIM image of 64 MiB into parts of 16 MiB and read all the parts in pieces of 1 MiB.
 - `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
 - `BM_DiffDrives`: compare two lists of 26 drives with one change.
+- `BM_Lz4Compress` and `BM_Lz4Decompress`: compress and expand a 16 MiB image in LZ4 blocks of 2048 bytes.
+- `BM_PackedRead` and `BM_PackedWrite`: read and write a 16 MiB image as CSO, ZSO, DAX, gzip, bzip2 and ZIP.
+- `BM_VirtualDiskRead` and `BM_VirtualDiskWrite`: read and write a 16 MiB image as a dynamic VHD, VHDX, VMDK, VDI and QCOW2 disk.

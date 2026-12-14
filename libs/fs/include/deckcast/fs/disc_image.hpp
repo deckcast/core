@@ -193,6 +193,19 @@ enum class ImageFormat : u8 {
     dmg,      ///< An Apple disk image (UDIF, .dmg). See deckcast/fs/dmg.hpp.
     alcohol,  ///< An Alcohol 120% image: MDS and MDF files. See deckcast/fs/alcohol.hpp.
     nero,     ///< A Nero image (.nrg). See deckcast/fs/nero.hpp.
+    cso,      ///< A CISO file (.cso), version 1 or 2. See deckcast/fs/packed_image.hpp.
+    zso,      ///< A ZISO file (.zso): LZ4 blocks.
+    jso,      ///< A JSO file (.jso): LZO or zlib blocks.
+    dax,      ///< A DAX file (.dax): zlib frames.
+    isz,      ///< A compressed ISO of UltraISO (.isz, with .i01 segments).
+    gzip,     ///< A gzip file (.gz) that holds one image.
+    bzip2,    ///< A bzip2 file (.bz2) that holds one image.
+    zip,      ///< A ZIP archive (.zip) that holds an image.
+    vhd,      ///< A Virtual PC disk (.vhd). See deckcast/fs/virtual_disk.hpp.
+    vhdx,     ///< A Hyper-V disk (.vhdx).
+    vmdk,     ///< A VMware disk (.vmdk).
+    vdi,      ///< A VirtualBox disk (.vdi).
+    qcow,     ///< A QEMU disk (.qcow or .qcow2).
 };
 
 /// Gives the name of a format, for example "CloneCD".
