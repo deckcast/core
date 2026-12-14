@@ -43,6 +43,13 @@ public:
     /// Changes the placeholder.
     void set_placeholder(std::string placeholder) { placeholder_ = std::move(placeholder); }
 
+    /// Hides the text, for a password: the field shows one * for each character. A masked field does not copy or cut
+    /// to the clipboard, and a word move goes to the start or the end.
+    void set_masked(bool masked) noexcept { masked_ = masked; }
+
+    /// Tells if the field hides its text.
+    [[nodiscard]] bool masked() const noexcept { return masked_; }
+
     /// Sets the function that gets the new text after each change by the user.
     void on_change(std::function<void(const std::string&)> fn) { on_change_ = std::move(fn); }
 
@@ -82,8 +89,8 @@ public:
     /// Gives Role::text_field.
     [[nodiscard]] Role role() const noexcept override { return Role::text_field; }
 
-    /// Gives the text for screen readers.
-    [[nodiscard]] std::string accessible_value() const override { return text_; }
+    /// Gives the text for screen readers. A masked field gives one * for each character.
+    [[nodiscard]] std::string accessible_value() const override;
 
     /// Gives the style of the text: the body size and the regular weight of the theme.
     [[nodiscard]] static TextStyle style(const Theme& theme) noexcept;
@@ -129,6 +136,12 @@ private:
     [[nodiscard]] const std::string& shown() const noexcept { return preedit_.empty() ? text_ : shown_; }
     /// Removes the composed text.
     void drop_composition() noexcept;
+    /// Gives the text that the field shapes: the text, or one * for each character when it is masked.
+    [[nodiscard]] std::string drawn(const std::string& text) const;
+    /// Gives the offset in the drawn text of a byte offset in a text.
+    [[nodiscard]] usize drawn_offset(const std::string& text, usize offset) const noexcept;
+    /// Gives the byte offset in a text of an offset in the drawn text.
+    [[nodiscard]] usize text_offset(const std::string& text, usize drawn) const noexcept;
 
     std::string preedit_;
     std::string shown_;
@@ -144,6 +157,7 @@ private:
     f64 blink_start_{0};
     bool caret_visible_{true};
     bool dragging_{false};
+    bool masked_{false};
 };
 
 }  // namespace dc::ui

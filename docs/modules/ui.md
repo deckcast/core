@@ -323,6 +323,7 @@ The macOS panels have no filter list: they allow the union of the extensions of 
 - Backspace and Delete remove the selection, or one cluster.
 - Ctrl+A selects all. Ctrl+C, Ctrl+X and Ctrl+V use the clipboard (Command on macOS).
 - Enter calls the `on_submit` function. Each change of the text calls the `on_change` function.
+- `set_masked(true)` makes a password field. The field shows one `*` for each character, and screen readers get the same stars. The caret stops at each character. A word move and a double click go to the whole text. Ctrl+C and Ctrl+X do not copy the text; paste and typing work.
 
 When the text is wider than the field, the field scrolls the text so that the caret is visible. The caret blinks while the field has the focus. The field asks for a tick at the next blink with `Context::request_tick_at`, so the window does not draw frames between blinks.
 

@@ -113,6 +113,38 @@ TEST(TextField, CtrlMovesAndDeletesByWord) {
     EXPECT_EQ(f.field->text(), " CD");
 }
 
+/// Checks a masked field: one * for each character, steps over whole characters, word moves to the ends, and no
+/// copy or cut. Paste and typing still work.
+TEST(TextField, MaskedFieldHidesTheText) {
+    Field f("pass wörd");  // The ö is two bytes.
+    f.field->set_masked(true);
+    EXPECT_TRUE(f.field->masked());
+    EXPECT_EQ(f.field->accessible_value(), "*********");
+    test::key(f.root, Key::left);
+    test::key(f.root, Key::left);
+    test::key(f.root, Key::left);
+    EXPECT_EQ(f.field->caret(), 6u);  // Before the ö.
+    test::key(f.root, Key::left, mod_control);
+    EXPECT_EQ(f.field->caret(), 0u);
+    test::key(f.root, Key::right, mod_control);
+    EXPECT_EQ(f.field->caret(), f.field->text().size());
+    f.root.context().set_clipboard_text("old");
+    EXPECT_TRUE(f.shortcut('a'));
+    EXPECT_TRUE(f.shortcut('c'));
+    EXPECT_TRUE(f.shortcut('x'));
+    EXPECT_EQ(f.root.context().clipboard_text(), "old");
+    EXPECT_EQ(f.field->text(), "pass wörd");
+    f.type("x");
+    EXPECT_EQ(f.field->text(), "x");
+    // A click puts the caret by the drawn stars.
+    SoftwareSurface surface({600, 200});
+    f.root.paint(surface.begin());
+    surface.end();
+    const Rect b = f.field->bounds();
+    test::click(f.root, {b.x + 2, b.y + b.height / 2});
+    EXPECT_EQ(f.field->caret(), 0u);
+}
+
 /// Checks select all, copy, cut and paste, and that paste keeps only the first line.
 TEST(TextField, ClipboardShortcuts) {
     Field f("Artist - Title");
