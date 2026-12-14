@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "archive_internal.hpp"
+#include "chm_writer.hpp"
 #include "squashfs_writer.hpp"
 #include "stuffit_writer.hpp"
 
@@ -994,6 +995,132 @@ TEST(Archive, RefusesDamagedSquashFs) {
             for (usize k = 0; k < d.value()->entries().size(); k += 37) {
                 if (!d.value()->entries()[k].folder) {
                     (void)d.value()->read(k, 0, buffer);
+                }
+            }
+        }
+    }
+}
+
+/// Gives bytes with x86 call instructions (E8 and a displacement) among text, for the E8 translation.
+std::vector<u8> call_bytes(usize size) {
+    std::vector<u8> out = sit_text(size, 9);
+    for (usize i = 100; i + 5 < size; i += 333) {
+        out[i] = 0xE8;
+        const u32 d = static_cast<u32>(i * 7 % 50000) - 20000U;
+        for (usize k = 0; k < 4; ++k) {
+            out[i + 1 + k] = static_cast<u8>(d >> (8 * k));
+        }
+    }
+    return out;
+}
+
+/// Gives the items of the CHM test file: uncompressed and compressed files, files of many frames and reset
+/// intervals, an empty file, a folder and 300 small files (more than one directory chunk).
+std::vector<test::ChmItem> chm_items() {
+    std::vector<test::ChmItem> items;
+    items.push_back({"index.html", bytes_of("<html><body>Start</body></html>\n")});
+    items.push_back({"#SYSTEM", random_bytes(300, 1), false});
+    items.push_back({"pages", {}, true, true});
+    items.push_back({"pages/text.html", sit_text(200000, 2)});
+    items.push_back({"pages/random.bin", random_bytes(70000, 3)});
+    items.push_back({"pages/plain.txt", sit_text(5000, 4), false});
+    items.push_back({"empty.txt", {}});
+    items.push_back({"pages/more text.html", sit_text(150001, 5)});
+    for (int i = 0; i < 300; ++i) {
+        items.push_back({"many/page " + std::to_string(1000 + i) + ".html", sit_text(static_cast<usize>(i * 7), 6)});
+    }
+    return items;
+}
+
+/// Checks that each item of a CHM file reads back with its data, in parts of a size.
+void expect_chm_items(Archive& a, const std::vector<test::ChmItem>& items, usize part) {
+    for (const auto& item : items) {
+        SCOPED_TRACE(item.path);
+        auto i = a.find(item.path);
+        ASSERT_TRUE(i);
+        const ArchiveEntry& e = a.entries()[i.value()];
+        EXPECT_EQ(e.folder, item.folder);
+        if (!item.folder) {
+            EXPECT_EQ(e.size, item.data.size());
+            EXPECT_EQ(read_all(a, i.value(), ArchiveFork::data, part), item.data);
+        }
+    }
+}
+
+/// Opens a CHM file: the directory chunks, the uncompressed section, and the LZX section with verbatim, aligned offset
+/// and uncompressed blocks, repeated offsets and reset intervals.
+TEST(Archive, OpensChm) {
+    Folder dir("dc_archive_chm");
+    const auto items = chm_items();
+    write_file(dir / "test.chm", test::make_chm(items));
+    EXPECT_TRUE(looks_like_archive(dir / "test.chm"));
+    auto a = open_or_fail(dir / "test.chm");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->info().format, ArchiveFormat::chm);
+    EXPECT_STREQ(to_string(a->info().format), "CHM");
+    ASSERT_EQ(a->info().filters.size(), 1U);
+    EXPECT_EQ(a->info().filters[0], "LZX");
+    EXPECT_EQ(a->info().files, 307U);
+    expect_chm_items(*a, items, 10000);
+    // Reads from the end to the start start the decoder again at the reset points.
+    auto text = a->find("pages/more text.html");
+    ASSERT_TRUE(text);
+    const auto& want = items[7].data;
+    for (u64 at = want.size(); at > 0;) {
+        const u64 from = at > 40000 ? at - 40000 : 0;
+        std::vector<u8> part(static_cast<usize>(at - from));
+        auto n = a->read(text.value(), from, part);
+        ASSERT_TRUE(n);
+        ASSERT_EQ(n.value(), part.size());
+        EXPECT_TRUE(std::equal(part.begin(), part.end(), want.begin() + static_cast<std::ptrdiff_t>(from)));
+        at = from;
+    }
+}
+
+/// Reads CHM files with each LZX window size, with long reset intervals, and with E8 translation.
+TEST(Archive, OpensChmLzxSettings) {
+    Folder dir("dc_archive_chm_lzx");
+    std::vector<test::ChmItem> items;
+    items.push_back({"code.exe", call_bytes(300000)});
+    items.push_back({"data.bin", random_bytes(40000, 7)});
+    items.push_back({"text.txt", sit_text(100000, 8)});
+    for (const test::ChmSettings settings :
+         {test::ChmSettings{15, 1, 0}, test::ChmSettings{16, 4, 0}, test::ChmSettings{17, 3, 12000000},
+          test::ChmSettings{21, 64, 0}, test::ChmSettings{18, 2, 0x7FFF0000}}) {
+        SCOPED_TRACE(settings.window_bits);
+        write_file(dir / "test.chm", test::make_chm(items, settings));
+        auto a = open_or_fail(dir / "test.chm");
+        ASSERT_TRUE(a);
+        expect_chm_items(*a, items, 33333);
+    }
+}
+
+/// Refuses damaged CHM files, and reads files with changed bytes without a crash.
+TEST(Archive, RefusesDamagedChm) {
+    Folder dir("dc_archive_chm_bad");
+    std::vector<test::ChmItem> items;
+    items.push_back({"a.html", sit_text(90000, 1)});
+    items.push_back({"b.bin", random_bytes(40000, 2)});
+    items.push_back({"c.txt", sit_text(3000, 3), false});
+    const auto file = test::make_chm(items);
+    // A wrong version, and a directory outside the file.
+    for (const auto& [at, value] : std::vector<std::pair<usize, u8>>{{4, 4}, {0x4F, 0x40}}) {
+        auto bad = file;
+        bad[at] = value;
+        write_file(dir / "bad.chm", bad);
+        EXPECT_FALSE(open_archive(dir / "bad.chm"));
+    }
+    for (usize i = 0; i < file.size(); i += i < 0x200 ? 3 : 331) {
+        auto damaged = file;
+        damaged[i] ^= 0x5A;
+        write_file(dir / "damaged.chm", damaged);
+        auto d = open_archive(dir / "damaged.chm");
+        if (d) {
+            std::vector<u8> buffer(100000);
+            for (usize k = 0; k < d.value()->entries().size(); ++k) {
+                if (!d.value()->entries()[k].folder) {
+                    (void)d.value()->read(k, 0, buffer);
+                    (void)d.value()->read(k, 50000, buffer);
                 }
             }
         }

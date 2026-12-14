@@ -67,6 +67,13 @@ namespace dc::fs::detail {
 [[nodiscard]] Result<std::unique_ptr<Archive>> open_squashfs(const std::filesystem::path& file,
                                                              const ArchiveOptions& options);
 
+/// Tells if the first bytes of a file are the ITSF header of a CHM file (version 2 or 3).
+[[nodiscard]] bool sniff_chm(std::span<const u8> head) noexcept;
+
+/// Opens a CHM file (Microsoft Compiled HTML Help): the files of its directory, uncompressed or LZX compressed.
+[[nodiscard]] Result<std::unique_ptr<Archive>> open_chm(const std::filesystem::path& file,
+                                                        const ArchiveOptions& options);
+
 /// Gives the CRC-16 of the XMODEM kind (polynomial 0x1021, start 0, no reflection) of bytes, from a start value.
 [[nodiscard]] u16 crc16_xmodem(std::span<const u8> bytes, u16 crc = 0) noexcept;
 

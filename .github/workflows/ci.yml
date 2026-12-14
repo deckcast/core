@@ -430,6 +430,15 @@ jobs:
           command -v mksquashfs >/dev/null || sudo apt-get install -y squashfs-tools
           python3 -I tools/squashfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/squashfs"
+      - name: Check the CHM reader with chmcmd and 7-Zip (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # chmcmd (Free Pascal) compiles HTML Help projects; "dc_disc_image archive-files" must give the files that
+        # 7-Zip extracts and the data of the sources. See tools/chm_check.py.
+        run: |
+          command -v chmcmd >/dev/null || sudo apt-get install -y fp-utils
+          command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
+          python3 -I tools/chm_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/chm"
       - name: Restore the StuffIt samples (Linux)
         id: stuffit-samples
         if: matrix.preset == 'linux-gcc'
