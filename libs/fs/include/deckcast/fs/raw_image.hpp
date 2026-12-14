@@ -15,11 +15,12 @@
 ///   When it does not, the sync and the header of each data sector give the data tracks, and the other sectors are
 ///   audio.
 /// - Containers with a descriptor that is not published: Pinnacle InstantCopy (.pdi), Global Image (.gi), Easy CD
-///   Creator (.cif), Virtual CD (.vc4), Gear (.p01) and PlexTools (.pxi), and BlindWrite and WinOnCD files whose
-///   tables are not usable (see deckcast/fs/disc_containers.hpp). dc_fs does not read their descriptors. It finds the
-///   sectors in the data from the sync and the header of each sector (ECMA-130), or from the ISO 9660 or UDF volume
-///   descriptors of a disc of 2048-byte sectors. The layout of such an image has DiscLayout::estimated set. An audio
-///   track before the first data track, and a data file that is compressed, are not found.
+///   Creator (.cif), Virtual CD (.vc4 and .fcd), Gear (.p01), PlexTools (.pxi), Prassi (.gcd) and Rimage (.rmg), and
+///   BlindWrite and WinOnCD files whose tables are not usable (see deckcast/fs/disc_containers.hpp). dc_fs does not
+///   read their descriptors. It finds the sectors in the data from the sync and the header of each sector (ECMA-130),
+///   or from the ISO 9660 or UDF volume descriptors of a disc of 2048-byte sectors. The layout of such an image has
+///   DiscLayout::estimated set. An audio track before the first data track, and a data file that is compressed, are not
+///   found.
 ///
 /// The rules come from ECMA-130 and from public descriptions of the GDI text format only. No code, and no
 /// reader of another program, was examined.

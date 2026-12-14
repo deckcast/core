@@ -101,7 +101,7 @@ bool has_extension(const std::filesystem::path& file, std::string_view ext) {
 }
 
 /// The extensions of the raw images and of the containers that dc_fs reads from their sectors.
-constexpr std::array<std::pair<std::string_view, ImageFormat>, 17> kExtensionFormats{{
+constexpr std::array<std::pair<std::string_view, ImageFormat>, 20> kExtensionFormats{{
     {".tao", ImageFormat::raw},
     {".dao", ImageFormat::raw},
     {".raw", ImageFormat::raw},
@@ -116,8 +116,11 @@ constexpr std::array<std::pair<std::string_view, ImageFormat>, 17> kExtensionFor
     {".c2d", ImageFormat::winoncd},
     {".cif", ImageFormat::easy_cd_creator},
     {".vc4", ImageFormat::virtual_cd},
+    {".fcd", ImageFormat::virtual_cd},
     {".p01", ImageFormat::gear},
     {".pxi", ImageFormat::plextools},
+    {".gcd", ImageFormat::prassi},
+    {".rmg", ImageFormat::rimage},
     {".gdi", ImageFormat::gdi},
 }};
 
@@ -502,6 +505,8 @@ const char* to_string(ImageFormat format) noexcept {
         case ImageFormat::virtual_cd: return "Virtual CD";
         case ImageFormat::gear: return "Gear";
         case ImageFormat::plextools: return "PlexTools";
+        case ImageFormat::prassi: return "Prassi";
+        case ImageFormat::rimage: return "Rimage";
         case ImageFormat::ewf: return "EnCase forensic image";
         case ImageFormat::unknown: break;
     }
@@ -701,7 +706,9 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
         case ImageFormat::easy_cd_creator:
         case ImageFormat::virtual_cd:
         case ImageFormat::gear:
-        case ImageFormat::plextools: return open_scanned_image(file);
+        case ImageFormat::plextools:
+        case ImageFormat::prassi:
+        case ImageFormat::rimage: return open_scanned_image(file);
         case ImageFormat::ewf: return open_ewf(file);
         case ImageFormat::unknown: break;
     }

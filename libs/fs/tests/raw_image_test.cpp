@@ -11,6 +11,7 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dc::fs {
@@ -326,6 +327,28 @@ TEST(RawImage, FindsTheSectorsAfterTheDescriptorOfAContainer) {
     EXPECT_EQ(l.tracks[0].end, 400);
     EXPECT_EQ(img.extents().front().offset, 5000U);
     EXPECT_EQ(read_sector(img, 123), data_sector(123, true));
+}
+
+/// The .fcd, .gcd and .rmg containers also open from their sectors.
+TEST(RawImage, ScansTheOtherContainers) {
+    Folder folder("dc_raw_more");
+    std::vector<u8> bytes(3000, 0x33);
+    for (s32 lba = 0; lba < 200; ++lba) {
+        append(bytes, data_sector(lba));
+    }
+    const std::pair<const char*, ImageFormat> kinds[] = {
+        {"disc.fcd", ImageFormat::virtual_cd}, {"disc.gcd", ImageFormat::prassi}, {"disc.rmg", ImageFormat::rimage}};
+    for (const auto& [name, format] : kinds) {
+        write_file(folder / name, bytes);
+        EXPECT_EQ(detect_image_format(folder / name), format) << name;
+        auto image = open_disc_image(folder / name);
+        ASSERT_TRUE(image) << name << ": " << image.error().message;
+        EXPECT_TRUE(image.value()->layout().estimated);
+        EXPECT_EQ(image.value()->layout().tracks.at(0).end, 200);
+        EXPECT_EQ(read_sector(*image.value(), 77), data_sector(77)) << name;
+    }
+    EXPECT_STREQ(to_string(ImageFormat::prassi), "Prassi");
+    EXPECT_STREQ(to_string(ImageFormat::rimage), "Rimage");
 }
 
 /// A jump of the header times between two data runs starts session 2.
