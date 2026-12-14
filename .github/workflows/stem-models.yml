@@ -48,7 +48,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Find the missing release files
         id: missing
         run: |
@@ -61,14 +61,14 @@ jobs:
           done
           echo "files=${missing# }" >> "$GITHUB_OUTPUT"
           echo "Release $tag. Missing files: ${missing:-none}" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.missing.outputs.files != ''
         with:
           python-version: "3.13"
       - name: Restore the model caches
         if: steps.missing.outputs.files != ''
         id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/pip
@@ -89,7 +89,7 @@ jobs:
           python3 -I tools/stems/build_models.py $only --notes notes.md stem-models
       - name: Save the model caches
         if: always() && steps.missing.outputs.files != '' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/pip
@@ -118,7 +118,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TITLE: "Newer stem separation models upstream"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check the upstream models
         id: check
         run: |

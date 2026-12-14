@@ -72,7 +72,7 @@ jobs:
     name: Format and doc summaries
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check format
         run: find libs examples -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
       - name: Check doc summaries
@@ -99,7 +99,7 @@ jobs:
           - { os: macos-latest, preset: macos-clang, triplet: arm64-osx, save_vcpkg: true, configure_args: -DDC_WITH_STEMS=ON }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Make cache folders
         shell: bash
         # vcpkg stops when VCPKG_DOWNLOADS is not a folder, so make the folders before vcpkg runs.
@@ -119,9 +119,25 @@ jobs:
         run: choco install -y --no-progress ninja ccache
       - name: Set up the MSVC developer environment (Windows)
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
+        # This step runs vcvarsall.bat and keeps the variables that it changes.
+        # It replaces ilammy/msvc-dev-cmd, which uses the deprecated Node.js 20 runtime.
+        shell: pwsh
+        env:
+          MSVC_ARCH: ${{ matrix.msvc_arch }}
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio with the MSVC tools is not installed.' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          $lines = cmd /c "`"$vcvars`" $env:MSVC_ARCH >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw "vcvarsall.bat $env:MSVC_ARCH failed." }
+          foreach ($line in $lines) {
+            if ($line -match '^([^=]+)=(.*)$' -and $before[$Matches[1]] -cne $Matches[2]) {
+              "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
       - name: Use our vcpkg (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -130,7 +146,7 @@ jobs:
 
       - name: Restore vcpkg tool
         id: vcpkg-tool
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.VCPKG_ROOT }}
           key: vcpkg-tool-${{ env.VCPKG_TAG }}-${{ runner.os }}-${{ runner.arch }}
@@ -143,7 +159,7 @@ jobs:
 
       - name: Restore vcpkg packages
         id: vcpkg-pkgs
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
@@ -165,7 +181,7 @@ jobs:
           echo "count=$(find vcpkg-cache vcpkg-downloads -type f | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
 
       - name: Restore ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ matrix.preset }}-${{ github.sha }}
@@ -179,7 +195,7 @@ jobs:
           ccache --zero-stats
       - name: Restore FetchContent sources
         id: deps
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             build/${{ matrix.preset }}/_deps/*-src
@@ -192,7 +208,7 @@ jobs:
       - name: Restore the stem models
         if: matrix.preset == 'linux-gcc'
         id: stem-models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: stem-models
           key: stem-models-${{ hashFiles('tools/stems/models.json') }}
@@ -213,7 +229,7 @@ jobs:
           fi
       - name: Save the stem models
         if: always() && matrix.preset == 'linux-gcc' && steps.stem-models.outputs.cache-hit != 'true' && env.DC_TEST_STEMS_MODELS != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: stem-models
           key: stem-models-${{ hashFiles('tools/stems/models.json') }}
@@ -306,14 +322,14 @@ jobs:
           }
       - name: Upload the Windows upper case table
         if: always() && matrix.preset == 'windows-msvc-ninja'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: upcase-windows
           path: upcase-windows
           if-no-files-found: ignore
       - name: Upload the NTFS metadata before and after chkdsk /f
         if: failure() && matrix.preset == 'windows-msvc-ninja'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ntfs-chkdsk
           path: ntfs-chkdsk
@@ -450,7 +466,7 @@ jobs:
       - name: Restore the StuffIt samples (Linux)
         id: stuffit-samples
         if: matrix.preset == 'linux-gcc'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/stuffit
           key: stuffit-samples-${{ hashFiles('tools/stuffit_check.py') }}
@@ -465,7 +481,7 @@ jobs:
             "$RUNNER_TEMP/stuffit"
       - name: Save the StuffIt samples (Linux)
         if: always() && matrix.preset == 'linux-gcc' && steps.stuffit-samples.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/stuffit
           key: stuffit-samples-${{ hashFiles('tools/stuffit_check.py') }}
@@ -529,7 +545,7 @@ jobs:
       - name: Restore the pip cache of pyewf (Linux)
         id: pyewf
         if: matrix.preset == 'linux-gcc'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/pip
           key: pyewf-${{ env.LIBEWF_PYTHON_VERSION }}-ubuntu-24.04
@@ -545,14 +561,14 @@ jobs:
             "$RUNNER_TEMP/ewf"
       - name: Save the pip cache of pyewf (Linux)
         if: always() && matrix.preset == 'linux-gcc' && steps.pyewf.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/pip
           key: pyewf-${{ env.LIBEWF_PYTHON_VERSION }}-ubuntu-24.04
       - name: Restore libmirage (Linux)
         id: libmirage
         if: matrix.preset == 'linux-gcc'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/libmirage
           key: libmirage-${{ env.LIBMIRAGE_VERSION }}-ubuntu-24.04
@@ -574,7 +590,7 @@ jobs:
           cmake --install libmirage-build
       - name: Save libmirage (Linux)
         if: always() && matrix.preset == 'linux-gcc' && steps.libmirage.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/libmirage
           key: libmirage-${{ env.LIBMIRAGE_VERSION }}-ubuntu-24.04
@@ -613,14 +629,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Upload golden-image failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-failures-${{ matrix.preset }}
           path: build/${{ matrix.preset }}/libs/ui/golden-failures
           if-no-files-found: ignore
       - name: Save FetchContent sources
         if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             build/${{ matrix.preset }}/_deps/*-src
@@ -632,7 +648,7 @@ jobs:
         run: ccache --show-stats
       - name: Save ccache
         if: always() && env.SAVE_CACHES == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ matrix.preset }}-${{ github.sha }}
@@ -645,7 +661,7 @@ jobs:
           echo "changed=$([ "$after" != "${{ steps.vcpkg-before.outputs.count }}" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Save vcpkg packages
         if: success() && steps.vcpkg-after.outputs.changed == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
@@ -653,7 +669,7 @@ jobs:
           key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-full
       - name: Save partial vcpkg packages
         if: (failure() || cancelled()) && steps.vcpkg-after.outputs.changed == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
@@ -667,7 +683,7 @@ jobs:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install 32-bit toolchain and FFmpeg
         run: |
           sudo dpkg --add-architecture i386
@@ -676,14 +692,14 @@ jobs:
             libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386 \
             libcurl4-openssl-dev:i386 libssl-dev:i386
       - name: Restore ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-i686-${{ github.sha }}
           restore-keys: ccache-linux-i686-
       - name: Restore FetchContent sources
         id: deps
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             build/linux-i686/_deps/*-src
@@ -697,7 +713,7 @@ jobs:
         run: ctest --preset linux-i686
       - name: Upload golden-image failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-failures-linux-i686
           path: build/linux-i686/libs/ui/golden-failures
@@ -707,13 +723,13 @@ jobs:
         run: ccache --show-stats
       - name: Save ccache
         if: always() && env.SAVE_CACHES == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-i686-${{ github.sha }}
       - name: Save FetchContent sources
         if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             build/linux-i686/_deps/*-src
@@ -779,7 +795,7 @@ jobs:
           --health-cmd "bash -c '</dev/tcp/127.0.0.1/3050'"
           --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install build tools, FFmpeg and the database clients
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update
@@ -805,14 +821,14 @@ jobs:
           curl -fsS http://127.0.0.1:9000/minio/health/live
           echo "DC_TEST_S3=endpoint=http://127.0.0.1:9000;bucket=deckcast-test;access_key_id=deckcast;secret_access_key=deckcast-test;region=us-east-1" >> "$GITHUB_ENV"
       - name: Restore ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-servers-${{ github.sha }}
           restore-keys: ccache-linux-servers-
       - name: Restore FetchContent sources
         id: deps
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             build/linux-servers/_deps/*-src
@@ -829,13 +845,13 @@ jobs:
         run: ccache --show-stats
       - name: Save ccache
         if: always() && env.SAVE_CACHES == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-servers-${{ github.sha }}
       - name: Save FetchContent sources
         if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             build/linux-servers/_deps/*-src
@@ -850,14 +866,14 @@ jobs:
     name: benchmarks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Make cache folders
         run: mkdir -p vcpkg-cache vcpkg-downloads .ccache bench-new
       - name: Install build tools
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri libwayland-dev wayland-protocols libxkbcommon-dev weston
       - name: Restore vcpkg tool
         id: vcpkg-tool
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.VCPKG_ROOT }}
           key: vcpkg-tool-${{ env.VCPKG_TAG }}-${{ runner.os }}-${{ runner.arch }}
@@ -867,7 +883,7 @@ jobs:
           git clone --depth 1 --branch "$VCPKG_TAG" https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
           "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
       - name: Restore vcpkg packages
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
@@ -877,7 +893,7 @@ jobs:
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json') }}-
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-
       - name: Restore ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-bench-${{ github.sha }}
@@ -889,7 +905,7 @@ jobs:
 
       - name: Restore FetchContent sources
         id: deps
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             build/linux-bench/_deps/*-src
@@ -897,7 +913,7 @@ jobs:
           key: deps-linux-bench-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
 
       - name: Restore the stem models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: stem-models
           key: stem-models-${{ hashFiles('tools/stems/models.json') }}
@@ -930,7 +946,7 @@ jobs:
       - name: Restore the main baseline
         id: baseline
         if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: bench-main
           key: bench-main-${{ github.event.pull_request.base.sha }}
@@ -946,25 +962,25 @@ jobs:
         run: cp -r bench-new bench-main
       - name: Save the main baseline
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: bench-main
           key: bench-main-${{ github.sha }}
       - name: Upload results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmarks-${{ github.sha }}
           path: bench-new
 
       - name: Save ccache
         if: always() && env.SAVE_CACHES == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-bench-${{ github.sha }}
       - name: Save FetchContent sources
         if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             build/linux-bench/_deps/*-src
