@@ -35,30 +35,26 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     blob = image.read_bytes()
     _, q = first_record(blob)
-    ext = q + 89
-    zeros = [o for o in range(q + 10, ext + 87) if blob[o] == 0 and not (q + 32 <= o < q + 40) and not (q + 56 <= o < q + 60)]
-    # Pattern: each zero byte gets a distinct value, so the debug messages show which byte each field reads.
-    pattern = bytearray(blob)
-    for k, o in enumerate(zeros):
-        pattern[o] = 0x20 + (k % 0xD0)
-    p = work / "pattern.cdi"
-    p.write_bytes(pattern)
-    print("=== zero offsets from Q:", [(o - q, hex(pattern[o])) for o in zeros])
-    out = run(check, p, True)
-    print("\n".join(x.split("CDI-Parser: ", 1)[-1][:120] for x in out.splitlines() if "CDI-Parser" in x)[:8000])
+    end1 = q + 89 + 87  # The end of the record of session 1.
+    q2 = end1 + 13 + 2 + 4 + 25 + blob[end1 + 13 + 2 + 4 + 24] + 19 + 4 + 8
+    print("=== session 2 count", struct.unpack_from("<H", blob, end1 + 13)[0], "start", struct.unpack_from("<I", blob, q2 + 32)[0])
+    places = [o for o in range(end1, end1 + 19) if blob[o] == 0]
+    places += [o for o in range(q2 + 10, q2 + 176) if blob[o] == 0 and not (q2 + 10 <= o < q2 + 14)]
+    places += [o for o in range(q2 + 176, q2 + 176 + 12)]
     base = run(check, image)
     print("=== base", base.replace("\n", " ; "))
-    for value in (11650, 11800, 11250, 11400):
-        for o in zeros:
-            if o + 4 > len(blob):
+    for value in (11650, 11800, 11250, 11400, 6750, 4500, 1):
+        for o in places:
+            if o + 4 > len(blob) - 8:
                 continue
             v = bytearray(blob)
             struct.pack_into("<I", v, o, value)
-            path = work / f"v-{value}-{o - q}.cdi"
+            path = work / f"v-{value}-{o}.cdi"
             path.write_bytes(v)
             r = run(check, path)
             if r != base:
-                print(f"Q+{o - q} = {value}: {r.replace(chr(10), ' ; ')[:240]}")
+                where = f"S1end+{o - end1}" if o < q2 - 200 else f"Q2+{o - q2}"
+                print(f"{where} = {value}: {r.replace(chr(10), ' ; ')[:200]}")
             path.unlink()
     return 0
 
