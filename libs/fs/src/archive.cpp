@@ -564,6 +564,7 @@ const char* to_string(ArchiveFormat format) noexcept {
         case ArchiveFormat::msi: return "Windows Installer";
         case ArchiveFormat::stuffit: return "StuffIt";
         case ArchiveFormat::stuffit5: return "StuffIt 5";
+        case ArchiveFormat::squashfs: return "SquashFS";
         case ArchiveFormat::unknown: break;
     }
     return "unknown";
@@ -674,6 +675,9 @@ Result<std::unique_ptr<Archive>> open_archive(const std::filesystem::path& file,
     if (detail::sniff_stuffit(first)) {
         return detail::open_stuffit(file, 0, size, options);
     }
+    if (detail::sniff_squashfs(first)) {
+        return detail::open_squashfs(file, options);
+    }
 #if DC_FS_HAVE_LIBARCHIVE
     auto opened = LibArchive::open(file, false, options);
     if (opened) {
@@ -707,16 +711,17 @@ bool looks_like_archive(const std::filesystem::path& file) {
     u64 length = 0;
     return detail::macbinary_stuffit(first, size, start, length) ||
            detail::sniff_mac_archive(first, size) != ArchiveFormat::unknown || detail::sniff_cfb(first) ||
-           detail::sniff_stuffit(first) || has_magic(first);
+           detail::sniff_stuffit(first) || detail::sniff_squashfs(first) || has_magic(first);
 }
 
 /// Lists the extensions of the formats of the reader.
 const std::vector<std::string>& archive_extensions() {
     static const std::vector<std::string> kExtensions{
-        ".zip", ".zipx", ".jar", ".apk", ".7z",  ".rar",  ".tar", ".tgz",    ".tbz2",    ".tbz",    ".txz",
-        ".tlz", ".tzst", ".gz",  ".bz2", ".xz",  ".lzma", ".lz",  ".z",      ".zst",     ".lz4",    ".cpio",
-        ".cab", ".lha",  ".lzh", ".xar", ".pkg", ".xip",  ".ar",  ".deb",    ".rpm",     ".warc",   ".macbin",
-        ".hqx", ".as",   ".msi", ".msm", ".msp", ".sit",  ".sea", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"};
+        ".zip",      ".zipx", ".jar",    ".apk",  ".7z",     ".rar",     ".tar",    ".tgz",    ".tbz2", ".tbz",
+        ".txz",      ".tlz",  ".tzst",   ".gz",   ".bz2",    ".xz",      ".lzma",   ".lz",     ".z",    ".zst",
+        ".lz4",      ".cpio", ".cab",    ".lha",  ".lzh",    ".xar",     ".pkg",    ".xip",    ".ar",   ".deb",
+        ".rpm",      ".warc", ".macbin", ".hqx",  ".as",     ".msi",     ".msm",    ".msp",    ".sit",  ".sea",
+        ".squashfs", ".sqfs", ".sfs",    ".snap", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"};
     return kExtensions;
 }
 

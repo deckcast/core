@@ -60,6 +60,13 @@ namespace dc::fs::detail {
 /// Opens a StuffIt archive that is in memory (for example the data fork of a BinHex file).
 [[nodiscard]] Result<std::unique_ptr<Archive>> open_stuffit(std::vector<u8> bytes, const ArchiveOptions& options);
 
+/// Tells if the first bytes of a file are the superblock of a SquashFS 4 image.
+[[nodiscard]] bool sniff_squashfs(std::span<const u8> head) noexcept;
+
+/// Opens a SquashFS 4.0 image: its folders, files, symbolic links and special files.
+[[nodiscard]] Result<std::unique_ptr<Archive>> open_squashfs(const std::filesystem::path& file,
+                                                             const ArchiveOptions& options);
+
 /// Gives the CRC-16 of the XMODEM kind (polynomial 0x1021, start 0, no reflection) of bytes, from a start value.
 [[nodiscard]] u16 crc16_xmodem(std::span<const u8> bytes, u16 crc = 0) noexcept;
 
