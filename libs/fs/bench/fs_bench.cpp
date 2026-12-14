@@ -736,6 +736,42 @@ void BM_DmgWriteRead(benchmark::State& state) {
 }
 BENCHMARK(BM_DmgWriteRead)->DenseRange(0, 4)->Unit(benchmark::kMillisecond);
 
+/// Writes a 16 MiB source as an encrypted raw DMG file (AES-128 or AES-256 from the argument), then reads all of it
+/// back with the password: the AES-CBC and HMAC-SHA1 work of each 512-byte block.
+void BM_DmgEncryptedWriteRead(benchmark::State& state) {
+    if (!dc::fs::dmg_encryption_available()) {
+        state.SkipWithError("This build has no OpenSSL");
+        return;
+    }
+    dc::fs::DmgOptions options;
+    options.compression = dc::fs::DmgCompression::raw;
+    options.password = "benchmark";
+    options.key_bits = static_cast<dc::u32>(state.range(0));
+    using dc::u8;
+    const auto folder = std::filesystem::temp_directory_path() / "dc_fs_bench_dmg_aes";
+    std::filesystem::create_directories(folder);
+    std::vector<u8> bytes(std::size_t{16} << 20);
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        bytes[i] = static_cast<u8>((i * 2654435761U) >> 29U);
+    }
+    dc::fs::MemorySource source(bytes, 2048);
+    std::vector<u8> back(bytes.size());
+    for (auto _ : state) {
+        auto written = dc::fs::write_dmg(folder / "out.dmg", source, options);
+        auto opened = dc::fs::open_dmg_source(folder / "out.dmg", {"benchmark"});
+        if (!written.ok() || !opened.ok() ||
+            !opened.value()->read(0, static_cast<dc::u32>(bytes.size() / 512), back).ok()) {
+            state.SkipWithError("The encrypted DMG write or read failed");
+            break;
+        }
+        benchmark::DoNotOptimize(back.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(bytes.size()));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_DmgEncryptedWriteRead)->Arg(128)->Arg(256)->Unit(benchmark::kMillisecond);
+
 namespace {
 
 /// Gives bytes like audio samples, without a sync pattern: the worst case of a search for the first sector.

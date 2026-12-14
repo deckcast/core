@@ -22,6 +22,7 @@ dc_add_library(fs
     src/disc_containers.cpp
     src/disc_image.cpp
     src/dmg.cpp
+    src/dmg_store.cpp
     src/drives.cpp
     src/el_torito.cpp
     src/ewf.cpp
@@ -53,6 +54,7 @@ dc_add_library(fs
     tests/disc_containers_test.cpp
     tests/disc_image_test.cpp
     tests/dmg_test.cpp
+    tests/dmg_kinds_test.cpp
     tests/drives_test.cpp
     tests/el_torito_test.cpp
     tests/ewf_test.cpp
@@ -105,10 +107,22 @@ foreach(lib bzip2 lzma lzfse)
     set(_dc_fs_${lib} 0)
   endif()
 endforeach()
+# The DMG tests use the byte stores of src/dmg_store.hpp.
+if(TARGET dc_fs_tests)
+  target_include_directories(dc_fs_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+endif()
+# The DMG reader and writer use the crypto library of OpenSSL for encrypted images when it is there.
+if(TARGET deckcast::openssl_crypto)
+  target_link_libraries(dc_fs PRIVATE deckcast::openssl_crypto)
+  set(_dc_fs_openssl 1)
+else()
+  set(_dc_fs_openssl 0)
+endif()
 foreach(target dc_fs dc_fs_tests dc_fs_bench)
   if(TARGET ${target})
     target_compile_definitions(${target} PRIVATE DC_FS_HAVE_ZLIB=${_dc_fs_zlib} DC_FS_HAVE_BZIP2=${_dc_fs_bzip2}
-                                                 DC_FS_HAVE_LZMA=${_dc_fs_lzma} DC_FS_HAVE_LZFSE=${_dc_fs_lzfse})
+                                                 DC_FS_HAVE_LZMA=${_dc_fs_lzma} DC_FS_HAVE_LZFSE=${_dc_fs_lzfse}
+                                                 DC_FS_HAVE_OPENSSL=${_dc_fs_openssl})
   endif()
 endforeach()
 
@@ -150,6 +164,9 @@ target_link_libraries(dc_wim_split PRIVATE deckcast::fs)
 # dc_disc_image: shows the layout of a disc image or writes it as a CloneCD image; CI checks the output with ccd2iso.
 add_executable(dc_disc_image tools/disc_image.cpp)
 target_link_libraries(dc_disc_image PRIVATE deckcast::fs)
+# dc_dmg: reads and writes Apple disk images; CI on macOS compares them with hdiutil.
+add_executable(dc_dmg tools/dmg_tool.cpp)
+target_link_libraries(dc_dmg PRIVATE deckcast::fs)
 # dc_fat_image: a drive image with one FAT32 partition; with --bios it has the BIOS boot code, which CI boots in QEMU.
 add_executable(dc_fat_image tools/fat_image.cpp)
 target_link_libraries(dc_fat_image PRIVATE deckcast::fs)
