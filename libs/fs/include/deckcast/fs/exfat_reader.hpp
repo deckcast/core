@@ -12,12 +12,16 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/recover.hpp>
 
 #include <functional>
+#include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace dc::fs {
@@ -56,6 +60,17 @@ public:
     /// gives false to stop the walk. A folder that the walk saw already and a folder deeper than the limit are not
     /// opened.
     [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
+    /// Finds the deleted files and folders (docs/specs/disc-storage.md, section 6.1). A delete clears the InUse bit
+    /// of each entry of an entry set and the bits of its clusters in the allocation bitmap, so the name and the
+    /// stream stay. The scan reads the deleted entry sets of each live folder, and each entry set of a deleted folder
+    /// whose clusters are still free. A set counts when its checksum, with the InUse bits set again, is valid. The
+    /// data of a file without a FAT chain is the clusters one after the other; the confidence is low when a live
+    /// file uses some of them. The data of a file with a FAT chain is that chain when it is still complete and free;
+    /// else the first cluster and the next free clusters, as for FAT. A volume without an allocation bitmap uses the
+    /// FAT: a cluster is free when its FAT entry is 0. The scan drops a file whose first cluster is in use, a file
+    /// without enough free clusters, and a file whose data is empty or one byte value only. It does not write to the
+    /// source.
+    [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
 
 private:
     /// Lets open_exfat fill the volume.
@@ -79,6 +94,25 @@ private:
     [[nodiscard]] u64 cluster_offset(u32 cluster) const noexcept;
     /// Reads the bytes of a folder: the clusters of its chain, or of its contiguous run.
     [[nodiscard]] Result<std::vector<u8>> folder_bytes(const Entry& folder);
+    /// A folder that deleted() reads.
+    struct ScanFolder {
+        std::vector<u8> bytes;  ///< The entries.
+        std::string path;       ///< The path, or empty text for the root folder.
+        bool gone{false};       ///< True for a deleted folder: each entry set in it is deleted too.
+        int depth{0};           ///< The depth below the root folder.
+        Entry entry;            ///< A live folder: its entry, for list().
+    };
+    /// Reads the allocation bitmap of the root folder for deleted(), once.
+    [[nodiscard]] Result<void> load_bitmap();
+    /// Tells if a cluster is in use: its bit in the allocation bitmap, or a FAT entry that is not 0 without a bitmap.
+    [[nodiscard]] Result<bool> cluster_used(u32 cluster);
+    /// Gives the byte ranges of the deleted data that starts at a cluster, and the confidence, or nullopt when the
+    /// first cluster is in use or the free clusters are too few.
+    [[nodiscard]] Result<std::optional<std::pair<std::vector<Extent>, Confidence>>> deleted_ranges(u32 first, u64 size,
+                                                                                                   bool contiguous);
+    /// Reads the entry sets of a folder for deleted(): gives the deleted items and queues the deleted folders.
+    [[nodiscard]] Result<void> scan_folder(const ScanFolder& folder, std::vector<ScanFolder>& todo, std::set<u32>& seen,
+                                           std::vector<RecoveredFile>& out);
 
     BlockSource* source_;
     ReadLimits limits_;
@@ -91,6 +125,8 @@ private:
     u32 last_first_{0};                        ///< read(): the first cluster of the last file read.
     u64 last_index_{0};                        ///< read(): the index of the last cluster in its chain.
     u32 last_cluster_{0};                      ///< read(): the last cluster.
+    std::vector<u8> bitmap_;                   ///< deleted(): the allocation bitmap, a bit for each cluster from 2.
+    bool bitmap_loaded_{false};                ///< deleted(): load_bitmap() ran.
 };
 
 /// Opens the exFAT volume at the start of a source. It checks the main boot sector (the name "EXFAT", the zero

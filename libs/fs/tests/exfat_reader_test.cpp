@@ -4,6 +4,7 @@
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 
 #include <gtest/gtest.h>
@@ -234,6 +235,140 @@ TEST(ExfatReader, StopsAtLoops) {
     ASSERT_TRUE(n.ok());
 }
 
+/// Clears the InUse bit of each entry of an entry set, as a delete does.
+std::vector<u8> deleted_set(std::vector<u8> set) {
+    for (usize at = 0; at < set.size(); at += 32) {
+        set[at] &= 0x7F;
+    }
+    return set;
+}
+
+/// A volume with an allocation bitmap and deleted entry sets: a file without a FAT chain, a file whose FAT chain is
+/// still there, a file whose FAT chain is gone and that skips a used cluster, a deleted folder with a file, and a
+/// deleted file in a live folder. A file whose first cluster is in use and a set with a bad checksum are not listed.
+TEST(ExfatReader, FindsDeletedFiles) {
+    ExfatImage img;
+    std::vector<u8> root;
+    /// Appends an entry set to the root folder.
+    const auto add = [&root](const std::vector<u8>& set) { root.insert(root.end(), set.begin(), set.end()); };
+    std::vector<u32> used{4};
+    const u32 bitmap_at = img.allocate(1, false);
+    used.push_back(bitmap_at);
+    std::vector<u8> bitmap_entry(32, 0);
+    bitmap_entry[0] = 0x81;
+    const auto bitmap_bytes = static_cast<u32>((img.bytes.size() / ExfatImage::kCluster + 7) / 8);
+    for (u32 i = 0; i < 4; ++i) {
+        bitmap_entry[20 + i] = static_cast<u8>(bitmap_at >> (8 * i));
+        bitmap_entry[24 + i] = static_cast<u8>(bitmap_bytes >> (8 * i));
+    }
+    add(bitmap_entry);
+
+    const auto keep = pattern(100, 1);
+    const u32 keep_at = img.allocate(1, false);
+    used.push_back(keep_at);
+    img.write_data(keep_at, keep, false);
+    add(ExfatImage::entry_set(u"keep.txt", 0x20, keep_at, keep.size(), keep.size(), true));
+
+    auto photo = pattern(6000, 2);
+    photo[0] = 0xFF;
+    photo[1] = 0xD8;
+    photo[2] = 0xFF;
+    const u32 photo_at = img.allocate(2, false);
+    img.write_data(photo_at, photo, false);
+    add(deleted_set(ExfatImage::entry_set(u"Holiday photo.jpg", 0x20, photo_at, photo.size(), photo.size(), true)));
+
+    const auto chained = pattern(10000, 3);
+    const u32 chained_at = img.allocate(3, true);
+    img.write_data(chained_at, chained, true);
+    add(deleted_set(ExfatImage::entry_set(u"chained.bin", 0x20, chained_at, chained.size(), chained.size(), false)));
+
+    // lost chain.bin: two clusters around a cluster of a live file, and no FAT chain any more.
+    const auto lost = pattern(5000, 4);
+    const u32 lost_at = img.allocate(1, false);
+    const u32 between = img.allocate(1, false);
+    const u32 lost_end = img.allocate(1, false);
+    EXPECT_EQ(lost_end, lost_at + 2);
+    used.push_back(between);
+    img.write_data(lost_at, std::span<const u8>(lost).first(ExfatImage::kCluster), false);
+    img.write_data(lost_end, std::span<const u8>(lost).subspan(ExfatImage::kCluster), false);
+    add(deleted_set(ExfatImage::entry_set(u"lost chain.bin", 0x20, lost_at, lost.size(), lost.size(), false)));
+    add(ExfatImage::entry_set(u"between.txt", 0x20, between, 10, 10, true));
+    img.write_data(between, pattern(10, 5), false);
+
+    // over.txt starts in the cluster of keep.txt; bad.txt has a wrong checksum.
+    add(deleted_set(ExfatImage::entry_set(u"over.txt", 0x20, keep_at, 50, 50, true)));
+    auto bad = deleted_set(ExfatImage::entry_set(u"bad.txt", 0x20, lost_end, 50, 50, true));
+    bad[66] ^= 0x01;
+    add(bad);
+
+    // The deleted folder Old with inside.txt, whose set the delete did not change.
+    const auto inside = pattern(700, 6);
+    const u32 inside_at = img.allocate(1, false);
+    img.write_data(inside_at, inside, false);
+    const u32 old_at = img.allocate(1, false);
+    const auto inside_set = ExfatImage::entry_set(u"inside.txt", 0x20, inside_at, inside.size(), inside.size(), true);
+    img.write_data(old_at, inside_set, false);
+    add(deleted_set(ExfatImage::entry_set(u"Old", 0x10, old_at, ExfatImage::kCluster, ExfatImage::kCluster, true)));
+
+    // The live folder Docs with the deleted gone.pdf.
+    auto pdf = pattern(2000, 7);
+    std::memcpy(pdf.data(), "%PDF", 4);
+    const u32 pdf_at = img.allocate(1, false);
+    img.write_data(pdf_at, pdf, false);
+    const u32 docs_at = img.allocate(1, false);
+    used.push_back(docs_at);
+    img.write_data(docs_at, deleted_set(ExfatImage::entry_set(u"gone.pdf", 0x20, pdf_at, pdf.size(), pdf.size(), true)),
+                   false);
+    add(ExfatImage::entry_set(u"Docs", 0x10, docs_at, ExfatImage::kCluster, ExfatImage::kCluster, true));
+
+    std::copy(root.begin(), root.end(), img.bytes.begin() + static_cast<std::ptrdiff_t>(img.cluster_at(4)));
+    for (const u32 c : used) {
+        img.bytes[img.cluster_at(bitmap_at) + (c - 2) / 8] |= static_cast<u8>(1U << ((c - 2) % 8));
+    }
+
+    MemorySource source(img.bytes, 512);
+    auto opened = open_exfat(source);
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    auto found = opened.value().deleted();
+    ASSERT_TRUE(found.ok()) << found.error().message;
+    const auto& items = found.value();
+    std::vector<std::string> paths;
+    for (const auto& item : items) {
+        paths.push_back(item.path + " " + to_string(item.confidence));
+        EXPECT_FALSE(item.name_guessed);
+    }
+    EXPECT_EQ(paths, (std::vector<std::string>{"/Docs/gone.pdf high", "/Holiday photo.jpg high", "/Old medium",
+                                               "/Old/inside.txt high", "/chained.bin high", "/lost chain.bin medium"}));
+    ASSERT_EQ(items.size(), 6U);
+
+    /// Reads all of a recovered file.
+    const auto read_item = [&](const RecoveredFile& item) {
+        std::vector<u8> out(static_cast<usize>(item.entry.size));
+        auto n = read_recovered(source, item, 0, out);
+        EXPECT_TRUE(n.ok() && n.value() == out.size()) << item.path;
+        return out;
+    };
+    EXPECT_EQ(read_item(items[0]), pdf);
+    EXPECT_EQ(read_item(items[1]), photo);
+    EXPECT_EQ(items[1].entry.modified.year, 2026);
+    EXPECT_TRUE(items[2].entry.folder);
+    EXPECT_EQ(read_item(items[3]), inside);
+    EXPECT_EQ(read_item(items[4]), chained);
+    EXPECT_EQ(items[4].entry.extents.size(), 3U);
+    EXPECT_EQ(read_item(items[5]), lost);
+    ASSERT_EQ(items[5].entry.extents.size(), 2U);
+    EXPECT_EQ(items[5].entry.extents[1].block, img.cluster_at(lost_end));
+
+    // The volume of make_volume() has nothing deleted.
+    const auto plain = make_volume();
+    MemorySource plain_source(plain.bytes, 512);
+    auto plain_volume = open_exfat(plain_source);
+    ASSERT_TRUE(plain_volume.ok());
+    auto none = plain_volume.value().deleted();
+    ASSERT_TRUE(none.ok()) << none.error().message;
+    EXPECT_TRUE(none.value().empty());
+}
+
 /// Changes random bytes of the volume; the reader gives errors, but does not crash or loop.
 TEST(ExfatReader, SurvivesDamagedVolumes) {
     const auto good = make_volume();
@@ -257,6 +392,7 @@ TEST(ExfatReader, SurvivesDamagedVolumes) {
             }
             return true;
         });
+        (void)v.value().deleted();
     }
 }
 

@@ -33,7 +33,7 @@
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
 | `deckcast/fs/ntfs_reader.hpp` | `NtfsInfo`, `NtfsRun`, `NtfsStream`, `NtfsVolume` (`info`, `root`, `list`, `find`, `read`, `data_stream`, `walk`), `open_ntfs`, `has_ntfs`, `read_ntfs_stream` and `lznt1_decompress` |
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
-| `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `open_exfat` and `has_exfat` |
+| `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `deleted`), `open_exfat` and `has_exfat` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`), `open_fat` and `has_fat` |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
@@ -264,6 +264,16 @@ The forensic scans of [disc-storage.md](../specs/disc-storage.md), section 6, gi
 - A deleted folder that fills its first cluster goes on in the next free cluster (in the next 4096 clusters) that looks like records and does not start another folder.
 
 The tests delete files of the hand-made floppy: long and short names, a file that skips a used cluster, a deleted folder, and files that are written over, empty or have a wrong header. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat`, copies files with `mcopy` and deletes them with `mdel` and `mdeltree` (black boxes). `tools/fat_deleted_check.py` compares `dc_disc_image fat-deleted` with the deleted files.
+
+`ExfatVolume::deleted` finds the deleted files and folders of an exFAT volume:
+
+- A delete clears the InUse bit of each entry of an entry set, and the bits of its clusters in the allocation bitmap. The name and the stream stay, so the names are complete.
+- The scan reads the deleted entry sets of each live folder, and each entry set of a deleted folder whose clusters are still free. A set counts when its checksum, with the InUse bits set again, is valid.
+- A file without a FAT chain uses the clusters one after the other. The confidence is low when a live file uses some of them.
+- A file with a FAT chain uses that chain when it is still complete and free (high). Otherwise it uses the first cluster and the next free clusters, as for FAT.
+- A volume without an allocation bitmap uses the FAT: a cluster is free when its FAT entry is 0.
+
+The tests make a volume with an allocation bitmap and each of these cases. CI writes files with the exFAT driver of the Linux kernel through a loop mount and deletes some of them: small files, a file in a FAT chain, and a folder with 40 files (black box). `tools/exfat_deleted_check.py` compares `dc_disc_image exfat-deleted` with the deleted files.
 
 ## exFAT reader
 
@@ -629,6 +639,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
 - `BM_FatDeletedScan`: find 1000 deleted files of a FAT32 volume with `FatVolume::deleted` (long names, free clusters, and the check of the data).
+- `BM_ExfatDeletedScan`: find 1000 deleted files of an exFAT volume with `ExfatVolume::deleted` (the entry sets, their checksums, the free clusters and the check of the data).
 - `BM_IsoRead`: read a file of 8 MiB in parts of 64 KiB.
 - `BM_IsoBuildManyFiles`: build a volume with 1600 small files in 40 folders.
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
