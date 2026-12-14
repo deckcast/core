@@ -413,6 +413,15 @@ jobs:
           command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
           python3 -I tools/archive_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/archives"
+      - name: Check the compound file reader with wixl and 7-Zip (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # wixl (msitools) makes Windows Installer packages with an embedded cabinet, and 7-Zip extracts their streams.
+        # "dc_disc_image archive-files" must list the same streams with the same data, and the same files in the cabinet.
+        run: |
+          command -v wixl >/dev/null || sudo apt-get install -y wixl
+          command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
+          python3 -I tools/msi_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/msi"
       - name: Check the FAT reader with mkfs.fat and mtools (Linux)
         if: matrix.preset == 'linux-gcc'
         # mkfs.fat makes FAT12, FAT16 and FAT32 volumes and mcopy puts a tree with long names in them; "dc_disc_image

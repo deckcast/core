@@ -3,8 +3,8 @@
 #pragma once
 
 /// @file
-/// The parts of the archive reader: the Macintosh formats (mac_archive.cpp) and the libarchive formats
-/// (archive.cpp).
+/// The parts of the archive reader: the Macintosh formats (mac_archive.cpp), compound files (cfb_archive.cpp) and the
+/// libarchive formats (archive.cpp).
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -26,6 +26,14 @@ namespace dc::fs::detail {
 /// Opens a MacBinary, BinHex, AppleSingle or AppleDouble file of the format that sniff_mac_archive() gave.
 [[nodiscard]] Result<std::unique_ptr<Archive>> open_mac_archive(const std::filesystem::path& file, ArchiveFormat format,
                                                                 const ArchiveOptions& options);
+
+/// Tells if the first bytes of a file are the signature of a Compound File Binary file ([MS-CFB]).
+[[nodiscard]] bool sniff_cfb(std::span<const u8> head) noexcept;
+
+/// Opens a Compound File Binary file (an MSI package or an Office 97 to 2003 document): each storage is a folder and
+/// each stream is a file.
+[[nodiscard]] Result<std::unique_ptr<Archive>> open_cfb(const std::filesystem::path& file,
+                                                        const ArchiveOptions& options);
 
 /// Gives the CRC-16 of the XMODEM kind (polynomial 0x1021, start 0, no reflection) of bytes, from a start value.
 [[nodiscard]] u16 crc16_xmodem(std::span<const u8> bytes, u16 crc = 0) noexcept;

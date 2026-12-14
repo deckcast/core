@@ -476,6 +476,7 @@ The unit tests write each format and read it back, read hand-made JSO, ISZ, diff
 | MacBinary I, II and III (`.bin`, `.macbin`) | dc_fs |
 | BinHex 4.0 (`.hqx`, RFC 1741) | dc_fs |
 | AppleSingle and AppleDouble (RFC 1740) | dc_fs |
+| Compound File Binary ([MS-CFB]): Windows Installer packages (`.msi`, `.msm`, `.msp`), Office 97 to 2003 documents and other OLE files | dc_fs |
 
 Rules:
 
@@ -486,9 +487,10 @@ Rules:
 - A hard link (TAR, CPIO) reads the data of the file that it names. A symbolic link gives its target in `ArchiveEntry::link`.
 - `clean_archive_path()` removes "/" at the start, empty parts and "." parts. A ".." part stays. The caller must not write outside its folder.
 - `ArchiveOptions::max_entries` limits the entries, and `ArchiveOptions::max_memory_bytes` limits a decoded BinHex file. The reader keeps a BinHex file in memory, because the format has no index.
-- A build without libarchive opens only the Macintosh formats. The other formats give `unsupported`.
+- A compound file shows each storage as a folder and each stream as a file. Windows Installer packs the names of its streams into the UTF-16 units 0x3800 to 0x4840. The reader unpacks them, so that the names are the table names ("!File", "!_StringData") and the names of the cabinets ("data.cab"). A control character in a name shows as "[N]", for example "[5]SummaryInformation". The format is `msi` when a name is packed, else `cfb`. A cabinet in a package opens as a CAB archive when the caller extracts it.
+- A build without libarchive opens only the Macintosh formats and compound files. The other formats give `unsupported`.
 
-The MacBinary, BinHex, AppleSingle and AppleDouble readers come from the public format descriptions. The unit tests write archives of each format with libarchive and read them back, also backward and forward in one file. They read hand-made MacBinary, BinHex, AppleSingle and AppleDouble files, and refuse damaged files and wrong passwords.
+The MacBinary, BinHex, AppleSingle and AppleDouble readers come from the public format descriptions. The compound file reader comes from the Microsoft Open Specification [MS-CFB]. It reads versions 3 and 4 (sectors of 512 bytes and 4 KiB), the DIFAT chain, the mini stream and the directory tree, and refuses loops in chains and in the tree with `parse`. The unit tests write archives of each format with libarchive and read them back, also backward and forward in one file. They read hand-made MacBinary, BinHex, AppleSingle, AppleDouble and compound files, and refuse damaged files and wrong passwords. On Linux, CI makes Windows Installer packages with `wixl` (msitools, a black box), extracts their streams with 7-Zip, and compares them with `dc_disc_image archive-files`, and the embedded cabinet with the source files (`tools/msi_check.py`).
 
 ## Forensic images (E01, Ex01, L01)
 
@@ -617,6 +619,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_DiffDrives`: compare two lists of 26 drives with one change.
 - `BM_ArchiveTarRead`: read a file of 32 MiB from a TAR archive in parts of 64 KiB.
 - `BM_BinHexDecode`: decode a BinHex 4.0 file with a data fork of 4 MiB.
+- `BM_CfbRead`: read a stream of 32 MiB from a compound file with 4 KiB sectors in parts of 64 KiB.
 - `BM_Lz4Compress` and `BM_Lz4Decompress`: compress and expand a 16 MiB image in LZ4 blocks of 2048 bytes.
 - `BM_PackedRead` and `BM_PackedWrite`: read and write a 16 MiB image as CSO, ZSO, DAX, gzip, bzip2 and ZIP.
 - `BM_VirtualDiskRead` and `BM_VirtualDiskWrite`: read and write a 16 MiB image as a dynamic VHD, VHDX, VMDK, VDI and QCOW2 disk.

@@ -511,5 +511,174 @@ TEST(Archive, ReadsAnEncryptedZip) {
 
 #endif
 
+/// Writes a little-endian value of n bytes.
+void put_le_n(std::vector<u8>& b, usize at, u64 v, usize n) {
+    for (usize i = 0; i < n; ++i) {
+        b[at + i] = static_cast<u8>(v >> (8 * i));
+    }
+}
+
+/// Writes a directory entry of a compound file at a byte offset.
+void put_cfb_entry(std::vector<u8>& b, usize at, const std::u16string& name, u8 type, u32 left, u32 right, u32 child,
+                   u32 start, u64 size) {
+    for (usize i = 0; i < name.size(); ++i) {
+        put_le_n(b, at + 2 * i, name[i], 2);
+    }
+    put_le_n(b, at + 64, 2 * (name.size() + 1), 2);
+    b[at + 66] = type;
+    b[at + 67] = 1;
+    put_le_n(b, at + 68, left, 4);
+    put_le_n(b, at + 72, right, 4);
+    put_le_n(b, at + 76, child, 4);
+    put_le_n(b, at + 108, 133800000000000000ULL, 8);  // 2024-12-30, as a FILETIME.
+    put_le_n(b, at + 116, start, 4);
+    put_le_n(b, at + 120, size, 8);
+}
+
+/// The streams of the test compound file.
+struct CfbStreams {
+    std::vector<u8> small = random_bytes(100, 31);  ///< "Docs/[5]small", in the mini stream.
+    std::vector<u8> table = random_bytes(50, 32);   ///< "!Ab5", an MSI name, in the mini stream.
+    std::vector<u8> big = random_bytes(10000, 33);  ///< "big.bin", in 20 sectors that are not all in order.
+};
+
+/// Makes a version 3 compound file ([MS-CFB]): sector 0 is the FAT, 1 and 2 the directory, 3 the mini FAT, 4 the
+/// mini stream and 5 to 24 the big stream, in the order 5 to 14, 20 to 24, then 15 to 19.
+std::vector<u8> make_cfb(const CfbStreams& s) {
+    constexpr u32 kEnd = 0xFFFFFFFE;
+    constexpr u32 kNone = 0xFFFFFFFF;
+    std::vector<u8> b(512 * 26, 0);
+    const std::array<u8, 8> sig{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+    std::copy(sig.begin(), sig.end(), b.begin());
+    put_le_n(b, 24, 0x3E, 2);
+    put_le_n(b, 26, 3, 2);
+    put_le_n(b, 28, 0xFFFE, 2);
+    put_le_n(b, 30, 9, 2);
+    put_le_n(b, 32, 6, 2);
+    put_le_n(b, 44, 1, 4);
+    put_le_n(b, 48, 1, 4);
+    put_le_n(b, 56, 4096, 4);
+    put_le_n(b, 60, 3, 4);
+    put_le_n(b, 64, 1, 4);
+    put_le_n(b, 68, kEnd, 4);
+    for (usize i = 0; i < 109; ++i) {
+        put_le_n(b, 76 + 4 * i, i == 0 ? 0 : kNone, 4);
+    }
+    /// Gives the byte offset of a sector.
+    const auto sector = [](usize n) { return (n + 1) * 512; };
+    std::vector<u32> fat(128, kNone);
+    fat[0] = 0xFFFFFFFD;
+    fat[1] = 2;
+    fat[2] = kEnd;
+    fat[3] = kEnd;
+    fat[4] = kEnd;
+    std::vector<u32> chain;
+    for (u32 i = 5; i < 15; ++i) {
+        chain.push_back(i);
+    }
+    for (u32 i = 20; i < 25; ++i) {
+        chain.push_back(i);
+    }
+    for (u32 i = 15; i < 20; ++i) {
+        chain.push_back(i);
+    }
+    for (usize i = 0; i < chain.size(); ++i) {
+        fat[chain[i]] = i + 1 < chain.size() ? chain[i + 1] : kEnd;
+        const usize from = i * 512;
+        const usize n = std::min<usize>(512, s.big.size() - from);
+        std::copy_n(s.big.begin() + static_cast<std::ptrdiff_t>(from), n,
+                    b.begin() + static_cast<std::ptrdiff_t>(sector(chain[i])));
+    }
+    for (usize i = 0; i < fat.size(); ++i) {
+        put_le_n(b, sector(0) + 4 * i, fat[i], 4);
+    }
+    put_cfb_entry(b, sector(1), u"Root Entry", 5, kNone, kNone, 1, 4, 192);
+    put_cfb_entry(b, sector(1) + 128, u"Docs", 1, kNone, 3, 2, 0, 0);
+    put_cfb_entry(b, sector(1) + 256, u"\x0005small", 2, kNone, kNone, kNone, 0, s.small.size());
+    put_cfb_entry(b, sector(1) + 384, u"big.bin", 2, kNone, 4, kNone, 5, s.big.size());
+    put_cfb_entry(b, sector(2), std::u16string{0x4840, 0x414A, 0x4805}, 2, kNone, kNone, kNone, 2, s.table.size());
+    const std::array<u32, 3> mini_fat{1, kEnd, kEnd};
+    for (usize i = 0; i < 128; ++i) {
+        put_le_n(b, sector(3) + 4 * i, i < mini_fat.size() ? mini_fat[i] : kNone, 4);
+    }
+    std::copy(s.small.begin(), s.small.end(), b.begin() + static_cast<std::ptrdiff_t>(sector(4)));
+    std::copy(s.table.begin(), s.table.end(), b.begin() + static_cast<std::ptrdiff_t>(sector(4) + 128));
+    return b;
+}
+
+/// Opens a compound file with a storage, mini streams, a fragmented stream and an MSI name, and refuses damage.
+TEST(Archive, OpensACompoundFile) {
+    Folder dir("dc_archive_cfb");
+    const CfbStreams s;
+    const auto bytes = make_cfb(s);
+    write_file(dir / "test.msi", bytes);
+    EXPECT_TRUE(looks_like_archive(dir / "test.msi"));
+    auto opened = open_archive(dir / "test.msi");
+    ASSERT_TRUE(opened) << opened.error().message;
+    Archive& a = *opened.value();
+    EXPECT_EQ(a.info().format, ArchiveFormat::msi);
+    EXPECT_STREQ(to_string(a.info().format), "Windows Installer");
+    EXPECT_EQ(a.info().files, 3U);
+    EXPECT_EQ(a.info().bytes, 10150U);
+    auto docs = a.find("Docs");
+    ASSERT_TRUE(docs);
+    EXPECT_TRUE(a.entries()[docs.value()].folder);
+    auto small = a.find("Docs/[5]small");
+    ASSERT_TRUE(small);
+    EXPECT_EQ(a.entries()[small.value()].modified.year, 2024);
+    EXPECT_EQ(read_all(a, small.value(), ArchiveFork::data, 7), s.small);
+    auto table = a.find("!Ab5");
+    ASSERT_TRUE(table);
+    EXPECT_EQ(read_all(a, table.value(), ArchiveFork::data), s.table);
+    auto big = a.find("big.bin");
+    ASSERT_TRUE(big);
+    EXPECT_EQ(read_all(a, big.value(), ArchiveFork::data, 1000), s.big);
+    EXPECT_EQ(read_all(a, big.value(), ArchiveFork::data, 65536), s.big);
+    std::vector<u8> part(300);
+    auto n = a.read(big.value(), 9900, part);
+    ASSERT_TRUE(n);
+    EXPECT_EQ(n.value(), 100U);
+    EXPECT_TRUE(std::equal(part.begin(), part.begin() + 100, s.big.end() - 100));
+
+    // A loop in the chain of the big stream.
+    auto looped = bytes;
+    put_le_n(looped, 512 + 4 * 14, 5, 4);
+    write_file(dir / "loop.msi", looped);
+    auto l = open_archive(dir / "loop.msi");
+    ASSERT_TRUE(l) << l.error().message;
+    auto lb = l.value()->find("big.bin");
+    ASSERT_TRUE(lb);
+    std::vector<u8> all(10000);
+    auto r = l.value()->read(lb.value(), 0, all);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code, ErrorCode::parse);
+
+    // A directory tree that points to itself, and a header with a wrong sector size.
+    auto tree = bytes;
+    put_le_n(tree, 1024 + 128 + 72, 1, 4);
+    write_file(dir / "tree.msi", tree);
+    EXPECT_FALSE(open_archive(dir / "tree.msi"));
+    auto shift = bytes;
+    put_le_n(shift, 30, 10, 2);
+    write_file(dir / "shift.msi", shift);
+    EXPECT_FALSE(open_archive(dir / "shift.msi"));
+
+    // Each byte of the header changed in turn gives a result, not a crash.
+    for (usize i = 0; i < 512; i += 3) {
+        auto damaged = bytes;
+        damaged[i] ^= 0x5A;
+        write_file(dir / "damaged.msi", damaged);
+        auto d = open_archive(dir / "damaged.msi");
+        if (d) {
+            for (usize k = 0; k < d.value()->entries().size(); ++k) {
+                if (!d.value()->entries()[k].folder) {
+                    std::vector<u8> buffer(4096);
+                    (void)d.value()->read(k, 0, buffer);
+                }
+            }
+        }
+    }
+}
+
 }  // namespace
 }  // namespace dc::fs

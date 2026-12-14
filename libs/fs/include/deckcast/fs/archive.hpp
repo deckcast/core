@@ -9,7 +9,9 @@
 /// ISO 9660 through libarchive. It also opens one compressed file (gzip, bzip2, xz, lzma, lzip, compress (.Z), zstd and
 /// LZ4), with or without TAR in it. It reads the formats of older Macintosh software itself: MacBinary I, II and III,
 /// BinHex 4.0 (RFC 1741), AppleSingle and AppleDouble (RFC 1740). A file of these formats has a data fork and a
-/// resource fork; read() gives each fork. A build without libarchive opens only the Macintosh formats.
+/// resource fork; read() gives each fork. It also reads Compound File Binary files ([MS-CFB]): Windows Installer
+/// packages (MSI, MSM, MSP) and Office 97 to 2003 documents, with a folder for each storage and a file for each stream.
+/// A build without libarchive opens only the Macintosh formats and compound files.
 ///
 /// The reader never changes the archive. Use one archive from one thread at a time.
 
@@ -46,6 +48,8 @@ enum class ArchiveFormat {
     binhex,       ///< BinHex 4.0.
     applesingle,  ///< AppleSingle.
     appledouble,  ///< AppleDouble (the header file, often "._name").
+    cfb,          ///< A Compound File Binary file ([MS-CFB]), for example an Office 97 to 2003 document.
+    msi,          ///< A Windows Installer package (MSI, MSM, MSP): a compound file with packed stream names.
 };
 
 /// Gives the name of a format, for example "7z".
