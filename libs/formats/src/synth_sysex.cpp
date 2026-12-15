@@ -37,7 +37,7 @@ u32 lsb7(std::span<const u8> b, usize at, usize count) noexcept {
     return v;
 }
 
-/// Gives a name of 10 characters from a run of bytes, without the spaces at the end.
+/// Gives the name in a run of bytes, without the spaces at the end. A byte that is not a character is a space.
 std::string ascii_name(std::span<const u8> b) {
     std::string out;
     for (const u8 c : b) {
@@ -45,6 +45,40 @@ std::string ascii_name(std::span<const u8> b) {
     }
     while (!out.empty() && out.back() == ' ') {
         out.pop_back();
+    }
+    return out;
+}
+
+/// Gives the name in the first bytes of a run of 7-bit bytes when they are text: up to `limit` characters, to the
+/// first character that is not text or to two spaces, without the spaces at the end. It gives an empty string when
+/// the run has fewer than `least` characters of text or no character that is not a space.
+std::string text_name(std::span<const u8> b, usize least, usize limit) {
+    std::string out;
+    for (usize i = 0; i < b.size() && out.size() < limit; ++i) {
+        if (b[i] < 0x20 || b[i] > 0x7E || (b[i] == ' ' && !out.empty() && out.back() == ' ')) {
+            break;
+        }
+        out.push_back(static_cast<char>(b[i]));
+    }
+    if (out.size() < least) {
+        return {};
+    }
+    while (!out.empty() && out.back() == ' ') {
+        out.pop_back();
+    }
+    return out;
+}
+
+/// Converts Korg MIDI data to the bytes of the instrument: each group of 8 MIDI bytes holds 7 bytes, and its first
+/// MIDI byte holds bit 7 of the next 7 bytes (bit 0 for the first byte). A short last group holds fewer bytes.
+std::vector<u8> korg_unpack(std::span<const u8> midi) {
+    std::vector<u8> out;
+    out.reserve(midi.size() * 7 / 8 + 7);
+    for (usize g = 0; g < midi.size(); g += 8) {
+        const u8 high = midi[g];
+        for (usize i = 1; i < 8 && g + i < midi.size(); ++i) {
+            out.push_back(static_cast<u8>(midi[g + i] | (((high >> (i - 1)) & 1U) << 7U)));
+        }
     }
     return out;
 }
@@ -63,6 +97,13 @@ std::string roland_model(std::span<const u8> id) {
             case 0x16: return "MT-32 or LA synthesizer";
             case 0x42: return "GS";
             case 0x6A: return "JV-1080 or JV-2080";
+            default: break;
+        }
+    }
+    if (id.size() == 2 && id[0] == 0x00) {
+        switch (id[1]) {
+            case 0x59: return "MC-909";
+            case 0x64: return "JUNO-D";
             default: break;
         }
     }
@@ -158,6 +199,17 @@ void roland_item(std::span<const u8> m, usize message, std::vector<SysexItem>& o
         for (usize i = 0; i < address_bytes && i + 1 < body.size(); ++i) {
             item.address = (item.address << 7U) | body[i];
         }
+        // A block of a 4-byte address map that starts at xx yy 00 00 and holds 12 characters of text first is the
+        // common block of a patch, a performance or a rhythm set: its name is in bytes 0 to 11.
+        constexpr usize kRolandName = 12;
+        if (address_bytes == 4 && body.size() >= 4 + kRolandName + 1 && (item.address & 0x3FFFU) == 0) {
+            const auto data = body.subspan(4, body.size() - 5);
+            if (std::all_of(data.begin(), data.begin() + kRolandName,
+                            /// Tells if the byte is a character of a Roland name (20h to 7Fh).
+                            [](u8 c) { return c >= 0x20; })) {
+                item.name = ascii_name(data.first(kRolandName));
+            }
+        }
     } else if (m[at] == 0x11) {
         item.kind = "data request";
     }
@@ -223,6 +275,10 @@ Result<std::vector<SysexItem>> read_sysex_items(std::span<const u8> file) {
         if (msg.manufacturer == kKorg && m.size() >= 6 && (m[2] & 0xF0U) == 0x30) {
             item.model = "model " + hex_byte(m[3]);
             item.kind = "function " + hex_byte(m[4]);
+            // A dump of one program or combination starts with its name (10 or 16 characters, by the model).
+            constexpr usize kKorgNameMax = 16;
+            const auto data = korg_unpack(m.subspan(5, std::min<usize>(m.size() - 6, 24)));
+            item.name = text_name(data, 4, kKorgNameMax);
         } else if (msg.manufacturer == kEmu) {
             if (!emu_read) {
                 emu = read_emu_presets(file).value();

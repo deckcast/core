@@ -103,6 +103,52 @@ TEST(SynthSysex, ReadsRolandKorgAndOthers) {
     EXPECT_EQ(v[5].maker, "Maker 55h");
 }
 
+/// Adds a Roland checksum and F7h to a data set message that ends with its data.
+void end_roland(std::vector<u8>& m, usize body) {
+    u32 sum = 0;
+    for (usize i = body; i < m.size(); ++i) {
+        sum += m[i];
+    }
+    m.push_back(static_cast<u8>((128 - (sum & 0x7FU)) & 0x7FU));
+    m.push_back(0xF7);
+}
+
+/// Reads the name of a Roland patch common block and of a Korg program dump, and no name from other data.
+TEST(SynthSysex, ReadsRolandAndKorgNames) {
+    // A JUNO-D data set (model ID 00h 64h) of user patch 002 (30 01 00 00): the name and 2 parameters.
+    std::vector<u8> file{0xF0, 0x41, 0x10, 0x00, 0x64, 0x12, 0x30, 0x01, 0x00, 0x00};
+    for (const char c : std::string{"Warm Pad    "}) {
+        file.push_back(static_cast<u8>(c));
+    }
+    file.push_back(0x05);
+    file.push_back(0x00);
+    end_roland(file, 6);
+    // The same bytes at an address that is not the start of a block (30 01 00 10).
+    const usize second = file.size();
+    file.insert(file.end(), file.begin(), file.begin() + static_cast<std::ptrdiff_t>(second));
+    file[second + 9] = 0x10;
+    file.pop_back();
+    file.pop_back();
+    end_roland(file, second + 6);
+    // A Korg program dump (model 19h, function 40h): "Piano 1" and spaces, in groups of 8 MIDI bytes.
+    const std::vector<u8> korg{0xF0, 0x42, 0x30, 0x19, 0x40, 0x00, 'P',  'i',  'a',  'n',  'o',
+                               ' ',  '1',  0x00, ' ',  ' ',  ' ',  0x01, 0x02, 0x03, 0x04, 0xF7};
+    file.insert(file.end(), korg.begin(), korg.end());
+    auto items = read_sysex_items(file);
+    ASSERT_TRUE(items.ok()) << items.error().message;
+    const auto& v = items.value();
+    ASSERT_EQ(v.size(), 3U);
+    EXPECT_EQ(v[0].model, "JUNO-D");
+    EXPECT_TRUE(v[0].checksum_ok);
+    EXPECT_EQ(v[0].address, (0x30U << 21U) | (0x01U << 14U));
+    EXPECT_EQ(v[0].name, "Warm Pad");
+    EXPECT_TRUE(v[1].checksum_ok);
+    EXPECT_EQ(v[1].name, "");
+    EXPECT_EQ(v[2].maker, "Korg");
+    EXPECT_EQ(v[2].kind, "function 40h");
+    EXPECT_EQ(v[2].name, "Piano 1");
+}
+
 /// Writes a sine as Sample Dump Standard dumps of 8, 16 and 24 bits and reads it back.
 TEST(SynthSysex, RoundTripsSampleDumps) {
     PcmAudio audio;
