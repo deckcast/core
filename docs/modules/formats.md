@@ -10,6 +10,7 @@
 | `deckcast/formats/wav.hpp` | Read and write RIFF WAVE files |
 | `deckcast/formats/aiff.hpp` | Read and write AIFF and AIFF-C files |
 | `deckcast/formats/dsd.hpp` | Read and write DSD audio in DSF and DSDIFF files, and get DST frames |
+| `deckcast/formats/mpeg_audio.hpp` | Read MPEG audio frame headers (MP1, MP2, MP3), and find a constant or a variable bit rate |
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
@@ -72,6 +73,26 @@ The rates are DSD64 (2.8224 MHz) to DSD1024, and the 48 kHz family (3.072 MHz an
 3. `finish(metadata)` writes the end, sets the sizes in the header, adds the `DIIN` chunk of the metadata to a DSDIFF file, and gives the file its name.
 
 A writer that is destroyed before `finish()` removes the part file. For plain DSD, the file has the same bytes as `encode_dsf` and `encode_dsdiff` give for the same audio. The writer does not encode or decode DST.
+
+## MPEG audio frame headers
+
+`mpeg_audio.hpp` reads the frame headers of MPEG-1, MPEG-2 and MPEG 2.5 audio, Layers I, II and III. It does not decode audio. Use it to find the bit rate mode of a file, for example before a data disc for MP3 players.
+
+- `parse_mpeg_frame_header(word)` reads one 32-bit header. A reserved field, the free bit rate or a bad bit rate gives no value.
+- `id3v2_size(bytes)` gives the size of the ID3v2 tags at the start of a file, with their footers.
+- `scan_mpeg_audio(bytes)` skips the ID3v2 tags and finds the first frame whose next frame has the same version, layer and sample rate. Junk and false syncs before the audio are skipped.
+- `read_mpeg_audio_info(file)` reads the tag headers from the file, then scans `kMpegScanBytes` (64 KiB) after them. A large cover image in the tag does not hide the audio.
+
+The bit rate mode comes from the first frame:
+
+| Tag in the first frame | Mode |
+| --- | --- |
+| `Xing` (LAME VBR and ABR) | variable |
+| `VBRI` (Fraunhofer) | variable |
+| `Info` (LAME CBR) | constant |
+| No tag | variable when two frame headers in the scan have different bit rates, else constant |
+
+The frame of a tag has no audio, so `frames`, `min_kbps` and `max_kbps` do not include it. The benchmark `BM_ScanMpegAudio` measures the worst case: 64 KiB of CBR frames without a tag.
 
 ## CUE sheets
 
@@ -151,4 +172,4 @@ The tests write banks of presets and read them back, with a bad checksum and oth
 
 ## Verification
 
-The tests use files that were built byte by byte from the format specifications. During development, the readers were also compared with FFmpeg for each supported sample format. The results were identical. FFmpeg also read the files that the writers made.
+The tests use files that were built byte by byte from the format specifications. During development, the readers were also compared with FFmpeg for each supported sample format. The results were identical. FFmpeg also read the files that the writers made. The MPEG audio scan was compared with files from the LAME encoder in FFmpeg: CBR with an Info tag, VBR with a Xing tag, VBR without a tag, and MP2. Each gave the correct mode.
