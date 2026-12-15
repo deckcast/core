@@ -241,6 +241,7 @@ Result<std::vector<SysexItem>> read_sysex_items(std::span<const u8> file) {
             }
         } else if (msg.manufacturer == kNonRealTime && m.size() >= 5) {
             if (m[3] == 0x01 && m.size() == kHeaderBytes) {
+                item.maker = "MIDI";
                 item.model = "Sample Dump Standard";
                 item.kind = "sample";
                 item.number = lsb7(m, 4, 2);
