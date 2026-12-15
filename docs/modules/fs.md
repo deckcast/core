@@ -44,6 +44,7 @@
 | `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
+| `deckcast/fs/amiga.hpp` | `AmigaInfo`, `AmigaFile`, `AmigaVolume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_amiga`, `has_amiga`, `amiga_protection_text`, `AmigaNewFile`, `AdfOptions` and `make_adf_image` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
@@ -269,6 +270,19 @@ The tests write HFEv1 and HFEv3 files of PC, Ensoniq and Akai geometries with `t
 - `read_sector` reads any sector by its track and sector, and `error_byte` gives its error byte. Devices that write their own layout on 1541 disks, such as the E-mu SP-12 drum machine, need them: their directory is empty.
 
 CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_disc_image d64-files` with the files (`tools/d64_check.py`).
+
+## Amiga disks (ADF)
+
+`open_amiga()` opens the AmigaDOS file systems OFS and FFS (DOS\\0 to DOS\\5), as on Amiga floppy disks and ADF images. The layout comes from public prose descriptions of AmigaDOS only.
+
+- An ADF file holds the 512-byte blocks of the disk in order: 901120 bytes (1760 blocks) for a double-density disk and 1802240 bytes (3520 blocks) for a high-density disk. Give the reader a source with blocks of 1 or 512 bytes.
+- The boot block starts with "DOS" and a flags byte: bit 0 is FFS, bit 1 international names, bit 2 the directory cache. The long-name types DOS\\6 and DOS\\7 fail with `unsupported`.
+- The root block is in the middle of the volume. Each folder header has a hash table of 72 entries, and the reader follows each hash chain. It refuses a chain that loops or leaves the volume.
+- A file gets its data blocks from its header and its extension blocks. An FFS data block holds 512 bytes of the file; an OFS data block holds 488 bytes after a header of 24 bytes. Each `Entry` has the extents of its bytes in the image.
+- `AmigaVolume` gives the same `Entry` values as `IsoVolume`, with `list` (sorted by name), `find` (case is ignored), `read` and `walk`. `file_info` gives the header block, the type, the protection bits and the comment. `amiga_protection_text()` shows the bits as AmigaDOS does, for example `----rwed`. `info()` gives the label, the flags, the dates and the free blocks from the bitmap.
+- A hard link to a file reads the data of its target. A hard link to a folder shows as an empty folder. A soft link gives its target in `Entry::link`.
+
+`make_adf_image()` makes a new OFS or FFS image of 1760 or 3520 blocks with files and folders: the boot block (not bootable), the root, one bitmap block and the hash chains. The tests read a disk made by hand from the byte offsets of the description, and the images of the writer. No black-box Amiga tool checks the images yet.
 
 ## E-mu E4 volumes
 
@@ -797,6 +811,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
 - `BM_HfsPlusOpenWalk`: open an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes) and walk it.
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
+- `BM_AmigaOpenRead`: open an FFS disk with 20 files of 40 KiB in 4 folders and read all files.
 - `BM_D64OpenRead`: open a full Commodore 1541 disk image and read its one file of 664 sectors through the sector chain in parts of 64 KiB.
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
