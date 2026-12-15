@@ -4,11 +4,14 @@
 #include <deckcast/fs/msa.hpp>
 
 #include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <vector>
 
@@ -103,6 +106,29 @@ TEST(Msa, RoundTripsAnAtariImageAndOpensItsFiles) {
     EXPECT_EQ(read.value(), 3000u);
     EXPECT_EQ(data[7], 0xE5);
     EXPECT_EQ(data[2999], 29);
+}
+
+/// Writes bytes to a file.
+void write_bytes(const std::filesystem::path& file, const std::vector<u8>& bytes) {
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+/// Finds an MSA file by its header and opens it as blocks, and takes a plain .st file as a file of sectors.
+TEST(Msa, OpensFiles) {
+    const auto folder = std::filesystem::temp_directory_path() / "dc_msa_test";
+    std::filesystem::create_directories(folder);
+    const auto image = atari_image();
+    write_bytes(folder / "disk.msa", encode_msa(image, 9, 2).value());
+    write_bytes(folder / "disk.st", image);
+    EXPECT_TRUE(is_msa_file(folder / "disk.msa"));
+    EXPECT_FALSE(is_msa_file(folder / "disk.st"));
+    EXPECT_FALSE(is_msa_file(folder / "none.msa"));
+    auto source = open_msa_source(folder / "disk.msa");
+    ASSERT_TRUE(source.ok()) << source.error().message;
+    EXPECT_EQ(source.value()->block_count(), 1440u);
+    EXPECT_EQ(detect_image_format(folder / "disk.st"), ImageFormat::iso);
+    std::filesystem::remove_all(folder);
 }
 
 /// Tells a boot sector whose words add up to 0x1234 from another one.
