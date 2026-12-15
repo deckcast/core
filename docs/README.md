@@ -6,6 +6,7 @@
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |
+| [ci-test-selection.md](ci-test-selection.md) | How CI selects the tests and the black-box checks of a pull request, and when it runs all of them |
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
@@ -33,6 +34,7 @@
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
 | [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums, with minimum-phase or linear-phase EQ, and the export of an album to a DDP master |
+| [modules/minidisc.md](modules/minidisc.md) | The `dc_minidisc` library: MiniDisc titles and groups, the UTOC, the track layout of a disc, AEA (ATRAC1) files and the NetMD USB protocol |
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg, and the encode queue |
 | [modules/stems.md](modules/stems.md) | The `dc_stems` library: AI stem separation with HT-Demucs and MDX-Net models on ONNX Runtime |
 | [modules/tags.md](modules/tags.md) | The `dc_tags` library: read and write the tags of audio files with TagLib, and read the Serato DJ data in the tags |

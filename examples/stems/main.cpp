@@ -4,7 +4,7 @@
 // dc_stems_separate: divides a WAV file (44.1 kHz, mono or stereo) into stem WAV files.
 //   dc_stems_separate [--fast] [--download] [--demucs <file>]... [--mdx <file>] [--only <stem>]... <in.wav>
 //   <out-folder>
-// --download gets the default models (htdemucs and UVR-MDX-NET-Inst_HQ_3) from the DeckCast
+// --download gets the default models (htdemucs and UVR-MDX-NET-Inst_HQ_4) from the DeckCast
 // release into the user data folder first, when they are not there.
 // The stems are written as <out-folder>/<stem>.wav in 32-bit float.
 
@@ -30,7 +30,7 @@ int usage() {
         "usage: dc_stems_separate [--fast] [--demucs <file>]... [--mdx <file>] [--only <stem>]... <in.wav> "
         "<out-folder>\n"
         "  --demucs <file>  a Demucs ONNX file from tools/stems/export_demucs_onnx.py (one for each file of a bag)\n"
-        "  --mdx <file>     an MDX-Net ONNX file with a known name, such as UVR-MDX-NET-Inst_HQ_3.onnx\n"
+        "  --mdx <file>     an MDX-Net ONNX file with a known name, such as UVR-MDX-NET-Inst_HQ_4.onnx\n"
         "  --fast           try MDX-Net first (default: Demucs first)\n"
         "  --only <stem>    keep only this stem, for example vocals (can repeat)\n",
         stderr);

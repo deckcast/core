@@ -23,23 +23,25 @@ The model files are not in the source code. `dc_stems` can download the default 
 
 `htdemucs` is one model for all 4 stems. It is the default download. `htdemucs_ft` is a bag of 4 fine-tuned models, with a little better quality and 4 times the time. In the bag, each model gives one stem. When the program asks for some stems only, `dc_stems` runs only the models of those stems. Thus a vocal stem costs one model, not four.
 
-Two MDX-Net models have presets (`mdx_preset`):
+These MDX-Net models have presets (`mdx_preset`):
 
 | File | Primary stem | Secondary stem |
 | --- | --- | --- |
-| `UVR-MDX-NET-Inst_HQ_3.onnx` | instrumental | vocals |
+| `UVR-MDX-NET-Inst_HQ_4.onnx` (the default download) | instrumental | vocals |
+| `UVR-MDX-NET-Inst_HQ_5.onnx` | instrumental | vocals |
+| `UVR-MDX-NET-Inst_HQ_3.onnx` (the default download of `stems-models-v1`) | instrumental | vocals |
 | `UVR_MDXNET_KARA_2.onnx` (karaoke) | instrumental, with the backing voices | vocals: the lead voice only |
 
 The model gives the primary stem. The secondary stem is the mix minus the primary stem. For other MDX-Net models, set the `MdxOptions` values from the model data of Ultimate Vocal Remover.
 
 ## Download the models
 
-The default models are assets of the GitHub release [`stems-models-v1`](https://github.com/deckcast/core/releases/tag/stems-models-v1) of core:
+The default models are assets of the GitHub release [`stems-models-v2`](https://github.com/deckcast/core/releases/tag/stems-models-v2) of core:
 
 | File | Model | Size |
 | --- | --- | --- |
 | `htdemucs.onnx` | HT-Demucs v4, 4 stems | 174 MB |
-| `UVR-MDX-NET-Inst_HQ_3.onnx` | MDX-Net, instrumental and vocals | 67 MB |
+| `UVR-MDX-NET-Inst_HQ_4.onnx` | MDX-Net, instrumental and vocals | 59 MB |
 
 `ensure_default_models(folder, http_fetch())` makes sure that both files are in the folder, and gives the `ModelFiles` for `open_separator`. An empty folder uses `default_model_folder()`: `models/stems` in the data folder of the user. For each file:
 
@@ -71,10 +73,14 @@ The workflow `stem-models` (`.github/workflows/stem-models.yml`) makes the relea
 `tools/stems/check_model_updates.py` checks the upstream sources:
 
 - HT-Demucs: the latest `demucs` version on PyPI, new model signatures in `demucs/remote/files.txt` of the maintained Demucs repository, and the signature of `htdemucs`.
-- MDX-Net: the next files of the series, for example `UVR-MDX-NET-Inst_HQ_4.onnx` after `UVR-MDX-NET-Inst_HQ_3.onnx`.
+- MDX-Net: the next files of the series, for example `UVR-MDX-NET-Inst_HQ_5.onnx` after `UVR-MDX-NET-Inst_HQ_4.onnx`.
 - Each pinned upstream file: a change of size.
 
 The `stem-models` workflow runs the check each Monday. When an upstream model is newer, it opens the issue "Newer stem separation models upstream", or updates the open issue. To stop a report about a model that you do not want, add its name to `acknowledged` (MDX-Net) or its signature to `known_signatures` (Demucs) in `models.json`.
+
+### Why `UVR-MDX-NET-Inst_HQ_4`
+
+`stems-models-v2` uses `UVR-MDX-NET-Inst_HQ_4`, not the newer `UVR-MDX-NET-Inst_HQ_5`. On the multisong data set of MVSEP, the vocal SDR of the models is: `Inst_HQ_3` 9.38 dB, `Inst_HQ_4` 9.71 dB, `Inst_HQ_5` 9.45 dB ([MVSEP API list](https://mvsep.com/full_api)). `Inst_HQ_4` has the best result, and MVSEP uses it as its default. Thus `Inst_HQ_5` is in `acknowledged`. It has a preset, so you can use it with `files.mdx`.
 
 To use a newer model:
 
@@ -93,7 +99,7 @@ To use a newer model:
 ```cpp
 dc::stems::ModelFiles files;
 files.demucs = {dir / "htdemucs.onnx"};  // Or the 4 htdemucs_ft-*.onnx files of the bag.
-files.mdx = dir / "UVR-MDX-NET-Inst_HQ_3.onnx";
+files.mdx = dir / "UVR-MDX-NET-Inst_HQ_4.onnx";
 auto separator = dc::stems::open_separator(files, dc::stems::Quality::best);
 if (!separator) { /* no model opens */ }
 const dc::stems::Stem wanted[] = {dc::stems::Stem::vocals};
@@ -211,6 +217,7 @@ On a cloud computer with 4 CPU cores (ONNX Runtime 1.32, CPU only). The time is 
 | `htdemucs_ft`, 4 stems | about 21 s | about 4.0 GB |
 | `htdemucs_ft`, vocals only | about 5 s | about 2.7 GB |
 | `UVR-MDX-NET-Inst_HQ_3` | about 6.6 s | about 1.5 GB |
+| `UVR-MDX-NET-Inst_HQ_4` and `UVR-MDX-NET-Inst_HQ_5` | about 5.8 s | about 1.3 GB |
 | `UVR_MDXNET_KARA_2` | about 3.3 s | about 1.1 GB |
 
 ONNX Runtime keeps no memory arena between runs, so the 4 models of a bag do not each keep their peak memory.
@@ -219,20 +226,20 @@ ONNX Runtime keeps no memory arena between runs, so the 4 models of a bag do not
 
 The tests use small test models in `libs/stems/tests/models`. `tools/stems/make_test_models.py` makes them. Each output of a test model is its input times a constant, so the tests can calculate the expected stems.
 
-To test with real models, set `DC_TEST_STEMS_MODELS` to a folder with `htdemucs.onnx` (or the `htdemucs_ft-*.onnx` files) and `UVR-MDX-NET-Inst_HQ_3.onnx`. Without the variable, the test `RealModels.StemsAddUpToTheMix` is skipped. The `linux-gcc` CI job downloads the files of the release with `build_models.py --from-release` and keeps them in a cache, so it runs this test.
+To test with real models, set `DC_TEST_STEMS_MODELS` to a folder with `htdemucs.onnx` (or the `htdemucs_ft-*.onnx` files) and `UVR-MDX-NET-Inst_HQ_4.onnx`. Without the variable, the test `RealModels.StemsAddUpToTheMix` is skipped. The `linux-gcc` CI job downloads the files of the release with `build_models.py --from-release` and keeps them in a cache, so it runs this test.
 
-`dc_stems_bench` measures the STFTs and the separation with the test models. Set `DC_BENCH_STEMS_MODELS` to a folder with real models to add `BM_RealModel` (`htdemucs.onnx` and `UVR-MDX-NET-Inst_HQ_3.onnx`). The CI benchmarks job gets the files of the release, so it measures the real models too.
+`dc_stems_bench` measures the STFTs and the separation with the test models. Set `DC_BENCH_STEMS_MODELS` to a folder with real models to add `BM_RealModel` (`htdemucs.onnx` and `UVR-MDX-NET-Inst_HQ_4.onnx`). The CI benchmarks job gets the files of the release, so it measures the real models too.
 
 The example program `dc_stems_separate` writes the stems of a WAV file:
 
 ```sh
 dc_stems_separate --download --only vocals mix.wav stems/
-dc_stems_separate --demucs out/htdemucs_ft-vocals.onnx --mdx UVR-MDX-NET-Inst_HQ_3.onnx --only vocals mix.wav stems/
+dc_stems_separate --demucs out/htdemucs_ft-vocals.onnx --mdx UVR-MDX-NET-Inst_HQ_4.onnx --only vocals mix.wav stems/
 ```
 
 ## Licences of the model weights
 
-The source code of core does not include model weights. The `stem-models` release of core redistributes `htdemucs` and `UVR-MDX-NET-Inst_HQ_3`, and `dc_stems` downloads them from there. The licence of the weights is not clear:
+The source code of core does not include model weights. The `stem-models` release of core redistributes `htdemucs` and `UVR-MDX-NET-Inst_HQ_4` (`stems-models-v1`: `UVR-MDX-NET-Inst_HQ_3`), and `dc_stems` downloads them from there. The licence of the weights is not clear:
 
 - HT-Demucs: the code is MIT. The Demucs repository does not give a licence for the pretrained weights. A request about the licence on the Hugging Face page of HTDemucs has no answer from the author.
 - MDX-Net (Ultimate Vocal Remover): the UVR code is MIT. The UVR README asks developers who use the models to "honor the MIT license by providing credit to UVR and its developers". The model files have no licence file of their own.

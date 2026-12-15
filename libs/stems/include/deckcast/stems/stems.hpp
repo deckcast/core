@@ -136,7 +136,7 @@ struct MdxOptions {
 };
 
 /// Gives the settings of a known MDX-Net model from its file name, for example
-/// "UVR-MDX-NET-Inst_HQ_3.onnx" or "UVR_MDXNET_KARA_2.onnx". No value for an unknown model.
+/// "UVR-MDX-NET-Inst_HQ_4.onnx" or "UVR_MDXNET_KARA_2.onnx". No value for an unknown model.
 [[nodiscard]] std::optional<MdxOptions> mdx_preset(std::string_view file_name);
 
 /// Opens a Demucs model: one ONNX file, or one file for each model of a bag (htdemucs_ft). The

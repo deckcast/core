@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/alcohol.hpp>
+#include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
@@ -17,21 +18,25 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/flux.hpp>
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/isobuster.hpp>
+#include <deckcast/fs/kryoflux.hpp>
 #include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/pc98.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
 #include <deckcast/fs/raw_image.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/sacd.hpp>
+#include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 #include <deckcast/fs/volume_header.hpp>
@@ -345,6 +350,40 @@ void BM_D64OpenRead(benchmark::State& state) {
 }
 BENCHMARK(BM_D64OpenRead);
 
+/// Opens an FFS disk of 1760 blocks with 20 files of 40 KiB in 4 folders and reads all files: the hash chains, the
+/// extension blocks and the reads.
+void BM_AmigaOpenRead(benchmark::State& state) {
+    std::vector<dc::fs::AmigaNewFile> files;
+    for (int d = 0; d < 4; ++d) {
+        files.push_back({"Folder" + std::to_string(d), true, {}, ""});
+        for (int f = 0; f < 5; ++f) {
+            files.push_back({"Folder" + std::to_string(d) + "/File" + std::to_string(f), false,
+                             std::vector<u8>(40 << 10, static_cast<u8>(d * 5 + f)), ""});
+        }
+    }
+    dc::fs::MemorySource source(dc::fs::make_adf_image({}, files).value(), 512);
+    std::vector<u8> buffer(40 << 10);
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_amiga(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        auto walked = volume.value().walk(  /// Reads each file.
+            [&](const std::string&, const dc::fs::Entry& e) {
+                if (!e.folder) {
+                    benchmark::DoNotOptimize(volume.value().read(e, 0, buffer).value());
+                    bytes += static_cast<s64>(e.size);
+                }
+                return true;
+            });
+        benchmark::DoNotOptimize(walked.ok());
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_AmigaOpenRead);
+
 /// Makes a high density Ensoniq disk (3200 blocks) with one file of 1500 blocks in every second block, so that the
 /// reader follows the FAT for each block.
 std::vector<dc::u8> ensoniq_bench_disk() {
@@ -448,6 +487,101 @@ void BM_CpmOpen(benchmark::State& state) {
 }
 BENCHMARK(BM_CpmOpen);
 
+/// Decodes a D88 image of a 1.2 MB PC-98 disk to its sectors.
+void BM_D88Decode(benchmark::State& state) {
+    const dc::fs::Pc98Geometry g{77, 2, 8, 1024};
+    std::vector<u8> image(usize{77} * 2 * 8 * 1024);
+    for (usize i = 0; i < image.size(); ++i) {
+        image[i] = static_cast<u8>(i * 13);
+    }
+    const auto d88 = dc::fs::encode_d88(image, g, 0x20).value();
+    for (auto _ : state) {
+        auto disk = dc::fs::decode_d88(d88);
+        benchmark::DoNotOptimize(disk.value().image.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(image.size()));
+}
+BENCHMARK(BM_D88Decode);
+/// Makes the Greaseweazle read stream of two revolutions of a 1.44 MB track (18 sectors), with an index pulse before
+/// and after each revolution.
+std::vector<u8> gw_bench_stream() {
+    std::vector<std::vector<u8>> sectors(18, std::vector<u8>(512));
+    for (usize s = 0; s < sectors.size(); ++s) {
+        for (usize i = 0; i < 512; ++i) {
+            sectors[s][i] = static_cast<u8>(i * 37 + s);
+        }
+    }
+    dc::fs::MfmTrackLayout layout;
+    layout.cells = 200000;
+    const auto cells = dc::fs::encode_mfm_track(layout, sectors).value();
+    const auto flux = dc::fs::cells_to_flux(cells, 1.0, 72000000);
+    std::vector<dc::u32> two;
+    for (int r = 0; r < 2; ++r) {
+        two.insert(two.end(), flux.begin(), flux.end());
+    }
+    auto stream = dc::fs::encode_gw_flux(two, 72000000);
+    // The write stream has no index pulses; put one at the start for the read.
+    stream.insert(stream.begin(), {255, 1, 1, 1, 1, 1});
+    return stream;
+}
+
+/// Decodes a Greaseweazle read of two revolutions of a 1.44 MB track to its sectors: the flux stream, the
+/// phase-locked loop and the MFM decoder.
+void BM_GwTrackDecode(benchmark::State& state) {
+    const auto stream = gw_bench_stream();
+    for (auto _ : state) {
+        auto flux = dc::fs::decode_gw_flux(stream, 72000000);
+        const auto cells = dc::fs::flux_to_cells(flux.value(), 1.0, 0);
+        auto sectors = dc::fs::decode_mfm_track(cells.bits);
+        benchmark::DoNotOptimize(sectors.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2 * 18 * 512);
+}
+BENCHMARK(BM_GwTrackDecode)->Unit(benchmark::kMillisecond);
+
+/// Encodes a 1.44 MB track as MFM cells and flux intervals, as a write does.
+void BM_MfmTrackEncode(benchmark::State& state) {
+    std::vector<std::vector<u8>> sectors(18, std::vector<u8>(512, 0x5A));
+    dc::fs::MfmTrackLayout layout;
+    layout.cells = 200000;
+    for (auto _ : state) {
+        const auto cells = dc::fs::encode_mfm_track(layout, sectors).value();
+        auto flux = dc::fs::cells_to_flux(cells, 1.0, 72000000);
+        benchmark::DoNotOptimize(flux.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 18 * 512);
+}
+BENCHMARK(BM_MfmTrackEncode)->Unit(benchmark::kMillisecond);
+
+/// Decodes a KryoFlux stream file of two revolutions of a 1.44 MB track to its sectors: the stream blocks, the
+/// index pulses, the phase-locked loop and the MFM decoder.
+void BM_KryoFluxTrackDecode(benchmark::State& state) {
+    auto gw = dc::fs::decode_gw_flux(gw_bench_stream(), 72000000).value();
+    const auto stream = dc::fs::encode_kryoflux_stream(gw);
+    for (auto _ : state) {
+        auto flux = dc::fs::decode_kryoflux_stream(stream);
+        const auto cells = dc::fs::flux_to_cells(flux.value().track, 1.0, 0);
+        auto sectors = dc::fs::decode_mfm_track(cells.bits);
+        benchmark::DoNotOptimize(sectors.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2 * 18 * 512);
+}
+BENCHMARK(BM_KryoFluxTrackDecode)->Unit(benchmark::kMillisecond);
+
+/// Decodes an SCP image of one 1.44 MB track (two revolutions) to its sectors: the file, the flux values, the
+/// phase-locked loop and the MFM decoder.
+void BM_ScpTrackDecode(benchmark::State& state) {
+    const auto gw = dc::fs::decode_gw_flux(gw_bench_stream(), 72000000).value();
+    const auto file = dc::fs::encode_scp(std::vector<dc::fs::FluxTrack>{gw}, 1, 0x33).value();
+    for (auto _ : state) {
+        auto scp = dc::fs::decode_scp(file);
+        const auto cells = dc::fs::flux_to_cells(scp.value().tracks.begin()->second, 1.0, 0);
+        auto sectors = dc::fs::decode_mfm_track(cells.bits);
+        benchmark::DoNotOptimize(sectors.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2 * 18 * 512);
+}
+BENCHMARK(BM_ScpTrackDecode)->Unit(benchmark::kMillisecond);
 /// Makes a 720 KB Atari ST image with runs and mixed data, so that some tracks are run-length encoded and others are
 /// stored as they are.
 std::vector<dc::u8> msa_bench_image() {

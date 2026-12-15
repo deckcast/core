@@ -30,7 +30,7 @@ struct ModelDownload {
 };
 
 /// Gives the model files that dc_stems can download: htdemucs.onnx (Demucs, 4 stems) and
-/// UVR-MDX-NET-Inst_HQ_3.onnx (MDX-Net, instrumental and vocals).
+/// UVR-MDX-NET-Inst_HQ_4.onnx (MDX-Net, instrumental and vocals).
 [[nodiscard]] std::span<const ModelDownload> model_downloads() noexcept;
 
 /// Gives the downloadable model with a file name, or nullptr.

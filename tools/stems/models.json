@@ -1,7 +1,7 @@
 {
   "comment": "The model files that dc_stems downloads. libs/stems/src/models.cpp has the same values; a unit test compares them. The workflow .github/workflows/stems-models.yml publishes the files to the GitHub release named by 'release', and tools/stems/check_model_updates.py checks the upstream sources each week. To silence a newer upstream file that you decided not to use, add its name or signature to 'acknowledged' or 'known_signatures'.",
-  "release": "stems-models-v1",
-  "release_url": "https://github.com/deckcast/core/releases/download/stems-models-v1/",
+  "release": "stems-models-v2",
+  "release_url": "https://github.com/deckcast/core/releases/download/stems-models-v2/",
   "models": [
     {
       "file": "htdemucs.onnx",
@@ -57,19 +57,21 @@
       }
     },
     {
-      "file": "UVR-MDX-NET-Inst_HQ_3.onnx",
+      "file": "UVR-MDX-NET-Inst_HQ_4.onnx",
       "engine": "mdx",
-      "sha256": "317554b07fe1ea5279a77f2b1520a41ea4b93432560c4ffd08792c30fddf9adc",
-      "size": 66759214,
+      "sha256": "3c4b5b9b05090fdf238f38ba5046813982d50e2a652e9cb3324ea79720c3c9c8",
+      "size": 59074342,
       "build": {
         "kind": "copy"
       },
       "upstream": {
-        "url": "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx",
-        "size": 66759214,
+        "url": "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx",
+        "size": 59074342,
         "series": "UVR-MDX-NET-Inst_HQ_{n}.onnx",
-        "number": 3,
-        "acknowledged": []
+        "number": 4,
+        "acknowledged": [
+          "UVR-MDX-NET-Inst_HQ_5.onnx"
+        ]
       }
     }
   ]

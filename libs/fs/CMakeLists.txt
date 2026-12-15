@@ -42,9 +42,16 @@ dc_add_library(fs
     src/hfsplus.cpp
     src/emu_e4.cpp
     src/ensoniq.cpp
+    src/flux.cpp
+    src/greaseweazle.cpp
+    src/flux_sides.cpp
+    src/kryoflux.cpp
+    src/scp.cpp
     src/hfe.cpp
     src/cpm.cpp
+    src/pc98.cpp
     src/msa.cpp
+    src/amiga.cpp
     src/d64.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
@@ -69,6 +76,7 @@ dc_add_library(fs
     src/ntfs.cpp
     src/removable_drive.cpp
     src/sacd.cpp
+    src/serial_port.cpp
     src/volume_header.cpp
     src/wim_split.cpp
   DEPS
@@ -95,9 +103,15 @@ dc_add_library(fs
     tests/hfsplus_test.cpp
     tests/emu_e4_test.cpp
     tests/ensoniq_test.cpp
+    tests/flux_test.cpp
+    tests/greaseweazle_test.cpp
+    tests/kryoflux_test.cpp
+    tests/scp_test.cpp
     tests/hfe_test.cpp
     tests/cpm_test.cpp
+    tests/pc98_test.cpp
     tests/msa_test.cpp
+    tests/amiga_test.cpp
     tests/d64_test.cpp
     tests/iso_session_test.cpp
     tests/iso9660_test.cpp
@@ -123,14 +137,15 @@ dc_add_library(fs
 
 # The removable drive back end of each operating system.
 if(WIN32)
-  target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp)
+  target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp src/platform/windows/serial_windows.cpp)
+  target_link_libraries(dc_fs PRIVATE setupapi)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp)
+  target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp src/platform/linux/serial_linux.cpp)
 elseif(APPLE)
-  target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp)
+  target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp src/platform/macos/serial_macos.cpp)
   target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework IOKit" "-framework DiskArbitration")
 else()
-  target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp)
+  target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp src/platform/other/serial_other.cpp)
 endif()
 
 # The DMG reader and writer use zlib for zlib chunks (UDZO) when it is there.
