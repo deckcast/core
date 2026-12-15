@@ -212,7 +212,7 @@ Result<std::vector<u8>> make_floppy_image(const FloppyFormat& format, const Flop
         format.fat_sectors == 0 || format.root_entries % 16 != 0) {
         return fail(ErrorCode::invalid_argument, "The floppy format is not valid");
     }
-    std::vector<u8> img(format.bytes(), 0);
+    std::vector<u8> img(static_cast<usize>(format.bytes()), 0);
     u8* b = img.data();
     b[0] = 0xEB;
     b[1] = 0x3C;
@@ -570,7 +570,7 @@ Result<void> FatImage::write_entry(u32 folder, std::string_view name, u8 attribu
         const auto& s = slots.value();
         usize run = 0;
         for (usize i = 0; i < s.size(); ++i) {
-            const u8 first = bytes_[s[i]];
+            const u8 first = bytes_[static_cast<usize>(s[i])];
             run = first == 0x00 || first == kDeleted ? run + 1 : 0;
             if (run < need) {
                 continue;
@@ -629,7 +629,7 @@ Result<void> FatImage::write_entry(u32 folder, std::string_view name, u8 attribu
 /// Writes E5h in the first byte of each entry of the name.
 void FatImage::erase_entry(const Found& found) {
     for (const u64 at : found.slots) {
-        bytes_[at] = kDeleted;
+        bytes_[static_cast<usize>(at)] = kDeleted;
     }
 }
 
@@ -644,7 +644,7 @@ Result<void> FatImage::add_file(std::string_view path, std::span<const u8> data,
     if (bad_name(name)) {
         return fail(ErrorCode::invalid_argument, "The name " + name + " is not valid on FAT");
     }
-    if (data.size() > 0xFFFFFFFFULL) {
+    if (u64{data.size()} > 0xFFFFFFFFULL) {
         return fail(ErrorCode::invalid_argument, "A FAT file must be smaller than 4 GiB");
     }
     if (auto old = lookup(folder, name); old.ok()) {
@@ -667,10 +667,10 @@ Result<void> FatImage::add_file(std::string_view path, std::span<const u8> data,
     }
     for (usize i = 0; i < clusters.size(); ++i) {
         u8* dst = bytes_.data() + cluster_offset(clusters[i]);
-        const usize from = i * cluster_bytes;
-        const usize n = std::min<usize>(cluster_bytes, data.size() - from);
+        const auto from = static_cast<usize>(i * cluster_bytes);
+        const usize n = std::min<usize>(static_cast<usize>(cluster_bytes), data.size() - from);
         std::memcpy(dst, data.data() + from, n);
-        std::memset(dst + n, 0, cluster_bytes - n);
+        std::memset(dst + n, 0, static_cast<usize>(cluster_bytes) - n);
     }
     auto written = write_entry(folder, name, 0x20, clusters.empty() ? 0 : clusters.front(),
                                static_cast<u32>(data.size()), modified);
@@ -806,13 +806,13 @@ Result<void> FatImage::rename(std::string_view path, std::string_view new_name) 
     std::memcpy(keep.data(), bytes_.data() + f.slots.back(), kEntry);
     std::vector<u8> first_bytes;
     for (const u64 at : f.slots) {
-        first_bytes.push_back(bytes_[at]);
+        first_bytes.push_back(bytes_[static_cast<usize>(at)]);
     }
     erase_entry(f);
     if (auto w = write_entry(folder, new_name, f.attributes, f.cluster, f.size, {}); !w.ok()) {
         // Put the old entries back.
         for (usize i = 0; i < f.slots.size(); ++i) {
-            bytes_[f.slots[i]] = first_bytes[i];
+            bytes_[static_cast<usize>(f.slots[i])] = first_bytes[i];
         }
         return w;
     }

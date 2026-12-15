@@ -32,7 +32,7 @@ std::vector<u8> read_back(const std::vector<u8>& image, const std::string& path)
     if (!entry.ok()) {
         return {};
     }
-    std::vector<u8> out(entry.value().size);
+    std::vector<u8> out(static_cast<usize>(entry.value().size));
     auto n = volume.value().read(entry.value(), 0, out);
     return n.ok() ? out : std::vector<u8>{};
 }
