@@ -237,6 +237,19 @@ The reader is safe on damaged volumes: a broken leaf chain, a bad record offset 
 
 The reader is safe on damaged volumes: a node size that is not valid, a bad record offset, a loop in the leaf chain, a tree that is too deep and a fork that is shorter than its size give `parse`. The tests build volumes with both forks, fragmented forks in the extents overflow file, hard links, folder links, symbolic links, HFSX, an HFS wrapper and an MBR partition. On macOS, CI makes HFS+, journaled HFS+ and HFSX images with `hdiutil` (a black box), with no partition map, a GPT and an Apple partition map, and compares `dc_disc_image hfsplus-files` with the source tree (`tools/hfsplus_check.py`).
 
+## HFE floppy images
+
+`decode_hfe()` reads an HFE file of the HxC Floppy Emulator and gives the sectors of its disk as a flat image. The layout comes from the public document "HFE HxC Floppy Emulator file format" (revision 3.1). An HFE file holds the bit cells of each track, not the sectors.
+
+- The header has the signature "HXCPICFE" (HFEv1 and HFEv2) or "HXCHFEV3" (HFEv3), the tracks, the sides, the track encoding, the bit rate and the offset of the track list. `read_hfe_info()` reads it.
+- The track list gives the offset (in 512-byte blocks) and the length of each track. The data of a track is in 512-byte blocks: 256 bytes of side 0, then 256 bytes of side 1. The cells go with the least significant bit first.
+- HFEv3 tracks hold opcodes: no operation (F0h), index (F1h), bit rate (F2h and a byte), skip bits (F3h and a count) and random (F4h). The reader removes them before it decodes. Some writers put the opcode bytes in the reverse bit order. Both orders are illegal MFM, so the reader accepts both.
+- `decode_mfm_track()` decodes ISO/IBM MFM: the A1h sync marks (cells 4489h), the sector header (FEh, cylinder, head, sector, size code, CRC) and the data (FBh, or F8h for deleted data, then the data and the CRC). The CRC is CRC-16/CCITT with the start value FFFFh over the sync marks, the mark and the bytes.
+- The image has the sectors cylinder by cylinder and side by side, from the lowest sector number found: 1 on PC disks, 0 on Ensoniq disks. The sector size is the most common size. A sector that no track holds with good CRCs is zeros in the image and is counted in `missing`. Sectors with a bad CRC are in `bad_sectors`.
+- `open_hfe_source()` reads an HFE file and gives the image as a source of 512-byte blocks (or of the sector size), which the other readers open: FAT, Ensoniq and the E-mu E4 disks.
+- Only the ISO/IBM MFM encoding is decoded. A header that gives "unknown" encoding (FFh) is decoded as MFM. Amiga MFM and FM give `unsupported`.
+
+The tests write HFEv1 and HFEv3 files of PC, Ensoniq and Akai geometries with `tests/hfe_writer.hpp`, with opcodes in both bit orders and with a bad data CRC. CI encodes random PC, Akai and Ensoniq images as HFEv1 and HFEv3 files with `gw convert` of Greaseweazle (a black box), and `tools/hfe_check.py` checks that `dc_disc_image hfe` gives the same images. `dc_disc_image hfe HFE [OUTPUT]` writes the geometry, the missing and bad sector counts, the size and the hash of the image, and can write the image to a file. `BM_HfeDecode` decodes a 1440 KiB floppy.
 ## Commodore 1541 disks (D64)
 
 `open_d64()` opens a Commodore 1541 disk image (D64), from the public description "D64 (Electronic form of a physical 1541 disk)" by Peter Schepers.
@@ -699,6 +712,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
 - `BM_D64OpenRead`: open a full Commodore 1541 disk image and read its one file of 664 sectors through the sector chain in parts of 64 KiB.
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
+- `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
 - `BM_FatDeletedScan`: find 1000 deleted files of a FAT32 volume with `FatVolume::deleted` (long names, free clusters, and the check of the data).
