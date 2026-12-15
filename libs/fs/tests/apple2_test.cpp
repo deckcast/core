@@ -51,7 +51,7 @@ void put16(u8* p, u32 v) {
 /// Writes a ProDOS directory entry: the storage type, the name, the file type, the key block, the end of file and
 /// the date 15 December 2026 12:34.
 void prodos_entry(u8* e, u8 storage, const std::string& name, u8 type, u32 key, u32 eof) {
-    e[0] = static_cast<u8>((storage << 4U) | name.size());
+    e[0] = static_cast<u8>((usize{storage} << 4U) | name.size());
     std::copy(name.begin(), name.end(), e + 1);
     e[0x10] = type;
     put16(e + 0x11, key);
