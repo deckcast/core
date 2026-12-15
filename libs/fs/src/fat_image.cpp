@@ -644,8 +644,11 @@ Result<void> FatImage::add_file(std::string_view path, std::span<const u8> data,
     if (bad_name(name)) {
         return fail(ErrorCode::invalid_argument, "The name " + name + " is not valid on FAT");
     }
-    if (u64{data.size()} > 0xFFFFFFFFULL) {
-        return fail(ErrorCode::invalid_argument, "A FAT file must be smaller than 4 GiB");
+    if constexpr (sizeof(usize) > 4) {
+        // A 32-bit build cannot hold 4 GiB of data, so it needs no check.
+        if (data.size() > usize{0xFFFFFFFFU}) {
+            return fail(ErrorCode::invalid_argument, "A FAT file must be smaller than 4 GiB");
+        }
     }
     if (auto old = lookup(folder, name); old.ok()) {
         if (!replace || (old.value().attributes & kFolder) != 0) {
