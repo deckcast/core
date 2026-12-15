@@ -36,6 +36,7 @@
 | `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `deleted`, `free_space`), `open_exfat` and `has_exfat` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`, `free_space`), `open_fat` and `has_fat` |
 | `deckcast/fs/fat_image.hpp` | `FloppyFormat`, `floppy_formats`, `find_floppy_format` (by size or name), `FloppyOptions`, `make_floppy_image` and `FatImage` (`open`, `bytes`, `take`, `fat12`, `free_bytes`, `add_file`, `make_folder`, `remove`, `rename`, `set_label`, `set_boot_sector`) |
+| `deckcast/fs/pc98.hpp` | `Pc98Geometry`, `Pc98Disk`, `is_d88`, `is_fdi`, `decode_d88`, `encode_d88`, `decode_fdi`, `encode_fdi`, `d88_media`, `pc98_geometry`, `is_pc98_image_file` and `open_pc98_source`: NEC PC-98 floppy images (D88, FDI, HDM) |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -251,6 +252,17 @@ The reader is safe on damaged volumes: a node size that is not valid, a bad reco
 - Only the ISO/IBM MFM encoding is decoded. A header that gives "unknown" encoding (FFh) is decoded as MFM. Amiga MFM and FM give `unsupported`.
 
 The tests write HFEv1 and HFEv3 files of PC, Ensoniq and Akai geometries with `tests/hfe_writer.hpp`, with opcodes in both bit orders and with a bad data CRC. CI encodes random PC, Akai and Ensoniq images as HFEv1 and HFEv3 files with `gw convert` of Greaseweazle (a black box), and `tools/hfe_check.py` checks that `dc_disc_image hfe` gives the same images. `dc_disc_image hfe HFE [OUTPUT]` writes the geometry, the missing and bad sector counts, the size and the hash of the image, and can write the image to a file. `BM_HfeDecode` decodes a 1440 KiB floppy.
+## NEC PC-98 floppy images
+
+`pc98.hpp` reads and writes the floppy images of the PC-98 and PC-88 emulators. The layouts come from the prose format notes of pc98.org (D88 and HDI/FDI). No emulator source was read.
+
+- D88: a header of 688 bytes (or 672 bytes in old files) with the name, the write protect byte, the media byte (2D, 2DD, 2HD, 1D, 1DD), the size of the disk and the offsets of the tracks. Each sector has a header of 16 bytes (C, H, R, N, the sectors of the track, the density, the deleted data mark, the status of the controller and the size of the data) and its data. The sectors are in the order of the read, so `decode_d88()` puts each sector in place by its ID. The size of the data in the header is often wrong: the reader takes it only when the next sector header follows it, else it takes the size that N gives. It counts the sectors with a controller error and the missing sectors. A file can hold more than one disk; the reader reads the first.
+- FDI (Anex86): a header of 32 bytes or more with the drive type, the sizes of the header and the data, and the geometry. The sectors follow in order. `encode_fdi()` writes a header of 4096 bytes, as Anex86 does.
+- HDM: the sectors of a 1.2 MB disk in order (77 cylinders, 2 sides, 8 sectors of 1024 bytes). `is_pc98_image_file()` takes a `.hdm` file of that size.
+- `open_pc98_source()` gives the sectors as a source with blocks of the sector size, which the FAT reader opens (PC-98 disks have FAT12 with sectors of 1024 bytes). `pc98_geometry()` reads the geometry of an image from its boot sector, for `encode_d88()` and `encode_fdi()`.
+
+The tests encode and decode D88 and FDI images of a 1.2 MB disk, read a D88 file with sectors out of order, a wrong data size, a bad sector, a missing sector, the old header and a second disk, and open FAT disks in D88, FDI and HDM files. No image from a real disk was tested yet. `BM_D88Decode` decodes a D88 image of a 1.2 MB disk.
+
 ## Commodore 1541 disks (D64)
 
 `open_d64()` opens a Commodore 1541 disk image (D64), from the public description "D64 (Electronic form of a physical 1541 disk)" by Peter Schepers.
@@ -742,6 +754,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
+- `BM_D88Decode`: decode a D88 image of a 1.2 MB PC-98 disk (77 cylinders, 2 sides, 8 sectors of 1024 bytes) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
 - `BM_FatImageFill`: make a 1.44 MB floppy image and put 200 files of 6 KiB with long names in 10 folders.

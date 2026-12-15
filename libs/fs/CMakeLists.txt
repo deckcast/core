@@ -43,6 +43,7 @@ dc_add_library(fs
     src/emu_e4.cpp
     src/ensoniq.cpp
     src/hfe.cpp
+    src/pc98.cpp
     src/d64.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
@@ -94,6 +95,7 @@ dc_add_library(fs
     tests/emu_e4_test.cpp
     tests/ensoniq_test.cpp
     tests/hfe_test.cpp
+    tests/pc98_test.cpp
     tests/d64_test.cpp
     tests/iso_session_test.cpp
     tests/iso9660_test.cpp
