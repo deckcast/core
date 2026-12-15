@@ -6,6 +6,7 @@
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |
+| [ci-test-selection.md](ci-test-selection.md) | How CI selects the tests and the black-box checks of a pull request, and when it runs all of them |
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
