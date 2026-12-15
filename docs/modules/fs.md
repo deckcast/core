@@ -37,9 +37,15 @@
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`, `free_space`), `open_fat` and `has_fat` |
 | `deckcast/fs/fat_image.hpp` | `FloppyFormat`, `floppy_formats`, `find_floppy_format` (by size or name), `FloppyOptions`, `make_floppy_image` and `FatImage` (`open`, `bytes`, `take`, `fat12`, `free_bytes`, `add_file`, `make_folder`, `remove`, `rename`, `set_label`, `set_boot_sector`) |
 | `deckcast/fs/pc98.hpp` | `Pc98Geometry`, `Pc98Disk`, `is_d88`, `is_fdi`, `decode_d88`, `encode_d88`, `decode_fdi`, `encode_fdi`, `d88_media`, `pc98_geometry`, `is_pc98_image_file` and `open_pc98_source`: NEC PC-98 floppy images (D88, FDI, HDM) |
+| `deckcast/fs/flux.hpp` | `FluxTrack`, `decode_gw_flux`, `encode_gw_flux`, `CellTrack`, `flux_to_cells`, `cells_to_flux`, `MfmTrackLayout` and `encode_mfm_track`: flux timings, bit cells and MFM tracks |
+| `deckcast/fs/serial_port.hpp` | `SerialPort`, `read_exact`, `open_serial_port`, `SerialPortInfo` and `list_serial_ports`: raw serial ports on Linux, macOS and Windows |
+| `deckcast/fs/greaseweazle.hpp` | `GwCommand`, `GwAck`, `FloppyBus`, `GreaseweazleInfo`, `Greaseweazle`, `list_greaseweazle_ports`, `open_greaseweazle`, `FloppyTrackGeometry`, `track_geometry`, `FloppyDriveOptions`, `FloppyReport`, `read_floppy` and `write_floppy`: Greaseweazle USB floppy adapters |
+| `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump`, `save_kryoflux_image` and `open_kryoflux_source`: KryoFlux stream files |
+| `deckcast/fs/scp.hpp` | `ScpImage`, `is_scp`, `is_scp_file`, `decode_scp`, `encode_scp`, `scp_disk_type_name`, `read_scp_image`, `save_scp_image` and `open_scp_source`: SCP flux images |
 | `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
+| `deckcast/fs/amiga.hpp` | `AmigaInfo`, `AmigaFile`, `AmigaVolume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_amiga`, `has_amiga`, `amiga_protection_text`, `AmigaNewFile`, `AdfOptions` and `make_adf_image` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
@@ -277,6 +283,19 @@ The tests encode and decode D88 and FDI images of a 1.2 MB disk, read a D88 file
 
 CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_disc_image d64-files` with the files (`tools/d64_check.py`).
 
+## Amiga disks (ADF)
+
+`open_amiga()` opens the AmigaDOS file systems OFS and FFS (DOS\\0 to DOS\\5), as on Amiga floppy disks and ADF images. The layout comes from public prose descriptions of AmigaDOS only.
+
+- An ADF file holds the 512-byte blocks of the disk in order: 901120 bytes (1760 blocks) for a double-density disk and 1802240 bytes (3520 blocks) for a high-density disk. Give the reader a source with blocks of 1 or 512 bytes.
+- The boot block starts with "DOS" and a flags byte: bit 0 is FFS, bit 1 international names, bit 2 the directory cache. The long-name types DOS\\6 and DOS\\7 fail with `unsupported`.
+- The root block is in the middle of the volume. Each folder header has a hash table of 72 entries, and the reader follows each hash chain. It refuses a chain that loops or leaves the volume.
+- A file gets its data blocks from its header and its extension blocks. An FFS data block holds 512 bytes of the file; an OFS data block holds 488 bytes after a header of 24 bytes. Each `Entry` has the extents of its bytes in the image.
+- `AmigaVolume` gives the same `Entry` values as `IsoVolume`, with `list` (sorted by name), `find` (case is ignored), `read` and `walk`. `file_info` gives the header block, the type, the protection bits and the comment. `amiga_protection_text()` shows the bits as AmigaDOS does, for example `----rwed`. `info()` gives the label, the flags, the dates and the free blocks from the bitmap.
+- A hard link to a file reads the data of its target. A hard link to a folder shows as an empty folder. A soft link gives its target in `Entry::link`.
+
+`make_adf_image()` makes a new OFS or FFS image of 1760 or 3520 blocks with files and folders: the boot block (not bootable), the root, one bitmap block and the hash chains. The tests read a disk made by hand from the byte offsets of the description, and the images of the writer. No black-box Amiga tool checks the images yet.
+
 ## E-mu E4 volumes
 
 `open_emu_e4()` opens a volume of the E-mu E4 samplers (EOS: E4, E4X, E4XT, E6400, E-Synth, Emulator 4 and the Ultra series), as on the E-mu sound library CD-ROMs. No public description of this format exists. The layout comes from a black-box study of library CD-ROMs that the requester owns. No program source was read, and no library data is in the repository.
@@ -316,6 +335,44 @@ The reader is safe on damaged disks: a bad block size, a file that starts outsid
 - exFAT gives `unsupported`. NTFS and a sector that is not a FAT boot sector give `parse`.
 
 The reader is safe on damaged volumes: a cluster chain that loops or goes out of the volume stops, a folder chain has a maximum length, and a file that is longer than its chain gives `parse`. The tests build a FAT12 floppy by hand, read a FAT32 volume of `write_fat32()`, and change bytes at random. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat` and copies a tree with long names to them with `mcopy` (both are black boxes). `tools/fat_check.py` compares `dc_disc_image fat-files` with the source tree.
+
+## Greaseweazle floppy adapters
+
+`greaseweazle.hpp` drives a Greaseweazle USB floppy adapter without the host tools of Greaseweazle. The command codes, the acknowledgement codes and the layouts of the results come from the public domain host tools (greaseweazle/usb.py, Keir Fraser). The user allowed them as the description of the protocol. The code is written for DeckCast and holds no code of the host tools.
+
+- The board is a USB CDC ACM serial device with the USB ID 1209:4D69. `serial_port.hpp` opens it in raw mode: termios2 on Linux (any baud rate), termios and `IOSSIOSPEED` on macOS, and the Win32 communications functions on Windows. `list_greaseweazle_ports()` finds the boards by their USB ID (Linux sysfs, Windows SetupAPI). On macOS it gives the `/dev/cu.usbmodem*` ports.
+- A command is the command byte, the length of the whole command and its arguments (little endian). The board answers with the command byte and an acknowledgement code, then the result. `Greaseweazle::open()` first sets 10000 baud and then 9600 baud, which clears the command state of the board. Then it reads the facts of the firmware: the version, the sample frequency and the model.
+- `read_flux()` reads a track from index pulse to index pulse. The flux stream ends with 0. A byte from 1 to 249 is an interval. A byte from 250 to 254 starts a two-byte interval. The byte 255 starts an opcode with a 28-bit count: an index pulse or a space. `write_flux()` sends the same stream, with no-flux areas for long gaps and a dummy last interval, from the index pulse to the next one. A flux overflow or underflow is tried again.
+- `flux_to_cells()` is a phase-locked loop. It follows the drive speed within ±10 % and turns the flux into MFM bit cells, which `decode_mfm_track()` of `hfe.hpp` decodes. `encode_mfm_track()` writes the IBM System/34 track layout that the data sheets of PC floppy controllers give: gap 4a, the index mark, gap 1, the ID and data fields with their CRCs, gap 3 and gap 4b.
+- `track_geometry()` gives the bit cell width, the drive speed and the largest gap 3 (up to 84 bytes) that fits, for each format of `fat_image.hpp`. These are double density (2 µs) for up to 11 sectors, the 1.2 MB format at 360 rpm, high density (1 µs) for 18 to 21 sectors, and extra density (0.5 µs) for 36 sectors.
+- `read_floppy()` reads each track side for two revolutions. It tries a track side again when sectors are missing or have a bad CRC. It gives the image with zeros for bad sectors and names them in the report, or it stops at the first one (`stop_on_error`). `write_floppy()` writes each track side and reads it back to verify it. A write-protected disk gives `io`. Both take the bus (IBM PC or Shugart), the drive unit, double steps for a 40-track disk in an 80-track drive, a progress function and a cancel flag. The motor is turned off at the end, also after an error.
+
+The tests use an emulated board (`tests/greaseweazle_emulator.hpp`). It answers the commands, keeps the flux of each track side, gives reads that start in the middle of a revolution, and takes writes. The tests read and write 1.44 MB, 720 KB and 360 KB disks, with a flux overflow, a damaged sector, a write-protected disk, double steps and a cancel. No real board was used yet. `BM_GwTrackDecode` decodes a read of two revolutions of a 1.44 MB track, and `BM_MfmTrackEncode` encodes one.
+
+## KryoFlux stream files
+
+`kryoflux.hpp` reads and writes the stream files of a KryoFlux board. A dump of a disk has one file for each track side, named `trackCC.H.raw`. The layout comes from the public "KryoFlux Stream File Documentation" (Jean Louis-Guérin, revision 1.1). No KryoFlux software or firmware is used.
+
+- `decode_kryoflux_stream()` reads the blocks of a stream: flux intervals of one, two and three bytes, overflow blocks, skip blocks, and out-of-band blocks. It checks the stream position of each StreamInfo and StreamEnd block, so that lost data gives an error. It reads the sample clock and the index clock from the KFInfo text ("sck=", "ick=") and uses the default clocks when the text does not give them. It puts each index pulse in place among the flux intervals, with the overflows before the pulse.
+- `encode_kryoflux_stream()` writes flux as a stream file. It converts flux of another clock (for example a Greaseweazle read) to the KryoFlux sample clock.
+- `read_kryoflux_dump()` reads all track files of the folder. It finds the density (2 µs, 1 µs or 0.5 µs cells) and the sectors on the first track. It puts each good sector in place by the cylinder of its ID, so a 40-track disk dumped with double steps gives a 40-track image. It reports the sectors that are bad or missing.
+- `write_kryoflux_dump()` writes the flux of a disk as track files. `save_kryoflux_image()` encodes the sectors of an image as MFM tracks and writes them as a dump. `open_kryoflux_source()` gives the sectors of a dump as a block source.
+
+This module does not drive a live KryoFlux board. It reads and writes the files of the KryoFlux software only.
+
+The tests build streams block by block, encode and decode random flux with long intervals, and write and read dumps of double-density and high-density disks, with double steps and a missing track side. `BM_KryoFluxTrackDecode` decodes a stream file of two revolutions of a 1.44 MB track to its sectors.
+
+## SCP flux images
+
+`scp.hpp` reads and writes SCP files, which keep the flux of each track side of a floppy disk in one file. The SuperCard Pro, the Greaseweazle tools and other flux readers write them. The layout comes from the public "SuperCard Pro Image File Specification" (Jim Drew, version 2.5).
+
+- The header has the signature "SCP", the version, the disk type, the revolutions of each track, the first and the last track, the flags, the heads, the resolution and a checksum (the 32-bit sum of the bytes from offset 10h). A table of 168 file offsets gives the tracks. Track n is cylinder n / 2 and head n mod 2.
+- A track starts with "TRK" and its number. For each revolution it gives the time from index to index, the count of flux values and their offset. A flux value is 16 bits, big-endian, in ticks of 25 ns × (resolution + 1). A value of 0 adds 65536 ticks to the next value.
+- `decode_scp()` gives the flux of each track with an index pulse at the start of each revolution. A bad checksum does not fail: `ScpImage::checksum_ok` is false. The optional footer gives the drive and the program that made the file.
+- `encode_scp()` cuts the flux of each track at its index pulses and writes 25 ns ticks. It sets the index flag and the flag of a device other than the SuperCard Pro. A file of one head stores the tracks of side 0 (heads byte 1). An interval that is a multiple of 65536 ticks loses one tick (25 ns), because a value of 0 cannot end it.
+- `read_scp_image()` finds the density and the MFM sectors, as `read_kryoflux_dump()` does: both use the same decoder. `save_scp_image()` encodes the sectors of an image as two revolutions of MFM flux for each side, with the PC disk type of its size. `open_scp_source()` gives the sectors of a file as a block source.
+
+The tests build a file by hand with the overflow example of the specification, refuse cut and bad files, encode and decode long intervals, save and read disks of one and two heads, and read a footer. `BM_ScpTrackDecode` decodes an SCP file of two revolutions of a 1.44 MB track to its sectors.
 
 ## Atari ST floppy images
 
@@ -766,9 +823,13 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
 - `BM_HfsPlusOpenWalk`: open an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes) and walk it.
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
+- `BM_AmigaOpenRead`: open an FFS disk with 20 files of 40 KiB in 4 folders and read all files.
 - `BM_D64OpenRead`: open a full Commodore 1541 disk image and read its one file of 664 sectors through the sector chain in parts of 64 KiB.
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
+- `BM_GwTrackDecode` and `BM_MfmTrackEncode`: decode a Greaseweazle read of two revolutions of a 1.44 MB track to its sectors, and encode a 1.44 MB track as MFM cells and flux.
+- `BM_KryoFluxTrackDecode`: decodes a KryoFlux stream file of two revolutions of a 1.44 MB track to its sectors.
+- `BM_ScpTrackDecode`: decodes an SCP file of two revolutions of a 1.44 MB track to its sectors.
 - `BM_MsaEncode` and `BM_MsaDecode`: encode a 720 KB Atari ST image as an MSA file, and decode it.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 - `BM_D88Decode`: decode a D88 image of a 1.2 MB PC-98 disk (77 cylinders, 2 sides, 8 sectors of 1024 bytes) into a flat image.

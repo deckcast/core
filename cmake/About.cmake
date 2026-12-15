@@ -96,7 +96,7 @@ function(_dc_about_add_core_components)
     dc_about_add_component(NAME "HT-Demucs (htdemucs)" KIND model VERSION 4
                            LICENSE "Not stated (code: MIT)" HOMEPAGE https://github.com/facebookresearch/demucs
                            LICENSE_FILE "${notices}/htdemucs.txt")
-    dc_about_add_component(NAME "UVR-MDX-NET-Inst_HQ_3" KIND model
+    dc_about_add_component(NAME "UVR-MDX-NET-Inst_HQ_4" KIND model
                            LICENSE "Not stated (credit to UVR, code: MIT)"
                            HOMEPAGE https://github.com/Anjok07/ultimatevocalremovergui
                            LICENSE_FILE "${notices}/uvr-mdx-net.txt")

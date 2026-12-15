@@ -59,6 +59,24 @@ sudo apt-get install libcurl4-openssl-dev
 
 To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net` and `dc_object` are not built.
 
+### NetMD download keys
+
+The NetMD download of `dc_minidisc` needs keys. The keys are not in the source tree. To build them in, write a key file outside the source tree, with one key on each line in the form `name = hexadecimal bytes`, and set `DC_NETMD_KEY_FILE` to its path (a CMake option or an environment variable). The build writes the keys into a generated file in the build folder. CI writes the key file from the `NETMD_KEYS` secret. Without a key file, the build has no NetMD download, and the other MiniDisc functions work. Do not commit the key file or the generated file.
+
+The key file has these entries. Lines that start with `#` are comments.
+
+| Entry | Bytes | Contents |
+| --- | --- | --- |
+| `root_key` | 16 | The root key of the EKB |
+| `ekb_id` | 4 | The EKB id |
+| `ekb_depth` | 4 | The depth of the EKB |
+| `ekb_chain` | 16 for each key | The key chain of the EKB |
+| `ekb_signature` | 24 | The signature of the EKB |
+| `kek` | 8 | The key-encryption key |
+| `content_id` | 20 | The content id |
+
+The entries `alt_root_key`, `alt_ekb_id`, `alt_ekb_depth`, `alt_ekb_chain` and `alt_ekb_signature` are optional. They give a second EKB for some decks with a damaged key store. Give all five or none.
+
 Without vcpkg, CMake finds Chromaprint (for the fingerprints of `dc_analysis`) through `pkg-config` (`libchromaprint-dev` on Debian and Ubuntu). When it does not find it, `FetchContent` gets Chromaprint 1.6.0 and builds it as a static library with its own FFT (KissFFT). Never build Chromaprint with FFTW, which has the GPL licence. To build without fingerprints, set `DC_WITH_CHROMAPRINT=OFF`.
 
 `FetchContent` gets miniaudio for `dc_audio` with `git`, at a pinned commit. miniaudio loads the Linux audio libraries (ALSA, PulseAudio, JACK) when the program runs, so the build needs no audio development packages.
