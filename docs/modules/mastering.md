@@ -10,6 +10,9 @@ The chain runs offline. It allocates and goes through the audio more than once, 
 | --- | --- |
 | `deckcast/mastering/mastering.hpp` | `EqBand`, `MasteringSettings`, `CdEncoding`, `HdcdCheck`, `MasteringReport`, `master_track`, `master_album` and `check_hdcd` |
 | `deckcast/mastering/disc.hpp` | `DiscTrack`, `DiscInfo`, `DiscPlan`, `disc_layout`, `disc_audio_source` and `export_ddp` |
+| `deckcast/mastering/timecode.hpp` | `TimeFormat`, `format_time`, `parse_time` and the sector rounding functions |
+| `deckcast/mastering/timeline_render.hpp` | `MediaAudio`, `RenderPlan`, `Renderer`, `TimelinePlayer`, `check_clips` and `render_range` |
+| `deckcast/mastering/timeline.hpp` | `Timeline`, `TimelineState`, `Media`, `Event`, `Fade`, `EnvelopePoint`, `EventEffect`, `TrackMarker`, `IndexMarker` and `DiscData` |
 
 ## The chain
 
@@ -118,6 +121,81 @@ The conversion to 16 bits rounds each sample. When `master_album()` already dith
 
 `disc_audio_source(tracks, plan)` gives the same 16-bit stream to `cd::write_disc()`, to write a CD-R directly. It keeps references to the tracks.
 
+## Disc timeline
+
+`Timeline` is the data of a CD mastering project (Dub milestone 6). It holds no audio. It holds these items:
+
+- **Media.** The media files: the path, the name, the length in samples at 44.1 kHz and the channel count (1 or 2).
+- **Events.** A piece of one media file at a position on layer 0 or layer 1. An event has a gain, a mute, a fade-in, a fade-out, a volume envelope, a pan envelope and a list of effects. Past the end of the media, an event is silent.
+- **Track markers.** The start of a CD track (index 1) and its pause (index 0) before it. Each marker has the CD-Text fields, the ISRC, pre-emphasis and the copy flag.
+- **Index markers.** Index 2 and up, inside a track.
+- **Disc data.** The album CD-Text, the catalogue number (UPC/EAN), the target disc length (74 or 80 minutes), the default pause and "Automatically create tracks".
+
+All positions are whole CD sectors (1/75 s). The media offset of an event is in samples.
+
+### Rules
+
+- Two events on the same layer must not overlap. Events on different layers can overlap. The renderer makes a crossfade there.
+- The fade-in and the fade-out of an event must fit in the event.
+- Volume envelope values are from `silence_db` (-144 dB, silence) to +6 dB. Pan values are from -1 (left) to 1 (right). Envelope offsets are from the start of the event, so the points move with the event.
+- Two track markers must not be at the same position. The pause of a track must start after the start of the track before it.
+- An index marker must not be at the position of a track marker.
+
+`validate_timeline()` checks these rules. The Red Book rules of the disc (for example 4 s for each track) are not checked here, because an edit often goes through a state that breaks them.
+
+### Edits
+
+Each edit copies the data, changes the copy and checks it. When the check fails, the edit gives an error and the timeline does not change. When the check passes, the edit records an undo step with a name, for example "Insert Audio CD Track" or "Move Event".
+
+| Edit | Ripple | Notes |
+| --- | --- | --- |
+| `append_media` | | The media goes after the last event, with the default pause. With "Automatically create tracks", a track marker goes at its start. Audio shorter than 4 s gets an event of 4 s. |
+| `insert_event` | The items at or after its start move later by its length | |
+| `delete_event` | The items after it move back by its length | The markers inside the event are deleted. |
+| `move_event` | The items after it move by the same distance | The markers inside the event move with it. |
+| `trim_start` | | The media moves with the start, so the audio stays at its timeline position. The envelopes stay on the media. |
+| `trim_end` | The items after the old end move by the change | |
+| `split_event` | | The first part keeps the fade-in, the second part keeps the fade-out. |
+
+`snap()` gives the nearest edge of an event, the end of a fade, a marker or a pause start, within a tolerance.
+
+### Undo history
+
+`undo()` and `redo()` restore the data before and after a step. `undo_names()` and `redo_names()` give the names for the list next to the Undo and Redo buttons. `begin_group()` and `end_group()` make one step from many edits, for example for a drag. The history keeps 500 steps. `revision()` changes at each change of the data.
+
+### Render and playback
+
+`RenderPlan::make()` copies a timeline state and the audio of its media (`MediaAudio`: 44.1 kHz, mono or stereo, by media identifier) into an immutable plan. Make a new plan after each edit, on a worker thread. The plan adds the crossfades: when an event starts inside an event on the other layer and ends after it, the earlier event fades out and the later event fades in over the overlap. Each fade keeps its own shape, and a fade that is longer than the overlap stays. An event that is fully inside an event on the other layer is mixed on top without a crossfade.
+
+`Renderer` mixes the plan into 44.1 kHz stereo float. For each sample of an event, the gain is the event gain, times the fade-in and fade-out curves, times the volume envelope (linear in dB between the points). The pan envelope is a balance control: a value above 0 lowers the left channel, a value below 0 lowers the right channel. Centre gives both channels at full level.
+
+The effects of an event run after the gains, in order:
+
+| Kind | Effect | Parameters |
+| --- | --- | --- |
+| `eq3` | A low shelf at 200 Hz, a peaking band at 1 kHz and a high shelf at 5 kHz | `low`, `mid`, `high`: -24 to +12 dB |
+| `filter`, `echo`, `reverb`, `flanger`, `phaser`, `gate`, `bitcrusher` | The effects of `dc_fx` (see [fx.md](fx.md)) at 120 BPM | The parameter identifiers of the effect |
+
+These effects replace the VST 2 plug-ins of the reference design. An effect keeps its state while the renderer plays on. A seek clears the state. The tail of an echo or a reverb stops at the end of its event. A bypassed effect is not in the plan. An unknown kind or parameter makes `RenderPlan::make()` fail with `invalid_argument`.
+
+`TimelinePlayer` plays a plan with the shuttle of the reference design: the rate is from -2 to +2. 1 is normal play, 0 is stopped and a negative rate plays backwards. A rate other than 1 uses linear interpolation. Reverse play clears the effects for each block of 4096 frames. The renderer and the player do not allocate after they are made, so the audio thread can use them. The tests prove this with `AllocGuard`.
+
+`check_clips()` renders the plan and finds the clips before an export: 3 samples in a row (`ClipCheckOptions::run`) at or above 16-bit full scale in one channel. It gives the first sample of each clip (up to 100), the count and the peak. `render_range()` renders a part of the plan into memory.
+
+### Time formats
+
+`format_time()` and `parse_time()` convert a position in samples to and from text:
+
+| Format | Example |
+| --- | --- |
+| Audio CD time | `04:33:74` (minutes, seconds and sectors). With hours: `1:01:40:00` |
+| SMPTE 24, 25, 29.97 non-drop, 29.97 drop frame and 30 fps | `00:59:56:12`, `01:00:00;00` (drop frame) |
+| Samples | `1234567` |
+| Seconds | `12.345` |
+| Time | `01:01:01.250` |
+
+SMPTE and CD time show the frame or the sector that has the position. `parse_time()` gives the first sample of that frame, so a position that goes through text and back stays in the same frame.
+
 ## Tests and benchmark
 
 The tests use test music with drum-like peaks. They check these results:
@@ -134,3 +212,7 @@ The tests use test music with drum-like peaks. They check these results:
 - a DDP export that `cd::read_ddp()` reads back with the same layout and audio, good checksums, the PQ sheets, the count of clipped samples and a cancel
 
 `dc_mastering_bench` measures the whole chain with the three-band compressor on 10 s of stereo audio (`BM_MasterTrack`), the chain with HDCD output and its check (`BM_MasterTrackHdcd`), and `check_hdcd()` alone (`BM_CheckHdcd`).
+
+The timeline tests check the append of media with pauses and track markers, the 4-second minimum, ripple delete, move and trim, split, overlaps on a layer, the refusal of bad values without a change, named undo and redo, groups, snap, and the five fade shapes. The time format tests check each format, drop-frame numbers and the return trip through text. `BM_TimelineRippleMove` measures one ripple edit on a disc of 99 tracks, and `BM_TimelineSnap` measures one snap on that disc.
+
+The render tests check the place of events, the media offset, mono media, the mute, the fade shapes, the gain, the volume and pan envelopes, the crossfade between the layers, the effects and their checks, the same output from blocks and from one render, the shuttle (normal, double speed, reverse, stop, and no allocation) and the clip check. `BM_RenderTimeline` measures 1 s of a crossfade with fades and envelopes, without and with effects. `BM_PlayerVarispeed` measures one callback of 512 frames at 1.37 times. `BM_CheckClips` measures the clip check of 35 s.

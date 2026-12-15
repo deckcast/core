@@ -6,13 +6,24 @@ dc_add_library(mastering
   SOURCES
     src/disc.cpp
     src/mastering.cpp
+    src/timecode.cpp
+    src/timeline.cpp
+    src/timeline_render.cpp
   DEPS
     deckcast::base
     deckcast::cd
     deckcast::dsp
     deckcast::formats
+    deckcast::fx
   TESTS
     tests/disc_test.cpp
     tests/mastering_test.cpp
+    tests/timecode_test.cpp
+    tests/timeline_test.cpp
+    tests/timeline_render_test.cpp
+  TEST_DEPS
+    deckcast::testing
   BENCHMARKS
-    bench/mastering_bench.cpp)
+    bench/mastering_bench.cpp
+    bench/timeline_bench.cpp
+    bench/timeline_render_bench.cpp)
