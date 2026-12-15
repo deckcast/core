@@ -16,9 +16,15 @@
 ///   is 32 voices of them (4096 bytes; 128 bytes for each voice, the name in bytes 57 to 66).
 /// - Roland (41h) data set messages (DT1, command 12h): F0h 41h, the device ID, the model ID (one byte, or more bytes
 ///   that start with 00h), 12h, the address, the data, a checksum and F7h. The checksum makes the sum of the address,
-///   the data and the checksum a multiple of 128. The reader checks the checksum and keeps the address and the data.
-/// - Korg (42h) messages: F0h 42h, 3nh (n is the MIDI channel), the model ID, the function and the data. The reader
-///   names the model and the function.
+///   the data and the checksum a multiple of 128. The reader checks the checksum and keeps the address. In the 4-byte
+///   address maps (for example of the JUNO-D and the MC-909), a block at an address xx yy 00 00 that starts with 12
+///   characters of text is the common block of a patch, a performance or a rhythm set, and the 12 characters are its
+///   name.
+/// - Korg (42h) messages: F0h 42h, 3nh (n is the MIDI channel), the model ID, the function and the data. Each group
+///   of 8 MIDI bytes holds 7 bytes of data, and the first byte of the group holds bit 7 of the other 7. The reader
+///   names the model and the function. When the data starts with text (4 to 16 characters), as a dump of one program
+///   or combination does, the text is the name. The name ends at two spaces, so a full name of 10 characters can
+///   take some parameter bytes of a model with 10-character names.
 /// - The MIDI Sample Dump Standard (universal non-real-time, 7Eh): a dump header (subID 01h) with the sample number,
 ///   the bits of each sample, the sample period in nanoseconds, the length and the loop, then data packets (subID 02h)
 ///   of 120 bytes with a checksum (the XOR of the bytes from 7Eh to the end of the data). Each sample takes
