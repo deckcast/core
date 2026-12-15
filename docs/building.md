@@ -91,7 +91,7 @@ Without vcpkg, CMake finds Chromaprint (for the fingerprints of `dc_analysis`) t
 
 `FetchContent` gets BLAKE3 for `dc_assets` with `git`, at version 1.8.2, and builds its C library with the SIMD code for the processor.
 
-PFFFT for `dc_dsp` is in the repository (`ports/pffft/src`), because its Bitbucket repository is deactivated. The vcpkg presets build it with the overlay port in `ports/pffft`. Other builds compile its one C file as a static library.
+PFFFT for `dc_dsp` comes from the maintained fork on GitHub (`marton78/pffft`), version 1.3.2, because the Bitbucket repository of the original is deactivated. The vcpkg presets build it with the overlay port in `ports/pffft`. Without vcpkg, `FetchContent` gets the same commit with `git`. Both builds make the single precision library only.
 
 ## Database server back ends
 

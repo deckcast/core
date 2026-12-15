@@ -4,7 +4,7 @@
 
 #include <deckcast/base/types.hpp>
 
-#include <pffft.h>
+#include <pffft/pffft.h>
 
 #include <algorithm>
 #include <cmath>

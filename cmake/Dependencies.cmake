@@ -244,30 +244,37 @@ if(DC_LIB_dsp)
   endif()
 endif()
 
-# PFFFT (BSD-like FFTPACK licence): the FFT of dc_dsp, with SSE and NEON code. The source of version 1.0.0
-# is in ports/pffft/src, because its Bitbucket repository is deactivated. vcpkg builds it with the overlay
-# port in ports/pffft. Without vcpkg, the build compiles the same file as a static library.
+# PFFFT (BSD-like FFTPACK licence): the FFT of dc_dsp, with SSE and NEON code. The source is the maintained
+# fork on GitHub (marton78/pffft), version 1.3.2, because the Bitbucket repository of the original is
+# deactivated. vcpkg builds it with the overlay port in ports/pffft. Without vcpkg, FetchContent gets the same
+# commit. Keep the commit the same as REF in ports/pffft/portfile.cmake.
 if(DC_LIB_dsp)
-  find_package(pffft CONFIG QUIET)
-  find_path(DC_PFFFT_INCLUDE_DIR pffft.h PATH_SUFFIXES pffft)
+  find_package(pffft 1.3 CONFIG QUIET)
   add_library(dc_pffft INTERFACE)
   add_library(deckcast::pffft ALIAS dc_pffft)
-  if(pffft_FOUND AND DC_PFFFT_INCLUDE_DIR)
-    target_include_directories(dc_pffft SYSTEM INTERFACE "${DC_PFFFT_INCLUDE_DIR}")
-    target_link_libraries(dc_pffft INTERFACE pffft::pffft)
+  if(pffft_FOUND)
+    target_link_libraries(dc_pffft INTERFACE PFFFT::PFFFT)
   else()
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "PFFFT not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
     enable_language(C)
-    set(pffft_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../ports/pffft/src")
-    add_library(dc_pffft_impl STATIC "${pffft_SOURCE_DIR}/pffft.c")
-    target_include_directories(dc_pffft_impl SYSTEM PUBLIC "${pffft_SOURCE_DIR}")
-    target_compile_definitions(dc_pffft_impl PRIVATE $<$<C_COMPILER_ID:MSVC>:_USE_MATH_DEFINES>)
-    set_target_properties(dc_pffft_impl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # Only the single precision library, without install rules. The fork sets these with option(), so they
+    # must be cache variables.
+    set(PFFFT_USE_TYPE_FLOAT ON CACHE BOOL "PFFFT: single precision (dc_dsp uses it)")
+    set(PFFFT_USE_TYPE_DOUBLE OFF CACHE BOOL "PFFFT: double precision (not used)")
+    set(INSTALL_PFFFT OFF CACHE BOOL "PFFFT: install the library")
+    set(PFFFT_USE_FFTPACK OFF CACHE BOOL "PFFFT: FFTPACK for its benchmarks (not used)")
+    FetchContent_Declare(pffft
+      GIT_REPOSITORY https://github.com/marton78/pffft.git
+      GIT_TAG 74d3570c5f291814454447888ae6bcc4d986b4e3) # v1.3.2
+    FetchContent_MakeAvailable(pffft)
+    # The fork also defines PFFASTCONV and PFDSP. dc_dsp does not use them, so do not build them.
+    set_target_properties(PFFASTCONV PFDSP PROPERTIES EXCLUDE_FROM_ALL ON)
+    set_target_properties(PFFFT PROPERTIES POSITION_INDEPENDENT_CODE ON)
     # Third-party code: do not show its warnings.
-    target_compile_options(dc_pffft_impl PRIVATE $<$<C_COMPILER_ID:MSVC>:/w> $<$<NOT:$<C_COMPILER_ID:MSVC>>:-w>)
-    target_link_libraries(dc_pffft INTERFACE dc_pffft_impl)
-  endif()
-  if(UNIX)
-    target_link_libraries(dc_pffft INTERFACE m)
+    target_compile_options(PFFFT PRIVATE $<$<C_COMPILER_ID:MSVC>:/w> $<$<NOT:$<C_COMPILER_ID:MSVC>>:-w>)
+    target_link_libraries(dc_pffft INTERFACE PFFFT::PFFFT)
   endif()
 endif()
 

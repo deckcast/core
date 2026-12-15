@@ -242,7 +242,7 @@ python3 tools/make_dsp_golden.py libs/dsp/tests/golden
 
 ## FFT
 
-`RealFft` transforms real signals with PFFFT. PFFFT uses SSE on x86 and NEON on ARM, and plain C code on other processors.
+`RealFft` transforms real signals with PFFFT 1.3.2, from the maintained fork on GitHub. PFFFT uses SSE on x86 and NEON on ARM, and plain C code on other processors.
 
 - The size must be a multiple of 32 whose only prime factors are 2, 3 and 5, for example 1920 or 8000. `next_valid_size` gives the next valid size.
 - `forward` gives `size / 2 + 1` complex bins, from 0 Hz to the Nyquist frequency. It does not scale the result.

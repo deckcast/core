@@ -50,7 +50,7 @@ libcurl (`dc_net`) has the curl licence, which is like the MIT licence. Keep its
 
 The data of the metadata services has its own terms. The AcoustID database (`dc_library`, `AcoustIdMirror`) has the CC BY-SA 3.0 licence, and its links to MusicBrainz IDs are CC0: name AcoustID where the program shows the data. The AcoustID logo (`dc_ui`, `acoustid_logo.cpp`) comes from the AcoustID server source, which has the MIT licence: keep its notice (`libs/ui/third_party/acoustid-logo/LICENSE`, also in the About box). The AcoustID web service is free for open-source programs; a commercial program can need a paid plan. Read its terms before the commercial release. MusicBrainz core data is CC0. The images of the Cover Art Archive belong to their owners. Discogs data comes under the API terms of Discogs. Read these terms before the commercial release.
 
-PFFFT (`dc_dsp`) has the FFTPACK licence, which is like the BSD licence. Its source is in `ports/pffft/src`, with the licence in `ports/pffft/copyright`. Keep its copyright notice and licence text with the program, and do not use the names of NCAR or UCAR to promote the product.
+PFFFT (`dc_dsp`) has the FFTPACK licence, which is like the BSD licence. Its source comes from the maintained fork on GitHub (`marton78/pffft`). The licence, with the copyright notices of Julien Pommier, Hayati Ayguen and Dario Mambro, is in `ports/pffft/copyright`. Keep its copyright notice and licence text with the program, and do not use the names of NCAR or UCAR to promote the product.
 
 The `dc_ui` toolkit uses these libraries. All of them are permitted in the GPL build and in the commercial build:
 
