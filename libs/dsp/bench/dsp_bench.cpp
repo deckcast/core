@@ -14,6 +14,7 @@
 #include <deckcast/dsp/linear_phase.hpp>
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
+#include <deckcast/dsp/processor.hpp>
 
 #include <deckcast/dsp/dst.hpp>
 
@@ -24,6 +25,7 @@
 #include <iterator>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -82,6 +84,22 @@ void BM_ThreeBandEq(benchmark::State& state) {
     set_frames(state);
 }
 BENCHMARK(BM_ThreeBandEq)->Arg(64)->Arg(256)->Arg(1024);
+
+/// Measures a chain of three stereo biquads that the mastering code runs in blocks of 256 frames, through
+/// for_each_block() and process_each(). Compare with three runs of BM_Biquad to see the cost of the helpers.
+void BM_ProcessorChain(benchmark::State& state) {
+    auto audio = make_audio(frames_of(state));
+    std::array<dc::dsp::Biquad, 3> filters;
+    filters[0].set(dc::dsp::make_biquad(dc::dsp::BiquadType::highpass, rate, 30.0, 0.707));
+    filters[1].set(dc::dsp::make_biquad(dc::dsp::BiquadType::peaking, rate, 1000.0, 1.0, 2.0));
+    filters[2].set(dc::dsp::make_biquad(dc::dsp::BiquadType::lowpass, rate, 18000.0, 0.707));
+    for (auto _ : state) {
+        dc::dsp::for_each_block(audio, 2, 256, [&](std::span<f32> block) { dc::dsp::process_each(filters, block, 2); });
+        benchmark::ClobberMemory();
+    }
+    set_frames(state);
+}
+BENCHMARK(BM_ProcessorChain)->Arg(256)->Arg(4096);
 
 /// Measures a gain ramp that moves for the whole block. Each run starts from a fresh copy of the
 /// audio, because a gain below 1 on the same buffer again and again makes denormals.

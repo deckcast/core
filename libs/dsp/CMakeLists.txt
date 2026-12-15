@@ -38,6 +38,7 @@ dc_add_library(dsp
     tests/hdcd_test.cpp
     tests/linear_phase_test.cpp
     tests/pcm_to_dsd_test.cpp
+    tests/processor_test.cpp
     tests/loudness_test.cpp
     tests/meter_test.cpp
     tests/realtime_test.cpp

@@ -8,6 +8,7 @@
 /// Processing is real-time safe. Changing the coefficients is real-time safe too.
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dsp/processor.hpp>
 
 #include <array>
 #include <cstddef>
@@ -63,5 +64,7 @@ private:
     std::array<f64, max_channels> z1_{};
     std::array<f64, max_channels> z2_{};
 };
+
+static_assert(InPlaceProcessor<Biquad>, "Biquad must be an in-place processor");
 
 }  // namespace dc::dsp
