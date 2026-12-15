@@ -78,8 +78,8 @@ struct Tables {
         for (s32 byte = 0; byte < 8; ++byte) {
             for (u64 v = 0; v < 256; ++v) {
                 const u64 input = v << (56 - 8 * byte);
-                ip[static_cast<usize>(byte)][v] = permute(input, initial_permutation, 64, 64);
-                fp[static_cast<usize>(byte)][v] = permute(input, final_permutation, 64, 64);
+                ip[static_cast<usize>(byte)][static_cast<usize>(v)] = permute(input, initial_permutation, 64, 64);
+                fp[static_cast<usize>(byte)][static_cast<usize>(v)] = permute(input, final_permutation, 64, 64);
             }
         }
         for (s32 box = 0; box < 8; ++box) {
@@ -135,7 +135,7 @@ u32 feistel(u32 right, u64 round_key, const Tables& t) noexcept {
     u32 out = 0;
     for (s32 box = 0; box < 8; ++box) {
         const u64 six = ((wide >> (28 - 4 * box)) ^ (round_key >> (42 - 6 * box))) & 0x3F;
-        out |= t.sp[static_cast<usize>(box)][six];
+        out |= t.sp[static_cast<usize>(box)][static_cast<usize>(six)];
     }
     return out;
 }
