@@ -44,6 +44,7 @@ dc_add_library(fs
     src/ensoniq.cpp
     src/flux.cpp
     src/greaseweazle.cpp
+    src/kryoflux.cpp
     src/hfe.cpp
     src/d64.cpp
     src/iso9660.cpp
@@ -98,6 +99,7 @@ dc_add_library(fs
     tests/ensoniq_test.cpp
     tests/flux_test.cpp
     tests/greaseweazle_test.cpp
+    tests/kryoflux_test.cpp
     tests/hfe_test.cpp
     tests/d64_test.cpp
     tests/iso_session_test.cpp

@@ -23,6 +23,7 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/isobuster.hpp>
+#include <deckcast/fs/kryoflux.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
@@ -469,6 +470,21 @@ void BM_MfmTrackEncode(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 18 * 512);
 }
 BENCHMARK(BM_MfmTrackEncode)->Unit(benchmark::kMillisecond);
+
+/// Decodes a KryoFlux stream file of two revolutions of a 1.44 MB track to its sectors: the stream blocks, the
+/// index pulses, the phase-locked loop and the MFM decoder.
+void BM_KryoFluxTrackDecode(benchmark::State& state) {
+    auto gw = dc::fs::decode_gw_flux(gw_bench_stream(), 72000000).value();
+    const auto stream = dc::fs::encode_kryoflux_stream(gw);
+    for (auto _ : state) {
+        auto flux = dc::fs::decode_kryoflux_stream(stream);
+        const auto cells = dc::fs::flux_to_cells(flux.value().track, 1.0, 0);
+        auto sectors = dc::fs::decode_mfm_track(cells.bits);
+        benchmark::DoNotOptimize(sectors.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2 * 18 * 512);
+}
+BENCHMARK(BM_KryoFluxTrackDecode)->Unit(benchmark::kMillisecond);
 
 /// Opens an E-mu E4 volume with clusters of 1 MiB and reads a bank of 8 MiB whose clusters are in reverse order, in
 /// 64 KiB parts.

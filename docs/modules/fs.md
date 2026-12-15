@@ -39,6 +39,7 @@
 | `deckcast/fs/flux.hpp` | `FluxTrack`, `decode_gw_flux`, `encode_gw_flux`, `CellTrack`, `flux_to_cells`, `cells_to_flux`, `MfmTrackLayout` and `encode_mfm_track`: flux timings, bit cells and MFM tracks |
 | `deckcast/fs/serial_port.hpp` | `SerialPort`, `read_exact`, `open_serial_port`, `SerialPortInfo` and `list_serial_ports`: raw serial ports on Linux, macOS and Windows |
 | `deckcast/fs/greaseweazle.hpp` | `GwCommand`, `GwAck`, `FloppyBus`, `GreaseweazleInfo`, `Greaseweazle`, `list_greaseweazle_ports`, `open_greaseweazle`, `FloppyTrackGeometry`, `track_geometry`, `FloppyDriveOptions`, `FloppyReport`, `read_floppy` and `write_floppy`: Greaseweazle USB floppy adapters |
+| `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump` and `open_kryoflux_source`: KryoFlux stream files |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -317,6 +318,19 @@ The reader is safe on damaged volumes: a cluster chain that loops or goes out of
 - `read_floppy()` reads each track side for two revolutions. It tries a track side again when sectors are missing or have a bad CRC. It gives the image with zeros for bad sectors and names them in the report, or it stops at the first one (`stop_on_error`). `write_floppy()` writes each track side and reads it back to verify it. A write-protected disk gives `io`. Both take the bus (IBM PC or Shugart), the drive unit, double steps for a 40-track disk in an 80-track drive, a progress function and a cancel flag. The motor is turned off at the end, also after an error.
 
 The tests use an emulated board (`tests/greaseweazle_emulator.hpp`). It answers the commands, keeps the flux of each track side, gives reads that start in the middle of a revolution, and takes writes. The tests read and write 1.44 MB, 720 KB and 360 KB disks, with a flux overflow, a damaged sector, a write-protected disk, double steps and a cancel. No real board was used yet. `BM_GwTrackDecode` decodes a read of two revolutions of a 1.44 MB track, and `BM_MfmTrackEncode` encodes one.
+
+## KryoFlux stream files
+
+`kryoflux.hpp` reads and writes the stream files of a KryoFlux board. A dump of a disk has one file for each track side, named `trackCC.H.raw`. The layout comes from the public "KryoFlux Stream File Documentation" (Jean Louis-Guérin, revision 1.1). No KryoFlux software or firmware is used.
+
+- `decode_kryoflux_stream()` reads the blocks of a stream: flux intervals of one, two and three bytes, overflow blocks, skip blocks, and out-of-band blocks. It checks the stream position of each StreamInfo and StreamEnd block, so that lost data gives an error. It reads the sample clock and the index clock from the KFInfo text ("sck=", "ick=") and uses the default clocks when the text does not give them. It puts each index pulse in place among the flux intervals, with the overflows before the pulse.
+- `encode_kryoflux_stream()` writes flux as a stream file. It converts flux of another clock (for example a Greaseweazle read) to the KryoFlux sample clock.
+- `read_kryoflux_dump()` reads all track files of the folder. It finds the density (2 µs, 1 µs or 0.5 µs cells) and the sectors on the first track. It puts each good sector in place by the cylinder of its ID, so a 40-track disk dumped with double steps gives a 40-track image. It reports the sectors that are bad or missing.
+- `write_kryoflux_dump()` writes the flux of a disk as track files. `open_kryoflux_source()` gives the sectors of a dump as a block source.
+
+This module does not drive a live KryoFlux board. It reads and writes the files of the KryoFlux software only.
+
+The tests build streams block by block, encode and decode random flux with long intervals, and write and read dumps of double-density and high-density disks, with double steps and a missing track side. `BM_KryoFluxTrackDecode` decodes a stream file of two revolutions of a 1.44 MB track to its sectors.
 
 ## FAT floppy images
 
@@ -758,6 +772,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
 - `BM_GwTrackDecode` and `BM_MfmTrackEncode`: decode a Greaseweazle read of two revolutions of a 1.44 MB track to its sectors, and encode a 1.44 MB track as MFM cells and flux.
+- `BM_KryoFluxTrackDecode`: decodes a KryoFlux stream file of two revolutions of a 1.44 MB track to its sectors.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
