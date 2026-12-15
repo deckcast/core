@@ -249,6 +249,17 @@ jobs:
           path: stem-models
           key: stem-models-${{ hashFiles('tools/stems/models.json') }}
 
+      - name: Write the NetMD key file
+        # The NetMD download keys come from the NETMD_KEYS secret. They are never in the source tree.
+        # Without the secret (forks, pull requests from forks), the build has no NetMD download.
+        shell: bash
+        env:
+          NETMD_KEYS: ${{ secrets.NETMD_KEYS }}
+        run: |
+          if [ -n "$NETMD_KEYS" ]; then
+            printf '%s\n' "$NETMD_KEYS" > "$RUNNER_TEMP/netmd-keys.txt"
+            echo "DC_NETMD_KEY_FILE=$RUNNER_TEMP/netmd-keys.txt" >> "$GITHUB_ENV"
+          fi
       - name: Ask CMake for the code model
         # tools/ci_select.py reads the code model to select the tests. See "Test selection" at the top.
         run: cmake -E make_directory build/${{ matrix.preset }}/.cmake/api/v1/query && cmake -E touch build/${{ matrix.preset }}/.cmake/api/v1/query/codemodel-v2
