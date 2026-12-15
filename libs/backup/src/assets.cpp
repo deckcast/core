@@ -35,8 +35,8 @@ using assets::StorageKind;
 constexpr AssetKind all_kinds[] = {AssetKind::audio,    AssetKind::video, AssetKind::image, AssetKind::graphics,
                                    AssetKind::document, AssetKind::data,  AssetKind::other};
 
-/// Gives the time in milliseconds since 1970, from the system clock.
-s64 now_ms() {
+/// Gives the time in milliseconds since 1970, from the system clock. Only the object storage code uses it.
+[[maybe_unused]] s64 now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
