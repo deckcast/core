@@ -15,6 +15,7 @@ dc_add_library(formats
     src/pcm.cpp
     src/sample_codec.cpp
     src/sysex.cpp
+    src/synth_sysex.cpp
     src/wav.cpp
   DEPS
     deckcast::base
@@ -28,6 +29,7 @@ dc_add_library(formats
     tests/os9_test.cpp
     tests/pcm_test.cpp
     tests/sysex_test.cpp
+    tests/synth_sysex_test.cpp
     tests/wav_test.cpp
   BENCHMARKS
     bench/formats_bench.cpp)

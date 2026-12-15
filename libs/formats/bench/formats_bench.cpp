@@ -6,6 +6,7 @@
 #include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/formats/os9_module.hpp>
 #include <deckcast/formats/pcm.hpp>
+#include <deckcast/formats/synth_sysex.hpp>
 #include <deckcast/formats/sysex.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -253,3 +254,21 @@ void BM_Os9Crc(benchmark::State& state) {
 BENCHMARK(BM_Os9Crc);
 
 }  // namespace
+
+/// Decodes a 16-bit Sample Dump Standard dump of one second at 44.1 kHz (about 740 packets): the packets, their
+/// checksums and the words.
+void BM_SdsDecode(benchmark::State& state) {
+    dc::formats::PcmAudio audio;
+    audio.channels = 1;
+    audio.sample_rate = 44100;
+    for (int i = 0; i < 44100; ++i) {
+        audio.samples.push_back(static_cast<float>(std::sin(i * 0.01)));
+    }
+    const auto dump = dc::formats::write_sds_sample(audio, 16, 0).value();
+    for (auto _ : state) {
+        auto samples = dc::formats::read_sds_samples(dump);
+        benchmark::DoNotOptimize(samples.value().data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(dump.size()));
+}
+BENCHMARK(BM_SdsDecode);
