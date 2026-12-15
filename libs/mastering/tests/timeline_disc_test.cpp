@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using dc::f32;
@@ -79,10 +80,16 @@ struct Disc {
     }
 };
 
+/// Removes a folder and its files. An error (a file that is still open on Windows) is ignored.
+void remove_dir(const std::filesystem::path& dir) {
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
 /// Gives a fresh temporary folder.
 std::filesystem::path temp_dir(const std::string& name) {
     auto dir = std::filesystem::temp_directory_path() / ("dc_timeline_disc_" + name);
-    std::filesystem::remove_all(dir);
+    remove_dir(dir);
     std::filesystem::create_directories(dir);
     return dir;
 }
@@ -186,22 +193,25 @@ TEST(TimelineDisc, DdpExportReadsBack) {
     EXPECT_EQ(image.value().layout.tracks[1].pregap, 75);
     EXPECT_EQ(image.value().layout.tracks[0].indexes, (std::vector<s32>{150}));
     EXPECT_EQ(image.value().layout.mcn, "4006381333931");
-    auto source = dc::cd::ddp_audio_source(image.value());
-    ASSERT_TRUE(source.ok());
-    std::vector<u8> bytes(900 * 2352);
-    ASSERT_TRUE(source.value()(bytes).ok());
-    /// Reads the left sample of a frame.
-    const auto left = [&](usize frame) {
-        return static_cast<dc::s16>(static_cast<dc::u16>(bytes[frame * 4] | (bytes[frame * 4 + 1] << 8U)));
-    };
-    EXPECT_EQ(left(0), 0);
-    EXPECT_EQ(left(500), 4096);              // 500/4000 × 32768
-    EXPECT_EQ(left(450 * 588 + 10), 0);      // the pause
-    EXPECT_EQ(left(525 * 588 + 250), 2048);  // track 2, frame 250
+    {
+        // The source keeps the image file open; close it before the folder is removed (Windows).
+        auto source = dc::cd::ddp_audio_source(image.value());
+        ASSERT_TRUE(source.ok());
+        std::vector<u8> bytes(900 * 2352);
+        ASSERT_TRUE(source.value()(bytes).ok());
+        /// Reads the left sample of a frame.
+        const auto left = [&](usize frame) {
+            return static_cast<dc::s16>(static_cast<dc::u16>(bytes[frame * 4] | (bytes[frame * 4 + 1] << 8U)));
+        };
+        EXPECT_EQ(left(0), 0);
+        EXPECT_EQ(left(500), 4096);              // 500/4000 × 32768
+        EXPECT_EQ(left(450 * 588 + 10), 0);      // the pause
+        EXPECT_EQ(left(525 * 588 + 250), 2048);  // track 2, frame 250
+    }
     const auto checks = dc::cd::verify_ddp_checksums(dir);
     ASSERT_TRUE(checks.ok());
     EXPECT_TRUE(std::all_of(checks.value().begin(), checks.value().end(), [](const auto& c) { return c.ok; }));
-    std::filesystem::remove_all(dir);
+    remove_dir(dir);
 }
 
 /// Checks the WAV and CUE export.
@@ -232,7 +242,7 @@ TEST(TimelineDisc, WavCueExport) {
     EXPECT_EQ(t2.indexes[0].number, 0);
     EXPECT_EQ(t2.indexes[0].frames, 450U);
     EXPECT_EQ(t2.indexes[1].frames, 525U);
-    std::filesystem::remove_all(dir);
+    remove_dir(dir);
 }
 
 /// Checks that a clip stops the export, and that the mastering chain runs in place of the dither.
@@ -262,7 +272,7 @@ TEST(TimelineDisc, ClipsAndMastering) {
     options.audio.master->dither_bits = 24;
     EXPECT_EQ(export_timeline_wav_cue(dir, "x", d.timeline.state(), d.audio, options).error().code,
               ErrorCode::invalid_argument);
-    std::filesystem::remove_all(dir);
+    remove_dir(dir);
 }
 
 /// Checks that a project goes through JSON and back without a change, and the refusals.
@@ -283,7 +293,7 @@ TEST(TimelineProject, JsonRoundTrip) {
     const auto read = read_timeline_project(dir / "a.dccd");
     ASSERT_TRUE(read.ok());
     EXPECT_EQ(read.value(), d.timeline.state());
-    std::filesystem::remove_all(dir);
+    remove_dir(dir);
     EXPECT_EQ(timeline_from_json("{}").error().code, ErrorCode::parse);
     EXPECT_EQ(timeline_from_json("not json").error().code, ErrorCode::parse);
     EXPECT_EQ(timeline_from_json(R"({"format":"deckcast-cd-project","version":99})").error().code,
