@@ -13,6 +13,7 @@
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
+| `deckcast/formats/emu_bank.hpp` | E-mu E4 banks: `read_emu_bank`, `emu_sample_info` and `decode_emu_sample` |
 | `deckcast/formats/sysex.hpp` | MIDI System Exclusive files and E-mu preset dumps: `split_sysex`, `read_emu_presets`, `write_emu_preset` and `emu_product_name` |
 | `deckcast/formats/os9_module.hpp` | OS-9/68000 memory modules for CD-i programs: `make_os9_program`, `make_os9_data_module`, `read_os9_module`, `os9_seal_module`, `os9_crc` and `os9_header_parity` |
 
@@ -116,6 +117,17 @@ Dub uses these parts to put a CD-i picture viewer on new Photo CDs. The format f
 - `read_os9_module` checks the sync bytes, the size, the parity and the CRC. A correct module gives the CRC accumulator value 0x800FE3.
 
 The benchmarks are `BM_CdiDyuvEncode`, `BM_CdiDyuvDecode`, `BM_CdiPaletteRl7` and `BM_Os9Crc`.
+
+## E-mu E4 banks
+
+An E-mu E4 sampler keeps its presets and samples in banks (type "E4B0" on an E4 volume, see `fs::EmuE4Volume`). No public description of this format exists. The layout comes from a black-box study of library banks that the requester owns. No program source was read.
+
+- A bank is an IFF file: "FORM", the size (32-bit big-endian), "E4B0", then a "TOC1" chunk and the item chunks. The TOC has an entry of 32 bytes for each item: the chunk type, the chunk size, the offset of the chunk in the file (32-bit big-endian), the item number (16-bit big-endian) and the name (16 bytes). The chunk types are "E4P1" (a preset), "E3S1" (a sample) and "E4Ma" (the multimap).
+- `read_emu_bank` reads the TOC. The bytes can be only the start of the file, so that a preview can list the items without reading the samples.
+- An "E3S1" chunk has the item number and the name, then 32-bit little-endian fields: the byte offsets of the first and the last sample of the left and the right channel, of the loop start and of the loop end of each channel, the sample rate, and 16-bit flags (bit 0: the loop is on). The offsets count from the start of the chunk data. The samples are 16-bit little-endian: all of the left channel, then all of the right channel. A mono sample has no right channel.
+- `emu_sample_info` gives the sample rate, the channels, the frames and the loop in frames. `decode_emu_sample` gives the samples as `PcmAudio`, which `write_wav` writes.
+
+The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample with a loop and a mono sample, and damaged banks. The benchmark is `BM_DecodeEmuSample` (a stereo sample of 10 seconds).
 
 ## MIDI SysEx files and E-mu presets
 

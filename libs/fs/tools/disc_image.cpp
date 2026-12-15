@@ -32,6 +32,10 @@
 // "hfe" decodes the MFM sectors of an HFE floppy image and writes the version, the tracks, the sides, the sectors on a
 // track, the sector size, the missing and bad sectors, and the FNV-1a 64-bit hash of the flat image. With OUTPUT, it
 // also writes the flat image to that file.
+// "e4-files" writes the same lines for the folders and files of an E-mu E4 volume (a raw image file of 512-byte blocks,
+// or of 2048-byte CD-ROM sectors), and a first line with "E4", the folders and the files.
+// "e4-bank" writes one line for each item of an E-mu E4 bank file (type, number, name, and for a sample the rate, the
+// channels, the frames and the loop), and with FOLDER writes each sample there as a WAV file named by its number.
 // "d64-files" writes the same lines for the files of a Commodore 1541 disk image (D64), and a first line with "D64",
 // the tracks and the disk name.
 // "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT volume of a
@@ -52,6 +56,8 @@
 // characters.
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/formats/emu_bank.hpp>
+#include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
@@ -60,6 +66,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/emu_e4.hpp>
 #include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_reader.hpp>
@@ -375,6 +382,58 @@ int print_d64_files(const char* file) {
     return print_walk(volume.value());
 }
 
+/// Writes the folder and file counts and the entries of the E-mu E4 volume of a raw image file (512-byte blocks).
+int print_e4_files(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_emu_e4(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    std::printf("E4\t%zu\t%zu\n", volume.value().info().folders, volume.value().info().files);
+    return print_walk(volume.value());
+}
+
+/// Writes one line for each item of an E-mu E4 bank file: the type, the number and the name, and for a sample the
+/// rate, the channels, the frames and the loop. With a folder, it also writes each sample there as a 16-bit WAV file.
+int print_e4_bank(const char* file, const char* folder) {
+    std::ifstream in(path_from_utf8(file), std::ios::binary);
+    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto bank = formats::read_emu_bank(bytes);
+    if (!bank.ok()) {
+        std::fprintf(stderr, "%s\n", bank.error().message.c_str());
+        return 1;
+    }
+    for (const auto& item : bank.value().items) {
+        std::printf("%s\t%u\t%s", item.type.c_str(), item.number, item.name.c_str());
+        if (item.type == "E3S1") {
+            auto info = formats::emu_sample_info(bytes, item);
+            if (!info.ok()) {
+                std::fprintf(stderr, "%s\n", info.error().message.c_str());
+                return 1;
+            }
+            const auto& i = info.value();
+            std::printf("\t%u\t%u\t%llu\t%s\t%llu\t%llu", i.sample_rate, unsigned{i.channels},
+                        static_cast<unsigned long long>(i.frames), i.loop ? "loop" : "-",
+                        static_cast<unsigned long long>(i.loop_start), static_cast<unsigned long long>(i.loop_end));
+            if (folder != nullptr) {
+                auto audio = formats::decode_emu_sample(bytes, item);
+                const auto out = path_from_utf8(folder) / (std::to_string(item.number) + ".wav");
+                if (!audio.ok() || !formats::write_wav(out, audio.value(), formats::SampleFormat::int16).ok()) {
+                    std::fprintf(stderr, "Cannot write the sample %u\n", item.number);
+                    return 1;
+                }
+            }
+        }
+        std::printf("\n");
+    }
+    return 0;
+}
+
 /// Writes the family, the label and the entries of the Ensoniq disk of a raw floppy image file.
 int print_ensoniq_files(const char* file) {
     auto source = FileSource::open(path_from_utf8(file), 512);
@@ -635,7 +694,8 @@ int main(int argc, char** argv) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
             "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
-            "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | d64-files D64 | hfe HFE [OUTPUT] | "
+            "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | d64-files D64 | e4-files IMAGE | e4-bank "
+            "E4B [FOLDER] | hfe HFE [OUTPUT] | "
             "hfsplus-files IMAGE | "
             "archive-files "
             "ARCHIVE | partitions DISK | "
@@ -652,6 +712,12 @@ int main(int argc, char** argv) {
     }
     if (command == "d64-files") {
         return print_d64_files(argv[2]);
+    }
+    if (command == "e4-bank") {
+        return print_e4_bank(argv[2], argc >= 4 ? argv[3] : nullptr);
+    }
+    if (command == "e4-files") {
+        return print_e4_files(argv[2]);
     }
     if (command == "ensoniq-files") {
         return print_ensoniq_files(argv[2]);
@@ -742,7 +808,8 @@ int main(int argc, char** argv) {
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
         "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
-        "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | d64-files D64 | hfe HFE [OUTPUT] | "
+        "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | d64-files D64 | e4-files IMAGE | e4-bank E4B "
+        "[FOLDER] | hfe HFE [OUTPUT] | "
         "hfsplus-files IMAGE | "
         "archive-files "
         "ARCHIVE | partitions DISK | "

@@ -9,6 +9,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/emu_e4.hpp>
 #include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
@@ -55,6 +56,7 @@
 
 #include "../tests/arj_writer.hpp"
 #include "../tests/chm_writer.hpp"
+#include "../tests/emu_e4_image.hpp"
 #include "../tests/exfat_image.hpp"
 #include "../tests/hfe_writer.hpp"
 #include "../tests/hfs_image.hpp"
@@ -414,6 +416,34 @@ void BM_HfeDecode(benchmark::State& state) {
     state.SetBytesProcessed(bytes);
 }
 BENCHMARK(BM_HfeDecode);
+
+/// Opens an E-mu E4 volume with clusters of 1 MiB and reads a bank of 8 MiB whose clusters are in reverse order, in
+/// 64 KiB parts.
+void BM_EmuE4Read(benchmark::State& state) {
+    dc::fs::test::E4TestFolder folder{"Strings", {}};
+    std::vector<dc::u32> chain;
+    for (dc::u32 c = 8; c >= 1; --c) {
+        chain.push_back(c);
+    }
+    folder.files.push_back({"Big Bank", "E4B0", std::vector<u8>(8u << 20, 7), chain});
+    dc::fs::MemorySource source(dc::fs::test::build_emu_e4({folder}, 2048, 10), 512);
+    std::vector<u8> buffer(64 << 10);
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_emu_e4(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        const auto file = volume.value().find("/Strings/Big Bank.E4B").value();
+        for (u64 at = 0; at < file.size; at += buffer.size()) {
+            benchmark::DoNotOptimize(volume.value().read(file, at, buffer).value());
+        }
+        bytes += static_cast<s64>(file.size);
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_EmuE4Read);
 
 /// Reads a file of 8 MiB in 64 KiB parts, as an extract does.
 void BM_IsoRead(benchmark::State& state) {

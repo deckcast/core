@@ -262,6 +262,18 @@ The tests write HFEv1 and HFEv3 files of PC, Ensoniq and Akai geometries with `t
 
 CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_disc_image d64-files` with the files (`tools/d64_check.py`).
 
+## E-mu E4 volumes
+
+`open_emu_e4()` opens a volume of the E-mu E4 samplers (EOS: E4, E4X, E4XT, E6400, E-Synth, Emulator 4 and the Ultra series), as on the E-mu sound library CD-ROMs. No public description of this format exists. The layout comes from a black-box study of library CD-ROMs that the requester owns. No program source was read, and no library data is in the repository.
+
+- The volume has blocks of 512 bytes. Block 0 starts with "EMU3" and has 32-bit little-endian fields: the blocks of the volume, the start and the length of the folder table, of the file table and of the cluster map, the first block of the data, the clusters, and the blocks in each cluster (2048 on the CD-ROMs: 1 MiB). On a CD-ROM, four blocks are in each 2048-byte sector.
+- A folder entry has 32 bytes: the name (16 bytes) and up to 7 blocks of the file table that list the files of the folder.
+- A file entry has 32 bytes: the name, the number in the folder, the first cluster, the clusters, the blocks in the last cluster, the bytes in the last block, and a type of 4 characters. The size is (clusters - 1) × cluster size + (blocks - 1) × 512 + bytes.
+- The cluster map has a 16-bit entry for each cluster: the next cluster of the file, or 7FFFh for the last one. Cluster 1 starts at the first data block.
+- `EmuE4Volume` gives the folders in the root and the files in the folders as `Entry` values, with `list`, `find`, `read` and `walk`. A file name gets the extension of its type: ".E4B" for a bank ("E4B0"). `file_info` gives the type and the clusters. `formats::read_emu_bank()` reads the presets and the samples of a bank.
+
+The reader is safe on damaged volumes: tables that are not in order give `parse`, and a file entry with a bad size or a cluster chain that ends early or leaves the map is left out. The tests write volumes with `tests/emu_e4_image.hpp`, with a file in clusters out of order, through 512-byte and 2048-byte sources. `dc_disc_image e4-files IMAGE` lists a volume and `dc_disc_image e4-bank E4B [FOLDER]` lists a bank and writes its samples as WAV files. Local checks on the requester's Producer Series CD-ROM found 2 folders and 17 banks; the samples of three banks decode to stereo sounds at 44.1 kHz with the correct pitch steps.
+
 ## Ensoniq disks
 
 `open_ensoniq()` opens a floppy disk of the Ensoniq EPS, EPS-16 Plus, ASR-10, ASR-88, VFX-SD and SD-1 samplers and keyboards. The layout comes from the public description "Ensoniq Floppy Diskette Formats" by Gary Giebler.
@@ -712,6 +724,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
 - `BM_D64OpenRead`: open a full Commodore 1541 disk image and read its one file of 664 sectors through the sector chain in parts of 64 KiB.
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
+- `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
