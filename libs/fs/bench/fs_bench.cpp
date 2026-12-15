@@ -481,7 +481,7 @@ BENCHMARK(BM_HfeDecode);
 /// each file.
 void BM_CpmOpen(benchmark::State& state) {
     const auto& f = *dc::fs::find_cpm_format("Amstrad PCW 720 KB");
-    std::vector<u8> image(f.bytes(), 0xE5);
+    std::vector<u8> image(static_cast<usize>(f.bytes()), 0xE5);
     const usize dir = usize{f.reserved_tracks} * f.sectors * f.sector_bytes;
     for (dc::u32 n = 0; n < 256; ++n) {
         u8* e = image.data() + dir + usize{n} * 32;
