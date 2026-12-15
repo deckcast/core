@@ -16,6 +16,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/flux.hpp>
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
@@ -417,6 +418,57 @@ void BM_HfeDecode(benchmark::State& state) {
     state.SetBytesProcessed(bytes);
 }
 BENCHMARK(BM_HfeDecode);
+
+/// Makes the Greaseweazle read stream of two revolutions of a 1.44 MB track (18 sectors), with an index pulse before
+/// and after each revolution.
+std::vector<u8> gw_bench_stream() {
+    std::vector<std::vector<u8>> sectors(18, std::vector<u8>(512));
+    for (usize s = 0; s < sectors.size(); ++s) {
+        for (usize i = 0; i < 512; ++i) {
+            sectors[s][i] = static_cast<u8>(i * 37 + s);
+        }
+    }
+    dc::fs::MfmTrackLayout layout;
+    layout.cells = 200000;
+    const auto cells = dc::fs::encode_mfm_track(layout, sectors).value();
+    const auto flux = dc::fs::cells_to_flux(cells, 1.0, 72000000);
+    std::vector<dc::u32> two;
+    for (int r = 0; r < 2; ++r) {
+        two.insert(two.end(), flux.begin(), flux.end());
+    }
+    auto stream = dc::fs::encode_gw_flux(two, 72000000);
+    // The write stream has no index pulses; put one at the start for the read.
+    stream.insert(stream.begin(), {255, 1, 1, 1, 1, 1});
+    return stream;
+}
+
+/// Decodes a Greaseweazle read of two revolutions of a 1.44 MB track to its sectors: the flux stream, the
+/// phase-locked loop and the MFM decoder.
+void BM_GwTrackDecode(benchmark::State& state) {
+    const auto stream = gw_bench_stream();
+    for (auto _ : state) {
+        auto flux = dc::fs::decode_gw_flux(stream, 72000000);
+        const auto cells = dc::fs::flux_to_cells(flux.value(), 1.0, 0);
+        auto sectors = dc::fs::decode_mfm_track(cells.bits);
+        benchmark::DoNotOptimize(sectors.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2 * 18 * 512);
+}
+BENCHMARK(BM_GwTrackDecode)->Unit(benchmark::kMillisecond);
+
+/// Encodes a 1.44 MB track as MFM cells and flux intervals, as a write does.
+void BM_MfmTrackEncode(benchmark::State& state) {
+    std::vector<std::vector<u8>> sectors(18, std::vector<u8>(512, 0x5A));
+    dc::fs::MfmTrackLayout layout;
+    layout.cells = 200000;
+    for (auto _ : state) {
+        const auto cells = dc::fs::encode_mfm_track(layout, sectors).value();
+        auto flux = dc::fs::cells_to_flux(cells, 1.0, 72000000);
+        benchmark::DoNotOptimize(flux.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 18 * 512);
+}
+BENCHMARK(BM_MfmTrackEncode)->Unit(benchmark::kMillisecond);
 
 /// Opens an E-mu E4 volume with clusters of 1 MiB and reads a bank of 8 MiB whose clusters are in reverse order, in
 /// 64 KiB parts.
