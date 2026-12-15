@@ -667,9 +667,9 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
     if (starts_with_sync(file)) {
         return ImageFormat::raw;
     }
-    // A floppy disk image (.img, .ima, .vfd, .flp or .dsk) is a plain file of 512-byte sectors. It reads as a file of
-    // user data, and the image browser finds its file system (FAT, an Ensoniq disk and others).
-    for (const char* ext : {".img", ".ima", ".vfd", ".flp", ".dsk"}) {
+    // A floppy disk image (.img, .ima, .vfd, .flp, .dsk, or .st of an Atari ST) is a plain file of 512-byte sectors.
+    // It reads as a file of user data, and the image browser finds its file system (FAT, an Ensoniq disk and others).
+    for (const char* ext : {".img", ".ima", ".vfd", ".flp", ".dsk", ".st"}) {
         std::error_code ec;
         const auto size = std::filesystem::file_size(file, ec);
         if (has_extension(file, ext) && !ec && size >= kUserSectorBytes && size % 512 == 0) {

@@ -22,6 +22,7 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/isobuster.hpp>
+#include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
@@ -434,6 +435,38 @@ void BM_D88Decode(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(image.size()));
 }
 BENCHMARK(BM_D88Decode);
+/// Makes a 720 KB Atari ST image with runs and mixed data, so that some tracks are run-length encoded and others are
+/// stored as they are.
+std::vector<dc::u8> msa_bench_image() {
+    std::vector<dc::u8> image(737280);
+    for (dc::usize i = 0; i < image.size(); ++i) {
+        const dc::usize track = i / 4608;
+        image[i] = track % 3 == 0 ? static_cast<dc::u8>((i * 2654435761U) >> 24) : static_cast<dc::u8>(i / 300);
+    }
+    return image;
+}
+
+/// Encodes a 720 KB Atari ST image as an MSA file (ST-to-MSA runs).
+void BM_MsaEncode(benchmark::State& state) {
+    const auto image = msa_bench_image();
+    for (auto _ : state) {
+        auto msa = dc::fs::encode_msa(image, 9, 2);
+        benchmark::DoNotOptimize(msa);
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(image.size()));
+}
+BENCHMARK(BM_MsaEncode);
+
+/// Decodes a 720 KB MSA file to its plain image.
+void BM_MsaDecode(benchmark::State& state) {
+    const auto msa = dc::fs::encode_msa(msa_bench_image(), 9, 2).value();
+    for (auto _ : state) {
+        auto disk = dc::fs::decode_msa(msa);
+        benchmark::DoNotOptimize(disk);
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 737280);
+}
+BENCHMARK(BM_MsaDecode);
 
 /// Opens an E-mu E4 volume with clusters of 1 MiB and reads a bank of 8 MiB whose clusters are in reverse order, in
 /// 64 KiB parts.
