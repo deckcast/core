@@ -58,8 +58,9 @@ dc::formats::PcmAudio melody(u32 seed, f64 seconds, u32 rate = 44100, dc::u16 ch
     return audio;
 }
 
-/// Gives the part of the items whose bits mostly agree at offset 0.
-f64 agreement(const AudioFingerprint& a, const AudioFingerprint& b) {
+/// Gives the part of the items whose bits mostly agree at offset 0. Builds without Chromaprint and the media library
+/// do not use it.
+[[maybe_unused]] f64 agreement(const AudioFingerprint& a, const AudioFingerprint& b) {
     const usize n = std::min(a.items.size(), b.items.size());
     usize good = 0;
     for (usize i = 0; i < n; ++i) {
