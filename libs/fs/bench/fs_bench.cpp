@@ -29,6 +29,7 @@
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/pc98.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
 #include <deckcast/fs/raw_image.hpp>
@@ -457,6 +458,21 @@ void BM_HfeDecode(benchmark::State& state) {
 }
 BENCHMARK(BM_HfeDecode);
 
+/// Decodes a D88 image of a 1.2 MB PC-98 disk to its sectors.
+void BM_D88Decode(benchmark::State& state) {
+    const dc::fs::Pc98Geometry g{77, 2, 8, 1024};
+    std::vector<u8> image(usize{77} * 2 * 8 * 1024);
+    for (usize i = 0; i < image.size(); ++i) {
+        image[i] = static_cast<u8>(i * 13);
+    }
+    const auto d88 = dc::fs::encode_d88(image, g, 0x20).value();
+    for (auto _ : state) {
+        auto disk = dc::fs::decode_d88(d88);
+        benchmark::DoNotOptimize(disk.value().image.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(image.size()));
+}
+BENCHMARK(BM_D88Decode);
 /// Makes the Greaseweazle read stream of two revolutions of a 1.44 MB track (18 sectors), with an index pulse before
 /// and after each revolution.
 std::vector<u8> gw_bench_stream() {
