@@ -51,6 +51,7 @@ dc_add_library(fs
     src/cpm.cpp
     src/pc98.cpp
     src/msa.cpp
+    src/adfs.cpp
     src/amiga.cpp
     src/apple2.cpp
     src/d64.cpp
@@ -112,6 +113,7 @@ dc_add_library(fs
     tests/cpm_test.cpp
     tests/pc98_test.cpp
     tests/msa_test.cpp
+    tests/adfs_test.cpp
     tests/amiga_test.cpp
     tests/apple2_test.cpp
     tests/d64_test.cpp

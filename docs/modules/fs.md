@@ -46,6 +46,7 @@
 | `deckcast/fs/cpm.hpp` | `CpmFormat`, `cpm_formats`, `find_cpm_format`, `CpmVolume`, `open_cpm` and `detect_cpm_format`: CP/M disks (IBM 8-inch, Amstrad CPC and PCW) |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
+| `deckcast/fs/adfs.hpp` | `AdfsInfo`, `AdfsFile`, `AdfsVolume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_adfs`, `has_adfs`, `AdfsNewFile`, `AdfsFormat` and `make_adfs_image` |
 | `deckcast/fs/amiga.hpp` | `AmigaInfo`, `AmigaFile`, `AmigaVolume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_amiga`, `has_amiga`, `amiga_protection_text`, `AmigaNewFile`, `AdfOptions` and `make_adf_image` |
 | `deckcast/fs/apple2.hpp` | `Apple2Order`, `Apple2Info`, `Apple2File`, `Apple2Volume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_apple2` and `has_apple2`: Apple II DOS 3.3 and ProDOS disks |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -284,6 +285,19 @@ The tests encode and decode D88 and FDI images of a 1.2 MB disk, read a D88 file
 - `read_sector` reads any sector by its track and sector, and `error_byte` gives its error byte. Devices that write their own layout on 1541 disks, such as the E-mu SP-12 drum machine, need them: their directory is empty.
 
 CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_disc_image d64-files` with the files (`tools/d64_check.py`).
+
+## Acorn ADFS disks
+
+`open_adfs()` opens the ADFS file system of the BBC Micro, the Master and the RISC OS computers (Archimedes and later), as in ADF, ADL and hard disk images. The layout comes from public prose descriptions only: the ADFS structure notes of mdfs.net, the E format design document of Acorn (1990), and the FileCore chapter of the RISC OS Programmer's Reference Manual. No program source was read.
+
+- An image holds the logical sectors in order. Formats S (160 KB), M (320 KB) and L (640 KB) have 256-byte sectors; D, E and F (800 KB, 800 KB and 1.6 MB) have 1024-byte sectors. Give the reader a source with blocks of 1, 256, 512 or 1024 bytes.
+- Old map (S, M, L, D and old hard disks): sectors 0 and 1 hold the free space list, the size, the disk name (interleaved), the disk identifier and the boot option. The reader checks the check byte of each sector. The two descriptions give different start values for the sum (255 and 0), so the reader takes either and the writer uses 255. A file is one run of sectors.
+- New map (E, F and new hard disks): the map is one zone for each sector, with a zone check byte and a cross check. Each object of the stream of bits has an ID (the file number) and ends at a set bit. The reader collects the fragments of each file number in the order of the manual (from the zone of the number, the middle zone for number 2). A disc address of a directory entry gives the file number and the sector in a shared fragment. The disc record is in zone 0, or in the boot block at byte C00h of an F disk or a hard disk. The descriptions do not agree on whether the 32 header bits of each zone take disk space; for a map of more than one zone the reader takes the reading that gives good zone check bytes and a root directory.
+- Directories are 1280 bytes ("Hugo", 47 entries) or 2048 bytes ("Hugo" or "Nick", 77 entries). The reader checks the sequence number and the mark at both ends. The access bits are in bit 7 of the name bytes (small directories) or in the last byte of each entry (large directories). A load address FFFtttddh gives the RISC OS file type and the date (centiseconds from 1900), which is `Entry::modified`.
+- A "/" in a RISC OS name is given as "." (for example "Read.Me"). The directories with a name heap of RISC OS 4 ("SBPr") fail with `unsupported`.
+- `AdfsVolume` gives the same `Entry` values as `IsoVolume`, with `list` (directory order), `find` (case is ignored), `read` and `walk`. `file_info` gives the load and execution addresses, the access bits, the file type and the date. `info()` gives the format letter, the map, the label, the size and the map parameters.
+
+`make_adfs_image()` makes an S, M, L or D disk (old map) or an E disk (new map of one zone, 15-bit IDs, 128 bytes for each map bit) with files and folders, the file types and the dates. The directories get their check bytes. The tests read the images of the writer. No real ADFS disk and no black-box ADFS tool checked the reader or the images yet. The benchmark is `BM_AdfsOpenRead` (an E disk of 12 files).
 
 ## Amiga disks (ADF)
 
