@@ -4,6 +4,7 @@
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
+#include <deckcast/fs/d64.hpp>
 #include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
@@ -280,6 +281,62 @@ void BM_HfsPlusRead(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(file.size));
 }
 BENCHMARK(BM_HfsPlusRead);
+
+/// Makes a full 1541 disk image: one PRG file in all 664 free sectors, chained with an interleave of 10 on each track.
+std::vector<dc::u8> d64_bench_disk() {
+    std::vector<dc::u8> img(174848, 0);
+    /// Gives the byte offset of a sector.
+    const auto at = [](dc::u32 t, dc::u32 s) {
+        return static_cast<dc::usize>(dc::fs::d64_sector_offset(t, s).value());
+    };
+    const dc::usize bam = at(18, 0);
+    img[bam + 2] = 0x41;
+    img[bam + 0xA5] = '2';
+    img[bam + 0xA6] = 'A';
+    std::vector<std::pair<dc::u32, dc::u32>> order;
+    for (dc::u32 t = 1; t <= 35; ++t) {
+        if (t == 18) {
+            continue;
+        }
+        const dc::u32 n = dc::fs::d64_sectors_in_track(t);
+        for (dc::u32 i = 0; i < n; ++i) {
+            order.emplace_back(t, (i * 10) % n);
+        }
+    }
+    for (dc::usize i = 0; i < order.size(); ++i) {
+        const dc::usize p = at(order[i].first, order[i].second);
+        img[p] = static_cast<dc::u8>(i + 1 < order.size() ? order[i + 1].first : 0);
+        img[p + 1] = static_cast<dc::u8>(i + 1 < order.size() ? order[i + 1].second : 255);
+    }
+    const dc::usize dir = at(18, 1);
+    img[dir + 2] = 0x82;
+    img[dir + 3] = 1;
+    img[dir + 4] = 0;
+    std::fill_n(img.begin() + static_cast<std::ptrdiff_t>(dir + 5), 16, dc::u8{0xA0});
+    std::copy_n("ALL", 3, img.begin() + static_cast<std::ptrdiff_t>(dir + 5));
+    return img;
+}
+
+/// Opens a full 1541 disk image and reads its one file of 664 sectors in 64 KiB parts: the sector chain and the read.
+void BM_D64OpenRead(benchmark::State& state) {
+    dc::fs::MemorySource source(d64_bench_disk(), 1);
+    std::vector<u8> buffer(64 << 10);
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_d64(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        const auto file = volume.value().find("/ALL.prg").value();
+        for (u64 at = 0; at < file.size; at += buffer.size()) {
+            benchmark::DoNotOptimize(volume.value().read(file, at, buffer).value());
+        }
+        bytes += static_cast<s64>(file.size);
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_D64OpenRead);
 
 /// Makes a high density Ensoniq disk (3200 blocks) with one file of 1500 blocks in every second block, so that the
 /// reader follows the FAT for each block.

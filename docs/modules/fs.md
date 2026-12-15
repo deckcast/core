@@ -237,6 +237,18 @@ The reader is safe on damaged volumes: a broken leaf chain, a bad record offset 
 
 The reader is safe on damaged volumes: a node size that is not valid, a bad record offset, a loop in the leaf chain, a tree that is too deep and a fork that is shorter than its size give `parse`. The tests build volumes with both forks, fragmented forks in the extents overflow file, hard links, folder links, symbolic links, HFSX, an HFS wrapper and an MBR partition. On macOS, CI makes HFS+, journaled HFS+ and HFSX images with `hdiutil` (a black box), with no partition map, a GPT and an Apple partition map, and compares `dc_disc_image hfsplus-files` with the source tree (`tools/hfsplus_check.py`).
 
+## Commodore 1541 disks (D64)
+
+`open_d64()` opens a Commodore 1541 disk image (D64), from the public description "D64 (Electronic form of a physical 1541 disk)" by Peter Schepers.
+
+- A D64 file holds the 256-byte sectors of the disk, track by track. Tracks 1 to 17 have 21 sectors, 18 to 24 have 19, 25 to 30 have 18 and 31 to 40 have 17. The four sizes are 174848 bytes (35 tracks), 175531 bytes (35 tracks and one error byte for each sector), 196608 bytes (40 tracks) and 197376 bytes (40 tracks with error bytes). A dump with a few sectors more than 35 tracks reads as 35 tracks. Give the reader a source with 1-byte blocks, so that it sees the exact size.
+- Sector 18/0 holds the block availability map (BAM), the disk name, the ID and the DOS type. The directory starts at 18/1 and follows its sector chain, with 8 entries of 32 bytes in each sector. A scratched entry is counted in `D64Info::deleted` and not shown.
+- A file is a chain of sectors. The first two bytes of a sector give the next track and sector. Track 0 marks the last sector, and its second byte gives the last used byte. A chain that loops or leaves the disk gives an empty file, and the other files stay.
+- `D64Volume` gives the same `Entry` values as `IsoVolume`, with `list` (in the order of the directory), `find`, `read` and `walk`. The name gets the file type as its extension, for example `GAME.prg`. `file_info` gives the type byte, the locked and closed flags, the first sector, the size in blocks and the PETSCII name.
+- `read_sector` reads any sector by its track and sector, and `error_byte` gives its error byte. Devices that write their own layout on 1541 disks, such as the E-mu SP-12 drum machine, need them: their directory is empty.
+
+CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_disc_image d64-files` with the files (`tools/d64_check.py`).
+
 ## Ensoniq disks
 
 `open_ensoniq()` opens a floppy disk of the Ensoniq EPS, EPS-16 Plus, ASR-10, ASR-88, VFX-SD and SD-1 samplers and keyboards. The layout comes from the public description "Ensoniq Floppy Diskette Formats" by Gary Giebler.
@@ -685,6 +697,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
 - `BM_HfsPlusOpenWalk`: open an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes) and walk it.
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
+- `BM_D64OpenRead`: open a full Commodore 1541 disk image and read its one file of 664 sectors through the sector chain in parts of 64 KiB.
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
