@@ -48,6 +48,7 @@
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/amiga.hpp` | `AmigaInfo`, `AmigaFile`, `AmigaVolume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_amiga`, `has_amiga`, `amiga_protection_text`, `AmigaNewFile`, `AdfOptions` and `make_adf_image` |
 | `deckcast/fs/amiga_track.hpp` | `AmigaSector`, `decode_amiga_mfm_track` and `encode_amiga_mfm_track`: the MFM tracks of Amiga disks |
+| `deckcast/fs/apple2.hpp` | `Apple2Order`, `Apple2Info`, `Apple2File`, `Apple2Volume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_apple2` and `has_apple2`: Apple II DOS 3.3 and ProDOS disks |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
@@ -299,6 +300,16 @@ CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_d
 `make_adf_image()` makes a new OFS or FFS image of 1760 or 3520 blocks with files and folders: the boot block (not bootable), the root, one bitmap block and the hash chains. The tests read a disk made by hand from the byte offsets of the description, and the images of the writer. No black-box Amiga tool checks the images yet.
 
 `amiga_track.hpp` reads and writes the MFM tracks of Amiga disks, from public prose descriptions of the Amiga disk format. `decode_amiga_mfm_track()` finds each pair of sync words 4489h and decodes the info long (the track number, the sector number and the sectors before the gap), the label, the two checksums and the 512 data bytes from their odd and even bits. `encode_amiga_mfm_track()` writes 11 sectors on 100000 cells (double density) or 22 sectors on 200000 cells (high density). The flux readers (KryoFlux, SCP) try the ISO/IBM sectors first; when the first track has none, they read Amiga tracks and give an ADF image. An HFE file with the Amiga MFM encoding (or an unknown encoding and no ISO/IBM sectors) also gives an ADF image. The tests write ADF images as SCP and HFE files of both densities and read them back.
+## Apple II disks (DOS 3.3 and ProDOS)
+
+`open_apple2()` opens the Apple II file systems DOS 3.3 and ProDOS. The layouts come from public prose descriptions only (the DOS 3.3 and ProDOS technical reference manuals and the 2MG format notes).
+
+- A 5.25-inch image (143360 bytes: 35 tracks of 16 sectors of 256 bytes) holds its sectors in DOS order (`.dsk`, `.do`) or in ProDOS order (`.po`). The reader finds the order from the volume structures: the ProDOS key block, or the DOS 3.3 catalog chain. A 3.5-inch disk (800 KB) or a hard disk image is read as ProDOS blocks in order. A 2MG file (header "2IMG") gives the order and the data offset; a 2MG file of nibbles fails with `unsupported`.
+- DOS 3.3: the VTOC (track 17, sector 0), the catalog chain, and the track/sector lists of each file. A deleted entry is not shown. A file reads as its sectors without change, cut to the length of its header: binary files (B) keep their 4-byte header (address and length), BASIC files (A, I) their 2-byte length, and text files (T) end at the first 00h. A name gets `_` for each `/`.
+- ProDOS: the directory blocks from block 2, subdirectories, seedling, sapling and tree files, the data fork of an extended file, the dates and the bitmap. A block pointer 0 reads as zeros.
+- `Apple2Volume` gives the same `Entry` values as `IsoVolume`, with `list` (in the order of the directory), `find` (case is ignored), `read` and `walk`. `file_info` gives the file type and its name (for example `B` or `SYS`), the ProDOS auxiliary type, the lock and the storage type.
+
+The tests make ProDOS and DOS 3.3 disks by hand from the byte offsets of the manuals, in both sector orders and in a 2MG file. No disk from a real Apple II was read yet, and no black-box Apple II tool checks the reader yet.
 
 ## E-mu E4 volumes
 
@@ -840,6 +851,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
 - `BM_HfsPlusOpenWalk`: open an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes) and walk it.
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
+- `BM_Apple2ProdosRead`: open a ProDOS disk in DOS order and read a file of 100 blocks through the sector interleave.
 - `BM_AmigaOpenRead`: open an FFS disk with 20 files of 40 KiB in 4 folders and read all files.
 - `BM_AmigaTrackDecode`: decode the MFM cells of one double-density Amiga track to its 11 sectors.
 - `BM_D64OpenRead`: open a full Commodore 1541 disk image and read its one file of 664 sectors through the sector chain in parts of 64 KiB.

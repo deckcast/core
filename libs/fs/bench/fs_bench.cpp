@@ -3,6 +3,7 @@
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/amiga_track.hpp>
+#include <deckcast/fs/apple2.hpp>
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
@@ -401,6 +402,56 @@ void BM_AmigaTrackDecode(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * 11 * 512);
 }
 BENCHMARK(BM_AmigaTrackDecode);
+/// Opens a ProDOS 5.25-inch disk in DOS order with one sapling file of 100 blocks and reads the file: the sector
+/// interleave and the index block.
+void BM_Apple2ProdosRead(benchmark::State& state) {
+    std::vector<u8> po(dc::fs::kApple2DiskBytes, 0);
+    /// Gives a block of the ProDOS-order image.
+    const auto blk = [&po](dc::usize b) { return po.data() + b * 512; };
+    dc::u8* h = blk(2) + 4;
+    h[0] = 0xF4;
+    std::copy_n("WORK", 4, h + 1);
+    h[0x1F] = 0x27;
+    h[0x20] = 0x0D;
+    h[0x23] = 6;
+    h[0x25] = static_cast<dc::u8>(280 & 0xFF);
+    h[0x26] = static_cast<dc::u8>(280 >> 8);
+    dc::u8* e = blk(2) + 4 + 39;
+    e[0] = 0x24;
+    std::copy_n("DATA", 4, e + 1);
+    e[0x11] = 8;
+    const dc::u32 eof = 100 * 512;
+    e[0x15] = static_cast<dc::u8>(eof);
+    e[0x16] = static_cast<dc::u8>(eof >> 8);
+    for (dc::u32 i = 0; i < 100; ++i) {
+        blk(8)[i] = static_cast<dc::u8>(10 + i);
+        std::fill_n(blk(10 + i), 512, static_cast<dc::u8>(i));
+    }
+    // DOS order: the physical sector of each logical sector of both orders gives the place of each sector.
+    constexpr std::array<dc::u8, 16> kDos{0, 13, 11, 9, 7, 5, 3, 1, 14, 12, 10, 8, 6, 4, 2, 15};
+    constexpr std::array<dc::u8, 16> kPro{0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15};
+    std::vector<u8> img(po.size());
+    for (dc::usize t = 0; t < 35; ++t) {
+        for (dc::usize p = 0; p < 16; ++p) {
+            const auto d = static_cast<dc::usize>(std::find(kDos.begin(), kDos.end(), kPro[p]) - kDos.begin());
+            std::copy_n(po.begin() + static_cast<std::ptrdiff_t>((t * 16 + p) * 256), 256,
+                        img.begin() + static_cast<std::ptrdiff_t>((t * 16 + d) * 256));
+        }
+    }
+    dc::fs::MemorySource source(img, 256);
+    std::vector<u8> buffer(eof);
+    for (auto _ : state) {
+        auto volume = dc::fs::open_apple2(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        const auto file = volume.value().find("DATA").value();
+        benchmark::DoNotOptimize(volume.value().read(file, 0, buffer).value());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(eof));
+}
+BENCHMARK(BM_Apple2ProdosRead);
 
 /// Makes a high density Ensoniq disk (3200 blocks) with one file of 1500 blocks in every second block, so that the
 /// reader follows the FAT for each block.
