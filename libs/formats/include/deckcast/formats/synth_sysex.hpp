@@ -22,9 +22,12 @@
 ///   name.
 /// - Korg (42h) messages: F0h 42h, 3nh (n is the MIDI channel), the model ID, the function and the data. Each group
 ///   of 8 MIDI bytes holds 7 bytes of data, and the first byte of the group holds bit 7 of the other 7. The reader
-///   names the model and the function. When the data starts with text (4 to 16 characters), as a dump of one program
-///   or combination does, the text is the name. The name ends at two spaces, so a full name of 10 characters can
-///   take some parameter bytes of a model with 10-character names.
+///   names the model and the function. For the TRITON (50h; also the TRITON Studio and Rack), TRITON Le (63h), KARMA
+///   (5Dh), Trinity (3Bh), MS2000 and microKORG (58h) and Z1 (46h), the MIDI implementation of each model gives the
+///   bytes between the function and the data, the size of a program (4Ch, 40h) and a combination (4Dh, 49h), and the
+///   name at the start of each (16 characters, 12 on the MS2000): a bank dump gives one item for each program or
+///   combination. For another model, when the data starts with text (4 to 16 characters), the text is the name, to
+///   two spaces.
 /// - The MIDI Sample Dump Standard (universal non-real-time, 7Eh): a dump header (subID 01h) with the sample number,
 ///   the bits of each sample, the sample period in nanoseconds, the length and the loop, then data packets (subID 02h)
 ///   of 120 bytes with a checksum (the XOR of the bytes from 7Eh to the end of the data). Each sample takes
