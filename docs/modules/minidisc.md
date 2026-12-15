@@ -12,6 +12,8 @@ The clean-room description is `dub/clean-room/minidisc-format.md` in the project
 | `deckcast/minidisc/utoc.hpp` | `DiscAddress`, `pack_address`, `unpack_address`, `address_from_linear`, `Fragment`, `RecordDate`, `UtocTrack`, `Utoc`, `parse_utoc0`, `parse_utoc1`, `parse_utoc2`, `parse_utoc`, `make_utoc0`, `make_utoc1` and `make_utoc2` |
 | `deckcast/minidisc/layout.hpp` | `Mode`, `time_factor`, `samples_per_cluster`, `clusters_for`, `disc_clusters`, `capacity_samples`, `PlannedTrack`, `PlanOptions`, `DiscPlan` and `plan_disc` |
 | `deckcast/minidisc/aea.hpp` | `AeaHeader`, `parse_aea_header`, `make_aea_header`, `AeaFile`, `read_aea` and `write_aea` |
+| `deckcast/minidisc/des.hpp` | `Des` (DES, FIPS 46-3, with ECB and CBC) and `retail_mac` (ISO/IEC 9797-1, MAC algorithm 3), for the NetMD download |
+| `deckcast/minidisc/netmd_keys.hpp` | `netmd_key`: the keys of the NetMD download, built in from `DC_NETMD_KEY_FILE` (see [building.md](../building.md)) |
 | `deckcast/minidisc/netmd.hpp` | `NetmdModel`, `netmd_models`, `find_netmd_model`, `UsbControl`, `Ctype`, `Response`, the frame builders, `NetmdTime`, `TrackEncoding`, `NetmdOptions` and `NetmdDevice` |
 
 ## Titles and groups
@@ -28,7 +30,7 @@ A track uses whole clusters, because recording starts on a cluster boundary. One
 
 `NetmdDevice` sends AV/C frames to the MiniDisc subunit (`18`) through a `UsbControl`: request `80` sends a frame, request `01` polls for the reply length, and request `81` reads the reply. It reads and writes titles, reads the track count, the track lengths and the encodings, erases and moves tracks, and controls playback. Each track number in the NetMD API starts at 0.
 
-The platform USB code is not in this version. The tests use an emulated device (`tests/emulated_netmd.hpp`). The download of audio to the device (the secure commands) is not in this library.
+The platform USB code is not in this version. The tests use an emulated device (`tests/emulated_netmd.hpp`). The download of audio to the device (the secure commands) is not in this library yet. Its keys are not in the source tree: the build reads them from a key file (`DC_NETMD_KEY_FILE`).
 
 Some replies are known only from one source, and no real device was tested: the track length (four BCD bytes at the end of the reply), the codes of LP4 and the full-width title descriptor. Test them on a device before a release.
 
@@ -36,4 +38,4 @@ Use a `NetmdDevice` from one thread at a time. A command can wait for some secon
 
 ## Benchmarks
 
-`dc_minidisc_bench` measures the read and the write of the UTOC of a disc with 100 tracks, a plan of 255 tracks with UTF-8 titles, and the read of 50 track titles from the emulated device.
+`dc_minidisc_bench` measures the read and the write of the UTOC of a disc with 100 tracks, a plan of 255 tracks with UTF-8 titles, the read of 50 track titles from the emulated device, and DES-CBC on 1 MiB (the cipher of the download).

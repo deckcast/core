@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/minidisc/des.hpp>
 #include <deckcast/minidisc/layout.hpp>
 #include <deckcast/minidisc/netmd.hpp>
 #include <deckcast/minidisc/titles.hpp>
@@ -9,6 +10,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -92,5 +94,23 @@ void BM_ReadTitles(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ReadTitles);
+
+}  // namespace
+
+namespace {
+
+/// Measures DES-CBC encryption of 1 MiB, the cipher of the NetMD audio packets.
+void BM_DesCbc(benchmark::State& state) {
+    const std::array<u8, 8> key{0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF};
+    const md::Des des(key);
+    std::vector<u8> data(1 << 20, 0x5A);
+    for (auto _ : state) {
+        md::DesBlock iv{};
+        des.encrypt_cbc(data, iv);
+        benchmark::DoNotOptimize(data.data());
+    }
+    state.SetBytesProcessed(static_cast<dc::s64>(state.iterations()) * static_cast<dc::s64>(data.size()));
+}
+BENCHMARK(BM_DesCbc);
 
 }  // namespace
