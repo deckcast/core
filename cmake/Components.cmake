@@ -26,7 +26,7 @@ set(_dc_needs_analysis base dsp formats)
 set(_dc_needs_stems base dsp)  # Also dc_net, for the model download, when it is built.
 set(_dc_needs_cd base)
 set(_dc_needs_fs base cd formats)  # dc_cd gives the MD5 of the EWF images.
-set(_dc_needs_mastering base dsp formats cd)
+set(_dc_needs_mastering base dsp formats cd fx)
 set(_dc_needs_net base)
 set(_dc_needs_object base net)
 set(_dc_needs_backup base db assets)
