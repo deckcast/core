@@ -52,7 +52,8 @@ struct SysexItem {
 
 /// Reads the patches and messages of a SysEx file: the voices of Yamaha bulk dumps, the data set messages of Roland,
 /// the messages of Korg, the presets of E-mu (see read_emu_presets()) and the headers of Sample Dump Standard dumps.
-/// A message of another maker gives one item with the maker name only. It fails as split_sysex() does.
+/// A Sample Dump Standard header gives an item of the maker "MIDI". A message of another maker gives one item with
+/// the maker name only. It fails as split_sysex() does.
 [[nodiscard]] Result<std::vector<SysexItem>> read_sysex_items(std::span<const u8> file);
 
 /// The facts of a sample of a Sample Dump Standard dump.

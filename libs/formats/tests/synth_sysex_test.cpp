@@ -117,6 +117,7 @@ TEST(SynthSysex, RoundTripsSampleDumps) {
         auto items = read_sysex_items(dump.value());
         ASSERT_TRUE(items.ok());
         ASSERT_EQ(items.value().size(), 1U);
+        EXPECT_EQ(items.value()[0].maker, "MIDI");
         EXPECT_EQ(items.value()[0].model, "Sample Dump Standard");
         EXPECT_EQ(items.value()[0].number, 5U);
         auto samples = read_sds_samples(dump.value());
