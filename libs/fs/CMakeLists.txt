@@ -46,6 +46,7 @@ dc_add_library(fs
     src/greaseweazle.cpp
     src/kryoflux.cpp
     src/hfe.cpp
+    src/msa.cpp
     src/d64.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
@@ -101,6 +102,7 @@ dc_add_library(fs
     tests/greaseweazle_test.cpp
     tests/kryoflux_test.cpp
     tests/hfe_test.cpp
+    tests/msa_test.cpp
     tests/d64_test.cpp
     tests/iso_session_test.cpp
     tests/iso9660_test.cpp

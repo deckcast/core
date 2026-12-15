@@ -40,6 +40,7 @@
 | `deckcast/fs/serial_port.hpp` | `SerialPort`, `read_exact`, `open_serial_port`, `SerialPortInfo` and `list_serial_ports`: raw serial ports on Linux, macOS and Windows |
 | `deckcast/fs/greaseweazle.hpp` | `GwCommand`, `GwAck`, `FloppyBus`, `GreaseweazleInfo`, `Greaseweazle`, `list_greaseweazle_ports`, `open_greaseweazle`, `FloppyTrackGeometry`, `track_geometry`, `FloppyDriveOptions`, `FloppyReport`, `read_floppy` and `write_floppy`: Greaseweazle USB floppy adapters |
 | `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump`, `save_kryoflux_image` and `open_kryoflux_source`: KryoFlux stream files |
+| `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -255,6 +256,7 @@ The reader is safe on damaged volumes: a node size that is not valid, a bad reco
 - Only the ISO/IBM MFM encoding is decoded. A header that gives "unknown" encoding (FFh) is decoded as MFM. Amiga MFM and FM give `unsupported`.
 
 The tests write HFEv1 and HFEv3 files of PC, Ensoniq and Akai geometries with `tests/hfe_writer.hpp`, with opcodes in both bit orders and with a bad data CRC. CI encodes random PC, Akai and Ensoniq images as HFEv1 and HFEv3 files with `gw convert` of Greaseweazle (a black box), and `tools/hfe_check.py` checks that `dc_disc_image hfe` gives the same images. `dc_disc_image hfe HFE [OUTPUT]` writes the geometry, the missing and bad sector counts, the size and the hash of the image, and can write the image to a file. `BM_HfeDecode` decodes a 1440 KiB floppy.
+
 ## Commodore 1541 disks (D64)
 
 `open_d64()` opens a Commodore 1541 disk image (D64), from the public description "D64 (Electronic form of a physical 1541 disk)" by Peter Schepers.
@@ -291,7 +293,7 @@ The reader is safe on damaged volumes: tables that are not in order give `parse`
 
 The reader is safe on damaged disks: a bad block size, a file that starts outside the disk and a short FAT chain give `parse`. A damaged directory entry is left out, and the other entries stay. The tests build EPS and VFX-SD disks with contiguous files, files in parts, folders and damaged entries. `dc_disc_image ensoniq-files FLOPPY` lists a disk.
 
-`detect_image_format()` gives `iso` (a plain file of sectors) for a floppy image file with the extension .img, .ima, .vfd, .flp or .dsk when the file is whole 512-byte sectors and has no other format. Then the image browser of Dub finds the file system of the floppy (FAT or an Ensoniq disk).
+`detect_image_format()` gives `iso` (a plain file of sectors) for a floppy image file with the extension .img, .ima, .vfd, .flp, .dsk or .st (Atari ST) when the file is whole 512-byte sectors and has no other format. Then the image browser of Dub finds the file system of the floppy (FAT or an Ensoniq disk).
 
 ## FAT reader
 
@@ -302,6 +304,7 @@ The reader is safe on damaged disks: a bad block size, a file that starts outsid
 - Long names come from the VFAT entries in UTF-16. The reader uses a long name only when the order numbers follow each other and the checksum agrees with the short name. Short names are code page 437 and become UTF-8. The Windows NT flags for a small base name and a small extension are used. A first byte of 0x05 is 0xE5.
 - The label comes from the volume ID entry in the root folder, or else from the BPB.
 - `FatVolume` gives the same `Entry` values as `IsoVolume`, with `list` (folders first), `find` (case is ignored for ASCII letters), `read`, `extents` and `walk`. `Entry::id` is the first cluster. As for HFS, `Extent::block` is a byte offset in the source. The hidden and system flags set `Entry::hidden`.
+- An Atari ST floppy has the same BIOS parameter block as a PC floppy, but its boot sector starts with a 68000 branch (0x60) or with two zero bytes, and it has no 0x55AA signature. The reader takes such a boot sector when it gives 512-byte sectors and a floppy media byte (0xF0 or more).
 - exFAT gives `unsupported`. NTFS and a sector that is not a FAT boot sector give `parse`.
 
 The reader is safe on damaged volumes: a cluster chain that loops or goes out of the volume stops, a folder chain has a maximum length, and a file that is longer than its chain gives `parse`. The tests build a FAT12 floppy by hand, read a FAT32 volume of `write_fat32()`, and change bytes at random. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat` and copies a tree with long names to them with `mcopy` (both are black boxes). `tools/fat_check.py` compares `dc_disc_image fat-files` with the source tree.
@@ -331,6 +334,19 @@ The tests use an emulated board (`tests/greaseweazle_emulator.hpp`). It answers 
 This module does not drive a live KryoFlux board. It reads and writes the files of the KryoFlux software only.
 
 The tests build streams block by block, encode and decode random flux with long intervals, and write and read dumps of double-density and high-density disks, with double steps and a missing track side. `BM_KryoFluxTrackDecode` decodes a stream file of two revolutions of a 1.44 MB track to its sectors.
+
+## Atari ST floppy images
+
+`msa.hpp` reads and writes MSA files (Magic Shadow Archiver), from the prose description of Damien Burke (ST-to-MSA 1.0, 1997). A plain ST image (`.st`) is the sectors in order, as an IMG file, and needs no decoder.
+
+- The header is five big-endian words: the mark 0x0E0F, the sectors of a track, the sides minus one, and the first and last track (from 0).
+- One block follows for each track and side, in the order track 0 side 0, track 0 side 1, track 1 side 0, and so on. A block starts with a big-endian word that gives its length.
+- A block of a whole track (sectors × 512 bytes) is stored as it is. A shorter block is run-length encoded: 0xE5, the byte, and a big-endian word with the count make a run, and each other byte stands for itself. One 0xE5 byte is the run E5 E5 00 01.
+- `decode_msa()` gives the image from track 0. The tracks before the first track of the file are zeros. A block that runs past the file, or a track that does not decode to a whole track, gives `parse`.
+- `encode_msa()` writes all tracks of a plain image. As ST-to-MSA does, it encodes runs of 4 or more equal bytes and each run of 0xE5 bytes, and it keeps a track as it is when the encoding is not smaller.
+- `floppy_geometry()` reads the sectors of a track and the sides from the boot sector (bytes 24 and 26). `is_atari_boot_sector()` finds an Atari boot sector. `atari_boot_executable()` tells if the 256 big-endian words of the boot sector add up to 0x1234, which makes TOS run it.
+
+The tests encode the examples of the description (E5 AA 00 06 for six 0xAA bytes, and E5 E5 00 01 for one 0xE5), a track that does not get smaller, and a 720 KB image with an Atari boot sector, whose FAT volume then opens. `BM_MsaEncode` and `BM_MsaDecode` encode and decode a 720 KB image.
 
 ## FAT floppy images
 
@@ -773,6 +789,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
 - `BM_GwTrackDecode` and `BM_MfmTrackEncode`: decode a Greaseweazle read of two revolutions of a 1.44 MB track to its sectors, and encode a 1.44 MB track as MFM cells and flux.
 - `BM_KryoFluxTrackDecode`: decodes a KryoFlux stream file of two revolutions of a 1.44 MB track to its sectors.
+- `BM_MsaEncode` and `BM_MsaDecode`: encode a 720 KB Atari ST image as an MSA file, and decode it.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
