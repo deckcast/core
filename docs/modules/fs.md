@@ -35,6 +35,7 @@
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `deleted`, `free_space`), `open_exfat` and `has_exfat` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`, `free_space`), `open_fat` and `has_fat` |
+| `deckcast/fs/fat_image.hpp` | `FloppyFormat`, `floppy_formats`, `find_floppy_format`, `FloppyOptions`, `make_floppy_image` and `FatImage` (`open`, `bytes`, `take`, `fat12`, `free_bytes`, `add_file`, `make_folder`, `remove`, `rename`, `set_label`, `set_boot_sector`) |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -300,6 +301,21 @@ The reader is safe on damaged disks: a bad block size, a file that starts outsid
 - exFAT gives `unsupported`. NTFS and a sector that is not a FAT boot sector give `parse`.
 
 The reader is safe on damaged volumes: a cluster chain that loops or goes out of the volume stops, a folder chain has a maximum length, and a file that is longer than its chain gives `parse`. The tests build a FAT12 floppy by hand, read a FAT32 volume of `write_fat32()`, and change bytes at random. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat` and copies a tree with long names to them with `mcopy` (both are black boxes). `tools/fat_check.py` compares `dc_disc_image fat-files` with the source tree.
+
+## FAT floppy images
+
+`make_floppy_image()` makes an empty FAT12 floppy image, and `FatImage` changes the files of a FAT12 or FAT16 image in memory. The layouts come from the Microsoft FAT specification (FAT32 File System Specification, version 1.03) and the BPB values of the standard IBM PC floppy formats.
+
+- `floppy_formats()` gives the formats: 160K, 180K, 320K, 360K, 720K, 1.2M, 1.44M, DMF 1.68M, DMF 1.72M and 2.88M. `find_floppy_format()` finds the format of an image from its size.
+- A new image has a BPB with the extended signature, the label, the volume ID and the OEM name of `FloppyOptions`. Its boot code shows a "non-system disk" message, waits for a key and starts INT 18h.
+- `add_file` writes a file with a long name (VFAT entries in UTF-16) when the name is not a valid short name. Short names get a unique `~n` tail. With `replace`, a file with the same name is replaced.
+- `make_folder` makes a folder with "." and ".." entries. With `parents`, it makes the missing parent folders.
+- `remove` deletes a file or a folder with all its contents: the entries get the 0xE5 mark and the clusters become free. `rename` gives a new name in the same folder and keeps the dates, the attributes and the data.
+- `set_label` writes the label in the BPB and in the volume ID entry. `set_boot_sector` writes new boot code and keeps the BPB (bytes 3 to 61). The sector must end with 0x55 0xAA.
+- Subfolders get one more cluster when they are full. The root folder has a fixed size: when it is full, `add_file` gives `io`. When too few free clusters are left, `add_file` gives `io`.
+- `open` refuses FAT32 (`unsupported`), sectors that are not 512 bytes (`unsupported`) and images without a FAT boot sector (`parse`).
+
+`dc_disc_image floppy-edit IMAGE SCRIPT` runs a script of tab-separated lines on an image: `new BYTES LABEL`, `add PATH FILE`, `mkdir PATH`, `rm PATH`, `mv PATH NAME` and `label TEXT`. CI runs `tools/floppy_edit_check.py`, which makes each floppy format and an image of `mkfs.fat`, changes them with a script, and checks the result with `fsck.fat` and with `mdir`, `mtype` and `mlabel` of mtools (black boxes). `BM_FatImageFill` measures the fill of a 1.44 MB image.
 
 ## Deleted files
 
@@ -728,6 +744,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
+- `BM_FatImageFill`: make a 1.44 MB floppy image and put 200 files of 6 KiB with long names in 10 folders.
 - `BM_FatDeletedScan`: find 1000 deleted files of a FAT32 volume with `FatVolume::deleted` (long names, free clusters, and the check of the data).
 - `BM_ExfatDeletedScan`: find 1000 deleted files of an exFAT volume with `ExfatVolume::deleted` (the entry sets, their checksums, the free clusters and the check of the data).
 - `BM_NtfsDeletedScan`: find 1000 deleted files of an NTFS volume with `NtfsVolume::deleted` (the MFT records, `$Bitmap`, the parent paths and the check of the data).

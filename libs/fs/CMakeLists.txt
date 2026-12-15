@@ -52,6 +52,7 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/fat_image.cpp
     src/exfat_reader.cpp
     src/fat_reader.cpp
     src/recover.cpp
@@ -106,6 +107,7 @@ dc_add_library(fs
     tests/photo_cd_writer_test.cpp
     tests/raw_image_test.cpp
     tests/fat32_test.cpp
+    tests/fat_image_test.cpp
     tests/ntfs_test.cpp
     tests/partition_test.cpp
     tests/removable_drive_test.cpp
