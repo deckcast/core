@@ -27,6 +27,8 @@
 // and the filters. Files are read in parts of 64 KiB.
 // "hfsplus-files" writes the same lines for the HFS+ volume of a DMG file (any kind that dc_fs reads) or of a raw disk
 // or volume image file, and a first line with "HFS+" or "HFSX" and the label.
+// "ensoniq-files" writes the same lines for the Ensoniq EPS, ASR or VFX-SD disk of a raw floppy image file, and a first
+// line with "Ensoniq EPS" or "Ensoniq VFX" and the label.
 // "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT volume of a
 // volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash of a file.
 // The fields are separated by tab characters.
@@ -52,6 +54,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
@@ -319,6 +322,23 @@ int print_hfsplus_files(const char* file) {
     return print_walk(volume.value());
 }
 
+/// Writes the family, the label and the entries of the Ensoniq disk of a raw floppy image file.
+int print_ensoniq_files(const char* file) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    auto volume = open_ensoniq(*source.value());
+    if (!volume.ok()) {
+        std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+        return 1;
+    }
+    std::printf("%s\t%s\n", volume.value().info().family == EnsoniqFamily::vfx ? "Ensoniq VFX" : "Ensoniq EPS",
+                volume.value().info().label.c_str());
+    return print_walk(volume.value());
+}
+
 /// Writes the type, the label and the entries of the FAT volume of a volume image file.
 int print_fat_files(const char* file) {
     auto source = FileSource::open(path_from_utf8(file), 512);
@@ -562,7 +582,8 @@ int main(int argc, char** argv) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
             "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
-            "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
+            "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfsplus-files IMAGE | archive-files "
+            "ARCHIVE | partitions DISK | "
             "convert IMAGE OUTPUT\n",
             stderr);
         return 2;
@@ -570,6 +591,9 @@ int main(int argc, char** argv) {
     const std::string command = argv[1];
     if (command == "fat-files") {
         return print_fat_files(argv[2]);
+    }
+    if (command == "ensoniq-files") {
+        return print_ensoniq_files(argv[2]);
     }
     if (command == "fat-deleted") {
         return print_fat_deleted(argv[2]);
@@ -657,7 +681,8 @@ int main(int argc, char** argv) {
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
         "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
-        "exfat-files VOLUME | ntfs-files VOLUME | hfsplus-files IMAGE | archive-files ARCHIVE | partitions DISK | "
+        "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfsplus-files IMAGE | archive-files "
+        "ARCHIVE | partitions DISK | "
         "convert IMAGE OUTPUT\n",
         stderr);
     return 2;

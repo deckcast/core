@@ -396,6 +396,22 @@ TEST(DiscImage, OpensIso) {
     EXPECT_EQ(std::memcmp(raw.data() + 16, iso.data() + 3 * kUserSectorBytes, kUserSectorBytes), 0);
 }
 
+/// Opens a floppy disk image (.img, .ima, .vfd, .flp, .dsk) as a plain file of sectors, and leaves out a file that
+/// is not whole 512-byte sectors.
+TEST(DiscImage, OpensFloppyImages) {
+    const Folder folder("dc_disc_image_floppy");
+    const std::vector<u8> floppy(usize{1440} * 1024, 0xF6);
+    for (const char* name : {"disk.img", "disk.IMA", "disk.vfd", "disk.flp", "disk.dsk"}) {
+        write_file(folder / name, floppy);
+        EXPECT_EQ(detect_image_format(folder / name), ImageFormat::iso) << name;
+        auto image = open_disc_image(folder / name);
+        ASSERT_TRUE(image.ok()) << name;
+        EXPECT_EQ(image.value()->layout().end(), 720) << name;
+    }
+    write_file(folder / "odd.img", std::vector<u8>(5000, 1));
+    EXPECT_EQ(detect_image_format(folder / "odd.img"), ImageFormat::unknown);
+}
+
 /// Refuses missing files, an unknown format, a WAVE file in a CUE sheet and a CCD file without a TOC.
 TEST(DiscImage, Refusals) {
     const Folder folder("dc_disc_image_refusals");

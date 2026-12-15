@@ -237,6 +237,20 @@ The reader is safe on damaged volumes: a broken leaf chain, a bad record offset 
 
 The reader is safe on damaged volumes: a node size that is not valid, a bad record offset, a loop in the leaf chain, a tree that is too deep and a fork that is shorter than its size give `parse`. The tests build volumes with both forks, fragmented forks in the extents overflow file, hard links, folder links, symbolic links, HFSX, an HFS wrapper and an MBR partition. On macOS, CI makes HFS+, journaled HFS+ and HFSX images with `hdiutil` (a black box), with no partition map, a GPT and an Apple partition map, and compares `dc_disc_image hfsplus-files` with the source tree (`tools/hfsplus_check.py`).
 
+## Ensoniq disks
+
+`open_ensoniq()` opens a floppy disk of the Ensoniq EPS, EPS-16 Plus, ASR-10, ASR-88, VFX-SD and SD-1 samplers and keyboards. The layout comes from the public description "Ensoniq Floppy Diskette Formats" by Gary Giebler.
+
+- The disk has 512-byte blocks: 1600 on a double density floppy, 3200 on a high density ASR floppy. Block 1 is the device ID block. It has the geometry, the block count, the EPS-16 Plus label and the signature "ID". Block 2 is the operating system block. It has the free block count, the family (EPS or VFX) and the signature "OS".
+- The main directory is in blocks 3 and 4. A directory has 39 entries of 26 bytes: the type, the name, the size in blocks, the contiguous blocks and the first block. A folder (type 2) has a directory of 2 blocks. The pointer to the parent folder (type 8) is not shown.
+- The file allocation table starts at block 5, with 170 entries of 3 bytes in each block. The reader reads the contiguous blocks of a file first, then follows the table.
+- `EnsoniqVolume` gives the same `Entry` values as `IsoVolume`, with `list`, `find`, `read` and `walk`. `file_info` gives the Ensoniq type and the blocks, and `ensoniq_type_name()` gives the name of a type. A VFX-SD file has its size in bytes; an EPS file has its size in blocks.
+- The reader reads the files as they are. It does not change the instruments or banks into WAV files.
+
+The reader is safe on damaged disks: a bad block size, a file that starts outside the disk and a short FAT chain give `parse`. A damaged directory entry is left out, and the other entries stay. The tests build EPS and VFX-SD disks with contiguous files, files in parts, folders and damaged entries. `dc_disc_image ensoniq-files FLOPPY` lists a disk.
+
+`detect_image_format()` gives `iso` (a plain file of sectors) for a floppy image file with the extension .img, .ima, .vfd, .flp or .dsk when the file is whole 512-byte sectors and has no other format. Then the image browser of Dub finds the file system of the floppy (FAT or an Ensoniq disk).
+
 ## FAT reader
 
 `open_fat()` opens a FAT12, FAT16 or FAT32 volume, from the Microsoft FAT specification (FAT32 File System Specification, version 1.03). Floppy disk images, memory cards, USB drives and the partitions of hard disk images use it.
@@ -671,6 +685,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
 - `BM_HfsPlusOpenWalk`: open an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes) and walk it.
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
+- `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
 - `BM_FatDeletedScan`: find 1000 deleted files of a FAT32 volume with `FatVolume::deleted` (long names, free clusters, and the check of the data).
