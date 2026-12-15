@@ -494,7 +494,7 @@ const std::vector<u64>& AmigaVolume::kids_of(u64 id) const noexcept {
 }
 
 /// Gives the entries of the contents of a folder, sorted by name.
-Result<std::vector<Entry>> AmigaVolume::list(const Entry& folder) const {
+Result<std::vector<Entry>> AmigaVolume::list(const Entry& folder) {
     if (!folder.folder || folder.id > records_.size()) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder of this volume");
     }
@@ -504,37 +504,6 @@ Result<std::vector<Entry>> AmigaVolume::list(const Entry& folder) const {
     }
     std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return fold(a.name) < fold(b.name); });
     return out;
-}
-
-/// Walks the path one name at a time from the root.
-Result<Entry> AmigaVolume::find(std::string_view path) const {
-    const Entry* at = &root_;
-    while (!path.empty()) {
-        while (!path.empty() && path.front() == '/') {
-            path.remove_prefix(1);
-        }
-        if (path.empty()) {
-            break;
-        }
-        const auto slash = path.find('/');
-        const auto name = path.substr(0, slash);
-        path = slash == std::string_view::npos ? std::string_view{} : path.substr(slash);
-        if (!at->folder) {
-            return fail(ErrorCode::not_found, "Not a folder: " + at->name);
-        }
-        const Entry* next = nullptr;
-        for (const u64 k : kids_of(at->id)) {
-            if (same_name(records_[static_cast<usize>(k - 1)].entry.name, name)) {
-                next = &records_[static_cast<usize>(k - 1)].entry;
-                break;
-            }
-        }
-        if (next == nullptr) {
-            return fail(ErrorCode::not_found, "No such file: " + std::string(name));
-        }
-        at = next;
-    }
-    return *at;
 }
 
 /// Copies the bytes of the extents.
@@ -573,31 +542,6 @@ Result<AmigaFile> AmigaVolume::file_info(const Entry& entry) const {
         return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
     }
     return records_[static_cast<usize>(entry.id - 1)].file;
-}
-
-/// Visits the entries of each folder in name order, depth first.
-Result<void> AmigaVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) const {
-    /// Visits the contents of one folder. It gives false when visit stopped.
-    std::function<bool(u64, const std::string&)> go = [&](u64 id, const std::string& prefix) {
-        std::vector<const Record*> kids;
-        for (const u64 k : kids_of(id)) {
-            kids.push_back(&records_[static_cast<usize>(k - 1)]);
-        }
-        std::sort(kids.begin(), kids.end(),
-                  [](const Record* a, const Record* b) { return fold(a->entry.name) < fold(b->entry.name); });
-        for (const auto* r : kids) {
-            const std::string path = prefix + "/" + r->entry.name;
-            if (!visit(path, r->entry)) {
-                return false;
-            }
-            if (r->file.type == kUserDir && !go(r->entry.id, path)) {
-                return false;
-            }
-        }
-        return true;
-    };
-    go(0, "");
-    return {};
 }
 
 /// Lays out the boot block, the root, the bitmap and the entries, then writes the bitmap.
@@ -793,6 +737,11 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
     }
     put(bm, 0, static_cast<u32>(0U - sum));
     return img;
+}
+
+/// Compares the two names with the rule of the file system.
+bool AmigaVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
+    return same_name(entry_name, path_part);
 }
 
 }  // namespace dc::fs

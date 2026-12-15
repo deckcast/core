@@ -39,6 +39,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <span>
@@ -93,23 +94,20 @@ enum class AdfsFormat {
 };
 
 /// An open ADFS volume. The source must live longer than the volume.
-class AdfsVolume {
+class AdfsVolume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const AdfsInfo& info() const noexcept { return info_; }
-    /// Gives the root folder ("$").
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder in the order of its directory.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) const;
-    /// Finds the entry of a path such as "/Games/Elite". Case is ignored.
-    [[nodiscard]] Result<Entry> find(std::string_view path) const;
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Reads bytes of a file from a byte offset.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Gives the ADFS facts of an entry.
     [[nodiscard]] Result<AdfsFile> file_info(const Entry& entry) const;
-    /// Calls visit for each file and folder with its path, folders before their contents. visit returns false to stop.
-    [[nodiscard]] Result<void> walk(
-        const std::function<bool(const std::string& path, const Entry& entry)>& visit) const;
+
+protected:
+    /// Compares a name in a path with the name of an entry: case is not significant.
+    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
 
 private:
     /// Lets open_adfs fill the volume.
@@ -129,7 +127,6 @@ private:
 
     BlockSource* source_;
     AdfsInfo info_;
-    Entry root_;
     std::vector<u64> root_kids_;
     std::vector<Record> records_;  ///< The entries, by Entry::id - 1.
 };

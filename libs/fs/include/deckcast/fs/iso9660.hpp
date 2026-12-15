@@ -13,6 +13,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -23,42 +24,6 @@
 #include <vector>
 
 namespace dc::fs {
-
-/// A date and a time from the file system, in the local time of the writer, with its offset from UTC.
-struct DateTime {
-    int year{0};            ///< The year, for example 2026. 0 when the date is not set.
-    int month{0};           ///< 1 to 12.
-    int day{0};             ///< 1 to 31.
-    int hour{0};            ///< 0 to 23.
-    int minute{0};          ///< 0 to 59.
-    int second{0};          ///< 0 to 59.
-    int utc_offset_min{0};  ///< The offset from UTC in minutes, from -720 to 780.
-
-    /// Tells if the date is set.
-    [[nodiscard]] bool valid() const noexcept { return year != 0; }
-    /// Compares all fields.
-    friend bool operator==(const DateTime&, const DateTime&) = default;
-};
-
-/// A run of blocks that holds data of a file.
-struct Extent {
-    u64 block{0};   ///< The first block, from the start of the source.
-    u64 length{0};  ///< The length in bytes.
-};
-
-/// A file or a folder.
-struct Entry {
-    std::string name;             ///< The name in UTF-8, without the ";1" version.
-    bool folder{false};           ///< True for a folder.
-    bool hidden{false};           ///< The "existence" bit: the writer asked to hide the entry.
-    u64 size{0};                  ///< The size in bytes. For a folder, the size of its records.
-    DateTime modified;            ///< The date of the record.
-    std::vector<Extent> extents;  ///< Where the data is. A file of 4 GiB or more has more than one extent.
-    std::vector<u8> data;         ///< The data of a small UDF file that its file entry keeps. Empty for ISO 9660.
-    u32 mode{0};                  ///< The POSIX file mode of Rock Ridge (type and permissions), or 0 without it.
-    std::string link;             ///< The target of a Rock Ridge symbolic link, for example "../lib/a.so", or empty.
-    u64 id{0};                    ///< The node ID of the file system (the HFS catalog node ID), or 0.
-};
 
 /// The facts of the volume, from the primary volume descriptor.
 struct VolumeInfo {
@@ -82,13 +47,6 @@ struct VolumeInfo {
     bool rock_ridge{false};          ///< True when the reader uses the Rock Ridge names, modes, links and dates.
 };
 
-/// The limits of the reader, against damaged or hostile images.
-struct ReadLimits {
-    int max_depth{64};                ///< The deepest folder that the reader opens.
-    usize max_entries{1'000'000};     ///< The largest number of entries in one folder.
-    u64 max_folder_bytes{64u << 20};  ///< The largest folder, in bytes of records.
-};
-
 /// Options for open_iso9660.
 struct IsoOptions {
     u64 session_start{0};      ///< The first block of the session. The volume descriptors start 16 blocks after it.
@@ -100,32 +58,31 @@ struct IsoOptions {
 };
 
 /// An open ISO 9660 volume. The source must live longer than the volume.
-class IsoVolume {
+class IsoVolume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const VolumeInfo& info() const noexcept { return info_; }
 
-    /// Gives the root folder.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
-
     /// Lists a folder. The list has no "." and ".." entries. A damaged folder gives the entries
     /// before the damage; damaged() then tells that the list is not complete.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
-
-    /// Finds an entry from a path such as "/PHOTOS/IMG_0412.JPG". The names must match exactly.
-    [[nodiscard]] Result<Entry> find(std::string_view path);
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
 
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result
     /// is the number of bytes read.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
-
-    /// Visits all entries below the root, depth first, with the path of each entry such as
-    /// "/PHOTOS/IMG_0412.JPG". visit gives false to stop the walk. A folder that the walk saw
-    /// already (a loop in a damaged image) and a folder deeper than the limit are not opened.
-    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
 
     /// Tells if the last list found damaged records.
     [[nodiscard]] bool damaged() const noexcept { return damaged_; }
+
+protected:
+    /// Gives the depth limit of the read limits.
+    [[nodiscard]] int max_depth() const noexcept override;
+    /// Gives WalkOrder::folder_first: all entries of a folder, then its subfolders.
+    [[nodiscard]] WalkOrder walk_order() const noexcept override;
+    /// Opens a folder that has an extent.
+    [[nodiscard]] bool can_open(const Entry& entry) const noexcept override;
+    /// Gives the first block of the folder, so that a folder that points to itself is not opened again.
+    [[nodiscard]] std::optional<u64> folder_key(const Entry& entry) const noexcept override;
 
 private:
     /// Lets open_iso9660 fill the volume.
@@ -142,7 +99,6 @@ private:
     BlockSource* source_;
     IsoOptions options_;
     VolumeInfo info_;
-    Entry root_;
     bool damaged_{false};
     usize susp_skip_{0};  ///< The bytes to skip at the start of each System Use area (the SP entry of the root).
 };

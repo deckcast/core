@@ -28,6 +28,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <span>
@@ -79,25 +80,22 @@ struct CpmFile {
 
 /// An open CP/M volume. The source must live longer than the volume. User 0 files are in the root folder; the files
 /// of user n are in the folder "USER n".
-class CpmVolume {
+class CpmVolume final : public Volume {
 public:
     /// Gives the format of the volume.
     [[nodiscard]] const CpmFormat& format() const noexcept { return *format_; }
     /// Gives the label of a CP/M 3 disk, or an empty text.
     [[nodiscard]] const std::string& label() const noexcept { return label_; }
-    /// Gives the root folder.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder: the user folders first, then the files sorted by name.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) const;
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Finds the entry of a path such as "/USER 3/GAME.COM". Case is ignored.
-    [[nodiscard]] Result<Entry> find(std::string_view path) const;
+    [[nodiscard]] Result<Entry> find(std::string_view path) override;
     /// Reads bytes of a file from a byte offset. A part without storage reads as zeros.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Gives the CP/M facts of a file.
     [[nodiscard]] Result<CpmFile> file_info(const Entry& file) const;
     /// Calls visit for each file with its path. visit returns false to stop.
-    [[nodiscard]] Result<void> walk(
-        const std::function<bool(const std::string& path, const Entry& entry)>& visit) const;
+    [[nodiscard]] Result<void> walk(const Visitor& visit) override;
 
 private:
     /// Lets open_cpm fill the volume.
@@ -115,7 +113,6 @@ private:
     BlockSource* source_;
     const CpmFormat* format_;
     std::string label_;
-    Entry root_;
     std::vector<Record> records_;  ///< The files, by Entry::id - 1.
 };
 

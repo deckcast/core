@@ -15,6 +15,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/recover.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <span>
@@ -59,28 +60,19 @@ struct NtfsStream {
 
 /// An open NTFS volume. The source must live longer than the volume. Entry::id is the number of the MFT file record,
 /// and Entry::extents is empty: read() follows the runs. Dates are UTC (Entry::modified has an offset of 0).
-class NtfsVolume {
+class NtfsVolume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const NtfsInfo& info() const noexcept { return info_; }
-    /// Gives the root folder (MFT record 5).
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder from its $I30 index: the Win32 or POSIX name of each entry, without the DOS 8.3 names and,
     /// in the root folder, without the system files ($MFT, $Extend and the others). The hidden and the system flags
     /// set Entry::hidden. The size of a file comes from its record, because the index can keep an old size.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
-    /// Finds an entry from a path such as "/Windows/notepad.exe". The names match without regard to the case of
-    /// ASCII letters, as on Windows.
-    [[nodiscard]] Result<Entry> find(std::string_view path);
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result is the number of
     /// bytes read. An encrypted file gives unsupported. Damaged runs or compressed data give parse.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Gives the unnamed data stream of a file record.
     [[nodiscard]] Result<NtfsStream> data_stream(u64 record);
-    /// Visits all entries below the root, depth first, with the path of each entry such as "/Users/Public". visit
-    /// gives false to stop the walk. A folder that the walk saw already and a folder deeper than the limit are not
-    /// opened.
-    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
     /// Finds the deleted files and folders (docs/specs/disc-storage.md, section 6.1). A delete clears the in-use
     /// flag of the MFT record and the bits of its clusters in $Bitmap, so the record keeps the name, the parent
     /// folder and the runs. The scan reads each record that is not in use and not an extension record. The path
@@ -107,6 +99,12 @@ public:
         std::vector<NtfsRun> runs;  ///< The runs of a non-resident value.
     };
 
+protected:
+    /// Compares a name in a path with the name of an entry: NTFS ignores the case of the letters.
+    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
+    /// Gives the depth limit of the read limits.
+    [[nodiscard]] int max_depth() const noexcept override;
+
 private:
     /// Lets open_ntfs fill the volume.
     friend Result<NtfsVolume> open_ntfs(BlockSource& source, const ReadLimits& limits);
@@ -130,7 +128,6 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     NtfsInfo info_;
-    Entry root_;
     std::vector<NtfsRun> mft_runs_;   ///< The runs of the $DATA stream of $MFT.
     u64 mft_bytes_{0};                ///< The bytes of the $DATA stream of $MFT.
     u64 last_record_{~u64{0}};        ///< read(): the record of the last file read.

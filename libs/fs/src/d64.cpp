@@ -251,7 +251,7 @@ Result<void> D64Volume::read_directory() {
 }
 
 /// Gives the entries of the root folder.
-Result<std::vector<Entry>> D64Volume::list(const Entry& folder) const {
+Result<std::vector<Entry>> D64Volume::list(const Entry& folder) {
     if (!folder.folder) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder");
     }
@@ -264,7 +264,7 @@ Result<std::vector<Entry>> D64Volume::list(const Entry& folder) const {
 }
 
 /// Finds the name in the root folder.
-Result<Entry> D64Volume::find(std::string_view path) const {
+Result<Entry> D64Volume::find(std::string_view path) {
     while (!path.empty() && path.front() == '/') {
         path.remove_prefix(1);
     }
@@ -315,16 +315,6 @@ Result<D64File> D64Volume::file_info(const Entry& file) const {
         return fail(ErrorCode::not_found, "The entry is not on this 1541 disk");
     }
     return records_[static_cast<usize>(file.id - 1)].file;
-}
-
-/// Visits each file of the root folder.
-Result<void> D64Volume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) const {
-    for (const auto& rec : records_) {
-        if (!visit("/" + rec.entry.name, rec.entry)) {
-            break;
-        }
-    }
-    return {};
 }
 
 /// Reads one sector of the image.

@@ -14,6 +14,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/recover.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <optional>
@@ -52,27 +53,19 @@ struct FatInfo {
 /// An open FAT volume. The source must live longer than the volume. For FAT, Entry::id is the first cluster of the
 /// entry (0 for an empty file and for the fixed root folder), and Entry::extents is empty: read() follows the
 /// cluster chain. Dates are local time; FAT keeps no offset from UTC.
-class FatVolume {
+class FatVolume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const FatInfo& info() const noexcept { return info_; }
-    /// Gives the root folder.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder: the long name of each entry (else the short name), without ".", "..", the volume label and
     /// deleted entries.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
-    /// Finds an entry from a path such as "/EFI/BOOT/BOOTX64.EFI". The names match without regard to the case of
-    /// ASCII letters, as on Windows.
-    [[nodiscard]] Result<Entry> find(std::string_view path);
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result is the number of
     /// bytes read. A chain that is shorter than the file gives parse.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Gives the byte ranges of the data of a file or a folder in the source, from its cluster chain. A file with no
     /// cluster gives no range. Here Extent::block is a byte offset in the source.
     [[nodiscard]] Result<std::vector<Extent>> extents(const Entry& entry);
-    /// Visits all entries below the root, depth first, with the path of each entry such as "/EFI/BOOT". visit gives
-    /// false to stop the walk. A folder that the walk saw already and a folder deeper than the limit are not opened.
-    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
     /// Finds the deleted files and folders (docs/specs/disc-storage.md, section 6.1). It reads the deleted records of
     /// each live folder, and of each deleted folder whose first cluster is still free. A long name comes back from
     /// its long name records; the checksum of the short name then gives the first letter, which the delete wrote
@@ -86,6 +79,14 @@ public:
     /// Gives the byte ranges of the free clusters (FAT entry 0), joined where they follow each other, for
     /// find_lost_files(). Extent::block is a byte offset in the source.
     [[nodiscard]] Result<std::vector<Extent>> free_space();
+
+protected:
+    /// Compares a name in a path with the name of an entry: FAT ignores the case of the letters.
+    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
+    /// Gives the depth limit of the read limits.
+    [[nodiscard]] int max_depth() const noexcept override;
+    /// Opens a folder that has a cluster. A folder entry with cluster 0 points back to the root.
+    [[nodiscard]] bool can_open(const Entry& entry) const noexcept override;
 
 private:
     /// A folder that deleted() reads.
@@ -123,7 +124,6 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     FatInfo info_;
-    Entry root_;
     u64 fat_offset_{0};    ///< The byte offset of the first FAT.
     u64 root_offset_{0};   ///< FAT12 and FAT16: the byte offset of the fixed root folder.
     u32 root_entries_{0};  ///< FAT12 and FAT16: the records of the fixed root folder.

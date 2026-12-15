@@ -16,6 +16,7 @@ dc_add_library(fs
     src/vhdx.cpp
     src/virtual_disk.cpp
     src/vmdk.cpp
+    src/volume.cpp
     src/cd_sector.cpp
     src/alcohol.cpp
     src/archive.cpp
@@ -126,6 +127,7 @@ dc_add_library(fs
     tests/udf_build_test.cpp
     tests/virtual_disk_test.cpp
     tests/udf_reader_test.cpp
+    tests/volume_test.cpp
     tests/packed_image_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp

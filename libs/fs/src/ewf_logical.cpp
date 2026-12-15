@@ -237,7 +237,7 @@ Entry LogicalEvidence::entry_of(usize index) const {
 }
 
 /// Gives the children of a folder entry.
-Result<std::vector<Entry>> LogicalEvidence::list(const Entry& folder) const {
+Result<std::vector<Entry>> LogicalEvidence::list(const Entry& folder) {
     if (folder.id >= nodes_.size() || !nodes_[static_cast<usize>(folder.id)].folder) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder of the logical evidence");
     }
@@ -246,32 +246,6 @@ Result<std::vector<Entry>> LogicalEvidence::list(const Entry& folder) const {
         out.push_back(entry_of(c));
     }
     return out;
-}
-
-/// Walks the path from the root, one name at a time.
-Result<Entry> LogicalEvidence::find(std::string_view path) const {
-    usize at = 0;
-    usize pos = 0;
-    while (pos < path.size()) {
-        const usize end = std::min(path.find('/', pos), path.size());
-        const auto part = path.substr(pos, end - pos);
-        pos = end + 1;
-        if (part.empty()) {
-            continue;
-        }
-        bool found = false;
-        for (const usize c : nodes_[at].children) {
-            if (entry_of(c).name == part) {
-                at = c;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            return fail(ErrorCode::not_found, std::string(path) + " is not in the logical evidence");
-        }
-    }
-    return at == 0 ? root_ : entry_of(at);
 }
 
 /// Maps the file offset through the extents of the file into the media data.

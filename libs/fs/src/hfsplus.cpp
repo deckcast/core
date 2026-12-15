@@ -271,21 +271,6 @@ std::optional<Found> find_volume(BlockSource& source) {
     return std::nullopt;
 }
 
-/// Splits a path at "/". Empty parts and "." are left out.
-std::vector<std::string> split(std::string_view path) {
-    std::vector<std::string> parts;
-    usize at = 0;
-    while (at <= path.size()) {
-        const usize end = std::min(path.find('/', at), path.size());
-        const auto part = path.substr(at, end - at);
-        if (!part.empty() && part != ".") {
-            parts.emplace_back(part);
-        }
-        at = end + 1;
-    }
-    return parts;
-}
-
 /// Gives the decimal digits of a number as UTF-16 units, for the names "iNode123" and "dir_45".
 std::u16string decimal(u32 value) {
     std::u16string digits;
@@ -722,27 +707,6 @@ Result<std::vector<Entry>> HfsPlusVolume::list(const Entry& folder) {
     return list_id(node.value()->folder_id);
 }
 
-/// Lists each folder of the path and matches the names.
-Result<Entry> HfsPlusVolume::find(std::string_view path) {
-    Entry at = root_;
-    for (const auto& part : split(path)) {
-        if (!at.folder) {
-            return fail(ErrorCode::not_found, std::string(path) + " is not on the volume");
-        }
-        auto items = list(at);
-        if (!items.ok()) {
-            return items.error();
-        }
-        const auto it = std::find_if(items.value().begin(), items.value().end(),
-                                     [&part](const Entry& e) { return e.name == part; });
-        if (it == items.value().end()) {
-            return fail(ErrorCode::not_found, std::string(path) + " is not on the volume");
-        }
-        at = *it;
-    }
-    return at;
-}
-
 /// Reads the data fork. A compressed file has its data in an attribute that TN1150 does not describe.
 Result<usize> HfsPlusVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
     if (file.folder) {
@@ -778,40 +742,6 @@ Result<HfsPlusFile> HfsPlusVolume::file_info(const Entry& file) {
         return node.error();
     }
     return node.value()->mac;
-}
-
-/// Lists the folders depth first, to the depth of the limits.
-Result<void> HfsPlusVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) {
-    struct Item {
-        Entry entry;
-        std::string path;
-        int depth;
-    };
-    std::vector<Item> stack{{root_, "", 0}};
-    while (!stack.empty()) {
-        Item item = std::move(stack.back());
-        stack.pop_back();
-        if (item.depth >= limits_.max_depth) {
-            return fail(ErrorCode::parse, "The HFS+ volume has folders that are too deep");
-        }
-        auto items = list(item.entry);
-        if (!items.ok()) {
-            return items.error();
-        }
-        for (auto it = items.value().rbegin(); it != items.value().rend(); ++it) {
-            const std::string path = item.path + "/" + it->name;
-            if (it->folder) {
-                stack.push_back({*it, path, item.depth + 1});
-            }
-        }
-        // The visits come in the order of the folder, before the subfolders that the stack holds.
-        for (const auto& e : items.value()) {
-            if (!visit(item.path + "/" + e.name, e)) {
-                return {};
-            }
-        }
-    }
-    return {};
 }
 
 /// Finds the volume, reads the volume header, opens the two B-trees, finds the private folders and the label.
@@ -907,6 +837,26 @@ Result<HfsPlusVolume> open_hfsplus(BlockSource& source, const ReadLimits& limits
 /// Looks for the volume header, as open_hfsplus() does.
 bool has_hfsplus(BlockSource& source) {
     return find_volume(source).has_value();
+}
+
+/// Gives the depth limit of the read limits.
+int HfsPlusVolume::max_depth() const noexcept {
+    return limits_.max_depth;
+}
+
+/// Gives WalkOrder::folder_first.
+WalkOrder HfsPlusVolume::walk_order() const noexcept {
+    return WalkOrder::folder_first;
+}
+
+/// Gives the key that stops walk() from opening the same folder two times.
+std::optional<u64> HfsPlusVolume::folder_key(const Entry& /*entry*/) const noexcept {
+    return std::nullopt;
+}
+
+/// Fails, because a folder deeper than the limit is damage.
+Result<void> HfsPlusVolume::too_deep(const Entry& /*folder*/) {
+    return fail(ErrorCode::parse, "The HFS+ volume has folders that are too deep");
 }
 
 }  // namespace dc::fs

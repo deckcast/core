@@ -288,31 +288,6 @@ Result<std::vector<Entry>> UdfVolume::list(const Entry& folder) {
     return out;
 }
 
-/// Lists the folders on the path one by one.
-Result<Entry> UdfVolume::find(std::string_view path) {
-    Entry current = root_;
-    while (!path.empty()) {
-        if (path.front() == '/') {
-            path.remove_prefix(1);
-            continue;
-        }
-        const auto slash = path.find('/');
-        const std::string_view name = path.substr(0, slash);
-        path = slash == std::string_view::npos ? std::string_view{} : path.substr(slash);
-        auto entries = list(current);
-        if (!entries.ok()) {
-            return entries.error();
-        }
-        const auto found = std::find_if(entries.value().begin(), entries.value().end(),
-                                        [name](const Entry& e) { return e.name == name; });
-        if (found == entries.value().end()) {
-            return fail(ErrorCode::not_found, "UDF has no \"" + std::string(name) + "\"");
-        }
-        current = *found;
-    }
-    return current;
-}
-
 /// Copies embedded data, reads recorded extents, and gives zeros for unrecorded ones.
 Result<usize> UdfVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
     if (!file.data.empty() || file.extents.empty()) {
@@ -345,40 +320,6 @@ Result<usize> UdfVolume::read(const Entry& file, u64 offset, std::span<u8> out) 
         base = end;
     }
     return done;
-}
-
-/// Walks with a stack of folders. A set of folder blocks stops loops.
-Result<void> UdfVolume::walk(const std::function<bool(const std::string&, const Entry&)>& visit) {
-    struct Pending {
-        std::string path;
-        Entry folder;
-        int depth;
-    };
-    std::vector<Pending> stack{{"", root_, 0}};
-    std::set<u64> seen;
-    while (!stack.empty()) {
-        Pending p = std::move(stack.back());
-        stack.pop_back();
-        auto entries = list(p.folder);
-        if (!entries.ok()) {
-            return entries.error();
-        }
-        std::vector<Pending> next;
-        for (const auto& e : entries.value()) {
-            const std::string path = p.path + "/" + e.name;
-            if (!visit(path, e)) {
-                return {};
-            }
-            const u64 key = e.extents.empty() ? kUnrecordedBlock : e.extents.front().block;
-            if (e.folder && p.depth + 1 < limits_.max_depth && (key == kUnrecordedBlock || seen.insert(key).second)) {
-                next.push_back({path, e, p.depth + 1});
-            }
-        }
-        for (auto it = next.rbegin(); it != next.rend(); ++it) {
-            stack.push_back(std::move(*it));
-        }
-    }
-    return {};
 }
 
 /// Finds the anchor, reads the volume descriptors, the partition maps, the metadata file, the file set and the root.
@@ -564,6 +505,24 @@ std::string udf_cs0_to_utf8(std::span<const u8> bytes) {
         }
     }
     return out;
+}
+
+/// Gives the depth limit of the read limits.
+int UdfVolume::max_depth() const noexcept {
+    return limits_.max_depth;
+}
+
+/// Gives WalkOrder::folder_first.
+WalkOrder UdfVolume::walk_order() const noexcept {
+    return WalkOrder::folder_first;
+}
+
+/// Gives the key that stops walk() from opening the same folder two times.
+std::optional<u64> UdfVolume::folder_key(const Entry& entry) const noexcept {
+    if (entry.extents.empty() || entry.extents.front().block == kUnrecordedBlock) {
+        return std::nullopt;
+    }
+    return entry.extents.front().block;
 }
 
 }  // namespace dc::fs

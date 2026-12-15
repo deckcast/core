@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The interface of all file system readers: a volume has a root folder, and the caller can list a folder, find an
+/// entry by its path, read a file and walk all entries. Each reader (ISO 9660, UDF, FAT, NTFS, HFS and others)
+/// derives from Volume. A caller that does not need the facts of one file system keeps a Volume& or a
+/// std::unique_ptr<Volume>.
+///
+/// Volume gives find() and walk() from list(). A reader overrides them only when its layout needs another rule, for
+/// example a flat disk whose names can contain "/".
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dc::fs {
+
+/// A date and a time from the file system, in the local time of the writer, with its offset from UTC.
+struct DateTime {
+    int year{0};            ///< The year, for example 2026. 0 when the date is not set.
+    int month{0};           ///< 1 to 12.
+    int day{0};             ///< 1 to 31.
+    int hour{0};            ///< 0 to 23.
+    int minute{0};          ///< 0 to 59.
+    int second{0};          ///< 0 to 59.
+    int utc_offset_min{0};  ///< The offset from UTC in minutes, from -720 to 780.
+
+    /// Tells if the date is set.
+    [[nodiscard]] bool valid() const noexcept { return year != 0; }
+    /// Compares all fields.
+    friend bool operator==(const DateTime&, const DateTime&) = default;
+};
+
+/// A run of blocks that holds data of a file.
+struct Extent {
+    u64 block{0};   ///< The first block, from the start of the source.
+    u64 length{0};  ///< The length in bytes.
+};
+
+/// A file or a folder.
+struct Entry {
+    std::string name;             ///< The name in UTF-8, without the ";1" version.
+    bool folder{false};           ///< True for a folder.
+    bool hidden{false};           ///< The "existence" bit: the writer asked to hide the entry.
+    u64 size{0};                  ///< The size in bytes. For a folder, the size of its records.
+    DateTime modified;            ///< The date of the record.
+    std::vector<Extent> extents;  ///< Where the data is. A file of 4 GiB or more has more than one extent.
+    std::vector<u8> data;         ///< The data of a small UDF file that its file entry keeps. Empty for ISO 9660.
+    u32 mode{0};                  ///< The POSIX file mode of Rock Ridge (type and permissions), or 0 without it.
+    std::string link;             ///< The target of a Rock Ridge symbolic link, for example "../lib/a.so", or empty.
+    u64 id{0};                    ///< The node ID of the file system (the HFS catalog node ID), or 0.
+};
+
+/// The limits of the reader, against damaged or hostile images.
+struct ReadLimits {
+    int max_depth{64};                ///< The deepest folder that the reader opens.
+    usize max_entries{1'000'000};     ///< The largest number of entries in one folder.
+    u64 max_folder_bytes{64u << 20};  ///< The largest folder, in bytes of records.
+};
+/// The order in which Volume::walk() visits the entries.
+enum class WalkOrder : u8 {
+    /// Each entry, then the contents of the entry when it is a folder, before the next entry of the same folder.
+    depth_first,
+    /// All entries of a folder, then the contents of its subfolders, in the order of the folder.
+    folder_first,
+};
+
+/// A file system: a tree of folders and files that starts at a root folder. One Volume must be used by one thread
+/// at a time.
+class Volume {
+public:
+    /// The function that walk() calls for each entry, with the path from the root ("/a/b.txt"). It gives false to
+    /// stop the walk.
+    using Visitor = std::function<bool(const std::string& path, const Entry& entry)>;
+
+    /// Releases the volume.
+    virtual ~Volume();
+
+    /// Gives the root folder.
+    [[nodiscard]] const Entry& root() const noexcept { return root_; }
+
+    /// Gives the entries of a folder of this volume. It fails with invalid_argument for an entry that is not a
+    /// folder.
+    [[nodiscard]] virtual Result<std::vector<Entry>> list(const Entry& folder) = 0;
+
+    /// Reads bytes of a file from a byte offset into out. It gives the number of bytes that it read: fewer than
+    /// out.size() only at the end of the file.
+    [[nodiscard]] virtual Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) = 0;
+
+    /// Finds an entry by its path from the root, for example "/docs/a.txt". The empty path and "/" give the root.
+    /// The default compares each part of the path with names_match() and fails with not_found when a part is not in
+    /// its folder, or when the path is deeper than max_depth().
+    [[nodiscard]] virtual Result<Entry> find(std::string_view path);
+
+    /// Calls visit for each entry of the volume, in the order of walk_order(). It does not open a folder two times
+    /// (see folder_key()) and does not go deeper than max_depth(). A failed list() stops the walk and gives its
+    /// error.
+    [[nodiscard]] virtual Result<void> walk(const Visitor& visit);
+
+protected:
+    /// Makes a volume with an empty root. The reader sets root_ when it opens the file system.
+    Volume() = default;
+    /// Copies a volume. Only a derived reader copies, so that a copy does not cut a reader to its base.
+    Volume(const Volume&) = default;
+    /// Moves a volume.
+    Volume(Volume&&) noexcept = default;
+    /// Copies a volume.
+    Volume& operator=(const Volume&) = default;
+    /// Moves a volume.
+    Volume& operator=(Volume&&) noexcept = default;
+
+    /// Tells if a name in a path agrees with the name of an entry. The default compares the bytes. A reader of a
+    /// file system that ignores case overrides it.
+    [[nodiscard]] virtual bool names_match(std::string_view entry_name, std::string_view path_part) const;
+
+    /// Gives the deepest folder level that find() and walk() open. The default is 64.
+    [[nodiscard]] virtual int max_depth() const noexcept;
+
+    /// Gives the order of walk(). The default is WalkOrder::depth_first.
+    [[nodiscard]] virtual WalkOrder walk_order() const noexcept;
+
+    /// Tells if walk() opens a folder entry. The default gives entry.folder.
+    [[nodiscard]] virtual bool can_open(const Entry& entry) const noexcept;
+
+    /// Gives the key that walk() uses to open a folder only one time, or no key to open the folder always. The
+    /// default gives entry.id.
+    [[nodiscard]] virtual std::optional<u64> folder_key(const Entry& entry) const noexcept;
+
+    /// Tells walk() what to do with a folder deeper than max_depth(). The default skips the folder and gives
+    /// success. A reader that treats a deep folder as damage gives an error, and the walk stops with it.
+    [[nodiscard]] virtual Result<void> too_deep(const Entry& folder);
+
+    Entry root_;  ///< The root folder. The reader sets it when it opens the file system.
+
+private:
+    /// Walks the volume with WalkOrder::depth_first.
+    [[nodiscard]] Result<void> walk_depth_first(const Visitor& visit);
+    /// Walks the volume with WalkOrder::folder_first.
+    [[nodiscard]] Result<void> walk_folder_first(const Visitor& visit);
+};
+
+}  // namespace dc::fs
