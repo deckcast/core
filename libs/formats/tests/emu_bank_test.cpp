@@ -99,5 +99,69 @@ TEST(EmuBank, RefusesDamagedBanks) {
     EXPECT_FALSE(emu_sample_info(wrong, bank.items[2]).ok());
 }
 
+/// Reads an Emulator X bank: the presets, the sample links with their UTF-16 names, and the kinds of the items.
+TEST(EmuBank, ReadsAnEmulatorXBank) {
+    const auto bytes = test::build_emux_bank({"Stereo Piano", "Hall Strings"}, {{1, "Piano C4"}, {44, "Strings A3"}});
+    const auto bank = read_emu_bank(bytes);
+    ASSERT_TRUE(bank.ok()) << bank.error().message;
+    EXPECT_TRUE(bank.value().emulator_x);
+    ASSERT_EQ(bank.value().items.size(), 4U);
+    EXPECT_EQ(bank.value().items[0].type, "E5P1");
+    EXPECT_EQ(bank.value().items[1].name, "Hall Strings");
+    EXPECT_EQ(emu_item_kind(bank.value().items[1].type), EmuItemKind::preset);
+    EXPECT_EQ(bank.value().items[3].type, "E5SL");
+    EXPECT_EQ(bank.value().items[3].number, 44U);
+    EXPECT_EQ(bank.value().items[3].name, "Strings A3");
+    EXPECT_EQ(bank.value().items[3].size, 6U);
+    EXPECT_EQ(emu_item_kind(bank.value().items[3].type), EmuItemKind::sample_link);
+    EXPECT_EQ(emu_item_kind("E3S1"), EmuItemKind::sample);
+    EXPECT_EQ(emu_item_kind("E4Ma"), EmuItemKind::other);
+    EXPECT_FALSE(read_emu_bank(make_bank()).value().emulator_x);
+}
+
+/// Decodes a stereo Emulator X sample with a loop and a mono one, and refuses a bad channel byte.
+TEST(EmuBank, DecodesEmulatorXSamples) {
+    const test::TestSample stereo{"Pad C3", wave(500, 4), wave(500, 5), 32000, true, 100, 449};
+    const auto file = test::build_emux_sample(1, stereo);
+    const auto bank = read_emu_bank(file);
+    ASSERT_TRUE(bank.ok()) << bank.error().message;
+    ASSERT_EQ(bank.value().items.size(), 1U);
+    const auto& item = bank.value().items[0];
+    EXPECT_EQ(item.type, "E5S1");
+    EXPECT_EQ(item.name, "Pad C3");
+    const auto info = emu_sample_info(file, item);
+    ASSERT_TRUE(info.ok()) << info.error().message;
+    EXPECT_EQ(info.value().channels, 2);
+    EXPECT_EQ(info.value().frames, 500U);
+    EXPECT_EQ(info.value().sample_rate, 32000U);
+    EXPECT_TRUE(info.value().loop);
+    EXPECT_EQ(info.value().loop_start, 100U);
+    EXPECT_EQ(info.value().loop_end, 449U);
+    const auto audio = decode_emu_sample(file, item);
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    const auto left = wave(500, 4);
+    const auto right = wave(500, 5);
+    for (usize i = 0; i < 500; ++i) {
+        ASSERT_EQ(float_to_int(audio.value().samples[2 * i], 16), left[i]) << i;
+        ASSERT_EQ(float_to_int(audio.value().samples[2 * i + 1], 16), right[i]) << i;
+    }
+
+    const test::TestSample mono{"Kick", wave(80, 6), {}, 18000, false, 0, 0};
+    const auto mono_file = test::build_emux_sample(2, mono);
+    const auto mono_item = read_emu_bank(mono_file).value().items[0];
+    const auto mono_audio = decode_emu_sample(mono_file, mono_item);
+    ASSERT_TRUE(mono_audio.ok()) << mono_audio.error().message;
+    EXPECT_EQ(mono_audio.value().channels, 1);
+    EXPECT_EQ(mono_audio.value().frames(), 80U);
+    EXPECT_FALSE(emu_sample_info(mono_file, mono_item).value().loop);
+
+    auto bad = mono_file;
+    bad[static_cast<usize>(mono_item.offset) + 8 + 116] = 2;
+    EXPECT_FALSE(emu_sample_info(bad, mono_item).ok());
+    auto short_toc = mono_file;
+    test::put_be32(short_toc, 20 + 4, 10);
+    EXPECT_FALSE(read_emu_bank(short_toc).ok());
+}
+
 }  // namespace
 }  // namespace dc::formats

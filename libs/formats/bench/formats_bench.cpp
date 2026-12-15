@@ -94,6 +94,20 @@ void BM_DecodeEmuSample(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<int64_t>(item.size));
 }
 BENCHMARK(BM_DecodeEmuSample);
+
+/// Decodes a stereo Emulator X sample file (.ebl) of 10 seconds at 44.1 kHz to float PCM, as a WAV export does.
+void BM_DecodeEmulatorXSample(benchmark::State& state) {
+    dc::formats::test::TestSample sample{
+        "Pad", std::vector<dc::s16>(441000, 1000), std::vector<dc::s16>(441000, -1000), 44100, true, 0, 440999};
+    const auto file = dc::formats::test::build_emux_sample(1, sample);
+    const auto item = dc::formats::read_emu_bank(file).value().items.front();
+    for (auto _ : state) {
+        auto audio = dc::formats::decode_emu_sample(file, item);
+        benchmark::DoNotOptimize(audio.value().samples.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<int64_t>(item.size));
+}
+BENCHMARK(BM_DecodeEmulatorXSample);
 /// Reads the presets of a SysEx bank of 1000 E-mu preset dumps (128 parameters each), as a preset list does.
 void BM_ReadEmuPresets(benchmark::State& state) {
     dc::formats::EmuPreset preset;

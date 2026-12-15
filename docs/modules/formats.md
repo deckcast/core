@@ -13,7 +13,7 @@
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
-| `deckcast/formats/emu_bank.hpp` | E-mu E4 banks: `read_emu_bank`, `emu_sample_info` and `decode_emu_sample` |
+| `deckcast/formats/emu_bank.hpp` | E-mu E4 banks and Emulator X banks and samples: `EmuItemKind`, `emu_item_kind`, `read_emu_bank`, `emu_sample_info` and `decode_emu_sample` |
 | `deckcast/formats/sysex.hpp` | MIDI System Exclusive files and E-mu preset dumps: `split_sysex`, `read_emu_presets`, `write_emu_preset` and `emu_product_name` |
 | `deckcast/formats/os9_module.hpp` | OS-9/68000 memory modules for CD-i programs: `make_os9_program`, `make_os9_data_module`, `read_os9_module`, `os9_seal_module`, `os9_crc` and `os9_header_parity` |
 
@@ -118,7 +118,7 @@ Dub uses these parts to put a CD-i picture viewer on new Photo CDs. The format f
 
 The benchmarks are `BM_CdiDyuvEncode`, `BM_CdiDyuvDecode`, `BM_CdiPaletteRl7` and `BM_Os9Crc`.
 
-## E-mu E4 banks
+## E-mu E4 and Emulator X banks
 
 An E-mu E4 sampler keeps its presets and samples in banks (type "E4B0" on an E4 volume, see `fs::EmuE4Volume`). No public description of this format exists. The layout comes from a black-box study of library banks that the requester owns. No program source was read.
 
@@ -127,7 +127,16 @@ An E-mu E4 sampler keeps its presets and samples in banks (type "E4B0" on an E4 
 - An "E3S1" chunk has the item number and the name, then 32-bit little-endian fields: the byte offsets of the first and the last sample of the left and the right channel, of the loop start and of the loop end of each channel, the sample rate, and 16-bit flags (bit 0: the loop is on). The offsets count from the start of the chunk data. The samples are 16-bit little-endian: all of the left channel, then all of the right channel. A mono sample has no right channel.
 - `emu_sample_info` gives the sample rate, the channels, the frames and the loop in frames. `decode_emu_sample` gives the samples as `PcmAudio`, which `write_wav` writes.
 
-The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample with a loop and a mono sample, and damaged banks. The benchmark is `BM_DecodeEmuSample` (a stereo sample of 10 seconds).
+### Emulator X banks and samples
+
+E-mu Emulator X keeps a bank in two parts: a bank file (.exb) with the presets, and one sample file (.ebl) for each sample in the "SamplePool" folder next to the bank. Both are IFF files of type "E5B0". No public description of this format exists. The layout comes from a black-box study of the Emulator X sample sets that the requester owns (AstroTones, PROcussion and Proteus 1: 3 banks and 412 sample files). No program source was read.
+
+- The TOC chunk is "TOC2". Each entry has 78 bytes: the chunk type, the chunk size minus 2, the offset of the chunk (32-bit big-endian), the item number (16-bit big-endian) and a name of 32 UTF-16LE characters. The chunks have no pad byte.
+- A bank has "E5P1" chunks (the presets), "E5SL" chunks (the sample links) and an "EMSl" chunk that the TOC does not list. A sample link has the number of a sample. The sample is the file "BANKSLnnn.ebl" in the "SamplePool" folder, where BANK is the name of the bank file and nnn is the number with 3 digits.
+- A sample file has one "E5S1" chunk. The chunk data has the number, 4 bytes, the name, 4 bytes, and then the same eight offset fields and the rate as "E3S1" (at offset 74). Bit 16 of the next 32-bit field is the loop. The byte at offset 116 is 1 for a mono sample and 3 for a stereo sample. A mono sample has other values in its right channel fields, which are not used.
+- `read_emu_bank` sets `EmuBank::emulator_x` for these files. `emu_item_kind` gives the kind of an item of both formats: preset, sample, sample link or other.
+
+The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample with a loop and a mono sample, and damaged banks, and Emulator X banks and sample files. The benchmarks are `BM_DecodeEmuSample` and `BM_DecodeEmulatorXSample` (a stereo sample of 10 seconds). `dc_disc_image e4-bank FILE [FOLDER]` lists the items of an E4 bank or an Emulator X file, and writes its samples as WAV files.
 
 ## MIDI SysEx files and E-mu presets
 
