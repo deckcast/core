@@ -37,6 +37,7 @@
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`, `free_space`), `open_fat` and `has_fat` |
 | `deckcast/fs/fat_image.hpp` | `FloppyFormat`, `floppy_formats`, `find_floppy_format` (by size or name), `FloppyOptions`, `make_floppy_image` and `FatImage` (`open`, `bytes`, `take`, `fat12`, `free_bytes`, `add_file`, `make_folder`, `remove`, `rename`, `set_label`, `set_boot_sector`) |
 | `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
+| `deckcast/fs/cpm.hpp` | `CpmFormat`, `cpm_formats`, `find_cpm_format`, `CpmVolume`, `open_cpm` and `detect_cpm_format`: CP/M disks (IBM 8-inch, Amstrad CPC and PCW) |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -316,6 +317,19 @@ The reader is safe on damaged volumes: a cluster chain that loops or goes out of
 - `floppy_geometry()` reads the sectors of a track and the sides from the boot sector (bytes 24 and 26). `is_atari_boot_sector()` finds an Atari boot sector. `atari_boot_executable()` tells if the 256 big-endian words of the boot sector add up to 0x1234, which makes TOS run it.
 
 The tests encode the examples of the description (E5 AA 00 06 for six 0xAA bytes, and E5 E5 00 01 for one 0xE5), a track that does not get smaller, and a 720 KB image with an Atari boot sector, whose FAT volume then opens. `BM_MsaEncode` and `BM_MsaDecode` encode and decode a 720 KB image.
+
+## CP/M disks
+
+`cpm.hpp` reads the files of a CP/M 2.2 or CP/M 3 disk, from the prose description of the CP/M file system on seasip.info (John Elliott). No program source was read.
+
+- A CP/M disk has no header that gives its layout. The layout is the disk parameter block (DPB) of the computer that wrote it. `cpm_formats()` gives the known layouts: the IBM 8-inch single density disk (77 tracks of 26 sectors of 128 bytes, 2 reserved tracks, 1 KB blocks, skew 6), the Amstrad CPC data and system formats, and the Amstrad PCW 180 KB, PCW 720 KB and PCW16 1.44 MB formats. `find_cpm_format()` finds a layout by its name (case is ignored).
+- The directory starts at block 0, after the reserved tracks. An entry has 32 bytes: the user number (0 to 15; 0xE5 is a deleted entry), the name (8 bytes) and the type (3 bytes), the extent bytes EX and S2, the record count RC and the allocation map. The high bits of the type give the read-only, system and archive flags. Labels, date stamps and password entries are skipped.
+- The allocation map has 16 block numbers of 8 bits when the disk has 256 blocks or fewer, and else 8 block numbers of 16 bits. One entry can hold more than one logical extent (16 KB): the extent mask (EXM) comes from the block size. The extent number is (32 × S2 + EX) / (EXM + 1), and the last entry of a file gives its length in 128-byte records.
+- An extent that is missing (a sparse file) reads as zeros. CP/M 3 byte counts are not used: a file is a whole number of records.
+- `CpmVolume` gives the same `Entry` values as `IsoVolume`, with `list`, `find`, `read`, `file_info` and `walk`. The files of user 0 are in the root. The files of each other user are in a folder "USER n". `file_info` gives the user, the flags and the records.
+- `detect_cpm_format()` tries each layout of the size of the source and keeps the one whose directory has the most good entries and no bad ones.
+
+The reader is safe on damaged disks: an entry with a block outside the disk, a bad name or a bad extent is left out, and the other files stay. The tests build Amstrad CPC, IBM 8-inch and PCW 720 KB disks by hand, with skewed sectors, files of more than one entry, 16-bit block numbers, a file part without storage and user folders, and they check that other disks give an error. `BM_CpmOpen` opens a PCW 720 KB disk with a full directory of 256 files and reads them.
 
 ## FAT floppy images
 
@@ -758,6 +772,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
 - `BM_MsaEncode` and `BM_MsaDecode`: encode a 720 KB Atari ST image as an MSA file, and decode it.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
+- `BM_CpmOpen`: open a CP/M disk of 720 KB with 256 files (a full directory), list the files and read each one.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
 - `BM_FatRead`: read a file of 32 MiB from a FAT32 volume in parts of 64 KiB.
 - `BM_FatImageFill`: make a 1.44 MB floppy image and put 200 files of 6 KiB with long names in 10 folders.
