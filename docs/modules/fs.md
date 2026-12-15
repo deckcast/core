@@ -39,7 +39,7 @@
 | `deckcast/fs/flux.hpp` | `FluxTrack`, `decode_gw_flux`, `encode_gw_flux`, `CellTrack`, `flux_to_cells`, `cells_to_flux`, `MfmTrackLayout` and `encode_mfm_track`: flux timings, bit cells and MFM tracks |
 | `deckcast/fs/serial_port.hpp` | `SerialPort`, `read_exact`, `open_serial_port`, `SerialPortInfo` and `list_serial_ports`: raw serial ports on Linux, macOS and Windows |
 | `deckcast/fs/greaseweazle.hpp` | `GwCommand`, `GwAck`, `FloppyBus`, `GreaseweazleInfo`, `Greaseweazle`, `list_greaseweazle_ports`, `open_greaseweazle`, `FloppyTrackGeometry`, `track_geometry`, `FloppyDriveOptions`, `FloppyReport`, `read_floppy` and `write_floppy`: Greaseweazle USB floppy adapters |
-| `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump` and `open_kryoflux_source`: KryoFlux stream files |
+| `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump`, `save_kryoflux_image` and `open_kryoflux_source`: KryoFlux stream files |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -326,7 +326,7 @@ The tests use an emulated board (`tests/greaseweazle_emulator.hpp`). It answers 
 - `decode_kryoflux_stream()` reads the blocks of a stream: flux intervals of one, two and three bytes, overflow blocks, skip blocks, and out-of-band blocks. It checks the stream position of each StreamInfo and StreamEnd block, so that lost data gives an error. It reads the sample clock and the index clock from the KFInfo text ("sck=", "ick=") and uses the default clocks when the text does not give them. It puts each index pulse in place among the flux intervals, with the overflows before the pulse.
 - `encode_kryoflux_stream()` writes flux as a stream file. It converts flux of another clock (for example a Greaseweazle read) to the KryoFlux sample clock.
 - `read_kryoflux_dump()` reads all track files of the folder. It finds the density (2 µs, 1 µs or 0.5 µs cells) and the sectors on the first track. It puts each good sector in place by the cylinder of its ID, so a 40-track disk dumped with double steps gives a 40-track image. It reports the sectors that are bad or missing.
-- `write_kryoflux_dump()` writes the flux of a disk as track files. `open_kryoflux_source()` gives the sectors of a dump as a block source.
+- `write_kryoflux_dump()` writes the flux of a disk as track files. `save_kryoflux_image()` encodes the sectors of an image as MFM tracks and writes them as a dump. `open_kryoflux_source()` gives the sectors of a dump as a block source.
 
 This module does not drive a live KryoFlux board. It reads and writes the files of the KryoFlux software only.
 

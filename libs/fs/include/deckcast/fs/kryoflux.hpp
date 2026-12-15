@@ -78,6 +78,12 @@ struct KryoFluxStream {
 [[nodiscard]] Result<void> write_kryoflux_dump(const std::filesystem::path& folder, u32 heads,
                                                std::span<const FluxTrack> tracks);
 
+/// Encodes the sectors of a disk image as MFM tracks and writes them as a KryoFlux dump in a folder: two revolutions
+/// for each track side, with an index pulse at the start of each. It fails with invalid_argument when the image does
+/// not have the size of the geometry, and with io when a file cannot be written.
+[[nodiscard]] Result<void> save_kryoflux_image(const std::filesystem::path& folder, const FloppyTrackGeometry& geometry,
+                                               std::span<const u8> image);
+
 /// Reads a KryoFlux dump into memory as a block source of its sectors.
 [[nodiscard]] Result<std::unique_ptr<BlockSource>> open_kryoflux_source(const std::filesystem::path& track_file);
 

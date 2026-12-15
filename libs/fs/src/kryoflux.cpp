@@ -500,6 +500,54 @@ Result<void> write_kryoflux_dump(const std::filesystem::path& folder, u32 heads,
     return {};
 }
 
+/// Encodes each track side as two revolutions of MFM flux, then writes the dump.
+Result<void> save_kryoflux_image(const std::filesystem::path& folder, const FloppyTrackGeometry& geometry,
+                                 std::span<const u8> image) {
+    const usize track_bytes = usize{geometry.sectors} * geometry.sector_bytes;
+    if (image.size() != track_bytes * geometry.cylinders * geometry.heads) {
+        return fail(ErrorCode::invalid_argument, "The image does not have the size of the floppy format");
+    }
+    const auto sck = static_cast<u32>(std::llround(kKryoFluxSampleClock));
+    std::vector<FluxTrack> tracks;
+    tracks.reserve(usize{geometry.cylinders} * geometry.heads);
+    for (u32 c = 0; c < geometry.cylinders; ++c) {
+        for (u32 h = 0; h < geometry.heads; ++h) {
+            const auto track = image.subspan((usize{c} * geometry.heads + h) * track_bytes, track_bytes);
+            std::vector<std::vector<u8>> sectors;
+            for (u32 s = 0; s < geometry.sectors; ++s) {
+                const auto data = track.subspan(usize{s} * geometry.sector_bytes, geometry.sector_bytes);
+                sectors.emplace_back(data.begin(), data.end());
+            }
+            MfmTrackLayout layout;
+            layout.cylinder = c;
+            layout.head = h;
+            layout.first_sector = geometry.first_sector;
+            layout.sector_bytes = geometry.sector_bytes;
+            layout.gap3 = geometry.gap3;
+            layout.cells = geometry.track_cells;
+            auto cells = encode_mfm_track(layout, sectors);
+            if (!cells.ok()) {
+                return cells.error();
+            }
+            FluxTrack t;
+            t.sample_freq = sck;
+            t.flux = cells_to_flux(cells.value(), geometry.cell_us, sck);
+            u64 revolution = 0;
+            for (const u32 f : t.flux) {
+                revolution += f;
+            }
+            const usize once = t.flux.size();
+            t.flux.reserve(once * 2);
+            for (usize i = 0; i < once; ++i) {
+                t.flux.push_back(t.flux[i]);
+            }
+            t.index = {0, static_cast<u32>(revolution)};
+            tracks.push_back(std::move(t));
+        }
+    }
+    return write_kryoflux_dump(folder, geometry.heads, tracks);
+}
+
 /// Reads the dump and keeps the image in memory.
 Result<std::unique_ptr<BlockSource>> open_kryoflux_source(const std::filesystem::path& track_file) {
     auto report = read_kryoflux_dump(track_file);

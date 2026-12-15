@@ -268,5 +268,29 @@ TEST(KryoFlux, FindsTheDensity) {
     EXPECT_EQ(read_kryoflux_dump(empty.path / "track00.0.raw").error().code, ErrorCode::not_found);
 }
 
+/// Saves a 720 KB image as a dump and reads the same sectors back.
+TEST(KryoFlux, SavesAnImage) {
+    TempFolder folder("save");
+    FloppyTrackGeometry g;
+    g.cylinders = 2;
+    g.heads = 2;
+    g.sectors = 9;
+    g.cell_us = 2.0;
+    g.track_cells = 100000;
+    g.gap3 = 80;
+    std::vector<u8> image(usize{2} * 2 * 9 * 512);
+    for (usize i = 0; i < image.size(); ++i) {
+        image[i] = static_cast<u8>(i * 13 + (i >> 9));
+    }
+    ASSERT_TRUE(save_kryoflux_image(folder.path, g, image).ok());
+    EXPECT_TRUE(std::filesystem::exists(folder.path / "track01.1.raw"));
+    const auto r = read_kryoflux_dump(folder.path / "track00.0.raw");
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().image, image);
+    EXPECT_TRUE(r.value().bad.empty());
+    EXPECT_EQ(save_kryoflux_image(folder.path, g, std::span<const u8>(image).first(512)).error().code,
+              ErrorCode::invalid_argument);
+}
+
 }  // namespace
 }  // namespace dc::fs
