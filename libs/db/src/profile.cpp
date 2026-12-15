@@ -6,6 +6,8 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/db/profile.hpp>
 
+#include "dialect.hpp"
+
 #include <charconv>
 #include <cstdint>
 #include <fstream>
@@ -160,16 +162,9 @@ Profile default_profile() {
 
 }  // namespace
 
-/// Gives the key names of the back ends.
+/// Gives the key names of the back ends, from the dialect of the back end.
 const char* backend_key(Backend backend) noexcept {
-    switch (backend) {
-        case Backend::sqlite: return "sqlite";
-        case Backend::mysql: return "mysql";
-        case Backend::postgresql: return "postgresql";
-        case Backend::sqlserver: return "sqlserver";
-        case Backend::firebird: return "firebird";
-    }
-    return "sqlite";
+    return detail::dialect_of(backend).key().data();
 }
 
 /// Accepts the key names and some other common names.
