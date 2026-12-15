@@ -24,6 +24,10 @@ concept InPlaceProcessor = requires(P& processor, std::span<f32> samples, usize 
     { processor.process(samples, channels) } noexcept;
 };
 
+/// A range of in-place processors, for example a std::array or a std::vector of Biquad filters.
+template <typename Range>
+concept InPlaceProcessorRange = std::ranges::range<Range> && InPlaceProcessor<std::ranges::range_value_t<Range>>;
+
 /// Runs each processor over the block, in order.
 template <InPlaceProcessor... Processors>
 void process_chain(std::span<f32> block, usize channels, Processors&... processors) noexcept {
@@ -31,8 +35,7 @@ void process_chain(std::span<f32> block, usize channels, Processors&... processo
 }
 
 /// Runs each processor of a range over the block, in order.
-template <std::ranges::range Range>
-    requires InPlaceProcessor<std::ranges::range_value_t<Range>>
+template <InPlaceProcessorRange Range>
 void process_each(Range& processors, std::span<f32> block, usize channels) noexcept {
     for (auto& processor : processors) {
         processor.process(block, channels);
@@ -40,8 +43,7 @@ void process_each(Range& processors, std::span<f32> block, usize channels) noexc
 }
 
 /// Clears the state of each processor of a range.
-template <std::ranges::range Range>
-    requires InPlaceProcessor<std::ranges::range_value_t<Range>>
+template <InPlaceProcessorRange Range>
 void reset_each(Range& processors) noexcept {
     for (auto& processor : processors) {
         processor.reset();

@@ -15,6 +15,7 @@ using dc::db::detail::IdentityReset;
 constexpr std::array<Backend, 5> kBackends{Backend::sqlite, Backend::mysql, Backend::postgresql, Backend::sqlserver,
                                            Backend::firebird};
 
+/// Dialect: each back end has its own dialect and key.
 TEST(Dialect, EachBackEndHasItsOwnDialectAndKey) {
     for (const auto backend : kBackends) {
         const auto& dialect = dialect_of(backend);
@@ -27,6 +28,7 @@ TEST(Dialect, EachBackEndHasItsOwnDialectAndKey) {
     EXPECT_FALSE(dc::db::detail::backend_of_key("oracle").has_value());
 }
 
+/// Dialect: quotes names as the back end needs.
 TEST(Dialect, QuotesNamesAsTheBackEndNeeds) {
     EXPECT_EQ(dialect_of(Backend::sqlite).quote("track"), "\"track\"");
     EXPECT_EQ(dialect_of(Backend::postgresql).quote("track"), "\"track\"");
@@ -35,6 +37,7 @@ TEST(Dialect, QuotesNamesAsTheBackEndNeeds) {
     EXPECT_EQ(dialect_of(Backend::firebird).quote("track"), "\"TRACK\"");
 }
 
+/// Dialect: limits rows with limit or fetch.
 TEST(Dialect, LimitsRowsWithLimitOrFetch) {
     EXPECT_EQ(dialect_of(Backend::sqlite).limit_clause(), " LIMIT ?");
     EXPECT_EQ(dialect_of(Backend::mysql).limit_clause(), " LIMIT ?");
@@ -43,6 +46,7 @@ TEST(Dialect, LimitsRowsWithLimitOrFetch) {
     EXPECT_EQ(dialect_of(Backend::firebird).limit_clause(), " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY");
 }
 
+/// Dialect: makes a table only when it is missing.
 TEST(Dialect, MakesATableOnlyWhenItIsMissing) {
     EXPECT_EQ(dialect_of(Backend::sqlite).create_table_if_missing("dc_schema_version", "version INTEGER NOT NULL"),
               "CREATE TABLE IF NOT EXISTS dc_schema_version (version INTEGER NOT NULL)");
@@ -55,6 +59,7 @@ TEST(Dialect, MakesATableOnlyWhenItIsMissing) {
               "EXECUTE STATEMENT 'CREATE TABLE dc_schema_version (version INTEGER NOT NULL)'; END");
 }
 
+/// Dialect: knows the identity rules of the back end.
 TEST(Dialect, KnowsTheIdentityRulesOfTheBackEnd) {
     EXPECT_EQ(dialect_of(Backend::sqlite).identity_reset(), IdentityReset::none);
     EXPECT_EQ(dialect_of(Backend::mysql).identity_reset(), IdentityReset::none);
@@ -67,6 +72,7 @@ TEST(Dialect, KnowsTheIdentityRulesOfTheBackEnd) {
     EXPECT_FALSE(dialect_of(Backend::postgresql).ddl_commits());
 }
 
+/// Dialect: sqlite lists foreign keys for each table.
 TEST(Dialect, SqliteListsForeignKeysForEachTable) {
     EXPECT_TRUE(dialect_of(Backend::sqlite).foreign_keys_sql().empty());
     EXPECT_FALSE(dialect_of(Backend::sqlite).table_foreign_keys_sql().empty());

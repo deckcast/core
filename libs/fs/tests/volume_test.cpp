@@ -112,6 +112,7 @@ std::vector<std::string> paths_of(Volume& v) {
     return paths;
 }
 
+/// Volume: find follows the path.
 TEST(Volume, FindFollowsThePath) {
     FakeVolume v = make_tree();
     auto y = v.find("/a/sub/y");
@@ -122,12 +123,14 @@ TEST(Volume, FindFollowsThePath) {
     EXPECT_EQ(v.find("/").value().id, 0U);
 }
 
+/// Volume: find fails for a missing entry or a part below a file.
 TEST(Volume, FindFailsForAMissingEntryOrAPartBelowAFile) {
     FakeVolume v = make_tree();
     EXPECT_EQ(v.find("/a/none").error().code, dc::ErrorCode::not_found);
     EXPECT_EQ(v.find("/b/c").error().code, dc::ErrorCode::not_found);
 }
 
+/// Volume: find uses the name rule of the reader.
 TEST(Volume, FindUsesTheNameRuleOfTheReader) {
     FakeVolume v = make_tree();
     EXPECT_FALSE(v.find("/A/SUB").ok());
@@ -135,6 +138,7 @@ TEST(Volume, FindUsesTheNameRuleOfTheReader) {
     EXPECT_EQ(v.find("/A/SUB").value().id, 3U);
 }
 
+/// Volume: find stops below the depth limit.
 TEST(Volume, FindStopsBelowTheDepthLimit) {
     FakeVolume v = make_tree();
     v.depth_limit = 1;
@@ -142,12 +146,14 @@ TEST(Volume, FindStopsBelowTheDepthLimit) {
     EXPECT_EQ(v.find("/a/sub").error().code, dc::ErrorCode::not_found);
 }
 
+/// Volume: depth first walk visits the contents of a folder after the folder.
 TEST(Volume, DepthFirstWalkVisitsTheContentsOfAFolderAfterTheFolder) {
     FakeVolume v = make_tree();
     const std::vector<std::string> expected{"/a", "/a/x", "/a/sub", "/a/sub/y", "/b"};
     EXPECT_EQ(paths_of(v), expected);
 }
 
+/// Volume: folder first walk visits all entries of a folder first.
 TEST(Volume, FolderFirstWalkVisitsAllEntriesOfAFolderFirst) {
     FakeVolume v = make_tree();
     v.order = WalkOrder::folder_first;
@@ -155,6 +161,7 @@ TEST(Volume, FolderFirstWalkVisitsAllEntriesOfAFolderFirst) {
     EXPECT_EQ(paths_of(v), expected);
 }
 
+/// Volume: walk stops when the visitor gives false.
 TEST(Volume, WalkStopsWhenTheVisitorGivesFalse) {
     for (const auto order : {WalkOrder::depth_first, WalkOrder::folder_first}) {
         FakeVolume v = make_tree();
@@ -165,6 +172,7 @@ TEST(Volume, WalkStopsWhenTheVisitorGivesFalse) {
     }
 }
 
+/// Volume: walk opens a folder only one time.
 TEST(Volume, WalkOpensAFolderOnlyOneTime) {
     for (const auto order : {WalkOrder::depth_first, WalkOrder::folder_first}) {
         FakeVolume v = make_tree();
@@ -176,6 +184,7 @@ TEST(Volume, WalkOpensAFolderOnlyOneTime) {
     }
 }
 
+/// Volume: walk skips or fails on a folder that is too deep.
 TEST(Volume, WalkSkipsOrFailsOnAFolderThatIsTooDeep) {
     for (const auto order : {WalkOrder::depth_first, WalkOrder::folder_first}) {
         FakeVolume v = make_tree();

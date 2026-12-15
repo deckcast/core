@@ -573,9 +573,9 @@ constexpr std::array kFormats{
 
 /// Gives the facts about a format, or null for an unknown format.
 const FormatInfo* format_info(ImageFormat format) noexcept {
-    const auto* it = std::find_if(kFormats.begin(), kFormats.end(),
-                                  [format](const FormatInfo& info) { return info.format == format; });
-    return it == kFormats.end() ? nullptr : it;
+    const auto it = std::find_if(kFormats.begin(), kFormats.end(),
+                                 [format](const FormatInfo& info) { return info.format == format; });
+    return it == kFormats.end() ? nullptr : &*it;
 }
 
 /// Gives the image format of a compressed ISO format.
@@ -583,8 +583,8 @@ ImageFormat image_format_of(PackedFormat format) noexcept {
     if (format == PackedFormat::unknown) {
         return ImageFormat::unknown;
     }
-    const auto* it = std::find_if(kFormats.begin(), kFormats.end(),
-                                  [format](const FormatInfo& info) { return info.packed == format; });
+    const auto it = std::find_if(kFormats.begin(), kFormats.end(),
+                                 [format](const FormatInfo& info) { return info.packed == format; });
     return it == kFormats.end() ? ImageFormat::unknown : it->format;
 }
 
@@ -593,8 +593,8 @@ ImageFormat image_format_of(VirtualDiskFormat format) noexcept {
     if (format == VirtualDiskFormat::unknown) {
         return ImageFormat::unknown;
     }
-    const auto* it = std::find_if(kFormats.begin(), kFormats.end(),
-                                  [format](const FormatInfo& info) { return info.disk == format; });
+    const auto it = std::find_if(kFormats.begin(), kFormats.end(),
+                                 [format](const FormatInfo& info) { return info.disk == format; });
     return it == kFormats.end() ? ImageFormat::unknown : it->format;
 }
 }  // namespace
