@@ -255,7 +255,7 @@ void korg_items(std::span<const u8> m, usize message, std::vector<SysexItem>& ou
     item.model = "model " + hex_byte(m[3]);
     const u8 function = m[4];
     item.kind = "function " + hex_byte(function);
-    const auto* model = std::find_if(kKorgModels.begin(), kKorgModels.end(),
+    const auto model = std::find_if(kKorgModels.begin(), kKorgModels.end(),
                                      /// Finds the model of the message.
                                      [&](const KorgModel& k) { return k.id == m[3]; });
     if (model == kKorgModels.end()) {
