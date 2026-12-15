@@ -334,7 +334,7 @@ struct Apple2Builder {
         rec.entry.id = v.records_.size() + 1;
         v.records_.push_back(std::move(rec));
         const u64 id = v.records_.size();
-        (parent == 0 ? v.root_kids_ : v.records_[parent - 1].kids).push_back(id);
+        (parent == 0 ? v.root_kids_ : v.records_[static_cast<usize>(parent - 1)].kids).push_back(id);
         return id;
     }
 
@@ -645,7 +645,7 @@ Result<Apple2Volume> open_apple2(BlockSource& source) {
 
 /// Gives the contents of a folder.
 const std::vector<u64>& Apple2Volume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[id - 1].kids;
+    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
 }
 
 /// Gives the entries of the contents of a folder.
@@ -655,7 +655,7 @@ Result<std::vector<Entry>> Apple2Volume::list(const Entry& folder) const {
     }
     std::vector<Entry> out;
     for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[k - 1].entry);
+        out.push_back(records_[static_cast<usize>(k - 1)].entry);
     }
     return out;
 }
@@ -678,8 +678,8 @@ Result<Entry> Apple2Volume::find(std::string_view path) const {
         }
         const Entry* next = nullptr;
         for (const u64 k : kids_of(at->id)) {
-            if (same_name(records_[k - 1].entry.name, name)) {
-                next = &records_[k - 1].entry;
+            if (same_name(records_[static_cast<usize>(k - 1)].entry.name, name)) {
+                next = &records_[static_cast<usize>(k - 1)].entry;
                 break;
             }
         }
@@ -727,7 +727,7 @@ Result<Apple2File> Apple2Volume::file_info(const Entry& entry) const {
     if (entry.id == 0 || entry.id > records_.size()) {
         return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
     }
-    return records_[entry.id - 1].file;
+    return records_[static_cast<usize>(entry.id - 1)].file;
 }
 
 /// Visits the entries of each folder in the order of the directory, depth first.
@@ -735,7 +735,7 @@ Result<void> Apple2Volume::walk(const std::function<bool(const std::string& path
     /// Visits the contents of one folder. It gives false when visit stopped.
     std::function<bool(u64, const std::string&)> go = [&](u64 id, const std::string& prefix) {
         for (const u64 k : kids_of(id)) {
-            const auto& r = records_[k - 1];
+            const auto& r = records_[static_cast<usize>(k - 1)];
             const std::string path = prefix + "/" + r.entry.name;
             if (!visit(path, r.entry)) {
                 return false;
