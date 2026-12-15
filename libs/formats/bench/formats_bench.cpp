@@ -5,6 +5,7 @@
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/os9_module.hpp>
 #include <deckcast/formats/pcm.hpp>
+#include <deckcast/formats/sysex.hpp>
 #include <deckcast/formats/wav.hpp>
 
 #include <benchmark/benchmark.h>
@@ -76,6 +77,24 @@ void BM_DecodeWav(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(encoded.size()));
 }
 BENCHMARK(BM_DecodeWav)->Arg(16)->Arg(24);
+
+/// Reads the presets of a SysEx bank of 1000 E-mu preset dumps (128 parameters each), as a preset list does.
+void BM_ReadEmuPresets(benchmark::State& state) {
+    dc::formats::EmuPreset preset;
+    preset.product = 0x04;
+    preset.params.assign(128, 0x41);
+    std::vector<dc::u8> bank;
+    for (dc::u32 i = 0; i < 1000; ++i) {
+        const auto m = dc::formats::write_emu_preset(preset, i, 0);
+        bank.insert(bank.end(), m.begin(), m.end());
+    }
+    for (auto _ : state) {
+        auto presets = dc::formats::read_emu_presets(bank);
+        benchmark::DoNotOptimize(presets.value().data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<int64_t>(bank.size()));
+}
+BENCHMARK(BM_ReadEmuPresets);
 
 /// Makes ten seconds of stereo DSD64.
 dc::formats::DsdAudio make_dsd() {
