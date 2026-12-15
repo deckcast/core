@@ -28,6 +28,15 @@
 #   version, saved in the same way.
 # - greaseweazle: the pip cache of the black-box HFE checker (linux-gcc), one entry for each pinned
 #   Greaseweazle commit, saved in the same way.
+#
+# Test selection. A pull request runs only the tests and the black-box checks of the code that it changes.
+# After the build, tools/ci_select.py compares the pull request with its base commit. It uses the CMake
+# code model to find the libraries that the changed files are part of, and the libraries and programs
+# that use them. ctest runs only the tests of these targets. tools/ci_checks.json gives the files that
+# each black-box check (the filesystem, disc image and archive checks) is for. A change of other code
+# that the checked programs use runs all the checks. A change that is in no target (for example this
+# file, cmake/*, CMakeLists.txt at the top or vcpkg.json) runs all. Each push to main, the nightly run
+# and a manual run (workflow_dispatch) run all the tests and all the checks.
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -44,6 +53,10 @@ on:
       - "docs/**"
       - "**/*.md"
       - "LICENSE"
+  # The nightly run tests all the code, also the code that no pull request changed.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -236,21 +249,41 @@ jobs:
           path: stem-models
           key: stem-models-${{ hashFiles('tools/stems/models.json') }}
 
+      - name: Ask CMake for the code model
+        # tools/ci_select.py reads the code model to select the tests. See "Test selection" at the top.
+        run: cmake -E make_directory build/${{ matrix.preset }}/.cmake/api/v1/query && cmake -E touch build/${{ matrix.preset }}/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} ${{ matrix.configure_args }}
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
+      - name: Select the tests and checks
+        id: select
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then py=python; else py=python3; fi
+          "$py" -I tools/ci_select.py --build build/${{ matrix.preset }} --base "$BASE_SHA" --checks tools/ci_checks.json \
+            --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Test
         shell: bash
+        env:
+          SELECTED: ${{ steps.select.outputs.tests_file }}
         # On Linux, the tests run on a virtual X display, so the window tests open real X11 windows.
         run: |
+          filter=()
+          if [ -n "$SELECTED" ]; then
+            if [ ! -s "$SELECTED" ]; then echo "This change affects no tests."; exit 0; fi
+            filter=(--tests-from-file "$SELECTED")
+          fi
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --preset ${{ matrix.preset }}
+            xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --preset ${{ matrix.preset }} "${filter[@]}"
           else
-            ctest --preset ${{ matrix.preset }}
+            ctest --preset ${{ matrix.preset }} "${filter[@]}"
           fi
       - name: Check the NTFS writer with chkdsk (Windows)
-        if: matrix.preset == 'windows-msvc-ninja'
+        if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
         shell: pwsh
         # dc_ntfs_sample writes a VHD with an NTFS volume (write_ntfs) and the same files in a folder. Windows
         # attaches the VHD, chkdsk checks the volume (read-only), and each file must have the hash of its copy.
@@ -323,21 +356,21 @@ jobs:
             if ($chkdsk -ne 0) { Save-Head 'after.bin' }
           }
       - name: Upload the Windows upper case table
-        if: always() && matrix.preset == 'windows-msvc-ninja'
+        if: always() && matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
         uses: actions/upload-artifact@v7
         with:
           name: upcase-windows
           path: upcase-windows
           if-no-files-found: ignore
       - name: Upload the NTFS metadata before and after chkdsk /f
-        if: failure() && matrix.preset == 'windows-msvc-ninja'
+        if: failure() && matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
         uses: actions/upload-artifact@v7
         with:
           name: ntfs-chkdsk
           path: ntfs-chkdsk
           if-no-files-found: ignore
       - name: Check the WIM splitter with DISM (Windows)
-        if: matrix.preset == 'windows-msvc-ninja'
+        if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_wim_dism != 'false'
         shell: pwsh
         # DISM makes an image of two images, dc_wim_split splits it into parts of 20 MiB, and DISM applies each
         # image from the parts. Each file must have the hash of its source.
@@ -383,7 +416,7 @@ jobs:
           Write-Host "$bad bad files"
           if ($bad -ne 0) { exit 1 }
       - name: Check the CloneCD and DMG writers with ccd2iso and 7-Zip (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_clonecd_dmg != 'false'
         # dc_disc_image writes an ISO file as a CloneCD image and as DMG files (raw, zlib, bzip2 and LZFSE chunks);
         # ccd2iso and 7-Zip take the user data out again, and it must be the same as the ISO file. 7-Zip 23.01 does
         # not read LZMA chunks, so the unit tests check them only.
@@ -407,7 +440,7 @@ jobs:
             cmp "$work/in.iso" "$work/x-$kind/"*
           done
       - name: Check the Rock Ridge reader with genisoimage (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_rock_ridge != 'false'
         # genisoimage writes a tree with deep folders, symbolic links and long names as an ISO file with Rock Ridge;
         # "dc_disc_image files" must list the same tree.
         run: |
@@ -415,7 +448,7 @@ jobs:
           python3 -I tools/rock_ridge_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/rockridge"
       - name: Check the HFS reader with genisoimage (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_hfs != 'false'
         # genisoimage writes a tree with 400 files and nested folders as a hybrid ISO 9660 and HFS image; "dc_disc_image
         # hfs-files" must list the same tree from the HFS volume in the Apple partition map.
         run: |
@@ -423,7 +456,7 @@ jobs:
           python3 -I tools/hfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/hfs"
       - name: Check the archive reader with 7-Zip (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_archive_7zip != 'false'
         # 7-Zip writes a tree as 7z (LZMA2, PPMd, BZip2), ZIP (Deflate, BZip2, LZMA) and TAR archives, TAR in gzip,
         # bzip2 and xz, and one gzip and xz file; the tarfile module adds links. "dc_disc_image archive-files" must list
         # the same tree with the same data.
@@ -432,7 +465,7 @@ jobs:
           python3 -I tools/archive_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/archives"
       - name: Check the compound file reader with wixl and 7-Zip (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_msi != 'false'
         # wixl (msitools) makes Windows Installer packages with an embedded cabinet, and 7-Zip extracts their streams.
         # "dc_disc_image archive-files" must list the same streams with the same data, and the same files in the cabinet.
         run: |
@@ -441,7 +474,7 @@ jobs:
           python3 -I tools/msi_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/msi"
       - name: Check the SquashFS reader with mksquashfs (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_squashfs != 'false'
         # mksquashfs (squashfs-tools) makes images of one tree with each compressor and other settings;
         # "dc_disc_image archive-files" must list the same tree with the same data. See tools/squashfs_check.py.
         run: |
@@ -449,7 +482,7 @@ jobs:
           python3 -I tools/squashfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/squashfs"
       - name: Check the CHM reader with chmcmd and 7-Zip (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_chm != 'false'
         # chmcmd (Free Pascal) compiles HTML Help projects; "dc_disc_image archive-files" must give the files that
         # 7-Zip extracts and the data of the sources. See tools/chm_check.py.
         run: |
@@ -458,7 +491,7 @@ jobs:
           python3 -I tools/chm_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/chm"
       - name: Check the ARJ reader with arj (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_arj != 'false'
         # arj (ARJ 3.10 for Linux) makes archives of one tree with each method and as a self-extracting program;
         # "dc_disc_image archive-files" must list the same files with the same data. See tools/arj_check.py.
         run: |
@@ -467,13 +500,13 @@ jobs:
             "$RUNNER_TEMP/arj"
       - name: Restore the StuffIt samples (Linux)
         id: stuffit-samples
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_stuffit != 'false'
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/stuffit
           key: stuffit-samples-${{ hashFiles('tools/stuffit_check.py') }}
       - name: Check the StuffIt reader with real archives (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_stuffit != 'false'
         # Pinned freeware archives from the Info-Mac mirror (by SHA-256, kept only in the cache) must open and read in
         # full. Each fork has a CRC, so a correct read checks each decoder. unar (The Unarchiver, a black box) must
         # extract the same forks. See tools/stuffit_check.py.
@@ -482,20 +515,20 @@ jobs:
           python3 -I tools/stuffit_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/stuffit"
       - name: Save the StuffIt samples (Linux)
-        if: always() && matrix.preset == 'linux-gcc' && steps.stuffit-samples.outputs.cache-hit != 'true'
+        if: always() && matrix.preset == 'linux-gcc' && steps.stuffit-samples.outputs.cache-hit != 'true' && steps.select.outputs.check_stuffit != 'false'
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/stuffit
           key: stuffit-samples-${{ hashFiles('tools/stuffit_check.py') }}
       - name: Restore the pip cache of Greaseweazle (Linux)
         id: greaseweazle
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_hfe != 'false'
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/pip
           key: greaseweazle-b209d70d0205e68a0b0622f2b85073b817af0ad2-ubuntu-24.04
       - name: Check the HFE reader with Greaseweazle (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_hfe != 'false'
         # "gw convert" of Greaseweazle encodes random PC, Akai and Ensoniq floppy images as HFEv1 and HFEv3 files;
         # "dc_disc_image hfe" must decode each file into the same image. Greaseweazle is pinned to one commit.
         run: |
@@ -505,13 +538,13 @@ jobs:
           python3 -I tools/hfe_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/gw/bin/gw" "$RUNNER_TEMP/hfe"
       - name: Save the pip cache of Greaseweazle (Linux)
-        if: always() && matrix.preset == 'linux-gcc' && steps.greaseweazle.outputs.cache-hit != 'true'
+        if: always() && matrix.preset == 'linux-gcc' && steps.greaseweazle.outputs.cache-hit != 'true' && steps.select.outputs.check_hfe != 'false'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/pip
           key: greaseweazle-b209d70d0205e68a0b0622f2b85073b817af0ad2-ubuntu-24.04
       - name: Check the FAT reader with mkfs.fat and mtools (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_fat != 'false'
         # mkfs.fat makes FAT12, FAT16 and FAT32 volumes and mcopy puts a tree with long names in them; "dc_disc_image
         # fat-files" must list the same tree with the same sizes and data.
         run: |
@@ -519,7 +552,7 @@ jobs:
           python3 -I tools/fat_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/fat"
       - name: Check the FAT floppy editor with fsck.fat and mtools (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_floppy_edit != 'false'
         # "dc_disc_image floppy-edit" makes each floppy format, adds, deletes and renames files and folders and sets
         # the label; fsck.fat must find no problem, and mdir, mtype and mlabel must give the expected tree and label.
         run: |
@@ -527,7 +560,7 @@ jobs:
           python3 -I tools/floppy_edit_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/floppy-edit"
       - name: Check the deleted-file scan of the FAT reader with mtools (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_fat_deleted != 'false'
         # mcopy puts files in FAT12, FAT16 and FAT32 volumes, and mdel and mdeltree delete some of them;
         # "dc_disc_image fat-deleted" must give the deleted files with their names, sizes and data.
         run: |
@@ -535,7 +568,7 @@ jobs:
           python3 -I tools/fat_deleted_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/fat-deleted"
       - name: Check the search for lost files with Pillow, Python and mtools (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_lost != 'false'
         # Pillow, zipfile, wave and 7-Zip write files; "dc_disc_image lost" must find them in a raw image and in the
         # free clusters of a FAT volume after mdel, with the same sizes and data.
         run: |
@@ -544,7 +577,7 @@ jobs:
           python3 -I tools/lost_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/lost"
       - name: Check the search for earlier disc sessions with genisoimage (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_sessions != 'false'
         # genisoimage writes three sessions of one disc with -C and -M; "dc_disc_image sessions" must find the volumes
         # and the files of the earlier sessions that the last session does not show, with the same sizes and data.
         run: |
@@ -552,7 +585,7 @@ jobs:
           python3 -I tools/session_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/sessions"
       - name: Check the D64 reader with c1541 of VICE (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_d64 != 'false'
         # c1541 (a black box) formats 1541 disk images and writes PRG, SEQ and USR files to them. dc_disc_image
         # d64-files must give each file with the same size and data, in the order of the directory.
         run: |
@@ -560,7 +593,7 @@ jobs:
           python3 -I tools/d64_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/d64"
       - name: Check the NTFS reader with mkntfs and ntfscp (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_reader != 'false'
         # mkntfs makes NTFS volumes (clusters of 512, 4096 and 65536 bytes, and one with compression) and ntfscp copies
         # files into them; "dc_disc_image ntfs-files" must list the same files with the same sizes and data.
         run: |
@@ -568,7 +601,7 @@ jobs:
           python3 -I tools/ntfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/ntfs"
       - name: Check the deleted-file scan of the NTFS reader with ntfs-3g (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_deleted != 'false'
         # ntfs-3g mounts NTFS volumes, writes files and deletes some of them; "dc_disc_image ntfs-deleted" must give
         # the deleted files with their paths, sizes and data.
         run: |
@@ -576,7 +609,7 @@ jobs:
           python3 -I tools/ntfs_deleted_check.py \
             "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" "$RUNNER_TEMP/ntfs-deleted"
       - name: Check the exFAT reader with mkfs.exfat and the Linux exFAT driver (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_exfat != 'false'
         # mkfs.exfat makes exFAT volumes (clusters of 4 KiB and 32 KiB), the exFAT driver of the kernel writes a tree
         # into them through a loop mount, and "dc_disc_image exfat-files" must list the same tree with the same data.
         run: |
@@ -584,7 +617,7 @@ jobs:
           python3 -I tools/exfat_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/exfat"
       - name: Check the deleted-file scan of the exFAT reader with the Linux driver (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_exfat_deleted != 'false'
         # The exFAT driver of the Linux kernel writes files and deletes some of them through a loop mount;
         # "dc_disc_image exfat-deleted" must give the deleted files with their names, sizes and data.
         run: |
@@ -592,7 +625,7 @@ jobs:
           python3 -I tools/exfat_deleted_check.py \
             "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" "$RUNNER_TEMP/exfat-deleted"
       - name: Check the partition table reader with sfdisk (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_partitions != 'false'
         # sfdisk writes MBR (with logical partitions) and GPT images; "dc_disc_image partitions" must give the same
         # partitions as "sfdisk --json", also from the backup GPT when the primary header is damaged.
         run: |
@@ -601,7 +634,7 @@ jobs:
           python3 -I tools/partition_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/partitions"
       - name: Check the DMG reader and writer with hdiutil (macOS)
-        if: matrix.preset == 'macos-clang'
+        if: matrix.preset == 'macos-clang' && steps.select.outputs.check_dmg_hdiutil != 'false'
         # hdiutil makes each kind of Apple disk image (compressed, sparse, sparse bundle, segmented, encrypted), and
         # dc_dmg must read the same sectors. hdiutil also reads the images that dc_dmg writes, encrypted ones too.
         timeout-minutes: 20
@@ -609,7 +642,7 @@ jobs:
           python3 -I tools/dmg_check.py "$(find build/${{ matrix.preset }} -name dc_dmg -type f | head -n 1)" \
             "$RUNNER_TEMP/dmg"
       - name: Check the HFS+ reader with hdiutil (macOS)
-        if: matrix.preset == 'macos-clang'
+        if: matrix.preset == 'macos-clang' && steps.select.outputs.check_hfsplus_hdiutil != 'false'
         # hdiutil makes HFS+, journaled HFS+ and case-sensitive HFSX volumes, with and without a partition map, and
         # dc_disc_image must list the same files with the same bytes, links included.
         timeout-minutes: 15
@@ -617,7 +650,7 @@ jobs:
           python3 -I tools/hfsplus_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/hfsplus"
       - name: Check the compressed ISOs and virtual disks with qemu-img and 7-Zip (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_image_pack != 'false'
         # dc_image_pack writes an image as VHD, VHDX, VMDK, VDI, QCOW2, gzip, bzip2 and ZIP; qemu-img, gzip, bzip2,
         # unzip and 7-Zip must read the same bytes back. dc_image_pack must also read the files that those tools write.
         run: |
@@ -626,13 +659,13 @@ jobs:
             "$RUNNER_TEMP/image_pack"
       - name: Restore the pip cache of pyewf (Linux)
         id: pyewf
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ewf != 'false'
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/pip
           key: pyewf-${{ env.LIBEWF_PYTHON_VERSION }}-ubuntu-24.04
       - name: Check the EWF reader and writers with libewf (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ewf != 'false'
         # libewf is only a black box: ewfacquire writes E01 images that dc_ewf must read, and ewfverify and pyewf
         # (a newer libewf) must read the E01, Ex01 and L01 images that dc_ewf writes. See tools/ewf_check.py.
         run: |
@@ -642,20 +675,20 @@ jobs:
           "$RUNNER_TEMP/ewf-venv/bin/python" -I tools/ewf_check.py "$(find build/${{ matrix.preset }} -name dc_ewf -type f | head -n 1)" \
             "$RUNNER_TEMP/ewf"
       - name: Save the pip cache of pyewf (Linux)
-        if: always() && matrix.preset == 'linux-gcc' && steps.pyewf.outputs.cache-hit != 'true'
+        if: always() && matrix.preset == 'linux-gcc' && steps.pyewf.outputs.cache-hit != 'true' && steps.select.outputs.check_ewf != 'false'
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/pip
           key: pyewf-${{ env.LIBEWF_PYTHON_VERSION }}-ubuntu-24.04
       - name: Restore libmirage (Linux)
         id: libmirage
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_mirage != 'false'
         uses: actions/cache/restore@v6
         with:
           path: ~/libmirage
           key: libmirage-${{ env.LIBMIRAGE_VERSION }}-ubuntu-24.04
       - name: Build libmirage (Linux)
-        if: matrix.preset == 'linux-gcc' && steps.libmirage.outputs.cache-hit != 'true'
+        if: matrix.preset == 'linux-gcc' && steps.libmirage.outputs.cache-hit != 'true' && steps.select.outputs.check_mirage != 'false'
         # libmirage (CDemu) is only a black box that reads the image files of the next step. The release tarball is
         # checked against the MD5 sum that SourceForge gives for it.
         run: |
@@ -671,13 +704,13 @@ jobs:
           cmake --build libmirage-build -j "$(nproc)"
           cmake --install libmirage-build
       - name: Save libmirage (Linux)
-        if: always() && matrix.preset == 'linux-gcc' && steps.libmirage.outputs.cache-hit != 'true'
+        if: always() && matrix.preset == 'linux-gcc' && steps.libmirage.outputs.cache-hit != 'true' && steps.select.outputs.check_mirage != 'false'
         uses: actions/cache/save@v6
         with:
           path: ~/libmirage
           key: libmirage-${{ env.LIBMIRAGE_VERSION }}-ubuntu-24.04
       - name: Check the Alcohol, Nero, DiscJuggler and CloneCD writers with libmirage (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_mirage != 'false'
         # mirage_check reads the images that dc_disc_image writes through the public libmirage API. Its track list
         # (starts, ends and hashes of the user data) must be the same as the track list of the source image.
         run: |
@@ -692,14 +725,14 @@ jobs:
           python3 -I tools/disc_image_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/mirage_check" "$work/in.iso" "$work/out"
       - name: Boot the BIOS boot code in QEMU (Linux)
-        if: matrix.preset == 'linux-gcc'
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_bios_boot != 'false'
         # Images with the FAT32 BIOS boot code start a test file in place of BOOTMGR, as an IDE disk and as a
         # USB drive. The test file checks the drive number, the BPB and that all of it is in memory.
         run: |
           sudo apt-get install -y qemu-system-x86
           python3 -I tools/bios_boot_check.py "$(find build/${{ matrix.preset }} -name dc_fat_image -type f | head -n 1)"
       - name: Start the Windows boot manager with the BIOS boot code (Windows)
-        if: matrix.preset == 'windows-msvc-ninja'
+        if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_bios_boot != 'false'
         shell: pwsh
         # The BIOS BOOTMGR of the runner goes on the images, without a BCD store. In QEMU it must show its
         # error screen about \Boot\BCD, so it started and read the volume. BOOTMGR stays on the runner.
@@ -787,12 +820,28 @@ jobs:
             build/linux-i686/_deps/*-src
             build/linux-i686/_deps/*-subbuild
           key: deps-linux-i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
+      - name: Ask CMake for the code model
+        run: cmake -E make_directory build/linux-i686/.cmake/api/v1/query && cmake -E touch build/linux-i686/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset linux-i686
       - name: Build
         run: cmake --build --preset linux-i686
+      - name: Select the tests
+        id: select
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I tools/ci_select.py --build build/linux-i686 --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Test
-        run: ctest --preset linux-i686
+        env:
+          SELECTED: ${{ steps.select.outputs.tests_file }}
+        run: |
+          filter=()
+          if [ -n "$SELECTED" ]; then
+            if [ ! -s "$SELECTED" ]; then echo "This change affects no tests."; exit 0; fi
+            filter=(--tests-from-file "$SELECTED")
+          fi
+          ctest --preset linux-i686 "${filter[@]}"
       - name: Upload golden-image failures
         if: failure()
         uses: actions/upload-artifact@v7
@@ -916,12 +965,28 @@ jobs:
             build/linux-servers/_deps/*-src
             build/linux-servers/_deps/*-subbuild
           key: deps-linux-servers-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ThorVG.cmake') }}
+      - name: Ask CMake for the code model
+        run: cmake -E make_directory build/linux-servers/.cmake/api/v1/query && cmake -E touch build/linux-servers/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset linux-servers
       - name: Build
         run: cmake --build --preset linux-servers
+      - name: Select the tests
+        id: select
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I tools/ci_select.py --build build/linux-servers --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Test
-        run: ctest --preset linux-servers
+        env:
+          SELECTED: ${{ steps.select.outputs.tests_file }}
+        run: |
+          filter=()
+          if [ -n "$SELECTED" ]; then
+            if [ ! -s "$SELECTED" ]; then echo "This change affects no tests."; exit 0; fi
+            filter=(--tests-from-file "$SELECTED")
+          fi
+          ctest --preset linux-servers "${filter[@]}"
       - name: Show ccache statistics
         if: always()
         run: ccache --show-stats
@@ -1012,15 +1077,28 @@ jobs:
             exit "$rc"
           fi
 
+      - name: Ask CMake for the code model
+        run: cmake -E make_directory build/linux-bench/.cmake/api/v1/query && cmake -E touch build/linux-bench/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset linux-bench -DDC_WITH_STEMS=ON
       - name: Build
         run: cmake --build --preset linux-bench
+      - name: Select the benchmarks
+        id: select
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I tools/ci_select.py --build build/linux-bench --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Run benchmarks
+        env:
+          AFFECTED: ${{ steps.select.outputs.targets_file }}
         run: |
           # The window benchmarks need a display. Mesa gives OpenGL with the CPU (llvmpipe), so the GPU
           # numbers find regressions in dc_ui, not the speed of a real GPU.
+          # A pull request runs only the benchmarks of the targets that it changes. The comparison with main
+          # shows only the benchmarks that ran.
           for bench in build/linux-bench/libs/*/dc_*_bench; do
+            if [ -n "$AFFECTED" ] && ! grep -qx "$(basename "$bench")" "$AFFECTED"; then continue; fi
             xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
               --benchmark_out="bench-new/$(basename "$bench").json" --benchmark_out_format=json
           done
