@@ -256,8 +256,8 @@ void korg_items(std::span<const u8> m, usize message, std::vector<SysexItem>& ou
     const u8 function = m[4];
     item.kind = "function " + hex_byte(function);
     const auto model = std::find_if(kKorgModels.begin(), kKorgModels.end(),
-                                     /// Finds the model of the message.
-                                     [&](const KorgModel& k) { return k.id == m[3]; });
+                                    /// Finds the model of the message.
+                                    [&](const KorgModel& k) { return k.id == m[3]; });
     if (model == kKorgModels.end()) {
         // A dump of one program or combination starts with its name (10 or 16 characters, by the model).
         constexpr usize kKorgNameMax = 16;
