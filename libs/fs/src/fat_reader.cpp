@@ -3,6 +3,8 @@
 
 #include "deckcast/fs/fat_reader.hpp"
 
+#include "deckcast/fs/msa.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -298,7 +300,8 @@ Result<Bpb> parse_bpb(const std::array<u8, 512>& s) {
     if (std::memcmp(s.data() + 3, "EXFAT   ", 8) == 0) {
         return fail(ErrorCode::unsupported, "The volume is exFAT, which Dub does not read yet");
     }
-    if (!(s[0] == 0xEB && s[2] == 0x90) && s[0] != 0xE9 && s[0] != 0xEB) {
+    // An Atari ST floppy starts with a 68000 branch or with zeros, and has the same BIOS parameter block.
+    if (!(s[0] == 0xEB && s[2] == 0x90) && s[0] != 0xE9 && s[0] != 0xEB && !is_atari_boot_sector(s)) {
         return fail(ErrorCode::parse, "No FAT boot sector: the first byte is not a jump");
     }
     Bpb b;
