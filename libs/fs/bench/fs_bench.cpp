@@ -14,6 +14,7 @@
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
@@ -720,6 +721,49 @@ void BM_FatRead(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(file.value().size));
 }
 BENCHMARK(BM_FatRead)->Unit(benchmark::kMillisecond);
+
+/// Makes a 1.44 MB floppy image and fills it with 200 files of 6 KiB in 10 folders, with long names: the
+/// allocation in the FAT, the short name tails and the growth of the folders.
+void BM_FatImageFill(benchmark::State& state) {
+    const auto* format = dc::fs::find_floppy_format(1474560);
+    if (format == nullptr) {
+        state.SkipWithError("no 1.44 MB format");
+        return;
+    }
+    std::vector<dc::u8> data(6 * 1024, 0x5A);
+    std::vector<std::string> folders;
+    std::vector<std::string> files;
+    for (int folder = 0; folder < 10; ++folder) {
+        folders.push_back("/Folder number " + std::to_string(folder));
+        for (int file = 0; file < 20; ++file) {
+            files.push_back(folders.back() + "/Sample with a long name " + std::to_string(file) + ".wav");
+        }
+    }
+    for (auto _ : state) {
+        auto bytes = dc::fs::make_floppy_image(*format);
+        auto image =
+            bytes.ok() ? dc::fs::FatImage::open(std::move(bytes).value()) : dc::Result<dc::fs::FatImage>(bytes.error());
+        if (!image.ok()) {
+            state.SkipWithError("make_floppy_image or open failed");
+            return;
+        }
+        for (const auto& folder : folders) {
+            if (!image.value().make_folder(folder).ok()) {
+                state.SkipWithError("make_folder failed");
+                return;
+            }
+        }
+        for (const auto& file : files) {
+            if (!image.value().add_file(file, data).ok()) {
+                state.SkipWithError("add_file failed");
+                return;
+            }
+        }
+        benchmark::DoNotOptimize(image.value().bytes().data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(files.size() * data.size()));
+}
+BENCHMARK(BM_FatImageFill)->Unit(benchmark::kMillisecond);
 
 /// Gives the FAT32 volume of fat_bench_volume() after a delete of the 1000 small files, made once: E5h in the
 /// first byte of their records, and 0 in the FAT entries of their clusters. Their data is not one byte value, so the

@@ -38,22 +38,23 @@
 // channels, the frames and the loop), and with FOLDER writes each sample there as a WAV file named by its number.
 // "d64-files" writes the same lines for the files of a Commodore 1541 disk image (D64), and a first line with "D64",
 // the tracks and the disk name.
-// "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT volume of a
-// volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash of a file.
-// The fields are separated by tab characters.
-// "exfat-deleted" writes the same lines for the exFAT volume of a volume image file (ExfatVolume::deleted()).
-// "ntfs-deleted" writes the same lines for the NTFS volume of a volume image file (NtfsVolume::deleted()).
-// "lost" writes the same lines for the files that find_lost_files() finds in the free space of a FAT, exFAT or NTFS
-// volume image file, or in the whole file when it has none of them. Its first line gives the kind of space.
-// "sessions" reads a user-data image file of 2048-byte blocks where block N is sector N (the sessions of a
-// multisession disc, with zero blocks between them), finds the ISO 9660 volume of each session with a full scan
-// (find_session_volumes()), and writes one line for each volume: "session", the number, the first block, the blocks
-// and the label. Then it writes the files of the earlier sessions (earlier_session_files()) as "fat-deleted" does,
-// with the session number and "replaced" or "deleted" before each line.
-// "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
-// then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the MBR
-// type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
-// characters.
+// "floppy-edit" runs the lines of SCRIPT on the FAT12 or FAT16 image file IMAGE and writes the image again. Each line
+// has fields separated by tab characters: "new FORMAT LABEL" (a new image of a floppy format, by its name or its size
+// in bytes), "add PATH FILE", "mkdir PATH", "rm PATH", "mv PATH NAME", "label TEXT". It stops at the first line that
+// fails. "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT
+// volume of a volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash
+// of a file. The fields are separated by tab characters. "exfat-deleted" writes the same lines for the exFAT volume of
+// a volume image file (ExfatVolume::deleted()). "ntfs-deleted" writes the same lines for the NTFS volume of a volume
+// image file (NtfsVolume::deleted()). "lost" writes the same lines for the files that find_lost_files() finds in the
+// free space of a FAT, exFAT or NTFS volume image file, or in the whole file when it has none of them. Its first line
+// gives the kind of space. "sessions" reads a user-data image file of 2048-byte blocks where block N is sector N (the
+// sessions of a multisession disc, with zero blocks between them), finds the ISO 9660 volume of each session with a
+// full scan (find_session_volumes()), and writes one line for each volume: "session", the number, the first block, the
+// blocks and the label. Then it writes the files of the earlier sessions (earlier_session_files()) as "fat-deleted"
+// does, with the session number and "replaced" or "deleted" before each line. "partitions" reads the partition table of
+// a raw disk image file (not a disc image container) and writes the scheme, then one line for each partition: the
+// number, the first 512-byte sector, the 512-byte sectors, the type (the MBR type byte in hexadecimal, the GPT type
+// GUID or the Apple type) and the name. The fields are separated by tab characters.
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/emu_bank.hpp>
@@ -69,6 +70,7 @@
 #include <deckcast/fs/emu_e4.hpp>
 #include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
+#include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
@@ -88,6 +90,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -688,6 +691,110 @@ int print_partitions(const char* file) {
 
 }  // namespace
 
+/// Reads a whole file, or gives an empty optional when it cannot be read.
+std::optional<std::vector<u8>> slurp(const std::string& file) {
+    std::ifstream in(path_from_utf8(file), std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
+    return std::vector<u8>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+/// Splits a line at the tab characters.
+std::vector<std::string> tab_fields(const std::string& line) {
+    std::vector<std::string> out(1);
+    for (const char c : line) {
+        if (c == '\t') {
+            out.emplace_back();
+        } else if (c != '\r') {
+            out.back() += c;
+        }
+    }
+    return out;
+}
+
+/// Runs the script lines on the image and writes it.
+int edit_floppy(const char* image_file, const char* script_file) {
+    std::ifstream script(path_from_utf8(script_file));
+    if (!script) {
+        std::fprintf(stderr, "Cannot read %s\n", script_file);
+        return 1;
+    }
+    std::optional<FatImage> image;
+    if (auto bytes = slurp(image_file); bytes && !bytes->empty()) {
+        auto opened = FatImage::open(std::move(*bytes));
+        if (!opened.ok()) {
+            std::fprintf(stderr, "%s\n", opened.error().message.c_str());
+            return 1;
+        }
+        image.emplace(std::move(opened).value());
+    }
+    std::string line;
+    while (std::getline(script, line)) {
+        const auto f = tab_fields(line);
+        Result<void> done;
+        if (f[0] == "new" && f.size() >= 2) {
+            const FloppyFormat* format = find_floppy_format(std::string_view(f[1]));
+            if (format == nullptr && !f[1].empty() && f[1].find_first_not_of("0123456789") == std::string::npos) {
+                format = find_floppy_format(u64{std::stoull(f[1])});
+            }
+            if (format == nullptr) {
+                std::fprintf(stderr, "No floppy format has the name or the size %s\n", f[1].c_str());
+                return 1;
+            }
+            FloppyOptions options;
+            options.label = f.size() >= 3 ? f[2] : "";
+            options.volume_id = 0x12345678;
+            auto made = make_floppy_image(*format, options);
+            if (made.ok()) {
+                auto opened = FatImage::open(std::move(made).value());
+                if (opened.ok()) {
+                    image.emplace(std::move(opened).value());
+                }
+            }
+            if (!image) {
+                std::fprintf(stderr, "Cannot make the image\n");
+                return 1;
+            }
+            continue;
+        }
+        if (!image) {
+            std::fprintf(stderr, "No image is open\n");
+            return 1;
+        }
+        if (f[0] == "add" && f.size() >= 3) {
+            auto data = slurp(f[2]);
+            if (!data) {
+                std::fprintf(stderr, "Cannot read %s\n", f[2].c_str());
+                return 1;
+            }
+            done = image->add_file(f[1], *data, DateTime{2024, 1, 2, 3, 4, 6, 0});
+        } else if (f[0] == "mkdir" && f.size() >= 2) {
+            done = image->make_folder(f[1], DateTime{2024, 1, 2, 3, 4, 6, 0}, true);
+        } else if (f[0] == "rm" && f.size() >= 2) {
+            done = image->remove(f[1]);
+        } else if (f[0] == "mv" && f.size() >= 3) {
+            done = image->rename(f[1], f[2]);
+        } else if (f[0] == "label" && f.size() >= 2) {
+            done = image->set_label(f[1]);
+        } else if (!f[0].empty()) {
+            std::fprintf(stderr, "Unknown line: %s\n", line.c_str());
+            return 1;
+        }
+        if (!done.ok()) {
+            std::fprintf(stderr, "%s: %s\n", line.c_str(), done.error().message.c_str());
+            return 1;
+        }
+    }
+    if (!image) {
+        return 1;
+    }
+    std::ofstream out(path_from_utf8(image_file), std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(image->bytes().data()),
+              static_cast<std::streamsize>(image->bytes().size()));
+    return out ? 0 : 1;
+}
+
 /// Runs the command of the command line.
 int main(int argc, char** argv) {
     if (argc < 3) {
@@ -695,7 +802,7 @@ int main(int argc, char** argv) {
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
             "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
             "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | d64-files D64 | e4-files IMAGE | e4-bank "
-            "E4B [FOLDER] | hfe HFE [OUTPUT] | "
+            "E4B [FOLDER] | hfe HFE [OUTPUT] | floppy-edit IMAGE SCRIPT | "
             "hfsplus-files IMAGE | "
             "archive-files "
             "ARCHIVE | partitions DISK | "
@@ -706,6 +813,9 @@ int main(int argc, char** argv) {
     const std::string command = argv[1];
     if (command == "fat-files") {
         return print_fat_files(argv[2]);
+    }
+    if (command == "floppy-edit" && argc >= 4) {
+        return edit_floppy(argv[2], argv[3]);
     }
     if (command == "hfe") {
         return print_hfe(argv[2], argc >= 4 ? argv[3] : nullptr);

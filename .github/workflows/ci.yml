@@ -518,6 +518,14 @@ jobs:
           command -v mkfs.fat >/dev/null && command -v mcopy >/dev/null || sudo apt-get install -y dosfstools mtools
           python3 -I tools/fat_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/fat"
+      - name: Check the FAT floppy editor with fsck.fat and mtools (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # "dc_disc_image floppy-edit" makes each floppy format, adds, deletes and renames files and folders and sets
+        # the label; fsck.fat must find no problem, and mdir, mtype and mlabel must give the expected tree and label.
+        run: |
+          command -v fsck.fat >/dev/null && command -v mtype >/dev/null || sudo apt-get install -y dosfstools mtools
+          python3 -I tools/floppy_edit_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/floppy-edit"
       - name: Check the deleted-file scan of the FAT reader with mtools (Linux)
         if: matrix.preset == 'linux-gcc'
         # mcopy puts files in FAT12, FAT16 and FAT32 volumes, and mdel and mdeltree delete some of them;
