@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/ui/editable_text.hpp>
 #include <deckcast/ui/font.hpp>
 #include <deckcast/ui/text_wrap.hpp>
 #include <deckcast/ui/widget.hpp>
@@ -29,15 +30,10 @@ namespace dc::ui {
 ///
 /// Pointer: a click puts the caret, a drag selects, a double click selects a word, a triple click selects a
 /// paragraph, and the wheel scrolls.
-class TextArea : public Widget {
+class TextArea : public EditableText {
 public:
     /// Makes a field with a text and a placeholder that shows while the text is empty.
     explicit TextArea(std::string text = {}, std::string placeholder = {});
-
-    /// Gives the text.
-    [[nodiscard]] const std::string& text() const noexcept { return text_; }
-    /// Replaces the text and puts the caret at the end. It does not call the change function.
-    void set_text(std::string text);
 
     /// Sets the number of lines that the field shows without a scroll. The default is 4.
     void set_rows(int rows) noexcept { rows_ = rows < 1 ? 1 : rows; }
@@ -48,20 +44,6 @@ public:
     /// Tells if the field is read-only.
     [[nodiscard]] bool read_only() const noexcept { return read_only_; }
 
-    /// Sets the function that gets the new text after each change by the user.
-    void on_change(std::function<void(const std::string&)> fn) { on_change_ = std::move(fn); }
-    /// Sets the function that gets the text when the user presses Ctrl+Enter.
-    void on_submit(std::function<void(const std::string&)> fn) { on_submit_ = std::move(fn); }
-
-    /// Gives the caret position, a byte offset in the text.
-    [[nodiscard]] usize caret() const noexcept { return caret_; }
-    /// Gives the other end of the selection. It is the caret position when nothing is selected.
-    [[nodiscard]] usize anchor() const noexcept { return anchor_; }
-    /// Selects the text from anchor to caret. Values past the end go to the end.
-    void select(usize anchor, usize caret) noexcept;
-    /// Gives the selected text.
-    [[nodiscard]] std::string selected_text() const;
-
     /// Gives the wrapped lines from the last layout or change.
     [[nodiscard]] const std::vector<TextLine>& lines() const noexcept { return lines_; }
     /// Gives the index of the line that holds the caret.
@@ -69,13 +51,6 @@ public:
     /// Gives the vertical scroll of the text, in logical pixels.
     [[nodiscard]] f32 scroll_y() const noexcept { return scroll_y_; }
 
-    /// Gives the text that an input method composes, or an empty text.
-    [[nodiscard]] const std::string& composition() const noexcept { return preedit_; }
-
-    /// Gives true: the field takes the keyboard focus.
-    [[nodiscard]] bool focusable() const noexcept override { return true; }
-    /// Gives true when the field is not read-only: then it takes text and the input method.
-    [[nodiscard]] bool takes_text() const noexcept override { return !read_only_; }
     /// Gives the caret in window coordinates, after the composed text.
     [[nodiscard]] Rect caret_rect(Context& ctx) const override;
     /// Gives Role::text_area.
@@ -90,14 +65,32 @@ protected:
     void arrange_content(Context& ctx) override;
     /// Paints the box, the selection, the lines, the caret and the placeholder.
     void paint(Painter& painter, Context& ctx) const override;
-    /// Puts the caret, selects with the pointer and scrolls with the wheel.
-    bool on_pointer(Context& ctx, const PointerEvent& event) override;
-    /// Edits the text and moves the caret.
-    bool on_key(Context& ctx, const KeyEvent& event) override;
-    /// Blinks the caret while the field has the focus.
-    bool on_tick(Context& ctx) override;
-    /// Shows the text that an input method composes at the caret.
-    bool on_composition(Context& ctx, const CompositionEvent& event) override;
+    /// Gives the offset under a point in window coordinates.
+    [[nodiscard]] usize offset_at_point(Context& ctx, Point p) const override;
+    /// Gives the start of the next UTF-8 character.
+    [[nodiscard]] usize next_stop(Context& ctx, usize offset) const override;
+    /// Gives the start of the UTF-8 character before an offset.
+    [[nodiscard]] usize previous_stop(Context& ctx, usize offset) const override;
+    /// Gives false for a read-only field.
+    [[nodiscard]] bool editable() const noexcept override { return !read_only_; }
+    /// Removes the carriage returns: Windows line breaks become one line feed.
+    [[nodiscard]] std::string paste_text(std::string clipboard) const override;
+    /// Selects the paragraph at an offset, for a triple click.
+    void select_block(usize offset) override;
+    /// Uses Up, Down, Page Up, Page Down, Home and End, which move by lines.
+    bool on_widget_key(Context& ctx, const KeyEvent& e, bool shift, bool command) override;
+    /// Adds a line break, or calls the submit function with Ctrl+Enter. A read-only field does not use Enter.
+    bool on_enter(Context& ctx, bool command) override;
+    /// Scrolls the text with the wheel.
+    bool on_wheel(Context& ctx, const PointerEvent& e) override;
+    /// Moves the caret, scrolls to it and forgets the x position of Up and Down.
+    void move_caret(Context& ctx, usize offset, bool extend) override;
+    /// Wraps the new text at the next layout.
+    void text_replaced() override;
+    /// Wraps the changed text again.
+    void text_edited(Context& ctx) override;
+    /// Wraps the text with the composed text, and scrolls to the caret.
+    void composition_changed(Context& ctx) override;
 
 private:
     /// Gives the area of the text inside the box.
@@ -110,54 +103,24 @@ private:
     [[nodiscard]] f32 x_in_line(Context& ctx, usize line, usize offset) const;
     /// Gives the offset in a line that is nearest to an x position from the left of the line.
     [[nodiscard]] usize offset_in_line(Context& ctx, usize line, f32 x) const;
-    /// Gives the offset under a point in window coordinates.
-    [[nodiscard]] usize offset_at(Context& ctx, Point p) const;
     /// Gives the start of the next UTF-8 character after an offset.
     [[nodiscard]] usize next_char(usize offset) const noexcept;
     /// Gives the start of the UTF-8 character before an offset.
     [[nodiscard]] usize previous_char(usize offset) const noexcept;
-    /// Gives the end of the next word after an offset.
-    [[nodiscard]] usize next_word(usize offset) const noexcept;
-    /// Gives the start of the word before an offset.
-    [[nodiscard]] usize previous_word(usize offset) const noexcept;
     /// Moves the caret up or down by a number of lines, at the same x position.
     void move_lines(Context& ctx, int delta, bool extend);
     /// Moves the caret. With extend, the anchor stays. keep_x keeps the x position for Up and Down.
-    void move_caret(Context& ctx, usize offset, bool extend, bool keep_x = false);
-    /// Replaces the selection with text and calls the change function.
-    void replace_selection(Context& ctx, std::string_view text);
-    /// Removes the text between two offsets and calls the change function.
-    void erase(Context& ctx, usize from, usize to);
+    void move_caret(Context& ctx, usize offset, bool extend, bool keep_x);
     /// Scrolls so that the caret line is in view.
     void reveal_caret(Context& ctx);
     /// Gives the largest scroll value.
     [[nodiscard]] f32 max_scroll(const Theme& theme) const noexcept;
-    /// Starts the caret blink again.
-    void restart_blink(Context& ctx);
-    /// Gives the text as the field shows it: the composed text is at the caret.
-    [[nodiscard]] const std::string& shown() const noexcept { return preedit_.empty() ? text_ : shown_; }
-    /// Gives the caret in the shown text.
-    [[nodiscard]] usize shown_caret() const noexcept { return caret_ + preedit_caret_; }
-    /// Removes the composed text and wraps the text again.
-    void drop_composition(Context& ctx);
 
-    std::string text_;
-    std::string placeholder_;
-    std::string preedit_;
-    std::string shown_;
     std::vector<TextLine> lines_;
-    usize preedit_caret_{0};
-    std::function<void(const std::string&)> on_change_;
-    std::function<void(const std::string&)> on_submit_;
-    usize caret_{0};
-    usize anchor_{0};
     f32 goal_x_{-1};
     f32 wrap_width_{-1};
     f32 scroll_y_{0};
-    f64 blink_start_{0};
     int rows_{4};
-    bool caret_visible_{true};
-    bool dragging_{false};
     bool read_only_{false};
     bool reveal_pending_{true};
 };

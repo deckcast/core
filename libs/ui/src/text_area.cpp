@@ -23,13 +23,6 @@ constexpr f32 inset_y = 8.0f;        ///< The space between the border and the t
 constexpr f32 min_width = 240.0f;    ///< The smallest width of the field.
 constexpr f32 caret_width = 1.5f;    ///< The width of the caret.
 constexpr f32 newline_width = 6.0f;  ///< The width of the selection mark for a selected line break.
-constexpr f64 blink_half = 0.53;     ///< The time that the caret shows, and then hides, in seconds.
-
-/// Tells if a byte is part of a word: an ASCII letter or digit, or a byte of a non-ASCII character.
-bool word_byte(char c) noexcept {
-    const auto u = static_cast<unsigned char>(c);
-    return u >= 0x80 || std::isalnum(u) != 0;
-}
 
 /// Tells if a byte continues a UTF-8 character.
 bool continuation(char c) noexcept {
@@ -44,37 +37,18 @@ TextStyle area_style(const Theme& t) noexcept {
 }  // namespace
 
 /// Makes a field with a text and a placeholder.
-TextArea::TextArea(std::string text, std::string placeholder)
-    : text_(std::move(text)), placeholder_(std::move(placeholder)), caret_(text_.size()), anchor_(text_.size()) {
+TextArea::TextArea(std::string text, std::string placeholder) : EditableText(std::move(text), std::move(placeholder)) {
     lines_.push_back(TextLine{0, text_.size(), text_.size(), 0});
 }
 
-/// Replaces the text and puts the caret at the end.
-void TextArea::set_text(std::string text) {
-    text_ = std::move(text);
-    preedit_.clear();
-    shown_.clear();
-    preedit_caret_ = 0;
-    caret_ = anchor_ = text_.size();
+/// Asks for a new wrap and a scroll to the caret at the next layout.
+void TextArea::text_replaced() {
     wrap_width_ = -1;  // The next layout wraps the new text and scrolls to the caret.
     reveal_pending_ = true;
     lines_.assign(1, TextLine{0, text_.size(), text_.size(), 0});
     if (root() != nullptr) {
         root()->context().invalidate_layout();
     }
-}
-
-/// Selects from anchor to caret, with both limited to the text size.
-void TextArea::select(usize anchor, usize caret) noexcept {
-    anchor_ = std::min(anchor, text_.size());
-    caret_ = std::min(caret, text_.size());
-}
-
-/// Gives the selected text.
-std::string TextArea::selected_text() const {
-    const usize a = std::min(anchor_, caret_);
-    const usize b = std::max(anchor_, caret_);
-    return text_.substr(a, b - a);
 }
 
 /// Gives the area of the text inside the box.
@@ -149,7 +123,7 @@ usize TextArea::offset_in_line(Context& ctx, usize line, f32 x) const {
 }
 
 /// Gives the offset under a point in window coordinates.
-usize TextArea::offset_at(Context& ctx, Point p) const {
+usize TextArea::offset_at_point(Context& ctx, Point p) const {
     const Rect area = text_area();
     const f32 lh = line_height(area_style(ctx.theme()));
     const f32 row = std::floor((p.y - area.y + scroll_y_) / lh);
@@ -182,30 +156,6 @@ usize TextArea::previous_char(usize offset) const noexcept {
     return i;
 }
 
-/// Skips the spaces and marks after the offset, then the word.
-usize TextArea::next_word(usize offset) const noexcept {
-    usize i = offset;
-    while (i < text_.size() && !word_byte(text_[i])) {
-        ++i;
-    }
-    while (i < text_.size() && word_byte(text_[i])) {
-        ++i;
-    }
-    return i;
-}
-
-/// Skips the spaces and marks before the offset, then the word.
-usize TextArea::previous_word(usize offset) const noexcept {
-    usize i = offset;
-    while (i > 0 && !word_byte(text_[i - 1])) {
-        --i;
-    }
-    while (i > 0 && word_byte(text_[i - 1])) {
-        --i;
-    }
-    return i;
-}
-
 /// Gives the largest scroll value: the text height less the area height.
 f32 TextArea::max_scroll(const Theme& theme) const noexcept {
     const f32 lh = line_height(area_style(theme));
@@ -225,19 +175,14 @@ void TextArea::reveal_caret(Context& ctx) {
     scroll_y_ = std::clamp(scroll_y_, 0.0f, max_scroll(ctx.theme()));
 }
 
-/// Starts the caret blink again.
-void TextArea::restart_blink(Context& ctx) {
-    blink_start_ = ctx.now();
-    caret_visible_ = true;
-    ctx.invalidate();
+/// Moves the caret and forgets the x position of Up and Down.
+void TextArea::move_caret(Context& ctx, usize offset, bool extend) {
+    move_caret(ctx, offset, extend, false);
 }
 
 /// Moves the caret, and the anchor too when extend is false.
 void TextArea::move_caret(Context& ctx, usize offset, bool extend, bool keep_x) {
-    caret_ = std::min(offset, text_.size());
-    if (!extend) {
-        anchor_ = caret_;
-    }
+    set_caret(offset, extend);
     if (!keep_x) {
         goal_x_ = -1;
     }
@@ -261,71 +206,83 @@ void TextArea::move_lines(Context& ctx, int delta, bool extend) {
     move_caret(ctx, offset_in_line(ctx, static_cast<usize>(target), goal_x_), extend, true);
 }
 
-/// Replaces the selection with text, wraps again, puts the caret after the text and calls the change function.
-void TextArea::replace_selection(Context& ctx, std::string_view text) {
-    if (read_only_) {
-        return;
-    }
-    const usize a = std::min(anchor_, caret_);
-    const usize b = std::max(anchor_, caret_);
-    text_.replace(a, b - a, text);
-    rewrap(ctx);
-    move_caret(ctx, a + text.size(), false);
-    if (on_change_) {
-        on_change_(text_);
+/// Gives the start of the next UTF-8 character.
+usize TextArea::next_stop(Context& /*ctx*/, usize offset) const {
+    return next_char(offset);
+}
+
+/// Gives the start of the UTF-8 character before the offset.
+usize TextArea::previous_stop(Context& /*ctx*/, usize offset) const {
+    return previous_char(offset);
+}
+
+/// Removes each carriage return.
+std::string TextArea::paste_text(std::string clipboard) const {
+    std::erase(clipboard, '\r');
+    return clipboard;
+}
+
+/// Selects from the line break before the offset to the line break after it.
+void TextArea::select_block(usize offset) {
+    const usize start = text_.rfind('\n', offset == 0 ? 0 : offset - 1);
+    const usize para = start == std::string::npos || offset == 0 ? 0 : start + 1;
+    const usize stop = std::min(text_.find('\n', offset), text_.size());
+    select(para, stop);
+}
+
+/// Moves by lines and pages, and to the start or the end of the line (of the text with Ctrl).
+bool TextArea::on_widget_key(Context& ctx, const KeyEvent& e, bool shift, bool command) {
+    const f32 lh = line_height(area_style(ctx.theme()));
+    const int page = std::max(1, static_cast<int>(text_area().height / lh) - 1);
+    switch (e.key) {
+        case Key::up: move_lines(ctx, -1, shift); return true;
+        case Key::down: move_lines(ctx, 1, shift); return true;
+        case Key::page_up: move_lines(ctx, -page, shift); return true;
+        case Key::page_down: move_lines(ctx, page, shift); return true;
+        case Key::home: move_caret(ctx, command ? 0 : lines_[line_of(caret_)].begin, shift); return true;
+        case Key::end: move_caret(ctx, command ? text_.size() : lines_[line_of(caret_)].end, shift); return true;
+        default: return false;
     }
 }
 
-/// Removes the text between two offsets, wraps again and calls the change function.
-void TextArea::erase(Context& ctx, usize from, usize to) {
-    if (read_only_) {
-        return;
-    }
-    const usize a = std::min(from, to);
-    const usize b = std::max(from, to);
-    if (a == b) {
-        return;
-    }
-    text_.erase(a, b - a);
-    rewrap(ctx);
-    move_caret(ctx, a, false);
-    if (on_change_) {
-        on_change_(text_);
-    }
-}
-
-/// Removes the composed text and wraps the text without it.
-void TextArea::drop_composition(Context& ctx) {
-    preedit_.clear();
-    shown_.clear();
-    preedit_caret_ = 0;
-    rewrap(ctx);
-    restart_blink(ctx);
-}
-
-/// Stores the composed text and wraps the text with it. The first composed text removes the selection, as typed
-/// text does. Empty text ends the composition.
-bool TextArea::on_composition(Context& ctx, const CompositionEvent& e) {
+/// Adds a line break. Ctrl+Enter calls the submit function. A read-only field leaves Enter to the dialog or the page.
+bool TextArea::on_enter(Context& ctx, bool command) {
     if (read_only_) {
         return false;
     }
-    if (e.text.empty()) {
-        if (!preedit_.empty()) {
-            drop_composition(ctx);
+    if (command) {
+        if (on_submit_) {
+            on_submit_(text_);
         }
-        return true;
+    } else {
+        replace_selection(ctx, "\n");
     }
-    if (preedit_.empty() && anchor_ != caret_) {
-        replace_selection(ctx, {});
-    }
-    preedit_ = e.text;
-    preedit_caret_ = std::min(e.caret, preedit_.size());
-    shown_ = text_;
-    shown_.insert(caret_, preedit_);
-    rewrap(ctx);
-    reveal_caret(ctx);
-    restart_blink(ctx);
     return true;
+}
+
+/// Scrolls three lines for each step of the wheel.
+bool TextArea::on_wheel(Context& ctx, const PointerEvent& e) {
+    const f32 most = max_scroll(ctx.theme());
+    if (most <= 0 || e.wheel.y == 0) {
+        return false;
+    }
+    const f32 lh = line_height(area_style(ctx.theme()));
+    scroll_y_ = std::clamp(scroll_y_ + e.wheel.y * 3 * lh, 0.0f, most);
+    ctx.invalidate();
+    return true;
+}
+
+/// Wraps the text again.
+void TextArea::text_edited(Context& ctx) {
+    rewrap(ctx);
+}
+
+/// Wraps the shown text again, and scrolls to the caret while there is composed text.
+void TextArea::composition_changed(Context& ctx) {
+    rewrap(ctx);
+    if (!preedit_.empty()) {
+        reveal_caret(ctx);
+    }
 }
 
 /// Gives the caret rectangle in window coordinates.
@@ -397,184 +354,6 @@ void TextArea::paint(Painter& p, Context& ctx) const {
         p.fill_rect(Rect{area.x + x, top + (lh - glyph_h) / 2, caret_width, glyph_h}, c.text);
     }
     p.pop_clip();
-}
-
-/// Puts the caret on a press, selects a word on a double click and a paragraph on a triple click, selects on a
-/// drag, and scrolls with the wheel.
-bool TextArea::on_pointer(Context& ctx, const PointerEvent& e) {
-    switch (e.type) {
-        case PointerType::down: {
-            if (e.button != PointerButton::left) {
-                return false;
-            }
-            if (!preedit_.empty()) {
-                // A click during a composition drops the composed text, so that the caret can move.
-                drop_composition(ctx);
-                ctx.root().cancel_composition();
-            }
-            const usize at = offset_at(ctx, e.position);
-            if (e.clicks >= 3) {
-                const usize start = text_.rfind('\n', at == 0 ? 0 : at - 1);
-                const usize para = start == std::string::npos || at == 0 ? 0 : start + 1;
-                const usize stop = std::min(text_.find('\n', at), text_.size());
-                select(para, stop);
-            } else if (e.clicks == 2) {
-                const usize start = at > 0 && word_byte(text_[at - 1]) ? previous_word(at) : at;
-                select(start, next_word(start));
-            } else {
-                move_caret(ctx, at, (e.modifiers & mod_shift) != 0);
-                dragging_ = true;
-            }
-            restart_blink(ctx);
-            return true;
-        }
-        case PointerType::move:
-            if (dragging_) {
-                move_caret(ctx, offset_at(ctx, e.position), true);
-                return true;
-            }
-            return false;
-        case PointerType::up:
-            if (dragging_) {
-                dragging_ = false;
-                return true;
-            }
-            return false;
-        case PointerType::wheel: {
-            const f32 most = max_scroll(ctx.theme());
-            if (most <= 0 || e.wheel.y == 0) {
-                return false;
-            }
-            const f32 lh = line_height(area_style(ctx.theme()));
-            scroll_y_ = std::clamp(scroll_y_ + e.wheel.y * 3 * lh, 0.0f, most);
-            ctx.invalidate();
-            return true;
-        }
-        case PointerType::leave: return false;
-    }
-    return false;
-}
-
-/// Edits the text and moves the caret. Keys that the field does not use go to its parents.
-bool TextArea::on_key(Context& ctx, const KeyEvent& e) {
-    if (e.type != KeyType::down) {
-        return false;
-    }
-    if (!preedit_.empty()) {
-        // The input method uses the keys while it composes. A key that gets here ends the composition.
-        if (e.key == Key::other && e.text.empty()) {
-            return true;
-        }
-        drop_composition(ctx);
-    }
-    const bool shift = (e.modifiers & mod_shift) != 0;
-    const bool command = (e.modifiers & mod_control) != 0;
-    const bool word = command || (e.modifiers & mod_alt) != 0;
-    const bool selected = anchor_ != caret_;
-    const usize lo = std::min(anchor_, caret_);
-    const usize hi = std::max(anchor_, caret_);
-
-    if (command) {
-        switch (e.character) {
-            case 'a':
-                select(0, text_.size());
-                restart_blink(ctx);
-                return true;
-            case 'c':
-                if (selected) {
-                    ctx.set_clipboard_text(selected_text());
-                }
-                return true;
-            case 'x':
-                if (selected) {
-                    ctx.set_clipboard_text(selected_text());
-                    replace_selection(ctx, {});
-                }
-                return true;
-            case 'v': {
-                std::string paste = ctx.clipboard_text();
-                std::erase(paste, '\r');  // Windows line breaks become one line feed.
-                replace_selection(ctx, paste);
-                return true;
-            }
-            default: break;
-        }
-    }
-
-    const f32 lh = line_height(area_style(ctx.theme()));
-    const int page = std::max(1, static_cast<int>(text_area().height / lh) - 1);
-    switch (e.key) {
-        case Key::left:
-            if (selected && !shift) {
-                move_caret(ctx, lo, false);
-            } else {
-                move_caret(ctx, word ? previous_word(caret_) : previous_char(caret_), shift);
-            }
-            return true;
-        case Key::right:
-            if (selected && !shift) {
-                move_caret(ctx, hi, false);
-            } else {
-                move_caret(ctx, word ? next_word(caret_) : next_char(caret_), shift);
-            }
-            return true;
-        case Key::up: move_lines(ctx, -1, shift); return true;
-        case Key::down: move_lines(ctx, 1, shift); return true;
-        case Key::page_up: move_lines(ctx, -page, shift); return true;
-        case Key::page_down: move_lines(ctx, page, shift); return true;
-        case Key::home: move_caret(ctx, command ? 0 : lines_[line_of(caret_)].begin, shift); return true;
-        case Key::end: move_caret(ctx, command ? text_.size() : lines_[line_of(caret_)].end, shift); return true;
-        case Key::backspace:
-            if (selected) {
-                replace_selection(ctx, {});
-            } else {
-                erase(ctx, word ? previous_word(caret_) : previous_char(caret_), caret_);
-            }
-            return true;
-        case Key::del:
-            if (selected) {
-                replace_selection(ctx, {});
-            } else {
-                erase(ctx, caret_, word ? next_word(caret_) : next_char(caret_));
-            }
-            return true;
-        case Key::enter:
-            if (read_only_) {
-                return false;  // The dialog or the page uses Enter.
-            }
-            if (command) {
-                if (on_submit_) {
-                    on_submit_(text_);
-                }
-            } else {
-                replace_selection(ctx, "\n");
-            }
-            return true;
-        default: break;
-    }
-
-    if (!e.text.empty() && !command && !read_only_) {
-        replace_selection(ctx, e.text);
-        return true;
-    }
-    return false;
-}
-
-/// Shows and hides the caret at a fixed rate while the field has the focus.
-bool TextArea::on_tick(Context& ctx) {
-    if (!focused()) {
-        dragging_ = false;
-        return false;
-    }
-    const f64 elapsed = std::max(0.0, ctx.now() - blink_start_);
-    const f64 halves = std::floor(elapsed / blink_half);
-    const bool visible = std::fmod(halves, 2.0) == 0.0;
-    ctx.request_tick_at(blink_start_ + (halves + 1) * blink_half);
-    if (visible != caret_visible_) {
-        caret_visible_ = visible;
-        return true;
-    }
-    return false;
 }
 
 }  // namespace dc::ui
