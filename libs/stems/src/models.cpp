@@ -22,11 +22,11 @@ namespace {
 
 /// The downloadable models. tools/stems/models.json has the same values; a unit test compares them.
 constexpr std::array<ModelDownload, 2> downloads = {{
-    {"htdemucs.onnx", "https://github.com/deckcast/core/releases/download/stems-models-v1/htdemucs.onnx",
+    {"htdemucs.onnx", "https://github.com/deckcast/core/releases/download/stems-models-v2/htdemucs.onnx",
      "07e46fbc02e390e8923c05cf7134d82d15a9b0c22144b35f20f75337cd4712a0", 174206320, Engine::demucs},
-    {"UVR-MDX-NET-Inst_HQ_3.onnx",
-     "https://github.com/deckcast/core/releases/download/stems-models-v1/UVR-MDX-NET-Inst_HQ_3.onnx",
-     "317554b07fe1ea5279a77f2b1520a41ea4b93432560c4ffd08792c30fddf9adc", 66759214, Engine::mdx},
+    {"UVR-MDX-NET-Inst_HQ_4.onnx",
+     "https://github.com/deckcast/core/releases/download/stems-models-v2/UVR-MDX-NET-Inst_HQ_4.onnx",
+     "3c4b5b9b05090fdf238f38ba5046813982d50e2a652e9cb3324ea79720c3c9c8", 59074342, Engine::mdx},
 }};
 
 /// Tells if a file has a size and a SHA-256.
