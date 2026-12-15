@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <cmath>
 #include <string>
 #include <vector>
@@ -147,6 +149,58 @@ TEST(SynthSysex, ReadsRolandAndKorgNames) {
     EXPECT_EQ(v[2].maker, "Korg");
     EXPECT_EQ(v[2].kind, "function 40h");
     EXPECT_EQ(v[2].name, "Piano 1");
+}
+
+/// Converts bytes to Korg MIDI data: each group of 7 bytes becomes 8 MIDI bytes, the first with bit 7 of the others.
+std::vector<u8> korg_pack(const std::vector<u8>& data) {
+    std::vector<u8> out;
+    for (usize g = 0; g < data.size(); g += 7) {
+        const usize n = std::min<usize>(7, data.size() - g);
+        u8 high = 0;
+        for (usize i = 0; i < n; ++i) {
+            high = static_cast<u8>(high | (((data[g + i] >> 7U) & 1U) << i));
+        }
+        out.push_back(high);
+        for (usize i = 0; i < n; ++i) {
+            out.push_back(data[g + i] & 0x7FU);
+        }
+    }
+    return out;
+}
+
+/// Gives a Korg program of a size with a name of a length at its start and bytes with bit 7 set after it.
+std::vector<u8> korg_program(usize size, const std::string& name, usize name_bytes) {
+    std::vector<u8> p(size, 0x85);
+    for (usize i = 0; i < name_bytes; ++i) {
+        p[i] = static_cast<u8>(i < name.size() ? name[i] : ' ');
+    }
+    return p;
+}
+
+/// Reads the program names of a TRITON bank dump and an MS2000 current program dump.
+TEST(SynthSysex, ReadsKorgBankDumps) {
+    std::vector<u8> bank = korg_program(540, "Noisy Stabber", 16);
+    const auto second = korg_program(540, "Acoustic Piano", 16);
+    bank.insert(bank.end(), second.begin(), second.end());
+    std::vector<u8> file{0xF0, 0x42, 0x30, 0x50, 0x4C, 0x00, 0x10, 0x00};  // Bank A.
+    const auto packed = korg_pack(bank);
+    file.insert(file.end(), packed.begin(), packed.end());
+    file.push_back(0xF7);
+    const auto ms = korg_pack(korg_program(254, "Mod Bass", 12));
+    file.insert(file.end(), {0xF0, 0x42, 0x30, 0x58, 0x40});
+    file.insert(file.end(), ms.begin(), ms.end());
+    file.push_back(0xF7);
+    auto items = read_sysex_items(file);
+    ASSERT_TRUE(items.ok()) << items.error().message;
+    const auto& v = items.value();
+    ASSERT_EQ(v.size(), 3U);
+    EXPECT_EQ(v[0].model, "TRITON");
+    EXPECT_EQ(v[0].kind, "program");
+    EXPECT_EQ(v[0].name, "Noisy Stabber");
+    EXPECT_EQ(v[1].number, 1U);
+    EXPECT_EQ(v[1].name, "Acoustic Piano");
+    EXPECT_EQ(v[2].model, "MS2000 or microKORG");
+    EXPECT_EQ(v[2].name, "Mod Bass");
 }
 
 /// Writes a sine as Sample Dump Standard dumps of 8, 16 and 24 bits and reads it back.

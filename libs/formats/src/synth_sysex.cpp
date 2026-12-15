@@ -5,6 +5,7 @@
 #include <deckcast/formats/sysex.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace dc::formats {
@@ -216,6 +217,74 @@ void roland_item(std::span<const u8> m, usize message, std::vector<SysexItem>& o
     out.push_back(std::move(item));
 }
 
+/// The layout of the program and combination dumps of a Korg model, from its MIDI implementation.
+struct KorgModel {
+    u8 id;                  ///< The model ID (the byte after 3nh).
+    const char* name;       ///< The model name.
+    u16 program;            ///< The bytes of one program, or 0 when not known.
+    u16 combination;        ///< The bytes of one combination, or 0 when not known or none.
+    u8 program_head;        ///< The bytes between the function and the data of a program dump (4Ch).
+    u8 current_head;        ///< The bytes between the function and the data of a current program dump (40h).
+    u8 combination_head;    ///< The bytes between the function and the data of a combination dump (4Dh).
+    u8 current_combi_head;  ///< The bytes between the function and the data of a current combination dump (49h).
+    u8 name_bytes;          ///< The bytes of a program or combination name at the start of its data.
+};
+
+/// The Korg models with known dump layouts (the MIDI implementation documents of each model).
+constexpr std::array<KorgModel, 6> kKorgModels{{
+    {0x50, "TRITON", 540, 448, 3, 1, 3, 1, 16},
+    {0x63, "TRITON Le", 444, 352, 3, 1, 3, 1, 16},
+    {0x5D, "KARMA", 804, 996, 3, 1, 4, 1, 16},
+    {0x3B, "Trinity", 433, 388, 4, 1, 4, 1, 16},
+    {0x58, "MS2000 or microKORG", 254, 0, 0, 0, 0, 0, 12},
+    {0x46, "Z1", 0, 0, 3, 1, 1, 1, 16},
+}};
+
+/// Adds the items of a Korg message: the programs or combinations of a dump of a known model (each name from the
+/// start of its data, after the conversion from groups of 8 MIDI bytes), else one item with the name that the data
+/// starts with.
+void korg_items(std::span<const u8> m, usize message, std::vector<SysexItem>& out) {
+    SysexItem item;
+    item.message = message;
+    item.maker = "Korg";
+    item.model = "model " + hex_byte(m[3]);
+    const u8 function = m[4];
+    item.kind = "function " + hex_byte(function);
+    const auto* model = std::find_if(kKorgModels.begin(), kKorgModels.end(),
+                                     /// Finds the model of the message.
+                                     [&](const KorgModel& k) { return k.id == m[3]; });
+    if (model == kKorgModels.end()) {
+        // A dump of one program or combination starts with its name (10 or 16 characters, by the model).
+        constexpr usize kKorgNameMax = 16;
+        const auto data = korg_unpack(m.subspan(5, std::min<usize>(m.size() - 6, 24)));
+        item.name = text_name(data, 4, kKorgNameMax);
+        out.push_back(std::move(item));
+        return;
+    }
+    item.model = model->name;
+    const bool program = function == 0x40 || function == 0x4C;
+    const bool combination = function == 0x49 || function == 0x4D;
+    const usize head = function == 0x4C   ? model->program_head
+                       : function == 0x40 ? model->current_head
+                       : function == 0x4D ? model->combination_head
+                                          : model->current_combi_head;
+    if ((!program && !combination) || m.size() < 6 + head) {
+        out.push_back(std::move(item));
+        return;
+    }
+    const auto data = korg_unpack(m.subspan(5 + head, m.size() - 6 - head));
+    const usize size = program ? model->program : model->combination;
+    const usize count = size != 0 && data.size() >= size && data.size() % size == 0 ? data.size() / size : 1;
+    item.kind = program ? "program" : "combination";
+    for (usize i = 0; i < count; ++i) {
+        SysexItem p = item;
+        p.number = static_cast<u32>(i);
+        p.name = ascii_name(
+            std::span<const u8>(data).subspan(i * size, std::min<usize>(model->name_bytes, data.size() - i * size)));
+        out.push_back(std::move(p));
+    }
+}
+
 }  // namespace
 
 /// Gives the names of the manufacturer IDs that sound files use most.
@@ -273,13 +342,10 @@ Result<std::vector<SysexItem>> read_sysex_items(std::span<const u8> file) {
         }
         item.kind = "message";
         if (msg.manufacturer == kKorg && m.size() >= 6 && (m[2] & 0xF0U) == 0x30) {
-            item.model = "model " + hex_byte(m[3]);
-            item.kind = "function " + hex_byte(m[4]);
-            // A dump of one program or combination starts with its name (10 or 16 characters, by the model).
-            constexpr usize kKorgNameMax = 16;
-            const auto data = korg_unpack(m.subspan(5, std::min<usize>(m.size() - 6, 24)));
-            item.name = text_name(data, 4, kKorgNameMax);
-        } else if (msg.manufacturer == kEmu) {
+            korg_items(m, k, out);
+            continue;
+        }
+        if (msg.manufacturer == kEmu) {
             if (!emu_read) {
                 emu = read_emu_presets(file).value();
                 emu_read = true;
