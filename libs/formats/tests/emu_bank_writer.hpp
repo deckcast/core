@@ -8,6 +8,7 @@
 
 #include <deckcast/base/types.hpp>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
