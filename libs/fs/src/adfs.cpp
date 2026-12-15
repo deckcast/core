@@ -524,7 +524,7 @@ struct AdfsBuilder {
         rec.entry.id = v.records_.size() + 1;
         v.records_.push_back(std::move(rec));
         const u64 id = v.records_.size();
-        (parent == 0 ? v.root_kids_ : v.records_[parent - 1].kids).push_back(id);
+        (parent == 0 ? v.root_kids_ : v.records_[static_cast<usize>(parent - 1)].kids).push_back(id);
         return id;
     }
 
@@ -576,7 +576,7 @@ struct AdfsBuilder {
                 rec.entry.extents = std::move(ext.value());
             }
             const u64 id = add(parent, std::move(rec));
-            if (v.records_[id - 1].entry.folder) {
+            if (v.records_[static_cast<usize>(id - 1)].entry.folder) {
                 if (auto sub = folder(f.disc_address, id, depth + 1); !sub.ok()) {
                     return sub;
                 }
@@ -616,7 +616,7 @@ Result<AdfsVolume> open_adfs(BlockSource& source) {
 
 /// Gives the contents of a folder.
 const std::vector<u64>& AdfsVolume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[id - 1].kids;
+    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
 }
 
 /// Gives the entries of the contents of a folder.
@@ -626,7 +626,7 @@ Result<std::vector<Entry>> AdfsVolume::list(const Entry& folder) const {
     }
     std::vector<Entry> out;
     for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[k - 1].entry);
+        out.push_back(records_[static_cast<usize>(k - 1)].entry);
     }
     return out;
 }
@@ -649,8 +649,8 @@ Result<Entry> AdfsVolume::find(std::string_view path) const {
         }
         const Entry* next = nullptr;
         for (const u64 k : kids_of(at->id)) {
-            if (same_name(records_[k - 1].entry.name, name)) {
-                next = &records_[k - 1].entry;
+            if (same_name(records_[static_cast<usize>(k - 1)].entry.name, name)) {
+                next = &records_[static_cast<usize>(k - 1)].entry;
                 break;
             }
         }
@@ -697,7 +697,7 @@ Result<AdfsFile> AdfsVolume::file_info(const Entry& entry) const {
     if (entry.id == 0 || entry.id > records_.size()) {
         return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
     }
-    return records_[entry.id - 1].file;
+    return records_[static_cast<usize>(entry.id - 1)].file;
 }
 
 /// Visits the entries of each folder in the order of the directory, depth first.
@@ -705,7 +705,7 @@ Result<void> AdfsVolume::walk(const std::function<bool(const std::string& path, 
     /// Visits the contents of one folder. It gives false when visit stopped.
     std::function<bool(u64, const std::string&)> go = [&](u64 id, const std::string& prefix) {
         for (const u64 k : kids_of(id)) {
-            const auto& r = records_[k - 1];
+            const auto& r = records_[static_cast<usize>(k - 1)];
             const std::string path = prefix + "/" + r.entry.name;
             if (!visit(path, r.entry)) {
                 return false;
@@ -755,7 +755,7 @@ void put_title(u8* p, std::string_view title) {
 
 /// Writes the directory of a node into the image at a byte offset.
 void write_dir(std::vector<u8>& img, u64 at, u32 dir_bytes, bool nick, const std::vector<Node>& nodes, usize index) {
-    u8* d = img.data() + at;
+    u8* d = img.data() + static_cast<usize>(at);
     const auto& n = nodes[index];
     const char* mark = nick ? "Nick" : "Hugo";
     d[0] = 0;
@@ -879,7 +879,7 @@ Result<std::vector<u8>> make_old_map(AdfsFormat format, std::string_view label, 
             return fail(ErrorCode::invalid_argument, "The files do not fit on the ADFS disk");
         }
     }
-    std::vector<u8> img(u64{total} * kSmall, 0);
+    std::vector<u8> img(static_cast<usize>(u64{total} * kSmall), 0);
     for (usize i = 0; i < nodes.size(); ++i) {
         for (const usize k : nodes[i].kids) {
             nodes[k].parent = nodes[i].address;
