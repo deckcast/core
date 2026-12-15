@@ -26,6 +26,8 @@
 #   libmirage version. A job saves it only when the entry does not exist, also when the job fails.
 # - pyewf: the pip cache of the black-box EWF checker (linux-gcc), one entry for each libewf-python
 #   version, saved in the same way.
+# - greaseweazle: the pip cache of the black-box HFE checker (linux-gcc), one entry for each pinned
+#   Greaseweazle commit, saved in the same way.
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -469,6 +471,29 @@ jobs:
         with:
           path: ${{ runner.temp }}/stuffit
           key: stuffit-samples-${{ hashFiles('tools/stuffit_check.py') }}
+      - name: Restore the pip cache of Greaseweazle (Linux)
+        id: greaseweazle
+        if: matrix.preset == 'linux-gcc'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/pip
+          key: greaseweazle-b209d70d0205e68a0b0622f2b85073b817af0ad2-ubuntu-24.04
+      - name: Check the HFE reader with Greaseweazle (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # "gw convert" of Greaseweazle encodes random PC, Akai and Ensoniq floppy images as HFEv1 and HFEv3 files;
+        # "dc_disc_image hfe" must decode each file into the same image. Greaseweazle is pinned to one commit.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/gw"
+          "$RUNNER_TEMP/gw/bin/pip" install -q \
+            "git+https://github.com/keirf/greaseweazle@b209d70d0205e68a0b0622f2b85073b817af0ad2"
+          python3 -I tools/hfe_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/gw/bin/gw" "$RUNNER_TEMP/hfe"
+      - name: Save the pip cache of Greaseweazle (Linux)
+        if: always() && matrix.preset == 'linux-gcc' && steps.greaseweazle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/pip
+          key: greaseweazle-b209d70d0205e68a0b0622f2b85073b817af0ad2-ubuntu-24.04
       - name: Check the FAT reader with mkfs.fat and mtools (Linux)
         if: matrix.preset == 'linux-gcc'
         # mkfs.fat makes FAT12, FAT16 and FAT32 volumes and mcopy puts a tree with long names in them; "dc_disc_image

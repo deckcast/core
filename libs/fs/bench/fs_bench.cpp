@@ -13,6 +13,7 @@
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
 #include <deckcast/fs/iso9660.hpp>
@@ -54,6 +55,7 @@
 #include "../tests/arj_writer.hpp"
 #include "../tests/chm_writer.hpp"
 #include "../tests/exfat_image.hpp"
+#include "../tests/hfe_writer.hpp"
 #include "../tests/hfs_image.hpp"
 #include "../tests/hfsplus_image.hpp"
 #include "../tests/iso_builder.hpp"
@@ -332,6 +334,29 @@ void BM_EnsoniqRead(benchmark::State& state) {
     state.SetBytesProcessed(bytes);
 }
 BENCHMARK(BM_EnsoniqRead);
+
+/// Decodes the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
+void BM_HfeDecode(benchmark::State& state) {
+    dc::fs::test::HfeLayout layout;
+    layout.sectors = 18;
+    std::vector<u8> image(usize{80} * 2 * 18 * 512);
+    for (usize i = 0; i < image.size(); ++i) {
+        image[i] = static_cast<u8>(i * 37);
+    }
+    const auto file = dc::fs::test::build_hfe(layout, image);
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto disk = dc::fs::decode_hfe(file);
+        if (!disk.ok()) {
+            state.SkipWithError(disk.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(disk.value().image.data());
+        bytes += static_cast<s64>(file.size());
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_HfeDecode);
 
 /// Reads a file of 8 MiB in 64 KiB parts, as an extract does.
 void BM_IsoRead(benchmark::State& state) {

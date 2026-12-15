@@ -29,6 +29,9 @@
 // or volume image file, and a first line with "HFS+" or "HFSX" and the label.
 // "ensoniq-files" writes the same lines for the Ensoniq EPS, ASR or VFX-SD disk of a raw floppy image file, and a first
 // line with "Ensoniq EPS" or "Ensoniq VFX" and the label.
+// "hfe" decodes the MFM sectors of an HFE floppy image and writes the version, the tracks, the sides, the sectors on a
+// track, the sector size, the missing and bad sectors, and the FNV-1a 64-bit hash of the flat image. With OUTPUT, it
+// also writes the flat image to that file.
 // "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT volume of a
 // volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash of a file.
 // The fields are separated by tab characters.
@@ -57,6 +60,7 @@
 #include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
 #include <deckcast/fs/iso9660.hpp>
@@ -71,6 +75,8 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -320,6 +326,34 @@ int print_hfsplus_files(const char* file) {
     }
     std::printf("%s\t%s\n", volume.value().info().hfsx ? "HFSX" : "HFS+", volume.value().info().label.c_str());
     return print_walk(volume.value());
+}
+
+/// Decodes an HFE file and writes its geometry and the hash of its flat image, and the image to output when given.
+int print_hfe(const char* file, const char* output) {
+    std::ifstream in(path_from_utf8(file), std::ios::binary);
+    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto disk = decode_hfe(bytes);
+    if (!disk.ok()) {
+        std::fprintf(stderr, "%s\n", disk.error().message.c_str());
+        return 1;
+    }
+    const auto& d = disk.value();
+    u64 hash = 0xCBF29CE484222325ULL;
+    for (const u8 b : d.image) {
+        hash = (hash ^ b) * 0x100000001B3ULL;
+    }
+    std::printf("HFEv%d\t%u\t%u\t%u\t%u\t%u\t%zu\t%zu\t%016llx\n", d.info.version, d.cylinders, d.heads,
+                d.sectors_per_track, d.sector_size, d.missing, d.bad_sectors.size(), d.image.size(),
+                static_cast<unsigned long long>(hash));
+    if (output != nullptr) {
+        std::ofstream out(path_from_utf8(output), std::ios::binary);
+        out.write(reinterpret_cast<const char*>(d.image.data()), static_cast<std::streamsize>(d.image.size()));
+        if (!out) {
+            std::fprintf(stderr, "Cannot write %s\n", output);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /// Writes the family, the label and the entries of the Ensoniq disk of a raw floppy image file.
@@ -582,7 +616,8 @@ int main(int argc, char** argv) {
         std::fputs(
             "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
             "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
-            "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfsplus-files IMAGE | archive-files "
+            "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfe HFE [OUTPUT] | hfsplus-files IMAGE | "
+            "archive-files "
             "ARCHIVE | partitions DISK | "
             "convert IMAGE OUTPUT\n",
             stderr);
@@ -591,6 +626,9 @@ int main(int argc, char** argv) {
     const std::string command = argv[1];
     if (command == "fat-files") {
         return print_fat_files(argv[2]);
+    }
+    if (command == "hfe") {
+        return print_hfe(argv[2], argc >= 4 ? argv[3] : nullptr);
     }
     if (command == "ensoniq-files") {
         return print_ensoniq_files(argv[2]);
@@ -681,7 +719,8 @@ int main(int argc, char** argv) {
     std::fputs(
         "Usage: dc_disc_image info IMAGE | tracks IMAGE | files IMAGE | hfs-files IMAGE | fat-files VOLUME | "
         "fat-deleted VOLUME | exfat-deleted VOLUME | ntfs-deleted VOLUME | lost FILE | sessions FILE | "
-        "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfsplus-files IMAGE | archive-files "
+        "exfat-files VOLUME | ntfs-files VOLUME | ensoniq-files FLOPPY | hfe HFE [OUTPUT] | hfsplus-files IMAGE | "
+        "archive-files "
         "ARCHIVE | partitions DISK | "
         "convert IMAGE OUTPUT\n",
         stderr);

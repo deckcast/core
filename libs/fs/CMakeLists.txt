@@ -41,6 +41,7 @@ dc_add_library(fs
     src/hfs.cpp
     src/hfsplus.cpp
     src/ensoniq.cpp
+    src/hfe.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
     src/iso_session.cpp
@@ -88,6 +89,7 @@ dc_add_library(fs
     tests/hfs_test.cpp
     tests/hfsplus_test.cpp
     tests/ensoniq_test.cpp
+    tests/hfe_test.cpp
     tests/iso_session_test.cpp
     tests/iso9660_test.cpp
     tests/iso9660_fuzz_test.cpp
