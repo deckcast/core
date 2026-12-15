@@ -34,8 +34,9 @@
 // also writes the flat image to that file.
 // "e4-files" writes the same lines for the folders and files of an E-mu E4 volume (a raw image file of 512-byte blocks,
 // or of 2048-byte CD-ROM sectors), and a first line with "E4", the folders and the files.
-// "e4-bank" writes one line for each item of an E-mu E4 bank file (type, number, name, and for a sample the rate, the
-// channels, the frames and the loop), and with FOLDER writes each sample there as a WAV file named by its number.
+// "e4-bank" writes one line for each item of an E-mu E4 bank file or an Emulator X bank or sample file (type, number,
+// name, and for a sample the rate, the channels, the frames and the loop), and with FOLDER writes each sample there
+// as a WAV file named by its number.
 // "d64-files" writes the same lines for the files of a Commodore 1541 disk image (D64), and a first line with "D64",
 // the tracks and the disk name.
 // "floppy-edit" runs the lines of SCRIPT on the FAT12 or FAT16 image file IMAGE and writes the image again. Each line
@@ -401,8 +402,9 @@ int print_e4_files(const char* file) {
     return print_walk(volume.value());
 }
 
-/// Writes one line for each item of an E-mu E4 bank file: the type, the number and the name, and for a sample the
-/// rate, the channels, the frames and the loop. With a folder, it also writes each sample there as a 16-bit WAV file.
+/// Writes one line for each item of an E-mu E4 bank file or an Emulator X bank or sample file: the type, the number and
+/// the name, and for a sample the rate, the channels, the frames and the loop. With a folder, it also writes each
+/// sample there as a 16-bit WAV file.
 int print_e4_bank(const char* file, const char* folder) {
     std::ifstream in(path_from_utf8(file), std::ios::binary);
     std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -413,7 +415,7 @@ int print_e4_bank(const char* file, const char* folder) {
     }
     for (const auto& item : bank.value().items) {
         std::printf("%s\t%u\t%s", item.type.c_str(), item.number, item.name.c_str());
-        if (item.type == "E3S1") {
+        if (formats::emu_item_kind(item.type) == formats::EmuItemKind::sample) {
             auto info = formats::emu_sample_info(bytes, item);
             if (!info.ok()) {
                 std::fprintf(stderr, "%s\n", info.error().message.c_str());
