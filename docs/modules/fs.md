@@ -40,6 +40,7 @@
 | `deckcast/fs/serial_port.hpp` | `SerialPort`, `read_exact`, `open_serial_port`, `SerialPortInfo` and `list_serial_ports`: raw serial ports on Linux, macOS and Windows |
 | `deckcast/fs/greaseweazle.hpp` | `GwCommand`, `GwAck`, `FloppyBus`, `GreaseweazleInfo`, `Greaseweazle`, `list_greaseweazle_ports`, `open_greaseweazle`, `FloppyTrackGeometry`, `track_geometry`, `FloppyDriveOptions`, `FloppyReport`, `read_floppy` and `write_floppy`: Greaseweazle USB floppy adapters |
 | `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump`, `save_kryoflux_image` and `open_kryoflux_source`: KryoFlux stream files |
+| `deckcast/fs/scp.hpp` | `ScpImage`, `is_scp`, `is_scp_file`, `decode_scp`, `encode_scp`, `scp_disk_type_name`, `read_scp_image`, `save_scp_image` and `open_scp_source`: SCP flux images |
 | `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
@@ -334,6 +335,18 @@ The tests use an emulated board (`tests/greaseweazle_emulator.hpp`). It answers 
 This module does not drive a live KryoFlux board. It reads and writes the files of the KryoFlux software only.
 
 The tests build streams block by block, encode and decode random flux with long intervals, and write and read dumps of double-density and high-density disks, with double steps and a missing track side. `BM_KryoFluxTrackDecode` decodes a stream file of two revolutions of a 1.44 MB track to its sectors.
+
+## SCP flux images
+
+`scp.hpp` reads and writes SCP files, which keep the flux of each track side of a floppy disk in one file. The SuperCard Pro, the Greaseweazle tools and other flux readers write them. The layout comes from the public "SuperCard Pro Image File Specification" (Jim Drew, version 2.5).
+
+- The header has the signature "SCP", the version, the disk type, the revolutions of each track, the first and the last track, the flags, the heads, the resolution and a checksum (the 32-bit sum of the bytes from offset 10h). A table of 168 file offsets gives the tracks. Track n is cylinder n / 2 and head n mod 2.
+- A track starts with "TRK" and its number. For each revolution it gives the time from index to index, the count of flux values and their offset. A flux value is 16 bits, big-endian, in ticks of 25 ns × (resolution + 1). A value of 0 adds 65536 ticks to the next value.
+- `decode_scp()` gives the flux of each track with an index pulse at the start of each revolution. A bad checksum does not fail: `ScpImage::checksum_ok` is false. The optional footer gives the drive and the program that made the file.
+- `encode_scp()` cuts the flux of each track at its index pulses and writes 25 ns ticks. It sets the index flag and the flag of a device other than the SuperCard Pro. A file of one head stores the tracks of side 0 (heads byte 1). An interval that is a multiple of 65536 ticks loses one tick (25 ns), because a value of 0 cannot end it.
+- `read_scp_image()` finds the density and the MFM sectors, as `read_kryoflux_dump()` does: both use the same decoder. `save_scp_image()` encodes the sectors of an image as two revolutions of MFM flux for each side, with the PC disk type of its size. `open_scp_source()` gives the sectors of a file as a block source.
+
+The tests build a file by hand with the overflow example of the specification, refuse cut and bad files, encode and decode long intervals, save and read disks of one and two heads, and read a footer. `BM_ScpTrackDecode` decodes an SCP file of two revolutions of a 1.44 MB track to its sectors.
 
 ## Atari ST floppy images
 
@@ -789,6 +802,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
 - `BM_GwTrackDecode` and `BM_MfmTrackEncode`: decode a Greaseweazle read of two revolutions of a 1.44 MB track to its sectors, and encode a 1.44 MB track as MFM cells and flux.
 - `BM_KryoFluxTrackDecode`: decodes a KryoFlux stream file of two revolutions of a 1.44 MB track to its sectors.
+- `BM_ScpTrackDecode`: decodes an SCP file of two revolutions of a 1.44 MB track to its sectors.
 - `BM_MsaEncode` and `BM_MsaDecode`: encode a 720 KB Atari ST image as an MSA file, and decode it.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
