@@ -8,7 +8,8 @@
 /// HFEv2, "HXCHFEV3" for HFEv3), a table of track offsets and lengths, and the track data. The data of a track is in
 /// blocks of 512 bytes: 256 bytes of side 0, then 256 bytes of side 1. The bits go to the floppy controller with the
 /// least significant bit first. The reader decodes the sectors of ISO/IBM MFM tracks (PC, Atari ST, E-mu E4, Ensoniq
-/// and Akai floppies): the address marks, the sector headers, the data and their CRCs. It gives the sectors as a flat
+/// and Akai floppies): the address marks, the sector headers, the data and their CRCs. Tracks of the Amiga MFM
+/// encoding give Amiga sectors (see amiga_track.hpp), numbered from 0. It gives the sectors as a flat
 /// image of the disk, track by track and side by side, which the other readers of dc_fs open.
 
 #include <deckcast/base/result.hpp>

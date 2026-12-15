@@ -3,6 +3,7 @@
 #include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/amiga.hpp>
+#include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/apple2.hpp>
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
@@ -385,6 +386,23 @@ void BM_AmigaOpenRead(benchmark::State& state) {
     state.SetBytesProcessed(bytes);
 }
 BENCHMARK(BM_AmigaOpenRead);
+
+/// Decodes the MFM cells of one double-density Amiga track (11 sectors) to its sectors.
+void BM_AmigaTrackDecode(benchmark::State& state) {
+    std::vector<std::vector<u8>> sectors(11, std::vector<u8>(512));
+    for (usize s = 0; s < sectors.size(); ++s) {
+        for (usize i = 0; i < 512; ++i) {
+            sectors[s][i] = static_cast<u8>(s * 37 + i * 11);
+        }
+    }
+    const auto cells = dc::fs::encode_amiga_mfm_track(10, sectors).value();
+    for (auto _ : state) {
+        auto found = dc::fs::decode_amiga_mfm_track(cells.bits, cells.count);
+        benchmark::DoNotOptimize(found.data());
+    }
+    state.SetBytesProcessed(state.iterations() * 11 * 512);
+}
+BENCHMARK(BM_AmigaTrackDecode);
 
 /// Opens a ProDOS 5.25-inch disk in DOS order with one sapling file of 100 blocks and reads the file: the sector
 /// interleave and the index block.

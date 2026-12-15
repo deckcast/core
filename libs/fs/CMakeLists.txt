@@ -53,6 +53,7 @@ dc_add_library(fs
     src/msa.cpp
     src/adfs.cpp
     src/amiga.cpp
+    src/amiga_track.cpp
     src/apple2.cpp
     src/d64.cpp
     src/iso9660.cpp
@@ -115,6 +116,7 @@ dc_add_library(fs
     tests/msa_test.cpp
     tests/adfs_test.cpp
     tests/amiga_test.cpp
+    tests/amiga_track_test.cpp
     tests/apple2_test.cpp
     tests/d64_test.cpp
     tests/iso_session_test.cpp

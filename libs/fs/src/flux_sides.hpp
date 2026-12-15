@@ -26,8 +26,10 @@ struct FluxSide {
 
 /// Finds the density and the sectors on the first side, then puts the good sectors of every side in place. The
 /// cylinder in each sector ID puts the sectors in place, so a 40-track disk read with double steps gives a 40-track
-/// image. It fails with not_found when there are no sides, with unsupported when the first side has no MFM sectors
-/// and with conflict when cancel becomes true. what names the format in the messages.
+/// image. When the first side has no ISO/IBM MFM sectors, it reads the sides as Amiga tracks and gives an ADF image
+/// (11 or 22 sectors of 512 bytes on each side). It fails with not_found when there are no sides, with unsupported
+/// when the first side has neither kind of sectors and with conflict when cancel becomes true. what names the format
+/// in the messages.
 [[nodiscard]] Result<FloppyReport> read_flux_sides(std::span<const FluxSide> sides, const char* what,
                                                    const std::atomic<bool>* cancel);
 
