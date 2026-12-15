@@ -36,6 +36,9 @@
 | `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `deleted`, `free_space`), `open_exfat` and `has_exfat` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`, `free_space`), `open_fat` and `has_fat` |
 | `deckcast/fs/fat_image.hpp` | `FloppyFormat`, `floppy_formats`, `find_floppy_format` (by size or name), `FloppyOptions`, `make_floppy_image` and `FatImage` (`open`, `bytes`, `take`, `fat12`, `free_bytes`, `add_file`, `make_folder`, `remove`, `rename`, `set_label`, `set_boot_sector`) |
+| `deckcast/fs/flux.hpp` | `FluxTrack`, `decode_gw_flux`, `encode_gw_flux`, `CellTrack`, `flux_to_cells`, `cells_to_flux`, `MfmTrackLayout` and `encode_mfm_track`: flux timings, bit cells and MFM tracks |
+| `deckcast/fs/serial_port.hpp` | `SerialPort`, `read_exact`, `open_serial_port`, `SerialPortInfo` and `list_serial_ports`: raw serial ports on Linux, macOS and Windows |
+| `deckcast/fs/greaseweazle.hpp` | `GwCommand`, `GwAck`, `FloppyBus`, `GreaseweazleInfo`, `Greaseweazle`, `list_greaseweazle_ports`, `open_greaseweazle`, `FloppyTrackGeometry`, `track_geometry`, `FloppyDriveOptions`, `FloppyReport`, `read_floppy` and `write_floppy`: Greaseweazle USB floppy adapters |
 | `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
@@ -252,6 +255,7 @@ The reader is safe on damaged volumes: a node size that is not valid, a bad reco
 - Only the ISO/IBM MFM encoding is decoded. A header that gives "unknown" encoding (FFh) is decoded as MFM. Amiga MFM and FM give `unsupported`.
 
 The tests write HFEv1 and HFEv3 files of PC, Ensoniq and Akai geometries with `tests/hfe_writer.hpp`, with opcodes in both bit orders and with a bad data CRC. CI encodes random PC, Akai and Ensoniq images as HFEv1 and HFEv3 files with `gw convert` of Greaseweazle (a black box), and `tools/hfe_check.py` checks that `dc_disc_image hfe` gives the same images. `dc_disc_image hfe HFE [OUTPUT]` writes the geometry, the missing and bad sector counts, the size and the hash of the image, and can write the image to a file. `BM_HfeDecode` decodes a 1440 KiB floppy.
+
 ## Commodore 1541 disks (D64)
 
 `open_d64()` opens a Commodore 1541 disk image (D64), from the public description "D64 (Electronic form of a physical 1541 disk)" by Peter Schepers.
@@ -303,6 +307,19 @@ The reader is safe on damaged disks: a bad block size, a file that starts outsid
 - exFAT gives `unsupported`. NTFS and a sector that is not a FAT boot sector give `parse`.
 
 The reader is safe on damaged volumes: a cluster chain that loops or goes out of the volume stops, a folder chain has a maximum length, and a file that is longer than its chain gives `parse`. The tests build a FAT12 floppy by hand, read a FAT32 volume of `write_fat32()`, and change bytes at random. CI makes FAT12, FAT16 and FAT32 volumes with `mkfs.fat` and copies a tree with long names to them with `mcopy` (both are black boxes). `tools/fat_check.py` compares `dc_disc_image fat-files` with the source tree.
+
+## Greaseweazle floppy adapters
+
+`greaseweazle.hpp` drives a Greaseweazle USB floppy adapter without the host tools of Greaseweazle. The command codes, the acknowledgement codes and the layouts of the results come from the public domain host tools (greaseweazle/usb.py, Keir Fraser). The user allowed them as the description of the protocol. The code is written for DeckCast and holds no code of the host tools.
+
+- The board is a USB CDC ACM serial device with the USB ID 1209:4D69. `serial_port.hpp` opens it in raw mode: termios2 on Linux (any baud rate), termios and `IOSSIOSPEED` on macOS, and the Win32 communications functions on Windows. `list_greaseweazle_ports()` finds the boards by their USB ID (Linux sysfs, Windows SetupAPI). On macOS it gives the `/dev/cu.usbmodem*` ports.
+- A command is the command byte, the length of the whole command and its arguments (little endian). The board answers with the command byte and an acknowledgement code, then the result. `Greaseweazle::open()` first sets 10000 baud and then 9600 baud, which clears the command state of the board. Then it reads the facts of the firmware: the version, the sample frequency and the model.
+- `read_flux()` reads a track from index pulse to index pulse. The flux stream ends with 0. A byte from 1 to 249 is an interval. A byte from 250 to 254 starts a two-byte interval. The byte 255 starts an opcode with a 28-bit count: an index pulse or a space. `write_flux()` sends the same stream, with no-flux areas for long gaps and a dummy last interval, from the index pulse to the next one. A flux overflow or underflow is tried again.
+- `flux_to_cells()` is a phase-locked loop. It follows the drive speed within ±10 % and turns the flux into MFM bit cells, which `decode_mfm_track()` of `hfe.hpp` decodes. `encode_mfm_track()` writes the IBM System/34 track layout that the data sheets of PC floppy controllers give: gap 4a, the index mark, gap 1, the ID and data fields with their CRCs, gap 3 and gap 4b.
+- `track_geometry()` gives the bit cell width, the drive speed and the largest gap 3 (up to 84 bytes) that fits, for each format of `fat_image.hpp`. These are double density (2 µs) for up to 11 sectors, the 1.2 MB format at 360 rpm, high density (1 µs) for 18 to 21 sectors, and extra density (0.5 µs) for 36 sectors.
+- `read_floppy()` reads each track side for two revolutions. It tries a track side again when sectors are missing or have a bad CRC. It gives the image with zeros for bad sectors and names them in the report, or it stops at the first one (`stop_on_error`). `write_floppy()` writes each track side and reads it back to verify it. A write-protected disk gives `io`. Both take the bus (IBM PC or Shugart), the drive unit, double steps for a 40-track disk in an 80-track drive, a progress function and a cancel flag. The motor is turned off at the end, also after an error.
+
+The tests use an emulated board (`tests/greaseweazle_emulator.hpp`). It answers the commands, keeps the flux of each track side, gives reads that start in the middle of a revolution, and takes writes. The tests read and write 1.44 MB, 720 KB and 360 KB disks, with a flux overflow, a damaged sector, a write-protected disk, double steps and a cancel. No real board was used yet. `BM_GwTrackDecode` decodes a read of two revolutions of a 1.44 MB track, and `BM_MfmTrackEncode` encodes one.
 
 ## Atari ST floppy images
 
@@ -756,6 +773,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_D64OpenRead`: open a full Commodore 1541 disk image and read its one file of 664 sectors through the sector chain in parts of 64 KiB.
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
+- `BM_GwTrackDecode` and `BM_MfmTrackEncode`: decode a Greaseweazle read of two revolutions of a 1.44 MB track to its sectors, and encode a 1.44 MB track as MFM cells and flux.
 - `BM_MsaEncode` and `BM_MsaDecode`: encode a 720 KB Atari ST image as an MSA file, and decode it.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
