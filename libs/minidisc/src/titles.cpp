@@ -19,7 +19,8 @@ Result<s32> parse_track_number(std::string_view text) {
     const auto* end = text.data() + text.size();
     const auto [ptr, ec] = std::from_chars(text.data(), end, value);
     if (text.empty() || ec != std::errc{} || ptr != end || value < 1 || value > 255) {
-        return fail(ErrorCode::parse, "The group text has a track number that is not valid: \"" + std::string(text) + "\".");
+        return fail(ErrorCode::parse,
+                    "The group text has a track number that is not valid: \"" + std::string(text) + "\".");
     }
     return value;
 }
@@ -68,11 +69,12 @@ char ascii_for(char32_t cp) {
     };
     // Ranges of Latin-1 Supplement and Latin Extended-A letters, with the base letter.
     static constexpr Fold folds[] = {
-        {0xC0, 0xC5, 'A'}, {0xC7, 0xC7, 'C'}, {0xC8, 0xCB, 'E'}, {0xCC, 0xCF, 'I'}, {0xD0, 0xD0, 'D'},
-        {0xD1, 0xD1, 'N'}, {0xD2, 0xD6, 'O'}, {0xD8, 0xD8, 'O'}, {0xD9, 0xDC, 'U'}, {0xDD, 0xDD, 'Y'},
-        {0xE0, 0xE5, 'a'}, {0xE7, 0xE7, 'c'}, {0xE8, 0xEB, 'e'}, {0xEC, 0xEF, 'i'}, {0xF0, 0xF0, 'd'},
-        {0xF1, 0xF1, 'n'}, {0xF2, 0xF6, 'o'}, {0xF8, 0xF8, 'o'}, {0xF9, 0xFC, 'u'}, {0xFD, 0xFD, 'y'},
-        {0xFF, 0xFF, 'y'}, {0xD7, 0xD7, 'x'}, {0xA0, 0xA0, ' '}, {0x2018, 0x201B, '\''},
+        {0xC0, 0xC5, 'A'},     {0xC7, 0xC7, 'C'},     {0xC8, 0xCB, 'E'},     {0xCC, 0xCF, 'I'},
+        {0xD0, 0xD0, 'D'},     {0xD1, 0xD1, 'N'},     {0xD2, 0xD6, 'O'},     {0xD8, 0xD8, 'O'},
+        {0xD9, 0xDC, 'U'},     {0xDD, 0xDD, 'Y'},     {0xE0, 0xE5, 'a'},     {0xE7, 0xE7, 'c'},
+        {0xE8, 0xEB, 'e'},     {0xEC, 0xEF, 'i'},     {0xF0, 0xF0, 'd'},     {0xF1, 0xF1, 'n'},
+        {0xF2, 0xF6, 'o'},     {0xF8, 0xF8, 'o'},     {0xF9, 0xFC, 'u'},     {0xFD, 0xFD, 'y'},
+        {0xFF, 0xFF, 'y'},     {0xD7, 0xD7, 'x'},     {0xA0, 0xA0, ' '},     {0x2018, 0x201B, '\''},
         {0x201C, 0x201F, '"'}, {0x2010, 0x2015, '-'}, {0x2212, 0x2212, '-'}, {0x2026, 0x2026, '.'},
         {0x0141, 0x0141, 'L'}, {0x0142, 0x0142, 'l'}, {0x0152, 0x0152, 'O'}, {0x0153, 0x0153, 'o'},
     };
@@ -83,7 +85,9 @@ char ascii_for(char32_t cp) {
     }
     if (cp >= 0x0100 && cp <= 0x017F) {
         // Latin Extended-A: pairs of capital and small letters. Use the base letter of each block.
-        static constexpr char base[] = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+        static constexpr char base[] =
+            "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUu"
+            "UuUuUuUuUuWwYyYZzZzZzs";
         const auto index = static_cast<usize>(cp - 0x0100);
         if (index < sizeof(base) - 1) {
             return base[index];
@@ -135,6 +139,7 @@ char32_t next_code_point(std::string_view text, usize& pos) {
 
 }  // namespace
 
+/// Reads the text of a disc title.
 Result<DiscTitle> parse_disc_title(std::string_view text) {
     DiscTitle result;
     if (text.find(group_separator) == std::string_view::npos) {
@@ -169,6 +174,7 @@ Result<DiscTitle> parse_disc_title(std::string_view text) {
     return result;
 }
 
+/// Makes the text of a disc title.
 std::string format_disc_title(const DiscTitle& title) {
     if (title.groups.empty()) {
         return title.title;
@@ -187,19 +193,22 @@ std::string format_disc_title(const DiscTitle& title) {
     return text;
 }
 
+/// Checks the groups of a disc with track_count tracks.
 Result<void> validate_groups(std::span<const Group> groups, s32 track_count) {
     std::vector<bool> used(static_cast<usize>(std::max(track_count, 0)) + 1, false);
     for (const Group& group : groups) {
         if (group.first < 1 || group.last < group.first || group.last > track_count) {
-            return fail(ErrorCode::invalid_argument,
-                        "The group \"" + group.name + "\" is not in the tracks 1 to " + std::to_string(track_count) + ".");
+            return fail(ErrorCode::invalid_argument, "The group \"" + group.name + "\" is not in the tracks 1 to " +
+                                                         std::to_string(track_count) + ".");
         }
         if (group.name.find(group_separator) != std::string::npos) {
-            return fail(ErrorCode::invalid_argument, "The name of a group must not contain \"//\": \"" + group.name + "\".");
+            return fail(ErrorCode::invalid_argument,
+                        "The name of a group must not contain \"//\": \"" + group.name + "\".");
         }
         for (s32 track = group.first; track <= group.last; ++track) {
             if (used[static_cast<usize>(track)]) {
-                return fail(ErrorCode::invalid_argument, "Track " + std::to_string(track) + " is in more than one group.");
+                return fail(ErrorCode::invalid_argument,
+                            "Track " + std::to_string(track) + " is in more than one group.");
             }
             used[static_cast<usize>(track)] = true;
         }
@@ -207,6 +216,7 @@ Result<void> validate_groups(std::span<const Group> groups, s32 track_count) {
     return {};
 }
 
+/// Makes a half-width title from UTF-8 text.
 std::string half_width(std::string_view utf8) {
     std::string out;
     out.reserve(utf8.size());
@@ -220,10 +230,12 @@ std::string half_width(std::string_view utf8) {
     return out;
 }
 
+/// Tells if a title has printable ASCII only, so that the device keeps it as it is.
 bool is_half_width(std::string_view text) noexcept {
     return std::all_of(text.begin(), text.end(), [](char c) { return c >= 0x20 && c <= 0x7E; });
 }
 
+/// Calculates the title cells for a disc title text (with the group text) and the track titles.
 TitleBudget title_budget(std::string_view disc_title_text, std::span<const std::string> track_titles) {
     TitleBudget budget;
     budget.cells_used = title_cells(disc_title_text.size());

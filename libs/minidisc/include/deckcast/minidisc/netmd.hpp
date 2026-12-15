@@ -28,9 +28,9 @@ inline constexpr u16 sony_vendor_id = 0x054C;
 
 /// A NetMD device model.
 struct NetmdModel {
-    u16 vendor_id{0};   ///< The USB vendor id.
-    u16 product_id{0};  ///< The USB product id.
-    const char* name{""}; ///< The model name, for example "MZ-N707".
+    u16 vendor_id{0};      ///< The USB vendor id.
+    u16 product_id{0};     ///< The USB product id.
+    const char* name{""};  ///< The model name, for example "MZ-N707".
 };
 
 /// Gives the NetMD models that DeckCast knows.
@@ -56,11 +56,13 @@ public:
     virtual ~UsbControl() = default;
 
     /// Sends a control transfer from the host to the device. It fails with io when the transfer fails.
-    [[nodiscard]] virtual Result<void> control_out(u8 request_type, u8 request, u16 value, u16 index, std::span<const u8> data) = 0;
+    [[nodiscard]] virtual Result<void> control_out(u8 request_type, u8 request, u16 value, u16 index,
+                                                   std::span<const u8> data) = 0;
 
     /// Reads a control transfer from the device, with at most length bytes. It fails with io when the
     /// transfer fails.
-    [[nodiscard]] virtual Result<std::vector<u8>> control_in(u8 request_type, u8 request, u16 value, u16 index, usize length) = 0;
+    [[nodiscard]] virtual Result<std::vector<u8>> control_in(u8 request_type, u8 request, u16 value, u16 index,
+                                                             usize length) = 0;
 
     /// Waits for a time before the next poll. The emulated device of the tests returns at once.
     virtual void wait_ms(s32 milliseconds) = 0;
@@ -91,12 +93,12 @@ inline constexpr u8 minidisc_subunit = 0x18;
 
 /// The descriptor ids of NetMD.
 namespace descriptor {
-inline constexpr u16 track_list = 0x1000;          ///< The list of tracks.
-inline constexpr u16 track_list_count = 0x1001;    ///< The list of tracks, form that gives the count.
-inline constexpr u16 disc_title = 0x1801;          ///< The half-width disc title.
-inline constexpr u16 track_titles = 0x1802;        ///< The half-width track titles.
-inline constexpr u16 track_titles_full = 0x1803;   ///< The full-width track titles (not confirmed).
-inline constexpr u16 status = 0x8000;              ///< The status of the device and the disc.
+inline constexpr u16 track_list = 0x1000;         ///< The list of tracks.
+inline constexpr u16 track_list_count = 0x1001;   ///< The list of tracks, form that gives the count.
+inline constexpr u16 disc_title = 0x1801;         ///< The half-width disc title.
+inline constexpr u16 track_titles = 0x1802;       ///< The half-width track titles.
+inline constexpr u16 track_titles_full = 0x1803;  ///< The full-width track titles (not confirmed).
+inline constexpr u16 status = 0x8000;             ///< The status of the device and the disc.
 }  // namespace descriptor
 
 /// The actions of open_descriptor_frame().
@@ -172,7 +174,8 @@ struct NetmdTime {
 
     /// Gives the time in samples of each channel at 44100 Hz.
     [[nodiscard]] constexpr s64 samples() const noexcept {
-        return ((static_cast<s64>(hours) * 60 + minutes) * 60 + seconds) * sample_rate + static_cast<s64>(frames) * samples_per_unit;
+        return ((static_cast<s64>(hours) * 60 + minutes) * 60 + seconds) * sample_rate +
+               static_cast<s64>(frames) * samples_per_unit;
     }
 };
 

@@ -94,8 +94,8 @@ TEST(Utoc, KeepsUnknownBytes) {
 /// A loop in a chain gives a warning and does not hang.
 TEST(Utoc, LoopGivesWarning) {
     std::vector<u8> sector(utoc_sector_size, 0);
-    sector[0x0F] = 1;      // One track.
-    sector[0x21] = 1;      // Track 1 at slot 1.
+    sector[0x0F] = 1;            // One track.
+    sector[0x21] = 1;            // Track 1 at slot 1.
     sector[0x120 + 8 + 7] = 2;   // Slot 1 links to slot 2.
     sector[0x120 + 16 + 7] = 1;  // Slot 2 links to slot 1.
     Utoc utoc;

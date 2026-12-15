@@ -7,26 +7,25 @@
 
 namespace dc::minidisc {
 
+/// Gives the short English name of a mode: "SP", "SP mono", "LP2" or "LP4".
 const char* to_string(Mode mode) noexcept {
     switch (mode) {
-    case Mode::sp_stereo:
-        return "SP";
-    case Mode::sp_mono:
-        return "SP mono";
-    case Mode::lp2:
-        return "LP2";
-    case Mode::lp4:
-        return "LP4";
+        case Mode::sp_stereo: return "SP";
+        case Mode::sp_mono: return "SP mono";
+        case Mode::lp2: return "LP2";
+        case Mode::lp4: return "LP4";
     }
     return "SP";
 }
 
+/// Gives the clusters of a blank disc with this length in minutes of SP stereo (60, 74 or 80).
 s64 disc_clusters(s32 minutes) noexcept {
     // Round down: a disc does not hold a part of a cluster.
     const s64 samples = static_cast<s64>(minutes) * 60 * sample_rate;
     return samples / samples_per_cluster(Mode::sp_stereo);
 }
 
+/// Plans a MiniDisc: the clusters of each track, the half-width titles, the group text and the title cells.
 Result<DiscPlan> plan_disc(std::span<const PlannedTrack> tracks, const PlanOptions& options) {
     const s32 total_tracks = options.tracks_on_disc + static_cast<s32>(tracks.size());
     if (total_tracks > 255) {

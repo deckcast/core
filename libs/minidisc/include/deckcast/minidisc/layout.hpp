@@ -38,13 +38,10 @@ enum class Mode {
 /// Gives how many times longer a cluster plays in this mode than in SP stereo: 1, 2 or 4.
 [[nodiscard]] constexpr s32 time_factor(Mode mode) noexcept {
     switch (mode) {
-    case Mode::sp_stereo:
-        return 1;
-    case Mode::sp_mono:
-    case Mode::lp2:
-        return 2;
-    case Mode::lp4:
-        return 4;
+        case Mode::sp_stereo: return 1;
+        case Mode::sp_mono:
+        case Mode::lp2: return 2;
+        case Mode::lp4: return 4;
     }
     return 1;
 }
@@ -84,10 +81,10 @@ struct PlanOptions {
 
 /// The result of a plan for each track.
 struct PlannedTrackResult {
-    std::string title;      ///< The half-width title that the device gets.
-    s64 clusters{0};        ///< The clusters that the track uses.
-    s64 start_cluster{0};   ///< The clusters of the plan before this track.
-    bool title_changed{false}; ///< The half-width title is not the same as the title that the user typed.
+    std::string title;          ///< The half-width title that the device gets.
+    s64 clusters{0};            ///< The clusters that the track uses.
+    s64 start_cluster{0};       ///< The clusters of the plan before this track.
+    bool title_changed{false};  ///< The half-width title is not the same as the title that the user typed.
 };
 
 /// A checked MiniDisc plan.

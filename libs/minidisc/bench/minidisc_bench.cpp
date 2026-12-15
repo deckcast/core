@@ -27,7 +27,8 @@ md::Utoc make_utoc(s32 tracks) {
     for (s32 i = 0; i < tracks; ++i) {
         md::UtocTrack track;
         const s32 base = i * 8;
-        track.fragments = {md::Fragment{{base, 0, 0}, {base + 2, 31, 10}, 0xE6}, md::Fragment{{base + 4, 0, 0}, {base + 5, 31, 10}, 0xE6}};
+        track.fragments = {md::Fragment{{base, 0, 0}, {base + 2, 31, 10}, 0xE6},
+                           md::Fragment{{base + 4, 0, 0}, {base + 5, 31, 10}, 0xE6}};
         track.title = "Track " + std::to_string(i);
         utoc.tracks.push_back(track);
     }

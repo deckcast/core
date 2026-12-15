@@ -42,9 +42,9 @@ struct AeaHeader {
 
 /// An AEA file in memory.
 struct AeaFile {
-    AeaHeader header;            ///< The header.
-    std::span<const u8> units;   ///< The sound units, after the header. Its size is a multiple of 212.
-    std::vector<std::string> warnings; ///< Problems that do not stop a reader.
+    AeaHeader header;                   ///< The header.
+    std::span<const u8> units;          ///< The sound units, after the header. Its size is a multiple of 212.
+    std::vector<std::string> warnings;  ///< Problems that do not stop a reader.
 };
 
 /// Reads an AEA file from its bytes. The units span points into data. A count of units in the

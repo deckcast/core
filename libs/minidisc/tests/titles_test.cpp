@@ -58,7 +58,9 @@ TEST(Titles, HalfWidthFolds) {
     EXPECT_EQ(half_width("Beyonc\xC3\xA9"), "Beyonce");
     EXPECT_EQ(half_width("Motörhead"), "Motorhead");
     EXPECT_EQ(half_width("\xE2\x80\x9CHi\xE2\x80\x9D \xE2\x80\x93 there\xE2\x80\xA6"), "\"Hi\" - there.");
-    EXPECT_EQ(half_width("\xC5\x81\xC3\xB3" "d\xC5\xBA"), "Lodz");
+    EXPECT_EQ(half_width("\xC5\x81\xC3\xB3"
+                         "d\xC5\xBA"),
+              "Lodz");
     EXPECT_EQ(half_width("\xE6\x97\xA5\xE6\x9C\xAC"), "??");
     EXPECT_EQ(half_width("tab\there"), "tabhere");
     EXPECT_EQ(half_width("bad\xFF"), "bad?");

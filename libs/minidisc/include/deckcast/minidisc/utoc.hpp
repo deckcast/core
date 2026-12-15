@@ -32,12 +32,12 @@ inline constexpr s32 units_per_cluster = sectors_per_cluster * units_per_sector;
 
 /// The bits of the mode byte of a fragment.
 namespace mode_bit {
-inline constexpr u8 emphasis = 0x01;     ///< Pre-emphasis.
-inline constexpr u8 stereo = 0x02;       ///< SP stereo or LP2. Clear: SP mono or LP4.
-inline constexpr u8 sp = 0x04;           ///< SP. Clear: LP2 or LP4.
-inline constexpr u8 not_audio = 0x10;    ///< The fragment is not audio.
-inline constexpr u8 scms_mask = 0x60;    ///< The SCMS copy bits.
-inline constexpr u8 write_enable = 0x80; ///< Set: the fragment can be changed.
+inline constexpr u8 emphasis = 0x01;      ///< Pre-emphasis.
+inline constexpr u8 stereo = 0x02;        ///< SP stereo or LP2. Clear: SP mono or LP4.
+inline constexpr u8 sp = 0x04;            ///< SP. Clear: LP2 or LP4.
+inline constexpr u8 not_audio = 0x10;     ///< The fragment is not audio.
+inline constexpr u8 scms_mask = 0x60;     ///< The SCMS copy bits.
+inline constexpr u8 write_enable = 0x80;  ///< Set: the fragment can be changed.
 }  // namespace mode_bit
 
 /// A place on the disc: a cluster, a sector in the cluster and a sound unit in the sector.
@@ -100,12 +100,12 @@ struct UtocTrack {
 
 /// The contents of UTOC sectors 0, 1 and 2.
 struct Utoc {
-    u16 signature{0};                ///< The signature of the last device that changed the UTOC.
-    std::vector<UtocTrack> tracks;   ///< The tracks, track 1 first.
-    std::vector<Fragment> free_list; ///< The free space that the UTOC lists.
-    std::string disc_title;          ///< The half-width disc title, with the group text.
-    std::optional<RecordDate> disc_date; ///< The date in slot 0 of sector 2.
-    std::vector<std::string> warnings; ///< Problems that do not stop a reader, for example a link loop.
+    u16 signature{0};                     ///< The signature of the last device that changed the UTOC.
+    std::vector<UtocTrack> tracks;        ///< The tracks, track 1 first.
+    std::vector<Fragment> free_list;      ///< The free space that the UTOC lists.
+    std::string disc_title;               ///< The half-width disc title, with the group text.
+    std::optional<RecordDate> disc_date;  ///< The date in slot 0 of sector 2.
+    std::vector<std::string> warnings;    ///< Problems that do not stop a reader, for example a link loop.
 };
 
 /// Reads UTOC sector 0 into utoc: the signature, the tracks and the free list. Titles and dates
@@ -121,7 +121,8 @@ struct Utoc {
 [[nodiscard]] Result<void> parse_utoc2(std::span<const u8> sector, Utoc& utoc);
 
 /// Reads the three sectors in one call.
-[[nodiscard]] Result<Utoc> parse_utoc(std::span<const u8> sector0, std::span<const u8> sector1, std::span<const u8> sector2);
+[[nodiscard]] Result<Utoc> parse_utoc(std::span<const u8> sector0, std::span<const u8> sector1,
+                                      std::span<const u8> sector2);
 
 /// Makes UTOC sector 0. The bytes that this document does not know come from base (an earlier
 /// sector 0 of the same disc), or are 0 when base is empty. It fails with invalid_argument when the

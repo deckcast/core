@@ -11,12 +11,12 @@ namespace dc::minidisc {
 namespace {
 
 // Offsets in a UTOC sector.
-constexpr usize signature_offset = 0x0C;   // Sector 0: u16 signature.
-constexpr usize nonempty_offset = 0x0E;    // Sector 0: not 0 when the disc has tracks.
-constexpr usize track_count_offset = 0x0F; // Sector 0: number of tracks.
-constexpr usize free_slot_offset = 0x1F;   // First free slot of the table.
-constexpr usize map_offset = 0x20;         // 256 one-byte slots.
-constexpr usize table_offset = 0x120;      // 256 entries of 8 bytes.
+constexpr usize signature_offset = 0x0C;    // Sector 0: u16 signature.
+constexpr usize nonempty_offset = 0x0E;     // Sector 0: not 0 when the disc has tracks.
+constexpr usize track_count_offset = 0x0F;  // Sector 0: number of tracks.
+constexpr usize free_slot_offset = 0x1F;    // First free slot of the table.
+constexpr usize map_offset = 0x20;          // 256 one-byte slots.
+constexpr usize table_offset = 0x120;       // 256 entries of 8 bytes.
 constexpr usize entry_size = 8;
 constexpr s32 slot_count = 256;
 
@@ -111,7 +111,8 @@ s32 put_title(std::vector<u8>& sector, const std::string& title, s32& next_slot)
         const usize at = table_offset + static_cast<usize>(slot) * entry_size;
         const usize from = static_cast<usize>(i) * title_cell_chars;
         const usize count = std::min<usize>(title_cell_chars, title.size() - from);
-        std::copy_n(title.begin() + static_cast<std::ptrdiff_t>(from), count, sector.begin() + static_cast<std::ptrdiff_t>(at));
+        std::copy_n(title.begin() + static_cast<std::ptrdiff_t>(from), count,
+                    sector.begin() + static_cast<std::ptrdiff_t>(at));
         sector[at + 7] = static_cast<u8>(i + 1 < cells ? next_slot : 0);
     }
     return first;
@@ -161,6 +162,7 @@ std::string get_title(std::span<const u8> sector, s32 slot, std::vector<std::str
 
 }  // namespace
 
+/// Makes the 3 bytes of a disc address.
 std::array<u8, 3> pack_address(const DiscAddress& address) noexcept {
     const u32 cluster = static_cast<u32>(address.cluster) & 0x3FFF;
     const u32 sector = static_cast<u32>(address.sector) & 0x3F;
@@ -169,6 +171,7 @@ std::array<u8, 3> pack_address(const DiscAddress& address) noexcept {
             static_cast<u8>((sector & 0x0F) << 4 | unit)};
 }
 
+/// Reads the 3 bytes of a disc address.
 DiscAddress unpack_address(std::span<const u8, 3> bytes) noexcept {
     DiscAddress address;
     address.cluster = bytes[0] << 6 | bytes[1] >> 2;
@@ -177,6 +180,7 @@ DiscAddress unpack_address(std::span<const u8, 3> bytes) noexcept {
     return address;
 }
 
+/// Gives the address of a count of sound units from the start of the disc.
 DiscAddress address_from_linear(s64 units) noexcept {
     DiscAddress address;
     address.unit = static_cast<s32>(units % units_per_sector);
@@ -186,6 +190,7 @@ DiscAddress address_from_linear(s64 units) noexcept {
     return address;
 }
 
+/// Gives the number of sound units in the fragment.
 s64 UtocTrack::units() const noexcept {
     s64 total = 0;
     for (const Fragment& fragment : fragments) {
@@ -194,6 +199,7 @@ s64 UtocTrack::units() const noexcept {
     return total;
 }
 
+/// Reads UTOC sector 0 into utoc: the signature, the tracks and the free list.
 Result<void> parse_utoc0(std::span<const u8> sector, Utoc& utoc) {
     if (auto size = check_size(sector, "sector 0"); !size) {
         return size;
@@ -224,6 +230,7 @@ Result<void> parse_utoc0(std::span<const u8> sector, Utoc& utoc) {
     return {};
 }
 
+/// Reads UTOC sector 1 into utoc: the disc title and the track titles.
 Result<void> parse_utoc1(std::span<const u8> sector, Utoc& utoc) {
     if (auto size = check_size(sector, "sector 1"); !size) {
         return size;
@@ -235,6 +242,7 @@ Result<void> parse_utoc1(std::span<const u8> sector, Utoc& utoc) {
     return {};
 }
 
+/// Reads UTOC sector 2 into utoc: the recording dates.
 Result<void> parse_utoc2(std::span<const u8> sector, Utoc& utoc) {
     if (auto size = check_size(sector, "sector 2"); !size) {
         return size;
@@ -250,6 +258,7 @@ Result<void> parse_utoc2(std::span<const u8> sector, Utoc& utoc) {
     return {};
 }
 
+/// Reads the three sectors in one call.
 Result<Utoc> parse_utoc(std::span<const u8> sector0, std::span<const u8> sector1, std::span<const u8> sector2) {
     Utoc utoc;
     if (auto r = parse_utoc0(sector0, utoc); !r) {
@@ -264,6 +273,7 @@ Result<Utoc> parse_utoc(std::span<const u8> sector0, std::span<const u8> sector1
     return utoc;
 }
 
+/// Makes UTOC sector 0.
 Result<std::vector<u8>> make_utoc0(const Utoc& utoc, std::span<const u8> base) {
     if (utoc.tracks.size() > 255) {
         return fail(ErrorCode::invalid_argument, "A MiniDisc has at most 255 tracks.");
@@ -294,6 +304,7 @@ Result<std::vector<u8>> make_utoc0(const Utoc& utoc, std::span<const u8> base) {
     return sector;
 }
 
+/// Makes UTOC sector 1.
 Result<std::vector<u8>> make_utoc1(const Utoc& utoc, std::span<const u8> base) {
     if (utoc.tracks.size() > 255) {
         return fail(ErrorCode::invalid_argument, "A MiniDisc has at most 255 tracks.");
@@ -305,8 +316,8 @@ Result<std::vector<u8>> make_utoc1(const Utoc& utoc, std::span<const u8> base) {
     }
     const TitleBudget budget = title_budget(utoc.disc_title, titles);
     if (!budget.fits) {
-        return fail(ErrorCode::invalid_argument, "The titles need " + std::to_string(budget.cells_used) +
-                                                     " title cells, and a MiniDisc has 255.");
+        return fail(ErrorCode::invalid_argument,
+                    "The titles need " + std::to_string(budget.cells_used) + " title cells, and a MiniDisc has 255.");
     }
     if (!is_half_width(utoc.disc_title) ||
         !std::all_of(titles.begin(), titles.end(), [](const std::string& t) { return is_half_width(t); })) {
@@ -323,6 +334,7 @@ Result<std::vector<u8>> make_utoc1(const Utoc& utoc, std::span<const u8> base) {
     return sector;
 }
 
+/// Makes UTOC sector 2.
 Result<std::vector<u8>> make_utoc2(const Utoc& utoc, std::span<const u8> base) {
     if (utoc.tracks.size() > 255) {
         return fail(ErrorCode::invalid_argument, "A MiniDisc has at most 255 tracks.");

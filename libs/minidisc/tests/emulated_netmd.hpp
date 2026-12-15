@@ -17,22 +17,22 @@ namespace dc::minidisc::test {
 
 /// A track of the emulated disc.
 struct EmulatedTrack {
-    std::string title;        ///< The half-width title.
-    NetmdTime length;         ///< The length.
-    u8 encoding{0x90};        ///< 0x90 SP, 0x92 LP2, 0x93 LP4.
-    u8 channels{0x00};        ///< 0 stereo, 1 mono.
+    std::string title;  ///< The half-width title.
+    NetmdTime length;   ///< The length.
+    u8 encoding{0x90};  ///< 0x90 SP, 0x92 LP2, 0x93 LP4.
+    u8 channels{0x00};  ///< 0 stereo, 1 mono.
 };
 
 /// An emulated NetMD device on the USB control endpoint.
 class EmulatedNetmd final : public UsbControl {
 public:
-    std::string disc_title;              ///< The disc title text.
-    std::vector<EmulatedTrack> tracks;   ///< The tracks.
-    usize max_chunk{0x100};              ///< The most title bytes in one reply (to test long titles).
-    s32 interim_replies{0};              ///< The INTERIM replies before each final reply.
-    std::vector<std::vector<u8>> frames; ///< Each frame that the host sent.
-    s32 play_mode{-1};                   ///< The last play mode, or -1 after STOP.
-    s32 position{0};                     ///< The track of the play position.
+    std::string disc_title;               ///< The disc title text.
+    std::vector<EmulatedTrack> tracks;    ///< The tracks.
+    usize max_chunk{0x100};               ///< The most title bytes in one reply (to test long titles).
+    s32 interim_replies{0};               ///< The INTERIM replies before each final reply.
+    std::vector<std::vector<u8>> frames;  ///< Each frame that the host sent.
+    s32 play_mode{-1};                    ///< The last play mode, or -1 after STOP.
+    s32 position{0};                      ///< The track of the play position.
 
     /// Records a frame from the host and makes the reply.
     Result<void> control_out(u8 request_type, u8 request, u16, u16, std::span<const u8> data) override {
@@ -56,7 +56,8 @@ public:
         }
         if (request == netmd_request::poll) {
             const usize size = replies_.empty() ? 0 : replies_.front().size();
-            return std::vector<u8>{0x00, static_cast<u8>(size ? 0x81 : 0x00), static_cast<u8>(size & 0xFF), static_cast<u8>(size >> 8)};
+            return std::vector<u8>{0x00, static_cast<u8>(size ? 0x81 : 0x00), static_cast<u8>(size & 0xFF),
+                                   static_cast<u8>(size >> 8)};
         }
         if (request == netmd_request::read && !replies_.empty()) {
             std::vector<u8> reply = replies_.front();
@@ -78,87 +79,79 @@ private:
         const u8 opcode = frame[2];
         const auto u16_at = [&](usize i) { return static_cast<s32>(frame[i] << 8 | frame[i + 1]); };
         switch (opcode) {
-        case 0x08:  // OPEN DESCRIPTOR.
-            return reply;
-        case 0x06: {  // READ INFO BLOCK.
-            if (frame[3] == 0x02 && frame[4] == 0x20 && frame[5] == 0x18) {
-                return read_title(frame, u16_at(7));
-            }
-            if (frame[3] == 0x02 && frame[4] == 0x10) {
-                reply.back() = static_cast<u8>(tracks.size());
+            case 0x08:  // OPEN DESCRIPTOR.
                 return reply;
-            }
-            const s32 track = u16_at(7);
-            if (track >= static_cast<s32>(tracks.size())) {
-                reply[0] = static_cast<u8>(Response::rejected);
-                return reply;
-            }
-            const EmulatedTrack& t = tracks[static_cast<usize>(track)];
-            if (frame[10] == 0x00 && frame[11] == 0x01) {  // Track length.
-                reply.resize(reply.size() - 4);
-                for (const s32 v : {t.length.hours, t.length.minutes, t.length.seconds, t.length.frames}) {
-                    reply.push_back(static_cast<u8>((v / 10) << 4 | (v % 10)));
+            case 0x06: {  // READ INFO BLOCK.
+                if (frame[3] == 0x02 && frame[4] == 0x20 && frame[5] == 0x18) {
+                    return read_title(frame, u16_at(7));
                 }
-                return reply;
-            }
-            if (frame[10] == 0x80 && frame[11] == 0x07) {  // Encoding.
-                reply[reply.size() - 2] = t.encoding;
-                reply[reply.size() - 1] = t.channels;
-                return reply;
-            }
-            reply[0] = static_cast<u8>(Response::not_implemented);
-            return reply;
-        }
-        case 0x07: {  // WRITE INFO BLOCK: a title.
-            const s32 track = u16_at(7);
-            const usize length = static_cast<usize>(u16_at(15));
-            std::string text(frame.begin() + 21, frame.begin() + 21 + static_cast<std::ptrdiff_t>(length));
-            if (u16_at(5) == descriptor::disc_title) {
-                disc_title = text;
-            } else if (track < static_cast<s32>(tracks.size())) {
-                tracks[static_cast<usize>(track)].title = text;
-            } else {
-                reply[0] = static_cast<u8>(Response::rejected);
-            }
-            reply.resize(21);
-            return reply;
-        }
-        case 0x40:  // ERASE.
-            if (frame[4] == 0x01) {
-                const s32 track = u16_at(9);
+                if (frame[3] == 0x02 && frame[4] == 0x10) {
+                    reply.back() = static_cast<u8>(tracks.size());
+                    return reply;
+                }
+                const s32 track = u16_at(7);
                 if (track >= static_cast<s32>(tracks.size())) {
                     reply[0] = static_cast<u8>(Response::rejected);
                     return reply;
                 }
-                tracks.erase(tracks.begin() + track);
-            } else {
-                tracks.clear();
-            }
-            return reply;
-        case 0x43: {  // MOVE.
-            const s32 from = u16_at(9);
-            const s32 to = u16_at(14);
-            if (from >= static_cast<s32>(tracks.size()) || to >= static_cast<s32>(tracks.size())) {
-                reply[0] = static_cast<u8>(Response::rejected);
+                const EmulatedTrack& t = tracks[static_cast<usize>(track)];
+                if (frame[10] == 0x00 && frame[11] == 0x01) {  // Track length.
+                    reply.resize(reply.size() - 4);
+                    for (const s32 v : {t.length.hours, t.length.minutes, t.length.seconds, t.length.frames}) {
+                        reply.push_back(static_cast<u8>((v / 10) << 4 | (v % 10)));
+                    }
+                    return reply;
+                }
+                if (frame[10] == 0x80 && frame[11] == 0x07) {  // Encoding.
+                    reply[reply.size() - 2] = t.encoding;
+                    reply[reply.size() - 1] = t.channels;
+                    return reply;
+                }
+                reply[0] = static_cast<u8>(Response::not_implemented);
                 return reply;
             }
-            EmulatedTrack moved = tracks[static_cast<usize>(from)];
-            tracks.erase(tracks.begin() + from);
-            tracks.insert(tracks.begin() + to, moved);
-            return reply;
-        }
-        case 0xC3:
-            play_mode = frame[4];
-            return reply;
-        case 0xC5:
-            play_mode = -1;
-            return reply;
-        case 0x50:
-            position = u16_at(9);
-            return reply;
-        default:
-            reply[0] = static_cast<u8>(Response::not_implemented);
-            return reply;
+            case 0x07: {  // WRITE INFO BLOCK: a title.
+                const s32 track = u16_at(7);
+                const usize length = static_cast<usize>(u16_at(15));
+                std::string text(frame.begin() + 21, frame.begin() + 21 + static_cast<std::ptrdiff_t>(length));
+                if (u16_at(5) == descriptor::disc_title) {
+                    disc_title = text;
+                } else if (track < static_cast<s32>(tracks.size())) {
+                    tracks[static_cast<usize>(track)].title = text;
+                } else {
+                    reply[0] = static_cast<u8>(Response::rejected);
+                }
+                reply.resize(21);
+                return reply;
+            }
+            case 0x40:  // ERASE.
+                if (frame[4] == 0x01) {
+                    const s32 track = u16_at(9);
+                    if (track >= static_cast<s32>(tracks.size())) {
+                        reply[0] = static_cast<u8>(Response::rejected);
+                        return reply;
+                    }
+                    tracks.erase(tracks.begin() + track);
+                } else {
+                    tracks.clear();
+                }
+                return reply;
+            case 0x43: {  // MOVE.
+                const s32 from = u16_at(9);
+                const s32 to = u16_at(14);
+                if (from >= static_cast<s32>(tracks.size()) || to >= static_cast<s32>(tracks.size())) {
+                    reply[0] = static_cast<u8>(Response::rejected);
+                    return reply;
+                }
+                EmulatedTrack moved = tracks[static_cast<usize>(from)];
+                tracks.erase(tracks.begin() + from);
+                tracks.insert(tracks.begin() + to, moved);
+                return reply;
+            }
+            case 0xC3: play_mode = frame[4]; return reply;
+            case 0xC5: play_mode = -1; return reply;
+            case 0x50: position = u16_at(9); return reply;
+            default: reply[0] = static_cast<u8>(Response::not_implemented); return reply;
         }
     }
 

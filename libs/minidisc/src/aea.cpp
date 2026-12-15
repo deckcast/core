@@ -9,8 +9,8 @@
 namespace dc::minidisc {
 namespace {
 
-constexpr usize units_offset = 260;    // u32 little-endian: the sound units.
-constexpr usize channels_offset = 264; // u8: the channels.
+constexpr usize units_offset = 260;     // u32 little-endian: the sound units.
+constexpr usize channels_offset = 264;  // u8: the channels.
 
 /// Reads a little-endian u32 at offset.
 u32 get_u32le(std::span<const u8> data, usize offset) {
@@ -27,6 +27,7 @@ void put_u32le(std::vector<u8>& data, usize offset, u32 value) {
 
 }  // namespace
 
+/// Reads an AEA header.
 Result<AeaHeader> parse_aea_header(std::span<const u8> data) {
     if (data.size() < aea_header_size) {
         return fail(ErrorCode::parse, "An AEA file has a 2048-byte header, and the data is shorter.");
@@ -47,6 +48,7 @@ Result<AeaHeader> parse_aea_header(std::span<const u8> data) {
     return header;
 }
 
+/// Makes an AEA header.
 Result<std::vector<u8>> make_aea_header(const AeaHeader& header) {
     if (header.channels != 1 && header.channels != 2) {
         return fail(ErrorCode::invalid_argument, "An AEA file has 1 or 2 channels.");
@@ -60,6 +62,7 @@ Result<std::vector<u8>> make_aea_header(const AeaHeader& header) {
     return data;
 }
 
+/// Reads an AEA file from its bytes.
 Result<AeaFile> read_aea(std::span<const u8> data) {
     auto header = parse_aea_header(data);
     if (!header) {
@@ -76,13 +79,14 @@ Result<AeaFile> read_aea(std::span<const u8> data) {
     file.units = data.subspan(aea_header_size, whole);
     const usize units = whole / aea_unit_size;
     if (units != file.header.units) {
-        file.warnings.push_back("The AEA header gives " + std::to_string(file.header.units) + " sound units, and the file has " +
-                                std::to_string(units) + ".");
+        file.warnings.push_back("The AEA header gives " + std::to_string(file.header.units) +
+                                " sound units, and the file has " + std::to_string(units) + ".");
         file.header.units = static_cast<u32>(units);
     }
     return file;
 }
 
+/// Makes an AEA file from a title, a channel count and the sound units.
 Result<std::vector<u8>> write_aea(std::string_view title, s32 channels, std::span<const u8> units) {
     if (units.size() % aea_unit_size != 0) {
         return fail(ErrorCode::invalid_argument, "AEA sound units are 212 bytes each.");

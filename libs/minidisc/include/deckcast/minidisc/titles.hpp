@@ -63,9 +63,9 @@ struct DiscTitle {
 
 /// The use of the title cells of a disc.
 struct TitleBudget {
-    s32 cells_used{0};    ///< The cells that the disc title and the track titles use.
-    s32 cells_free{0};    ///< The cells that stay free. It is less than 0 when the titles do not fit.
-    bool fits{true};      ///< The titles fit in the cells of the disc.
+    s32 cells_used{0};  ///< The cells that the disc title and the track titles use.
+    s32 cells_free{0};  ///< The cells that stay free. It is less than 0 when the titles do not fit.
+    bool fits{true};    ///< The titles fit in the cells of the disc.
 };
 
 /// Calculates the title cells for a disc title text (with the group text) and the track titles.

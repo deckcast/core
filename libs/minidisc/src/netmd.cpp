@@ -37,34 +37,20 @@ constexpr usize max_title_bytes = 0x701;
 
 /// The NetMD models of the SonicStage 4.3 driver files.
 constexpr NetmdModel models[] = {
-    {sony_vendor_id, 0x0075, "MZ-N1"},
-    {sony_vendor_id, 0x0080, "LAM-1"},
-    {sony_vendor_id, 0x0084, "MZ-N505"},
-    {sony_vendor_id, 0x0085, "MZ-S1"},
-    {sony_vendor_id, 0x0086, "MZ-N707"},
-    {sony_vendor_id, 0x00C6, "MZ-N10"},
-    {sony_vendor_id, 0x00C7, "MZ-N910"},
-    {sony_vendor_id, 0x00C8, "MZ-N710/NF810"},
-    {sony_vendor_id, 0x00C9, "MZ-N510/NF610"},
-    {sony_vendor_id, 0x00CA, "MZ-NE410"},
-    {sony_vendor_id, 0x00EB, "MZ-NE810/NE910"},
-    {sony_vendor_id, 0x0101, "LAM-10"},
-    {sony_vendor_id, 0x0113, "AM-NX1"},
-    {sony_vendor_id, 0x014C, "AM-NX9"},
-    {sony_vendor_id, 0x017E, "MZ-NH1"},
-    {sony_vendor_id, 0x0180, "MZ-NH3D"},
-    {sony_vendor_id, 0x0182, "MZ-NH900"},
-    {sony_vendor_id, 0x0184, "MZ-NH700/NH800"},
-    {sony_vendor_id, 0x0186, "MZ-NH600/NH600D"},
-    {sony_vendor_id, 0x0188, "MZ-N920"},
-    {sony_vendor_id, 0x018A, "LAM-3"},
-    {sony_vendor_id, 0x01E9, "MZ-DH10P"},
-    {sony_vendor_id, 0x0219, "MZ-RH10"},
-    {sony_vendor_id, 0x021B, "MZ-RH910"},
-    {sony_vendor_id, 0x021D, "CMT-AH10"},
-    {sony_vendor_id, 0x022C, "CMT-AH10"},
-    {sony_vendor_id, 0x023C, "DS-HMD1"},
-    {sony_vendor_id, 0x0286, "MZ-RH1"},
+    {sony_vendor_id, 0x0075, "MZ-N1"},           {sony_vendor_id, 0x0080, "LAM-1"},
+    {sony_vendor_id, 0x0084, "MZ-N505"},         {sony_vendor_id, 0x0085, "MZ-S1"},
+    {sony_vendor_id, 0x0086, "MZ-N707"},         {sony_vendor_id, 0x00C6, "MZ-N10"},
+    {sony_vendor_id, 0x00C7, "MZ-N910"},         {sony_vendor_id, 0x00C8, "MZ-N710/NF810"},
+    {sony_vendor_id, 0x00C9, "MZ-N510/NF610"},   {sony_vendor_id, 0x00CA, "MZ-NE410"},
+    {sony_vendor_id, 0x00EB, "MZ-NE810/NE910"},  {sony_vendor_id, 0x0101, "LAM-10"},
+    {sony_vendor_id, 0x0113, "AM-NX1"},          {sony_vendor_id, 0x014C, "AM-NX9"},
+    {sony_vendor_id, 0x017E, "MZ-NH1"},          {sony_vendor_id, 0x0180, "MZ-NH3D"},
+    {sony_vendor_id, 0x0182, "MZ-NH900"},        {sony_vendor_id, 0x0184, "MZ-NH700/NH800"},
+    {sony_vendor_id, 0x0186, "MZ-NH600/NH600D"}, {sony_vendor_id, 0x0188, "MZ-N920"},
+    {sony_vendor_id, 0x018A, "LAM-3"},           {sony_vendor_id, 0x01E9, "MZ-DH10P"},
+    {sony_vendor_id, 0x0219, "MZ-RH10"},         {sony_vendor_id, 0x021B, "MZ-RH910"},
+    {sony_vendor_id, 0x021D, "CMT-AH10"},        {sony_vendor_id, 0x022C, "CMT-AH10"},
+    {sony_vendor_id, 0x023C, "DS-HMD1"},         {sony_vendor_id, 0x0286, "MZ-RH1"},
 };
 
 /// Appends a big-endian u16.
@@ -99,21 +85,24 @@ std::string hex_byte(u8 value) {
 /// Makes the error of a reply status that is not a success.
 Error status_error(u8 status, u8 opcode) {
     if (status == static_cast<u8>(Response::not_implemented)) {
-        return fail(ErrorCode::unsupported, "The device does not know the command with opcode " + hex_byte(opcode) + ".");
+        return fail(ErrorCode::unsupported,
+                    "The device does not know the command with opcode " + hex_byte(opcode) + ".");
     }
     if (status == static_cast<u8>(Response::rejected)) {
         return fail(ErrorCode::conflict, "The device refused the command with opcode " + hex_byte(opcode) + ".");
     }
-    return fail(ErrorCode::parse,
-                "The device gave the status " + hex_byte(status) + " to the command with opcode " + hex_byte(opcode) + ".");
+    return fail(ErrorCode::parse, "The device gave the status " + hex_byte(status) + " to the command with opcode " +
+                                      hex_byte(opcode) + ".");
 }
 
 }  // namespace
 
+/// Gives the NetMD models that DeckCast knows.
 std::span<const NetmdModel> netmd_models() noexcept {
     return models;
 }
 
+/// Gives the model of a USB device, or nullptr when it is not a known NetMD device.
 const NetmdModel* find_netmd_model(u16 vendor_id, u16 product_id) noexcept {
     for (const NetmdModel& model : models) {
         if (model.vendor_id == vendor_id && model.product_id == product_id) {
@@ -123,12 +112,14 @@ const NetmdModel* find_netmd_model(u16 vendor_id, u16 product_id) noexcept {
     return nullptr;
 }
 
+/// Makes a frame: ctype, the MiniDisc subunit, the opcode and the operands.
 std::vector<u8> make_frame(Ctype ctype, u8 opcode, std::span<const u8> operands) {
     std::vector<u8> frame{static_cast<u8>(ctype), minidisc_subunit, opcode};
     frame.insert(frame.end(), operands.begin(), operands.end());
     return frame;
 }
 
+/// Makes the frame that opens or closes a descriptor.
 std::vector<u8> open_descriptor_frame(u16 descriptor_id, DescriptorAction action) {
     std::vector<u8> operands;
     put_u16(operands, descriptor_id);
@@ -137,6 +128,7 @@ std::vector<u8> open_descriptor_frame(u16 descriptor_id, DescriptorAction action
     return make_frame(Ctype::control, op_open_descriptor, operands);
 }
 
+/// Makes the frame that reads a title.
 std::vector<u8> read_title_frame(u16 descriptor_id, s32 track, u16 length, u16 offset) {
     std::vector<u8> operands{0x02, 0x20};
     put_u16(operands, descriptor_id);
@@ -147,6 +139,7 @@ std::vector<u8> read_title_frame(u16 descriptor_id, s32 track, u16 length, u16 o
     return make_frame(Ctype::control, op_read_info_block, operands);
 }
 
+/// Makes the frame that writes a title.
 std::vector<u8> write_title_frame(u16 descriptor_id, s32 track, std::string_view title, u16 old_length) {
     std::vector<u8> operands{0x02, 0x20};
     put_u16(operands, descriptor_id);
@@ -159,11 +152,13 @@ std::vector<u8> write_title_frame(u16 descriptor_id, s32 track, std::string_view
     return make_frame(Ctype::control, op_write_info_block, operands);
 }
 
+/// Makes the frame that reads the track count.
 std::vector<u8> track_count_frame() {
     constexpr u8 operands[] = {0x02, 0x10, 0x10, 0x01, 0x30, 0x00, 0x10, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00};
     return make_frame(Ctype::control, op_read_info_block, operands);
 }
 
+/// Makes the frame that reads the length of a track.
 std::vector<u8> track_length_frame(s32 track) {
     std::vector<u8> operands{0x02, 0x20, 0x10, 0x01};
     put_u16(operands, static_cast<u32>(track));
@@ -171,6 +166,7 @@ std::vector<u8> track_length_frame(s32 track) {
     return make_frame(Ctype::control, op_read_info_block, operands);
 }
 
+/// Makes the frame that reads the encoding (bit rate and channels) of a track.
 std::vector<u8> track_encoding_frame(s32 track) {
     std::vector<u8> operands{0x02, 0x20, 0x10, 0x01};
     put_u16(operands, static_cast<u32>(track));
@@ -178,21 +174,25 @@ std::vector<u8> track_encoding_frame(s32 track) {
     return make_frame(Ctype::control, op_read_info_block, operands);
 }
 
+/// Makes the frame that reads the free, used and total space of the disc.
 std::vector<u8> disc_capacity_frame() {
     constexpr u8 operands[] = {0x80, 0x01, 0x03, 0x30, 0x88, 0x01, 0x00, 0x30, 0x88, 0x05, 0x00,
                                0x30, 0x88, 0x07, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00};
     return make_frame(Ctype::control, op_read_descriptor, operands);
 }
 
+/// Makes the frame that erases a track.
 std::vector<u8> erase_track_frame(s32 track) {
     return track_action_frame(op_erase, 0x01, track);
 }
 
+/// Makes the frame that erases all tracks of the disc.
 std::vector<u8> erase_disc_frame() {
     constexpr u8 operands[] = {0xFF, 0x00, 0x00};
     return make_frame(Ctype::control, op_erase, operands);
 }
 
+/// Makes the frame that moves a track to a new position.
 std::vector<u8> move_track_frame(s32 from, s32 to) {
     std::vector<u8> frame = track_action_frame(op_move, 0x00, from);
     frame.insert(frame.end(), {0x20, 0x10, 0x01});
@@ -200,6 +200,7 @@ std::vector<u8> move_track_frame(s32 from, s32 to) {
     return frame;
 }
 
+/// Makes the frame that joins track first and the track after it.
 std::vector<u8> join_tracks_frame(s32 first) {
     std::vector<u8> frame = track_action_frame(op_combine, 0x00, first);
     frame.insert(frame.end(), {0x20, 0x10, 0x01});
@@ -207,33 +208,40 @@ std::vector<u8> join_tracks_frame(s32 first) {
     return frame;
 }
 
+/// Makes the frame of a PLAY command.
 std::vector<u8> play_frame(PlayMode mode) {
     const u8 operands[] = {0xFF, static_cast<u8>(mode), 0x00, 0x00, 0x00};
     return make_frame(Ctype::control, op_play, operands);
 }
 
+/// Makes the frame of a STOP command.
 std::vector<u8> stop_frame() {
     constexpr u8 operands[] = {0xFF, 0x00, 0x00, 0x00, 0x00};
     return make_frame(Ctype::control, op_stop, operands);
 }
 
+/// Makes the frame that moves the play position to the start of a track.
 std::vector<u8> go_to_track_frame(s32 track) {
     std::vector<u8> operands{0xFF, 0x01, 0x00, 0x00, 0x00, 0x00};
     put_u16(operands, static_cast<u32>(track));
     return make_frame(Ctype::control, op_search, operands);
 }
 
+/// Makes the frame of an EJECT command.
 std::vector<u8> eject_frame() {
     constexpr u8 operands[] = {0xFF, 0x60, 0x00};
     return make_frame(Ctype::control, op_eject, operands);
 }
 
+/// Reads a time from 4 BCD bytes: hours, minutes, seconds and frames.
 NetmdTime parse_bcd_time(std::span<const u8, 4> bytes) noexcept {
     return NetmdTime{from_bcd(bytes[0]), from_bcd(bytes[1]), from_bcd(bytes[2]), from_bcd(bytes[3])};
 }
 
+/// Makes a device on an open control endpoint.
 NetmdDevice::NetmdDevice(UsbControl& usb, NetmdOptions options) : usb_(usb), options_(options) {}
 
+/// Polls the device.
 Result<usize> NetmdDevice::poll() {
     auto status = usb_.control_in(netmd_request::type_in, netmd_request::poll, 0, 0, 4);
     if (!status) {
@@ -246,6 +254,7 @@ Result<usize> NetmdDevice::poll() {
     return static_cast<usize>(bytes[2] | bytes[3] << 8);
 }
 
+/// Sends a command frame and gives the final reply frame.
 Result<std::vector<u8>> NetmdDevice::exchange(std::span<const u8> frame) {
     if (frame.size() < header_size) {
         return fail(ErrorCode::invalid_argument, "A NetMD frame has at least 3 bytes.");
@@ -301,6 +310,7 @@ Result<std::vector<u8>> NetmdDevice::exchange(std::span<const u8> frame) {
     }
 }
 
+/// Sends a command that needs no data from the reply.
 Result<void> NetmdDevice::command(std::span<const u8> frame) {
     auto reply = exchange(frame);
     if (!reply) {
@@ -309,6 +319,7 @@ Result<void> NetmdDevice::command(std::span<const u8> frame) {
     return {};
 }
 
+/// Reads a title in one or more parts.
 Result<std::string> NetmdDevice::read_title(u16 descriptor_id, s32 track) {
     if (auto opened = command(open_descriptor_frame(descriptor_id, DescriptorAction::open_read)); !opened) {
         return opened.error();
@@ -360,6 +371,7 @@ Result<std::string> NetmdDevice::read_title(u16 descriptor_id, s32 track) {
     return title;
 }
 
+/// Writes a title: reads the old length, opens the descriptor for writing, writes and closes.
 Result<void> NetmdDevice::write_title(u16 descriptor_id, s32 track, std::string_view title) {
     if (title.size() > max_title_bytes) {
         return fail(ErrorCode::invalid_argument, "A NetMD title has at most 1793 bytes.");
@@ -379,14 +391,17 @@ Result<void> NetmdDevice::write_title(u16 descriptor_id, s32 track, std::string_
     return closed;
 }
 
+/// Reads the disc title text (with the group text).
 Result<std::string> NetmdDevice::disc_title() {
     return read_title(descriptor::disc_title, 0);
 }
 
+/// Writes the disc title text (with the group text).
 Result<void> NetmdDevice::set_disc_title(std::string_view text) {
     return write_title(descriptor::disc_title, 0, text);
 }
 
+/// Reads the number of tracks.
 Result<s32> NetmdDevice::track_count() {
     if (auto opened = command(open_descriptor_frame(descriptor::track_list, DescriptorAction::open_read)); !opened) {
         return opened.error();
@@ -402,14 +417,17 @@ Result<s32> NetmdDevice::track_count() {
     return static_cast<s32>(reply.value().back());
 }
 
+/// Reads the half-width title of a track.
 Result<std::string> NetmdDevice::track_title(s32 track) {
     return read_title(descriptor::track_titles, track);
 }
 
+/// Writes the half-width title of a track.
 Result<void> NetmdDevice::set_track_title(s32 track, std::string_view title) {
     return write_title(descriptor::track_titles, track, title);
 }
 
+/// Reads the length of a track.
 Result<NetmdTime> NetmdDevice::track_length(s32 track) {
     auto reply = exchange(track_length_frame(track));
     if (!reply) {
@@ -422,6 +440,7 @@ Result<NetmdTime> NetmdDevice::track_length(s32 track) {
     return parse_bcd_time(std::span<const u8, 4>(bytes.data() + bytes.size() - 4, 4));
 }
 
+/// Reads the encoding of a track.
 Result<TrackEncoding> NetmdDevice::track_encoding(s32 track) {
     auto reply = exchange(track_encoding_frame(track));
     if (!reply) {
@@ -435,37 +454,37 @@ Result<TrackEncoding> NetmdDevice::track_encoding(s32 track) {
     encoding.raw_encoding = bytes[bytes.size() - 2];
     encoding.raw_channels = bytes[bytes.size() - 1];
     switch (encoding.raw_encoding) {
-    case 0x90:
-        encoding.mode = encoding.raw_channels == 0x01 ? Mode::sp_mono : Mode::sp_stereo;
-        break;
-    case 0x92:
-        encoding.mode = Mode::lp2;
-        break;
-    case 0x93:
-        encoding.mode = Mode::lp4;
-        break;
-    default:
-        return fail(ErrorCode::parse, "The NetMD track encoding " + std::to_string(encoding.raw_encoding) + " is not known.");
+        case 0x90: encoding.mode = encoding.raw_channels == 0x01 ? Mode::sp_mono : Mode::sp_stereo; break;
+        case 0x92: encoding.mode = Mode::lp2; break;
+        case 0x93: encoding.mode = Mode::lp4; break;
+        default:
+            return fail(ErrorCode::parse,
+                        "The NetMD track encoding " + std::to_string(encoding.raw_encoding) + " is not known.");
     }
     return encoding;
 }
 
+/// Erases a track.
 Result<void> NetmdDevice::erase_track(s32 track) {
     return command(erase_track_frame(track));
 }
 
+/// Moves a track.
 Result<void> NetmdDevice::move_track(s32 from, s32 to) {
     return command(move_track_frame(from, to));
 }
 
+/// Plays, pauses, winds or rewinds.
 Result<void> NetmdDevice::play(PlayMode mode) {
     return command(play_frame(mode));
 }
 
+/// Stops playback or recording.
 Result<void> NetmdDevice::stop() {
     return command(stop_frame());
 }
 
+/// Moves the play position to the start of a track.
 Result<void> NetmdDevice::go_to_track(s32 track) {
     return command(go_to_track_frame(track));
 }
