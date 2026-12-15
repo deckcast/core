@@ -107,6 +107,12 @@ TEST(FatImage, AddsFilesAndFolders) {
     EXPECT_EQ(e.add_file("/Missing/a.txt", pattern(5, 1)).error().code, ErrorCode::not_found);
     EXPECT_EQ(e.add_file("bad?name", pattern(5, 1)).error().code, ErrorCode::invalid_argument);
     EXPECT_EQ(e.add_file("huge.bin", pattern(1500000, 1)).error().code, ErrorCode::io);
+    // A name that differs from a valid 8.3 name only in case keeps that short name, without a "~1" tail.
+    ASSERT_TRUE(e.add_file("notes.txt", pattern(5, 3)).ok());
+    const std::string raw(e.bytes().begin(), e.bytes().end());
+    EXPECT_NE(raw.find("NOTES   TXT"), std::string::npos);
+    EXPECT_EQ(raw.find("NOTES~1 TXT"), std::string::npos);
+    EXPECT_EQ(read_back(e.bytes(), "/notes.txt"), pattern(5, 3));
 }
 
 /// Fills a subfolder past one cluster, so that it grows, and fills the fixed root folder.

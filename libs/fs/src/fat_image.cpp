@@ -542,7 +542,12 @@ Result<void> FatImage::write_entry(u32 folder, std::string_view name, u8 attribu
     std::transform(upper_name.begin(), upper_name.end(), upper_name.begin(), upper);
     const bool needs_long = fat_needs_long_name(upper_name) || upper_name != name;
     std::array<char, 11> short_name = fat_short_name(name, 0);
-    if (needs_long) {
+    // A name that is a valid 8.3 name in upper case keeps that short name without a tail, as Windows does.
+    const bool case_only = needs_long && !fat_needs_long_name(upper_name);
+    if (case_only) {
+        short_name = fat_short_name(upper_name, 0);
+    }
+    if (needs_long && (!case_only || used.count(short_text(reinterpret_cast<const u8*>(short_name.data()))) != 0)) {
         // A short name with a "~n" tail that no other entry has.
         for (u32 tail = 1;; ++tail) {
             short_name = fat_short_name(name, tail);
