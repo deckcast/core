@@ -1,0 +1,176 @@
+{
+  "_comment": "The black-box checks of the CI workflow and the paths that each check is for. tools/ci_select.py reads this file. A pull request runs a check when it changes a path of the check. A change of other code that the programs use runs all the checks. Patterns use fnmatch: '*' agrees with all text, also '/'.",
+  "programs": [
+    "dc_disc_image",
+    "dc_dmg",
+    "dc_ewf",
+    "dc_image_pack",
+    "dc_fat_image",
+    "dc_ntfs_sample",
+    "dc_wim_split"
+  ],
+  "checks": {
+    "ntfs_chkdsk": [
+      "libs/fs/*/ntfs.*",
+      "libs/fs/*/ntfs_upcase.hpp",
+      "libs/fs/*/ntfs_sample.cpp"
+    ],
+    "wim_dism": [
+      "libs/fs/*/wim_split*"
+    ],
+    "clonecd_dmg": [
+      "libs/fs/*/clonecd.*",
+      "libs/fs/*/dmg.*",
+      "libs/fs/*/dmg_store.*"
+    ],
+    "rock_ridge": [
+      "libs/fs/*/iso9660.*",
+      "tools/rock_ridge_check.py"
+    ],
+    "hfs": [
+      "libs/fs/*/hfs.*",
+      "libs/fs/*/partition.*",
+      "tools/hfs_check.py"
+    ],
+    "archive_7zip": [
+      "libs/fs/*/archive.*",
+      "libs/fs/*/archive_internal.hpp",
+      "libs/fs/*/codecs.*",
+      "tools/archive_check.py"
+    ],
+    "msi": [
+      "libs/fs/*/archive.*",
+      "libs/fs/*/archive_internal.hpp",
+      "libs/fs/*/cfb_archive.*",
+      "libs/fs/*/lzx.*",
+      "tools/msi_check.py"
+    ],
+    "squashfs": [
+      "libs/fs/*/archive.*",
+      "libs/fs/*/archive_internal.hpp",
+      "libs/fs/*/squashfs_archive.*",
+      "tools/squashfs_check.py"
+    ],
+    "chm": [
+      "libs/fs/*/archive.*",
+      "libs/fs/*/archive_internal.hpp",
+      "libs/fs/*/chm_archive.*",
+      "libs/fs/*/lzx.*",
+      "tools/chm_check.py"
+    ],
+    "arj": [
+      "libs/fs/*/archive.*",
+      "libs/fs/*/archive_internal.hpp",
+      "libs/fs/*/arj_archive.*",
+      "libs/fs/*/lzh.*",
+      "tools/arj_check.py"
+    ],
+    "stuffit": [
+      "libs/fs/*/archive.*",
+      "libs/fs/*/archive_internal.hpp",
+      "libs/fs/*/stuffit*",
+      "libs/fs/*/mac_archive.*",
+      "tools/stuffit_check.py"
+    ],
+    "hfe": [
+      "libs/fs/*/hfe.*",
+      "tools/hfe_check.py"
+    ],
+    "fat": [
+      "libs/fs/*/fat_reader.*",
+      "tools/fat_check.py"
+    ],
+    "floppy_edit": [
+      "libs/fs/*/fat_image.*",
+      "libs/fs/*/fat32.*",
+      "tools/floppy_edit_check.py"
+    ],
+    "fat_deleted": [
+      "libs/fs/*/fat_reader.*",
+      "libs/fs/*/recover.*",
+      "tools/fat_deleted_check.py"
+    ],
+    "lost": [
+      "libs/fs/*/carve.*",
+      "libs/fs/*/recover.*",
+      "libs/fs/*/fat_reader.*",
+      "tools/lost_check.py"
+    ],
+    "sessions": [
+      "libs/fs/*/session_scan.*",
+      "libs/fs/*/iso_session.*",
+      "libs/fs/*/iso9660.*",
+      "tools/session_check.py"
+    ],
+    "d64": [
+      "libs/fs/*/d64.*",
+      "tools/d64_check.py"
+    ],
+    "ntfs_reader": [
+      "libs/fs/*/ntfs_reader.*",
+      "tools/ntfs_check.py"
+    ],
+    "ntfs_deleted": [
+      "libs/fs/*/ntfs_reader.*",
+      "libs/fs/*/recover.*",
+      "tools/ntfs_deleted_check.py"
+    ],
+    "exfat": [
+      "libs/fs/*/exfat_reader.*",
+      "tools/exfat_check.py"
+    ],
+    "exfat_deleted": [
+      "libs/fs/*/exfat_reader.*",
+      "libs/fs/*/recover.*",
+      "tools/exfat_deleted_check.py"
+    ],
+    "partitions": [
+      "libs/fs/*/partition.*",
+      "tools/partition_check.py"
+    ],
+    "dmg_hdiutil": [
+      "libs/fs/*/dmg.*",
+      "libs/fs/*/dmg_store.*",
+      "libs/fs/*/dmg_tool.cpp",
+      "tools/dmg_check.py"
+    ],
+    "hfsplus_hdiutil": [
+      "libs/fs/*/hfsplus.*",
+      "libs/fs/*/partition.*",
+      "tools/hfsplus_check.py"
+    ],
+    "image_pack": [
+      "libs/fs/*/packed_image.*",
+      "libs/fs/*/packed_internal.hpp",
+      "libs/fs/*/stream_image.*",
+      "libs/fs/*/virtual_disk.*",
+      "libs/fs/*/vdisk_internal.hpp",
+      "libs/fs/*/vhd.*",
+      "libs/fs/*/vhdx.*",
+      "libs/fs/*/vmdk.*",
+      "libs/fs/*/vdi.*",
+      "libs/fs/*/qcow.*",
+      "libs/fs/*/image_pack.cpp",
+      "tools/image_pack_check.py"
+    ],
+    "ewf": [
+      "libs/fs/*/ewf*",
+      "tools/ewf_check.py"
+    ],
+    "mirage": [
+      "libs/fs/*/alcohol.*",
+      "libs/fs/*/nero.*",
+      "libs/fs/*/discjuggler.*",
+      "libs/fs/*/clonecd.*",
+      "tools/disc_image_check.py",
+      "tools/mirage_check.c"
+    ],
+    "bios_boot": [
+      "libs/fs/src/boot/*",
+      "libs/fs/tests/bios_boot/*",
+      "libs/fs/*/fat32.*",
+      "libs/fs/*/fat_image.*",
+      "tools/bios_boot_check.py"
+    ]
+  }
+}
