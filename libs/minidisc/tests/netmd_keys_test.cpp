@@ -14,14 +14,14 @@ TEST(NetmdKeys, UnknownNameIsEmpty) {
     EXPECT_TRUE(netmd_key("").empty());
 }
 
-/// A build without keys has no download. A build with a key file loads them or tells which entry is wrong.
+/// A build without keys has no download. In a build with a key file, all entries have the right length.
 TEST(NetmdKeys, BuiltInDownloadKeys) {
     auto keys = built_in_download_keys();
     if (netmd_key("root_key").empty()) {
         ASSERT_FALSE(keys);
         EXPECT_EQ(keys.error().code, ErrorCode::unsupported);
-    } else if (!keys) {
-        EXPECT_EQ(keys.error().code, ErrorCode::invalid_argument);
+    } else {
+        EXPECT_TRUE(keys) << keys.error().message;
     }
 }
 
