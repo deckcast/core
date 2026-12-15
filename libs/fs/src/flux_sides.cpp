@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "flux_sides.hpp"
+
+#include <deckcast/fs/hfe.hpp>
+
+#include <algorithm>
+#include <map>
+#include <string>
+#include <tuple>
+
+namespace dc::fs::detail {
+namespace {
+
+/// Decodes the MFM sectors of a side with a cell width.
+Result<std::vector<HfeSector>> decode_side(const FluxSide& side, double cell_us) {
+    auto flux = side.load();
+    if (!flux.ok()) {
+        return flux.error();
+    }
+    return decode_mfm_track(flux_to_cells(flux.value(), cell_us, 0).bits);
+}
+
+/// Counts the sectors with good CRCs.
+usize count_good(const std::vector<HfeSector>& sectors) {
+    return static_cast<usize>(
+        std::count_if(sectors.begin(), sectors.end(), [](const HfeSector& s) { return s.header_ok && s.data_ok; }));
+}
+
+}  // namespace
+
+/// Tries the three cell widths on the first side, then decodes each side once with the best width.
+Result<FloppyReport> read_flux_sides(std::span<const FluxSide> sides, const char* what,
+                                     const std::atomic<bool>* cancel) {
+    if (sides.empty()) {
+        return fail(ErrorCode::not_found, std::string("The ") + what + " has no tracks");
+    }
+    double cell_us = 0;
+    std::vector<HfeSector> first;
+    for (const double c : {2.0, 1.0, 0.5}) {
+        auto sectors = decode_side(sides.front(), c);
+        if (!sectors.ok()) {
+            return sectors.error();
+        }
+        if (count_good(sectors.value()) > count_good(first)) {
+            first = std::move(sectors).value();
+            cell_us = c;
+        }
+    }
+    if (count_good(first) == 0) {
+        return fail(ErrorCode::unsupported, std::string("The first track of the ") + what + " has no MFM sectors");
+    }
+    std::map<u32, u32> sizes;
+    u32 low = ~0U;
+    u32 high = 0;
+    for (const auto& s : first) {
+        if (s.header_ok && s.data_ok) {
+            ++sizes[s.size];
+            low = std::min(low, s.sector);
+            high = std::max(high, s.sector);
+        }
+    }
+    const u32 sector_bytes = std::max_element(sizes.begin(), sizes.end(), [](const auto& a, const auto& b) {
+                                 return a.second < b.second;
+                             })->first;
+    const u32 per_track = high - low + 1;
+
+    // Decode every side once and keep the sectors by the cylinder of their IDs.
+    std::map<std::tuple<u32, u32, u32>, std::vector<u8>> good;
+    std::map<std::tuple<u32, u32, u32>, std::string> bad;
+    u32 cylinders = 0;
+    u32 heads = 1;
+    for (const auto& side : sides) {
+        if (cancel != nullptr && cancel->load()) {
+            return fail(ErrorCode::conflict, "The floppy job was stopped");
+        }
+        auto sectors = decode_side(side, cell_us);
+        if (!sectors.ok()) {
+            return sectors.error();
+        }
+        for (auto& s : sectors.value()) {
+            if (!s.header_ok || s.size != sector_bytes || s.sector < low || s.sector > high || s.cylinder >= 100) {
+                continue;
+            }
+            const auto key = std::make_tuple(s.cylinder, side.head, s.sector);
+            if (s.data_ok) {
+                cylinders = std::max(cylinders, s.cylinder + 1);
+                heads = std::max(heads, side.head + 1);
+                good.try_emplace(key, std::move(s.data));
+                bad.erase(key);
+            } else if (good.count(key) == 0) {
+                bad[key] = "bad data CRC";
+            }
+        }
+    }
+    FloppyReport report;
+    const usize track_bytes = usize{per_track} * sector_bytes;
+    report.image.assign(track_bytes * cylinders * heads, 0);
+    for (u32 c = 0; c < cylinders; ++c) {
+        for (u32 h = 0; h < heads; ++h) {
+            for (u32 n = low; n <= high; ++n) {
+                const auto key = std::make_tuple(c, h, n);
+                const auto found = good.find(key);
+                if (found != good.end()) {
+                    std::copy(found->second.begin(), found->second.end(),
+                              report.image.begin() + static_cast<std::ptrdiff_t>((usize{c} * heads + h) * track_bytes +
+                                                                                 usize{n - low} * sector_bytes));
+                    continue;
+                }
+                const auto why = bad.find(key);
+                report.bad.push_back({c, h, n, why == bad.end() ? "not found" : why->second});
+            }
+        }
+    }
+    return report;
+}
+
+/// Encodes each track side once, then repeats its flux for each revolution.
+Result<std::vector<FluxTrack>> mfm_flux_tracks(const FloppyTrackGeometry& geometry, std::span<const u8> image,
+                                               u32 sample_freq, u32 revolutions) {
+    const usize track_bytes = usize{geometry.sectors} * geometry.sector_bytes;
+    if (image.size() != track_bytes * geometry.cylinders * geometry.heads || revolutions == 0) {
+        return fail(ErrorCode::invalid_argument, "The image does not have the size of the floppy format");
+    }
+    std::vector<FluxTrack> tracks;
+    tracks.reserve(usize{geometry.cylinders} * geometry.heads);
+    for (u32 c = 0; c < geometry.cylinders; ++c) {
+        for (u32 h = 0; h < geometry.heads; ++h) {
+            const auto track = image.subspan((usize{c} * geometry.heads + h) * track_bytes, track_bytes);
+            std::vector<std::vector<u8>> sectors;
+            for (u32 s = 0; s < geometry.sectors; ++s) {
+                const auto data = track.subspan(usize{s} * geometry.sector_bytes, geometry.sector_bytes);
+                sectors.emplace_back(data.begin(), data.end());
+            }
+            MfmTrackLayout layout;
+            layout.cylinder = c;
+            layout.head = h;
+            layout.first_sector = geometry.first_sector;
+            layout.sector_bytes = geometry.sector_bytes;
+            layout.gap3 = geometry.gap3;
+            layout.cells = geometry.track_cells;
+            auto cells = encode_mfm_track(layout, sectors);
+            if (!cells.ok()) {
+                return cells.error();
+            }
+            FluxTrack t;
+            t.sample_freq = sample_freq;
+            t.flux = cells_to_flux(cells.value(), geometry.cell_us, sample_freq);
+            u64 revolution = 0;
+            for (const u32 f : t.flux) {
+                revolution += f;
+            }
+            const usize once = t.flux.size();
+            t.flux.reserve(once * revolutions);
+            for (u32 r = 1; r < revolutions; ++r) {
+                for (usize i = 0; i < once; ++i) {
+                    t.flux.push_back(t.flux[i]);
+                }
+            }
+            t.index.assign(revolutions, static_cast<u32>(revolution));
+            t.index[0] = 0;
+            tracks.push_back(std::move(t));
+        }
+    }
+    return tracks;
+}
+
+}  // namespace dc::fs::detail

@@ -33,6 +33,7 @@
 #include <deckcast/fs/raw_image.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/sacd.hpp>
+#include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 #include <deckcast/fs/volume_header.hpp>
@@ -486,6 +487,21 @@ void BM_KryoFluxTrackDecode(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2 * 18 * 512);
 }
 BENCHMARK(BM_KryoFluxTrackDecode)->Unit(benchmark::kMillisecond);
+
+/// Decodes an SCP image of one 1.44 MB track (two revolutions) to its sectors: the file, the flux values, the
+/// phase-locked loop and the MFM decoder.
+void BM_ScpTrackDecode(benchmark::State& state) {
+    const auto gw = dc::fs::decode_gw_flux(gw_bench_stream(), 72000000).value();
+    const auto file = dc::fs::encode_scp(std::vector<dc::fs::FluxTrack>{gw}, 1, 0x33).value();
+    for (auto _ : state) {
+        auto scp = dc::fs::decode_scp(file);
+        const auto cells = dc::fs::flux_to_cells(scp.value().tracks.begin()->second, 1.0, 0);
+        auto sectors = dc::fs::decode_mfm_track(cells.bits);
+        benchmark::DoNotOptimize(sectors.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2 * 18 * 512);
+}
+BENCHMARK(BM_ScpTrackDecode)->Unit(benchmark::kMillisecond);
 /// Makes a 720 KB Atari ST image with runs and mixed data, so that some tracks are run-length encoded and others are
 /// stored as they are.
 std::vector<dc::u8> msa_bench_image() {
