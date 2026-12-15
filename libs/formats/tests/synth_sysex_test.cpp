@@ -151,6 +151,35 @@ TEST(SynthSysex, ReadsRolandAndKorgNames) {
     EXPECT_EQ(v[2].name, "Piano 1");
 }
 
+/// Reads a 4-operator bank whose byte count is written as an 8-bit value ("10 00"), as the TX81Z manual shows it,
+/// and a JV-1080 user patch name (model 6Ah, address 11 05 00 00), as the JV-1080 manual shows it.
+TEST(SynthSysex, ReadsTx81zCountsAndJv1080Names) {
+    std::vector<u8> four(4096, 0x22);
+    for (usize n = 0; n < 32; ++n) {
+        put_name(four, n * 128 + 57, "TX " + std::to_string(n));
+    }
+    std::vector<u8> file = yamaha_dump(0x04, four);
+    file[4] = 0x10;
+    file[5] = 0x00;
+    const usize jv = file.size();
+    const std::vector<u8> head{0xF0, 0x41, 0x10, 0x6A, 0x12, 0x11, 0x05, 0x00, 0x00};
+    file.insert(file.end(), head.begin(), head.end());
+    for (const char c : std::string{"JV Strings  "}) {
+        file.push_back(static_cast<u8>(c));
+    }
+    end_roland(file, jv + 5);
+    auto items = read_sysex_items(file);
+    ASSERT_TRUE(items.ok()) << items.error().message;
+    const auto& v = items.value();
+    ASSERT_EQ(v.size(), 33U);
+    EXPECT_EQ(v[0].name, "TX 0");
+    EXPECT_TRUE(v[0].checksum_ok);
+    EXPECT_EQ(v[31].name, "TX 31");
+    EXPECT_EQ(v[32].model, "JV-1080 or JV-2080");
+    EXPECT_TRUE(v[32].checksum_ok);
+    EXPECT_EQ(v[32].name, "JV Strings");
+}
+
 /// Converts bytes to Korg MIDI data: each group of 7 bytes becomes 8 MIDI bytes, the first with bit 7 of the others.
 std::vector<u8> korg_pack(const std::vector<u8>& data) {
     std::vector<u8> out;
