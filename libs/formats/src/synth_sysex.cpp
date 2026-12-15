@@ -128,14 +128,19 @@ void yamaha_items(std::span<const u8> m, usize message, std::vector<SysexItem>& 
         return;
     }
     const u8 format = m[3];
-    const usize count = (usize{m[4]} << 7U) | m[5];
+    // The DX7 sheets give the byte count as two 7-bit bytes ("20 00" for
+    // 4096). The TX81Z manual prints it as an 8-bit value ("10 00"). Accept
+    // both readings.
+    const usize count7 = (usize{m[4]} << 7U) | m[5];
+    const usize count8 = (usize{m[4]} << 8U) | m[5];
     const auto data = m.subspan(6, m.size() - 8);
-    if (data.size() != count) {
+    if (data.size() != count7 && data.size() != count8) {
         item.model = "format " + hex_byte(format);
         item.checksum_ok = false;
         out.push_back(std::move(item));
         return;
     }
+    const usize count = data.size();
     u32 sum = m[m.size() - 2];
     for (const u8 b : data) {
         sum += b;
