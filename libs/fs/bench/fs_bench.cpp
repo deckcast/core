@@ -403,6 +403,7 @@ void BM_AmigaTrackDecode(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * 11 * 512);
 }
 BENCHMARK(BM_AmigaTrackDecode);
+
 /// Opens a ProDOS 5.25-inch disk in DOS order with one sapling file of 100 blocks and reads the file: the sector
 /// interleave and the index block.
 void BM_Apple2ProdosRead(benchmark::State& state) {
@@ -443,6 +444,17 @@ void BM_Apple2ProdosRead(benchmark::State& state) {
     std::vector<u8> buffer(eof);
     for (auto _ : state) {
         auto volume = dc::fs::open_apple2(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        const auto file = volume.value().find("DATA").value();
+        benchmark::DoNotOptimize(volume.value().read(file, 0, buffer).value());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(eof));
+}
+BENCHMARK(BM_Apple2ProdosRead);
+
 /// Opens an E format ADFS disk with 12 files of 48 KiB in 3 folders and reads all files: the new map, the directories
 /// and the reads.
 void BM_AdfsOpenRead(benchmark::State& state) {
@@ -463,12 +475,6 @@ void BM_AdfsOpenRead(benchmark::State& state) {
             state.SkipWithError(volume.error().message.c_str());
             break;
         }
-        const auto file = volume.value().find("DATA").value();
-        benchmark::DoNotOptimize(volume.value().read(file, 0, buffer).value());
-    }
-    state.SetBytesProcessed(state.iterations() * static_cast<s64>(eof));
-}
-BENCHMARK(BM_Apple2ProdosRead);
         auto walked = volume.value().walk(  /// Reads each file.
             [&](const std::string&, const dc::fs::Entry& e) {
                 if (!e.folder) {
