@@ -5,6 +5,7 @@
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
+#include <deckcast/fs/cpm.hpp>
 #include <deckcast/fs/d64.hpp>
 #include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/disc_image.hpp>
@@ -457,6 +458,34 @@ void BM_HfeDecode(benchmark::State& state) {
     state.SetBytesProcessed(bytes);
 }
 BENCHMARK(BM_HfeDecode);
+
+/// Opens a CP/M disk of 720 KB whose directory is full (one file of one record in each of the 256 entries) and reads
+/// each file.
+void BM_CpmOpen(benchmark::State& state) {
+    const auto& f = *dc::fs::find_cpm_format("Amstrad PCW 720 KB");
+    std::vector<u8> image(f.bytes(), 0xE5);
+    const usize dir = usize{f.reserved_tracks} * f.sectors * f.sector_bytes;
+    for (dc::u32 n = 0; n < 256; ++n) {
+        u8* e = image.data() + dir + usize{n} * 32;
+        std::fill(e, e + 32, u8{0});
+        std::snprintf(reinterpret_cast<char*>(e + 1), 12, "F%07uTXT", n);
+        e[15] = 1;
+        const dc::u32 block = 8 + n;
+        e[16] = static_cast<u8>(block);
+        e[17] = static_cast<u8>(block >> 8U);
+    }
+    dc::fs::MemorySource source(image, 512);
+    std::vector<u8> buffer(128);
+    for (auto _ : state) {
+        auto volume = dc::fs::open_cpm(source, f);
+        auto files = volume.value().list(volume.value().root());
+        for (const auto& file : files.value()) {
+            benchmark::DoNotOptimize(volume.value().read(file, 0, buffer));
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * 256);
+}
+BENCHMARK(BM_CpmOpen);
 
 /// Decodes a D88 image of a 1.2 MB PC-98 disk to its sectors.
 void BM_D88Decode(benchmark::State& state) {
