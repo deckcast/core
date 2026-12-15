@@ -35,8 +35,9 @@
 # that use them. ctest runs only the tests of these targets. tools/ci_checks.json gives the files that
 # each black-box check (the filesystem, disc image and archive checks) is for. A change of other code
 # that the checked programs use runs all the checks. A change that is in no target (for example this
-# file, cmake/*, CMakeLists.txt at the top or vcpkg.json) runs all. Each push to main, the nightly run
-# and a manual run (workflow_dispatch) run all the tests and all the checks.
+# file, cmake/*, CMakeLists.txt at the top or vcpkg.json) runs all. Each push to main builds everything and runs
+# all the tests, the benchmarks, ASan and TSan, but runs only the black-box checks of the code that the push
+# changed. The nightly run and a manual run (workflow_dispatch) run all the tests and all the checks.
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -266,12 +267,14 @@ jobs:
         run: cmake -E make_directory build/${{ matrix.preset }}/.cmake/api/v1/query && cmake -E touch build/${{ matrix.preset }}/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} ${{ matrix.configure_args }}
-      - name: Select the targets
+      - name: Select the targets and checks
         id: select
-        if: github.event_name == 'pull_request'
+        # On a push to main, the job uses only the check outputs: it builds and tests everything, and runs only the
+        # black-box checks of the code that the push changed (compared with the commit before the push).
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then py=python; else py=python3; fi
           "$py" -I tools/ci_select.py --build build/${{ matrix.preset }} --base "$BASE_SHA" --checks tools/ci_checks.json \
@@ -279,7 +282,7 @@ jobs:
       - name: Build
         shell: bash
         env:
-          TARGETS: ${{ steps.select.outputs.build_targets_file }}
+          TARGETS: ${{ github.event_name == 'pull_request' && steps.select.outputs.build_targets_file || '' }}
         # A pull request builds only the targets that its changes affect. See "Test selection" at the top.
         run: |
           if [ -z "$TARGETS" ]; then cmake --build --preset ${{ matrix.preset }}; exit 0; fi

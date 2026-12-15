@@ -1,13 +1,13 @@
 # CI test selection
 
-A pull request runs only the tests and the black-box checks of the code that it changes. Each push to `main`, the nightly run and a manual run run all the tests and all the checks.
+A pull request builds and runs only the tests, benchmarks and black-box checks of the code that it changes. Each push to `main` builds everything and runs all the tests and benchmarks, ASan and TSan included, but runs the black-box checks only when their code changed. The nightly run and a manual run run everything.
 
 ## When CI runs all the tests
 
 | Event | Unit tests | Black-box checks | Benchmarks |
 | --- | --- | --- | --- |
 | Pull request | Only the tests of the changed targets and of the targets that use them (each job builds only these targets) | Only the checks of the changed files | Only the benchmarks of the changed targets |
-| Push to `main` | All | All | All (this makes the baseline) |
+| Push to `main` | All (full build, also ASan and TSan) | Only the checks of the files that the push changed (compared with the commit before the push) | All (this makes the baseline) |
 | Nightly (03:17 UTC) | All | All | All |
 | Manual (`workflow_dispatch`) | All | All | All |
 
@@ -46,7 +46,7 @@ The script selects the checks with these rules:
 2. A changed file that changes one of the programs and that no check claims selects all the checks. Example: `libs/fs/src/byte_source.cpp` is used by all the readers.
 3. A changed file that does not change the programs selects no check. Example: `libs/fs/tests/ntfs_test.cpp`.
 
-Each check step in `.github/workflows/ci.yml` has the condition `steps.select.outputs.check_<name> != 'false'`. Outside a pull request the output is empty, so the step runs.
+Each check step in `.github/workflows/ci.yml` has the condition `steps.select.outputs.check_<name> != 'false'`. On a push to `main` the selection gives only the check outputs. In the nightly and manual runs the output is empty, so the step runs.
 
 ## Add a black-box check
 
