@@ -39,24 +39,22 @@
 // "d64-files" writes the same lines for the files of a Commodore 1541 disk image (D64), and a first line with "D64",
 // the tracks and the disk name.
 // "floppy-edit" runs the lines of SCRIPT on the FAT12 or FAT16 image file IMAGE and writes the image again. Each line
-// has fields separated by tab characters: "new BYTES LABEL" (a new image of a floppy format), "add PATH FILE",
-// "mkdir PATH", "rm PATH", "mv PATH NAME", "label TEXT". It stops at the first line that fails.
-// "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT volume of a
-// volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash of a file.
-// The fields are separated by tab characters.
-// "exfat-deleted" writes the same lines for the exFAT volume of a volume image file (ExfatVolume::deleted()).
-// "ntfs-deleted" writes the same lines for the NTFS volume of a volume image file (NtfsVolume::deleted()).
-// "lost" writes the same lines for the files that find_lost_files() finds in the free space of a FAT, exFAT or NTFS
-// volume image file, or in the whole file when it has none of them. Its first line gives the kind of space.
-// "sessions" reads a user-data image file of 2048-byte blocks where block N is sector N (the sessions of a
-// multisession disc, with zero blocks between them), finds the ISO 9660 volume of each session with a full scan
-// (find_session_volumes()), and writes one line for each volume: "session", the number, the first block, the blocks
-// and the label. Then it writes the files of the earlier sessions (earlier_session_files()) as "fat-deleted" does,
-// with the session number and "replaced" or "deleted" before each line.
-// "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the scheme,
-// then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the MBR
-// type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
-// characters.
+// has fields separated by tab characters: "new FORMAT LABEL" (a new image of a floppy format, by its name or its size
+// in bytes), "add PATH FILE", "mkdir PATH", "rm PATH", "mv PATH NAME", "label TEXT". It stops at the first line that
+// fails. "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT
+// volume of a volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash
+// of a file. The fields are separated by tab characters. "exfat-deleted" writes the same lines for the exFAT volume of
+// a volume image file (ExfatVolume::deleted()). "ntfs-deleted" writes the same lines for the NTFS volume of a volume
+// image file (NtfsVolume::deleted()). "lost" writes the same lines for the files that find_lost_files() finds in the
+// free space of a FAT, exFAT or NTFS volume image file, or in the whole file when it has none of them. Its first line
+// gives the kind of space. "sessions" reads a user-data image file of 2048-byte blocks where block N is sector N (the
+// sessions of a multisession disc, with zero blocks between them), finds the ISO 9660 volume of each session with a
+// full scan (find_session_volumes()), and writes one line for each volume: "session", the number, the first block, the
+// blocks and the label. Then it writes the files of the earlier sessions (earlier_session_files()) as "fat-deleted"
+// does, with the session number and "replaced" or "deleted" before each line. "partitions" reads the partition table of
+// a raw disk image file (not a disc image container) and writes the scheme, then one line for each partition: the
+// number, the first 512-byte sector, the 512-byte sectors, the type (the MBR type byte in hexadecimal, the GPT type
+// GUID or the Apple type) and the name. The fields are separated by tab characters.
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/emu_bank.hpp>
@@ -736,9 +734,12 @@ int edit_floppy(const char* image_file, const char* script_file) {
         const auto f = tab_fields(line);
         Result<void> done;
         if (f[0] == "new" && f.size() >= 2) {
-            const FloppyFormat* format = find_floppy_format(std::stoull(f[1]));
+            const FloppyFormat* format = find_floppy_format(std::string_view(f[1]));
+            if (format == nullptr && !f[1].empty() && f[1].find_first_not_of("0123456789") == std::string::npos) {
+                format = find_floppy_format(u64{std::stoull(f[1])});
+            }
             if (format == nullptr) {
-                std::fprintf(stderr, "No floppy format has %s bytes\n", f[1].c_str());
+                std::fprintf(stderr, "No floppy format has the name or the size %s\n", f[1].c_str());
                 return 1;
             }
             FloppyOptions options;

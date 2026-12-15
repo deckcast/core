@@ -58,12 +58,16 @@ std::vector<std::string> names(const std::vector<u8>& image, const std::string& 
 
 /// Each format of the table has the size and a FAT that holds its clusters, and each one formats and opens.
 TEST(FatImage, FormatsEachFloppyFormat) {
-    ASSERT_EQ(floppy_formats().size(), 10U);
+    ASSERT_EQ(floppy_formats().size(), 21U);
+    ASSERT_NE(find_floppy_format("DMF 1.68 MB (1 KB clusters)"), nullptr);
+    EXPECT_EQ(find_floppy_format(u64{1720320})->name, "DMF 1.68 MB");
+    EXPECT_EQ(find_floppy_format(std::string_view("5 MB")), nullptr);
     for (const auto& f : floppy_formats()) {
         auto img = make_floppy_image(f, {"DISK", 0x1234, "MSDOS5.0"});
         ASSERT_TRUE(img.ok()) << f.name;
         EXPECT_EQ(img.value().size(), f.bytes()) << f.name;
-        EXPECT_EQ(find_floppy_format(f.bytes()), &f) << f.name;
+        EXPECT_EQ(find_floppy_format(f.name), &f) << f.name;
+        EXPECT_EQ(find_floppy_format(f.bytes())->bytes(), f.bytes()) << f.name;
         MemorySource source(img.value(), 512);
         auto volume = open_fat(source);
         ASSERT_TRUE(volume.ok()) << f.name << ": " << volume.error().message;

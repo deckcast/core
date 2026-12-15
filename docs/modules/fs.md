@@ -35,7 +35,7 @@
 | `deckcast/fs/wim_split.hpp` | `WimPart`, `WimSplitOptions` and `split_wim` |
 | `deckcast/fs/exfat_reader.hpp` | `ExfatInfo`, `ExfatVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `deleted`, `free_space`), `open_exfat` and `has_exfat` |
 | `deckcast/fs/fat_reader.hpp` | `FatType`, `FatInfo`, `FatVolume` (`info`, `root`, `list`, `find`, `read`, `extents`, `walk`, `deleted`, `free_space`), `open_fat` and `has_fat` |
-| `deckcast/fs/fat_image.hpp` | `FloppyFormat`, `floppy_formats`, `find_floppy_format`, `FloppyOptions`, `make_floppy_image` and `FatImage` (`open`, `bytes`, `take`, `fat12`, `free_bytes`, `add_file`, `make_folder`, `remove`, `rename`, `set_label`, `set_boot_sector`) |
+| `deckcast/fs/fat_image.hpp` | `FloppyFormat`, `floppy_formats`, `find_floppy_format` (by size or name), `FloppyOptions`, `make_floppy_image` and `FatImage` (`open`, `bytes`, `take`, `fat12`, `free_bytes`, `add_file`, `make_folder`, `remove`, `rename`, `set_label`, `set_boot_sector`) |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
@@ -306,7 +306,7 @@ The reader is safe on damaged volumes: a cluster chain that loops or goes out of
 
 `make_floppy_image()` makes an empty FAT12 floppy image, and `FatImage` changes the files of a FAT12 or FAT16 image in memory. The layouts come from the Microsoft FAT specification (FAT32 File System Specification, version 1.03) and the BPB values of the standard IBM PC floppy formats.
 
-- `floppy_formats()` gives the formats: 160K, 180K, 320K, 360K, 720K, 1.2M, 1.44M, DMF 1.68M, DMF 1.72M and 2.88M. `find_floppy_format()` finds the format of an image from its size.
+- `floppy_formats()` gives 21 formats: the standard formats (160 KB, 180 KB, 320 KB, 360 KB, 720 KB, 1.2 MB, 1.44 MB and 2.88 MB), the two DMF formats of 1.68 MB (2 KiB and 1 KiB clusters), and the extra formats with more tracks or more sectors (200 KB, 205 KB, 400 KB, 410 KB, 800 KB, 820 KB, 1.48 MB, 1.6 MB, 1.64 MB, 1.68 MB and 1.72 MB). The extra formats and their FAT and cluster sizes come from the format table of the `dub-re-wimg` reference design. `find_floppy_format()` finds a format by its name, or the first format of an image size.
 - A new image has a BPB with the extended signature, the label, the volume ID and the OEM name of `FloppyOptions`. Its boot code shows a "non-system disk" message, waits for a key and starts INT 18h.
 - `add_file` writes a file with a long name (VFAT entries in UTF-16) when the name is not a valid short name. Short names get a unique `~n` tail. With `replace`, a file with the same name is replaced.
 - `make_folder` makes a folder with "." and ".." entries. With `parents`, it makes the missing parent folders.
@@ -315,7 +315,7 @@ The reader is safe on damaged volumes: a cluster chain that loops or goes out of
 - Subfolders get one more cluster when they are full. The root folder has a fixed size: when it is full, `add_file` gives `io`. When too few free clusters are left, `add_file` gives `io`.
 - `open` refuses FAT32 (`unsupported`), sectors that are not 512 bytes (`unsupported`) and images without a FAT boot sector (`parse`).
 
-`dc_disc_image floppy-edit IMAGE SCRIPT` runs a script of tab-separated lines on an image: `new BYTES LABEL`, `add PATH FILE`, `mkdir PATH`, `rm PATH`, `mv PATH NAME` and `label TEXT`. CI runs `tools/floppy_edit_check.py`, which makes each floppy format and an image of `mkfs.fat`, changes them with a script, and checks the result with `fsck.fat` and with `mdir`, `mtype` and `mlabel` of mtools (black boxes). `BM_FatImageFill` measures the fill of a 1.44 MB image.
+`dc_disc_image floppy-edit IMAGE SCRIPT` runs a script of tab-separated lines on an image: `new FORMAT LABEL` (a format name or a size in bytes), `add PATH FILE`, `mkdir PATH`, `rm PATH`, `mv PATH NAME` and `label TEXT`. CI runs `tools/floppy_edit_check.py`, which makes each floppy format and an image of `mkfs.fat`, changes them with a script, and checks the result with `fsck.fat` and with `mdir`, `mtype` and `mlabel` of mtools (black boxes). `BM_FatImageFill` measures the fill of a 1.44 MB image.
 
 ## Deleted files
 

@@ -20,7 +20,14 @@ import shutil
 import subprocess
 import sys
 
-FORMATS = [163840, 184320, 327680, 368640, 737280, 1228800, 1474560, 1720320, 1763328, 2949120]
+# The name and the size of each floppy format of core.
+FORMATS = [
+    ("160 KB", 163840), ("180 KB", 184320), ("200 KB", 204800), ("205 KB", 209920), ("320 KB", 327680),
+    ("360 KB", 368640), ("400 KB", 409600), ("410 KB", 419840), ("720 KB", 737280), ("800 KB", 819200),
+    ("820 KB", 839680), ("1.2 MB", 1228800), ("1.44 MB", 1474560), ("1.48 MB", 1511424), ("1.6 MB", 1638400),
+    ("1.64 MB", 1679360), ("DMF 1.68 MB", 1720320), ("DMF 1.68 MB (1 KB clusters)", 1720320), ("1.68 MB", 1720320),
+    ("1.72 MB", 1763328), ("2.88 MB", 2949120),
+]
 
 
 def run(args: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
@@ -170,14 +177,14 @@ def main() -> int:
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     failed = False
-    for size in FORMATS:
-        case = work / str(size)
+    for name, size in FORMATS:
+        case = work / name.replace(" ", "_")
         source = case / "tree"
         source.mkdir(parents=True)
         lines = build_source(source, size)
         image = case / "disk.img"
-        problems = check(tool, image, source, [f"new\t{size}\tFIRST"] + lines, "EDITED DISK")
-        print(f"{size}: {'OK' if not problems else 'FAIL'}")
+        problems = check(tool, image, source, [f"new\t{name}\tFIRST"] + lines, "EDITED DISK")
+        print(f"{name}: {'OK' if not problems else 'FAIL'}")
         for p in problems:
             print("  " + p)
         failed |= bool(problems)

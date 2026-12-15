@@ -34,16 +34,17 @@ constexpr u8 kLongName = 0x0F;
 constexpr u8 kDeleted = 0xE5;
 
 /// The standard formats. The values come from the public BPB tables of the IBM PC floppy formats and of DMF.
-constexpr std::array<FloppyFormat, 10> kFormats{{
-    {"160 KB", 40, 1, 8, 0xFE, 1, 64, 1},
-    {"180 KB", 40, 1, 9, 0xFC, 1, 64, 2},
-    {"320 KB", 40, 2, 8, 0xFF, 2, 112, 1},
-    {"360 KB", 40, 2, 9, 0xFD, 2, 112, 2},
-    {"720 KB", 80, 2, 9, 0xF9, 2, 112, 3},
-    {"1.2 MB", 80, 2, 15, 0xF9, 1, 224, 7},
-    {"1.44 MB", 80, 2, 18, 0xF0, 1, 224, 9},
-    {"DMF 1.68 MB", 80, 2, 21, 0xF0, 4, 16, 3},
-    {"DMF 1.72 MB", 82, 2, 21, 0xF0, 4, 16, 3},
+constexpr std::array<FloppyFormat, 21> kFormats{{
+    {"160 KB", 40, 1, 8, 0xFE, 1, 64, 1},       {"180 KB", 40, 1, 9, 0xFC, 1, 64, 2},
+    {"200 KB", 40, 1, 10, 0xF0, 2, 64, 1},      {"205 KB", 41, 1, 10, 0xF0, 2, 64, 1},
+    {"320 KB", 40, 2, 8, 0xFF, 2, 112, 1},      {"360 KB", 40, 2, 9, 0xFD, 2, 112, 2},
+    {"400 KB", 40, 2, 10, 0xF0, 2, 112, 2},     {"410 KB", 41, 2, 10, 0xF0, 2, 112, 2},
+    {"720 KB", 80, 2, 9, 0xF9, 2, 112, 3},      {"800 KB", 80, 2, 10, 0xF0, 2, 112, 3},
+    {"820 KB", 82, 2, 10, 0xF0, 2, 112, 3},     {"1.2 MB", 80, 2, 15, 0xF9, 1, 224, 7},
+    {"1.44 MB", 80, 2, 18, 0xF0, 1, 224, 9},    {"1.48 MB", 82, 2, 18, 0xF0, 1, 224, 9},
+    {"1.6 MB", 80, 2, 20, 0xF0, 1, 224, 10},    {"1.64 MB", 82, 2, 20, 0xF0, 1, 224, 10},
+    {"DMF 1.68 MB", 80, 2, 21, 0xF0, 4, 16, 3}, {"DMF 1.68 MB (1 KB clusters)", 80, 2, 21, 0xF0, 2, 16, 5},
+    {"1.68 MB", 80, 2, 21, 0xF0, 1, 224, 10},   {"1.72 MB", 82, 2, 21, 0xF0, 1, 224, 10},
     {"2.88 MB", 80, 2, 36, 0xF0, 2, 240, 9},
 }};
 
@@ -195,6 +196,13 @@ std::span<const FloppyFormat> floppy_formats() noexcept {
 const FloppyFormat* find_floppy_format(u64 bytes) noexcept {
     const auto it =
         std::find_if(kFormats.begin(), kFormats.end(), [bytes](const FloppyFormat& f) { return f.bytes() == bytes; });
+    return it == kFormats.end() ? nullptr : &*it;
+}
+
+/// Compares the name of each format with the name.
+const FloppyFormat* find_floppy_format(std::string_view name) noexcept {
+    const auto it =
+        std::find_if(kFormats.begin(), kFormats.end(), [name](const FloppyFormat& f) { return f.name == name; });
     return it == kFormats.end() ? nullptr : &*it;
 }
 

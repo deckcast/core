@@ -37,11 +37,16 @@ struct FloppyFormat {
     [[nodiscard]] u64 bytes() const noexcept { return u64{sectors()} * 512; }
 };
 
-/// Gives the standard floppy formats, from 160 KB to 2.88 MB, and the DMF formats of 1.68 MB and 1.72 MB.
+/// Gives the floppy formats: the standard formats from 160 KB to 2.88 MB, the two DMF formats of 1.68 MB and the
+/// extra formats with more tracks or more sectors (200 KB to 1.72 MB).
 [[nodiscard]] std::span<const FloppyFormat> floppy_formats() noexcept;
 
-/// Finds the format of a disk size in bytes, or gives nullptr. 1,474,560 bytes gives "1.44 MB".
+/// Finds the first format of a disk size in bytes, or gives nullptr. 1,474,560 bytes gives "1.44 MB", and
+/// 1,720,320 bytes gives "DMF 1.68 MB".
 [[nodiscard]] const FloppyFormat* find_floppy_format(u64 bytes) noexcept;
+
+/// Finds a format by its name, for example "1.44 MB", or gives nullptr.
+[[nodiscard]] const FloppyFormat* find_floppy_format(std::string_view name) noexcept;
 
 /// The options of a new floppy image.
 struct FloppyOptions {
