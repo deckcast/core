@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,7 @@ struct TestFile {
 class DiskBuilder {
 public:
     /// Starts an empty disk of a format.
-    explicit DiskBuilder(const CpmFormat& f) : f_(f), image_(f.bytes(), 0xE5) {
+    explicit DiskBuilder(const CpmFormat& f) : f_(f), image_(static_cast<usize>(f.bytes()), 0xE5) {
         next_block_ = (f.directory_entries * 32 + f.block_bytes - 1) / f.block_bytes;
     }
 
@@ -124,7 +125,7 @@ std::vector<u8> read_all(CpmVolume& v, const std::string& path) {
     if (!e.ok()) {
         return {};
     }
-    std::vector<u8> out(e.value().size);
+    std::vector<u8> out(static_cast<usize>(e.value().size));
     auto n = v.read(e.value(), 0, out);
     EXPECT_TRUE(n.ok());
     return out;

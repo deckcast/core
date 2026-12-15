@@ -7,6 +7,7 @@
 
 #include "hfs_image.hpp"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
