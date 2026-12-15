@@ -4,6 +4,7 @@
 #include <deckcast/formats/cdi_image.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/emu_bank.hpp>
+#include <deckcast/formats/mpeg_audio.hpp>
 #include <deckcast/formats/os9_module.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/formats/synth_sysex.hpp>
@@ -252,6 +253,28 @@ void BM_Os9Crc(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(data.size()));
 }
 BENCHMARK(BM_Os9Crc);
+
+/// Measures the scan of the first 64 KiB of a CBR MP3 file without an encoder tag: the worst case of
+/// scan_mpeg_audio(), which then reads each frame header. A data disc check scans each MP3 file once.
+void BM_ScanMpegAudio(benchmark::State& state) {
+    constexpr dc::u32 kHeader = 0xFFFB9040U;  // MPEG-1 Layer III, 128 kbit/s, 44.1 kHz, joint stereo.
+    const auto header = dc::formats::parse_mpeg_frame_header(kHeader);
+    std::vector<dc::u8> data;
+    while (data.size() + header->frame_bytes <= dc::formats::kMpegScanBytes) {
+        const usize at = data.size();
+        data.resize(at + header->frame_bytes, 0x55);
+        data[at] = 0xFF;
+        data[at + 1] = 0xFB;
+        data[at + 2] = 0x90;
+        data[at + 3] = 0x40;
+    }
+    for (auto _ : state) {
+        auto info = dc::formats::scan_mpeg_audio(data);
+        benchmark::DoNotOptimize(info);
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(data.size()));
+}
+BENCHMARK(BM_ScanMpegAudio);
 
 }  // namespace
 

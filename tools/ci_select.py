@@ -38,6 +38,9 @@ Outputs (--github-output FILE, in the format of $GITHUB_OUTPUT):
   tests_file=PATH        the file with the names of the selected tests (only when full=false)
   test_count=N           the number of selected tests
   targets_file=PATH      the file with the names of the affected targets (only when full=false)
+  build_targets_file=PATH  the file with the targets to build: the affected targets that can be built, and
+                         the programs of the checks when a check runs (only when full=false)
+  build_count=N          the number of targets to build
   check_<name>=true|false  one line for each check
 
 Usage:
@@ -52,6 +55,9 @@ import json
 import os
 import pathlib
 import subprocess
+
+# The target types that "cmake --build --target" can build.
+BUILDABLE = {"EXECUTABLE", "STATIC_LIBRARY", "SHARED_LIBRARY", "MODULE_LIBRARY", "OBJECT_LIBRARY"}
 
 # The workflows do not run for these files (paths-ignore), so they have no effect on the tests.
 DEFAULT_IGNORE = ["docs/*", "*/docs/*", "*.md", "LICENSE", "*/LICENSE"]
@@ -131,6 +137,7 @@ class Graph:
     def __init__(self, root, targets):
         """Makes the graph from the targets of the code model."""
         self.names = {tid: t["name"] for tid, t in targets.items()}
+        self.types = {tid: t.get("type", "") for tid, t in targets.items()}
         self.files = {}
         self.folders = {}
         self.users = {tid: set() for tid in targets}
@@ -242,6 +249,11 @@ def select(args):
 
     affected = graph.affected(changed_targets)
     affected_names = sorted(graph.names[t] for t in affected)
+    check_on = {name: all_checks or name in chosen_checks for name in checks}
+    to_build = set(affected)
+    if any(check_on.values()):
+        to_build |= programs
+    build_names = sorted(graph.names[t] for t in to_build if graph.types[t] in BUILDABLE)
     tests = []
     for name, program in list_tests(args.build):
         tid = graph.artifacts.get(program) if program else None
@@ -251,7 +263,8 @@ def select(args):
         "paths": paths,
         "targets": affected_names,
         "tests": tests,
-        "checks": {name: all_checks or name in chosen_checks for name in checks},
+        "checks": check_on,
+        "build": build_names,
     }
 
 
@@ -281,10 +294,13 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         tests_file = out / "selected-tests.txt"
         targets_file = out / "affected-targets.txt"
-        tests_file.write_text("".join(f"{t}\n" for t in result["tests"]), encoding="utf-8")
-        targets_file.write_text("".join(f"{t}\n" for t in result["targets"]), encoding="utf-8")
+        tests_file.write_text("".join(f"{t}\n" for t in result["tests"]), encoding="utf-8", newline="\n")
+        targets_file.write_text("".join(f"{t}\n" for t in result["targets"]), encoding="utf-8", newline="\n")
+        build_file = out / "build-targets.txt"
+        build_file.write_text("".join(f"{t}\n" for t in result["build"]), encoding="utf-8", newline="\n")
         lines = ["full=false", f"tests_file={tests_file.resolve().as_posix()}", f"test_count={len(result['tests'])}",
-                 f"targets_file={targets_file.resolve().as_posix()}"]
+                 f"targets_file={targets_file.resolve().as_posix()}",
+                 f"build_targets_file={build_file.resolve().as_posix()}", f"build_count={len(result['build'])}"]
         lines += [f"check_{name}={'true' if on else 'false'}" for name, on in result["checks"].items()]
         on = sorted(name for name, value in result["checks"].items() if value)
         off = sorted(name for name, value in result["checks"].items() if not value)
