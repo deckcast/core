@@ -43,7 +43,7 @@ void seal(std::vector<u8>& img, u32 block) {
 
 /// Reads all bytes of a file of a volume.
 std::vector<u8> read_all(AmigaVolume& v, const Entry& e) {
-    std::vector<u8> out(e.size);
+    std::vector<u8> out(static_cast<usize>(e.size));
     EXPECT_EQ(v.read(e, 0, out).value(), out.size());
     return out;
 }
