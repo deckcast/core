@@ -266,9 +266,7 @@ jobs:
         run: cmake -E make_directory build/${{ matrix.preset }}/.cmake/api/v1/query && cmake -E touch build/${{ matrix.preset }}/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} ${{ matrix.configure_args }}
-      - name: Build
-        run: cmake --build --preset ${{ matrix.preset }}
-      - name: Select the tests and checks
+      - name: Select the targets
         id: select
         if: github.event_name == 'pull_request'
         shell: bash
@@ -277,11 +275,31 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then py=python; else py=python3; fi
           "$py" -I tools/ci_select.py --build build/${{ matrix.preset }} --base "$BASE_SHA" --checks tools/ci_checks.json \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Build
+        shell: bash
+        env:
+          TARGETS: ${{ steps.select.outputs.build_targets_file }}
+        # A pull request builds only the targets that its changes affect. See "Test selection" at the top.
+        run: |
+          if [ -z "$TARGETS" ]; then cmake --build --preset ${{ matrix.preset }}; exit 0; fi
+          targets="$(tr -d '\r' < "$TARGETS")"
+          if [ -z "$targets" ]; then echo "This change affects no targets to build."; exit 0; fi
+          cmake --build --preset ${{ matrix.preset }} --target $targets
+      - name: Select the tests
+        id: tests
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then py=python; else py=python3; fi
+          "$py" -I tools/ci_select.py --build build/${{ matrix.preset }} --base "$BASE_SHA" \
             --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Test
         shell: bash
         env:
-          SELECTED: ${{ steps.select.outputs.tests_file }}
+          SELECTED: ${{ steps.tests.outputs.tests_file }}
         # On Linux, the tests run on a virtual X display, so the window tests open real X11 windows.
         run: |
           filter=()
@@ -836,17 +854,31 @@ jobs:
         run: cmake -E make_directory build/linux-i686/.cmake/api/v1/query && cmake -E touch build/linux-i686/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset linux-i686
-      - name: Build
-        run: cmake --build --preset linux-i686
-      - name: Select the tests
+      - name: Select the targets
         id: select
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I tools/ci_select.py --build build/linux-i686 --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
+      - name: Build
+        shell: bash
+        env:
+          TARGETS: ${{ steps.select.outputs.build_targets_file }}
+        # A pull request builds only the targets that its changes affect. See "Test selection" at the top.
+        run: |
+          if [ -z "$TARGETS" ]; then cmake --build --preset linux-i686; exit 0; fi
+          targets="$(tr -d '\r' < "$TARGETS")"
+          if [ -z "$targets" ]; then echo "This change affects no targets to build."; exit 0; fi
+          cmake --build --preset linux-i686 --target $targets
+      - name: Select the tests
+        id: tests
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 -I tools/ci_select.py --build build/linux-i686 --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Test
         env:
-          SELECTED: ${{ steps.select.outputs.tests_file }}
+          SELECTED: ${{ steps.tests.outputs.tests_file }}
         run: |
           filter=()
           if [ -n "$SELECTED" ]; then
@@ -981,17 +1013,31 @@ jobs:
         run: cmake -E make_directory build/linux-servers/.cmake/api/v1/query && cmake -E touch build/linux-servers/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset linux-servers
-      - name: Build
-        run: cmake --build --preset linux-servers
-      - name: Select the tests
+      - name: Select the targets
         id: select
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I tools/ci_select.py --build build/linux-servers --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
+      - name: Build
+        shell: bash
+        env:
+          TARGETS: ${{ steps.select.outputs.build_targets_file }}
+        # A pull request builds only the targets that its changes affect. See "Test selection" at the top.
+        run: |
+          if [ -z "$TARGETS" ]; then cmake --build --preset linux-servers; exit 0; fi
+          targets="$(tr -d '\r' < "$TARGETS")"
+          if [ -z "$targets" ]; then echo "This change affects no targets to build."; exit 0; fi
+          cmake --build --preset linux-servers --target $targets
+      - name: Select the tests
+        id: tests
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 -I tools/ci_select.py --build build/linux-servers --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Test
         env:
-          SELECTED: ${{ steps.select.outputs.tests_file }}
+          SELECTED: ${{ steps.tests.outputs.tests_file }}
         run: |
           filter=()
           if [ -n "$SELECTED" ]; then
@@ -1093,14 +1139,22 @@ jobs:
         run: cmake -E make_directory build/linux-bench/.cmake/api/v1/query && cmake -E touch build/linux-bench/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset linux-bench -DDC_WITH_STEMS=ON
-      - name: Build
-        run: cmake --build --preset linux-bench
       - name: Select the benchmarks
         id: select
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 -I tools/ci_select.py --build build/linux-bench --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Build
+        shell: bash
+        env:
+          TARGETS: ${{ steps.select.outputs.build_targets_file }}
+        # A pull request builds only the targets that its changes affect. See "Test selection" at the top.
+        run: |
+          if [ -z "$TARGETS" ]; then cmake --build --preset linux-bench; exit 0; fi
+          targets="$(grep '_bench$' "$TARGETS" | tr -d '\r' || true)"
+          if [ -z "$targets" ]; then echo "This change affects no targets to build."; exit 0; fi
+          cmake --build --preset linux-bench --target $targets
       - name: Run benchmarks
         env:
           AFFECTED: ${{ steps.select.outputs.targets_file }}
@@ -1111,6 +1165,7 @@ jobs:
           # shows only the benchmarks that ran.
           for bench in build/linux-bench/libs/*/dc_*_bench; do
             if [ -n "$AFFECTED" ] && ! grep -qx "$(basename "$bench")" "$AFFECTED"; then continue; fi
+            [ -x "$bench" ] || continue
             xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
               --benchmark_out="bench-new/$(basename "$bench").json" --benchmark_out_format=json
           done

@@ -6,7 +6,7 @@ A pull request runs only the tests and the black-box checks of the code that it 
 
 | Event | Unit tests | Black-box checks | Benchmarks |
 | --- | --- | --- | --- |
-| Pull request | Only the tests of the changed targets and of the targets that use them | Only the checks of the changed files | Only the benchmarks of the changed targets |
+| Pull request | Only the tests of the changed targets and of the targets that use them (each job builds only these targets) | Only the checks of the changed files | Only the benchmarks of the changed targets |
 | Push to `main` | All | All | All (this makes the baseline) |
 | Nightly (03:17 UTC) | All | All | All |
 | Manual (`workflow_dispatch`) | All | All | All |
@@ -22,13 +22,14 @@ Changes to `docs/`, Markdown files and `LICENSE` have no effect. The compiler jo
 ## How the selection works
 
 1. Before the configure step, CI makes the CMake file API query `build/<preset>/.cmake/api/v1/query/codemodel-v2`. CMake then writes the code model: each target, its source files, its folder and the targets that it uses.
-2. After the build, `tools/ci_select.py` gets the files that changed between the base commit of the pull request and the merge commit.
+2. After the configure step, `tools/ci_select.py` gets the files that changed between the base commit of the pull request and the merge commit.
 3. The script finds the owners of each changed file:
    - The targets that list the file as a source.
    - Else, the targets of the nearest folder that has targets. In the folder of a library, a file under `tests/` is only part of the test target, and a file under `bench/` is only part of the benchmark target. Thus, test data does not select the tests of other libraries.
 4. The affected targets are the owners and all the targets that use the owners, directly or through other targets.
-5. The script reads `ctest --show-only=json-v1` and selects each test whose program is an affected target. `ctest --tests-from-file` then runs only these tests. When no test is selected, the test step stops with success.
-6. The benchmark job runs only the `*_bench` programs that are affected targets. The comparison with `main` shows only these benchmarks.
+5. The build step builds only the affected targets that can be built (`cmake --build --target`), and the programs of the black-box checks when a check runs. When no target is affected, the build step stops with success. Thus the ASan, TSan, 32-bit, server and benchmark jobs compile only the changed code and the code that uses it.
+6. After the build, the script runs again and reads `ctest --show-only=json-v1` and selects each test whose program is an affected target. `ctest --tests-from-file` then runs only these tests. When no test is selected, the test step stops with success.
+7. The benchmark job builds and runs only the `*_bench` programs that are affected targets. The comparison with `main` shows only these benchmarks.
 
 ## Black-box checks
 
