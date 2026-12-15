@@ -12,6 +12,8 @@ The chain runs offline. It allocates and goes through the audio more than once, 
 | `deckcast/mastering/disc.hpp` | `DiscTrack`, `DiscInfo`, `DiscPlan`, `disc_layout`, `disc_audio_source` and `export_ddp` |
 | `deckcast/mastering/timecode.hpp` | `TimeFormat`, `format_time`, `parse_time` and the sector rounding functions |
 | `deckcast/mastering/timeline_render.hpp` | `MediaAudio`, `RenderPlan`, `Renderer`, `TimelinePlayer`, `check_clips` and `render_range` |
+| `deckcast/mastering/timeline_disc.hpp` | `check_disc`, `make_disc`, `make_disc_output`, `make_disc_cue`, `export_timeline_ddp` and `export_timeline_wav_cue` |
+| `deckcast/mastering/timeline_project.hpp` | `timeline_to_json`, `timeline_from_json`, the project file, and `timeline_from_cue` |
 | `deckcast/mastering/timeline.hpp` | `Timeline`, `TimelineState`, `Media`, `Event`, `Fade`, `EnvelopePoint`, `EventEffect`, `TrackMarker`, `IndexMarker` and `DiscData` |
 
 ## The chain
@@ -182,6 +184,34 @@ These effects replace the VST 2 plug-ins of the reference design. An effect keep
 
 `check_clips()` renders the plan and finds the clips before an export: 3 samples in a row (`ClipCheckOptions::run`) at or above 16-bit full scale in one channel. It gives the first sample of each clip (up to 100), the count and the peak. `render_range()` renders a part of the plan into memory.
 
+### Disc and export
+
+`check_disc()` checks the Red Book rules of a timeline. It gives errors and warnings:
+
+| Level | Problem |
+| --- | --- |
+| Error | No track marker, or more than 99 tracks |
+| Error | A track shorter than 4 s, or no audio after the last track marker |
+| Error | A bad ISRC form: 12 characters, the country (2 letters), the registrant (3 letters or digits), the year (2 digits) and the number (5 digits) |
+| Error | A catalogue number that is not 13 digits |
+| Error | More than 99 indexes in a track, an index marker in a pause, before the first track or after the end |
+| Error | CD-Text that needs more than 256 packs |
+| Warning | Audio before the first track marker. It is not on the disc |
+| Warning | A catalogue number with a bad EAN-13 check digit |
+| Warning | A program that is longer than the target disc (74 or 80 minutes) |
+
+`make_disc()` makes the `cd::DiscLayout`. LBA 0 is the first track marker. Track n goes from its marker to the start of the pause of track n + 1. The last track ends at the end of the last event. The pause of the first track is not used, because the writer adds the 2-second pregap of track 1. The CD-Text is one English block (ISO 8859-1) with the album and track text, the catalogue number and the ISRCs.
+
+`make_disc_output()` gives the 16-bit audio stream for `cd::write_disc()` and `cd::write_ddp()`. It dithers the float mix with noise shaping (Lipshitz by default), or rounds it. It counts the clipped samples. With `DiscOutputOptions::master`, the mastering chain runs over the whole program first: the program is rendered into memory (about 750 MB for 74 minutes) and `master_track()` makes the 16-bit output with dither or HDCD. Then the stream uses that output without more dither.
+
+`export_timeline_ddp()` writes a DDP 2.00 fileset with the PQ sheets. `export_timeline_wav_cue()` writes one 16-bit WAV file and a CUE sheet (`make_disc_cue()`): CATALOG, the album text, and for each track the text, ISRC, FLAGS PRE and DCP, INDEX 00 for a pause and INDEX 01 and up. Before an export, `check_clips()` runs over the program. A clip stops the export with `conflict` and the message "Possible digital clipping in audio has been detected at time mm:ss:ff". Set `check_clips` to false to export anyway. With a mastering chain, the clip check does not run, because the limiter sets the peaks.
+
+### Project file and CUE import
+
+`timeline_to_json()` and `timeline_from_json()` write and read the project file: a JSON object with `"format": "deckcast-cd-project"`, a version, the media, the events, the markers and the disc data. The identifiers stay the same. A file from a newer version gives `unsupported`. `write_timeline_project()` writes a temporary file first, so a failure does not leave a part-written file. The paths of the media are stored as the program gives them.
+
+`timeline_from_cue()` makes a timeline from a CUE sheet of audio tracks and one media entry for each FILE block. The files go one after the other on layer 0. Each track gets a track marker at INDEX 01, with the pause from INDEX 00 (also in the file before, as EAC writes it) and from PREGAP. A PREGAP is silence that is not in the file, so the event is cut there and the rest moves later. INDEX 02 and up become index markers. TITLE, PERFORMER, SONGWRITER, ISRC, CATALOG, FLAGS PRE and DCP, and REM COMPOSER are kept. A data track gives `unsupported`.
+
 ### Time formats
 
 `format_time()` and `parse_time()` convert a position in samples to and from text:
@@ -216,3 +246,5 @@ The tests use test music with drum-like peaks. They check these results:
 The timeline tests check the append of media with pauses and track markers, the 4-second minimum, ripple delete, move and trim, split, overlaps on a layer, the refusal of bad values without a change, named undo and redo, groups, snap, and the five fade shapes. The time format tests check each format, drop-frame numbers and the return trip through text. `BM_TimelineRippleMove` measures one ripple edit on a disc of 99 tracks, and `BM_TimelineSnap` measures one snap on that disc.
 
 The render tests check the place of events, the media offset, mono media, the mute, the fade shapes, the gain, the volume and pan envelopes, the crossfade between the layers, the effects and their checks, the same output from blocks and from one render, the shuttle (normal, double speed, reverse, stop, and no allocation) and the clip check. `BM_RenderTimeline` measures 1 s of a crossfade with fades and envelopes, without and with effects. `BM_PlayerVarispeed` measures one callback of 512 frames at 1.37 times. `BM_CheckClips` measures the clip check of 35 s.
+
+The disc tests check the ISRC and catalogue number forms, the layout from the markers, the errors and warnings of `check_disc()`, a DDP export that `cd::read_ddp()` reads back with the same layout, audio and checksums, the WAV and CUE export, the stop at a clip, and the mastering chain in the export. The project tests check the return trip through JSON and the file, the refusals, and the import of a CUE sheet with one file (INDEX 00, INDEX 02 and PREGAP) and of an EAC sheet with one file for each track. `BM_DiscSource` measures 10 s of the dithered 16-bit stream, and `BM_ProjectJson` measures the save and the load of a project of 20 tracks.
