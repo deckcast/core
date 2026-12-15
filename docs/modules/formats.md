@@ -14,6 +14,7 @@
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
 | `deckcast/formats/emu_bank.hpp` | E-mu E4 banks: `read_emu_bank`, `emu_sample_info` and `decode_emu_sample` |
+| `deckcast/formats/sysex.hpp` | MIDI System Exclusive files and E-mu preset dumps: `split_sysex`, `read_emu_presets`, `write_emu_preset` and `emu_product_name` |
 | `deckcast/formats/os9_module.hpp` | OS-9/68000 memory modules for CD-i programs: `make_os9_program`, `make_os9_data_module`, `read_os9_module`, `os9_seal_module`, `os9_crc` and `os9_header_parity` |
 
 Each format has two levels of function:
@@ -127,6 +128,17 @@ An E-mu E4 sampler keeps its presets and samples in banks (type "E4B0" on an E4 
 - `emu_sample_info` gives the sample rate, the channels, the frames and the loop in frames. `decode_emu_sample` gives the samples as `PcmAudio`, which `write_wav` writes.
 
 The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample with a loop and a mono sample, and damaged banks. The benchmark is `BM_DecodeEmuSample` (a stereo sample of 10 seconds).
+
+## MIDI SysEx files and E-mu presets
+
+A SysEx file (.syx) holds MIDI System Exclusive messages one after the other. The preset library files of the E-mu sound modules (.EMU) are SysEx files too. The frame of a message comes from the MIDI 1.0 specification. The layout of an E-mu preset dump comes from a black-box study of the Proteus preset library files that the requester found (EMU_UTIL.DOC of these libraries says that the files are raw SysEx data). No program source was read.
+
+- `split_sysex` finds the messages: F0h, the manufacturer ID (one byte, or 00h and two more bytes), data bytes below 80h, and F7h. A byte outside a message that is not F0h, a status byte in a message and a message with no F7h give `parse`.
+- An E-mu preset dump is F0h 18h, the product ID (04h for Proteus), the device ID, 01h, the preset number (two 7-bit bytes, low byte first), the parameters, a checksum and F7h. Each parameter is a 14-bit value in two 7-bit bytes, low byte first. The checksum is the sum of the parameter bytes, modulo 128. The first 12 parameters are the characters of the preset name. A Proteus preset has 128 parameters, so its message has 265 bytes, and a bank of 64 presets has 16,960 bytes.
+- `read_emu_presets` gives each preset dump with its number, name, parameters and a flag for a good checksum. Other messages are left out.
+- `write_emu_preset` writes one preset dump again with a new preset number and device ID, for example to send one preset of a bank to another location.
+
+The tests write banks of presets and read them back, with a bad checksum and other messages in the file. The benchmark is `BM_ReadEmuPresets` (1000 preset dumps).
 
 ## Verification
 
