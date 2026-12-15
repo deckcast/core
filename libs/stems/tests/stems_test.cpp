@@ -28,7 +28,7 @@ TEST(Stems, NamesRoundTrip) {
     EXPECT_FALSE(dc::stems::parse_stem("kazoo").has_value());
 }
 
-/// The presets know the two models of the project by file name, with or without a folder.
+/// The presets know the MDX-Net models of the project by file name, with or without a folder.
 TEST(Stems, MdxPresets) {
     const auto hq = dc::stems::mdx_preset("models/UVR-MDX-NET-Inst_HQ_3.onnx");
     ASSERT_TRUE(hq.has_value());
@@ -38,6 +38,19 @@ TEST(Stems, MdxPresets) {
     EXPECT_FLOAT_EQ(hq->compensate, 1.022F);
     EXPECT_EQ(hq->primary, Stem::instrumental);
     EXPECT_EQ(hq->secondary, Stem::vocals);
+
+    const auto hq4 = dc::stems::mdx_preset("UVR-MDX-NET-Inst_HQ_4.onnx");
+    ASSERT_TRUE(hq4.has_value());
+    EXPECT_EQ(hq4->n_fft, 5120U);
+    EXPECT_EQ(hq4->dim_f, 2560U);
+    EXPECT_FLOAT_EQ(hq4->compensate, 1.019F);
+    EXPECT_EQ(hq4->primary, Stem::instrumental);
+
+    const auto hq5 = dc::stems::mdx_preset("/models/UVR-MDX-NET-Inst_HQ_5.onnx");
+    ASSERT_TRUE(hq5.has_value());
+    EXPECT_EQ(hq5->n_fft, 5120U);
+    EXPECT_EQ(hq5->dim_f, 2560U);
+    EXPECT_FLOAT_EQ(hq5->compensate, 1.01F);
 
     const auto kara = dc::stems::mdx_preset("C:\\Models\\uvr_mdxnet_kara_2.onnx");
     ASSERT_TRUE(kara.has_value());

@@ -5,5 +5,5 @@ This folder has the notice texts of the components that vcpkg does not install a
 | File | Component |
 | --- | --- |
 | `htdemucs.txt` | The HT-Demucs model weights of `dc_stems` (Meta) |
-| `uvr-mdx-net.txt` | The UVR-MDX-NET-Inst_HQ_3 model weights of `dc_stems` (Ultimate Vocal Remover) |
+| `uvr-mdx-net.txt` | The UVR-MDX-NET-Inst_HQ_4 model weights of `dc_stems` (Ultimate Vocal Remover) |
 | `onnxruntime.txt` | ONNX Runtime, the inference engine of `dc_stems` |

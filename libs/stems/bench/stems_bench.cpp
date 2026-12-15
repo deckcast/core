@@ -48,7 +48,7 @@ void BM_DemucsSpectrogramInverse(benchmark::State& state) {
 }
 BENCHMARK(BM_DemucsSpectrogramInverse)->Unit(benchmark::kMillisecond);
 
-/// Transforms one MDX-Net chunk (UVR-MDX-NET-Inst_HQ_3 settings) forward and back.
+/// Transforms one MDX-Net chunk (UVR-MDX-NET-Inst_HQ_4 settings) forward and back.
 void BM_MdxSpectrogramRoundTrip(benchmark::State& state) {
     auto spec = dc::stems::MdxSpectrogram::create(6144, 1024, 3072, 256).value();
     const auto audio = dc::stems::test::music(spec.chunk(), 2);
@@ -93,7 +93,7 @@ void BM_MdxSeparateTestModel(benchmark::State& state) {
 BENCHMARK(BM_MdxSeparateTestModel)->Unit(benchmark::kMillisecond);
 
 /// Separates 10 s of stereo with a real model from DC_BENCH_STEMS_MODELS: argument 0 is the
-/// htdemucs.onnx (Demucs, 4 stems), 1 is UVR-MDX-NET-Inst_HQ_3.onnx.
+/// htdemucs.onnx (Demucs, 4 stems), 1 is UVR-MDX-NET-Inst_HQ_4.onnx.
 void BM_RealModel(benchmark::State& state, const std::filesystem::path& file) {
     std::unique_ptr<dc::stems::Separator> sep;
     if (state.range(0) == 0) {
@@ -118,7 +118,7 @@ bool register_real_models() {
         return false;
     }
     const std::filesystem::path folder(*dir);
-    const std::filesystem::path files[] = {folder / "htdemucs.onnx", folder / "UVR-MDX-NET-Inst_HQ_3.onnx"};
+    const std::filesystem::path files[] = {folder / "htdemucs.onnx", folder / "UVR-MDX-NET-Inst_HQ_4.onnx"};
     for (s64 i = 0; i < 2; ++i) {
         const auto& file = files[i];
         if (std::filesystem::exists(file)) {

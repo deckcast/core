@@ -65,7 +65,7 @@ The `dc_ui` toolkit uses these libraries. All of them are permitted in the GPL b
 
 `dc_stems` (`DC_WITH_STEMS`, OFF by default) uses ONNX Runtime (MIT). Keep its copyright notice and `ThirdPartyNotices.txt` from the ONNX Runtime package with the program.
 
-The model weights of `dc_stems` are not in the source code of core. The `stem-models` release of core redistributes `htdemucs.onnx` and `UVR-MDX-NET-Inst_HQ_3.onnx`, and `dc_stems` downloads them from there (see [modules/stems.md](modules/stems.md)):
+The model weights of `dc_stems` are not in the source code of core. The `stem-models` release of core redistributes `htdemucs.onnx` and `UVR-MDX-NET-Inst_HQ_4.onnx`, and `dc_stems` downloads them from there (see [modules/stems.md](modules/stems.md)):
 
 - HT-Demucs: the Demucs code is MIT. The Demucs repository gives no licence for the pretrained weights. Users of the Hugging Face page of HTDemucs ask if the weights are for research only. The author has not answered.
 - MDX-Net of Ultimate Vocal Remover: the UVR code is MIT. The UVR README asks developers who use the models to honour the MIT licence and to give credit to UVR and its developers. The model files have no licence file of their own.

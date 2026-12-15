@@ -37,8 +37,10 @@ struct MdxPreset {
 };
 
 /// The known MDX-Net models.
-constexpr std::array<MdxPreset, 2> mdx_presets = {{
+constexpr std::array<MdxPreset, 4> mdx_presets = {{
     {"UVR-MDX-NET-Inst_HQ_3", 6144, 3072, 1.022F, Stem::instrumental, Stem::vocals},
+    {"UVR-MDX-NET-Inst_HQ_4", 5120, 2560, 1.019F, Stem::instrumental, Stem::vocals},
+    {"UVR-MDX-NET-Inst_HQ_5", 5120, 2560, 1.010F, Stem::instrumental, Stem::vocals},
     // A karaoke model: the instrumental keeps the backing voices, and "vocals" is the lead voice.
     {"UVR_MDXNET_KARA_2", 5120, 2048, 1.065F, Stem::instrumental, Stem::vocals},
 }};
