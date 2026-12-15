@@ -3,6 +3,8 @@
 
 #include "deckcast/fs/hfe.hpp"
 
+#include "deckcast/fs/amiga_track.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -299,9 +301,10 @@ Result<HfeDisk> decode_hfe(std::span<const u8> file) {
     }
     HfeDisk disk;
     disk.info = info.value();
-    if (disk.info.encoding != HfeEncoding::isoibm_mfm && disk.info.encoding != HfeEncoding::unknown) {
+    const bool amiga = disk.info.encoding == HfeEncoding::amiga_mfm;
+    if (disk.info.encoding != HfeEncoding::isoibm_mfm && disk.info.encoding != HfeEncoding::unknown && !amiga) {
         return fail(ErrorCode::unsupported,
-                    "Only HFE files of ISO/IBM MFM tracks (or of an unknown encoding) are read");
+                    "Only HFE files of ISO/IBM MFM or Amiga MFM tracks (or of an unknown encoding) are read");
     }
     const usize lut = usize{le16(file.data() + 0x12)} * kBlockBytes;
     if (lut + usize{disk.info.tracks} * 4 > file.size()) {
@@ -332,7 +335,22 @@ Result<HfeDisk> decode_hfe(std::span<const u8> file) {
             if (disk.info.version == 3) {
                 bytes = strip_v3_opcodes(bytes);
             }
-            decoded.push_back(decode_mfm_track(bytes));
+            auto sectors = amiga ? std::vector<HfeSector>{} : decode_mfm_track(bytes);
+            if (sectors.empty() && disk.info.encoding != HfeEncoding::isoibm_mfm) {
+                // An Amiga track: the sector header gives the cylinder, the side of the file gives the head.
+                for (auto& a : decode_amiga_mfm_track(bytes, bytes.size() * 8)) {
+                    HfeSector h;
+                    h.cylinder = a.track / 2;
+                    h.head = side;
+                    h.sector = a.sector;
+                    h.size = static_cast<u32>(a.data.size());
+                    h.header_ok = a.header_ok;
+                    h.data_ok = a.data_ok;
+                    h.data = std::move(a.data);
+                    sectors.push_back(std::move(h));
+                }
+            }
+            decoded.push_back(std::move(sectors));
             places.emplace_back(t, side, decoded.size() - 1);
         }
     }

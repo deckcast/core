@@ -3,6 +3,7 @@
 
 #include "flux_sides.hpp"
 
+#include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/hfe.hpp>
 
 #include <algorithm>
@@ -28,6 +29,90 @@ usize count_good(const std::vector<HfeSector>& sectors) {
         std::count_if(sectors.begin(), sectors.end(), [](const HfeSector& s) { return s.header_ok && s.data_ok; }));
 }
 
+/// Decodes the Amiga sectors of a side with a cell width.
+Result<std::vector<AmigaSector>> decode_amiga_side(const FluxSide& side, double cell_us) {
+    auto flux = side.load();
+    if (!flux.ok()) {
+        return flux.error();
+    }
+    const auto cells = flux_to_cells(flux.value(), cell_us, 0);
+    return decode_amiga_mfm_track(cells.bits, cells.count);
+}
+
+/// Counts the Amiga sectors with good checksums.
+usize count_good_amiga(const std::vector<AmigaSector>& sectors) {
+    return static_cast<usize>(
+        std::count_if(sectors.begin(), sectors.end(), [](const AmigaSector& s) { return s.header_ok && s.data_ok; }));
+}
+
+/// Reads the sides as Amiga tracks: it finds the cell width on the first side, and puts each good sector at the
+/// place of the track number of its header. The image has 11 or 22 sectors of 512 bytes on each side (an ADF image).
+/// It fails with unsupported when the first side has no Amiga sectors.
+Result<FloppyReport> read_amiga_sides(std::span<const FluxSide> sides, const char* what,
+                                      const std::atomic<bool>* cancel) {
+    double cell_us = 0;
+    std::vector<AmigaSector> first;
+    for (const double c : {2.0, 1.0}) {
+        auto sectors = decode_amiga_side(sides.front(), c);
+        if (!sectors.ok()) {
+            return sectors.error();
+        }
+        if (count_good_amiga(sectors.value()) > count_good_amiga(first)) {
+            first = std::move(sectors).value();
+            cell_us = c;
+        }
+    }
+    if (count_good_amiga(first) == 0) {
+        return fail(ErrorCode::unsupported,
+                    std::string("The first track of the ") + what + " has no MFM sectors (PC or Amiga)");
+    }
+    const u32 per_track = cell_us < 1.5 ? 22 : 11;
+    std::map<std::pair<u32, u32>, std::vector<u8>> good;  // By track number and sector.
+    std::map<std::pair<u32, u32>, std::string> bad;
+    u32 tracks = 0;
+    for (const auto& side : sides) {
+        if (cancel != nullptr && cancel->load()) {
+            return fail(ErrorCode::conflict, "The floppy job was stopped");
+        }
+        auto sectors = decode_amiga_side(side, cell_us);
+        if (!sectors.ok()) {
+            return sectors.error();
+        }
+        for (auto& s : sectors.value()) {
+            // The head of the drive gives the side; the header gives the cylinder.
+            if (!s.header_ok || s.sector >= per_track || s.track / 2 >= 100) {
+                continue;
+            }
+            const u32 track = (s.track / 2) * 2 + side.head;
+            const auto key = std::make_pair(track, s.sector);
+            if (s.data_ok) {
+                tracks = std::max(tracks, track + 1);
+                good.try_emplace(key, std::move(s.data));
+                bad.erase(key);
+            } else if (good.count(key) == 0) {
+                bad[key] = "bad data checksum";
+            }
+        }
+    }
+    tracks += tracks % 2;
+    FloppyReport report;
+    const usize track_bytes = usize{per_track} * 512;
+    report.image.assign(track_bytes * tracks, 0);
+    for (u32 t = 0; t < tracks; ++t) {
+        for (u32 n = 0; n < per_track; ++n) {
+            const auto found = good.find({t, n});
+            if (found != good.end()) {
+                std::copy(found->second.begin(), found->second.end(),
+                          report.image.begin() + static_cast<std::ptrdiff_t>(t * track_bytes + usize{n} * 512));
+                continue;
+            }
+            const auto why = bad.find({t, n});
+            report.bad.push_back({t / 2, t % 2, n, why == bad.end() ? "not found" : why->second});
+        }
+    }
+    return report;
+}
+
 }  // namespace
 
 /// Tries the three cell widths on the first side, then decodes each side once with the best width.
@@ -49,7 +134,7 @@ Result<FloppyReport> read_flux_sides(std::span<const FluxSide> sides, const char
         }
     }
     if (count_good(first) == 0) {
-        return fail(ErrorCode::unsupported, std::string("The first track of the ") + what + " has no MFM sectors");
+        return read_amiga_sides(sides, what, cancel);
     }
     std::map<u32, u32> sizes;
     u32 low = ~0U;

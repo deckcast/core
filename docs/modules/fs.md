@@ -47,6 +47,7 @@
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text` and `gpt_crc32` |
 | `deckcast/fs/amiga.hpp` | `AmigaInfo`, `AmigaFile`, `AmigaVolume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_amiga`, `has_amiga`, `amiga_protection_text`, `AmigaNewFile`, `AdfOptions` and `make_adf_image` |
+| `deckcast/fs/amiga_track.hpp` | `AmigaSector`, `decode_amiga_mfm_track` and `encode_amiga_mfm_track`: the MFM tracks of Amiga disks |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
@@ -296,6 +297,8 @@ CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_d
 - A hard link to a file reads the data of its target. A hard link to a folder shows as an empty folder. A soft link gives its target in `Entry::link`.
 
 `make_adf_image()` makes a new OFS or FFS image of 1760 or 3520 blocks with files and folders: the boot block (not bootable), the root, one bitmap block and the hash chains. The tests read a disk made by hand from the byte offsets of the description, and the images of the writer. No black-box Amiga tool checks the images yet.
+
+`amiga_track.hpp` reads and writes the MFM tracks of Amiga disks, from public prose descriptions of the Amiga disk format. `decode_amiga_mfm_track()` finds each pair of sync words 4489h and decodes the info long (the track number, the sector number and the sectors before the gap), the label, the two checksums and the 512 data bytes from their odd and even bits. `encode_amiga_mfm_track()` writes 11 sectors on 100000 cells (double density) or 22 sectors on 200000 cells (high density). The flux readers (KryoFlux, SCP) try the ISO/IBM sectors first; when the first track has none, they read Amiga tracks and give an ADF image. An HFE file with the Amiga MFM encoding (or an unknown encoding and no ISO/IBM sectors) also gives an ADF image. The tests write ADF images as SCP and HFE files of both densities and read them back.
 
 ## E-mu E4 volumes
 
@@ -838,6 +841,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_HfsPlusOpenWalk`: open an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes) and walk it.
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.
 - `BM_AmigaOpenRead`: open an FFS disk with 20 files of 40 KiB in 4 folders and read all files.
+- `BM_AmigaTrackDecode`: decode the MFM cells of one double-density Amiga track to its 11 sectors.
 - `BM_D64OpenRead`: open a full Commodore 1541 disk image and read its one file of 664 sectors through the sector chain in parts of 64 KiB.
 - `BM_EnsoniqRead`: open an Ensoniq disk and read a file of 1500 blocks, each in a different place, through the FAT in parts of 64 KiB.
 - `BM_EmuE4Read`: open an E-mu E4 volume with 1 MiB clusters and read a bank of 8 MiB whose clusters are in reverse order, in parts of 64 KiB.
