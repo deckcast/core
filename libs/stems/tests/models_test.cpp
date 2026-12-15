@@ -83,7 +83,7 @@ TEST(Models, TableMatchesModelsJson) {
     }
     ASSERT_NE(dc::stems::find_model_download("htdemucs.onnx"), nullptr);
     EXPECT_EQ(dc::stems::find_model_download("nothing.onnx"), nullptr);
-    EXPECT_TRUE(dc::stems::mdx_preset("UVR-MDX-NET-Inst_HQ_3.onnx").has_value());
+    EXPECT_TRUE(dc::stems::mdx_preset("UVR-MDX-NET-Inst_HQ_4.onnx").has_value());
 }
 
 /// A missing file is downloaded, checked and renamed. A second call does not download again.

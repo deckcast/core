@@ -276,7 +276,7 @@ TEST(OpenSeparator, FallsBack) {
 }
 
 /// With real models in the folder of DC_TEST_STEMS_MODELS (htdemucs.onnx, or the 4
-/// htdemucs_ft-*.onnx files, and UVR-MDX-NET-Inst_HQ_3.onnx), the stems of a test mix add up to
+/// htdemucs_ft-*.onnx files, and UVR-MDX-NET-Inst_HQ_4.onnx), the stems of a test mix add up to
 /// the mix. The test is skipped without the variable. CI gets the files from the stem-models
 /// release.
 TEST(RealModels, StemsAddUpToTheMix) {
@@ -309,7 +309,7 @@ TEST(RealModels, StemsAddUpToTheMix) {
         }
         EXPECT_GT(snr_db(mix, sum, 0, mix.size()), 10.0);
     }
-    const auto hq = folder / "UVR-MDX-NET-Inst_HQ_3.onnx";
+    const auto hq = folder / "UVR-MDX-NET-Inst_HQ_4.onnx";
     if (std::filesystem::exists(hq)) {
         auto sep = dc::stems::open_mdx(hq, *dc::stems::mdx_preset(hq.filename().string()));
         ASSERT_TRUE(sep.ok()) << sep.error().message;

@@ -38,7 +38,7 @@ The **Open source libraries** button on the left opens a second dialog. The seco
 4. `dc_add_about` adds the components of `dc_about_add_component`. Core adds these components:
    - ThorVG and AccessKit, which CMake downloads.
    - The Archivo font of `dc_ui`.
-   - ONNX Runtime and the stem separation models, when `dc_stems` is built: HT-Demucs by Meta and UVR-MDX-NET-Inst_HQ_3 by the Ultimate Vocal Remover developers. Their notices in `notices/` give the credit and the licence status of the weights.
+   - ONNX Runtime and the stem separation models, when `dc_stems` is built: HT-Demucs by Meta and UVR-MDX-NET-Inst_HQ_4 by the Ultimate Vocal Remover developers. Their notices in `notices/` give the credit and the licence status of the weights.
 5. At build time, `cmake/AboutGenerate.cmake` writes a C++ file. The file has the licence text of the program and the notice of each component as byte arrays. MSVC does not accept string literals that are longer than 64 KiB. Thus, the file does not use string literals for the texts.
 
 The build makes the C++ file again when a licence file, a notice file or the list of packages changes.
