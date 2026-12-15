@@ -15,6 +15,7 @@
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
 | `deckcast/formats/emu_bank.hpp` | E-mu E4 banks and Emulator X banks and samples: `EmuItemKind`, `emu_item_kind`, `read_emu_bank`, `emu_sample_info` and `decode_emu_sample` |
 | `deckcast/formats/sysex.hpp` | MIDI System Exclusive files and E-mu preset dumps: `split_sysex`, `read_emu_presets`, `write_emu_preset` and `emu_product_name` |
+| `deckcast/formats/synth_sysex.hpp` | SysEx dumps of Yamaha, Roland, Korg and other makers, and the MIDI Sample Dump Standard: `SysexItem`, `read_sysex_items`, `sysex_maker_name`, `SdsSample`, `read_sds_samples` and `write_sds_sample` |
 | `deckcast/formats/os9_module.hpp` | OS-9/68000 memory modules for CD-i programs: `make_os9_program`, `make_os9_data_module`, `read_os9_module`, `os9_seal_module`, `os9_crc` and `os9_header_parity` |
 
 Each format has two levels of function:
@@ -148,6 +149,19 @@ A SysEx file (.syx) holds MIDI System Exclusive messages one after the other. Th
 - `write_emu_preset` writes one preset dump again with a new preset number and device ID, for example to send one preset of a bank to another location.
 
 The tests write banks of presets and read them back, with a bad checksum and other messages in the file. The benchmark is `BM_ReadEmuPresets` (1000 preset dumps).
+
+## SysEx dumps of other makers and the Sample Dump Standard
+
+`read_sysex_items` reads the patches and the messages of a SysEx file of any maker. The manufacturer IDs and the Sample Dump Standard come from the MIDI 1.0 specification; the Yamaha and Roland layouts come from the MIDI implementation charts in the owner's manuals. No program source was read.
+
+- Yamaha bulk dumps (43h): F0h 43h 0nh, the format, the byte count (two 7-bit bytes, high byte first), the data, the checksum and F7h. The reader gives each voice with its name for format 00h (one DX7 voice, 155 bytes), 09h (32 DX7 voices, 4096 bytes), 03h (one voice of the DX21, DX27, DX100, TX81Z or DX11, 93 bytes) and 04h (32 of these voices, 4096 bytes). Another format gives one item, for example "format 7Eh". A checksum is good when the sum of the data and the checksum is a multiple of 128.
+- Roland data set messages (41h, command 12h): the reader names the model (D-50, the MT-32 and LA synthesizers, GS, JV-1080 and JV-2080, else the model ID in hexadecimal), checks the checksum (the sum of the address, the data and the checksum is a multiple of 128) and gives the address. Patch names of Roland dumps are not read yet.
+- Korg messages (42h, 3nh): the reader gives the model ID and the function. Patch names of Korg dumps are not read yet.
+- E-mu preset dumps give their presets, as `read_emu_presets` does. A message of another maker gives one item with the name of the maker (from a table of the makers that sound files use most), or "Maker XXh".
+- `read_sds_samples` decodes each Sample Dump Standard dump: the header (subID 01h: the sample number, the bits, the period in nanoseconds, the length and the loop) and the data packets after it (subID 02h: 120 bytes and a checksum, the XOR of the bytes from 7Eh to the end of the data). Each word takes (bits + 6) / 7 bytes, most significant bits first and left-justified; 0 is the lowest value. A packet with a bad checksum is counted and kept.
+- `write_sds_sample` writes the first channel of audio as a dump of 8 to 28 bits, with no loop.
+
+The tests write Yamaha banks and single voices with good and bad checksums, the GS reset message of Roland, Korg and other messages, and Sample Dump Standard dumps of 8, 16 and 24 bits that they read back. The benchmark is `BM_SdsDecode` (one second of 16-bit audio). No dump from a real instrument was tested yet.
 
 ## Verification
 
