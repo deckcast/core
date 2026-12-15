@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/alcohol.hpp>
+#include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
@@ -343,6 +344,40 @@ void BM_D64OpenRead(benchmark::State& state) {
     state.SetBytesProcessed(bytes);
 }
 BENCHMARK(BM_D64OpenRead);
+
+/// Opens an FFS disk of 1760 blocks with 20 files of 40 KiB in 4 folders and reads all files: the hash chains, the
+/// extension blocks and the reads.
+void BM_AmigaOpenRead(benchmark::State& state) {
+    std::vector<dc::fs::AmigaNewFile> files;
+    for (int d = 0; d < 4; ++d) {
+        files.push_back({"Folder" + std::to_string(d), true, {}, ""});
+        for (int f = 0; f < 5; ++f) {
+            files.push_back({"Folder" + std::to_string(d) + "/File" + std::to_string(f), false,
+                             std::vector<u8>(40 << 10, static_cast<u8>(d * 5 + f)), ""});
+        }
+    }
+    dc::fs::MemorySource source(dc::fs::make_adf_image({}, files).value(), 512);
+    std::vector<u8> buffer(40 << 10);
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_amiga(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        auto walked = volume.value().walk(  /// Reads each file.
+            [&](const std::string&, const dc::fs::Entry& e) {
+                if (!e.folder) {
+                    benchmark::DoNotOptimize(volume.value().read(e, 0, buffer).value());
+                    bytes += static_cast<s64>(e.size);
+                }
+                return true;
+            });
+        benchmark::DoNotOptimize(walked.ok());
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_AmigaOpenRead);
 
 /// Makes a high density Ensoniq disk (3200 blocks) with one file of 1500 blocks in every second block, so that the
 /// reader follows the FAT for each block.
