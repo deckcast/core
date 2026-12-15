@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/archive.hpp>
@@ -384,6 +385,40 @@ void BM_AmigaOpenRead(benchmark::State& state) {
 }
 BENCHMARK(BM_AmigaOpenRead);
 
+/// Opens an E format ADFS disk with 12 files of 48 KiB in 3 folders and reads all files: the new map, the directories
+/// and the reads.
+void BM_AdfsOpenRead(benchmark::State& state) {
+    std::vector<dc::fs::AdfsNewFile> files;
+    for (int d = 0; d < 3; ++d) {
+        files.push_back({"Folder" + std::to_string(d), true, {}, 0xFFD, 0});
+        for (int f = 0; f < 4; ++f) {
+            files.push_back({"Folder" + std::to_string(d) + "/File" + std::to_string(f), false,
+                             std::vector<u8>(48 << 10, static_cast<u8>(d * 4 + f)), 0xFFD, 0});
+        }
+    }
+    dc::fs::MemorySource source(dc::fs::make_adfs_image(dc::fs::AdfsFormat::e, "Bench", files).value(), 1024);
+    std::vector<u8> buffer(48 << 10);
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_adfs(source);
+        if (!volume.ok()) {
+            state.SkipWithError(volume.error().message.c_str());
+            break;
+        }
+        auto walked = volume.value().walk(  /// Reads each file.
+            [&](const std::string&, const dc::fs::Entry& e) {
+                if (!e.folder) {
+                    benchmark::DoNotOptimize(volume.value().read(e, 0, buffer).value());
+                    bytes += static_cast<s64>(e.size);
+                }
+                return true;
+            });
+        benchmark::DoNotOptimize(walked.ok());
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_AdfsOpenRead);
+
 /// Makes a high density Ensoniq disk (3200 blocks) with one file of 1500 blocks in every second block, so that the
 /// reader follows the FAT for each block.
 std::vector<dc::u8> ensoniq_bench_disk() {
@@ -463,7 +498,7 @@ BENCHMARK(BM_HfeDecode);
 /// each file.
 void BM_CpmOpen(benchmark::State& state) {
     const auto& f = *dc::fs::find_cpm_format("Amstrad PCW 720 KB");
-    std::vector<u8> image(f.bytes(), 0xE5);
+    std::vector<u8> image(static_cast<usize>(f.bytes()), 0xE5);
     const usize dir = usize{f.reserved_tracks} * f.sectors * f.sector_bytes;
     for (dc::u32 n = 0; n < 256; ++n) {
         u8* e = image.data() + dir + usize{n} * 32;
