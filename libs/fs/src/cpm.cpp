@@ -373,7 +373,7 @@ Result<CpmFile> CpmVolume::file_info(const Entry& file) const {
     if (file.folder || file.id == 0 || file.id > records_.size()) {
         return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
     }
-    return records_[file.id - 1].file;
+    return records_[static_cast<usize>(file.id - 1)].file;
 }
 
 /// Visits the files of user 0, then the files of each user folder.

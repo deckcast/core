@@ -321,7 +321,7 @@ Result<std::vector<u8>> encode_scp(std::span<const FluxTrack> tracks, u32 heads,
                     --zeros;
                     rest = 0xFFFF;
                 }
-                out.insert(out.end(), zeros * 2, u8{0});
+                out.insert(out.end(), static_cast<usize>(zeros * 2), u8{0});
                 out.push_back(static_cast<u8>(rest >> 8U));
                 out.push_back(static_cast<u8>(rest));
             }
