@@ -527,6 +527,14 @@ jobs:
           command -v genisoimage >/dev/null || sudo apt-get install -y genisoimage
           python3 -I tools/session_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/sessions"
+      - name: Check the D64 reader with c1541 of VICE (Linux)
+        if: matrix.preset == 'linux-gcc'
+        # c1541 (a black box) formats 1541 disk images and writes PRG, SEQ and USR files to them. dc_disc_image
+        # d64-files must give each file with the same size and data, in the order of the directory.
+        run: |
+          command -v c1541 >/dev/null || sudo apt-get install -y vice
+          python3 -I tools/d64_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/d64"
       - name: Check the NTFS reader with mkntfs and ntfscp (Linux)
         if: matrix.preset == 'linux-gcc'
         # mkntfs makes NTFS volumes (clusters of 512, 4096 and 65536 bytes, and one with compression) and ntfscp copies
