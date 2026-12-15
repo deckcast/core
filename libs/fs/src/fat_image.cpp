@@ -34,6 +34,17 @@ constexpr u8 kLongName = 0x0F;
 constexpr u8 kDeleted = 0xE5;
 
 /// The standard formats. The values come from the public BPB tables of the IBM PC floppy formats and of DMF.
+/// Tells if a size is 4 GiB or more. A 32-bit size cannot be, and its build gets no check (GCC warns on a check that
+/// is always false).
+template <class T>
+bool over_4_gib(T size) {
+    if constexpr (sizeof(T) > 4) {
+        return size > T{0xFFFFFFFFU};
+    } else {
+        return false;
+    }
+}
+
 constexpr std::array<FloppyFormat, 21> kFormats{{
     {"160 KB", 40, 1, 8, 0xFE, 1, 64, 1},       {"180 KB", 40, 1, 9, 0xFC, 1, 64, 2},
     {"200 KB", 40, 1, 10, 0xF0, 2, 64, 1},      {"205 KB", 41, 1, 10, 0xF0, 2, 64, 1},
@@ -644,11 +655,8 @@ Result<void> FatImage::add_file(std::string_view path, std::span<const u8> data,
     if (bad_name(name)) {
         return fail(ErrorCode::invalid_argument, "The name " + name + " is not valid on FAT");
     }
-    if constexpr (sizeof(usize) > 4) {
-        // A 32-bit build cannot hold 4 GiB of data, so it needs no check.
-        if (data.size() > usize{0xFFFFFFFFU}) {
-            return fail(ErrorCode::invalid_argument, "A FAT file must be smaller than 4 GiB");
-        }
+    if (over_4_gib(data.size())) {
+        return fail(ErrorCode::invalid_argument, "A FAT file must be smaller than 4 GiB");
     }
     if (auto old = lookup(folder, name); old.ok()) {
         if (!replace || (old.value().attributes & kFolder) != 0) {
