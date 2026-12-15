@@ -476,7 +476,7 @@ Result<void> AmigaVolume::read_folder(u32 folder_block, u64 id, u32 depth) {
             const u32 next = get(h, kHashChain);
             records_.push_back(std::move(rec));
             const u64 my_id = records_.size();
-            (id == 0 ? root_kids_ : records_[id - 1].kids).push_back(my_id);
+            (id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids).push_back(my_id);
             if (sec == kUserDir) {
                 if (auto r = read_folder(b, my_id, depth + 1); !r.ok()) {
                     return r;
@@ -490,7 +490,7 @@ Result<void> AmigaVolume::read_folder(u32 folder_block, u64 id, u32 depth) {
 
 /// Gives the contents of a folder.
 const std::vector<u64>& AmigaVolume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[id - 1].kids;
+    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
 }
 
 /// Gives the entries of the contents of a folder, sorted by name.
@@ -500,7 +500,7 @@ Result<std::vector<Entry>> AmigaVolume::list(const Entry& folder) const {
     }
     std::vector<Entry> out;
     for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[k - 1].entry);
+        out.push_back(records_[static_cast<usize>(k - 1)].entry);
     }
     std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return fold(a.name) < fold(b.name); });
     return out;
@@ -524,8 +524,8 @@ Result<Entry> AmigaVolume::find(std::string_view path) const {
         }
         const Entry* next = nullptr;
         for (const u64 k : kids_of(at->id)) {
-            if (same_name(records_[k - 1].entry.name, name)) {
-                next = &records_[k - 1].entry;
+            if (same_name(records_[static_cast<usize>(k - 1)].entry.name, name)) {
+                next = &records_[static_cast<usize>(k - 1)].entry;
                 break;
             }
         }
@@ -572,7 +572,7 @@ Result<AmigaFile> AmigaVolume::file_info(const Entry& entry) const {
     if (entry.id == 0 || entry.id > records_.size()) {
         return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
     }
-    return records_[entry.id - 1].file;
+    return records_[static_cast<usize>(entry.id - 1)].file;
 }
 
 /// Visits the entries of each folder in name order, depth first.
@@ -581,7 +581,7 @@ Result<void> AmigaVolume::walk(const std::function<bool(const std::string& path,
     std::function<bool(u64, const std::string&)> go = [&](u64 id, const std::string& prefix) {
         std::vector<const Record*> kids;
         for (const u64 k : kids_of(id)) {
-            kids.push_back(&records_[k - 1]);
+            kids.push_back(&records_[static_cast<usize>(k - 1)]);
         }
         std::sort(kids.begin(), kids.end(),
                   [](const Record* a, const Record* b) { return fold(a->entry.name) < fold(b->entry.name); });
@@ -638,7 +638,7 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
     /// Writes a text field: a length byte and the characters.
     const auto put_text = [](std::span<u8> b, u32 byte, const std::vector<u8>& text) {
         b[byte] = static_cast<u8>(text.size());
-        std::copy(text.begin(), text.end(), b.begin() + byte + 1);
+        std::copy(text.begin(), text.end(), b.begin() + static_cast<std::ptrdiff_t>(byte + 1));
     };
 
     // The boot block.
