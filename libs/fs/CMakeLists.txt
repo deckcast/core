@@ -40,6 +40,7 @@ dc_add_library(fs
     src/ewf_write.cpp
     src/hfs.cpp
     src/hfsplus.cpp
+    src/emu_e4.cpp
     src/ensoniq.cpp
     src/hfe.cpp
     src/d64.cpp
@@ -89,6 +90,7 @@ dc_add_library(fs
     tests/ntfs_reader_test.cpp
     tests/hfs_test.cpp
     tests/hfsplus_test.cpp
+    tests/emu_e4_test.cpp
     tests/ensoniq_test.cpp
     tests/hfe_test.cpp
     tests/d64_test.cpp

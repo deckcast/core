@@ -3,11 +3,14 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/cdi_image.hpp>
 #include <deckcast/formats/dsd.hpp>
+#include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/formats/os9_module.hpp>
 #include <deckcast/formats/pcm.hpp>
 #include <deckcast/formats/wav.hpp>
 
 #include <benchmark/benchmark.h>
+
+#include "../tests/emu_bank_writer.hpp"
 
 #include <algorithm>
 #include <array>
@@ -76,6 +79,20 @@ void BM_DecodeWav(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(encoded.size()));
 }
 BENCHMARK(BM_DecodeWav)->Arg(16)->Arg(24);
+
+/// Decodes a stereo E4 sample of 10 seconds at 44.1 kHz to float PCM, as a WAV export does.
+void BM_DecodeEmuSample(benchmark::State& state) {
+    dc::formats::test::TestSample sample{
+        "Pad", std::vector<dc::s16>(441000, 1000), std::vector<dc::s16>(441000, -1000), 44100, false, 0, 0};
+    const auto bank = dc::formats::test::build_emu_bank({}, {sample});
+    const auto item = dc::formats::read_emu_bank(bank).value().items.front();
+    for (auto _ : state) {
+        auto audio = dc::formats::decode_emu_sample(bank, item);
+        benchmark::DoNotOptimize(audio.value().samples.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<int64_t>(item.size));
+}
+BENCHMARK(BM_DecodeEmuSample);
 
 /// Makes ten seconds of stereo DSD64.
 dc::formats::DsdAudio make_dsd() {
