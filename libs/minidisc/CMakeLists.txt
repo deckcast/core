@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_minidisc: MiniDisc mastering and ripping: titles and groups, the UTOC, the track layout of a disc,
-# AEA (ATRAC1) files and the NetMD USB protocol.
+# AEA (ATRAC1) files, the NetMD USB protocol and the NetMD download.
 
 dc_add_library(minidisc
   SOURCES
@@ -8,6 +8,7 @@ dc_add_library(minidisc
     src/des.cpp
     src/layout.cpp
     src/netmd.cpp
+    src/netmd_download.cpp
     src/titles.cpp
     src/utoc.cpp
   DEPS
@@ -16,6 +17,7 @@ dc_add_library(minidisc
     tests/aea_test.cpp
     tests/des_test.cpp
     tests/layout_test.cpp
+    tests/netmd_download_test.cpp
     tests/netmd_keys_test.cpp
     tests/netmd_test.cpp
     tests/titles_test.cpp

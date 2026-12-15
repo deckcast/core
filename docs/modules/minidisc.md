@@ -15,6 +15,7 @@ The clean-room description is `dub/clean-room/minidisc-format.md` in the project
 | `deckcast/minidisc/des.hpp` | `Des` (DES, FIPS 46-3, with ECB and CBC) and `retail_mac` (ISO/IEC 9797-1, MAC algorithm 3), for the NetMD download |
 | `deckcast/minidisc/netmd_keys.hpp` | `netmd_key`: the keys of the NetMD download, built in from `DC_NETMD_KEY_FILE` (see [building.md](../building.md)) |
 | `deckcast/minidisc/netmd.hpp` | `NetmdModel`, `netmd_models`, `find_netmd_model`, `UsbControl`, `Ctype`, `Response`, the frame builders, `NetmdTime`, `TrackEncoding`, `NetmdOptions` and `NetmdDevice` |
+| `deckcast/minidisc/netmd_download.hpp` | The NetMD download: `DownloadKeys`, `load_download_keys`, `built_in_download_keys`, the secure frame builders, `session_key`, `WireTrack`, `make_pcm_track`, `make_atrac3_track`, `BulkStream` and `download_track` |
 
 ## Titles and groups
 
@@ -30,7 +31,22 @@ A track uses whole clusters, because recording starts on a cluster boundary. One
 
 `NetmdDevice` sends AV/C frames to the MiniDisc subunit (`18`) through a `UsbControl`: request `80` sends a frame, request `01` polls for the reply length, and request `81` reads the reply. It reads and writes titles, reads the track count, the track lengths and the encodings, erases and moves tracks, and controls playback. Each track number in the NetMD API starts at 0.
 
-The platform USB code is not in this version. The tests use an emulated device (`tests/emulated_netmd.hpp`). The download of audio to the device (the secure commands) is not in this library yet. Its keys are not in the source tree: the build reads them from a key file (`DC_NETMD_KEY_FILE`).
+The platform USB code is not in this version. The tests use an emulated device (`tests/emulated_netmd.hpp`).
+
+## NetMD download
+
+`download_track` sends one new track to the device in one secure session. The steps are: end an old session, Acquire, start the session, send the key data (EKB), exchange the nonces, make the session key, send the content id and the KEK, send the track command and the encrypted audio on bulk endpoint `02`, write the title, confirm the track, end the session and Release. The session ends also when a step fails. The clean-room description is `dub/clean-room/netmd-download.md` in the project files.
+
+The audio goes to the device in one of two forms:
+
+- SP: 16-bit stereo PCM at 44100 Hz. `make_pcm_track` changes the samples to big-endian. The device encodes the PCM to ATRAC1.
+- LP2 and LP4: ATRAC3 frames that are already encoded (the `data` chunk of an ATRAC3 WAV file). Use `make_atrac3_track`.
+
+Both functions add zero bytes to the end of the audio, to make whole wire frames. `BulkStream` encrypts the audio with DES-CBC as one chain, in parts of any size that is a multiple of 8 bytes.
+
+The keys are not in the source tree. The build reads them from a key file (`DC_NETMD_KEY_FILE`, see [building.md](../building.md#netmd-download-keys)). `built_in_download_keys` gives them, or fails with `unsupported` in a build without keys. Errors do not show key values. The tests use dummy keys and an emulated device that decrypts the audio again.
+
+These items are not tested on a device: SP mono (disc format `04` with stereo PCM), the `2B` command, and the use of the alternative EKB. Upload from the device (MZ-RH1) is not in this library.
 
 Some replies are known only from one source, and no real device was tested: the track length (four BCD bytes at the end of the reply), the codes of LP4 and the full-width title descriptor. Test them on a device before a release.
 
@@ -38,4 +54,4 @@ Use a `NetmdDevice` from one thread at a time. A command can wait for some secon
 
 ## Benchmarks
 
-`dc_minidisc_bench` measures the read and the write of the UTOC of a disc with 100 tracks, a plan of 255 tracks with UTF-8 titles, the read of 50 track titles from the emulated device, and DES-CBC on 1 MiB (the cipher of the download).
+`dc_minidisc_bench` measures the read and the write of the UTOC of a disc with 100 tracks, a plan of 255 tracks with UTF-8 titles, the read of 50 track titles from the emulated device, DES-CBC on 1 MiB (the cipher of the download), the preparation of 10 seconds of PCM for the wire, and a download of 10 seconds of PCM to the emulated device.

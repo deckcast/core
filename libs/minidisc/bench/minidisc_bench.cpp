@@ -3,6 +3,7 @@
 #include <deckcast/minidisc/des.hpp>
 #include <deckcast/minidisc/layout.hpp>
 #include <deckcast/minidisc/netmd.hpp>
+#include <deckcast/minidisc/netmd_download.hpp>
 #include <deckcast/minidisc/titles.hpp>
 #include <deckcast/minidisc/utoc.hpp>
 
@@ -112,5 +113,44 @@ void BM_DesCbc(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<dc::s64>(state.iterations()) * static_cast<dc::s64>(data.size()));
 }
 BENCHMARK(BM_DesCbc);
+
+}  // namespace
+
+namespace {
+
+/// Measures the preparation of 10 seconds of PCM for the wire: the byte swap and the padding.
+void BM_MakePcmTrack(benchmark::State& state) {
+    std::vector<dc::s16> samples(44100 * 2 * 10);
+    for (usize i = 0; i < samples.size(); ++i) {
+        samples[i] = static_cast<dc::s16>(i * 31);
+    }
+    for (auto _ : state) {
+        auto track = md::make_pcm_track(samples);
+        benchmark::DoNotOptimize(track);
+    }
+    state.SetBytesProcessed(static_cast<dc::s64>(state.iterations()) * static_cast<dc::s64>(samples.size() * 2));
+}
+BENCHMARK(BM_MakePcmTrack);
+
+/// Measures a full download of 10 seconds of PCM to the emulated device, with dummy keys. The
+/// emulated device decrypts the audio too, so the time is about twice the host time.
+void BM_DownloadTrack(benchmark::State& state) {
+    md::DownloadKeys keys;
+    keys.main.root_key.fill(0x42);
+    keys.main.chain.assign(32, 0xC0);
+    std::vector<dc::s16> samples(44100 * 2 * 10, 0x1234);
+    const md::WireTrack track = md::make_pcm_track(samples).value();
+    md::DownloadOptions options;
+    options.random = [](std::span<u8> out) { std::fill(out.begin(), out.end(), u8{0x33}); };
+    for (auto _ : state) {
+        md::test::EmulatedNetmd usb;
+        usb.root_key = keys.main.root_key;
+        md::NetmdDevice device(usb);
+        auto receipt = md::download_track(device, keys, track, "Bench", options);
+        benchmark::DoNotOptimize(receipt);
+    }
+    state.SetBytesProcessed(static_cast<dc::s64>(state.iterations()) * static_cast<dc::s64>(track.data.size()));
+}
+BENCHMARK(BM_DownloadTrack);
 
 }  // namespace

@@ -254,8 +254,8 @@ Result<usize> NetmdDevice::poll() {
     return static_cast<usize>(bytes[2] | bytes[3] << 8);
 }
 
-/// Sends a command frame and gives the final reply frame.
-Result<std::vector<u8>> NetmdDevice::exchange(std::span<const u8> frame) {
+/// Discards an old reply and sends a frame.
+Result<void> NetmdDevice::send(std::span<const u8> frame) {
     if (frame.size() < header_size) {
         return fail(ErrorCode::invalid_argument, "A NetMD frame has at least 3 bytes.");
     }
@@ -270,8 +270,13 @@ Result<std::vector<u8>> NetmdDevice::exchange(std::span<const u8> frame) {
             return old.error();
         }
     }
-    if (auto sent = usb_.control_out(netmd_request::type_out, netmd_request::send, 0, 0, frame); !sent) {
-        return sent.error();
+    return usb_.control_out(netmd_request::type_out, netmd_request::send, 0, 0, frame);
+}
+
+/// Waits for the reply to frame. With stop_at_interim, it gives an INTERIM reply too.
+Result<std::vector<u8>> NetmdDevice::receive(std::span<const u8> frame, bool stop_at_interim) {
+    if (frame.size() < header_size) {
+        return fail(ErrorCode::invalid_argument, "A NetMD frame has at least 3 bytes.");
     }
     s32 waited = 0;
     while (true) {
@@ -296,6 +301,9 @@ Result<std::vector<u8>> NetmdDevice::exchange(std::span<const u8> frame) {
             return fail(ErrorCode::parse, "The NetMD reply is shorter than 3 bytes.");
         }
         if (bytes[0] == static_cast<u8>(Response::interim)) {
+            if (stop_at_interim) {
+                return bytes;
+            }
             continue;  // The final reply comes later.
         }
         if (bytes[2] != frame[2]) {
@@ -308,6 +316,37 @@ Result<std::vector<u8>> NetmdDevice::exchange(std::span<const u8> frame) {
         }
         return status_error(status, frame[2]);
     }
+}
+
+/// Sends a command frame and gives the final reply frame.
+Result<std::vector<u8>> NetmdDevice::exchange(std::span<const u8> frame) {
+    if (auto sent = send(frame); !sent) {
+        return sent.error();
+    }
+    return receive(frame, false);
+}
+
+/// Sends a command frame and gives the first reply, also when it is INTERIM.
+Result<std::vector<u8>> NetmdDevice::begin(std::span<const u8> frame) {
+    if (auto sent = send(frame); !sent) {
+        return sent.error();
+    }
+    return receive(frame, true);
+}
+
+/// Waits for the final reply to the frame that begin() sent.
+Result<std::vector<u8>> NetmdDevice::finish(std::span<const u8> frame) {
+    return receive(frame, false);
+}
+
+/// Waits for a time.
+void NetmdDevice::wait(s32 milliseconds) {
+    usb_.wait_ms(milliseconds);
+}
+
+/// Sends data on the bulk OUT endpoint of the download.
+Result<void> NetmdDevice::send_bulk(std::span<const u8> data) {
+    return usb_.bulk_out(netmd_bulk_out_endpoint, data);
 }
 
 /// Sends a command that needs no data from the reply.

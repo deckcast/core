@@ -5,7 +5,7 @@
 /// @file
 /// NetMD: the USB protocol of Sony MiniDisc recorders. This header has the device list, the USB
 /// control transport, the command frames and a device class for titles, track data, editing and
-/// playback. The secure commands that send audio to the device are not here. See
+/// playback. The secure commands that send audio to the device are in netmd_download.hpp. See
 /// dub/clean-room/minidisc-format.md, sections 3 to 7.
 ///
 /// Use a NetmdDevice from one thread at a time. A USB transfer can wait for some seconds, so do not
@@ -66,7 +66,18 @@ public:
 
     /// Waits for a time before the next poll. The emulated device of the tests returns at once.
     virtual void wait_ms(s32 milliseconds) = 0;
+
+    /// Sends data on a USB bulk OUT endpoint. The NetMD download uses endpoint 0x02. An endpoint that
+    /// has no bulk transfers keeps this default, which fails with unsupported.
+    [[nodiscard]] virtual Result<void> bulk_out(u8 endpoint, std::span<const u8> data) {
+        (void)endpoint;
+        (void)data;
+        return fail(ErrorCode::unsupported, "This USB endpoint has no bulk transfers.");
+    }
 };
+
+/// The USB bulk OUT endpoint of the NetMD download.
+inline constexpr u8 netmd_bulk_out_endpoint = 0x02;
 
 /// The ctype byte of an AV/C command.
 enum class Ctype : u8 {
@@ -213,6 +224,23 @@ public:
     /// for NOT IMPLEMENTED, with conflict for REJECTED, and with parse for a reply to another opcode.
     [[nodiscard]] Result<std::vector<u8>> exchange(std::span<const u8> frame);
 
+    /// Sends a command frame and gives the first reply, also when it is INTERIM. Use finish() for the
+    /// final reply after an INTERIM reply. The errors are the same as for exchange().
+    [[nodiscard]] Result<std::vector<u8>> begin(std::span<const u8> frame);
+
+    /// Waits for the final reply to the frame that begin() sent. The errors are the same as for
+    /// exchange().
+    [[nodiscard]] Result<std::vector<u8>> finish(std::span<const u8> frame);
+
+    /// Sends data on the bulk OUT endpoint of the download (0x02).
+    [[nodiscard]] Result<void> send_bulk(std::span<const u8> data);
+
+    /// Polls the device. It gives the reply length, or 0 when no reply is ready.
+    [[nodiscard]] Result<usize> poll();
+
+    /// Waits for a time. Some devices need a wait between the steps of a download.
+    void wait(s32 milliseconds);
+
     /// Reads the disc title text (with the group text). Use parse_disc_title() for the groups.
     [[nodiscard]] Result<std::string> disc_title();
 
@@ -259,8 +287,11 @@ private:
     /// Sends a command that needs no data from the reply.
     [[nodiscard]] Result<void> command(std::span<const u8> frame);
 
-    /// Polls the device. It gives the reply length, or 0 when no reply is ready.
-    [[nodiscard]] Result<usize> poll();
+    /// Discards an old reply and sends a frame.
+    [[nodiscard]] Result<void> send(std::span<const u8> frame);
+
+    /// Waits for the reply to frame. With stop_at_interim, it gives an INTERIM reply too.
+    [[nodiscard]] Result<std::vector<u8>> receive(std::span<const u8> frame, bool stop_at_interim);
 
     UsbControl& usb_;
     NetmdOptions options_;
