@@ -1,8 +1,7 @@
 {
   "name": "pffft",
-  "version": "1.0.0",
-  "port-version": 1,
-  "description": "PFFFT, a pretty fast Fourier Transform. Overlay port: the source comes from GitHub, because Bitbucket no longer serves it.",
+  "version": "1.3.2",
+  "description": "PFFFT, a pretty fast Fourier Transform. Overlay port: the source comes from the maintained fork on GitHub, because Bitbucket no longer serves the original.",
   "homepage": "https://github.com/marton78/pffft",
   "license": null,
   "dependencies": [

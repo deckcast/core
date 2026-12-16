@@ -9,12 +9,12 @@
 #   rule, each pull request run saved about 5 GB, which removed the vcpkg packages of main, and
 #   the Windows jobs built FFmpeg again.
 # - vcpkg tool: the cloned and bootstrapped vcpkg, one entry for each OS and vcpkg tag.
-# - vcpkg packages and downloads: one entry for each triplet and each vcpkg.json. The key has no
-#   run number, so a job saves only when the entry does not exist (on main, or on a pull request
-#   that changes vcpkg.json). Only one job for each triplet saves (matrix.save_vcpkg). When the
-#   job fails or is cancelled, it saves a "partial" entry, so a failed first build of FFmpeg is
-#   not lost. The next job restores the partial entry, builds the remaining packages and saves
-#   the full entry.
+# - vcpkg packages and downloads: one entry for each triplet and each version of vcpkg.json and the
+#   overlay ports (ports/). The key has no run number, so a job saves only when the entry does
+#   not exist (on main, or on a pull request that changes vcpkg.json or a port). Only one job for
+#   each triplet saves (matrix.save_vcpkg). When the job fails or is cancelled, it saves a
+#   "partial" entry, so a failed first build of FFmpeg is not lost. The next job restores the
+#   partial entry, builds the remaining packages and saves the full entry.
 # - ccache: object files for each job, one entry for each commit on main. The Windows jobs use
 #   the "-ninja" presets, because the Visual Studio generator cannot use a compiler launcher, and
 #   embed debug data in the object files (/Z7), which ccache can cache.
@@ -181,9 +181,9 @@ jobs:
           path: |
             ${{ github.workspace }}/vcpkg-cache
             ${{ github.workspace }}/vcpkg-downloads
-          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-full
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'ports/**') }}-full
           restore-keys: |
-            vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-
+            vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'ports/**') }}-
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-
       # A partial cache can hold a tool folder that vcpkg extracted but did not finish (for example
       # Strawberry Perl for OpenSSL). vcpkg refuses to extract over it. The archives stay cached, so
@@ -814,7 +814,7 @@ jobs:
           path: |
             ${{ github.workspace }}/vcpkg-cache
             ${{ github.workspace }}/vcpkg-downloads
-          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-full
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'ports/**') }}-full
       - name: Save partial vcpkg packages
         if: (failure() || cancelled()) && steps.vcpkg-after.outputs.changed == 'true'
         uses: actions/cache/save@v6
@@ -822,7 +822,7 @@ jobs:
           path: |
             ${{ github.workspace }}/vcpkg-cache
             ${{ github.workspace }}/vcpkg-downloads
-          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-partial-${{ github.run_id }}
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'ports/**') }}-partial-${{ github.run_id }}
 
   linux-i686:
     name: linux-i686
@@ -1096,9 +1096,9 @@ jobs:
           path: |
             ${{ github.workspace }}/vcpkg-cache
             ${{ github.workspace }}/vcpkg-downloads
-          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json') }}-full
+          key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json', 'ports/**') }}-full
           restore-keys: |
-            vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json') }}-
+            vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json', 'ports/**') }}-
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-
       - name: Restore ccache
         uses: actions/cache/restore@v6

@@ -1,22 +1,37 @@
-# Overlay port of PFFFT 1.0.0. The vcpkg port downloads the source from Bitbucket, but the Bitbucket
-# workspace of PFFFT is deactivated (HTTP 410). This port builds the copy in src/: pffft.c and pffft.h
-# of commit 02fe7715a5bf8bfd914681c53429600f94e0f536 (tag v1.0.0), with the patch of the vcpkg port
-# (fix-invalid-command.patch) applied. The files are in the port folder, so a change to them changes
-# the ABI hash of the port and vcpkg builds it again.
+# Overlay port of PFFFT 1.3.2, from the maintained fork of Marton Danoczy on GitHub. The vcpkg port
+# downloads version 1.0.0 from Bitbucket, but the Bitbucket workspace of PFFFT is deactivated
+# (HTTP 410). vcpkg_from_git gets the commit of tag v1.3.2: git checks the commit hash, so a SHA512
+# of an archive is not necessary. Keep REF the same as the GIT_TAG in cmake/Dependencies.cmake.
 vcpkg_check_linkage(ONLY_STATIC_LIBRARY)
 
-set(SOURCE_PATH "${CURRENT_BUILDTREES_DIR}/src/pffft-1.0.0")
-file(REMOVE_RECURSE "${SOURCE_PATH}")
-file(COPY "${CMAKE_CURRENT_LIST_DIR}/src/pffft.c" "${CMAKE_CURRENT_LIST_DIR}/src/pffft.h"
-     "${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt" DESTINATION "${SOURCE_PATH}")
+vcpkg_from_git(
+    OUT_SOURCE_PATH SOURCE_PATH
+    URL https://github.com/marton78/pffft.git
+    REF 74d3570c5f291814454447888ae6bcc4d986b4e3 # v1.3.2
+)
 
+# DeckCast uses only the single precision FFT. The fork also has double precision, fast
+# convolution (PFFASTCONV) and DSP functions (PFDSP); only PFFFT is installed.
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
-    OPTIONS_DEBUG
-        -DDISABLE_INSTALL_HEADERS=ON
+    OPTIONS
+        -DPFFFT_USE_TYPE_FLOAT=ON
+        -DPFFFT_USE_TYPE_DOUBLE=OFF
+        -DPFFFT_USE_SIMD=ON
+        -DINSTALL_PFFFT=ON
+        -DINSTALL_PFFASTCONV=OFF
+        -DINSTALL_PFDSP=OFF
+        -DPFFFT_BUILD_TESTS=OFF
+        -DPFFFT_BUILD_BENCHMARKS=OFF
+        -DPFFFT_BUILD_EXAMPLES=OFF
+        -DPFFFT_USE_FFTPACK=OFF
+        -DPFFFT_USE_BENCH_GREEN=OFF
+        -DPFFFT_USE_BENCH_KISS=OFF
+        -DPFFFT_USE_BENCH_POCKET=OFF
 )
 
 vcpkg_cmake_install()
-vcpkg_cmake_config_fixup()
+vcpkg_cmake_config_fixup(CONFIG_PATH lib/cmake/pffft)
 
-file(COPY "${CMAKE_CURRENT_LIST_DIR}/copyright" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}")
+file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")
+vcpkg_install_copyright(FILE_LIST "${CMAKE_CURRENT_LIST_DIR}/copyright")
