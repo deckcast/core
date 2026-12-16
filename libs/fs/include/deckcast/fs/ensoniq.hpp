@@ -17,6 +17,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <map>
@@ -59,22 +60,22 @@ struct EnsoniqFile {
 [[nodiscard]] const char* ensoniq_type_name(u8 type) noexcept;
 
 /// An open Ensoniq disk. The source must live longer than the volume.
-class EnsoniqVolume {
+class EnsoniqVolume final : public Volume {
 public:
     /// Gives the facts of the disk.
     [[nodiscard]] const EnsoniqInfo& info() const noexcept { return info_; }
-    /// Gives the root folder (the main directory).
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder: folders first, then files, each by name.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
-    /// Finds the entry of a path such as "/SONGS/PIANO". Case is ignored.
-    [[nodiscard]] Result<Entry> find(std::string_view path);
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Gives the Ensoniq facts of an entry.
     [[nodiscard]] Result<EnsoniqFile> file_info(const Entry& entry) const;
-    /// Calls visit for each file and folder below the root, with its path. visit returns false to stop.
-    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
+
+protected:
+    /// Compares a name in a path with the name of an entry: case is not significant.
+    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
+    /// Gives the depth limit of the read limits.
+    [[nodiscard]] int max_depth() const noexcept override;
 
 private:
     /// Lets open_ensoniq fill the volume.
@@ -102,7 +103,6 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     EnsoniqInfo info_;
-    Entry root_;
     std::vector<Record> records_;         // Each file and folder of the disk, by Entry::id - 1.
     std::multimap<u64, usize> children_;  // The ID of a folder (0 for the root) to the index in records_.
     std::vector<u8> fat_cache_;           // The file allocation block in fat_block_.

@@ -843,5 +843,14 @@ TEST(Nero, Refusals) {
     EXPECT_EQ(open_nero(folder / "empty.nrg").error().code, ErrorCode::parse);
 }
 
+/// Every image format has a name in the format table, and an unknown format is "Unknown".
+TEST(DiscImageFormat, EveryFormatHasName) {
+    for (u8 value = static_cast<u8>(ImageFormat::clonecd); value <= static_cast<u8>(ImageFormat::qcow); ++value) {
+        EXPECT_STRNE(to_string(static_cast<ImageFormat>(value)), "Unknown") << int{value};
+    }
+    EXPECT_STREQ(to_string(ImageFormat::unknown), "Unknown");
+    EXPECT_STREQ(to_string(ImageFormat::qcow), "QCOW");
+}
+
 }  // namespace
 }  // namespace dc::fs

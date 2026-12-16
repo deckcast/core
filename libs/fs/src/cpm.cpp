@@ -253,7 +253,7 @@ Result<CpmVolume> open_cpm(BlockSource& source, const CpmFormat& f) {
 }
 
 /// Gives the user folders of the root, or the files of a user.
-Result<std::vector<Entry>> CpmVolume::list(const Entry& folder) const {
+Result<std::vector<Entry>> CpmVolume::list(const Entry& folder) {
     if (!folder.folder) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder");
     }
@@ -287,7 +287,7 @@ Result<std::vector<Entry>> CpmVolume::list(const Entry& folder) const {
 }
 
 /// Splits the path into an optional user folder and a name.
-Result<Entry> CpmVolume::find(std::string_view path) const {
+Result<Entry> CpmVolume::find(std::string_view path) {
     while (!path.empty() && path.front() == '/') {
         path.remove_prefix(1);
     }
@@ -377,7 +377,7 @@ Result<CpmFile> CpmVolume::file_info(const Entry& file) const {
 }
 
 /// Visits the files of user 0, then the files of each user folder.
-Result<void> CpmVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) const {
+Result<void> CpmVolume::walk(const Visitor& visit) {
     for (u32 u = 0; u < 16; ++u) {
         std::vector<const Record*> list;
         for (const auto& r : records_) {

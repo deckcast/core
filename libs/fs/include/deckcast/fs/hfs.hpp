@@ -15,6 +15,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <map>
@@ -46,26 +47,20 @@ struct HfsFile {
 
 /// An open HFS volume. The source must live longer than the volume. For HFS, Extent::block of an Entry is a byte
 /// offset in the source, not a block number, because an allocation block does not always start at a source block.
-class HfsVolume {
+class HfsVolume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const HfsInfo& info() const noexcept { return info_; }
-    /// Gives the root folder.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder by name. A "/" in an HFS name becomes ":" (as the Finder shows it), so that each name is one
     /// part of a path.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
-    /// Finds an entry from a path such as "/System Folder/Finder". The names must match exactly.
-    [[nodiscard]] Result<Entry> find(std::string_view path);
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Reads bytes of the data fork of a file from a byte offset. The read stops at the end of the fork; the result
     /// is the number of bytes read.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Reads bytes of the resource fork of a file, as read() does for the data fork.
     [[nodiscard]] Result<usize> read_resource(const Entry& file, u64 offset, std::span<u8> out);
     /// Gives the Mac facts of a file (an entry from list() or find()).
     [[nodiscard]] Result<HfsFile> file_info(const Entry& file) const;
-    /// Visits all entries below the root, depth first, with the path of each entry. visit gives false to stop.
-    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
 
     /// One catalog record of a file or a folder.
     struct Record {
@@ -75,6 +70,10 @@ public:
         std::vector<Extent> rsrc;  ///< The extents of the resource fork (byte offsets).
         HfsFile mac;               ///< The Finder facts of a file.
     };
+
+protected:
+    /// Gives the depth limit of the read limits.
+    [[nodiscard]] int max_depth() const noexcept override;
 
 private:
     /// Lets open_hfs fill the volume.
@@ -94,7 +93,6 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     HfsInfo info_;
-    Entry root_;
     std::vector<Record> records_;         // All files and folders, from the catalog.
     std::multimap<u32, usize> children_;  // Parent ID to the index in records_.
     std::map<u32, usize> ids_;            // Catalog node ID to the index in records_.

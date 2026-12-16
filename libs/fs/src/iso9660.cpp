@@ -525,38 +525,6 @@ Result<bool> IsoVolume::apply_rock_ridge(std::span<const u8> system_use, Entry& 
     return keep;
 }
 
-/// Lists each folder of the path and finds the next name in it.
-Result<Entry> IsoVolume::find(std::string_view path) {
-    Entry current = root_;
-    int depth = 0;
-    usize start = 0;
-    while (start < path.size()) {
-        const usize slash = path.find('/', start);
-        const std::string_view part = path.substr(start, slash == std::string_view::npos ? path.npos : slash - start);
-        start = slash == std::string_view::npos ? path.size() : slash + 1;
-        if (part.empty()) {
-            continue;
-        }
-        if (!current.folder) {
-            return Error{ErrorCode::not_found, std::string(part) + " is below a file."};
-        }
-        if (++depth > options_.limits.max_depth) {
-            return Error{ErrorCode::invalid_argument, "The path is deeper than the limit."};
-        }
-        auto entries = list(current);
-        if (!entries.ok()) {
-            return entries.error();
-        }
-        const auto& items = entries.value();
-        const auto it = std::find_if(items.begin(), items.end(), [&](const Entry& e) { return e.name == part; });
-        if (it == items.end()) {
-            return Error{ErrorCode::not_found, "No entry \"" + std::string(part) + "\"."};
-        }
-        current = *it;
-    }
-    return current;
-}
-
 /// Finds the extent that holds the offset, then reads from each extent until out is full or the file ends.
 Result<usize> IsoVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
     usize done = 0;
@@ -580,39 +548,27 @@ Result<usize> IsoVolume::read(const Entry& file, u64 offset, std::span<u8> out) 
     return done;
 }
 
-/// Walks with a stack of folders. A set of folder blocks stops loops.
-Result<void> IsoVolume::walk(const std::function<bool(const std::string&, const Entry&)>& visit) {
-    struct Pending {
-        std::string path;
-        Entry folder;
-        int depth;
-    };
-    std::vector<Pending> stack{{"", root_, 0}};
-    std::set<u64> seen{root_.extents.front().block};
-    while (!stack.empty()) {
-        Pending p = std::move(stack.back());
-        stack.pop_back();
-        auto entries = list(p.folder);
-        if (!entries.ok()) {
-            return entries.error();
-        }
-        // Push the subfolders in reverse order, so that the walk visits them in the order of the folder.
-        std::vector<Pending> next;
-        for (const auto& e : entries.value()) {
-            const std::string path = p.path + "/" + e.name;
-            if (!visit(path, e)) {
-                return {};
-            }
-            if (e.folder && p.depth + 1 < options_.limits.max_depth && !e.extents.empty() &&
-                seen.insert(e.extents.front().block).second) {
-                next.push_back({path, e, p.depth + 1});
-            }
-        }
-        for (auto it = next.rbegin(); it != next.rend(); ++it) {
-            stack.push_back(std::move(*it));
-        }
+/// Gives the depth limit of the read limits.
+int IsoVolume::max_depth() const noexcept {
+    return options_.limits.max_depth;
+}
+
+/// Gives WalkOrder::folder_first.
+WalkOrder IsoVolume::walk_order() const noexcept {
+    return WalkOrder::folder_first;
+}
+
+/// Opens only a folder that walk() can read.
+bool IsoVolume::can_open(const Entry& entry) const noexcept {
+    return entry.folder && !entry.extents.empty();
+}
+
+/// Gives the key that stops walk() from opening the same folder two times.
+std::optional<u64> IsoVolume::folder_key(const Entry& entry) const noexcept {
+    if (entry.extents.empty()) {
+        return std::nullopt;
     }
-    return {};
+    return entry.extents.front().block;
 }
 
 }  // namespace dc::fs

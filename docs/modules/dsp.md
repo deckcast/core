@@ -21,6 +21,7 @@
 | `deckcast/dsp/dst.hpp` | `DstDecoder` (DST decoding of SACD and DSDIFF frames) and `DstFrameInfo` |
 | `deckcast/dsp/hdcd.hpp` | `HdcdDecoder` (HDCD decoding), `HdcdOptions`, `HdcdChannelStats`, `HdcdReport`, `HdcdEncoder` (HDCD mastering), `HdcdEncoderOptions` and `HdcdEncodeResult` |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
+| `deckcast/dsp/processor.hpp` | The `InPlaceProcessor` concept, `process_chain`, `process_each`, `reset_each` and `for_each_block` |
 
 ## Real-time use
 
@@ -31,6 +32,20 @@ Make each object before real-time use. Some constructors calculate coefficients.
 ## Audio layout
 
 All `process` functions use interleaved `float` samples. The span holds `frames × channels` samples. `Biquad` and `PeakMeter` process up to 8 channels. They do not change the channels above 8.
+
+## In-place processors
+
+`InPlaceProcessor` is a C++20 concept. A type satisfies it when it has `reset()` and `process(samples, channels)`, and both are `noexcept`. `Biquad`, `ThreeBandEq`, `Compressor`, `MultibandCompressor` and `Dither` satisfy it. Each header checks this with `static_assert`.
+
+The concept does not use virtual functions. The calls stay direct, so the compiler can inline them on the audio thread. Use `fx::Effect` when you must select an effect at run time.
+
+Use these helpers to run processors:
+
+- `process_chain(block, channels, a, b, c)` runs each processor over the block, in order.
+- `process_each(range, block, channels)` and `reset_each(range)` run each processor of a range.
+- `for_each_block(samples, channels, block_frames, function)` cuts the samples into blocks of whole frames. The last block can be shorter.
+
+`GainRamp`, `Limiter`, `FirConvolver` and `PeakMeter` do not satisfy the concept, because their `reset()` or `process()` has different arguments. The benchmark `BM_ProcessorChain` measures the helpers.
 
 ## Gain
 

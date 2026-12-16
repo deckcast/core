@@ -2,7 +2,7 @@
 # dc_db: one database API with back ends. SQLite is the default back end. The server back ends are
 # optional: DC_WITH_MYSQL, DC_WITH_POSTGRESQL, DC_WITH_SQLSERVER and DC_WITH_FIREBIRD.
 
-set(dc_db_sources src/archive.cpp src/changes.cpp src/connection.cpp src/migrate.cpp src/pool.cpp src/profile.cpp src/sqlite.cpp src/common.cpp)
+set(dc_db_sources src/archive.cpp src/changes.cpp src/connection.cpp src/migrate.cpp src/pool.cpp src/profile.cpp src/sqlite.cpp src/common.cpp src/dialect.cpp)
 set(dc_db_private_deps deckcast::sqlite3 deckcast::zlib nlohmann_json::nlohmann_json)
 if(DC_WITH_MYSQL)
   list(APPEND dc_db_sources src/mysql.cpp)
@@ -38,6 +38,7 @@ dc_add_library(db
     tests/profile_test.cpp
     tests/server_test.cpp
     tests/common_test.cpp
+    tests/dialect_test.cpp
   TEST_LOCK database_servers
   BENCHMARKS
     bench/db_bench.cpp)

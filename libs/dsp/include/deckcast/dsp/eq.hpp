@@ -9,6 +9,7 @@
 #include <deckcast/dsp/biquad.hpp>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dsp/processor.hpp>
 
 #include <cstddef>
 #include <span>
@@ -49,5 +50,7 @@ private:
     Biquad mid_;
     Biquad high_;
 };
+
+static_assert(InPlaceProcessor<ThreeBandEq>, "ThreeBandEq must be an in-place processor");
 
 }  // namespace dc::dsp

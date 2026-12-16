@@ -207,6 +207,22 @@ Important differences:
 - A statement can run while a query on the same connection still has rows to read, on all back ends.
 - Integer columns give `s64`. Floating-point columns give `f64`. `DECIMAL` and `NUMERIC` give `f64`. Date and time columns give text.
 
+### SQL dialects
+
+The SQL text that is different for each back end is in one internal class, `detail::Dialect` (`src/dialect.hpp`). There is one subclass for each back end. The archive, the migrations and the change log call `detail::dialect_of(backend)` and do not use a switch on the back end. The dialects are in all builds, also without the client library of a back end.
+
+| Function | Use |
+| --- | --- |
+| `key()`, `name()` | The key in profiles and manifests, and the name for people |
+| `quote(name)` | A quoted table or column name |
+| `limit_clause()` | `LIMIT ?` or `OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY` |
+| `create_table_if_missing(table, columns)` | `CREATE TABLE IF NOT EXISTS`, or the SQL Server and Firebird form |
+| `table_count_sql()`, `user_tables_sql()`, `foreign_keys_sql()`, `table_foreign_keys_sql()`, `identity_columns_sql()` | The catalog queries |
+| `identity_insert_sql()`, `identity_reset()`, `reset_identity()` | How the archive import keeps the IDs |
+| `ddl_commits()` | True for MySQL: a migration runs its SQL first and takes a named lock |
+
+To add a back end, add a `Dialect` subclass in `src/dialect.cpp` and put it in the table of dialects.
+
 ## Firebird
 
 The Firebird back end uses the C API of fbclient. dc_db loads fbclient when the first Firebird connection opens. Thus the build needs no Firebird files, and a program without fbclient can still use the other back ends: `open()` then gives `unsupported`. Firebird 3 and later are supported.

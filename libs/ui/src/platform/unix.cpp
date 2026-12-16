@@ -14,7 +14,7 @@ namespace dc::ui::detail {
 /// When the Wayland connection fails, X11 is next, for example through Xwayland.
 Result<std::unique_ptr<Platform>> make_platform() {
     const char* forced_text = std::getenv("DC_UI_PLATFORM");
-    const std::string_view forced = forced_text != nullptr ? forced_text : "";
+    [[maybe_unused]] const std::string_view forced = forced_text != nullptr ? forced_text : "";
 #if defined(DC_UI_HAS_WAYLAND)
     const char* display = std::getenv("WAYLAND_DISPLAY");
     const bool wayland_session = display != nullptr && display[0] != '\0';

@@ -20,6 +20,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <array>
 #include <atomic>
@@ -252,7 +253,7 @@ struct LogicalVerifyReport {
 /// The files and folders of logical evidence (L01, Lx01). The tree is read from the entry list of the image; the
 /// data of each file comes from the media data through its extents. A LogicalEvidence is read only. One
 /// LogicalEvidence must be used by one thread at a time.
-class LogicalEvidence {
+class LogicalEvidence final : public Volume {
 public:
     /// Opens logical evidence from its first segment file. It fails with invalid_argument for an image of sectors
     /// (E01, Ex01), and with the errors of EwfImage::open() and parse for a damaged entry list.
@@ -265,15 +266,11 @@ public:
 
     /// Gives the image.
     [[nodiscard]] EwfImage& image() noexcept { return *image_; }
-    /// Gives the root folder. Entry::id is the index of the entry.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder: the entries in the order of the image.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) const;
-    /// Finds an entry from a path such as "/C/Users/notes.txt". The names must match exactly.
-    [[nodiscard]] Result<Entry> find(std::string_view path) const;
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result is the number of
     /// bytes read.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Gives the facts of an entry.
     [[nodiscard]] Result<LogicalFileInfo> file_info(const Entry& entry) const;
     /// Gives the number of files and folders, without the root.
@@ -289,7 +286,6 @@ private:
 
     std::unique_ptr<EwfImage> image_;
     std::vector<Node> nodes_;
-    Entry root_;
 };
 
 /// Reads each file of logical evidence, compares its MD5 digest with the stored digest, and checks all chunks and

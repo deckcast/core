@@ -6,6 +6,7 @@
 #include <deckcast/db/changes.hpp>
 
 #include "common.hpp"
+#include "dialect.hpp"
 
 #include <zlib.h>
 #include <nlohmann/json.hpp>
@@ -45,14 +46,6 @@ std::string lower(std::string text) {
     return text;
 }
 
-/// Gives text in upper case (ASCII).
-std::string upper(std::string text) {
-    for (auto& c : text) {
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    }
-    return text;
-}
-
 /// Tells if a name is a table or column name that an archive can hold: 1 to 100 characters of a to
 /// z, 0 to 9 and "_". The names go into SQL text, so this check stops SQL injection from an archive.
 bool is_plain_name(std::string_view name) noexcept {
@@ -63,15 +56,9 @@ bool is_plain_name(std::string_view name) noexcept {
                        [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
 }
 
-/// Gives a table or column name as a quoted identifier of the back end. Firebird keeps unquoted names
-/// in upper case, so its quoted name is in upper case.
+/// Gives a table or column name as a quoted identifier of the back end.
 std::string quote(Backend backend, std::string_view name) {
-    switch (backend) {
-        case Backend::mysql: return "`" + std::string(name) + "`";
-        case Backend::sqlserver: return "[" + std::string(name) + "]";
-        case Backend::firebird: return "\"" + upper(std::string(name)) + "\"";
-        default: return "\"" + std::string(name) + "\"";
-    }
+    return detail::dialect_of(backend).quote(name);
 }
 
 /// Tells if a table is a table of the module versions, which the migrations own.
@@ -87,25 +74,12 @@ s64 system_now_ms() {
 
 /// Gives the name of a back end in the manifest.
 std::string_view backend_key(Backend backend) noexcept {
-    switch (backend) {
-        case Backend::sqlite: return "sqlite";
-        case Backend::mysql: return "mysql";
-        case Backend::postgresql: return "postgresql";
-        case Backend::sqlserver: return "sqlserver";
-        case Backend::firebird: return "firebird";
-    }
-    return "sqlite";
+    return detail::dialect_of(backend).key();
 }
 
 /// Reads the name of a back end in the manifest.
 std::optional<Backend> backend_of(std::string_view key) noexcept {
-    for (const auto backend :
-         {Backend::sqlite, Backend::mysql, Backend::postgresql, Backend::sqlserver, Backend::firebird}) {
-        if (backend_key(backend) == key) {
-            return backend;
-        }
-    }
-    return std::nullopt;
+    return detail::backend_of_key(key);
 }
 
 /// Gives the text of a value that a catalog query gave.
@@ -129,34 +103,7 @@ std::string trimmed(std::string text) {
 
 /// Gives all the user tables of the database, in lower case, also the version tables.
 Result<std::vector<std::string>> all_tables(Connection& connection) {
-    std::string_view sql;
-    switch (connection.backend()) {
-        case Backend::sqlite:
-            // pragma_table_list marks the shadow tables of full-text search as "shadow" and the
-            // full-text tables as "virtual". The triggers of the schema fill them again on import.
-            sql =
-                "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' "
-                "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'";
-            break;
-        case Backend::postgresql:
-            sql =
-                "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() "
-                "AND table_type = 'BASE TABLE'";
-            break;
-        case Backend::mysql:
-            sql =
-                "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() "
-                "AND table_type = 'BASE TABLE'";
-            break;
-        case Backend::sqlserver:
-            sql = "SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID() AND is_ms_shipped = 0";
-            break;
-        case Backend::firebird:
-            sql =
-                "SELECT RDB$RELATION_NAME FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 "
-                "AND RDB$VIEW_BLR IS NULL AND COALESCE(RDB$RELATION_TYPE, 0) = 0";
-            break;
-    }
+    const std::string_view sql = detail::dialect_of(connection.backend()).user_tables_sql();
     auto rows = connection.query(sql);
     if (!rows) {
         return rows.error();
@@ -173,9 +120,10 @@ Result<std::vector<std::string>> all_tables(Connection& connection) {
 Result<std::vector<std::pair<std::string, std::string>>> foreign_keys(Connection& connection,
                                                                       const std::vector<std::string>& tables) {
     std::vector<std::pair<std::string, std::string>> keys;
-    if (connection.backend() == Backend::sqlite) {
+    const auto& dialect = detail::dialect_of(connection.backend());
+    if (const auto per_table = dialect.table_foreign_keys_sql(); !per_table.empty()) {
         for (const auto& table : tables) {
-            auto rows = connection.query("SELECT DISTINCT \"table\" FROM pragma_foreign_key_list(?)", {table});
+            auto rows = connection.query(per_table, {table});
             if (!rows) {
                 return rows.error();
             }
@@ -185,32 +133,9 @@ Result<std::vector<std::pair<std::string, std::string>>> foreign_keys(Connection
         }
         return keys;
     }
-    std::string_view sql;
-    switch (connection.backend()) {
-        case Backend::postgresql:
-            sql =
-                "SELECT cl.relname, pr.relname FROM pg_constraint c JOIN pg_class cl ON cl.oid = c.conrelid "
-                "JOIN pg_class pr ON pr.oid = c.confrelid JOIN pg_namespace n ON n.oid = cl.relnamespace "
-                "WHERE c.contype = 'f' AND n.nspname = current_schema()";
-            break;
-        case Backend::mysql:
-            sql =
-                "SELECT table_name, referenced_table_name FROM information_schema.key_column_usage "
-                "WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL";
-            break;
-        case Backend::sqlserver:
-            sql =
-                "SELECT OBJECT_NAME(parent_object_id), OBJECT_NAME(referenced_object_id) FROM sys.foreign_keys "
-                "WHERE schema_id = SCHEMA_ID()";
-            break;
-        case Backend::firebird:
-            sql =
-                "SELECT rc.RDB$RELATION_NAME, pk.RDB$RELATION_NAME FROM RDB$RELATION_CONSTRAINTS rc "
-                "JOIN RDB$REF_CONSTRAINTS ref ON ref.RDB$CONSTRAINT_NAME = rc.RDB$CONSTRAINT_NAME "
-                "JOIN RDB$RELATION_CONSTRAINTS pk ON pk.RDB$CONSTRAINT_NAME = ref.RDB$CONST_NAME_UQ "
-                "WHERE rc.RDB$CONSTRAINT_TYPE = 'FOREIGN KEY'";
-            break;
-        default: return keys;
+    const std::string_view sql = dialect.foreign_keys_sql();
+    if (sql.empty()) {
+        return keys;
     }
     auto rows = connection.query(sql);
     if (!rows) {
@@ -931,25 +856,10 @@ Result<void> add_file(GzipWriter& gz, std::string_view name, const std::filesyst
 
 /// The identity columns of the database: table to column, in lower case.
 Result<std::map<std::string, std::string>> identity_columns(Connection& connection) {
-    std::string_view sql;
-    switch (connection.backend()) {
-        case Backend::postgresql:
-            sql =
-                "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() "
-                "AND (is_identity = 'YES' OR column_default LIKE 'nextval(%')";
-            break;
-        case Backend::sqlserver:
-            sql =
-                "SELECT OBJECT_NAME(c.object_id), c.name FROM sys.identity_columns c "
-                "JOIN sys.tables t ON t.object_id = c.object_id WHERE t.schema_id = SCHEMA_ID()";
-            break;
-        case Backend::firebird:
-            sql =
-                "SELECT RDB$RELATION_NAME, RDB$FIELD_NAME FROM RDB$RELATION_FIELDS WHERE RDB$IDENTITY_TYPE IS NOT NULL";
-            break;
-        default:
-            // SQLite and MySQL move the counter when a row with a higher ID is inserted.
-            return std::map<std::string, std::string>{};
+    const std::string_view sql = detail::dialect_of(connection.backend()).identity_columns_sql();
+    if (sql.empty()) {
+        // SQLite and MySQL move the counter when a row with a higher ID is inserted.
+        return std::map<std::string, std::string>{};
     }
     auto rows = connection.query(sql);
     if (!rows) {
@@ -980,6 +890,21 @@ Result<s64> highest(Connection& connection, const std::string& table, const std:
         return detail::parse_int(*text);
     }
     return s64{0};
+}
+
+/// Sets the counter of each identity column to the highest ID of its table, through the dialect.
+Result<void> reset_identities(Connection& connection, const std::map<std::string, std::string>& identities) {
+    const auto& dialect = detail::dialect_of(connection.backend());
+    for (const auto& [table, column] : identities) {
+        auto top = highest(connection, table, column);
+        if (!top) {
+            return top.error();
+        }
+        if (auto reset = dialect.reset_identity(connection, table, column, top.value() + 1); !reset) {
+            return reset.error();
+        }
+    }
+    return {};
 }
 
 /// Inserts the rows of one table file. Gives the row count; the caller compares the hash.
@@ -1247,6 +1172,7 @@ Result<ArchiveManifest> verify_archive(const std::filesystem::path& file) {
 Result<ArchiveManifest> import_archive(Connection& connection, const std::filesystem::path& file,
                                        std::span<const ModuleSchema> modules) {
     const auto b = connection.backend();
+    const auto& dialect = detail::dialect_of(b);
     auto existing = all_tables(connection);
     if (!existing) {
         return existing.error();
@@ -1327,16 +1253,17 @@ Result<ArchiveManifest> import_archive(Connection& connection, const std::filesy
                 return fail(ErrorCode::parse,
                             "The archive has no file for the table " + expected.name + " in its place.");
             }
-            const bool identity_insert = b == Backend::sqlserver && identities.value().contains(expected.name);
+            const auto insert_on = dialect.identity_insert_sql(expected.name, true);
+            const bool identity_insert = !insert_on.empty() && identities.value().contains(expected.name);
             if (identity_insert) {
-                if (auto on = connection.execute("SET IDENTITY_INSERT " + quote(b, expected.name) + " ON"); !on) {
+                if (auto on = connection.execute(insert_on); !on) {
                     return on.error();
                 }
             }
             LineReader lines(tar);
             auto count = import_rows(connection, expected.name, lines);
             if (identity_insert) {
-                (void)connection.execute("SET IDENTITY_INSERT " + quote(b, expected.name) + " OFF");
+                (void)connection.execute(dialect.identity_insert_sql(expected.name, false));
             }
             if (!count) {
                 return count.error();
@@ -1346,37 +1273,19 @@ Result<ArchiveManifest> import_archive(Connection& connection, const std::filesy
                             "The file of the table " + expected.name + " is not the same as in the manifest.");
             }
         }
-        if (b == Backend::postgresql) {
-            for (const auto& [table, column] : identities.value()) {
-                auto top = highest(connection, table, column);
-                if (!top) {
-                    return top.error();
-                }
-                auto set = connection.query("SELECT setval(pg_get_serial_sequence(?, ?), ?, false)",
-                                            {quote(b, table), column, top.value() + 1});
-                if (!set) {
-                    return set.error();
-                }
+        if (dialect.identity_reset() == detail::IdentityReset::in_transaction) {
+            if (auto reset = reset_identities(connection, identities.value()); !reset) {
+                return reset.error();
             }
         }
         if (auto committed = transaction.value().commit(); !committed) {
             return committed.error();
         }
     }
-    // Firebird changes an identity with DDL, after the rows are committed. Firebird 3 gives the
-    // value after the restart value, so that the next ID can be one higher than necessary.
-    if (b == Backend::firebird) {
-        for (const auto& [table, column] : identities.value()) {
-            auto top = highest(connection, table, column);
-            if (!top) {
-                return top.error();
-            }
-            if (auto restarted =
-                    connection.execute("ALTER TABLE " + quote(b, table) + " ALTER COLUMN " + quote(b, column) +
-                                       " RESTART WITH " + std::to_string(top.value() + 1));
-                !restarted) {
-                return restarted.error();
-            }
+    // Firebird changes an identity with DDL, after the rows are committed.
+    if (dialect.identity_reset() == detail::IdentityReset::after_commit) {
+        if (auto reset = reset_identities(connection, identities.value()); !reset) {
+            return reset.error();
         }
     }
     // 3. The schema at the last versions of all modules.

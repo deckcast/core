@@ -13,6 +13,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <span>
@@ -34,28 +35,17 @@ struct UdfInfo {
 
 /// An open UDF volume. The source must live longer than the volume. An entry gives its data in extents of source
 /// blocks; an extent at kUnrecordedBlock reads as zeros, and a small file can keep its data in Entry::data.
-class UdfVolume {
+class UdfVolume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const UdfInfo& info() const noexcept { return info_; }
 
-    /// Gives the root folder.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
-
     /// Lists a folder, without the parent entry and without deleted entries.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
-
-    /// Finds an entry from a path such as "/sources/install.wim". The names must match exactly.
-    [[nodiscard]] Result<Entry> find(std::string_view path);
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
 
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result is the number of
     /// bytes read.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
-
-    /// Visits all entries below the root, depth first, with the path of each entry such as "/sources/boot.wim".
-    /// visit gives false to stop the walk. A folder that the walk saw already and a folder deeper than the limit are
-    /// not opened.
-    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
 
     /// One partition map: a physical partition, or the metadata partition on a physical partition.
     struct Map {
@@ -64,6 +54,14 @@ public:
         u64 length{0};                         ///< The blocks of the physical partition.
         std::vector<Extent> metadata_extents;  ///< The extents of the metadata file, in source blocks.
     };
+
+protected:
+    /// Gives the depth limit of the read limits.
+    [[nodiscard]] int max_depth() const noexcept override;
+    /// Gives WalkOrder::folder_first: all entries of a folder, then its subfolders.
+    [[nodiscard]] WalkOrder walk_order() const noexcept override;
+    /// Gives the first block of the folder, or no key for a folder that is not recorded.
+    [[nodiscard]] std::optional<u64> folder_key(const Entry& entry) const noexcept override;
 
 private:
     /// Lets open_udf fill the volume.
@@ -86,7 +84,6 @@ private:
     ReadLimits limits_;
     UdfInfo info_;
     std::vector<Map> maps_;
-    Entry root_;
 };
 
 /// The block of an extent that has no data on the disc: it reads as zeros.

@@ -620,7 +620,7 @@ const std::vector<u64>& AdfsVolume::kids_of(u64 id) const noexcept {
 }
 
 /// Gives the entries of the contents of a folder.
-Result<std::vector<Entry>> AdfsVolume::list(const Entry& folder) const {
+Result<std::vector<Entry>> AdfsVolume::list(const Entry& folder) {
     if (!folder.folder || folder.id > records_.size()) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder of this volume");
     }
@@ -629,37 +629,6 @@ Result<std::vector<Entry>> AdfsVolume::list(const Entry& folder) const {
         out.push_back(records_[static_cast<usize>(k - 1)].entry);
     }
     return out;
-}
-
-/// Walks the path one name at a time from the root.
-Result<Entry> AdfsVolume::find(std::string_view path) const {
-    const Entry* at = &root_;
-    while (!path.empty()) {
-        while (!path.empty() && path.front() == '/') {
-            path.remove_prefix(1);
-        }
-        if (path.empty()) {
-            break;
-        }
-        const auto slash = path.find('/');
-        const auto name = path.substr(0, slash);
-        path = slash == std::string_view::npos ? std::string_view{} : path.substr(slash);
-        if (!at->folder) {
-            return fail(ErrorCode::not_found, "Not a folder: " + at->name);
-        }
-        const Entry* next = nullptr;
-        for (const u64 k : kids_of(at->id)) {
-            if (same_name(records_[static_cast<usize>(k - 1)].entry.name, name)) {
-                next = &records_[static_cast<usize>(k - 1)].entry;
-                break;
-            }
-        }
-        if (next == nullptr) {
-            return fail(ErrorCode::not_found, "No such file: " + std::string(name));
-        }
-        at = next;
-    }
-    return *at;
 }
 
 /// Copies the bytes of the extents.
@@ -698,26 +667,6 @@ Result<AdfsFile> AdfsVolume::file_info(const Entry& entry) const {
         return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
     }
     return records_[static_cast<usize>(entry.id - 1)].file;
-}
-
-/// Visits the entries of each folder in the order of the directory, depth first.
-Result<void> AdfsVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) const {
-    /// Visits the contents of one folder. It gives false when visit stopped.
-    std::function<bool(u64, const std::string&)> go = [&](u64 id, const std::string& prefix) {
-        for (const u64 k : kids_of(id)) {
-            const auto& r = records_[static_cast<usize>(k - 1)];
-            const std::string path = prefix + "/" + r.entry.name;
-            if (!visit(path, r.entry)) {
-                return false;
-            }
-            if (r.entry.folder && !go(r.entry.id, path)) {
-                return false;
-            }
-        }
-        return true;
-    };
-    go(0, "");
-    return {};
 }
 
 namespace {
@@ -1022,6 +971,11 @@ Result<std::vector<u8>> make_adfs_image(AdfsFormat format, std::string_view labe
         return fail(ErrorCode::invalid_argument, "An ADFS disk name has at most 10 characters");
     }
     return format == AdfsFormat::e ? make_e(label, files) : make_old_map(format, label, files);
+}
+
+/// Compares the two names with the rule of the file system.
+bool AdfsVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
+    return same_name(entry_name, path_part);
 }
 
 }  // namespace dc::fs

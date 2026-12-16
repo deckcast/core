@@ -21,6 +21,7 @@
 #include "dmg_store.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <string_view>
@@ -475,82 +476,136 @@ s32 msf_to_lba(u8 minutes, u8 seconds, u8 frames) noexcept {
     return minutes >= 90 ? f - 450150 : f - kLbaOffset;
 }
 
-/// The names of the formats.
-const char* to_string(ImageFormat format) noexcept {
-    switch (format) {
-        case ImageFormat::clonecd: return "CloneCD";
-        case ImageFormat::cue: return "CUE sheet";
-        case ImageFormat::iso: return "ISO";
-        case ImageFormat::toast: return "Toast";
-        case ImageFormat::cdr: return "Apple CD/DVD master";
-        case ImageFormat::dmg: return "Apple disk image";
-        case ImageFormat::alcohol: return "Alcohol 120%";
-        case ImageFormat::nero: return "Nero";
-        case ImageFormat::discjuggler: return "DiscJuggler";
-        case ImageFormat::cso: return "CISO";
-        case ImageFormat::zso: return "ZISO";
-        case ImageFormat::jso: return "JSO";
-        case ImageFormat::dax: return "DAX";
-        case ImageFormat::isz: return "ISZ";
-        case ImageFormat::gzip: return "gzip";
-        case ImageFormat::bzip2: return "bzip2";
-        case ImageFormat::zip: return "ZIP";
-        case ImageFormat::vhd: return "VHD";
-        case ImageFormat::vhdx: return "VHDX";
-        case ImageFormat::vmdk: return "VMDK";
-        case ImageFormat::vdi: return "VDI";
-        case ImageFormat::qcow: return "QCOW";
-        case ImageFormat::gdi: return "GDI";
-        case ImageFormat::raw: return "Raw sectors";
-        case ImageFormat::blindwrite: return "BlindWrite";
-        case ImageFormat::pinnacle: return "Pinnacle InstantCopy";
-        case ImageFormat::global_image: return "Global Image";
-        case ImageFormat::winoncd: return "WinOnCD";
-        case ImageFormat::easy_cd_creator: return "Easy CD Creator";
-        case ImageFormat::virtual_cd: return "Virtual CD";
-        case ImageFormat::gear: return "Gear";
-        case ImageFormat::plextools: return "PlexTools";
-        case ImageFormat::prassi: return "Prassi";
-        case ImageFormat::rimage: return "Rimage";
-        case ImageFormat::isobuster: return "IsoBuster";
-        case ImageFormat::isobuster_dump: return "IsoBuster debug dump";
-        case ImageFormat::ewf: return "EnCase forensic image";
-        case ImageFormat::unknown: break;
-    }
-    return "Unknown";
+namespace {
+/// The reader that opens a disc image file of one format.
+using ImageOpener = Result<std::unique_ptr<DiscImage>> (*)(const std::filesystem::path&, const ImageOpenOptions&);
+
+/// Calls a reader that takes only the path of the file.
+template <Result<std::unique_ptr<DiscImage>> (*Open)(const std::filesystem::path&)>
+Result<std::unique_ptr<DiscImage>> open_path(const std::filesystem::path& file, const ImageOpenOptions&) {
+    return Open(file);
 }
 
-namespace {
+/// Gives the companion file with the extension, in lower case or in upper case, or the file if it has the extension.
+std::filesystem::path companion(const std::filesystem::path& file, std::string_view lower, std::string_view upper) {
+    if (has_extension(file, lower)) {
+        return file;
+    }
+    auto other = file;
+    other.replace_extension(lower);
+    if (!std::filesystem::exists(other)) {
+        other.replace_extension(upper);
+    }
+    return other;
+}
+
+/// Opens the .ccd file of a CloneCD image from any of its files.
+Result<std::unique_ptr<DiscImage>> open_clonecd_set(const std::filesystem::path& file, const ImageOpenOptions&) {
+    return open_clonecd(companion(file, ".ccd", ".CCD"));
+}
+
+/// Opens the .mds file of an Alcohol 120% image from any of its files.
+Result<std::unique_ptr<DiscImage>> open_alcohol_set(const std::filesystem::path& file, const ImageOpenOptions&) {
+    return open_alcohol(companion(file, ".mds", ".MDS"));
+}
+
+/// Opens a DMG file with the password of the options.
+Result<std::unique_ptr<DiscImage>> open_dmg_file(const std::filesystem::path& file, const ImageOpenOptions& options) {
+    return open_dmg(file, {options.password});
+}
+
+/// The facts about one image format: its name, its reader, and the packed or virtual disk format that it comes from.
+struct FormatInfo {
+    ImageFormat format;
+    const char* name;
+    ImageOpener open;
+    PackedFormat packed{PackedFormat::unknown};
+    VirtualDiskFormat disk{VirtualDiskFormat::unknown};
+};
+
+/// All the image formats that DeckCast can open. Add a format here, not in a switch statement.
+constexpr std::array kFormats{
+    FormatInfo{ImageFormat::clonecd, "CloneCD", open_clonecd_set},
+    FormatInfo{ImageFormat::cue, "CUE sheet", open_path<open_cue_image>},
+    FormatInfo{ImageFormat::iso, "ISO", open_path<open_iso_image>},
+    FormatInfo{ImageFormat::toast, "Toast", open_path<open_iso_image>},
+    FormatInfo{ImageFormat::cdr, "Apple CD/DVD master", open_path<open_iso_image>},
+    FormatInfo{ImageFormat::dmg, "Apple disk image", open_dmg_file},
+    FormatInfo{ImageFormat::alcohol, "Alcohol 120%", open_alcohol_set},
+    FormatInfo{ImageFormat::nero, "Nero", open_path<open_nero>},
+    FormatInfo{ImageFormat::discjuggler, "DiscJuggler", open_path<open_discjuggler>},
+    FormatInfo{ImageFormat::cso, "CISO", open_path<open_packed_image>, PackedFormat::cso},
+    FormatInfo{ImageFormat::zso, "ZISO", open_path<open_packed_image>, PackedFormat::zso},
+    FormatInfo{ImageFormat::jso, "JSO", open_path<open_packed_image>, PackedFormat::jso},
+    FormatInfo{ImageFormat::dax, "DAX", open_path<open_packed_image>, PackedFormat::dax},
+    FormatInfo{ImageFormat::isz, "ISZ", open_path<open_packed_image>, PackedFormat::isz},
+    FormatInfo{ImageFormat::gzip, "gzip", open_path<open_packed_image>, PackedFormat::gzip},
+    FormatInfo{ImageFormat::bzip2, "bzip2", open_path<open_packed_image>, PackedFormat::bzip2},
+    FormatInfo{ImageFormat::zip, "ZIP", open_path<open_packed_image>, PackedFormat::zip},
+    FormatInfo{ImageFormat::vhd, "VHD", open_path<open_virtual_disk_image>, PackedFormat::unknown,
+               VirtualDiskFormat::vhd},
+    FormatInfo{ImageFormat::vhdx, "VHDX", open_path<open_virtual_disk_image>, PackedFormat::unknown,
+               VirtualDiskFormat::vhdx},
+    FormatInfo{ImageFormat::vmdk, "VMDK", open_path<open_virtual_disk_image>, PackedFormat::unknown,
+               VirtualDiskFormat::vmdk},
+    FormatInfo{ImageFormat::vdi, "VDI", open_path<open_virtual_disk_image>, PackedFormat::unknown,
+               VirtualDiskFormat::vdi},
+    FormatInfo{ImageFormat::qcow, "QCOW", open_path<open_virtual_disk_image>, PackedFormat::unknown,
+               VirtualDiskFormat::qcow},
+    FormatInfo{ImageFormat::qcow, "QCOW", open_path<open_virtual_disk_image>, PackedFormat::unknown,
+               VirtualDiskFormat::qcow2},
+    FormatInfo{ImageFormat::gdi, "GDI", open_path<open_gdi_image>},
+    FormatInfo{ImageFormat::raw, "Raw sectors", open_path<open_raw_image>},
+    FormatInfo{ImageFormat::blindwrite, "BlindWrite", open_path<open_blindwrite>},
+    FormatInfo{ImageFormat::pinnacle, "Pinnacle InstantCopy", open_path<open_scanned_image>},
+    FormatInfo{ImageFormat::global_image, "Global Image", open_path<open_scanned_image>},
+    FormatInfo{ImageFormat::winoncd, "WinOnCD", open_path<open_winoncd>},
+    FormatInfo{ImageFormat::easy_cd_creator, "Easy CD Creator", open_path<open_scanned_image>},
+    FormatInfo{ImageFormat::virtual_cd, "Virtual CD", open_path<open_scanned_image>},
+    FormatInfo{ImageFormat::gear, "Gear", open_path<open_scanned_image>},
+    FormatInfo{ImageFormat::plextools, "PlexTools", open_path<open_scanned_image>},
+    FormatInfo{ImageFormat::prassi, "Prassi", open_path<open_scanned_image>},
+    FormatInfo{ImageFormat::rimage, "Rimage", open_path<open_scanned_image>},
+    FormatInfo{ImageFormat::isobuster, "IsoBuster", open_path<open_ibp>},
+    FormatInfo{ImageFormat::isobuster_dump, "IsoBuster debug dump", open_path<open_ib_dump>},
+    FormatInfo{ImageFormat::ewf, "EnCase forensic image", open_path<open_ewf>},
+};
+
+/// Gives the facts about a format, or null for an unknown format.
+const FormatInfo* format_info(ImageFormat format) noexcept {
+    const auto it = std::find_if(kFormats.begin(), kFormats.end(),
+                                 [format](const FormatInfo& info) { return info.format == format; });
+    return it == kFormats.end() ? nullptr : &*it;
+}
+
 /// Gives the image format of a compressed ISO format.
 ImageFormat image_format_of(PackedFormat format) noexcept {
-    switch (format) {
-        case PackedFormat::cso: return ImageFormat::cso;
-        case PackedFormat::zso: return ImageFormat::zso;
-        case PackedFormat::jso: return ImageFormat::jso;
-        case PackedFormat::dax: return ImageFormat::dax;
-        case PackedFormat::isz: return ImageFormat::isz;
-        case PackedFormat::gzip: return ImageFormat::gzip;
-        case PackedFormat::bzip2: return ImageFormat::bzip2;
-        case PackedFormat::zip: return ImageFormat::zip;
-        case PackedFormat::unknown: break;
+    if (format == PackedFormat::unknown) {
+        return ImageFormat::unknown;
     }
-    return ImageFormat::unknown;
+    const auto it = std::find_if(kFormats.begin(), kFormats.end(),
+                                 [format](const FormatInfo& info) { return info.packed == format; });
+    return it == kFormats.end() ? ImageFormat::unknown : it->format;
 }
 
 /// Gives the image format of a virtual disk format.
 ImageFormat image_format_of(VirtualDiskFormat format) noexcept {
-    switch (format) {
-        case VirtualDiskFormat::vhd: return ImageFormat::vhd;
-        case VirtualDiskFormat::vhdx: return ImageFormat::vhdx;
-        case VirtualDiskFormat::vmdk: return ImageFormat::vmdk;
-        case VirtualDiskFormat::vdi: return ImageFormat::vdi;
-        case VirtualDiskFormat::qcow:
-        case VirtualDiskFormat::qcow2: return ImageFormat::qcow;
-        case VirtualDiskFormat::unknown: break;
+    if (format == VirtualDiskFormat::unknown) {
+        return ImageFormat::unknown;
     }
-    return ImageFormat::unknown;
+    const auto it = std::find_if(kFormats.begin(), kFormats.end(),
+                                 [format](const FormatInfo& info) { return info.disk == format; });
+    return it == kFormats.end() ? ImageFormat::unknown : it->format;
+}
+}  // namespace
+
+/// The names of the formats.
+const char* to_string(ImageFormat format) noexcept {
+    const auto* info = format_info(format);
+    return info == nullptr ? "Unknown" : info->name;
 }
 
+namespace {
 /// Gives true when the file ends with the "koly" trailer of a DMG file.
 bool has_koly(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -686,63 +741,9 @@ bool image_needs_password(const std::filesystem::path& file) {
 
 /// Opens the file with the reader of its format.
 Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& file, const ImageOpenOptions& options) {
-    switch (detect_image_format(file)) {
-        case ImageFormat::clonecd: {
-            auto ccd = file;
-            if (!has_extension(file, ".ccd")) {
-                ccd.replace_extension(".ccd");
-                if (!std::filesystem::exists(ccd)) {
-                    ccd.replace_extension(".CCD");
-                }
-            }
-            return open_clonecd(ccd);
-        }
-        case ImageFormat::cue: return open_cue_image(file);
-        case ImageFormat::iso:
-        case ImageFormat::toast:
-        case ImageFormat::cdr: return open_iso_image(file);
-        case ImageFormat::dmg: return open_dmg(file, {options.password});
-        case ImageFormat::alcohol: {
-            auto mds = file;
-            if (!has_extension(file, ".mds")) {
-                mds.replace_extension(".mds");
-                if (!std::filesystem::exists(mds)) {
-                    mds.replace_extension(".MDS");
-                }
-            }
-            return open_alcohol(mds);
-        }
-        case ImageFormat::nero: return open_nero(file);
-        case ImageFormat::discjuggler: return open_discjuggler(file);
-        case ImageFormat::cso:
-        case ImageFormat::zso:
-        case ImageFormat::jso:
-        case ImageFormat::dax:
-        case ImageFormat::isz:
-        case ImageFormat::gzip:
-        case ImageFormat::bzip2:
-        case ImageFormat::zip: return open_packed_image(file);
-        case ImageFormat::vhd:
-        case ImageFormat::vhdx:
-        case ImageFormat::vmdk:
-        case ImageFormat::vdi:
-        case ImageFormat::qcow: return open_virtual_disk_image(file);
-        case ImageFormat::gdi: return open_gdi_image(file);
-        case ImageFormat::raw: return open_raw_image(file);
-        case ImageFormat::blindwrite: return open_blindwrite(file);
-        case ImageFormat::winoncd: return open_winoncd(file);
-        case ImageFormat::pinnacle:
-        case ImageFormat::global_image:
-        case ImageFormat::easy_cd_creator:
-        case ImageFormat::virtual_cd:
-        case ImageFormat::gear:
-        case ImageFormat::plextools:
-        case ImageFormat::prassi:
-        case ImageFormat::rimage: return open_scanned_image(file);
-        case ImageFormat::ewf: return open_ewf(file);
-        case ImageFormat::isobuster: return open_ibp(file);
-        case ImageFormat::isobuster_dump: return open_ib_dump(file);
-        case ImageFormat::unknown: break;
+    const auto* info = format_info(detect_image_format(file));
+    if (info != nullptr) {
+        return info->open(file, options);
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));
 }

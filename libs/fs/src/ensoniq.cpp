@@ -309,38 +309,6 @@ Result<std::vector<Entry>> EnsoniqVolume::list(const Entry& folder) {
     return out;
 }
 
-/// Walks the parts of the path from the root.
-Result<Entry> EnsoniqVolume::find(std::string_view path) {
-    Entry current = root_;
-    usize at = 0;
-    while (at < path.size()) {
-        while (at < path.size() && path[at] == '/') {
-            ++at;
-        }
-        const usize end = std::min(path.find('/', at), path.size());
-        if (at == end) {
-            break;
-        }
-        const std::string_view part = path.substr(at, end - at);
-        at = end;
-        if (!current.folder) {
-            return fail(ErrorCode::not_found, "Not a folder: " + current.name);
-        }
-        bool found = false;
-        const auto [from, to] = children_.equal_range(current.id);
-        for (auto it = from; it != to && !found; ++it) {
-            if (same_name(records_[it->second].entry.name, part)) {
-                current = records_[it->second].entry;
-                found = true;
-            }
-        }
-        if (!found) {
-            return fail(ErrorCode::not_found, "Not found: " + std::string(path));
-        }
-    }
-    return current;
-}
-
 /// Copies the bytes from the extents.
 Result<usize> EnsoniqVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
     if (file.folder) {
@@ -380,37 +348,14 @@ Result<EnsoniqFile> EnsoniqVolume::file_info(const Entry& entry) const {
     return rec.value()->file;
 }
 
-/// Visits the records depth first, in the order of list().
-Result<void> EnsoniqVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) {
-    struct Item {
-        Entry entry;
-        std::string path;
-    };
-    auto top = list(root_);
-    if (!top.ok()) {
-        return top.error();
-    }
-    std::vector<Item> stack;
-    for (auto it = top.value().rbegin(); it != top.value().rend(); ++it) {
-        stack.push_back({*it, "/" + it->name});
-    }
-    while (!stack.empty()) {
-        Item item = std::move(stack.back());
-        stack.pop_back();
-        if (!visit(item.path, item.entry)) {
-            return {};
-        }
-        if (item.entry.folder) {
-            auto children = list(item.entry);
-            if (!children.ok()) {
-                return children.error();
-            }
-            for (auto it = children.value().rbegin(); it != children.value().rend(); ++it) {
-                stack.push_back({*it, item.path + "/" + it->name});
-            }
-        }
-    }
-    return {};
+/// Compares the two names with the rule of the file system.
+bool EnsoniqVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
+    return same_name(entry_name, path_part);
+}
+
+/// Gives the depth limit of the read limits.
+int EnsoniqVolume::max_depth() const noexcept {
+    return limits_.max_depth;
 }
 
 }  // namespace dc::fs

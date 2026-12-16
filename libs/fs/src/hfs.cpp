@@ -357,39 +357,6 @@ Result<std::vector<Entry>> HfsVolume::list(const Entry& folder) {
     return out;
 }
 
-/// Goes down the path from the root, one name at a time.
-Result<Entry> HfsVolume::find(std::string_view path) {
-    Entry at = root_;
-    usize pos = 0;
-    while (pos < path.size()) {
-        while (pos < path.size() && path[pos] == '/') {
-            ++pos;
-        }
-        if (pos >= path.size()) {
-            break;
-        }
-        const usize slash = path.find('/', pos);
-        const std::string_view part = path.substr(pos, slash == std::string_view::npos ? path.npos : slash - pos);
-        pos = slash == std::string_view::npos ? path.size() : slash;
-        if (!at.folder) {
-            return fail(ErrorCode::not_found, std::string(path) + " is not in the volume");
-        }
-        bool found = false;
-        const auto [begin, end] = children_.equal_range(static_cast<u32>(at.id));
-        for (auto it = begin; it != end; ++it) {
-            if (records_[it->second].entry.name == part) {
-                at = records_[it->second].entry;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            return fail(ErrorCode::not_found, std::string(path) + " is not in the volume");
-        }
-    }
-    return at;
-}
-
 /// Reads the data fork from its byte extents.
 Result<usize> HfsVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
     if (file.folder) {
@@ -414,34 +381,6 @@ Result<HfsFile> HfsVolume::file_info(const Entry& file) const {
         return record.error();
     }
     return record.value()->mac;
-}
-
-/// Visits each folder once, to the depth limit.
-Result<void> HfsVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) {
-    bool stop = false;
-    std::set<u32> seen;
-    std::function<Result<void>(u32, const std::string&, int)> go = [&](u32 id, const std::string& base,
-                                                                       int depth) -> Result<void> {
-        if (depth > limits_.max_depth || !seen.insert(id).second) {
-            return {};
-        }
-        const auto [begin, end] = children_.equal_range(id);
-        for (auto it = begin; it != end && !stop; ++it) {
-            const Entry& e = records_[it->second].entry;
-            const std::string path = base + "/" + e.name;
-            if (!visit(path, e)) {
-                stop = true;
-                break;
-            }
-            if (e.folder) {
-                if (auto r = go(static_cast<u32>(e.id), path, depth + 1); !r.ok()) {
-                    return r;
-                }
-            }
-        }
-        return {};
-    };
-    return go(kRootId, "", 0);
 }
 
 /// Reads the master directory block, the extents overflow file, then the whole catalog.
@@ -617,6 +556,11 @@ Result<HfsVolume> open_hfs(BlockSource& source, const ReadLimits& limits) {
 /// Looks for the signature at byte 1024 or for an HFS partition.
 bool has_hfs(BlockSource& source) {
     return find_volume(source).ok();
+}
+
+/// Gives the depth limit of the read limits.
+int HfsVolume::max_depth() const noexcept {
+    return limits_.max_depth;
 }
 
 }  // namespace dc::fs

@@ -9,6 +9,7 @@
 #include <deckcast/dsp/biquad.hpp>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dsp/processor.hpp>
 
 #include <array>
 #include <cstddef>
@@ -60,6 +61,8 @@ private:
     f64 makeup_{1.0};
     f64 reduction_db_{0.0};
 };
+
+static_assert(InPlaceProcessor<Compressor>, "Compressor must be an in-place processor");
 
 /// Splits audio into three bands with 4th-order Linkwitz-Riley filters (24 dB/octave). The sum of the
 /// bands has a flat magnitude response: the low band also goes through an all-pass at the upper
@@ -124,6 +127,8 @@ private:
     std::vector<f32> mid_;
     std::vector<f32> high_;
 };
+
+static_assert(InPlaceProcessor<MultibandCompressor>, "MultibandCompressor must be an in-place processor");
 
 /// The settings of a limiter.
 struct LimiterSettings {

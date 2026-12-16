@@ -8,20 +8,14 @@
 #include <utility>
 
 #include "common.hpp"
+#include "dialect.hpp"
 #include "sqlite.hpp"
 
 namespace dc::db {
 
-/// Gives the name of the back end from a table.
+/// Gives the name of the back end from its dialect.
 const char* to_string(Backend backend) noexcept {
-    switch (backend) {
-        case Backend::sqlite: return "SQLite";
-        case Backend::mysql: return "MySQL";
-        case Backend::postgresql: return "PostgreSQL";
-        case Backend::sqlserver: return "SQL Server";
-        case Backend::firebird: return "Firebird";
-    }
-    return "unknown";
+    return detail::dialect_of(backend).name().data();
 }
 
 /// SQLite is always in the build. The server back ends are in the build when their CMake option is ON.

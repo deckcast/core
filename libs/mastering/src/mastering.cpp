@@ -3,6 +3,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/dsp/linear_phase.hpp>
 #include <deckcast/dsp/loudness.hpp>
+#include <deckcast/dsp/processor.hpp>
 #include <deckcast/mastering/mastering.hpp>
 
 #include <algorithm>
@@ -61,15 +62,12 @@ Result<Measurement> measure(std::span<const formats::PcmAudio> tracks) {
 /// Runs biquad filters and the three-band compressor over a track, one block at a time.
 void run_blocks(formats::PcmAudio& audio, std::vector<dsp::Biquad>& filters, dsp::MultibandCompressor* multiband) {
     std::span<f32> samples(audio.samples.data(), audio.frames() * audio.channels);
-    for (usize at = 0; at < samples.size(); at += block_frames * audio.channels) {
-        auto block = samples.subspan(at, std::min(block_frames * audio.channels, samples.size() - at));
-        for (auto& filter : filters) {
-            filter.process(block, audio.channels);
-        }
+    dsp::for_each_block(samples, audio.channels, block_frames, [&](std::span<f32> block) {
+        dsp::process_each(filters, block, audio.channels);
         if (multiband != nullptr) {
             multiband->process(block, audio.channels);
         }
-    }
+    });
 }
 
 /// Designs the linear-phase FIR filter that has the magnitude response of the EQ bands.

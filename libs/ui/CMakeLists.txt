@@ -103,6 +103,7 @@ dc_add_library(ui
     src/scroll.cpp
     src/table.cpp
     src/surface.cpp
+    src/editable_text.cpp
     src/text_area.cpp
     src/text_field.cpp
     src/text_wrap.cpp

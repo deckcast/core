@@ -7,6 +7,7 @@
 | Header | Contents |
 | --- | --- |
 | `deckcast/fs/block_source.hpp` | `BlockSource` (`block_size`, `block_count`, `read`, `read_bytes`), `MemorySource`, `FileSource` and `RangeSource` |
+| `deckcast/fs/volume.hpp` | `Volume` (`root`, `list`, `find`, `read`, `walk`), `WalkOrder`, `Entry`, `DateTime`, `Extent` and `ReadLimits` |
 | `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
 | `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `add_existing_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `BootEntry`, `BootPlatform`, `BootEmulation`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
@@ -54,7 +55,32 @@
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
-| `deckcast/fs/iso9660.hpp` | `DateTime`, `Extent`, `Entry` (with `id`, the HFS catalog node ID), `VolumeInfo`, `ReadLimits`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
+| `deckcast/fs/iso9660.hpp` | `VolumeInfo`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
+
+## Volumes
+
+Each file system reader derives from `Volume`: `IsoVolume`, `UdfVolume`, `HfsVolume`, `HfsPlusVolume`, `FatVolume`, `ExfatVolume`, `NtfsVolume`, `AdfsVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume`, `EnsoniqVolume` and `LogicalEvidence`. Code that does not need the facts of one file system keeps a `Volume&` or a `std::unique_ptr<Volume>`.
+
+| Member | Use |
+| --- | --- |
+| `root()` | The root folder |
+| `list(folder)` | The entries of a folder. Each reader gives this |
+| `read(file, offset, out)` | Bytes of a file. Each reader gives this |
+| `find(path)` | The entry of a path such as `/docs/a.txt`. The base class gives it from `list` |
+| `walk(visit)` | Calls `visit` for each entry. The base class gives it from `list` |
+
+A reader changes the rules of `find` and `walk` with these protected functions. It overrides `find` or `walk` only when its layout needs a different rule (CP/M user areas, D64 and E-mu E4 names that can contain "/").
+
+| Function | Default | Readers that change it |
+| --- | --- | --- |
+| `names_match(name, part)` | The bytes are the same | FAT, exFAT, NTFS, ADFS, Amiga, Apple II, Ensoniq: the case is not significant |
+| `max_depth()` | 64 | The readers with `ReadLimits` give `max_depth` of the limits |
+| `walk_order()` | `WalkOrder::depth_first` | ISO 9660, UDF and HFS+: `WalkOrder::folder_first` |
+| `can_open(entry)` | `entry.folder` | FAT and exFAT: not a folder with cluster 0. ISO 9660: not a folder without an extent |
+| `folder_key(entry)` | `entry.id` | ISO 9660 and UDF: the first block. HFS+: no key, so a folder hard link opens again |
+| `too_deep(folder)` | Skip the folder | HFS+: fail with `parse` |
+
+`walk` does not open a folder two times, and does not go deeper than `max_depth()`. When `list` fails, the walk stops and gives the error.
 
 ## Block sources
 

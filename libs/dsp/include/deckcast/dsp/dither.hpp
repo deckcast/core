@@ -7,6 +7,7 @@
 /// CD is written. Processing is real-time safe.
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dsp/processor.hpp>
 
 #include <array>
 #include <cstddef>
@@ -50,6 +51,8 @@ private:
     u64 state_;
     std::array<std::array<f64, 5>, 8> errors_{};  // The last errors of each channel, newest first.
 };
+
+static_assert(InPlaceProcessor<Dither>, "Dither must be an in-place processor");
 
 /// Converts float samples that are multiples of 1/32768 (for example after a 16-bit Dither) to 16-bit
 /// integers, with clipping. The spans must have the same size.

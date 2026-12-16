@@ -148,8 +148,8 @@ int print_tracks(DiscImage& image) {
     return 0;
 }
 
-/// Writes one line for each entry of a volume (ISO 9660 or HFS): the path, the type, the size and the hash.
-template <typename Volume>
+/// Writes one line for each entry of a volume (ISO 9660, HFS or another file system): the path, the type, the size
+/// and the hash.
 int print_walk(Volume& v) {
     std::vector<u8> buffer(usize{1} << 16);
     std::string failure;
@@ -502,8 +502,8 @@ int print_recovered(const std::vector<RecoveredFile>& items, BlockSource& source
 
 /// Writes one line for each deleted file or folder that the deleted() scan of a volume finds, as print_recovered()
 /// does.
-template <typename Volume>
-int print_deleted(Volume& volume, BlockSource& source) {
+template <typename Reader>
+int print_deleted(Reader& volume, BlockSource& source) {
     auto items = volume.deleted();
     if (!items.ok()) {
         std::fprintf(stderr, "%s\n", items.error().message.c_str());

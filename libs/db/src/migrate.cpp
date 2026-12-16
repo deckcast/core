@@ -4,6 +4,8 @@
 
 #include <deckcast/base/types.hpp>
 
+#include "dialect.hpp"
+
 #include <optional>
 #include <string>
 #include <utility>
@@ -12,19 +14,9 @@ namespace dc::db {
 
 namespace {
 
-/// Gives the SQL that makes the table of the schema version when it does not exist. SQL Server and
-/// Firebird do not have CREATE TABLE IF NOT EXISTS.
-std::string_view create_version_table(Backend backend) noexcept {
-    if (backend == Backend::firebird) {
-        return "EXECUTE BLOCK AS BEGIN "
-               "IF (NOT EXISTS (SELECT 1 FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = 'DC_SCHEMA_VERSION')) THEN "
-               "EXECUTE STATEMENT 'CREATE TABLE dc_schema_version (version INTEGER NOT NULL)'; END";
-    }
-    if (backend == Backend::sqlserver) {
-        return "IF OBJECT_ID(N'dc_schema_version', N'U') IS NULL "
-               "CREATE TABLE dc_schema_version (version INTEGER NOT NULL)";
-    }
-    return "CREATE TABLE IF NOT EXISTS dc_schema_version (version INTEGER NOT NULL)";
+/// Gives the SQL that makes the table of the schema version when it does not exist.
+std::string create_version_table(Backend backend) {
+    return detail::dialect_of(backend).create_table_if_missing("dc_schema_version", "version INTEGER NOT NULL");
 }
 
 /// Makes the version table and its one row when they do not exist.
@@ -46,40 +38,14 @@ Result<void> ensure_version_table(Connection& connection) {
 }
 
 /// Gives the SQL that makes the table of the module versions when it does not exist.
-std::string_view create_module_table(Backend backend) noexcept {
-    if (backend == Backend::firebird) {
-        return "EXECUTE BLOCK AS BEGIN "
-               "IF (NOT EXISTS (SELECT 1 FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = 'DC_MODULE_VERSION')) THEN "
-               "EXECUTE STATEMENT 'CREATE TABLE dc_module_version (module VARCHAR(100) NOT NULL PRIMARY KEY, "
-               "version INTEGER NOT NULL)'; END";
-    }
-    if (backend == Backend::sqlserver) {
-        return "IF OBJECT_ID(N'dc_module_version', N'U') IS NULL "
-               "CREATE TABLE dc_module_version (module VARCHAR(100) NOT NULL PRIMARY KEY, version INTEGER NOT NULL)";
-    }
-    return "CREATE TABLE IF NOT EXISTS dc_module_version (module VARCHAR(100) NOT NULL PRIMARY KEY, "
-           "version INTEGER NOT NULL)";
-}
-
-/// Gives the SQL that counts the tables with the name. The name is a parameter in lower case.
-std::string_view count_tables_sql(Backend backend) noexcept {
-    switch (backend) {
-        case Backend::sqlite: return "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?";
-        case Backend::mysql:
-            return "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() "
-                   "AND LOWER(table_name) = ?";
-        case Backend::postgresql:
-            return "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() "
-                   "AND table_name = ?";
-        case Backend::sqlserver: return "SELECT COUNT(*) FROM sys.tables WHERE LOWER(name) = ?";
-        case Backend::firebird: return "SELECT COUNT(*) FROM RDB$RELATIONS WHERE LOWER(TRIM(RDB$RELATION_NAME)) = ?";
-    }
-    return "";
+std::string create_module_table(Backend backend) {
+    return detail::dialect_of(backend).create_table_if_missing(
+        "dc_module_version", "module VARCHAR(100) NOT NULL PRIMARY KEY, version INTEGER NOT NULL");
 }
 
 /// Tells if a table exists, without making it. The name is in lower case.
 Result<bool> table_exists(Connection& connection, std::string_view name) {
-    auto rows = connection.query(count_tables_sql(connection.backend()), {std::string(name)});
+    auto rows = connection.query(detail::dialect_of(connection.backend()).table_count_sql(), {std::string(name)});
     if (!rows) {
         return rows.error();
     }
@@ -163,7 +129,7 @@ public:
     /// Takes the lock of the module on MySQL, and does nothing on the other back ends. Waits at most
     /// 60 s for a different program that migrates the module.
     [[nodiscard]] static Result<MySqlMigrationLock> take(Connection& connection, std::string_view module) {
-        if (connection.backend() != Backend::mysql) {
+        if (!detail::dialect_of(connection.backend()).ddl_commits()) {
             return MySqlMigrationLock(nullptr, {});
         }
         // The name of a lock is at most 64 characters.
@@ -246,7 +212,7 @@ Result<StepOutcome> run_module_step(Connection& connection, std::string_view mod
         }
         return {};
     };
-    const bool sql_first = connection.backend() == Backend::mysql;
+    const bool sql_first = detail::dialect_of(connection.backend()).ddl_commits();
     if (sql_first) {
         if (auto ran = run_sql(); !ran) {
             return ran.error();

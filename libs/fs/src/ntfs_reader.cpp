@@ -697,38 +697,6 @@ Result<std::vector<Entry>> NtfsVolume::list(const Entry& folder) {
     return out;
 }
 
-/// Finds each part of the path in its folder, without regard to the case of ASCII letters.
-Result<Entry> NtfsVolume::find(std::string_view path) {
-    Entry current = root_;
-    usize at = 0;
-    int depth = 0;
-    while (at < path.size()) {
-        while (at < path.size() && path[at] == '/') {
-            ++at;
-        }
-        if (at >= path.size()) {
-            break;
-        }
-        const usize end = std::min(path.find('/', at), path.size());
-        const std::string part = fold(path.substr(at, end - at));
-        at = end;
-        if (++depth > limits_.max_depth) {
-            return fail(ErrorCode::not_found, "The path is too deep");
-        }
-        auto items = list(current);
-        if (!items.ok()) {
-            return items.error();
-        }
-        auto it = std::find_if(items.value().begin(), items.value().end(),
-                               [&](const Entry& e) { return fold(e.name) == part; });
-        if (it == items.value().end()) {
-            return fail(ErrorCode::not_found, "No entry " + std::string(path));
-        }
-        current = *it;
-    }
-    return current;
-}
-
 /// Keeps the stream of the last file, so that reads in parts do not read its record each time.
 Result<usize> NtfsVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
     if (file.folder) {
@@ -747,39 +715,6 @@ Result<usize> NtfsVolume::read(const Entry& file, u64 offset, std::span<u8> out)
         return fail(ErrorCode::unsupported, file.name + " is encrypted (EFS), which Dub does not read");
     }
     return read_ntfs_stream(*source_, info_.cluster_bytes, last_stream_, offset, out, last_unit_, last_unit_data_);
-}
-
-/// Lists each folder once, depth first.
-Result<void> NtfsVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) {
-    bool stop = false;
-    std::set<u64> seen;
-    std::function<Result<void>(const Entry&, const std::string&, int)> go =
-        [&](const Entry& folder, const std::string& base, int depth) -> Result<void> {
-        if (depth > limits_.max_depth || !seen.insert(folder.id).second) {
-            return {};
-        }
-        auto items = list(folder);
-        if (!items.ok()) {
-            return items.error();
-        }
-        for (const auto& e : items.value()) {
-            if (stop) {
-                break;
-            }
-            const std::string path = base + "/" + e.name;
-            if (!visit(path, e)) {
-                stop = true;
-                break;
-            }
-            if (e.folder) {
-                if (auto r = go(e, path, depth + 1); !r.ok()) {
-                    return r;
-                }
-            }
-        }
-        return {};
-    };
-    return go(root_, "", 0);
 }
 
 namespace {
@@ -1273,6 +1208,16 @@ bool has_ntfs(BlockSource& source) {
         return false;
     }
     return parse_boot(s).ok();
+}
+
+/// Compares the two names with the rule of the file system.
+bool NtfsVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
+    return fold(entry_name) == fold(path_part);
+}
+
+/// Gives the depth limit of the read limits.
+int NtfsVolume::max_depth() const noexcept {
+    return limits_.max_depth;
 }
 
 }  // namespace dc::fs

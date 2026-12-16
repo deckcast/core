@@ -212,7 +212,7 @@ Result<void> EmuE4Volume::read_tables(std::span<const u8> header) {
 }
 
 /// Lists the folders for the root, or the records of a folder.
-Result<std::vector<Entry>> EmuE4Volume::list(const Entry& folder) const {
+Result<std::vector<Entry>> EmuE4Volume::list(const Entry& folder) {
     if (!folder.folder) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder");
     }
@@ -233,7 +233,7 @@ Result<std::vector<Entry>> EmuE4Volume::list(const Entry& folder) const {
 }
 
 /// Finds the folder, then the file in it.
-Result<Entry> EmuE4Volume::find(std::string_view path) const {
+Result<Entry> EmuE4Volume::find(std::string_view path) {
     while (!path.empty() && path.front() == '/') {
         path.remove_prefix(1);
     }
@@ -299,22 +299,6 @@ Result<EmuE4File> EmuE4Volume::file_info(const Entry& file) const {
         return fail(ErrorCode::invalid_argument, "The entry is not a file of the volume");
     }
     return records_[static_cast<usize>(index)].file;
-}
-
-/// Visits each folder, then its files.
-Result<void> EmuE4Volume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) const {
-    for (const auto& f : folders_) {
-        const std::string folder = "/" + f.entry.name;
-        if (!visit(folder, f.entry)) {
-            return {};
-        }
-        for (const usize i : f.files) {
-            if (!visit(folder + "/" + records_[i].entry.name, records_[i].entry)) {
-                return {};
-            }
-        }
-    }
-    return {};
 }
 
 /// Reads block 0 and checks it.

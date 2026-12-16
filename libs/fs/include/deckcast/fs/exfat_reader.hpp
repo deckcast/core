@@ -13,6 +13,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/recover.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <optional>
@@ -39,27 +40,18 @@ struct ExfatInfo {
 /// An open exFAT volume. The source must live longer than the volume. Entry::id is the first cluster of the entry (0
 /// for an empty file), and Entry::extents is empty: read() follows the FAT chain, or the clusters one after the
 /// other for a file that has no FAT chain. Entry::modified has the offset from UTC when the volume keeps it.
-class ExfatVolume {
+class ExfatVolume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const ExfatInfo& info() const noexcept { return info_; }
-    /// Gives the root folder.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder: the name of each File entry set whose checksum is valid. Entry sets with a bad checksum, the
     /// label, the allocation bitmap and the up-case table are left out. The hidden and the system flags set
     /// Entry::hidden.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
-    /// Finds an entry from a path such as "/DCIM/100CANON/IMG_0001.JPG". The names match without regard to the case
-    /// of ASCII letters.
-    [[nodiscard]] Result<Entry> find(std::string_view path);
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result is the number of
     /// bytes read. The bytes after the valid data length read as zeros. A chain that is shorter than the file gives
     /// parse.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
-    /// Visits all entries below the root, depth first, with the path of each entry such as "/DCIM/100CANON". visit
-    /// gives false to stop the walk. A folder that the walk saw already and a folder deeper than the limit are not
-    /// opened.
-    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Finds the deleted files and folders (docs/specs/disc-storage.md, section 6.1). A delete clears the InUse bit
     /// of each entry of an entry set and the bits of its clusters in the allocation bitmap, so the name and the
     /// stream stay. The scan reads the deleted entry sets of each live folder, and each entry set of a deleted folder
@@ -74,6 +66,14 @@ public:
     /// Gives the byte ranges of the free clusters of the allocation bitmap (else of the FAT), joined where they follow
     /// each other, for find_lost_files(). Extent::block is a byte offset in the source.
     [[nodiscard]] Result<std::vector<Extent>> free_space();
+
+protected:
+    /// Compares a name in a path with the name of an entry: exFAT ignores the case of the letters.
+    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
+    /// Gives the depth limit of the read limits.
+    [[nodiscard]] int max_depth() const noexcept override;
+    /// Opens a folder that has a cluster. A folder entry with cluster 0 points back to the root.
+    [[nodiscard]] bool can_open(const Entry& entry) const noexcept override;
 
 private:
     /// Lets open_exfat fill the volume.
@@ -120,7 +120,6 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     ExfatInfo info_;
-    Entry root_;
     u64 fat_offset_{0};                                   ///< The byte offset of the first FAT.
     u64 heap_offset_{0};                                  ///< The byte offset of cluster 2.
     std::unordered_map<u64, std::vector<u8>> fat_cache_;  ///< FAT sectors that were read, by sector.

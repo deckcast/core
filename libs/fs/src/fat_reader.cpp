@@ -565,38 +565,6 @@ Result<std::vector<Entry>> FatVolume::list(const Entry& folder) {
     return out;
 }
 
-/// Finds each part of the path in its folder, without regard to the case of ASCII letters.
-Result<Entry> FatVolume::find(std::string_view path) {
-    Entry current = root_;
-    usize at = 0;
-    int depth = 0;
-    while (at < path.size()) {
-        while (at < path.size() && path[at] == '/') {
-            ++at;
-        }
-        if (at >= path.size()) {
-            break;
-        }
-        const usize end = std::min(path.find('/', at), path.size());
-        const std::string part = fold(path.substr(at, end - at));
-        at = end;
-        if (++depth > limits_.max_depth) {
-            return fail(ErrorCode::not_found, "The path is too deep");
-        }
-        auto items = list(current);
-        if (!items.ok()) {
-            return items.error();
-        }
-        auto it = std::find_if(items.value().begin(), items.value().end(),
-                               [&](const Entry& e) { return fold(e.name) == part; });
-        if (it == items.value().end()) {
-            return fail(ErrorCode::not_found, "No entry " + std::string(path));
-        }
-        current = *it;
-    }
-    return current;
-}
-
 /// Finds the cluster of the offset from the start of the chain, or from the cluster of the last read of the same
 /// file when the offset is after it, then copies cluster by cluster.
 Result<usize> FatVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
@@ -654,39 +622,6 @@ Result<usize> FatVolume::read(const Entry& file, u64 offset, std::span<u8> out) 
         }
     }
     return static_cast<usize>(done);
-}
-
-/// Lists each folder once, depth first.
-Result<void> FatVolume::walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit) {
-    bool stop = false;
-    std::set<u64> seen;
-    std::function<Result<void>(const Entry&, const std::string&, int)> go =
-        [&](const Entry& folder, const std::string& base, int depth) -> Result<void> {
-        if (depth > limits_.max_depth || !seen.insert(folder.id).second) {
-            return {};
-        }
-        auto items = list(folder);
-        if (!items.ok()) {
-            return items.error();
-        }
-        for (const auto& e : items.value()) {
-            if (stop) {
-                break;
-            }
-            const std::string path = base + "/" + e.name;
-            if (!visit(path, e)) {
-                stop = true;
-                break;
-            }
-            if (e.folder && e.id != 0) {
-                if (auto r = go(e, path, depth + 1); !r.ok()) {
-                    return r;
-                }
-            }
-        }
-        return {};
-    };
-    return go(root_, "", 0);
 }
 
 /// Reads the FAT entry of the cluster.
@@ -984,6 +919,21 @@ bool has_fat(BlockSource& source) {
         return false;
     }
     return parse_bpb(s).ok();
+}
+
+/// Compares the two names with the rule of the file system.
+bool FatVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
+    return fold(entry_name) == fold(path_part);
+}
+
+/// Gives the depth limit of the read limits.
+int FatVolume::max_depth() const noexcept {
+    return limits_.max_depth;
+}
+
+/// Opens only a folder that walk() can read.
+bool FatVolume::can_open(const Entry& entry) const noexcept {
+    return entry.folder && entry.id != 0;
 }
 
 }  // namespace dc::fs

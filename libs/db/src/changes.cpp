@@ -5,6 +5,7 @@
 #include <deckcast/db/migrate.hpp>
 
 #include "common.hpp"
+#include "dialect.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -114,18 +115,6 @@ std::span<const Migration> steps_of(Backend backend) noexcept {
 /// The columns of a change, in the order of Change.
 constexpr std::string_view change_columns =
     "SELECT id, module, entity, entity_id, change_type, changed_at_ms, origin FROM dc_change ";
-
-/// Gives the clause that limits a query to "?" rows. It comes after ORDER BY.
-std::string_view limit_clause(Backend backend) noexcept {
-    switch (backend) {
-        case Backend::sqlite:
-        case Backend::mysql:
-        case Backend::postgresql: return " LIMIT ?";
-        case Backend::sqlserver:
-        case Backend::firebird: break;
-    }
-    return " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY";
-}
 
 /// Gives the time now in ms since 1970.
 s64 now_ms() {
@@ -286,9 +275,9 @@ Result<ChangeBatch> ChangeReader::poll(Connection& connection, int limit) {
             }
         }
     }
-    auto rows = connection.query(
-        std::string(change_columns) + "WHERE id > ? ORDER BY id" + std::string(limit_clause(connection.backend())),
-        {last_id_, s64{std::max(limit, 1)}});
+    auto rows = connection.query(std::string(change_columns) + "WHERE id > ? ORDER BY id" +
+                                     std::string(detail::dialect_of(connection.backend()).limit_clause()),
+                                 {last_id_, s64{std::max(limit, 1)}});
     if (!rows) {
         return rows.error();
     }

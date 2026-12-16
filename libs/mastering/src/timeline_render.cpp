@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/mastering/timeline_render.hpp>
 
+#include <deckcast/dsp/processor.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -290,9 +292,7 @@ void Renderer::render_block(std::span<f32> out) noexcept {
             if (effect) {
                 effect->process(block, 2);
             } else {
-                for (auto& band : fx_[index].eq[eq_index]) {
-                    band.process(block, 2);
-                }
+                dsp::process_each(fx_[index].eq[eq_index], block, 2);
                 ++eq_index;
             }
         }

@@ -48,6 +48,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/meter.hpp` | `LevelMeter` and `ProgressBar` |
 | `deckcast/ui/deck.hpp` | `ScrollingWaveform`, `OverviewStrip`, `PositionBar`, `Platter`, `CrossfadeCurve`, `TransportButton`, and the track data |
 | `deckcast/ui/text_wrap.hpp` | `wrap_text`, `TextLine` and `line_height` |
+| `deckcast/ui/editable_text.hpp` | `EditableText`: the base class of the text fields (text, caret, selection, clipboard keys, input method, caret blink) |
 | `deckcast/ui/text_area.hpp` | `TextArea`: several lines of text that the user can edit |
 | `deckcast/ui/lyrics.hpp` | `LyricsView`, `LyricLine` and `LyricWord` |
 | `deckcast/ui/text_field.hpp` | `TextField`: one line of text that the user can edit |
@@ -335,6 +336,7 @@ Each window connects its widgets to the clipboard of the system: the CLIPBOARD s
 
 - `Label::set_wrap(true)` wraps a label in the width that its parent gives. Tooltips wrap at 280 logical pixels.
 - `TextArea` is a field for several lines, such as the notes of an event. It has the keys of `TextField`, plus Up, Down, Page Up and Page Down. Enter adds a line break, and Ctrl+Enter calls the submit function. The field scrolls to keep the caret in view, and the wheel scrolls it. `set_rows` sets its height in lines. `set_read_only(true)` keeps the text: the field scrolls, selects and copies, and Enter goes to the parents.
+- `TextField` and `TextArea` derive from `EditableText`. The base class keeps the text, the caret, the selection and the composed text, and gives the shared keys, the clipboard, the pointer actions and the caret blink. A derived field gives the caret stops (`offset_at_point`, `next_stop`, `previous_stop`) and changes the other rules with virtual functions: `editable`, `can_copy`, `paste_text`, `select_word_at`, `select_block`, `on_widget_key`, `on_enter`, `on_wheel`, `move_caret`, `text_replaced`, `text_edited` and `composition_changed`. Make a new text widget from `EditableText`, not from `Widget`.
 - `LyricsView` shows the lyrics of Vox. Give it `LyricLine` values with timed words, and call `set_time` on each frame with the play position. The current line is large, and the sung words are in the product color. The next line is below it. Before a line that comes after a pause of 6 seconds or more, four dots count down the last 4 seconds.
 
 ## Input methods and dead keys

@@ -20,6 +20,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <span>
@@ -48,23 +49,18 @@ struct EmuE4File {
 };
 
 /// An open E4 volume. The source must live longer than the volume.
-class EmuE4Volume {
+class EmuE4Volume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const EmuE4Info& info() const noexcept { return info_; }
-    /// Gives the root folder. It holds the folders of the volume.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists the folders of the root, or the files of a folder.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) const;
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Finds the entry of a path such as "/Winds/Bansuris.E4B". Case is ignored.
-    [[nodiscard]] Result<Entry> find(std::string_view path) const;
+    [[nodiscard]] Result<Entry> find(std::string_view path) override;
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Gives the E4 facts of a file.
     [[nodiscard]] Result<EmuE4File> file_info(const Entry& file) const;
-    /// Calls visit for each folder and file with its path. visit returns false to stop.
-    [[nodiscard]] Result<void> walk(
-        const std::function<bool(const std::string& path, const Entry& entry)>& visit) const;
 
 private:
     /// Lets open_emu_e4 fill the volume.
@@ -89,7 +85,6 @@ private:
 
     BlockSource* source_;
     EmuE4Info info_;
-    Entry root_;
     std::vector<Folder> folders_;
     std::vector<Record> records_;
 };

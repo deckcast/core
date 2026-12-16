@@ -15,6 +15,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <functional>
 #include <map>
@@ -55,26 +56,20 @@ struct HfsPlusFile {
 };
 
 /// An open HFS+ volume. The source must live longer than the volume.
-class HfsPlusVolume {
+class HfsPlusVolume final : public Volume {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const HfsPlusInfo& info() const noexcept { return info_; }
-    /// Gives the root folder.
-    [[nodiscard]] const Entry& root() const noexcept { return root_; }
     /// Lists a folder in the order of the catalog. A "/" in a name becomes ":" (as the Finder shows it), so that each
     /// name is one part of a path. The private folders of hard links are not in the list.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder);
-    /// Finds an entry from a path such as "/System/Library". The names must match exactly.
-    [[nodiscard]] Result<Entry> find(std::string_view path);
+    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Reads bytes of the data fork of a file from a byte offset. The read stops at the end of the fork; the result
     /// is the number of bytes read.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out);
+    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
     /// Reads bytes of the resource fork of a file, as read() does for the data fork.
     [[nodiscard]] Result<usize> read_resource(const Entry& file, u64 offset, std::span<u8> out);
     /// Gives the Mac facts of a file (an entry from list() or find()).
     [[nodiscard]] Result<HfsPlusFile> file_info(const Entry& file);
-    /// Visits all entries below the root, depth first, with the path of each entry. visit gives false to stop.
-    [[nodiscard]] Result<void> walk(const std::function<bool(const std::string& path, const Entry& entry)>& visit);
 
     /// A run of allocation blocks.
     struct Run {
@@ -108,6 +103,16 @@ public:
         u32 folder_id{0};  ///< A folder (or a folder hard link): the catalog node ID of the folder to list.
     };
 
+protected:
+    /// Gives the depth limit of the read limits.
+    [[nodiscard]] int max_depth() const noexcept override;
+    /// Gives WalkOrder::folder_first: all entries of a folder, then its subfolders.
+    [[nodiscard]] WalkOrder walk_order() const noexcept override;
+    /// Gives no key: a folder hard link opens its folder again at its own path.
+    [[nodiscard]] std::optional<u64> folder_key(const Entry& entry) const noexcept override;
+    /// Fails: a folder deeper than the limit is damage of the catalog.
+    [[nodiscard]] Result<void> too_deep(const Entry& folder) override;
+
 private:
     /// Lets open_hfsplus fill the volume.
     friend Result<HfsPlusVolume> open_hfsplus(BlockSource& source, const ReadLimits& limits);
@@ -138,7 +143,6 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     HfsPlusInfo info_;
-    Entry root_;
     Tree catalog_;
     Tree extents_;
     u32 private_files_{0};                 // The catalog node ID of the private folder of file hard links, or 0.
