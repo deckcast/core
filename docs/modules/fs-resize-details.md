@@ -18,7 +18,7 @@ This file gives the details of [fs-resize.md](fs-resize.md).
 
 `ClusterResizer` (`src/volume_resize_internal.hpp`) has the steps that all file systems share: the map of the used clusters (`ClusterMap`), the plan of the moves (`plan_moves()`: each used cluster after the new end goes to the lowest free cluster before it, and runs join), the copy of the moves, the move of the data area to a later place (`shift_clusters()`: the last run first), the write of bytes that do not start or end on a sector (`patch_at()`), the checks of the size, the progress and the cancel. Each file system is one subclass: `FatResizer`, `ExfatResizer`, `NtfsResizer`, `ExtResizer`, `XfsResizer`, `HfsPlusResizer` and `SwapResizer`. Each reads its structures in `load()`, gives `limits()`, and changes the references in `apply()`. `ClusterRemap` gives the new place of a cluster, and splits a run at the edges of the moves (for the NTFS runs, the ext extents and the HFS+ extents). A resizer without a full map of the blocks (XFS) gives its free blocks with `free_clusters()`.
 
-The NTFS record helpers (the update sequence array and the run lists) are in `src/ntfs_blocks.hpp`, which the NTFS writer and reader also use. The ext offsets and checksums are in `src/ext_meta.hpp`.
+The NTFS record helpers (the update sequence array and the run lists) are in `src/ntfs_blocks.hpp`, which the NTFS writer and reader also use. `NtfsMft` (`src/ntfs_records.hpp`) reads and writes the records of `$MFT`; the NTFS volume writer uses it too. The ext offsets and checksums are in `src/ext_meta.hpp`.
 
 ## Tests
 
