@@ -5,8 +5,10 @@
 #include <deckcast/fs/fat32.hpp>
 
 #include "le_bytes.hpp"
+#include "table_scheme.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <random>
@@ -40,6 +42,9 @@ constexpr PartitionKind kKinds[] = {
     {"hfsplus", "Apple HFS+", 0xAF, "48465300-0000-11AA-AA11-00306543ECAC"},
     {"recovery", "Windows recovery", 0x27, "DE94BBA4-06D1-4D40-A16A-BFD50179D6AC"},
     {"bios-boot", "BIOS boot", 0xEF, "21686148-6449-6E6F-744E-656564454649"},
+    {"bsd", "BSD (UFS)", 0xA5, "516E7CB6-6ECF-11D6-8FF8-00022D09712B"},
+    {"lvm", "Linux LVM", 0x8E, "E6D6D379-F507-44C2-A23C-238F2A3DF928"},
+    {"raid", "Linux RAID", 0xFD, "A19D880F-05FC-4D3B-A006-743F0F84911E"},
 };
 
 /// The MBR types with a GPT type that kKinds does not give.
@@ -110,33 +115,6 @@ usize utf8_to_utf16le(std::string_view text, u8* out, usize max_units) {
     return units;
 }
 
-}  // namespace
-
-/// The rules of one partition table scheme: its usable sectors, its number of partitions, its own checks and its
-/// render. PartitionLayout keeps one subclass for its scheme.
-class TableScheme {
-public:
-    /// Frees the rules.
-    virtual ~TableScheme() = default;
-    /// Gives a copy of the rules.
-    [[nodiscard]] virtual std::unique_ptr<TableScheme> clone() const = 0;
-    /// Gives the first sector that a partition can use.
-    [[nodiscard]] virtual u64 first_usable(u64 disk_sectors, u32 sector_bytes) const noexcept = 0;
-    /// Gives the last sector that a partition can use.
-    [[nodiscard]] virtual u64 last_usable(u64 disk_sectors, u32 sector_bytes) const noexcept = 0;
-    /// Gives the most partitions.
-    [[nodiscard]] virtual u32 max_partitions() const noexcept = 0;
-    /// Gives the first free number for a new entry.
-    [[nodiscard]] virtual Result<u32> free_number(const std::vector<LayoutEntry>& entries, bool logical) const = 0;
-    /// Checks the rules of the scheme that the common checks do not cover.
-    [[nodiscard]] virtual Result<void> check(const std::vector<LayoutEntry>& entries) const = 0;
-    /// Gives the sectors of the table.
-    [[nodiscard]] virtual Result<std::vector<TableWrite>> render(const PartitionLayout& layout,
-                                                                 const TableWriteOptions& options) const = 0;
-};
-
-namespace {
-
 /// Gives the sectors of a GPT entry array: 16 KiB rounded up to whole sectors.
 u64 gpt_array_sectors(u32 sector_bytes) noexcept {
     return (kGptArrayBytes + sector_bytes - 1) / sector_bytes;
@@ -168,61 +146,36 @@ std::vector<u8> padded(std::span<const u8> bytes, u32 sector_bytes) {
     return out;
 }
 
+/// The geometries that a new table with cylinders can get, in order of preference.
+constexpr std::pair<u32, u32> kGeometries[] = {{4, 32}, {16, 32}, {64, 32}, {128, 64}, {128, 128}, {255, 255}};
+
+/// Gives the error of a partition number that the scheme does not have.
+Error bad_number(const TableScheme& rules, u32 number) {
+    return Error{ErrorCode::invalid_argument, "Partition " + std::to_string(number) + " has no slot in the " +
+                                                  to_string(rules.scheme()) + ": the numbers are 1 to " +
+                                                  std::to_string(rules.max_number())};
+}
+
 /// The MBR rules: 32-bit sector numbers, four slots, and logical partitions behind extended boot records.
-class MbrScheme final : public TableScheme {
+class MbrScheme final : public ExtendedScheme {
 public:
     /// Gives a copy.
-    [[nodiscard]] std::unique_ptr<TableScheme> clone() const override { return std::make_unique<MbrScheme>(); }
-
-    /// Gives sector 1: only the MBR comes before it.
-    [[nodiscard]] u64 first_usable(u64 /*disk_sectors*/, u32 /*sector_bytes*/) const noexcept override { return 1; }
-
-    /// Gives the last sector of the disk, or the last one that 32 bits give.
-    [[nodiscard]] u64 last_usable(u64 disk_sectors, u32 /*sector_bytes*/) const noexcept override {
-        return std::min<u64>(disk_sectors, 0xFFFFFFFFULL) - 1;
-    }
-
+    [[nodiscard]] std::unique_ptr<TableScheme> clone() const override { return std::make_unique<MbrScheme>(*this); }
+    /// Gives mbr.
+    [[nodiscard]] PartitionScheme scheme() const noexcept override { return PartitionScheme::mbr; }
+    /// Allows 512 and 4096 bytes.
+    [[nodiscard]] bool allows_sector_size(u32 sb) const noexcept override { return sb == 512 || sb == 4096; }
     /// Gives 4 primary partitions; with logical ones, more (3 primary, the extended, and up to 124 logical).
     [[nodiscard]] u32 max_partitions() const noexcept override { return 127; }
+    /// Gives 130: logical partitions have the numbers 5 and up.
+    [[nodiscard]] u32 max_number() const noexcept override { return 130; }
 
-    /// Gives the first free slot from 1 to 4, or the next logical number from 5.
-    [[nodiscard]] Result<u32> free_number(const std::vector<LayoutEntry>& entries, bool logical) const override {
-        std::set<u32> used;
-        bool any_logical = false;
-        for (const auto& e : entries) {
-            used.insert(e.number);
-            any_logical = any_logical || e.logical;
+    /// Checks the slots and the chain, then the 32-bit limits and the type bytes.
+    [[nodiscard]] Result<void> check(const PartitionLayout& layout) const override {
+        if (auto base = ExtendedScheme::check(layout); !base.ok()) {
+            return base;
         }
-        if (logical) {
-            u32 n = 5;
-            while (used.count(n) != 0) {
-                ++n;
-            }
-            return n;
-        }
-        // The extended partition takes one slot when there are logical partitions.
-        const u32 slots = any_logical ? 3 : 4;
-        u32 primary = 0;
-        for (u32 n = 1; n <= 4; ++n) {
-            primary += used.count(n) != 0 ? 1U : 0U;
-        }
-        if (primary >= slots) {
-            return fail(ErrorCode::unsupported,
-                        "The MBR has no free primary slot: add a logical partition, or convert the table to GPT");
-        }
-        for (u32 n = 1; n <= 4; ++n) {
-            if (used.count(n) == 0) {
-                return n;
-            }
-        }
-        return fail(ErrorCode::unsupported, "The MBR has no free primary slot");
-    }
-
-    /// Checks the numbers, the slots, the 32-bit limits, the order of the logical partitions and their record sectors.
-    [[nodiscard]] Result<void> check(const std::vector<LayoutEntry>& entries) const override {
-        u32 primary = 0;
-        std::vector<const LayoutEntry*> logical;
-        for (const auto& e : entries) {
+        for (const auto& e : layout.entries()) {
             if (e.first > 0xFFFFFFFFULL || e.sectors > 0xFFFFFFFFULL) {
                 return fail(ErrorCode::invalid_argument, "Partition " + std::to_string(e.number) +
                                                              " is past the 2 TiB limit of an MBR (with "
@@ -233,53 +186,6 @@ public:
                                                              " needs an MBR type other than 00h and an "
                                                              "extended type");
             }
-            if (e.logical) {
-                if (e.number < 5) {
-                    return fail(ErrorCode::invalid_argument, "A logical partition has a number of 5 or more");
-                }
-                logical.push_back(&e);
-            } else {
-                if (e.number < 1 || e.number > 4) {
-                    return fail(ErrorCode::invalid_argument, "A primary partition has a number from 1 to 4");
-                }
-                ++primary;
-            }
-        }
-        if (primary + (logical.empty() ? 0 : 1) > 4) {
-            return fail(ErrorCode::invalid_argument,
-                        "The MBR has four slots: the primary partitions and the extended partition do not fit");
-        }
-        if (logical.empty()) {
-            return {};
-        }
-        // The logical partitions are one run in the extended partition, each with its record in the sector before
-        // it, and no primary partition in the run.
-        const u64 run_first = logical.front()->first - 1;
-        const u64 run_end = logical.back()->end();
-        for (usize i = 0; i < logical.size(); ++i) {
-            const u64 record = logical[i]->first - 1;
-            if (logical[i]->first < 2) {
-                return fail(ErrorCode::invalid_argument, "A logical partition needs a free sector before it");
-            }
-            if (i > 0 && record < logical[i - 1]->end()) {
-                return fail(ErrorCode::invalid_argument,
-                            "Logical partition " + std::to_string(logical[i]->number) +
-                                " needs a free sector before it for its extended boot record");
-            }
-            if (logical[i]->number != 5 + i) {
-                return fail(ErrorCode::invalid_argument,
-                            "The logical partitions have the numbers 5, 6, 7 and up in the order of the disk");
-            }
-        }
-        for (const auto& e : entries) {
-            if (!e.logical && e.first < run_end && e.end() > run_first) {
-                return fail(ErrorCode::invalid_argument,
-                            "Primary partition " + std::to_string(e.number) + " is between logical partitions");
-            }
-            if (!e.logical && e.end() > run_first && e.first < run_first) {
-                return fail(ErrorCode::invalid_argument, "Primary partition " + std::to_string(e.number) +
-                                                             " overlaps the first extended boot record");
-            }
         }
         return {};
     }
@@ -289,20 +195,16 @@ public:
                                                          const TableWriteOptions& options) const override {
         const u32 sb = layout.sector_bytes();
         std::array<std::optional<MbrPartition>, 4> slots{};
-        std::vector<const LayoutEntry*> logical;
         for (const auto& e : layout.entries()) {
-            if (e.logical) {
-                logical.push_back(&e);
-                continue;
+            if (!e.logical) {
+                slots[e.number - 1] =
+                    MbrPartition{e.mbr_type, e.bootable, static_cast<u32>(e.first), static_cast<u32>(e.sectors)};
             }
-            slots[e.number - 1] =
-                MbrPartition{e.mbr_type, e.bootable, static_cast<u32>(e.first), static_cast<u32>(e.sectors)};
         }
-        const u64 extended_first = logical.empty() ? 0 : logical.front()->first - 1;
-        if (!logical.empty()) {
+        const auto chain = ExtendedScheme::chain(layout);
+        if (!chain.records.empty()) {
             const auto free_slot = std::find_if(slots.begin(), slots.end(), [](const auto& s) { return !s; });
-            *free_slot = MbrPartition{0x0F, false, static_cast<u32>(extended_first),
-                                      static_cast<u32>(logical.back()->end() - extended_first)};
+            *free_slot = MbrPartition{0x0F, false, static_cast<u32>(chain.first), static_cast<u32>(chain.sectors)};
         }
         const std::span<const u8> code =
             options.boot_code.empty() ? no_bios_boot_code() : std::span<const u8>(options.boot_code);
@@ -312,27 +214,24 @@ public:
         }
         std::vector<TableWrite> writes;
         writes.push_back({0, padded(mbr.value(), sb)});
-        for (usize i = 0; i < logical.size(); ++i) {
-            const u64 record = logical[i]->first - 1;
+        for (const auto& r : chain.records) {
             std::array<std::optional<MbrPartition>, 4> ebr{};
-            ebr[0] = MbrPartition{logical[i]->mbr_type, logical[i]->bootable, 1, static_cast<u32>(logical[i]->sectors)};
-            if (i + 1 < logical.size()) {
-                const u64 next = logical[i + 1]->first - 1;
-                ebr[1] = MbrPartition{0x05, false, static_cast<u32>(next - extended_first),
-                                      static_cast<u32>(logical[i + 1]->end() - next)};
+            ebr[0] = MbrPartition{r.entry->mbr_type, r.entry->bootable, 1, static_cast<u32>(r.entry->sectors)};
+            if (r.link_sectors != 0) {
+                ebr[1] = MbrPartition{0x05, false, static_cast<u32>(r.link_offset), static_cast<u32>(r.link_sectors)};
             }
             auto sector = mbr_sector(ebr, {}, 0);
             if (!sector.ok()) {
                 return sector.error();
             }
-            writes.push_back({record * sb, padded(sector.value(), sb)});
+            writes.push_back({r.record * sb, padded(sector.value(), sb)});
         }
         if (options.clear_other && layout.disk_sectors() > 2) {
             // Zero the GPT headers so that no reader finds an old GPT behind the new MBR.
             const u64 array = gpt_array_sectors(sb);
             const bool lba1_free = std::none_of(layout.entries().begin(), layout.entries().end(),
                                                 [](const LayoutEntry& e) { return e.first <= 1; }) &&
-                                   (logical.empty() || extended_first > 1);
+                                   (chain.records.empty() || chain.first > 1);
             if (lba1_free) {
                 writes.push_back({u64{sb}, std::vector<u8>(sb, 0)});
             }
@@ -345,45 +244,39 @@ public:
         }
         return writes;
     }
+
+protected:
+    /// Gives "MBR".
+    [[nodiscard]] const char* label_name() const noexcept override { return "MBR"; }
 };
 
 /// The GPT rules: 128 entries of 128 bytes, a primary copy at the start and a backup copy at the end.
 class GptScheme final : public TableScheme {
 public:
     /// Gives a copy.
-    [[nodiscard]] std::unique_ptr<TableScheme> clone() const override { return std::make_unique<GptScheme>(); }
+    [[nodiscard]] std::unique_ptr<TableScheme> clone() const override { return std::make_unique<GptScheme>(*this); }
+    /// Gives gpt.
+    [[nodiscard]] PartitionScheme scheme() const noexcept override { return PartitionScheme::gpt; }
+    /// Allows 512 and 4096 bytes.
+    [[nodiscard]] bool allows_sector_size(u32 sb) const noexcept override { return sb == 512 || sb == 4096; }
 
     /// Gives the sector after the primary array: 34 with 512-byte sectors, 6 with 4096-byte sectors.
-    [[nodiscard]] u64 first_usable(u64 /*disk_sectors*/, u32 sector_bytes) const noexcept override {
-        return 2 + gpt_array_sectors(sector_bytes);
+    [[nodiscard]] u64 first_usable(const PartitionLayout& layout) const noexcept override {
+        return 2 + gpt_array_sectors(layout.sector_bytes());
     }
 
     /// Gives the sector before the backup array.
-    [[nodiscard]] u64 last_usable(u64 disk_sectors, u32 sector_bytes) const noexcept override {
-        const u64 tail = 1 + gpt_array_sectors(sector_bytes);
-        return disk_sectors > tail ? disk_sectors - tail - 1 : 0;
+    [[nodiscard]] u64 last_usable(const PartitionLayout& layout) const noexcept override {
+        const u64 tail = 1 + gpt_array_sectors(layout.sector_bytes());
+        return layout.disk_sectors() > tail ? layout.disk_sectors() - tail - 1 : 0;
     }
 
     /// Gives 128.
     [[nodiscard]] u32 max_partitions() const noexcept override { return kGptEntries; }
 
-    /// Gives the first free entry from 1.
-    [[nodiscard]] Result<u32> free_number(const std::vector<LayoutEntry>& entries, bool /*logical*/) const override {
-        std::set<u32> used;
-        for (const auto& e : entries) {
-            used.insert(e.number);
-        }
-        for (u32 n = 1; n <= kGptEntries; ++n) {
-            if (used.count(n) == 0) {
-                return n;
-            }
-        }
-        return fail(ErrorCode::unsupported, "The GPT has no free entry");
-    }
-
     /// Checks the numbers, the types and the names.
-    [[nodiscard]] Result<void> check(const std::vector<LayoutEntry>& entries) const override {
-        for (const auto& e : entries) {
+    [[nodiscard]] Result<void> check(const PartitionLayout& layout) const override {
+        for (const auto& e : layout.entries()) {
             if (e.number < 1 || e.number > kGptEntries) {
                 return fail(ErrorCode::invalid_argument, "A GPT partition has a number from 1 to 128");
             }
@@ -400,6 +293,11 @@ public:
             }
         }
         return {};
+    }
+
+    /// Gives the text of the type GUID.
+    [[nodiscard]] std::string type_text(const LayoutEntry& entry) const override {
+        return gpt_type_text(entry.type_guid);
     }
 
     /// Gives the protective MBR, the primary header and array, and the backup array and header.
@@ -430,8 +328,8 @@ public:
             put_le32(h.data() + 12, kGptHeaderBytes);
             put_le64(h.data() + 24, self);
             put_le64(h.data() + 32, other);
-            put_le64(h.data() + 40, first_usable(disk, sb));
-            put_le64(h.data() + 48, last_usable(disk, sb));
+            put_le64(h.data() + 40, first_usable(layout));
+            put_le64(h.data() + 48, last_usable(layout));
             std::memcpy(h.data() + 56, disk_guid.data(), 16);
             put_le64(h.data() + 72, entries_lba);
             put_le32(h.data() + 80, kGptEntries);
@@ -458,18 +356,309 @@ public:
     }
 };
 
-/// Makes the rules of a scheme, or nothing for a scheme without rules here.
-std::unique_ptr<TableScheme> rules_of(PartitionScheme scheme) {
-    switch (scheme) {
-        case PartitionScheme::mbr: return std::make_unique<MbrScheme>();
-        case PartitionScheme::gpt: return std::make_unique<GptScheme>();
-        case PartitionScheme::none:
-        case PartitionScheme::apple: break;
+}  // namespace
+
+/// Gives sector 1.
+u64 TableScheme::first_usable(const PartitionLayout& /*layout*/) const noexcept {
+    return 1;
+}
+
+/// Gives the last sector that 32 bits give, at the end of the last whole cylinder for a scheme with cylinders.
+u64 TableScheme::last_usable(const PartitionLayout& layout) const noexcept {
+    u64 end = std::min<u64>(layout.disk_sectors(), 0xFFFFFFFFULL);
+    const u64 cylinder = layout.cylinder_sectors();
+    if (uses_cylinders() && cylinder != 0) {
+        end = end / cylinder * cylinder;
+        if (max_cylinders() != 0) {
+            end = std::min(end, max_cylinders() * cylinder);
+        }
+    }
+    return end == 0 ? 0 : end - 1;
+}
+
+/// Gives the first number that is not used and not reserved.
+Result<u32> TableScheme::free_number(const std::vector<LayoutEntry>& entries, bool /*logical*/) const {
+    std::set<u32> used;
+    for (const auto& e : entries) {
+        used.insert(e.number);
+    }
+    for (u32 n = 1; n <= max_number(); ++n) {
+        if (!reserved_number(n) && used.count(n) == 0) {
+            return n;
+        }
+    }
+    return fail(ErrorCode::unsupported, std::string("The ") + to_string(scheme()) + " has no free entry");
+}
+
+/// Checks the numbers, the logical flags, the names and the count.
+Result<void> TableScheme::check(const PartitionLayout& layout) const {
+    const char* name = to_string(scheme());
+    for (const auto& e : layout.entries()) {
+        if (e.logical) {
+            return fail(ErrorCode::invalid_argument, std::string("A ") + name + " has no logical partitions");
+        }
+        if (e.number < 1 || e.number > max_number() || reserved_number(e.number)) {
+            return bad_number(*this, e.number);
+        }
+        if (max_name_bytes() != 0 && e.name.size() > max_name_bytes()) {
+            return fail(ErrorCode::invalid_argument, "The name of partition " + std::to_string(e.number) +
+                                                         " is longer than " + std::to_string(max_name_bytes()) +
+                                                         " bytes");
+        }
+    }
+    if (layout.entries().size() > max_partitions()) {
+        return fail(ErrorCode::invalid_argument,
+                    std::string("The ") + name + " has room for " + std::to_string(max_partitions()) + " partitions");
+    }
+    return {};
+}
+
+/// Fills the GPT type and the MBR type from each other.
+void TableScheme::fill_type(LayoutEntry& entry) const {
+    fill_mbr_and_gpt_types(entry);
+}
+
+/// Gives the text of the MBR type byte.
+std::string TableScheme::type_text(const LayoutEntry& entry) const {
+    return mbr_type_text(entry.mbr_type);
+}
+
+/// Fills the GPT type from the MBR type, then the MBR type from the GPT type.
+void fill_mbr_and_gpt_types(LayoutEntry& entry) {
+    if (zero_guid(entry.type_guid)) {
+        entry.type_guid = gpt_type_of_mbr_type(entry.mbr_type == 0 ? 0x07 : entry.mbr_type);
+    }
+    if (entry.mbr_type == 0) {
+        entry.mbr_type = mbr_type_of_gpt_type(entry.type_guid);
+        if (entry.mbr_type == 0) {
+            entry.mbr_type = 0x07;
+        }
+    }
+}
+
+/// Tells if the type number or the type text is set.
+bool LabelTypeTable::has_own(const LayoutEntry& entry) const noexcept {
+    return by_id_ ? !entry.type_id.empty() : entry.type_code != 0;
+}
+
+/// Looks for the first row with the text or the number.
+const LabelType* LabelTypeTable::find(const LayoutEntry& entry, u32 key) const noexcept {
+    for (const auto& row : rows_) {
+        if (by_id_ ? row.id == entry.type_id : row.code == key) {
+            return &row;
+        }
     }
     return nullptr;
 }
 
-}  // namespace
+/// Looks for the first row with the MBR type.
+const LabelType* LabelTypeTable::find_mbr(u8 mbr_type) const noexcept {
+    if (mbr_type == 0) {
+        return nullptr;
+    }
+    for (const auto& row : rows_) {
+        if (row.mbr_type == mbr_type) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+/// Fills the MBR type from the type of the label, then the other types.
+void LabelTypeTable::fill(LayoutEntry& entry, u32 key) const {
+    if (has_own(entry) && entry.mbr_type == 0 && zero_guid(entry.type_guid)) {
+        if (const auto* row = find(entry, key); row != nullptr && row->mbr_type != 0) {
+            entry.mbr_type = row->mbr_type;
+        }
+    }
+    fill_mbr_and_gpt_types(entry);
+    if (!has_own(entry)) {
+        const auto* found = find_mbr(entry.mbr_type);
+        const LabelType& row = found != nullptr ? *found : rows_.front();
+        if (by_id_) {
+            entry.type_id = std::string(row.id);
+        } else {
+            entry.type_code = row.code;
+        }
+    }
+}
+
+/// Gives the type text, or the number in hexadecimal.
+std::string LabelTypeTable::unknown_text(const LayoutEntry& entry) const {
+    if (by_id_) {
+        return entry.type_id;
+    }
+    std::array<char, 24> text{};
+    std::snprintf(text.data(), text.size(), "Type %02Xh", entry.type_code);
+    return text.data();
+}
+
+/// Gives the first free primary slot, then an ICD number, or the next logical number.
+Result<u32> ExtendedScheme::free_number(const std::vector<LayoutEntry>& entries, bool logical) const {
+    std::set<u32> used;
+    bool any_logical = false;
+    for (const auto& e : entries) {
+        used.insert(e.number);
+        any_logical = any_logical || e.logical;
+    }
+    if (logical) {
+        u32 n = 5;
+        while (used.count(n) != 0) {
+            ++n;
+        }
+        return n;
+    }
+    // The extended partition takes one slot when there are logical partitions.
+    const u32 slots = any_logical ? 3 : 4;
+    u32 primary = 0;
+    for (u32 n = 1; n <= 4; ++n) {
+        primary += used.count(n) != 0 ? 1U : 0U;
+    }
+    if (primary < slots) {
+        for (u32 n = 1; n <= 4; ++n) {
+            if (used.count(n) == 0) {
+                return n;
+            }
+        }
+    }
+    if (!any_logical) {
+        for (u32 n = 5; n <= extra_primary_numbers(); ++n) {
+            if (used.count(n) == 0) {
+                return n;
+            }
+        }
+    }
+    return fail(ErrorCode::unsupported, std::string("The ") + label_name() +
+                                            " has no free primary slot: add a logical partition, or convert the "
+                                            "table to GPT");
+}
+
+/// Checks the numbers, the slots, the order of the logical partitions and their record sectors.
+Result<void> ExtendedScheme::check(const PartitionLayout& layout) const {
+    const auto& entries = layout.entries();
+    u32 primary = 0;
+    bool extra = false;
+    std::vector<const LayoutEntry*> logical;
+    for (const auto& e : entries) {
+        if (e.logical) {
+            if (e.number < 5) {
+                return fail(ErrorCode::invalid_argument, "A logical partition has a number of 5 or more");
+            }
+            logical.push_back(&e);
+        } else {
+            if (e.number < 1 || e.number > extra_primary_numbers()) {
+                return fail(ErrorCode::invalid_argument,
+                            "A primary partition has a number from 1 to " + std::to_string(extra_primary_numbers()));
+            }
+            if (e.number > 4) {
+                extra = true;
+            } else {
+                ++primary;
+            }
+        }
+    }
+    if (extra && !logical.empty()) {
+        return fail(ErrorCode::invalid_argument,
+                    std::string("A ") + label_name() + " has ICD partitions or logical partitions, not both");
+    }
+    if (primary + (logical.empty() ? 0 : 1) > 4) {
+        return fail(ErrorCode::invalid_argument, std::string("The ") + label_name() +
+                                                     " has four slots: the primary partitions and the extended "
+                                                     "partition do not fit");
+    }
+    if (logical.empty()) {
+        return {};
+    }
+    // The logical partitions are one run in the extended partition, each with its record in the sector before it,
+    // and no primary partition in the run.
+    const u64 run_first = logical.front()->first - 1;
+    const u64 run_end = logical.back()->end();
+    for (usize i = 0; i < logical.size(); ++i) {
+        const u64 record = logical[i]->first - 1;
+        if (logical[i]->first < 2) {
+            return fail(ErrorCode::invalid_argument, "A logical partition needs a free sector before it");
+        }
+        if (i > 0 && record < logical[i - 1]->end()) {
+            return fail(ErrorCode::invalid_argument, "Logical partition " + std::to_string(logical[i]->number) +
+                                                         " needs a free sector before it for its extended record");
+        }
+        if (logical[i]->number != 5 + i) {
+            return fail(ErrorCode::invalid_argument,
+                        "The logical partitions have the numbers 5, 6, 7 and up in the order of the disk");
+        }
+    }
+    for (const auto& e : entries) {
+        if (!e.logical && e.first < run_end && e.end() > run_first) {
+            return fail(ErrorCode::invalid_argument,
+                        "Primary partition " + std::to_string(e.number) + " is between logical partitions");
+        }
+        if (!e.logical && e.end() > run_first && e.first < run_first) {
+            return fail(ErrorCode::invalid_argument,
+                        "Primary partition " + std::to_string(e.number) + " overlaps the first extended record");
+        }
+    }
+    return {};
+}
+
+/// Collects the logical entries (in the order of the disk) and links each record to the next one.
+LogicalChain ExtendedScheme::chain(const PartitionLayout& layout) {
+    LogicalChain out;
+    std::vector<const LayoutEntry*> logical;
+    for (const auto& e : layout.entries()) {
+        if (e.logical) {
+            logical.push_back(&e);
+        }
+    }
+    if (logical.empty()) {
+        return out;
+    }
+    out.first = logical.front()->first - 1;
+    out.sectors = logical.back()->end() - out.first;
+    for (usize i = 0; i < logical.size(); ++i) {
+        ChainRecord r;
+        r.record = logical[i]->first - 1;
+        r.entry = logical[i];
+        if (i + 1 < logical.size()) {
+            const u64 next = logical[i + 1]->first - 1;
+            r.link_offset = next - out.first;
+            r.link_sectors = logical[i + 1]->end() - next;
+        }
+        out.records.push_back(r);
+    }
+    return out;
+}
+
+/// Makes the subclass of the scheme.
+std::unique_ptr<TableScheme> make_table_scheme(PartitionScheme scheme) {
+    switch (scheme) {
+        case PartitionScheme::mbr: return std::make_unique<MbrScheme>();
+        case PartitionScheme::gpt: return std::make_unique<GptScheme>();
+        case PartitionScheme::apple: return make_apple_scheme();
+        case PartitionScheme::bsd: return make_bsd_scheme();
+        case PartitionScheme::sun: return make_sun_scheme();
+        case PartitionScheme::sgi: return make_sgi_scheme();
+        case PartitionScheme::amiga: return make_amiga_scheme();
+        case PartitionScheme::atari: return make_atari_scheme();
+        case PartitionScheme::pc98: return make_pc98_scheme();
+        case PartitionScheme::none: break;
+    }
+    return nullptr;
+}
+
+/// Takes the first geometry of the list that the label keeps with few enough cylinders.
+std::pair<u32, u32> default_geometry(const TableScheme& rules, u64 disk_sectors) noexcept {
+    std::pair<u32, u32> best{0, 0};
+    for (const auto& [heads, sectors] : kGeometries) {
+        if (heads > rules.max_heads() || sectors > rules.max_track_sectors()) {
+            continue;
+        }
+        best = {heads, sectors};
+        if (rules.max_cylinders() == 0 || disk_sectors / (u64{heads} * sectors) <= rules.max_cylinders()) {
+            return best;
+        }
+    }
+    return best.first != 0 ? best : std::pair<u32, u32>{1, 1};
+}
 
 /// Gives the table of kinds.
 std::span<const PartitionKind> partition_kinds() noexcept {
@@ -518,7 +707,7 @@ u8 mbr_type_of_gpt_type(const std::array<u8, 16>& type_guid) {
 
 /// Keeps the scheme, the sizes and the rules of the scheme.
 PartitionLayout::PartitionLayout(PartitionScheme scheme, u64 disk_sectors, u32 sector_bytes)
-    : scheme_(scheme), disk_sectors_(disk_sectors), sector_bytes_(sector_bytes), rules_(rules_of(scheme)) {}
+    : scheme_(scheme), disk_sectors_(disk_sectors), sector_bytes_(sector_bytes), rules_(make_table_scheme(scheme)) {}
 
 /// Copies the layout and its rules.
 PartitionLayout::PartitionLayout(const PartitionLayout& other)
@@ -528,6 +717,8 @@ PartitionLayout::PartitionLayout(const PartitionLayout& other)
       rules_(other.rules_->clone()),
       disk_signature_(other.disk_signature_),
       disk_guid_(other.disk_guid_),
+      heads_(other.heads_),
+      track_sectors_(other.track_sectors_),
       entries_(other.entries_) {}
 
 /// Copies the layout and its rules.
@@ -545,16 +736,23 @@ PartitionLayout& PartitionLayout::operator=(PartitionLayout&&) noexcept = defaul
 /// Frees the rules.
 PartitionLayout::~PartitionLayout() = default;
 
-/// Checks the scheme, the sector size and the size, then makes the empty table.
+/// Checks the scheme, the sector size and the size, gives a geometry to a scheme with cylinders, then makes the
+/// empty table.
 Result<PartitionLayout> PartitionLayout::make(PartitionScheme scheme, u64 disk_bytes, u32 sector_bytes) {
-    if (scheme != PartitionScheme::mbr && scheme != PartitionScheme::gpt) {
-        return fail(ErrorCode::invalid_argument, "A new partition table is MBR or GPT");
+    if (scheme == PartitionScheme::none) {
+        return fail(ErrorCode::invalid_argument, "Choose a scheme for the new partition table");
     }
-    if (sector_bytes != 512 && sector_bytes != 4096) {
-        return fail(ErrorCode::invalid_argument, "The sector size is 512 or 4096 bytes");
+    PartitionLayout layout(scheme, sector_bytes == 0 ? 0 : disk_bytes / sector_bytes, sector_bytes);
+    if (!layout.rules_->allows_sector_size(sector_bytes)) {
+        return fail(ErrorCode::invalid_argument, std::string("A ") + to_string(scheme) + " does not allow sectors of " +
+                                                     std::to_string(sector_bytes) + " bytes");
     }
-    PartitionLayout layout(scheme, disk_bytes / sector_bytes, sector_bytes);
-    if (layout.last_usable() < layout.first_usable() + align_bytes / sector_bytes) {
+    if (layout.rules_->uses_cylinders()) {
+        const auto [heads, sectors] = default_geometry(*layout.rules_, layout.disk_sectors_);
+        layout.heads_ = heads;
+        layout.track_sectors_ = sectors;
+    }
+    if (layout.last_usable() < layout.first_usable() + layout.alignment()) {
         return fail(ErrorCode::invalid_argument, "The disk is too small for a partition table and a partition");
     }
     return layout;
@@ -562,30 +760,44 @@ Result<PartitionLayout> PartitionLayout::make(PartitionScheme scheme, u64 disk_b
 
 /// Copies the partitions of the table into entries, then checks them.
 Result<PartitionLayout> PartitionLayout::from_table(const PartitionTable& table, u64 disk_bytes, u32 sector_bytes) {
-    if (table.scheme != PartitionScheme::mbr && table.scheme != PartitionScheme::gpt) {
-        return fail(ErrorCode::unsupported,
-                    std::string("Dub changes MBR and GPT tables, not ") + to_string(table.scheme));
+    if (table.scheme == PartitionScheme::none) {
+        return fail(ErrorCode::unsupported, "The disk has no partition table");
     }
-    const u32 sb = table.scheme == PartitionScheme::gpt ? table.sector_bytes : sector_bytes;
+    const bool own_sectors = table.scheme == PartitionScheme::gpt || table.scheme == PartitionScheme::apple;
+    const u32 sb = own_sectors ? table.sector_bytes : sector_bytes;
     auto made = make(table.scheme, disk_bytes, sb);
     if (!made.ok()) {
         return made.error();
     }
     PartitionLayout layout = std::move(made).value();
+    layout.rules_->adopt(table);
     layout.disk_signature_ = table.disk_signature;
     layout.disk_guid_ = table.disk_guid;
+    if (layout.rules_->uses_cylinders() && table.heads != 0 && table.track_sectors != 0) {
+        if (table.heads > layout.rules_->max_heads() || table.track_sectors > layout.rules_->max_track_sectors()) {
+            return fail(ErrorCode::invalid_argument, "The geometry of the label is too large for its scheme");
+        }
+        layout.heads_ = table.heads;
+        layout.track_sectors_ = table.track_sectors;
+    }
     for (const auto& p : table.partitions) {
+        if (p.reserved) {
+            continue;
+        }
         LayoutEntry e;
         e.number = p.number;
         e.first = p.offset / sb;
         e.sectors = p.bytes / sb;
         e.mbr_type = p.mbr_type;
-        e.logical = table.scheme == PartitionScheme::mbr && p.number >= 5;
+        e.logical = p.logical || (table.scheme == PartitionScheme::mbr && p.number >= 5);
         e.bootable = p.bootable;
         e.type_guid = p.type_guid;
         e.guid = p.guid;
         e.attributes = p.attributes;
         e.name = p.name;
+        e.type_code = p.type_code;
+        e.type_id = p.type_id;
+        layout.rules_->fill_type(e);
         layout.entries_.push_back(std::move(e));
     }
     layout.sort_entries();
@@ -597,17 +809,56 @@ Result<PartitionLayout> PartitionLayout::from_table(const PartitionTable& table,
 
 /// Asks the rules.
 u64 PartitionLayout::first_usable() const noexcept {
-    return rules_->first_usable(disk_sectors_, sector_bytes_);
+    return rules_->first_usable(*this);
 }
 
 /// Asks the rules.
 u64 PartitionLayout::last_usable() const noexcept {
-    return rules_->last_usable(disk_sectors_, sector_bytes_);
+    return rules_->last_usable(*this);
 }
 
 /// Asks the rules.
 u32 PartitionLayout::max_partitions() const noexcept {
     return rules_->max_partitions();
+}
+
+/// Checks the limits of the label, then checks the entries with the new geometry on a copy.
+Result<void> PartitionLayout::set_geometry(u32 heads, u32 track_sectors) {
+    if (!rules_->uses_cylinders()) {
+        return fail(ErrorCode::unsupported, std::string("A ") + to_string(scheme_) + " has no geometry");
+    }
+    if (heads == 0 || track_sectors == 0 || heads > rules_->max_heads() ||
+        track_sectors > rules_->max_track_sectors()) {
+        return fail(ErrorCode::invalid_argument,
+                    "The " + std::string(to_string(scheme_)) + " keeps 1 to " + std::to_string(rules_->max_heads()) +
+                        " heads and 1 to " + std::to_string(rules_->max_track_sectors()) + " sectors in a track");
+    }
+    PartitionLayout next(*this);
+    next.heads_ = heads;
+    next.track_sectors_ = track_sectors;
+    if (next.last_usable() < next.first_usable()) {
+        return fail(ErrorCode::invalid_argument, "The geometry leaves no usable sectors");
+    }
+    if (auto valid = next.validate(); !valid.ok()) {
+        return valid;
+    }
+    *this = std::move(next);
+    return {};
+}
+
+/// Gives 1 MiB, or one cylinder when a cylinder is not a part of 1 MiB.
+u64 PartitionLayout::alignment() const noexcept {
+    const u64 mib = std::max<u64>(1, align_bytes / sector_bytes_);
+    const u64 cylinder = cylinder_sectors();
+    if (!rules_->uses_cylinders() || cylinder == 0 || mib % cylinder == 0) {
+        return mib;
+    }
+    return cylinder;
+}
+
+/// Asks the rules.
+std::string PartitionLayout::type_text(const LayoutEntry& entry) const {
+    return rules_->type_text(entry);
 }
 
 /// Looks for the number.
@@ -652,19 +903,25 @@ Result<void> PartitionLayout::check_place(const LayoutEntry& entry, u32 skip) co
     return {};
 }
 
-/// Gives the gaps between the entries, with each start rounded up to 1 MiB.
+/// Gives the gaps between the entries, with each start rounded up to the alignment (and each end down to a whole
+/// cylinder when the scheme needs it).
 std::vector<std::pair<u64, u64>> PartitionLayout::free_ranges() const {
-    const u64 align = std::max<u64>(1, align_bytes / sector_bytes_);
+    const u64 align = alignment();
+    const u64 cylinder = rules_->whole_cylinder_ends() ? cylinder_sectors() : 0;
     std::vector<std::pair<u64, u64>> out;
-    u64 cursor = first_usable();
+    // Sector 0 holds the label of each scheme, also when the label lets a partition start there.
+    u64 cursor = std::max<u64>(first_usable(), 1);
     const auto add = [&](u64 from, u64 to) {
         const u64 start = (from + align - 1) / align * align;
+        if (cylinder != 0) {
+            to = to / cylinder * cylinder;
+        }
         if (to > start && to - start >= align) {
             out.emplace_back(start, to);
         }
     };
     for (const auto& e : entries_) {
-        // A logical MBR partition needs the sector before it for its record.
+        // A logical partition needs the sector before it for its record.
         const u64 reserved = e.logical ? 1 : 0;
         if (e.first > cursor + reserved) {
             add(cursor, e.first - reserved);
@@ -677,7 +934,7 @@ std::vector<std::pair<u64, u64>> PartitionLayout::free_ranges() const {
 
 /// Fills the number, the place and the types, checks the entry and the whole layout, and keeps it.
 Result<u32> PartitionLayout::add(LayoutEntry entry) {
-    if (scheme_ == PartitionScheme::gpt) {
+    if (!rules_->has_logical()) {
         entry.logical = false;
     }
     if (entries_.size() >= max_partitions()) {
@@ -692,33 +949,30 @@ Result<u32> PartitionLayout::add(LayoutEntry entry) {
     } else if (find(entry.number) != nullptr) {
         return fail(ErrorCode::conflict, "Partition " + std::to_string(entry.number) + " is already in the table");
     }
+    const u64 align = alignment();
+    const u64 cylinder = rules_->whole_cylinder_ends() ? cylinder_sectors() : 0;
+    if (cylinder != 0 && entry.sectors % cylinder != 0) {
+        entry.sectors += cylinder - entry.sectors % cylinder;  // Whole cylinders.
+    }
     if (entry.first == 0) {
+        // A logical partition starts one aligned step later, so that its record has the sector before it.
+        const u64 skip = entry.logical ? align : 0;
         const auto ranges = free_ranges();
         const auto it = std::find_if(ranges.begin(), ranges.end(), [&](const auto& r) {
-            const u64 start = r.first + (entry.logical ? std::max<u64>(1, align_bytes / sector_bytes_) : 0);
+            const u64 start = r.first + skip;
             return start < r.second && (entry.sectors == 0 || r.second - start >= entry.sectors);
         });
         if (it == ranges.end()) {
             return fail(ErrorCode::invalid_argument, "The disk has no free range for the partition");
         }
-        // A logical partition starts one aligned step later, so that its record has the sector before it.
-        entry.first = it->first + (entry.logical ? std::max<u64>(1, align_bytes / sector_bytes_) : 0);
+        entry.first = it->first + skip;
         if (entry.sectors == 0) {
-            // All of the range, with its end at a whole MiB when the range has one.
-            const u64 align = std::max<u64>(1, align_bytes / sector_bytes_);
+            // All of the range, with its end on the alignment when the range has one.
             const u64 end = it->second / align * align > entry.first ? it->second / align * align : it->second;
             entry.sectors = end - entry.first;
         }
     }
-    if (zero_guid(entry.type_guid)) {
-        entry.type_guid = gpt_type_of_mbr_type(entry.mbr_type == 0 ? 0x07 : entry.mbr_type);
-    }
-    if (entry.mbr_type == 0) {
-        entry.mbr_type = mbr_type_of_gpt_type(entry.type_guid);
-        if (entry.mbr_type == 0) {
-            entry.mbr_type = 0x07;
-        }
-    }
+    rules_->fill_type(entry);
     if (auto placed = check_place(entry, 0); !placed.ok()) {
         return placed.error();
     }
@@ -749,7 +1003,7 @@ Result<void> PartitionLayout::remove(u32 number) {
     return {};
 }
 
-/// Changes the size on a copy, checks the copy, and keeps it.
+/// Changes the size on a copy (to whole cylinders when the scheme needs it), checks the copy, and keeps it.
 Result<void> PartitionLayout::resize(u32 number, u64 sectors) {
     const LayoutEntry* found = find(number);
     if (found == nullptr) {
@@ -757,6 +1011,10 @@ Result<void> PartitionLayout::resize(u32 number, u64 sectors) {
     }
     LayoutEntry changed = *found;
     changed.sectors = sectors;
+    const u64 cylinder = rules_->whole_cylinder_ends() ? cylinder_sectors() : 0;
+    if (cylinder != 0 && changed.sectors % cylinder != 0) {
+        changed.sectors += cylinder - changed.sectors % cylinder;
+    }
     if (auto placed = check_place(changed, number); !placed.ok()) {
         return placed;
     }
@@ -790,7 +1048,7 @@ Result<void> PartitionLayout::move(u32 number, u64 first) {
     return {};
 }
 
-/// Copies the fields other than the number and the place, checks the result, and keeps it.
+/// Copies the fields other than the number and the place, fills the types, checks the result, and keeps it.
 Result<void> PartitionLayout::update(u32 number, const LayoutEntry& fields) {
     const LayoutEntry* found = find(number);
     if (found == nullptr) {
@@ -801,6 +1059,7 @@ Result<void> PartitionLayout::update(u32 number, const LayoutEntry& fields) {
     changed.first = found->first;
     changed.sectors = found->sectors;
     changed.logical = found->logical;
+    rules_->fill_type(changed);
     PartitionLayout next(*this);
     *next.entry(number) = changed;
     if (auto valid = next.validate(); !valid.ok()) {
@@ -810,21 +1069,47 @@ Result<void> PartitionLayout::update(u32 number, const LayoutEntry& fields) {
     return {};
 }
 
-/// Checks each place and each pair, then the rules of the scheme.
+/// Checks each range, the cylinders and the numbers, then the neighbours in the order of the disk (the entries are
+/// sorted, so an overlap is always between neighbours), then the rules of the scheme.
 Result<void> PartitionLayout::validate() const {
     std::set<u32> numbers;
-    for (const auto& e : entries_) {
+    const u64 cylinder = cylinder_sectors();
+    const u64 first = first_usable();
+    const u64 last = last_usable();
+    const bool starts = rules_->uses_cylinders() && cylinder != 0;
+    const bool ends = rules_->whole_cylinder_ends() && cylinder != 0;
+    for (usize i = 0; i < entries_.size(); ++i) {
+        const auto& e = entries_[i];
         if (!numbers.insert(e.number).second) {
             return fail(ErrorCode::invalid_argument, "Two partitions have the number " + std::to_string(e.number));
         }
-        if (auto placed = check_place(e, e.number); !placed.ok()) {
-            return placed;
+        if (e.sectors == 0) {
+            return fail(ErrorCode::invalid_argument, "A partition has one sector at least");
+        }
+        if (e.first < first || e.end() - 1 > last || e.end() < e.first) {
+            return fail(ErrorCode::invalid_argument, "Partition " + std::to_string(e.number) +
+                                                         " is outside the usable sectors " + std::to_string(first) +
+                                                         " to " + std::to_string(last));
+        }
+        if (i > 0 && e.first < entries_[i - 1].end()) {
+            return fail(ErrorCode::invalid_argument, "Partition " + std::to_string(e.number) + " overlaps partition " +
+                                                         std::to_string(entries_[i - 1].number));
+        }
+        if (starts && e.first % cylinder != 0) {
+            return fail(ErrorCode::invalid_argument, "Partition " + std::to_string(e.number) +
+                                                         " does not start on a cylinder of " +
+                                                         std::to_string(cylinder) + " sectors");
+        }
+        if (ends && e.end() % cylinder != 0) {
+            return fail(ErrorCode::invalid_argument, "Partition " + std::to_string(e.number) +
+                                                         " does not end on a cylinder of " + std::to_string(cylinder) +
+                                                         " sectors");
         }
     }
-    return rules_->check(entries_);
+    return rules_->check(*this);
 }
 
-/// Copies the entries into a layout of the other scheme, with the types of the other scheme.
+/// Copies the entries into a layout of the other scheme, with the types and the numbers of the other scheme.
 Result<PartitionLayout> PartitionLayout::converted(PartitionScheme to) const {
     auto made = make(to, disk_sectors_ * sector_bytes_, sector_bytes_);
     if (!made.ok()) {
@@ -833,23 +1118,41 @@ Result<PartitionLayout> PartitionLayout::converted(PartitionScheme to) const {
     PartitionLayout out = std::move(made).value();
     out.disk_signature_ = disk_signature_;
     out.disk_guid_ = disk_guid_;
+    const auto& rules = *out.rules_;
+    if (rules.uses_cylinders() && heads_ != 0 && heads_ <= rules.max_heads() &&
+        track_sectors_ <= rules.max_track_sectors()) {
+        out.heads_ = heads_;  // Keep the geometry of a label with cylinders when the new label can keep it.
+        out.track_sectors_ = track_sectors_;
+    }
     const bool all_primary = entries_.size() <= 4;
     u32 number = 1;
     for (const auto& source : entries_) {
         LayoutEntry e = source;
-        if (to == PartitionScheme::gpt) {
-            e.logical = false;
-            e.number = number++;
-            if (zero_guid(e.type_guid)) {
-                e.type_guid = gpt_type_of_mbr_type(e.mbr_type);
-            }
-        } else {
-            const u8 mbr = mbr_type_of_gpt_type(e.type_guid);
-            e.mbr_type = mbr != 0 ? mbr : (e.mbr_type != 0 ? e.mbr_type : u8{0x07});
+        if (to != scheme_) {
+            e.type_code = 0;
+            e.type_id.clear();
+        }
+        if (rules.max_name_bytes() != 0 && e.name.size() > rules.max_name_bytes()) {
+            e.name.resize(rules.max_name_bytes());
+        }
+        if (rules.has_logical()) {
             e.logical = !all_primary && number > 3;
             e.number = e.logical ? 5 + (number - 4) : number;
             ++number;
+            if (to == PartitionScheme::mbr) {
+                // The MBR type of the GPT type wins, as a GPT keeps the MBR type only for a later conversion.
+                const u8 mbr = mbr_type_of_gpt_type(e.type_guid);
+                e.mbr_type = mbr != 0 ? mbr : (e.mbr_type != 0 ? e.mbr_type : u8{0x07});
+            }
+        } else {
+            e.logical = false;
+            auto free = rules.free_number(out.entries_, false);
+            if (!free.ok()) {
+                return free.error();
+            }
+            e.number = free.value();
         }
+        rules.fill_type(e);
         out.entries_.push_back(std::move(e));
     }
     out.sort_entries();
@@ -859,7 +1162,7 @@ Result<PartitionLayout> PartitionLayout::converted(PartitionScheme to) const {
     return out;
 }
 
-/// Asks the rules of the scheme for the sectors.
+/// Asks the rules of the scheme of the layout for the sectors.
 Result<std::vector<TableWrite>> render_partition_layout(const PartitionLayout& layout,
                                                         const TableWriteOptions& options) {
     if (auto valid = layout.validate(); !valid.ok()) {
@@ -868,8 +1171,7 @@ Result<std::vector<TableWrite>> render_partition_layout(const PartitionLayout& l
     if (options.boot_code.size() > 440) {
         return fail(ErrorCode::invalid_argument, "The boot code of an MBR has 440 bytes at most");
     }
-    auto rules = rules_of(layout.scheme());
-    return rules->render(layout, options);
+    return TableScheme::of(layout).render(layout, options);
 }
 
 /// Checks the geometry, renders, writes each part and flushes.

@@ -62,4 +62,17 @@ inline void put_le64(u8* p, u64 v) noexcept {
     put_le32(p + 4, static_cast<u32>(v >> 32U));
 }
 
+/// Writes a big-endian u16.
+inline void put_be16(u8* p, u16 v) noexcept {
+    p[0] = static_cast<u8>(v >> 8U);
+    p[1] = static_cast<u8>(v);
+}
+
+/// Writes a big-endian u32.
+inline void put_be32(u8* p, u32 v) noexcept {
+    for (int i = 0; i < 4; ++i) {
+        p[i] = static_cast<u8>(v >> (8U * static_cast<u32>(3 - i)));
+    }
+}
+
 }  // namespace dc::fs::detail

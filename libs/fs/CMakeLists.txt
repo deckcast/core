@@ -80,6 +80,13 @@ dc_add_library(fs
     src/ntfs.cpp
     src/removable_drive.cpp
     src/partition_layout.cpp
+    src/labels/amiga_label.cpp
+    src/labels/apple_label.cpp
+    src/labels/atari_label.cpp
+    src/labels/bsd_label.cpp
+    src/labels/pc98_label.cpp
+    src/labels/sgi_label.cpp
+    src/labels/sun_label.cpp
     src/partition_report.cpp
     src/volume_probe.cpp
     src/volume_format.cpp
@@ -142,6 +149,7 @@ dc_add_library(fs
     tests/ntfs_test.cpp
     tests/partition_test.cpp
     tests/partition_layout_test.cpp
+    tests/partition_labels_test.cpp
     tests/partition_report_test.cpp
     tests/volume_format_test.cpp
     tests/removable_drive_test.cpp

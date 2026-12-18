@@ -4,8 +4,9 @@
 
 /// @file
 /// Changes to the partition table of a drive or a disk image. A PartitionLayout is the table in memory: make a new
-/// empty MBR or GPT, or start from the table that read_partitions() gives. Add, remove, resize and move partitions,
-/// change their type, name and flags, and convert the table between MBR and GPT. validate() checks the limits of the
+/// empty table of any scheme that read_partitions() reads (MBR, GPT, Apple, BSD, Sun, SGI, Amiga, Atari or PC-98), or
+/// start from the table that read_partitions() gives. Add, remove, resize and move partitions, change their type,
+/// name and flags, and convert the table to another scheme. validate() checks the limits of the
 /// scheme. render_partition_layout() gives the sectors of the table, and write_partition_layout() writes them to a
 /// RawDrive. The changes touch only the table: the data of a partition does not move, and a resize does not change
 /// the file system in the partition. To put a new file system in a partition, see volume_format.hpp.
@@ -13,7 +14,9 @@
 /// The MBR rules come from the IBM PC partition table convention: four primary entries, and an extended partition
 /// with a chain of extended boot records for the logical partitions. The GPT rules come from the UEFI Specification,
 /// chapter 5 ("GUID Partition Table (GPT) Disk Layout"): a protective MBR, the primary header at LBA 1, the entry
-/// array, and the backup array and header at the end of the disk.
+/// array, and the backup array and header at the end of the disk. The other labels follow their system headers and
+/// GNU Parted (see partition.hpp). Sun, Amiga and PC-98 place partitions on whole cylinders of a geometry
+/// (PartitionLayout::cylinder_sectors()); the others use 1 MiB alignment.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -42,7 +45,14 @@ struct LayoutEntry {
     std::array<u8, 16> type_guid{};  ///< GPT: the type GUID, in the byte order of the disk.
     std::array<u8, 16> guid{};       ///< GPT: the unique GUID. All zeros makes a new random GUID at the render.
     u64 attributes{0};               ///< GPT: the attribute bits.
-    std::string name;                ///< GPT: the name, up to 36 UTF-16 code units.
+    std::string name;                ///< GPT: the name, up to 36 UTF-16 code units. Apple: the name (31 bytes).
+                                     ///< Amiga: the DOS device name (31 bytes). PC-98: the name (16 bytes).
+    /// BSD, Sun, SGI, Amiga, PC-98: the type number of the label (see Partition::type_code). 0 takes the type of the
+    /// MBR type byte or the GPT type GUID at add().
+    u32 type_code{0};
+    /// Apple: the type, for example "Apple_HFS". Atari: the three-letter id, for example "BGM". Empty takes the type
+    /// of the MBR type byte or the GPT type GUID at add().
+    std::string type_id;
 
     /// Gives the sector after the last sector.
     [[nodiscard]] u64 end() const noexcept { return first + sectors; }
@@ -80,14 +90,17 @@ public:
     /// The alignment of a new partition: 1 MiB, as current systems use.
     static constexpr u64 align_bytes = 1024 * 1024;
 
-    /// Makes an empty table of a scheme (mbr or gpt) for a disk of disk_bytes with sectors of sector_bytes (512 or
-    /// 4096). It fails with invalid_argument for another scheme or sector size, and for a disk that is too small for
-    /// the table.
+    /// Makes an empty table of a scheme for a disk of disk_bytes with sectors of sector_bytes (512 or 4096 for MBR and
+    /// GPT; 512 for the others). Sun, Amiga and PC-98 get a geometry with cylinders of 1 MiB or more. It fails with
+    /// invalid_argument for the scheme none, a sector size that the scheme does not allow, and a disk that is too small
+    /// or too large for the scheme.
     [[nodiscard]] static Result<PartitionLayout> make(PartitionScheme scheme, u64 disk_bytes, u32 sector_bytes = 512);
 
     /// Makes a layout from a table of read_partitions(). An MBR keeps its disk signature; a GPT keeps its disk GUID
-    /// and the GUIDs of the partitions. It fails with unsupported for an Apple partition map or no table, and with
-    /// invalid_argument when the table breaks the rules of its scheme (for example, two partitions that overlap).
+    /// and the GUIDs of the partitions; Sun and Amiga keep the geometry of the label. Partitions that the label keeps
+    /// for itself (Partition::reserved) are left out: the render makes them again. It fails with unsupported for no
+    /// table, and with invalid_argument when the table breaks the rules of its scheme (for example, two partitions that
+    /// overlap).
     [[nodiscard]] static Result<PartitionLayout> from_table(const PartitionTable& table, u64 disk_bytes,
                                                             u32 sector_bytes = 512);
 
@@ -102,7 +115,7 @@ public:
     /// Frees the layout.
     ~PartitionLayout();
 
-    /// Gives the scheme: mbr or gpt.
+    /// Gives the scheme.
     [[nodiscard]] PartitionScheme scheme() const noexcept { return scheme_; }
     /// Gives the bytes of a sector.
     [[nodiscard]] u32 sector_bytes() const noexcept { return sector_bytes_; }
@@ -116,6 +129,21 @@ public:
     /// Gives the most partitions of the scheme: 128 for GPT, and for MBR 4 primary partitions, or 3 and any number
     /// of logical ones.
     [[nodiscard]] u32 max_partitions() const noexcept;
+    /// Gives the heads of the geometry (Sun, Amiga, PC-98), or 0 for a scheme without cylinders.
+    [[nodiscard]] u32 heads() const noexcept { return heads_; }
+    /// Gives the sectors of a track of the geometry (Sun, Amiga, PC-98), or 0 for a scheme without cylinders.
+    [[nodiscard]] u32 track_sectors() const noexcept { return track_sectors_; }
+    /// Gives the sectors of a cylinder, or 0 for a scheme without cylinders.
+    [[nodiscard]] u64 cylinder_sectors() const noexcept { return u64{heads_} * track_sectors_; }
+    /// Sets the geometry of a scheme with cylinders. The entries must still be on whole cylinders. It fails with
+    /// unsupported for a scheme without cylinders, and with invalid_argument for values that the label cannot keep
+    /// or entries that are not on whole cylinders of the new geometry.
+    [[nodiscard]] Result<void> set_geometry(u32 heads, u32 track_sectors);
+    /// Gives the alignment of a new partition in sectors: one cylinder for Sun, Amiga and PC-98, else 1 MiB.
+    [[nodiscard]] u64 alignment() const noexcept;
+    /// Gives the type of an entry as text in the words of the scheme, for example "FAT32 (LBA)", "EFI system",
+    /// "4.2BSD", "Linux swap", "DOS\3" or "BGM".
+    [[nodiscard]] std::string type_text(const LayoutEntry& entry) const;
     /// Gives the entries, in the order of their first sector.
     [[nodiscard]] const std::vector<LayoutEntry>& entries() const noexcept { return entries_; }
     /// Gives the entry of a number, or nullptr.
@@ -164,11 +192,11 @@ public:
     /// first rule that the layout breaks.
     [[nodiscard]] Result<void> validate() const;
 
-    /// Gives a copy with the other scheme. MBR to GPT: each partition gets the GPT type of its MBR type byte, and the
-    /// numbers are the order of the partitions. GPT to MBR: each partition gets the MBR type of its GPT type; four
-    /// partitions or fewer are primary, else the first three are primary and the others logical. It fails with
-    /// invalid_argument when a partition is outside the usable sectors of the new scheme or the MBR has no room for
-    /// it.
+    /// Gives a copy with another scheme. Each partition gets the type of the new scheme that agrees with its MBR type
+    /// byte and GPT type GUID, and the numbers are the order of the partitions. To MBR: four partitions or fewer are
+    /// primary, else the first three are primary and the others logical. It fails with invalid_argument when a
+    /// partition is outside the usable sectors of the new scheme, is not on whole cylinders of a scheme with
+    /// cylinders, or the new scheme has no room for it.
     [[nodiscard]] Result<PartitionLayout> converted(PartitionScheme to) const;
 
 private:
@@ -188,7 +216,11 @@ private:
     std::unique_ptr<TableScheme> rules_;
     u32 disk_signature_{0};
     std::array<u8, 16> disk_guid_{};
+    u32 heads_{0};
+    u32 track_sectors_{0};
     std::vector<LayoutEntry> entries_;
+
+    friend class TableScheme;
 };
 
 /// One write of render_partition_layout(): bytes at a byte offset of the disk.
@@ -202,6 +234,10 @@ struct TableWriteOptions {
     /// The boot code of the MBR (up to 440 bytes) to keep, for example the code that was on the disk. Empty gives
     /// code that calls INT 18h (see no_bios_boot_code()).
     std::vector<u8> boot_code;
+    /// The first sectors of the disk before the write (1 KiB or more), when the caller has them. The other labels keep
+    /// their boot code and the fields that the layout does not have: the BSD boot code, the Sun label text, the SGI
+    /// boot file and volume directory, the Atari boot code and the PC-98 IPL.
+    std::vector<u8> previous;
     /// Fills the random GUIDs (a zero disk GUID or partition GUID). The tests set it, so that the result is the same
     /// each time. Empty uses std::random_device.
     std::function<std::array<u8, 16>()> new_guid;

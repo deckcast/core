@@ -216,9 +216,22 @@ public:
             return table.error();
         }
         r_.table = std::move(table).value();
-        r_.sector_bytes = r_.table.scheme == PartitionScheme::gpt ? r_.table.sector_bytes : 512;
-        if (auto m = read_mbr(); !m.ok()) {
+        const auto scheme = r_.table.scheme;
+        r_.sector_bytes =
+            scheme == PartitionScheme::gpt || scheme == PartitionScheme::apple ? r_.table.sector_bytes : 512;
+        // The other labels can have AA55h at the end of sector 0 (PC-98) without an MBR.
+        const bool pc_disk =
+            scheme == PartitionScheme::none || scheme == PartitionScheme::mbr || scheme == PartitionScheme::gpt;
+        if (!pc_disk) {
+            add(FindingLevel::info, "label", std::string("The disk has a ") + to_string(scheme));
+        } else if (auto m = read_mbr(); !m.ok()) {
             return m.error();
+        }
+        if (!r_.table.checksum_ok) {
+            add(FindingLevel::problem, "label-checksum",
+                std::string("The checksum of the ") + to_string(scheme) +
+                    " does not agree with its bytes: the label is damaged, or a tool changed it without its "
+                    "checksum");
         }
         if (auto g = read_gpts(); !g.ok()) {
             return g.error();
@@ -493,6 +506,9 @@ private:
     /// sector.
     Result<void> read_partition_details() {
         for (const auto& p : r_.table.partitions) {
+            if (p.reserved) {
+                continue;  // The label keeps it for itself (the Apple map, the SGI volume header).
+            }
             PartitionDetail d;
             d.partition = p;
             d.aligned_1mib = p.offset % (1024 * 1024) == 0;
@@ -581,7 +597,8 @@ private:
             return;
         }
         bool fits = true;
-        if (r_.table.scheme == PartitionScheme::mbr) {
+        if (r_.table.scheme != PartitionScheme::gpt && p.mbr_type != 0) {
+            // The other labels give the MBR type that agrees with their own type.
             const u8 t = p.mbr_type;
             static constexpr u8 kWindows[] = {0x01, 0x04, 0x06, 0x07, 0x0B, 0x0C, 0x0E, 0x11, 0x14,
                                               0x16, 0x17, 0x1B, 0x1C, 0x1E, 0x27, 0x42, 0xEF};
@@ -700,6 +717,9 @@ private:
         };
         add_gpt(r_.gpt_primary);
         add_gpt(r_.gpt_backup);
+        for (const auto& [offset, bytes] : r_.table.label_ranges) {
+            used.push_back({RegionKind::table, offset, bytes, 0, false});
+        }
         for (const auto& p : r_.table.partitions) {
             used.push_back({RegionKind::partition, p.offset, p.bytes, p.number, false});
         }

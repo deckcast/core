@@ -174,7 +174,7 @@ TEST(PartitionLayout, RefusesBadPlaces) {
         ASSERT_TRUE(mbr.add(entry_of("fat32", 8 * kMiB)).ok());
     }
     EXPECT_EQ(mbr.add(entry_of("fat32", 8 * kMiB)).error().code, ErrorCode::unsupported);
-    EXPECT_FALSE(PartitionLayout::make(PartitionScheme::apple, 64 * kMiB).ok());
+    EXPECT_FALSE(PartitionLayout::make(PartitionScheme::none, 64 * kMiB).ok());
     EXPECT_FALSE(PartitionLayout::make(PartitionScheme::gpt, 64 * 1024).ok());
 }
 

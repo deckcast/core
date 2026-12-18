@@ -33,6 +33,7 @@
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/partition_layout.hpp>
 #include <deckcast/fs/partition_report.hpp>
 #include <deckcast/fs/pc98.hpp>
 #include <deckcast/fs/photo_cd.hpp>
@@ -2711,3 +2712,47 @@ static void BM_PartitionReportScan(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 64 * 1024 * 1024);
 }
 BENCHMARK(BM_PartitionReportScan)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Reads the partition table of a 64 MiB disk of each scheme (the argument is the PartitionScheme, 0 for a disk with
+/// no table), with three partitions. A disk with no table or with an Atari table tries each reader.
+static void BM_ReadPartitionTable(benchmark::State& state) {
+    const auto scheme = static_cast<dc::fs::PartitionScheme>(state.range(0));
+    constexpr dc::u64 kDisk = 64ULL * 1024 * 1024;
+    dc::fs::MemoryDrive drive(kDisk);
+    if (scheme != dc::fs::PartitionScheme::none) {
+        auto layout = dc::fs::PartitionLayout::make(scheme, kDisk).value();
+        for (const char* kind : {"fat32", "linux", "swap"}) {
+            dc::fs::LayoutEntry e;
+            e.mbr_type = dc::fs::find_partition_kind(kind)->mbr_type;
+            e.sectors = 8ULL * 1024 * 1024 / 512;
+            e.name = "DH0";
+            e.name.back() = kind[0];
+            (void)layout.add(e);
+        }
+        (void)dc::fs::write_partition_layout(drive, layout);
+    }
+    dc::fs::MemorySource source(drive.bytes(), 512);
+    for (auto _ : state) {
+        auto table = dc::fs::read_partitions(source);
+        benchmark::DoNotOptimize(table);
+    }
+    state.SetLabel(to_string(scheme));
+}
+BENCHMARK(BM_ReadPartitionTable)->DenseRange(0, 9);
+
+/// Makes a layout of 60 partitions of 1 MiB on an Amiga disk, then renders it: the cost of the checks of each add.
+static void BM_PartitionLayoutAdd(benchmark::State& state) {
+    for (auto _ : state) {
+        auto layout = dc::fs::PartitionLayout::make(dc::fs::PartitionScheme::amiga, 256ULL * 1024 * 1024).value();
+        for (int i = 0; i < 60; ++i) {
+            dc::fs::LayoutEntry e;
+            e.mbr_type = 0x83;
+            e.sectors = 2048;
+            e.name = "DH" + std::to_string(i);
+            (void)layout.add(e);
+        }
+        auto writes = dc::fs::render_partition_layout(layout);
+        benchmark::DoNotOptimize(writes);
+    }
+}
+BENCHMARK(BM_PartitionLayoutAdd)->Unit(benchmark::kMicrosecond);

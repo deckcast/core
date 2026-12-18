@@ -12,8 +12,8 @@ Each function works on a `RawDrive` (a USB drive, a memory card, `FileDrive` for
 
 `PartitionLayout` is a partition table in memory.
 
-1. Make a new empty table with `PartitionLayout::make()` (MBR or GPT, 512-byte or 4096-byte sectors). Or start from the table on the disk: `read_partitions()`, then `PartitionLayout::from_table()`.
-2. Change the table: `add()`, `remove()`, `resize()`, `move()` and `update()`. `converted()` gives a copy with the other scheme.
+1. Make a new empty table with `PartitionLayout::make()`. Each scheme that `read_partitions()` reads is available: MBR, GPT, the Apple partition map, the BSD disk label, the Sun disk label, the SGI volume header, the Amiga RDB, the Atari AHDI table and the PC-98 table. Or start from the table on the disk: `read_partitions()`, then `PartitionLayout::from_table()`.
+2. Change the table: `add()`, `remove()`, `resize()`, `move()` and `update()`. `converted()` gives a copy with another scheme. `set_geometry()` changes the geometry of a scheme with cylinders.
 3. Write the table: `write_partition_layout()`. `render_partition_layout()` gives the sectors without a write, for a preview or a test.
 
 Each change checks the rules of the scheme. A change that breaks a rule fails, and the layout does not change.
@@ -26,7 +26,11 @@ Each change checks the rules of the scheme. A change that breaks a rule fails, a
 | Type | The type byte, not 00h and not an extended type | The type GUID |
 | Name | None | Up to 36 UTF-16 code units |
 
-A new partition starts at a whole MiB. A logical MBR partition also needs the sector before it for its extended boot record.
+The rules of the other labels are in [fs-partition-labels.md](fs-partition-labels.md).
+
+A new partition starts at a whole MiB (`PartitionLayout::alignment()`). The Sun, Amiga and PC-98 labels put partitions on whole cylinders: when a cylinder is not a part of 1 MiB, a new partition starts on a cylinder. A logical MBR or Atari partition also needs the sector before it for its extended record.
+
+Each entry keeps an MBR type byte and a GPT type GUID, and the labels with their own types also keep a type number (`LayoutEntry::type_code`) or a type text (`LayoutEntry::type_id`). `add()`, `update()` and `converted()` fill the types that an entry does not have from the types that it has. Thus a FAT32 partition is 0Ch in an MBR, basic data in a GPT, "MSDOS" in a BSD label, "FAT\1" in an Amiga RDB and "F32" in an Atari table. `PartitionLayout::type_text()` gives the type in the words of the scheme.
 
 The changes touch only the table. The data of a partition does not move. A resize does not make the file system larger or smaller.
 
@@ -34,7 +38,9 @@ The MBR writer keeps the boot code that `TableWriteOptions::boot_code` gives. Wh
 
 The GPT writer writes the protective MBR, the primary header and array at LBA 1 and 2, and the backup array and header at the end of the disk. It calculates the CRC-32 of each header and array. A zero disk GUID or partition GUID gets a new random GUID (version 4).
 
-`sgdisk -v` and `sfdisk -V` found no problem in the tables of the writer (MBR with logical partitions, and GPT).
+`sgdisk -v` and `sfdisk -V` found no problem in the tables of the writer (MBR with logical partitions, and GPT). GNU Parted 3.6 reads the tables of each scheme that the writer makes, and the reader reads the tables of each scheme that GNU Parted makes (see `partition_labels_test.cpp`).
+
+`TableWriteOptions::previous` gives the writers the first sectors of the disk before the write (Dub gives 256 KiB). The writers keep what the layout does not have: the boot code of a BSD, Atari or PC-98 disk, the text and the volume name of a Sun label, the boot files of an SGI volume header, the driver list and the boot fields of an Apple map, and the file system drivers and the DOS environments of an Amiga RDB.
 
 ## Format a volume
 
@@ -80,12 +86,13 @@ The report has:
 | problem | `gpt-backup-missing`, `gpt-missing` | A GPT copy is not on the disk |
 | problem | `overlap`, `mbr-past-end`, `gpt-past-end`, `gpt-outside-usable`, `gpt-entry-order`, `volume-larger` | The places of the partitions are wrong |
 | problem | `mbr-invalid`, `mbr-status`, `ebr-loop`, `ebr-signature`, `ebr-read`, `partition-read` | A table or a partition cannot be read correctly |
+| problem | `label-checksum` | The checksum of a BSD, Sun, SGI or Amiga label does not agree with its bytes |
 | warning | `hidden-volume` | A volume is in the unallocated space: a deleted or hidden partition |
 | warning | `hybrid-mbr`, `gpt-no-protective-mbr`, `gpt-no-protective-entry` | The MBR and the GPT do not agree |
 | warning | `gpt-backup-not-at-end`, `gpt-backup-place` | The disk image was copied to a disk of another size |
 | warning | `type-mismatch`, `gpt-hidden`, `mbr-hidden` | The type of a partition hides or does not show its file system |
 | warning | `backup-boot-differs`, `ntfs-no-backup-room`, `partition-align-4k` | A boot sector copy is different, or a partition is not aligned |
-| info | `volume-slack`, `unallocated-data`, `partition-align-1mib`, `partition-empty`, `partition-unknown-fs`, `mbr-chs`, `mbr-copy-protected`, `gpt-revision`, `no-table` | Facts to know |
+| info | `volume-slack`, `unallocated-data`, `partition-align-1mib`, `partition-empty`, `partition-unknown-fs`, `mbr-chs`, `mbr-copy-protected`, `gpt-revision`, `no-table`, `label` | Facts to know |
 
 ### The scan of the unallocated space
 
@@ -112,6 +119,10 @@ The deep scan (`PartitionScanOptions::deep`) reads all of the unallocated space 
 | `BM_ProbeVolumeRandomSector` | `probe_volume()` on one sector of random bytes: the cost of each sector of the deep scan |
 | `BM_PartitionReportScan/0` | The report of a 64 MiB disk of random bytes with the quick scan |
 | `BM_PartitionReportScan/1` | The same disk with the deep scan |
+| `BM_ReadPartitionTable/N` | `read_partitions()` on a 64 MiB disk of scheme N (0 is no table, which tries each reader) |
+| `BM_PartitionLayoutAdd` | 60 `add()` calls and a render of an Amiga layout: the cost of the checks of each change |
 | `BM_RawDriveSourceSectorReads` | One-sector reads through the cache of `RawDriveSource`, and from the drive directly |
 
 With `-O2`, `probe_volume()` takes about 23 ns for each sector. The read of the disk takes longer than the probes.
+
+`read_partitions()` reads the first 8 KiB of the disk once and gives these bytes to each label reader. Thus a disk without a table costs five reads (the start of the disk and four places of a GPT header), not one read for each sector that a reader looks at. `validate()` checks the overlaps of neighbours in the order of the disk, so a check of n partitions takes O(n log n) time.
