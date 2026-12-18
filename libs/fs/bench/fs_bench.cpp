@@ -46,6 +46,7 @@
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 #include <deckcast/fs/volume_header.hpp>
+#include <deckcast/fs/volume_resize.hpp>
 #include <deckcast/fs/wim_split.hpp>
 
 #include <deckcast/base/types.hpp>
@@ -1048,6 +1049,88 @@ void BM_FatErasePlan(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_FatErasePlan)->Unit(benchmark::kMillisecond);
+
+/// Gives a FAT32 volume of 128 MiB: a file of 64 MiB at the start that is erased (its clusters are free), then 1000
+/// files of 3000 bytes in 20 folders and a file of 32 MiB after it.
+const std::vector<dc::u8>& fat_resize_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        const auto fill = [](dc::u64 /*offset*/, std::span<dc::u8> out) -> dc::Result<void> {
+            std::fill(out.begin(), out.end(), dc::u8{0x5A});
+            return {};
+        };
+        std::vector<dc::fs::FatNode> nodes{{"filler.bin", false, dc::u64{64} << 20, {}, fill}};
+        for (int i = 0; i < 1000; ++i) {
+            nodes.push_back({"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt",
+                             false,
+                             3000,
+                             {},
+                             fill});
+        }
+        nodes.push_back({"sources/big.bin", false, dc::u64{32} << 20, {}, fill});
+        (void)dc::fs::write_fat32(drive, 0, drive.size(), nodes);
+        dc::fs::MemorySource source(drive.bytes(), 512);
+        auto volume = dc::fs::open_fat(source);
+        if (volume.ok()) {
+            if (auto plan = volume.value().erase_plan("/filler.bin"); plan.ok()) {
+                for (const auto& p : plan.value().remove) {
+                    std::copy(p.bytes.begin(), p.bytes.end(),
+                              drive.bytes().begin() + static_cast<std::ptrdiff_t>(p.offset));
+                }
+            }
+        }
+        return drive.bytes();
+    }();
+    return bytes;
+}
+
+/// Shrinks the volume of fat_resize_volume() from 128 MiB to 72 MiB: the plan of the moves, the copy of about 35 MiB
+/// of clusters, the new FAT and the change of the first cluster of 1021 directory entries.
+void BM_FatShrink(benchmark::State& state) {
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        drive.bytes() = fat_resize_volume();
+        state.ResumeTiming();
+        auto r = dc::fs::resize_volume(drive, 0, dc::u64{128} << 20, dc::u64{72} << 20);
+        if (!r.ok()) {
+            state.SkipWithError(r.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(r);
+    }
+}
+BENCHMARK(BM_FatShrink)->Unit(benchmark::kMillisecond);
+
+/// Grows the FAT32 volume of fat_bench_volume() (made for 64 MiB) to 128 MiB: a larger FAT moves the data area of
+/// about 35 MiB.
+void BM_FatGrowWithLargerFat(benchmark::State& state) {
+    static const std::vector<dc::u8> base = [] {
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        const auto fill = [](dc::u64 /*offset*/, std::span<dc::u8> out) -> dc::Result<void> {
+            std::fill(out.begin(), out.end(), dc::u8{0x5A});
+            return {};
+        };
+        std::vector<dc::fs::FatNode> nodes{{"sources/big.bin", false, dc::u64{32} << 20, {}, fill}};
+        dc::fs::Fat32Options options;
+        options.cluster_bytes = 512;
+        (void)dc::fs::write_fat32(drive, 0, dc::u64{64} << 20, nodes, options);
+        return drive.bytes();
+    }();
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        drive.bytes() = base;
+        state.ResumeTiming();
+        auto r = dc::fs::resize_volume(drive, 0, dc::u64{64} << 20, dc::u64{128} << 20);
+        if (!r.ok()) {
+            state.SkipWithError(r.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(r);
+    }
+}
+BENCHMARK(BM_FatGrowWithLargerFat)->Unit(benchmark::kMillisecond);
 
 /// Makes a 1.44 MB floppy image and fills it with 200 files of 6 KiB in 10 folders, with long names: the
 /// allocation in the FAT, the short name tails and the growth of the folders.

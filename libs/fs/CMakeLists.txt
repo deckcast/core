@@ -78,6 +78,8 @@ dc_add_library(fs
     src/discjuggler.cpp
     src/raw_image.cpp
     src/ntfs.cpp
+    src/ntfs_blocks.cpp
+    src/ntfs_resize.cpp
     src/removable_drive.cpp
     src/partition_layout.cpp
     src/labels/amiga_label.cpp
@@ -90,6 +92,9 @@ dc_add_library(fs
     src/partition_report.cpp
     src/volume_probe.cpp
     src/volume_format.cpp
+    src/volume_resize.cpp
+    src/fat_resize.cpp
+    src/exfat_resize.cpp
     src/file_drive.cpp
     src/sacd.cpp
     src/serial_port.cpp
@@ -151,6 +156,7 @@ dc_add_library(fs
     tests/partition_layout_test.cpp
     tests/partition_labels_test.cpp
     tests/erase_plan_test.cpp
+    tests/volume_resize_test.cpp
     tests/partition_report_test.cpp
     tests/volume_format_test.cpp
     tests/removable_drive_test.cpp

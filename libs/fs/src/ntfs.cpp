@@ -9,6 +9,7 @@
 
 #include <deckcast/fs/ntfs.hpp>
 
+#include "ntfs_blocks.hpp"
 #include "ntfs_upcase.hpp"
 #include "udf_descriptors.hpp"
 
@@ -112,11 +113,6 @@ void put64(u8* p, u64 v) noexcept {
     }
 }
 
-/// Gets a 16-bit little-endian value.
-u16 get16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
 /// Rounds a value up to a multiple of a step.
 constexpr u64 round_up(u64 v, u64 step) noexcept {
     return (v + step - 1) / step * step;
@@ -178,65 +174,6 @@ u64 nt_time(const DateTime& d, const DateTime& fallback) noexcept {
     return since_1601 < 0 ? 0 : static_cast<u64>(since_1601) * 10000000ULL;
 }
 
-/// Puts the update sequence array in a record or an INDX block: the last two bytes of each 512-byte stride go
-/// to the array, and the update sequence number takes their place.
-void protect(std::span<u8> block, usize usa_offset) noexcept {
-    const u16 usn = 1;
-    put16(block.data() + usa_offset, usn);
-    const usize strides = block.size() / kStride;
-    for (usize i = 1; i <= strides; ++i) {
-        u8* end = block.data() + i * kStride - 2;
-        put16(block.data() + usa_offset + 2 * i, get16(end));
-        put16(end, usn);
-    }
-}
-
-/// Gives the bytes that a signed value needs in a run list.
-usize signed_bytes(s64 v) noexcept {
-    usize n = 1;
-    while (n < 8) {
-        const s64 low = -(s64{1} << (8 * n - 1));
-        const s64 high = (s64{1} << (8 * n - 1)) - 1;
-        if (v >= low && v <= high) {
-            break;
-        }
-        ++n;
-    }
-    return n;
-}
-
-/// One run of clusters of a non-resident attribute. A run without an LCN is sparse.
-struct Run {
-    std::optional<u64> lcn;  ///< The first cluster, or none for a sparse run.
-    u64 length{0};           ///< The clusters.
-};
-
-/// Makes a run list.
-std::vector<u8> run_list(const std::vector<Run>& runs) {
-    std::vector<u8> out;
-    s64 previous = 0;
-    for (const auto& run : runs) {
-        const auto length = static_cast<s64>(run.length);
-        const usize lb = signed_bytes(length);
-        usize ob = 0;
-        s64 delta = 0;
-        if (run.lcn) {
-            delta = static_cast<s64>(*run.lcn) - previous;
-            ob = signed_bytes(delta);
-            previous = static_cast<s64>(*run.lcn);
-        }
-        out.push_back(static_cast<u8>(lb | (ob << 4U)));
-        for (usize i = 0; i < lb; ++i) {
-            out.push_back(static_cast<u8>(static_cast<u64>(length) >> (8 * i)));
-        }
-        for (usize i = 0; i < ob; ++i) {
-            out.push_back(static_cast<u8>(static_cast<u64>(delta) >> (8 * i)));
-        }
-    }
-    out.push_back(0);
-    return out;
-}
-
 /// An MFT file record that is being built.
 class Record {
 public:
@@ -276,9 +213,9 @@ public:
     }
 
     /// Adds a non-resident attribute with its runs, data size and initialized size.
-    Result<void> non_resident(u32 type, std::u16string_view name, const std::vector<Run>& runs, u64 data_size,
-                              u64 initialized, u64 cluster_bytes) {
-        const auto list = run_list(runs);
+    Result<void> non_resident(u32 type, std::u16string_view name, const std::vector<detail::NtfsRunSpec>& runs,
+                              u64 data_size, u64 initialized, u64 cluster_bytes) {
+        const auto list = detail::encode_ntfs_runs(runs);
         const usize list_offset = align8(0x40 + name.size() * 2);
         const usize length = align8(list_offset + list.size());
         u8* a = begin(type, length, true, name, 0x40);
@@ -304,7 +241,7 @@ public:
         put32(&bytes_[used_], kEnd);
         put32(&bytes_[0x18], used_ + 8);
         put16(&bytes_[0x28], next_id_);
-        protect(bytes_, 0x30);
+        detail::protect_ntfs_block(bytes_, 0x30, 1);
         return std::move(bytes_);
     }
 
@@ -468,7 +405,7 @@ std::vector<u8> index_block(const IndexNode& node, u64 vcn, u64 vcn_per_block) {
     put32(&b[0x20], kIndexBlock - 0x18);
     bool children = node.end_child >= 0;
     b[0x24] = children ? 1 : 0;
-    protect(b, 0x28);
+    detail::protect_ntfs_block(b, 0x28, 1);
     return b;
 }
 
@@ -1063,7 +1000,8 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     };
     const auto si_system = standard_information(now, kHidden | kSystem);
     const auto si_view = standard_information(now, kHidden | kSystem | kViewIndexFlag);
-    const auto data_record = [&](u64 number, std::vector<Run> runs, u64 size, u64 initialized) -> Result<void> {
+    const auto data_record = [&](u64 number, std::vector<detail::NtfsRunSpec> runs, u64 size,
+                                 u64 initialized) -> Result<void> {
         Record r(rb, number, kInUse);
         if (auto a = r.resident(kStandardInformation, {}, si_system); !a.ok()) {
             return a;

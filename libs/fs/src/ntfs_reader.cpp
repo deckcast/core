@@ -4,6 +4,7 @@
 #include "deckcast/fs/ntfs_reader.hpp"
 
 #include "erase_plan_util.hpp"
+#include "ntfs_blocks.hpp"
 
 #include <algorithm>
 #include <array>
@@ -53,8 +54,6 @@ constexpr u64 kSeconds1601To1970 = 11644473600ULL;
 /// The largest attribute list and the largest number of extension records of one file.
 constexpr u64 kMaxAttributeList = u64{16} << 20U;
 constexpr usize kMaxExtensionRecords = 4096;
-/// The largest number of runs of one attribute.
-constexpr usize kMaxRuns = usize{1} << 20U;
 
 /// Reads a little-endian u16.
 u16 le16(const u8* p) noexcept {
@@ -221,91 +220,11 @@ Result<Boot> parse_boot(std::span<const u8> s) {
     return b;
 }
 
-/// Checks the signature of a record or an index block and puts back the bytes of its update sequence array at the
-/// end of each 512-byte stride.
-Result<void> apply_fixups(std::span<u8> r, const char* magic) {
-    if (std::memcmp(r.data(), magic, 4) != 0) {
-        return fail(ErrorCode::parse, std::string("The block has no ") + magic + " signature");
-    }
-    const usize offset = le16(r.data() + 4);
-    const usize count = le16(r.data() + 6);
-    if (count < 2 || (count - 1) * kStride != r.size() || offset < 8 || offset + 2 * count > r.size() ||
-        (offset & 1U) != 0) {
-        return fail(ErrorCode::parse, std::string("The update sequence array of a ") + magic + " block is not valid");
-    }
-    const u16 usn = le16(r.data() + offset);
-    for (usize i = 1; i < count; ++i) {
-        u8* end = r.data() + i * kStride - 2;
-        if (le16(end) != usn) {
-            return fail(ErrorCode::parse, std::string("A ") + magic + " block was not written in full");
-        }
-        end[0] = r[offset + 2 * i];
-        end[1] = r[offset + 2 * i + 1];
-    }
-    return {};
-}
-
 /// One attribute as the record keeps it: a non-resident one can be one part of a longer value.
 struct RawAttribute {
     NtfsVolume::Attribute attribute;
     u64 start_vcn{0};
 };
-
-/// Reads the run list of a non-resident attribute: for each run, a header byte with the bytes of the length (low
-/// nibble) and of the signed LCN change (high nibble). A run without LCN bytes is sparse.
-Result<std::vector<NtfsRun>> decode_runs(std::span<const u8> bytes, u64 start_vcn, u64 clusters, u32 cluster_bytes) {
-    std::vector<NtfsRun> runs;
-    u64 vcn = start_vcn;
-    s64 lcn = 0;
-    const u64 max_vcn = (u64{1} << 62U) / cluster_bytes;
-    usize p = 0;
-    while (p < bytes.size()) {
-        const u8 h = bytes[p++];
-        if (h == 0) {
-            break;
-        }
-        const usize length_bytes = h & 0x0FU;
-        const usize offset_bytes = h >> 4U;
-        if (length_bytes == 0 || length_bytes > 8 || offset_bytes > 8 ||
-            p + length_bytes + offset_bytes > bytes.size()) {
-            return fail(ErrorCode::parse, "A run list has a header that is not valid");
-        }
-        u64 length = 0;
-        for (usize i = 0; i < length_bytes; ++i) {
-            length |= static_cast<u64>(bytes[p + i]) << (8 * i);
-        }
-        p += length_bytes;
-        if (length == 0 || length > max_vcn || vcn > max_vcn - length) {
-            return fail(ErrorCode::parse, "A run list has a length that is not valid");
-        }
-        NtfsRun run;
-        run.vcn = vcn;
-        run.length = length;
-        if (offset_bytes == 0) {
-            run.sparse = true;
-        } else {
-            u64 delta = 0;
-            for (usize i = 0; i < offset_bytes; ++i) {
-                delta |= static_cast<u64>(bytes[p + i]) << (8 * i);
-            }
-            if (offset_bytes < 8 && (bytes[p + offset_bytes - 1] & 0x80U) != 0) {
-                delta |= ~u64{0} << (8 * offset_bytes);  // The sign of the change.
-            }
-            lcn += static_cast<s64>(delta);
-            if (lcn < 0 || static_cast<u64>(lcn) >= clusters || length > clusters - static_cast<u64>(lcn)) {
-                return fail(ErrorCode::parse, "A run is outside the volume");
-            }
-            run.lcn = static_cast<u64>(lcn);
-        }
-        p += offset_bytes;
-        if (runs.size() >= kMaxRuns) {
-            return fail(ErrorCode::parse, "An attribute has too many runs");
-        }
-        runs.push_back(run);
-        vcn += length;
-    }
-    return runs;
-}
 
 /// Reads the attributes of one file record (after the fixups), up to the end marker.
 Result<std::vector<RawAttribute>> parse_attributes(std::span<const u8> r, u64 clusters, u32 cluster_bytes) {
@@ -360,8 +279,8 @@ Result<std::vector<RawAttribute>> parse_attributes(std::span<const u8> r, u64 cl
             if (runs_offset < 64 || runs_offset > length || attr.compression_unit > 16) {
                 return fail(ErrorCode::parse, "A file record has a run list outside its attribute");
             }
-            auto runs = decode_runs(std::span<const u8>(a + runs_offset, length - runs_offset), raw.start_vcn, clusters,
-                                    cluster_bytes);
+            auto runs = detail::decode_ntfs_runs(std::span<const u8>(a + runs_offset, length - runs_offset),
+                                                 raw.start_vcn, clusters, cluster_bytes);
             if (!runs.ok()) {
                 return runs.error();
             }
@@ -446,7 +365,7 @@ Result<std::vector<u8>> NtfsVolume::read_any_record(u64 number) {
     if (!n.ok()) {
         return n.error();
     }
-    if (auto f = apply_fixups(r, "FILE"); !f.ok()) {
+    if (auto f = detail::apply_ntfs_fixups(r, "FILE"); !f.ok()) {
         return f.error();
     }
     return r;
@@ -644,7 +563,7 @@ Result<std::vector<Entry>> NtfsVolume::list(const Entry& folder) {
                     if (n.value() != block.size()) {
                         return fail(ErrorCode::parse, "An index block of " + folder.name + " is outside its stream");
                     }
-                    if (auto f = apply_fixups(block, "INDX"); !f.ok()) {
+                    if (auto f = detail::apply_ntfs_fixups(block, "INDX"); !f.ok()) {
                         return f.error();
                     }
                     const usize first = 0x18 + static_cast<usize>(le32(block.data() + 0x18));
@@ -1185,7 +1104,7 @@ Result<NtfsVolume> open_ntfs(BlockSource& source, const ReadLimits& limits) {
     if (auto r = source.read_bytes(b.mft_lcn * b.cluster_bytes, first); !r.ok()) {
         return r.error();
     }
-    if (auto f = apply_fixups(first, "FILE"); !f.ok()) {
+    if (auto f = detail::apply_ntfs_fixups(first, "FILE"); !f.ok()) {
         return f.error();
     }
     auto attrs = parse_attributes(first, b.clusters, b.cluster_bytes);
