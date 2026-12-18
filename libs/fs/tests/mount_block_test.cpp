@@ -236,6 +236,24 @@ TEST(MountBlock, WritesAndRemovesTheRuleFile) {
     EXPECT_FALSE(std::filesystem::exists(file));
     std::filesystem::remove_all(dir.parent_path());
 }
+
+/// When udevadm fails, the start fails and the rule file is removed again.
+TEST(MountBlock, RemovesTheRuleFileWhenUdevFails) {
+    const auto dir = std::filesystem::temp_directory_path() / "deckcast-mount-block-fail" / "rules.d";
+    std::filesystem::remove_all(dir.parent_path());
+    ProcessRunner failing_udevadm = [](const std::vector<std::string>& argv, std::string_view input) {
+        std::vector<std::string> changed = argv;
+        const std::string reload = "udevadm control --reload";
+        const auto at = changed[2].find(reload);
+        changed[2].replace(at, reload.size(), "false");
+        return run_process(changed, input);
+    };
+    auto block = detail::start_udev_block(dir.string(), false, failing_udevadm);
+    ASSERT_FALSE(block.ok());
+    EXPECT_EQ(block.error().code, ErrorCode::io);
+    EXPECT_FALSE(std::filesystem::exists(dir / std::string(detail::udev_rule_name)));
+    std::filesystem::remove_all(dir.parent_path());
+}
 #endif
 
 }  // namespace

@@ -348,11 +348,13 @@ std::string udev_rule_text() {
            "SUBSYSTEM==\"block\", KERNEL==\"mmcblk*\", ENV{UDISKS_IGNORE}=\"1\", ENV{UDISKS_AUTO}=\"0\"\n";
 }
 
-/// Writes the rule with sh (one pkexec prompt for all the commands) and reloads udev.
+/// Writes the rule with sh (one pkexec prompt for all the commands) and reloads udev. When a command fails, sh
+/// removes the rule again.
 Result<std::unique_ptr<MountBlock>> start_udev_block(const std::string& rules_dir, bool pkexec,
                                                      const ProcessRunner& runner) {
-    auto wrote = run_udev_command("mkdir -p \"$1\" && cat > \"$1/$2\" && udevadm control --reload", rules_dir, pkexec,
-                                  runner, udev_rule_text());
+    auto wrote = run_udev_command(
+        "mkdir -p \"$1\" && cat > \"$1/$2\" && udevadm control --reload || { s=$?; rm -f \"$1/$2\"; exit $s; }",
+        rules_dir, pkexec, runner, udev_rule_text());
     if (!wrote.ok()) {
         return wrote.error();
     }

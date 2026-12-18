@@ -42,7 +42,7 @@ SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}
 SUBSYSTEM=="block", KERNEL=="mmcblk*", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
 ```
 
-One `sh -c` command writes the file and runs `udevadm control --reload`, so pkexec asks for the password one time. pkexec exit codes 126 and 127 (no password, or no permission) give `unsupported`. `/run` is a tmpfs, so a restart removes the rule. The restore data is `udev FOLDER`.
+One `sh -c` command writes the file and runs `udevadm control --reload`, so pkexec asks for the password one time. If a command fails, sh removes the file again. pkexec exit codes 126 and 127 (no password, or no permission) give `unsupported`. `/run` is a tmpfs, so a restart removes the rule. The restore data is `udev FOLDER`.
 
 udisks2 and the desktop (GNOME, KDE) do not mount or show a device with `UDISKS_IGNORE=1`. A mount that a person types (`mount /dev/sdb1 ...`) or an `/etc/fstab` line still works.
 
@@ -60,7 +60,7 @@ udisks2 and the desktop (GNOME, KDE) do not mount or show a device with `UDISKS_
 - A start without administrator rights changes nothing.
 - The udev commands with pkexec, and the pkexec exit code 126.
 - `restore_from_data()` for empty, Windows, udev and unknown data.
-- On Linux and macOS, a real shell writes and removes the rule file in a temporary folder (udevadm is replaced with `true`).
+- On Linux and macOS, a real shell writes and removes the rule file in a temporary folder (udevadm is replaced with `true`). With `false`, the start fails and the file is removed.
 
 The macOS callback and the real system changes are not tested in CI, because they change the settings of the runner.
 
