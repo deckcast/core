@@ -80,6 +80,27 @@ TEST(AkaiSample, DecodesAnS1000Sample) {
     }
 }
 
+/// An S3000 file has its data after a header of 192 bytes.
+TEST(AkaiSample, DecodesAnS3000Sample) {
+    std::vector<s16> values(120);
+    for (usize i = 0; i < values.size(); ++i) {
+        values[i] = static_cast<s16>(static_cast<s32>(i * 500) - 30000);
+    }
+    auto s = open_akai_sample(test::make_s1000_sample("EL BASS G1", values, 29400, 31, 100, 40, true),
+                              AkaiSampleFamily::s3000);
+    ASSERT_TRUE(s.ok());
+    EXPECT_EQ(s.value().format_name(), "Akai S3000 sample");
+    EXPECT_EQ(s.value().samples()[0].name, "EL BASS G1");
+    EXPECT_EQ(s.value().samples()[0].info.sample_rate, 29400U);
+    EXPECT_EQ(s.value().samples()[0].info.loop_start, 60U);
+    auto audio = s.value().decode(0);
+    ASSERT_TRUE(audio.ok());
+    ASSERT_EQ(audio.value().frames(), values.size());
+    for (usize i = 0; i < values.size(); ++i) {
+        EXPECT_EQ(float_to_int(audio.value().samples[i], 16), values[i]) << i;
+    }
+}
+
 /// Short files, a bad S1000 mark, and a rate of 0 are refused.
 TEST(AkaiSample, RefusesDamagedFiles) {
     EXPECT_FALSE(open_akai_sample(std::vector<u8>(20), AkaiSampleFamily::s900).ok());
