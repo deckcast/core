@@ -31,8 +31,9 @@ constexpr u64 kMiB = 1024 * 1024;
 
 /// Reads a little-endian u32 of bytes.
 u32 le32(const std::vector<u8>& b, u64 at) {
-    return static_cast<u32>(b[at]) | (static_cast<u32>(b[at + 1]) << 8U) | (static_cast<u32>(b[at + 2]) << 16U) |
-           (static_cast<u32>(b[at + 3]) << 24U);
+    const auto i = static_cast<dc::usize>(at);
+    return static_cast<u32>(b[i]) | (static_cast<u32>(b[i + 1]) << 8U) | (static_cast<u32>(b[i + 2]) << 16U) |
+           (static_cast<u32>(b[i + 3]) << 24U);
 }
 
 /// Plans exFAT with the default cluster sizes, and refuses bad sizes.

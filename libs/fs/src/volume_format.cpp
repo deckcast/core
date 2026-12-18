@@ -225,7 +225,7 @@ public:
             for (u32 c = 0; c < used; ++c) {
                 const u64 byte = c / 8;
                 if (byte >= at && byte < at + chunk.size()) {
-                    chunk[byte - at] |= static_cast<u8>(1U << (c % 8));
+                    chunk[static_cast<usize>(byte - at)] |= static_cast<u8>(1U << (c % 8));
                 }
             }
             if (auto w = put(heap + at, chunk); !w.ok()) {
@@ -234,14 +234,14 @@ public:
         }
 
         // The up-case table.
-        std::vector<u8> up(u64{upcase_clusters} * cluster, 0);
+        std::vector<u8> up(static_cast<usize>(u64{upcase_clusters} * cluster), 0);
         std::copy(upcase.begin(), upcase.end(), up.begin());
         if (auto w = put(heap + u64{upcase_first - 2} * cluster, up); !w.ok()) {
             return w.error();
         }
 
         // The root directory: the volume label, the allocation bitmap and the up-case table entries.
-        std::vector<u8> root(cluster, 0);
+        std::vector<u8> root(static_cast<usize>(cluster), 0);
         u8* e = root.data();
         e[0] = label_units > 0 ? 0x83 : 0x03;
         e[1] = static_cast<u8>(label_units);

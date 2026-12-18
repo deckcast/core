@@ -159,7 +159,7 @@ Result<std::optional<std::pair<GptFacts, std::vector<RawGptEntry>>>> read_gpt_fa
     g.header_bytes = le32(&b[12]);
     g.header_crc = le32(&b[16]);
     if (g.header_bytes >= 92 && g.header_bytes <= 512) {
-        std::vector<u8> copy(b.begin(), b.begin() + g.header_bytes);
+        std::vector<u8> copy(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(g.header_bytes));
         std::fill_n(copy.begin() + 16, 4, u8{0});
         g.header_crc_computed = gpt_crc32(copy);
     } else {
@@ -846,7 +846,7 @@ private:
                 if (chunk + at < skip_until) {
                     continue;
                 }
-                const std::span<const u8> view(bytes.data() + at, bytes.size() - at);
+                const std::span<const u8> view(bytes.data() + at, bytes.size() - static_cast<usize>(at));
                 if (auto v = probe_volume(view.first(std::min<usize>(view.size(), kQuickProbe)))) {
                     skip_until = chunk + at + std::max<u64>(v->bytes, 512);
                     found_volume(chunk + at, std::move(*v));

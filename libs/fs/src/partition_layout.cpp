@@ -409,7 +409,7 @@ public:
         const u64 disk = layout.disk_sectors();
         const u64 array_sectors = gpt_array_sectors(sb);
         const auto new_guid = options.new_guid ? options.new_guid : random_guid;
-        std::vector<u8> array(array_sectors * sb, 0);
+        std::vector<u8> array(static_cast<usize>(array_sectors * sb), 0);
         for (const auto& e : layout.entries()) {
             u8* p = array.data() + static_cast<usize>(e.number - 1) * kGptEntryBytes;
             std::memcpy(p, e.type_guid.data(), 16);

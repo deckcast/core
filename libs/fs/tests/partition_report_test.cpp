@@ -60,7 +60,7 @@ bool has_finding(const PartitionReport& r, const std::string& code) {
 /// Writes a little-endian u32 into bytes.
 void put32(std::vector<u8>& b, u64 at, u32 v) {
     for (int i = 0; i < 4; ++i) {
-        b[at + static_cast<u64>(i)] = static_cast<u8>(v >> (8 * i));
+        b[static_cast<dc::usize>(at) + static_cast<dc::usize>(i)] = static_cast<u8>(v >> (8 * i));
     }
 }
 
