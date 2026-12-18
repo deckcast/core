@@ -48,8 +48,8 @@ TEST(AkaiSample, DecodesAnS900Sample) {
 
 /// A one-shot S900 sample has no loop.
 TEST(AkaiSample, KeepsAOneShotUnlooped) {
-    auto s = open_akai_sample(test::make_s900_sample("HIT", s900_values(64), 25000, 'O', 64, 10),
-                              AkaiSampleFamily::s900);
+    auto s =
+        open_akai_sample(test::make_s900_sample("HIT", s900_values(64), 25000, 'O', 64, 10), AkaiSampleFamily::s900);
     ASSERT_TRUE(s.ok());
     EXPECT_FALSE(s.value().samples()[0].info.loop);
 }
@@ -60,8 +60,8 @@ TEST(AkaiSample, DecodesAnS1000Sample) {
     for (usize i = 0; i < values.size(); ++i) {
         values[i] = static_cast<s16>(static_cast<s32>(i * 211) - 32768);
     }
-    auto s = open_akai_sample(test::make_s1000_sample("PIANO C3", values, 44100, 48, 290, 100),
-                              AkaiSampleFamily::s1000);
+    auto s =
+        open_akai_sample(test::make_s1000_sample("PIANO C3", values, 44100, 48, 290, 100), AkaiSampleFamily::s1000);
     ASSERT_TRUE(s.ok());
     const auto& bank = s.value();
     EXPECT_EQ(bank.format_name(), "Akai S1000 sample");

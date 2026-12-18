@@ -74,10 +74,10 @@ private:
     /// Keeps the source.
     explicit AkaiVolume(BlockSource& source) noexcept : source_(&source) {}
 
-    BlockSource* source_;          ///< The source of the disk.
-    AkaiInfo info_;                ///< The facts of the disk.
-    std::vector<Entry> files_;     ///< The files; Entry::id is the index + 1.
-    std::vector<char> types_;      ///< The file type of each file.
+    BlockSource* source_;       ///< The source of the disk.
+    AkaiInfo info_;             ///< The facts of the disk.
+    std::vector<Entry> files_;  ///< The files; Entry::id is the index + 1.
+    std::vector<char> types_;   ///< The file type of each file.
 };
 
 /// Tells if a source holds an Akai floppy: a size of 800 or 1600 blocks of 1024 bytes, a directory with at least one

@@ -62,12 +62,12 @@ void set_loop(SampleInfo& info, u64 end, u64 length) {
 }
 
 /// Gives the 12-bit S900 value of sample i, from the packed data that starts at byte p.
-s32 s900_value(const u8* p, u64 i, u64 half) noexcept {
+s32 s900_value(const u8* p, usize i, usize half) noexcept {
     u32 v = 0;
     if (i < half) {
         v = (u32{p[2 * i + 1]} << 4U) | (p[2 * i] >> 4U);
     } else {
-        const u64 k = i - half;
+        const usize k = i - half;
         v = (u32{p[2 * half + k]} << 4U) | (p[2 * k] & 15U);
     }
     return v >= 2048 ? static_cast<s32>(v) - 4096 : static_cast<s32>(v);
@@ -85,24 +85,24 @@ Result<PcmAudio> AkaiSample::decode(usize index) const {
     if (index != 0) {
         return fail(ErrorCode::invalid_argument, "An Akai sample file has one sample");
     }
-    const u64 n = sample_.info.frames;
+    const auto n = static_cast<usize>(sample_.info.frames);
     PcmAudio audio;
     audio.sample_rate = sample_.info.sample_rate;
     audio.channels = 1;
-    audio.samples.resize(static_cast<usize>(n));
+    audio.samples.resize(n);
     if (family_ == AkaiSampleFamily::s900) {
         audio.source_format = SampleFormat::int16;
         const u8* p = data_.data() + kS900SampleHeader;
-        const u64 half = n / 2;
-        for (u64 i = 0; i < n; ++i) {
-            audio.samples[static_cast<usize>(i)] = int_to_float(s900_value(p, i, half), 12);
+        const usize half = n / 2;
+        for (usize i = 0; i < n; ++i) {
+            audio.samples[i] = int_to_float(s900_value(p, i, half), 12);
         }
     } else {
         audio.source_format = SampleFormat::int16;
         const u8* p = data_.data() + kS1000SampleHeader;
-        for (u64 i = 0; i < n; ++i) {
+        for (usize i = 0; i < n; ++i) {
             const auto v = static_cast<s16>(p[2 * i] | (p[2 * i + 1] << 8U));
-            audio.samples[static_cast<usize>(i)] = int_to_float(v, 16);
+            audio.samples[i] = int_to_float(v, 16);
         }
     }
     return audio;

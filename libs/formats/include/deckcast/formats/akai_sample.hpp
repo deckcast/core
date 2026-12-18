@@ -64,10 +64,10 @@ private:
     /// Lets open_akai_sample fill the sample.
     friend Result<AkaiSample> open_akai_sample(std::vector<u8> data, AkaiSampleFamily family);
 
-    std::vector<u8> data_;                          ///< The bytes of the file.
+    std::vector<u8> data_;                             ///< The bytes of the file.
     AkaiSampleFamily family_{AkaiSampleFamily::s900};  ///< The family.
-    u8 root_key_{60};                               ///< The root key.
-    BankSample sample_;                             ///< The bank facts.
+    u8 root_key_{60};                                  ///< The root key.
+    BankSample sample_;                                ///< The bank facts.
 };
 
 /// Opens an Akai sample file of a family. It fails with parse for a file that is too short for its header or its

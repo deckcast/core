@@ -24,7 +24,7 @@ std::vector<u8> pattern(usize n, u8 seed) {
 
 /// Reads a whole file of a volume.
 std::vector<u8> read_all(AkaiVolume& volume, const Entry& e) {
-    std::vector<u8> out(e.size);
+    std::vector<u8> out(static_cast<usize>(e.size));
     auto r = volume.read(e, 0, out);
     EXPECT_TRUE(r.ok());
     out.resize(r.ok() ? r.value() : 0);
