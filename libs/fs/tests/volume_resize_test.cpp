@@ -588,6 +588,94 @@ TEST(VolumeResize, ShrinksAndGrowsExtWithE2fsprogs) {
 #endif
 }
 
+/// Makes XFS images with mkfs.xfs (version 5 with all B+trees, version 4, 1 KiB blocks, 4 KiB sectors, version 5
+/// without the optional B+trees), each with a short last allocation group and some files. Each one grows first
+/// inside its last group, then to 16 groups or more. xfs_repair must find no problem. A shrink and a volume with a
+/// log that is not clean are refused. The test needs xfsprogs; without them it is skipped.
+TEST(VolumeResize, GrowsXfsWithXfsprogs) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "xfsprogs are not on Windows";
+#else
+    if (!run("mkfs.xfs -V >/dev/null 2>&1") || !run("xfs_repair -V >/dev/null 2>&1")) {
+        GTEST_SKIP() << "mkfs.xfs or xfs_repair is not installed";
+    }
+    constexpr u64 kMiB = u64{1} << 20U;
+    const std::string dir = ::testing::TempDir() + "dc_xfs_resize";
+    ASSERT_TRUE(run("rm -rf '" + dir + "' && mkdir -p '" + dir + "'"));
+    {
+        std::ofstream proto(dir + "/proto");
+        proto << "boot\n0 0\nd--755 0 0\n";
+        for (u32 i = 0; i < 12; ++i) {
+            const auto data = pattern(static_cast<usize>(i * 91000 + 1), i);
+            std::ofstream(dir + "/f" + std::to_string(i), std::ios::binary)
+                .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+            proto << "f" << i << " ---644 0 0 " << dir << "/f" << i << "\n";
+        }
+        proto << "$\n";
+    }
+    const std::vector<std::string> kinds{"", "-m crc=0", "-b size=1024", "-s size=4096",
+                                         "-m finobt=0,rmapbt=0,reflink=0"};
+    const std::string img = dir + "/img";
+    for (const auto& kind : kinds) {
+        SCOPED_TRACE(kind);
+        // mkfs.xfs refuses less than 300 MB, except for the test runs of xfstests.
+        ASSERT_TRUE(run("rm -f '" + img + "' && truncate -s 1G '" + img +
+                        "' && TEST_DIR=1 TEST_DEV=1 QA_CHECK_FS=1 mkfs.xfs -q -f " + kind + " -p '" + dir +
+                        "/proto' -d size=151003k '" + img + "' >/dev/null 2>&1"));
+        ASSERT_TRUE(run("xfs_repair -n '" + img + "' >/dev/null 2>&1"));
+        auto drive = FileDrive::open(img, DriveAccess::read_write);
+        ASSERT_TRUE(drive.ok()) << drive.error().message;
+        auto limits = volume_resize_limits(*drive.value(), 0, 1024 * kMiB);
+        ASSERT_TRUE(limits.ok()) << limits.error().message;
+        const u64 old_bytes = limits.value().bytes;
+        EXPECT_EQ(limits.value().file_system, "XFS");
+        EXPECT_EQ(limits.value().min_bytes, old_bytes);
+        EXPECT_GE(limits.value().max_bytes, 1024 * kMiB);
+        EXPECT_FALSE(resize_volume(*drive.value(), 0, old_bytes, old_bytes - 65536).ok());
+
+        const u64 bs = limits.value().cluster_bytes;
+        const u64 inside = (old_bytes + 2 * bs) / 4096 * 4096;
+        auto grown = resize_volume(*drive.value(), 0, old_bytes, inside);
+        ASSERT_TRUE(grown.ok()) << grown.error().message;
+        EXPECT_EQ(grown.value().new_bytes, inside);
+        drive.value().reset();
+        EXPECT_TRUE(run("xfs_repair -n '" + img + "' >/dev/null 2>&1"));
+
+        drive = FileDrive::open(img, DriveAccess::read_write);
+        ASSERT_TRUE(drive.ok());
+        grown = resize_volume(*drive.value(), 0, inside, 1024 * kMiB);
+        ASSERT_TRUE(grown.ok()) << grown.error().message;
+        EXPECT_GT(grown.value().free_bytes, 800 * kMiB);
+        auto after = volume_resize_limits(*drive.value(), 0, 1024 * kMiB);
+        ASSERT_TRUE(after.ok()) << after.error().message;
+        EXPECT_EQ(after.value().bytes, 1024 * kMiB);
+        drive.value().reset();
+        EXPECT_TRUE(run("xfs_repair -n '" + img + "' >/dev/null 2>&1"));
+    }
+
+    // Take the unmount flag off the last log record: the log is not clean then.
+    ASSERT_TRUE(run("rm -f '" + img + "' && truncate -s 400M '" + img +
+                    "' && TEST_DIR=1 TEST_DEV=1 QA_CHECK_FS=1 mkfs.xfs -q -f -d size=151003k '" + img +
+                    "' >/dev/null 2>&1"));
+    {
+        std::fstream f(img, std::ios::binary | std::ios::in | std::ios::out);
+        std::vector<u8> sb(512);
+        f.read(reinterpret_cast<char*>(sb.data()), 512);
+        const u64 logstart = detail::be64(&sb[48]);
+        const u64 agblklog = sb[124];
+        const u64 block = (logstart >> agblklog) * detail::be32(&sb[84]) + (logstart & ((u64{1} << agblklog) - 1));
+        const auto flags = static_cast<std::streamoff>(block * detail::be32(&sb[4]) + 512 + 9);
+        f.seekp(flags);
+        f.put(0);
+    }
+    auto drive = FileDrive::open(img, DriveAccess::read_only);
+    ASSERT_TRUE(drive.ok());
+    auto dirty = volume_resize_limits(*drive.value(), 0, 400 * kMiB);
+    ASSERT_FALSE(dirty.ok());
+    EXPECT_EQ(dirty.error().code, ErrorCode::unsupported);
+#endif
+}
+
 /// Resizes the volume of an image file: DC_RESIZE_IMAGE (the file), DC_RESIZE_FROM and DC_RESIZE_TO (the sizes in
 /// bytes; "min" for the smallest size). It is for a check of volumes that other tools made (mkfs.vfat, mkfs.exfat,
 /// mkntfs); without the variables it does nothing.

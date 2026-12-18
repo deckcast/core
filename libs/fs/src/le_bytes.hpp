@@ -75,4 +75,10 @@ inline void put_be32(u8* p, u32 v) noexcept {
     }
 }
 
+/// Writes a big-endian u64.
+inline void put_be64(u8* p, u64 v) noexcept {
+    put_be32(p, static_cast<u32>(v >> 32U));
+    put_be32(p + 4, static_cast<u32>(v));
+}
+
 }  // namespace dc::fs::detail

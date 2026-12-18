@@ -13,6 +13,7 @@
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/volume_resize.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -105,6 +106,10 @@ protected:
     [[nodiscard]] virtual Result<void> apply(u64 new_bytes) = 0;
     /// Gives the clusters and the free bytes after apply().
     [[nodiscard]] virtual u64 cluster_count() const noexcept = 0;
+    /// Gives the free clusters after apply(). The default counts the clear bits of the map.
+    [[nodiscard]] virtual u64 free_clusters() const noexcept {
+        return cluster_count() - std::min(cluster_count(), used_.count_before(cluster_count()));
+    }
 
     /// Gives the byte offset (from the start of the volume) of a cluster index of the map.
     [[nodiscard]] virtual u64 cluster_offset(u64 index) const noexcept = 0;
@@ -156,6 +161,9 @@ private:
                                                                 std::span<const u8> boot);
 /// Makes the resizer of an ext2, ext3 or ext4 volume, or nothing when the start has no ext superblock.
 [[nodiscard]] std::unique_ptr<ClusterResizer> make_ext_resizer(RawDrive& drive, u64 offset, u64 bytes,
+                                                               std::span<const u8> head);
+/// Makes the resizer of an XFS volume (grow only), or nothing when the start has no XFS superblock.
+[[nodiscard]] std::unique_ptr<ClusterResizer> make_xfs_resizer(RawDrive& drive, u64 offset, u64 bytes,
                                                                std::span<const u8> head);
 /// Makes the resizer of a Linux swap area, or nothing when the start has no swap signature.
 [[nodiscard]] std::unique_ptr<ClusterResizer> make_swap_resizer(RawDrive& drive, u64 offset, u64 bytes,

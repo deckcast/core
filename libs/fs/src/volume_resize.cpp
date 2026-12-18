@@ -180,8 +180,7 @@ Result<ResizeReport> ClusterResizer::resize(u64 new_bytes, const std::function<v
     out.new_bytes = new_bytes;
     out.moved_bytes = moved_bytes_;
     out.clusters = cluster_count();
-    out.free_bytes =
-        (cluster_count() - std::min(cluster_count(), used_.count_before(cluster_count()))) * cluster_bytes_;
+    out.free_bytes = free_clusters() * cluster_bytes_;
     return out;
 }
 
@@ -308,7 +307,7 @@ using Maker = std::unique_ptr<ClusterResizer> (*)(RawDrive&, u64, u64, std::span
 /// The makers that look at the boot sector only, in the order that open_resizer() tries them.
 constexpr std::array<Maker, 3> kBootMakers{&make_fat_resizer, &make_exfat_resizer, &make_ntfs_resizer};
 /// The makers that look at more of the start of the volume.
-constexpr std::array<Maker, 2> kHeadMakers{&make_ext_resizer, &make_swap_resizer};
+constexpr std::array<Maker, 3> kHeadMakers{&make_ext_resizer, &make_xfs_resizer, &make_swap_resizer};
 
 /// Reads the first 64 KiB of the volume (less when the volume is smaller), on whole sectors.
 Result<std::vector<u8>> read_head(RawDrive& drive, u64 offset, u64 bytes) {
@@ -349,8 +348,8 @@ Result<std::unique_ptr<ClusterResizer>> open_resizer(RawDrive& drive, u64 offset
     auto resizer = find_resizer(drive, offset, bytes, head.value());
     if (!resizer) {
         return fail(ErrorCode::unsupported,
-                    "Dub can resize only FAT12, FAT16, FAT32, exFAT, NTFS, ext2, ext3, ext4 "
-                    "and Linux swap volumes");
+                    "Dub can resize only FAT12, FAT16, FAT32, exFAT, NTFS, ext2, ext3, ext4, "
+                    "XFS (grow only) and Linux swap volumes");
     }
     if (auto l = resizer->load(); !l.ok()) {
         return l.error();
