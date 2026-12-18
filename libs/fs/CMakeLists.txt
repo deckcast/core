@@ -100,6 +100,7 @@ dc_add_library(fs
     src/ext_meta.cpp
     src/ext_resize.cpp
     src/swap_resize.cpp
+    src/hfsplus_resize.cpp
     src/xfs_resize.cpp
     src/file_drive.cpp
     src/sacd.cpp

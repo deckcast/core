@@ -1125,7 +1125,7 @@ private:
             std::vector<u8> copy = super_;
             put_le16(&copy[sb::block_group_nr], static_cast<u16>(g));
             csum_.set_super(copy);
-            if (auto w = write_super(g == 0 ? 1024 : group_first(g) * bs_, copy); !w.ok()) {
+            if (auto w = patch_at(g == 0 ? 1024 : group_first(g) * bs_, copy); !w.ok()) {
                 return w;
             }
             if (auto w = write_at((group_first(g) + 1) * bs_, table); !w.ok()) {
@@ -1133,21 +1133,6 @@ private:
             }
         }
         return {};
-    }
-
-    /// Writes the 1024 bytes of a superblock, with a read of the sectors around it when a sector is larger.
-    Result<void> write_super(u64 at, std::span<const u8> data) {
-        const u32 sector = drive_.sector_size();
-        const u64 first = at / sector * sector;
-        const u64 end = (at + data.size() + sector - 1) / sector * sector;
-        std::vector<u8> buffer(static_cast<usize>(end - first));
-        if (first != at || end != at + data.size()) {
-            if (auto r = read_at(first, buffer); !r.ok()) {
-                return r;
-            }
-        }
-        std::copy(data.begin(), data.end(), buffer.begin() + static_cast<std::ptrdiff_t>(at - first));
-        return write_at(first, buffer);
     }
 
     /// Writes the resize inode again for the groups and the reserved GDT blocks now, as mke2fs makes it: its double

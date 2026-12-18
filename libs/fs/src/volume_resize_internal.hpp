@@ -118,6 +118,9 @@ protected:
     [[nodiscard]] Result<void> read_at(u64 at, std::span<u8> out);
     /// Writes bytes at a byte offset of the volume.
     [[nodiscard]] Result<void> write_at(u64 at, std::span<const u8> data);
+    /// Writes bytes at any byte offset of the volume: the sectors at the two edges are read first, so that the other
+    /// bytes in them stay as they are.
+    [[nodiscard]] Result<void> patch_at(u64 at, std::span<const u8> data);
 
     /// Plans the move of each used cluster at or after keep to the first free clusters before keep, and marks the
     /// new places used and the old places free. It fails with invalid_argument when the free clusters are too few.
@@ -162,6 +165,9 @@ private:
 /// Makes the resizer of an ext2, ext3 or ext4 volume, or nothing when the start has no ext superblock.
 [[nodiscard]] std::unique_ptr<ClusterResizer> make_ext_resizer(RawDrive& drive, u64 offset, u64 bytes,
                                                                std::span<const u8> head);
+/// Makes the resizer of an HFS+ or HFSX volume, or nothing when the start has no HFS+ volume header.
+[[nodiscard]] std::unique_ptr<ClusterResizer> make_hfsplus_resizer(RawDrive& drive, u64 offset, u64 bytes,
+                                                                   std::span<const u8> head);
 /// Makes the resizer of an XFS volume (grow only), or nothing when the start has no XFS superblock.
 [[nodiscard]] std::unique_ptr<ClusterResizer> make_xfs_resizer(RawDrive& drive, u64 offset, u64 bytes,
                                                                std::span<const u8> head);
