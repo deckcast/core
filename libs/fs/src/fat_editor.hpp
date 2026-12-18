@@ -6,10 +6,9 @@
 /// The editor of a FAT12, FAT16 or FAT32 volume on a drive (the VolumeWriter of FAT). FatImage uses it on a
 /// MemoryDrive for floppy images, and open_volume_writer() uses it on a USB drive or an image file.
 
-#include <deckcast/fs/volume_writer.hpp>
+#include "volume_editor.hpp"
 
 #include <array>
-#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -24,7 +23,7 @@ namespace dc::fs::detail {
 /// A FAT volume that can be changed. The first FAT is in memory; the directory sectors go through a cache. Each
 /// operation writes the file data at once and calls flush() at its end: the FAT copies, then the directory sectors,
 /// then the FSInfo sector of FAT32.
-class FatEditor final : public VolumeWriter {
+class FatEditor final : public VolumeEditor {
 public:
     /// Reads the boot sector and the first FAT of the volume of bytes at a byte offset. It fails with parse for a
     /// volume that is not FAT and with unsupported for a sector size that the drive cannot write in whole sectors.
@@ -62,14 +61,14 @@ private:
     struct Found;
 
     /// Keeps the drive and the place of the volume.
-    FatEditor(RawDrive& drive, u64 offset) noexcept : drive_(drive), offset_(offset) {}
+    FatEditor(RawDrive& drive, u64 offset) noexcept : VolumeEditor(drive, offset) {}
 
     /// Gives the value of a FAT entry of the first FAT.
     [[nodiscard]] u32 fat_get(u32 cluster) const noexcept;
     /// Sets a FAT entry (FAT32 keeps the top 4 bits) and marks its sectors to write.
     void fat_set(u32 cluster, u32 value) noexcept;
     /// Gives the byte offset (from the volume start) of a cluster.
-    [[nodiscard]] u64 cluster_offset(u32 cluster) const noexcept;
+    [[nodiscard]] u64 cluster_offset(u32 cluster) const noexcept override;
     /// Tells if a FAT value ends a chain.
     [[nodiscard]] bool chain_end(u32 value) const noexcept;
     /// Gives the end mark of a chain.
@@ -84,10 +83,6 @@ private:
     [[nodiscard]] u32 root() const noexcept { return bits_ == 32 ? root_cluster_ : 0; }
     /// Gives the byte offsets of the 32-byte entries of a folder.
     [[nodiscard]] Result<std::vector<u64>> folder_slots(u32 folder) const;
-    /// Gives the cached bytes of the 32-byte entry at a byte offset, reading its sector when needed.
-    [[nodiscard]] Result<u8*> entry_at(u64 at) const;
-    /// Marks the sector of an entry to write.
-    void touch(u64 at);
     /// Reads the entries of a folder with their long names.
     [[nodiscard]] Result<std::vector<Found>> entries(u32 folder) const;
     /// Finds the folder of a path and the last name. It fails with not_found when a folder is missing.
@@ -102,22 +97,8 @@ private:
     Result<void> erase_entry(const Found& found);
     /// Deletes a path without the flush at the end.
     [[nodiscard]] Result<void> remove_now(std::string_view path);
-    /// Writes zeros to a cluster, through the cache when its sectors are there.
-    [[nodiscard]] Result<void> clear_cluster(u32 cluster);
-    /// Writes the data of a file to its clusters, in runs of next clusters.
-    [[nodiscard]] Result<void> write_data(const std::vector<u32>& clusters, u64 size, const FileDataReader& read,
-                                          const AddFileOptions& options);
 
-    /// One cached sector of a folder.
-    struct Sector {
-        std::vector<u8> bytes;  ///< The bytes of the sector.
-        bool dirty{false};      ///< Changed since the last flush.
-    };
-
-    RawDrive& drive_;
-    u64 offset_;
     u32 bits_{12};
-    u32 sector_bytes_{512};
     u32 cluster_sectors_{1};
     u32 reserved_{1};
     u32 fats_{2};
@@ -132,10 +113,6 @@ private:
     u32 next_{2};
     std::vector<u8> fat_;
     std::vector<bool> fat_dirty_;
-    mutable std::map<u64, Sector> sectors_;
-    mutable u64 last_index_{~u64{0}};  ///< The sector of the last entry_at(), for a fast repeat.
-    mutable u8* last_bytes_{nullptr};  ///< The cached bytes of that sector.
-    std::vector<u64> dirty_;           ///< The changed directory sectors, in the order of the first change.
     std::vector<u8> boot_;
     bool boot_dirty_{false};
 };

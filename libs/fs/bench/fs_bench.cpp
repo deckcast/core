@@ -46,8 +46,10 @@
 #include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/volume_format.hpp>
 #include <deckcast/fs/volume_header.hpp>
 #include <deckcast/fs/volume_resize.hpp>
+#include <deckcast/fs/volume_writer.hpp>
 #include <deckcast/fs/wim_split.hpp>
 
 #include <deckcast/base/types.hpp>
@@ -1280,6 +1282,51 @@ void BM_FatImageFill(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(files.size() * data.size()));
 }
 BENCHMARK(BM_FatImageFill)->Unit(benchmark::kMillisecond);
+
+/// Formats a 128 MiB drive in memory (FAT32 for an argument of 0, exFAT for 1) and writes, through the VolumeWriter of
+/// a USB drive, 20 folders of 25 files of 64 KiB with long names and one file of 32 MiB: the allocation, the entry
+/// sets, the growth of the folders and the data runs.
+void BM_VolumeWriterFill(benchmark::State& state) {
+    const auto kind = state.range(0) == 0 ? dc::fs::VolumeKind::fat32 : dc::fs::VolumeKind::exfat;
+    std::vector<dc::u8> small(64 * 1024, 0x3C);
+    std::vector<dc::u8> large(32 << 20, 0xA7);
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(128 << 20);
+        dc::fs::FormatOptions options;
+        options.kind = kind;
+        if (!dc::fs::format_volume(drive, 0, drive.size(), options).ok()) {
+            state.SkipWithError("format_volume failed");
+            return;
+        }
+        state.ResumeTiming();
+        auto writer = dc::fs::open_volume_writer(drive, 0, drive.size());
+        if (!writer.ok()) {
+            state.SkipWithError("open_volume_writer failed");
+            return;
+        }
+        dc::fs::VolumeWriter& w = *writer.value();
+        for (int folder = 0; folder < 20; ++folder) {
+            const std::string path = "/Crate number " + std::to_string(folder);
+            if (!w.make_folder(path).ok()) {
+                state.SkipWithError("make_folder failed");
+                return;
+            }
+            for (int file = 0; file < 25; ++file) {
+                if (!w.add_file(path + "/Track with a long name " + std::to_string(file) + ".wav", small).ok()) {
+                    state.SkipWithError("add_file failed");
+                    return;
+                }
+            }
+        }
+        if (!w.add_file("/Mix.wav", large).ok()) {
+            state.SkipWithError("add_file of the large file failed");
+            return;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(500 * small.size() + large.size()));
+}
+BENCHMARK(BM_VolumeWriterFill)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 /// Gives the FAT32 volume of fat_bench_volume() after a delete of the 1000 small files, made once: E5h in the
 /// first byte of their records, and 0 in the FAT entries of their clusters. Their data is not one byte value, so the

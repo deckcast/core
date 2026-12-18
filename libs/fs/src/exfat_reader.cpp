@@ -4,6 +4,7 @@
 #include "deckcast/fs/exfat_reader.hpp"
 
 #include "erase_plan_util.hpp"
+#include "exfat_util.hpp"
 
 #include <algorithm>
 #include <array>
@@ -126,19 +127,6 @@ DateTime exfat_date(u32 stamp, u8 increment, u8 utc_offset) noexcept {
         d.utc_offset_min = quarters * 15;
     }
     return d;
-}
-
-/// Gives the checksum of an entry set: each byte, except bytes 2 and 3 of the File entry (where the checksum is),
-/// added to the checksum rotated right by one bit.
-u16 set_checksum(std::span<const u8> set) noexcept {
-    u16 sum = 0;
-    for (usize i = 0; i < set.size(); ++i) {
-        if (i == 2 || i == 3) {
-            continue;
-        }
-        sum = static_cast<u16>(((sum & 1U) != 0 ? 0x8000U : 0U) + (sum >> 1U) + set[i]);
-    }
-    return sum;
 }
 
 /// The fields of the main boot sector.
@@ -309,7 +297,7 @@ Result<std::vector<ExfatVolume::EntrySet>> ExfatVolume::sets(const Entry& folder
         }
         const auto set = std::span<const u8>(b).subspan(at, (secondary + 1) * kEntryBytes);
         const u8* stream = set.data() + kEntryBytes;
-        if (le16(set.data() + 2) != set_checksum(set) || stream[0] != kTypeStream) {
+        if (le16(set.data() + 2) != detail::exfat_set_checksum(set) || stream[0] != kTypeStream) {
             continue;
         }
         const usize name_length = stream[3];
@@ -803,7 +791,7 @@ Result<void> ExfatVolume::scan_folder(const ScanFolder& folder, std::vector<Scan
             set[i * kEntryBytes] |= kInUse;
         }
         const u8* stream = set.data() + kEntryBytes;
-        if (le16(set.data() + 2) != set_checksum(set) || stream[0] != kTypeStream) {
+        if (le16(set.data() + 2) != detail::exfat_set_checksum(set) || stream[0] != kTypeStream) {
             continue;
         }
         const usize name_length = stream[3];

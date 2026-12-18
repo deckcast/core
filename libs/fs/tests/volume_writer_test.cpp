@@ -229,7 +229,50 @@ TEST_P(VolumeWriterTest, CancelsAndRefusesAFullVolume) {
     EXPECT_TRUE(read_tree(kind, drive.bytes()).empty());
 }
 
-INSTANTIATE_TEST_SUITE_P(Kinds, VolumeWriterTest, ::testing::Values(VolumeKind::fat32),
+/// Fills a small volume with files, deletes every other file and adds a file that fits only in the holes: its data
+/// goes in a cluster chain. A folder that grows after its next cluster is in use gets a chain too.
+TEST_P(VolumeWriterTest, WritesIntoHolesOfAFullVolume) {
+    const VolumeKind kind = GetParam();
+    MemoryDrive drive(40 * kMiB);
+    FormatOptions options;
+    options.kind = kind;
+    ASSERT_TRUE(format_volume(drive, 0, drive.size(), options).ok());
+    auto writer = open_volume_writer(drive, 0, drive.size());
+    ASSERT_TRUE(writer.ok()) << writer.error().message;
+    VolumeWriter& w = *writer.value();
+    std::map<std::string, std::vector<u8>> want;
+    ASSERT_TRUE(w.make_folder("/Fill").ok());
+    ASSERT_TRUE(w.make_folder("/Grow").ok());
+    want["/Fill"] = {'<', 'f', '>'};
+    want["/Grow"] = {'<', 'f', '>'};
+    const usize piece = static_cast<usize>(256 * 1024);
+    u32 count = 0;
+    while (w.free_bytes() > 2 * piece) {
+        const std::string path = "/Fill/part " + std::to_string(count) + ".bin";
+        auto data = pattern(piece, count);
+        ASSERT_TRUE(w.add_file(path, data).ok()) << path;
+        want[path] = std::move(data);
+        ++count;
+    }
+    for (u32 i = 0; i < count; i += 2) {
+        const std::string path = "/Fill/part " + std::to_string(i) + ".bin";
+        ASSERT_TRUE(w.remove(path).ok()) << path;
+        want.erase(path);
+    }
+    const auto big = pattern(static_cast<usize>(4 * kMiB + 3), 99);
+    ASSERT_TRUE(w.add_file("/Fill/holes.bin", big).ok());
+    want["/Fill/holes.bin"] = big;
+    for (u32 i = 0; i < 60; ++i) {
+        const std::string path = "/Grow/A file name that takes several entries " + std::to_string(i) + ".txt";
+        auto data = pattern(10 + i, 500 + i);
+        ASSERT_TRUE(w.add_file(path, data).ok()) << path;
+        want[path] = std::move(data);
+    }
+    EXPECT_EQ(read_tree(kind, drive.bytes()), want);
+    check_with_tool(kind, drive.bytes(), std::string(to_string(kind)) + "_holes");
+}
+
+INSTANTIATE_TEST_SUITE_P(Kinds, VolumeWriterTest, ::testing::Values(VolumeKind::fat32, VolumeKind::exfat),
                          [](const ::testing::TestParamInfo<VolumeKind>& param) {
                              return std::string(to_string(param.param));
                          });

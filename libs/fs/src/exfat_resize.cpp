@@ -7,6 +7,7 @@
 
 #include <deckcast/fs/volume_format.hpp>
 
+#include "exfat_util.hpp"
 #include "le_bytes.hpp"
 #include "volume_resize_internal.hpp"
 
@@ -34,18 +35,6 @@ constexpr u32 kEndOfChain = 0xFFFFFFFF;
 constexpr u32 kBad = 0xFFFFFFF7;
 /// The most clusters of exFAT.
 constexpr u64 kMaxClusters = 0xFFFFFFF5;
-
-/// Gives the checksum of an entry set, without bytes 2 and 3 of the File entry.
-u16 set_checksum(std::span<const u8> set) noexcept {
-    u16 sum = 0;
-    for (usize i = 0; i < set.size(); ++i) {
-        if (i == 2 || i == 3) {
-            continue;
-        }
-        sum = static_cast<u16>(((sum & 1U) != 0 ? 0x8000U : 0U) + (sum >> 1U) + set[i]);
-    }
-    return sum;
-}
 
 /// A folder: its clusters and its entries.
 struct Folder {
@@ -436,7 +425,7 @@ private:
             }
             auto& bytes = folders_[s.folder].bytes;
             const usize length = 32 * (usize{bytes[s.set + 1]} + 1);
-            put_le16(bytes.data() + s.set + 2, set_checksum(std::span<const u8>(bytes).subspan(s.set, length)));
+            put_le16(bytes.data() + s.set + 2, exfat_set_checksum(std::span<const u8>(bytes).subspan(s.set, length)));
         }
         folders_[0].changed = true;
         for (const auto& f : folders_) {

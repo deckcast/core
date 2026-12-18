@@ -3,6 +3,7 @@
 
 #include <deckcast/fs/volume_writer.hpp>
 
+#include "exfat_editor.hpp"
 #include "fat_editor.hpp"
 
 #include <algorithm>
@@ -44,6 +45,16 @@ Result<std::vector<u8>> read_boot(RawDrive& drive, u64 offset) {
     return boot;
 }
 
+/// Opens an editor and gives it as a VolumeWriter.
+template <class Editor>
+Result<std::unique_ptr<VolumeWriter>> open_as(RawDrive& drive, u64 offset, u64 bytes) {
+    auto e = Editor::open(drive, offset, bytes);
+    if (!e.ok()) {
+        return e.error();
+    }
+    return std::unique_ptr<VolumeWriter>(std::move(e).value());
+}
+
 }  // namespace
 
 /// Gives the data from memory to the writer.
@@ -64,13 +75,8 @@ Result<std::unique_ptr<VolumeWriter>> open_volume_writer(RawDrive& drive, u64 of
         return boot.error();
     }
     switch (kind_of(boot.value())) {
-        case Kind::fat: {
-            auto e = detail::FatEditor::open(drive, offset, bytes);
-            if (!e.ok()) {
-                return e.error();
-            }
-            return std::unique_ptr<VolumeWriter>(std::move(e).value());
-        }
+        case Kind::fat: return open_as<detail::FatEditor>(drive, offset, bytes);
+        case Kind::exfat: return open_as<detail::ExfatEditor>(drive, offset, bytes);
         default:
             return fail(ErrorCode::unsupported, "Dub can write only to FAT12, FAT16, FAT32, exFAT and NTFS volumes");
     }
