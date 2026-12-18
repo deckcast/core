@@ -105,6 +105,9 @@ private:
     [[nodiscard]] Result<Name> lookup(u64 folder, std::string_view name) const;
     /// Gives the UTF-16 units of a name in upper case.
     [[nodiscard]] std::u16string upcase(std::u16string_view name) const;
+    /// Gives the DOS name ("LONGNA~1.TXT") of a long name that no entry of the folder has, as Windows makes it, or an
+    /// empty name when the long name is a valid 8.3 name (one name in the Win32 and DOS name space keeps it).
+    [[nodiscard]] std::u16string dos_name_for(const std::vector<Name>& entries, std::u16string_view name) const;
     /// Makes the entry of a name from its record and its $FILE_NAME value.
     [[nodiscard]] Name make_name(u64 record, std::span<const u8> file_name) const;
     /// Writes the $I30 index of a folder again from its sorted entries: the $INDEX_ROOT, and when the entries do

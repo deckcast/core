@@ -14,6 +14,7 @@
 #include "ntfs_blocks.hpp"
 
 #include <cstring>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -232,5 +233,17 @@ usize put_entries(const IndexNode& node, u8* out, u64 vcn_per_block);
 
 /// Tells if a name is a valid upper case 8.3 name, which the Win32 and DOS name space can keep in one name.
 [[nodiscard]] bool dos_name(std::u16string_view name) noexcept;
+
+/// Tells if a long name needs a second name in the DOS name space: false when the name or its upper-case key is a
+/// valid 8.3 name (then one name in the Win32 and DOS name space keeps it, as Windows makes it).
+[[nodiscard]] inline bool needs_dos_name(std::u16string_view name, std::u16string_view key) noexcept {
+    return !dos_name(name) && !dos_name(key);
+}
+
+/// Makes the DOS name of a long name ("LONGNA~1.TXT") that taken() refuses for no name already in the folder. The
+/// tails start at first_tail (at least 1); first_tail becomes the tail after the one used, so that the next name
+/// with the same start does not try the used tails again. It gives an empty name when no tail below 1000000 is free.
+[[nodiscard]] std::u16string make_dos_name(std::u16string_view name, u32& first_tail,
+                                           const std::function<bool(const std::u16string&)>& taken);
 
 }  // namespace dc::fs::ntfs_detail

@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <set>
+#include <unordered_set>
 
 namespace dc::fs::detail {
 
@@ -483,6 +484,20 @@ std::u16string NtfsEditor::upcase(std::u16string_view name) const {
     return out;
 }
 
+/// Collects the keys of the folder once, then tries the tails until one is free.
+std::u16string NtfsEditor::dos_name_for(const std::vector<Name>& entries, std::u16string_view name) const {
+    if (!nb::needs_dos_name(name, upcase(name))) {
+        return {};
+    }
+    std::unordered_set<std::u16string> taken;
+    taken.reserve(entries.size());
+    for (const auto& e : entries) {
+        taken.insert(e.key);
+    }
+    u32 first_tail = 1;
+    return nb::make_dos_name(name, first_tail, [&taken](const std::u16string& c) { return taken.contains(c); });
+}
+
 /// Reads the name, the name space and the folder flag of the $FILE_NAME key.
 NtfsEditor::Name NtfsEditor::make_name(u64 record, std::span<const u8> file_name) const {
     Name n;
@@ -755,8 +770,12 @@ Result<void> NtfsEditor::add_record(u64 folder, const std::u16string& name, bool
     const bool resident = !is_folder && runs.empty();
     const u64 allocated = is_folder ? 0 : resident ? nb::round_up(size, 8) : clusters_of(runs) * cb;
     const u32 flags = is_folder ? nb::kDirectoryFlag : nb::kArchive;
-    const u8 space = nb::dos_name(name) ? 3 : 1;
+    // A long name that is not a valid 8.3 name also gets a DOS name, as Windows makes it: chkdsk reports a missing one.
+    const std::u16string dos = dos_name_for(entries, name);
+    const u8 space = nb::needs_dos_name(name, upcase(name)) ? 1 : 3;
     const auto fn = nb::file_name(reference_of(folder), time, allocated, size, flags, name, space);
+    const auto dos_fn =
+        dos.empty() ? std::vector<u8>{} : nb::file_name(reference_of(folder), time, allocated, size, flags, dos, 2);
     // A reused record keeps its sequence number, which the delete made larger.
     auto old = mft_.record(n);
     const u16 seq =
@@ -767,6 +786,10 @@ Result<void> NtfsEditor::add_record(u64 folder, const std::u16string& name, bool
                            nb::standard_information(time, is_folder ? 0 : nb::kArchive, security))
                   .ok() &&
               rec.resident(nb::kFileName, {}, fn, true).ok();
+    if (ok && !dos_fn.empty()) {
+        ok = rec.resident(nb::kFileName, {}, dos_fn, true).ok();
+        rec.set_links(2);
+    }
     if (ok && is_folder) {
         ok = rec.resident(nb::kIndexRoot, kI30,
                           nb::index_root(nb::kFileName, nb::kCollateFileName, nb::IndexNode{}, false, kIndexBytes / cb,
@@ -789,6 +812,9 @@ Result<void> NtfsEditor::add_record(u64 folder, const std::u16string& name, bool
     mft_.mark(n);
     set_record_used(n, true);
     insert_sorted(entries, make_name(nb::reference(n, seq), fn));
+    if (!dos_fn.empty()) {
+        insert_sorted(entries, make_name(nb::reference(n, seq), dos_fn));
+    }
     if (auto w = write_index(folder, std::move(entries)); !w.ok()) {
         // The record goes back to free.
         put_le16(old.data() + 0x16, static_cast<u16>(le16(old.data() + 0x16) & ~kRecordInUse));
@@ -908,7 +934,9 @@ Result<void> NtfsEditor::add_file(std::string_view path, u64 size, const FileDat
     // A small file stays in its record, as Windows keeps it: the record must also hold the header, the
     // $STANDARD_INFORMATION, the $FILE_NAME with the name and the $DATA header.
     const u64 name_attribute = nb::align8(0x18 + 0x42 + utf16.size() * 2);
-    const u64 fixed = 0x38 + 0x60 + name_attribute + 0x18 + 16;
+    // A long name also has a DOS name: its $FILE_NAME has at most 12 characters.
+    const u64 dos_attribute = nb::dos_name(utf16) ? 0 : nb::align8(0x18 + 0x42 + 12 * 2);
+    const u64 fixed = 0x38 + 0x60 + name_attribute + dos_attribute + 0x18 + 16;
     const bool resident =
         fixed < g_.record_bytes && size <= std::min<u64>(g_.record_bytes - fixed, g_.record_bytes / 2);
     std::vector<u8> data;
@@ -1102,18 +1130,6 @@ Result<void> NtfsEditor::rename(std::string_view path, std::string_view new_name
     if (old_value.empty()) {
         return fail(ErrorCode::parse, "The NTFS record has no $FILE_NAME");
     }
-    std::vector<u8> fn = old_value;
-    fn.push_back(static_cast<u8>(utf16.size()));
-    fn.push_back(nb::dos_name(utf16) ? 3 : 1);
-    for (const char16_t c : utf16) {
-        fn.push_back(static_cast<u8>(c & 0xFFU));
-        fn.push_back(static_cast<u8>(c >> 8U));
-    }
-    if (auto a = NtfsMft::insert_attribute(rec, nb::resident_attribute(nb::kFileName, {}, fn, true, 0)); !a.ok()) {
-        return a;
-    }
-    put_le16(rec.data() + 0x12, 1);
-    mft_.mark(n);
     auto list = names(folder);
     if (!list.ok()) {
         return list.error();
@@ -1124,7 +1140,33 @@ Result<void> NtfsEditor::rename(std::string_view path, std::string_view new_name
             entries.push_back(e);
         }
     }
+    /// Gives the $FILE_NAME value with the dates and sizes of the old one, and the name and its name space.
+    const auto value_with = [&old_value](std::u16string_view name, u8 space) {
+        std::vector<u8> fn = old_value;
+        fn.push_back(static_cast<u8>(name.size()));
+        fn.push_back(space);
+        for (const char16_t c : name) {
+            fn.push_back(static_cast<u8>(c & 0xFFU));
+            fn.push_back(static_cast<u8>(c >> 8U));
+        }
+        return fn;
+    };
+    const std::u16string dos = dos_name_for(entries, utf16);
+    const auto fn = value_with(utf16, nb::needs_dos_name(utf16, upcase(utf16)) ? 1 : 3);
+    if (auto a = NtfsMft::insert_attribute(rec, nb::resident_attribute(nb::kFileName, {}, fn, true, 0)); !a.ok()) {
+        return a;
+    }
     insert_sorted(entries, make_name(reference_of(n), fn));
+    if (!dos.empty()) {
+        const auto dos_fn = value_with(dos, 2);
+        if (auto a = NtfsMft::insert_attribute(rec, nb::resident_attribute(nb::kFileName, {}, dos_fn, true, 0));
+            !a.ok()) {
+            return a;
+        }
+        insert_sorted(entries, make_name(reference_of(n), dos_fn));
+    }
+    put_le16(rec.data() + 0x12, dos.empty() ? 1 : 2);
+    mft_.mark(n);
     if (auto w = write_index(folder, std::move(entries)); !w.ok()) {
         return w;
     }

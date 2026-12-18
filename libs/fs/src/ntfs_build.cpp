@@ -3,6 +3,7 @@
 
 #include "ntfs_build.hpp"
 
+#include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/ntfs.hpp>
 
 #include <algorithm>
@@ -258,6 +259,33 @@ bool dos_name(std::u16string_view name) noexcept {
         }
     }
     return true;
+}
+
+/// Tries the FAT short names of the name (non-ASCII characters become '_') with each tail until one is free.
+std::u16string make_dos_name(std::u16string_view name, u32& first_tail,
+                             const std::function<bool(const std::u16string&)>& taken) {
+    std::string utf8;
+    for (const char16_t ch : name) {
+        utf8 += ch < 0x80 ? static_cast<char>(ch) : '_';
+    }
+    for (u32 tail = std::max<u32>(first_tail, 1); tail < 1000000; ++tail) {
+        first_tail = tail + 1;
+        const auto short_name = fat_short_name(utf8, tail);
+        std::u16string candidate;
+        for (usize i = 0; i < 8 && short_name[i] != ' '; ++i) {
+            candidate += static_cast<char16_t>(static_cast<unsigned char>(short_name[i]));
+        }
+        if (short_name[8] != ' ') {
+            candidate += u'.';
+            for (usize i = 8; i < 11 && short_name[i] != ' '; ++i) {
+                candidate += static_cast<char16_t>(static_cast<unsigned char>(short_name[i]));
+            }
+        }
+        if (!taken(candidate)) {
+            return candidate;
+        }
+    }
+    return {};
 }
 
 }  // namespace dc::fs::ntfs_detail

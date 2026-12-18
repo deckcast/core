@@ -431,7 +431,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
             if (dos_name(item.name)) {
                 continue;
             }
-            if (dos_name(item.key)) {
+            if (!needs_dos_name(item.name, item.key)) {
                 // A name that is a valid 8.3 name in upper case, such as "readme.txt", has one name in the Win32 and
                 // DOS name space, as Windows makes it. chkdsk reports a second DOS name that is equal to it.
                 taken.insert(item.key);
@@ -442,25 +442,9 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
                 utf8 += ch < 0x80 ? static_cast<char>(ch) : '_';
             }
             const auto plain = fat_short_name(utf8, 0);
-            u32& first_tail = next_tail[std::string(plain.data(), plain.size())];
-            for (u32 tail = std::max<u32>(first_tail, 1); tail < 1000000; ++tail) {
-                first_tail = tail + 1;
-                const auto short_name = fat_short_name(utf8, tail);
-                std::u16string candidate;
-                for (usize i = 0; i < 8 && short_name[i] != ' '; ++i) {
-                    candidate += static_cast<char16_t>(static_cast<unsigned char>(short_name[i]));
-                }
-                if (short_name[8] != ' ') {
-                    candidate += u'.';
-                    for (usize i = 8; i < 11 && short_name[i] != ' '; ++i) {
-                        candidate += static_cast<char16_t>(static_cast<unsigned char>(short_name[i]));
-                    }
-                }
-                if (taken.insert(candidate).second) {
-                    item.dos = std::move(candidate);
-                    break;
-                }
-            }
+            item.dos = make_dos_name(item.name, next_tail[std::string(plain.data(), plain.size())],
+                                     [&taken](const std::u16string& name) { return taken.contains(name); });
+            taken.insert(item.dos);
         }
     }
     const auto set_name = [&](Item& item) {
