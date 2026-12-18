@@ -29,6 +29,7 @@
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/kryoflux.hpp>
+#include <deckcast/fs/mbr_view.hpp>
 #include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
@@ -2861,3 +2862,16 @@ static void BM_PartitionLayoutAdd(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_PartitionLayoutAdd)->Unit(benchmark::kMicrosecond);
+
+/// Finds the name of boot code that the table does not know: the worst case, which makes each digest of the table.
+static void BM_IdentifyBootCode(benchmark::State& state) {
+    std::array<u8, dc::fs::kMbrCodeBytes> code{};
+    for (usize i = 0; i < code.size(); ++i) {
+        code[i] = static_cast<u8>(i * 7U + 3U);
+    }
+    for (auto _ : state) {
+        auto id = dc::fs::identify_boot_code(code);
+        benchmark::DoNotOptimize(id);
+    }
+}
+BENCHMARK(BM_IdentifyBootCode)->Unit(benchmark::kMicrosecond);

@@ -69,7 +69,7 @@ The default cluster size is the default of Microsoft: 4 KiB up to 256 MB, 32 KiB
 
 The report has:
 
-- The MBR: the disk signature, the SHA-256 of the boot code, and each entry with its CHS and LBA values.
+- The MBR: the disk signature, the name of the boot code (see [fs-mbr-view.md](fs-mbr-view.md)), the SHA-256 of the boot code, and each entry with its CHS and LBA values.
 - Each extended boot record of the chain.
 - Both GPT headers, with the stored and the computed CRC-32 values, and the SHA-256 of each entry array.
 - Each partition, with the file system at its start (`probe_volume()`), its alignment, and the slack after its volume.

@@ -84,6 +84,7 @@ struct MbrFacts {
     u16 reserved{0};                     ///< MBR: the two bytes at 444 (0000h, or 5A5Ah for a copy-protected disk).
     bool boot_code{false};               ///< MBR: the first 440 bytes are not all zeros.
     Sha256Digest boot_code_sha256{};     ///< MBR: the SHA-256 of the first 440 bytes, to compare known boot code.
+    std::string boot_code_name;          ///< MBR: the name of known boot code (see identify_boot_code()), or empty.
     std::vector<MbrEntryFacts> entries;  ///< The entries that have a type.
 };
 

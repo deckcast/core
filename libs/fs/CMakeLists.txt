@@ -89,7 +89,9 @@ dc_add_library(fs
     src/labels/pc98_label.cpp
     src/labels/sgi_label.cpp
     src/labels/sun_label.cpp
+    src/mbr_view.cpp
     src/partition_report.cpp
+    src/report_text.cpp
     src/volume_probe.cpp
     src/volume_format.cpp
     src/volume_resize.cpp
@@ -157,6 +159,7 @@ dc_add_library(fs
     tests/partition_labels_test.cpp
     tests/erase_plan_test.cpp
     tests/volume_resize_test.cpp
+    tests/mbr_view_test.cpp
     tests/partition_report_test.cpp
     tests/volume_format_test.cpp
     tests/removable_drive_test.cpp

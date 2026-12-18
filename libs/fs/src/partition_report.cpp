@@ -2,7 +2,10 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/partition_report.hpp>
 
+#include <deckcast/fs/mbr_view.hpp>
+
 #include "le_bytes.hpp"
+#include "report_text.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -15,6 +18,9 @@ namespace dc::fs {
 
 namespace {
 
+using detail::hex;
+using detail::hex_bytes;
+using detail::json_text;
 using detail::le16;
 using detail::le32;
 using detail::le64;
@@ -48,22 +54,6 @@ Result<std::vector<u8>> read_range(BlockSource& source, u64 offset, u64 size) {
     return out;
 }
 
-/// Gives hexadecimal text of a value with a width.
-std::string hex(u64 v, int width) {
-    std::array<char, 24> t{};
-    std::snprintf(t.data(), t.size(), "%0*llX", width, static_cast<unsigned long long>(v));
-    return t.data();
-}
-
-/// Gives hexadecimal text of bytes.
-std::string hex_bytes(std::span<const u8> b) {
-    std::string out;
-    for (const u8 x : b) {
-        out += hex(x, 2);
-    }
-    return out;
-}
-
 /// Gives a size as bytes, KB, MB, GB or TB with one decimal (powers of 1000), with the bytes in parentheses.
 std::string size_text(u64 bytes) {
     constexpr const char* kUnits[] = {"bytes", "KB", "MB", "GB", "TB"};
@@ -80,57 +70,6 @@ std::string size_text(u64 bytes) {
         std::snprintf(t.data(), t.size(), "%.1f %s", value, kUnits[unit]);
     }
     return t.data();
-}
-
-/// Tells if CHS bytes agree with an LBA for 255 heads and 63 sectors. After the CHS limit, FEh FFh FFh and FFh FFh
-/// FFh agree.
-bool chs_agrees(const std::array<u8, 3>& chs, u64 lba) noexcept {
-    constexpr u64 kHeads = 255;
-    constexpr u64 kSectors = 63;
-    if (lba >= 1024 * kHeads * kSectors) {
-        return chs[1] == 0xFF && chs[2] == 0xFF && chs[0] >= 0xFE;
-    }
-    const u64 c = lba / (kHeads * kSectors);
-    const std::array<u8, 3> expected{static_cast<u8>((lba / kSectors) % kHeads),
-                                     static_cast<u8>((lba % kSectors + 1) | ((c >> 2U) & 0xC0U)),
-                                     static_cast<u8>(c & 0xFFU)};
-    return chs == expected;
-}
-
-/// Reads the record facts of one MBR or extended boot record.
-MbrFacts record_facts(std::span<const u8> s, u64 lba, bool mbr) {
-    MbrFacts f;
-    f.lba = lba;
-    f.signature = s[510] == 0x55 && s[511] == 0xAA;
-    if (mbr) {
-        f.disk_signature = le32(&s[440]);
-        f.reserved = le16(&s[444]);
-        f.boot_code = std::any_of(s.begin(), s.begin() + 440, [](u8 b) { return b != 0; });
-        f.boot_code_sha256 = [&] {
-            Sha256 sha;
-            sha.update(s.first(440));
-            return sha.finish();
-        }();
-    }
-    for (u8 i = 0; i < 4; ++i) {
-        const u8* e = &s[446 + 16 * usize{i}];
-        if (e[4] == 0) {
-            continue;
-        }
-        MbrEntryFacts m;
-        m.slot = i;
-        m.status = e[0];
-        m.type = e[4];
-        std::copy_n(e + 1, 3, m.chs_first.begin());
-        std::copy_n(e + 5, 3, m.chs_last.begin());
-        m.first_lba = le32(e + 8);
-        m.sectors = le32(e + 12);
-        const u64 base = mbr ? 0 : lba;
-        m.chs_agrees = chs_agrees(m.chs_first, base + m.first_lba) &&
-                       chs_agrees(m.chs_last, base + m.first_lba + (m.sectors == 0 ? 0 : m.sectors - 1));
-        f.entries.push_back(m);
-    }
-    return f;
 }
 
 /// One raw GPT entry that has a type.
@@ -271,7 +210,7 @@ private:
             }
             return {};
         }
-        r_.mbr = record_facts(s.value(), 0, true);
+        r_.mbr = read_mbr_facts(s.value(), 0, true);
         const u64 disk_sectors = r_.disk_bytes / 512;
         bool protective = false;
         bool other = false;
@@ -355,7 +294,7 @@ private:
                 add(FindingLevel::problem, "ebr-read", "An extended boot record cannot be read", record * 512);
                 return;
             }
-            auto facts = record_facts(s.value(), record, false);
+            auto facts = read_mbr_facts(s.value(), record, false);
             if (!facts.signature) {
                 add(FindingLevel::problem, "ebr-signature",
                     "An extended boot record has no 55h AAh signature: the chain of logical partitions stops here",
@@ -885,27 +824,6 @@ private:
     PartitionReport r_;
 };
 
-/// Escapes text for a JSON string.
-std::string json_text(std::string_view text) {
-    std::string out = "\"";
-    for (const char c : text) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (static_cast<u8>(c) < 0x20) {
-                    out += "\\u00" + hex(static_cast<u8>(c), 2);
-                } else {
-                    out += c;
-                }
-        }
-    }
-    return out + "\"";
-}
-
 /// Gives the name of a region kind.
 const char* region_name(RegionKind kind) noexcept {
     switch (kind) {
@@ -928,7 +846,7 @@ std::string json_mbr(const MbrFacts& m, bool mbr) {
     if (mbr) {
         out += ",\"disk_signature\":\"" + hex(m.disk_signature, 8) + "\",\"reserved\":\"" + hex(m.reserved, 4) +
                "\",\"boot_code\":" + (m.boot_code ? "true" : "false") + ",\"boot_code_sha256\":\"" +
-               hex_bytes(m.boot_code_sha256) + "\"";
+               hex_bytes(m.boot_code_sha256) + "\",\"boot_code_name\":" + json_text(m.boot_code_name);
     }
     out += ",\"entries\":[";
     for (usize i = 0; i < m.entries.size(); ++i) {
@@ -983,9 +901,9 @@ std::string partition_report_text(const PartitionReport& r) {
          (r.table.backup_gpt ? " (from the backup GPT)" : ""));
     if (r.mbr) {
         line("");
-        line(
-            "MBR: disk signature " + hex(r.mbr->disk_signature, 8) + "h, boot code " +
-            (r.mbr->boot_code ? "present (SHA-256 " + hex_bytes(r.mbr->boot_code_sha256) + ")" : std::string("empty")));
+        line("MBR: disk signature " + hex(r.mbr->disk_signature, 8) + "h, boot code " +
+             (r.mbr->boot_code ? r.mbr->boot_code_name + " (SHA-256 " + hex_bytes(r.mbr->boot_code_sha256) + ")"
+                               : std::string("empty")));
         for (const auto& e : r.mbr->entries) {
             line("  Entry " + std::to_string(e.slot + 1) + ": type " + hex(e.type, 2) + "h (" + mbr_type_text(e.type) +
                  "), status " + hex(e.status, 2) + "h, LBA " + std::to_string(e.first_lba) + ", " +
