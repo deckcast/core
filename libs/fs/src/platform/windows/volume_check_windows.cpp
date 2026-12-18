@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/process.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 
 #ifndef NOMINMAX
@@ -59,17 +60,6 @@ std::string utf8_of(std::wstring_view w) {
     std::string out(static_cast<usize>(n), '\0');
     WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), n, nullptr, nullptr);
     return out;
-}
-
-/// Gives UTF-8 text from text in the OEM code page, which console programs such as chkdsk write to a pipe.
-std::string utf8_of_oem(const std::string& text) {
-    if (text.empty()) {
-        return {};
-    }
-    const int n = MultiByteToWideChar(CP_OEMCP, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring wide(static_cast<usize>(n), L'\0');
-    MultiByteToWideChar(CP_OEMCP, 0, text.data(), static_cast<int>(text.size()), wide.data(), n);
-    return utf8_of(wide);
 }
 
 /// Keeps the last state of each line (chkdsk writes its progress over one line with carriage returns) and leaves
@@ -170,48 +160,6 @@ std::optional<std::wstring> find_volume(DWORD disk, u64 offset) {
     return found;
 }
 
-/// Runs a program with a command line, with no input, and gives its exit code and all that it wrote.
-Result<std::pair<int, std::string>> run_program(const std::wstring& program, std::wstring command_line) {
-    SECURITY_ATTRIBUTES inherit{};
-    inherit.nLength = sizeof inherit;
-    inherit.bInheritHandle = TRUE;
-    HANDLE read_raw = nullptr;
-    HANDLE write_raw = nullptr;
-    if (!CreatePipe(&read_raw, &write_raw, &inherit, 0)) {
-        return fail(ErrorCode::io, "Cannot make a pipe for chkdsk");
-    }
-    Handle read_end(read_raw);
-    Handle write_end(write_raw);
-    SetHandleInformation(read_end.get(), HANDLE_FLAG_INHERIT, 0);
-    Handle input(
-        CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr));
-    STARTUPINFOW startup{};
-    startup.cb = sizeof startup;
-    startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdInput = input.get();
-    startup.hStdOutput = write_end.get();
-    startup.hStdError = write_end.get();
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(program.c_str(), command_line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
-                        nullptr, &startup, &process)) {
-        return fail(ErrorCode::io, "Cannot start chkdsk (Windows error " + std::to_string(GetLastError()) + ")");
-    }
-    Handle process_handle(process.hProcess);
-    Handle thread_handle(process.hThread);
-    write_end.reset();  // The read ends when chkdsk closes its copy.
-    input.reset();
-    std::string text;
-    std::array<char, 4096> buffer{};
-    DWORD got = 0;
-    while (ReadFile(read_end.get(), buffer.data(), static_cast<DWORD>(buffer.size()), &got, nullptr) && got > 0) {
-        text.append(buffer.data(), got);
-    }
-    WaitForSingleObject(process_handle.get(), INFINITE);
-    DWORD code = 0;
-    GetExitCodeProcess(process_handle.get(), &code);
-    return std::pair<int, std::string>{static_cast<int>(code), clean_output(utf8_of_oem(text))};
-}
-
 }  // namespace
 
 /// Gives true: chkdsk is part of Windows.
@@ -239,14 +187,14 @@ Result<VolumeCheckReport> check_removable_volume(const std::string& device, u64 
         return fail(ErrorCode::io, "Cannot find the system folder of Windows");
     }
     const std::wstring program = std::wstring(folder.data(), n) + L"\\chkdsk.exe";
-    auto ran = run_program(program, L"\"" + program + L"\" " + *volume + L" /f /x");
+    auto ran = run_process({utf8_of(program), utf8_of(*volume), "/f", "/x"});
     if (!ran.ok()) {
         return ran.error();
     }
     VolumeCheckReport report;
     report.volume = utf8_of(*volume);
-    report.exit_code = ran.value().first;
-    report.output = std::move(ran.value().second);
+    report.exit_code = ran.value().exit_code;
+    report.output = clean_output(ran.value().output);
     return report;
 }
 

@@ -108,6 +108,7 @@ dc_add_library(fs
     src/hfsplus_resize.cpp
     src/xfs_resize.cpp
     src/volume_writer.cpp
+    src/mount_block.cpp
     src/volume_editor.cpp
     src/exfat_editor.cpp
     src/ntfs_editor.cpp
@@ -175,6 +176,7 @@ dc_add_library(fs
     tests/erase_plan_test.cpp
     tests/volume_resize_test.cpp
     tests/volume_writer_test.cpp
+    tests/mount_block_test.cpp
     tests/mbr_view_test.cpp
     tests/partition_report_test.cpp
     tests/volume_format_test.cpp
@@ -188,18 +190,22 @@ dc_add_library(fs
 # The removable drive back end of each operating system.
 if(WIN32)
   target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp src/platform/windows/serial_windows.cpp
-                                src/platform/windows/volume_check_windows.cpp)
+                                src/platform/windows/volume_check_windows.cpp
+                                src/platform/windows/mount_block_windows.cpp)
   target_link_libraries(dc_fs PRIVATE setupapi)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp src/platform/linux/serial_linux.cpp
-                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp)
+                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp
+                                src/platform/linux/mount_block_linux.cpp)
 elseif(APPLE)
   target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp src/platform/macos/serial_macos.cpp
-                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp)
+                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp
+                                src/platform/macos/mount_block_macos.cpp)
   target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework IOKit" "-framework DiskArbitration")
 else()
   target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp src/platform/other/serial_other.cpp
-                                src/platform/other/volume_check_other.cpp)
+                                src/platform/other/volume_check_other.cpp
+                                src/platform/other/mount_block_other.cpp)
 endif()
 
 # The DMG reader and writer use zlib for zlib chunks (UDZO) when it is there.

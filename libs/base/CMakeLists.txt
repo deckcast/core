@@ -11,6 +11,7 @@ dc_add_library(base
     src/hash.cpp
     src/log.cpp
     src/path.cpp
+    src/process.cpp
     src/result.cpp
     src/settings.cpp
     src/sha1.cpp
@@ -29,6 +30,7 @@ dc_add_library(base
     tests/hash_test.cpp
     tests/log_test.cpp
     tests/path_test.cpp
+    tests/process_test.cpp
     tests/result_test.cpp
     tests/ring_buffer_test.cpp
     tests/settings_test.cpp
