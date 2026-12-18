@@ -11,6 +11,7 @@ dc_add_library(formats
     src/dsd.cpp
     src/emu_bank.cpp
     src/ensoniq_instrument.cpp
+    src/akai_sample.cpp
     src/sp12.cpp
     src/m3u.cpp
     src/mpeg_audio.cpp
@@ -29,6 +30,7 @@ dc_add_library(formats
     tests/dsd_test.cpp
     tests/emu_bank_test.cpp
     tests/ensoniq_instrument_test.cpp
+    tests/akai_sample_test.cpp
     tests/sp12_test.cpp
     tests/m3u_test.cpp
     tests/mpeg_audio_test.cpp
