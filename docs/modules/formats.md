@@ -182,7 +182,7 @@ The E-mu SP-12 drum machine writes its sample memory to a Commodore 1541 floppy,
 
 Some sounds stop abruptly, because the next sound in the bank starts on the next sample. The reader gives them as they are stored.
 
-The tests write SP-12 images with `tests/sp12_writer.hpp`: the sector order, sounds in both banks with exact 12-bit values, and damaged tables. `Sp12.ReadsRealDisksWhenGiven` opens the disk images in the folder of the `DC_SP12_DIR` environment variable; the disks are not in the repository. The benchmark is `BM_Sp12OpenDecode` (one sound of 60000 samples).
+The tests write SP-12 images with `tests/sp12_writer.hpp`: the sector order, sounds in both banks with exact 12-bit values, and damaged tables. The benchmark is `BM_Sp12OpenDecode` (one sound of 60000 samples).
 
 ## MIDI SysEx files and E-mu presets
 

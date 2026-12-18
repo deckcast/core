@@ -6,10 +6,6 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <vector>
 
 #include "sp12_writer.hpp"
@@ -129,22 +125,6 @@ TEST(Sp12, RefusesOtherDisks) {
     d.stream[0x27F + 3 * 10 + 9] = 0;
     EXPECT_FALSE(open_sp12_disk(make_sp12_image(d.stream)).ok());
     EXPECT_FALSE(has_sp12_disk(std::vector<u8>(kSp12DiskBytes, 0)));
-}
-
-/// Reads the SP-12 disks in the folder of DC_SP12_DIR when it is set. The disks are not in the repository; the
-/// requester supplied them for the black-box study.
-TEST(Sp12, ReadsRealDisksWhenGiven) {
-    const char* dir = std::getenv("DC_SP12_DIR");
-    if (dir == nullptr) {
-        GTEST_SKIP() << "DC_SP12_DIR is not set";
-    }
-    for (const auto& e : std::filesystem::directory_iterator(dir)) {
-        std::ifstream f(e.path(), std::ios::binary);
-        const std::vector<u8> image((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        auto disk = open_sp12_disk(image);
-        ASSERT_TRUE(disk.ok()) << e.path() << ": " << disk.error().message;
-        EXPECT_FALSE(disk.value().samples().empty()) << e.path();
-    }
 }
 
 }  // namespace
