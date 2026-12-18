@@ -187,17 +187,19 @@ dc_add_library(fs
 
 # The removable drive back end of each operating system.
 if(WIN32)
-  target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp src/platform/windows/serial_windows.cpp)
+  target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp src/platform/windows/serial_windows.cpp
+                                src/platform/windows/volume_check_windows.cpp)
   target_link_libraries(dc_fs PRIVATE setupapi)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp src/platform/linux/serial_linux.cpp
-                                src/platform/posix/posix_drive.cpp)
+                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp)
 elseif(APPLE)
   target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp src/platform/macos/serial_macos.cpp
-                                src/platform/posix/posix_drive.cpp)
+                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp)
   target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework IOKit" "-framework DiskArbitration")
 else()
-  target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp src/platform/other/serial_other.cpp)
+  target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp src/platform/other/serial_other.cpp
+                                src/platform/other/volume_check_other.cpp)
 endif()
 
 # The DMG reader and writer use zlib for zlib chunks (UDZO) when it is there.

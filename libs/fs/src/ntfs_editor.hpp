@@ -28,6 +28,9 @@ public:
     /// It fails with parse for a volume that is not NTFS and with unsupported for a volume that is not clean, an
     /// index block size other than 4096 bytes, a cluster size of more than 4096 bytes or more than 2^32 clusters.
     [[nodiscard]] static Result<std::unique_ptr<NtfsEditor>> open(RawDrive& drive, u64 offset, u64 bytes);
+    /// Tells if the NTFS volume is clean: no dirty flag in $Volume and an empty or closed $LogFile. It fails with the
+    /// errors of a damaged volume.
+    [[nodiscard]] static Result<bool> clean(RawDrive& drive, u64 offset, u64 bytes);
 
     /// Gives "NTFS".
     [[nodiscard]] std::string file_system() const override { return "NTFS"; }
@@ -73,6 +76,8 @@ private:
     [[nodiscard]] u64 cluster_offset(u32 cluster) const noexcept override;
     /// Refuses a dirty volume and a $LogFile that is not clean.
     [[nodiscard]] Result<void> check_clean();
+    /// Reads the boot sector and $MFT, and checks the system records, without the check of the log.
+    [[nodiscard]] static Result<std::unique_ptr<NtfsEditor>> load(RawDrive& drive, u64 offset, u64 bytes);
     /// Reads the non-resident unnamed $DATA stream of a system record.
     [[nodiscard]] Result<Stream> system_stream(u64 record, u32 type);
     /// Gives the sequence number of a record.

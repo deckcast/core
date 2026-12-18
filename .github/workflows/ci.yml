@@ -385,6 +385,13 @@ jobs:
             }
             Write-Host "chkdsk exit code $chkdsk; $($files.Count) files compared, $bad bad"
             if ($chkdsk -ne 0 -or $bad -ne 0) { exit 1 }
+            # check_removable_volume() finds the volume by its disk and offset and repairs a dirty volume.
+            fsutil dirty set $drive
+            & $tool.FullName --chkdsk "\\.\PhysicalDrive$($partition.DiskNumber)" $partition.Offset
+            if ($LASTEXITCODE -ne 0) { Write-Host "check_removable_volume failed"; exit 1 }
+            $dirty = fsutil dirty query $drive
+            Write-Host $dirty
+            if ($dirty -notmatch 'NOT Dirty') { Write-Host "The volume is still dirty"; exit 1 }
           } finally {
             Dismount-DiskImage -ImagePath $vhd | Out-Null
             if ($chkdsk -ne 0) { Save-Head 'after.bin' }

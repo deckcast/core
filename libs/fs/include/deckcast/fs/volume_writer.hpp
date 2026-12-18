@@ -78,6 +78,12 @@ public:
 /// with the errors of the drive.
 [[nodiscard]] Result<std::unique_ptr<VolumeWriter>> open_volume_writer(RawDrive& drive, u64 offset, u64 bytes);
 
+/// Tells if open_volume_writer() refuses the volume until a disk check (chkdsk on Windows) makes it clean: an NTFS
+/// volume with the dirty flag, or with a log that Windows did not close (hibernation, Fast Startup, a removal
+/// without "Safely remove"). FAT and exFAT volumes give false. It fails with the errors of the drive and of a
+/// damaged volume.
+[[nodiscard]] Result<bool> volume_needs_check(RawDrive& drive, u64 offset, u64 bytes);
+
 /// Tells if open_volume_writer() knows the file system at the offset (it reads the boot sector only).
 [[nodiscard]] bool can_write_volume(RawDrive& drive, u64 offset);
 

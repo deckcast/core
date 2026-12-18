@@ -109,8 +109,8 @@ std::span<u8> value_of(std::span<u8> r, usize at) {
 
 }  // namespace
 
-/// Reads the boot sector, then $MFT, checks that the volume is clean, then reads the bitmaps and $UpCase.
-Result<std::unique_ptr<NtfsEditor>> NtfsEditor::open(RawDrive& drive, u64 offset, u64 bytes) {
+/// Reads the boot sector and $MFT, and checks the system records.
+Result<std::unique_ptr<NtfsEditor>> NtfsEditor::load(RawDrive& drive, u64 offset, u64 bytes) {
     std::vector<u8> boot(std::max<u32>(drive.sector_size(), 512));
     if (auto r = drive.read(offset, boot); !r.ok()) {
         return r.error();
@@ -134,6 +134,30 @@ Result<std::unique_ptr<NtfsEditor>> NtfsEditor::open(RawDrive& drive, u64 offset
             return fail(ErrorCode::parse, "The NTFS volume has no system record " + std::to_string(n));
         }
     }
+    return e;
+}
+
+/// Loads the records, then tells if the check of the log and the dirty flag passes.
+Result<bool> NtfsEditor::clean(RawDrive& drive, u64 offset, u64 bytes) {
+    auto e = load(drive, offset, bytes);
+    if (!e.ok()) {
+        return e.error();
+    }
+    auto checked = e.value()->check_clean();
+    if (!checked.ok() && checked.error().code != ErrorCode::unsupported) {
+        return checked.error();
+    }
+    return checked.ok();
+}
+
+/// Loads the records, checks that the volume is clean, then reads the bitmaps and $UpCase.
+Result<std::unique_ptr<NtfsEditor>> NtfsEditor::open(RawDrive& drive, u64 offset, u64 bytes) {
+    auto loaded = load(drive, offset, bytes);
+    if (!loaded.ok()) {
+        return loaded.error();
+    }
+    auto e = std::move(loaded).value();
+    const NtfsGeometry& g = e->g_;
     if (auto r = e->check_clean(); !r.ok()) {
         return r.error();
     }

@@ -13,6 +13,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/file_drive.hpp>
 #include <deckcast/fs/ntfs.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/volume_writer.hpp>
 
 #include <algorithm>
@@ -188,8 +189,19 @@ bool edit(RawDrive& drive, u64 offset, u64 bytes, Files& files) {
 
 /// Writes the VHD, changes it and writes the folder.
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[1]) == "--chkdsk") {
+        // The Windows CI job checks check_removable_volume() on the attached VHD: dc_ntfs_sample --chkdsk DISK OFFSET.
+        auto report = check_removable_volume(argv[2], std::stoull(argv[3]));
+        if (!report.ok()) {
+            std::fprintf(stderr, "check_removable_volume: %s\n", report.error().message.c_str());
+            return 1;
+        }
+        std::printf("%s\nchkdsk %s exit code %d\n", report.value().output.c_str(), report.value().volume.c_str(),
+                    report.value().exit_code);
+        return report.value().repaired() ? 0 : 1;
+    }
     if (argc < 3) {
-        std::fprintf(stderr, "Usage: dc_ntfs_sample VHD FOLDER [--large]\n");
+        std::fprintf(stderr, "Usage: dc_ntfs_sample VHD FOLDER [--large] | dc_ntfs_sample --chkdsk DISK OFFSET\n");
         return 2;
     }
     const bool large = argc > 3 && std::string(argv[3]) == "--large";

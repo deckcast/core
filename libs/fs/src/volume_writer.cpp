@@ -84,6 +84,22 @@ Result<std::unique_ptr<VolumeWriter>> open_volume_writer(RawDrive& drive, u64 of
     }
 }
 
+/// Reads the boot sector; only NTFS has a check before writes.
+Result<bool> volume_needs_check(RawDrive& drive, u64 offset, u64 bytes) {
+    auto boot = read_boot(drive, offset);
+    if (!boot.ok()) {
+        return boot.error();
+    }
+    if (kind_of(boot.value()) != Kind::ntfs) {
+        return false;
+    }
+    auto clean = detail::NtfsEditor::clean(drive, offset, bytes);
+    if (!clean.ok()) {
+        return clean.error();
+    }
+    return !clean.value();
+}
+
 /// Reads the boot sector only.
 bool can_write_volume(RawDrive& drive, u64 offset) {
     auto boot = read_boot(drive, offset);

@@ -89,6 +89,25 @@ public:
 [[nodiscard]] Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device,
                                                                      DriveAccess access = DriveAccess::read_write);
 
+/// The result of check_removable_volume().
+struct VolumeCheckReport {
+    std::string volume;  ///< The volume that the check used, for example "E:".
+    int exit_code{0};    ///< The exit code of chkdsk: 0 no errors, 1 errors corrected, 2 or 3 not corrected.
+    std::string output;  ///< The text that chkdsk wrote, in UTF-8.
+    /// Tells if the volume is clean now (exit code 0 or 1).
+    [[nodiscard]] bool repaired() const noexcept { return exit_code == 0 || exit_code == 1; }
+};
+
+/// Tells if check_removable_volume() can run on this system (Windows).
+[[nodiscard]] bool can_check_removable_volumes() noexcept;
+
+/// Runs the disk check of Windows ("chkdsk VOLUME /f /x") on the volume that starts at a byte offset of a
+/// removable drive, so that a volume that Windows did not close cleanly becomes clean. No handle of the drive may
+/// be open. It fails with not_found when no volume of the system starts at the offset, with io when chkdsk does not
+/// start, and with unsupported on other systems. A check that runs but cannot repair the volume (for example
+/// without administrator rights) is not a failure: see VolumeCheckReport::repaired().
+[[nodiscard]] Result<VolumeCheckReport> check_removable_volume(const std::string& device, u64 offset);
+
 /// Gives a drive to the file system readers as a BlockSource of sector-size blocks. A file system reader
 /// reads few sectors at a time, and each raw read of a USB drive is slow, so the source keeps the last
 /// chunks of 64 KiB that it read (8 chunks, the oldest one goes first). A read of a full chunk or more

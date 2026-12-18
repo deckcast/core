@@ -285,6 +285,72 @@ INSTANTIATE_TEST_SUITE_P(Kinds, VolumeWriterTest,
                              return std::string(to_string(param.param));
                          });
 
+/// Says when an NTFS volume needs a disk check first: a volume with the dirty flag of $Volume (as Windows leaves it
+/// after a removal without "Safely remove") is refused, and the writer opens it again when the flag is clear.
+TEST(VolumeWriter, NeedsACheckOfADirtyNtfsVolume) {
+    MemoryDrive drive(40 * kMiB);
+    FormatOptions options;
+    options.kind = VolumeKind::ntfs;
+    ASSERT_TRUE(format_volume(drive, 0, drive.size(), options).ok());
+    auto needs = volume_needs_check(drive, 0, drive.size());
+    ASSERT_TRUE(needs.ok()) << needs.error().message;
+    EXPECT_FALSE(needs.value());
+
+    // Find the flags of $VOLUME_INFORMATION in record 3 of $MFT and set the dirty bit.
+    std::vector<u8> boot(512);
+    ASSERT_TRUE(drive.read(0, boot).ok());
+    const u64 cluster = u64{boot[0x0B]} | (u64{boot[0x0C]} << 8U);
+    const u64 mft = (cluster * boot[0x0D]) * (u64{boot[0x30]} | (u64{boot[0x31]} << 8U) | (u64{boot[0x32]} << 16U));
+    const auto record_size = static_cast<s8>(boot[0x40]);
+    const u64 rb = record_size < 0 ? u64{1} << static_cast<u32>(-record_size)
+                                   : static_cast<u64>(record_size) * cluster * boot[0x0D];
+    std::vector<u8> record(static_cast<usize>(rb));
+    ASSERT_TRUE(drive.read(mft + 3 * rb, record).ok());
+    usize at = static_cast<usize>(record[0x14]) | (static_cast<usize>(record[0x15]) << 8U);
+    usize flags = 0;
+    while (at + 8 < record.size() && record[at] != 0xFF) {
+        const usize length = static_cast<usize>(record[at + 4]) | (static_cast<usize>(record[at + 5]) << 8U);
+        if (record[at] == 0x70) {
+            flags = at + (static_cast<usize>(record[at + 0x14]) | (static_cast<usize>(record[at + 0x15]) << 8U)) + 0x0A;
+            break;
+        }
+        at += length;
+    }
+    ASSERT_NE(flags, 0U);
+    ASSERT_LT(flags, 0x1FEU);  // Not in the update sequence place of the first sector.
+    record[flags] |= 1U;
+    ASSERT_TRUE(drive.write(mft + 3 * rb, record).ok());
+    needs = volume_needs_check(drive, 0, drive.size());
+    ASSERT_TRUE(needs.ok());
+    EXPECT_TRUE(needs.value());
+    auto refused = open_volume_writer(drive, 0, drive.size());
+    ASSERT_FALSE(refused.ok());
+    EXPECT_EQ(refused.error().code, ErrorCode::unsupported);
+
+    record[flags] &= static_cast<u8>(~1U);
+    ASSERT_TRUE(drive.write(mft + 3 * rb, record).ok());
+    EXPECT_FALSE(volume_needs_check(drive, 0, drive.size()).value());
+    EXPECT_TRUE(open_volume_writer(drive, 0, drive.size()).ok());
+}
+
+/// FAT and exFAT volumes need no check before writes.
+TEST(VolumeWriter, NeedsNoCheckOfFatOrExfat) {
+    for (const VolumeKind kind : {VolumeKind::fat32, VolumeKind::exfat}) {
+        MemoryDrive drive(40 * kMiB);
+        FormatOptions options;
+        options.kind = kind;
+        ASSERT_TRUE(format_volume(drive, 0, drive.size(), options).ok());
+        auto needs = volume_needs_check(drive, 0, drive.size());
+        ASSERT_TRUE(needs.ok());
+        EXPECT_FALSE(needs.value());
+    }
+#if !defined(_WIN32)
+    // chkdsk is a program of Windows; the Windows CI job runs it on a real disk (dc_ntfs_sample --chkdsk).
+    EXPECT_FALSE(can_check_removable_volumes());
+    EXPECT_EQ(check_removable_volume("/dev/sdz", 0).error().code, ErrorCode::unsupported);
+#endif
+}
+
 /// can_write_volume() knows a FAT boot sector and refuses zeros.
 TEST(VolumeWriter, KnowsTheFileSystems) {
     MemoryDrive drive(40 * kMiB);
