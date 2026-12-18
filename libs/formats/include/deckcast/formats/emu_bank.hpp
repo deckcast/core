@@ -31,6 +31,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/pcm.hpp>
+#include <deckcast/formats/sample_bank.hpp>
 
 #include <span>
 #include <string>
@@ -66,15 +67,8 @@ struct EmuBank {
     std::vector<EmuBankItem> items;  ///< The items, in the order of the TOC.
 };
 
-/// The facts of a sample.
-struct EmuSampleInfo {
-    u32 sample_rate{0};  ///< The sample rate in Hz.
-    u16 channels{1};     ///< 1 or 2.
-    u64 frames{0};       ///< The frames.
-    bool loop{false};    ///< The loop is on.
-    u64 loop_start{0};   ///< The first frame of the loop.
-    u64 loop_end{0};     ///< The last frame of the loop.
-};
+/// The facts of a sample (the same facts as for each sample bank).
+using EmuSampleInfo = SampleInfo;
 
 /// Reads the TOC of an E4 or Emulator X file. The bytes can be only the start of the file: the TOC must be in them.
 /// It fails with parse when the file is not an E4 or Emulator X file or its TOC is damaged.
@@ -85,5 +79,33 @@ struct EmuSampleInfo {
 
 /// Decodes the samples of a sample item ("E3S1" or "E5S1") to PCM. The chunk must be in bytes.
 [[nodiscard]] Result<PcmAudio> decode_emu_sample(std::span<const u8> bytes, const EmuBankItem& item);
+
+/// An E4 bank or an Emulator X sample file as a SampleBank: its sample items ("E3S1" or "E5S1"). The presets and the
+/// sample links of an Emulator X bank are not samples of the file, so they are not listed.
+class EmuSampleBank final : public SampleBank {
+public:
+    /// Gives "E-mu E4 bank" or "E-mu Emulator X file".
+    [[nodiscard]] std::string format_name() const override;
+    /// Gives the sample items that have good facts.
+    [[nodiscard]] std::span<const BankSample> samples() const noexcept override { return samples_; }
+    /// Decodes a sample item.
+    [[nodiscard]] Result<PcmAudio> decode(usize index) const override;
+
+    /// Gives the TOC of the file.
+    [[nodiscard]] const EmuBank& bank() const noexcept { return bank_; }
+
+private:
+    /// Lets open_emu_sample_bank fill the bank.
+    friend Result<EmuSampleBank> open_emu_sample_bank(std::vector<u8> bytes);
+
+    std::vector<u8> bytes_;            ///< The whole file.
+    EmuBank bank_;                     ///< The TOC.
+    std::vector<usize> items_;         ///< The index in bank_.items of each sample.
+    std::vector<BankSample> samples_;  ///< The samples.
+};
+
+/// Opens a whole E4 bank or Emulator X file as a SampleBank. A sample item whose facts are damaged is left out.
+/// It fails like read_emu_bank.
+[[nodiscard]] Result<EmuSampleBank> open_emu_sample_bank(std::vector<u8> bytes);
 
 }  // namespace dc::formats

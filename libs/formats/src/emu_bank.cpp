@@ -291,4 +291,41 @@ Result<PcmAudio> decode_emu_sample(std::span<const u8> bytes, const EmuBankItem&
     return audio;
 }
 
+/// Names the kind of the file.
+std::string EmuSampleBank::format_name() const {
+    return bank_.emulator_x ? "E-mu Emulator X file" : "E-mu E4 bank";
+}
+
+/// Decodes the sample item at the index.
+Result<PcmAudio> EmuSampleBank::decode(usize index) const {
+    if (index >= items_.size()) {
+        return fail(ErrorCode::invalid_argument, "No sample has this index");
+    }
+    return decode_emu_sample(bytes_, bank_.items[items_[index]]);
+}
+
+/// Reads the TOC and the facts of each sample item.
+Result<EmuSampleBank> open_emu_sample_bank(std::vector<u8> bytes) {
+    auto toc = read_emu_bank(bytes);
+    if (!toc.ok()) {
+        return toc.error();
+    }
+    EmuSampleBank out;
+    out.bank_ = std::move(toc.value());
+    for (usize i = 0; i < out.bank_.items.size(); ++i) {
+        const auto& item = out.bank_.items[i];
+        if (emu_item_kind(item.type) != EmuItemKind::sample) {
+            continue;
+        }
+        auto info = emu_sample_info(bytes, item);
+        if (!info.ok()) {
+            continue;
+        }
+        out.items_.push_back(i);
+        out.samples_.push_back(BankSample{item.number, item.name, info.value()});
+    }
+    out.bytes_ = std::move(bytes);
+    return out;
+}
+
 }  // namespace dc::formats
