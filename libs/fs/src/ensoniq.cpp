@@ -7,6 +7,8 @@
 #include <array>
 #include <cctype>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
 namespace dc::fs {
 
@@ -30,6 +32,12 @@ constexpr u8 kTypeFolder = 2;
 constexpr u8 kTypeParent = 8;
 /// The most blocks of a disk: a large SCSI disk of the ASR has 24 bits of block numbers.
 constexpr u32 kMaxBlocks = 1U << 24U;
+
+/// The bytes before the tags of a GKH header, the bytes of one tag, and the ID of the tag with the offset of the
+/// blocks.
+constexpr usize kGkhLead = 8;
+constexpr usize kGkhTagBytes = 10;
+constexpr u8 kGkhDataTag = 0x0B;
 
 /// Reads a 16-bit value, most significant byte first.
 u16 be16(const u8* p) {
@@ -356,6 +364,52 @@ bool EnsoniqVolume::names_match(std::string_view entry_name, std::string_view pa
 /// Gives the depth limit of the read limits.
 int EnsoniqVolume::max_depth() const noexcept {
     return limits_.max_depth;
+}
+
+/// Checks the magic, then finds the tag with the offset of the blocks.
+Result<usize> gkh_data_offset(std::span<const u8> file) {
+    constexpr std::string_view kMagic = "TDDFI";
+    if (file.size() < kGkhLead || std::memcmp(file.data(), kMagic.data(), kMagic.size()) != 0) {
+        return fail(ErrorCode::parse, "The file has no GKH header");
+    }
+    const usize tags = file[6];
+    for (usize t = 0; t < tags; ++t) {
+        const usize at = kGkhLead + t * kGkhTagBytes;
+        if (at + kGkhTagBytes > file.size()) {
+            break;
+        }
+        if (file[at] == kGkhDataTag) {
+            const usize offset = file[at + 6] | (usize{file[at + 7]} << 8U) | (usize{file[at + 8]} << 16U) |
+                                 (usize{file[at + 9]} << 24U);
+            if (offset < kGkhLead + tags * kGkhTagBytes || offset >= file.size()) {
+                break;
+            }
+            return offset;
+        }
+    }
+    return fail(ErrorCode::parse, "The GKH header has no valid offset of the disk blocks");
+}
+
+/// Reads the start of the file and checks the magic.
+bool is_gkh_file(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::array<char, 5> magic{};
+    return in.read(magic.data(), magic.size()) && std::memcmp(magic.data(), "TDDFI", magic.size()) == 0;
+}
+
+/// Reads the whole file (a floppy image is small) and keeps the bytes after the header.
+Result<std::unique_ptr<BlockSource>> open_gkh_source(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        return fail(ErrorCode::not_found, "Cannot open the GKH file");
+    }
+    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto offset = gkh_data_offset(bytes);
+    if (!offset.ok()) {
+        return offset.error();
+    }
+    bytes.erase(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(offset.value()));
+    return std::unique_ptr<BlockSource>(std::make_unique<MemorySource>(std::move(bytes), kBlock));
 }
 
 }  // namespace dc::fs
