@@ -164,4 +164,41 @@ TEST(VolumeFormat, RefusesBadRanges) {
     EXPECT_STREQ(dc::fs::to_string(VolumeKind::ntfs), "NTFS");
 }
 
+/// Gives a 32-bit little-endian value of the bytes of a memory drive.
+u32 le32_at(const dc::fs::MemoryDrive& drive, u64 offset) {
+    const auto* p = drive.bytes().data() + static_cast<usize>(offset);
+    return u32{p[0]} | (u32{p[1]} << 8) | (u32{p[2]} << 16) | (u32{p[3]} << 24);
+}
+
+/// Formats each file system at sector 2048, copies it to sector 40960 and relocates it: the hidden sectors (FAT32 and
+/// NTFS, with their backups) or PartitionOffset (exFAT, with a valid checksum) give the new start.
+TEST(VolumeFormat, RelocatesVolumes) {
+    for (const auto kind : {VolumeKind::fat32, VolumeKind::exfat, VolumeKind::ntfs}) {
+        dc::fs::MemoryDrive drive(128 * kMiB);
+        const u64 bytes = 40 * kMiB;
+        FormatOptions options;
+        options.kind = kind;
+        options.hidden_sectors = 2048;
+        ASSERT_TRUE(dc::fs::format_volume(drive, 2048 * 512, bytes, options).ok());
+        std::copy_n(drive.bytes().begin() + 2048 * 512, static_cast<usize>(bytes), drive.bytes().begin() + 40960 * 512);
+        auto moved = dc::fs::relocate_volume(drive, 40960, bytes / 512);
+        ASSERT_TRUE(moved.ok());
+        EXPECT_TRUE(moved.value()) << dc::fs::to_string(kind);
+        const u64 base = 40960 * 512;
+        if (kind == VolumeKind::exfat) {
+            EXPECT_EQ(le32_at(drive, base + 0x40), 40960U);
+            for (const u64 region : {base, base + 12 * 512}) {
+                const std::span<const u8> eleven(drive.bytes().data() + static_cast<usize>(region), 11 * 512);
+                EXPECT_EQ(le32_at(drive, region + 11 * 512), dc::fs::exfat_boot_checksum(eleven, 512));
+            }
+        } else {
+            EXPECT_EQ(le32_at(drive, base + 0x1C), 40960U) << dc::fs::to_string(kind);
+            const u64 backup = kind == VolumeKind::fat32 ? base + 6 * 512 : base + bytes - 512;
+            EXPECT_EQ(le32_at(drive, backup + 0x1C), 40960U) << dc::fs::to_string(kind);
+        }
+    }
+    dc::fs::MemoryDrive empty(4 * kMiB);
+    EXPECT_FALSE(dc::fs::relocate_volume(empty, 0, 100).value());
+}
+
 }  // namespace

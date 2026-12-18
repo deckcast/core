@@ -19,6 +19,8 @@ namespace dc::fs {
 
 namespace {
 
+using detail::le16;
+using detail::le64;
 using detail::put_le16;
 using detail::put_le32;
 using detail::put_le64;
@@ -408,6 +410,112 @@ u32 exfat_boot_checksum(std::span<const u8> eleven_sectors, u32 sector_bytes) no
         sum = checksum_step(sum, eleven_sectors[i]);
     }
     return sum;
+}
+
+namespace {
+
+/// Reads one sector of a volume.
+Result<std::vector<u8>> read_volume_sector(RawDrive& drive, u64 sector) {
+    std::vector<u8> data(drive.sector_size());
+    if (auto read = drive.read(sector * drive.sector_size(), data); !read.ok()) {
+        return read.error();
+    }
+    return data;
+}
+
+/// Sets the 32-bit hidden sectors field (offset 1Ch) of a FAT or NTFS boot sector at a sector, when it has the 55h AAh
+/// signature.
+Result<void> set_hidden_sectors(RawDrive& drive, u64 sector, u32 hidden) {
+    auto data = read_volume_sector(drive, sector);
+    if (!data.ok()) {
+        return data.error();
+    }
+    auto& d = data.value();
+    if (d[510] != 0x55 || d[511] != 0xAA) {
+        return {};
+    }
+    put_le32(d.data() + 0x1C, hidden);
+    return drive.write(sector * drive.sector_size(), d);
+}
+
+/// Sets PartitionOffset in one exFAT boot region at a sector and writes the checksum sector again.
+Result<void> set_exfat_offset(RawDrive& drive, u64 region, u64 offset) {
+    const u32 sb = drive.sector_size();
+    std::vector<u8> sectors(12 * usize{sb});
+    if (auto read = drive.read(region * sb, sectors); !read.ok()) {
+        return read;
+    }
+    if (std::memcmp(sectors.data() + 3, "EXFAT   ", 8) != 0) {
+        return {};
+    }
+    put_le64(sectors.data() + 0x40, offset);
+    const u32 sum = exfat_boot_checksum(std::span<const u8>(sectors.data(), 11 * usize{sb}), sb);
+    for (usize i = 11 * usize{sb}; i + 4 <= sectors.size(); i += 4) {
+        put_le32(sectors.data() + i, sum);
+    }
+    return drive.write(region * sb, sectors);
+}
+
+}  // namespace
+
+/// Reads the boot sector, finds the file system by its OEM name and BIOS parameter block, and changes the start
+/// fields in the boot sector and in its backups.
+Result<bool> relocate_volume(RawDrive& drive, u64 first_sector, u64 sectors) {
+    const u32 sb = drive.sector_size();
+    if (sb < 512 || sectors == 0) {
+        return false;
+    }
+    auto boot = read_volume_sector(drive, first_sector);
+    if (!boot.ok()) {
+        return boot.error();
+    }
+    const auto& b = boot.value();
+    if (std::memcmp(b.data() + 3, "EXFAT   ", 8) == 0) {
+        if (b[0x6C] >= 31 || (u32{1} << b[0x6C]) != sb || sectors < 24) {
+            return false;
+        }
+        for (const u64 region : {first_sector, first_sector + 12}) {
+            if (auto set = set_exfat_offset(drive, region, first_sector); !set.ok()) {
+                return set.error();
+            }
+        }
+        if (auto flushed = drive.flush(); !flushed.ok()) {
+            return flushed.error();
+        }
+        return true;
+    }
+    const u32 bytes_per_sector = le16(b.data() + 11);
+    const bool jump = b[0] == 0xEB || b[0] == 0xE9;
+    if (!jump || bytes_per_sector != sb || b[510] != 0x55 || b[511] != 0xAA || first_sector > 0xFFFFFFFFULL) {
+        return false;
+    }
+    const auto hidden = static_cast<u32>(first_sector);
+    std::vector<u64> places{first_sector};
+    if (std::memcmp(b.data() + 3, "NTFS    ", 8) == 0) {
+        const u64 total = le64(b.data() + 0x28);
+        if (total < sectors) {
+            places.push_back(first_sector + total);
+        }
+    } else {
+        const u16 reserved = le16(b.data() + 0x0E);
+        const u8 fats = b[0x10];
+        if (reserved == 0 || fats == 0 || fats > 2 || b[0x0D] == 0 || (b[0x0D] & (b[0x0D] - 1)) != 0) {
+            return false;
+        }
+        const u16 backup = le16(b.data() + 0x32);
+        if (le16(b.data() + 0x16) == 0 && backup != 0 && backup < reserved) {
+            places.push_back(first_sector + backup);
+        }
+    }
+    for (const u64 place : places) {
+        if (auto set = set_hidden_sectors(drive, place, hidden); !set.ok()) {
+            return set.error();
+        }
+    }
+    if (auto flushed = drive.flush(); !flushed.ok()) {
+        return flushed.error();
+    }
+    return true;
 }
 
 /// Compresses the NTFS up-case table once: identity runs become FFFFh and the length.

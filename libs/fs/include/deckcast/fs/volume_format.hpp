@@ -104,6 +104,13 @@ struct ExfatLayout {
 /// fields of the boot sector.
 [[nodiscard]] u32 exfat_boot_checksum(std::span<const u8> eleven_sectors, u32 sector_bytes) noexcept;
 
+/// Tells a volume that it now starts at another sector of the drive, after a copy or a move of its partition: the
+/// hidden sectors of a FAT12, FAT16, FAT32 or NTFS boot sector (and of the FAT32 and NTFS backup boot sectors), or the
+/// PartitionOffset of both exFAT boot regions with their checksums. The volume is at first_sector and has sectors
+/// sectors. It gives true when it changed a volume, and false for another file system, a sector size that is not the
+/// sector size of the drive, or a FAT or NTFS start past the 32-bit field. It fails with the errors of the drive.
+[[nodiscard]] Result<bool> relocate_volume(RawDrive& drive, u64 first_sector, u64 sectors);
+
 /// Gives the up-case table of exFAT in its compressed form (runs of identity mappings as FFFFh and the length), and
 /// its checksum.
 [[nodiscard]] const std::vector<u8>& exfat_upcase_table(u32* checksum = nullptr);
