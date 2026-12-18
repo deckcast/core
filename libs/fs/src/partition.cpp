@@ -29,8 +29,8 @@ using detail::le32;
 using detail::le64;
 
 using detail::add_partition;
+using detail::block_bytes;
 using detail::read_at;
-using detail::source_bytes;
 
 /// Converts UTF-16LE code units (up to the first zero) to UTF-8.
 std::string utf16le_to_utf8(const u8* p, usize units) {
@@ -217,7 +217,7 @@ bool mbr_empty(const std::vector<u8>& s) noexcept {
 /// Reads the logical partitions of an extended partition: a chain of extended boot records. Each record has the
 /// logical partition (relative to the record) and the link to the next record (relative to the extended partition).
 Result<void> read_logical(BlockSource& source, PartitionTable& table, u64 extended_first, u64 extended_sectors) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     std::set<u64> seen;
     u64 record = extended_first;
     u32 number = 5;
@@ -259,7 +259,7 @@ Result<PartitionTable> read_mbr(BlockSource& source, const std::vector<u8>& sect
     PartitionTable table;
     table.scheme = PartitionScheme::mbr;
     table.disk_signature = le32(sector.data() + 440);
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     for (u32 i = 0; i < 4; ++i) {
         const u8* e = sector.data() + 446 + i * 16;
         const u8 type = e[4];
@@ -291,7 +291,7 @@ Result<PartitionTable> read_mbr(BlockSource& source, const std::vector<u8>& sect
 /// Reads and checks a GPT header at a sector, and its entry array. Gives nothing when the header or the array is
 /// not valid.
 Result<std::optional<PartitionTable>> read_gpt_at(BlockSource& source, u32 sector_bytes, u64 lba) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     if (lba * sector_bytes + 512 > total) {
         return std::optional<PartitionTable>{};
     }
@@ -363,7 +363,7 @@ Result<std::optional<PartitionTable>> read_gpt_at(BlockSource& source, u32 secto
 /// Reads a GPT with sectors of 512 or 4096 bytes: the primary header at LBA 1, else the backup header in the last
 /// sector.
 Result<std::optional<PartitionTable>> read_gpt(BlockSource& source) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     for (const u32 sector_bytes : {512U, 4096U}) {
         auto primary = read_gpt_at(source, sector_bytes, 1);
         if (!primary.ok() || primary.value().has_value()) {
@@ -442,11 +442,11 @@ const char* to_string(PartitionScheme scheme) noexcept {
 /// Finds the table: a GPT first (it has a protective MBR), then the labels with a magic number (Apple, SGI, Sun,
 /// BSD, Amiga, PC-98), then an MBR, then an Atari root sector, which has no magic number.
 Result<PartitionTable> read_partitions(BlockSource& source) {
-    if (source_bytes(source) < 512) {
+    if (block_bytes(source) < 512) {
         return PartitionTable{};
     }
     // One read of the start of the disk serves the readers that look at more than sector 0.
-    auto s0 = read_at(source, 0, static_cast<usize>(std::min<u64>(source_bytes(source) / 512 * 512, 8192)));
+    auto s0 = read_at(source, 0, static_cast<usize>(std::min<u64>(block_bytes(source) / 512 * 512, 8192)));
     if (!s0.ok()) {
         return s0.error();
     }

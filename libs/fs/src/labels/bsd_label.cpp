@@ -18,13 +18,13 @@ namespace dc::fs {
 namespace {
 
 using detail::add_partition;
+using detail::block_bytes;
 using detail::le16;
 using detail::le32;
 using detail::le64;
 using detail::put_le16;
 using detail::put_le32;
 using detail::put_le64;
-using detail::source_bytes;
 
 /// The magic number of the label, in d_magic and d_magic2.
 constexpr u32 kMagic = 0x82564557;
@@ -150,7 +150,7 @@ std::unique_ptr<TableScheme> make_bsd_scheme() {
 
 /// Finds the label at byte 64 of sector 0, else at the start of sector 1, then reads its partitions.
 LabelRead read_bsd_label(BlockSource& source, std::span<const u8> head) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     std::vector<u8> sector(head.begin(), head.begin() + 512);
     usize at = 64;
     u64 label_offset = 0;

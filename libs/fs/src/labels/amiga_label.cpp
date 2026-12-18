@@ -22,8 +22,8 @@ namespace {
 
 using detail::add_partition;
 using detail::be32;
+using detail::block_bytes;
 using detail::put_be32;
-using detail::source_bytes;
 
 /// The ids of the blocks.
 constexpr u32 kRdsk = 0x5244534B;
@@ -309,7 +309,7 @@ std::unique_ptr<TableScheme> make_amiga_scheme() {
 
 /// Finds the RDB in the first 16 blocks, then follows the list of partition blocks.
 LabelRead read_amiga_label(BlockSource& source, std::span<const u8> head) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     std::vector<u8> rdb(head.begin(), head.begin() + 512);
     u64 rdb_block = 0;
     for (; rdb_block < kRdbBlocks; ++rdb_block) {

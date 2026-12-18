@@ -20,11 +20,11 @@ namespace dc::fs {
 namespace {
 
 using detail::add_partition;
+using detail::block_bytes;
 using detail::fixed_text;
 using detail::le16;
 using detail::put_fixed_text;
 using detail::put_le16;
-using detail::source_bytes;
 
 /// The number of entries.
 constexpr u32 kEntries = 16;
@@ -150,7 +150,7 @@ std::unique_ptr<TableScheme> make_pc98_scheme() {
 /// Checks the IPL, finds the geometry (from an end head and sector, else the geometry of a new table for the disk),
 /// then reads the entries.
 LabelRead read_pc98_label(BlockSource& source, std::span<const u8> head) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     if (!has_ipl(head.data()) || total < 1024) {
         return std::optional<PartitionTable>{};
     }

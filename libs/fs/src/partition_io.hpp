@@ -20,14 +20,14 @@
 
 namespace dc::fs::detail {
 
-/// Gives the bytes of the source.
-[[nodiscard]] inline u64 source_bytes(const BlockSource& source) noexcept {
+/// Gives the bytes of all blocks of the source.
+[[nodiscard]] inline u64 block_bytes(const BlockSource& source) noexcept {
     return source.block_count() * source.block_size();
 }
 
 /// Reads bytes at an offset. A range past the end of the source gives invalid_argument.
 [[nodiscard]] inline Result<std::vector<u8>> read_at(BlockSource& source, u64 offset, usize size) {
-    if (offset > source_bytes(source) || size > source_bytes(source) - offset) {
+    if (offset > block_bytes(source) || size > block_bytes(source) - offset) {
         return fail(ErrorCode::invalid_argument, "The range is past the end of the source");
     }
     std::vector<u8> out(size);

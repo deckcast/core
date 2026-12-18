@@ -18,9 +18,9 @@ namespace {
 
 using detail::add_partition;
 using detail::be32;
+using detail::block_bytes;
 using detail::put_be16;
 using detail::put_be32;
-using detail::source_bytes;
 
 /// The magic number at byte 0.
 constexpr u32 kMagic = 0x0BE5A941;
@@ -167,7 +167,7 @@ LabelRead read_sgi_label(BlockSource& source, std::span<const u8> head) {
     table.scheme = PartitionScheme::sgi;
     table.checksum_ok = word_sum(header) == 0;
     table.label_ranges.emplace_back(0, 512);
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     for (u32 i = 0; i < 16; ++i) {
         const u8* slot = header + kTable + i * 12;
         const u32 sectors = be32(slot);

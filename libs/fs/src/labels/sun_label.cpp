@@ -20,10 +20,10 @@ namespace {
 using detail::add_partition;
 using detail::be16;
 using detail::be32;
+using detail::block_bytes;
 using detail::put_be16;
 using detail::put_be32;
 using detail::put_fixed_text;
-using detail::source_bytes;
 
 /// The magic number at byte 508.
 constexpr u16 kMagic = 0xDABE;
@@ -164,7 +164,7 @@ LabelRead read_sun_label(BlockSource& source, std::span<const u8> head) {
     table.track_sectors = be16(label + kTrack);
     table.label_ranges.emplace_back(0, 512);
     const u64 cylinder = u64{table.heads} * table.track_sectors;
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     for (u32 i = 0; i < 8; ++i) {
         const u8 tag = label[kInfos + i * 4 + 1];
         const u32 sectors = be32(label + kTable + i * 8 + 4);

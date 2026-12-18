@@ -24,10 +24,10 @@ namespace {
 using detail::add_partition;
 using detail::be16;
 using detail::be32;
+using detail::block_bytes;
 using detail::put_be16;
 using detail::put_be32;
 using detail::read_at;
-using detail::source_bytes;
 
 /// The byte offsets of the root sector.
 constexpr usize kIcd = 0x156;
@@ -339,7 +339,7 @@ std::unique_ptr<TableScheme> make_atari_scheme() {
 /// Checks the disk size, the bad sector list and each entry as GNU Parted does, then reads the primary entries, the
 /// XGM chain or the ICD entries.
 LabelRead read_atari_label(BlockSource& source, std::span<const u8> head) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     const u8* root = head.data();
     const u64 disk_sectors = total / 512;
     const u32 disk = be32(root + kDiskSize);

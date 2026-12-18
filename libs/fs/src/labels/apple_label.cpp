@@ -22,11 +22,11 @@ namespace {
 using detail::add_partition;
 using detail::be16;
 using detail::be32;
+using detail::block_bytes;
 using detail::fixed_text;
 using detail::put_be16;
 using detail::put_be32;
 using detail::put_fixed_text;
-using detail::source_bytes;
 
 /// The largest number of map entries that the reader reads.
 constexpr u32 kMaxEntries = 256;
@@ -185,7 +185,7 @@ LabelRead read_apple_label(BlockSource& source, std::span<const u8> head) {
     if (block != 512 && block != 1024 && block != 2048 && block != 4096) {
         block = 512;
     }
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     PartitionTable table;
     table.scheme = PartitionScheme::apple;
     table.sector_bytes = block;
