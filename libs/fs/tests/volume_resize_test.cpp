@@ -25,7 +25,9 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
@@ -466,9 +468,129 @@ TEST(VolumeResize, RefusesWhatItCannotDo) {
     EXPECT_TRUE(can_resize_volume(drive, 0));
 }
 
+/// A Linux swap area of 64 MiB shrinks to 16 MiB and grows to 32 MiB: only the last page of the header changes, and
+/// bad pages after the new end leave the list.
+TEST(VolumeResize, ResizesALinuxSwapArea) {
+    constexpr u64 kMiB = u64{1} << 20U;
+    MemoryDrive drive(64 * kMiB);
+    std::vector<u8> header(4096, 0);
+    put_le32(&header[1024], 1);
+    put_le32(&header[1028], static_cast<u32>(64 * kMiB / 4096 - 1));
+    put_le32(&header[1032], 2);
+    put_le32(&header[1536], 100);
+    put_le32(&header[1540], 10000);
+    std::memcpy(&header[4086], "SWAPSPACE2", 10);
+    ASSERT_TRUE(drive.write(0, header).ok());
+    ASSERT_TRUE(can_resize_volume(drive, 0));
+    auto limits = volume_resize_limits(drive, 0, 64 * kMiB);
+    ASSERT_TRUE(limits.ok()) << limits.error().message;
+    EXPECT_EQ(limits.value().file_system, "Linux swap");
+    EXPECT_EQ(limits.value().min_bytes, 10U * 4096U);
+    auto r = resize_volume(drive, 0, 64 * kMiB, 16 * kMiB);
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(le32(&drive.bytes()[1028]), 16 * kMiB / 4096 - 1);
+    EXPECT_EQ(le32(&drive.bytes()[1032]), 1U);
+    EXPECT_EQ(le32(&drive.bytes()[1536]), 100U);
+    EXPECT_EQ(le32(&drive.bytes()[1540]), 0U);
+    ASSERT_TRUE(resize_volume(drive, 0, 16 * kMiB, 32 * kMiB).ok());
+    EXPECT_EQ(le32(&drive.bytes()[1028]), 32 * kMiB / 4096 - 1);
+}
+
+/// Runs a command of the shell and tells if it ended with status 0.
+bool run(const std::string& command) {
+    return std::system(command.c_str()) == 0;  // NOLINT(concurrency-mt-unsafe,cert-env33-c): a test of the tools.
+}
+
+/// Reads a whole file.
+std::vector<u8> file_bytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::vector<u8>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+/// Makes ext images with mkfs.ext4 (ext4 with 1 KiB and 4 KiB blocks, without METADATA_CSUM, ext3 and ext2), puts
+/// files and a directory in the last groups with debugfs, shrinks each one to its smallest size and grows it again.
+/// e2fsck must find no problem, and debugfs must read the same files. The test needs e2fsprogs; without them it is
+/// skipped.
+TEST(VolumeResize, ShrinksAndGrowsExtWithE2fsprogs) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "e2fsprogs are not on Windows";
+#else
+    if (!run("mkfs.ext4 -V >/dev/null 2>&1") || !run("debugfs -V >/dev/null 2>&1") ||
+        !run("e2fsck -V >/dev/null 2>&1")) {
+        GTEST_SKIP() << "mkfs.ext4, debugfs or e2fsck is not installed";
+    }
+    constexpr u64 kMiB = u64{1} << 20U;
+    const std::string dir = ::testing::TempDir() + "dc_ext_resize";
+    ASSERT_TRUE(run("rm -rf '" + dir + "' && mkdir -p '" + dir + "'"));
+    std::vector<std::vector<u8>> files;
+    for (u32 i = 0; i < 24; ++i) {
+        files.push_back(pattern(static_cast<usize>(i * 37000 + 1), i));
+        std::ofstream(dir + "/f" + std::to_string(i), std::ios::binary)
+            .write(reinterpret_cast<const char*>(files.back().data()),
+                   static_cast<std::streamsize>(files.back().size()));
+    }
+    const std::vector<std::string> kinds{"-t ext4 -N 2048", "-t ext4 -b 1024 -N 2048",
+                                         "-t ext4 -O ^metadata_csum,uninit_bg", "-t ext3", "-t ext2"};
+    for (const auto& kind : kinds) {
+        SCOPED_TRACE(kind);
+        const std::string img = dir + "/img";
+        ASSERT_TRUE(run("rm -f '" + img + "' && mkfs.ext4 -q -F " + kind + " '" + img + "' 64M >/dev/null 2>&1"));
+        // Fill the first inodes and blocks for a moment, so that the files go to the last groups.
+        u64 blocks = 0;
+        {
+            auto probe = FileDrive::open(img, DriveAccess::read_only);
+            ASSERT_TRUE(probe.ok());
+            auto l = volume_resize_limits(*probe.value(), 0, 64 * kMiB);
+            ASSERT_TRUE(l.ok()) << l.error().message;
+            blocks = 64 * kMiB / l.value().cluster_bytes;
+        }
+        const std::string fill = "1 " + std::to_string(blocks * 3 / 4);
+        std::ofstream cmds(dir + "/cmds");
+        cmds << "seti <12> 1200\nsetb " << fill << "\nmkdir late\n";
+        for (u32 i = 0; i < files.size(); ++i) {
+            cmds << "write " << dir << "/f" << i << " late/f" << i << "\n";
+        }
+        cmds << "freei <12> 1200\nfreeb " << fill << "\n";
+        cmds.close();
+        ASSERT_TRUE(run("debugfs -w -f '" + dir + "/cmds' '" + img + "' >/dev/null 2>&1"));
+        run("e2fsck -fy '" + img + "' >/dev/null 2>&1");
+        ASSERT_TRUE(run("e2fsck -fn '" + img + "' >/dev/null 2>&1"));
+
+        auto drive = FileDrive::open(img, DriveAccess::read_write);
+        ASSERT_TRUE(drive.ok()) << drive.error().message;
+        auto limits = volume_resize_limits(*drive.value(), 0, 64 * kMiB);
+        ASSERT_TRUE(limits.ok()) << limits.error().message;
+        EXPECT_EQ(limits.value().file_system, kind.find("ext3") != std::string::npos   ? "ext3"
+                                              : kind.find("ext2") != std::string::npos ? "ext2"
+                                                                                       : "ext4");
+        const u64 small = limits.value().min_bytes;
+        EXPECT_LT(small, 32 * kMiB);
+        auto shrunk = resize_volume(*drive.value(), 0, 64 * kMiB, small);
+        ASSERT_TRUE(shrunk.ok()) << shrunk.error().message;
+        EXPECT_GT(shrunk.value().moved_bytes, 0U);
+        drive.value().reset();
+        ASSERT_TRUE(run("truncate -s " + std::to_string(small) + " '" + img + "'"));
+        EXPECT_TRUE(run("e2fsck -fn '" + img + "' >/dev/null 2>&1"));
+
+        ASSERT_TRUE(run("truncate -s 96M '" + img + "'"));
+        drive = FileDrive::open(img, DriveAccess::read_write);
+        ASSERT_TRUE(drive.ok());
+        auto grown = resize_volume(*drive.value(), 0, small, 96 * kMiB);
+        ASSERT_TRUE(grown.ok()) << grown.error().message;
+        drive.value().reset();
+        EXPECT_TRUE(run("e2fsck -fn '" + img + "' >/dev/null 2>&1"));
+        for (u32 i = 0; i < files.size(); i += 5) {
+            ASSERT_TRUE(run("debugfs -R 'dump /late/f" + std::to_string(i) + " " + dir + "/out' '" + img +
+                            "' >/dev/null 2>&1"));
+            EXPECT_EQ(file_bytes(dir + "/out"), files[i]) << "f" << i;
+        }
+    }
+#endif
+}
+
 /// Resizes the volume of an image file: DC_RESIZE_IMAGE (the file), DC_RESIZE_FROM and DC_RESIZE_TO (the sizes in
-/// bytes). It is for a check of volumes that other tools made (mkfs.vfat, mkfs.exfat, mkntfs); without the
-/// variables it does nothing.
+/// bytes; "min" for the smallest size). It is for a check of volumes that other tools made (mkfs.vfat, mkfs.exfat,
+/// mkntfs); without the variables it does nothing.
 TEST(VolumeResize, ResizesAnImageFile) {
     const auto file = env("DC_RESIZE_IMAGE");
     const auto from = env("DC_RESIZE_FROM");
@@ -478,7 +600,16 @@ TEST(VolumeResize, ResizesAnImageFile) {
     }
     auto drive = FileDrive::open(*file, DriveAccess::read_write);
     ASSERT_TRUE(drive.ok()) << drive.error().message;
-    auto r = resize_volume(*drive.value(), 0, std::stoull(*from), std::stoull(*to));
+    u64 target = 0;
+    if (*to == "min") {
+        auto limits = volume_resize_limits(*drive.value(), 0, std::stoull(*from));
+        ASSERT_TRUE(limits.ok()) << limits.error().message;
+        target = limits.value().min_bytes;
+        std::printf("smallest size: %llu bytes\n", static_cast<unsigned long long>(target));
+    } else {
+        target = std::stoull(*to);
+    }
+    auto r = resize_volume(*drive.value(), 0, std::stoull(*from), target);
     ASSERT_TRUE(r.ok()) << r.error().message;
     std::printf("%s: %llu to %llu bytes, %llu bytes moved\n", r.value().file_system.c_str(),
                 static_cast<unsigned long long>(r.value().old_bytes),

@@ -97,6 +97,9 @@ dc_add_library(fs
     src/volume_resize.cpp
     src/fat_resize.cpp
     src/exfat_resize.cpp
+    src/ext_meta.cpp
+    src/ext_resize.cpp
+    src/swap_resize.cpp
     src/file_drive.cpp
     src/sacd.cpp
     src/serial_port.cpp

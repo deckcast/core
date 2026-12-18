@@ -6,6 +6,7 @@
 #include "volume_resize_internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <iterator>
 
@@ -298,44 +299,77 @@ Result<u64> ClusterResizer::take_cluster(u64 from, u64 end) {
 
 namespace {
 
-/// Reads the first sector of the volume and makes the resizer of its file system.
+/// The bytes at the start of a volume that the makers look at: a swap area with pages of 64 KiB has its signature at
+/// the end of its first page.
+constexpr u64 kHeadBytes = 65536;
+
+/// A maker of a resizer.
+using Maker = std::unique_ptr<ClusterResizer> (*)(RawDrive&, u64, u64, std::span<const u8>);
+/// The makers that look at the boot sector only, in the order that open_resizer() tries them.
+constexpr std::array<Maker, 3> kBootMakers{&make_fat_resizer, &make_exfat_resizer, &make_ntfs_resizer};
+/// The makers that look at more of the start of the volume.
+constexpr std::array<Maker, 2> kHeadMakers{&make_ext_resizer, &make_swap_resizer};
+
+/// Reads the first 64 KiB of the volume (less when the volume is smaller), on whole sectors.
+Result<std::vector<u8>> read_head(RawDrive& drive, u64 offset, u64 bytes) {
+    const u32 sb = drive.sector_size();
+    std::vector<u8> head(static_cast<usize>(std::max<u64>(std::min(bytes, kHeadBytes) / sb * sb, sb)));
+    if (auto r = drive.read(offset, head); !r.ok()) {
+        return r.error();
+    }
+    return head;
+}
+
+/// Gives the first resizer that knows the volume, or nothing.
+std::unique_ptr<ClusterResizer> find_resizer(RawDrive& drive, u64 offset, u64 bytes, std::span<const u8> head) {
+    const auto boot = head.first(std::min<usize>(head.size(), std::max<u32>(drive.sector_size(), 512)));
+    for (const Maker make : kBootMakers) {
+        if (auto resizer = make(drive, offset, bytes, boot)) {
+            return resizer;
+        }
+    }
+    for (const Maker make : kHeadMakers) {
+        if (auto resizer = make(drive, offset, bytes, head)) {
+            return resizer;
+        }
+    }
+    return nullptr;
+}
+
+/// Reads the start of the volume, makes the resizer of its file system and loads it.
 Result<std::unique_ptr<ClusterResizer>> open_resizer(RawDrive& drive, u64 offset, u64 bytes) {
     const u32 sb = drive.sector_size();
     if (sb == 0 || offset % sb != 0 || bytes % sb != 0 || bytes < sb || offset + bytes > drive.size()) {
         return fail(ErrorCode::invalid_argument, "The volume is not inside the drive, or not on whole sectors");
     }
-    std::vector<u8> boot(std::max<u32>(sb, 512));
-    if (auto r = drive.read(offset, boot); !r.ok()) {
-        return r.error();
+    auto head = read_head(drive, offset, bytes);
+    if (!head.ok()) {
+        return head.error();
     }
-    for (auto* make : {&make_fat_resizer, &make_exfat_resizer, &make_ntfs_resizer}) {
-        if (auto resizer = (*make)(drive, offset, bytes, boot)) {
-            if (auto l = resizer->load(); !l.ok()) {
-                return l.error();
-            }
-            return resizer;
-        }
+    auto resizer = find_resizer(drive, offset, bytes, head.value());
+    if (!resizer) {
+        return fail(ErrorCode::unsupported,
+                    "Dub can resize only FAT12, FAT16, FAT32, exFAT, NTFS, ext2, ext3, ext4 "
+                    "and Linux swap volumes");
     }
-    return fail(ErrorCode::unsupported, "Dub can resize only FAT12, FAT16, FAT32, exFAT and NTFS volumes");
+    if (auto l = resizer->load(); !l.ok()) {
+        return l.error();
+    }
+    return resizer;
 }
 
 }  // namespace
 }  // namespace detail
 
-/// Tries each resizer on the first sector.
+/// Tries each resizer on the start of the volume.
 bool can_resize_volume(RawDrive& drive, u64 offset) {
     const u32 sb = drive.sector_size();
     if (sb == 0 || offset % sb != 0 || offset + sb > drive.size()) {
         return false;
     }
-    std::vector<u8> boot(std::max<u32>(sb, 512));
-    if (!drive.read(offset, boot).ok()) {
-        return false;
-    }
     const u64 bytes = drive.size() - offset;
-    return detail::make_fat_resizer(drive, offset, bytes, boot) != nullptr ||
-           detail::make_exfat_resizer(drive, offset, bytes, boot) != nullptr ||
-           detail::make_ntfs_resizer(drive, offset, bytes, boot) != nullptr;
+    auto head = detail::read_head(drive, offset, bytes);
+    return head.ok() && detail::find_resizer(drive, offset, bytes, head.value()) != nullptr;
 }
 
 /// Loads the volume and gives its limits.

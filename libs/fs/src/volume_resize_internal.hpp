@@ -154,5 +154,11 @@ private:
 /// Makes the resizer of an NTFS volume, or nothing when the boot sector is not NTFS.
 [[nodiscard]] std::unique_ptr<ClusterResizer> make_ntfs_resizer(RawDrive& drive, u64 offset, u64 bytes,
                                                                 std::span<const u8> boot);
+/// Makes the resizer of an ext2, ext3 or ext4 volume, or nothing when the start has no ext superblock.
+[[nodiscard]] std::unique_ptr<ClusterResizer> make_ext_resizer(RawDrive& drive, u64 offset, u64 bytes,
+                                                               std::span<const u8> head);
+/// Makes the resizer of a Linux swap area, or nothing when the start has no swap signature.
+[[nodiscard]] std::unique_ptr<ClusterResizer> make_swap_resizer(RawDrive& drive, u64 offset, u64 bytes,
+                                                                std::span<const u8> head);
 
 }  // namespace dc::fs::detail
