@@ -100,11 +100,22 @@ std::vector<u8> render(const PartitionLayout& layout, std::vector<u8> before = {
 
 /// Writes an image for a check with GNU Parted when DC_PARTED_OUT names a folder.
 void keep_for_parted(std::string_view name, const std::vector<u8>& bytes) {
-    const char* folder = std::getenv("DC_PARTED_OUT");
-    if (folder == nullptr) {
+#if defined(_MSC_VER)
+    char* buffer = nullptr;
+    usize size = 0;
+    if (_dupenv_s(&buffer, &size, "DC_PARTED_OUT") != 0 || buffer == nullptr) {
         return;
     }
-    std::ofstream out(std::string(folder) + "/" + std::string(name) + ".img", std::ios::binary);
+    const std::string folder(buffer);
+    std::free(buffer);
+#else
+    const char* value = std::getenv("DC_PARTED_OUT");  // NOLINT(concurrency-mt-unsafe): read by one test thread.
+    if (value == nullptr) {
+        return;
+    }
+    const std::string folder(value);
+#endif
+    std::ofstream out(folder + "/" + std::string(name) + ".img", std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 }
 
