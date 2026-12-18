@@ -12,8 +12,8 @@
 
 ## Documentation rules
 
-1. Write technical documents in ASD-STE100 Simplified Technical English: short sentences, active voice, one instruction in each sentence.
-2. Keep each README to an executive summary. Put the details in `docs/`.
+1. Write technical documents in simple, clear English: short sentences, active voice, one instruction in each sentence.
+2. Keep each README to a short overview. Put the details in `docs/`.
 3. Each library has a document in `docs/modules/`.
 
 ## Clean-room rules
