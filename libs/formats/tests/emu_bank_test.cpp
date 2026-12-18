@@ -84,6 +84,23 @@ TEST(EmuBank, DecodesSamples) {
     EXPECT_FALSE(decode_emu_sample(bytes, bank.items[0]).ok());
 }
 
+/// Lists and decodes the samples of a bank through the SampleBank interface: the presets are not samples.
+TEST(EmuBank, OpensAsASampleBank) {
+    auto opened = open_emu_sample_bank(make_bank());
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    const SampleBank& bank = opened.value();
+    EXPECT_EQ(bank.format_name(), "E-mu E4 bank");
+    ASSERT_EQ(bank.samples().size(), 2U);
+    EXPECT_EQ(bank.samples()[0].info.channels, 2);
+    EXPECT_EQ(bank.samples()[0].info.loop_end, 899U);
+    EXPECT_EQ(bank.samples()[1].info.frames, 37U);
+    auto mono = bank.decode(1);
+    ASSERT_TRUE(mono.ok()) << mono.error().message;
+    EXPECT_EQ(mono.value().sample_rate, 22050U);
+    EXPECT_FALSE(bank.decode(2).ok());
+    EXPECT_FALSE(open_emu_sample_bank({1, 2, 3}).ok());
+}
+
 /// Refuses a file that is not a bank, a damaged TOC and a sample with bad offsets.
 TEST(EmuBank, RefusesDamagedBanks) {
     auto bytes = make_bank();
