@@ -784,7 +784,9 @@ Result<PartitionLayout> PartitionLayout::from_table(const PartitionTable& table,
         if (p.reserved) {
             continue;
         }
-        LayoutEntry e;
+        // The entry is made in place; a local entry moved into the list gives a false GCC 13 maybe-uninitialized
+        // warning at -O3.
+        LayoutEntry& e = layout.entries_.emplace_back();
         e.number = p.number;
         e.first = p.offset / sb;
         e.sectors = p.bytes / sb;
@@ -798,7 +800,6 @@ Result<PartitionLayout> PartitionLayout::from_table(const PartitionTable& table,
         e.type_code = p.type_code;
         e.type_id = p.type_id;
         layout.rules_->fill_type(e);
-        layout.entries_.push_back(std::move(e));
     }
     layout.sort_entries();
     if (auto valid = layout.validate(); !valid.ok()) {

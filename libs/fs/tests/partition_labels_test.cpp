@@ -45,7 +45,8 @@ std::vector<u8> image_of(std::span<const ImageRun> runs) {
     std::vector<u8> image(kDisk, 0);
     for (const auto& run : runs) {
         for (usize i = 0; i + 1 < run.hex.size(); i += 2) {
-            image[run.offset + i / 2] = static_cast<u8>(std::stoi(std::string(run.hex.substr(i, 2)), nullptr, 16));
+            image[static_cast<usize>(run.offset) + i / 2] =
+                static_cast<u8>(std::stoi(std::string(run.hex.substr(i, 2)), nullptr, 16));
         }
     }
     return image;
