@@ -10,8 +10,15 @@
 /// the main directory (blocks 3 and 4), and the file allocation blocks from block 5 (170 entries of 3 bytes in each,
 /// most significant byte first). A directory has 39 entries of 26 bytes. The reader gives the same Entry values as
 /// the ISO 9660 reader, so that the image browser can use it. It reads the files as they are (the instrument, bank,
-/// sequence and song files of the keyboard). It reads a raw image of the blocks; the Giebler EDE, EDA and EDT
-/// images are not read yet.
+/// sequence and song files of the keyboard). It reads a raw image of the blocks, and a GKH image (the "Goh King Hock"
+/// format: a short tagged header, then the raw blocks) through open_gkh_source(). The Giebler EDE, EDA and EDT images
+/// are not read yet.
+///
+/// The GKH header comes from a black-box study of public GKH images (with the same disks as raw images to compare)
+/// and from the public prose note "a short header, followed by the exact contents": the 5 bytes "TDDFI", a version
+/// byte, the number of tags (byte 6), then the tags of 10 bytes each from byte 8. The tag with the ID 0Bh holds the
+/// byte offset of the blocks (32 bits, least significant byte first) at its byte 6. The blocks run to the end of the
+/// file.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -19,8 +26,10 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/volume.hpp>
 
+#include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -112,6 +121,17 @@ private:
 /// Tells if a source holds an Ensoniq disk: the device ID block ends its first pattern with "ID", and the operating
 /// system block ends its first pattern with "OS".
 [[nodiscard]] bool has_ensoniq(BlockSource& source);
+
+/// Gives the byte offset of the blocks in a GKH image (see the file comment). It fails with parse when the bytes do not
+/// start with a GKH header, or when the offset is not inside the bytes.
+[[nodiscard]] Result<usize> gkh_data_offset(std::span<const u8> file);
+
+/// Tells if a file starts with a GKH header.
+[[nodiscard]] bool is_gkh_file(const std::filesystem::path& file);
+
+/// Reads a GKH image file and gives its blocks as a source of 512-byte blocks, for open_ensoniq(). It fails with
+/// not_found when the file cannot be read and with parse for a bad header.
+[[nodiscard]] Result<std::unique_ptr<BlockSource>> open_gkh_source(const std::filesystem::path& file);
 
 /// Opens the Ensoniq disk of a source. It reads the device ID block, the operating system block and all
 /// directories. It fails with parse for a source without an Ensoniq disk.

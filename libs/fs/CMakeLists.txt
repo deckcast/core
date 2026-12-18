@@ -43,6 +43,8 @@ dc_add_library(fs
     src/hfsplus.cpp
     src/emu_e4.cpp
     src/ensoniq.cpp
+    src/extent_read.cpp
+    src/akai.cpp
     src/flux.cpp
     src/greaseweazle.cpp
     src/flux_sides.cpp
@@ -138,6 +140,7 @@ dc_add_library(fs
     tests/hfsplus_test.cpp
     tests/emu_e4_test.cpp
     tests/ensoniq_test.cpp
+    tests/akai_test.cpp
     tests/flux_test.cpp
     tests/greaseweazle_test.cpp
     tests/kryoflux_test.cpp

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/fs/apple2.hpp>
+#include <deckcast/fs/extent_read.hpp>
 
 #include <algorithm>
 #include <array>
@@ -19,7 +20,7 @@ constexpr u64 kBlock = 512;
 /// The sectors of a 5.25-inch track.
 constexpr u32 kSectorsPerTrack = 16;
 /// The extent block of a part without storage: it reads as zeros.
-constexpr u64 kHole = ~u64{0};
+constexpr u64 kHole = kHoleExtent;
 /// The bytes of a ProDOS directory entry.
 constexpr usize kEntryBytes = 39;
 /// The entries of a ProDOS directory block.
@@ -662,33 +663,7 @@ Result<std::vector<Entry>> Apple2Volume::list(const Entry& folder) {
 
 /// Copies the bytes of the extents, with zeros for the parts without storage.
 Result<usize> Apple2Volume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    if (file.folder) {
-        return fail(ErrorCode::invalid_argument, "The entry is a folder");
-    }
-    if (offset >= file.size) {
-        return usize{0};
-    }
-    const u64 want = std::min<u64>(out.size(), file.size - offset);
-    u64 done = 0;
-    u64 pos = 0;
-    for (const auto& e : file.extents) {
-        if (done == want) {
-            break;
-        }
-        if (offset + done < pos + e.length) {
-            const u64 inside = offset + done - pos;
-            const u64 n = std::min(e.length - inside, want - done);
-            const auto part = out.subspan(static_cast<usize>(done), static_cast<usize>(n));
-            if (e.block == kHole) {
-                std::fill(part.begin(), part.end(), u8{0});
-            } else if (auto r = source_->read_bytes(e.block + inside, part); !r.ok()) {
-                return r.error();
-            }
-            done += n;
-        }
-        pos += e.length;
-    }
-    return static_cast<usize>(done);
+    return read_byte_extents(*source_, file, offset, out);
 }
 
 /// Gives the facts of the record of the entry.

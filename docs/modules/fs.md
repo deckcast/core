@@ -383,11 +383,30 @@ The reader is safe on damaged volumes: tables that are not in order give `parse`
 - The main directory is in blocks 3 and 4. A directory has 39 entries of 26 bytes: the type, the name, the size in blocks, the contiguous blocks and the first block. A folder (type 2) has a directory of 2 blocks. The pointer to the parent folder (type 8) is not shown.
 - The file allocation table starts at block 5, with 170 entries of 3 bytes in each block. The reader reads the contiguous blocks of a file first, then follows the table.
 - `EnsoniqVolume` gives the same `Entry` values as `IsoVolume`, with `list`, `find`, `read` and `walk`. `file_info` gives the Ensoniq type and the blocks, and `ensoniq_type_name()` gives the name of a type. A VFX-SD file has its size in bytes; an EPS file has its size in blocks.
-- The reader reads the files as they are. It does not change the instruments or banks into WAV files.
+- The reader reads the files as they are. It does not change the instruments or banks into WAV files. `formats::open_ensoniq_instrument` reads the samples of an instrument file.
+- A GKH image (the "Goh King Hock" format) has a short tagged header before the blocks. `gkh_data_offset()` finds the blocks: the header starts with "TDDFI", byte 6 is the number of tags, the tags of 10 bytes start at byte 8, and the tag 0Bh holds the offset of the blocks at its byte 6 (32 bits, least significant byte first). `is_gkh_file()` checks the magic and `open_gkh_source()` gives the blocks as a source of 512-byte blocks. The header layout comes from a black-box study of public GKH images that are also kept as raw images. The Giebler EDE, EDA and EDT images are not read yet.
 
 The reader is safe on damaged disks: a bad block size, a file that starts outside the disk and a short FAT chain give `parse`. A damaged directory entry is left out, and the other entries stay. The tests build EPS and VFX-SD disks with contiguous files, files in parts, folders and damaged entries. `dc_disc_image ensoniq-files FLOPPY` lists a disk.
 
 `detect_image_format()` gives `iso` (a plain file of sectors) for a floppy image file with the extension .img, .ima, .vfd, .flp, .dsk or .st (Atari ST) when the file is whole 512-byte sectors and has no other format. Then the image browser of Dub finds the file system of the floppy (FAT or an Ensoniq disk).
+
+## Akai floppies
+
+`open_akai()` opens a floppy disk of the Akai S900, S950, S1000 and S1100 samplers. No public description of this format was found. The layout comes from a black-box study of the public Akai factory library disks on the Internet Archive (S900 disks of the SL500 library and S1000 disks of the SL1000 library). No program source was read.
+
+- The disk has blocks of 1024 bytes: 800 on a double density floppy, 1600 on a high density floppy.
+- The directory is at byte 0: 64 entries of 24 bytes. An entry has the name (bytes 0 to 11), the file type (byte 16), the size in bytes (bytes 17 to 19) and the first block (bytes 20 and 21). Type 0 is an empty entry.
+- The file allocation table is at byte 600h, with a 16-bit value for each block: the next block of the file. On an S900 disk 8000h ends a file, and the first entries are 0. On an S1000 disk C000h ends a file, and 4000h marks the 5 blocks of the system. The reader finds the family from the first entry.
+- An S900 name has 10 ASCII characters. An S1000 name has 12 characters in the Akai code: 0 to 9 are the digits, 10 is a space, 11 to 36 are A to Z, then "#", "+", "-" and ".". `akai_name()` decodes it.
+- The S900 types are capitals: "S" sample, "P" program, "O" overall settings, "D" drum settings. The S1000 types are lowercase: "s" sample, "p" program, "d" drum settings.
+- `AkaiVolume` gives all the files in the root folder, with `list`, `find` (case is not significant), `read` and `walk`. `file_type` gives the type. `formats::open_akai_sample` reads a sample file.
+- `has_akai()` checks the size, the FAT and asks for one file or more.
+
+The reader is safe on damaged disks: a file whose chain leaves the disk, or ends before its size, is left out, and the other files stay. The tests write S900 and S1000 disks with `tests/akai_disk_writer.hpp`, with chains in reverse order of the blocks and a damaged entry. Local checks on five factory library disks (three S900 and two S1000) found all the programs and samples.
+
+## Shared extent reads
+
+`read_byte_extents()` reads the bytes of a file whose `Extent::block` values are byte offsets in a source. `kHoleExtent` marks an extent of zeros that is not stored. The Akai, Ensoniq, E-mu E4, Amiga, Apple II, ADFS, CP/M and Commodore 1541 readers use it for `Volume::read`.
 
 ## FAT reader
 

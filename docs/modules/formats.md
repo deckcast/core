@@ -168,6 +168,8 @@ The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample
 
 - `open_emu_sample_bank` gives an E4 bank or an Emulator X sample file as an `EmuSampleBank`. It lists the sample items ("E3S1" and "E5S1"). The presets and the sample links are not samples of the file, so it does not list them. `EmuSampleInfo` is the same type as `SampleInfo`.
 - `open_sp12_disk` gives an E-mu SP-12 disk as an `Sp12Disk` (see the next section).
+- `open_ensoniq_instrument` and `open_efe_instrument` give an Ensoniq EPS, EPS-16 Plus or ASR instrument as an `EnsoniqInstrument` (see "Ensoniq instruments").
+- `open_akai_sample` gives an Akai S900 or S1000 sample file as an `AkaiSample`, a bank of one sample (see "Akai samples").
 
 ## E-mu SP-12 disks
 
@@ -183,6 +185,32 @@ The E-mu SP-12 drum machine writes its sample memory to a Commodore 1541 floppy,
 Some sounds stop abruptly, because the next sound in the bank starts on the next sample. The reader gives them as they are stored.
 
 The tests write SP-12 images with `tests/sp12_writer.hpp`: the sector order, sounds in both banks with exact 12-bit values, and damaged tables. The benchmark is `BM_Sp12OpenDecode` (one sound of 60000 samples).
+
+## Ensoniq instruments
+
+The instrument files of the Ensoniq EPS, EPS-16 Plus and ASR have no public description. The layout comes from a black-box study of public disk images on the Internet Archive (EPS and EPS-16 Plus disks, some also kept as separate EFE files to compare). No program source was read. `fs::EnsoniqVolume` gives the files of a disk.
+
+- An EFE file (the Giebler file image of one Ensoniq file) has a header of 512 bytes: CR LF, "Eps File:", the name at byte 18, the byte 1Ah at byte 49, the file type at byte 50 and the size in blocks at bytes 52 and 53. `read_efe` gives the type, the name, the size and the bytes. `has_efe_header` checks the header.
+- The instrument is a sequence of 16-bit words, most significant byte first. Most parameters use the high byte of a word. The file is a heap of objects. The size of an object is in its first two words: the high byte of word 0 is bits 0 to 7, and bits 4 to 15 of word 1 are bits 8 to 19, in units of 8 words. Words 5 to 16 hold the name of the object.
+- The instrument object starts the file and has the size of the whole instrument. The first child object starts at word 328. A layer object has 112 words. A wavesample object has a header of 144 words. When it has sample data, the samples follow the header, one signed 16-bit value in each word (the EPS uses the high 13 bits). A wavesample of 144 words uses the samples of another wavesample, so the reader does not list it.
+- Words 120, 124, 128 and 132 of a wavesample header hold the sample start, the sample end, the loop start and the loop end: signed 32-bit values, one byte in the high byte of each word. Each value / 512 is a sample index in the data of the object. The high byte of word 119 is the loop mode (0: no loop). The high byte of word 85 is the root key, and words 137 and 138 are the key range.
+- Word 136 gives the sample rate: 625000 × 256 / word (1400h is 31250 Hz). The value 0100h is 44100 Hz and a smaller value is 48000 Hz. The study checked these rates with the pitch of about 60 tonal samples and their root keys.
+- `EnsoniqInstrument` gives each wavesample with sample data, mono, from its sample start to its sample end, with its loop when the loop mode is not 0. `ensoniq_sample_rate` converts the rate word. `wavesamples()` gives the place of the data, the keys, the rate word and the loop mode.
+- `open_ensoniq_instrument` refuses an instrument whose size is not inside the bytes, and an object that runs past the end of the instrument. `open_efe_instrument` also refuses an EFE file of another type.
+
+The tests write instruments and EFE files with `tests/ensoniq_instrument_writer.hpp`: looped and unlooped wavesamples, a wavesample without data, the rate words, and damaged sizes. The benchmark is `BM_EnsoniqInstrumentOpenDecode` (one wavesample of 60000 samples).
+
+## Akai samples
+
+The sample files of the Akai S900, S950, S1000 and S1100 have no public description. The layout comes from a black-box study of the public Akai factory library disks on the Internet Archive. No program source was read. `fs::AkaiVolume` gives the files of a disk. All the values are least significant byte first.
+
+- An S900 sample has a header of 60 bytes. Bytes 0 to 9 are the name in ASCII. Bytes 10h to 13h are the number of samples, bytes 14h and 15h the sample rate in Hz, and bytes 16h and 17h the pitch in 1/16 semitone (960 is C3). Byte 1Ah is the play mode: "O" one shot, "L" loop, "A" alternating loop. Bytes 1Ch to 1Fh are the end point and bytes 24h to 27h the loop length.
+- The S900 data has 12-bit values in 3 bytes for each 2 samples. With n samples and h = n / 2, sample i (i < h) is byte 2i + 1 and the high 4 bits of byte 2i. Sample h + i is byte 2h + i and the low 4 bits of byte 2i. The study found this order from the smoothness of the decoded data.
+- An S1000 sample has a header of 150 bytes, then signed 16-bit values. Byte 0 is 3. Byte 2 is the root key. Bytes 3 to 14 are the name in the Akai code. Byte 16 is the number of loops. Bytes 26 to 29 are the number of samples. The first loop has its end point at bytes 38 to 41 and its length at bytes 44 to 47. Bytes 138 and 139 are the sample rate.
+- The loop starts at the end point minus the length and stops 1 sample before the end point. The study checked that the samples at the two ends of the loops agree.
+- `AkaiSample` gives the sample, mono, with all the stored samples, its rate and its loop. `root_key()` gives the root key. `open_akai_sample` refuses a file that is shorter than its header or its sample count, an S1000 file without the mark 3, and a rate of 0.
+
+The tests write S900 and S1000 samples with `tests/akai_sample_writer.hpp`: exact 12-bit and 16-bit values, loops, a one-shot sample and damaged files. The benchmarks are `BM_AkaiS900OpenDecode` and `BM_AkaiS1000OpenDecode` (60000 samples each).
 
 ## MIDI SysEx files and E-mu presets
 

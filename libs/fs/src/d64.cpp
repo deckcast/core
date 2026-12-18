@@ -3,6 +3,8 @@
 
 #include "deckcast/fs/d64.hpp"
 
+#include "deckcast/fs/extent_read.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <set>
@@ -281,32 +283,7 @@ Result<Entry> D64Volume::find(std::string_view path) {
 
 /// Copies the bytes from the extents.
 Result<usize> D64Volume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    if (file.folder) {
-        return fail(ErrorCode::invalid_argument, "The entry is a folder");
-    }
-    if (offset >= file.size) {
-        return usize{0};
-    }
-    const u64 want = std::min<u64>(out.size(), file.size - offset);
-    u64 done = 0;
-    u64 pos = 0;
-    for (const auto& e : file.extents) {
-        if (done == want) {
-            break;
-        }
-        if (offset + done < pos + e.length) {
-            const u64 inside = offset + done - pos;
-            const u64 n = std::min(e.length - inside, want - done);
-            if (auto r =
-                    source_->read_bytes(e.block + inside, out.subspan(static_cast<usize>(done), static_cast<usize>(n)));
-                !r.ok()) {
-                return r.error();
-            }
-            done += n;
-        }
-        pos += e.length;
-    }
-    return static_cast<usize>(done);
+    return read_byte_extents(*source_, file, offset, out);
 }
 
 /// Gives the record facts.
