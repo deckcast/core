@@ -150,6 +150,7 @@ dc_add_library(fs
     tests/partition_test.cpp
     tests/partition_layout_test.cpp
     tests/partition_labels_test.cpp
+    tests/erase_plan_test.cpp
     tests/partition_report_test.cpp
     tests/volume_format_test.cpp
     tests/removable_drive_test.cpp

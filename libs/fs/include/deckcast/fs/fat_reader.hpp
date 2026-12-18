@@ -78,7 +78,7 @@ public:
     [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
     /// Gives the byte ranges of the free clusters (FAT entry 0), joined where they follow each other, for
     /// find_lost_files(). Extent::block is a byte offset in the source.
-    [[nodiscard]] Result<std::vector<Extent>> free_space();
+    [[nodiscard]] Result<std::vector<Extent>> free_space() override;
 
 protected:
     /// Compares a name in a path with the name of an entry: FAT ignores the case of the letters.
@@ -87,8 +87,28 @@ protected:
     [[nodiscard]] int max_depth() const noexcept override;
     /// Opens a folder that has a cluster. A folder entry with cluster 0 points back to the root.
     [[nodiscard]] bool can_open(const Entry& entry) const noexcept override;
+    /// Gives the plan of a secure erase: the clusters of the entries and of all entries below them, then the writes
+    /// that mark their records deleted (with the names cleared) and free the clusters in each FAT. FAT32 also gets the
+    /// free count of FSInfo marked as not known.
+    [[nodiscard]] Result<ErasePlan> plan_erase(const std::vector<std::string>& paths) override;
 
 private:
+    /// An entry of a folder with the places of its records in the bytes of the folder.
+    struct Record {
+        Entry entry;     ///< The entry, as list() gives it.
+        usize first{0};  ///< The byte index of the first record: the first long name record, else the short record.
+        usize last{0};   ///< The byte index of the short record.
+    };
+    /// Reads the records of a folder in their order, without ".", "..", the label and deleted records.
+    [[nodiscard]] Result<std::vector<Record>> records(const Entry& folder);
+    /// Gives the clusters of a chain in order. A first cluster outside the volume gives no cluster.
+    [[nodiscard]] Result<std::vector<u32>> chain(u32 first);
+    /// Gives the byte ranges in the source where the records of a folder are.
+    [[nodiscard]] Result<std::vector<Extent>> record_places(const Entry& folder);
+    /// Adds the records of one path to the patches of a plan, and its clusters (with those below it) to clusters.
+    [[nodiscard]] Result<void> add_to_plan(const std::string& path, ErasePlan& plan, std::vector<u32>& clusters);
+    /// Gives the writes that set the FAT entries of the clusters to 0 in each FAT.
+    [[nodiscard]] Result<std::vector<BytePatch>> free_patches(std::vector<u32> clusters);
     /// A folder that deleted() reads.
     struct ScanFolder {
         std::vector<u8> bytes;  ///< The records.
@@ -124,10 +144,12 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     FatInfo info_;
-    u64 fat_offset_{0};    ///< The byte offset of the first FAT.
-    u64 root_offset_{0};   ///< FAT12 and FAT16: the byte offset of the fixed root folder.
-    u32 root_entries_{0};  ///< FAT12 and FAT16: the records of the fixed root folder.
-    u64 data_offset_{0};   ///< The byte offset of cluster 2.
+    u64 fat_offset_{0};     ///< The byte offset of the first FAT.
+    u64 fat_bytes_{0};      ///< The bytes of one FAT.
+    u64 fsinfo_offset_{0};  ///< FAT32: the byte offset of the FSInfo sector, or 0 without a valid one.
+    u64 root_offset_{0};    ///< FAT12 and FAT16: the byte offset of the fixed root folder.
+    u32 root_entries_{0};   ///< FAT12 and FAT16: the records of the fixed root folder.
+    u64 data_offset_{0};    ///< The byte offset of cluster 2.
     std::unordered_map<u64, std::vector<u8>> fat_cache_;  ///< FAT sectors that were read, by sector.
     u32 last_first_{0};                                   ///< read(): the first cluster of the last file read.
     u64 last_index_{0};                                   ///< read(): the index of the last cluster in its chain.

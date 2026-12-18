@@ -1027,6 +1027,28 @@ void BM_FatRead(benchmark::State& state) {
 }
 BENCHMARK(BM_FatRead)->Unit(benchmark::kMillisecond);
 
+/// Plans the secure erase of a folder of 50 files and of the file of 32 MiB of fat_bench_volume(): the walk, the
+/// cluster chains and the changed FAT sectors.
+void BM_FatErasePlan(benchmark::State& state) {
+    dc::fs::MemorySource source(fat_bench_volume(), 512);
+    auto volume = dc::fs::open_fat(source);
+    if (!volume.ok()) {
+        state.SkipWithError("open_fat failed");
+        return;
+    }
+    for (auto _ : state) {
+        auto folder = volume.value().erase_plan("/folder 7");
+        auto big = volume.value().erase_plan("/sources/big.bin");
+        if (!folder.ok() || !big.ok()) {
+            state.SkipWithError("erase_plan failed");
+            break;
+        }
+        benchmark::DoNotOptimize(folder);
+        benchmark::DoNotOptimize(big);
+    }
+}
+BENCHMARK(BM_FatErasePlan)->Unit(benchmark::kMillisecond);
+
 /// Makes a 1.44 MB floppy image and fills it with 200 files of 6 KiB in 10 folders, with long names: the
 /// allocation in the FAT, the short name tails and the growth of the folders.
 void BM_FatImageFill(benchmark::State& state) {

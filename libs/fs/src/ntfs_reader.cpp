@@ -3,6 +3,8 @@
 
 #include "deckcast/fs/ntfs_reader.hpp"
 
+#include "erase_plan_util.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -766,6 +768,46 @@ Result<std::vector<u8>> NtfsVolume::cluster_bitmap() {
         return n.error();
     }
     return bitmap;
+}
+
+/// Takes the clusters of each run that is not sparse, for each file and for each file below a folder.
+Result<ErasePlan> NtfsVolume::plan_erase(const std::vector<std::string>& paths) {
+    ErasePlan plan;
+    for (const auto& path : paths) {
+        auto top = find(path);
+        if (!top.ok()) {
+            return top.error();
+        }
+        auto walked = detail::visit_tree(*this, top.value(), path, limits_.max_depth,
+                                         [&](const std::string& at, const Entry& e) -> Result<void> {
+                                             detail::count_entry(plan, e);
+                                             return e.folder ? Result<void>{} : add_runs(at, e, plan);
+                                         });
+        if (!walked.ok()) {
+            return walked.error();
+        }
+    }
+    return plan;
+}
+
+/// Reads the unnamed data stream of the file: a resident stream goes to the kept list, the runs to the data ranges.
+Result<void> NtfsVolume::add_runs(const std::string& path, const Entry& file, ErasePlan& plan) {
+    auto stream = data_stream(file.id);
+    if (!stream.ok()) {
+        return stream.error();
+    }
+    if (stream.value().resident) {
+        if (stream.value().size != 0) {
+            plan.kept.push_back(path + ": the data is in its MFT record");
+        }
+        return {};
+    }
+    for (const auto& run : stream.value().runs) {
+        if (!run.sparse && run.length != 0 && run.lcn + run.length <= info_.clusters) {
+            plan.data.push_back({run.lcn * info_.cluster_bytes, run.length * info_.cluster_bytes});
+        }
+    }
+    return {};
 }
 
 /// Reads $Bitmap and joins the free clusters.

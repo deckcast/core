@@ -5,6 +5,8 @@
 
 #include "deckcast/fs/msa.hpp"
 
+#include "erase_plan_util.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -491,7 +493,7 @@ Result<std::vector<u8>> FatVolume::folder_bytes(const Entry& folder) {
 }
 
 /// Reads the records: long name records before a short record give its long name when their checksum agrees.
-Result<std::vector<Entry>> FatVolume::list(const Entry& folder) {
+Result<std::vector<FatVolume::Record>> FatVolume::records(const Entry& folder) {
     if (!folder.folder) {
         return fail(ErrorCode::invalid_argument, folder.name + " is not a folder");
     }
@@ -500,7 +502,8 @@ Result<std::vector<Entry>> FatVolume::list(const Entry& folder) {
         return bytes.error();
     }
     const auto& b = bytes.value();
-    std::vector<Entry> out;
+    std::vector<Record> out;
+    usize start = 0;  // The first long name record of the name that is read.
     std::vector<u16> long_name;
     int expect = 0;         // The ordinal of the next long name record, or 0.
     bool complete = false;  // All long name records were read; the short record comes next.
@@ -522,6 +525,7 @@ Result<std::vector<Entry>> FatVolume::list(const Entry& folder) {
                 // The last record of a long name comes first; a name has at most 20 records (255 characters).
                 expect = ordinal >= 1 && ordinal <= 20 ? ordinal : 0;
                 checksum = r[13];
+                start = at;
                 long_name.assign(static_cast<usize>(expect) * 13, 0xFFFF);
             }
             complete = false;
@@ -556,12 +560,200 @@ Result<std::vector<Entry>> FatVolume::list(const Entry& folder) {
         }
         e.id = first;
         e.mode = attr;
-        out.push_back(std::move(e));
+        out.push_back({std::move(e), has_long ? start : at, at});
         if (out.size() >= limits_.max_entries) {
             break;
         }
     }
+    return out;
+}
+
+/// Gives the entries of the records, folders first.
+Result<std::vector<Entry>> FatVolume::list(const Entry& folder) {
+    auto found = records(folder);
+    if (!found.ok()) {
+        return found.error();
+    }
+    std::vector<Entry> out;
+    out.reserve(found.value().size());
+    for (auto& r : found.value()) {
+        out.push_back(std::move(r.entry));
+    }
     std::stable_sort(out.begin(), out.end(), [](const Entry& x, const Entry& y) { return x.folder && !y.folder; });
+    return out;
+}
+
+/// Follows the chain from the first cluster. A loop or a chain longer than the volume stops at the count of
+/// clusters.
+Result<std::vector<u32>> FatVolume::chain(u32 first) {
+    std::vector<u32> out;
+    if (first < 2 || first >= info_.clusters + 2ULL) {
+        return out;
+    }
+    u32 cluster = first;
+    for (u32 n = 0; n < info_.clusters; ++n) {
+        out.push_back(cluster);
+        auto next = next_cluster(cluster);
+        if (!next.ok()) {
+            return next.error();
+        }
+        if (chain_ends(next.value())) {
+            break;
+        }
+        cluster = next.value();
+    }
+    return out;
+}
+
+/// Gives the fixed root region, or the clusters of the folder.
+Result<std::vector<Extent>> FatVolume::record_places(const Entry& folder) {
+    if (folder.id == 0) {
+        if (info_.type == FatType::fat32) {
+            return std::vector<Extent>{};
+        }
+        return std::vector<Extent>{{root_offset_, static_cast<u64>(root_entries_) * kRecordBytes}};
+    }
+    return extents(folder);
+}
+
+/// Collects the clusters of the entries and of all entries below them, marks their records deleted (0xE5, the rest
+/// zeros, so that the names are gone too), sets the FAT entries of the clusters to 0 in each FAT, and marks the free
+/// count of the FAT32 FSInfo sector as not known.
+Result<ErasePlan> FatVolume::plan_erase(const std::vector<std::string>& paths) {
+    ErasePlan plan;
+    std::vector<u32> clusters;
+    for (const auto& path : paths) {
+        if (auto added = add_to_plan(path, plan, clusters); !added.ok()) {
+            return added.error();
+        }
+    }
+    plan.data = detail::cluster_extents(clusters, info_.cluster_bytes, [this](u32 c) { return cluster_offset(c); });
+    auto fat = free_patches(std::move(clusters));
+    if (!fat.ok()) {
+        return fat.error();
+    }
+    for (auto& p : fat.value()) {
+        plan.remove.push_back(std::move(p));
+    }
+    return plan;
+}
+
+/// Finds the records of the path in its folder, adds their patches, and adds the clusters of the entry and of the
+/// entries below it.
+Result<void> FatVolume::add_to_plan(const std::string& path, ErasePlan& plan, std::vector<u32>& clusters) {
+    const auto [folder_path, name] = detail::split_path(path);
+    auto folder = find(folder_path);
+    if (!folder.ok()) {
+        return folder.error();
+    }
+    auto listed = records(folder.value());
+    if (!listed.ok()) {
+        return listed.error();
+    }
+    const auto it = std::find_if(listed.value().begin(), listed.value().end(),
+                                 [&](const Record& r) { return names_match(r.entry.name, name); });
+    if (it == listed.value().end()) {
+        return fail(ErrorCode::not_found, "No such entry: " + path);
+    }
+    auto places = record_places(folder.value());
+    if (!places.ok()) {
+        return places.error();
+    }
+    for (usize at = it->first; at <= it->last; at += kRecordBytes) {
+        const auto place = detail::place_in(places.value(), at);
+        if (!place) {
+            return fail(ErrorCode::parse, "A record of " + it->entry.name + " is outside its folder");
+        }
+        std::vector<u8> record(kRecordBytes, 0);
+        record[0] = 0xE5;
+        plan.remove.push_back({*place, std::move(record)});
+    }
+    return detail::visit_tree(*this, it->entry, path, limits_.max_depth,
+                              [&](const std::string& /*at*/, const Entry& e) -> Result<void> {
+                                  detail::count_entry(plan, e);
+                                  auto c = chain(static_cast<u32>(std::min<u64>(e.id, 0xFFFFFFFFU)));
+                                  if (!c.ok()) {
+                                      return c.error();
+                                  }
+                                  clusters.insert(clusters.end(), c.value().begin(), c.value().end());
+                                  return {};
+                              });
+}
+
+/// Reads each FAT sector that holds an entry of a cluster, sets the entries to 0 (a FAT12 entry keeps the half byte
+/// of its neighbour, a FAT32 entry keeps its 4 high bits), and writes the sectors at each FAT. FAT32 also gets the
+/// free count and the next free cluster of FSInfo set to 0xFFFFFFFF (not known).
+Result<std::vector<BytePatch>> FatVolume::free_patches(std::vector<u32> clusters) {
+    std::sort(clusters.begin(), clusters.end());
+    clusters.erase(std::unique(clusters.begin(), clusters.end()), clusters.end());
+    std::vector<std::pair<u64, std::vector<u8>>> sectors;
+    // Gives the byte at an offset of the first FAT, read once for each sector. The clusters come in order, so a
+    // sector is the last one or a new one.
+    const auto byte_at = [&](u64 offset) -> Result<u8*> {
+        const u64 sector = offset / info_.sector_bytes;
+        auto found = std::find_if(sectors.rbegin(), sectors.rend(), [&](const auto& s) { return s.first == sector; });
+        if (found == sectors.rend()) {
+            std::vector<u8> data(info_.sector_bytes);
+            if (auto r = source_->read_bytes(fat_offset_ + sector * info_.sector_bytes, data); !r.ok()) {
+                return r.error();
+            }
+            sectors.emplace_back(sector, std::move(data));
+            return sectors.back().second.data() + offset % info_.sector_bytes;
+        }
+        return found->second.data() + offset % info_.sector_bytes;
+    };
+    for (const u32 c : clusters) {
+        const u64 at = info_.type == FatType::fat12   ? static_cast<u64>(c) * 3 / 2
+                       : info_.type == FatType::fat16 ? static_cast<u64>(c) * 2
+                                                      : static_cast<u64>(c) * 4;
+        auto lo = byte_at(at);
+        if (!lo.ok()) {
+            return lo.error();
+        }
+        auto hi = byte_at(at + 1);
+        if (!hi.ok()) {
+            return hi.error();
+        }
+        switch (info_.type) {
+            case FatType::fat12:
+                if ((c & 1U) != 0) {
+                    *lo.value() &= 0x0FU;
+                    *hi.value() = 0;
+                } else {
+                    *lo.value() = 0;
+                    *hi.value() &= 0xF0U;
+                }
+                break;
+            case FatType::fat16:
+                *lo.value() = 0;
+                *hi.value() = 0;
+                break;
+            case FatType::fat32: {
+                auto b2 = byte_at(at + 2);
+                if (!b2.ok()) {
+                    return b2.error();
+                }
+                auto b3 = byte_at(at + 3);
+                if (!b3.ok()) {
+                    return b3.error();
+                }
+                *lo.value() = 0;
+                *hi.value() = 0;
+                *b2.value() = 0;
+                *b3.value() &= 0xF0U;
+                break;
+            }
+        }
+    }
+    std::sort(sectors.begin(), sectors.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<u64> tables;
+    for (u32 k = 0; k < info_.fats; ++k) {
+        tables.push_back(fat_offset_ + static_cast<u64>(k) * fat_bytes_);
+    }
+    auto out = detail::sector_patches(sectors, tables, info_.sector_bytes);
+    if (info_.type == FatType::fat32 && fsinfo_offset_ != 0 && !clusters.empty()) {
+        out.push_back({fsinfo_offset_ + 488, std::vector<u8>(8, 0xFF)});
+    }
     return out;
 }
 
@@ -888,6 +1080,17 @@ Result<FatVolume> open_fat(BlockSource& source, const ReadLimits& limits) {
         }
     }
     v.fat_offset_ = static_cast<u64>(b.reserved) * b.sector_bytes;
+    v.fat_bytes_ = static_cast<u64>(b.fat_sectors) * b.sector_bytes;
+    if (b.type == FatType::fat32) {
+        // FSInfo is in the reserved sectors; its signatures must be there.
+        const u32 fsinfo = le16(s.data() + 48);
+        std::array<u8, 512> f{};
+        if (fsinfo != 0 && fsinfo < b.reserved && b.sector_bytes >= f.size() &&
+            source.read_bytes(static_cast<u64>(fsinfo) * b.sector_bytes, f).ok() && le32(f.data()) == 0x41615252U &&
+            le32(f.data() + 484) == 0x61417272U) {
+            v.fsinfo_offset_ = static_cast<u64>(fsinfo) * b.sector_bytes;
+        }
+    }
     v.root_offset_ = v.fat_offset_ + static_cast<u64>(b.fats) * b.fat_sectors * b.sector_bytes;
     v.root_entries_ = b.root_entries;
     const u64 root_sectors = (static_cast<u64>(b.root_entries) * kRecordBytes + b.sector_bytes - 1) / b.sector_bytes;

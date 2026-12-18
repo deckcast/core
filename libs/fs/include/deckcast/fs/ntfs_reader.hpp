@@ -84,7 +84,7 @@ public:
     [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
     /// Gives the byte ranges of the free clusters of $Bitmap, joined where they follow each other, for
     /// find_lost_files(). Extent::block is a byte offset in the source.
-    [[nodiscard]] Result<std::vector<Extent>> free_space();
+    [[nodiscard]] Result<std::vector<Extent>> free_space() override;
 
     /// One attribute of a file record, with the parts of an attribute list put together.
     struct Attribute {
@@ -104,8 +104,14 @@ protected:
     [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
     /// Gives the depth limit of the read limits.
     [[nodiscard]] int max_depth() const noexcept override;
+    /// Gives the plan of a secure erase: the clusters of the unnamed data stream of each file and of each file below a
+    /// folder. The plan has no writes that delete entries: the files stay in their folders. A file whose data is in
+    /// its MFT record is in ErasePlan::kept.
+    [[nodiscard]] Result<ErasePlan> plan_erase(const std::vector<std::string>& paths) override;
 
 private:
+    /// Adds the clusters of the data of a file to a plan, or the file to its kept list.
+    [[nodiscard]] Result<void> add_runs(const std::string& path, const Entry& file, ErasePlan& plan);
     /// Lets open_ntfs fill the volume.
     friend Result<NtfsVolume> open_ntfs(BlockSource& source, const ReadLimits& limits);
 
