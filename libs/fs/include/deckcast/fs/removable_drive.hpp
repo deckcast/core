@@ -6,11 +6,15 @@
 /// Removable drives: USB drives and memory cards. list_removable_drives() gives the removable drives of
 /// the system and leaves out the system drive. open_removable_drive() unmounts (Linux and macOS) or
 /// locks and dismounts (Windows) the volumes of a drive, and gives the whole drive for raw reads and
-/// writes. See docs/specs/disc-storage.md, section 8.
+/// writes. With DriveAccess::read_only it keeps the volumes mounted and gives the drive for reads only,
+/// for example to show its partitions and files. RawDriveSource gives a drive to the file system readers
+/// as a BlockSource. See docs/specs/disc-storage.md, section 8.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/fs/block_source.hpp>
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -46,6 +50,12 @@ struct RemovableDrive {
 /// system without a back end gives an empty list.
 [[nodiscard]] std::vector<RemovableDrive> list_removable_drives();
 
+/// How open_removable_drive() opens a drive.
+enum class DriveAccess : u8 {
+    read_write,  ///< Unmount (or lock and dismount) the volumes, then open the drive for reads and writes.
+    read_only,   ///< Keep the volumes mounted, and open the drive for reads only. write() fails with unsupported.
+};
+
 /// A whole drive, open for raw reads and writes. Offsets and lengths must be multiples of sector_size().
 class RawDrive {
 public:
@@ -70,12 +80,60 @@ public:
 };
 
 /// Opens a removable drive by its device name for raw reads and writes. It refuses a drive that
-/// list_removable_drives() does not give (not removable, or the system drive) with conflict. It unmounts
-/// each volume of the drive first (Linux and macOS), or locks and dismounts them (Windows). It fails with
-/// not_found for an unknown device, with conflict when a volume cannot be unmounted because another
-/// program uses it, with io when the system refuses (for example, no permission), and with unsupported on
-/// systems without a back end.
-[[nodiscard]] Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device);
+/// list_removable_drives() does not give (not removable, or the system drive) with conflict. With
+/// DriveAccess::read_write it unmounts each volume of the drive first (Linux and macOS), or locks and
+/// dismounts them (Windows). With DriveAccess::read_only it does not touch the volumes, and the drive
+/// refuses writes. It fails with not_found for an unknown device, with conflict when a volume cannot be
+/// unmounted because another program uses it, with io when the system refuses (for example, no
+/// permission), and with unsupported on systems without a back end.
+[[nodiscard]] Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device,
+                                                                     DriveAccess access = DriveAccess::read_write);
+
+/// Gives a drive to the file system readers as a BlockSource of sector-size blocks. A file system reader
+/// reads few sectors at a time, and each raw read of a USB drive is slow, so the source keeps the last
+/// chunks of 64 KiB that it read (8 chunks, the oldest one goes first). A read of a full chunk or more
+/// goes to the drive directly. The source never writes.
+class RawDriveSource final : public BlockSource {
+public:
+    /// The bytes of one chunk of the cache.
+    static constexpr u32 chunk_bytes = 64U * 1024U;
+    /// The number of chunks in the cache.
+    static constexpr usize chunk_count = 8;
+
+    /// Keeps the drive. The drive must not be empty.
+    explicit RawDriveSource(std::unique_ptr<RawDrive> drive);
+
+    /// Gives the sector size of the drive.
+    [[nodiscard]] u32 block_size() const noexcept override { return block_; }
+    /// Gives the number of sectors of the drive.
+    [[nodiscard]] u64 block_count() const noexcept override { return count_; }
+    /// Reads sectors through the cache.
+    Result<void> read(u64 first, u32 count, std::span<u8> out) override;
+
+    /// Gives the drive.
+    [[nodiscard]] RawDrive& drive() noexcept { return *drive_; }
+    /// Gives the number of reads that went to the drive, for the tests and the benchmarks.
+    [[nodiscard]] u64 drive_reads() const noexcept { return drive_reads_; }
+
+private:
+    /// One chunk of the cache.
+    struct Chunk {
+        u64 index{~u64{0}};  ///< The chunk number (byte offset / chunk_bytes), or all ones for an empty chunk.
+        u64 used{0};         ///< The value of clock_ at the last use.
+        u32 bytes{0};        ///< The valid bytes (less than chunk_bytes for the last chunk of the drive).
+        std::vector<u8> data;
+    };
+
+    /// Gives the chunk of a chunk number, and reads it from the drive when the cache does not have it.
+    Result<const Chunk*> chunk(u64 index);
+
+    std::unique_ptr<RawDrive> drive_;
+    u32 block_;
+    u64 count_;
+    u64 clock_{0};
+    u64 drive_reads_{0};
+    std::array<Chunk, chunk_count> chunks_;
+};
 
 /// A drive in memory, for tests and for the image of a drive.
 class MemoryDrive final : public RawDrive {

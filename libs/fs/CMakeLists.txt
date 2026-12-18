@@ -148,9 +148,11 @@ if(WIN32)
   target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp src/platform/windows/serial_windows.cpp)
   target_link_libraries(dc_fs PRIVATE setupapi)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp src/platform/linux/serial_linux.cpp)
+  target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp src/platform/linux/serial_linux.cpp
+                                src/platform/posix/posix_drive.cpp)
 elseif(APPLE)
-  target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp src/platform/macos/serial_macos.cpp)
+  target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp src/platform/macos/serial_macos.cpp
+                                src/platform/posix/posix_drive.cpp)
   target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework IOKit" "-framework DiskArbitration")
 else()
   target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp src/platform/other/serial_other.cpp)

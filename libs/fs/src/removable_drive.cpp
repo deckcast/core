@@ -175,6 +175,66 @@ Result<void> check_raw_range(u64 offset, u64 length, u32 sector_size, u64 size) 
     return {};
 }
 
+/// Keeps the drive and its geometry.
+RawDriveSource::RawDriveSource(std::unique_ptr<RawDrive> drive)
+    : drive_(std::move(drive)), block_(drive_->sector_size()), count_(drive_->size() / drive_->sector_size()) {}
+
+/// Finds the chunk in the cache, else reads it into the chunk that was used last a long time ago.
+Result<const RawDriveSource::Chunk*> RawDriveSource::chunk(u64 index) {
+    Chunk* oldest = &chunks_[0];
+    for (auto& c : chunks_) {
+        if (c.index == index) {
+            c.used = ++clock_;
+            return &c;
+        }
+        if (c.used < oldest->used) {
+            oldest = &c;
+        }
+    }
+    const u64 offset = index * chunk_bytes;
+    const u64 size = count_ * block_;
+    const auto bytes = static_cast<u32>(std::min<u64>(chunk_bytes, size - offset));
+    oldest->data.resize(chunk_bytes);
+    oldest->index = ~u64{0};
+    ++drive_reads_;
+    if (auto read = drive_->read(offset, std::span<u8>(oldest->data.data(), bytes)); !read.ok()) {
+        return read.error();
+    }
+    oldest->index = index;
+    oldest->bytes = bytes;
+    oldest->used = ++clock_;
+    return oldest;
+}
+
+/// Reads large ranges from the drive, and small ranges from the chunks of the cache.
+Result<void> RawDriveSource::read(u64 first, u32 count, std::span<u8> out) {
+    const u64 bytes = u64{count} * block_;
+    if (first > count_ || count > count_ - first) {
+        return fail(ErrorCode::invalid_argument, "The read is after the end of the drive");
+    }
+    if (out.size() < bytes) {
+        return fail(ErrorCode::invalid_argument, "The buffer is too small for the sectors");
+    }
+    u64 offset = first * block_;
+    if (bytes >= chunk_bytes) {
+        ++drive_reads_;
+        return drive_->read(offset, out.first(static_cast<usize>(bytes)));
+    }
+    for (u64 done = 0; done < bytes;) {
+        auto c = chunk(offset / chunk_bytes);
+        if (!c.ok()) {
+            return c.error();
+        }
+        const u64 inside = offset % chunk_bytes;
+        const u64 part = std::min<u64>(bytes - done, c.value()->bytes - inside);
+        std::copy_n(c.value()->data.begin() + static_cast<std::ptrdiff_t>(inside), part,
+                    out.begin() + static_cast<std::ptrdiff_t>(done));
+        done += part;
+        offset += part;
+    }
+    return {};
+}
+
 /// Makes a drive in memory.
 MemoryDrive::MemoryDrive(u64 size, u32 sector_size, u8 fill)
     : bytes_(static_cast<usize>(sector_size == 0 ? 0 : size / sector_size * sector_size), fill),

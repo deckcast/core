@@ -5,8 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -137,6 +139,80 @@ TEST(RemovableDrive, RefusesOtherDrives) {
     auto opened = dc::fs::open_removable_drive("/dev/not-a-drive");
     ASSERT_FALSE(opened.ok());
     EXPECT_TRUE(opened.error().code == ErrorCode::conflict || opened.error().code == ErrorCode::unsupported);
+    auto read_only = dc::fs::open_removable_drive("/dev/not-a-drive", dc::fs::DriveAccess::read_only);
+    ASSERT_FALSE(read_only.ok());
+    EXPECT_TRUE(read_only.error().code == ErrorCode::conflict || read_only.error().code == ErrorCode::unsupported);
+}
+
+/// Makes a drive in memory whose byte i is (i / 512 + i) & FFh, so that each sector has other bytes.
+std::unique_ptr<dc::fs::MemoryDrive> patterned_drive(dc::u64 bytes, dc::u32 sector) {
+    auto drive = std::make_unique<dc::fs::MemoryDrive>(bytes, sector);
+    for (dc::usize i = 0; i < drive->bytes().size(); ++i) {
+        drive->bytes()[i] = static_cast<u8>(i / 512 + i);
+    }
+    return drive;
+}
+
+/// Gives the sectors of a drive as a BlockSource, with the same bytes as the drive, also across the chunks of the
+/// cache and in the last chunk, which is shorter than the others.
+TEST(RawDriveSource, ReadsTheSectorsOfTheDrive) {
+    constexpr dc::u64 bytes = 3 * dc::fs::RawDriveSource::chunk_bytes + 5 * 512;
+    auto drive = patterned_drive(bytes, 512);
+    const std::vector<u8> expected = drive->bytes();
+    dc::fs::RawDriveSource source(std::move(drive));
+    EXPECT_EQ(source.block_size(), 512U);
+    EXPECT_EQ(source.block_count(), bytes / 512);
+    for (const dc::u64 first : {dc::u64{0}, dc::u64{127}, dc::u64{255}, bytes / 512 - 3}) {
+        std::vector<u8> out(3 * 512);
+        ASSERT_TRUE(source.read(first, 3, out).ok()) << first;
+        EXPECT_TRUE(std::equal(out.begin(), out.end(), expected.begin() + static_cast<std::ptrdiff_t>(first * 512)))
+            << first;
+    }
+    std::vector<u8> past(512);
+    EXPECT_EQ(source.read(bytes / 512, 1, past).error().code, ErrorCode::invalid_argument);
+    EXPECT_EQ(source.read(0, 2, past).error().code, ErrorCode::invalid_argument);
+}
+
+/// Reads small ranges from the chunks of the cache, and large ranges from the drive directly.
+TEST(RawDriveSource, KeepsChunksInTheCache) {
+    dc::fs::RawDriveSource source(patterned_drive(16 * dc::fs::RawDriveSource::chunk_bytes, 512));
+    std::vector<u8> out(512);
+    for (dc::u64 sector = 0; sector < 128; ++sector) {
+        ASSERT_TRUE(source.read(sector, 1, out).ok());
+    }
+    EXPECT_EQ(source.drive_reads(), 1U);  // 128 sectors of 512 bytes are one chunk.
+    // Nine chunks: the first one goes out of the cache of eight, and comes back with one more read.
+    for (dc::u64 chunk = 1; chunk <= 8; ++chunk) {
+        ASSERT_TRUE(source.read(chunk * 128, 1, out).ok());
+    }
+    EXPECT_EQ(source.drive_reads(), 9U);
+    ASSERT_TRUE(source.read(0, 1, out).ok());
+    EXPECT_EQ(source.drive_reads(), 10U);
+    std::vector<u8> big(dc::fs::RawDriveSource::chunk_bytes);
+    ASSERT_TRUE(source.read(7, 128, big).ok());
+    EXPECT_EQ(source.drive_reads(), 11U);
+    EXPECT_EQ(big[0], static_cast<u8>(7 + 7 * 512));
+}
+
+/// Gives a read error of the drive, and does not keep the chunk that failed.
+TEST(RawDriveSource, GivesReadErrors) {
+    auto drive = patterned_drive(4 * dc::fs::RawDriveSource::chunk_bytes, 512);
+    drive->fail_reads_of(130);
+    dc::fs::RawDriveSource source(std::move(drive));
+    std::vector<u8> out(512);
+    EXPECT_EQ(source.read(129, 1, out).error().code, ErrorCode::io);
+    EXPECT_EQ(source.read(129, 1, out).error().code, ErrorCode::io);
+    ASSERT_TRUE(source.read(0, 1, out).ok());
+}
+
+/// Uses the sector size of the drive as the block size: 4096 bytes for a drive of 4Kn sectors.
+TEST(RawDriveSource, UsesTheSectorSize) {
+    dc::fs::RawDriveSource source(patterned_drive(64 * 4096, 4096));
+    EXPECT_EQ(source.block_size(), 4096U);
+    EXPECT_EQ(source.block_count(), 64U);
+    std::vector<u8> out(4096);
+    ASSERT_TRUE(source.read(17, 1, out).ok());
+    EXPECT_EQ(out[0], static_cast<u8>(17 * 8 + 17 * 4096));
 }
 
 }  // namespace
