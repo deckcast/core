@@ -392,7 +392,7 @@ The reader is safe on damaged disks: a bad block size, a file that starts outsid
 - `AkaiVolume` gives all the files in the root folder, with `list`, `find` (case is not significant), `read` and `walk`. `file_type` gives the type byte. `formats::open_akai_sample` reads a sample file.
 - `has_akai()` checks the size, the FAT and asks for one file or more.
 
-The reader is safe on damaged disks: a file whose chain leaves the disk, or ends before its size, is left out, and the other files stay. The tests write S900, S1000 and S3000 disks with `tests/akai_disk_writer.hpp`, with chains in reverse order of the blocks and a damaged entry. Local checks on eight factory library disks (five S900 and S950, two S1000) and three S3000 disks found all the programs and samples.
+The reader is safe on damaged disks: a file whose chain leaves the disk, or ends before its size, is left out, and the other files stay. The tests write S900, S1000 and S3000 disks with `tests/akai_disk_writer.hpp`, with chains in reverse order of the blocks and a damaged entry. Local checks on seven factory library disks (three S900, two S950 and two S1000) and three S3000 disks found all the programs and samples.
 
 ## Shared extent reads
 
