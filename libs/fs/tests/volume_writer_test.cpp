@@ -103,10 +103,12 @@ std::map<std::string, std::vector<u8>> read_tree(VolumeKind kind, const std::vec
     return out;
 }
 
+#if !defined(_WIN32)
 /// Runs a command of the shell and tells if it ended with status 0.
 bool run(const std::string& command) {
     return std::system(command.c_str()) == 0;  // NOLINT(concurrency-mt-unsafe,cert-env33-c): a test of the tools.
 }
+#endif
 
 /// Checks a volume image with the checker of its file system (fsck.vfat, fsck.exfat or ntfsfix -n) when it is
 /// installed; else it does nothing.
