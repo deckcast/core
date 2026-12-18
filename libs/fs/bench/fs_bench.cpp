@@ -60,6 +60,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1132,6 +1133,110 @@ void BM_FatGrowWithLargerFat(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_FatGrowWithLargerFat)->Unit(benchmark::kMillisecond);
+
+/// Runs a shell command for the set-up of a benchmark (mkfs.ext4, debugfs, mkfs.hfsplus), and tells if it ended
+/// with status 0.
+bool bench_shell(const std::string& command) {
+    return std::system(command.c_str()) == 0;  // NOLINT(concurrency-mt-unsafe,cert-env33-c): set-up only.
+}
+
+/// Reads a whole file for the set-up of a benchmark.
+std::vector<u8> bench_file(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    std::vector<u8> out(static_cast<usize>(std::max<std::streamoff>(in.tellg(), 0)));
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    return out;
+}
+
+/// Gives a 64 MiB ext4 volume of mkfs.ext4 with 24 files of 1 MiB in its last groups (debugfs fills the first
+/// blocks for a moment), or nothing when e2fsprogs are not installed.
+const std::vector<u8>& ext_resize_volume() {
+    static const std::vector<u8> bytes = [] {
+        const auto dir = std::filesystem::temp_directory_path() / "dc_ext_resize_bench";
+        const std::string d = dir.string();
+        if (!bench_shell("rm -rf '" + d + "' && mkdir -p '" + d + "' && head -c 1048576 /dev/urandom > '" + d +
+                         "/f' && mkfs.ext4 -q -F -N 2048 '" + d + "/img' 64M >/dev/null 2>&1")) {
+            return std::vector<u8>{};
+        }
+        std::ofstream cmds(dir / "cmds");
+        cmds << "seti <12> 1200\nsetb 1 12000\nmkdir late\n";
+        for (int i = 0; i < 24; ++i) {
+            cmds << "write " << d << "/f late/f" << i << "\n";
+        }
+        cmds << "freei <12> 1200\nfreeb 1 12000\n";
+        cmds.close();
+        if (!bench_shell("debugfs -w -f '" + d + "/cmds' '" + d + "/img' >/dev/null 2>&1") ||
+            !bench_shell("e2fsck -fy '" + d + "/img' >/dev/null 2>&1; e2fsck -fn '" + d + "/img' >/dev/null 2>&1")) {
+            return std::vector<u8>{};
+        }
+        return bench_file(dir / "img");
+    }();
+    return bytes;
+}
+
+/// Gives a 64 MiB HFS+ volume of mkfs.hfsplus with 8 files of 1 to 3 MiB near the end, or nothing when hfsprogs are
+/// not installed.
+const std::vector<u8>& hfsplus_resize_volume() {
+    static const std::vector<u8> bytes = [] {
+        const auto dir = std::filesystem::temp_directory_path() / "dc_hfsplus_resize_bench";
+        const std::string d = dir.string();
+        if (!bench_shell("rm -rf '" + d + "' && mkdir -p '" + d + "' && truncate -s 64M '" + d +
+                         "/img' && mkfs.hfsplus -J '" + d + "/img' >/dev/null 2>&1")) {
+            return std::vector<u8>{};
+        }
+        auto image = bench_file(dir / "img");
+        std::vector<std::vector<u8>> files;
+        for (u8 i = 0; i < 8; ++i) {
+            files.emplace_back(static_cast<usize>(1048576 + 262144 * usize{i}), static_cast<u8>(i + 1));
+        }
+        if (!dc::fs::test::add_hfsplus_files(image, files)) {
+            return std::vector<u8>{};
+        }
+        return image;
+    }();
+    return bytes;
+}
+
+/// Shrinks a volume of a mkfs tool to its smallest size: the plan of the moves, the copy of the blocks and the
+/// change of the references (ext: inodes, extent trees and group descriptors; HFS+: catalog and extent records).
+void shrink_to_min(benchmark::State& state, const std::vector<u8>& image, const char* missing) {
+    if (image.empty()) {
+        state.SkipWithMessage(missing);
+        return;
+    }
+    dc::fs::MemoryDrive probe(image.size());
+    probe.bytes() = image;
+    const auto limits = dc::fs::volume_resize_limits(probe, 0, image.size());
+    if (!limits.ok()) {
+        state.SkipWithError(limits.error().message.c_str());
+        return;
+    }
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(image.size());
+        drive.bytes() = image;
+        state.ResumeTiming();
+        auto r = dc::fs::resize_volume(drive, 0, image.size(), limits.value().min_bytes);
+        if (!r.ok()) {
+            state.SkipWithError(r.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(r);
+    }
+}
+
+/// Shrinks the ext4 volume of ext_resize_volume() to its smallest size: about 24 MiB of blocks and 26 inodes move.
+void BM_ExtShrink(benchmark::State& state) {
+    shrink_to_min(state, ext_resize_volume(), "mkfs.ext4 or debugfs is not installed");
+}
+BENCHMARK(BM_ExtShrink)->Unit(benchmark::kMillisecond);
+
+/// Shrinks the HFS+ volume of hfsplus_resize_volume() to its smallest size: about 15 MiB of blocks move.
+void BM_HfsPlusShrink(benchmark::State& state) {
+    shrink_to_min(state, hfsplus_resize_volume(), "mkfs.hfsplus is not installed");
+}
+BENCHMARK(BM_HfsPlusShrink)->Unit(benchmark::kMillisecond);
 
 /// Makes a 1.44 MB floppy image and fills it with 200 files of 6 KiB in 10 folders, with long names: the
 /// allocation in the FAT, the short name tails and the growth of the folders.
