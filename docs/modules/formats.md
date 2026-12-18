@@ -14,7 +14,9 @@
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
-| `deckcast/formats/emu_bank.hpp` | E-mu E4 banks and Emulator X banks and samples: `EmuItemKind`, `emu_item_kind`, `read_emu_bank`, `emu_sample_info` and `decode_emu_sample` |
+| `deckcast/formats/emu_bank.hpp` | E-mu E4 banks and Emulator X banks and samples: `EmuItemKind`, `emu_item_kind`, `read_emu_bank`, `emu_sample_info`, `decode_emu_sample`, `EmuSampleBank` and `open_emu_sample_bank` |
+| `deckcast/formats/sample_bank.hpp` | One interface for the sample banks of samplers: `SampleInfo`, `BankSample` and `SampleBank` |
+| `deckcast/formats/sp12.hpp` | E-mu SP-12 sound disks (D64 images): `Sp12Sound`, `Sp12Disk`, `sp12_stream`, `open_sp12_disk` and `has_sp12_disk` |
 | `deckcast/formats/sysex.hpp` | MIDI System Exclusive files and E-mu preset dumps: `split_sysex`, `read_emu_presets`, `write_emu_preset` and `emu_product_name` |
 | `deckcast/formats/synth_sysex.hpp` | SysEx dumps of Yamaha, Roland, Korg and other makers, and the MIDI Sample Dump Standard: `SysexItem`, `read_sysex_items`, `sysex_maker_name`, `SdsSample`, `read_sds_samples` and `write_sds_sample` |
 | `deckcast/formats/os9_module.hpp` | OS-9/68000 memory modules for CD-i programs: `make_os9_program`, `make_os9_data_module`, `read_os9_module`, `os9_seal_module`, `os9_crc` and `os9_header_parity` |
@@ -159,6 +161,28 @@ E-mu Emulator X keeps a bank in two parts: a bank file (.exb) with the presets, 
 - `read_emu_bank` sets `EmuBank::emulator_x` for these files. `emu_item_kind` gives the kind of an item of both formats: preset, sample, sample link or other.
 
 The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample with a loop and a mono sample, and damaged banks, and Emulator X banks and sample files. The benchmarks are `BM_DecodeEmuSample` and `BM_DecodeEmulatorXSample` (a stereo sample of 10 seconds). `dc_disc_image e4-bank FILE [FOLDER]` lists the items of an E4 bank or an Emulator X file, and writes its samples as WAV files.
+
+## Sample banks
+
+`SampleBank` is one interface for the banks of samplers and drum machines. `samples()` gives each sample with its number, its name and its facts (`SampleInfo`: the rate, the channels, the frames and the loop). `decode(index)` gives the sample as `PcmAudio`, as it is stored: the reader does not add a fade or make another change. `format_name()` names the format. A program uses the same calls for each format, for example for a preview or a WAV export.
+
+- `open_emu_sample_bank` gives an E4 bank or an Emulator X sample file as an `EmuSampleBank`. It lists the sample items ("E3S1" and "E5S1"). The presets and the sample links are not samples of the file, so it does not list them. `EmuSampleInfo` is the same type as `SampleInfo`.
+- `open_sp12_disk` gives an E-mu SP-12 disk as an `Sp12Disk` (see the next section).
+
+## E-mu SP-12 disks
+
+The E-mu SP-12 drum machine writes its sample memory to a Commodore 1541 floppy, which is kept as a D64 image. No public description of this format exists. The layout comes from a black-box study of five SP-12 disk images that the requester supplied. The requester checked the decoded sounds by ear. No program source was read.
+
+- The SP-12 does not use the 1541 file system. `sp12_stream` puts the sectors in the order of the SP-12: track 1 to track 35 without track 18; on each track, sector 0, then each 12th sector (tracks 1 to 17) or each 11th sector (track 19 and after), or the next free sector when that sector is already used.
+- The first 1280 bytes of the stream are the RAM of the SP-12. At byte 161h there are 8 pairs of 16-bit little-endian values: the start and the length of each user sound, in samples. Bytes 189h and 18Bh give the end of the used memory of bank 0 and of bank 1. From byte 27Fh there is one record of 10 bytes for each sound: bit 0 of the second byte gives the bank, and the record ends in FDh FFh.
+- In each bank the sounds follow each other. The memory after the last sound can hold an old sound, up to the end of the used memory.
+- The sample data starts at stream byte 1280. Each 3 bytes hold 2 samples of 12 bits (offset binary, 800h is the centre). Bank 1 starts at sample 6 of the data. Bank 0 starts 6 samples after (end of bank 1 / 256 + 2) × 256.
+- `Sp12Disk` gives each sound with samples as "Sound N", mono at 26040 Hz. `raw` gives the 12-bit values as they are stored. `sounds()` gives the bank, the start, the length and the place in the data of each sound.
+- `open_sp12_disk` refuses an image that is too short, a record that does not end in FDh FFh, and a sound outside its bank or the disk. `has_sp12_disk` also asks for one sound or more.
+
+Some sounds stop abruptly, because the next sound in the bank starts on the next sample. The reader gives them as they are stored.
+
+The tests write SP-12 images with `tests/sp12_writer.hpp`: the sector order, sounds in both banks with exact 12-bit values, and damaged tables. `Sp12.ReadsRealDisksWhenGiven` opens the disk images in the folder of the `DC_SP12_DIR` environment variable; the disks are not in the repository. The benchmark is `BM_Sp12OpenDecode` (one sound of 60000 samples).
 
 ## MIDI SysEx files and E-mu presets
 

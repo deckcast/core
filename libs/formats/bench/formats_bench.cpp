@@ -7,6 +7,7 @@
 #include <deckcast/formats/mpeg_audio.hpp>
 #include <deckcast/formats/os9_module.hpp>
 #include <deckcast/formats/pcm.hpp>
+#include <deckcast/formats/sp12.hpp>
 #include <deckcast/formats/synth_sysex.hpp>
 #include <deckcast/formats/sysex.hpp>
 #include <deckcast/formats/wav.hpp>
@@ -14,6 +15,7 @@
 #include <benchmark/benchmark.h>
 
 #include "../tests/emu_bank_writer.hpp"
+#include "../tests/sp12_writer.hpp"
 
 #include <algorithm>
 #include <array>
@@ -295,3 +297,34 @@ void BM_SdsDecode(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(dump.size()));
 }
 BENCHMARK(BM_SdsDecode);
+
+/// Opens an SP-12 disk whose one sound fills 60000 samples of bank 1 and decodes the sound: the sector order, the
+/// table and the 12-bit unpacking.
+void BM_Sp12OpenDecode(benchmark::State& state) {
+    std::vector<dc::u8> stream((683 - 19) * 256, 0x5A);
+    constexpr dc::u32 kLength = 60000;
+    /// Writes a 16-bit little-endian value.
+    const auto put16 = [&stream](dc::usize at, dc::u32 v) {
+        stream[at] = static_cast<dc::u8>(v);
+        stream[at + 1] = static_cast<dc::u8>(v >> 8U);
+    };
+    for (dc::usize k = 0; k < 8; ++k) {
+        put16(0x161 + k * 4, 0);
+        put16(0x163 + k * 4, k == 0 ? kLength : 0);
+        stream[0x27F + k * 10 + 1] = 0x87;
+        stream[0x27F + k * 10 + 8] = 0xFD;
+        stream[0x27F + k * 10 + 9] = 0xFF;
+    }
+    put16(0x18B, kLength);
+    const auto image = dc::formats::make_sp12_image(stream);
+    for (auto _ : state) {
+        auto disk = dc::formats::open_sp12_disk(image);
+        if (!disk.ok()) {
+            state.SkipWithError(disk.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(disk.value().decode(0).value().samples.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kLength));
+}
+BENCHMARK(BM_Sp12OpenDecode);
