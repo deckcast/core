@@ -374,4 +374,24 @@ TEST(PartitionLabels, TakesTheTypeOfANewFileSystem) {
     }
 }
 
+/// Reads an MBR with no partitions as an empty MBR table, and a FAT boot sector with no partitions as no table.
+TEST(PartitionLabels, ReadsAnEmptyMbr) {
+    std::vector<u8> disk(kDisk, 0);
+    disk[510] = 0x55;
+    disk[511] = 0xAA;
+    {
+        dc::fs::MemorySource source(disk, 512);
+        auto table = dc::fs::read_partitions(source);
+        ASSERT_TRUE(table.ok());
+        EXPECT_EQ(table.value().scheme, PartitionScheme::mbr);
+        EXPECT_TRUE(table.value().partitions.empty());
+    }
+    disk[0] = 0xEB;
+    disk[1] = 0x58;
+    disk[2] = 0x90;
+    disk[12] = 0x02;  // 512 bytes per sector.
+    dc::fs::MemorySource source(disk, 512);
+    EXPECT_EQ(dc::fs::read_partitions(source).value().scheme, PartitionScheme::none);
+}
+
 }  // namespace

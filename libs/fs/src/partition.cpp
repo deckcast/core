@@ -197,6 +197,23 @@ bool mbr_valid(const std::vector<u8>& s) noexcept {
     return true;
 }
 
+/// Tells if sector 0 is an MBR with no partitions, as a new table of GNU Parted or of the editor: the signature, four
+/// entries of zeros, and no boot sector of a volume (a jump instruction and a BIOS parameter block with a sector size
+/// of 512 to 4096 bytes), which an unpartitioned "superfloppy" has in the same place.
+bool mbr_empty(const std::vector<u8>& s) noexcept {
+    if (s.size() < 512 || s[510] != 0x55 || s[511] != 0xAA) {
+        return false;
+    }
+    if (std::any_of(s.begin() + 446, s.begin() + 510, [](u8 b) { return b != 0; })) {
+        return false;
+    }
+    const u32 bytes_per_sector = u32{s[11]} | (u32{s[12]} << 8);
+    const bool jump = s[0] == 0xEB || s[0] == 0xE9;
+    const bool bpb =
+        bytes_per_sector >= 512 && bytes_per_sector <= 4096 && (bytes_per_sector & (bytes_per_sector - 1)) == 0;
+    return !(jump && bpb) && std::memcmp(s.data() + 3, "EXFAT   ", 8) != 0;
+}
+
 /// Reads the logical partitions of an extended partition: a chain of extended boot records. Each record has the
 /// logical partition (relative to the record) and the link to the next record (relative to the extended partition).
 Result<void> read_logical(BlockSource& source, PartitionTable& table, u64 extended_first, u64 extended_sectors) {
@@ -457,7 +474,7 @@ Result<PartitionTable> read_partitions(BlockSource& source) {
             return std::move(*label.value());
         }
     }
-    if (mbr_valid(sector)) {
+    if (mbr_valid(sector) || mbr_empty(sector)) {
         return read_mbr(source, sector);
     }
     auto atari = read_atari_label(source, sector);
