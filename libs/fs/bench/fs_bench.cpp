@@ -33,6 +33,7 @@
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/partition_report.hpp>
 #include <deckcast/fs/pc98.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
@@ -2674,3 +2675,39 @@ static void BM_RawDriveSourceSectorReads(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 512);
 }
 BENCHMARK(BM_RawDriveSourceSectorReads)->Arg(0)->Arg(1);
+
+/// Probes one sector of random bytes for a file system: the cost at each sector of the deep scan of the free space,
+/// where almost no sector has a signature.
+static void BM_ProbeVolumeRandomSector(benchmark::State& state) {
+    std::vector<dc::u8> bytes(4096);
+    dc::u32 x = 12345;
+    for (auto& b : bytes) {
+        x = x * 1103515245U + 12345U;
+        b = static_cast<dc::u8>(x >> 24U);
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::fs::probe_volume(bytes));
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 512);
+}
+BENCHMARK(BM_ProbeVolumeRandomSector);
+
+/// Makes the report of a 64 MiB disk with no table, with the deep scan (each sector) or the quick scan.
+static void BM_PartitionReportScan(benchmark::State& state) {
+    const bool deep = state.range(0) == 1;
+    std::vector<dc::u8> bytes(64ULL * 1024 * 1024, 0);
+    dc::u32 x = 7;
+    for (auto& b : bytes) {
+        x = x * 1103515245U + 12345U;
+        b = static_cast<dc::u8>(x >> 24U);
+    }
+    dc::fs::MemorySource source(std::move(bytes), 512);
+    dc::fs::PartitionScanOptions options;
+    options.deep = deep;
+    for (auto _ : state) {
+        auto report = dc::fs::analyze_partitions(source, options);
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 64 * 1024 * 1024);
+}
+BENCHMARK(BM_PartitionReportScan)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);

@@ -10,6 +10,7 @@
 // The tool also writes the $UpCase table of the volume to VHD.upcase (65,536 little-endian 16-bit values).
 
 #include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/file_drive.hpp>
 #include <deckcast/fs/ntfs.hpp>
 
 #include <algorithm>
@@ -24,46 +25,6 @@ namespace {
 
 using namespace dc;
 using namespace dc::fs;
-
-/// A RawDrive on a file, for an image of a drive.
-class FileDrive final : public RawDrive {
-public:
-    /// Makes a file of size bytes.
-    FileDrive(const std::filesystem::path& path, u64 size) : size_(size) {
-        { std::ofstream make(path, std::ios::binary | std::ios::trunc); }
-        std::filesystem::resize_file(path, size);
-        file_.open(path, std::ios::binary | std::ios::in | std::ios::out);
-    }
-
-    /// Gives the size.
-    [[nodiscard]] u64 size() const noexcept override { return size_; }
-    /// Gives the sector size.
-    [[nodiscard]] u32 sector_size() const noexcept override { return 512; }
-
-    /// Writes bytes at an offset.
-    Result<void> write(u64 offset, std::span<const u8> data) override {
-        file_.seekp(static_cast<std::streamoff>(offset));
-        file_.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-        return file_ ? Result<void>{} : fail(ErrorCode::io, "Cannot write the image");
-    }
-
-    /// Reads bytes from an offset.
-    Result<void> read(u64 offset, std::span<u8> data) override {
-        file_.seekg(static_cast<std::streamoff>(offset));
-        file_.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
-        return file_ ? Result<void>{} : fail(ErrorCode::io, "Cannot read the image");
-    }
-
-    /// Writes the buffers of the file.
-    Result<void> flush() override {
-        file_.flush();
-        return {};
-    }
-
-private:
-    u64 size_;           ///< The bytes of the drive.
-    std::fstream file_;  ///< The image file.
-};
 
 /// Gives the byte of the pattern of a file at an offset.
 u8 pattern(u64 offset, u8 seed) noexcept {
@@ -177,7 +138,12 @@ int main(int argc, char** argv) {
     const u64 disk = volume + (u64{1} << 20);
     const std::filesystem::path vhd = argv[1];
     {
-        FileDrive drive(vhd, disk + 512);
+        auto created = FileDrive::create(vhd, disk + 512);
+        if (!created.ok()) {
+            std::fprintf(stderr, "%s\n", created.error().message.c_str());
+            return 1;
+        }
+        FileDrive& drive = *created.value();
         NtfsOptions options;
         options.label = "DeckCast NTFS";
         options.serial = 0x1234ABCD5678EF01ULL;

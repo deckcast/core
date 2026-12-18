@@ -79,6 +79,11 @@ dc_add_library(fs
     src/raw_image.cpp
     src/ntfs.cpp
     src/removable_drive.cpp
+    src/partition_layout.cpp
+    src/partition_report.cpp
+    src/volume_probe.cpp
+    src/volume_format.cpp
+    src/file_drive.cpp
     src/sacd.cpp
     src/serial_port.cpp
     src/volume_header.cpp
@@ -136,6 +141,9 @@ dc_add_library(fs
     tests/fat_image_test.cpp
     tests/ntfs_test.cpp
     tests/partition_test.cpp
+    tests/partition_layout_test.cpp
+    tests/partition_report_test.cpp
+    tests/volume_format_test.cpp
     tests/removable_drive_test.cpp
     tests/sacd_test.cpp
     tests/wim_split_test.cpp

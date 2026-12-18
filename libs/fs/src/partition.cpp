@@ -3,6 +3,8 @@
 
 #include "deckcast/fs/partition.hpp"
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -22,32 +24,11 @@ constexpr u64 kMaxGptArray = 1U << 20U;
 /// The largest number of Apple partition map entries that the reader reads.
 constexpr u32 kMaxAppleEntries = 256;
 
-/// Reads a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
-
-/// Reads a little-endian u64.
-u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32U);
-}
-
-/// Reads a big-endian u16.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>((p[0] << 8U) | p[1]);
-}
-
-/// Reads a big-endian u32.
-u32 be32(const u8* p) noexcept {
-    return (static_cast<u32>(p[0]) << 24U) | (static_cast<u32>(p[1]) << 16U) | (static_cast<u32>(p[2]) << 8U) |
-           static_cast<u32>(p[3]);
-}
+using detail::be16;
+using detail::be32;
+using detail::le16;
+using detail::le32;
+using detail::le64;
 
 /// Gives the bytes of the source, or nothing past its end.
 u64 source_bytes(const BlockSource& source) noexcept {
@@ -548,6 +529,62 @@ Result<PartitionTable> read_partitions(BlockSource& source) {
         return read_mbr(source, sector);
     }
     return PartitionTable{};
+}
+
+/// Gives the text of the internal table.
+std::string mbr_type_text(u8 type) {
+    return mbr_type_name(type);
+}
+
+/// Gives the text of the internal table.
+std::string gpt_type_text(const std::array<u8, 16>& type_guid) {
+    return gpt_type_name(type_guid);
+}
+
+/// Tells if the type is 05h, 0Fh or 85h.
+bool is_extended_mbr_type(u8 type) noexcept {
+    return is_extended(type);
+}
+
+/// Reads the 32 hexadecimal digits with the four hyphens, and puts the first three fields little-endian.
+std::optional<std::array<u8, 16>> parse_guid(std::string_view text) {
+    if (text.size() != 36 || text[8] != '-' || text[13] != '-' || text[18] != '-' || text[23] != '-') {
+        return std::nullopt;
+    }
+    std::array<u8, 16> text_order{};
+    usize n = 0;
+    for (usize i = 0; i < text.size(); i += 2) {
+        if (text[i] == '-') {
+            --i;
+            continue;
+        }
+        const auto digit = [](char c) -> int {
+            if (c >= '0' && c <= '9') {
+                return c - '0';
+            }
+            if (c >= 'a' && c <= 'f') {
+                return c - 'a' + 10;
+            }
+            if (c >= 'A' && c <= 'F') {
+                return c - 'A' + 10;
+            }
+            return -1;
+        };
+        const int high = digit(text[i]);
+        const int low = i + 1 < text.size() ? digit(text[i + 1]) : -1;
+        if (high < 0 || low < 0 || n >= 16) {
+            return std::nullopt;
+        }
+        text_order[n++] = static_cast<u8>(high * 16 + low);
+    }
+    if (n != 16) {
+        return std::nullopt;
+    }
+    std::array<u8, 16> guid = text_order;
+    std::reverse(guid.begin(), guid.begin() + 4);
+    std::reverse(guid.begin() + 4, guid.begin() + 6);
+    std::reverse(guid.begin() + 6, guid.begin() + 8);
+    return guid;
 }
 
 /// Gives a byte range source over the partition.

@@ -17,8 +17,10 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::fs {
@@ -75,6 +77,20 @@ struct PartitionTable {
 /// Gives a GUID in its text form, for example "C12A7328-F81F-11D2-BA4B-00A0C93EC93B". The first three fields are
 /// little-endian on the disk.
 [[nodiscard]] std::string guid_text(const std::array<u8, 16>& guid);
+
+/// Reads a GUID in its text form, for example "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", in the byte order of the disk
+/// (the first three fields little-endian), as guid_text() writes it. Upper and lower case digits are valid. Other text
+/// gives nothing.
+[[nodiscard]] std::optional<std::array<u8, 16>> parse_guid(std::string_view text);
+
+/// Gives the short text of an MBR type byte, for example "FAT32 (LBA)" for 0Ch, or "Type 9Ah" for an unknown type.
+[[nodiscard]] std::string mbr_type_text(u8 type);
+
+/// Gives the short text of a GPT partition type GUID, for example "EFI system", or the GUID text for an unknown type.
+[[nodiscard]] std::string gpt_type_text(const std::array<u8, 16>& type_guid);
+
+/// Tells if an MBR type byte is an extended partition (05h, 0Fh or 85h), which holds the logical partitions.
+[[nodiscard]] bool is_extended_mbr_type(u8 type) noexcept;
 
 /// Gives the CRC-32 (IEEE 802.3, reflected, as in the GPT header) of bytes.
 [[nodiscard]] u32 gpt_crc32(std::span<const u8> bytes) noexcept;
