@@ -65,6 +65,7 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/fat_editor.cpp
     src/fat_image.cpp
     src/exfat_reader.cpp
     src/fat_reader.cpp
@@ -102,6 +103,7 @@ dc_add_library(fs
     src/swap_resize.cpp
     src/hfsplus_resize.cpp
     src/xfs_resize.cpp
+    src/volume_writer.cpp
     src/file_drive.cpp
     src/sacd.cpp
     src/serial_port.cpp
@@ -164,6 +166,7 @@ dc_add_library(fs
     tests/partition_labels_test.cpp
     tests/erase_plan_test.cpp
     tests/volume_resize_test.cpp
+    tests/volume_writer_test.cpp
     tests/mbr_view_test.cpp
     tests/partition_report_test.cpp
     tests/volume_format_test.cpp
