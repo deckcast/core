@@ -95,6 +95,11 @@ public:
     /// Sets the last VCN (from the runs), the allocated, data and initialized bytes of a non-resident attribute.
     void put_sizes(u64 n, u32 type, std::u16string_view name, const std::vector<NtfsRun>& runs, u64 allocated,
                    u64 size);
+    /// Removes the attribute at an offset of a record: the attributes after it move back.
+    static void remove_attribute(std::span<u8> r, usize at);
+    /// Puts an attribute in a record in the order of the types, with the next attribute id of the record. It fails
+    /// with io when the record has no room.
+    [[nodiscard]] static Result<void> insert_attribute(std::span<u8> r, std::vector<u8> attribute);
     /// Marks a record to write.
     void mark(u64 n) { dirty_.push_back(n); }
 
@@ -107,6 +112,9 @@ public:
     [[nodiscard]] Result<void> reset_log();
 
 private:
+    /// Reads or writes bytes at a byte offset of the drive, also when they are not whole sectors.
+    [[nodiscard]] Result<void> io_at(u64 disk, std::span<u8> data, bool write);
+
     RawDrive& drive_;
     u64 offset_;
     NtfsGeometry g_;

@@ -198,7 +198,12 @@ TEST_P(VolumeWriterTest, AddsRenamesAndDeletes) {
     for (const auto* path : {"/Music", "/Many", "/Read me first.txt", "/empty.dat", "/big.bin"}) {
         ASSERT_TRUE(w.remove(path).ok()) << path;
     }
-    EXPECT_EQ(w.free_bytes(), free_before);
+    if (kind == VolumeKind::ntfs) {
+        // $MFT and the index of the root folder grew, and NTFS keeps that space, as Windows does.
+        EXPECT_LE(free_before - w.free_bytes(), kMiB);
+    } else {
+        EXPECT_EQ(w.free_bytes(), free_before);
+    }
     EXPECT_TRUE(read_tree(kind, drive.bytes()).empty());
     check_with_tool(kind, drive.bytes(), std::string(to_string(kind)) + "_empty");
 }
@@ -272,7 +277,8 @@ TEST_P(VolumeWriterTest, WritesIntoHolesOfAFullVolume) {
     check_with_tool(kind, drive.bytes(), std::string(to_string(kind)) + "_holes");
 }
 
-INSTANTIATE_TEST_SUITE_P(Kinds, VolumeWriterTest, ::testing::Values(VolumeKind::fat32, VolumeKind::exfat),
+INSTANTIATE_TEST_SUITE_P(Kinds, VolumeWriterTest,
+                         ::testing::Values(VolumeKind::fat32, VolumeKind::exfat, VolumeKind::ntfs),
                          [](const ::testing::TestParamInfo<VolumeKind>& param) {
                              return std::string(to_string(param.param));
                          });

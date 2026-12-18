@@ -108,6 +108,7 @@ dc_add_library(fs
     src/volume_writer.cpp
     src/volume_editor.cpp
     src/exfat_editor.cpp
+    src/ntfs_editor.cpp
     src/file_drive.cpp
     src/sacd.cpp
     src/serial_port.cpp

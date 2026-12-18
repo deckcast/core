@@ -5,6 +5,7 @@
 
 #include "exfat_editor.hpp"
 #include "fat_editor.hpp"
+#include "ntfs_editor.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -77,6 +78,7 @@ Result<std::unique_ptr<VolumeWriter>> open_volume_writer(RawDrive& drive, u64 of
     switch (kind_of(boot.value())) {
         case Kind::fat: return open_as<detail::FatEditor>(drive, offset, bytes);
         case Kind::exfat: return open_as<detail::ExfatEditor>(drive, offset, bytes);
+        case Kind::ntfs: return open_as<detail::NtfsEditor>(drive, offset, bytes);
         default:
             return fail(ErrorCode::unsupported, "Dub can write only to FAT12, FAT16, FAT32, exFAT and NTFS volumes");
     }

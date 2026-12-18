@@ -13,7 +13,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <set>
 
 namespace dc::fs::detail {
 
@@ -481,12 +480,12 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
     if (!list.ok()) {
         return list.error();
     }
-    std::set<std::u16string> used;
-    for (const auto& f : *list.value()) {
-        std::u16string s = f.short_name;
-        std::transform(s.begin(), s.end(), s.begin(), upper16);
-        used.insert(s);
-    }
+    const std::vector<Found>& listed = *list.value();
+    // Tells if an entry of the folder has a short name (the short names are in upper case).
+    const auto taken = [&listed](const std::u16string& candidate) {
+        return std::any_of(listed.begin(), listed.end(),
+                           [&candidate](const Found& f) { return same_name(f.short_name, candidate); });
+    };
     std::string upper_name(name);
     std::transform(upper_name.begin(), upper_name.end(), upper_name.begin(), upper);
     const bool needs_long = fat_needs_long_name(upper_name) || upper_name != name;
@@ -496,17 +495,22 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
     if (case_only) {
         short_name = fat_short_name(upper_name, 0);
     }
-    if (needs_long && (!case_only || used.count(short_text(reinterpret_cast<const u8*>(short_name.data()))) != 0)) {
-        // A short name with a "~n" tail that no other entry has.
-        for (u32 tail = 1;; ++tail) {
+    if (needs_long && (!case_only || taken(short_text(reinterpret_cast<const u8*>(short_name.data()))))) {
+        // A short name with a "~n" tail that no other entry has. The search starts after the last tail that the
+        // folder gave to the same base, so that a folder of many similar names does not try each tail again.
+        u32& hint = tails_[{folder, std::string(fat_short_name(name, 0).data(), 11)}];
+        u32 tail = std::max<u32>(hint, 1);
+        for (u32 tries = 0;; ++tries) {
             short_name = fat_short_name(name, tail);
-            if (used.count(short_text(reinterpret_cast<const u8*>(short_name.data()))) == 0) {
+            if (!taken(short_text(reinterpret_cast<const u8*>(short_name.data())))) {
                 break;
             }
-            if (tail > 999999) {
+            if (tries > 999999) {
                 return fail(ErrorCode::io, "No short name is free in the folder");
             }
+            tail = tail >= 999999 ? 1 : tail + 1;
         }
+        hint = tail + 1;
     }
     const std::u16string utf16 = udf::utf8_to_utf16(name);
     const usize longs = needs_long ? (utf16.size() + kLongChars - 1) / kLongChars : 0;
@@ -562,7 +566,19 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
             put_dates_and_cluster(e, modified, cluster);
             put32(e + 28, size);
             touch(s[start + longs]);
-            listings_.drop(folder);
+            if (auto* kept = listings_.edit(folder); kept != nullptr) {
+                // The new name joins the kept list, as entries() would read it.
+                Found f;
+                f.slots.assign(s.begin() + static_cast<std::ptrdiff_t>(start),
+                               s.begin() + static_cast<std::ptrdiff_t>(start + longs + 1));
+                f.short_name = short_text(e);
+                f.name = longs > 0 ? utf16 : f.short_name;
+                f.attributes = attributes;
+                f.cluster = cluster;
+                f.size = size;
+                f.parent = folder;
+                kept->push_back(std::move(f));
+            }
             return s[start + longs];
         }
         if (folder == 0) {
@@ -593,7 +609,9 @@ Result<void> FatEditor::erase_entry(const Found& found) {
         e.value()[0] = kDeleted;
         touch(at);
     }
-    listings_.drop(found.parent);
+    if (auto* kept = listings_.edit(found.parent); kept != nullptr) {
+        std::erase_if(*kept, [&found](const Found& f) { return f.slots.back() == found.slots.back(); });
+    }
     return {};
 }
 

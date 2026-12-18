@@ -394,6 +394,31 @@ Result<std::vector<u64>> ExfatEditor::folder_slots(const Folder& folder) const {
     return out;
 }
 
+/// Reads the attributes of the File entry, the stream values and the name of the File Name entries, and puts the
+/// name in upper case.
+ExfatEditor::Found ExfatEditor::found_of(std::span<const u8> set, std::vector<u64> slots, u32 parent) const {
+    Found f;
+    f.parent = parent;
+    f.slots = std::move(slots);
+    f.attributes = le16(set.data() + 4);
+    const u8* stream = set.data() + kEntry;
+    f.contiguous = (stream[1] & kNoFatChain) != 0;
+    f.first = le32(stream + 20);
+    f.size = le64(stream + 24);
+    const usize length = stream[3];
+    for (usize k = 2; k * kEntry < set.size() && f.name.size() < length; ++k) {
+        const u8* n = set.data() + k * kEntry;
+        if (n[0] != kTypeName) {
+            continue;
+        }
+        for (usize c = 0; c < kNameChars && f.name.size() < length; ++c) {
+            f.name += static_cast<char16_t>(le16(n + 2 + c * 2));
+        }
+    }
+    f.key = upcase(f.name);
+    return f;
+}
+
 /// Reads each File entry with its secondary entries and checks the set checksum.
 Result<const std::vector<ExfatEditor::Found>*> ExfatEditor::entries(const Folder& folder) const {
     if (const auto* kept = listings_.find(folder.first); kept != nullptr) {
@@ -430,25 +455,10 @@ Result<const std::vector<ExfatEditor::Found>*> ExfatEditor::entries(const Folder
         if (le16(set.data() + 2) != exfat_set_checksum(set) || set[kEntry] != kTypeStream) {
             continue;
         }
-        Found f;
-        f.parent = folder.first;
-        f.slots.assign(s.begin() + static_cast<std::ptrdiff_t>(i),
-                       s.begin() + static_cast<std::ptrdiff_t>(i + count + 1));
-        f.attributes = le16(set.data() + 4);
-        const u8* stream = set.data() + kEntry;
-        f.contiguous = (stream[1] & kNoFatChain) != 0;
-        f.first = le32(stream + 20);
-        f.size = le64(stream + 24);
-        const usize length = stream[3];
-        for (usize k = 2; k <= count && f.name.size() < length; ++k) {
-            const u8* n = set.data() + k * kEntry;
-            if (n[0] != kTypeName) {
-                continue;
-            }
-            for (usize c = 0; c < kNameChars && f.name.size() < length; ++c) {
-                f.name += static_cast<char16_t>(le16(n + 2 + c * 2));
-            }
-        }
+        Found f = found_of(set,
+                           std::vector<u64>(s.begin() + static_cast<std::ptrdiff_t>(i),
+                                            s.begin() + static_cast<std::ptrdiff_t>(i + count + 1)),
+                           folder.first);
         out.push_back(std::move(f));
         i += count;
     }
@@ -483,7 +493,7 @@ Result<ExfatEditor::Found> ExfatEditor::lookup(const Folder& folder, std::string
     }
     const std::u16string want = upcase(udf::utf8_to_utf16(name));
     for (const auto& f : *list.value()) {
-        if (f.name.size() == want.size() && upcase(f.name) == want) {
+        if (f.key == want) {
             return f;
         }
     }
@@ -571,7 +581,9 @@ Result<std::vector<u64>> ExfatEditor::write_set(Folder& folder, std::span<u8> se
                 std::memcpy(slot.value(), set.data() + k * kEntry, kEntry);
                 touch(out[k]);
             }
-            listings_.drop(folder.first);
+            if (auto* kept = listings_.edit(folder.first); kept != nullptr) {
+                kept->push_back(found_of(set, out, folder.first));
+            }
             return out;
         }
         if (auto r = extend(folder); !r.ok()) {
@@ -675,7 +687,7 @@ Result<void> ExfatEditor::reseal(const std::vector<u64>& slots) {
     return {};
 }
 
-/// Changes bit 7 of the type of each entry, and drops the list of the folder.
+/// Changes bit 7 of the type of each entry, and takes the name out of the kept list of the folder.
 Result<void> ExfatEditor::set_in_use(const Found& found, bool on) {
     for (const u64 at : found.slots) {
         auto got = bytes_at(at);
@@ -685,7 +697,11 @@ Result<void> ExfatEditor::set_in_use(const Found& found, bool on) {
         got.value()[0] = on ? static_cast<u8>(got.value()[0] | kInUse) : static_cast<u8>(got.value()[0] & ~kInUse);
         touch(at);
     }
-    listings_.drop(found.parent);
+    if (auto* kept = on ? nullptr : listings_.edit(found.parent); kept != nullptr) {
+        std::erase_if(*kept, [&found](const Found& f) { return f.slots == found.slots; });
+    } else {
+        listings_.drop(found.parent);
+    }
     return {};
 }
 

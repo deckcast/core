@@ -56,6 +56,7 @@ private:
     struct Found {
         std::vector<u64> slots;  ///< The byte offsets of the File entry and its secondary entries.
         std::u16string name;     ///< The name.
+        std::u16string key;      ///< The name in upper case, from the up-case table of the volume.
         u16 attributes{0};       ///< The file attributes.
         u32 first{0};            ///< The first cluster, 0 for no clusters.
         bool contiguous{false};  ///< NoFatChain.
@@ -98,6 +99,8 @@ private:
     [[nodiscard]] Result<void> release(u32 first, bool contiguous, u64 size);
     /// Gives the byte offsets of the 32-byte entries of a folder.
     [[nodiscard]] Result<std::vector<u64>> folder_slots(const Folder& folder) const;
+    /// Gives the name of an entry set at its offsets in a folder.
+    [[nodiscard]] Found found_of(std::span<const u8> set, std::vector<u64> slots, u32 parent) const;
     /// Reads the entry sets of a folder. A set with a bad checksum is not used.
     [[nodiscard]] Result<const std::vector<Found>*> entries(const Folder& folder) const;
     /// Finds the folder of a path and the last name. It fails with not_found when a folder is missing.

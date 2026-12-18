@@ -9,6 +9,7 @@
 #include "volume_editor.hpp"
 
 #include <array>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -123,6 +124,7 @@ private:
     std::vector<u8> fat_;
     DirtySectors fat_dirty_;
     mutable FolderListings<Found> listings_;
+    std::map<std::pair<u32, std::string>, u32> tails_;  ///< The next "~n" tail of a short name base, by folder.
     std::vector<u8> boot_;
     bool boot_dirty_{false};
 };

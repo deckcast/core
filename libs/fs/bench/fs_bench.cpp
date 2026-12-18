@@ -1283,11 +1283,13 @@ void BM_FatImageFill(benchmark::State& state) {
 }
 BENCHMARK(BM_FatImageFill)->Unit(benchmark::kMillisecond);
 
-/// Formats a 128 MiB drive in memory (FAT32 for an argument of 0, exFAT for 1) and writes, through the VolumeWriter of
-/// a USB drive, 20 folders of 25 files of 64 KiB with long names and one file of 32 MiB: the allocation, the entry
-/// sets, the growth of the folders and the data runs.
+/// Formats a 128 MiB drive in memory (FAT32 for an argument of 0, exFAT for 1, NTFS for 2) and writes, through the
+/// VolumeWriter of a USB drive, 20 folders of 25 files of 64 KiB with long names and one file of 32 MiB: the
+/// allocation, the entry sets, the growth of the folders and the data runs.
 void BM_VolumeWriterFill(benchmark::State& state) {
-    const auto kind = state.range(0) == 0 ? dc::fs::VolumeKind::fat32 : dc::fs::VolumeKind::exfat;
+    const auto kind = state.range(0) == 0   ? dc::fs::VolumeKind::fat32
+                      : state.range(0) == 1 ? dc::fs::VolumeKind::exfat
+                                            : dc::fs::VolumeKind::ntfs;
     std::vector<dc::u8> small(64 * 1024, 0x3C);
     std::vector<dc::u8> large(32 << 20, 0xA7);
     for (auto _ : state) {
@@ -1326,7 +1328,7 @@ void BM_VolumeWriterFill(benchmark::State& state) {
     }
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(500 * small.size() + large.size()));
 }
-BENCHMARK(BM_VolumeWriterFill)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_VolumeWriterFill)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
 
 /// Gives the FAT32 volume of fat_bench_volume() after a delete of the 1000 small files, made once: E5h in the
 /// first byte of their records, and 0 in the FAT entries of their clusters. Their data is not one byte value, so the

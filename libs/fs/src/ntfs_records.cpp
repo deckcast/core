@@ -208,6 +208,44 @@ void NtfsMft::put_sizes(u64 n, u32 type, std::u16string_view name, const std::ve
     mark(n);
 }
 
+/// Moves the bytes after the attribute back and clears the end.
+void NtfsMft::remove_attribute(std::span<u8> r, usize at) {
+    const usize length = le32(r.data() + at + 4);
+    const usize used = le32(r.data() + 0x18);
+    std::copy(r.begin() + static_cast<std::ptrdiff_t>(at + length), r.begin() + static_cast<std::ptrdiff_t>(used),
+              r.begin() + static_cast<std::ptrdiff_t>(at));
+    std::fill(r.begin() + static_cast<std::ptrdiff_t>(used - length), r.begin() + static_cast<std::ptrdiff_t>(used),
+              u8{0});
+    put_le32(r.data() + 0x18, static_cast<u32>(used - length));
+}
+
+/// Finds the first attribute of a larger type, moves it and the ones after it, and copies the new one there.
+Result<void> NtfsMft::insert_attribute(std::span<u8> r, std::vector<u8> attribute) {
+    const usize used = le32(r.data() + 0x18);
+    const usize room = std::min<usize>(le32(r.data() + 0x1C), r.size());
+    if (used + attribute.size() > room) {
+        return fail(ErrorCode::io, "An NTFS file record has no room for a new attribute");
+    }
+    const u32 type = le32(attribute.data());
+    usize at = le16(r.data() + 0x14);
+    while (at + 16 <= used) {
+        const u32 t = le32(r.data() + at);
+        const u32 length = le32(r.data() + at + 4);
+        if (t == kEnd || t > type || length < 16) {
+            break;
+        }
+        at += length;
+    }
+    const u16 id = le16(r.data() + 0x28);
+    put_le16(attribute.data() + 0x0E, id);
+    put_le16(r.data() + 0x28, static_cast<u16>(id + 1));
+    std::copy_backward(r.begin() + static_cast<std::ptrdiff_t>(at), r.begin() + static_cast<std::ptrdiff_t>(used),
+                       r.begin() + static_cast<std::ptrdiff_t>(used + attribute.size()));
+    std::copy(attribute.begin(), attribute.end(), r.begin() + static_cast<std::ptrdiff_t>(at));
+    put_le32(r.data() + 0x18, static_cast<u32>(used + attribute.size()));
+    return {};
+}
+
 /// Protects a copy of each marked record with the next update sequence number and writes it.
 Result<void> NtfsMft::write_records(const std::vector<NtfsRun>& mirror, bool force_mirror) {
     std::sort(dirty_.begin(), dirty_.end());
@@ -243,6 +281,27 @@ Result<void> NtfsMft::write_records(const std::vector<NtfsRun>& mirror, bool for
     return stream_io(mirror, 0, copy, true);
 }
 
+/// Reads or writes whole sectors directly; a part of a sector goes through a copy of its sectors.
+Result<void> NtfsMft::io_at(u64 disk, std::span<u8> data, bool write) {
+    const u64 unit = drive_.sector_size();
+    if (disk % unit == 0 && data.size() % unit == 0) {
+        return write ? drive_.write(disk, data) : drive_.read(disk, data);
+    }
+    const u64 first = disk / unit * unit;
+    const u64 end = (disk + data.size() + unit - 1) / unit * unit;
+    std::vector<u8> sectors(static_cast<usize>(end - first));
+    if (auto r = drive_.read(first, sectors); !r.ok()) {
+        return r;
+    }
+    const auto at = static_cast<std::ptrdiff_t>(disk - first);
+    if (!write) {
+        std::copy_n(sectors.begin() + at, data.size(), data.begin());
+        return {};
+    }
+    std::copy(data.begin(), data.end(), sectors.begin() + at);
+    return drive_.write(first, sectors);
+}
+
 /// Finds the run of each part of the bytes and reads or writes it.
 Result<void> NtfsMft::stream_io(const std::vector<NtfsRun>& runs, u64 at, std::span<u8> data, bool write) {
     usize done = 0;
@@ -264,9 +323,7 @@ Result<void> NtfsMft::stream_io(const std::vector<NtfsRun>& runs, u64 at, std::s
             }
             std::fill(part.begin(), part.end(), u8{0});
         } else {
-            const u64 disk = offset_ + run.lcn * g_.cluster_bytes + (pos - start);
-            auto r = write ? drive_.write(disk, part) : drive_.read(disk, part);
-            if (!r.ok()) {
+            if (auto r = io_at(offset_ + run.lcn * g_.cluster_bytes + (pos - start), part, write); !r.ok()) {
                 return r.error();
             }
         }

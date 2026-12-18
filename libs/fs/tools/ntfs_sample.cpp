@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-// dc_ntfs_sample: writes a fixed VHD file with an MBR and an NTFS volume of sample files (write_ntfs()), and the
-// same files in a folder. CI on Windows attaches the VHD, runs chkdsk on the volume and compares the files, so
-// Windows itself checks the NTFS writer.
+// dc_ntfs_sample: writes a fixed VHD file with an MBR and an NTFS volume of sample files (write_ntfs()), then
+// changes the volume with the NTFS VolumeWriter (adds, renames, replaces and deletes files and folders), and writes
+// the same files in a folder. CI on Windows attaches the VHD, runs chkdsk on the volume and compares the files, so
+// Windows itself checks the NTFS writer and the NTFS editor.
 //
 // Usage: dc_ntfs_sample VHD FOLDER [--large]
 //   --large adds a file of 4 GiB + 1 MiB.
@@ -12,12 +13,14 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/file_drive.hpp>
 #include <deckcast/fs/ntfs.hpp>
+#include <deckcast/fs/volume_writer.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -104,9 +107,86 @@ std::array<u8, 512> vhd_footer(u64 size) {
     return f;
 }
 
+/// The files of the volume after the changes, by path.
+using Files = std::map<std::string, FatNode>;
+
+/// Adds a file to the volume and to the list.
+bool add(VolumeWriter& w, Files& files, FatNode node, bool replace = false) {
+    AddFileOptions options;
+    options.modified = node.modified;
+    options.replace = replace;
+    if (auto r = w.add_file(node.path, node.size, node.read, options); !r.ok()) {
+        std::fprintf(stderr, "add_file %s: %s\n", node.path.c_str(), r.error().message.c_str());
+        return false;
+    }
+    files[node.path] = std::move(node);
+    return true;
+}
+
+/// Gives the files of the list a new start of their paths: the files of a renamed or deleted folder.
+void move_paths(Files& files, const std::string& from, const std::string& to, bool drop) {
+    Files out;
+    for (auto& [path, node] : files) {
+        if (path == from || path.starts_with(from + "/")) {
+            if (drop) {
+                continue;
+            }
+            node.path = to + path.substr(from.size());
+            out[node.path] = std::move(node);
+        } else {
+            out[path] = std::move(node);
+        }
+    }
+    files = std::move(out);
+}
+
+/// Changes the volume with the VolumeWriter: 300 new files in the large folder (the $MFT and the index grow), a new
+/// folder tree, a rename of a file and of a folder, a replaced file and deletes of files and of a folder tree.
+bool edit(RawDrive& drive, u64 offset, u64 bytes, Files& files) {
+    auto writer = open_volume_writer(drive, offset, bytes);
+    if (!writer.ok()) {
+        std::fprintf(stderr, "open_volume_writer: %s\n", writer.error().message.c_str());
+        return false;
+    }
+    VolumeWriter& w = *writer.value();
+    for (int i = 0; i < 300; ++i) {
+        if (!add(w, files,
+                 sample("many/added by the editor " + std::to_string(i) + ".dat", 50 + static_cast<u64>(i) * 37, 12))) {
+            return false;
+        }
+    }
+    if (auto r = w.make_folder("New folder/inner", DateTime{2026, 12, 14, 8, 0, 0, 0}, true); !r.ok()) {
+        std::fprintf(stderr, "make_folder: %s\n", r.error().message.c_str());
+        return false;
+    }
+    if (!add(w, files, sample("New folder/inner/song.flac", u64{3} << 20, 13)) ||
+        !add(w, files, sample("New folder/tiny.txt", 20, 14)) || !add(w, files, sample("a.txt", 3000, 15), true)) {
+        return false;
+    }
+    const auto check = [](const Result<void>& r, const char* what) {
+        if (!r.ok()) {
+            std::fprintf(stderr, "%s: %s\n", what, r.error().message.c_str());
+        }
+        return r.ok();
+    };
+    if (!check(w.rename("readme.txt", "Read me.txt"), "rename readme.txt") ||
+        !check(w.rename("deep/1", "one"), "rename deep/1") ||
+        !check(w.remove("many/file number 7.dat"), "remove a file") ||
+        !check(w.remove("many/file number 1500.dat"), "remove a file") || !check(w.remove("EFI"), "remove EFI") ||
+        !check(w.flush(), "flush")) {
+        return false;
+    }
+    move_paths(files, "readme.txt", "Read me.txt", false);
+    move_paths(files, "deep/1", "deep/one", false);
+    move_paths(files, "many/file number 7.dat", "", true);
+    move_paths(files, "many/file number 1500.dat", "", true);
+    move_paths(files, "EFI", "", true);
+    return true;
+}
+
 }  // namespace
 
-/// Writes the VHD and the folder.
+/// Writes the VHD, changes it and writes the folder.
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr, "Usage: dc_ntfs_sample VHD FOLDER [--large]\n");
@@ -153,6 +233,17 @@ int main(int argc, char** argv) {
         if (!written.ok()) {
             std::fprintf(stderr, "write_ntfs: %s\n", written.error().message.c_str());
             return 1;
+        }
+        Files files;
+        for (const auto& n : nodes) {
+            files[n.path] = n;
+        }
+        if (!edit(drive, u64{1} << 20, volume, files)) {
+            return 1;
+        }
+        nodes.clear();
+        for (auto& [path, node] : files) {
+            nodes.push_back(std::move(node));
         }
         const MbrPartition part{0x07, true, 2048, static_cast<u32>(volume / 512)};
         auto mbr = make_mbr(std::span<const MbrPartition>(&part, 1), no_bios_boot_code(), 0x44434E54);

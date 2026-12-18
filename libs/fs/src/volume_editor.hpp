@@ -79,6 +79,12 @@ public:
         }
         return map_[folder] = std::move(items);
     }
+    /// Gives the list of a folder to change it in place (after a change of the folder that the editor knows), or
+    /// nullptr when it is not kept.
+    [[nodiscard]] std::vector<Item>* edit(u32 folder) {
+        const auto it = map_.find(folder);
+        return it == map_.end() ? nullptr : &it->second;
+    }
     /// Drops the list of a folder.
     void drop(u32 folder) { map_.erase(folder); }
 
