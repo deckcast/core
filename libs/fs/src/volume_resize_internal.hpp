@@ -31,7 +31,9 @@ public:
     /// Gives the clusters of the map.
     [[nodiscard]] u64 size() const noexcept { return count_; }
     /// Tells if a cluster is used. A cluster past the end is not used.
-    [[nodiscard]] bool used(u64 c) const noexcept { return c < count_ && ((bits_[c / 64] >> (c % 64)) & 1U) != 0; }
+    [[nodiscard]] bool used(u64 c) const noexcept {
+        return c < count_ && ((bits_[static_cast<usize>(c / 64)] >> (c % 64)) & 1U) != 0;
+    }
     /// Marks a cluster as used or free.
     void set(u64 c, bool on) noexcept;
     /// Changes the clusters of the map: new clusters are free, clusters past the new end go.
