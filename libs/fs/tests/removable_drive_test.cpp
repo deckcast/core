@@ -242,3 +242,18 @@ TEST(RawDriveSource, UsesTheSectorSize) {
 }
 
 }  // namespace
+
+/// Reads and writes the drive that it borrows, so that a RawDriveSource can read a drive that another object keeps.
+TEST(BorrowedDrive, UsesTheOtherDrive) {
+    dc::fs::MemoryDrive owner(8 * 4096, 4096);
+    dc::fs::BorrowedDrive borrowed(owner);
+    EXPECT_EQ(borrowed.size(), owner.size());
+    EXPECT_EQ(borrowed.sector_size(), 4096U);
+    std::vector<u8> sector(4096, 0x5A);
+    ASSERT_TRUE(borrowed.write(4096, sector).ok());
+    EXPECT_EQ(owner.bytes()[4096], 0x5A);
+    std::vector<u8> back(4096);
+    ASSERT_TRUE(borrowed.read(4096, back).ok());
+    EXPECT_EQ(back, sector);
+    EXPECT_TRUE(borrowed.flush().ok());
+}

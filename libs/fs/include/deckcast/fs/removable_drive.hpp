@@ -135,6 +135,27 @@ private:
     std::array<Chunk, chunk_count> chunks_;
 };
 
+/// A drive that reads and writes another drive, which must live longer. It lets an owner (for example a
+/// RawDriveSource) use a drive that another object keeps.
+class BorrowedDrive final : public RawDrive {
+public:
+    /// Keeps the other drive.
+    explicit BorrowedDrive(RawDrive& drive) noexcept : drive_(drive) {}
+    /// Gives the size of the other drive.
+    [[nodiscard]] u64 size() const noexcept override { return drive_.size(); }
+    /// Gives the sector size of the other drive.
+    [[nodiscard]] u32 sector_size() const noexcept override { return drive_.sector_size(); }
+    /// Writes the other drive.
+    Result<void> write(u64 offset, std::span<const u8> data) override { return drive_.write(offset, data); }
+    /// Reads the other drive.
+    Result<void> read(u64 offset, std::span<u8> data) override { return drive_.read(offset, data); }
+    /// Flushes the other drive.
+    Result<void> flush() override { return drive_.flush(); }
+
+private:
+    RawDrive& drive_;
+};
+
 /// A drive in memory, for tests and for the image of a drive.
 class MemoryDrive final : public RawDrive {
 public:
