@@ -6,6 +6,7 @@
 #include <deckcast/fs/partition_layout.hpp>
 #include <deckcast/fs/partition_report.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/volume_format.hpp>
 
 #include <gtest/gtest.h>
 
@@ -356,6 +357,21 @@ TEST(PartitionLabels, KeepsTheReservedSlots) {
     ASSERT_TRUE(first.ok());
     EXPECT_EQ(first.value(), 2U);
     EXPECT_EQ(apple.type_text(apple.entries()[0]), "Apple_HFS");
+}
+
+/// Gives a label type that agrees with a new file system: with_volume_type() clears the old type of the label.
+TEST(PartitionLabels, TakesTheTypeOfANewFileSystem) {
+    for (const auto scheme : {PartitionScheme::apple, PartitionScheme::amiga, PartitionScheme::atari}) {
+        auto layout = PartitionLayout::make(scheme, kDisk).value();
+        const auto number = layout.add(entry_of("linux", 4 * kMiB));
+        ASSERT_TRUE(number.ok()) << dc::fs::to_string(scheme);
+        const std::string before = layout.type_text(*layout.find(number.value()));
+        auto typed = dc::fs::with_volume_type(*layout.find(number.value()), dc::fs::VolumeKind::fat32);
+        ASSERT_TRUE(layout.update(number.value(), typed).ok());
+        const auto* entry = layout.find(number.value());
+        EXPECT_EQ(entry->mbr_type, 0x0C) << dc::fs::to_string(scheme);
+        EXPECT_NE(layout.type_text(*entry), before) << dc::fs::to_string(scheme);
+    }
 }
 
 }  // namespace

@@ -70,6 +70,11 @@ struct FormatReport {
                                                  const std::function<void(f64)>& progress = {},
                                                  const std::atomic<bool>* cancel = nullptr);
 
+/// Gives a layout entry with the partition type of a file system: the MBR type byte and the GPT type GUID of
+/// partition_kind_of(), and no type of a label (type_code and type_id are cleared), so that the scheme of the layout
+/// takes the label type that agrees with the MBR type byte (PartitionLayout::update()).
+[[nodiscard]] LayoutEntry with_volume_type(LayoutEntry entry, VolumeKind kind);
+
 /// Formats one partition of a layout: its range and its first sector (as hidden_sectors) come from the layout. It
 /// gives the layout entry with the type of the file system (MBR type byte and GPT type GUID), for the caller to put
 /// in the table with PartitionLayout::update() and write_partition_layout(). It fails with not_found for an unknown

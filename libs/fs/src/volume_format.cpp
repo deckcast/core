@@ -342,11 +342,17 @@ Result<LayoutEntry> format_partition(RawDrive& drive, const PartitionLayout& lay
     if (!report.ok()) {
         return report.error();
     }
-    LayoutEntry typed = *entry;
-    const auto& kind = partition_kind_of(options.kind);
-    typed.mbr_type = kind.mbr_type;
-    typed.type_guid = *parse_guid(kind.gpt_type);
-    return typed;
+    return with_volume_type(*entry, options.kind);
+}
+
+/// Sets the MBR type and the GPT type of the partition kind, and clears the type of the label.
+LayoutEntry with_volume_type(LayoutEntry entry, VolumeKind kind) {
+    const auto& k = partition_kind_of(kind);
+    entry.mbr_type = k.mbr_type;
+    entry.type_guid = *parse_guid(k.gpt_type);
+    entry.type_code = 0;
+    entry.type_id.clear();
+    return entry;
 }
 
 /// Picks the cluster size, puts the FAT after both boot regions, and the heap at a whole cluster.
