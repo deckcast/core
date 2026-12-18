@@ -169,7 +169,7 @@ The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample
 - `open_emu_sample_bank` gives an E4 bank or an Emulator X sample file as an `EmuSampleBank`. It lists the sample items ("E3S1" and "E5S1"). The presets and the sample links are not samples of the file, so it does not list them. `EmuSampleInfo` is the same type as `SampleInfo`.
 - `open_sp12_disk` gives an E-mu SP-12 disk as an `Sp12Disk` (see the next section).
 - `open_ensoniq_instrument` and `open_efe_instrument` give an Ensoniq EPS, EPS-16 Plus or ASR instrument as an `EnsoniqInstrument` (see "Ensoniq instruments").
-- `open_akai_sample` gives an Akai S900 or S1000 sample file as an `AkaiSample`, a bank of one sample (see "Akai samples").
+- `open_akai_sample` gives an Akai S900, S1000 or S3000 sample file as an `AkaiSample`, a bank of one sample (see "Akai samples").
 
 ## E-mu SP-12 disks
 
@@ -202,15 +202,16 @@ The tests write instruments and EFE files with `tests/ensoniq_instrument_writer.
 
 ## Akai samples
 
-The sample files of the Akai S900, S950, S1000 and S1100 have no public description. The layout comes from a black-box study of the public Akai factory library disks on the Internet Archive. No program source was read. `fs::AkaiVolume` gives the files of a disk. All the values are least significant byte first.
+The sample files of the Akai S900, S950, S1000, S1100, S2000, S2800, S3000 and S3200 have no public description. The layout comes from a black-box study of the public Akai factory library disks on the Internet Archive. No program source was read. `fs::AkaiVolume` gives the files of a disk. All the values are least significant byte first.
 
 - An S900 sample has a header of 60 bytes. Bytes 0 to 9 are the name in ASCII. Bytes 10h to 13h are the number of samples, bytes 14h and 15h the sample rate in Hz, and bytes 16h and 17h the pitch in 1/16 semitone (960 is C3). Byte 1Ah is the play mode: "O" one shot, "L" loop, "A" alternating loop. Bytes 1Ch to 1Fh are the end point and bytes 24h to 27h the loop length.
 - The S900 data has 12-bit values in 3 bytes for each 2 samples. With n samples and h = n / 2, sample i (i < h) is byte 2i + 1 and the high 4 bits of byte 2i. Sample h + i is byte 2h + i and the low 4 bits of byte 2i. The study found this order from the smoothness of the decoded data.
 - An S1000 sample has a header of 150 bytes, then signed 16-bit values. Byte 0 is 3. Byte 2 is the root key. Bytes 3 to 14 are the name in the Akai code. Byte 16 is the number of loops. Bytes 26 to 29 are the number of samples. The first loop has its end point at bytes 38 to 41 and its length at bytes 44 to 47. Bytes 138 and 139 are the sample rate.
+- An S3000 sample (type F3h on an S3000 disk) has the same first 150 bytes, then 42 more header bytes. Its data starts at byte 192 (`AkaiSampleFamily::s3000`).
 - The loop starts at the end point minus the length and stops 1 sample before the end point. The study checked that the samples at the two ends of the loops agree.
 - `AkaiSample` gives the sample, mono, with all the stored samples, its rate and its loop. `root_key()` gives the root key. `open_akai_sample` refuses a file that is shorter than its header or its sample count, an S1000 file without the mark 3, and a rate of 0.
 
-The tests write S900 and S1000 samples with `tests/akai_sample_writer.hpp`: exact 12-bit and 16-bit values, loops, a one-shot sample and damaged files. The benchmarks are `BM_AkaiS900OpenDecode` and `BM_AkaiS1000OpenDecode` (60000 samples each).
+The tests write S900, S1000 and S3000 samples with `tests/akai_sample_writer.hpp`: exact 12-bit and 16-bit values, loops, a one-shot sample and damaged files. The benchmarks are `BM_AkaiS900OpenDecode` and `BM_AkaiS1000OpenDecode` (60000 samples each).
 
 ## MIDI SysEx files and E-mu presets
 

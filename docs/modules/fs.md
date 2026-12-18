@@ -381,17 +381,18 @@ The reader is safe on damaged disks: a bad block size, a file that starts outsid
 
 ## Akai floppies
 
-`open_akai()` opens a floppy disk of the Akai S900, S950, S1000 and S1100 samplers. No public description of this format was found. The layout comes from a black-box study of the public Akai factory library disks on the Internet Archive (S900 disks of the SL500 library and S1000 disks of the SL1000 library). No program source was read.
+`open_akai()` opens a floppy disk of the Akai S900, S950, S1000, S1100, S2000, S2800, S3000 and S3200 samplers. No public description of this format was found. The layout comes from a black-box study of the public Akai factory library disks on the Internet Archive (S900 disks of the SL500 library, S950 disks of the SL5000 library, S1000 disks of the SL1000 library, and S3000 factory disks). No program source was read.
 
 - The disk has blocks of 1024 bytes: 800 on a double density floppy, 1600 on a high density floppy.
 - The directory is at byte 0: 64 entries of 24 bytes. An entry has the name (bytes 0 to 11), the file type (byte 16), the size in bytes (bytes 17 to 19) and the first block (bytes 20 and 21). Type 0 is an empty entry.
 - The file allocation table is at byte 600h, with a 16-bit value for each block: the next block of the file. On an S900 disk 8000h ends a file, and the first entries are 0. On an S1000 disk C000h ends a file, and 4000h marks the 5 blocks of the system. The reader finds the family from the first entry.
+- An S3000 disk marks 17 system blocks in the FAT, not 5. Its directory is at byte 1400h, after the FAT, with 512 entries. The reader finds this layout (`AkaiFamily::s3000`) from the count of system blocks.
 - An S900 name has 10 ASCII characters. An S1000 name has 12 characters in the Akai code: 0 to 9 are the digits, 10 is a space, 11 to 36 are A to Z, then "#", "+", "-" and ".". `akai_name()` decodes it.
-- The S900 types are capitals: "S" sample, "P" program, "O" overall settings, "D" drum settings. The S1000 types are lowercase: "s" sample, "p" program, "d" drum settings.
-- `AkaiVolume` gives all the files in the root folder, with `list`, `find` (case is not significant), `read` and `walk`. `file_type` gives the type. `formats::open_akai_sample` reads a sample file.
+- The S900 types are capitals: "S" sample, "P" program, "O" overall settings, "D" drum settings. The S1000 types are lowercase: "s" sample, "p" program, "d" drum settings, "x" effects, "q" cue list, "t" take list, "m" multi. On an S3000 disk most types also have bit 7 set: F3h is a sample, F0h a program, EDh a multi.
+- `AkaiVolume` gives all the files in the root folder, with `list`, `find` (case is not significant), `read` and `walk`. `file_type` gives the type byte. `formats::open_akai_sample` reads a sample file.
 - `has_akai()` checks the size, the FAT and asks for one file or more.
 
-The reader is safe on damaged disks: a file whose chain leaves the disk, or ends before its size, is left out, and the other files stay. The tests write S900 and S1000 disks with `tests/akai_disk_writer.hpp`, with chains in reverse order of the blocks and a damaged entry. Local checks on five factory library disks (three S900 and two S1000) found all the programs and samples.
+The reader is safe on damaged disks: a file whose chain leaves the disk, or ends before its size, is left out, and the other files stay. The tests write S900, S1000 and S3000 disks with `tests/akai_disk_writer.hpp`, with chains in reverse order of the blocks and a damaged entry. Local checks on eight factory library disks (five S900 and S950, two S1000) and three S3000 disks found all the programs and samples.
 
 ## Shared extent reads
 

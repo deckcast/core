@@ -3,9 +3,9 @@
 #pragma once
 
 /// @file
-/// A reader of the sample files of the Akai S900, S950, S1000 and S1100 samplers (roadmap of Dub, milestone 5, step
-/// 9). The layout comes from a black-box study of the public Akai factory library disks on the Internet Archive. No
-/// program source was read. The files come from an Akai floppy (fs/akai.hpp).
+/// A reader of the sample files of the Akai S900, S950, S1000, S1100, S2000, S2800, S3000 and S3200 samplers (roadmap
+/// of Dub, milestone 5, step 9). The layout comes from a black-box study of the public Akai factory library disks on
+/// the Internet Archive. No program source was read. The files come from an Akai floppy (fs/akai.hpp).
 ///
 /// An S900 sample file has a header of 60 bytes, then the data in 12-bit values:
 /// - Bytes 0 to 9: the name in ASCII.
@@ -23,6 +23,9 @@
 /// - Bytes 38 to 49: the first loop: its end point (bytes 38 to 41) and its length (bytes 44 to 47).
 /// - Bytes 138 and 139: the sample rate in Hz.
 ///
+/// An S3000 sample file (type F3h on an S3000 disk) has the S1000 header, then 42 more header bytes: the data starts
+/// at byte 192.
+///
 /// All the values are least significant byte first.
 
 #include <deckcast/base/result.hpp>
@@ -38,17 +41,20 @@ namespace dc::formats {
 /// The header bytes of an S900 and of an S1000 sample file.
 inline constexpr usize kS900SampleHeader = 60;
 inline constexpr usize kS1000SampleHeader = 150;
+/// The header bytes of an S3000 sample file.
+inline constexpr usize kS3000SampleHeader = 192;
 
 /// The sampler family of an Akai sample file.
 enum class AkaiSampleFamily {
     s900,   ///< S900 and S950: 12-bit data.
-    s1000,  ///< S1000 and S1100: 16-bit data.
+    s1000,  ///< S1000 and S1100: 16-bit data after a header of 150 bytes.
+    s3000,  ///< S2000, S2800, S3000 and S3200: 16-bit data after a header of 192 bytes.
 };
 
 /// One Akai sample file, as a bank of one sample.
 class AkaiSample final : public SampleBank {
 public:
-    /// Gives "Akai S900 sample" or "Akai S1000 sample".
+    /// Gives "Akai S900 sample", "Akai S1000 sample" or "Akai S3000 sample".
     [[nodiscard]] std::string format_name() const override;
     /// Gives the one sample.
     [[nodiscard]] std::span<const BankSample> samples() const noexcept override { return {&sample_, 1}; }
@@ -71,7 +77,7 @@ private:
 };
 
 /// Opens an Akai sample file of a family. It fails with parse for a file that is too short for its header or its
-/// sample count, or an S1000 file that does not start with 3.
+/// sample count, or an S1000 or S3000 file that does not start with 3.
 [[nodiscard]] Result<AkaiSample> open_akai_sample(std::vector<u8> data, AkaiSampleFamily family);
 
 }  // namespace dc::formats

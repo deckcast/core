@@ -12,9 +12,19 @@
 namespace dc::fs {
 namespace {
 
-/// The directory entries and the bytes of one entry.
+/// The directory entries and the bytes of one entry. An S900 or S1000 disk has the directory at byte 0, with 64
+/// entries. An S3000 disk has it after the FAT, at byte 1400h, with 512 entries.
 constexpr usize kEntries = 64;
+constexpr usize kS3000Entries = 512;
+constexpr usize kS3000DirAt = 0x1400;
 constexpr usize kEntryBytes = 24;
+/// The system blocks (marked 4000h in the FAT) of an S1000 disk and of an S3000 disk, and the first data block of an
+/// S900 disk.
+constexpr u32 kS1000SystemBlocks = 5;
+constexpr u32 kS3000SystemBlocks = 17;
+constexpr u32 kS900FirstBlock = 4;
+/// The bit that the S3000 sets in its file types.
+constexpr u8 kS3000TypeBit = 0x80;
 /// The byte offset of the file allocation table.
 constexpr usize kFatAt = 0x600;
 /// The end marks of a file and the mark of a system block.
@@ -32,12 +42,26 @@ u16 le16(const u8* p) noexcept {
     return static_cast<u16>(p[0] | (p[1] << 8U));
 }
 
-/// Tells if the type is a known S900 or S1000 file type of the family.
+/// Tells if the type is a known file type of the family. An S3000 type can have bit 7 set.
 bool known_type(AkaiFamily family, u8 type) noexcept {
     constexpr std::string_view kS900 = "SPOD";
-    constexpr std::string_view kS1000 = "spdqx";
-    const auto& set = family == AkaiFamily::s900 ? kS900 : kS1000;
-    return set.find(static_cast<char>(type)) != std::string_view::npos;
+    constexpr std::string_view kS1000 = "spdqxtm";
+    if (family == AkaiFamily::s900) {
+        return kS900.find(static_cast<char>(type)) != std::string_view::npos;
+    }
+    if (family == AkaiFamily::s3000) {
+        type = static_cast<u8>(type & ~kS3000TypeBit);
+    }
+    return type != 0 && kS1000.find(static_cast<char>(type)) != std::string_view::npos;
+}
+
+/// Counts the blocks at the start of the FAT that are marked as system blocks.
+u32 system_blocks(const std::vector<u8>& head) noexcept {
+    u32 n = 0;
+    while (kFatAt + usize{n} * 2 + 2 <= head.size() && le16(&head[kFatAt + usize{n} * 2]) == kS1000System) {
+        ++n;
+    }
+    return n;
 }
 
 /// Gives the S900 name: up to 10 ASCII characters, without the spaces and zeros at the end. A byte that is not
@@ -54,9 +78,10 @@ std::string s900_name(const u8* p) {
     return name;
 }
 
-/// Reads the directory and the FAT, which fill the first 5 blocks.
+/// Reads the system blocks: the directory and the FAT (5 blocks), or the FAT and the directory of an S3000 disk (17
+/// blocks).
 Result<std::vector<u8>> read_head(BlockSource& source) {
-    std::vector<u8> head(5 * kAkaiBlockBytes);
+    std::vector<u8> head(kS3000SystemBlocks * kAkaiBlockBytes);
     if (auto r = source.read_bytes(0, head); !r.ok()) {
         return r.error();
     }
@@ -105,15 +130,24 @@ Result<AkaiVolume> open_akai(BlockSource& source) {
     const auto& h = head.value();
     AkaiVolume volume(source);
     volume.info_.blocks = static_cast<u32>(blocks);
-    const u16 first = le16(&h[kFatAt]);
-    if (first == kS1000System) {
+    const u32 system = system_blocks(h);
+    usize dir_at = 0;
+    usize entries = kEntries;
+    u32 first_data = kS1000SystemBlocks;
+    if (system == kS1000SystemBlocks) {
         volume.info_.family = AkaiFamily::s1000;
-    } else if (first == 0) {
+    } else if (system == kS3000SystemBlocks) {
+        volume.info_.family = AkaiFamily::s3000;
+        dir_at = kS3000DirAt;
+        entries = kS3000Entries;
+        first_data = kS3000SystemBlocks;
+    } else if (system == 0 && le16(&h[kFatAt]) == 0) {
         volume.info_.family = AkaiFamily::s900;
+        first_data = kS900FirstBlock;
     } else {
         return fail(ErrorCode::parse, "The FAT does not start as on an Akai floppy");
     }
-    const bool s1000 = volume.info_.family == AkaiFamily::s1000;
+    const bool s1000 = volume.info_.family != AkaiFamily::s900;
     const u16 end_mark = s1000 ? kS1000End : kS900End;
     /// Gives the FAT entry of a block, or the end mark for a block outside the table.
     const auto fat = [&](u32 block) -> u16 {
@@ -123,8 +157,8 @@ Result<AkaiVolume> open_akai(BlockSource& source) {
     volume.root_.name = "/";
     volume.root_.folder = true;
     volume.root_.id = 0;
-    for (usize i = 0; i < kEntries; ++i) {
-        const u8* p = h.data() + i * kEntryBytes;
+    for (usize i = 0; i < entries; ++i) {
+        const u8* p = h.data() + dir_at + i * kEntryBytes;
         const u8 type = p[16];
         if (type == 0 || !known_type(volume.info_.family, type)) {
             continue;
@@ -137,7 +171,7 @@ Result<AkaiVolume> open_akai(BlockSource& source) {
         u64 have = 0;
         bool good = true;
         while (have < e.size) {
-            if (block < 4 || block >= blocks) {
+            if (block < first_data || block >= blocks) {
                 good = false;
                 break;
             }
@@ -160,7 +194,7 @@ Result<AkaiVolume> open_akai(BlockSource& source) {
         }
         e.id = volume.files_.size() + 1;
         volume.files_.push_back(std::move(e));
-        volume.types_.push_back(static_cast<char>(type));
+        volume.types_.push_back(type);
     }
     if (volume.files_.empty()) {
         return fail(ErrorCode::parse, "The Akai directory has no file");
@@ -182,7 +216,7 @@ Result<usize> AkaiVolume::read(const Entry& file, u64 offset, std::span<u8> out)
 }
 
 /// Gives the type of the file with Entry::id.
-Result<char> AkaiVolume::file_type(const Entry& entry) const {
+Result<u8> AkaiVolume::file_type(const Entry& entry) const {
     if (entry.id == 0 || entry.id > types_.size()) {
         return fail(ErrorCode::not_found, "The entry is not on this Akai disk");
     }
