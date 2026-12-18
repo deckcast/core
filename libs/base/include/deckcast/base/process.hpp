@@ -7,6 +7,7 @@
 /// Runs a program of the system (chkdsk, diskpart, pkexec, udevadm) and collects what it writes.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <functional>
 #include <string>
@@ -27,6 +28,21 @@ struct ProcessResult {
 /// with io when the program does not start (it fails with unsupported for a program that needs administrator rights
 /// on Windows). An exit code that is not 0 is not a failure.
 [[nodiscard]] Result<ProcessResult> run_process(const std::vector<std::string>& argv, std::string_view input = {});
+
+/// Tells if the process has administrator rights: an elevated token on Windows, the effective user root on the
+/// other systems.
+[[nodiscard]] bool process_is_elevated() noexcept;
+
+/// What restart_elevated() did.
+enum class ElevatedStart : u8 {
+    started,   ///< A new process with administrator rights started. The caller stops.
+    declined,  ///< The user said no in the prompt. The caller goes on without the rights.
+};
+
+/// Starts this program again with administrator rights and the arguments: Windows shows the UAC prompt. It does not
+/// wait for the new process. The other systems fail with unsupported: they ask for the rights of each step (pkexec on
+/// Linux), because a window program must not run as root.
+[[nodiscard]] Result<ElevatedStart> restart_elevated(const std::vector<std::string>& args);
 
 /// The type of run_process(), so that a caller can give a fake runner to a test.
 using ProcessRunner =

@@ -7,6 +7,10 @@
 
 #include <string>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace dc {
 namespace {
 
@@ -35,6 +39,17 @@ TEST(Process, FailsForAMissingProgram) {
     ASSERT_FALSE(missing.ok());
     EXPECT_EQ(missing.error().code, ErrorCode::io);
     EXPECT_EQ(run_process({}).error().code, ErrorCode::invalid_argument);
+}
+
+/// The elevation check gives an answer on each system, and the restart is unsupported outside Windows. The test
+/// does not start the UAC prompt on Windows.
+TEST(Process, TellsTheElevation) {
+#if defined(_WIN32)
+    (void)process_is_elevated();
+#else
+    EXPECT_EQ(process_is_elevated(), ::geteuid() == 0);
+    EXPECT_EQ(restart_elevated({"--x"}).error().code, ErrorCode::unsupported);
+#endif
 }
 
 }  // namespace

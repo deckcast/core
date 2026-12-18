@@ -56,3 +56,8 @@ if(TARGET dc_base_tests)
     LICENSE_FILE "${PROJECT_SOURCE_DIR}/LICENSE"
     VCPKG_SHARE "${CMAKE_CURRENT_SOURCE_DIR}/tests/about_fixture/share")
 endif()
+
+# restart_elevated() uses ShellExecuteExW (shell32) and process_is_elevated() the token functions (advapi32).
+if(WIN32)
+  target_link_libraries(dc_base PRIVATE shell32 advapi32)
+endif()

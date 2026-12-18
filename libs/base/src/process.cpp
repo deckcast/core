@@ -11,6 +11,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+// windows.h must come first.
+#include <shellapi.h>
 #else
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -262,6 +264,74 @@ Result<ProcessResult> run_process(const std::vector<std::string>& argv, std::str
     }
     const int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
     return ProcessResult{code, std::move(text)};
+}
+
+#endif
+
+#if defined(_WIN32)
+
+/// Reads TokenElevation of the token of the process.
+bool process_is_elevated() noexcept {
+    HANDLE raw = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) {
+        return false;
+    }
+    Handle token(raw);
+    TOKEN_ELEVATION elevation{};
+    DWORD size = 0;
+    if (!GetTokenInformation(token.get(), TokenElevation, &elevation, sizeof elevation, &size)) {
+        return false;
+    }
+    return elevation.TokenIsElevated != 0;
+}
+
+/// Finds the path of this program with GetModuleFileNameW, then starts it with ShellExecuteExW and the verb "runas",
+/// which shows the UAC prompt. ERROR_CANCELLED means that the user said no.
+Result<ElevatedStart> restart_elevated(const std::vector<std::string>& args) {
+    std::wstring program(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD n = GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size()));
+        if (n == 0) {
+            return fail(ErrorCode::io, "Cannot find the path of the program");
+        }
+        if (n < program.size()) {
+            program.resize(n);
+            break;
+        }
+        program.resize(program.size() * 2);
+    }
+    std::wstring parameters;
+    for (const auto& arg : args) {
+        parameters += (parameters.empty() ? L"" : L" ") + quote(wide_of(arg));
+    }
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof info;
+    info.fMask = SEE_MASK_NOASYNC;
+    info.lpVerb = L"runas";
+    info.lpFile = program.c_str();
+    info.lpParameters = parameters.empty() ? nullptr : parameters.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&info)) {
+        return ElevatedStart::started;
+    }
+    const DWORD error = GetLastError();
+    if (error == ERROR_CANCELLED) {
+        return ElevatedStart::declined;
+    }
+    return fail(ErrorCode::io,
+                "Cannot start the program as administrator (Windows error " + std::to_string(error) + ")");
+}
+
+#else
+
+/// Tells if the effective user is root.
+bool process_is_elevated() noexcept {
+    return ::geteuid() == 0;
+}
+
+/// Fails: only Windows starts a program again with a prompt.
+Result<ElevatedStart> restart_elevated(const std::vector<std::string>& /*args*/) {
+    return fail(ErrorCode::unsupported, "Only Windows starts a program again with administrator rights");
 }
 
 #endif
