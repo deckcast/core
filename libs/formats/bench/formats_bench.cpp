@@ -4,6 +4,7 @@
 #include <deckcast/formats/cdi_image.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/emu_bank.hpp>
+#include <deckcast/formats/ensoniq_instrument.hpp>
 #include <deckcast/formats/mpeg_audio.hpp>
 #include <deckcast/formats/os9_module.hpp>
 #include <deckcast/formats/pcm.hpp>
@@ -15,6 +16,7 @@
 #include <benchmark/benchmark.h>
 
 #include "../tests/emu_bank_writer.hpp"
+#include "../tests/ensoniq_instrument_writer.hpp"
 #include "../tests/sp12_writer.hpp"
 
 #include <algorithm>
@@ -328,3 +330,21 @@ void BM_Sp12OpenDecode(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kLength));
 }
 BENCHMARK(BM_Sp12OpenDecode);
+
+/// Opens an Ensoniq instrument with one wavesample of 60000 samples and decodes it: the object walk and the 16-bit
+/// conversion.
+void BM_EnsoniqInstrumentOpenDecode(benchmark::State& state) {
+    constexpr dc::usize kLength = 60000;
+    dc::formats::TestWavesample wave{"BENCH", std::vector<dc::s16>(kLength, 1234), 0, kLength - 1, 0, 0, 0x1400};
+    const auto data = dc::formats::make_ensoniq_instrument("BENCH", {wave});
+    for (auto _ : state) {
+        auto inst = dc::formats::open_ensoniq_instrument(data);
+        if (!inst.ok()) {
+            state.SkipWithError(inst.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(inst.value().decode(0).value().samples.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kLength));
+}
+BENCHMARK(BM_EnsoniqInstrumentOpenDecode);

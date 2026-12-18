@@ -168,6 +168,7 @@ The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample
 
 - `open_emu_sample_bank` gives an E4 bank or an Emulator X sample file as an `EmuSampleBank`. It lists the sample items ("E3S1" and "E5S1"). The presets and the sample links are not samples of the file, so it does not list them. `EmuSampleInfo` is the same type as `SampleInfo`.
 - `open_sp12_disk` gives an E-mu SP-12 disk as an `Sp12Disk` (see the next section).
+- `open_ensoniq_instrument` and `open_efe_instrument` give an Ensoniq EPS, EPS-16 Plus or ASR instrument as an `EnsoniqInstrument` (see "Ensoniq instruments").
 
 ## E-mu SP-12 disks
 
@@ -183,6 +184,20 @@ The E-mu SP-12 drum machine writes its sample memory to a Commodore 1541 floppy,
 Some sounds stop abruptly, because the next sound in the bank starts on the next sample. The reader gives them as they are stored.
 
 The tests write SP-12 images with `tests/sp12_writer.hpp`: the sector order, sounds in both banks with exact 12-bit values, and damaged tables. The benchmark is `BM_Sp12OpenDecode` (one sound of 60000 samples).
+
+## Ensoniq instruments
+
+The instrument files of the Ensoniq EPS, EPS-16 Plus and ASR have no public description. The layout comes from a black-box study of public disk images on the Internet Archive (EPS and EPS-16 Plus disks, some also kept as separate EFE files to compare). No program source was read. `fs::EnsoniqVolume` gives the files of a disk.
+
+- An EFE file (the Giebler file image of one Ensoniq file) has a header of 512 bytes: CR LF, "Eps File:", the name at byte 18, the byte 1Ah at byte 49, the file type at byte 50 and the size in blocks at bytes 52 and 53. `read_efe` gives the type, the name, the size and the bytes. `has_efe_header` checks the header.
+- The instrument is a sequence of 16-bit words, most significant byte first. Most parameters use the high byte of a word. The file is a heap of objects. The size of an object is in its first two words: the high byte of word 0 is bits 0 to 7, and bits 4 to 15 of word 1 are bits 8 to 19, in units of 8 words. Words 5 to 16 hold the name of the object.
+- The instrument object starts the file and has the size of the whole instrument. The first child object starts at word 328. A layer object has 112 words. A wavesample object has a header of 144 words. When it has sample data, the samples follow the header, one signed 16-bit value in each word (the EPS uses the high 13 bits). A wavesample of 144 words uses the samples of another wavesample, so the reader does not list it.
+- Words 120, 124, 128 and 132 of a wavesample header hold the sample start, the sample end, the loop start and the loop end: signed 32-bit values, one byte in the high byte of each word. Each value / 512 is a sample index in the data of the object. The high byte of word 119 is the loop mode (0: no loop). The high byte of word 85 is the root key, and words 137 and 138 are the key range.
+- Word 136 gives the sample rate: 625000 × 256 / word (1400h is 31250 Hz). The value 0100h is 44100 Hz and a smaller value is 48000 Hz. The study checked these rates with the pitch of about 60 tonal samples and their root keys.
+- `EnsoniqInstrument` gives each wavesample with sample data, mono, from its sample start to its sample end, with its loop when the loop mode is not 0. `ensoniq_sample_rate` converts the rate word. `wavesamples()` gives the place of the data, the keys, the rate word and the loop mode.
+- `open_ensoniq_instrument` refuses an instrument whose size is not inside the bytes, and an object that runs past the end of the instrument. `open_efe_instrument` also refuses an EFE file of another type.
+
+The tests write instruments and EFE files with `tests/ensoniq_instrument_writer.hpp`: looped and unlooped wavesamples, a wavesample without data, the rate words, and damaged sizes. The benchmark is `BM_EnsoniqInstrumentOpenDecode` (one wavesample of 60000 samples).
 
 ## MIDI SysEx files and E-mu presets
 

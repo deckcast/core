@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_formats: WAV, AIFF, DSF, DSDIFF, MPEG audio frame headers, CUE sheets, M3U8 playlists, CD-i image codings,
-# OS-9 modules, MIDI SysEx files and E-mu E4 banks.
+# OS-9 modules, MIDI SysEx files, E-mu E4 banks, SP-12 disks and Ensoniq instruments.
 
 dc_add_library(formats
   SOURCES
@@ -10,6 +10,7 @@ dc_add_library(formats
     src/cue.cpp
     src/dsd.cpp
     src/emu_bank.cpp
+    src/ensoniq_instrument.cpp
     src/sp12.cpp
     src/m3u.cpp
     src/mpeg_audio.cpp
@@ -27,6 +28,7 @@ dc_add_library(formats
     tests/cue_test.cpp
     tests/dsd_test.cpp
     tests/emu_bank_test.cpp
+    tests/ensoniq_instrument_test.cpp
     tests/sp12_test.cpp
     tests/m3u_test.cpp
     tests/mpeg_audio_test.cpp

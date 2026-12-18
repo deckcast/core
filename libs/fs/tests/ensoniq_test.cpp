@@ -5,6 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -208,6 +212,54 @@ TEST(Ensoniq, RefusesOtherSources) {
     put_be(img, kBlock + 10, 1024, 4);
     MemorySource bad(img, 512);
     EXPECT_FALSE(open_ensoniq(bad).ok());
+}
+
+/// Makes a GKH header of 58 bytes as in the public images: 5 tags, with the offset 58 in the tag 0Bh.
+std::vector<u8> gkh_header() {
+    std::vector<u8> h(58, 0);
+    const std::string magic = "TDDFI";
+    std::copy(magic.begin(), magic.end(), h.begin());
+    h[5] = 1;
+    h[6] = 5;
+    const std::array<u8, 5> ids{0x01, 0x0A, 0x0B, 0x15, 0x14};
+    for (usize t = 0; t < ids.size(); ++t) {
+        h[8 + t * 10] = ids[t];
+    }
+    h[28 + 6] = 58;
+    return h;
+}
+
+/// A GKH image gives the offset of its blocks, and the blocks open as an Ensoniq disk.
+TEST(Ensoniq, OpensAGkhImage) {
+    auto file = gkh_header();
+    const auto disk = make_disk();
+    file.insert(file.end(), disk.begin(), disk.end());
+    auto offset = gkh_data_offset(file);
+    ASSERT_TRUE(offset.ok());
+    EXPECT_EQ(offset.value(), 58U);
+
+    const auto path = std::filesystem::temp_directory_path() / "deckcast_ensoniq_test.gkh";
+    {
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+    }
+    EXPECT_TRUE(is_gkh_file(path));
+    auto source = open_gkh_source(path);
+    ASSERT_TRUE(source.ok());
+    EXPECT_EQ(source.value()->block_count(), 1600U);
+    EXPECT_TRUE(has_ensoniq(*source.value()));
+    std::filesystem::remove(path);
+}
+
+/// A file without the magic, or with an offset outside the file, is not a GKH image.
+TEST(Ensoniq, RefusesABadGkhHeader) {
+    EXPECT_FALSE(gkh_data_offset(make_disk()).ok());
+    auto file = gkh_header();
+    EXPECT_FALSE(gkh_data_offset(file).ok());
+    file.resize(600, 0);
+    file[28 + 6] = 0;
+    file[28 + 7] = 0x10;
+    EXPECT_FALSE(gkh_data_offset(file).ok());
 }
 
 }  // namespace
