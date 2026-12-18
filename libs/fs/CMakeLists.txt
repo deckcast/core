@@ -80,6 +80,8 @@ dc_add_library(fs
     src/raw_image.cpp
     src/ntfs.cpp
     src/ntfs_blocks.cpp
+    src/ntfs_build.cpp
+    src/ntfs_records.cpp
     src/ntfs_resize.cpp
     src/removable_drive.cpp
     src/partition_layout.cpp
