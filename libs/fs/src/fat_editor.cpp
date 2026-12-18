@@ -135,16 +135,6 @@ std::array<char, 11> fat_label_field(std::string_view text) {
     return out;
 }
 
-/// One name in a folder: its entries, its short entry and its values.
-struct FatEditor::Found {
-    std::vector<u64> slots;     ///< The byte offsets of the long name entries and of the short entry (last).
-    std::u16string name;        ///< The long name, else the 8.3 name.
-    std::u16string short_name;  ///< The 8.3 name.
-    u8 attributes{0};           ///< The attributes.
-    u32 cluster{0};             ///< The first cluster.
-    u32 size{0};                ///< The size in bytes.
-};
-
 /// Reads the BPB, finds the kind of FAT from the count of clusters and reads the first (or the active) FAT.
 Result<std::unique_ptr<FatEditor>> FatEditor::open(RawDrive& drive, u64 offset, u64 bytes) {
     const u32 unit = drive.sector_size();
@@ -215,7 +205,7 @@ Result<std::unique_ptr<FatEditor>> FatEditor::open(RawDrive& drive, u64 offset, 
         return r.error();
     }
     std::copy_n(fat_read.begin(), e->fat_.size(), e->fat_.begin());
-    e->fat_dirty_.assign(static_cast<usize>((fat_need + sb - 1) / sb), false);
+    e->fat_dirty_.reset(static_cast<usize>((fat_need + sb - 1) / sb));
     for (u32 c = 2; c < e->clusters_ + 2; ++c) {
         e->free_ += e->fat_get(c) == 0 ? 1U : 0U;
     }
@@ -264,8 +254,8 @@ void FatEditor::fat_set(u32 cluster, u32 value) noexcept {
         width = 4;
         put32(fat + at, (get32(fat + at) & 0xF0000000U) | (value & 0x0FFFFFFFU));
     }
-    fat_dirty_[at / sector_bytes_] = true;
-    fat_dirty_[(at + width - 1) / sector_bytes_] = true;
+    fat_dirty_.mark(at / sector_bytes_);
+    fat_dirty_.mark((at + width - 1) / sector_bytes_);
 }
 
 /// The data area follows the reserved sectors, the FATs and the fixed root folder.
@@ -371,7 +361,10 @@ Result<std::vector<u64>> FatEditor::folder_slots(u32 folder) const {
 }
 
 /// Reads the long name entries before each short entry. A long name with a bad checksum or order is not used.
-Result<std::vector<FatEditor::Found>> FatEditor::entries(u32 folder) const {
+Result<const std::vector<FatEditor::Found>*> FatEditor::entries(u32 folder) const {
+    if (const auto* kept = listings_.find(folder); kept != nullptr) {
+        return kept;
+    }
     auto slots = folder_slots(folder);
     if (!slots.ok()) {
         return slots.error();
@@ -418,6 +411,7 @@ Result<std::vector<FatEditor::Found>> FatEditor::entries(u32 folder) const {
             continue;
         }
         Found f;
+        f.parent = folder;
         f.short_name = short_text(e);
         f.attributes = e[11];
         f.cluster = get16(e + 26) | (bits_ == 32 ? get16(e + 20) << 16U : 0U);
@@ -442,7 +436,7 @@ Result<std::vector<FatEditor::Found>> FatEditor::entries(u32 folder) const {
             out.push_back(std::move(f));
         }
     }
-    return out;
+    return &listings_.store(folder, std::move(out));
 }
 
 /// Walks the folders of the path from the root.
@@ -472,9 +466,9 @@ Result<FatEditor::Found> FatEditor::lookup(u32 folder, std::string_view name) co
         return list.error();
     }
     const std::u16string want = udf::utf8_to_utf16(name);
-    for (auto& f : list.value()) {
+    for (const auto& f : *list.value()) {
         if (same_name(f.name, want) || same_name(f.short_name, want)) {
-            return std::move(f);
+            return f;
         }
     }
     return fail(ErrorCode::not_found, std::string(name) + " is not on the disk");
@@ -488,7 +482,7 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
         return list.error();
     }
     std::set<std::u16string> used;
-    for (const auto& f : list.value()) {
+    for (const auto& f : *list.value()) {
         std::u16string s = f.short_name;
         std::transform(s.begin(), s.end(), s.begin(), upper16);
         used.insert(s);
@@ -568,6 +562,7 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
             put_dates_and_cluster(e, modified, cluster);
             put32(e + 28, size);
             touch(s[start + longs]);
+            listings_.drop(folder);
             return s[start + longs];
         }
         if (folder == 0) {
@@ -598,6 +593,7 @@ Result<void> FatEditor::erase_entry(const Found& found) {
         e.value()[0] = kDeleted;
         touch(at);
     }
+    listings_.drop(found.parent);
     return {};
 }
 
@@ -675,6 +671,7 @@ Result<void> FatEditor::make_folder(std::string_view path, const DateTime& modif
             return got.error();
         }
         const u32 cluster = got.value().front();
+        listings_.drop(cluster);
         clear_range(cluster_offset(cluster), u64{cluster_sectors_} * sector_bytes_);
         for (u32 k = 0; k < 2; ++k) {
             const u64 at = cluster_offset(cluster) + u64{k} * kEntry;
@@ -727,7 +724,9 @@ Result<void> FatEditor::remove_now(std::string_view path) {
         if (!inside.ok()) {
             return inside.error();
         }
-        for (const auto& child : inside.value()) {
+        const std::vector<Found> children = *inside.value();
+        listings_.drop(f.cluster);
+        for (const auto& child : children) {
             if (auto r = remove_now(child_path(path, utf8_of(child.name))); !r.ok()) {
                 return r;
             }
@@ -785,6 +784,7 @@ Result<void> FatEditor::rename(std::string_view path, std::string_view new_name)
                 touch(f.slots[i]);
             }
         }
+        listings_.drop(folder);
         (void)flush();
         return w.error();
     }
@@ -865,10 +865,7 @@ Result<void> FatEditor::set_boot_sector(std::span<const u8> sector) {
 Result<void> FatEditor::flush() {
     const u64 sb = sector_bytes_;
     std::vector<u8> sector(static_cast<usize>(sb));
-    for (usize s = 0; s < fat_dirty_.size(); ++s) {
-        if (!fat_dirty_[s]) {
-            continue;
-        }
+    for (const usize s : fat_dirty_.take()) {
         std::fill(sector.begin(), sector.end(), u8{0});
         const usize from = s * static_cast<usize>(sb);
         const usize n = std::min<usize>(static_cast<usize>(sb), fat_.size() - from);
@@ -889,7 +886,6 @@ Result<void> FatEditor::flush() {
                 return r;
             }
         }
-        fat_dirty_[s] = false;
     }
     if (auto r = write_cached(); !r.ok()) {
         return r;

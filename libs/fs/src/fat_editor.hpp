@@ -58,7 +58,16 @@ public:
     [[nodiscard]] Result<void> set_boot_sector(std::span<const u8> sector);
 
 private:
-    struct Found;
+    /// One name in a folder: its entries, its short entry and its values.
+    struct Found {
+        std::vector<u64> slots;     ///< The byte offsets of the long name entries and of the short entry (last).
+        std::u16string name;        ///< The long name, else the 8.3 name.
+        std::u16string short_name;  ///< The 8.3 name.
+        u8 attributes{0};           ///< The attributes.
+        u32 cluster{0};             ///< The first cluster.
+        u32 size{0};                ///< The size in bytes.
+        u32 parent{0};              ///< The folder that holds the name.
+    };
 
     /// Keeps the drive and the place of the volume.
     FatEditor(RawDrive& drive, u64 offset) noexcept : VolumeEditor(drive, offset) {}
@@ -84,7 +93,7 @@ private:
     /// Gives the byte offsets of the 32-byte entries of a folder.
     [[nodiscard]] Result<std::vector<u64>> folder_slots(u32 folder) const;
     /// Reads the entries of a folder with their long names.
-    [[nodiscard]] Result<std::vector<Found>> entries(u32 folder) const;
+    [[nodiscard]] Result<const std::vector<Found>*> entries(u32 folder) const;
     /// Finds the folder of a path and the last name. It fails with not_found when a folder is missing.
     [[nodiscard]] Result<std::pair<u32, std::string>> parent_of(std::string_view path) const;
     /// Finds an entry by name in a folder. It fails with not_found.
@@ -112,7 +121,8 @@ private:
     u32 free_{0};
     u32 next_{2};
     std::vector<u8> fat_;
-    std::vector<bool> fat_dirty_;
+    DirtySectors fat_dirty_;
+    mutable FolderListings<Found> listings_;
     std::vector<u8> boot_;
     bool boot_dirty_{false};
 };

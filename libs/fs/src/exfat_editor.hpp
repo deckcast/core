@@ -50,6 +50,7 @@ private:
         bool contiguous{false};  ///< The clusters follow each other with no FAT chain (NoFatChain).
         u64 size{0};             ///< The data length (0 for the root folder, which has a FAT chain).
         std::vector<u64> set;    ///< The byte offsets of the entries of its set (empty for the root folder).
+        u32 parent{0};           ///< The first cluster of its parent folder (0 for the root folder).
     };
     /// One name in a folder: its entry set and the values of its stream.
     struct Found {
@@ -59,11 +60,12 @@ private:
         u32 first{0};            ///< The first cluster, 0 for no clusters.
         bool contiguous{false};  ///< NoFatChain.
         u64 size{0};             ///< The data length.
+        u32 parent{0};           ///< The first cluster of the folder that holds the name.
 
         /// Tells if the name is a folder.
         [[nodiscard]] bool folder() const noexcept { return (attributes & 0x10U) != 0; }
         /// Gives the folder of the name.
-        [[nodiscard]] Folder as_folder() const { return Folder{first, contiguous, size, slots}; }
+        [[nodiscard]] Folder as_folder() const { return Folder{first, contiguous, size, slots, parent}; }
     };
     /// The clusters of a new allocation.
     struct Run {
@@ -97,7 +99,7 @@ private:
     /// Gives the byte offsets of the 32-byte entries of a folder.
     [[nodiscard]] Result<std::vector<u64>> folder_slots(const Folder& folder) const;
     /// Reads the entry sets of a folder. A set with a bad checksum is not used.
-    [[nodiscard]] Result<std::vector<Found>> entries(const Folder& folder) const;
+    [[nodiscard]] Result<const std::vector<Found>*> entries(const Folder& folder) const;
     /// Finds the folder of a path and the last name. It fails with not_found when a folder is missing.
     [[nodiscard]] Result<std::pair<Folder, std::string>> parent_of(std::string_view path) const;
     /// Finds an entry set by name in a folder. It fails with not_found.
@@ -114,8 +116,8 @@ private:
     [[nodiscard]] Result<void> extend(Folder& folder);
     /// Computes the checksum of the entry set at the offsets again and writes it.
     [[nodiscard]] Result<void> reseal(const std::vector<u64>& slots);
-    /// Clears the InUse bit of each entry of a set, or sets it again.
-    [[nodiscard]] Result<void> set_in_use(const std::vector<u64>& slots, bool on);
+    /// Clears the InUse bit of each entry of the set of a name, or sets it again.
+    [[nodiscard]] Result<void> set_in_use(const Found& found, bool on);
     /// Deletes a path without the flush at the end.
     [[nodiscard]] Result<void> remove_now(std::string_view path);
     /// Sets the VolumeDirty flag of the boot sector before the first change after a flush.
@@ -130,7 +132,8 @@ private:
     u32 next_{2};
     std::vector<u8> bitmap_;
     std::vector<u32> bitmap_clusters_;
-    std::vector<bool> bitmap_dirty_;
+    DirtySectors bitmap_dirty_;
+    mutable FolderListings<Found> listings_;
     std::vector<u16> upcase_;
     std::vector<u8> boot_;
     bool was_dirty_{false};  ///< VolumeDirty was set when the volume opened: it stays set.

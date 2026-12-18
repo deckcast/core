@@ -167,7 +167,7 @@ Result<std::unique_ptr<ExfatEditor>> ExfatEditor::open(RawDrive& drive, u64 offs
         }
         std::copy_n(part.begin(), static_cast<usize>(take), e->bitmap_.begin() + static_cast<std::ptrdiff_t>(i * cb));
     }
-    e->bitmap_dirty_.assign(static_cast<usize>((bitmap_need + sb - 1) / sb), false);
+    e->bitmap_dirty_.reset(static_cast<usize>((bitmap_need + sb - 1) / sb));
     for (u32 c = 2; c < e->clusters_ + 2; ++c) {
         e->free_ += e->used(c) ? 0U : 1U;
     }
@@ -234,7 +234,7 @@ void ExfatEditor::set_used(u32 cluster, bool on) noexcept {
     }
     byte = on ? static_cast<u8>(byte | bit) : static_cast<u8>(byte & ~bit);
     free_ = on ? free_ - 1 : free_ + 1;
-    bitmap_dirty_[i / 8 / sector_bytes_] = true;
+    bitmap_dirty_.mark(i / 8 / sector_bytes_);
 }
 
 /// Reads the entry through the sector cache.
@@ -395,7 +395,10 @@ Result<std::vector<u64>> ExfatEditor::folder_slots(const Folder& folder) const {
 }
 
 /// Reads each File entry with its secondary entries and checks the set checksum.
-Result<std::vector<ExfatEditor::Found>> ExfatEditor::entries(const Folder& folder) const {
+Result<const std::vector<ExfatEditor::Found>*> ExfatEditor::entries(const Folder& folder) const {
+    if (const auto* kept = listings_.find(folder.first); kept != nullptr) {
+        return kept;
+    }
     auto slots = folder_slots(folder);
     if (!slots.ok()) {
         return slots.error();
@@ -428,6 +431,7 @@ Result<std::vector<ExfatEditor::Found>> ExfatEditor::entries(const Folder& folde
             continue;
         }
         Found f;
+        f.parent = folder.first;
         f.slots.assign(s.begin() + static_cast<std::ptrdiff_t>(i),
                        s.begin() + static_cast<std::ptrdiff_t>(i + count + 1));
         f.attributes = le16(set.data() + 4);
@@ -448,7 +452,7 @@ Result<std::vector<ExfatEditor::Found>> ExfatEditor::entries(const Folder& folde
         out.push_back(std::move(f));
         i += count;
     }
-    return out;
+    return &listings_.store(folder.first, std::move(out));
 }
 
 /// Walks the folders of the path from the root folder.
@@ -478,9 +482,9 @@ Result<ExfatEditor::Found> ExfatEditor::lookup(const Folder& folder, std::string
         return list.error();
     }
     const std::u16string want = upcase(udf::utf8_to_utf16(name));
-    for (auto& f : list.value()) {
+    for (const auto& f : *list.value()) {
         if (f.name.size() == want.size() && upcase(f.name) == want) {
-            return std::move(f);
+            return f;
         }
     }
     return fail(ErrorCode::not_found, std::string(name) + " is not on the disk");
@@ -567,6 +571,7 @@ Result<std::vector<u64>> ExfatEditor::write_set(Folder& folder, std::span<u8> se
                 std::memcpy(slot.value(), set.data() + k * kEntry, kEntry);
                 touch(out[k]);
             }
+            listings_.drop(folder.first);
             return out;
         }
         if (auto r = extend(folder); !r.ok()) {
@@ -647,6 +652,7 @@ Result<void> ExfatEditor::extend(Folder& folder) {
     put_le64(stream + 8, folder.size);
     put_le64(stream + 24, folder.size);
     touch(folder.set[1]);
+    listings_.drop(folder.parent);
     return reseal(folder.set);
 }
 
@@ -669,9 +675,9 @@ Result<void> ExfatEditor::reseal(const std::vector<u64>& slots) {
     return {};
 }
 
-/// Changes bit 7 of the type of each entry.
-Result<void> ExfatEditor::set_in_use(const std::vector<u64>& slots, bool on) {
-    for (const u64 at : slots) {
+/// Changes bit 7 of the type of each entry, and drops the list of the folder.
+Result<void> ExfatEditor::set_in_use(const Found& found, bool on) {
+    for (const u64 at : found.slots) {
         auto got = bytes_at(at);
         if (!got.ok()) {
             return got.error();
@@ -679,6 +685,7 @@ Result<void> ExfatEditor::set_in_use(const std::vector<u64>& slots, bool on) {
         got.value()[0] = on ? static_cast<u8>(got.value()[0] | kInUse) : static_cast<u8>(got.value()[0] & ~kInUse);
         touch(at);
     }
+    listings_.drop(found.parent);
     return {};
 }
 
@@ -776,6 +783,7 @@ Result<void> ExfatEditor::make_folder(std::string_view path, const DateTime& mod
             return got.error();
         }
         const u32 cluster = got.value().clusters.front();
+        listings_.drop(cluster);
         clear_range(cluster_offset(cluster), cluster_bytes());
         auto set = make_set(utf16, kAttrFolder, modified, true, cluster, cluster_bytes());
         auto slots = write_set(folder, set);
@@ -784,7 +792,7 @@ Result<void> ExfatEditor::make_folder(std::string_view path, const DateTime& mod
             (void)flush();
             return slots.error();
         }
-        folder = Folder{cluster, true, cluster_bytes(), std::move(slots).value()};
+        folder = Folder{cluster, true, cluster_bytes(), std::move(slots).value(), folder.first};
     }
     return flush();
 }
@@ -815,13 +823,15 @@ Result<void> ExfatEditor::remove_now(std::string_view path) {
         if (!inside.ok()) {
             return inside.error();
         }
-        for (const auto& child : inside.value()) {
+        const std::vector<Found> children = *inside.value();
+        listings_.drop(f.first);
+        for (const auto& child : children) {
             if (auto r = remove_now(child_path(path, utf8_of(child.name))); !r.ok()) {
                 return r;
             }
         }
     }
-    if (auto r = set_in_use(f.slots, false); !r.ok()) {
+    if (auto r = set_in_use(f, false); !r.ok()) {
         return r;
     }
     return release(f.first, f.contiguous, f.size);
@@ -863,12 +873,12 @@ Result<void> ExfatEditor::rename(std::string_view path, std::string_view new_nam
     if (auto r = begin_change(); !r.ok()) {
         return r;
     }
-    if (auto r = set_in_use(f.slots, false); !r.ok()) {
+    if (auto r = set_in_use(f, false); !r.ok()) {
         return r;
     }
     auto slots = write_set(folder, set);
     if (!slots.ok()) {
-        (void)set_in_use(f.slots, true);
+        (void)set_in_use(f, true);
         (void)flush();
         return slots.error();
     }
@@ -880,10 +890,7 @@ Result<void> ExfatEditor::flush() {
     const u64 sb = sector_bytes_;
     const u64 cb = cluster_bytes();
     std::vector<u8> sector(static_cast<usize>(sb));
-    for (usize s = 0; s < bitmap_dirty_.size(); ++s) {
-        if (!bitmap_dirty_[s]) {
-            continue;
-        }
+    for (const usize s : bitmap_dirty_.take()) {
         const u64 from = u64{s} * sb;
         std::fill(sector.begin(), sector.end(), u8{0});
         std::copy_n(bitmap_.begin() + static_cast<std::ptrdiff_t>(from),
@@ -892,7 +899,6 @@ Result<void> ExfatEditor::flush() {
         if (auto r = drive_.write(offset_ + at, sector); !r.ok()) {
             return r;
         }
-        bitmap_dirty_[s] = false;
     }
     if (auto r = write_cached(); !r.ok()) {
         return r;

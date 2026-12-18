@@ -8,6 +8,7 @@
 
 #include <deckcast/fs/volume_writer.hpp>
 
+#include <algorithm>
 #include <map>
 #include <span>
 #include <string>
@@ -28,6 +29,62 @@ namespace dc::fs::detail {
 
 /// Gives the path of a name in a folder path: "/A" and "B" give "/A/B".
 [[nodiscard]] std::string child_path(std::string_view folder, std::string_view name);
+
+/// The changed sectors of a table that an editor keeps in memory (a FAT, a bitmap): a mark for each sector and the
+/// list of the marked ones, so that a write does not look at each sector.
+class DirtySectors {
+public:
+    /// Sets the count of sectors and clears the marks.
+    void reset(usize count) {
+        flags_.assign(count, 0);
+        list_.clear();
+    }
+    /// Marks a sector.
+    void mark(usize index) {
+        if (flags_[index] == 0) {
+            flags_[index] = 1;
+            list_.push_back(index);
+        }
+    }
+    /// Gives the marked sectors in order and clears the marks.
+    [[nodiscard]] std::vector<usize> take() {
+        std::vector<usize> out;
+        out.swap(list_);
+        std::sort(out.begin(), out.end());
+        for (const usize i : out) {
+            flags_[i] = 0;
+        }
+        return out;
+    }
+
+private:
+    std::vector<u8> flags_;
+    std::vector<usize> list_;
+};
+
+/// The parsed entries of the folders that an editor read last, by the first cluster of the folder. An editor drops
+/// the list of a folder when it changes an entry of that folder.
+template <class Item>
+class FolderListings {
+public:
+    /// Gives the list of a folder, or nullptr when it is not kept.
+    [[nodiscard]] const std::vector<Item>* find(u32 folder) const {
+        const auto it = map_.find(folder);
+        return it == map_.end() ? nullptr : &it->second;
+    }
+    /// Keeps the list of a folder (all the lists are dropped first when there are many) and gives it.
+    const std::vector<Item>& store(u32 folder, std::vector<Item> items) {
+        if (map_.size() >= 64) {
+            map_.clear();
+        }
+        return map_[folder] = std::move(items);
+    }
+    /// Drops the list of a folder.
+    void drop(u32 folder) { map_.erase(folder); }
+
+private:
+    std::map<u32, std::vector<Item>> map_;
+};
 
 /// The base of an editor of a volume on a drive. It keeps metadata sectors (folders, records) in a cache that writes
 /// the changed sectors in the order of their place, and it writes the data of a new file in large runs.
