@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/types.hpp>
+#include <deckcast/formats/akai_sample.hpp>
 #include <deckcast/formats/cdi_image.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/emu_bank.hpp>
@@ -15,6 +16,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include "../tests/akai_sample_writer.hpp"
 #include "../tests/emu_bank_writer.hpp"
 #include "../tests/ensoniq_instrument_writer.hpp"
 #include "../tests/sp12_writer.hpp"
@@ -348,3 +350,40 @@ void BM_EnsoniqInstrumentOpenDecode(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kLength));
 }
 BENCHMARK(BM_EnsoniqInstrumentOpenDecode);
+
+/// Opens an Akai S900 sample of 60000 samples and decodes it: the 12-bit unpacking.
+void BM_AkaiS900OpenDecode(benchmark::State& state) {
+    constexpr dc::usize kLength = 60000;
+    std::vector<dc::s32> values(kLength);
+    for (dc::usize i = 0; i < kLength; ++i) {
+        values[i] = static_cast<dc::s32>(i % 4096) - 2048;
+    }
+    const auto data = dc::formats::test::make_s900_sample("BENCH", values, 40000, 'O', kLength, 0);
+    for (auto _ : state) {
+        auto sample = dc::formats::open_akai_sample(data, dc::formats::AkaiSampleFamily::s900);
+        if (!sample.ok()) {
+            state.SkipWithError(sample.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(sample.value().decode(0).value().samples.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kLength));
+}
+BENCHMARK(BM_AkaiS900OpenDecode);
+
+/// Opens an Akai S1000 sample of 60000 samples and decodes it: the 16-bit conversion.
+void BM_AkaiS1000OpenDecode(benchmark::State& state) {
+    constexpr dc::usize kLength = 60000;
+    const auto data =
+        dc::formats::test::make_s1000_sample("BENCH", std::vector<dc::s16>(kLength, 1234), 44100, 60, 0, 0);
+    for (auto _ : state) {
+        auto sample = dc::formats::open_akai_sample(data, dc::formats::AkaiSampleFamily::s1000);
+        if (!sample.ok()) {
+            state.SkipWithError(sample.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(sample.value().decode(0).value().samples.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kLength));
+}
+BENCHMARK(BM_AkaiS1000OpenDecode);
