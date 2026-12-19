@@ -349,8 +349,8 @@ Image scale_image(const Image& source, int width, int height, ImageSampling samp
     return out;
 }
 
-/// Writes an image to a PNG file.
-Result<void> write_png(const Image& image, const std::filesystem::path& file) {
+/// Encodes an image as PNG data in memory.
+Result<std::vector<std::byte>> encode_png(const Image& image) {
     if (image.width <= 0 || image.height <= 0 ||
         image.pixels.size() != static_cast<usize>(image.width) * static_cast<usize>(image.height)) {
         return fail(ErrorCode::invalid_argument, "The image has no pixels or a wrong pixel count");
@@ -361,8 +361,19 @@ Result<void> write_png(const Image& image, const std::filesystem::path& file) {
                                image.width * 4) == 0) {
         return fail(ErrorCode::internal, "The PNG encoder failed");
     }
+    std::vector<std::byte> bytes(png.size());
+    std::memcpy(bytes.data(), png.data(), png.size());
+    return bytes;
+}
+
+/// Writes an image to a PNG file.
+Result<void> write_png(const Image& image, const std::filesystem::path& file) {
+    auto png = encode_png(image);
+    if (!png.ok()) {
+        return png.error();
+    }
     std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    out.write(reinterpret_cast<const char*>(png.value().data()), static_cast<std::streamsize>(png.value().size()));
     if (!out) {
         return fail(ErrorCode::io, "Cannot write " + file.string());
     }

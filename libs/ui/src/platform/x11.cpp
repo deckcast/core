@@ -712,6 +712,14 @@ Result<std::unique_ptr<NativeWindow>> X11Platform::create_window(const WindowOpt
         XSetWMNormalHints(display_, window, hints);
         XFree(hints);
     }
+    // WM_CLASS agrees with StartupWMClass of the .desktop file, which tells the desktop the icon of the window.
+    if (XClassHint* class_hint = XAllocClassHint(); class_hint != nullptr) {
+        std::string app_id = program_app_id();
+        class_hint->res_name = app_id.data();
+        class_hint->res_class = app_id.data();
+        XSetClassHint(display_, window, class_hint);
+        XFree(class_hint);
+    }
 
     auto native = std::make_unique<X11Window>(*this, window, nullptr, events, options.size, scale_);
     if (im_ != nullptr) {

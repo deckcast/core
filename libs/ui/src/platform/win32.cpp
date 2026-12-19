@@ -840,6 +840,12 @@ public:
         wc.lpfnWndProc = &Win32Window::window_proc;
         wc.hInstance = instance_;
         wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW
+        // Icon 1 is the app icon that dc_add_app_icon puts into the program file. Without it, Windows shows its
+        // default icon.
+        wc.hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(1));
+        wc.hIconSm =
+            static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                          GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
         wc.lpszClassName = class_name;
         RegisterClassExW(&wc);  // Fails with ERROR_CLASS_ALREADY_EXISTS for a second App, which is correct.
     }

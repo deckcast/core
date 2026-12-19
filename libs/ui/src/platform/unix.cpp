@@ -4,11 +4,23 @@
 // Selects the window system on Linux and the BSDs: Wayland or X11.
 
 #include <cstdlib>
+#include <filesystem>
+#include <string>
 #include <string_view>
+#include <system_error>
 
 #include "platform.hpp"
 
 namespace dc::ui::detail {
+
+/// Reads the file name of the program from /proc/self/exe, which Linux and FreeBSD with linprocfs have. A
+/// program in a package keeps its name, thus the name agrees with the .desktop file.
+std::string program_app_id() {
+    std::error_code ec;
+    const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    std::string name = ec ? std::string() : exe.filename().string();
+    return name.empty() ? std::string("deckcast") : name;
+}
 
 /// Uses Wayland when DC_UI_PLATFORM says so, or when WAYLAND_DISPLAY is set and DC_UI_PLATFORM does not say x11.
 /// When the Wayland connection fails, X11 is next, for example through Xwayland.

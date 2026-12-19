@@ -489,7 +489,9 @@ WaylandWindow::WaylandWindow(WaylandPlatform& platform, WindowEvents& events, co
     xdg_surface_add_listener(xdg_surface_, &xdg_listener, this);
     toplevel_ = xdg_surface_get_toplevel(xdg_surface_);
     xdg_toplevel_add_listener(toplevel_, &top_listener, this);
-    xdg_toplevel_set_app_id(toplevel_, "deckcast");
+    // The app id is the name of the .desktop file, which tells the compositor the icon of the window.
+    const std::string app_id = program_app_id();
+    xdg_toplevel_set_app_id(toplevel_, app_id.c_str());
     xdg_toplevel_set_title(toplevel_, options.title.c_str());
     xdg_toplevel_set_min_size(toplevel_, static_cast<s32>(options.min_size.width),
                               static_cast<s32>(options.min_size.height));

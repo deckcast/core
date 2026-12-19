@@ -73,6 +73,9 @@ struct ImageArea {
 [[nodiscard]] Image scale_image(const Image& source, int width, int height,
                                 ImageSampling sampling = ImageSampling::smooth, const ImageArea& area = {});
 
+/// Encodes an image as PNG data in memory.
+[[nodiscard]] Result<std::vector<std::byte>> encode_png(const Image& image);
+
 /// Writes an image to a PNG file.
 Result<void> write_png(const Image& image, const std::filesystem::path& file);
 

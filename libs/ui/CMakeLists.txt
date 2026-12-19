@@ -79,6 +79,7 @@ dc_add_library(ui
   SOURCES
     src/about.cpp
     src/acoustid_logo.cpp
+    src/app_icon.cpp
     src/brand.cpp
     src/button.cpp
     src/choice.cpp
@@ -124,6 +125,7 @@ dc_add_library(ui
   TESTS
     tests/about_test.cpp
     tests/acoustid_logo_test.cpp
+    tests/app_icon_test.cpp
     tests/brand_test.cpp
     tests/containers_test.cpp
     tests/font_test.cpp
@@ -240,6 +242,12 @@ endif()
 
 if(TARGET dc_ui_tests)
   target_compile_definitions(dc_ui_tests PRIVATE DC_UI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
+  # The app icon test compares the committed icon files with the brand marks.
+  target_compile_definitions(dc_ui_tests PRIVATE DC_APP_ICONS_DIR="${PROJECT_SOURCE_DIR}/resources/app-icons")
+  # The icon files are sources of the test, so that a pull request that changes them runs the test.
+  file(GLOB_RECURSE _dc_app_icon_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/resources/app-icons/*")
+  target_sources(dc_ui_tests PRIVATE ${_dc_app_icon_files})
+  set_source_files_properties(${_dc_app_icon_files} PROPERTIES HEADER_FILE_ONLY ON)
   # The window tests use the private platform interface to make a fake window system.
   target_include_directories(dc_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   # The text cache tests use the ThorVG painter header.
