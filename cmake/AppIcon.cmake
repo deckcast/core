@@ -57,12 +57,14 @@ function(dc_add_app_icon target)
     set(rc "${CMAKE_CURRENT_BINARY_DIR}/${target}_app_icon.rc")
     file(CONFIGURE OUTPUT "${rc}" CONTENT "// Made by dc_add_app_icon. Do not edit.\n1 ICON \"${icons}/${name}.ico\"\n")
     target_sources(${target} PRIVATE "${rc}")
-    set_property(SOURCE "${rc}" APPEND PROPERTY OBJECT_DEPENDS "${icons}/${name}.ico")
+    set_property(SOURCE "${rc}" TARGET_DIRECTORY ${target} APPEND PROPERTY OBJECT_DEPENDS "${icons}/${name}.ico")
   elseif(APPLE)
     if(NOT ARG_CONSOLE)
       set(icns "${icons}/${name}.icns")
       target_sources(${target} PRIVATE "${icns}")
-      set_source_files_properties("${icns}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+      # Source file properties belong to a directory. The program can call this function in another directory than
+      # the one of add_executable, thus the property goes to the directory of the target.
+      set_source_files_properties("${icns}" TARGET_DIRECTORY ${target} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
       set_target_properties(${target} PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_BUNDLE_NAME "${ARG_DISPLAY_NAME}"
