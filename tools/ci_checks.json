@@ -19,6 +19,8 @@
       "libs/fs/*/volume_editor.*",
       "libs/fs/*/volume_writer.*",
       "libs/fs/*/ntfs_sample.cpp",
+      "libs/fs/*/ntfs_check*",
+      "libs/fs/*/volume_check*",
       "libs/fs/src/platform/windows/volume_check_windows.cpp",
       "libs/base/src/process.cpp"
     ],
@@ -116,6 +118,13 @@
     "ntfs_reader": [
       "libs/fs/*/ntfs_reader.*",
       "tools/ntfs_check.py"
+    ],
+    "ntfs_fsck": [
+      "libs/fs/*/ntfs_check*",
+      "libs/fs/*/ntfs_checker.hpp",
+      "libs/fs/*/volume_check*",
+      "libs/fs/*/ntfs_blocks.*",
+      "tools/ntfs_fsck_check.py"
     ],
     "ntfs_deleted": [
       "libs/fs/*/ntfs_reader.*",

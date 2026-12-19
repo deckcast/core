@@ -396,6 +396,16 @@ jobs:
             Dismount-DiskImage -ImagePath $vhd | Out-Null
             if ($chkdsk -ne 0) { Save-Head 'after.bin' }
           }
+      - name: Check the NTFS consistency check against chkdsk (Windows)
+        if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
+        shell: pwsh
+        # The VHD of the step before: Windows mounted it (and added its own files) and chkdsk found no problem, so
+        # "dc_disc_image check" must find no problem either.
+        run: |
+          $tool = Get-ChildItem build/${{ matrix.preset }} -Recurse -Filter dc_disc_image.exe | Select-Object -First 1
+          $vhd = Join-Path $env:RUNNER_TEMP 'ntfs.vhd'
+          & $tool.FullName check $vhd --partition 1
+          if ($LASTEXITCODE -ne 0) { Write-Host "dc_disc_image check found problems that chkdsk did not find"; exit 1 }
       - name: Upload the Windows upper case table
         if: always() && matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
         uses: actions/upload-artifact@v7
@@ -641,6 +651,16 @@ jobs:
           command -v mkntfs >/dev/null && command -v ntfscp >/dev/null || sudo apt-get install -y ntfs-3g
           python3 -I tools/ntfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/ntfs"
+      - name: Check the NTFS consistency check with mkntfs and ntfs-3g (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_fsck != 'false'
+        # mkntfs makes NTFS volumes and ntfs-3g fills them (folders, many files, deletes, a hard link, a sparse file,
+        # streams, compressed files); "dc_disc_image check" must find no problem and no warning. Then known damage to
+        # copies of each volume (a torn record, $MFTMirr, the backup boot sector, $SDS) must give its finding.
+        run: |
+          command -v mkntfs >/dev/null && command -v ntfs-3g >/dev/null || sudo apt-get install -y ntfs-3g
+          command -v setfattr >/dev/null || sudo apt-get install -y attr
+          python3 -I tools/ntfs_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/ntfs-fsck"
       - name: Check the deleted-file scan of the NTFS reader with ntfs-3g (Linux)
         if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_deleted != 'false'
         # ntfs-3g mounts NTFS volumes, writes files and deletes some of them; "dc_disc_image ntfs-deleted" must give

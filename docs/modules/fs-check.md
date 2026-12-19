@@ -1,0 +1,54 @@
+# dc_fs: consistency checks of volumes
+
+This file gives the overview of `deckcast/fs/volume_check.hpp`. The list of the checks and of the finding codes is in [fs-check-details.md](fs-check-details.md). The overview of `dc_fs` is in [fs.md](fs.md).
+
+`check_volume()` checks the structures of a file system, as fsck and chkdsk do. The check only reads: it is safe on evidence and on a volume that another program uses. It gives a `ConsistencyReport` with findings. The findings have the same levels as the partition report (`info`, `warning`, `problem`) and a stable code, for example `cross-link` or `index-order`.
+
+File systems with a checker: NTFS. The checkers of FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS and HFS+ will use the same base class.
+
+## Use
+
+```cpp
+dc::fs::CheckOptions options;
+options.progress = [](dc::f64 done) { /* 0 to 1 */ };
+auto report = dc::fs::check_volume(source, options);  // A BlockSource of the volume.
+if (report.ok() && !report.value().clean()) {
+    std::puts(dc::fs::consistency_report_text(report.value()).c_str());
+}
+```
+
+- `clean()` is true when the check found no problem. Warnings and info can be there.
+- `counts` gives the number of findings of each code. The report keeps at most `max_findings_per_code` findings of each code, so that a badly damaged volume does not give millions of lines.
+- `deep` also expands each compression unit of each compressed file. It reads all compressed data.
+- `forensic` (on by default) adds the date checks, for example a creation date in `$STANDARD_INFORMATION` that is earlier than the date in `$FILE_NAME`.
+- `cancel` stops the check. The report then has the findings until that point and `cancelled` is true.
+- `consistency_report_text()` and `consistency_report_json()` give the report for a person and for a program.
+
+The command line tool `dc_disc_image check IMAGE [--json] [--deep] [--partition N]` checks a volume image or a partition of a disk image. Its exit code is 0 for a clean volume and 4 for a volume with problems.
+
+## Design
+
+Each checker is a subclass of `detail::VolumeChecker` (`src/volume_checker.hpp`). The base class keeps the findings and the counts, the progress and the cancel, and an `ExtentLedger`:
+
+1. The checker adds each run of clusters of each file to the ledger, with the file as its owner.
+2. The ledger sorts the runs once. One pass then finds the clusters that two files use (cross-links) and the used ranges.
+3. `check_allocation()` compares the used ranges with the allocation bitmap of the volume, 64 bits at a time. Used clusters that the bitmap gives as free are a problem: a new file can overwrite them. Clusters that the bitmap gives as used and no file uses are lost clusters (a warning).
+
+The ledger does not keep a bit for each cluster of the volume, so its memory follows the number of runs, not the size of the volume.
+
+## The NTFS checker
+
+The NTFS checker (`src/ntfs_checker.hpp`) runs the passes of the open-source NTFS checkers, in their order:
+
+1. The boot sector and its backup, the runs of `$MFT`, and the sizes of `$MFT` and of its bitmap.
+2. Each MFT record: the signature, the update sequence array (a record that was not written in full), the header and each attribute.
+3. The system files: `$MFTMirr`, `$Volume`, `$AttrDef`, `$LogFile` and `$UpCase`.
+4. Each index from the root, with one B+ tree walker for the `$I30` folder indexes and the view indexes.
+5. `$Secure`, the files of `$Extend`, and the records that no index reaches.
+6. The clusters of all files against `$Bitmap`.
+
+The tests damage volumes in known ways (`tests/volume_check_test.cpp`). CI also checks volumes that mkntfs and ntfs-3g write (`tools/ntfs_fsck_check.py`) and the volume of the NTFS writer after Windows mounted it and chkdsk passed it.
+
+## Speed
+
+`BM_NtfsCheck` checks a volume of 1000 files in 20 folders and one file of 32 MiB. `BM_ExtentLedger` sorts one million runs and finds the overlaps. `BM_BitmapRuns` compares the bitmap of a volume of 2^28 clusters.

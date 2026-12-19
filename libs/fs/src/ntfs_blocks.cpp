@@ -5,6 +5,7 @@
 
 #include "le_bytes.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 
@@ -62,6 +63,25 @@ Result<void> apply_ntfs_fixups(std::span<u8> r, const char* magic) {
         end[1] = r[offset + 2 * i + 1];
     }
     return {};
+}
+
+/// Accepts a page of FFh, or a restart area with no client in use or the clean flag.
+bool ntfs_log_page_clean(std::span<u8> page) {
+    constexpr u16 kRestartClean = 0x0002;
+    constexpr u16 kNoClient = 0xFFFF;
+    if (std::all_of(page.begin(), page.end(), [](u8 b) { return b == 0xFF; })) {
+        return true;
+    }
+    if (page.size() < 512 || std::memcmp(page.data(), "RSTR", 4) != 0 || !apply_ntfs_fixups(page, "RSTR").ok()) {
+        return false;
+    }
+    const usize area = le16(page.data() + 0x18);
+    if (area + 0x10 > page.size()) {
+        return false;
+    }
+    const u16 in_use = le16(page.data() + area + 0x0C);
+    const u16 flags = le16(page.data() + area + 0x0E);
+    return in_use == kNoClient || (flags & kRestartClean) != 0;
 }
 
 /// Writes each run with the fewest bytes for its length and its LCN change.

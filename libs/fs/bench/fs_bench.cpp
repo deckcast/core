@@ -34,6 +34,7 @@
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/volume_check.hpp>
 #include <deckcast/fs/partition_layout.hpp>
 #include <deckcast/fs/partition_report.hpp>
 #include <deckcast/fs/pc98.hpp>
@@ -73,6 +74,7 @@
 #include <zlib.h>
 #endif
 
+#include "../src/volume_checker.hpp"
 #include "../tests/arj_writer.hpp"
 #include "../tests/chm_writer.hpp"
 #include "../tests/emu_e4_image.hpp"
@@ -1507,6 +1509,65 @@ void BM_NtfsRead(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(file.value().size));
 }
 BENCHMARK(BM_NtfsRead)->Unit(benchmark::kMillisecond);
+
+/// Checks the NTFS volume of ntfs_bench_volume() with check_ntfs(): each MFT record, the run lists, the $I30 index of
+/// each folder, the names, $MFTMirr and the comparison of the runs with $Bitmap.
+void BM_NtfsCheck(benchmark::State& state) {
+    dc::fs::MemorySource source(ntfs_bench_volume(), 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_ntfs(source);
+        if (!report.ok() || !report.value().clean()) {
+            state.SkipWithError("check_ntfs failed or found a problem");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_NtfsCheck)->Unit(benchmark::kMillisecond);
+
+/// Adds one million extents in a random order to an ExtentLedger, sorts them and finds the overlaps: the cluster
+/// ledger of the consistency checks on a volume with one million file fragments.
+void BM_ExtentLedger(benchmark::State& state) {
+    std::vector<std::pair<dc::u64, dc::u64>> extents;
+    dc::u64 at = 0;
+    for (dc::u64 i = 0; i < 1'000'000; ++i) {
+        const dc::u64 length = 1 + (i * 2654435761U >> 20U) % 64;
+        extents.emplace_back(at, length);
+        at += length + (i % 3);
+    }
+    for (dc::usize i = extents.size() - 1; i > 0; --i) {
+        std::swap(extents[i], extents[(i * 40503U) % (i + 1)]);
+    }
+    for (auto _ : state) {
+        dc::fs::detail::ExtentLedger ledger;
+        for (dc::usize i = 0; i < extents.size(); ++i) {
+            ledger.add(extents[i].first, extents[i].second, i);
+        }
+        ledger.finish();
+        dc::u64 shared = 0;
+        ledger.overlaps([&](dc::u64, dc::u64, dc::u64, dc::u64 count) { shared += count; });
+        benchmark::DoNotOptimize(shared);
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(extents.size()));
+}
+BENCHMARK(BM_ExtentLedger)->Unit(benchmark::kMillisecond);
+
+/// Finds the runs of clear bits in the bitmap of a volume of 2^28 clusters (1 TiB of 4 KiB clusters) that is mostly
+/// full: the comparison of the used ranges with the allocation bitmap.
+void BM_BitmapRuns(benchmark::State& state) {
+    constexpr dc::u64 kBits = dc::u64{1} << 28U;
+    std::vector<dc::u8> bitmap(kBits / 8, 0xFF);
+    for (dc::usize i = 0; i < bitmap.size(); i += 4099) {
+        bitmap[i] = 0x0F;
+    }
+    for (auto _ : state) {
+        dc::u64 clear = 0;
+        dc::fs::detail::for_each_bit_run(bitmap, 0, kBits, false, [&](dc::u64, dc::u64 n) { clear += n; });
+        benchmark::DoNotOptimize(clear);
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(bitmap.size()));
+}
+BENCHMARK(BM_BitmapRuns)->Unit(benchmark::kMillisecond);
 
 /// Gives an NTFS volume of 64 MiB in memory, made once, with 1000 deleted files of 3000 bytes in 20 folders: the
 /// in-use flags of their MFT records and the bits of their clusters in $Bitmap are clear. The writer puts $MFT and

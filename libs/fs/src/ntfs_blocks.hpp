@@ -34,6 +34,11 @@ void protect_ntfs_block(std::span<u8> block, usize usa_offset, u16 usn) noexcept
 /// end of each 512-byte stride.
 [[nodiscard]] Result<void> apply_ntfs_fixups(std::span<u8> block, const char* magic);
 
+/// Tells if the first page of $LogFile (at least 512 bytes) says that the volume was closed: all FFh (a log that the
+/// system starts again at the next mount), or a restart page ("RSTR") whose restart area has no client in use or the
+/// clean flag. The update sequence array of a restart page is applied in place.
+[[nodiscard]] bool ntfs_log_page_clean(std::span<u8> page);
+
 /// Makes a run list: for each run, a header byte with the bytes of the length (low nibble) and of the signed LCN
 /// change (high nibble), then the values. It ends with a 0 byte.
 [[nodiscard]] std::vector<u8> encode_ntfs_runs(std::span<const NtfsRunSpec> runs);
