@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/removable_drive.hpp>
 
+#include "../posix/posix_drive.hpp"
+
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <sys/ioctl.h>
@@ -28,78 +30,29 @@ std::string read_proc(const char* file) {
 }
 
 /// A whole drive through its block device.
-class LinuxDrive final : public RawDrive {
+class LinuxDrive final : public detail::PosixDrive {
 public:
-    /// Keeps the open device, its size and its sector size.
-    LinuxDrive(int fd, u64 size, u32 sector_size) noexcept : fd_(fd), size_(size), sector_size_(sector_size) {}
+    using PosixDrive::PosixDrive;
 
-    /// Asks the system to read the partition table again, and closes the device.
+    /// For a drive open for writes, writes the cache and asks the system to read the partition table again.
     ~LinuxDrive() override {
-        (void)::fsync(fd_);
-        (void)::ioctl(fd_, BLKRRPART);
-        ::close(fd_);
+        if (writable()) {
+            (void)::fsync(fd());
+            (void)::ioctl(fd(), BLKRRPART);
+        }
     }
 
     LinuxDrive(const LinuxDrive&) = delete;
     LinuxDrive& operator=(const LinuxDrive&) = delete;
 
-    /// Gives the size.
-    [[nodiscard]] u64 size() const noexcept override { return size_; }
-
-    /// Gives the sector size.
-    [[nodiscard]] u32 sector_size() const noexcept override { return sector_size_; }
-
-    /// Writes with pwrite until all bytes are written.
-    Result<void> write(u64 offset, std::span<const u8> data) override {
-        if (auto checked = check_raw_range(offset, data.size(), sector_size_, size_); !checked.ok()) {
-            return checked;
-        }
-        usize done = 0;
-        while (done < data.size()) {
-            const ssize_t n = ::pwrite(fd_, data.data() + done, data.size() - done, static_cast<off_t>(offset + done));
-            if (n < 0 && errno == EINTR) {
-                continue;
-            }
-            if (n <= 0) {
-                return fail(ErrorCode::io, std::string("Cannot write the drive: ") + std::strerror(errno));
-            }
-            done += static_cast<usize>(n);
-        }
-        return {};
-    }
-
-    /// Reads with pread until all bytes are read.
-    Result<void> read(u64 offset, std::span<u8> data) override {
-        if (auto checked = check_raw_range(offset, data.size(), sector_size_, size_); !checked.ok()) {
-            return checked;
-        }
-        usize done = 0;
-        while (done < data.size()) {
-            const ssize_t n = ::pread(fd_, data.data() + done, data.size() - done, static_cast<off_t>(offset + done));
-            if (n < 0 && errno == EINTR) {
-                continue;
-            }
-            if (n <= 0) {
-                return fail(ErrorCode::io, std::string("Cannot read the drive: ") + std::strerror(errno));
-            }
-            done += static_cast<usize>(n);
-        }
-        return {};
-    }
-
     /// Writes the cache with fsync, then drops the buffers of the device so that a read comes from the drive.
     Result<void> flush() override {
-        if (::fsync(fd_) != 0) {
+        if (::fsync(fd()) != 0) {
             return fail(ErrorCode::io, std::string("Cannot write the cache to the drive: ") + std::strerror(errno));
         }
-        (void)::ioctl(fd_, BLKFLSBUF, 0);
+        (void)::ioctl(fd(), BLKFLSBUF, 0);
         return {};
     }
-
-private:
-    int fd_;
-    u64 size_;
-    u32 sector_size_;
 };
 
 }  // namespace
@@ -109,8 +62,8 @@ std::vector<RemovableDrive> list_removable_drives() {
     return scan_sysfs_drives("/sys/block", read_proc("/proc/self/mounts"), read_proc("/proc/swaps"));
 }
 
-/// Unmounts the volumes of the drive and opens it with O_EXCL.
-Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device) {
+/// Unmounts the volumes of the drive and opens it with O_EXCL, or opens it for reads only with its volumes mounted.
+Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device, DriveAccess access) {
     std::optional<RemovableDrive> found;
     for (auto& drive : list_removable_drives()) {
         if (drive.device == device) {
@@ -120,25 +73,21 @@ Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device
     if (!found) {
         return fail(ErrorCode::conflict, device + " is not a removable drive, or it is the system drive");
     }
-    for (const auto& point : found->volumes) {
-        if (::umount2(point.c_str(), 0) != 0) {
-            if (errno == EBUSY) {
-                return fail(ErrorCode::conflict, "Cannot unmount " + point + ": another program uses it");
+    if (access == DriveAccess::read_write) {
+        for (const auto& point : found->volumes) {
+            if (::umount2(point.c_str(), 0) != 0) {
+                if (errno == EBUSY) {
+                    return fail(ErrorCode::conflict, "Cannot unmount " + point + ": another program uses it");
+                }
+                return fail(ErrorCode::io, "Cannot unmount " + point + ": " + std::strerror(errno) +
+                                               ". Unmount it in the file manager, then try again");
             }
-            return fail(ErrorCode::io, "Cannot unmount " + point + ": " + std::strerror(errno) +
-                                           ". Unmount it in the file manager, then try again");
         }
     }
-    const int fd = ::open(device.c_str(), O_RDWR | O_CLOEXEC | O_EXCL);
+    const int fd =
+        ::open(device.c_str(), detail::open_flags(access) | (access == DriveAccess::read_write ? O_EXCL : 0));
     if (fd < 0) {
-        if (errno == EBUSY) {
-            return fail(ErrorCode::conflict, device + " is in use");
-        }
-        if (errno == ENOENT) {
-            return fail(ErrorCode::not_found, device + " does not exist");
-        }
-        return fail(ErrorCode::io, "Cannot open " + device + ": " + std::strerror(errno) +
-                                       (errno == EACCES ? ". Add your user to the disk group, or run as root" : ""));
+        return detail::open_error(device, ". Add your user to the disk group, or run as root");
     }
     u64 size = 0;
     int sector = 512;
@@ -149,7 +98,7 @@ Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device
     if (::ioctl(fd, BLKSSZGET, &sector) != 0 || sector < 512) {
         sector = 512;
     }
-    return std::unique_ptr<RawDrive>(std::make_unique<LinuxDrive>(fd, size, static_cast<u32>(sector)));
+    return std::unique_ptr<RawDrive>(std::make_unique<LinuxDrive>(fd, size, static_cast<u32>(sector), access));
 }
 
 }  // namespace dc::fs

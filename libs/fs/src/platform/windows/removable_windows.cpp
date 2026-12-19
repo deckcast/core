@@ -162,18 +162,18 @@ std::optional<RemovableDrive> read_drive(int number) {
     const std::string vendor = descriptor_text(buffer, descriptor->VendorIdOffset);
     const std::string product = descriptor_text(buffer, descriptor->ProductIdOffset);
     drive.model = vendor.empty() ? product : (product.empty() ? vendor : vendor + " " + product);
-    GET_LENGTH_INFORMATION length{};
-    if (!DeviceIoControl(disk.get(), IOCTL_DISK_GET_LENGTH_INFO, nullptr, 0, &length, sizeof length, &returned,
-                         nullptr) ||
-        length.Length.QuadPart <= 0) {
+    // The handle has no read access, so that the list works without administrator rights.
+    // IOCTL_DISK_GET_LENGTH_INFO needs read access and fails here; IOCTL_DISK_GET_DRIVE_GEOMETRY_EX does not.
+    // It fails when the drive has no medium (an empty card reader).
+    DISK_GEOMETRY_EX geometry{};
+    if (!DeviceIoControl(disk.get(), IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, nullptr, 0, &geometry, sizeof geometry,
+                         &returned, nullptr) ||
+        geometry.DiskSize.QuadPart <= 0) {
         return std::nullopt;
     }
-    drive.size = static_cast<u64>(length.Length.QuadPart);
-    DISK_GEOMETRY geometry{};
-    if (DeviceIoControl(disk.get(), IOCTL_DISK_GET_DRIVE_GEOMETRY, nullptr, 0, &geometry, sizeof geometry, &returned,
-                        nullptr) &&
-        geometry.BytesPerSector >= 512) {
-        drive.sector_size = geometry.BytesPerSector;
+    drive.size = static_cast<u64>(geometry.DiskSize.QuadPart);
+    if (geometry.Geometry.BytesPerSector >= 512) {
+        drive.sector_size = geometry.Geometry.BytesPerSector;
     }
     for (const char letter : letters_of_disk(static_cast<DWORD>(number))) {
         drive.volumes.push_back(std::string(1, letter) + ":");
@@ -185,11 +185,19 @@ std::optional<RemovableDrive> read_drive(int number) {
 class WindowsDrive final : public RawDrive {
 public:
     /// Keeps the drive and the locked volumes.
-    WindowsDrive(Handle disk, std::vector<Handle> volumes, u64 size, u32 sector_size) noexcept
-        : disk_(std::move(disk)), volumes_(std::move(volumes)), size_(size), sector_size_(sector_size) {}
+    WindowsDrive(Handle disk, std::vector<Handle> volumes, u64 size, u32 sector_size, DriveAccess access) noexcept
+        : disk_(std::move(disk)),
+          volumes_(std::move(volumes)),
+          size_(size),
+          sector_size_(sector_size),
+          access_(access) {}
 
-    /// Asks Windows to read the partition table again, then closes the drive and unlocks the volumes.
+    /// For a drive open for writes, asks Windows to read the partition table again. Then closes the drive and
+    /// unlocks the volumes.
     ~WindowsDrive() override {
+        if (access_ == DriveAccess::read_only) {
+            return;
+        }
         DWORD returned = 0;
         (void)FlushFileBuffers(disk_.get());
         (void)DeviceIoControl(disk_.get(), IOCTL_DISK_UPDATE_PROPERTIES, nullptr, 0, nullptr, 0, &returned, nullptr);
@@ -206,6 +214,9 @@ public:
 
     /// Writes through an aligned buffer, because the drive is open without the system cache.
     Result<void> write(u64 offset, std::span<const u8> data) override {
+        if (access_ == DriveAccess::read_only) {
+            return fail(ErrorCode::unsupported, "The drive is open for reads only");
+        }
         if (auto checked = check_raw_range(offset, data.size(), sector_size_, size_); !checked.ok()) {
             return checked;
         }
@@ -286,6 +297,7 @@ private:
     std::vector<Handle> volumes_;
     u64 size_;
     u32 sector_size_;
+    DriveAccess access_;
     std::unique_ptr<u8, PageDeleter> buffer_;
 };
 
@@ -306,8 +318,9 @@ std::vector<RemovableDrive> list_removable_drives() {
     return drives;
 }
 
-/// Locks and dismounts each volume of the drive, then opens the drive without the system cache.
-Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device) {
+/// Locks and dismounts each volume of the drive, then opens the drive without the system cache. For reads only, it
+/// keeps the volumes mounted.
+Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device, DriveAccess access) {
     std::optional<RemovableDrive> found;
     for (auto& drive : list_removable_drives()) {
         if (drive.device == device) {
@@ -318,6 +331,11 @@ Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device
         return fail(ErrorCode::conflict, device + " is not a removable drive, or it is the system drive");
     }
     std::vector<Handle> volumes;
+    const bool write = access == DriveAccess::read_write;
+    // For reads only, the volumes stay mounted: the loop has no volume.
+    if (!write) {
+        found->volumes.clear();
+    }
     for (const auto& letter : found->volumes) {
         const std::string path = "\\\\.\\" + letter;
         Handle volume(CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -335,8 +353,9 @@ Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device
         }
         volumes.push_back(std::move(volume));
     }
-    Handle disk(CreateFileA(device.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                            OPEN_EXISTING, FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH, nullptr));
+    Handle disk(CreateFileA(device.c_str(), write ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                            FILE_FLAG_NO_BUFFERING | (write ? FILE_FLAG_WRITE_THROUGH : 0), nullptr));
     if (!disk.valid()) {
         const DWORD code = GetLastError();
         return fail(code == ERROR_ACCESS_DENIED ? ErrorCode::io : ErrorCode::not_found,
@@ -344,7 +363,7 @@ Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device
                         (code == ERROR_ACCESS_DENIED ? ". Run Dub as administrator" : ""));
     }
     return std::unique_ptr<RawDrive>(
-        std::make_unique<WindowsDrive>(std::move(disk), std::move(volumes), found->size, found->sector_size));
+        std::make_unique<WindowsDrive>(std::move(disk), std::move(volumes), found->size, found->sector_size, access));
 }
 
 }  // namespace dc::fs

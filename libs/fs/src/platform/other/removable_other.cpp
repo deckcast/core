@@ -10,7 +10,7 @@ std::vector<RemovableDrive> list_removable_drives() {
 }
 
 /// Fails: this system has no back end.
-Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device) {
+Result<std::unique_ptr<RawDrive>> open_removable_drive(const std::string& device, DriveAccess /*access*/) {
     return fail(ErrorCode::unsupported, "Removable drives are not supported on this system: " + device);
 }
 

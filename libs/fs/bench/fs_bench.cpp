@@ -38,6 +38,7 @@
 #include <deckcast/fs/photo_cd_writer.hpp>
 #include <deckcast/fs/raw_image.hpp>
 #include <deckcast/fs/recover.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/sacd.hpp>
 #include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
@@ -2654,3 +2655,22 @@ void BM_BinHexDecode(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_BinHexDecode)->Unit(benchmark::kMillisecond);
+/// Reads one sector at a time through RawDriveSource, as a file system reader does on a USB drive (range 0), and
+/// from the drive directly (range 1). The drive is in memory, so the result is the cost of the cache itself; on a
+/// real drive each read that the cache saves is a USB command of about 0.2 to 1 ms.
+static void BM_RawDriveSourceSectorReads(benchmark::State& state) {
+    constexpr dc::u64 bytes = 32ULL * 1024 * 1024;
+    const bool direct = state.range(0) == 1;
+    auto memory = std::make_unique<dc::fs::MemoryDrive>(bytes, 512, 0x5A);
+    dc::fs::MemoryDrive& raw = *memory;
+    dc::fs::RawDriveSource source(std::move(memory));
+    std::vector<dc::u8> out(512);
+    dc::u64 sector = 0;
+    for (auto _ : state) {
+        auto read = direct ? raw.read(sector * 512, out) : source.read(sector, 1, out);
+        benchmark::DoNotOptimize(read);
+        sector = (sector + 1) % (bytes / 512);
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 512);
+}
+BENCHMARK(BM_RawDriveSourceSectorReads)->Arg(0)->Arg(1);
