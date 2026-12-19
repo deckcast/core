@@ -3,6 +3,7 @@
 | Document | Contents |
 | --- | --- |
 | [about.md](about.md) | The About box of the programs: the components, the licences and the notices, made at build time |
+| [app-icons.md](app-icons.md) | The app icons of the programs: the `.ico`, `.icns` and hicolor files, and `dc_add_app_icon` |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |

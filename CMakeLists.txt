@@ -34,6 +34,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Warnings)
 include(Components)
 include(About)
+include(AppIcon)
 include(Dependencies)
 include(DeckcastLibrary)
 
@@ -56,4 +57,10 @@ endforeach()
 
 if(DC_BUILD_EXAMPLES)
   add_subdirectory(examples)
+endif()
+
+# The tool that writes the app icon files into resources/app-icons. The programs use the committed files, thus only
+# a build of core itself makes the tool.
+if(TARGET dc_ui AND PROJECT_IS_TOP_LEVEL)
+  add_subdirectory(tools/make_app_icons)
 endif()

@@ -8,6 +8,7 @@
 #include <deckcast/ui/about.hpp>
 #include <deckcast/ui/access.hpp>
 #include <deckcast/ui/acoustid_logo.hpp>
+#include <deckcast/ui/app_icon.hpp>
 #include <deckcast/ui/brand.hpp>
 #include <deckcast/ui/button.hpp>
 #include <deckcast/ui/choice.hpp>

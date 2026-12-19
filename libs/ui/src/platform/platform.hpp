@@ -144,4 +144,9 @@ public:
 /// Connects to the Wayland compositor. Only builds with the Wayland backend have it.
 [[nodiscard]] Result<std::unique_ptr<Platform>> make_wayland_platform();
 
+/// Gives the app id of the program on Linux and the BSDs: the file name of the program, for example "deckcast-air".
+/// dc_add_app_icon gives the .desktop file and the hicolor icon the same name, so the desktop finds the icon of the
+/// window. Gives "deckcast" when the name is not known. Only the Wayland and X11 builds have it.
+[[nodiscard]] std::string program_app_id();
+
 }  // namespace dc::ui::detail
