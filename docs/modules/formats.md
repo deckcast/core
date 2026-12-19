@@ -196,9 +196,11 @@ The instrument files of the Ensoniq EPS, EPS-16 Plus and ASR have no public desc
 - Words 120, 124, 128 and 132 of a wavesample header hold the sample start, the sample end, the loop start and the loop end: signed 32-bit values, one byte in the high byte of each word. Each value / 512 is a sample index in the data of the object. The high byte of word 119 is the loop mode (0: no loop). The high byte of word 85 is the root key, and words 137 and 138 are the key range.
 - Word 136 gives the sample rate: 625000 × 256 / word (1400h is 31250 Hz). The value 0100h is 44100 Hz and a smaller value is 48000 Hz. The study checked these rates with the pitch of about 60 tonal samples and their root keys.
 - `EnsoniqInstrument` gives each wavesample with sample data, mono, from its sample start to its sample end, with its loop when the loop mode is not 0. `ensoniq_sample_rate` converts the rate word. `wavesamples()` gives the place of the data, the keys, the rate word and the loop mode.
+- Some factory instruments give a sample end that is 1 sample past the data of the object. The reader then uses the last sample as the end.
 - `open_ensoniq_instrument` refuses an instrument whose size is not inside the bytes, and an object that runs past the end of the instrument. `open_efe_instrument` also refuses an EFE file of another type.
+- An instrument that is too large for one disk is in parts on more disks. Each part is a file with the same name and type, and byte 22 of the directory entry gives the part number (1, 2, ...). The parts joined in sequence give the instrument. With `EnsoniqParts::allow_first_part`, `open_ensoniq_instrument` also opens only the first part (or the first parts): it gives the wavesamples whose data is fully in the bytes, and `complete()` is false. A real disk set (an EPS-16 Plus piano on 2 disks) gives 13 of 16 wavesamples from part 1 and all 16 from the joined parts.
 
-The tests write instruments and EFE files with `tests/ensoniq_instrument_writer.hpp`: looped and unlooped wavesamples, a wavesample without data, the rate words, and damaged sizes. The benchmark is `BM_EnsoniqInstrumentOpenDecode` (one wavesample of 60000 samples).
+The tests write instruments and EFE files with `tests/ensoniq_instrument_writer.hpp`: looped and unlooped wavesamples, a wavesample without data, an end 1 sample past the data, the first part of a split instrument, the rate words, and damaged sizes. The benchmark is `BM_EnsoniqInstrumentOpenDecode` (one wavesample of 60000 samples).
 
 ## Akai samples
 

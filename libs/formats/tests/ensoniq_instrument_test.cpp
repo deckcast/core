@@ -57,6 +57,18 @@ TEST(EnsoniqInstrument, ReadsTheWavesamples) {
     EXPECT_EQ(in.wavesamples()[0].loop_mode, 3U);
 }
 
+/// An end one sample past the data (as some factory disks store it) gives the last sample as the end.
+TEST(EnsoniqInstrument, AcceptsAnEndOnePastTheData) {
+    TestWavesample piano{"PIANO F3", ramp(800, 10), 0, 800, 0, 0, 0x1400, 0};
+    auto inst = open_ensoniq_instrument(make_ensoniq_instrument("PIANO", {piano}));
+    ASSERT_TRUE(inst.ok()) << inst.error().message;
+    ASSERT_EQ(inst.value().samples().size(), 1U);
+    EXPECT_EQ(inst.value().samples()[0].info.frames, 800U);
+    auto audio = inst.value().decode(0);
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    EXPECT_EQ(audio.value().samples.size(), 800U);
+}
+
 /// Decoding gives the stored values from the sample start to the sample end.
 TEST(EnsoniqInstrument, DecodesTheStoredValues) {
     auto inst = open_ensoniq_instrument(test_instrument());
@@ -96,6 +108,27 @@ TEST(EnsoniqInstrument, OpensAnEfeFile) {
     auto cut = efe;
     cut.resize(cut.size() - 512);
     EXPECT_FALSE(read_efe(cut).ok());
+}
+
+/// The first part of an instrument that spans two disks opens with allow_first_part and gives the wavesamples inside
+/// it. The joined parts give the whole instrument.
+TEST(EnsoniqInstrument, OpensTheFirstPartOfASplitInstrument) {
+    const auto whole = test_instrument();
+    // Cut the file in the middle of the last wavesample ("HIT").
+    const std::vector<u8> first(whole.begin(), whole.end() - 400);
+    const std::vector<u8> second(whole.end() - 400, whole.end());
+    EXPECT_FALSE(open_ensoniq_instrument(first).ok());
+    auto part = open_ensoniq_instrument(first, EnsoniqParts::allow_first_part);
+    ASSERT_TRUE(part.ok()) << part.error().message;
+    EXPECT_FALSE(part.value().complete());
+    ASSERT_EQ(part.value().samples().size(), 1U);
+    EXPECT_EQ(part.value().samples()[0].name, "PAD C3");
+    std::vector<u8> joined = first;
+    joined.insert(joined.end(), second.begin(), second.end());
+    auto all = open_ensoniq_instrument(joined, EnsoniqParts::allow_first_part);
+    ASSERT_TRUE(all.ok());
+    EXPECT_TRUE(all.value().complete());
+    EXPECT_EQ(all.value().samples().size(), 2U);
 }
 
 /// The reader refuses a file whose instrument size or object sizes are outside the file.

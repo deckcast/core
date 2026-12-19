@@ -3,6 +3,7 @@
 
 #include <deckcast/formats/ensoniq_instrument.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <string_view>
 
@@ -142,7 +143,7 @@ Result<PcmAudio> EnsoniqInstrument::decode(usize index) const {
 }
 
 /// Checks the instrument size, walks the objects and keeps each wavesample with sample data.
-Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data) {
+Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data, EnsoniqParts parts) {
     EnsoniqInstrument inst;
     inst.data_ = std::move(data);
     const std::span<const u8> d = inst.data_;
@@ -150,12 +151,22 @@ Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data) {
         return fail(ErrorCode::parse, "The file is too short for an Ensoniq instrument");
     }
     const u64 total = object_words(d, 0);
-    if (total < kInstrumentWords || total * 2 > d.size()) {
+    if (total < kInstrumentWords) {
         return fail(ErrorCode::parse, "The instrument size is not inside the file");
     }
+    if (total * 2 > d.size()) {
+        if (parts != EnsoniqParts::allow_first_part) {
+            return fail(ErrorCode::parse, "The instrument size is not inside the file");
+        }
+        inst.complete_ = false;
+    }
+    const u64 have = std::min<u64>(total, d.size() / 2);
     inst.name_ = object_name(d, 0);
     for (u64 at = kInstrumentWords; at < total;) {
-        const u64 size = at + 2 <= total ? object_words(d, at) : 0;
+        const u64 size = at + 2 <= have ? object_words(d, at) : 0;
+        if (!inst.complete_ && (size == 0 || at + size > have) && size <= total - at) {
+            break;  // The next parts of the instrument hold the rest.
+        }
         if (size == 0 || at + size > total) {
             return fail(ErrorCode::parse, "An object of the instrument runs past its end");
         }
@@ -163,12 +174,13 @@ Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data) {
             const s64 start = position(d, at + kStartWord);
             const s64 end = position(d, at + kEndWord);
             const u64 samples = size - kWavesampleWords;
-            if (start >= 0 && end >= start && static_cast<u64>(end / 512) < samples &&
-                static_cast<u64>(end / 512) + kEndSlack >= samples) {
+            // Some instruments give an end one sample past the data. The last sample is then the end.
+            if (start >= 0 && end >= start && static_cast<u64>(start / 512) < samples &&
+                static_cast<u64>(end / 512) <= samples && static_cast<u64>(end / 512) + kEndSlack >= samples) {
                 EnsoniqWavesample w;
                 w.data_word = at + kWavesampleWords;
                 w.start = static_cast<u64>(start / 512);
-                w.end = static_cast<u64>(end / 512);
+                w.end = std::min<u64>(static_cast<u64>(end / 512), samples - 1);
                 w.rate_word = word(d, at + kRateWord);
                 w.root_key = high(d, at + kRootKeyWord);
                 w.low_key = high(d, at + kLowKeyWord);
