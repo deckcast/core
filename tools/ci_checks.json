@@ -13,7 +13,14 @@
     "ntfs_chkdsk": [
       "libs/fs/*/ntfs.*",
       "libs/fs/*/ntfs_upcase.hpp",
-      "libs/fs/*/ntfs_sample.cpp"
+      "libs/fs/*/ntfs_build.*",
+      "libs/fs/*/ntfs_records.*",
+      "libs/fs/*/ntfs_editor.*",
+      "libs/fs/*/volume_editor.*",
+      "libs/fs/*/volume_writer.*",
+      "libs/fs/*/ntfs_sample.cpp",
+      "libs/fs/src/platform/windows/volume_check_windows.cpp",
+      "libs/base/src/process.cpp"
     ],
     "wim_dism": [
       "libs/fs/*/wim_split*"

@@ -10,6 +10,9 @@
 ///
 /// Volume gives find() and walk() from list(). A reader overrides them only when its layout needs another rule, for
 /// example a flat disk whose names can contain "/".
+///
+/// A reader of a writable file system can also give its free space and an erase plan (free_space(), erase_plan()).
+/// The plan only tells what to write; the reader never writes to its source.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -59,6 +62,29 @@ struct Entry {
     u64 id{0};                    ///< The node ID of the file system (the HFS catalog node ID), or 0.
 };
 
+/// A write of bytes at a byte offset of the source of a volume.
+struct BytePatch {
+    u64 offset{0};          ///< The byte offset in the source.
+    std::vector<u8> bytes;  ///< The bytes to write there.
+};
+
+/// What a secure erase of a file or a folder writes (Volume::erase_plan()). First the caller writes over each range of
+/// data, then it writes the patches.
+struct ErasePlan {
+    /// The byte ranges of all clusters of the files and the folders, with the slack after the end of each file.
+    /// Extent::block is a byte offset in the source. The ranges do not overlap.
+    std::vector<Extent> data;
+    /// The writes that delete the entries and free their clusters. Empty when the reader cannot delete entries: then
+    /// the files stay in their folders with the new data.
+    std::vector<BytePatch> remove;
+    /// The paths whose data the plan does not reach, each with the reason, for example a small NTFS file that its MFT
+    /// record keeps.
+    std::vector<std::string> kept;
+    u64 files{0};    ///< The files in the plan.
+    u64 folders{0};  ///< The folders in the plan, with the folder of the path when it is one.
+    u64 bytes{0};    ///< The bytes of the files (their sizes, not their clusters).
+};
+
 /// The limits of the reader, against damaged or hostile images.
 struct ReadLimits {
     int max_depth{64};                ///< The deepest folder that the reader opens.
@@ -105,6 +131,18 @@ public:
     /// error.
     [[nodiscard]] virtual Result<void> walk(const Visitor& visit);
 
+    /// Gives the byte ranges of the free clusters, joined where they follow each other. Extent::block is a byte offset
+    /// in the source. The default fails with unsupported.
+    [[nodiscard]] virtual Result<std::vector<Extent>> free_space();
+
+    /// Gives what a secure erase of files and folders writes: the ranges of their data and of the data below each
+    /// folder, and the patches that delete them. One plan for all paths keeps the changes of a shared FAT sector or
+    /// bitmap sector together. No path, or the root folder, gives invalid_argument; a path that is not there gives
+    /// not_found. A file system without erase plans gives unsupported.
+    [[nodiscard]] Result<ErasePlan> erase_plan(const std::vector<std::string>& paths);
+    /// Gives the erase plan of one file or folder (see the list form).
+    [[nodiscard]] Result<ErasePlan> erase_plan(std::string_view path);
+
 protected:
     /// Makes a volume with an empty root. The reader sets root_ when it opens the file system.
     Volume() = default;
@@ -137,6 +175,10 @@ protected:
     /// Tells walk() what to do with a folder deeper than max_depth(). The default skips the folder and gives
     /// success. A reader that treats a deep folder as damage gives an error, and the walk stops with it.
     [[nodiscard]] virtual Result<void> too_deep(const Entry& folder);
+
+    /// Makes the erase plan of erase_plan() for paths that are not the root. The caller joins the data ranges. The
+    /// default fails with unsupported.
+    [[nodiscard]] virtual Result<ErasePlan> plan_erase(const std::vector<std::string>& paths);
 
     Entry root_;  ///< The root folder. The reader sets it when it opens the file system.
 

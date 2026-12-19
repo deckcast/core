@@ -65,7 +65,7 @@ public:
     [[nodiscard]] Result<std::vector<RecoveredFile>> deleted();
     /// Gives the byte ranges of the free clusters of the allocation bitmap (else of the FAT), joined where they follow
     /// each other, for find_lost_files(). Extent::block is a byte offset in the source.
-    [[nodiscard]] Result<std::vector<Extent>> free_space();
+    [[nodiscard]] Result<std::vector<Extent>> free_space() override;
 
 protected:
     /// Compares a name in a path with the name of an entry: exFAT ignores the case of the letters.
@@ -74,6 +74,10 @@ protected:
     [[nodiscard]] int max_depth() const noexcept override;
     /// Opens a folder that has a cluster. A folder entry with cluster 0 points back to the root.
     [[nodiscard]] bool can_open(const Entry& entry) const noexcept override;
+    /// Gives the plan of a secure erase: the clusters of the entries and of all entries below them, then the writes
+    /// that clear the InUse bit of their entry sets (with the names cleared), the bits of the clusters in the
+    /// allocation bitmap, and the FAT entries of the clusters of FAT chains.
+    [[nodiscard]] Result<ErasePlan> plan_erase(const std::vector<std::string>& paths) override;
 
 private:
     /// Lets open_exfat fill the volume.
@@ -97,6 +101,28 @@ private:
     [[nodiscard]] u64 cluster_offset(u32 cluster) const noexcept;
     /// Reads the bytes of a folder: the clusters of its chain, or of its contiguous run.
     [[nodiscard]] Result<std::vector<u8>> folder_bytes(const Entry& folder);
+    /// Gives the byte ranges in the source of the clusters that folder_bytes() reads.
+    [[nodiscard]] Result<std::vector<Extent>> folder_places(const Entry& folder);
+    /// An entry of a folder with the place of its entry set in the bytes of the folder.
+    struct EntrySet {
+        Entry entry;     ///< The entry, as list() gives it.
+        usize at{0};     ///< The byte index of the File entry.
+        usize count{0};  ///< The entries of the set, with the File entry.
+    };
+    /// Reads the entry sets of a folder in their order.
+    [[nodiscard]] Result<std::vector<EntrySet>> sets(const Entry& folder);
+    /// Gives the clusters of an entry that list() gave: its run without a FAT chain, else its chain.
+    [[nodiscard]] Result<std::vector<u32>> entry_clusters(const Entry& entry);
+    /// Adds the entry set of one path to the patches of a plan, and its clusters (with those below it) to clusters;
+    /// the clusters of FAT chains also go to chained.
+    [[nodiscard]] Result<void> add_to_plan(const std::string& path, ErasePlan& plan, std::vector<u32>& clusters,
+                                           std::vector<u32>& chained);
+    /// Reads the type byte of the entry at a byte offset of the source.
+    [[nodiscard]] Result<u8> read_entry_type(u64 offset);
+    /// Gives the writes that clear the bits of the clusters in the allocation bitmap.
+    [[nodiscard]] Result<std::vector<BytePatch>> bitmap_patches(const std::vector<u32>& clusters);
+    /// Gives the writes that set the FAT entries of the clusters to 0.
+    [[nodiscard]] Result<std::vector<BytePatch>> fat_patches(std::vector<u32> clusters);
     /// A folder that deleted() reads.
     struct ScanFolder {
         std::vector<u8> bytes;  ///< The entries.
@@ -128,6 +154,7 @@ private:
     u64 last_index_{0};                        ///< read(): the index of the last cluster in its chain.
     u32 last_cluster_{0};                      ///< read(): the last cluster.
     std::vector<u8> bitmap_;                   ///< deleted(): the allocation bitmap, a bit for each cluster from 2.
+    std::vector<Extent> bitmap_places_;        ///< The byte ranges of the source that bitmap_ came from.
     bool bitmap_loaded_{false};                ///< deleted(): load_bitmap() ran.
 };
 

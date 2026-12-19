@@ -11,6 +11,7 @@
 //   FILE   a file to put in the root folder, with the same name.
 
 #include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/file_drive.hpp>
 
 #include <cstdio>
 #include <cstdlib>
@@ -24,46 +25,6 @@ namespace {
 
 using namespace dc;
 using namespace dc::fs;
-
-/// A RawDrive on a file, for an image of a drive.
-class FileDrive final : public RawDrive {
-public:
-    /// Makes a file of size bytes.
-    FileDrive(const std::filesystem::path& path, u64 size) : size_(size) {
-        { std::ofstream make(path, std::ios::binary | std::ios::trunc); }
-        std::filesystem::resize_file(path, size);
-        file_.open(path, std::ios::binary | std::ios::in | std::ios::out);
-    }
-
-    /// Gives the size.
-    [[nodiscard]] u64 size() const noexcept override { return size_; }
-    /// Gives the sector size.
-    [[nodiscard]] u32 sector_size() const noexcept override { return 512; }
-
-    /// Writes bytes at an offset.
-    Result<void> write(u64 offset, std::span<const u8> data) override {
-        file_.seekp(static_cast<std::streamoff>(offset));
-        file_.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-        return file_ ? Result<void>{} : fail(ErrorCode::io, "Cannot write the image");
-    }
-
-    /// Reads bytes from an offset.
-    Result<void> read(u64 offset, std::span<u8> data) override {
-        file_.seekg(static_cast<std::streamoff>(offset));
-        file_.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
-        return file_ ? Result<void>{} : fail(ErrorCode::io, "Cannot read the image");
-    }
-
-    /// Writes the buffers of the file.
-    Result<void> flush() override {
-        file_.flush();
-        return {};
-    }
-
-private:
-    u64 size_;           ///< The bytes of the drive.
-    std::fstream file_;  ///< The image file.
-};
 
 /// Makes a node for a file of the host, in the root folder.
 FatNode host_file(const std::filesystem::path& path) {
@@ -102,7 +63,12 @@ int main(int argc, char** argv) {
     }
 
     constexpr u64 kFirst = 2048;
-    FileDrive drive(argv[1], bytes);
+    auto created = FileDrive::create(argv[1], bytes);
+    if (!created.ok()) {
+        std::fprintf(stderr, "%s\n", created.error().message.c_str());
+        return 1;
+    }
+    FileDrive& drive = *created.value();
     Fat32Options options;
     options.label = "DECKCAST";
     options.volume_id = 0x44430001;

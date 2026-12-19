@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/volume.hpp>
 
+#include "erase_plan_util.hpp"
+
 #include <set>
 
 namespace dc::fs {
@@ -83,6 +85,38 @@ std::optional<u64> Volume::folder_key(const Entry& entry) const noexcept {
 /// Skips the folder.
 Result<void> Volume::too_deep(const Entry& /*folder*/) {
     return {};
+}
+
+/// Has no free space map.
+Result<std::vector<Extent>> Volume::free_space() {
+    return fail(ErrorCode::unsupported, "This file system gives no free space");
+}
+
+/// Checks the paths, lets the reader make the plan, and joins its data ranges.
+Result<ErasePlan> Volume::erase_plan(const std::vector<std::string>& paths) {
+    if (paths.empty()) {
+        return fail(ErrorCode::invalid_argument, "No file to erase");
+    }
+    for (const auto& path : paths) {
+        if (detail::split_path(path).second.empty()) {
+            return fail(ErrorCode::invalid_argument, "The root folder cannot be erased");
+        }
+    }
+    auto plan = plan_erase(paths);
+    if (plan.ok()) {
+        detail::join_extents(plan.value().data);
+    }
+    return plan;
+}
+
+/// Makes a list of one path.
+Result<ErasePlan> Volume::erase_plan(std::string_view path) {
+    return erase_plan(std::vector<std::string>{std::string(path)});
+}
+
+/// Has no erase plan.
+Result<ErasePlan> Volume::plan_erase(const std::vector<std::string>& /*paths*/) {
+    return fail(ErrorCode::unsupported, "This file system reader gives no erase plan");
 }
 
 /// Visits each entry, then the contents of the entry when it is a folder that walk() can open. The recursion depth

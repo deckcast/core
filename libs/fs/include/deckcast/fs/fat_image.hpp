@@ -3,15 +3,18 @@
 #pragma once
 
 /// @file
-/// FAT12 and FAT16 images in memory, as on floppy disks: the table of the standard floppy formats, a new formatted
-/// image, and changes to the files and folders of an image (add, delete, rename, make a folder, change the label and
-/// the boot code). The layout comes from the public FAT description of Microsoft ("FAT: General Overview of On-Disk
-/// Format") and the public BIOS parameter block tables of the floppy formats. Use open_fat() to read the result.
+/// FAT12, FAT16 and FAT32 images in memory, as on floppy disks: the table of the standard floppy formats, a new
+/// formatted image, and changes to the files and folders of an image (add, delete, rename, make a folder, change the
+/// label and the boot code). The layout comes from the public FAT description of Microsoft ("FAT: General Overview of
+/// On-Disk Format") and the public BIOS parameter block tables of the floppy formats. Use open_fat() to read the
+/// result.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -59,21 +62,34 @@ struct FloppyOptions {
 /// boot code shows "Not a system disk" and waits for a key, then starts the next boot device (INT 18h).
 [[nodiscard]] Result<std::vector<u8>> make_floppy_image(const FloppyFormat& format, const FloppyOptions& options = {});
 
-/// A FAT12 or FAT16 image in memory that can be changed. A path has '/' between the names, with or without a '/' at
-/// the start; the names match without regard to the case of ASCII letters, as on Windows. Each change writes the
-/// directory entries (with long names when the name is not a valid 8.3 name), both FATs and the data at once.
+namespace detail {
+class FatEditor;
+}  // namespace detail
+
+/// A FAT12, FAT16 or FAT32 image in memory that can be changed. A path has '/' between the names, with or without a
+/// '/' at the start; the names match without regard to the case of ASCII letters, as on Windows. Each change writes
+/// the directory entries (with long names when the name is not a valid 8.3 name), both FATs and the data at once.
+/// The work is done by the FAT editor of open_volume_writer() on a memory drive.
 class FatImage {
 public:
-    /// Checks the boot sector of the bytes and keeps them. It fails with parse for bytes that are not a FAT12 or FAT16
-    /// volume and with unsupported for FAT32 and for a sector size other than 512.
+    /// Checks the boot sector of the bytes and keeps them. It fails with parse for bytes that are not a FAT volume.
     [[nodiscard]] static Result<FatImage> open(std::vector<u8> bytes);
 
+    /// Moves an image.
+    FatImage(FatImage&&) noexcept;
+    /// Moves an image.
+    FatImage& operator=(FatImage&&) noexcept;
+    /// Frees the image.
+    ~FatImage();
+    FatImage(const FatImage&) = delete;
+    FatImage& operator=(const FatImage&) = delete;
+
     /// Gives the bytes of the image.
-    [[nodiscard]] const std::vector<u8>& bytes() const noexcept { return bytes_; }
+    [[nodiscard]] const std::vector<u8>& bytes() const noexcept;
     /// Gives the bytes of the image and leaves this image empty.
-    [[nodiscard]] std::vector<u8> take() noexcept { return std::move(bytes_); }
-    /// Tells if the volume is FAT12 (else FAT16).
-    [[nodiscard]] bool fat12() const noexcept { return fat12_; }
+    [[nodiscard]] std::vector<u8> take() noexcept;
+    /// Tells if the volume is FAT12.
+    [[nodiscard]] bool fat12() const noexcept;
     /// Gives the free bytes: the free clusters times the cluster size.
     [[nodiscard]] u64 free_bytes() const;
 
@@ -98,45 +114,11 @@ public:
     [[nodiscard]] Result<void> set_boot_sector(std::span<const u8> sector);
 
 private:
-    struct Found;
+    /// Makes an empty image; open() fills it.
+    FatImage();
 
-    /// Gives the value of a FAT entry.
-    [[nodiscard]] u32 fat_get(u32 cluster) const noexcept;
-    /// Sets a FAT entry in each copy of the FAT.
-    void fat_set(u32 cluster, u32 value) noexcept;
-    /// Gives the byte offset of a cluster.
-    [[nodiscard]] u64 cluster_offset(u32 cluster) const noexcept;
-    /// Tells if a FAT value ends a chain.
-    [[nodiscard]] bool chain_end(u32 value) const noexcept;
-    /// Gives the clusters of a chain. It fails with parse for a loop or a bad link.
-    [[nodiscard]] Result<std::vector<u32>> chain(u32 first) const;
-    /// Takes free clusters and links them into a chain. It fails with io.
-    [[nodiscard]] Result<std::vector<u32>> allocate(u32 count);
-    /// Frees a chain.
-    void release(u32 first);
-    /// Gives the byte offsets of the 32-byte entries of a folder (0 is the root folder).
-    [[nodiscard]] Result<std::vector<u64>> folder_slots(u32 folder) const;
-    /// Reads the entries of a folder with their long names.
-    [[nodiscard]] Result<std::vector<Found>> entries(u32 folder) const;
-    /// Finds the folder of a path and the last name. It fails with not_found when a folder is missing.
-    [[nodiscard]] Result<std::pair<u32, std::string>> parent_of(std::string_view path) const;
-    /// Finds an entry by name in a folder. It fails with not_found.
-    [[nodiscard]] Result<Found> lookup(u32 folder, std::string_view name) const;
-    /// Writes the entries of a new name in a folder, and extends a subfolder when it is full.
-    [[nodiscard]] Result<void> write_entry(u32 folder, std::string_view name, u8 attributes, u32 cluster, u32 size,
-                                           const DateTime& modified);
-    /// Marks the entries of a found name as deleted.
-    void erase_entry(const Found& found);
-
-    std::vector<u8> bytes_;
-    bool fat12_{true};
-    u32 sector_bytes_{512};
-    u32 cluster_sectors_{1};
-    u32 reserved_{1};
-    u32 fats_{2};
-    u32 fat_sectors_{0};
-    u32 root_entries_{0};
-    u32 clusters_{0};
+    std::unique_ptr<MemoryDrive> drive_;
+    std::unique_ptr<detail::FatEditor> editor_;
 };
 
 }  // namespace dc::fs

@@ -29,10 +29,13 @@
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/kryoflux.hpp>
+#include <deckcast/fs/mbr_view.hpp>
 #include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/partition_layout.hpp>
+#include <deckcast/fs/partition_report.hpp>
 #include <deckcast/fs/pc98.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
@@ -43,7 +46,10 @@
 #include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/volume_format.hpp>
 #include <deckcast/fs/volume_header.hpp>
+#include <deckcast/fs/volume_resize.hpp>
+#include <deckcast/fs/volume_writer.hpp>
 #include <deckcast/fs/wim_split.hpp>
 
 #include <deckcast/base/types.hpp>
@@ -56,6 +62,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1025,6 +1032,214 @@ void BM_FatRead(benchmark::State& state) {
 }
 BENCHMARK(BM_FatRead)->Unit(benchmark::kMillisecond);
 
+/// Plans the secure erase of a folder of 50 files and of the file of 32 MiB of fat_bench_volume(): the walk, the
+/// cluster chains and the changed FAT sectors.
+void BM_FatErasePlan(benchmark::State& state) {
+    dc::fs::MemorySource source(fat_bench_volume(), 512);
+    auto volume = dc::fs::open_fat(source);
+    if (!volume.ok()) {
+        state.SkipWithError("open_fat failed");
+        return;
+    }
+    for (auto _ : state) {
+        auto folder = volume.value().erase_plan("/folder 7");
+        auto big = volume.value().erase_plan("/sources/big.bin");
+        if (!folder.ok() || !big.ok()) {
+            state.SkipWithError("erase_plan failed");
+            break;
+        }
+        benchmark::DoNotOptimize(folder);
+        benchmark::DoNotOptimize(big);
+    }
+}
+BENCHMARK(BM_FatErasePlan)->Unit(benchmark::kMillisecond);
+
+/// Gives a FAT32 volume of 128 MiB: a file of 64 MiB at the start that is erased (its clusters are free), then 1000
+/// files of 3000 bytes in 20 folders and a file of 32 MiB after it.
+const std::vector<dc::u8>& fat_resize_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        const auto fill = [](dc::u64 /*offset*/, std::span<dc::u8> out) -> dc::Result<void> {
+            std::fill(out.begin(), out.end(), dc::u8{0x5A});
+            return {};
+        };
+        std::vector<dc::fs::FatNode> nodes{{"filler.bin", false, dc::u64{64} << 20, {}, fill}};
+        for (int i = 0; i < 1000; ++i) {
+            nodes.push_back({"folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt",
+                             false,
+                             3000,
+                             {},
+                             fill});
+        }
+        nodes.push_back({"sources/big.bin", false, dc::u64{32} << 20, {}, fill});
+        (void)dc::fs::write_fat32(drive, 0, drive.size(), nodes);
+        dc::fs::MemorySource source(drive.bytes(), 512);
+        auto volume = dc::fs::open_fat(source);
+        if (volume.ok()) {
+            if (auto plan = volume.value().erase_plan("/filler.bin"); plan.ok()) {
+                for (const auto& p : plan.value().remove) {
+                    std::copy(p.bytes.begin(), p.bytes.end(),
+                              drive.bytes().begin() + static_cast<std::ptrdiff_t>(p.offset));
+                }
+            }
+        }
+        return drive.bytes();
+    }();
+    return bytes;
+}
+
+/// Shrinks the volume of fat_resize_volume() from 128 MiB to 72 MiB: the plan of the moves, the copy of about 35 MiB
+/// of clusters, the new FAT and the change of the first cluster of 1021 directory entries.
+void BM_FatShrink(benchmark::State& state) {
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        drive.bytes() = fat_resize_volume();
+        state.ResumeTiming();
+        auto r = dc::fs::resize_volume(drive, 0, dc::u64{128} << 20, dc::u64{72} << 20);
+        if (!r.ok()) {
+            state.SkipWithError(r.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(r);
+    }
+}
+BENCHMARK(BM_FatShrink)->Unit(benchmark::kMillisecond);
+
+/// Grows the FAT32 volume of fat_bench_volume() (made for 64 MiB) to 128 MiB: a larger FAT moves the data area of
+/// about 35 MiB.
+void BM_FatGrowWithLargerFat(benchmark::State& state) {
+    static const std::vector<dc::u8> base = [] {
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        const auto fill = [](dc::u64 /*offset*/, std::span<dc::u8> out) -> dc::Result<void> {
+            std::fill(out.begin(), out.end(), dc::u8{0x5A});
+            return {};
+        };
+        std::vector<dc::fs::FatNode> nodes{{"sources/big.bin", false, dc::u64{32} << 20, {}, fill}};
+        dc::fs::Fat32Options options;
+        options.cluster_bytes = 512;
+        (void)dc::fs::write_fat32(drive, 0, dc::u64{64} << 20, nodes, options);
+        return drive.bytes();
+    }();
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        drive.bytes() = base;
+        state.ResumeTiming();
+        auto r = dc::fs::resize_volume(drive, 0, dc::u64{64} << 20, dc::u64{128} << 20);
+        if (!r.ok()) {
+            state.SkipWithError(r.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(r);
+    }
+}
+BENCHMARK(BM_FatGrowWithLargerFat)->Unit(benchmark::kMillisecond);
+
+/// Runs a shell command for the set-up of a benchmark (mkfs.ext4, debugfs, mkfs.hfsplus), and tells if it ended
+/// with status 0.
+bool bench_shell(const std::string& command) {
+    return std::system(command.c_str()) == 0;  // NOLINT(concurrency-mt-unsafe,cert-env33-c): set-up only.
+}
+
+/// Reads a whole file for the set-up of a benchmark.
+std::vector<u8> bench_file(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    std::vector<u8> out(static_cast<usize>(std::max<std::streamoff>(in.tellg(), 0)));
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    return out;
+}
+
+/// Gives a 64 MiB ext4 volume of mkfs.ext4 with 24 files of 1 MiB in its last groups (debugfs fills the first
+/// blocks for a moment), or nothing when e2fsprogs are not installed.
+const std::vector<u8>& ext_resize_volume() {
+    static const std::vector<u8> bytes = [] {
+        const auto dir = std::filesystem::temp_directory_path() / "dc_ext_resize_bench";
+        const std::string d = dir.string();
+        if (!bench_shell("rm -rf '" + d + "' && mkdir -p '" + d + "' && head -c 1048576 /dev/urandom > '" + d +
+                         "/f' && mkfs.ext4 -q -F -N 2048 '" + d + "/img' 64M >/dev/null 2>&1")) {
+            return std::vector<u8>{};
+        }
+        std::ofstream cmds(dir / "cmds");
+        cmds << "seti <12> 1200\nsetb 1 12000\nmkdir late\n";
+        for (int i = 0; i < 24; ++i) {
+            cmds << "write " << d << "/f late/f" << i << "\n";
+        }
+        cmds << "freei <12> 1200\nfreeb 1 12000\n";
+        cmds.close();
+        if (!bench_shell("debugfs -w -f '" + d + "/cmds' '" + d + "/img' >/dev/null 2>&1") ||
+            !bench_shell("e2fsck -fy '" + d + "/img' >/dev/null 2>&1; e2fsck -fn '" + d + "/img' >/dev/null 2>&1")) {
+            return std::vector<u8>{};
+        }
+        return bench_file(dir / "img");
+    }();
+    return bytes;
+}
+
+/// Gives a 64 MiB HFS+ volume of mkfs.hfsplus with 8 files of 1 to 3 MiB near the end, or nothing when hfsprogs are
+/// not installed.
+const std::vector<u8>& hfsplus_resize_volume() {
+    static const std::vector<u8> bytes = [] {
+        const auto dir = std::filesystem::temp_directory_path() / "dc_hfsplus_resize_bench";
+        const std::string d = dir.string();
+        if (!bench_shell("rm -rf '" + d + "' && mkdir -p '" + d + "' && truncate -s 64M '" + d +
+                         "/img' && mkfs.hfsplus -J '" + d + "/img' >/dev/null 2>&1")) {
+            return std::vector<u8>{};
+        }
+        auto image = bench_file(dir / "img");
+        std::vector<std::vector<u8>> files;
+        for (u8 i = 0; i < 8; ++i) {
+            files.emplace_back(static_cast<usize>(1048576 + 262144 * usize{i}), static_cast<u8>(i + 1));
+        }
+        if (!dc::fs::test::add_hfsplus_files(image, files)) {
+            return std::vector<u8>{};
+        }
+        return image;
+    }();
+    return bytes;
+}
+
+/// Shrinks a volume of a mkfs tool to its smallest size: the plan of the moves, the copy of the blocks and the
+/// change of the references (ext: inodes, extent trees and group descriptors; HFS+: catalog and extent records).
+void shrink_to_min(benchmark::State& state, const std::vector<u8>& image, const char* missing) {
+    if (image.empty()) {
+        state.SkipWithMessage(missing);
+        return;
+    }
+    dc::fs::MemoryDrive probe(image.size());
+    probe.bytes() = image;
+    const auto limits = dc::fs::volume_resize_limits(probe, 0, image.size());
+    if (!limits.ok()) {
+        state.SkipWithError(limits.error().message.c_str());
+        return;
+    }
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(image.size());
+        drive.bytes() = image;
+        state.ResumeTiming();
+        auto r = dc::fs::resize_volume(drive, 0, image.size(), limits.value().min_bytes);
+        if (!r.ok()) {
+            state.SkipWithError(r.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(r);
+    }
+}
+
+/// Shrinks the ext4 volume of ext_resize_volume() to its smallest size: about 24 MiB of blocks and 26 inodes move.
+void BM_ExtShrink(benchmark::State& state) {
+    shrink_to_min(state, ext_resize_volume(), "mkfs.ext4 or debugfs is not installed");
+}
+BENCHMARK(BM_ExtShrink)->Unit(benchmark::kMillisecond);
+
+/// Shrinks the HFS+ volume of hfsplus_resize_volume() to its smallest size: about 15 MiB of blocks move.
+void BM_HfsPlusShrink(benchmark::State& state) {
+    shrink_to_min(state, hfsplus_resize_volume(), "mkfs.hfsplus is not installed");
+}
+BENCHMARK(BM_HfsPlusShrink)->Unit(benchmark::kMillisecond);
+
 /// Makes a 1.44 MB floppy image and fills it with 200 files of 6 KiB in 10 folders, with long names: the
 /// allocation in the FAT, the short name tails and the growth of the folders.
 void BM_FatImageFill(benchmark::State& state) {
@@ -1067,6 +1282,53 @@ void BM_FatImageFill(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(files.size() * data.size()));
 }
 BENCHMARK(BM_FatImageFill)->Unit(benchmark::kMillisecond);
+
+/// Formats a 128 MiB drive in memory (FAT32 for an argument of 0, exFAT for 1, NTFS for 2) and writes, through the
+/// VolumeWriter of a USB drive, 20 folders of 25 files of 64 KiB with long names and one file of 32 MiB: the
+/// allocation, the entry sets, the growth of the folders and the data runs.
+void BM_VolumeWriterFill(benchmark::State& state) {
+    const auto kind = state.range(0) == 0   ? dc::fs::VolumeKind::fat32
+                      : state.range(0) == 1 ? dc::fs::VolumeKind::exfat
+                                            : dc::fs::VolumeKind::ntfs;
+    std::vector<dc::u8> small(64 * 1024, 0x3C);
+    std::vector<dc::u8> large(32 << 20, 0xA7);
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(128 << 20);
+        dc::fs::FormatOptions options;
+        options.kind = kind;
+        if (!dc::fs::format_volume(drive, 0, drive.size(), options).ok()) {
+            state.SkipWithError("format_volume failed");
+            return;
+        }
+        state.ResumeTiming();
+        auto writer = dc::fs::open_volume_writer(drive, 0, drive.size());
+        if (!writer.ok()) {
+            state.SkipWithError("open_volume_writer failed");
+            return;
+        }
+        dc::fs::VolumeWriter& w = *writer.value();
+        for (int folder = 0; folder < 20; ++folder) {
+            const std::string path = "/Crate number " + std::to_string(folder);
+            if (!w.make_folder(path).ok()) {
+                state.SkipWithError("make_folder failed");
+                return;
+            }
+            for (int file = 0; file < 25; ++file) {
+                if (!w.add_file(path + "/Track with a long name " + std::to_string(file) + ".wav", small).ok()) {
+                    state.SkipWithError("add_file failed");
+                    return;
+                }
+            }
+        }
+        if (!w.add_file("/Mix.wav", large).ok()) {
+            state.SkipWithError("add_file of the large file failed");
+            return;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(500 * small.size() + large.size()));
+}
+BENCHMARK(BM_VolumeWriterFill)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
 
 /// Gives the FAT32 volume of fat_bench_volume() after a delete of the 1000 small files, made once: E5h in the
 /// first byte of their records, and 0 in the FAT entries of their clusters. Their data is not one byte value, so the
@@ -2674,3 +2936,96 @@ static void BM_RawDriveSourceSectorReads(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 512);
 }
 BENCHMARK(BM_RawDriveSourceSectorReads)->Arg(0)->Arg(1);
+
+/// Probes one sector of random bytes for a file system: the cost at each sector of the deep scan of the free space,
+/// where almost no sector has a signature.
+static void BM_ProbeVolumeRandomSector(benchmark::State& state) {
+    std::vector<dc::u8> bytes(4096);
+    dc::u32 x = 12345;
+    for (auto& b : bytes) {
+        x = x * 1103515245U + 12345U;
+        b = static_cast<dc::u8>(x >> 24U);
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::fs::probe_volume(bytes));
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 512);
+}
+BENCHMARK(BM_ProbeVolumeRandomSector);
+
+/// Makes the report of a 64 MiB disk with no table, with the deep scan (each sector) or the quick scan.
+static void BM_PartitionReportScan(benchmark::State& state) {
+    const bool deep = state.range(0) == 1;
+    std::vector<dc::u8> bytes(64ULL * 1024 * 1024, 0);
+    dc::u32 x = 7;
+    for (auto& b : bytes) {
+        x = x * 1103515245U + 12345U;
+        b = static_cast<dc::u8>(x >> 24U);
+    }
+    dc::fs::MemorySource source(std::move(bytes), 512);
+    dc::fs::PartitionScanOptions options;
+    options.deep = deep;
+    for (auto _ : state) {
+        auto report = dc::fs::analyze_partitions(source, options);
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * 64 * 1024 * 1024);
+}
+BENCHMARK(BM_PartitionReportScan)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Reads the partition table of a 64 MiB disk of each scheme (the argument is the PartitionScheme, 0 for a disk with
+/// no table), with three partitions. A disk with no table or with an Atari table tries each reader.
+static void BM_ReadPartitionTable(benchmark::State& state) {
+    const auto scheme = static_cast<dc::fs::PartitionScheme>(state.range(0));
+    constexpr dc::u64 kDisk = 64ULL * 1024 * 1024;
+    dc::fs::MemoryDrive drive(kDisk);
+    if (scheme != dc::fs::PartitionScheme::none) {
+        auto layout = dc::fs::PartitionLayout::make(scheme, kDisk).value();
+        for (const char* kind : {"fat32", "linux", "swap"}) {
+            dc::fs::LayoutEntry e;
+            e.mbr_type = dc::fs::find_partition_kind(kind)->mbr_type;
+            e.sectors = 8ULL * 1024 * 1024 / 512;
+            e.name = "DH0";
+            e.name.back() = kind[0];
+            (void)layout.add(e);
+        }
+        (void)dc::fs::write_partition_layout(drive, layout);
+    }
+    dc::fs::MemorySource source(drive.bytes(), 512);
+    for (auto _ : state) {
+        auto table = dc::fs::read_partitions(source);
+        benchmark::DoNotOptimize(table);
+    }
+    state.SetLabel(to_string(scheme));
+}
+BENCHMARK(BM_ReadPartitionTable)->DenseRange(0, 9);
+
+/// Makes a layout of 60 partitions of 1 MiB on an Amiga disk, then renders it: the cost of the checks of each add.
+static void BM_PartitionLayoutAdd(benchmark::State& state) {
+    for (auto _ : state) {
+        auto layout = dc::fs::PartitionLayout::make(dc::fs::PartitionScheme::amiga, 256ULL * 1024 * 1024).value();
+        for (int i = 0; i < 60; ++i) {
+            dc::fs::LayoutEntry e;
+            e.mbr_type = 0x83;
+            e.sectors = 2048;
+            e.name = "DH" + std::to_string(i);
+            (void)layout.add(e);
+        }
+        auto writes = dc::fs::render_partition_layout(layout);
+        benchmark::DoNotOptimize(writes);
+    }
+}
+BENCHMARK(BM_PartitionLayoutAdd)->Unit(benchmark::kMicrosecond);
+
+/// Finds the name of boot code that the table does not know: the worst case, which makes each digest of the table.
+static void BM_IdentifyBootCode(benchmark::State& state) {
+    std::array<u8, dc::fs::kMbrCodeBytes> code{};
+    for (usize i = 0; i < code.size(); ++i) {
+        code[i] = static_cast<u8>(i * 7U + 3U);
+    }
+    for (auto _ : state) {
+        auto id = dc::fs::identify_boot_code(code);
+        benchmark::DoNotOptimize(id);
+    }
+}
+BENCHMARK(BM_IdentifyBootCode)->Unit(benchmark::kMicrosecond);

@@ -11,6 +11,7 @@ dc_add_library(base
     src/hash.cpp
     src/log.cpp
     src/path.cpp
+    src/process.cpp
     src/result.cpp
     src/settings.cpp
     src/sha1.cpp
@@ -29,6 +30,7 @@ dc_add_library(base
     tests/hash_test.cpp
     tests/log_test.cpp
     tests/path_test.cpp
+    tests/process_test.cpp
     tests/result_test.cpp
     tests/ring_buffer_test.cpp
     tests/settings_test.cpp
@@ -53,4 +55,9 @@ if(TARGET dc_base_tests)
     LICENSE GPL-3.0-or-later
     LICENSE_FILE "${PROJECT_SOURCE_DIR}/LICENSE"
     VCPKG_SHARE "${CMAKE_CURRENT_SOURCE_DIR}/tests/about_fixture/share")
+endif()
+
+# restart_elevated() uses ShellExecuteExW (shell32) and process_is_elevated() the token functions (advapi32).
+if(WIN32)
+  target_link_libraries(dc_base PRIVATE shell32 advapi32)
 endif()

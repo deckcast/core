@@ -345,4 +345,136 @@ inline std::vector<u8> build_hfsplus(const std::vector<HfsPlusTestEntry>& entrie
     return image;
 }
 
+/// Reads a big-endian u16.
+inline u16 hfsp_get16(const u8* p) {
+    return static_cast<u16>((p[0] << 8U) | p[1]);
+}
+
+/// Reads a big-endian u32.
+inline u32 hfsp_get32(const u8* p) {
+    return (u32{p[0]} << 24U) | (u32{p[1]} << 16U) | (u32{p[2]} << 8U) | p[3];
+}
+
+/// Compares two catalog names as HFS+ does for ASCII names (a NUL unit sorts last, letters without case), or as
+/// HFSX with binary compare does.
+inline bool hfsp_name_less(const std::vector<u8>& a, const std::vector<u8>& b, bool binary) {
+    const auto unit = [&](const std::vector<u8>& k, usize i) {
+        u32 u = hfsp_get16(&k[8 + 2 * i]);
+        if (!binary) {
+            u = u == 0 ? 0xFFFF : (u >= 'A' && u <= 'Z' ? u + 32 : u);
+        }
+        return u;
+    };
+    const u32 pa = hfsp_get32(&a[2]);
+    const u32 pb = hfsp_get32(&b[2]);
+    if (pa != pb) {
+        return pa < pb;
+    }
+    const usize na = hfsp_get16(&a[6]);
+    const usize nb = hfsp_get16(&b[6]);
+    for (usize i = 0; i < std::min(na, nb); ++i) {
+        if (unit(a, i) != unit(b, i)) {
+            return unit(a, i) < unit(b, i);
+        }
+    }
+    return na < nb;
+}
+
+/// Adds files to the root folder of a new HFS+ volume of mkfs.hfsplus (its catalog is one leaf node): a file record
+/// and a thread record for each, the data in two extents with a free block between them, from the end of the volume
+/// back. The allocation file, the folder valence and the counts of the volume header change too. It gives false when
+/// the catalog has more than one level or the records do not fit in its leaf node.
+inline bool add_hfsplus_files(std::vector<u8>& img, const std::vector<std::vector<u8>>& files) {
+    const usize vh = 1024;
+    const bool binary = hfsp_get16(&img[vh]) == 0x4858;
+    const u32 bs = hfsp_get32(&img[vh + 40]);
+    const u32 total = hfsp_get32(&img[vh + 44]);
+    const usize alloc = usize{hfsp_get32(&img[vh + 112 + 16])} * bs;
+    const usize cat = usize{hfsp_get32(&img[vh + 112 + 160 + 16])} * bs;
+    const usize ns = hfsp_get16(&img[cat + 32]);
+    if (hfsp_get16(&img[cat + 14]) != 1) {
+        return false;
+    }
+    const usize node = cat + hfsp_get32(&img[cat + 24]) * ns;
+    std::vector<std::pair<std::vector<u8>, std::vector<u8>>> recs;
+    const usize count = hfsp_get16(&img[node + 10]);
+    for (usize r = 0; r < count; ++r) {
+        const usize at = node + hfsp_get16(&img[node + ns - 2 * (r + 1)]);
+        const usize next = node + hfsp_get16(&img[node + ns - 2 * (r + 2)]);
+        const usize data = at + 2 + hfsp_get16(&img[at]);
+        recs.emplace_back(std::vector<u8>(img.begin() + static_cast<std::ptrdiff_t>(at),
+                                          img.begin() + static_cast<std::ptrdiff_t>(data)),
+                          std::vector<u8>(img.begin() + static_cast<std::ptrdiff_t>(data),
+                                          img.begin() + static_cast<std::ptrdiff_t>(next)));
+    }
+    u32 id = hfsp_get32(&img[vh + 64]);
+    u64 cursor = total - 2;
+    u64 used = 0;
+    for (usize i = 0; i < files.size(); ++i) {
+        const auto& bytes = files[i];
+        const u64 blocks = (bytes.size() + bs - 1) / bs;
+        const u64 half = blocks / 2;
+        const u64 start = cursor - blocks - 1;
+        cursor = start - 1;
+        std::vector<u8> rec(248, 0);
+        hfsp_put(rec, 0, 2, 2);
+        hfsp_put(rec, 2, 2, 2);
+        hfsp_put(rec, 8, id, 4);
+        hfsp_put(rec, 32 + 10, 0100644, 2);
+        hfsp_put(rec, 88, bytes.size(), 8);
+        hfsp_put(rec, 88 + 12, blocks, 4);
+        hfsp_put(rec, 88 + 16, start, 4);
+        hfsp_put(rec, 88 + 20, half, 4);
+        hfsp_put(rec, 88 + 24, start + half + 1, 4);
+        hfsp_put(rec, 88 + 28, blocks - half, 4);
+        const std::u16string name = u"f" + std::u16string(1, static_cast<char16_t>(u'0' + i));
+        std::vector<u8> thread(10 + 2 * name.size(), 0);
+        hfsp_put(thread, 0, 4, 2);
+        hfsp_put(thread, 4, 2, 4);
+        hfsp_put(thread, 8, name.size(), 2);
+        for (usize k = 0; k < name.size(); ++k) {
+            hfsp_put(thread, 10 + 2 * k, name[k], 2);
+        }
+        recs.emplace_back(hfsp_key(2, name), rec);
+        recs.emplace_back(hfsp_key(id, u""), thread);
+        for (u64 b = 0; b < blocks; ++b) {
+            const u64 at = b < half ? start + b : start + 1 + b;
+            const usize bit = alloc + static_cast<usize>(at / 8);
+            img[bit] = static_cast<u8>(img[bit] | (0x80U >> (at % 8)));
+            const usize from = static_cast<usize>(b * bs);
+            const usize n = std::min<usize>(bs, bytes.size() - from);
+            std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(from), n,
+                        img.begin() + static_cast<std::ptrdiff_t>(at * bs));
+        }
+        used += blocks;
+        ++id;
+    }
+    std::sort(recs.begin(), recs.end(),
+              [&](const auto& a, const auto& b) { return hfsp_name_less(a.first, b.first, binary); });
+    std::fill(img.begin() + static_cast<std::ptrdiff_t>(node + 14),
+              img.begin() + static_cast<std::ptrdiff_t>(node + ns), u8{0});
+    usize at = 14;
+    for (usize r = 0; r < recs.size(); ++r) {
+        hfsp_put(img, node + ns - 2 * (r + 1), at, 2);
+        for (const auto* part : {&recs[r].first, &recs[r].second}) {
+            std::copy(part->begin(), part->end(), img.begin() + static_cast<std::ptrdiff_t>(node + at));
+            at += part->size();
+        }
+        if (recs[r].first == hfsp_key(1, u"untitled")) {
+            hfsp_put(img, node + at - recs[r].second.size() + 4, hfsp_get32(&recs[r].second[4]) + files.size(), 4);
+        }
+    }
+    if (at + 2 * (recs.size() + 1) >= ns) {
+        return false;
+    }
+    hfsp_put(img, node + ns - 2 * (recs.size() + 1), at, 2);
+    hfsp_put(img, node + 10, recs.size(), 2);
+    hfsp_put(img, cat + 14 + 6, recs.size(), 4);
+    hfsp_put(img, vh + 32, hfsp_get32(&img[vh + 32]) + files.size(), 4);
+    hfsp_put(img, vh + 48, hfsp_get32(&img[vh + 48]) - used, 4);
+    hfsp_put(img, vh + 64, id, 4);
+    std::copy_n(img.begin() + static_cast<std::ptrdiff_t>(vh), 512, img.end() - 1024);
+    return true;
+}
+
 }  // namespace dc::fs::test

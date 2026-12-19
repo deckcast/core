@@ -67,6 +67,7 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/fat_editor.cpp
     src/fat_image.cpp
     src/exfat_reader.cpp
     src/fat_reader.cpp
@@ -80,7 +81,38 @@ dc_add_library(fs
     src/discjuggler.cpp
     src/raw_image.cpp
     src/ntfs.cpp
+    src/ntfs_blocks.cpp
+    src/ntfs_build.cpp
+    src/ntfs_records.cpp
+    src/ntfs_resize.cpp
     src/removable_drive.cpp
+    src/partition_layout.cpp
+    src/labels/amiga_label.cpp
+    src/labels/apple_label.cpp
+    src/labels/atari_label.cpp
+    src/labels/bsd_label.cpp
+    src/labels/pc98_label.cpp
+    src/labels/sgi_label.cpp
+    src/labels/sun_label.cpp
+    src/mbr_view.cpp
+    src/partition_report.cpp
+    src/report_text.cpp
+    src/volume_probe.cpp
+    src/volume_format.cpp
+    src/volume_resize.cpp
+    src/fat_resize.cpp
+    src/exfat_resize.cpp
+    src/ext_meta.cpp
+    src/ext_resize.cpp
+    src/swap_resize.cpp
+    src/hfsplus_resize.cpp
+    src/xfs_resize.cpp
+    src/volume_writer.cpp
+    src/mount_block.cpp
+    src/volume_editor.cpp
+    src/exfat_editor.cpp
+    src/ntfs_editor.cpp
+    src/file_drive.cpp
     src/sacd.cpp
     src/serial_port.cpp
     src/volume_header.cpp
@@ -139,6 +171,15 @@ dc_add_library(fs
     tests/fat_image_test.cpp
     tests/ntfs_test.cpp
     tests/partition_test.cpp
+    tests/partition_layout_test.cpp
+    tests/partition_labels_test.cpp
+    tests/erase_plan_test.cpp
+    tests/volume_resize_test.cpp
+    tests/volume_writer_test.cpp
+    tests/mount_block_test.cpp
+    tests/mbr_view_test.cpp
+    tests/partition_report_test.cpp
+    tests/volume_format_test.cpp
     tests/removable_drive_test.cpp
     tests/sacd_test.cpp
     tests/wim_split_test.cpp
@@ -148,17 +189,23 @@ dc_add_library(fs
 
 # The removable drive back end of each operating system.
 if(WIN32)
-  target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp src/platform/windows/serial_windows.cpp)
+  target_sources(dc_fs PRIVATE src/platform/windows/removable_windows.cpp src/platform/windows/serial_windows.cpp
+                                src/platform/windows/volume_check_windows.cpp
+                                src/platform/windows/mount_block_windows.cpp)
   target_link_libraries(dc_fs PRIVATE setupapi)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp src/platform/linux/serial_linux.cpp
-                                src/platform/posix/posix_drive.cpp)
+                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp
+                                src/platform/linux/mount_block_linux.cpp)
 elseif(APPLE)
   target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp src/platform/macos/serial_macos.cpp
-                                src/platform/posix/posix_drive.cpp)
+                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp
+                                src/platform/macos/mount_block_macos.cpp)
   target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework IOKit" "-framework DiskArbitration")
 else()
-  target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp src/platform/other/serial_other.cpp)
+  target_sources(dc_fs PRIVATE src/platform/other/removable_other.cpp src/platform/other/serial_other.cpp
+                                src/platform/other/volume_check_other.cpp
+                                src/platform/other/mount_block_other.cpp)
 endif()
 
 # The DMG reader and writer use zlib for zlib chunks (UDZO) when it is there.

@@ -3,6 +3,10 @@
 
 #include "deckcast/fs/partition.hpp"
 
+#include "le_bytes.hpp"
+#include "partition_io.hpp"
+#include "table_scheme.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -19,53 +23,14 @@ namespace {
 constexpr usize kMaxLogical = 128;
 /// The largest GPT entry array that the reader reads (bytes).
 constexpr u64 kMaxGptArray = 1U << 20U;
-/// The largest number of Apple partition map entries that the reader reads.
-constexpr u32 kMaxAppleEntries = 256;
 
-/// Reads a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
+using detail::le16;
+using detail::le32;
+using detail::le64;
 
-/// Reads a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
-
-/// Reads a little-endian u64.
-u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32U);
-}
-
-/// Reads a big-endian u16.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>((p[0] << 8U) | p[1]);
-}
-
-/// Reads a big-endian u32.
-u32 be32(const u8* p) noexcept {
-    return (static_cast<u32>(p[0]) << 24U) | (static_cast<u32>(p[1]) << 16U) | (static_cast<u32>(p[2]) << 8U) |
-           static_cast<u32>(p[3]);
-}
-
-/// Gives the bytes of the source, or nothing past its end.
-u64 source_bytes(const BlockSource& source) noexcept {
-    return source.block_count() * source.block_size();
-}
-
-/// Reads bytes at an offset. A range past the end of the source gives invalid_argument.
-Result<std::vector<u8>> read_at(BlockSource& source, u64 offset, usize size) {
-    if (offset > source_bytes(source) || size > source_bytes(source) - offset) {
-        return fail(ErrorCode::invalid_argument, "The range is past the end of the source");
-    }
-    std::vector<u8> out(size);
-    auto r = source.read_bytes(offset, out);
-    if (!r.ok()) {
-        return r.error();
-    }
-    return out;
-}
+using detail::add_partition;
+using detail::block_bytes;
+using detail::read_at;
 
 /// Converts UTF-16LE code units (up to the first zero) to UTF-8.
 std::string utf16le_to_utf8(const u8* p, usize units) {
@@ -100,18 +65,6 @@ std::string utf16le_to_utf8(const u8* p, usize units) {
             out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
             out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
         }
-    }
-    return out;
-}
-
-/// Gives the text of a fixed field of 8-bit characters, up to the first zero, without the spaces at the end.
-std::string fixed_text(const u8* p, usize size) {
-    std::string out;
-    for (usize i = 0; i < size && p[i] != 0; ++i) {
-        out.push_back(p[i] >= 0x20 && p[i] < 0x7F ? static_cast<char>(p[i]) : '?');
-    }
-    while (!out.empty() && out.back() == ' ') {
-        out.pop_back();
     }
     return out;
 }
@@ -203,15 +156,6 @@ std::string gpt_type_name(const std::array<u8, 16>& guid) {
     return text;
 }
 
-/// Adds a partition when it starts inside the source, and cuts it at the end of the source.
-void add_partition(PartitionTable& table, Partition p, u64 total) {
-    if (p.bytes == 0 || p.offset >= total) {
-        return;
-    }
-    p.bytes = std::min(p.bytes, total - p.offset);
-    table.partitions.push_back(std::move(p));
-}
-
 /// Tells if the 16 bytes of an MBR entry make sense: the flag is 00h or 80h, and an entry with a type has sectors.
 bool entry_valid(const u8* e) noexcept {
     if (e[0] != 0x00 && e[0] != 0x80) {
@@ -253,10 +197,27 @@ bool mbr_valid(const std::vector<u8>& s) noexcept {
     return true;
 }
 
+/// Tells if sector 0 is an MBR with no partitions, as a new table of GNU Parted or of the editor: the signature, four
+/// entries of zeros, and no boot sector of a volume (a jump instruction and a BIOS parameter block with a sector size
+/// of 512 to 4096 bytes), which an unpartitioned "superfloppy" has in the same place.
+bool mbr_empty(const std::vector<u8>& s) noexcept {
+    if (s.size() < 512 || s[510] != 0x55 || s[511] != 0xAA) {
+        return false;
+    }
+    if (std::any_of(s.begin() + 446, s.begin() + 510, [](u8 b) { return b != 0; })) {
+        return false;
+    }
+    const u32 bytes_per_sector = u32{s[11]} | (u32{s[12]} << 8);
+    const bool jump = s[0] == 0xEB || s[0] == 0xE9;
+    const bool bpb =
+        bytes_per_sector >= 512 && bytes_per_sector <= 4096 && (bytes_per_sector & (bytes_per_sector - 1)) == 0;
+    return !(jump && bpb) && std::memcmp(s.data() + 3, "EXFAT   ", 8) != 0;
+}
+
 /// Reads the logical partitions of an extended partition: a chain of extended boot records. Each record has the
 /// logical partition (relative to the record) and the link to the next record (relative to the extended partition).
 Result<void> read_logical(BlockSource& source, PartitionTable& table, u64 extended_first, u64 extended_sectors) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     std::set<u64> seen;
     u64 record = extended_first;
     u32 number = 5;
@@ -282,6 +243,7 @@ Result<void> read_logical(BlockSource& source, PartitionTable& table, u64 extend
             p.offset = (record + le32(first + 8)) * 512;
             p.bytes = static_cast<u64>(le32(first + 12)) * 512;
             p.type = mbr_type_name(p.mbr_type);
+            p.logical = true;
             add_partition(table, std::move(p), total);
         }
         if (!is_extended(link[4]) || le32(link + 8) == 0 || le32(link + 8) >= extended_sectors) {
@@ -297,7 +259,7 @@ Result<PartitionTable> read_mbr(BlockSource& source, const std::vector<u8>& sect
     PartitionTable table;
     table.scheme = PartitionScheme::mbr;
     table.disk_signature = le32(sector.data() + 440);
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     for (u32 i = 0; i < 4; ++i) {
         const u8* e = sector.data() + 446 + i * 16;
         const u8 type = e[4];
@@ -329,7 +291,7 @@ Result<PartitionTable> read_mbr(BlockSource& source, const std::vector<u8>& sect
 /// Reads and checks a GPT header at a sector, and its entry array. Gives nothing when the header or the array is
 /// not valid.
 Result<std::optional<PartitionTable>> read_gpt_at(BlockSource& source, u32 sector_bytes, u64 lba) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     if (lba * sector_bytes + 512 > total) {
         return std::optional<PartitionTable>{};
     }
@@ -401,7 +363,7 @@ Result<std::optional<PartitionTable>> read_gpt_at(BlockSource& source, u32 secto
 /// Reads a GPT with sectors of 512 or 4096 bytes: the primary header at LBA 1, else the backup header in the last
 /// sector.
 Result<std::optional<PartitionTable>> read_gpt(BlockSource& source) {
-    const u64 total = source_bytes(source);
+    const u64 total = block_bytes(source);
     for (const u32 sector_bytes : {512U, 4096U}) {
         auto primary = read_gpt_at(source, sector_bytes, 1);
         if (!primary.ok() || primary.value().has_value()) {
@@ -422,51 +384,6 @@ Result<std::optional<PartitionTable>> read_gpt(BlockSource& source) {
         }
     }
     return std::optional<PartitionTable>{};
-}
-
-/// Reads an Apple partition map: the driver descriptor map in block 0 gives the block size, and the map entries
-/// ("PM") start at block 1.
-Result<std::optional<PartitionTable>> read_apple(BlockSource& source, const std::vector<u8>& block0) {
-    if (block0[0] != 'E' || block0[1] != 'R') {
-        return std::optional<PartitionTable>{};
-    }
-    u32 block = be16(block0.data() + 2);
-    if (block != 512 && block != 1024 && block != 2048 && block != 4096) {
-        block = 512;
-    }
-    const u64 total = source_bytes(source);
-    PartitionTable table;
-    table.scheme = PartitionScheme::apple;
-    table.sector_bytes = block;
-    u32 entries = 1;
-    for (u32 i = 1; i <= entries && i <= kMaxAppleEntries; ++i) {
-        if (static_cast<u64>(i) * block + 512 > total) {
-            break;
-        }
-        auto e = read_at(source, static_cast<u64>(i) * block, 512);
-        if (!e.ok()) {
-            return e.error();
-        }
-        const auto& b = e.value();
-        if (be16(b.data()) != 0x504D) {
-            break;
-        }
-        entries = be32(b.data() + 4);
-        Partition p;
-        p.number = i;
-        p.offset = static_cast<u64>(be32(b.data() + 8)) * block;
-        p.bytes = static_cast<u64>(be32(b.data() + 12)) * block;
-        p.name = fixed_text(b.data() + 16, 32);
-        p.type = fixed_text(b.data() + 48, 32);
-        if (p.type == "Apple_Free" || p.type == "Apple_Void") {
-            continue;
-        }
-        add_partition(table, std::move(p), total);
-    }
-    if (table.partitions.empty()) {
-        return std::optional<PartitionTable>{};
-    }
-    return std::optional<PartitionTable>{std::move(table)};
 }
 
 /// A source of 512-byte blocks over a byte range of a parent source.
@@ -512,16 +429,24 @@ const char* to_string(PartitionScheme scheme) noexcept {
         case PartitionScheme::mbr: return "MBR";
         case PartitionScheme::gpt: return "GPT";
         case PartitionScheme::apple: return "Apple partition map";
+        case PartitionScheme::bsd: return "BSD disk label";
+        case PartitionScheme::sun: return "Sun disk label";
+        case PartitionScheme::sgi: return "SGI volume header";
+        case PartitionScheme::amiga: return "Amiga RDB";
+        case PartitionScheme::atari: return "Atari AHDI";
+        case PartitionScheme::pc98: return "PC-98";
     }
     return "None";
 }
 
-/// Finds the table: a GPT first (it has a protective MBR), then an Apple partition map, then an MBR.
+/// Finds the table: a GPT first (it has a protective MBR), then the labels with a magic number (Apple, SGI, Sun,
+/// BSD, Amiga, PC-98), then an MBR, then an Atari root sector, which has no magic number.
 Result<PartitionTable> read_partitions(BlockSource& source) {
-    if (source_bytes(source) < 512) {
+    if (block_bytes(source) < 512) {
         return PartitionTable{};
     }
-    auto s0 = read_at(source, 0, 512);
+    // One read of the start of the disk serves the readers that look at more than sector 0.
+    auto s0 = read_at(source, 0, static_cast<usize>(std::min<u64>(block_bytes(source) / 512 * 512, 8192)));
     if (!s0.ok()) {
         return s0.error();
     }
@@ -537,17 +462,85 @@ Result<PartitionTable> read_partitions(BlockSource& source) {
         }
         return table;
     }
-    auto apple = read_apple(source, sector);
-    if (!apple.ok()) {
-        return apple.error();
+    using Reader = LabelRead (*)(BlockSource&, std::span<const u8>);
+    static constexpr Reader kBeforeMbr[] = {read_apple_label, read_sgi_label,   read_sun_label,
+                                            read_bsd_label,   read_amiga_label, read_pc98_label};
+    for (const Reader reader : kBeforeMbr) {
+        auto label = reader(source, sector);
+        if (!label.ok()) {
+            return label.error();
+        }
+        if (label.value().has_value()) {
+            return std::move(*label.value());
+        }
     }
-    if (apple.value().has_value()) {
-        return std::move(*apple.value());
-    }
-    if (mbr_valid(sector)) {
+    if (mbr_valid(sector) || mbr_empty(sector)) {
         return read_mbr(source, sector);
     }
+    auto atari = read_atari_label(source, sector);
+    if (!atari.ok()) {
+        return atari.error();
+    }
+    if (atari.value().has_value()) {
+        return std::move(*atari.value());
+    }
     return PartitionTable{};
+}
+
+/// Gives the text of the internal table.
+std::string mbr_type_text(u8 type) {
+    return mbr_type_name(type);
+}
+
+/// Gives the text of the internal table.
+std::string gpt_type_text(const std::array<u8, 16>& type_guid) {
+    return gpt_type_name(type_guid);
+}
+
+/// Tells if the type is 05h, 0Fh or 85h.
+bool is_extended_mbr_type(u8 type) noexcept {
+    return is_extended(type);
+}
+
+/// Reads the 32 hexadecimal digits with the four hyphens, and puts the first three fields little-endian.
+std::optional<std::array<u8, 16>> parse_guid(std::string_view text) {
+    if (text.size() != 36 || text[8] != '-' || text[13] != '-' || text[18] != '-' || text[23] != '-') {
+        return std::nullopt;
+    }
+    std::array<u8, 16> text_order{};
+    usize n = 0;
+    for (usize i = 0; i < text.size(); i += 2) {
+        if (text[i] == '-') {
+            --i;
+            continue;
+        }
+        const auto digit = [](char c) -> int {
+            if (c >= '0' && c <= '9') {
+                return c - '0';
+            }
+            if (c >= 'a' && c <= 'f') {
+                return c - 'a' + 10;
+            }
+            if (c >= 'A' && c <= 'F') {
+                return c - 'A' + 10;
+            }
+            return -1;
+        };
+        const int high = digit(text[i]);
+        const int low = i + 1 < text.size() ? digit(text[i + 1]) : -1;
+        if (high < 0 || low < 0 || n >= 16) {
+            return std::nullopt;
+        }
+        text_order[n++] = static_cast<u8>(high * 16 + low);
+    }
+    if (n != 16) {
+        return std::nullopt;
+    }
+    std::array<u8, 16> guid = text_order;
+    std::reverse(guid.begin(), guid.begin() + 4);
+    std::reverse(guid.begin() + 4, guid.begin() + 6);
+    std::reverse(guid.begin() + 6, guid.begin() + 8);
+    return guid;
 }
 
 /// Gives a byte range source over the partition.

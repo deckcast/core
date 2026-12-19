@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/types.hpp>
+#include <deckcast/fs/file_drive.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 
 #include <gtest/gtest.h>
@@ -144,6 +145,31 @@ TEST(RemovableDrive, RefusesOtherDrives) {
     EXPECT_TRUE(read_only.error().code == ErrorCode::conflict || read_only.error().code == ErrorCode::unsupported);
 }
 
+/// Makes an image file, writes it, and opens it again for reads only, which refuses writes.
+TEST(FileDrive, ReadsAndWritesAnImage) {
+    const auto file = sfs::temp_directory_path() / "dc_fs_file_drive_test.img";
+    {
+        auto drive = dc::fs::FileDrive::create(file, 64 * 1024 + 100);
+        ASSERT_TRUE(drive.ok()) << drive.error().message;
+        EXPECT_EQ(drive.value()->size(), 64U * 1024U);
+        std::vector<u8> data(1024, 0x5A);
+        ASSERT_TRUE(drive.value()->write(4096, data).ok());
+        EXPECT_EQ(drive.value()->write(100, data).error().code, ErrorCode::invalid_argument);
+        ASSERT_TRUE(drive.value()->flush().ok());
+    }
+    auto drive = dc::fs::FileDrive::open(file, dc::fs::DriveAccess::read_only);
+    ASSERT_TRUE(drive.ok()) << drive.error().message;
+    std::vector<u8> back(1536);
+    ASSERT_TRUE(drive.value()->read(3584, back).ok());
+    EXPECT_EQ(back[0], 0);
+    EXPECT_EQ(back[512], 0x5A);
+    EXPECT_EQ(drive.value()->write(0, back).error().code, ErrorCode::unsupported);
+    drive.value().reset();
+    EXPECT_EQ(dc::fs::FileDrive::open(file.string() + ".missing").error().code, ErrorCode::not_found);
+    std::error_code ignored;
+    sfs::remove(file, ignored);
+}
+
 /// Makes a drive in memory whose byte i is (i / 512 + i) & FFh, so that each sector has other bytes.
 std::unique_ptr<dc::fs::MemoryDrive> patterned_drive(dc::u64 bytes, dc::u32 sector) {
     auto drive = std::make_unique<dc::fs::MemoryDrive>(bytes, sector);
@@ -216,3 +242,18 @@ TEST(RawDriveSource, UsesTheSectorSize) {
 }
 
 }  // namespace
+
+/// Reads and writes the drive that it borrows, so that a RawDriveSource can read a drive that another object keeps.
+TEST(BorrowedDrive, UsesTheOtherDrive) {
+    dc::fs::MemoryDrive owner(8 * 4096, 4096);
+    dc::fs::BorrowedDrive borrowed(owner);
+    EXPECT_EQ(borrowed.size(), owner.size());
+    EXPECT_EQ(borrowed.sector_size(), 4096U);
+    std::vector<u8> sector(4096, 0x5A);
+    ASSERT_TRUE(borrowed.write(4096, sector).ok());
+    EXPECT_EQ(owner.bytes()[4096], 0x5A);
+    std::vector<u8> back(4096);
+    ASSERT_TRUE(borrowed.read(4096, back).ok());
+    EXPECT_EQ(back, sector);
+    EXPECT_TRUE(borrowed.flush().ok());
+}

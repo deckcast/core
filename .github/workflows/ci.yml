@@ -126,8 +126,9 @@ jobs:
         if: runner.os == 'Linux'
         # libx11-dev builds the X11 window backend of dc_ui. Xvfb gives the window tests a display, and Mesa
         # (libgl1-mesa-dri) gives them OpenGL for the GPU renderer. The Wayland files build the Wayland backend,
-        # and the Wayland tests start a headless Weston.
-        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri libwayland-dev wayland-protocols libxkbcommon-dev weston
+        # and the Wayland tests start a headless Weston. e2fsprogs, xfsprogs and hfsprogs make and check the volumes of
+        # the ext, XFS and HFS+ resize tests.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri libwayland-dev wayland-protocols libxkbcommon-dev weston e2fsprogs xfsprogs hfsprogs
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja ccache nasm autoconf autoconf-archive automake libtool
@@ -384,6 +385,13 @@ jobs:
             }
             Write-Host "chkdsk exit code $chkdsk; $($files.Count) files compared, $bad bad"
             if ($chkdsk -ne 0 -or $bad -ne 0) { exit 1 }
+            # check_removable_volume() finds the volume by its disk and offset and repairs a dirty volume.
+            fsutil dirty set $drive
+            & $tool.FullName --chkdsk "\\.\PhysicalDrive$($partition.DiskNumber)" $partition.Offset
+            if ($LASTEXITCODE -ne 0) { Write-Host "check_removable_volume failed"; exit 1 }
+            $dirty = fsutil dirty query $drive
+            Write-Host $dirty
+            if ($dirty -notmatch 'NOT Dirty') { Write-Host "The volume is still dirty"; exit 1 }
           } finally {
             Dismount-DiskImage -ImagePath $vhd | Out-Null
             if ($chkdsk -ne 0) { Save-Head 'after.bin' }
@@ -1078,7 +1086,8 @@ jobs:
       - name: Make cache folders
         run: mkdir -p vcpkg-cache vcpkg-downloads .ccache bench-new
       - name: Install build tools
-        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri libwayland-dev wayland-protocols libxkbcommon-dev weston
+        # e2fsprogs and hfsprogs make the volumes of the ext and HFS+ resize benchmarks.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri libwayland-dev wayland-protocols libxkbcommon-dev weston e2fsprogs hfsprogs
       - name: Restore vcpkg tool
         id: vcpkg-tool
         uses: actions/cache@v6

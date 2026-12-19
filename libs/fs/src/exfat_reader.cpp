@@ -3,6 +3,9 @@
 
 #include "deckcast/fs/exfat_reader.hpp"
 
+#include "erase_plan_util.hpp"
+#include "exfat_util.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -126,19 +129,6 @@ DateTime exfat_date(u32 stamp, u8 increment, u8 utc_offset) noexcept {
     return d;
 }
 
-/// Gives the checksum of an entry set: each byte, except bytes 2 and 3 of the File entry (where the checksum is),
-/// added to the checksum rotated right by one bit.
-u16 set_checksum(std::span<const u8> set) noexcept {
-    u16 sum = 0;
-    for (usize i = 0; i < set.size(); ++i) {
-        if (i == 2 || i == 3) {
-            continue;
-        }
-        sum = static_cast<u16>(((sum & 1U) != 0 ? 0x8000U : 0U) + (sum >> 1U) + set[i]);
-    }
-    return sum;
-}
-
 /// The fields of the main boot sector.
 struct Boot {
     u32 sector_bytes{0};
@@ -225,34 +215,33 @@ Result<u32> ExfatVolume::next_cluster(u32 cluster) {
     return le32(it->second.data() + static_cast<usize>(at % info_.sector_bytes));
 }
 
-/// Reads the clusters of a folder: the contiguous run of its data length, or its FAT chain (the root folder always
+/// Gives the clusters of a folder: the contiguous run of its data length, or its FAT chain (the root folder always
 /// has a chain), up to the limit of folder bytes.
-Result<std::vector<u8>> ExfatVolume::folder_bytes(const Entry& folder) {
+Result<std::vector<Extent>> ExfatVolume::folder_places(const Entry& folder) {
+    std::vector<Extent> out;
     if (folder.id < 2 || folder.id >= u64{info_.clusters} + 2) {
-        return std::vector<u8>{};
+        return out;
     }
     const auto known = streams_.find(static_cast<u32>(folder.id));
     const bool contiguous = folder.id != root_.id && known != streams_.end() && known->second.contiguous;
     const u64 size = folder.id != root_.id && known != streams_.end() ? known->second.size : limits_.max_folder_bytes;
-    std::vector<u8> out;
+    const u64 limit = std::min(size, limits_.max_folder_bytes);
     if (contiguous) {
-        const u64 clusters = (std::min(size, limits_.max_folder_bytes) + info_.cluster_bytes - 1) / info_.cluster_bytes;
+        const u64 clusters = (limit + info_.cluster_bytes - 1) / info_.cluster_bytes;
         if (folder.id + clusters > u64{info_.clusters} + 2) {
             return fail(ErrorCode::parse, "The folder " + folder.name + " goes past the end of the cluster heap");
         }
-        out.resize(static_cast<usize>(clusters * info_.cluster_bytes));
-        if (auto r = source_->read_bytes(cluster_offset(static_cast<u32>(folder.id)), out); !r.ok()) {
-            return r.error();
-        }
+        out.push_back({cluster_offset(static_cast<u32>(folder.id)), clusters * info_.cluster_bytes});
         return out;
     }
     std::set<u32> seen;
     u32 cluster = static_cast<u32>(folder.id);
-    while (out.size() < std::min(size, limits_.max_folder_bytes) && seen.insert(cluster).second) {
-        const usize at = out.size();
-        out.resize(at + info_.cluster_bytes);
-        if (auto r = source_->read_bytes(cluster_offset(cluster), std::span<u8>(out).subspan(at)); !r.ok()) {
-            return r.error();
+    for (u64 have = 0; have < limit && seen.insert(cluster).second; have += info_.cluster_bytes) {
+        const u64 offset = cluster_offset(cluster);
+        if (!out.empty() && out.back().block + out.back().length == offset) {
+            out.back().length += info_.cluster_bytes;
+        } else {
+            out.push_back({offset, info_.cluster_bytes});
         }
         auto next = next_cluster(cluster);
         if (!next.ok()) {
@@ -266,8 +255,25 @@ Result<std::vector<u8>> ExfatVolume::folder_bytes(const Entry& folder) {
     return out;
 }
 
+/// Reads the clusters of folder_places().
+Result<std::vector<u8>> ExfatVolume::folder_bytes(const Entry& folder) {
+    auto places = folder_places(folder);
+    if (!places.ok()) {
+        return places.error();
+    }
+    std::vector<u8> out;
+    for (const auto& e : places.value()) {
+        const usize at = out.size();
+        out.resize(at + static_cast<usize>(e.length));
+        if (auto r = source_->read_bytes(e.block, std::span<u8>(out).subspan(at)); !r.ok()) {
+            return r.error();
+        }
+    }
+    return out;
+}
+
 /// Reads the entry sets: a File entry, its Stream Extension entry and its File Name entries, with a valid checksum.
-Result<std::vector<Entry>> ExfatVolume::list(const Entry& folder) {
+Result<std::vector<ExfatVolume::EntrySet>> ExfatVolume::sets(const Entry& folder) {
     if (!folder.folder) {
         return fail(ErrorCode::invalid_argument, folder.name + " is not a folder");
     }
@@ -276,7 +282,7 @@ Result<std::vector<Entry>> ExfatVolume::list(const Entry& folder) {
         return bytes.error();
     }
     const auto& b = bytes.value();
-    std::vector<Entry> out;
+    std::vector<EntrySet> out;
     for (usize at = 0; at + kEntryBytes <= b.size(); at += kEntryBytes) {
         const u8 type = b[at];
         if (type == kTypeEnd) {
@@ -291,7 +297,7 @@ Result<std::vector<Entry>> ExfatVolume::list(const Entry& folder) {
         }
         const auto set = std::span<const u8>(b).subspan(at, (secondary + 1) * kEntryBytes);
         const u8* stream = set.data() + kEntryBytes;
-        if (le16(set.data() + 2) != set_checksum(set) || stream[0] != kTypeStream) {
+        if (le16(set.data() + 2) != detail::exfat_set_checksum(set) || stream[0] != kTypeStream) {
             continue;
         }
         const usize name_length = stream[3];
@@ -326,11 +332,194 @@ Result<std::vector<Entry>> ExfatVolume::list(const Entry& folder) {
         if (out.size() >= limits_.max_entries) {
             return fail(ErrorCode::parse, "The folder " + folder.name + " has too many entries");
         }
-        out.push_back(std::move(e));
+        out.push_back({std::move(e), at, secondary + 1});
         at += secondary * kEntryBytes;
+    }
+    return out;
+}
+
+/// Gives the entries of the entry sets, folders first.
+Result<std::vector<Entry>> ExfatVolume::list(const Entry& folder) {
+    auto found = sets(folder);
+    if (!found.ok()) {
+        return found.error();
+    }
+    std::vector<Entry> out;
+    out.reserve(found.value().size());
+    for (auto& set : found.value()) {
+        out.push_back(std::move(set.entry));
     }
     std::stable_sort(out.begin(), out.end(), [](const Entry& x, const Entry& y) { return x.folder && !y.folder; });
     return out;
+}
+
+/// Takes the run of the data length for a stream without a FAT chain, else follows the chain. The run and the chain
+/// stop at the end of the cluster heap.
+Result<std::vector<u32>> ExfatVolume::entry_clusters(const Entry& entry) {
+    std::vector<u32> out;
+    if (entry.id < 2 || entry.id >= u64{info_.clusters} + 2) {
+        return out;
+    }
+    const auto known = streams_.find(static_cast<u32>(entry.id));
+    if (known != streams_.end() && known->second.contiguous) {
+        const u64 count = (known->second.size + info_.cluster_bytes - 1) / info_.cluster_bytes;
+        for (u64 c = entry.id; c < entry.id + count && c < u64{info_.clusters} + 2; ++c) {
+            out.push_back(static_cast<u32>(c));
+        }
+        return out;
+    }
+    std::set<u32> seen;
+    for (u32 cluster = static_cast<u32>(entry.id); seen.insert(cluster).second;) {
+        out.push_back(cluster);
+        auto next = next_cluster(cluster);
+        if (!next.ok()) {
+            return next.error();
+        }
+        if (chain_ends(next.value())) {
+            break;
+        }
+        cluster = next.value();
+    }
+    return out;
+}
+
+/// Collects the clusters of the entries and of all entries below them, clears the InUse bit of each entry of their
+/// sets (and the rest of each entry, so that the names are gone too), clears the bits of the clusters in the
+/// allocation bitmap, and sets the FAT entries of the clusters of FAT chains to 0.
+Result<ErasePlan> ExfatVolume::plan_erase(const std::vector<std::string>& paths) {
+    ErasePlan plan;
+    std::vector<u32> clusters;
+    std::vector<u32> chained;  // The clusters of FAT chains.
+    for (const auto& path : paths) {
+        if (auto added = add_to_plan(path, plan, clusters, chained); !added.ok()) {
+            return added.error();
+        }
+    }
+    plan.data = detail::cluster_extents(clusters, info_.cluster_bytes, [this](u32 c) { return cluster_offset(c); });
+    auto bits = bitmap_patches(clusters);
+    if (!bits.ok()) {
+        return bits.error();
+    }
+    // Without an allocation bitmap, the FAT entries tell which clusters are in use: free them all.
+    auto fat = fat_patches(bitmap_.empty() ? std::move(clusters) : std::move(chained));
+    if (!fat.ok()) {
+        return fat.error();
+    }
+    for (auto* list : {&bits.value(), &fat.value()}) {
+        for (auto& p : *list) {
+            plan.remove.push_back(std::move(p));
+        }
+    }
+    return plan;
+}
+
+/// Finds the entry set of the path in its folder, adds its patches, and adds the clusters of the entry and of the
+/// entries below it.
+Result<void> ExfatVolume::add_to_plan(const std::string& path, ErasePlan& plan, std::vector<u32>& clusters,
+                                      std::vector<u32>& chained) {
+    const auto [folder_path, name] = detail::split_path(path);
+    auto folder = find(folder_path);
+    if (!folder.ok()) {
+        return folder.error();
+    }
+    auto listed = sets(folder.value());
+    if (!listed.ok()) {
+        return listed.error();
+    }
+    const auto it = std::find_if(listed.value().begin(), listed.value().end(),
+                                 [&](const EntrySet& set) { return names_match(set.entry.name, name); });
+    if (it == listed.value().end()) {
+        return fail(ErrorCode::not_found, "No such entry: " + path);
+    }
+    auto places = folder_places(folder.value());
+    if (!places.ok()) {
+        return places.error();
+    }
+    for (usize i = 0; i < it->count; ++i) {
+        const auto place = detail::place_in(places.value(), it->at + i * kEntryBytes);
+        if (!place) {
+            return fail(ErrorCode::parse, "An entry of " + it->entry.name + " is outside its folder");
+        }
+        auto old = read_entry_type(*place);
+        if (!old.ok()) {
+            return old.error();
+        }
+        std::vector<u8> entry(kEntryBytes, 0);
+        entry[0] = static_cast<u8>(old.value() & ~kInUse);
+        plan.remove.push_back({*place, std::move(entry)});
+    }
+    return detail::visit_tree(*this, it->entry, path, limits_.max_depth,
+                              [&](const std::string& /*at*/, const Entry& e) -> Result<void> {
+                                  detail::count_entry(plan, e);
+                                  auto c = entry_clusters(e);
+                                  if (!c.ok()) {
+                                      return c.error();
+                                  }
+                                  const auto known = streams_.find(static_cast<u32>(e.id));
+                                  if (known == streams_.end() || !known->second.contiguous) {
+                                      chained.insert(chained.end(), c.value().begin(), c.value().end());
+                                  }
+                                  clusters.insert(clusters.end(), c.value().begin(), c.value().end());
+                                  return {};
+                              });
+}
+
+/// Reads the type byte of the entry at a byte offset of the source.
+Result<u8> ExfatVolume::read_entry_type(u64 offset) {
+    std::array<u8, 1> type{};
+    if (auto r = source_->read_bytes(offset, type); !r.ok()) {
+        return r.error();
+    }
+    return type[0];
+}
+
+/// Clears the bits of the clusters in a copy of the allocation bitmap, and gives the changed sectors of the bitmap.
+Result<std::vector<BytePatch>> ExfatVolume::bitmap_patches(const std::vector<u32>& clusters) {
+    if (auto r = load_bitmap(); !r.ok()) {
+        return r.error();
+    }
+    if (bitmap_.empty() || clusters.empty()) {
+        return std::vector<BytePatch>{};
+    }
+    std::vector<u8> bits = bitmap_;
+    std::set<u64> touched;  // The sectors of the bitmap that change.
+    for (const u32 c : clusters) {
+        const u64 bit = c - 2ULL;
+        bits[static_cast<usize>(bit / 8)] &= static_cast<u8>(~(1U << (bit % 8)));
+        touched.insert(bit / 8 / info_.sector_bytes);
+    }
+    std::vector<BytePatch> out;
+    for (const u64 sector : touched) {
+        const u64 from = sector * info_.sector_bytes;
+        const u64 to = std::min<u64>(from + info_.sector_bytes, bits.size());
+        const auto place = detail::place_in(bitmap_places_, from);
+        if (!place) {
+            return fail(ErrorCode::parse, "The allocation bitmap is shorter than the cluster heap");
+        }
+        out.push_back({*place, std::vector<u8>(bits.begin() + static_cast<std::ptrdiff_t>(from),
+                                               bits.begin() + static_cast<std::ptrdiff_t>(to))});
+    }
+    return out;
+}
+
+/// Sets the FAT entries of the clusters to 0 in the first FAT, sector by sector.
+Result<std::vector<BytePatch>> ExfatVolume::fat_patches(std::vector<u32> clusters) {
+    std::sort(clusters.begin(), clusters.end());
+    clusters.erase(std::unique(clusters.begin(), clusters.end()), clusters.end());
+    std::vector<std::pair<u64, std::vector<u8>>> sectors;
+    for (const u32 c : clusters) {
+        const u64 at = static_cast<u64>(c) * 4;
+        const u64 sector = at / info_.sector_bytes;
+        if (sectors.empty() || sectors.back().first != sector) {
+            std::vector<u8> data(info_.sector_bytes);
+            if (auto r = source_->read_bytes(fat_offset_ + sector * info_.sector_bytes, data); !r.ok()) {
+                return r.error();
+            }
+            sectors.emplace_back(sector, std::move(data));
+        }
+        std::fill_n(sectors.back().second.begin() + static_cast<std::ptrdiff_t>(at % info_.sector_bytes), 4, u8{0});
+    }
+    return detail::sector_patches(sectors, {fat_offset_}, info_.sector_bytes);
 }
 
 /// Copies the clusters of the file: one after the other without a FAT chain, else along the chain from its first
@@ -446,6 +635,7 @@ Result<void> ExfatVolume::load_bitmap() {
                 !rd.ok()) {
                 return rd.error();
             }
+            bitmap_places_.push_back({cluster_offset(cluster), n});
             done += n;
             if (done >= needed) {
                 break;
@@ -457,6 +647,7 @@ Result<void> ExfatVolume::load_bitmap() {
             cluster = chain_ends(next.value()) ? cluster + 1 : next.value();
             if (cluster >= u64{info_.clusters} + 2 || !seen.insert(cluster).second) {
                 bitmap_.clear();
+                bitmap_places_.clear();
                 break;
             }
         }
@@ -600,7 +791,7 @@ Result<void> ExfatVolume::scan_folder(const ScanFolder& folder, std::vector<Scan
             set[i * kEntryBytes] |= kInUse;
         }
         const u8* stream = set.data() + kEntryBytes;
-        if (le16(set.data() + 2) != set_checksum(set) || stream[0] != kTypeStream) {
+        if (le16(set.data() + 2) != detail::exfat_set_checksum(set) || stream[0] != kTypeStream) {
             continue;
         }
         const usize name_length = stream[3];

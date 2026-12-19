@@ -8,6 +8,8 @@
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/recover.hpp>
 
+#include "erase_plan_apply.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -464,6 +466,94 @@ TEST(FatReader, SurvivesDamagedVolumes) {
             }
         }
     }
+}
+
+/// Gives the 12-bit entry of a cluster in a FAT copy of the floppy.
+u32 fat12_entry(const std::vector<u8>& bytes, u32 copy, u32 cluster) {
+    const usize at = 512 + copy * 9 * 512 + cluster * 3 / 2;
+    const u32 v = static_cast<u32>(bytes[at]) | (static_cast<u32>(bytes[at + 1]) << 8U);
+    return (cluster & 1U) != 0 ? v >> 4U : v & 0x0FFFU;
+}
+
+/// The erase plan of a file with a chain out of order and of a folder: the clusters are written over, the records
+/// are marked deleted without their names, the FAT entries are 0 in both FATs, and the neighbour entries stay.
+TEST(FatReader, PlansASecureErase) {
+    Floppy f = make_floppy();
+    std::vector<u8> bytes = f.bytes;
+    {
+        MemorySource source(bytes, 512);
+        auto v = open_fat(source);
+        ASSERT_TRUE(v.ok());
+        EXPECT_EQ(v.value().erase_plan("/").error().code, ErrorCode::invalid_argument);
+        EXPECT_EQ(v.value().erase_plan("/nothing.txt").error().code, ErrorCode::not_found);
+        auto plan = v.value().erase_plan("/a long FILE name.data");
+        ASSERT_TRUE(plan.ok()) << plan.error().message;
+        EXPECT_EQ(plan.value().files, 1U);
+        EXPECT_EQ(plan.value().bytes, kLong.size());
+        // Clusters 3 and 5 are apart from cluster 7; the slack of cluster 7 is in the plan.
+        ASSERT_EQ(plan.value().data.size(), 3U);
+        EXPECT_EQ(plan.value().data[0].block, Floppy::cluster_at(3));
+        EXPECT_EQ(plan.value().data[2].length, 512U);
+        test::apply_plan(bytes, plan.value(), 0xA5);
+    }
+    {
+        MemorySource source(bytes, 512);
+        auto v = open_fat(source);
+        ASSERT_TRUE(v.ok());
+        auto plan = v.value().erase_plan("/DOCS");
+        ASSERT_TRUE(plan.ok()) << plan.error().message;
+        EXPECT_EQ(plan.value().folders, 1U);
+        EXPECT_EQ(plan.value().files, 1U);
+        test::apply_plan(bytes, plan.value(), 0x00);
+    }
+    for (u32 copy = 0; copy < 2; ++copy) {
+        for (const u32 c : {3U, 4U, 5U, 7U}) {
+            EXPECT_EQ(fat12_entry(bytes, copy, c), 0U) << "cluster " << c;
+        }
+        EXPECT_EQ(fat12_entry(bytes, copy, 2), 0xFFFU);
+    }
+    EXPECT_TRUE(std::all_of(bytes.begin() + Floppy::cluster_step(5), bytes.begin() + Floppy::cluster_step(6),
+                            [](u8 b) { return b == 0xA5; }));
+    MemorySource source(bytes, 512);
+    auto v = open_fat(source);
+    ASSERT_TRUE(v.ok());
+    auto root = v.value().list(v.value().root());
+    ASSERT_TRUE(root.ok());
+    ASSERT_EQ(root.value().size(), 1U);
+    EXPECT_EQ(read_all(v.value(), root.value()[0]), kReadme);
+    // The names are gone: the deleted-file scan finds no long name and no folder of them.
+    auto gone = v.value().deleted();
+    ASSERT_TRUE(gone.ok());
+    for (const auto& item : gone.value()) {
+        EXPECT_EQ(item.path.find("long"), std::string::npos) << item.path;
+        EXPECT_EQ(item.path.find("DOCS"), std::string::npos) << item.path;
+    }
+    auto space = v.value().free_space();
+    ASSERT_TRUE(space.ok());
+    EXPECT_EQ(space.value().front().block, Floppy::cluster_at(3));
+}
+
+/// One plan for two files whose FAT entries share bytes (clusters 2 and 3): both entries become 0.
+TEST(FatReader, PlansAnEraseOfFilesThatShareAFatSector) {
+    std::vector<u8> bytes = make_floppy().bytes;
+    {
+        MemorySource source(bytes, 512);
+        auto v = open_fat(source);
+        ASSERT_TRUE(v.ok());
+        EXPECT_EQ(v.value().erase_plan(std::vector<std::string>{}).error().code, ErrorCode::invalid_argument);
+        auto plan = v.value().erase_plan(std::vector<std::string>{"/readme.txt", "/A long file name.data"});
+        ASSERT_TRUE(plan.ok()) << plan.error().message;
+        EXPECT_EQ(plan.value().files, 2U);
+        // Clusters 2 and 3 join into one range.
+        EXPECT_EQ(plan.value().data.front().block, Floppy::cluster_at(2));
+        EXPECT_EQ(plan.value().data.front().length, 1024U);
+        test::apply_plan(bytes, plan.value(), 0);
+    }
+    for (const u32 c : {2U, 3U, 5U, 7U}) {
+        EXPECT_EQ(fat12_entry(bytes, 0, c), 0U) << "cluster " << c;
+        EXPECT_EQ(fat12_entry(bytes, 1, c), 0U) << "cluster " << c;
+    }
+    EXPECT_EQ(fat12_entry(bytes, 0, 4), 0xFFFU);
 }
 
 }  // namespace

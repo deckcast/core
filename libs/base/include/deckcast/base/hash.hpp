@@ -191,11 +191,21 @@ private:
 /// as in iSCSI, ext4 and Btrfs. The check value of "123456789" is E3069283h.
 class Crc32c {
 public:
+    /// Starts a checksum.
+    Crc32c() noexcept = default;
+
+    /// Continues from a raw state, without the first and the last XOR. ext4 chains its checksums this way: each one
+    /// starts from a seed and stores the raw state.
+    explicit Crc32c(u32 state) noexcept : state_(state) {}
+
     /// Adds bytes to the checksum.
     void update(std::span<const u8> data) noexcept;
 
     /// Gives the checksum of the bytes so far.
     [[nodiscard]] u32 value() const noexcept { return ~state_; }
+
+    /// Gives the raw state, without the last XOR (the value that ext4 stores).
+    [[nodiscard]] u32 state() const noexcept { return state_; }
 
 private:
     u32 state_{~u32{0}};

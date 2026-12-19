@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The parts of the NTFS on-disk format that the writer (ntfs.cpp), the reader (ntfs_reader.cpp) and the resize
+/// (ntfs_resize.cpp) share: the update sequence array of a record or an index block, and the run list of a
+/// non-resident attribute.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+#include <deckcast/fs/ntfs_reader.hpp>
+
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace dc::fs::detail {
+
+/// The bytes of one stride of the update sequence array: the last two bytes of each stride go to the array.
+constexpr usize kNtfsStride = 512;
+
+/// One run of clusters to write in a run list. A run without an LCN is sparse.
+struct NtfsRunSpec {
+    std::optional<u64> lcn;  ///< The first cluster, or none for a sparse run.
+    u64 length{0};           ///< The clusters.
+};
+
+/// Puts the update sequence array in a record or an INDX block: the last two bytes of each 512-byte stride go to
+/// the array, and the update sequence number takes their place.
+void protect_ntfs_block(std::span<u8> block, usize usa_offset, u16 usn) noexcept;
+
+/// Checks the signature of a record or an index block and puts back the bytes of its update sequence array at the
+/// end of each 512-byte stride.
+[[nodiscard]] Result<void> apply_ntfs_fixups(std::span<u8> block, const char* magic);
+
+/// Makes a run list: for each run, a header byte with the bytes of the length (low nibble) and of the signed LCN
+/// change (high nibble), then the values. It ends with a 0 byte.
+[[nodiscard]] std::vector<u8> encode_ntfs_runs(std::span<const NtfsRunSpec> runs);
+
+/// Reads a run list of a non-resident attribute that starts at start_vcn, on a volume of clusters. It fails with
+/// parse for a header, a length or a run outside the volume that is not valid.
+[[nodiscard]] Result<std::vector<NtfsRun>> decode_ntfs_runs(std::span<const u8> bytes, u64 start_vcn, u64 clusters,
+                                                            u32 cluster_bytes);
+
+}  // namespace dc::fs::detail
