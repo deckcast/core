@@ -54,11 +54,13 @@ inline u8 akai_char(char c) {
     return c >= 'A' && c <= 'Z' ? static_cast<u8>(11 + c - 'A') : u8{10};
 }
 
-/// Makes an S1000 sample file from 16-bit values, with one loop when loop_length is not 0.
+/// Makes an S1000 sample file (or an S3000 file, with a header of 192 bytes) from 16-bit values, with one loop when
+/// loop_length is not 0.
 inline std::vector<u8> make_s1000_sample(const std::string& name, const std::vector<s16>& values, u32 rate, u8 key,
-                                         u32 loop_at, u32 loop_length) {
+                                         u32 loop_at, u32 loop_length, bool s3000 = false) {
     const usize n = values.size();
-    std::vector<u8> f(150 + n * 2, 0);
+    const usize header = s3000 ? 192 : 150;
+    std::vector<u8> f(header + n * 2, 0);
     f[0] = 3;
     f[2] = key;
     for (usize i = 0; i < 12; ++i) {
@@ -71,7 +73,7 @@ inline std::vector<u8> make_s1000_sample(const std::string& name, const std::vec
     akai_put(f, 44, loop_length, 4);
     akai_put(f, 138, rate, 2);
     for (usize i = 0; i < n; ++i) {
-        akai_put(f, 150 + 2 * i, static_cast<u16>(values[i]), 2);
+        akai_put(f, header + 2 * i, static_cast<u16>(values[i]), 2);
     }
     return f;
 }

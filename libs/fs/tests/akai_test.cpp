@@ -77,6 +77,29 @@ TEST(Akai, ReadsAnS1000Disk) {
     EXPECT_TRUE(std::equal(part.begin(), part.end(), a.begin() + 2000));
 }
 
+/// An S3000 disk has 17 system blocks and its directory at 1400h; its types have bit 7 set.
+TEST(Akai, ReadsAnS3000Disk) {
+    const auto a = pattern(4000, 5);
+    const auto b = pattern(700, 2);
+    MemorySource src(
+        test::make_akai_disk(test::AkaiTestLayout::s3000,
+                             {{"BASS G1", static_cast<char>(0xF3), a}, {"BASS", static_cast<char>(0xF0), b}}, true),
+        1024);
+    ASSERT_TRUE(has_akai(src));
+    auto volume = open_akai(src);
+    ASSERT_TRUE(volume.ok());
+    auto& v = volume.value();
+    EXPECT_EQ(v.info().family, AkaiFamily::s3000);
+    auto files = v.list(v.root());
+    ASSERT_TRUE(files.ok());
+    ASSERT_EQ(files.value().size(), 2U);
+    EXPECT_EQ(files.value()[0].name, "BASS G1");
+    EXPECT_EQ(v.file_type(files.value()[0]).value(), 0xF3);
+    EXPECT_EQ(v.file_type(files.value()[1]).value(), 0xF0);
+    EXPECT_EQ(read_all(v, files.value()[0]), a);
+    EXPECT_EQ(read_all(v, files.value()[1]), b);
+}
+
 /// The Akai code maps digits, the space, letters and the signs; other codes give "_".
 TEST(Akai, DecodesTheAkaiCode) {
     const std::array<u8, 6> code{11, 1, 37, 40, 99, 10};

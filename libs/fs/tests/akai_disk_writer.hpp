@@ -39,22 +39,33 @@ inline u8 akai_code(char c) {
     return 10;
 }
 
-/// Makes a disk of 800 blocks (or 1600 when high) with the files. The files take blocks from block 5 (S1000) or 4
-/// (S900) in reverse order of the blocks, so that each chain jumps back through the FAT.
-inline std::vector<u8> make_akai_disk(bool s1000, const std::vector<AkaiTestFile>& files, bool high = false) {
+/// The layout of a test Akai disk.
+enum class AkaiTestLayout {
+    s900,   ///< 4 system blocks, ASCII names, directory at 0.
+    s1000,  ///< 5 system blocks, Akai code names, directory at 0.
+    s3000,  ///< 17 system blocks, Akai code names, directory at 1400h.
+};
+
+/// Makes a disk of 800 blocks (or 1600 when high) with the files in a layout. The files take blocks after the system
+/// blocks, in reverse order of the blocks, so that each chain jumps back through the FAT.
+inline std::vector<u8> make_akai_disk(AkaiTestLayout layout, const std::vector<AkaiTestFile>& files,
+                                      bool high = false) {
     constexpr usize kBlock = 1024;
+    const bool s1000 = layout != AkaiTestLayout::s900;
     const usize blocks = high ? 1600 : 800;
     std::vector<u8> img(blocks * kBlock, 0);
     const u32 end_mark = s1000 ? 0xC000 : 0x8000;
+    const u32 system = layout == AkaiTestLayout::s900 ? 4 : (layout == AkaiTestLayout::s1000 ? 5 : 17);
+    const usize dir_at = layout == AkaiTestLayout::s3000 ? 0x1400 : 0;
     if (s1000) {
-        for (u32 b = 0; b < 5; ++b) {
+        for (u32 b = 0; b < system; ++b) {
             akai_put16(img, 0x600 + b * 2, 0x4000);
         }
     }
-    u32 next_free = s1000 ? 5 : 4;
+    u32 next_free = system;
     for (usize i = 0; i < files.size(); ++i) {
         const auto& f = files[i];
-        const usize at = i * 24;
+        const usize at = dir_at + i * 24;
         for (usize k = 0; k < 12; ++k) {
             const char c = k < f.name.size() ? f.name[k] : ' ';
             if (s1000) {
@@ -88,6 +99,11 @@ inline std::vector<u8> make_akai_disk(bool s1000, const std::vector<AkaiTestFile
         }
     }
     return img;
+}
+
+/// Makes an S900 disk (s1000 false) or an S1000 disk (s1000 true).
+inline std::vector<u8> make_akai_disk(bool s1000, const std::vector<AkaiTestFile>& files, bool high = false) {
+    return make_akai_disk(s1000 ? AkaiTestLayout::s1000 : AkaiTestLayout::s900, files, high);
 }
 
 }  // namespace dc::fs::test

@@ -77,7 +77,12 @@ s32 s900_value(const u8* p, usize i, usize half) noexcept {
 
 /// Names the family.
 std::string AkaiSample::format_name() const {
-    return family_ == AkaiSampleFamily::s900 ? "Akai S900 sample" : "Akai S1000 sample";
+    switch (family_) {
+        case AkaiSampleFamily::s900: return "Akai S900 sample";
+        case AkaiSampleFamily::s1000: return "Akai S1000 sample";
+        case AkaiSampleFamily::s3000: return "Akai S3000 sample";
+    }
+    return "Akai sample";
 }
 
 /// Unpacks the 12-bit S900 values or copies the 16-bit S1000 values.
@@ -99,7 +104,7 @@ Result<PcmAudio> AkaiSample::decode(usize index) const {
         }
     } else {
         audio.source_format = SampleFormat::int16;
-        const u8* p = data_.data() + kS1000SampleHeader;
+        const u8* p = data_.data() + (family_ == AkaiSampleFamily::s3000 ? kS3000SampleHeader : kS1000SampleHeader);
         for (usize i = 0; i < n; ++i) {
             const auto v = static_cast<s16>(p[2 * i] | (p[2 * i + 1] << 8U));
             audio.samples[i] = int_to_float(v, 16);
@@ -132,12 +137,13 @@ Result<AkaiSample> open_akai_sample(std::vector<u8> data, AkaiSampleFamily famil
             set_loop(info, std::min<u64>(le32(data, 0x1C), n), le32(data, 0x24));
         }
     } else {
-        if (data.size() < kS1000SampleHeader || data[0] != kS1000SampleMark) {
-            return fail(ErrorCode::parse, "The file is not an S1000 sample");
+        const usize header = family == AkaiSampleFamily::s3000 ? kS3000SampleHeader : kS1000SampleHeader;
+        if (data.size() < header || data[0] != kS1000SampleMark) {
+            return fail(ErrorCode::parse, "The file is not an S1000 or S3000 sample");
         }
         const u64 n = le32(data, 26);
-        if (kS1000SampleHeader + n * 2 > data.size()) {
-            return fail(ErrorCode::parse, "The S1000 sample is shorter than its sample count");
+        if (header + n * 2 > data.size()) {
+            return fail(ErrorCode::parse, "The Akai sample is shorter than its sample count");
         }
         s.sample_.name = s1000_name(data);
         info.frames = n;
