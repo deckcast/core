@@ -135,7 +135,7 @@ ccache needs a Ninja or Makefile generator. On Windows, the Visual Studio genera
 
 ## Caches in CI
 
-CI keeps these caches between runs. Each job restores them at the start and saves them at the end, also when the job fails.
+CI keeps these caches between runs. Each job restores them at the start and saves them at the end, also when the job fails. The build and benchmark jobs use the shared actions `setup-build` and `save-build-caches` of [deckcast/.github](https://github.com/deckcast/.github), which the programs use too. Its `docs/ci-caches.md` gives the full rules.
 
 | Cache | Contents | Shared by |
 | --- | --- | --- |
