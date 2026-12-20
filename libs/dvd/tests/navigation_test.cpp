@@ -303,5 +303,119 @@ TEST(DvdNavigation, RunsMenuEndActionsAfterTheTimeout) {
     EXPECT_EQ(holding.state().time, length);
 }
 
+/// Gives a jump command, with a condition r(reg) == value when reg is 0 or more.
+ScriptCommand jump(Link link, int reg = -1, u16 value = 0) {
+    JumpCommand j{link, std::nullopt};
+    if (reg >= 0) {
+        j.when = Condition{{OperandKind::reg, static_cast<u16>(reg)}, CompareOp::equal, {OperandKind::value, value}};
+    }
+    return j;
+}
+
+/// Runs the commands of a script: the assignments change the registers, and the first jump that holds runs.
+TEST(DvdNavigation, RunsScripts) {
+    Disc disc;
+    const u64 count = add_script(disc.project, "Count");
+    disc.project.find_script(count)->commands = {
+        AssignCommand{0, AssignOp::add, {OperandKind::value, 1}},
+        jump({LinkKind::title, disc.movie}, 0, 2),
+        AssignCommand{1, AssignOp::set, {OperandKind::system, 8}},
+    };
+    disc.project.menus[0].end_action = {LinkKind::script, count};
+    Player player(disc.project);
+    player.start();
+    player.press(Direction::down);  // The second button: s8 = 2048.
+    player.follow({LinkKind::script, count});
+    EXPECT_EQ(player.registers()[0], 1U);
+    EXPECT_EQ(player.registers()[1], 2048U);
+    // No jump held: the last menu page shows again.
+    EXPECT_EQ(player.state().mode, PlayerMode::menu);
+    EXPECT_EQ(player.state().menu, disc.main);
+    player.follow({LinkKind::script, count});
+    EXPECT_EQ(player.registers()[0], 2U);
+    EXPECT_EQ(player.state().mode, PlayerMode::title);
+    EXPECT_EQ(player.state().title, disc.movie);
+    EXPECT_EQ(player.system_register(4), 1U);
+    EXPECT_EQ(player.system_register(7), 1U);
+    player.advance(11 * kTicksPerSecond, 0);
+    EXPECT_EQ(player.system_register(7), 2U);
+    EXPECT_EQ(player.system_register(3), 0U);
+
+    // A title that ends in a script without a jump goes back to the last menu page.
+    disc.project.find_title(disc.movie)->end_action = {LinkKind::script, count};
+    Player back(disc.project);
+    back.start();
+    back.follow({LinkKind::menu, disc.scenes, 1});
+    back.follow({LinkKind::title, disc.movie});
+    back.end_of_title();
+    EXPECT_EQ(back.state().mode, PlayerMode::menu);
+    EXPECT_EQ(back.state().menu, disc.scenes);
+    EXPECT_EQ(back.state().page, 1U);
+    EXPECT_EQ(back.registers()[0], 1U);
+
+    back.start();  // start() clears the registers.
+    EXPECT_EQ(back.registers()[0], 0U);
+}
+
+/// Does each assign operation with 16-bit wrap, and keeps a register for a division by 0.
+TEST(DvdNavigation, AssignsRegisters) {
+    Project p = new_project("Test", VideoStandard::ntsc, Aspect::standard);
+    const u64 s = add_script(p, "Math");
+    /// Gives an assignment with a number.
+    auto set = [](u8 reg, AssignOp op, u16 v) {
+        return ScriptCommand{AssignCommand{reg, op, {OperandKind::value, v}}};
+    };
+    p.find_script(s)->commands = {
+        set(0, AssignOp::set, 10),     set(0, AssignOp::subtract, 11),
+        set(1, AssignOp::set, 7),      set(1, AssignOp::multiply, 6),
+        set(1, AssignOp::divide, 5),   set(2, AssignOp::set, 17),
+        set(2, AssignOp::modulo, 5),   set(3, AssignOp::set, 12),
+        set(3, AssignOp::bit_and, 10), set(4, AssignOp::bit_or, 5),
+        set(5, AssignOp::set, 6),      set(5, AssignOp::bit_xor, 3),
+        set(6, AssignOp::set, 9),      set(6, AssignOp::divide, 0),
+        set(7, AssignOp::random, 6),   ScriptCommand{AssignCommand{8, AssignOp::set, {OperandKind::reg, 1}}},
+    };
+    Player player(p);
+    player.start();
+    player.follow({LinkKind::script, s});
+    const auto& r = player.registers();
+    EXPECT_EQ(r[0], 0xFFFFU);
+    EXPECT_EQ(r[1], 8U);
+    EXPECT_EQ(r[2], 2U);
+    EXPECT_EQ(r[3], 8U);
+    EXPECT_EQ(r[4], 5U);
+    EXPECT_EQ(r[5], 5U);
+    EXPECT_EQ(r[6], 9U);
+    EXPECT_GE(r[7], 1U);
+    EXPECT_LE(r[7], 6U);
+    EXPECT_EQ(r[8], 8U);
+}
+
+/// Runs the start script of a menu before the page shows; its jump leaves the menu, and a script that calls itself
+/// stops the player.
+TEST(DvdNavigation, RunsStartScriptsAndStopsLoops) {
+    Disc disc;
+    const u64 gate = add_script(disc.project, "Gate");
+    disc.project.find_script(gate)->commands = {
+        jump({LinkKind::title, disc.extra}, 5, 1),
+        AssignCommand{5, AssignOp::set, {OperandKind::value, 1}},
+    };
+    disc.project.menus[0].start_script = gate;
+    Player player(disc.project);
+    player.start();
+    EXPECT_EQ(player.state().mode, PlayerMode::menu);  // r5 was 0: the menu shows.
+    EXPECT_EQ(player.registers()[5], 1U);
+    player.follow({LinkKind::menu, disc.main});  // r5 is 1: the start script plays the title.
+    EXPECT_EQ(player.state().mode, PlayerMode::title);
+    EXPECT_EQ(player.state().title, disc.extra);
+
+    const u64 again = add_script(disc.project, "Again");
+    disc.project.find_script(again)->commands = {jump({LinkKind::script, again})};
+    Player loop(disc.project);
+    loop.start();
+    loop.follow({LinkKind::script, again});
+    EXPECT_EQ(loop.state().mode, PlayerMode::stopped);
+}
+
 }  // namespace
 }  // namespace dc::dvd

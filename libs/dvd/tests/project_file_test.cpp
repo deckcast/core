@@ -44,6 +44,14 @@ Project full_project() {
     p.playlists.push_back({p.new_id(), "All", {film, show}, {LinkKind::stop, 0, 0, 0}});
     p.first_play = {LinkKind::chapter, film, 0, p.titles[0].chapters[1].id};
     p.color_sets[3].colors[1] = {9, 8, 7, 6};
+    const u64 pick = add_script(p, "Pick");
+    p.find_script(pick)->commands = {
+        AssignCommand{2, AssignOp::random, {OperandKind::value, 3}},
+        JumpCommand{{LinkKind::title, film, 0, 0},
+                    Condition{{OperandKind::reg, 2}, CompareOp::equal, {OperandKind::value, 1}}},
+        JumpCommand{{LinkKind::menu, scenes.id, 1, 0}, std::nullopt}};
+    p.menus[0].start_script = pick;
+    p.menus[0].end_action = {LinkKind::script, pick, 0, 0};
     return p;
 }
 
@@ -89,8 +97,11 @@ TEST(DvdProjectFile, ReadsOldAndBadFiles) {
 
     EXPECT_EQ(project_from_json("{}").error().code, ErrorCode::parse);
     EXPECT_EQ(project_from_json("not json").error().code, ErrorCode::parse);
-    EXPECT_EQ(project_from_json(R"({"format":"deckcast-dvd-project","version":2})").error().code,
+    EXPECT_EQ(project_from_json(R"({"format":"deckcast-dvd-project","version":3})").error().code,
               ErrorCode::unsupported);
+    EXPECT_EQ(
+        project_from_json(R"({"format":"deckcast-dvd-project","scripts":[{"id":3,"commands":["jump"]}]})").error().code,
+        ErrorCode::parse);
     EXPECT_EQ(project_from_json(R"({"format":"deckcast-dvd-project","menus":[{"id":"x"}]})").error().code,
               ErrorCode::parse);
 }
