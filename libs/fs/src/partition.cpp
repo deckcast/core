@@ -3,6 +3,7 @@
 
 #include "deckcast/fs/partition.hpp"
 
+#include "checksum.hpp"
 #include "le_bytes.hpp"
 #include "partition_io.hpp"
 #include "table_scheme.hpp"
@@ -20,6 +21,7 @@ namespace dc::fs {
 
 using detail::add_partition;
 using detail::block_bytes;
+using detail::crc32;
 using detail::le16;
 using detail::le32;
 using detail::le64;
@@ -527,22 +529,7 @@ std::string guid_text(const std::array<u8, 16>& g) {
 
 /// Computes the reflected CRC-32 with the polynomial EDB88320h, bit by bit with a table of 256 entries.
 u32 gpt_crc32(std::span<const u8> bytes) noexcept {
-    static const auto kTable = [] {
-        std::array<u32, 256> t{};
-        for (u32 i = 0; i < 256; ++i) {
-            u32 c = i;
-            for (int k = 0; k < 8; ++k) {
-                c = (c & 1U) != 0 ? 0xEDB88320U ^ (c >> 1U) : c >> 1U;
-            }
-            t[i] = c;
-        }
-        return t;
-    }();
-    u32 crc = 0xFFFFFFFFU;
-    for (const u8 b : bytes) {
-        crc = kTable[(crc ^ b) & 0xFFU] ^ (crc >> 8U);
-    }
-    return crc ^ 0xFFFFFFFFU;
+    return crc32(bytes);
 }
 
 }  // namespace dc::fs

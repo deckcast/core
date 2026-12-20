@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso_builder.hpp>
 
+#include "checksum.hpp"
 #include "el_torito.hpp"
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
@@ -18,6 +19,7 @@
 
 namespace dc::fs {
 
+using detail::crc16_ccitt;
 using detail::next_code_point;
 using detail::put_be16;
 using detail::put_be32;
@@ -871,7 +873,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             mbr.total_blocks = total;
             const std::string& label = options.header.label;
             const u32 label_crc =
-                udf::crc16(std::span<const u8>(reinterpret_cast<const u8*>(label.data()), label.size()));
+                crc16_ccitt(std::span<const u8>(reinterpret_cast<const u8*>(label.data()), label.size()));
             mbr.signature = (label_crc << 16U) | static_cast<u32>(total & 0xFFFFU);
             el_torito::write_hybrid_mbr(std::span<u8>(head.data(), 512), mbr);
         }

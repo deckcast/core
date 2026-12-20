@@ -19,6 +19,13 @@ namespace dc::cd {
 /// Calculates a CRC-32 (ISO-HDLC: polynomial 04C11DB7h, reflected, the same as zlib and PKZIP) in parts.
 class Crc32 {
 public:
+    /// Starts a checksum.
+    Crc32() noexcept = default;
+
+    /// Continues a checksum from the value of the bytes before (value() of an earlier Crc32), so that a checksum can
+    /// be calculated in parts without one object for all parts.
+    explicit Crc32(u32 previous) noexcept : state_(~previous) {}
+
     /// Adds bytes to the checksum.
     void update(std::span<const u8> data) noexcept;
 
@@ -44,8 +51,9 @@ private:
 };
 
 /// Calculates the CRC-16 of the Q sub-channel and CD-TEXT packs: polynomial 1021h, initial value 0,
-/// not reflected. The disc stores the inverted value, high byte first.
-[[nodiscard]] u16 crc16_ccitt(std::span<const u8> data) noexcept;
+/// not reflected (the XMODEM CRC). The disc stores the inverted value, high byte first. Give the CRC of the bytes
+/// before as crc to continue it, or another start value (FFFFh for the MFM sectors of floppy disks).
+[[nodiscard]] u16 crc16_ccitt(std::span<const u8> data, u16 crc = 0) noexcept;
 
 /// Calculates an MD5 digest (RFC 1321) in parts. MD5 is not secure against attacks: use it only to find
 /// changed or damaged files.

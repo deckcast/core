@@ -6,6 +6,7 @@
 // fork and its Finder facts.
 
 #include "archive_internal.hpp"
+#include "checksum.hpp"
 #include "image_io.hpp"
 #include "le_bytes.hpp"
 
@@ -56,21 +57,6 @@ constexpr s64 kMacEpochTo1970 = 2082844800;
 constexpr s64 k2000From1970 = 946684800;
 /// The largest Macintosh file name.
 constexpr usize kMaxMacName = 63;
-
-/// Makes the table of the XMODEM CRC-16: the CRC of each byte value.
-constexpr std::array<u16, 256> make_crc16_table() {
-    std::array<u16, 256> table{};
-    for (u32 i = 0; i < 256; ++i) {
-        u32 c = i << 8;
-        for (int k = 0; k < 8; ++k) {
-            c = (c & 0x8000U) != 0 ? (c << 1) ^ 0x1021U : c << 1;
-        }
-        table[i] = static_cast<u16>(c);
-    }
-    return table;
-}
-/// The table of the XMODEM CRC-16.
-constexpr std::array<u16, 256> kCrc16Table = make_crc16_table();
 
 /// Rounds a size up to a multiple of 128 bytes.
 u64 pad128(u64 bytes) noexcept {
@@ -135,7 +121,7 @@ bool parse_macbinary(std::span<const u8> h, u64 size, MacBinaryHeader& out) {
     if (data > kMaxMacBinaryFork || resource > kMaxMacBinaryFork) {
         return false;
     }
-    const bool crc_ok = crc16_xmodem(h.first(124)) == be16(&h[124]);
+    const bool crc_ok = crc16_ccitt(h.first(124)) == be16(&h[124]);
     const bool mbin = std::equal(kMbinSignature.begin(), kMbinSignature.end(), h.begin() + 102);
     int version = 1;
     u64 secondary = 0;
@@ -284,7 +270,7 @@ Result<BinHexFile> decode_binhex(std::string_view text, u64 limit) {
         return fail(ErrorCode::parse, "The BinHex header is cut off");
     }
     const std::span<const u8> all(b);
-    if (crc16_xmodem(all.first(header)) != be16(&b[header])) {
+    if (crc16_ccitt(all.first(header)) != be16(&b[header])) {
         return fail(ErrorCode::parse, "The BinHex header has a wrong CRC");
     }
     BinHexFile out;
@@ -302,8 +288,8 @@ Result<BinHexFile> decode_binhex(std::string_view text, u64 limit) {
     }
     const auto data_bytes = all.subspan(static_cast<usize>(data_start), static_cast<usize>(data));
     const auto resource_bytes = all.subspan(static_cast<usize>(resource_start), static_cast<usize>(resource));
-    if (crc16_xmodem(data_bytes) != be16(&b[static_cast<usize>(data_start + data)]) ||
-        crc16_xmodem(resource_bytes) != be16(&b[static_cast<usize>(resource_start + resource)])) {
+    if (crc16_ccitt(data_bytes) != be16(&b[static_cast<usize>(data_start + data)]) ||
+        crc16_ccitt(resource_bytes) != be16(&b[static_cast<usize>(resource_start + resource)])) {
         return fail(ErrorCode::parse, "A fork of the BinHex file has a wrong CRC");
     }
     out.data.assign(data_bytes.begin(), data_bytes.end());
@@ -469,14 +455,6 @@ Result<std::unique_ptr<Archive>> open_applesingle(std::unique_ptr<RandomFile> fi
 }
 
 }  // namespace
-
-/// Uses a table of the 256 byte values.
-u16 crc16_xmodem(std::span<const u8> bytes, u16 crc) noexcept {
-    for (const u8 b : bytes) {
-        crc = static_cast<u16>((crc << 8) ^ kCrc16Table[((crc >> 8) ^ b) & 0xFF]);
-    }
-    return crc;
-}
 
 /// Checks the magic numbers of AppleSingle and AppleDouble, the BinHex first line, and the MacBinary header.
 ArchiveFormat sniff_mac_archive(std::span<const u8> head, u64 size) {

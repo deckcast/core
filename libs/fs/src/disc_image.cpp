@@ -18,6 +18,7 @@
 #include <deckcast/fs/raw_image.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
+#include "checksum.hpp"
 #include "dmg_store.hpp"
 
 #include <algorithm>
@@ -28,6 +29,8 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::crc16_ccitt;
 
 namespace {
 
@@ -405,14 +408,7 @@ void unpack_subchannel(std::span<const u8, kSubchannelBytes> packed, std::span<u
 
 /// CRC-16/CCITT from 0, most significant bit first, then inverted.
 u16 cd_crc16(std::span<const u8> bytes) noexcept {
-    u16 crc = 0;
-    for (const u8 b : bytes) {
-        crc = static_cast<u16>(crc ^ (u16{b} << 8U));
-        for (int i = 0; i < 8; ++i) {
-            crc = static_cast<u16>((crc & 0x8000U) != 0 ? (u32{crc} << 1U) ^ 0x1021U : u32{crc} << 1U);
-        }
-    }
-    return static_cast<u16>(~crc);
+    return static_cast<u16>(~crc16_ccitt(bytes));
 }
 
 /// The track, index and times of a sector; the lead-out after the tracks of a session.

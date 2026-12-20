@@ -3,6 +3,7 @@
 
 #include "deckcast/fs/hfe.hpp"
 
+#include "checksum.hpp"
 #include "deckcast/fs/amiga_track.hpp"
 #include "le_bytes.hpp"
 
@@ -15,6 +16,7 @@
 
 namespace dc::fs {
 
+using detail::crc16_ccitt;
 using detail::le16;
 
 namespace {
@@ -35,34 +37,10 @@ constexpr usize kMaxHeaderToData = 16 * 80;
 /// The largest sector size code: 128 << 6 = 8192 bytes.
 constexpr u8 kMaxSizeCode = 6;
 
-/// Makes the table of the CRC-16/CCITT (polynomial 1021h) for one byte.
-constexpr std::array<u16, 256> make_crc_table() {
-    std::array<u16, 256> table{};
-    for (u32 n = 0; n < 256; ++n) {
-        u32 crc = n << 8U;
-        for (int i = 0; i < 8; ++i) {
-            crc = (crc & 0x8000U) != 0 ? (crc << 1U) ^ 0x1021U : crc << 1U;
-        }
-        table[n] = static_cast<u16>(crc);
-    }
-    return table;
-}
-
-/// The CRC table.
-constexpr std::array<u16, 256> kCrcTable = make_crc_table();
-
-/// Adds bytes to a CRC-16/CCITT (polynomial 1021h, no inversion).
-u16 crc_ccitt(u16 crc, std::span<const u8> bytes) {
-    for (const u8 b : bytes) {
-        crc = static_cast<u16>((u32{crc} << 8U) ^ kCrcTable[((u32{crc} >> 8U) ^ b) & 0xFFU]);
-    }
-    return crc;
-}
-
 /// The CRC of the three A1h sync bytes, the start value of each mark.
 u16 sync_crc() {
     static constexpr std::array<u8, 3> kSync{0xA1, 0xA1, 0xA1};
-    return crc_ccitt(0xFFFF, kSync);
+    return crc16_ccitt(kSync, 0xFFFF);
 }
 
 /// Makes the table that reverses the bit order of a byte.
@@ -258,7 +236,7 @@ std::vector<HfeSector> decode_mfm_track(std::span<const u8> bytes) {
             header.sector.head = h[2];
             header.sector.sector = h[3];
             header.sector.size = 128U << std::min<u8>(h[4], kMaxSizeCode);
-            const u16 crc = crc_ccitt(sync_crc(), std::span<const u8>(h).first(5));
+            const u16 crc = crc16_ccitt(std::span<const u8>(h).first(5), sync_crc());
             header.sector.header_ok = crc == static_cast<u16>((h[5] << 8U) | h[6]);
             header.end = at;
             header.valid = true;
@@ -281,7 +259,7 @@ std::vector<HfeSector> decode_mfm_track(std::span<const u8> bytes) {
             }
             at += 32;
             const std::array<u8, 1> m{mark};
-            const u16 crc = crc_ccitt(crc_ccitt(sync_crc(), m), s.data);
+            const u16 crc = crc16_ccitt(s.data, crc16_ccitt(m, sync_crc()));
             s.data_ok = crc == static_cast<u16>((c[0] << 8U) | c[1]);
             sectors.push_back(std::move(s));
             i = at - 1;

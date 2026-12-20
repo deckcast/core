@@ -115,9 +115,6 @@ inline constexpr u8 kFolderFid = 0x02;
 /// The bit of the parent entry in the file characteristics.
 inline constexpr u8 kParentFid = 0x08;
 
-/// Gives the CRC of a descriptor: CRC-16 with the polynomial 0x1021 and start value 0.
-[[nodiscard]] u16 crc16(std::span<const u8> bytes) noexcept;
-
 /// Gives a name in OSTA compressed Unicode: the compression ID (8 or 16), then the characters.
 /// The result is empty when the name has more than 254 bytes of characters in 8-bit form or 127
 /// UTF-16 units.

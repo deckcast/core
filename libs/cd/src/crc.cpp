@@ -61,9 +61,9 @@ void Crc32SkipZero::update(std::span<const u8> data) noexcept {
     }
 }
 
-/// Calculates the CRC-16 of the Q sub-channel and CD-TEXT packs.
-u16 crc16_ccitt(std::span<const u8> data) noexcept {
-    u32 c = 0;
+/// Calculates the CRC-16 of the Q sub-channel and CD-TEXT packs, from a start value.
+u16 crc16_ccitt(std::span<const u8> data, u16 crc) noexcept {
+    u32 c = crc;
     for (const u8 b : data) {
         c = (c << 8U) ^ crc16_table[((c >> 8U) ^ b) & 0xFFU];
     }

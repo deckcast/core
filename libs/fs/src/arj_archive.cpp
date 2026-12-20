@@ -7,6 +7,7 @@
 // box). No ARJ source code was read.
 
 #include "archive_internal.hpp"
+#include "checksum.hpp"
 #include "image_io.hpp"
 #include "le_bytes.hpp"
 #include "lzh.hpp"
@@ -74,13 +75,6 @@ constexpr std::array<u16, 32> kCp1252High{
 /// Gives a parse error for a damaged ARJ archive.
 Error bad_arj(const std::string& what) {
     return Error{ErrorCode::parse, "The ARJ archive is damaged: " + what};
-}
-
-/// Gives the CRC-32 of bytes.
-u32 crc32_of(std::span<const u8> bytes) noexcept {
-    cd::Crc32 crc;
-    crc.update(bytes);
-    return crc.value();
 }
 
 /// Tells if bytes are UTF-8 text with a byte that is not ASCII.
@@ -260,7 +254,7 @@ private:
         if (auto ok = file_->read(at + 4, bytes); !ok) {
             return ok.error();
         }
-        if (crc32_of(std::span<const u8>(bytes).first(size)) != le32(&bytes[size])) {
+        if (crc32(std::span<const u8>(bytes).first(size)) != le32(&bytes[size])) {
             return bad_arj("the CRC of a header is wrong");
         }
         bytes.resize(size);
@@ -309,7 +303,7 @@ private:
                 continue;
             }
             const auto basic = std::span<const u8>(head).subspan(at + 4, size);
-            if (crc32_of(basic) == le32(&head[at + 4 + size]) && basic[6] == 2) {
+            if (crc32(basic) == le32(&head[at + 4 + size]) && basic[6] == 2) {
                 return static_cast<u64>(at);
             }
         }
@@ -413,7 +407,7 @@ private:
         if (!ok) {
             return ok;
         }
-        if (crc32_of(cache_) != f.crc) {
+        if (crc32(cache_) != f.crc) {
             return bad_arj("the CRC of a file is wrong");
         }
         cached_ = index;
@@ -440,7 +434,7 @@ bool sniff_arj(std::span<const u8> head) noexcept {
     if (size < kFileHeader || size > kMaxHeader || head.size() < 4 + size + 4) {
         return false;
     }
-    return crc32_of(head.subspan(4, size)) == le32(&head[4 + size]) && head[4 + 6] == 2;
+    return crc32(head.subspan(4, size)) == le32(&head[4 + size]) && head[4 + 6] == 2;
 }
 
 /// Checks "MZ" at the start and the identification string of the ARJ self-extraction modules (TECHNOTE.TXT).

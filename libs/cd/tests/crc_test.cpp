@@ -42,6 +42,20 @@ TEST(Crc, PartsGiveTheSameValue) {
     EXPECT_EQ(whole.value(), parts.value());
 }
 
+/// A CRC continued from the value of the first part is the same as the CRC of all bytes.
+TEST(Crc, ContinuesFromAnEarlierValue) {
+    Crc32 first;
+    first.update(bytes("The quick"));
+    Crc32 rest(first.value());
+    rest.update(bytes(" brown fox"));
+    Crc32 whole;
+    whole.update(bytes("The quick brown fox"));
+    EXPECT_EQ(rest.value(), whole.value());
+    EXPECT_EQ(crc16_ccitt(bytes(" brown fox"), crc16_ccitt(bytes("The quick"))),
+              crc16_ccitt(bytes("The quick brown fox")));
+    EXPECT_EQ(crc16_ccitt(bytes("123456789"), 0xFFFF), 0x29B1U);  // CRC-16/CCITT-FALSE.
+}
+
 /// The CRC without null samples skips the 16-bit samples that are zero.
 TEST(Crc, SkipsZeroSamples) {
     Crc32SkipZero skip;

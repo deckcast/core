@@ -6,6 +6,7 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/dmg.hpp>
 
+#include "checksum.hpp"
 #include "dmg_store.hpp"
 #include "le_bytes.hpp"
 
@@ -38,6 +39,7 @@
 
 namespace dc::fs {
 
+using detail::crc32;
 using detail::get_be;
 using detail::put_be;
 
@@ -414,24 +416,9 @@ Result<usize> adc_decompress(std::span<const u8> in, std::span<u8> out) {
     return o;
 }
 
-/// The reflected polynomial EDB88320h, one byte at a time with a table.
+/// Gives the CRC-32 of the bytes with the shared checksum code (checksum.hpp).
 u32 crc32_of(std::span<const u8> bytes, u32 crc) noexcept {
-    static const auto kTable = [] {
-        std::array<u32, 256> t{};
-        for (u32 n = 0; n < 256; ++n) {
-            u32 c = n;
-            for (int k = 0; k < 8; ++k) {
-                c = (c & 1U) != 0 ? 0xEDB88320U ^ (c >> 1U) : c >> 1U;
-            }
-            t[n] = c;
-        }
-        return t;
-    }();
-    crc = ~crc;
-    for (const u8 b : bytes) {
-        crc = kTable[(crc ^ b) & 0xFFU] ^ (crc >> 8U);
-    }
-    return ~crc;
+    return crc32(bytes, crc);
 }
 
 namespace {
@@ -848,7 +835,7 @@ Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, co
         if (auto r = source.read(block, n, chunk); !r.ok()) {
             return abandon(r.error());
         }
-        image_crc = crc32_of(chunk, image_crc);
+        image_crc = crc32(chunk, image_crc);
         const u64 sector = block * per_block;
         const u64 count = u64{n} * per_block;
         if (std::all_of(chunk.begin(), chunk.end(), [](u8 b) { return b == 0; })) {
@@ -864,7 +851,7 @@ Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, co
         if (!out) {
             return abandon(fail(ErrorCode::io, "Cannot write " + path_to_utf8(dmg)));
         }
-        data_crc = crc32_of(stored, data_crc);
+        data_crc = crc32(stored, data_crc);
         add_chunk(type, sector, count, written, stored.size());
         written += stored.size();
         if (progress) {
@@ -916,7 +903,7 @@ Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, co
     put_be(table_crc.data(), image_crc, 4);
     put_be(&koly[352], 2, 4);
     put_be(&koly[356], 32, 4);
-    put_be(&koly[360], crc32_of(table_crc), 4);
+    put_be(&koly[360], crc32(table_crc), 4);
     put_be(&koly[488], 1, 4);
     put_be(&koly[492], total, 8);
     out.write(reinterpret_cast<const char*>(koly.data()), kKolyBytes);

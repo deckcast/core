@@ -7,7 +7,9 @@
 // the comments are the names of those pages.
 
 #include "archive_internal.hpp"
+#include "checksum.hpp"
 #include "image_io.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -443,7 +445,6 @@ constexpr std::array<int, 37> kMetaCodes{0x5d8, 0x058, 0x040, 0x0c0, 0x000, 0x07
 constexpr std::array<int, 37> kMetaLengths{11, 8,  8,  8,  8,  7,  6,  5,  5,  5,  5,  6,  5, 6, 7, 7, 9, 12, 10,
                                            11, 11, 12, 12, 11, 11, 11, 12, 12, 12, 12, 12, 5, 2, 2, 3, 4, 5};
 
-#include "le_bytes.hpp"
 #include "stuffit_tables.inc"
 
 /// Reads the code lengths of one code with the meta-code ("Reading a code").
@@ -764,47 +765,6 @@ std::string five_name(std::span<const u8> bytes) {
     return out;
 }
 
-/// Gives the CRC-16 that StuffIt uses: polynomial 0x8005 with the low bit first (0xA001), start 0, no final XOR (the
-/// "ARC" CRC-16). The write-ups give polynomial 0x1021, but the CRC values of real archives agree only with this one.
-u16 crc16_arc(std::span<const u8> bytes) noexcept {
-    static const std::array<u16, 256> kTable = [] {
-        std::array<u16, 256> t{};
-        for (u32 i = 0; i < 256; ++i) {
-            u32 c = i;
-            for (int k = 0; k < 8; ++k) {
-                c = (c & 1) != 0 ? (c >> 1) ^ 0xA001 : c >> 1;
-            }
-            t[i] = static_cast<u16>(c);
-        }
-        return t;
-    }();
-    u16 crc = 0;
-    for (const u8 b : bytes) {
-        crc = static_cast<u16>((crc >> 8) ^ kTable[(crc ^ b) & 0xFF]);
-    }
-    return crc;
-}
-
-/// Gives the CRC-32 (PKZIP) of bytes.
-u32 crc32_of(std::span<const u8> bytes) {
-    static const std::array<u32, 256> table = [] {
-        std::array<u32, 256> t{};
-        for (u32 i = 0; i < 256; ++i) {
-            u32 c = i;
-            for (int k = 0; k < 8; ++k) {
-                c = (c & 1U) != 0 ? 0xEDB88320U ^ (c >> 1) : c >> 1;
-            }
-            t[i] = c;
-        }
-        return t;
-    }();
-    u32 crc = 0xFFFFFFFFU;
-    for (const u8 b : bytes) {
-        crc = table[(crc ^ b) & 0xFFU] ^ (crc >> 8);
-    }
-    return crc ^ 0xFFFFFFFFU;
-}
-
 /// Expands Arsenic data: blocks of an adaptive arithmetic coder, MTF with zero runs, an inverse BWT, the
 /// randomization and a final RLE over the whole file. The CRC-32 at the end must match.
 Result<std::vector<u8>> expand_arsenic(std::span<const u8> in, u64 size, u64 max_bytes) {
@@ -977,7 +937,7 @@ Result<std::vector<u8>> expand_arsenic(std::span<const u8> in, u64 size, u64 max
     if (out.size() > size) {
         out.resize(static_cast<usize>(size));
     }
-    if (crc.value() != crc32_of(out)) {
+    if (crc.value() != crc32(out)) {
         return bad_data("the CRC-32 of method 15 does not match");
     }
     return out;

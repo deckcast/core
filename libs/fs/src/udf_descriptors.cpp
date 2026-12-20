@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include "udf_descriptors.hpp"
+#include "checksum.hpp"
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
 
@@ -74,7 +75,7 @@ void finish_tag(u8* d, usize size, u16 id, const Volume& v, u32 location) noexce
     le16(d + 2, v.descriptor_version());
     d[5] = 0;
     le16(d + 6, 1);
-    le16(d + 8, crc16(std::span<const u8>(d + 16, size - 16)));
+    le16(d + 8, detail::crc16_ccitt(std::span<const u8>(d + 16, size - 16)));
     le16(d + 10, static_cast<u32>(size - 16));
     le32(d + 12, location);
     u32 sum = 0;
@@ -182,35 +183,15 @@ std::string volume_set_id(const Volume& v) {
     const u32 time =
         static_cast<u32>((((d.year * 12 + d.month) * 31 + d.day) * 24 + d.hour) * 3600 + d.minute * 60 + d.second);
     const std::string& label = v.header.label;
-    const u16 a = crc16(std::span<const u8>(reinterpret_cast<const u8*>(label.data()), label.size()));
+    const u16 a = detail::crc16_ccitt(std::span<const u8>(reinterpret_cast<const u8*>(label.data()), label.size()));
     const std::string& set = v.header.volume_set;
-    const u16 b = crc16(std::span<const u8>(reinterpret_cast<const u8*>(set.data()), set.size()));
+    const u16 b = detail::crc16_ccitt(std::span<const u8>(reinterpret_cast<const u8*>(set.data()), set.size()));
     std::array<char, 17> hex{};
     (void)std::snprintf(hex.data(), hex.size(), "%08X%04X%04X", time, a, b);
     return std::string(hex.data(), 16) + (set.empty() ? label : set);
 }
 
 }  // namespace
-
-/// Computes the CRC a byte at a time with a table of 256 values.
-u16 crc16(std::span<const u8> bytes) noexcept {
-    static constexpr std::array<u16, 256> kTable = [] {
-        std::array<u16, 256> t{};
-        for (u32 n = 0; n < 256; ++n) {
-            u32 crc = n << 8U;
-            for (int i = 0; i < 8; ++i) {
-                crc = (crc & 0x8000U) != 0 ? (crc << 1U) ^ 0x1021U : crc << 1U;
-            }
-            t[n] = static_cast<u16>(crc);
-        }
-        return t;
-    }();
-    u16 crc = 0;
-    for (const u8 b : bytes) {
-        crc = static_cast<u16>((crc << 8U) ^ kTable[((crc >> 8U) ^ b) & 0xFFU]);
-    }
-    return crc;
-}
 
 /// Encodes the name, and gives nothing when it does not fit in 255 bytes.
 std::vector<u8> name_bytes(std::string_view name) {
