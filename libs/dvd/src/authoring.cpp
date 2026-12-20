@@ -308,6 +308,7 @@ std::vector<vm::Command> menu_link_commands(const Link& link, const LinkContext&
         case LinkKind::next_page: return link_to(c.next_page);
         case LinkKind::loop: return link_to(c.self);
         case LinkKind::stop: return {vm::exit()};
+        case LinkKind::script: return {};  // The script PGCs come with the script authoring.
     }
     return {};
 }
@@ -330,7 +331,8 @@ std::vector<vm::Command> title_end_commands(const Link& link, const LinkContext&
         }
         case LinkKind::loop: return {vm::link_sub(vm::LinkSub::top_pgc)};
         case LinkKind::stop:
-        case LinkKind::none: return {vm::exit()};
+        case LinkKind::none:
+        case LinkKind::script: return {vm::exit()};
         case LinkKind::parent_menu:
         case LinkKind::calling_menu:
         case LinkKind::previous_page:
