@@ -832,6 +832,17 @@ jobs:
         run: |
           sudo apt-get install -y qemu-system-x86
           python3 -I tools/bios_boot_check.py "$(find build/${{ matrix.preset }} -name dc_fat_image -type f | head -n 1)"
+      - name: Play the authored DVD-Video folders with lsdvd and libdvdnav (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_dvd != 'false'
+        # ffmpeg encodes a menu and two titles with its DVD target (NTSC and PAL), and dc_dvd_sample authors a
+        # VIDEO_TS folder from them. lsdvd must read the titles, chapters, video and audio. A small libdvdnav program
+        # plays the folder once for each menu button; each button must play its title, chapter or playlist and come
+        # back to the menu.
+        run: |
+          command -v ffmpeg >/dev/null && command -v lsdvd >/dev/null || sudo apt-get install -y ffmpeg lsdvd
+          pkg-config --exists dvdnav || sudo apt-get install -y libdvdnav-dev
+          python3 -I tools/dvd_check.py "$(find build/${{ matrix.preset }} -name dc_dvd_sample -type f | head -n 1)" \
+            "$RUNNER_TEMP/dvd"
       - name: Start the Windows boot manager with the BIOS boot code (Windows)
         if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_bios_boot != 'false'
         shell: pwsh

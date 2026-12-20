@@ -313,7 +313,7 @@ std::vector<u8> write_video_manager_ifo(const VideoManagerIfo& vmg, const std::v
     f[0x2a] = 1;                // Side.
     put16(f.data() + 0x3e, static_cast<u32>(title_sets.size()));
     std::memcpy(f.data() + 0x40, vmg.provider.data(), std::min<usize>(vmg.provider.size(), 32));
-    put32(f.data() + 0x80, 0x3ff);
+    put32(f.data() + 0x80, static_cast<u32>(0x400 + fp.size() - 1));  // The last byte of VMGI_MAT and the first-play PGC.
     put32(f.data() + 0x84, 0x400);
     put16(f.data() + 0x100, video_attributes(vmg.video));
     std::memcpy(f.data() + 0x400, fp.data(), fp.size());

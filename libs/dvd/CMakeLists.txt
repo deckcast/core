@@ -26,3 +26,7 @@ dc_add_library(dvd
     tests/vm_test.cpp
   BENCHMARKS
     bench/dvd_bench.cpp)
+
+# dc_dvd_sample: authors a sample VIDEO_TS folder from encoded streams; CI plays it with lsdvd and libdvdnav.
+add_executable(dc_dvd_sample tools/dvd_sample.cpp)
+target_link_libraries(dc_dvd_sample PRIVATE deckcast::dvd)
