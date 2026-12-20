@@ -682,6 +682,15 @@ jobs:
           command -v mke2fs >/dev/null && command -v debugfs >/dev/null || sudo apt-get install -y e2fsprogs
           python3 -I tools/ext_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/ext-fsck"
+      - name: Check the HFS and HFS+ consistency checks against fsck_hfs (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_hfs_fsck != 'false'
+        # mkfs.hfsplus makes HFS+, journaled HFS+ and HFSX volumes (the kernel fills them when it has the hfsplus
+        # driver); hformat and hcopy make and fill an HFS volume. "dc_disc_image check" and fsck.hfsplus or fsck.hfs
+        # must both give each volume as clean, and both must find each kind of planted damage.
+        run: |
+          command -v mkfs.hfsplus >/dev/null && command -v hformat >/dev/null || sudo apt-get install -y hfsprogs hfsutils
+          python3 -I tools/hfs_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/hfs-fsck"
       - name: Check the deleted-file scan of the NTFS reader with ntfs-3g (Linux)
         if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_deleted != 'false'
         # ntfs-3g mounts NTFS volumes, writes files and deletes some of them; "dc_disc_image ntfs-deleted" must give
@@ -723,6 +732,15 @@ jobs:
         run: |
           python3 -I tools/dmg_check.py "$(find build/${{ matrix.preset }} -name dc_dmg -type f | head -n 1)" \
             "$RUNNER_TEMP/dmg"
+      - name: Check the HFS+ consistency check against fsck_hfs (macOS)
+        if: matrix.preset == 'macos-clang' && steps.select.outputs.check_hfs_fsck != 'false'
+        # hdiutil makes HFS+, journaled HFS+ and HFSX volumes of a tree with hard links, symbolic links and names that
+        # are not ASCII. "dc_disc_image check" and fsck_hfs -fn must both give each volume as clean, and both must
+        # find each kind of planted damage.
+        timeout-minutes: 15
+        run: |
+          python3 -I tools/hfs_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/hfs-fsck"
       - name: Check the HFS+ reader with hdiutil (macOS)
         if: matrix.preset == 'macos-clang' && steps.select.outputs.check_hfsplus_hdiutil != 'false'
         # hdiutil makes HFS+, journaled HFS+ and case-sensitive HFSX volumes, with and without a partition map, and

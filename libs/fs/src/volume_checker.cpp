@@ -266,6 +266,8 @@ constexpr CheckerEntry kCheckers[] = {
     {&has_exfat, &check_exfat},
     {&has_fat, &check_fat},
     {&has_ext, &check_ext},
+    {&has_hfsplus_volume, &check_hfsplus},
+    {&has_hfs_volume, &check_hfs},
 };
 
 /// Gives a byte offset as hexadecimal text.

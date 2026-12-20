@@ -1,10 +1,10 @@
 # dc_fs: consistency checks of volumes
 
-This file gives the overview of `deckcast/fs/volume_check.hpp`. The finding codes are in [fs-check-details.md](fs-check-details.md) (all file systems and NTFS) [fs-check-fat.md](fs-check-fat.md) (FAT and exFAT) and [fs-check-ext.md](fs-check-ext.md) (ext2, ext3 and ext4). The overview of `dc_fs` is in [fs.md](fs.md).
+This file gives the overview of `deckcast/fs/volume_check.hpp`. The finding codes are in [fs-check-details.md](fs-check-details.md) (all file systems and NTFS) [fs-check-fat.md](fs-check-fat.md) (FAT and exFAT), [fs-check-ext.md](fs-check-ext.md) (ext2, ext3 and ext4) and [fs-check-hfs.md](fs-check-hfs.md) (HFS, HFS+ and HFSX). The overview of `dc_fs` is in [fs.md](fs.md).
 
 `check_volume()` checks the structures of a file system, as fsck and chkdsk do. The check only reads: it is safe on evidence and on a volume that another program uses. It gives a `ConsistencyReport` with findings. The findings have the same levels as the partition report (`info`, `warning`, `problem`) and a stable code, for example `cross-link` or `index-order`.
 
-File systems with a checker: NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3 and ext4. The checkers of HFS and HFS+ will use the same base class.
+File systems with a checker: NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS, HFS+ and HFSX.
 
 ## Use
 
@@ -76,6 +76,20 @@ The ext checker (`src/ext_checker.hpp`) runs the passes of e2fsck, in their orde
 
 The tests make volumes with mke2fs and damage them with debugfs (`tests/ext_check_test.cpp`). The resize test also checks each volume that it shrinks and grows. CI also fills volumes with the ext4 driver of Linux (`tools/ext_fsck_check.py`); the check and e2fsck must both give each volume as clean, and both must find each kind of damage.
 
+## The HFS and HFS+ checkers
+
+HFS and HFS+ keep their metadata in B-trees with the same node layout, so both checkers are subclasses of `detail::HfsTreeChecker` (`src/hfs_checker.hpp`). The base class checks each B-tree (nodes, key order, index keys, sibling links, node map), the forks with their overflow extents, the catalog hierarchy and the bitmap. The subclasses give the key order and decode the records. The phases follow fsck_hfs:
+
+1. The volume header (HFS: the master directory block), its backup and the journal header.
+2. The extents overflow file.
+3. The catalog file: each record, and the forks of each file.
+4. HFS+: the hard links against the inodes of the private folders.
+5. The catalog hierarchy: the threads, the parents, the folder valences, the loops and the counts.
+6. HFS+: the attributes file and its forks.
+7. The bitmap against the blocks of all forks.
+
+The tests use volumes of mkfs.hfsplus, of hfsutils and of the HFS+ test writer, and damage them in known ways (`tests/hfs_check_test.cpp`); fsck.hfsplus must agree. The HFS+ resize test also checks each volume that it shrinks and grows. CI (`tools/hfs_fsck_check.py`) compares the check with fsck_hfs on Linux, and on macOS with volumes that hdiutil writes.
+
 ## Speed
 
-`BM_NtfsCheck`, `BM_FatCheck` (FAT32) and `BM_ExfatCheck` check a volume of 1000 files in 20 folders and one file of 32 MiB. A FAT check reads the whole FAT into memory (4 bytes for each cluster on FAT32 and exFAT). `BM_ExtCheck` checks an ext4 volume of 128 MiB with 3008 files in 30 folders (1.9 ms). `BM_ExtentLedger` sorts one million runs and finds the overlaps. `BM_BitmapRuns` compares the bitmap of a volume of 2^28 clusters.
+`BM_NtfsCheck`, `BM_FatCheck` (FAT32) and `BM_ExfatCheck` check a volume of 1000 files in 20 folders and one file of 32 MiB. A FAT check reads the whole FAT into memory (4 bytes for each cluster on FAT32 and exFAT). `BM_ExtCheck` checks an ext4 volume of 128 MiB with 3008 files in 30 folders (1.9 ms). `BM_HfsPlusCheck` checks an HFS+ volume with 2000 files in 20 folders and a file with 4096 extents (2.0 ms). `BM_ExtentLedger` sorts one million runs and finds the overlaps. `BM_BitmapRuns` compares the bitmap of a volume of 2^28 clusters.

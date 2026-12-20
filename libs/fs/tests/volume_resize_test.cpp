@@ -742,6 +742,15 @@ TEST(VolumeResize, ShrinksAndGrowsHfsPlusWithHfsprogs) {
         ASSERT_TRUE(grown.ok()) << grown.error().message;
         drive.value().reset();
         EXPECT_TRUE(run("fsck.hfsplus -fn '" + img + "' >/dev/null 2>&1"));
+        {
+            // The consistency check must agree with fsck.hfsplus.
+            MemorySource check_source(file_bytes(img), 512);
+            auto report = check_volume(check_source);
+            ASSERT_TRUE(report.ok()) << report.error().message;
+            EXPECT_TRUE(report.value().clean()) << consistency_report_text(report.value());
+            EXPECT_EQ(report.value().count(FindingLevel::warning), 0U) << consistency_report_text(report.value());
+            EXPECT_EQ(report.value().stats.files, files.size() + (kind.find("-J") != std::string::npos ? 2U : 0U));
+        }
 
         auto source = FileSource::open(img, 512);
         ASSERT_TRUE(source.ok());

@@ -289,6 +289,38 @@ void BM_HfsPlusOpenWalk(benchmark::State& state) {
 }
 BENCHMARK(BM_HfsPlusOpenWalk);
 
+/// Checks an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes, with index nodes) and a file of 2 MiB
+/// with 4096 extents (most in the extents overflow file) with check_hfsplus(): the B-trees, the catalog hierarchy,
+/// the forks and the allocation file.
+void BM_HfsPlusCheck(benchmark::State& state) {
+    std::vector<dc::fs::test::HfsPlusTestEntry> entries;
+    dc::u32 id = 16;
+    for (int f = 0; f < 20; ++f) {
+        const dc::u32 folder = id++;
+        entries.push_back(hfsplus_entry(2, folder, "Folder " + std::to_string(f), true, {}));
+        for (int i = 0; i < 100; ++i) {
+            entries.push_back(
+                hfsplus_entry(folder, id++, "Photo " + std::to_string(i), false, std::vector<dc::u8>(100, 1)));
+        }
+    }
+    auto big = hfsplus_entry(2, id, "big.bin", false, std::vector<dc::u8>(2U << 20U, 7));
+    big.fragmented = true;
+    entries.push_back(big);
+    dc::fs::test::HfsPlusTestOptions options;
+    options.node_size = 4096;
+    dc::fs::MemorySource source(dc::fs::test::build_hfsplus(entries, options), 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_hfsplus(source);
+        if (!report.ok() || !report.value().clean() || report.value().stats.files != 2001) {
+            state.SkipWithError(report.ok() ? dc::fs::consistency_report_text(report.value()).c_str()
+                                            : report.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_HfsPlusCheck)->Unit(benchmark::kMillisecond);
+
 /// Reads a file of 8 MiB with 16384 extents (one for each 512-byte block, most in the extents overflow file) in 64 KiB
 /// parts.
 void BM_HfsPlusRead(benchmark::State& state) {

@@ -13,8 +13,8 @@
 /// the clusters that two files use (cross-links) and compares the used clusters with the allocation bitmap of the
 /// volume (lost clusters, and clusters in use that the bitmap gives as free).
 ///
-/// The file systems: NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3 and ext4. See docs/modules/fs-check.md for the checks
-/// of each file system.
+/// The file systems: NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS, HFS+ and HFSX. See
+/// docs/modules/fs-check.md for the checks of each file system.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -112,6 +112,23 @@ struct ConsistencyReport {
 
 /// Tells if a source has the magic number of an ext superblock at byte 1080.
 [[nodiscard]] bool has_ext(BlockSource& volume);
+
+/// Checks an HFS+ or HFSX volume with the phases of fsck_hfs: the volume header, its backup and the journal header,
+/// the extents overflow file, the catalog file (each B-tree node, the key order, the records and the forks of each
+/// file), the hard links, the catalog hierarchy (threads, parents, folder valences, counts), the attributes file and
+/// the allocation file against the blocks of all forks. It fails with parse for a source without HFS+.
+[[nodiscard]] Result<ConsistencyReport> check_hfsplus(BlockSource& volume, const CheckOptions& options = {});
+
+/// Tells if a source has the signature of an HFS+ or HFSX volume header at byte 1024.
+[[nodiscard]] bool has_hfsplus_volume(BlockSource& volume);
+
+/// Checks an HFS (Mac OS Standard) volume with the phases of fsck_hfs: the master directory block and its backup,
+/// the extents overflow file, the catalog file, the catalog hierarchy and the volume bitmap. For an HFS wrapper with
+/// an HFS+ volume in it, it checks the HFS+ volume. It fails with parse for a source without HFS.
+[[nodiscard]] Result<ConsistencyReport> check_hfs(BlockSource& volume, const CheckOptions& options = {});
+
+/// Tells if a source has the signature of an HFS master directory block at byte 1024.
+[[nodiscard]] bool has_hfs_volume(BlockSource& volume);
 
 /// Gives the report as text for a person: the file system, the counts and the findings.
 [[nodiscard]] std::string consistency_report_text(const ConsistencyReport& report);
