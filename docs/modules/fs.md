@@ -58,7 +58,7 @@
 | `deckcast/fs/adfs.hpp` | `AdfsInfo`, `AdfsFile`, `AdfsVolume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_adfs`, `has_adfs`, `AdfsNewFile`, `AdfsFormat` and `make_adfs_image` |
 | `deckcast/fs/amiga.hpp` | `AmigaInfo`, `AmigaFile`, `AmigaVolume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_amiga`, `has_amiga`, `amiga_protection_text`, `AmigaNewFile`, `AdfOptions` and `make_adf_image` |
 | `deckcast/fs/amiga_track.hpp` | `AmigaSector`, `decode_amiga_mfm_track` and `encode_amiga_mfm_track`: the MFM tracks of Amiga disks |
-| `deckcast/fs/apple2.hpp` | `Apple2Order`, `Apple2Info`, `Apple2File`, `Apple2Volume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_apple2` and `has_apple2`: Apple II DOS 3.3 and ProDOS disks |
+| `deckcast/fs/apple2.hpp` | `Apple2Order`, `Apple2Info`, `Apple2File`, `Apple2Volume` (`info`, `root`, `list`, `find`, `read`, `file_info`, `walk`), `open_apple2` and `has_apple2`: Apple II DOS 3.3 and ProDOS disks; `Apple2NewFile`, `make_dos33_image` and `make_prodos_image`: new Apple II images |
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
@@ -365,6 +365,14 @@ CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_d
 - `Apple2Volume` gives the same `Entry` values as `IsoVolume`, with `list` (in the order of the directory), `find` (case is ignored), `read` and `walk`. `file_info` gives the file type and its name (for example `B` or `SYS`), the ProDOS auxiliary type, the lock and the storage type.
 
 The tests make ProDOS and DOS 3.3 disks by hand from the byte offsets of the manuals, in both sector orders and in a 2MG file. No disk from a real Apple II was read yet, and no black-box Apple II tool checks the reader yet.
+
+`make_dos33_image()` and `make_prodos_image()` make new Apple II images from a list of `Apple2NewFile` values, in either sector order. They use the same manuals.
+
+- DOS 3.3: a 5.25-inch disk with a volume number. The VTOC and a catalog of 15 sectors (105 files) are on track 17. Files go on tracks 18 to 34 first, then on tracks 16 down to 3, from the last sector of each track. Each file has a chain of track/sector lists of 122 pairs. Tracks 0 to 2 are marked as used, but they hold no DOS, so the disk does not start the computer. The data of a file is kept as it is, so a B or A file must start with its header.
+- ProDOS: 280 blocks (5.25-inch), 1600 blocks (3.5-inch) or up to 65535 blocks. DOS order is only for 280 blocks. The volume directory takes blocks 2 to 5 (51 entries), and the bitmap follows. A folder is a subdirectory with one block for each 12 entries. A file of 1 block is a seedling, up to 256 blocks a sapling, and larger a tree. All dates are the date given. Blocks 0 and 1 hold no boot code.
+- The source tables of the sector orders are in `apple2_layout.hpp`, which the reader and the makers share.
+
+The tests make images, open them with `open_apple2()` and compare each file. No Apple II tool is on the list of black-box validators, so no outside tool checks the makers.
 
 ## E-mu E4 volumes
 

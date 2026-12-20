@@ -2,7 +2,9 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/fs/apple2.hpp>
+
 #include <deckcast/fs/extent_read.hpp>
+#include "apple2_layout.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,7 +20,7 @@ constexpr u64 kSector = 256;
 /// The bytes of a ProDOS block.
 constexpr u64 kBlock = 512;
 /// The sectors of a 5.25-inch track.
-constexpr u32 kSectorsPerTrack = 16;
+constexpr u32 kSectorsPerTrack = detail::kApple2SectorsPerTrack;
 /// The extent block of a part without storage: it reads as zeros.
 constexpr u64 kHole = kHoleExtent;
 /// The bytes of a ProDOS directory entry.
@@ -28,24 +30,10 @@ constexpr usize kEntriesPerBlock = 13;
 /// The deepest folder that the reader follows.
 constexpr u32 kMaxDepth = 32;
 
-/// The physical sector of each DOS 3.3 logical sector.
-constexpr std::array<u8, 16> kDosToPhysical{0, 13, 11, 9, 7, 5, 3, 1, 14, 12, 10, 8, 6, 4, 2, 15};
-/// The physical sector of each ProDOS logical sector (half block).
-constexpr std::array<u8, 16> kProdosToPhysical{0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15};
-
-/// Gives the inverse of a sector table.
-constexpr std::array<u8, 16> inverse(const std::array<u8, 16>& table) noexcept {
-    std::array<u8, 16> out{};
-    for (u8 i = 0; i < 16; ++i) {
-        out[table[i]] = i;
-    }
-    return out;
-}
-
-/// The DOS 3.3 logical sector of each physical sector.
-constexpr std::array<u8, 16> kPhysicalToDos = inverse(kDosToPhysical);
-/// The ProDOS logical sector of each physical sector.
-constexpr std::array<u8, 16> kPhysicalToProdos = inverse(kProdosToPhysical);
+using detail::kDosToPhysical;
+using detail::kPhysicalToDos;
+using detail::kPhysicalToProdos;
+using detail::kProdosToPhysical;
 
 /// Reads a little-endian 16-bit value.
 u32 le16(const u8* p) noexcept {

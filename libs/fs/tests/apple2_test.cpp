@@ -272,6 +272,162 @@ TEST(Apple2, ReadsDos33Disks) {
     }
 }
 
+/// Makes DOS 3.3 images in both orders and reads them back: a locked file and a file with two track/sector lists.
+TEST(Apple2, MakesDos33Images) {
+    // A B file starts with its load address and length, an A file with its length.
+    auto big = pattern(130 * 256, 4);
+    put16(big.data(), 0x2000);
+    put16(big.data() + 2, static_cast<u32>(big.size() - 4));
+    auto basic = pattern(300, 5);
+    put16(basic.data(), static_cast<u32>(basic.size() - 2));
+    std::vector<Apple2NewFile> files(3);
+    files[0].path = "HELLO";
+    files[0].type = 2;
+    files[0].data = basic;
+    files[1].path = "READ ME";
+    files[1].type = 0;
+    files[1].locked = true;
+    files[1].data = {'H', 'I', '\r'};
+    files[2].path = "BIGFILE";
+    files[2].type = 4;
+    files[2].data = big;
+    for (const auto order : {Apple2Order::dos, Apple2Order::prodos}) {
+        auto img = make_dos33_image(200, files, order);
+        ASSERT_TRUE(img.ok()) << img.error().message;
+        ASSERT_EQ(img.value().size(), kApple2DiskBytes);
+        MemorySource source(img.value(), 256);
+        auto v = open_apple2(source);
+        ASSERT_TRUE(v.ok()) << v.error().message;
+        EXPECT_FALSE(v.value().info().prodos);
+        EXPECT_EQ(v.value().info().order, order);
+        EXPECT_EQ(v.value().info().volume, 200U);
+        // 35 tracks less tracks 0 to 2 and 17: 496 sectors. The files take 2 + 1 + 130 data sectors and 1 + 1 + 2
+        // track/sector lists.
+        EXPECT_EQ(v.value().info().free_blocks, (496U - 137U) / 2);
+        auto top = v.value().list(v.value().root());
+        ASSERT_TRUE(top.ok());
+        ASSERT_EQ(top.value().size(), 3U);
+        EXPECT_EQ(top.value()[1].name, "READ ME");
+        for (const auto& f : files) {
+            auto e = v.value().find(f.path);
+            ASSERT_TRUE(e.ok()) << f.path;
+            const auto bytes = read_all(v.value(), e.value());
+            if (f.type == 0) {
+                ASSERT_GE(bytes.size(), f.data.size());
+                EXPECT_TRUE(std::equal(f.data.begin(), f.data.end(), bytes.begin())) << f.path;
+            } else {
+                EXPECT_EQ(bytes, f.data) << f.path;
+            }
+            const auto facts = v.value().file_info(e.value()).value();
+            EXPECT_EQ(facts.type, f.type);
+            EXPECT_EQ(facts.locked, f.locked);
+        }
+    }
+}
+
+/// Makes ProDOS images of 280 blocks in both orders and of 1600 blocks, with folders and seedling, sapling and tree
+/// files, and reads them back.
+TEST(Apple2, MakesProdosImages) {
+    std::vector<Apple2NewFile> files(6);
+    files[0].path = "HELLO";
+    files[0].type = 0xFC;
+    files[0].aux_type = 0x0801;
+    files[0].data = pattern(200, 6);
+    files[1].path = "GAMES";
+    files[1].folder = true;
+    files[2].path = "GAMES/DEEP";
+    files[2].folder = true;
+    files[3].path = "GAMES/DEEP/SAPLING";
+    files[3].data = pattern(5000, 7);
+    files[3].locked = true;
+    files[4].path = "GAMES/EMPTY";
+    files[5].path = "TREE.FILE";
+    files[5].data = pattern(70000, 8);
+    DateTime when;
+    when.year = 2026;
+    when.month = 12;
+    when.day = 20;
+    when.hour = 9;
+    when.minute = 30;
+    const std::vector<std::pair<u32, Apple2Order>> kinds{
+        {280, Apple2Order::prodos}, {280, Apple2Order::dos}, {1600, Apple2Order::prodos}};
+    for (const auto& [blocks, order] : kinds) {
+        // A tree file needs more than 256 data blocks, so only the 3.5-inch disk has one.
+        files[5].data = pattern(blocks == 280 ? 70000 : 140000, 8);
+        auto img = make_prodos_image("TEST.DISK", blocks, files, when, order);
+        ASSERT_TRUE(img.ok()) << img.error().message;
+        ASSERT_EQ(img.value().size(), usize{blocks} * 512);
+        MemorySource source(img.value(), 512);
+        auto v = open_apple2(source);
+        ASSERT_TRUE(v.ok()) << v.error().message;
+        const auto& info = v.value().info();
+        EXPECT_TRUE(info.prodos);
+        EXPECT_EQ(info.order, order);
+        EXPECT_EQ(info.label, "TEST.DISK");
+        EXPECT_EQ(info.blocks, blocks);
+        EXPECT_EQ(info.created.day, 20);
+        // Used: 2 boot, 4 volume directory, 1 bitmap, 2 folders, 1 seedling, 1 + 10 sapling, 1 empty seedling, and
+        // 1 index + 137 data (sapling) or 1 master + 2 index + 274 data (tree).
+        EXPECT_EQ(info.free_blocks, blocks - (blocks == 280 ? 160U : 299U));
+        std::vector<std::string> paths;
+        ASSERT_TRUE(v.value()
+                        .walk(  /// Keeps each path.
+                            [&paths](const std::string& path, const Entry&) {
+                                paths.push_back(path);
+                                return true;
+                            })
+                        .ok());
+        const std::vector<std::string> all{"/HELLO",       "/GAMES",    "/GAMES/DEEP", "/GAMES/DEEP/SAPLING",
+                                           "/GAMES/EMPTY", "/TREE.FILE"};
+        EXPECT_EQ(paths, all);
+        for (const auto& f : files) {
+            auto e = v.value().find(f.path);
+            ASSERT_TRUE(e.ok()) << f.path;
+            if (f.folder) {
+                EXPECT_TRUE(e.value().folder);
+                continue;
+            }
+            EXPECT_EQ(read_all(v.value(), e.value()), f.data) << f.path;
+            EXPECT_EQ(e.value().modified.minute, 30);
+            const auto facts = v.value().file_info(e.value()).value();
+            EXPECT_EQ(facts.type, f.type);
+            EXPECT_EQ(facts.aux_type, f.aux_type);
+            EXPECT_EQ(facts.locked, f.locked);
+        }
+        EXPECT_EQ(v.value().file_info(v.value().find("TREE.FILE").value()).value().storage, blocks == 280 ? 2 : 3);
+        EXPECT_EQ(v.value().file_info(v.value().find("GAMES/DEEP/SAPLING").value()).value().storage, 2);
+    }
+}
+
+/// Refuses bad new images.
+TEST(Apple2, RefusesBadNewImages) {
+    std::vector<Apple2NewFile> one(1);
+    one[0].path = "A,B";
+    EXPECT_EQ(make_dos33_image(254, one).error().code, ErrorCode::invalid_argument);
+    one[0].path = "OK";
+    EXPECT_EQ(make_dos33_image(0, one).error().code, ErrorCode::invalid_argument);
+    one[0].data = std::vector<u8>(140000, 1);
+    EXPECT_EQ(make_dos33_image(254, one).error().code, ErrorCode::invalid_argument);
+    std::vector<Apple2NewFile> two(2);
+    two[0].path = two[1].path = "SAME";
+    EXPECT_EQ(make_dos33_image(254, two).error().code, ErrorCode::invalid_argument);
+    const DateTime when;
+    EXPECT_EQ(make_prodos_image("9BAD", 280, {}, when).error().code, ErrorCode::invalid_argument);
+    EXPECT_EQ(make_prodos_image("OK", 1600, {}, when, Apple2Order::dos).error().code, ErrorCode::invalid_argument);
+    std::vector<Apple2NewFile> orphan(1);
+    orphan[0].path = "NOWHERE/FILE";
+    EXPECT_EQ(make_prodos_image("OK", 280, orphan, when).error().code, ErrorCode::invalid_argument);
+    std::vector<Apple2NewFile> many(52);
+    for (usize i = 0; i < many.size(); ++i) {
+        many[i].path = "F" + std::to_string(i);
+    }
+    EXPECT_EQ(make_prodos_image("OK", 280, many, when).error().code, ErrorCode::invalid_argument);
+    many.resize(51);
+    EXPECT_TRUE(make_prodos_image("OK", 280, many, when).ok());
+    one[0].data = std::vector<u8>(140000, 1);
+    EXPECT_EQ(make_prodos_image("OK", 280, one, when).error().code, ErrorCode::invalid_argument);
+}
+
 /// Refuses sources without an Apple II volume.
 TEST(Apple2, Refuses) {
     std::vector<u8> zeros(kApple2DiskBytes, 0);
