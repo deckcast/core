@@ -112,6 +112,7 @@ enum class LinkKind {
     calling_menu,   ///< Go back to the last menu that was shown.
     loop,           ///< Play the menu or the title again.
     stop,           ///< Stop playback.
+    script,         ///< Run a script (target) (milestone 7, step 8).
 };
 
 /// A link to a part of the project.
@@ -122,6 +123,73 @@ struct Link {
     u64 chapter{0};                 ///< The id of the chapter of a chapter link, or 0.
     /// Compares all fields.
     friend bool operator==(const Link&, const Link&) = default;
+};
+
+/// The registers that scripts can use: 0 to 13. On the disc, register n is GPRM n + 2 (GPRM 0 keeps the menu page
+/// to return to, and GPRM 1 the script that a title calls).
+inline constexpr u8 kScriptRegisters = 14;
+/// The highest system register (SPRM) that a script can read.
+inline constexpr u8 kMaxSystemRegister = 23;
+/// The most commands in one script. The disc holds at most 128 commands before a PGC, and the compiled script needs
+/// room for the jumps of its conditions.
+inline constexpr usize kMaxScriptCommands = 60;
+
+/// The kinds of the value of a script command.
+enum class OperandKind {
+    value,   ///< A number from 0 to 65535.
+    reg,     ///< A script register (0 to 13).
+    system,  ///< A system register (SPRM 0 to 23) of the player, which a script can only read.
+};
+
+/// The value of a script command: a number or a register.
+struct Operand {
+    OperandKind kind{OperandKind::value};  ///< What the value is.
+    u16 value{0};                          ///< The number, or the number of the register.
+    /// Compares the kind and the value.
+    friend bool operator==(const Operand&, const Operand&) = default;
+};
+
+/// The operations of an assignment to a register. The arithmetic wraps at 65536, as on the disc.
+enum class AssignOp {
+    set,       ///< r = v
+    add,       ///< r += v
+    subtract,  ///< r -= v
+    multiply,  ///< r *= v
+    divide,    ///< r /= v
+    modulo,    ///< r %= v
+    bit_and,   ///< r &= v
+    bit_or,    ///< r |= v
+    bit_xor,   ///< r ^= v
+    random,    ///< r = a random number from 1 to v
+};
+
+/// The compare operations of a condition.
+enum class CompareOp {
+    equal,       ///< ==
+    not_equal,   ///< !=
+    greater_eq,  ///< >=
+    greater,     ///< >
+    less_eq,     ///< <=
+    less,        ///< <
+    bit_and,     ///< & (true when a bit is set in both)
+};
+
+/// A condition: a register compared with a value.
+struct Condition {
+    Operand left{OperandKind::reg, 0};    ///< A script register or a system register.
+    CompareOp compare{CompareOp::equal};  ///< The compare operation.
+    Operand right;                        ///< The value, a script register or a system register.
+    /// Compares all fields.
+    friend bool operator==(const Condition&, const Condition&) = default;
+};
+
+/// A script command that changes a register.
+struct AssignCommand {
+    u8 reg{0};                   ///< The script register (0 to 13).
+    AssignOp op{AssignOp::set};  ///< The operation.
+    Operand value;               ///< The value.
+    /// Compares all fields.
+    friend bool operator==(const AssignCommand&, const AssignCommand&) = default;
 };
 
 /// The style of the text of a menu item.
@@ -207,6 +275,7 @@ struct Menu {
     ButtonColors colors;                ///< The colour sets of the button states.
     Link end_action{LinkKind::loop};    ///< What happens at the end of the menu.
     s64 timeout{60 * kTicksPerSecond};  ///< The wait without a key before an end action that is not loop runs.
+    u64 start_script{0};                ///< The script that runs before each page shows, or 0.
     /// Compares all fields.
     friend bool operator==(const Menu&, const Menu&) = default;
 };
@@ -268,6 +337,28 @@ struct Playlist {
     friend bool operator==(const Playlist&, const Playlist&) = default;
 };
 
+/// A script command that follows a link, always or when its condition is true. The script stops after the link.
+struct JumpCommand {
+    Link link;                      ///< Where to go.
+    std::optional<Condition> when;  ///< The condition, or none for always.
+    /// Compares all fields.
+    friend bool operator==(const JumpCommand&, const JumpCommand&) = default;
+};
+
+/// One command of a script. The set is closed: the text view, the preview player and the authoring each visit it.
+using ScriptCommand = std::variant<AssignCommand, JumpCommand>;
+
+/// A script: commands that run one after the other (milestone 7, step 8). A button, an end action, the first play
+/// or another script runs it with a script link, and a menu runs its start script before it shows. A script that
+/// ends without a jump goes back to the last menu page (a start script lets its menu show).
+struct Script {
+    u64 id{0};                            ///< The id, unique in the project.
+    std::string name;                     ///< The name in the project tree.
+    std::vector<ScriptCommand> commands;  ///< The commands in order.
+    /// Compares all fields.
+    friend bool operator==(const Script&, const Script&) = default;
+};
+
 /// A DVD-Video project.
 struct Project {
     std::string name{"DVD"};                        ///< The disc name (also the volume label).
@@ -279,6 +370,7 @@ struct Project {
     std::vector<Menu> menus;                        ///< The menus. The first one is the main menu.
     std::vector<Title> titles;                      ///< The titles.
     std::vector<Playlist> playlists;                ///< The playlists.
+    std::vector<Script> scripts;                    ///< The scripts.
     u64 next_id{1};                                 ///< The next free id.
 
     /// Gives a new id.
@@ -295,6 +387,10 @@ struct Project {
     [[nodiscard]] const Playlist* find_playlist(u64 id) const noexcept;
     /// Finds a playlist by its id, or gives nullptr.
     [[nodiscard]] Playlist* find_playlist(u64 id) noexcept;
+    /// Finds a script by its id, or gives nullptr.
+    [[nodiscard]] const Script* find_script(u64 id) const noexcept;
+    /// Finds a script by its id, or gives nullptr.
+    [[nodiscard]] Script* find_script(u64 id) noexcept;
     /// Tells if a link points to a part of the project that exists (or needs no target).
     [[nodiscard]] bool link_valid(const Link& link) const noexcept;
     /// Compares all fields.
@@ -316,8 +412,11 @@ u64 add_slideshow(Project& project, std::string name, const std::vector<std::str
 /// Adds a chapter to a title at a time (kept sorted), and gives its id, or 0 when the title is not there.
 u64 add_chapter(Project& project, u64 title, s64 time, std::string name = {});
 
-/// Removes a menu, a title, a playlist or a chapter by its id. Links to it become none, and playlists drop the
-/// title. It gives false when no part has the id.
+/// Adds an empty script and gives its id.
+u64 add_script(Project& project, std::string name);
+
+/// Removes a menu, a title, a playlist, a chapter or a script by its id. Links to it become none, and playlists drop
+/// the title. It gives false when no part has the id.
 bool remove_part(Project& project, u64 id);
 
 }  // namespace dc::dvd

@@ -99,5 +99,28 @@ TEST(DvdProject, RemovesPartsAndTheirLinks) {
     EXPECT_FALSE(remove_part(p, 99999));
 }
 
+/// Adds scripts, finds them, and clears the links and start scripts to a removed script and in scripts.
+TEST(DvdProject, AddsAndRemovesScripts) {
+    auto p = new_project("Disc", VideoStandard::ntsc, Aspect::standard);
+    const u64 title = add_video_title(p, "Film", "film.mp4");
+    const u64 a = add_script(p, "A");
+    const u64 b = add_script(p, "B");
+    ASSERT_NE(p.find_script(a), nullptr);
+    EXPECT_EQ(p.find_script(b)->name, "B");
+    EXPECT_TRUE(p.link_valid({LinkKind::script, a, 0, 0}));
+    EXPECT_FALSE(p.link_valid({LinkKind::script, 999, 0, 0}));
+    p.find_script(b)->commands = {JumpCommand{{LinkKind::script, a, 0, 0}, std::nullopt},
+                                  JumpCommand{{LinkKind::title, title, 0, 0}, std::nullopt}};
+    p.menus[0].start_script = a;
+    p.first_play = {LinkKind::script, a, 0, 0};
+    EXPECT_TRUE(remove_part(p, a));
+    EXPECT_EQ(p.find_script(a), nullptr);
+    EXPECT_EQ(p.menus[0].start_script, 0U);
+    EXPECT_EQ(p.first_play.kind, LinkKind::none);
+    EXPECT_EQ(std::get<JumpCommand>(p.find_script(b)->commands[0]).link.kind, LinkKind::none);
+    EXPECT_TRUE(remove_part(p, title));
+    EXPECT_EQ(std::get<JumpCommand>(p.find_script(b)->commands[1]).link.kind, LinkKind::none);
+}
+
 }  // namespace
 }  // namespace dc::dvd

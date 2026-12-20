@@ -8,7 +8,8 @@ The rules come from the mechanics sheet of the `dub-re-dvda` reference design (`
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/dvd/project.hpp` | `VideoStandard`, `Aspect`, `DiscSize`, `disc_sectors`, `frame_width`, `frame_height`, `frame_ticks`, `Rect`, `safe_area`, `Rgba`, `ColorSet`, `LinkKind`, `Link`, `TextStyle`, `TextItem`, `PictureItem`, `ButtonItem`, `MenuItem`, `MenuPage`, `ButtonColors`, `Menu`, `ClipKind`, `Clip`, `Chapter`, `Title`, `Playlist`, `Project`, `default_color_sets`, `new_project`, `add_video_title`, `add_slideshow`, `add_chapter` and `remove_part` |
+| `deckcast/dvd/project.hpp` | `VideoStandard`, `Aspect`, `DiscSize`, `disc_sectors`, `frame_width`, `frame_height`, `frame_ticks`, `Rect`, `safe_area`, `Rgba`, `ColorSet`, `LinkKind`, `Link`, `TextStyle`, `TextItem`, `PictureItem`, `ButtonItem`, `MenuItem`, `MenuPage`, `ButtonColors`, `Menu`, `ClipKind`, `Clip`, `Chapter`, `Title`, `Playlist`, `kScriptRegisters`, `kMaxSystemRegister`, `kMaxScriptCommands`, `OperandKind`, `Operand`, `AssignOp`, `CompareOp`, `Condition`, `AssignCommand`, `JumpCommand`, `ScriptCommand`, `Script`, `Project`, `default_color_sets`, `new_project`, `add_video_title`, `add_slideshow`, `add_chapter`, `add_script` and `remove_part` |
+| `deckcast/dvd/script_text.hpp` | `link_to_text`, `link_from_text`, `command_to_text`, `script_to_text` and `parse_script`: the text view of scripts |
 | `deckcast/dvd/check.hpp` | `Severity`, `Issue`, `max_buttons`, `check_project` and `has_errors` |
 | `deckcast/dvd/project_file.hpp` | `project_to_json`, `project_from_json`, `write_project` and `read_project` |
 | `deckcast/dvd/navigation.hpp` | `Direction`, `next_button`, `page_buttons`, `kActivatedTime`, `PlayerMode`, `PlayerState` and `Player` |
@@ -28,11 +29,24 @@ A `Project` has the disc settings, the menus, the titles and the playlists. Each
 - **Menus.** A menu has one or more pages, a background picture or video, music, a length (0: the longer of the background video and the music, else 0.5 s), the colour sets of the selected, activated and inactive buttons (sets 1, 2 and none by default), an end action (loop by default) and a timeout (60 s). The items of a page are text, pictures and buttons, in z-order. Each item has a rectangle from 0 to 1 in the frame. A button has a label, a picture, a link and the ids of its neighbours up, down, left and right (0: the nearest button).
 - **Titles.** A title plays video clips (with an in and an out time) and pictures (slides) one after the other. A picture has its own time or the slide time of the title (5 s), with a crossfade of 1 s. The chapters are sorted by time. Music under the title replaces the sound of the clips. The end action is "calling menu" by default.
 - **Playlists** play titles one after the other.
-- **Links.** `LinkKind` gives what a button, an end action or the first play does: a menu at a page, a title, a chapter of a title, a playlist, the parent menu, the page before or after, the calling menu, loop or stop. `Project::link_valid()` tells if the target exists.
+- **Links.** `LinkKind` gives what a button, an end action or the first play does: a menu at a page, a title, a chapter of a title, a playlist, the parent menu, the page before or after, the calling menu, loop, stop or a script. `Project::link_valid()` tells if the target exists.
 
-`new_project()` makes a project with a main menu and a title text in the title box of the default theme (0.10, 0.17 to 0.90, 0.30; Arial, bold, with a shadow). `add_video_title()` adds a title with a chapter at its start, and `add_slideshow()` adds a title with a picture and a chapter for each slide. `remove_part()` removes a menu, a title, a playlist or a chapter, and clears every link to it.
+`new_project()` makes a project with a main menu and a title text in the title box of the default theme (0.10, 0.17 to 0.90, 0.30; Arial, bold, with a shadow). `add_video_title()` adds a title with a chapter at its start, and `add_slideshow()` adds a title with a picture and a chapter for each slide. `remove_part()` removes a menu, a title, a playlist, a chapter or a script, and clears every link to it (also the links in scripts and the start scripts of menus).
 
 The menu items use a `std::variant` of `TextItem`, `PictureItem` and `ButtonItem`, not a class hierarchy. The set of kinds is closed, the project is a value that the editor copies for its undo history, and the project file and the renderer visit each kind.
+
+## Scripts
+
+A `Script` is a list of commands that runs one after the other (Dub milestone 7, step 8). A button, an end action, the first play or another script runs it with a script link. A menu runs its start script (`Menu::start_script`) before each of its pages shows. A command is one of two kinds:
+
+- **Assign** (`AssignCommand`): set, add, subtract, multiply, divide, modulo, AND, OR, XOR or a random number from 1 to the value, into a script register. The arithmetic wraps at 65536, as on the disc.
+- **Jump** (`JumpCommand`): follow a link, always or when a condition is true. A condition compares a script register or a system register with a number or a register (`==`, `!=`, `>=`, `>`, `<=`, `<` or a bit in common). The script stops after the jump.
+
+A script that ends without a jump goes back to the last menu page. A start script that ends without a jump lets its menu show. A value is a number from 0 to 65535, a script register (r0 to r13) or a system register of the player (s0 to s23), which a script can only read. On the disc, r*n* is GPRM *n* + 2: GPRM 0 keeps the menu page to go back to, and GPRM 1 the script that a title calls. The reference design gives 16 registers in its editor, but its authoring keeps GPRM 0 for itself, so DeckCast offers the 14 registers that remain for the scripts.
+
+The commands are a `std::variant` of `AssignCommand` and `JumpCommand`, not a class hierarchy with virtual functions. The set of kinds is closed, and three modules visit it: the text view, the preview player and the authoring. A virtual `run()` or `compile()` in the project would tie the project model to the player and to the VM encoder.
+
+`script_text.hpp` gives the text view of a script, one command on each line, for example `r0 = 3`, `r1 += r0`, `r2 = random 6`, `r3 = s8`, `go title 7` and `if r0 == 2 go menu 1 page 2`. The links are `menu ID [page N]` (N from 1), `title ID`, `chapter TITLE CHAPTER`, `playlist ID`, `script ID`, `parent`, `calling-menu`, `previous-page`, `next-page`, `loop` and `stop`. Empty lines and the text after `#` are left out. `parse_script()` gives the number of the first bad line. The project file keeps each script as these lines.
 
 ## Rules check
 
@@ -54,10 +68,14 @@ The menu items use a `std::variant` of `TextItem`, `PictureItem` and `ButtonItem
 | Two chapters are less than 1 s apart, or a chapter is before 0 or after the end of a slideshow | Error |
 | A playlist has no title | Warning |
 | A playlist has a title that is not in the project | Error |
+| A script uses a register that is not r0 to r13 or s0 to s23, compares a number with a value, or divides by 0 | Error |
+| A script has more than 60 commands, or links to a page or loops (a script has no page) | Error |
+| A start script is not in the project | Error |
+| A script runs itself again without a condition | Warning |
 
 ## Project file
 
-The project file is JSON with the format `deckcast-dvd-project` and version 1. `project_from_json()` reads older versions, gives fields that are missing their default values and sets `next_id` above all ids. It fails with `parse` for other files and with `unsupported` for newer versions. `write_project()` writes a temporary file, then renames it, so a failure does not leave a part-written file.
+The project file is JSON with the format `deckcast-dvd-project` and version 2. Version 2 adds the scripts (each command as a line of the text view) and the start scripts of the menus. `project_from_json()` reads older versions, gives fields that are missing their default values and sets `next_id` above all ids. It fails with `parse` for other files and with `unsupported` for newer versions. `write_project()` writes a temporary file, then renames it, so a failure does not leave a part-written file.
 
 ## Navigation
 
@@ -73,6 +91,8 @@ The project file is JSON with the format `deckcast-dvd-project` and version 1. `
 | `end_of_title()` | The next title of the playlist, else the end action of the playlist or the title |
 
 The player keeps the menus that were shown, so that `calling_menu` goes back through them.
+
+The player runs scripts with their registers (`Player::registers()`), which keep their values until `start()`. `Player::system_register()` gives the system registers that a script reads: s4 (the title number: the titles, then the playlists, from 1), s7 (the chapter of the title, from 1) and s8 (the selected button, from 1, times 1024). The other system registers read 0 in the preview. A division by 0 keeps the register. The random numbers start from the same seed on each `start()`, so that a preview gives the same result each time. A chain of more than 64 scripts and start scripts stops the player, as a disc player that hangs in a loop.
 
 ## Authoring
 
@@ -110,7 +130,7 @@ A two-layer disc (DVD-9) uses the opposite track path: layer 0 holds at least ha
 
 ## Tests and benchmarks
 
-The tests make projects with each kind of part, check each rule, write and read project files, and play a disc with menus, chapters, pages and a playlist in the player. `BM_CheckProject` checks a project with 99 titles of 99 chapters and 20 menus of 36 buttons (the editor runs the check after each change). `BM_ProjectJsonRoundTrip` writes and reads the same project.
+The tests make projects with each kind of part, check each rule, write and read project files, and play a disc with menus, chapters, pages and a playlist in the player. `BM_CheckProject` checks a project with 99 titles of 99 chapters and 20 menus of 36 buttons (the editor runs the check after each change). `BM_ProjectJsonRoundTrip` writes and reads the same project. The script tests read and write each command and link of the text view, report bad lines, keep scripts in the project file, check the script rules, and run assignments, conditions, start scripts, the return to the last page and a loop in the player. `BM_ParseScript` parses a script of 60 commands (the text view parses after each key) and `BM_RunScript` runs it in the player.
 
 The authoring tests use synthetic program streams (`tests/synthetic_stream.hpp`) with the pack layout of the FFmpeg DVD muxer. They check the scan, the search pointers, the VM command bytes, the sub-picture run-length code, the PGC layout, the palette and a full `VIDEO_TS` folder (the title table, the title set sectors, the router PGC, the NAV packs and the highlight). `BM_ScanProgramStream` scans a stream of 2000 VOBUs, `BM_FillNavPacks` fills the NAV packs of the same stream and `BM_EncodeSubpicture` codes a menu highlight with 36 buttons. The layer break tests read the points of a VTS IFO file and choose breaks with padding, cell starts and full layers. The layer break runs once for each disc, so it has no benchmark.
 

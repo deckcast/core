@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dvd/check.hpp>
+#include <deckcast/dvd/navigation.hpp>
 #include <deckcast/dvd/project_file.hpp>
+#include <deckcast/dvd/script_text.hpp>
 #include <deckcast/dvd/subpicture.hpp>
 #include <deckcast/dvd/vob.hpp>
 
@@ -63,6 +65,41 @@ void BM_ProjectJsonRoundTrip(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ProjectJsonRoundTrip);
+
+/// Gives the text of a script with the most commands: assignments and conditional jumps in turn.
+std::string long_script_text() {
+    std::string text;
+    for (dc::usize i = 0; i < dvd::kMaxScriptCommands / 2; ++i) {
+        text += "r" + std::to_string(i % 14) + " += " + std::to_string(i) + "\n";
+        text += "if r" + std::to_string(i % 14) + " == 65535 go title 1\n";
+    }
+    return text;
+}
+
+/// Measures the parse of the longest script (the text view parses it after each key).
+void BM_ParseScript(benchmark::State& state) {
+    const auto text = long_script_text();
+    for (auto _ : state) {
+        auto commands = dvd::parse_script(text);
+        benchmark::DoNotOptimize(commands);
+    }
+}
+BENCHMARK(BM_ParseScript);
+
+/// Measures the preview player as it runs the longest script from a button.
+void BM_RunScript(benchmark::State& state) {
+    auto p = dvd::new_project("Bench", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
+    dvd::add_video_title(p, "Film", "film.mp4");
+    const auto id = dvd::add_script(p, "Long");
+    p.find_script(id)->commands = dvd::parse_script(long_script_text()).value();
+    dvd::Player player(p);
+    player.start();
+    for (auto _ : state) {
+        player.follow({dvd::LinkKind::script, id, 0, 0});
+        benchmark::DoNotOptimize(player.registers());
+    }
+}
+BENCHMARK(BM_RunScript);
 
 /// Measures the scan of a program stream of 2000 VOBUs (about 33 minutes of NTSC video in 34000 sectors). The
 /// authoring scans each title once before it writes the disc.

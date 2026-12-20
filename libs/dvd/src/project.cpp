@@ -94,6 +94,16 @@ Playlist* Project::find_playlist(u64 id) noexcept {
     return find_in(playlists, id);
 }
 
+/// Searches the scripts.
+const Script* Project::find_script(u64 id) const noexcept {
+    return find_in(scripts, id);
+}
+
+/// Searches the scripts.
+Script* Project::find_script(u64 id) noexcept {
+    return find_in(scripts, id);
+}
+
 /// Looks for the target of the kinds that have one.
 bool Project::link_valid(const Link& link) const noexcept {
     switch (link.kind) {
@@ -107,6 +117,7 @@ bool Project::link_valid(const Link& link) const noexcept {
             return title != nullptr && find_in(title->chapters, link.chapter) != nullptr;
         }
         case LinkKind::playlist: return find_playlist(link.target) != nullptr;
+        case LinkKind::script: return find_script(link.target) != nullptr;
         default: return true;
     }
 }
@@ -193,6 +204,15 @@ u64 add_chapter(Project& project, u64 title, s64 time, std::string name) {
     return id;
 }
 
+/// Appends the script.
+u64 add_script(Project& project, std::string name) {
+    Script s;
+    s.id = project.new_id();
+    s.name = std::move(name);
+    project.scripts.push_back(std::move(s));
+    return project.scripts.back().id;
+}
+
 /// Erases the part, then clears every link to it.
 bool remove_part(Project& project, u64 id) {
     bool found = false;
@@ -208,6 +228,7 @@ bool remove_part(Project& project, u64 id) {
     erase(project.menus);
     erase(project.titles);
     erase(project.playlists);
+    erase(project.scripts);
     for (auto& t : project.titles) {
         erase(t.chapters);
     }
@@ -217,6 +238,9 @@ bool remove_part(Project& project, u64 id) {
     clear_link(project.first_play, id);
     for (auto& m : project.menus) {
         clear_link(m.end_action, id);
+        if (m.start_script == id) {
+            m.start_script = 0;
+        }
         for (auto& page : m.pages) {
             for (auto& item : page.items) {
                 if (auto* b = item.button()) {
@@ -231,6 +255,13 @@ bool remove_part(Project& project, u64 id) {
     for (auto& pl : project.playlists) {
         clear_link(pl.end_action, id);
         std::erase(pl.titles, id);
+    }
+    for (auto& s : project.scripts) {
+        for (auto& command : s.commands) {
+            if (auto* jump = std::get_if<JumpCommand>(&command)) {
+                clear_link(jump->link, id);
+            }
+        }
     }
     return true;
 }

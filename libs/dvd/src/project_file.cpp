@@ -4,6 +4,7 @@
 #include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/dvd/project_file.hpp>
+#include <deckcast/dvd/script_text.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -32,9 +33,9 @@ const json& field(const json& j, const char* key) {
 }
 
 /// The names of the link kinds in the file, in the order of LinkKind.
-constexpr std::array<std::string_view, 11> kLinkNames{"none",         "menu",   "title",         "chapter",
+constexpr std::array<std::string_view, 12> kLinkNames{"none",         "menu",   "title",         "chapter",
                                                       "playlist",     "parent", "previous_page", "next_page",
-                                                      "calling_menu", "loop",   "stop"};
+                                                      "calling_menu", "loop",   "stop",          "script"};
 
 /// Gives the name of a link kind.
 std::string link_name(LinkKind kind) {
@@ -206,7 +207,8 @@ json menu_json(const Menu& m) {
                   {"activated", set_json(m.colors.activated)},
                   {"inactive", set_json(m.colors.inactive)}}},
                 {"end_action", link_json(m.end_action)},
-                {"timeout", m.timeout}};
+                {"timeout", m.timeout},
+                {"start_script", m.start_script}};
 }
 
 /// Reads a menu.
@@ -235,6 +237,7 @@ Menu menu_of(const json& j) {
         m.end_action = link_of(j["end_action"]);
     }
     m.timeout = j.value("timeout", m.timeout);
+    m.start_script = j.value("start_script", u64{0});
     return m;
 }
 
@@ -301,6 +304,32 @@ Playlist playlist_of(const json& j) {
     return pl;
 }
 
+/// Writes a script with its commands as lines of the text view.
+json script_json(const Script& s) {
+    json lines = json::array();
+    for (const auto& c : s.commands) {
+        lines.push_back(command_to_text(c));
+    }
+    return json{{"id", s.id}, {"name", s.name}, {"commands", std::move(lines)}};
+}
+
+/// Reads a script. A line that the text view cannot read fails the whole file.
+Result<Script> script_of(const json& j) {
+    Script s;
+    s.id = j.value("id", u64{0});
+    s.name = j.value("name", std::string());
+    std::string text;
+    for (const auto& line : field(j, "commands")) {
+        text += line.get<std::string>() + "\n";
+    }
+    auto commands = parse_script(text);
+    if (!commands.ok()) {
+        return fail(ErrorCode::parse, "The script \"" + s.name + "\" is not valid: " + commands.error().message);
+    }
+    s.commands = std::move(commands.value());
+    return s;
+}
+
 /// Gives the largest id of a project.
 u64 largest_id(const Project& p) {
     u64 top = 0;
@@ -320,6 +349,9 @@ u64 largest_id(const Project& p) {
     }
     for (const auto& pl : p.playlists) {
         top = std::max(top, pl.id);
+    }
+    for (const auto& s : p.scripts) {
+        top = std::max(top, s.id);
     }
     return top;
 }
@@ -348,6 +380,10 @@ std::string project_to_json(const Project& p) {
     for (const auto& pl : p.playlists) {
         playlists.push_back(playlist_json(pl));
     }
+    json scripts = json::array();
+    for (const auto& s : p.scripts) {
+        scripts.push_back(script_json(s));
+    }
     const json root{{"format", kProjectFormat},
                     {"version", kProjectVersion},
                     {"name", p.name},
@@ -359,6 +395,7 @@ std::string project_to_json(const Project& p) {
                     {"menus", std::move(menus)},
                     {"titles", std::move(titles)},
                     {"playlists", std::move(playlists)},
+                    {"scripts", std::move(scripts)},
                     {"next_id", p.next_id}};
     return root.dump(2);
 }
@@ -397,6 +434,13 @@ Result<Project> project_from_json(std::string_view text) {
         }
         for (const auto& pl : field(root, "playlists")) {
             p.playlists.push_back(playlist_of(pl));
+        }
+        for (const auto& s : field(root, "scripts")) {
+            auto script = script_of(s);
+            if (!script.ok()) {
+                return script.error();
+            }
+            p.scripts.push_back(std::move(script.value()));
         }
         p.next_id = std::max(root.value("next_id", u64{1}), largest_id(p) + 1);
         return p;

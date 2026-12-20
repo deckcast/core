@@ -13,6 +13,8 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/dvd/project.hpp>
 
+#include <array>
+#include <random>
 #include <vector>
 
 namespace dc::dvd {
@@ -86,8 +88,21 @@ public:
     void end_of_title();
     /// Follows a link from the shown part.
     void follow(const Link& link);
+    /// Gives the script registers r0 to r13. They keep their values until start().
+    [[nodiscard]] const std::array<u16, kScriptRegisters>& registers() const noexcept { return registers_; }
+    /// Gives a system register (SPRM) as a script reads it. The preview knows s4 (the title number: the titles,
+    /// then the playlists, from 1), s7 (the chapter number of the title, from 1) and s8 (the selected button, from 1,
+    /// times 1024). The other system registers read 0.
+    [[nodiscard]] u16 system_register(u8 number) const;
 
 private:
+    /// Runs the commands of a script. A script that ends without a jump shows the last menu page again; a start
+    /// script lets its menu show.
+    void run_script(u64 script, bool start);
+    /// Gives the value of an operand.
+    [[nodiscard]] u16 value_of(const Operand& operand) const;
+    /// Tells if a condition is true.
+    [[nodiscard]] bool holds(const Condition& condition) const;
     /// Shows a page of a menu and selects its first button.
     void show_menu(u64 menu, u32 page);
     /// Plays a title from a time.
@@ -100,6 +115,11 @@ private:
     std::vector<u64> history_;  ///< The menus that were shown, the last one at the back.
     s64 idle_{0};               ///< The ticks since the last key in a menu.
     s64 activated_for_{0};      ///< The ticks since Enter, while a button shows the activated colours.
+    std::array<u16, kScriptRegisters> registers_{};  ///< The script registers.
+    u64 last_menu_{0};                               ///< The last menu page that was shown (the GPRM 0 of the disc).
+    u32 last_page_{0};                               ///< The page of last_menu_.
+    int depth_{0};                                   ///< The scripts and menus that run inside each other now.
+    std::minstd_rand random_{1};                     ///< The random numbers of the scripts (the same on each run).
 };
 
 }  // namespace dc::dvd

@@ -35,6 +35,9 @@ public:
         for (const auto& pl : p_.playlists) {
             check_playlist(pl);
         }
+        for (const auto& sc : p_.scripts) {
+            check_script(sc);
+        }
         return std::move(issues_);
     }
 
@@ -89,6 +92,9 @@ private:
         for (const auto& pl : p_.playlists) {
             note(pl.id, pl.id);
         }
+        for (const auto& sc : p_.scripts) {
+            note(sc.id, sc.id);
+        }
     }
 
     /// Checks the pages, the items, the colour sets and the end action of a menu.
@@ -106,6 +112,9 @@ private:
             }
         }
         check_link(m.end_action, m.id, 0, "The end action of " + name);
+        if (m.start_script != 0 && p_.find_script(m.start_script) == nullptr) {
+            add(Severity::error, m.id, 0, "The start script of " + name + " is not in the project");
+        }
         const Rect title_safe = safe_area(kTitleSafe);
         const Rect action_safe = safe_area(kActionSafe);
         const usize limit = max_buttons(p_.aspect);
@@ -223,6 +232,56 @@ private:
             }
         }
         check_link(pl.end_action, pl.id, 0, "The end action of " + name);
+    }
+
+    /// Checks a value of a script command: the register numbers.
+    void check_operand(const Operand& o, u64 script, const std::string& where) {
+        if (o.kind == OperandKind::reg && o.value >= kScriptRegisters) {
+            add(Severity::error, script, 0,
+                where + " uses r" + std::to_string(o.value) + "; the registers are r0 to r13");
+        }
+        if (o.kind == OperandKind::system && o.value > kMaxSystemRegister) {
+            add(Severity::error, script, 0,
+                where + " reads s" + std::to_string(o.value) + "; the system registers are s0 to s23");
+        }
+    }
+
+    /// Checks the commands of a script: the registers, the values, the links and the length.
+    void check_script(const Script& sc) {
+        const std::string name = "The script \"" + sc.name + "\"";
+        if (sc.commands.size() > kMaxScriptCommands) {
+            add(Severity::error, sc.id, 0,
+                name + " has " + std::to_string(sc.commands.size()) + " commands; a script holds at most " +
+                    std::to_string(kMaxScriptCommands));
+        }
+        for (usize i = 0; i < sc.commands.size(); ++i) {
+            const std::string where = name + ", line " + std::to_string(i + 1);
+            if (const auto* a = std::get_if<AssignCommand>(&sc.commands[i])) {
+                check_operand({OperandKind::reg, a->reg}, sc.id, where);
+                check_operand(a->value, sc.id, where);
+                const bool by_zero = a->value.kind == OperandKind::value && a->value.value == 0;
+                if (by_zero && (a->op == AssignOp::divide || a->op == AssignOp::modulo || a->op == AssignOp::random)) {
+                    add(Severity::error, sc.id, 0, where + " divides by 0 or asks for a random number up to 0");
+                }
+                continue;
+            }
+            const auto& j = std::get<JumpCommand>(sc.commands[i]);
+            if (j.when) {
+                check_operand(j.when->left, sc.id, where);
+                check_operand(j.when->right, sc.id, where);
+                if (j.when->left.kind == OperandKind::value) {
+                    add(Severity::error, sc.id, 0, where + " compares a number, not a register");
+                }
+            }
+            check_link(j.link, sc.id, 0, where);
+            const auto k = j.link.kind;
+            if (k == LinkKind::previous_page || k == LinkKind::next_page || k == LinkKind::loop) {
+                add(Severity::error, sc.id, 0, where + " goes to a page or loops; a script has no page of its own");
+            }
+            if (k == LinkKind::script && j.link.target == sc.id && !j.when) {
+                add(Severity::warning, sc.id, 0, where + " runs its own script again and never stops");
+            }
+        }
     }
 
     const Project& p_;

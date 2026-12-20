@@ -100,6 +100,11 @@ u64 next_button(const MenuPage& page, u64 from, Direction direction) {
 void Player::start() {
     history_.clear();
     state_ = {};
+    registers_ = {};
+    last_menu_ = 0;
+    last_page_ = 0;
+    depth_ = 0;
+    random_.seed(1);
     if (project_->first_play.kind != LinkKind::none && project_->link_valid(project_->first_play)) {
         follow(project_->first_play);
     } else if (!project_->menus.empty()) {
@@ -315,6 +320,135 @@ void Player::follow(const Link& link) {
             idle_ = 0;
             break;
         case LinkKind::stop: state_ = {}; break;
+        case LinkKind::script: run_script(link.target, false); break;
+    }
+}
+
+/// The deepest chain of scripts and start scripts that the preview follows before it stops (a loop on the disc).
+constexpr int kMaxScriptDepth = 64;
+
+/// Runs each command in order; a jump whose condition holds ends the script.
+void Player::run_script(u64 script, bool start) {
+    const auto* sc = project_->find_script(script);
+    if (sc == nullptr) {
+        return;
+    }
+    if (depth_ >= kMaxScriptDepth) {
+        state_ = {};  // The scripts call each other without end: stop, as a player that hangs.
+        return;
+    }
+    ++depth_;
+    for (const auto& command : sc->commands) {
+        if (const auto* a = std::get_if<AssignCommand>(&command)) {
+            if (a->reg >= kScriptRegisters) {
+                continue;
+            }
+            auto& r = registers_[a->reg];
+            const u32 v = value_of(a->value);
+            switch (a->op) {
+                case AssignOp::set: r = static_cast<u16>(v); break;
+                case AssignOp::add: r = static_cast<u16>(r + v); break;
+                case AssignOp::subtract: r = static_cast<u16>(r - v); break;
+                case AssignOp::multiply: r = static_cast<u16>(r * v); break;
+                case AssignOp::divide: r = v == 0 ? r : static_cast<u16>(r / v); break;
+                case AssignOp::modulo: r = v == 0 ? r : static_cast<u16>(r % v); break;
+                case AssignOp::bit_and: r = static_cast<u16>(r & v); break;
+                case AssignOp::bit_or: r = static_cast<u16>(r | v); break;
+                case AssignOp::bit_xor: r = static_cast<u16>(r ^ v); break;
+                case AssignOp::random:
+                    r = v == 0 ? r : static_cast<u16>(std::uniform_int_distribution<u32>(1, v)(random_));
+                    break;
+            }
+            continue;
+        }
+        const auto& jump = std::get<JumpCommand>(command);
+        if (!jump.when || holds(*jump.when)) {
+            follow(jump.link);
+            --depth_;
+            return;
+        }
+    }
+    if (!start) {
+        // Back to the last menu page (on the disc: the router of the root menu and GPRM 0).
+        const auto* menu = project_->find_menu(last_menu_);
+        if (menu != nullptr && last_page_ < menu->pages.size()) {
+            show_menu(last_menu_, last_page_);
+        } else if (!project_->menus.empty()) {
+            show_menu(project_->menus.front().id, 0);
+        }
+    }
+    --depth_;
+}
+
+/// Reads a number, a script register or a system register.
+u16 Player::value_of(const Operand& operand) const {
+    switch (operand.kind) {
+        case OperandKind::value: return operand.value;
+        case OperandKind::reg: return operand.value < kScriptRegisters ? registers_[operand.value] : u16{0};
+        case OperandKind::system: return operand.value <= 0xFF ? system_register(static_cast<u8>(operand.value)) : 0;
+    }
+    return 0;
+}
+
+/// Compares the two values.
+bool Player::holds(const Condition& c) const {
+    const u16 a = value_of(c.left);
+    const u16 b = value_of(c.right);
+    switch (c.compare) {
+        case CompareOp::equal: return a == b;
+        case CompareOp::not_equal: return a != b;
+        case CompareOp::greater_eq: return a >= b;
+        case CompareOp::greater: return a > b;
+        case CompareOp::less_eq: return a <= b;
+        case CompareOp::less: return a < b;
+        case CompareOp::bit_and: return (a & b) != 0;
+    }
+    return false;
+}
+
+/// Gives the title number, the chapter and the selected button from the state.
+u16 Player::system_register(u8 number) const {
+    switch (number) {
+        case 4: {
+            if (state_.mode != PlayerMode::title) {
+                return 0;
+            }
+            const u64 id = state_.playlist != 0 ? state_.playlist : state_.title;
+            for (usize i = 0; i < project_->titles.size(); ++i) {
+                if (project_->titles[i].id == id) {
+                    return static_cast<u16>(i + 1);
+                }
+            }
+            for (usize i = 0; i < project_->playlists.size(); ++i) {
+                if (project_->playlists[i].id == id) {
+                    return static_cast<u16>(project_->titles.size() + i + 1);
+                }
+            }
+            return 0;
+        }
+        case 7: {
+            const auto* t = state_.mode == PlayerMode::title ? project_->find_title(state_.title) : nullptr;
+            if (t == nullptr) {
+                return 0;
+            }
+            u16 chapter = 1;
+            for (usize i = 0; i < t->chapters.size(); ++i) {
+                if (t->chapters[i].time <= state_.time) {
+                    chapter = static_cast<u16>(i + 1);
+                }
+            }
+            return chapter;
+        }
+        case 8: {
+            const auto* menu = state_.mode == PlayerMode::menu ? project_->find_menu(state_.menu) : nullptr;
+            if (menu == nullptr || state_.page >= menu->pages.size()) {
+                return 0;
+            }
+            const auto ids = page_buttons(menu->pages[state_.page]);
+            const auto it = std::find(ids.begin(), ids.end(), state_.selected);
+            return it == ids.end() ? u16{0} : static_cast<u16>((it - ids.begin() + 1) * 1024);
+        }
+        default: return 0;
     }
 }
 
@@ -334,6 +468,11 @@ void Player::show_menu(u64 menu, u32 page) {
     state_.page = page;
     state_.selected = buttons.empty() ? 0 : buttons.front();
     idle_ = 0;
+    last_menu_ = menu;
+    last_page_ = page;
+    if (m->start_script != 0) {
+        run_script(m->start_script, true);
+    }
 }
 
 /// Notes the shown menu as the calling menu, then plays the title.

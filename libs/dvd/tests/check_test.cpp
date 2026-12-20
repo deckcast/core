@@ -114,5 +114,48 @@ TEST(DvdCheck, ChecksTheProject) {
     EXPECT_TRUE(has(issues, Severity::error, "is not unique"));
 }
 
+/// Finds bad registers, divisions by 0, page links, missing scripts, long scripts and scripts that call themselves.
+TEST(DvdCheck, ChecksScripts) {
+    auto p = new_project("Disc", VideoStandard::ntsc, Aspect::standard);
+    const u64 title = add_video_title(p, "Film", "film.mp4");
+    const u64 good = add_script(p, "Good");
+    p.find_script(good)->commands = {
+        AssignCommand{13, AssignOp::random, {OperandKind::value, 4}},
+        JumpCommand{{LinkKind::title, title, 0, 0},
+                    Condition{{OperandKind::system, 23}, CompareOp::less, {OperandKind::reg, 13}}},
+    };
+    p.menus[0].start_script = good;
+    add_button(p, {0.3, 0.6, 0.7, 0.7}, {LinkKind::script, good, 0, 0});
+    auto issues = check_project(p);
+    EXPECT_TRUE(issues.empty()) << issues.front().message;
+
+    const u64 bad = add_script(p, "Bad");
+    p.find_script(bad)->commands = {
+        AssignCommand{14, AssignOp::set, {OperandKind::value, 1}},
+        AssignCommand{0, AssignOp::divide, {OperandKind::value, 0}},
+        AssignCommand{0, AssignOp::set, {OperandKind::system, 24}},
+        JumpCommand{{LinkKind::next_page, 0, 0, 0}, std::nullopt},
+        JumpCommand{{LinkKind::title, 999, 0, 0}, std::nullopt},
+        JumpCommand{{LinkKind::stop, 0, 0, 0}, Condition{{OperandKind::value, 1}, CompareOp::equal, {}}},
+        JumpCommand{{LinkKind::script, bad, 0, 0}, std::nullopt},
+    };
+    p.menus[0].end_action = {LinkKind::script, 998, 0, 0};
+    issues = check_project(p);
+    EXPECT_TRUE(has(issues, Severity::error, "line 1 uses r14"));
+    EXPECT_TRUE(has(issues, Severity::error, "line 2 divides by 0"));
+    EXPECT_TRUE(has(issues, Severity::error, "line 3 reads s24"));
+    EXPECT_TRUE(has(issues, Severity::error, "line 4 goes to a page"));
+    EXPECT_TRUE(has(issues, Severity::error, "line 5 links to a part that is not in the project"));
+    EXPECT_TRUE(has(issues, Severity::error, "line 6 compares a number"));
+    EXPECT_TRUE(has(issues, Severity::warning, "line 7 runs its own script again"));
+    EXPECT_TRUE(has(issues, Severity::error, "The end action of The menu"));
+
+    p.find_script(bad)->commands.assign(kMaxScriptCommands + 1, AssignCommand{});
+    p.menus[0].start_script = 997;
+    issues = check_project(p);
+    EXPECT_TRUE(has(issues, Severity::error, "commands; a script holds at most"));
+    EXPECT_TRUE(has(issues, Severity::error, "The start script of"));
+}
+
 }  // namespace
 }  // namespace dc::dvd
