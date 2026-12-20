@@ -38,6 +38,7 @@ struct AmigaSector {
     bool header_ok{false};  ///< The header checksum is good and the format byte is FFh.
     bool data_ok{false};    ///< The data checksum is good.
     std::vector<u8> data;   ///< The 512 bytes of the sector.
+    usize cell{0};          ///< The cell of the track where the sync words end.
 };
 
 /// Decodes the Amiga sectors of one track side from its MFM cells (packed with the least significant bit first). It

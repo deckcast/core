@@ -120,8 +120,9 @@ Cdb read_cd_raw_cdb(s32 lba, u32 count, SubchannelMode subchannel) noexcept {
 }
 
 /// Makes SET CD SPEED.
-Cdb set_cd_speed_cdb(u16 read_kbps, u16 write_kbps) noexcept {
+Cdb set_cd_speed_cdb(u16 read_kbps, u16 write_kbps, Rotation rotation) noexcept {
     Cdb cdb = make(0xBB, 12);
+    cdb.bytes[1] = rotation == Rotation::cav ? 0x01 : 0x00;
     cdb.bytes[2] = static_cast<u8>(read_kbps >> 8U);
     cdb.bytes[3] = static_cast<u8>(read_kbps & 0xFFU);
     cdb.bytes[4] = static_cast<u8>(write_kbps >> 8U);

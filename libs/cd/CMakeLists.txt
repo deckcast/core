@@ -15,6 +15,7 @@ dc_add_library(cd
     src/ctdb.cpp
     src/ctdb_rs.cpp
     src/ddp.cpp
+    src/dpm.cpp
     src/drive.cpp
     src/drive_tools.cpp
     src/mmc.cpp
@@ -27,6 +28,7 @@ dc_add_library(cd
     src/verify.cpp
   DEPS
     deckcast::base
+    deckcast::formats
   TESTS
     tests/accuraterip_test.cpp
     tests/burn_test.cpp
@@ -41,6 +43,7 @@ dc_add_library(cd
     tests/ctdb_test.cpp
     tests/ddp_fuzz_test.cpp
     tests/ddp_test.cpp
+    tests/dpm_test.cpp
     tests/drive_test.cpp
     tests/drive_tools_test.cpp
     tests/mmc_test.cpp

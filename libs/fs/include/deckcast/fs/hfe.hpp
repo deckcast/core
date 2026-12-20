@@ -54,6 +54,7 @@ struct HfeSector {
     bool data_ok{false};    ///< The CRC of the data is good.
     bool deleted{false};    ///< The data has the deleted data mark (F8h).
     std::vector<u8> data;   ///< The data.
+    usize cell{0};          ///< The cell of the track where the sync marks of the ID field end.
 };
 
 /// The sectors of an HFE file as a flat disk image.

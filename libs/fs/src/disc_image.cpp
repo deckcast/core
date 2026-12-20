@@ -736,11 +736,22 @@ bool image_needs_password(const std::filesystem::path& file) {
     return detect_image_format(file) == ImageFormat::dmg && dmg_needs_password(file);
 }
 
-/// Opens the file with the reader of its format.
+/// Opens the file with the reader of its format, then takes the DPM file next to it when the image has no DPM data
+/// of its own. A DPM file that cannot be read is left out.
 Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& file, const ImageOpenOptions& options) {
     const auto* info = format_info(detect_image_format(file));
     if (info != nullptr) {
-        return info->open(file, options);
+        auto image = info->open(file, options);
+        if (image.ok() && image.value()->dpm().empty()) {
+            std::error_code ignored;
+            const auto dpm_file = formats::dpm_file_for(file);
+            if (dpm_file != file && std::filesystem::is_regular_file(dpm_file, ignored)) {
+                if (auto dpm = formats::read_dpm_file(dpm_file); dpm.ok()) {
+                    image.value()->set_dpm(std::move(dpm.value()));
+                }
+            }
+        }
+        return image;
     }
     return fail(ErrorCode::invalid_argument, "Not a known disc image: " + path_to_utf8(file));
 }

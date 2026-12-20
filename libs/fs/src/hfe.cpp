@@ -232,6 +232,7 @@ std::vector<HfeSector> decode_mfm_track(std::span<const u8> bytes) {
                 break;
             }
             header.sector = HfeSector{};
+            header.sector.cell = i;
             header.sector.cylinder = h[1];
             header.sector.head = h[2];
             header.sector.sector = h[3];

@@ -26,6 +26,8 @@ TEST(Mmc, SimpleCommands) {
     EXPECT_EQ(bytes(eject_cdb(true)), (std::vector<u8>{0x1B, 0, 0, 0, 0x02, 0}));
     EXPECT_EQ(bytes(eject_cdb(false)), (std::vector<u8>{0x1B, 0, 0, 0, 0x03, 0}));
     EXPECT_EQ(bytes(set_cd_speed_cdb(0x0B10)), (std::vector<u8>{0xBB, 0, 0x0B, 0x10, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0}));
+    EXPECT_EQ(bytes(set_cd_speed_cdb(0x02C1, 0xFFFF, Rotation::cav)),
+              (std::vector<u8>{0xBB, 1, 0x02, 0xC1, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0}));
 }
 
 /// READ TOC puts the format, the MSF bit, the track and the length in their fields.

@@ -22,6 +22,7 @@
 #include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/flux.hpp>
+#include <deckcast/fs/flux_map.hpp>
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
@@ -730,6 +731,34 @@ void BM_ScpTrackDecode(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2 * 18 * 512);
 }
 BENCHMARK(BM_ScpTrackDecode)->Unit(benchmark::kMillisecond);
+
+/// Makes the sector map of one 1.44 MB track side (two revolutions) from its flux and its decoded sectors: the
+/// histogram of the flux intervals, the angle of each sector and the reads of each sector. The decode is outside the
+/// loop, so the benchmark measures the map alone.
+void BM_FluxSideMap(benchmark::State& state) {
+    const auto gw = dc::fs::decode_gw_flux(gw_bench_stream(), 72000000).value();
+    const auto sectors = dc::fs::decode_mfm_track(dc::fs::flux_to_cells(gw, 1.0, 0).bits);
+    const dc::fs::FluxSideFacts facts{0, 0, 1.0, 1, 18};
+    for (auto _ : state) {
+        auto map = dc::fs::map_mfm_side(gw, facts, sectors);
+        benchmark::DoNotOptimize(map.sectors.data());
+    }
+    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(gw.flux.size()));
+}
+BENCHMARK(BM_FluxSideMap);
+
+/// Computes the EDC of the 2064 bytes of a Mode 1 sector: the check of each data sector of a raw CD image.
+void BM_CdEdc(benchmark::State& state) {
+    std::vector<dc::u8> bytes(2064);
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        bytes[i] = static_cast<dc::u8>(i * 31 + 7);
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::fs::cd_edc(bytes));
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 2064);
+}
+BENCHMARK(BM_CdEdc);
 /// Makes a 720 KB Atari ST image with runs and mixed data, so that some tracks are run-length encoded and others are
 /// stored as they are.
 std::vector<dc::u8> msa_bench_image() {

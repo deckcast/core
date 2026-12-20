@@ -375,7 +375,8 @@ Result<FloppyReport> read_kryoflux_dump(const std::filesystem::path& track_file,
     sides.reserve(files.size());
     for (const auto& f : files) {
         /// Reads and decodes the stream file of the side when the decoder needs it.
-        sides.push_back({f.head, [path = f.path]() -> Result<FluxTrack> {
+        sides.push_back({f.head,
+                         [path = f.path]() -> Result<FluxTrack> {
                              auto bytes = read_bytes(path);
                              if (!bytes.ok()) {
                                  return bytes.error();
@@ -386,7 +387,8 @@ Result<FloppyReport> read_kryoflux_dump(const std::filesystem::path& track_file,
                                               path.filename().string() + ": " + stream.error().message};
                              }
                              return std::move(stream).value().track;
-                         }});
+                         },
+                         f.cylinder});
     }
     return detail::read_flux_sides(sides, "KryoFlux dump", cancel);
 }

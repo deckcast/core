@@ -7,6 +7,7 @@
 #include <deckcast/cd/ctdb.hpp>
 #include <deckcast/cd/data_burn.hpp>
 #include <deckcast/cd/ddp.hpp>
+#include <deckcast/cd/dpm.hpp>
 #include <deckcast/cd/image_burn.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/offset.hpp>
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -29,6 +31,7 @@
 #include <system_error>
 #include <vector>
 
+using dc::f64;
 using dc::s32;
 using dc::s64;
 using dc::ssize;
@@ -74,6 +77,24 @@ void BM_Crc32(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(audio.size()));
 }
 BENCHMARK(BM_Crc32);
+
+/// The angle of each sector of a 74-minute CD from DPM data with 2000 entries: the work of a disc surface view that
+/// draws the measured angles.
+void BM_DpmTurns(benchmark::State& state) {
+    dc::cd::DpmData dpm{0, 166, {}};
+    for (u32 i = 1; i <= 2000; ++i) {
+        dpm.entries.push_back(static_cast<u32>(256.0 * (std::sqrt(625.0 + i * 166.0 * 0.008225) - 25.0) / 0.0016));
+    }
+    for (auto _ : state) {
+        f64 sum = 0;
+        for (s32 lba = 0; lba < 333000; ++lba) {
+            sum += *dpm.turns(lba);
+        }
+        benchmark::DoNotOptimize(sum);
+    }
+    state.SetItemsProcessed(state.iterations() * 333000);
+}
+BENCHMARK(BM_DpmTurns)->Unit(benchmark::kMillisecond);
 
 /// Decodes the Q sub-channel of 75 sectors (one second) from raw P to W data.
 void BM_DecodeQ(benchmark::State& state) {
