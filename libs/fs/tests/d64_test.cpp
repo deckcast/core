@@ -213,4 +213,96 @@ TEST(D64, HandlesDamage) {
 }
 
 }  // namespace
+/// Gives n bytes of a pattern.
+std::vector<u8> bytes_of(usize n, u32 seed) {
+    std::vector<u8> out(n);
+    for (usize i = 0; i < n; ++i) {
+        out[i] = static_cast<u8>(i * seed + i / 254);
+    }
+    return out;
+}
+
+/// A new image opens with the disk name, the ID, the files in order, their types and their bytes, and a BAM with the
+/// free blocks that are left. An empty file takes one block.
+TEST(D64, MakesAnImage) {
+    const std::vector<D64NewFile> files{{"game", 0x82, bytes_of(30000, 3)},
+                                        {"NOTES", 0x81, bytes_of(254, 5)},
+                                        {"EMPTY", 0x83, {}},
+                                        {"LOCKED", 0xC2, bytes_of(255, 7)}};
+    auto image = make_d64_image("New disk", "x1", files);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    ASSERT_EQ(image.value().size(), 174848U);
+    MemorySource source(image.value(), 1);
+    ASSERT_TRUE(has_d64(source));
+    auto volume = open_d64(source);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    auto& v = volume.value();
+    EXPECT_EQ(v.info().label, "NEW DISK");
+    EXPECT_EQ(v.info().id, "X1");
+    EXPECT_EQ(v.info().dos_type, "2A");
+    // 30000 bytes take 119 blocks, 254 bytes 1, an empty file 1, and 255 bytes 2.
+    EXPECT_EQ(v.info().free_blocks, 664U - 123U);
+    auto list = v.list(v.root());
+    ASSERT_TRUE(list.ok());
+    ASSERT_EQ(list.value().size(), 4U);
+    EXPECT_EQ(list.value()[0].name, "GAME.prg");
+    EXPECT_EQ(list.value()[1].name, "NOTES.seq");
+    EXPECT_EQ(list.value()[2].name, "EMPTY.usr");
+    EXPECT_EQ(list.value()[3].name, "LOCKED.prg");
+    EXPECT_EQ(read_all(v, list.value()[0]), files[0].data);
+    EXPECT_EQ(read_all(v, list.value()[1]), files[1].data);
+    EXPECT_TRUE(read_all(v, list.value()[2]).empty());
+    EXPECT_EQ(read_all(v, list.value()[3]), files[3].data);
+    EXPECT_EQ(v.file_info(list.value()[0]).value().blocks, 119U);
+    EXPECT_TRUE(v.file_info(list.value()[3]).value().locked);
+    EXPECT_EQ(v.file_info(list.value()[0]).value().first_track, 17U);
+}
+
+/// A new image takes 144 files with a directory chain over 18 sectors, and a full disk of 664 blocks.
+TEST(D64, MakesFullImages) {
+    std::vector<D64NewFile> many;
+    for (int i = 0; i < 144; ++i) {
+        many.push_back({"F" + std::to_string(i), 0x82, bytes_of(10, 1)});
+    }
+    auto image = make_d64_image("MANY", "01", many);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    MemorySource source(image.value(), 1);
+    auto volume = open_d64(source);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    EXPECT_EQ(volume.value().list(volume.value().root()).value().size(), 144U);
+    EXPECT_EQ(volume.value().info().free_blocks, 664U - 144U);
+
+    const std::vector<D64NewFile> full{{"BIG", 0x82, bytes_of(664 * 254, 9)}};
+    auto big = make_d64_image("FULL", "01", full);
+    ASSERT_TRUE(big.ok()) << big.error().message;
+    MemorySource big_source(big.value(), 1);
+    auto big_volume = open_d64(big_source);
+    ASSERT_TRUE(big_volume.ok());
+    EXPECT_EQ(big_volume.value().info().free_blocks, 0U);
+    EXPECT_EQ(read_all(big_volume.value(), big_volume.value().find("BIG.prg").value()), full[0].data);
+}
+
+/// A new image refuses bad names, types, two files with one name, too many files and files that do not fit.
+TEST(D64, RefusesBadNewFiles) {
+    /// Tells the error code of making an image of one file.
+    const auto code = [](D64NewFile f) {
+        const std::vector<D64NewFile> files{std::move(f)};
+        return make_d64_image("D", "01", files).error().code;
+    };
+    EXPECT_EQ(code({"SEVENTEEN CHARS!!", 0x82, {}}), ErrorCode::invalid_argument);
+    EXPECT_EQ(code({"", 0x82, {}}), ErrorCode::invalid_argument);
+    EXPECT_EQ(code({"T\xC3\xA9", 0x82, {}}), ErrorCode::invalid_argument);
+    EXPECT_EQ(code({"REL", 0x84, {}}), ErrorCode::invalid_argument);
+    EXPECT_EQ(code({"BIG", 0x82, bytes_of(664 * 254 + 1, 1)}), ErrorCode::invalid_argument);
+    const std::vector<D64NewFile> twice{{"A", 0x82, {}}, {"a", 0x81, {}}};
+    EXPECT_FALSE(make_d64_image("D", "01", twice).ok());
+    EXPECT_FALSE(make_d64_image("A DISK NAME THAT IS LONG", "01", {}).ok());
+    EXPECT_FALSE(make_d64_image("D", "123", {}).ok());
+    std::vector<D64NewFile> too_many(145, D64NewFile{"X", 0x82, {}});
+    for (usize i = 0; i < too_many.size(); ++i) {
+        too_many[i].name = "X" + std::to_string(i);
+    }
+    EXPECT_FALSE(make_d64_image("D", "01", too_many).ok());
+}
+
 }  // namespace dc::fs

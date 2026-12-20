@@ -39,6 +39,8 @@
 // as a WAV file named by its number.
 // "d64-files" writes the same lines for the files of a Commodore 1541 disk image (D64), and a first line with "D64",
 // the tracks and the disk name.
+// "d64-make OUTPUT LABEL ID [NAME TYPE FILE]..." makes a new 35-track D64 image with make_d64_image(): each file
+// gets its name, its type ("p" PRG, "s" SEQ or "u" USR) and the bytes of FILE.
 // "floppy-edit" runs the lines of SCRIPT on the FAT12 or FAT16 image file IMAGE and writes the image again. Each line
 // has fields separated by tab characters: "new FORMAT LABEL" (a new image of a floppy format, by its name or its size
 // in bytes), "add PATH FILE", "mkdir PATH", "rm PATH", "mv PATH NAME", "label TEXT". It stops at the first line that
@@ -368,6 +370,32 @@ int print_hfe(const char* file, const char* output) {
         }
     }
     return 0;
+}
+
+/// Makes a D64 image from the arguments (name, type letter and file for each file) and writes it to the output.
+int make_d64(int argc, char** argv) {
+    if (argc < 5 || (argc - 5) % 3 != 0) {
+        std::fprintf(stderr, "d64-make needs OUTPUT LABEL ID and then NAME TYPE FILE for each file\n");
+        return 2;
+    }
+    std::vector<D64NewFile> files;
+    for (int i = 5; i + 2 < argc; i += 3) {
+        D64NewFile f;
+        f.name = argv[i];
+        const std::string type = argv[i + 1];
+        f.type = type == "s" ? 0x81 : type == "u" ? 0x83 : 0x82;
+        std::ifstream in(path_from_utf8(argv[i + 2]), std::ios::binary);
+        f.data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        files.push_back(std::move(f));
+    }
+    auto image = make_d64_image(argv[3], argv[4], files);
+    if (!image.ok()) {
+        std::fprintf(stderr, "%s\n", image.error().message.c_str());
+        return 1;
+    }
+    std::ofstream out(path_from_utf8(argv[2]), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(image.value().data()), static_cast<std::streamsize>(image.value().size()));
+    return out ? 0 : 1;
 }
 
 /// Writes the tracks, the disk name and the files of a D64 image file.
@@ -821,6 +849,9 @@ int main(int argc, char** argv) {
     }
     if (command == "hfe") {
         return print_hfe(argv[2], argc >= 4 ? argv[3] : nullptr);
+    }
+    if (command == "d64-make") {
+        return make_d64(argc, argv);
     }
     if (command == "d64-files") {
         return print_d64_files(argv[2]);

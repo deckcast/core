@@ -6,7 +6,9 @@
 #include "deckcast/fs/extent_read.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -324,6 +326,217 @@ Result<u8> D64Volume::error_byte(u32 track, u32 sector) {
         return r.error();
     }
     return b[0];
+}
+
+namespace {
+
+/// The data bytes of one file sector (the first two bytes link to the next sector).
+constexpr usize kD64DataBytes = 254;
+/// The directory entries of a 35-track disk: 18 sectors of track 18 after the BAM, 8 entries in each.
+constexpr usize kD64MaxFiles = 144;
+/// The PETSCII padding of names.
+constexpr u8 kPad = 0xA0;
+
+/// Turns ASCII into the PETSCII bytes of a name: capitals stay, small letters become capitals, other printable
+/// characters stay. It fails for a name that is too long or has a byte that is not printable ASCII.
+Result<std::vector<u8>> petscii_bytes(std::string_view text, usize max, const char* what) {
+    if (text.size() > max) {
+        return fail(ErrorCode::invalid_argument,
+                    std::string("The ") + what + " has more than " + std::to_string(max) + " characters");
+    }
+    std::vector<u8> out;
+    for (const char ch : text) {
+        const auto c = static_cast<u8>(ch);
+        if (c < 0x20 || c >= 0x7F) {
+            return fail(ErrorCode::invalid_argument, std::string("The ") + what + " has a character that is not ASCII");
+        }
+        out.push_back(c >= 'a' && c <= 'z' ? static_cast<u8>(c - 0x20) : c);
+    }
+    return out;
+}
+
+/// Hands out the free sectors of a 35-track disk as the 1541 does, and keeps the BAM.
+class D64Allocator {
+public:
+    /// Marks all sectors of tracks 1 to 35 as free.
+    D64Allocator() {
+        for (u32 t = 1; t <= 35; ++t) {
+            used_[t].assign(d64_sectors_in_track(t), false);
+        }
+    }
+
+    /// Marks a sector as used.
+    void take(u32 track, u32 sector) { used_[track][sector] = true; }
+
+    /// Gives the next free sector for a file: on the current track with an interleave of 10, else on the next track
+    /// out from track 18 (17, 19, 16, 20 and on). It gives no value when the disk is full.
+    std::optional<std::pair<u32, u32>> next_file_sector() {
+        if (track_ != 0) {
+            if (auto s = free_on(track_, (sector_ + 10) % d64_sectors_in_track(track_)); s) {
+                sector_ = *s;
+                take(track_, sector_);
+                return std::make_pair(track_, sector_);
+            }
+        }
+        for (u32 d = 1; d <= 17; ++d) {
+            for (const u32 t : {18 - d, 18 + d}) {
+                if (t < 1 || t > 35) {
+                    continue;
+                }
+                if (auto s = free_on(t, 0); s) {
+                    track_ = t;
+                    sector_ = *s;
+                    take(track_, sector_);
+                    return std::make_pair(track_, sector_);
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// Writes the BAM entries of tracks 1 to 35 at bytes 4 to 143 of the BAM sector: the free count, then one bit
+    /// for each sector (1 is free), sector 0 in bit 0 of the first byte.
+    void write_bam(u8* bam) const {
+        for (u32 t = 1; t <= 35; ++t) {
+            u8* e = bam + 4 * t;
+            u32 free = 0;
+            for (u32 s = 0; s < used_[t].size(); ++s) {
+                if (!used_[t][s]) {
+                    ++free;
+                    e[1 + s / 8] = static_cast<u8>(e[1 + s / 8] | (1U << (s % 8)));
+                }
+            }
+            e[0] = static_cast<u8>(free);
+        }
+    }
+
+private:
+    /// Gives the first free sector of the track from a sector on, going round, or no value for a full track.
+    [[nodiscard]] std::optional<u32> free_on(u32 track, u32 from) const {
+        const auto n = static_cast<u32>(used_[track].size());
+        for (u32 i = 0; i < n; ++i) {
+            const u32 s = (from + i) % n;
+            if (!used_[track][s]) {
+                return s;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::array<std::vector<bool>, 36> used_;  // The used sectors of each track (index 0 is not used).
+    u32 track_{0};                            // The track of the last file sector, or 0.
+    u32 sector_{0};                           // The last file sector.
+};
+
+}  // namespace
+
+/// Checks the names and types, writes the files sector by sector, then the directory and the BAM.
+Result<std::vector<u8>> make_d64_image(std::string_view label, std::string_view id, std::span<const D64NewFile> files) {
+    auto disk_name = petscii_bytes(label, 16, "disk name");
+    if (!disk_name.ok()) {
+        return disk_name.error();
+    }
+    auto disk_id = petscii_bytes(id, 2, "disk ID");
+    if (!disk_id.ok()) {
+        return disk_id.error();
+    }
+    if (files.size() > kD64MaxFiles) {
+        return fail(ErrorCode::invalid_argument, "A 1541 disk holds at most 144 files");
+    }
+    std::vector<u8> image(kSize35, 0);
+    /// Gives the bytes of a sector of the image.
+    const auto sector_at = [&image](u32 track, u32 sector) {
+        return image.data() + static_cast<usize>(d64_sector_offset(track, sector).value());
+    };
+    D64Allocator alloc;
+    alloc.take(18, 0);
+    // The directory sectors of track 18, in the order of the 1541 (interleave 3).
+    std::vector<u32> dir_order;
+    for (u32 start = 1; start <= 3; ++start) {
+        for (u32 s = start; s < 19; s += 3) {
+            dir_order.push_back(s);
+        }
+    }
+    struct Placed {
+        std::vector<u8> name;
+        u8 type;
+        u32 track;
+        u32 sector;
+        u16 blocks;
+    };
+    std::vector<Placed> placed;
+    for (const auto& f : files) {
+        auto name = petscii_bytes(f.name, 16, "file name");
+        if (!name.ok()) {
+            return name.error();
+        }
+        if (name.value().empty()) {
+            return fail(ErrorCode::invalid_argument, "A file on a 1541 disk needs a name");
+        }
+        const u8 kind = f.type & 0x07U;
+        if (kind < 1 || kind > 3) {
+            return fail(ErrorCode::invalid_argument, "The file type of " + f.name + " is not SEQ, PRG or USR");
+        }
+        for (const auto& p : placed) {
+            if (p.name == name.value()) {
+                return fail(ErrorCode::invalid_argument, "Two files have the name " + f.name);
+            }
+        }
+        const usize count = std::max<usize>(1, (f.data.size() + kD64DataBytes - 1) / kD64DataBytes);
+        std::vector<std::pair<u32, u32>> chain;
+        for (usize i = 0; i < count; ++i) {
+            auto at = alloc.next_file_sector();
+            if (!at) {
+                return fail(ErrorCode::invalid_argument, "The files do not fit on a 1541 disk");
+            }
+            chain.push_back(*at);
+        }
+        for (usize i = 0; i < count; ++i) {
+            u8* sec = sector_at(chain[i].first, chain[i].second);
+            const usize from = i * kD64DataBytes;
+            const usize n = std::min(kD64DataBytes, f.data.size() - std::min(f.data.size(), from));
+            std::copy_n(f.data.begin() + static_cast<std::ptrdiff_t>(std::min(from, f.data.size())), n, sec + 2);
+            if (i + 1 < count) {
+                sec[0] = static_cast<u8>(chain[i + 1].first);
+                sec[1] = static_cast<u8>(chain[i + 1].second);
+            } else {
+                sec[0] = 0;
+                sec[1] = static_cast<u8>(n + 1);  // The last used byte.
+            }
+        }
+        placed.push_back({std::move(name).value(), static_cast<u8>(f.type | 0x80U), chain.front().first,
+                          chain.front().second, static_cast<u16>(count)});
+    }
+    const usize dir_sectors = std::max<usize>(1, (placed.size() + 7) / 8);
+    for (usize d = 0; d < dir_sectors; ++d) {
+        alloc.take(18, dir_order[d]);
+        u8* sec = sector_at(18, dir_order[d]);
+        sec[0] = d + 1 < dir_sectors ? 18 : 0;
+        sec[1] = d + 1 < dir_sectors ? static_cast<u8>(dir_order[d + 1]) : 0xFF;
+        for (usize e = 0; e < 8 && d * 8 + e < placed.size(); ++e) {
+            const auto& p = placed[d * 8 + e];
+            u8* entry = sec + e * 32;
+            entry[2] = p.type;
+            entry[3] = static_cast<u8>(p.track);
+            entry[4] = static_cast<u8>(p.sector);
+            std::fill_n(entry + 5, 16, kPad);
+            std::copy(p.name.begin(), p.name.end(), entry + 5);
+            entry[30] = static_cast<u8>(p.blocks & 0xFFU);
+            entry[31] = static_cast<u8>(p.blocks >> 8U);
+        }
+    }
+    u8* bam = sector_at(18, 0);
+    bam[0] = 18;
+    bam[1] = 1;
+    bam[2] = 'A';
+    alloc.write_bam(bam);
+    std::fill_n(bam + 0x90, 0xAB - 0x90, kPad);
+    std::copy(disk_name.value().begin(), disk_name.value().end(), bam + 0x90);
+    std::fill_n(bam + 0xA2, 2, kPad);
+    std::copy(disk_id.value().begin(), disk_id.value().end(), bam + 0xA2);
+    bam[0xA5] = '2';
+    bam[0xA6] = 'A';
+    return image;
 }
 
 }  // namespace dc::fs

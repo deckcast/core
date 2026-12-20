@@ -628,7 +628,8 @@ jobs:
       - name: Check the D64 reader with c1541 of VICE (Linux)
         if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_d64 != 'false'
         # c1541 (a black box) formats 1541 disk images and writes PRG, SEQ and USR files to them. dc_disc_image
-        # d64-files must give each file with the same size and data, in the order of the directory.
+        # d64-files must give each file with the same size and data, in the order of the directory. Then
+        # dc_disc_image d64-make makes a disk, c1541 must read each file and its validate must not change the BAM.
         run: |
           command -v c1541 >/dev/null || sudo apt-get install -y vice
           python3 -I tools/d64_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \

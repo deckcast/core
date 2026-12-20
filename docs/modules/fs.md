@@ -323,7 +323,9 @@ The tests encode and decode D88 and FDI images of a 1.2 MB disk, read a D88 file
 - `D64Volume` gives the same `Entry` values as `IsoVolume`, with `list` (in the order of the directory), `find`, `read` and `walk`. The name gets the file type as its extension, for example `GAME.prg`. `file_info` gives the type byte, the locked and closed flags, the first sector, the size in blocks and the PETSCII name.
 - `read_sector` reads any sector by its track and sector, and `error_byte` gives its error byte. Devices that write their own layout on 1541 disks, such as the E-mu SP-12 drum machine, need them: their directory is empty.
 
-CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_disc_image d64-files` with the files (`tools/d64_check.py`).
+- `make_d64_image()` makes a new 35-track image with a disk name, a two-character ID and `D64NewFile` files (a name of up to 16 characters, the type SEQ, PRG or USR, and the bytes), as a 1541 formats and saves them. The BAM at 18/0 has the DOS type "2A". The directory starts at 18/1 and uses the sectors of track 18 with an interleave of 3. The sectors of each file come from the tracks next to track 18 out (17, 19, 16, 20 and on), with an interleave of 10 on a track. An empty file takes one sector. Small letters in a name become capitals. It refuses a name that is too long or not printable ASCII, another file type, two files with one name, more than 144 files, and files that do not fit in 664 blocks of 254 bytes.
+
+CI writes 1541 disk images with `c1541` of VICE (a black box) and compares `dc_disc_image d64-files` with the files (`tools/d64_check.py`). In the other direction, `dc_disc_image d64-make` makes an image, `c1541` reads each file with the same bytes, and the `validate` command of `c1541` (which makes the BAM again from the files) does not change the image.
 
 ## Acorn ADFS disks
 
