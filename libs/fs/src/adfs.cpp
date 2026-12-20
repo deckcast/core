@@ -4,14 +4,24 @@
 #include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <map>
 #include <optional>
 #include <set>
 
 namespace dc::fs {
+
+using detail::ascii_upper;
+using detail::le16;
+using detail::le24;
+using detail::le32;
+using detail::put_le;
+using detail::same_name_ascii;
+
 namespace {
 
 /// The bytes of an old map sector and of the unit of an old map start sector.
@@ -36,28 +46,6 @@ constexpr u64 kBootRecord = 0x1C0;
 constexpr u32 kMaxDepth = 32;
 /// The days from 1 January 1900 to 1 January 1970.
 constexpr s64 kDays1900To1970 = 25567;
-
-/// Reads a little-endian value of 16 bits.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Reads a little-endian value of 24 bits.
-u32 le24(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U);
-}
-
-/// Reads a little-endian value of 32 bits.
-u32 le32(const u8* p) noexcept {
-    return le24(p) | (u32{p[3]} << 24U);
-}
-
-/// Writes a little-endian value of n bytes.
-void put_le(u8* p, u64 v, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) {
-        p[i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Gives the check byte of an old map sector: from a start value (255 in the mdfs.net notes, 0 in the RISC OS
 /// manual), add the bytes 254 down to 0, each with the carry of the addition before it.
@@ -182,13 +170,6 @@ DateTime date_of(u64 centiseconds) {
                     static_cast<int>(rest / 60 % 60),
                     static_cast<int>(rest % 60),
                     0};
-}
-
-/// Tells if two names are the same when case is ignored.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
 }
 
 /// Adds a piece of data to extents, and joins it to the last extent when they touch.
@@ -615,36 +596,6 @@ Result<AdfsVolume> open_adfs(BlockSource& source) {
     return v;
 }
 
-/// Gives the contents of a folder.
-const std::vector<u64>& AdfsVolume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
-}
-
-/// Gives the entries of the contents of a folder.
-Result<std::vector<Entry>> AdfsVolume::list(const Entry& folder) {
-    if (!folder.folder || folder.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a folder of this volume");
-    }
-    std::vector<Entry> out;
-    for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[static_cast<usize>(k - 1)].entry);
-    }
-    return out;
-}
-
-/// Copies the bytes of the extents.
-Result<usize> AdfsVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record of the entry.
-Result<AdfsFile> AdfsVolume::file_info(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
-    }
-    return records_[static_cast<usize>(entry.id - 1)].file;
-}
-
 namespace {
 
 /// One folder or file of a new image.
@@ -690,9 +641,8 @@ void write_dir(std::vector<u8>& img, u64 at, u32 dir_bytes, bool nick, const std
         /// Compares two names without case.
         const auto& x = nodes[a].name;
         const auto& y = nodes[b].name;
-        return std::lexicographical_compare(x.begin(), x.end(), y.begin(), y.end(), [](char p, char q) {
-            return std::toupper(static_cast<unsigned char>(p)) < std::toupper(static_cast<unsigned char>(q));
-        });
+        return std::lexicographical_compare(x.begin(), x.end(), y.begin(), y.end(),
+                                            [](char p, char q) { return ascii_upper(p) < ascii_upper(q); });
     });
     const bool small = dir_bytes == kSmallDir;
     usize e = 5;
@@ -757,7 +707,7 @@ Result<std::vector<Node>> build_tree(std::span<const AdfsNewFile> files, usize m
             const auto& kids = nodes[at].kids;
             const auto found = std::find_if(kids.begin(), kids.end(),
                                             /// Finds a node of the same name.
-                                            [&](usize k) { return same_name(nodes[k].name, name); });
+                                            [&](usize k) { return same_name_ascii(nodes[k].name, name); });
             if (slash == std::string_view::npos) {
                 if (found != kids.end()) {
                     return fail(ErrorCode::invalid_argument, "Two files have the path " + f.path);
@@ -947,11 +897,6 @@ Result<std::vector<u8>> make_adfs_image(AdfsFormat format, std::string_view labe
         return fail(ErrorCode::invalid_argument, "An ADFS disk name has at most 10 characters");
     }
     return format == AdfsFormat::e ? make_e(label, files) : make_old_map(format, label, files);
-}
-
-/// Compares the two names with the rule of the file system.
-bool AdfsVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name(entry_name, path_part);
 }
 
 }  // namespace dc::fs

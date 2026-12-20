@@ -3,22 +3,21 @@
 
 #include <deckcast/fs/drives.hpp>
 
+#include "text_codec.hpp"
+
 #include <algorithm>
 #include <array>
 #include <utility>
 
 namespace dc::fs {
 
+using detail::ascii_lower;
+
 namespace {
 
 /// Tells if a character is a path separator.
 constexpr bool is_separator(char c) noexcept {
     return c == '/' || c == '\\';
-}
-
-/// Gives an ASCII letter in lower case.
-constexpr char fold(char c) noexcept {
-    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
 /// Removes the separators at the end of a path, but keeps a root such as "/" or "E:\".
@@ -112,7 +111,7 @@ bool path_is_within(std::string_view path, std::string_view root, bool fold_case
         if (is_separator(p) && is_separator(r)) {
             continue;
         }
-        if (fold_case ? fold(p) != fold(r) : p != r) {
+        if (fold_case ? ascii_lower(p) != ascii_lower(r) : p != r) {
             return false;
         }
     }

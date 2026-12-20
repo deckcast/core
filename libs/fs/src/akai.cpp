@@ -4,12 +4,17 @@
 #include "deckcast/fs/akai.hpp"
 
 #include "deckcast/fs/extent_read.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::same_name_ascii;
+
 namespace {
 
 /// The directory entries and the bytes of one entry. An S900 or S1000 disk has the directory at byte 0, with 64
@@ -36,11 +41,6 @@ constexpr u64 kDoubleDensityBlocks = 800;
 constexpr u64 kHighDensityBlocks = 1600;
 /// The characters of the S1000 code, from code 0.
 constexpr std::string_view kAkaiCode = "0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ#+-.";
-
-/// Reads a 16-bit value, least significant byte first.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
 
 /// Tells if the type is a known file type of the family. An S3000 type can have bit 7 set.
 bool known_type(AkaiFamily family, u8 type) noexcept {
@@ -192,11 +192,10 @@ Result<AkaiVolume> open_akai(BlockSource& source) {
         if (!good) {
             continue;  // A damaged entry does not hide the others.
         }
-        e.id = volume.files_.size() + 1;
-        volume.files_.push_back(std::move(e));
-        volume.types_.push_back(type);
+        e.id = volume.records_.size() + 1;
+        volume.records_.push_back({std::move(e), type, {}});
     }
-    if (volume.files_.empty()) {
+    if (volume.records_.empty()) {
         return fail(ErrorCode::parse, "The Akai directory has no file");
     }
     return volume;
@@ -207,28 +206,7 @@ Result<std::vector<Entry>> AkaiVolume::list(const Entry& folder) {
     if (!folder.folder || folder.id != 0) {
         return fail(ErrorCode::invalid_argument, "An Akai floppy has only its root folder");
     }
-    return files_;
-}
-
-/// Copies the bytes from the extents.
-Result<usize> AkaiVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the type of the file with Entry::id.
-Result<u8> AkaiVolume::file_type(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > types_.size()) {
-        return fail(ErrorCode::not_found, "The entry is not on this Akai disk");
-    }
-    return types_[static_cast<usize>(entry.id - 1)];
-}
-
-/// Compares the names without case.
-bool AkaiVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return entry_name.size() == path_part.size() &&
-           std::equal(entry_name.begin(), entry_name.end(), path_part.begin(), [](char a, char b) {
-               return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-           });
+    return all_entries();
 }
 
 }  // namespace dc::fs

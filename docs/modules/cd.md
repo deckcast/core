@@ -15,7 +15,7 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | `deckcast/cd/subchannel.hpp` | `QSubchannel`, `decode_q` and `q_from_raw` |
 | `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry`, `parse_cd_text`, `encode_cd_text` and `cd_text_lead_in` |
 | `deckcast/cd/accuraterip.hpp` | `freedb_disc_id`, `AccurateRipId`, `accuraterip_disc_id`, `AccurateRipChecksum`, `parse_accuraterip` and `match_accuraterip` |
-| `deckcast/cd/crc.hpp` | `Crc32`, `Crc32SkipZero`, `crc16_ccitt` and `Md5` |
+| `deckcast/cd/crc.hpp` | `Crc32SkipZero`, and `Crc32`, `crc16_ccitt` and `Md5` from `deckcast/base/hash.hpp` with the names of `dc_cd` |
 | `deckcast/cd/ctdb.hpp` | `CtdbEntry`, `CtdbData`, `ctdb_toc`, `ctdb_lookup_url`, `parse_ctdb_response`, `CtdbTrackMatch`, `CtdbAccumulator`, the repair (`CtdbCheck`, `CtdbRepair`, `CtdbFix`, `ctdb_parity_bytes`) and the submission (`CtdbSubmitInfo`, `CtdbSubmission`, `ctdb_submit_url`, `ctdb_reduce_submission`, `ctdb_submit_body`, `parse_ctdb_submit_response`) |
 | `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
 | `deckcast/cd/drive_tools.hpp` | The drive tools: `rezero`, `lock_tray`, `synchronize_cache`, `close_disc`, `read_profiles`, `read_capabilities`, `read_region`, `set_region`, `read_format_capacities` and `format_bd_re`, with their command builders and parsers |
@@ -253,7 +253,7 @@ The tests do not send data to CTDB.
 
 ## CRCs
 
-`Crc32` is the CRC-32 of zlib. Rip logs give it for the audio of each track ("copy CRC"). `Crc32SkipZero` skips the 16-bit samples that are zero. `crc16_ccitt()` is the CRC of the Q sub-channel and of CD-TEXT packs; the disc stores it inverted. `Md5` is the MD5 digest of RFC 1321, for the checksum files of DDP filesets. Do not use it for security.
+`Crc32` is the CRC-32 of zlib. Rip logs give it for the audio of each track ("copy CRC"). `Crc32SkipZero` skips the 16-bit samples that are zero. `crc16_ccitt()` is the CRC of the Q sub-channel and of CD-TEXT packs; the disc stores it inverted. `Md5` is the MD5 digest of RFC 1321, for the checksum files of DDP filesets. Do not use it for security. These three come from `dc_base`.
 
 ## Disc writing
 

@@ -7,6 +7,8 @@
 
 #include "erase_plan_util.hpp"
 #include "fat_layout.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +17,12 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::ascii_lower;
+using detail::le16;
+using detail::le32;
+using detail::put_utf8;
+using detail::utf16_to_utf8;
 
 namespace {
 
@@ -45,36 +53,6 @@ constexpr std::array<u16, 128> kCp437High{
     0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229, 0x2261, 0x00B1, 0x2265, 0x2264, 0x2320,
     0x2321, 0x00F7, 0x2248, 0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
 };
-
-/// Reads a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
-
-/// Appends a code point to UTF-8 text.
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out.push_back(static_cast<char>(c));
-    } else if (c < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (c >> 6U)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    } else if (c < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (c >> 12U)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (c >> 18U)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 12U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    }
-}
 
 /// Appends a byte of code page 437 to UTF-8 text.
 void put_cp437(std::string& out, u8 b) {
@@ -133,21 +111,8 @@ std::array<u16, 13> long_chars(const u8* r) noexcept {
 
 /// Gives the UTF-8 text of UTF-16 code units up to the first zero or FFFFh.
 std::string utf16_text(const std::vector<u16>& units) {
-    std::string out;
-    for (usize i = 0; i < units.size(); ++i) {
-        u32 c = units[i];
-        if (c == 0 || c == 0xFFFF) {
-            break;
-        }
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
-            c = 0x10000 + ((c - 0xD800) << 10U) + (units[i + 1] - 0xDC00U);
-            ++i;
-        } else if (c >= 0xD800 && c < 0xE000) {
-            c = 0xFFFD;
-        }
-        put_utf8(out, c);
-    }
-    return out;
+    const auto end = std::find_if(units.begin(), units.end(), [](u16 c) { return c == 0 || c == 0xFFFF; });
+    return utf16_to_utf8(std::span<const u16>(units.begin(), end));
 }
 
 /// Gives the date and time of a FAT date and time pair: the year from 1980, the month, the day, and the time in
@@ -268,17 +233,6 @@ DeletedName deleted_name(const std::vector<u8>& b, usize at) {
     std::memcpy(record.data(), b.data() + at, record.size());
     std::memcpy(record.data(), s.data(), s.size());
     out.text = short_name(record.data());
-    return out;
-}
-
-/// Makes ASCII letters small, for a comparison that ignores their case.
-std::string fold(std::string_view text) {
-    std::string out(text);
-    for (auto& c : out) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
     return out;
 }
 
@@ -1121,7 +1075,7 @@ bool has_fat(BlockSource& source) {
 
 /// Compares the two names with the rule of the file system.
 bool FatVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return fold(entry_name) == fold(path_part);
+    return ascii_lower(entry_name) == ascii_lower(path_part);
 }
 
 /// Gives the depth limit of the read limits.

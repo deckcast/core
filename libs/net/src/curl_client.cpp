@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/text.hpp>
 #include <deckcast/net/http.hpp>
 
 #include <deckcast/base/types.hpp>
@@ -24,16 +25,7 @@ bool global_init() {
     return ok;
 }
 
-/// Removes spaces and tabs at the two ends of text.
-std::string_view trim(std::string_view text) noexcept {
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n')) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
+using text::trim;
 
 /// Collects the response of one transfer.
 struct Transfer {

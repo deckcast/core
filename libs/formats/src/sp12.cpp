@@ -3,6 +3,8 @@
 
 #include <deckcast/formats/sp12.hpp>
 
+#include <deckcast/base/byte_order.hpp>
+
 #include <array>
 #include <string>
 
@@ -35,10 +37,7 @@ constexpr usize sectors_in(u32 track) noexcept {
     return track <= 17 ? 21 : track <= 24 ? 19 : track <= 30 ? 18 : 17;
 }
 
-/// Reads a 16-bit little-endian value.
-u32 le16(std::span<const u8> b, usize at) noexcept {
-    return b[at] | (u32{b[at + 1]} << 8U);
-}
+using endian::le16;
 
 /// Gives the 12-bit value of sample i of the data.
 u16 sample_at(std::span<const u8> stream, u64 i) noexcept {

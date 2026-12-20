@@ -3,6 +3,7 @@
 
 #include "flux_sides.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/flux_map.hpp>
 #include <deckcast/fs/hfe.hpp>
@@ -88,7 +89,7 @@ Result<FloppyReport> read_amiga_sides(std::span<const FluxSide> sides, const cha
     map.sectors_per_side = per_track;
     map.sides.reserve(sides.size());
     for (const auto& side : sides) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The floppy job was stopped");
         }
         auto flux = side.load();
@@ -183,7 +184,7 @@ Result<FloppyReport> read_flux_sides(std::span<const FluxSide> sides, const char
     map.sectors_per_side = per_track;
     map.sides.reserve(sides.size());
     for (const auto& side : sides) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The floppy job was stopped");
         }
         auto flux = side.load();

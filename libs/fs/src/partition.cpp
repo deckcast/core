@@ -3,9 +3,11 @@
 
 #include "deckcast/fs/partition.hpp"
 
+#include "checksum.hpp"
 #include "le_bytes.hpp"
 #include "partition_io.hpp"
 #include "table_scheme.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -17,6 +19,15 @@
 
 namespace dc::fs {
 
+using detail::add_partition;
+using detail::block_bytes;
+using detail::crc32;
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::read_at;
+using detail::utf16_bytes_to_utf8;
+
 namespace {
 
 /// The largest number of logical partitions that the reader follows in an extended partition chain.
@@ -24,49 +35,9 @@ constexpr usize kMaxLogical = 128;
 /// The largest GPT entry array that the reader reads (bytes).
 constexpr u64 kMaxGptArray = 1U << 20U;
 
-using detail::le16;
-using detail::le32;
-using detail::le64;
-
-using detail::add_partition;
-using detail::block_bytes;
-using detail::read_at;
-
 /// Converts UTF-16LE code units (up to the first zero) to UTF-8.
 std::string utf16le_to_utf8(const u8* p, usize units) {
-    std::string out;
-    for (usize i = 0; i < units; ++i) {
-        u32 c = le16(p + i * 2);
-        if (c == 0) {
-            break;
-        }
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units) {
-            const u32 low = le16(p + (i + 1) * 2);
-            if (low >= 0xDC00 && low < 0xE000) {
-                c = 0x10000 + ((c - 0xD800) << 10U) + (low - 0xDC00);
-                ++i;
-            }
-        }
-        if (c >= 0xD800 && c < 0xE000) {
-            c = 0xFFFD;  // A lone surrogate.
-        }
-        if (c < 0x80) {
-            out.push_back(static_cast<char>(c));
-        } else if (c < 0x800) {
-            out.push_back(static_cast<char>(0xC0 | (c >> 6U)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        } else if (c < 0x10000) {
-            out.push_back(static_cast<char>(0xE0 | (c >> 12U)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        } else {
-            out.push_back(static_cast<char>(0xF0 | (c >> 18U)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 12U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        }
-    }
-    return out;
+    return utf16_bytes_to_utf8(std::span<const u8>(p, units * 2), false, true);
 }
 
 /// Gives the short text of an MBR type byte.
@@ -558,22 +529,7 @@ std::string guid_text(const std::array<u8, 16>& g) {
 
 /// Computes the reflected CRC-32 with the polynomial EDB88320h, bit by bit with a table of 256 entries.
 u32 gpt_crc32(std::span<const u8> bytes) noexcept {
-    static const auto kTable = [] {
-        std::array<u32, 256> t{};
-        for (u32 i = 0; i < 256; ++i) {
-            u32 c = i;
-            for (int k = 0; k < 8; ++k) {
-                c = (c & 1U) != 0 ? 0xEDB88320U ^ (c >> 1U) : c >> 1U;
-            }
-            t[i] = c;
-        }
-        return t;
-    }();
-    u32 crc = 0xFFFFFFFFU;
-    for (const u8 b : bytes) {
-        crc = kTable[(crc ^ b) & 0xFFU] ^ (crc >> 8U);
-    }
-    return crc ^ 0xFFFFFFFFU;
+    return crc32(bytes);
 }
 
 }  // namespace dc::fs

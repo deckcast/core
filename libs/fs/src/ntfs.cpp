@@ -7,14 +7,17 @@
 // $MFT, $MFTMirr, $LogFile, $Volume, $AttrDef, the root folder, $Bitmap, $Boot, $BadClus, $Secure, $UpCase and
 // $Extend with $Quota, $ObjId and $Reparse.
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/fs/ntfs.hpp>
 
 #include "ntfs_blocks.hpp"
 #include "ntfs_build.hpp"
 #include "ntfs_upcase.hpp"
+#include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -22,6 +25,8 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::utf8_to_utf16;
 
 namespace {
 
@@ -61,11 +66,6 @@ enum : u64 {
 /// a record or a part of a write.
 constexpr usize sz(u64 v) noexcept {
     return static_cast<usize>(v);
-}
-
-/// Tells if a value is a power of two.
-bool power_of_two(u64 v) noexcept {
-    return v != 0 && (v & (v - 1)) == 0;
 }
 
 /// Gives the base-2 logarithm of a power of two.
@@ -109,7 +109,7 @@ Result<std::vector<Item>> build_items(const std::vector<FatNode>& nodes) {
         std::string_view rest = node.path;
         for (;;) {
             const auto slash = rest.find('/');
-            const std::u16string name = udf::utf8_to_utf16(rest.substr(0, slash));
+            const std::u16string name = utf8_to_utf16(rest.substr(0, slash));
             const bool last = slash == std::string_view::npos;
             if (bad_name(name) || name.size() > 255) {
                 return fail(ErrorCode::invalid_argument,
@@ -269,11 +269,6 @@ std::vector<u8> boot_sector(const NtfsLayout& l, const NtfsOptions& options) {
     return b;
 }
 
-/// Tells if the cancel flag is set.
-bool stopped(const std::atomic<bool>* cancel) noexcept {
-    return cancel != nullptr && cancel->load();
-}
-
 /// Gives a view index entry (for $SII and $SDH): the key and the data after it.
 IndexEntry view_entry(std::span<const u8> key, std::span<const u8> data, usize length) {
     IndexEntry e;
@@ -337,12 +332,12 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         return fail(ErrorCode::invalid_argument, "An NTFS volume needs at least 8 MiB");
     }
     const u32 cb = options.cluster_bytes == 0 ? std::max<u32>(4096, ss) : options.cluster_bytes;
-    if (!power_of_two(cb) || cb < ss || cb > kIndexBlock || !power_of_two(ss) || ss < 512 || ss > 4096) {
+    if (!std::has_single_bit(cb) || cb < ss || cb > kIndexBlock || !std::has_single_bit(ss) || ss < 512 || ss > 4096) {
         return fail(ErrorCode::invalid_argument,
                     "The NTFS cluster size must be a power of two from the sector size "
                     "to 4096 bytes");
     }
-    const auto label = udf::utf8_to_utf16(options.label);
+    const auto label = utf8_to_utf16(options.label);
     if (label.size() > 32) {
         return fail(ErrorCode::invalid_argument, "An NTFS volume label has at most 32 characters");
     }
@@ -951,7 +946,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         place.size = item.size;
         place.offset = item.resident ? 0 : item.lcn * cb;
         for (u64 at = 0; !item.resident && at < item.size; at += buffer.size()) {
-            if (stopped(cancel)) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The write was cancelled");
             }
             const u64 data = std::min<u64>(buffer.size(), item.size - at);

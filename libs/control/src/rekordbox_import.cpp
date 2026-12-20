@@ -3,6 +3,7 @@
 
 #include <deckcast/control/rekordbox_import.hpp>
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -30,15 +31,7 @@ enum Column : usize {
 /// The number of deck columns.
 constexpr usize deck_count = 4;
 
-/// Gives text without spaces, tabs and line ends at the two ends.
-std::string_view trim(std::string_view text) noexcept {
-    const auto first = text.find_first_not_of(" \t\r\n");
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    const auto last = text.find_last_not_of(" \t\r\n");
-    return text.substr(first, last - first + 1);
-}
+using text::trim;
 
 /// Splits a row at the commas. The files have no quotes.
 std::vector<std::string> split(std::string_view line) {
@@ -55,19 +48,7 @@ std::vector<std::string> split(std::string_view line) {
     }
 }
 
-/// Gives the value of a hexadecimal digit, or -1.
-int hex_digit(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
+using text::hex_digit_value;
 
 /// A MIDI message of a row: the status byte and the first data byte.
 struct Message {
@@ -83,7 +64,7 @@ std::optional<Message> parse_message(std::string_view text) noexcept {
     }
     std::array<int, 4> digits{};
     for (usize i = 0; i < 4; ++i) {
-        digits[i] = hex_digit(text[i]);
+        digits[i] = hex_digit_value(text[i]);
         if (digits[i] < 0) {
             return std::nullopt;
         }

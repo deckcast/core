@@ -7,6 +7,8 @@
 
 #include "archive_internal.hpp"
 #include "image_io.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -46,30 +48,6 @@ constexpr u64 kFiletimeToUnix = 116444736000000000ULL;
 /// The characters of the Windows Installer stream names, in the order of their codes.
 constexpr std::string_view kMsiAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._";
 
-/// Gives a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(get_le(p, 4));
-}
-
-/// Appends a code point as UTF-8.
-void append_utf8(std::string& out, u32 cp) {
-    if (cp < 0x80) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else if (cp < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    }
-}
-
 /// Tells if a UTF-16 unit is a character of a Windows Installer stream name (two packed characters, one character or
 /// the "!" of a table).
 bool is_msi_unit(u16 unit) noexcept {
@@ -81,7 +59,7 @@ bool is_msi_unit(u16 unit) noexcept {
 /// becomes "[5]". "/" and "\" become "_", so that each name is one part of a path.
 std::string entry_name(const std::vector<u16>& units) {
     std::string out;
-    for (usize i = 0; i < units.size(); ++i) {
+    for (usize i = 0; i < units.size();) {
         const u16 u = units[i];
         if (u >= 0x3800 && u < 0x4800) {
             const u32 c = u - 0x3800U;
@@ -95,15 +73,11 @@ std::string entry_name(const std::vector<u16>& units) {
             out += "[" + std::to_string(u) + "]";
         } else if (u == '/' || u == '\\') {
             out.push_back('_');
-        } else if (u >= 0xD800 && u < 0xDC00 && i + 1 < units.size() && units[i + 1] >= 0xDC00 &&
-                   units[i + 1] < 0xE000) {
-            append_utf8(out, 0x10000U + ((u - 0xD800U) << 10) + (units[i + 1] - 0xDC00U));
-            ++i;
-        } else if (u >= 0xD800 && u < 0xE000) {
-            append_utf8(out, 0xFFFD);
         } else {
-            append_utf8(out, u);
+            put_utf8(out, next_utf16(units.size(), [&units](usize k) { return u32{units[k]}; }, i));
+            continue;
         }
+        ++i;
     }
     return out;
 }

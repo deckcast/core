@@ -19,8 +19,7 @@ constexpr u32 rotl(u32 x, unsigned n) noexcept {
 void sha1_block(std::array<u32, 5>& h, const u8* block) noexcept {
     std::array<u32, 80> w{};
     for (usize i = 0; i < 16; ++i) {
-        w[i] = (u32{block[i * 4]} << 24U) | (u32{block[i * 4 + 1]} << 16U) | (u32{block[i * 4 + 2]} << 8U) |
-               u32{block[i * 4 + 3]};
+        w[i] = endian::be32(block + i * 4);
     }
     for (usize i = 16; i < 80; ++i) {
         w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
@@ -62,53 +61,17 @@ void sha1_block(std::array<u32, 5>& h, const u8* block) noexcept {
 
 }  // namespace
 
-/// Fills the block buffer and processes each full block.
-void Sha1::update(std::span<const u8> data) noexcept {
-    usize used = static_cast<usize>(length_ % 64);
-    length_ += data.size();
-    usize at = 0;
-    if (used > 0) {
-        const usize n = std::min(data.size(), 64 - used);
-        std::memcpy(buffer_.data() + used, data.data(), n);
-        at = n;
-        used += n;
-        if (used < 64) {
-            return;
-        }
-        sha1_block(state_, buffer_.data());
-    }
-    for (; at + 64 <= data.size(); at += 64) {
-        sha1_block(state_, data.data() + at);
-    }
-    if (at < data.size()) {
-        std::memcpy(buffer_.data(), data.data() + at, data.size() - at);
-    }
+/// Processes one block of 64 bytes.
+void Sha1::block(const u8* data) noexcept {
+    sha1_block(state_, data);
 }
 
-/// Adds the bytes of the text.
-void Sha1::update(std::string_view data) noexcept {
-    update(std::span<const u8>(reinterpret_cast<const u8*>(data.data()), data.size()));
-}
-
-/// Adds 0x80, zeros and the length in bits (big-endian), then gives the state as bytes.
+/// Adds the padding, then gives the state big-endian.
 Sha1Digest Sha1::finish() noexcept {
-    const u64 bits = length_ * 8U;
-    const usize used = static_cast<usize>(length_ % 64);
-    std::array<u8, 128> tail{};
-    tail[0] = 0x80;
-    const usize pad = used < 56 ? 56 - used : 120 - used;
-    for (usize i = 0; i < 8; ++i) {
-        tail[pad + 7 - i] = static_cast<u8>(bits >> (8U * i));
-    }
-    const u64 length = length_;
-    update(std::span<const u8>(tail.data(), pad + 8));
-    length_ = length;
+    pad();
     Sha1Digest out{};
     for (usize i = 0; i < 5; ++i) {
-        out[i * 4] = static_cast<u8>(state_[i] >> 24U);
-        out[i * 4 + 1] = static_cast<u8>(state_[i] >> 16U);
-        out[i * 4 + 2] = static_cast<u8>(state_[i] >> 8U);
-        out[i * 4 + 3] = static_cast<u8>(state_[i]);
+        endian::put_be32(out.data() + 4 * i, state_[i]);
     }
     return out;
 }

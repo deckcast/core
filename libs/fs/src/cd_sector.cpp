@@ -2,12 +2,17 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/cd_sector.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <utility>
 
 namespace dc::fs {
+
+using detail::put_le32;
+
 namespace {
 
 /// The EDC polynomial x^32 + x^31 + x^16 + x^15 + x^4 + x^3 + x + 1 without x^32, with the bits
@@ -90,13 +95,6 @@ void put_sync_and_address(std::span<u8, kRawSectorBytes> out, u32 sector, u8 mod
     out[13] = bcd(address / 75 % 60);
     out[14] = bcd(address % 75);
     out[15] = mode;
-}
-
-/// Writes a 32-bit value in little-endian order.
-void put_le32(u8* p, u32 v) noexcept {
-    for (u32 i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8 * i));
-    }
 }
 
 }  // namespace

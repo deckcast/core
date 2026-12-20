@@ -5,6 +5,7 @@
 /// @file
 /// A small reader for the XML answers of the S3 API, and the times of the S3 API. Internal to dc_object.
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <cstdint>
@@ -22,11 +23,10 @@ namespace dc::object::detail {
 /// Gives the text of the first element with a name, with the entities decoded, or an empty string.
 [[nodiscard]] std::string xml_text(std::string_view xml, std::string_view name);
 
-/// Decodes the five named entities and the numeric character references of XML text.
-[[nodiscard]] std::string xml_unescape(std::string_view text);
-
-/// Encodes text for XML: &, <, >, " and ' become entities.
-[[nodiscard]] std::string xml_escape(std::string_view text);
+/// Decodes the five named entities and the numeric character references of XML text, and encodes text for XML: the
+/// functions of dc_base.
+using text::xml_escape;
+using text::xml_unescape;
 
 /// Reads a time in the ISO 8601 form of the S3 API, for example "2009-10-12T17:50:30.000Z", as
 /// milliseconds since 1970 (UTC).

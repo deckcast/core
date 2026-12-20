@@ -6,6 +6,8 @@
 #include "erase_plan_util.hpp"
 #include "exfat_util.hpp"
 #include "fat_layout.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +16,12 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::ascii_lower;
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::utf16_to_utf8;
 
 namespace {
 
@@ -42,70 +50,6 @@ constexpr usize kNameChars = 15;
 constexpr u32 kBadCluster = 0xFFFFFFF7;
 /// The largest number of FAT sectors that the cache keeps before it starts again.
 constexpr usize kFatCacheSectors = 4096;
-
-/// Reads a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
-
-/// Reads a little-endian u64.
-u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32U);
-}
-
-/// Appends a code point to UTF-8 text.
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out.push_back(static_cast<char>(c));
-    } else if (c < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (c >> 6U)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    } else if (c < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (c >> 12U)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (c >> 18U)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 12U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    }
-}
-
-/// Gives UTF-8 text of UTF-16 code units. An unpaired surrogate becomes U+FFFD.
-std::string utf16_to_utf8(const std::vector<u16>& units) {
-    std::string out;
-    out.reserve(units.size());
-    for (usize i = 0; i < units.size(); ++i) {
-        const u32 c = units[i];
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
-            put_utf8(out, 0x10000 + ((c - 0xD800) << 10U) + (static_cast<u32>(units[i + 1]) - 0xDC00));
-            ++i;
-        } else if (c >= 0xD800 && c < 0xE000) {
-            put_utf8(out, 0xFFFD);
-        } else {
-            put_utf8(out, c);
-        }
-    }
-    return out;
-}
-
-/// Makes ASCII letters small, for a comparison that ignores their case.
-std::string fold(std::string_view text) {
-    std::string out(text);
-    for (auto& c : out) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-    return out;
-}
 
 /// Gives the date of an exFAT timestamp: the year from 1980, the month, the day and the time in 2-second steps, with
 /// the 10 ms increments and the offset from UTC in 15-minute steps when its valid bit is set.
@@ -999,7 +943,7 @@ bool has_exfat(BlockSource& source) {
 
 /// Compares the two names with the rule of the file system.
 bool ExfatVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return fold(entry_name) == fold(path_part);
+    return ascii_lower(entry_name) == ascii_lower(path_part);
 }
 
 /// Gives the depth limit of the read limits.

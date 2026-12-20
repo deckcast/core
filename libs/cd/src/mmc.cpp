@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/mmc.hpp>
 
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -509,10 +510,7 @@ Cdb send_disc_structure_cdb(u8 format, u16 length) noexcept {
 
 namespace {
 
-/// Reads a big-endian 32-bit value.
-u32 be32(std::span<const u8> data, usize at) noexcept {
-    return (u32{data[at]} << 24U) | (u32{data[at + 1]} << 16U) | (u32{data[at + 2]} << 8U) | data[at + 3];
-}
+using endian::be32;
 
 }  // namespace
 

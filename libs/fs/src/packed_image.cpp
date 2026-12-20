@@ -2,7 +2,9 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "codecs.hpp"
+#include "le_bytes.hpp"
 #include "packed_internal.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
@@ -16,6 +18,10 @@
 #include <vector>
 
 namespace dc::fs {
+
+using detail::ascii_upper;
+using detail::get_le;
+using detail::put_le;
 
 namespace detail {
 
@@ -336,7 +342,7 @@ std::filesystem::path isz_segment(const std::filesystem::path& first, u32 n) {
     p.replace_extension(ext);
     if (!std::filesystem::exists(p)) {
         for (char& c : ext) {
-            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            c = ascii_upper(c);
         }
         p.replace_extension(ext);
     }

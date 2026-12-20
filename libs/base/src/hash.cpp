@@ -3,6 +3,8 @@
 
 #include <deckcast/base/hash.hpp>
 
+#include <deckcast/base/byte_order.hpp>
+
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -113,36 +115,6 @@ enum : u32 { kChunkStart = 1, kChunkEnd = 2, kParent = 4, kRoot = 8 };
 /// The bytes of a BLAKE3 chunk.
 constexpr usize kChunkBytes = 1024;
 
-/// Reads a big-endian 64-bit word.
-u64 load_be64(const u8* p) noexcept {
-    u64 v = 0;
-    for (int i = 0; i < 8; ++i) {
-        v = (v << 8U) | p[i];
-    }
-    return v;
-}
-
-/// Reads a little-endian 64-bit word.
-u64 load_le64(const u8* p) noexcept {
-    u64 v = 0;
-    for (int i = 7; i >= 0; --i) {
-        v = (v << 8U) | p[i];
-    }
-    return v;
-}
-
-/// Reads a little-endian 32-bit word.
-u32 load_le32(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
-
-/// Writes a little-endian 32-bit word.
-void store_le32(u8* p, u32 v) noexcept {
-    for (int i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * static_cast<unsigned>(i)));
-    }
-}
-
 /// Gives the bytes of text as a span.
 std::span<const u8> bytes_of(std::string_view text) noexcept {
     return {reinterpret_cast<const u8*>(text.data()), text.size()};
@@ -165,7 +137,7 @@ std::array<u32, 8> blake3_compress(const std::array<u32, 8>& cv, const u8* block
                                    u32 flags) noexcept {
     std::array<u32, 16> m{};
     for (usize i = 0; i < 16; ++i) {
-        m[i] = load_le32(block + 4 * i);
+        m[i] = endian::le32(block + 4 * i);
     }
     std::array<u32, 16> v{cv[0],
                           cv[1],
@@ -211,8 +183,8 @@ std::array<u32, 8> blake3_compress(const std::array<u32, 8>& cv, const u8* block
 std::array<u32, 8> blake3_parent(const std::array<u32, 8>& left, const std::array<u32, 8>& right, u32 flags) noexcept {
     std::array<u8, 64> block{};
     for (usize i = 0; i < 8; ++i) {
-        store_le32(block.data() + 4 * i, left[i]);
-        store_le32(block.data() + 32 + 4 * i, right[i]);
+        endian::put_le32(block.data() + 4 * i, left[i]);
+        endian::put_le32(block.data() + 32 + 4 * i, right[i]);
     }
     return blake3_compress(kBlake3Iv, block.data(), 64, 0, kParent | flags);
 }
@@ -240,53 +212,12 @@ void Crc64::update(std::span<const u8> data) noexcept {
 /// Starts with the SHA-512 initial value.
 Sha512::Sha512() noexcept : state_(kSha512Iv) {}
 
-/// Fills the buffer, and processes each full block.
-void Sha512::update(std::span<const u8> data) noexcept {
-    usize used = static_cast<usize>(length_ % 128);
-    length_ += data.size();
-    usize at = 0;
-    if (used > 0) {
-        const usize n = std::min(data.size(), 128 - used);
-        std::memcpy(buffer_.data() + used, data.data(), n);
-        used += n;
-        at = n;
-        if (used < 128) {
-            return;
-        }
-        block(buffer_.data());
-    }
-    for (; at + 128 <= data.size(); at += 128) {
-        block(data.data() + at);
-    }
-    if (at < data.size()) {
-        std::memcpy(buffer_.data(), data.data() + at, data.size() - at);
-    }
-}
-
-/// Adds the bytes of the text.
-void Sha512::update(std::string_view data) noexcept {
-    update(bytes_of(data));
-}
-
-/// Adds the 80h byte, the zero bytes and the 128-bit length in bits, then gives the state big-endian.
+/// Adds the padding with the 128-bit length, then gives the state big-endian.
 Sha512Digest Sha512::finish() noexcept {
-    const u64 bits = length_ * 8;
-    const usize used = static_cast<usize>(length_ % 128);
-    std::array<u8, 256> pad{};
-    pad[0] = 0x80;
-    const usize pad_len = (used < 112 ? 112 - used : 240 - used);
-    for (int i = 0; i < 8; ++i) {
-        pad[pad_len + 8 + static_cast<usize>(i)] = static_cast<u8>(bits >> (56U - 8U * static_cast<unsigned>(i)));
-    }
-    pad[pad_len + 7] = static_cast<u8>(length_ >> 61U);
-    const u64 saved = length_;
-    update(std::span<const u8>(pad.data(), pad_len + 16));
-    length_ = saved;
+    pad();
     Sha512Digest out{};
     for (usize i = 0; i < 8; ++i) {
-        for (usize k = 0; k < 8; ++k) {
-            out[i * 8 + k] = static_cast<u8>(state_[i] >> (56U - 8U * k));
-        }
+        endian::put_be64(out.data() + 8 * i, state_[i]);
     }
     return out;
 }
@@ -295,7 +226,7 @@ Sha512Digest Sha512::finish() noexcept {
 void Sha512::block(const u8* data) noexcept {
     std::array<u64, 80> w{};
     for (usize t = 0; t < 16; ++t) {
-        w[t] = load_be64(data + 8 * t);
+        w[t] = endian::be64(data + 8 * t);
     }
     for (usize t = 16; t < 80; ++t) {
         const u64 s0 = std::rotr(w[t - 15], 1) ^ std::rotr(w[t - 15], 8) ^ (w[t - 15] >> 7U);
@@ -368,7 +299,7 @@ typename Sha3<Bytes>::Digest Sha3<Bytes>::finish() noexcept {
 template <usize Bytes>
 void Sha3<Bytes>::absorb() noexcept {
     for (usize i = 0; i < buffer_.size() / 8; ++i) {
-        state_[i] ^= load_le64(buffer_.data() + 8 * i);
+        state_[i] ^= endian::le64(buffer_.data() + 8 * i);
     }
     used_ = 0;
     auto& a = state_;
@@ -446,7 +377,7 @@ Blake2bDigest Blake2b::finish() noexcept {
 void Blake2b::compress(bool last) noexcept {
     std::array<u64, 16> m{};
     for (usize i = 0; i < 16; ++i) {
-        m[i] = load_le64(buffer_.data() + 8 * i);
+        m[i] = endian::le64(buffer_.data() + 8 * i);
     }
     std::array<u64, 16> v{};
     for (usize i = 0; i < 8; ++i) {
@@ -550,18 +481,18 @@ Blake3Digest Blake3::finish() noexcept {
     }
     Blake3Digest digest{};
     for (usize i = 0; i < 8; ++i) {
-        store_le32(digest.data() + 4 * i, out[i]);
+        endian::put_le32(digest.data() + 4 * i, out[i]);
     }
     return digest;
 }
 
 namespace {
 
-/// The CRC-32C tables for eight bytes at a time: table 0 is the table for one byte, and table k gives the effect of a
-/// byte that is k bytes before the end of the group.
-constexpr std::array<std::array<u32, 256>, 8> make_crc32c_tables() noexcept {
+/// The tables of a reflected CRC-32 for eight bytes at a time: table 0 is the table for one byte, and table k gives
+/// the effect of a byte that is k bytes before the end of the group.
+constexpr std::array<std::array<u32, 256>, 8> make_crc32_tables(u32 reflected_polynomial) noexcept {
     std::array<std::array<u32, 256>, 8> t{};
-    t[0] = make_reflected_table<u32>(0x82F63B78U);
+    t[0] = make_reflected_table<u32>(reflected_polynomial);
     for (usize k = 1; k < 8; ++k) {
         for (usize i = 0; i < 256; ++i) {
             t[k][i] = (t[k - 1][i] >> 8U) ^ t[0][t[k - 1][i] & 0xFFU];
@@ -570,8 +501,44 @@ constexpr std::array<std::array<u32, 256>, 8> make_crc32c_tables() noexcept {
     return t;
 }
 
-/// The CRC-32C tables.
-constexpr auto kCrc32cTables = make_crc32c_tables();
+/// The CRC-32C tables: polynomial 1EDC6F41h reflected.
+constexpr auto kCrc32cTables = make_crc32_tables(0x82F63B78U);
+
+/// The CRC-32 tables: polynomial 04C11DB7h reflected.
+constexpr auto kCrc32Tables = make_crc32_tables(0xEDB88320U);
+
+/// Adds bytes to the raw state of a reflected CRC-32: eight bytes at a time with the eight tables, then the last
+/// bytes one at a time.
+u32 crc32_update(const std::array<std::array<u32, 256>, 8>& t, u32 c, std::span<const u8> data) noexcept {
+    usize at = 0;
+    for (; at + 8 <= data.size(); at += 8) {
+        const u8* p = data.data() + at;
+        const u32 lo = c ^ endian::le32(p);
+        const u32 hi = endian::le32(p + 4);
+        c = t[7][lo & 0xFFU] ^ t[6][(lo >> 8U) & 0xFFU] ^ t[5][(lo >> 16U) & 0xFFU] ^ t[4][lo >> 24U] ^
+            t[3][hi & 0xFFU] ^ t[2][(hi >> 8U) & 0xFFU] ^ t[1][(hi >> 16U) & 0xFFU] ^ t[0][hi >> 24U];
+    }
+    for (; at < data.size(); ++at) {
+        c = t[0][(c ^ data[at]) & 0xFFU] ^ (c >> 8U);
+    }
+    return c;
+}
+
+/// Makes the table of the CRC-16 with polynomial 1021h, not reflected, for one byte at a time.
+constexpr std::array<u16, 256> make_ccitt_table() noexcept {
+    std::array<u16, 256> table{};
+    for (u32 i = 0; i < 256; ++i) {
+        u32 c = i << 8U;
+        for (int k = 0; k < 8; ++k) {
+            c = (c & 0x8000U) != 0 ? (c << 1U) ^ 0x1021U : c << 1U;
+        }
+        table[i] = static_cast<u16>(c);
+    }
+    return table;
+}
+
+/// The table of the CRC-16 with polynomial 1021h.
+constexpr auto kCcittTable = make_ccitt_table();
 
 /// The SHA-224 initial value (FIPS 180-4, section 5.3.2).
 constexpr std::array<u32, 8> kSha224Iv{0xc1059ed8U, 0x367cd507U, 0x3070dd17U, 0xf70e5939U,
@@ -617,22 +584,23 @@ void Adler32::update(std::span<const u8> data) noexcept {
     b_ = b;
 }
 
-/// Adds eight bytes at a time with the eight tables, then the last bytes one at a time.
+/// Uses the shared code of the reflected CRC-32 with the CRC-32C tables.
 void Crc32c::update(std::span<const u8> data) noexcept {
-    u32 c = state_;
-    usize at = 0;
-    const auto& t = kCrc32cTables;
-    for (; at + 8 <= data.size(); at += 8) {
-        const u8* p = data.data() + at;
-        const u32 lo = c ^ load_le32(p);
-        const u32 hi = load_le32(p + 4);
-        c = t[7][lo & 0xFFU] ^ t[6][(lo >> 8U) & 0xFFU] ^ t[5][(lo >> 16U) & 0xFFU] ^ t[4][lo >> 24U] ^
-            t[3][hi & 0xFFU] ^ t[2][(hi >> 8U) & 0xFFU] ^ t[1][(hi >> 16U) & 0xFFU] ^ t[0][hi >> 24U];
+    state_ = crc32_update(kCrc32cTables, state_, data);
+}
+
+/// Uses the shared code of the reflected CRC-32 with the CRC-32 tables.
+void Crc32::update(std::span<const u8> data) noexcept {
+    state_ = crc32_update(kCrc32Tables, state_, data);
+}
+
+/// Uses the byte table, high byte first.
+u16 crc16_ccitt(std::span<const u8> data, u16 crc) noexcept {
+    u32 c = crc;
+    for (const u8 b : data) {
+        c = (c << 8U) ^ kCcittTable[((c >> 8U) ^ b) & 0xFFU];
     }
-    for (; at < data.size(); ++at) {
-        c = t[0][(c ^ data[at]) & 0xFFU] ^ (c >> 8U);
-    }
-    state_ = c;
+    return static_cast<u16>(c);
 }
 
 /// Starts SHA-256 with the SHA-224 initial value.
@@ -704,7 +672,7 @@ Blake2sDigest Blake2s::finish() noexcept {
 void Blake2s::compress(bool last) noexcept {
     std::array<u32, 16> m{};
     for (usize i = 0; i < 16; ++i) {
-        m[i] = load_le32(buffer_.data() + 4 * i);
+        m[i] = endian::le32(buffer_.data() + 4 * i);
     }
     std::array<u32, 16> v{};
     for (usize i = 0; i < 8; ++i) {
@@ -742,44 +710,13 @@ void Blake2s::compress(bool last) noexcept {
     }
 }
 
-/// Fills the buffer, and processes each full block.
-void Md4::update(std::span<const u8> data) noexcept {
-    usize used = static_cast<usize>(length_ % 64);
-    length_ += data.size();
-    usize at = 0;
-    if (used > 0) {
-        const usize n = std::min(data.size(), 64 - used);
-        std::memcpy(buffer_.data() + used, data.data(), n);
-        used += n;
-        at = n;
-        if (used < 64) {
-            return;
-        }
-        block(buffer_.data());
-    }
-    for (; at + 64 <= data.size(); at += 64) {
-        block(data.data() + at);
-    }
-    if (at < data.size()) {
-        std::memcpy(buffer_.data(), data.data() + at, data.size() - at);
-    }
-}
-
-/// Adds the 80h byte, the zero bytes and the 64-bit length in bits (little-endian), then gives the state
-/// little-endian (RFC 1320, sections 3.1 to 3.5).
+/// Adds the padding with the 64-bit length (little-endian), then gives the state little-endian (RFC 1320, sections
+/// 3.1 to 3.5).
 Md4Digest Md4::finish() noexcept {
-    const u64 bits = length_ * 8;
-    const usize used = static_cast<usize>(length_ % 64);
-    std::array<u8, 128> pad{};
-    pad[0] = 0x80;
-    const usize pad_len = used < 56 ? 56 - used : 120 - used;
-    for (usize i = 0; i < 8; ++i) {
-        pad[pad_len + i] = static_cast<u8>(bits >> (8U * i));
-    }
-    update(std::span<const u8>(pad.data(), pad_len + 8));
+    pad();
     Md4Digest out{};
     for (usize i = 0; i < 4; ++i) {
-        store_le32(out.data() + 4 * i, state_[i]);
+        endian::put_le32(out.data() + 4 * i, state_[i]);
     }
     return out;
 }
@@ -788,7 +725,7 @@ Md4Digest Md4::finish() noexcept {
 void Md4::block(const u8* data) noexcept {
     std::array<u32, 16> x{};
     for (usize i = 0; i < 16; ++i) {
-        x[i] = load_le32(data + 4 * i);
+        x[i] = endian::le32(data + 4 * i);
     }
     u32 a = state_[0];
     u32 b = state_[1];

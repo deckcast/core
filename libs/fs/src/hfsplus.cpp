@@ -5,6 +5,8 @@
 // the names of TN1150.
 
 #include "deckcast/fs/hfsplus.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/partition.hpp>
@@ -18,6 +20,12 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::be16;
+using detail::be32;
+using detail::be64;
+using detail::next_utf16;
+using detail::put_utf8;
 
 namespace {
 
@@ -82,21 +90,6 @@ constexpr std::u16string_view kPrivateFiles{u"\0\0\0\0HFS+ Private Data", 21};
 /// The name of the private folder of folder hard links.
 constexpr std::u16string_view kPrivateFolders = u".HFS+ Private Directory Data\r";
 
-/// Reads a big-endian 16-bit value.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>((p[0] << 8) | p[1]);
-}
-
-/// Reads a big-endian 32-bit value.
-u32 be32(const u8* p) noexcept {
-    return (u32{p[0]} << 24) | (u32{p[1]} << 16) | (u32{p[2]} << 8) | u32{p[3]};
-}
-
-/// Reads a big-endian 64-bit value.
-u64 be64(const u8* p) noexcept {
-    return (u64{be32(p)} << 32) | be32(p + 4);
-}
-
 /// Gives the date of an HFS+ time: seconds since 1904-01-01 00:00. 0 gives no date.
 DateTime hfs_time(u32 seconds) {
     DateTime out;
@@ -145,32 +138,9 @@ std::u16string uni_name(std::span<const u8> bytes) {
 std::string utf8_name(std::u16string_view name) {
     std::string out;
     out.reserve(name.size());
-    for (usize i = 0; i < name.size(); ++i) {
-        u32 cp = name[i];
-        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < name.size() && name[i + 1] >= 0xDC00 && name[i + 1] < 0xE000) {
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (static_cast<u32>(name[i + 1]) - 0xDC00);
-            ++i;
-        } else if (cp >= 0xD800 && cp < 0xE000) {
-            cp = 0xFFFD;
-        }
-        if (cp == '/') {
-            cp = ':';
-        }
-        if (cp < 0x80) {
-            out += static_cast<char>(cp);
-        } else if (cp < 0x800) {
-            out += static_cast<char>(0xC0 | (cp >> 6));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else if (cp < 0x10000) {
-            out += static_cast<char>(0xE0 | (cp >> 12));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (cp >> 18));
-            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        }
+    for (usize i = 0; i < name.size();) {
+        const u32 cp = next_utf16(name.size(), [name](usize k) { return u32{name[k]}; }, i);
+        put_utf8(out, cp == '/' ? u32{':'} : cp);
     }
     return out;
 }

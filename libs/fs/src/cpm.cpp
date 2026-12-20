@@ -5,17 +5,22 @@
 #include <deckcast/fs/extent_read.hpp>
 
 #include "cpm_layout.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <map>
 #include <tuple>
 
 namespace dc::fs {
-namespace {
 
 using detail::cpm_record_offset;
+using detail::le16;
+using detail::same_name_ascii;
+
+namespace {
+
 /// The bytes of a CP/M record.
 constexpr u32 kRecord = detail::kCpmRecord;
 /// The bytes of a directory entry.
@@ -37,11 +42,6 @@ const std::array<CpmFormat, 6> kFormats{{
     {"Amstrad PCW 720 KB", 80, 2, 9, 512, 1, 2048, 256, {}},
     {"Amstrad PCW16 1.44 MB", 80, 2, 18, 512, 1, 4096, 256, {}},
 }};
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
 
 /// Tells if a name byte (without its attribute bit) is a printable character.
 bool name_byte_ok(u8 b) noexcept {
@@ -66,13 +66,6 @@ std::string entry_name(const u8* e) {
         type.pop_back();
     }
     return type.empty() ? name : name + "." + type;
-}
-
-/// Compares names without case.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
 }
 
 /// The name of the folder of a user number.
@@ -162,7 +155,7 @@ std::span<const CpmFormat> cpm_formats() noexcept {
 /// Looks for the name in the table.
 const CpmFormat* find_cpm_format(std::string_view name) noexcept {
     for (const auto& f : kFormats) {
-        if (same_name(f.name, name)) {
+        if (same_name_ascii(f.name, name)) {
             return &f;
         }
     }
@@ -298,7 +291,7 @@ Result<Entry> CpmVolume::find(std::string_view path) {
         name = path.substr(slash + 1);
         bool found = false;
         for (u32 u = 1; u < 16 && !found; ++u) {
-            if (same_name(folder, user_folder(u))) {
+            if (same_name_ascii(folder, user_folder(u))) {
                 user = u;
                 found = true;
             }
@@ -308,13 +301,13 @@ Result<Entry> CpmVolume::find(std::string_view path) {
         }
     }
     for (const auto& r : records_) {
-        if (r.file.user == user && same_name(r.entry.name, name)) {
+        if (r.file.user == user && same_name_ascii(r.entry.name, name)) {
             return r.entry;
         }
     }
     if (slash == std::string_view::npos) {
         for (u32 u = 1; u < 16; ++u) {
-            if (same_name(name, user_folder(u))) {
+            if (same_name_ascii(name, user_folder(u))) {
                 for (const auto& r : records_) {
                     if (r.file.user == u) {
                         Entry e;
@@ -328,19 +321,6 @@ Result<Entry> CpmVolume::find(std::string_view path) {
         }
     }
     return fail(ErrorCode::not_found, "No such file: " + std::string(path));
-}
-
-/// Copies the bytes of the extents, with zeros for the parts without storage.
-Result<usize> CpmVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record of the entry.
-Result<CpmFile> CpmVolume::file_info(const Entry& file) const {
-    if (file.folder || file.id == 0 || file.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
-    }
-    return records_[static_cast<usize>(file.id - 1)].file;
 }
 
 /// Visits the files of user 0, then the files of each user folder.

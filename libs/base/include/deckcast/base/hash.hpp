@@ -3,12 +3,12 @@
 #pragma once
 
 /// @file
-/// Checksums and digests of files, calculated in parts: Adler-32 (RFC 1950), CRC-16/ARC, CRC-32C, CRC-64/XZ,
-/// MD4 (RFC 1320) and the ED2K hash, SHA-224, SHA-384, SHA-512 and SHA-512/256 (FIPS 180-4), SHA3-256 and SHA3-512
-/// (FIPS 202), BLAKE2b-512 and BLAKE2s-256 (RFC 7693), BLAKE3 (the BLAKE3 specification, 256-bit output), and
-/// XXH3-64 and XXH3-128 (from the xxHash library). Each one except XXH3 is written from its public specification.
-/// Programs use them to make and check checksum files of images and other large files. SHA-256 and SHA-1 are in
-/// crypto.hpp, and CRC-32 and MD5 in deckcast/cd/crc.hpp.
+/// Checksums and digests of files, calculated in parts: Adler-32 (RFC 1950), CRC-16/ARC, CRC-16/XMODEM, CRC-32,
+/// CRC-32C, CRC-64/XZ, MD4 (RFC 1320) and the ED2K hash, MD5 (RFC 1321), SHA-224, SHA-384, SHA-512 and SHA-512/256
+/// (FIPS 180-4), SHA3-256 and SHA3-512 (FIPS 202), BLAKE2b-512 and BLAKE2s-256 (RFC 7693), BLAKE3 (the BLAKE3
+/// specification, 256-bit output), and XXH3-64 and XXH3-128 (from the xxHash library). Each one except XXH3 is
+/// written from its public specification. Programs use them to make and check checksum files of images and other
+/// large files. SHA-256 and SHA-1 are in crypto.hpp.
 
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/types.hpp>
@@ -24,6 +24,13 @@ namespace dc {
 /// "123456789" is BB3Dh.
 class Crc16 {
 public:
+    /// Starts a checksum.
+    Crc16() noexcept = default;
+
+    /// Continues a checksum from the value of the bytes before, or starts from another value (FFFFh for the group
+    /// descriptors of ext4).
+    explicit Crc16(u16 previous) noexcept : state_(previous) {}
+
     /// Adds bytes to the checksum.
     void update(std::span<const u8> data) noexcept;
 
@@ -52,7 +59,7 @@ private:
 using Sha512Digest = std::array<u8, 64>;
 
 /// Calculates a SHA-512 digest (FIPS 180-4) in parts.
-class Sha512 {
+class Sha512 : public detail::BlockDigest<Sha512, 128, true> {
 public:
     /// Starts a SHA-512 digest.
     Sha512() noexcept;
@@ -60,22 +67,16 @@ public:
     /// Starts a digest with another initial value, for SHA-384 and SHA-512/256.
     explicit Sha512(const std::array<u64, 8>& initial) noexcept : state_(initial) {}
 
-    /// Adds bytes to the digest.
-    void update(std::span<const u8> data) noexcept;
-
-    /// Adds the bytes of text to the digest.
-    void update(std::string_view data) noexcept;
-
     /// Ends the digest and gives its 64 bytes. Call it one time, after the last update().
     [[nodiscard]] Sha512Digest finish() noexcept;
 
 private:
+    friend class detail::BlockDigest<Sha512, 128, true>;
+
     /// Processes one block of 128 bytes.
     void block(const u8* data) noexcept;
 
     std::array<u64, 8> state_{};
-    std::array<u8, 128> buffer_{};
-    u64 length_{0};
 };
 
 /// Calculates a SHA-3 digest of Bytes bytes (FIPS 202: Keccak-f[1600], rate 200 - 2 * Bytes bytes) in parts.
@@ -211,6 +212,32 @@ private:
     u32 state_{~u32{0}};
 };
 
+/// Calculates a CRC-32 (ISO-HDLC: polynomial 04C11DB7h, reflected, the same as zlib and PKZIP) in parts. The check
+/// value of "123456789" is CBF43926h.
+class Crc32 {
+public:
+    /// Starts a checksum.
+    Crc32() noexcept = default;
+
+    /// Continues a checksum from the value of the bytes before (value() of an earlier Crc32), so that a checksum can
+    /// be calculated in parts without one object for all parts.
+    explicit Crc32(u32 previous) noexcept : state_(~previous) {}
+
+    /// Adds bytes to the checksum.
+    void update(std::span<const u8> data) noexcept;
+
+    /// Gives the checksum of the bytes so far.
+    [[nodiscard]] u32 value() const noexcept { return ~state_; }
+
+private:
+    u32 state_{~u32{0}};
+};
+
+/// Calculates the CRC-16 with polynomial 1021h, not reflected, no final XOR (XMODEM with start value 0, CCITT-FALSE
+/// with start value FFFFh). Give the CRC of the bytes before as crc to continue it, or another start value. The CD Q
+/// sub-channel, CD-TEXT, UDF tags and the MFM sectors of floppy disks use it.
+[[nodiscard]] u16 crc16_ccitt(std::span<const u8> data, u16 crc = 0) noexcept;
+
 /// A SHA-224 digest: 28 bytes.
 using Sha224Digest = std::array<u8, 28>;
 
@@ -298,21 +325,37 @@ private:
 using Md4Digest = std::array<u8, 16>;
 
 /// Calculates an MD4 digest (RFC 1320) in parts. MD4 is not secure; the ED2K hash uses it.
-class Md4 {
+class Md4 : public detail::BlockDigest<Md4, 64, false> {
 public:
-    /// Adds bytes to the digest.
-    void update(std::span<const u8> data) noexcept;
-
     /// Ends the digest and gives its 16 bytes. Call it one time, after the last update().
     [[nodiscard]] Md4Digest finish() noexcept;
 
 private:
+    friend class detail::BlockDigest<Md4, 64, false>;
+
     /// Processes one block of 64 bytes.
     void block(const u8* data) noexcept;
 
     std::array<u32, 4> state_{0x67452301U, 0xefcdab89U, 0x98badcfeU, 0x10325476U};
-    std::array<u8, 64> buffer_{};
-    u64 length_{0};
+};
+
+/// An MD5 digest: 16 bytes.
+using Md5Digest = std::array<u8, 16>;
+
+/// Calculates an MD5 digest (RFC 1321) in parts. MD5 is not secure against attacks: use it only to find changed or
+/// damaged files.
+class Md5 : public detail::BlockDigest<Md5, 64, false> {
+public:
+    /// Ends the digest and gives its 16 bytes. Call it one time, after the last update().
+    [[nodiscard]] Md5Digest finish() noexcept;
+
+private:
+    friend class detail::BlockDigest<Md5, 64, false>;
+
+    /// Processes one block of 64 bytes.
+    void block(const u8* data) noexcept;
+
+    std::array<u32, 4> state_{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U};
 };
 
 /// Calculates the ED2K hash (eDonkey and eMule) in parts: the MD4 of a file of at most 9,728,000 bytes, else the MD4

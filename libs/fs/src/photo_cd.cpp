@@ -7,12 +7,19 @@
 
 #include <deckcast/fs/photo_cd.hpp>
 
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
+
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstring>
 
 namespace dc::fs {
+
+using detail::be16;
+using detail::be32;
+using detail::same_name_ascii;
+
 namespace {
 
 /// The first sector of each plain level.
@@ -37,16 +44,6 @@ constexpr u32 kPlaneLuma = 0;
 constexpr u32 kPlaneC1 = 2;
 constexpr u32 kPlaneC2 = 3;
 
-/// Reads a big-endian 16-bit value.
-u32 be16(std::span<const u8> b, usize at) noexcept {
-    return (u32{b[at]} << 8U) | u32{b[at + 1]};
-}
-
-/// Reads a big-endian 32-bit value.
-u32 be32(std::span<const u8> b, usize at) noexcept {
-    return (u32{b[at]} << 24U) | (u32{b[at + 1]} << 16U) | (u32{b[at + 2]} << 8U) | u32{b[at + 3]};
-}
-
 /// Gives a text field without the trailing spaces, zeros and 0xFF bytes.
 std::string text_field(std::span<const u8> b, usize at, usize length) {
     std::string out(reinterpret_cast<const char*>(b.data() + at), length);
@@ -58,7 +55,7 @@ std::string text_field(std::span<const u8> b, usize at, usize length) {
 
 /// Gives a time field, or nothing when it is 0xFFFFFFFF (not given).
 std::optional<s64> time_field(std::span<const u8> b, usize at) noexcept {
-    const u32 v = be32(b, at);
+    const u32 v = be32(&b[at]);
     if (v == 0xFFFFFFFFU) {
         return std::nullopt;
     }
@@ -109,7 +106,7 @@ Result<HuffmanTable> read_table(std::span<const u8> pac, usize& at) {
         if (length > 16) {
             return fail(ErrorCode::parse, "A Huffman code of the Image Pac is longer than 16 bits");
         }
-        const u32 code = be16(pac, o + 1) & ~((1U << (16 - length)) - 1U);
+        const u32 code = be16(&pac[o + 1]) & ~((1U << (16 - length)) - 1U);
         const u32 span = 1U << (16 - length);
         for (u32 k = 0; k < span; ++k) {
             if (table.length[code + k] == 0) {
@@ -247,17 +244,10 @@ u8 srgb_byte(f64 v) noexcept {
     return to_byte(e * 255.0);
 }
 
-/// Tells if two names are the same without regard to case.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
-}
-
 /// Finds an entry of a list by name, without regard to case.
 const Entry* find_name(const std::vector<Entry>& list, std::string_view name, bool folder) {
     for (const auto& e : list) {
-        if (e.folder == folder && same_name(e.name, name)) {
+        if (e.folder == folder && same_name_ascii(e.name, name)) {
             return &e;
         }
     }
@@ -314,8 +304,8 @@ Result<ImagePacInfo> read_image_pac_info(std::span<const u8> pac) {
     info.top = top == 2 ? PcdLevel::sixteen_base : top == 1 ? PcdLevel::four_base : PcdLevel::base;
     info.ipe = (attr[2] & 0x10U) != 0;
     info.compression_class = static_cast<u8>((attr[2] >> 5U) & 0x03U);
-    info.four_base_end = be16(attr, 3);
-    info.sixteen_base_end = be16(attr, 5);
+    info.four_base_end = be16(&attr[3]);
+    info.sixteen_base_end = be16(&attr[5]);
     info.interleave = attr[9];
     return info;
 }
@@ -522,14 +512,14 @@ Result<PcdDiscInfo> parse_info_pcd(std::span<const u8> bytes) {
     info.version_major = bytes[8];
     info.version_minor = bytes[9];
     info.serial = text_field(bytes, 0x0A, 12);
-    info.created = static_cast<s64>(be32(bytes, 0x16));
-    info.modified = static_cast<s64>(be32(bytes, 0x1A));
-    const usize count = be16(bytes, 0x1E);
+    info.created = static_cast<s64>(be32(&bytes[0x16]));
+    info.modified = static_cast<s64>(be32(&bytes[0x1A]));
+    const usize count = be16(&bytes[0x1E]);
     if (bytes.size() < 0x6A + 6 * count) {
         return fail(ErrorCode::parse, "INFO.PCD is shorter than its picture list");
     }
     for (usize i = 0; i < count; ++i) {
-        info.images.push_back({be32(bytes, 0x6A + 6 * i), bytes[0x6E + 6 * i]});
+        info.images.push_back({be32(&bytes[0x6A + 6 * i]), bytes[0x6E + 6 * i]});
     }
     return info;
 }
@@ -539,7 +529,7 @@ Result<PcdOverview> parse_overview_pcd(std::span<const u8> bytes) {
     if (bytes.size() < 0x0C || std::memcmp(bytes.data(), "PCD_OPA", 7) != 0) {
         return fail(ErrorCode::parse, "The file is not OVERVIEW.PCD (no PCD_OPA)");
     }
-    const usize count = be16(bytes, 0x0A);
+    const usize count = be16(&bytes[0x0A]);
     if (bytes.size() < (5 + 18 * count) * kPcdSectorBytes || bytes.size() < 0x0C + count) {
         return fail(ErrorCode::parse, "OVERVIEW.PCD is shorter than its thumbnails");
     }
@@ -611,7 +601,8 @@ Result<PhotoCd> find_photo_cd(IsoVolume& volume) {
     }
     PhotoCd disc;
     for (const auto& e : list.value()) {
-        if (!e.folder && e.name.size() > 4 && same_name(std::string_view(e.name).substr(e.name.size() - 4), ".PCD")) {
+        if (!e.folder && e.name.size() > 4 &&
+            same_name_ascii(std::string_view(e.name).substr(e.name.size() - 4), ".PCD")) {
             disc.images.push_back(e);
         }
     }

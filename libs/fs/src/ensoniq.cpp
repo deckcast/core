@@ -4,15 +4,21 @@
 #include "deckcast/fs/ensoniq.hpp"
 
 #include "deckcast/fs/extent_read.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <iterator>
 
 namespace dc::fs {
+
+using detail::be16;
+using detail::be24;
+using detail::be32;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -41,21 +47,6 @@ constexpr usize kGkhLead = 8;
 constexpr usize kGkhTagBytes = 10;
 constexpr u8 kGkhDataTag = 0x0B;
 
-/// Reads a 16-bit value, most significant byte first.
-u16 be16(const u8* p) {
-    return static_cast<u16>((p[0] << 8U) | p[1]);
-}
-
-/// Reads a 24-bit value, most significant byte first.
-u32 be24(const u8* p) {
-    return (u32{p[0]} << 16U) | (u32{p[1]} << 8U) | p[2];
-}
-
-/// Reads a 32-bit value, most significant byte first.
-u32 be32(const u8* p) {
-    return (u32{p[0]} << 24U) | (u32{p[1]} << 16U) | (u32{p[2]} << 8U) | p[3];
-}
-
 /// Gives the name of a directory entry: the 12 bytes without the spaces at the end. Bytes that are not printable
 /// ASCII, and "/", become "_".
 std::string entry_name(const u8* p, usize n) {
@@ -68,13 +59,6 @@ std::string entry_name(const u8* p, usize n) {
         name.pop_back();
     }
     return name.empty() ? std::string("_") : name;
-}
-
-/// Tells if two names are the same without case.
-bool same_name(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
 }
 
 /// Puts folders first, then sorts by name.
@@ -297,14 +281,6 @@ Result<void> EnsoniqVolume::read_directory(const std::vector<Extent>& blocks, u6
     return {};
 }
 
-/// Gives the record of Entry::id.
-Result<const EnsoniqVolume::Record*> EnsoniqVolume::record_of(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > records_.size()) {
-        return fail(ErrorCode::not_found, "The entry is not on this Ensoniq disk");
-    }
-    return &records_[static_cast<usize>(entry.id - 1)];
-}
-
 /// Gives the children of the folder from the map.
 Result<std::vector<Entry>> EnsoniqVolume::list(const Entry& folder) {
     if (!folder.folder) {
@@ -317,25 +293,6 @@ Result<std::vector<Entry>> EnsoniqVolume::list(const Entry& folder) {
     }
     std::sort(out.begin(), out.end(), entry_before);
     return out;
-}
-
-/// Copies the bytes from the extents.
-Result<usize> EnsoniqVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record.
-Result<EnsoniqFile> EnsoniqVolume::file_info(const Entry& entry) const {
-    auto rec = record_of(entry);
-    if (!rec.ok()) {
-        return rec.error();
-    }
-    return rec.value()->file;
-}
-
-/// Compares the two names with the rule of the file system.
-bool EnsoniqVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name(entry_name, path_part);
 }
 
 /// Gives the depth limit of the read limits.

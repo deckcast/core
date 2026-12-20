@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include "el_torito.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <string_view>
 
 namespace dc::fs::el_torito {
+
+using detail::put_le16;
+using detail::put_le32;
 
 namespace {
 
@@ -20,18 +24,6 @@ constexpr u8 kMoreHeaders = 0x90;
 constexpr u8 kLastHeader = 0x91;
 /// The size of one catalog entry.
 constexpr usize kEntryBytes = 32;
-
-/// Writes a little-endian 16-bit value.
-void le16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-
-/// Writes a little-endian 32-bit value.
-void le32(u8* p, u32 v) noexcept {
-    le16(p, v & 0xFFFFU);
-    le16(p + 2, v >> 16U);
-}
 
 /// Gives the size in bytes of a floppy image of an emulation, or 0 for the other emulations.
 u64 floppy_bytes(BootEmulation e) noexcept {
@@ -50,10 +42,10 @@ u64 floppy_bytes(BootEmulation e) noexcept {
 void put_entry(u8* p, const BootEntry& e, u32 image, u8 system_type) noexcept {
     p[0] = kBootable;
     p[1] = static_cast<u8>(e.emulation);
-    le16(p + 2, e.load_segment);
+    put_le16(p + 2, e.load_segment);
     p[4] = system_type;
-    le16(p + 6, load_sectors(e));
-    le32(p + 8, image);
+    put_le16(p + 6, load_sectors(e));
+    put_le32(p + 8, image);
 }
 
 /// Writes the 3-byte CHS address of a 512-byte sector, with 255 heads and 63 sectors for each track. A sector past
@@ -78,8 +70,8 @@ void put_partition(u8* p, bool active, u8 type, u64 start, u64 sectors) noexcept
     put_chs(p + 1, start);
     p[4] = type;
     put_chs(p + 5, start + sectors - 1);
-    le32(p + 8, static_cast<u32>(start));
-    le32(p + 12, static_cast<u32>(std::min<u64>(sectors, 0xFFFFFFFF)));
+    put_le32(p + 8, static_cast<u32>(start));
+    put_le32(p + 12, static_cast<u32>(std::min<u64>(sectors, 0xFFFFFFFF)));
 }
 
 }  // namespace
@@ -91,9 +83,9 @@ void write_hybrid_mbr(std::span<u8> sector, const Hybrid& h) {
     std::fill(p, p + 512, u8{0});
     if (!h.code.empty()) {
         std::memcpy(p, h.code.data(), std::min<usize>(h.code.size(), 432));
-        le32(p + 432, h.bios_block * 4);
+        put_le32(p + 432, h.bios_block * 4);
     }
-    le32(p + 440, h.signature);
+    put_le32(p + 440, h.signature);
     u8* entry = p + 446;
     if (!h.code.empty()) {
         put_partition(entry, true, 0x17, 0, h.total_blocks * 4);
@@ -141,7 +133,7 @@ void write_boot_record(std::span<u8> block, u32 catalog) {
     std::memcpy(d + 1, "CD001", 5);
     d[6] = 1;
     std::memcpy(d + 7, kSystemId.data(), kSystemId.size());
-    le32(d + 71, catalog);
+    put_le32(d + 71, catalog);
 }
 
 /// Writes the validation entry and the default entry, then a section header for each run of entries of the same
@@ -159,7 +151,7 @@ void write_catalog(std::span<u8> block, const std::vector<BootEntry>& entries, c
     for (usize i = 0; i < kEntryBytes; i += 2) {
         sum += static_cast<u32>(p[i] | (p[i + 1] << 8U));
     }
-    le16(p + 28, (0x10000U - (sum & 0xFFFFU)) & 0xFFFFU);
+    put_le16(p + 28, (0x10000U - (sum & 0xFFFFU)) & 0xFFFFU);
     p += kEntryBytes;
     put_entry(p, first, images[0], system_types[0]);
     p += kEntryBytes;
@@ -171,7 +163,7 @@ void write_catalog(std::span<u8> block, const std::vector<BootEntry>& entries, c
         }
         p[0] = end == entries.size() ? kLastHeader : kMoreHeaders;
         p[1] = static_cast<u8>(entries[i].platform);
-        le16(p + 2, static_cast<u32>(end - i));
+        put_le16(p + 2, static_cast<u32>(end - i));
         std::memcpy(p + 4, entries[i].id.data(), std::min<usize>(entries[i].id.size(), 28));
         p += kEntryBytes;
         for (; i < end; ++i) {
@@ -206,10 +198,10 @@ void write_info_table(std::span<u8> image, u32 descriptor, u32 block) {
         sum += word;
     }
     std::fill(image.begin() + 8, image.begin() + 64, u8{0});
-    le32(image.data() + 8, descriptor);
-    le32(image.data() + 12, block);
-    le32(image.data() + 16, static_cast<u32>(image.size()));
-    le32(image.data() + 20, sum);
+    put_le32(image.data() + 8, descriptor);
+    put_le32(image.data() + 12, block);
+    put_le32(image.data() + 16, static_cast<u32>(image.size()));
+    put_le32(image.data() + 20, sum);
 }
 
 }  // namespace dc::fs::el_torito

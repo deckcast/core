@@ -4,6 +4,7 @@
 #include "hfs_checker.hpp"
 #include "le_bytes.hpp"
 #include "report_text.hpp"
+#include "text_codec.hpp"
 #include "vdisk_internal.hpp"
 
 #include <algorithm>
@@ -12,6 +13,13 @@
 #include <optional>
 
 namespace dc::fs {
+
+using detail::be16;
+using detail::be32;
+using detail::be64;
+using detail::le32;
+using detail::le64;
+using detail::utf16_bytes_to_utf8;
 
 namespace detail {
 
@@ -653,7 +661,8 @@ void HfsPlusChecker::finish_attribute_fork() {
 
 /// Turns UTF-16BE name bytes into UTF-8.
 std::string HfsPlusChecker::name_text(const std::string& name) const {
-    std::string out = utf16_to_utf8(std::span<const u8>(reinterpret_cast<const u8*>(name.data()), name.size()), true);
+    std::string out =
+        utf16_bytes_to_utf8(std::span<const u8>(reinterpret_cast<const u8*>(name.data()), name.size()), true, true);
     std::replace(out.begin(), out.end(), '\0', '?');
     return out;
 }
@@ -673,7 +682,7 @@ bool has_hfsplus_volume(BlockSource& volume) {
         !volume.read_bytes(detail::kHeaderOffset, signature).ok()) {
         return false;
     }
-    const u16 s = detail::be16(signature.data());
+    const u16 s = be16(signature.data());
     return s == detail::kHfsPlusSignature || s == detail::kHfsxSignature;
 }
 

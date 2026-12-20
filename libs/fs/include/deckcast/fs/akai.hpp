@@ -27,6 +27,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/record_volume.hpp>
 #include <deckcast/fs/volume.hpp>
 
 #include <string>
@@ -56,32 +57,24 @@ struct AkaiInfo {
 [[nodiscard]] std::string akai_name(std::span<const u8> code);
 
 /// An open Akai floppy. All files are in the root folder. The source must live longer than the volume.
-class AkaiVolume final : public Volume {
+class AkaiVolume final : public RecordVolume<u8> {
 public:
     /// Gives the facts of the disk.
     [[nodiscard]] const AkaiInfo& info() const noexcept { return info_; }
     /// Lists the root folder in the order of the directory.
     [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
-    /// Reads bytes of a file from a byte offset. The read stops at the end of the file.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
-    /// Gives the file type byte of an entry (for example 'S' or 's' for a sample, or F3h for an S3000 sample).
-    [[nodiscard]] Result<u8> file_type(const Entry& entry) const;
-
-protected:
-    /// Compares a name in a path with the name of an entry: case is not significant.
-    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
+    /// Gives the file type byte of an entry (for example 'S' or 's' for a sample, or F3h for an S3000 sample): the
+    /// facts of an Akai record.
+    [[nodiscard]] Result<u8> file_type(const Entry& entry) const { return file_info(entry); }
 
 private:
     /// Lets open_akai fill the volume.
     friend Result<AkaiVolume> open_akai(BlockSource& source);
 
     /// Keeps the source.
-    explicit AkaiVolume(BlockSource& source) noexcept : source_(&source) {}
+    explicit AkaiVolume(BlockSource& source) noexcept : RecordVolume(source) {}
 
-    BlockSource* source_;       ///< The source of the disk.
-    AkaiInfo info_;             ///< The facts of the disk.
-    std::vector<Entry> files_;  ///< The files; Entry::id is the index + 1.
-    std::vector<u8> types_;     ///< The file type of each file.
+    AkaiInfo info_;  ///< The facts of the disk.
 };
 
 /// Tells if a source holds an Akai floppy: a size of 800 or 1600 blocks of 1024 bytes, a directory with at least one

@@ -7,6 +7,7 @@
 #include <deckcast/assets/object.hpp>
 #include <deckcast/assets/paths.hpp>
 #include <deckcast/assets/storage_files.hpp>
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/object/credentials.hpp>
@@ -45,11 +46,6 @@ std::string_view as_view(const std::vector<char>& data, usize size) {
     return {data.data(), size};
 }
 
-/// Tells if a cancel flag is set.
-bool cancelled(const std::atomic<bool>* cancel) {
-    return cancel != nullptr && cancel->load(std::memory_order_relaxed);
-}
-
 /// Tells if a relative path has a name that starts with ".deckcast".
 bool is_deckcast_name(std::string_view rel_path) {
     usize pos = 0;
@@ -78,7 +74,7 @@ Result<std::string> hash_object(object::S3Client& client, const std::string& key
                                 const std::atomic<bool>* cancel) {
     Blake3 hash;
     for (s64 offset = 0; offset < size; offset += object::s3_range_bytes) {
-        if (cancelled(cancel)) {
+        if (is_cancelled(cancel)) {
             return Error{ErrorCode::conflict, "The hash was stopped."};
         }
         auto part = client.get_object(key, offset, std::min(object::s3_range_bytes, size - offset));
@@ -170,7 +166,7 @@ struct Upload {
 
 /// Tells if the progress or the cancel flag stops a copy.
 bool stop_requested(const CopyOptions& options, s64 done, s64 total) {
-    if (cancelled(options.cancel)) {
+    if (is_cancelled(options.cancel)) {
         return true;
     }
     return options.progress && !options.progress(done, total);
@@ -1038,7 +1034,7 @@ Result<CopiesReport> run_object_copies(AssetStore& store, ObjectAccess& access, 
                                        const CopyOptions& options) {
     CopiesReport report;
     for (const auto& job : jobs) {
-        if (cancelled(options.cancel)) {
+        if (is_cancelled(options.cancel)) {
             report.cancelled = true;
             break;
         }
@@ -1049,7 +1045,7 @@ Result<CopiesReport> run_object_copies(AssetStore& store, ObjectAccess& access, 
             report.evicted += copied.value().evicted;
             continue;
         }
-        if (copied.error().code == ErrorCode::conflict && cancelled(options.cancel)) {
+        if (copied.error().code == ErrorCode::conflict && is_cancelled(options.cancel)) {
             report.cancelled = true;
             break;
         }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdtext.hpp>
 #include <deckcast/cd/crc.hpp>
@@ -70,19 +72,8 @@ std::optional<s64> number(std::span<const u8> record, usize pos, usize length, s
     return value;
 }
 
-/// Gives a text in upper case (ASCII only).
-std::string upper(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-    return text;
-}
-
-/// Gives a text in lower case (ASCII only).
-std::string lower(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return text;
-}
+using text::ascii_lower;
+using text::ascii_upper;
 
 /// Tells if a text has only hexadecimal digits.
 bool is_hex(std::string_view text) {
@@ -112,27 +103,16 @@ std::optional<std::filesystem::path> find_file(const std::filesystem::path& dire
     if (std::filesystem::is_regular_file(exact, ec)) {
         return exact;
     }
-    const std::string wanted = upper(std::string(name));
+    const std::string wanted = ascii_upper(std::string(name));
     for (const auto& entry : std::filesystem::directory_iterator(directory, ec)) {
-        if (entry.is_regular_file(ec) && upper(path_to_utf8(entry.path().filename())) == wanted) {
+        if (entry.is_regular_file(ec) && ascii_upper(path_to_utf8(entry.path().filename())) == wanted) {
             return entry.path();
         }
     }
     return std::nullopt;
 }
 
-/// Reads a whole file.
-Result<std::vector<u8>> read_file(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::io, "Cannot open " + path_to_utf8(file));
-    }
-    std::vector<u8> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (in.bad()) {
-        return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
-    }
-    return data;
-}
+using dc::read_whole_file;
 
 /// The checksums of one written file.
 struct FileChecksum {
@@ -335,7 +315,7 @@ Result<std::string> file_checksum(const std::filesystem::path& file, bool crc) {
     if (in.bad()) {
         return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
     }
-    return crc ? lower(crc_hex(crc32.value())) : md5.finish_hex();
+    return crc ? ascii_lower(crc_hex(crc32.value())) : md5.finish_hex();
 }
 
 /// One line of a checksum file.
@@ -367,7 +347,7 @@ std::vector<ChecksumLine> parse_md5_file(std::span<const u8> data, const std::st
     std::vector<std::string> lines = split_lines(data);
     std::erase_if(lines, [](const std::string& line) { return line.empty(); });
     if (lines.size() == 1 && lines[0].size() == 32 && is_hex(lines[0])) {
-        out.push_back({main_data, lower(lines[0])});
+        out.push_back({main_data, ascii_lower(lines[0])});
         return out;
     }
     for (const std::string& line : lines) {
@@ -381,7 +361,7 @@ std::vector<ChecksumLine> parse_md5_file(std::span<const u8> data, const std::st
         }
         const std::string file = trim(line.substr(name));
         if (!file.empty()) {
-            out.push_back({file, lower(line.substr(0, 32))});
+            out.push_back({file, ascii_lower(line.substr(0, 32))});
         }
     }
     return out;
@@ -398,7 +378,7 @@ std::vector<ChecksumLine> parse_crc_file(std::span<const u8> data) {
         const std::string file = trim(line.substr(0, equal));
         const std::string value = trim(line.substr(equal + 1));
         if (!file.empty() && value.size() == 8 && is_hex(value)) {
-            out.push_back({file, lower(value)});
+            out.push_back({file, ascii_lower(value)});
         }
     }
     return out;
@@ -407,7 +387,7 @@ std::vector<ChecksumLine> parse_crc_file(std::span<const u8> data) {
 /// Gives the name of the main data file of a fileset, or IMAGE.DAT when the map stream cannot be read.
 std::string main_data_name(const std::filesystem::path& directory) {
     if (const auto file = find_file(directory, ddp_map_name)) {
-        auto data = read_file(*file);
+        auto data = read_whole_file(*file);
         if (data.ok()) {
             auto map = parse_map(data.value());
             if (map.ok()) {
@@ -728,7 +708,7 @@ Result<DdpImage> read_ddp(const std::filesystem::path& directory) {
     if (!id_file) {
         return fail(ErrorCode::not_found, "The directory has no DDPID file");
     }
-    auto id = read_file(*id_file);
+    auto id = read_whole_file(*id_file);
     if (!id.ok()) {
         return id.error();
     }
@@ -754,7 +734,7 @@ Result<DdpImage> read_ddp(const std::filesystem::path& directory) {
     if (!map_file) {
         return fail(ErrorCode::not_found, "The directory has no DDPMS file");
     }
-    auto map_data = read_file(*map_file);
+    auto map_data = read_whole_file(*map_file);
     if (!map_data.ok()) {
         return map_data.error();
     }
@@ -768,7 +748,7 @@ Result<DdpImage> read_ddp(const std::filesystem::path& directory) {
     if (!pq_file) {
         return fail(ErrorCode::not_found, "The PQ file " + streams.pq + " is missing");
     }
-    auto pq_data = read_file(*pq_file);
+    auto pq_data = read_whole_file(*pq_file);
     if (!pq_data.ok()) {
         return pq_data.error();
     }
@@ -822,7 +802,7 @@ Result<DdpImage> read_ddp(const std::filesystem::path& directory) {
         if (!text_file) {
             return fail(ErrorCode::not_found, "The CD-TEXT file " + streams.cd_text + " is missing");
         }
-        auto text = read_file(*text_file);
+        auto text = read_whole_file(*text_file);
         if (!text.ok()) {
             return text.error();
         }
@@ -873,16 +853,16 @@ Result<std::vector<DdpChecksum>> verify_ddp_checksums(const std::filesystem::pat
     bool found = false;
     for (const auto& file : files) {
         const std::string name = path_to_utf8(file.filename());
-        const bool md5 = lower(path_to_utf8(file.extension())) == ".md5";
+        const bool md5 = lower_extension(file) == ".md5";
         if (!md5 && std::filesystem::file_size(file, ec) > 65536) {
             continue;
         }
-        auto data = read_file(file);
+        auto data = read_whole_file(file);
         if (!data.ok()) {
             return data.error();
         }
         const auto lines = split_lines(data.value());
-        const bool crc = !md5 && !lines.empty() && upper(lines.front()) == "[CRC32 CHECKSUM]";
+        const bool crc = !md5 && !lines.empty() && ascii_upper(lines.front()) == "[CRC32 CHECKSUM]";
         if (!md5 && !crc) {
             continue;
         }

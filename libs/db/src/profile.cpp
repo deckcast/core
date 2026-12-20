@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/settings.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/db/profile.hpp>
 
@@ -24,16 +26,7 @@ namespace {
 /// The name of the profile file in a settings folder.
 constexpr const char* profile_file_name = "database.json";
 
-/// Removes spaces and tabs at the start and the end of the text.
-std::string_view trim(std::string_view text) noexcept {
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
+using text::trim;
 
 /// Reads a whole number from min to max. Gives no value for other text.
 Result<s64> parse_number(std::string_view key, std::string_view text, s64 min, s64 max) {
@@ -248,12 +241,11 @@ Result<Profile> load_profile(const std::filesystem::path& file) {
     if (!std::filesystem::exists(file, ec)) {
         return Error{ErrorCode::not_found, "The database profile " + path_to_utf8(file) + " does not exist."};
     }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return Error{ErrorCode::io, "The database profile " + path_to_utf8(file) + " cannot be read."};
     }
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    auto profile = parse_profile(text);
+    auto profile = parse_profile(text.value());
     if (!profile) {
         return Error{profile.error().code,
                      "The database profile " + path_to_utf8(file) + " is not correct. " + profile.error().message};

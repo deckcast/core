@@ -33,6 +33,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/record_volume.hpp>
 #include <deckcast/fs/volume.hpp>
 
 #include <functional>
@@ -80,46 +81,25 @@ struct AmigaFile {
 [[nodiscard]] std::string amiga_protection_text(u32 protection);
 
 /// An open Amiga volume. The source must live longer than the volume.
-class AmigaVolume final : public Volume {
+class AmigaVolume final : public RecordVolume<AmigaFile> {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const AmigaInfo& info() const noexcept { return info_; }
     /// Lists a folder, sorted by name (case is ignored).
     [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
-    /// Reads bytes of a file from a byte offset. The read stops at the end of the file.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
-    /// Gives the Amiga facts of an entry.
-    [[nodiscard]] Result<AmigaFile> file_info(const Entry& entry) const;
-
-protected:
-    /// Compares a name in a path with the name of an entry: case is not significant.
-    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
 
 private:
     /// Lets open_amiga fill the volume.
     friend Result<AmigaVolume> open_amiga(BlockSource& source);
 
-    /// One file or folder.
-    struct Record {
-        Entry entry;            ///< The entry, with the extents of its data (byte offsets in the image).
-        AmigaFile file;         ///< The Amiga facts.
-        u64 parent{0};          ///< The Entry::id of the parent folder (0 is the root).
-        std::vector<u64> kids;  ///< The Entry::id values of the contents of a folder.
-    };
-
     /// Keeps the source.
-    explicit AmigaVolume(BlockSource& source) noexcept : source_(&source) {}
+    explicit AmigaVolume(BlockSource& source) noexcept : RecordVolume(source) {}
 
     /// Reads the entries of the hash table of a folder header, and their contents.
     [[nodiscard]] Result<void> read_folder(u32 block, u64 id, u32 depth);
-    /// Gives the contents of a folder by its Entry::id.
-    [[nodiscard]] const std::vector<u64>& kids_of(u64 id) const noexcept;
 
-    BlockSource* source_;
     AmigaInfo info_;
-    std::vector<u64> root_kids_;
-    std::vector<Record> records_;  ///< The entries, by Entry::id - 1.
-    std::vector<bool> seen_;       ///< The header blocks that the reader read already.
+    std::vector<bool> seen_;  ///< The header blocks that the reader read already.
 };
 
 /// Tells if a source holds an Amiga volume: blocks 0 and 1 start with "DOS" and a flags byte from 0 to 5, and the

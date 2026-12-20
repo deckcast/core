@@ -3,6 +3,7 @@
 
 #include <charconv>
 #include <cstdint>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ndi/metadata.hpp>
 #include <string>
@@ -23,68 +24,7 @@ void add_attribute(std::string& out, std::string_view name, std::string_view val
     out += '"';
 }
 
-/// Appends a code point as UTF-8.
-void append_utf8(std::string& out, u32 cp) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x110000) {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
-
-/// Replaces the XML entities in an attribute value. An unknown entity stays as it is.
-std::string unescape_xml(std::string_view text) {
-    std::string out;
-    out.reserve(text.size());
-    usize i = 0;
-    while (i < text.size()) {
-        if (text[i] != '&') {
-            out += text[i++];
-            continue;
-        }
-        const usize end = text.find(';', i);
-        if (end == std::string_view::npos) {
-            out += text.substr(i);
-            break;
-        }
-        const std::string_view name = text.substr(i + 1, end - i - 1);
-        if (name == "amp") {
-            out += '&';
-        } else if (name == "lt") {
-            out += '<';
-        } else if (name == "gt") {
-            out += '>';
-        } else if (name == "quot") {
-            out += '"';
-        } else if (name == "apos") {
-            out += '\'';
-        } else if (name.size() > 1 && name[0] == '#') {
-            const bool hex = name[1] == 'x' || name[1] == 'X';
-            const std::string_view digits = name.substr(hex ? 2 : 1);
-            u32 cp = 0;
-            const auto result = std::from_chars(digits.data(), digits.data() + digits.size(), cp, hex ? 16 : 10);
-            if (result.ec == std::errc() && result.ptr == digits.data() + digits.size()) {
-                append_utf8(out, cp);
-            } else {
-                out += text.substr(i, end - i + 1);
-            }
-        } else {
-            out += text.substr(i, end - i + 1);
-        }
-        i = end + 1;
-    }
-    return out;
-}
+using text::xml_unescape;
 
 /// Reads a whole number. Gives 0 when the text is not a number.
 s64 to_int(std::string_view text) {
@@ -100,21 +40,9 @@ bool is_space(char c) noexcept {
 
 }  // namespace
 
-/// Escapes the XML special characters.
+/// Escapes the XML special characters, with xml_escape() of dc_base.
 std::string escape_xml(std::string_view text) {
-    std::string out;
-    out.reserve(text.size());
-    for (const char c : text) {
-        switch (c) {
-            case '&': out += "&amp;"; break;
-            case '<': out += "&lt;"; break;
-            case '>': out += "&gt;"; break;
-            case '"': out += "&quot;"; break;
-            case '\'': out += "&apos;"; break;
-            default: out += c; break;
-        }
-    }
-    return out;
+    return text::xml_escape(text);
 }
 
 /// Writes the now-playing element.
@@ -179,7 +107,7 @@ std::optional<NowPlaying> parse_now_playing(std::string_view xml) {
         if (close == std::string_view::npos) {
             break;
         }
-        const std::string value = unescape_xml(xml.substr(q + 1, close - q - 1));
+        const std::string value = xml_unescape(xml.substr(q + 1, close - q - 1));
         if (name == "title") {
             track.title = value;
         } else if (name == "artist") {

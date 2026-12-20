@@ -3,10 +3,12 @@
 
 #include "ewf_internal.hpp"
 #include "ewf_writer.hpp"
+#include "le_bytes.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
-#include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/ewf.hpp>
 
@@ -84,9 +86,9 @@ Result<void> Writer::patch(u64 at, std::span<const u8> bytes) {
 std::array<u8, kDescriptor1Bytes> Writer::descriptor1(std::string_view type, u64 at, u64 data_bytes, bool self) {
     std::array<u8, kDescriptor1Bytes> d{};
     std::memcpy(d.data(), type.data(), std::min<usize>(type.size(), 16));
-    put64(d.data() + 16, self ? at : at + kDescriptor1Bytes + data_bytes);
-    put64(d.data() + 24, self ? 0 : kDescriptor1Bytes + data_bytes);
-    put32(d.data() + 72, adler32(std::span<const u8>(d).first(72)));
+    put_le64(d.data() + 16, self ? at : at + kDescriptor1Bytes + data_bytes);
+    put_le64(d.data() + 24, self ? 0 : kDescriptor1Bytes + data_bytes);
+    put_le32(d.data() + 72, adler32(std::span<const u8>(d).first(72)));
     return d;
 }
 
@@ -116,13 +118,13 @@ Result<void> Writer::section2(u32 type, std::span<const u8> data) {
 /// Writes a version 2 descriptor after data of data_bytes (with padding) at the end of the file.
 Result<void> Writer::descriptor2(u32 type, u64 data_bytes, u32 padding) {
     std::array<u8, kDescriptor2Bytes> d{};
-    put32(d.data(), type);
-    put32(d.data() + 4, 0);
-    put64(d.data() + 8, previous_);
-    put64(d.data() + 16, data_bytes);
-    put32(d.data() + 24, static_cast<u32>(kDescriptor2Bytes));
-    put32(d.data() + 28, padding);
-    put32(d.data() + 60, adler32(std::span<const u8>(d).first(60)));
+    put_le32(d.data(), type);
+    put_le32(d.data() + 4, 0);
+    put_le64(d.data() + 8, previous_);
+    put_le64(d.data() + 16, data_bytes);
+    put_le32(d.data() + 24, static_cast<u32>(kDescriptor2Bytes));
+    put_le32(d.data() + 28, padding);
+    put_le32(d.data() + 60, adler32(std::span<const u8>(d).first(60)));
     previous_ = offset_;
     return put(d);
 }
@@ -131,15 +133,15 @@ Result<void> Writer::descriptor2(u32 type, u64 data_bytes, u32 padding) {
 std::vector<u8> Writer::volume_data() const {
     std::vector<u8> v(kVolumeBytes);
     v[0] = static_cast<u8>(setup_.media);
-    put32(v.data() + 4, setup_.logical ? 0 : static_cast<u32>(std::min<u64>(setup_.chunks, 0xFFFFFFFFU)));
-    put32(v.data() + 8, setup_.sectors_per_chunk);
-    put32(v.data() + 12, setup_.bytes_per_sector);
-    put64(v.data() + 16, setup_.sectors);
+    put_le32(v.data() + 4, setup_.logical ? 0 : static_cast<u32>(std::min<u64>(setup_.chunks, 0xFFFFFFFFU)));
+    put_le32(v.data() + 8, setup_.sectors_per_chunk);
+    put_le32(v.data() + 12, setup_.bytes_per_sector);
+    put_le64(v.data() + 16, setup_.sectors);
     v[36] = static_cast<u8>(0x01U | (setup_.physical ? 0x02U : 0U));
     v[52] = volume_level(setup_.compression);
-    put32(v.data() + 56, setup_.sectors_per_chunk);
+    put_le32(v.data() + 56, setup_.sectors_per_chunk);
     std::copy(set_id_.begin(), set_id_.end(), v.begin() + 64);
-    put32(v.data() + 1048, adler32(std::span<const u8>(v).first(1048)));
+    put_le32(v.data() + 1048, adler32(std::span<const u8>(v).first(1048)));
     return v;
 }
 
@@ -215,7 +217,7 @@ Result<void> Writer::open_segment() {
         const auto& sig = setup_.logical ? kLvf1 : kEvf1;
         std::copy(sig.begin(), sig.end(), h.begin());
         h[8] = 0x01;
-        put16(h.data() + 9, static_cast<u16>(segment_));
+        put_le16(h.data() + 9, static_cast<u16>(segment_));
         if (auto r = put(h); !r.ok()) {
             return r;
         }
@@ -245,8 +247,8 @@ Result<void> Writer::open_segment() {
     std::copy(sig.begin(), sig.end(), h.begin());
     h[8] = 2;
     h[9] = 1;
-    put16(h.data() + 10, 1);  // zlib
-    put32(h.data() + 12, static_cast<u32>(segment_));
+    put_le16(h.data() + 10, 1);  // zlib
+    put_le32(h.data() + 12, static_cast<u32>(segment_));
     std::copy(set_id_.begin(), set_id_.end(), h.begin() + 16);
     if (auto r = put(h); !r.ok()) {
         return r;
@@ -317,15 +319,15 @@ Result<void> Writer::close_group() {
             return r;
         }
         std::vector<u8> t(24 + usize{count} * 4 + 4);
-        put32(t.data(), count);
-        put64(t.data() + 8, group_start_);
-        put32(t.data() + 20, adler32(std::span<const u8>(t).first(20)));
+        put_le32(t.data(), count);
+        put_le64(t.data() + 8, group_start_);
+        put_le32(t.data() + 20, adler32(std::span<const u8>(t).first(20)));
         for (u32 i = 0; i < count; ++i) {
             const auto& e = entries_[i];
-            put32(t.data() + 24 + usize{i} * 4,
-                  static_cast<u32>(e.offset - group_start_) | (e.compressed ? 0x80000000U : 0U));
+            put_le32(t.data() + 24 + usize{i} * 4,
+                     static_cast<u32>(e.offset - group_start_) | (e.compressed ? 0x80000000U : 0U));
         }
-        put32(t.data() + 24 + usize{count} * 4, adler32(std::span<const u8>(t).subspan(24, usize{count} * 4)));
+        put_le32(t.data() + 24 + usize{count} * 4, adler32(std::span<const u8>(t).subspan(24, usize{count} * 4)));
         if (auto r = section1("table", t); !r.ok()) {
             return r;
         }
@@ -337,17 +339,17 @@ Result<void> Writer::close_group() {
         return r;
     }
     std::vector<u8> t(32 + usize{count} * 16 + 16);
-    put64(t.data(), group_first_);
-    put32(t.data() + 8, count);
-    put32(t.data() + 16, adler32(std::span<const u8>(t).first(16)));
+    put_le64(t.data(), group_first_);
+    put_le32(t.data() + 8, count);
+    put_le32(t.data() + 16, adler32(std::span<const u8>(t).first(16)));
     for (u32 i = 0; i < count; ++i) {
         const auto& e = entries_[i];
         u8* p = t.data() + 32 + usize{i} * 16;
-        put64(p, e.offset);
-        put32(p + 8, e.size);
-        put32(p + 12, e.compressed ? kCompressed : kChecksummed);
+        put_le64(p, e.offset);
+        put_le32(p + 8, e.size);
+        put_le32(p + 12, e.compressed ? kCompressed : kChecksummed);
     }
-    put32(t.data() + 32 + usize{count} * 16, adler32(std::span<const u8>(t).subspan(32, usize{count} * 16)));
+    put_le32(t.data() + 32 + usize{count} * 16, adler32(std::span<const u8>(t).subspan(32, usize{count} * 16)));
     return section2(kSectorTable, std::span<const u8>(t).first(t.size() - 12));
 }
 
@@ -402,7 +404,7 @@ Result<void> Writer::add_chunk(std::span<const u8> data) {
     }
     if (!e.compressed) {
         std::array<u8, 4> sum{};
-        put32(sum.data(), adler32(data));
+        put_le32(sum.data(), adler32(data));
         if (auto r = put(data); !r.ok()) {
             return r;
         }
@@ -441,14 +443,14 @@ Result<std::vector<std::filesystem::path>> Writer::finish(const std::array<u8, 1
         }
         if (!setup_.errors.empty()) {
             std::vector<u8> e(520 + setup_.errors.size() * 8 + 4);
-            put32(e.data(), static_cast<u32>(setup_.errors.size()));
-            put32(e.data() + 516, adler32(std::span<const u8>(e).first(516)));
+            put_le32(e.data(), static_cast<u32>(setup_.errors.size()));
+            put_le32(e.data() + 516, adler32(std::span<const u8>(e).first(516)));
             for (usize i = 0; i < setup_.errors.size(); ++i) {
-                put32(e.data() + 520 + i * 8, static_cast<u32>(setup_.errors[i].first));
-                put32(e.data() + 524 + i * 8, static_cast<u32>(setup_.errors[i].count));
+                put_le32(e.data() + 520 + i * 8, static_cast<u32>(setup_.errors[i].first));
+                put_le32(e.data() + 524 + i * 8, static_cast<u32>(setup_.errors[i].count));
             }
-            put32(e.data() + 520 + setup_.errors.size() * 8,
-                  adler32(std::span<const u8>(e).subspan(520, setup_.errors.size() * 8)));
+            put_le32(e.data() + 520 + setup_.errors.size() * 8,
+                     adler32(std::span<const u8>(e).subspan(520, setup_.errors.size() * 8)));
             if (auto r = section1("error2", e); !r.ok()) {
                 return r.error();
             }
@@ -456,13 +458,13 @@ Result<std::vector<std::filesystem::path>> Writer::finish(const std::array<u8, 1
         std::array<u8, 80> digest{};
         std::copy(md5.begin(), md5.end(), digest.begin());
         std::copy(sha1.begin(), sha1.end(), digest.begin() + 16);
-        put32(digest.data() + 76, adler32(std::span<const u8>(digest).first(76)));
+        put_le32(digest.data() + 76, adler32(std::span<const u8>(digest).first(76)));
         if (auto r = section1("digest", digest); !r.ok()) {
             return r.error();
         }
         std::array<u8, 36> hash{};
         std::copy(md5.begin(), md5.end(), hash.begin());
-        put32(hash.data() + 32, adler32(std::span<const u8>(hash).first(32)));
+        put_le32(hash.data() + 32, adler32(std::span<const u8>(hash).first(32)));
         if (auto r = section1("hash", hash); !r.ok()) {
             return r.error();
         }
@@ -472,27 +474,27 @@ Result<std::vector<std::filesystem::path>> Writer::finish(const std::array<u8, 1
     } else {
         if (!setup_.errors.empty()) {
             std::vector<u8> e(32 + setup_.errors.size() * 16 + 4);
-            put32(e.data(), static_cast<u32>(setup_.errors.size()));
-            put32(e.data() + 16, adler32(std::span<const u8>(e).first(16)));
+            put_le32(e.data(), static_cast<u32>(setup_.errors.size()));
+            put_le32(e.data() + 16, adler32(std::span<const u8>(e).first(16)));
             for (usize i = 0; i < setup_.errors.size(); ++i) {
-                put64(e.data() + 32 + i * 16, setup_.errors[i].first);
-                put32(e.data() + 40 + i * 16, static_cast<u32>(setup_.errors[i].count));
+                put_le64(e.data() + 32 + i * 16, setup_.errors[i].first);
+                put_le32(e.data() + 40 + i * 16, static_cast<u32>(setup_.errors[i].count));
             }
-            put32(e.data() + 32 + setup_.errors.size() * 16,
-                  adler32(std::span<const u8>(e).subspan(32, setup_.errors.size() * 16)));
+            put_le32(e.data() + 32 + setup_.errors.size() * 16,
+                     adler32(std::span<const u8>(e).subspan(32, setup_.errors.size() * 16)));
             if (auto r = section2(kErrorTable, e); !r.ok()) {
                 return r.error();
             }
         }
         std::array<u8, 20> m{};
         std::copy(md5.begin(), md5.end(), m.begin());
-        put32(m.data() + 16, adler32(std::span<const u8>(m).first(16)));
+        put_le32(m.data() + 16, adler32(std::span<const u8>(m).first(16)));
         if (auto r = section2(kMd5Hash, m); !r.ok()) {
             return r.error();
         }
         std::array<u8, 24> s{};
         std::copy(sha1.begin(), sha1.end(), s.begin());
-        put32(s.data() + 20, adler32(std::span<const u8>(s).first(20)));
+        put_le32(s.data() + 20, adler32(std::span<const u8>(s).first(20)));
         if (auto r = section2(kSha1Hash, s); !r.ok()) {
             return r.error();
         }
@@ -526,6 +528,10 @@ Result<std::vector<std::filesystem::path>> Writer::finish(const std::array<u8, 1
 }  // namespace dc::fs::ewf
 
 namespace dc::fs {
+
+using detail::put_le16;
+using detail::put_le32;
+using detail::put_le64;
 
 /// Reads the source in chunks, hashes it and gives each chunk to the segment writer.
 Result<EwfWriteReport> write_ewf(const std::filesystem::path& first, BlockSource& source,
@@ -562,11 +568,11 @@ Result<EwfWriteReport> write_ewf(const std::filesystem::path& first, BlockSource
     }
     EwfWriteReport report;
     report.media_bytes = media_bytes;
-    cd::Md5 md5;
+    Md5 md5;
     Sha1 sha1;
     std::vector<u8> chunk(options.chunk_bytes);
     for (u64 c = 0; c < setup.chunks; ++c) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The write was stopped");
         }
         const u64 first_block = c * setup.sectors_per_chunk;

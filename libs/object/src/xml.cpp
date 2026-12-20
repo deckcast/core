@@ -38,25 +38,6 @@ std::optional<s64> to_ms(int year, int month, int day, int hour, int minute, int
     return ((static_cast<s64>(days) * 24 + hour) * 60 + minute) * 60000 + static_cast<s64>(second) * 1000 + ms;
 }
 
-/// Adds a code point to text as UTF-8.
-void append_utf8(std::string& out, unsigned long code) {
-    if (code < 0x80) {
-        out += static_cast<char>(code);
-    } else if (code < 0x800) {
-        out += static_cast<char>(0xC0 | (code >> 6U));
-        out += static_cast<char>(0x80 | (code & 0x3FU));
-    } else if (code < 0x10000) {
-        out += static_cast<char>(0xE0 | (code >> 12U));
-        out += static_cast<char>(0x80 | ((code >> 6U) & 0x3FU));
-        out += static_cast<char>(0x80 | (code & 0x3FU));
-    } else if (code < 0x110000) {
-        out += static_cast<char>(0xF0 | (code >> 18U));
-        out += static_cast<char>(0x80 | ((code >> 12U) & 0x3FU));
-        out += static_cast<char>(0x80 | ((code >> 6U) & 0x3FU));
-        out += static_cast<char>(0x80 | (code & 0x3FU));
-    }
-}
-
 }  // namespace
 
 /// Gives the content of each element with a name, in order.
@@ -102,66 +83,6 @@ std::vector<std::string_view> xml_elements(std::string_view xml, std::string_vie
 std::string xml_text(std::string_view xml, std::string_view name) {
     const auto elements = xml_elements(xml, name);
     return elements.empty() ? std::string() : xml_unescape(elements.front());
-}
-
-/// Decodes the entities of XML text.
-std::string xml_unescape(std::string_view text) {
-    std::string out;
-    out.reserve(text.size());
-    for (usize i = 0; i < text.size(); ++i) {
-        if (text[i] != '&') {
-            out += text[i];
-            continue;
-        }
-        const auto end = text.find(';', i);
-        if (end == std::string_view::npos || end - i > 10) {
-            out += text[i];
-            continue;
-        }
-        const std::string_view entity = text.substr(i + 1, end - i - 1);
-        if (entity == "amp") {
-            out += '&';
-        } else if (entity == "lt") {
-            out += '<';
-        } else if (entity == "gt") {
-            out += '>';
-        } else if (entity == "quot") {
-            out += '"';
-        } else if (entity == "apos") {
-            out += '\'';
-        } else if (entity.size() > 1 && entity[0] == '#') {
-            const bool hex = entity[1] == 'x' || entity[1] == 'X';
-            const std::string number(entity.substr(hex ? 2 : 1));
-            char* parse_end = nullptr;
-            const unsigned long code = std::strtoul(number.c_str(), &parse_end, hex ? 16 : 10);
-            if (number.empty() || parse_end == nullptr || *parse_end != '\0') {
-                out += text.substr(i, end - i + 1);
-            } else {
-                append_utf8(out, code);
-            }
-        } else {
-            out += text.substr(i, end - i + 1);
-        }
-        i = end;
-    }
-    return out;
-}
-
-/// Encodes text for XML.
-std::string xml_escape(std::string_view text) {
-    std::string out;
-    out.reserve(text.size());
-    for (const char c : text) {
-        switch (c) {
-            case '&': out += "&amp;"; break;
-            case '<': out += "&lt;"; break;
-            case '>': out += "&gt;"; break;
-            case '"': out += "&quot;"; break;
-            case '\'': out += "&apos;"; break;
-            default: out += c; break;
-        }
-    }
-    return out;
 }
 
 /// Reads a time in the ISO 8601 form of the S3 API.

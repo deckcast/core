@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "volume_editor.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 
@@ -36,30 +37,7 @@ std::vector<std::string> path_names(std::string_view path) {
 
 /// Joins the surrogate pairs and encodes each code point.
 std::string utf8_of(const std::u16string& name) {
-    std::string out;
-    out.reserve(name.size());
-    for (usize i = 0; i < name.size(); ++i) {
-        u32 v = name[i];
-        if (v >= 0xD800 && v < 0xDC00 && i + 1 < name.size() && name[i + 1] >= 0xDC00 && name[i + 1] < 0xE000) {
-            v = 0x10000 + ((v - 0xD800) << 10U) + (name[++i] - 0xDC00U);
-        }
-        if (v < 0x80) {
-            out += static_cast<char>(v);
-        } else if (v < 0x800) {
-            out += static_cast<char>(0xC0 | (v >> 6U));
-            out += static_cast<char>(0x80 | (v & 0x3F));
-        } else if (v < 0x10000) {
-            out += static_cast<char>(0xE0 | (v >> 12U));
-            out += static_cast<char>(0x80 | ((v >> 6U) & 0x3F));
-            out += static_cast<char>(0x80 | (v & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (v >> 18U));
-            out += static_cast<char>(0x80 | ((v >> 12U) & 0x3F));
-            out += static_cast<char>(0x80 | ((v >> 6U) & 0x3F));
-            out += static_cast<char>(0x80 | (v & 0x3F));
-        }
-    }
-    return out;
+    return utf16_to_utf8(name);
 }
 
 /// Checks the length and each byte of the name.

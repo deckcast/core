@@ -3,10 +3,12 @@
 
 #include "ewf_internal.hpp"
 #include "ewf_writer.hpp"
+#include "le_bytes.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
-#include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/ewf.hpp>
 
 #include <algorithm>
@@ -57,7 +59,7 @@ bool parse_hex(std::string_view s, u64& v) {
     }
     v = 0;
     for (const char c : s) {
-        const int d = hex_value(c);
+        const int d = hex_digit_value(c);
         if (d < 0) {
             return false;
         }
@@ -350,7 +352,7 @@ Result<LogicalVerifyReport> verify_logical(LogicalEvidence& evidence, const std:
     while (!todo.empty()) {
         const Entry e = todo.back();
         todo.pop_back();
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The check was stopped");
         }
         if (e.folder) {
@@ -367,7 +369,7 @@ Result<LogicalVerifyReport> verify_logical(LogicalEvidence& evidence, const std:
         if (!info.ok()) {
             return info.error();
         }
-        cd::Md5 md5;
+        Md5 md5;
         bool good = true;
         for (u64 off = 0; off < e.size;) {
             auto n = evidence.read(e, off, buffer);
@@ -597,7 +599,7 @@ Result<EwfWriteReport> write_logical(const std::filesystem::path& first, const s
     if (auto r = writer.start(); !r.ok()) {
         return r.error();
     }
-    cd::Md5 all_md5;
+    Md5 all_md5;
     Sha1 all_sha1;
     std::vector<u8> chunk;
     chunk.reserve(chunk_bytes);
@@ -613,9 +615,9 @@ Result<EwfWriteReport> write_logical(const std::filesystem::path& first, const s
             return fail(ErrorCode::not_found, "Cannot read " + path_to_utf8(n.file));
         }
         n.offset = media;
-        cd::Md5 md5;
+        Md5 md5;
         while (true) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The write was stopped");
             }
             in.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
@@ -680,12 +682,12 @@ Result<EwfWriteReport> write_logical(const std::filesystem::path& first, const s
     text += "\n";
     const auto utf16 = utf8_to_utf16le(text);
     std::vector<u8> ltree(48 + utf16.size());
-    cd::Md5 tree_md5;
+    Md5 tree_md5;
     tree_md5.update(utf16);
     const auto digest = tree_md5.finish();
     std::copy(digest.begin(), digest.end(), ltree.begin());
-    put64(ltree.data() + 16, utf16.size());
-    put32(ltree.data() + 24, adler32(std::span<const u8>(ltree).first(48)));
+    put_le64(ltree.data() + 16, utf16.size());
+    put_le32(ltree.data() + 24, adler32(std::span<const u8>(ltree).first(48)));
     std::copy(utf16.begin(), utf16.end(), ltree.begin() + 48);
     auto files = writer.finish(report.md5, report.sha1, ltree);
     if (!files.ok()) {

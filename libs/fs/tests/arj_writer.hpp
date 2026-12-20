@@ -7,8 +7,8 @@
 /// block format of the UEFI specification, with fixed code lengths) and method 4. It is not an ARJ writer of dc_fs: it
 /// writes only what the reader needs.
 
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/cd/crc.hpp>
 
 #include <algorithm>
 #include <array>
@@ -298,7 +298,7 @@ inline void arj_header(std::vector<u8>& out, const std::vector<u8>& basic) {
     out.push_back(0xEA);
     arj_put(out, basic.size(), 2);
     out.insert(out.end(), basic.begin(), basic.end());
-    cd::Crc32 crc;
+    Crc32 crc;
     crc.update(basic);
     arj_put(out, crc.value(), 4);
     arj_put(out, 0, 2);
@@ -329,7 +329,7 @@ inline std::vector<u8> make_arj(const std::vector<ArjItem>& items, u8 main_flags
         if (item.type == 3) {
             packed.clear();
         }
-        cd::Crc32 crc;
+        Crc32 crc;
         crc.update(item.data);
         std::vector<u8> basic{30, 11, 1, item.host, item.flags, item.method, item.type, 0};
         arj_put(basic, item.stamp, 4);

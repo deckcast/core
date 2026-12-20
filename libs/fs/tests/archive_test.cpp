@@ -3,6 +3,7 @@
 
 #include "archive_internal.hpp"
 #include "arj_writer.hpp"
+#include "checksum.hpp"
 #include "chm_writer.hpp"
 #include "squashfs_writer.hpp"
 #include "stuffit_writer.hpp"
@@ -115,7 +116,7 @@ std::vector<u8> make_macbinary(int version, std::string_view name, const std::ve
         h[101] = 0x20;
         h[122] = 129;
         h[123] = 129;
-        put_be(h, 124, detail::crc16_xmodem(std::span<const u8>(h).first(124)), 2);
+        put_be(h, 124, detail::crc16_ccitt(std::span<const u8>(h).first(124)), 2);
     }
     std::vector<u8> out = h;
     out.insert(out.end(), data.begin(), data.end());
@@ -135,11 +136,11 @@ std::string make_binhex(std::string_view name, const std::vector<u8>& data, cons
     s.insert(s.end(), {'T', 'E', 'X', 'T', 't', 't', 'x', 't', 0x01, 0x00});
     push_be(s, data.size(), 4);
     push_be(s, resource.size(), 4);
-    push_be(s, detail::crc16_xmodem(s), 2);
+    push_be(s, detail::crc16_ccitt(s), 2);
     s.insert(s.end(), data.begin(), data.end());
-    push_be(s, static_cast<u16>(detail::crc16_xmodem(data) ^ (break_crc ? 1 : 0)), 2);
+    push_be(s, static_cast<u16>(detail::crc16_ccitt(data) ^ (break_crc ? 1 : 0)), 2);
     s.insert(s.end(), resource.begin(), resource.end());
-    push_be(s, detail::crc16_xmodem(resource), 2);
+    push_be(s, detail::crc16_ccitt(resource), 2);
     // Runs: a byte that comes 4 or more times becomes the byte, 0x90 and the count; 0x90 itself becomes 0x90 0x00.
     std::vector<u8> r;
     for (usize i = 0; i < s.size();) {

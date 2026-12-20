@@ -8,6 +8,7 @@
 #include "archive_internal.hpp"
 #include "codecs.hpp"
 #include "image_io.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -41,22 +42,6 @@ constexpr u32 kStoredBlock = 1U << 24;
 constexpr u64 kNone = ~u64{0};
 /// The most folders in a path.
 constexpr usize kMaxDepth = 256;
-
-/// Reads a little-endian 16-bit value.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8));
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) | (static_cast<u32>(p[2]) << 16) |
-           (static_cast<u32>(p[3]) << 24);
-}
-
-/// Reads a little-endian 64-bit value.
-u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32);
-}
 
 /// Gives a parse error for damaged SquashFS data.
 Error bad_data(const std::string& what) {

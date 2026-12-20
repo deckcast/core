@@ -5,14 +5,25 @@
 
 #include <deckcast/fs/extent_read.hpp>
 #include "apple2_layout.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cctype>
 #include <optional>
 
 namespace dc::fs {
+
+using detail::kDosToPhysical;
+using detail::kPhysicalToDos;
+using detail::kPhysicalToProdos;
+using detail::kProdosToPhysical;
+using detail::le16;
+using detail::le24;
+using detail::le32;
+using detail::same_name_ascii;
+
 namespace {
 
 /// The bytes of an Apple II sector.
@@ -29,26 +40,6 @@ constexpr usize kEntryBytes = 39;
 constexpr usize kEntriesPerBlock = 13;
 /// The deepest folder that the reader follows.
 constexpr u32 kMaxDepth = 32;
-
-using detail::kDosToPhysical;
-using detail::kPhysicalToDos;
-using detail::kPhysicalToProdos;
-using detail::kProdosToPhysical;
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Reads a little-endian 24-bit value.
-u32 le24(const u8* p) noexcept {
-    return le16(p) | (u32{p[2]} << 16U);
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return le16(p) | (le16(p + 2) << 16U);
-}
 
 /// Gives the date of a ProDOS date and time (4 bytes: the date word, the minute and the hour).
 DateTime prodos_date(const u8* p) {
@@ -107,13 +98,6 @@ std::string dos_type_name(u8 type) {
         case 0x40: return "BB";
         default: return "?";
     }
-}
-
-/// Compares names without case.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
 }
 
 /// Adds a piece of a file to extents, and joins it to the last extent when they touch.
@@ -630,41 +614,6 @@ Result<Apple2Volume> open_apple2(BlockSource& source) {
         v.root_.name = v.info_.label;
     }
     return v;
-}
-
-/// Gives the contents of a folder.
-const std::vector<u64>& Apple2Volume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
-}
-
-/// Gives the entries of the contents of a folder.
-Result<std::vector<Entry>> Apple2Volume::list(const Entry& folder) {
-    if (!folder.folder || folder.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a folder of this volume");
-    }
-    std::vector<Entry> out;
-    for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[static_cast<usize>(k - 1)].entry);
-    }
-    return out;
-}
-
-/// Copies the bytes of the extents, with zeros for the parts without storage.
-Result<usize> Apple2Volume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record of the entry.
-Result<Apple2File> Apple2Volume::file_info(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
-    }
-    return records_[static_cast<usize>(entry.id - 1)].file;
-}
-
-/// Compares the two names with the rule of the file system.
-bool Apple2Volume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name(entry_name, path_part);
 }
 
 }  // namespace dc::fs

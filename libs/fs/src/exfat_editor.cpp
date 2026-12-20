@@ -9,6 +9,7 @@
 
 #include "exfat_util.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -478,7 +479,7 @@ Result<ExfatEditor::Found> ExfatEditor::lookup(const Folder& folder, std::string
     if (!list.ok()) {
         return list.error();
     }
-    const std::u16string want = upcase(udf::utf8_to_utf16(name));
+    const std::u16string want = upcase(utf8_to_utf16(name));
     for (const auto& f : *list.value()) {
         if (f.key == want) {
             return f;
@@ -713,7 +714,7 @@ Result<void> ExfatEditor::add_file(std::string_view path, u64 size, const FileDa
         return parent.error();
     }
     auto& [folder, name] = parent.value();
-    const std::u16string utf16 = udf::utf8_to_utf16(name);
+    const std::u16string utf16 = utf8_to_utf16(name);
     if (bad_windows_name(name) || utf16.size() > kMaxName) {
         return fail(ErrorCode::invalid_argument, "The name " + name + " is not valid on exFAT");
     }
@@ -774,7 +775,7 @@ Result<void> ExfatEditor::make_folder(std::string_view path, const DateTime& mod
         if (i + 1 < names.size() && !parents) {
             return fail(ErrorCode::not_found, "The folder " + names[i] + " is not on the disk");
         }
-        const std::u16string utf16 = udf::utf8_to_utf16(names[i]);
+        const std::u16string utf16 = utf8_to_utf16(names[i]);
         if (bad_windows_name(names[i]) || utf16.size() > kMaxName) {
             return fail(ErrorCode::invalid_argument, "The name " + names[i] + " is not valid on exFAT");
         }
@@ -851,7 +852,7 @@ Result<void> ExfatEditor::rename(std::string_view path, std::string_view new_nam
     if (!found.ok()) {
         return found.error();
     }
-    const std::u16string utf16 = udf::utf8_to_utf16(new_name);
+    const std::u16string utf16 = utf8_to_utf16(new_name);
     if (bad_windows_name(new_name) || utf16.size() > kMaxName) {
         return fail(ErrorCode::invalid_argument, "The name " + std::string(new_name) + " is not valid on exFAT");
     }

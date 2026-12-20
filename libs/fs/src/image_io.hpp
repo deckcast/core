@@ -3,11 +3,15 @@
 #pragma once
 
 /// @file
-/// Helpers of the readers and writers of compressed images and virtual disks: little-endian and big-endian values,
-/// a file that reads at byte offsets, and an output file that gets its name only when it is complete.
+/// Helpers of the readers and writers of compressed images and virtual disks: a file that reads at byte offsets, and
+/// an output file that gets its name only when it is complete. The byte-order helpers of le_bytes.hpp come with this
+/// file.
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+
+#include "le_bytes.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -18,38 +22,6 @@
 #include <string>
 
 namespace dc::fs::detail {
-
-/// Reads a little-endian value of n bytes.
-[[nodiscard]] inline u64 get_le(const u8* p, usize n) noexcept {
-    u64 v = 0;
-    for (usize i = n; i > 0; --i) {
-        v = (v << 8U) | p[i - 1];
-    }
-    return v;
-}
-
-/// Reads a big-endian value of n bytes.
-[[nodiscard]] inline u64 get_be(const u8* p, usize n) noexcept {
-    u64 v = 0;
-    for (usize i = 0; i < n; ++i) {
-        v = (v << 8U) | p[i];
-    }
-    return v;
-}
-
-/// Writes a little-endian value of n bytes.
-inline void put_le(u8* p, u64 v, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) {
-        p[i] = static_cast<u8>(v >> (8 * i));
-    }
-}
-
-/// Writes a big-endian value of n bytes.
-inline void put_be(u8* p, u64 v, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) {
-        p[n - 1 - i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Tells if all bytes are zero.
 [[nodiscard]] bool all_zero(std::span<const u8> bytes) noexcept;
@@ -116,10 +88,7 @@ private:
 /// Gives an error for a cancelled write.
 [[nodiscard]] Error cancelled();
 
-/// Tells if a cancel flag is set.
-[[nodiscard]] inline bool is_cancelled(const std::atomic<bool>* cancel) noexcept {
-    return cancel != nullptr && cancel->load(std::memory_order_relaxed);
-}
+using dc::is_cancelled;
 
 /// Calls the progress, when there is one, with done / total.
 void report(const std::function<void(f64)>& progress, u64 done, u64 total);

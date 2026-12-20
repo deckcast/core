@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/dvd/project_file.hpp>
 
@@ -406,23 +407,7 @@ Result<Project> project_from_json(std::string_view text) {
 
 /// Writes a temporary file, then renames it over the file.
 Result<void> write_project(const std::filesystem::path& file, const Project& project) {
-    const std::string text = project_to_json(project);
-    auto tmp = file;
-    tmp += ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << text;
-        out.close();
-        if (!out) {
-            std::error_code ec;
-            std::filesystem::remove(tmp, ec);
-            return fail(ErrorCode::io, "Cannot write \"" + path_to_utf8(file) + "\".");
-        }
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, file, ec);
-    if (ec) {
-        std::filesystem::remove(tmp, ec);
+    if (!write_file_atomic(file, project_to_json(project))) {
         return fail(ErrorCode::io, "Cannot write \"" + path_to_utf8(file) + "\".");
     }
     return {};
@@ -430,12 +415,11 @@ Result<void> write_project(const std::filesystem::path& file, const Project& pro
 
 /// Reads the file and parses it.
 Result<Project> read_project(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return fail(ErrorCode::io, "Cannot open \"" + path_to_utf8(file) + "\".");
     }
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return project_from_json(text);
+    return project_from_json(text.value());
 }
 
 }  // namespace dc::dvd

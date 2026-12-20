@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/preset.hpp>
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <nlohmann/json.hpp>
@@ -119,14 +120,7 @@ bool overlaps(const ControlId& a, const ControlId& b) noexcept {
     return a1 == b1 || a1 == b2 || (a2 >= 0 && (a2 == b1 || a2 == b2));
 }
 
-/// Gives the lower-case form of ASCII text.
-std::string lower(std::string_view text) {
-    std::string out(text);
-    for (auto& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
+using text::ascii_lower;
 
 /// Reads a string field, or gives the fallback when it is missing.
 Result<std::string> get_string(const json& object, const char* key, std::string fallback = {}) {
@@ -643,7 +637,7 @@ bool preset_matches(const Preset& preset, std::string_view device_name) noexcept
         return false;
     }
     try {
-        return lower(device_name).find(lower(preset.device)) != std::string::npos;
+        return ascii_lower(device_name).find(ascii_lower(preset.device)) != std::string::npos;
     } catch (...) {
         return false;
     }

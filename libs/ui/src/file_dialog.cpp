@@ -7,6 +7,9 @@
 
 #include <deckcast/ui/file_dialog.hpp>
 
+#include <deckcast/base/folders.hpp>
+#include <deckcast/base/text.hpp>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -71,10 +74,7 @@ fs::path from_utf8(std::string_view text) {
     return fs::path(std::u8string(text.begin(), text.end()));
 }
 
-/// Gives the lower case of an ASCII letter, and any other byte as it is.
-constexpr char lower(char c) noexcept {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
+using text::ascii_lower;
 
 /// Tells if a byte is an ASCII digit.
 constexpr bool is_digit(char c) noexcept {
@@ -114,8 +114,8 @@ int compare_names(std::string_view a, std::string_view b) noexcept {
             j = ej;
             continue;
         }
-        const char ca = lower(a[i]);
-        const char cb = lower(b[j]);
+        const char ca = ascii_lower(a[i]);
+        const char cb = ascii_lower(b[j]);
         if (ca != cb) {
             return static_cast<unsigned char>(ca) < static_cast<unsigned char>(cb) ? -1 : 1;
         }
@@ -183,33 +183,6 @@ std::string time_text(s64 seconds) {
     std::array<char, 32> buffer{};
     std::strftime(buffer.data(), buffer.size(), "%Y-%m-%d %H:%M", &local);
     return buffer.data();
-}
-
-/// Gives the value of an environment variable as a path, or an empty path.
-fs::path env_path(const char* name) {
-#ifdef _WIN32
-    std::wstring wide(name, name + std::char_traits<char>::length(name));
-    const DWORD n = GetEnvironmentVariableW(wide.c_str(), nullptr, 0);
-    if (n == 0) {
-        return {};
-    }
-    std::wstring value(n, L'\0');
-    const DWORD got = GetEnvironmentVariableW(wide.c_str(), value.data(), n);
-    value.resize(got);
-    return fs::path(value);
-#else
-    const char* value = std::getenv(name);
-    return value != nullptr && *value != '\0' ? fs::path(value) : fs::path();
-#endif
-}
-
-/// Gives the home folder of the user.
-fs::path home_folder() {
-#ifdef _WIN32
-    return env_path("USERPROFILE");
-#else
-    return env_path("HOME");
-#endif
 }
 
 /// Tells if a path is a folder, without an exception.
@@ -418,7 +391,7 @@ bool matches_pattern(std::string_view name, std::string_view pattern) noexcept {
     usize star = std::string_view::npos;
     usize resume = 0;
     while (n < name.size()) {
-        if (p < pattern.size() && (pattern[p] == '?' || lower(pattern[p]) == lower(name[n]))) {
+        if (p < pattern.size() && (pattern[p] == '?' || ascii_lower(pattern[p]) == ascii_lower(name[n]))) {
             ++n;
             ++p;
         } else if (p < pattern.size() && pattern[p] == '*') {
@@ -526,7 +499,7 @@ std::vector<FilePlace> file_places() {
     const fs::path home = home_folder();
     add("Home", home);
 #if !defined(_WIN32) && !defined(__APPLE__)
-    fs::path config = env_path("XDG_CONFIG_HOME");
+    fs::path config = environment_path("XDG_CONFIG_HOME");
     if (config.empty()) {
         config = home / ".config";
     }
