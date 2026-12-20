@@ -332,12 +332,20 @@ Result<u32> FatVolume::next_cluster(u32 cluster) {
                                                   : static_cast<u64>(cluster) * 4;
     const usize size = info_.type == FatType::fat32 ? 4 : 2;
     std::array<u8, 4> bytes{};
-    for (usize i = 0; i < size; ++i) {
-        auto byte = fat_cache_.find(*source_, fat_offset_, at + i, info_.sector_bytes);
-        if (!byte.ok()) {
-            return byte.error();
+    if (at % info_.sector_bytes + size <= info_.sector_bytes) {
+        auto first = fat_cache_.find(*source_, fat_offset_, at, info_.sector_bytes);
+        if (!first.ok()) {
+            return first.error();
         }
-        bytes[i] = *byte.value();
+        std::copy_n(first.value(), size, bytes.begin());
+    } else {
+        for (usize i = 0; i < size; ++i) {
+            auto byte = fat_cache_.find(*source_, fat_offset_, at + i, info_.sector_bytes);
+            if (!byte.ok()) {
+                return byte.error();
+            }
+            bytes[i] = *byte.value();
+        }
     }
     switch (info_.type) {
         case FatType::fat12: {
