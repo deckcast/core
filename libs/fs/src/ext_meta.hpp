@@ -38,16 +38,20 @@ inline constexpr usize feature_compat = 0x5C;      ///< u32
 inline constexpr usize feature_incompat = 0x60;    ///< u32
 inline constexpr usize feature_ro_compat = 0x64;   ///< u32
 inline constexpr usize uuid = 0x68;                ///< 16 bytes
+inline constexpr usize volume_name = 0x78;         ///< 16 bytes
 inline constexpr usize reserved_gdt = 0xCE;        ///< u16
+inline constexpr usize journal_inum = 0xE0;        ///< u32
 inline constexpr usize last_orphan = 0xE8;         ///< u32
 inline constexpr usize desc_size = 0xFE;           ///< u16
 inline constexpr usize jnl_blocks = 0x10C;         ///< 17 u32: the i_block of the journal, i_size_high, i_size
 inline constexpr usize blocks_hi = 0x150;          ///< u32
 inline constexpr usize r_blocks_hi = 0x154;        ///< u32
 inline constexpr usize free_blocks_hi = 0x158;     ///< u32
+inline constexpr usize mmp_block = 0x168;          ///< u64
 inline constexpr usize usr_quota_inum = 0x240;     ///< u32
 inline constexpr usize grp_quota_inum = 0x244;     ///< u32
 inline constexpr usize overhead_clusters = 0x248;  ///< u32
+inline constexpr usize backup_bgs = 0x24C;         ///< 2 u32: the groups with backups (SPARSE_SUPER2)
 inline constexpr usize lpf_ino = 0x268;            ///< u32
 inline constexpr usize prj_quota_inum = 0x26C;     ///< u32
 inline constexpr usize checksum_seed = 0x270;      ///< u32
@@ -57,6 +61,7 @@ inline constexpr usize checksum = 0x3FC;           ///< u32
 
 /// The feature flags that the resize reads.
 namespace feature {
+inline constexpr u32 compat_dir_index = 0x20;
 inline constexpr u32 compat_has_journal = 0x4;
 inline constexpr u32 compat_resize_inode = 0x10;
 inline constexpr u32 compat_sparse_super2 = 0x200;
@@ -78,7 +83,9 @@ inline constexpr u32 incompat_inline_data = 0x8000;
 inline constexpr u32 incompat_encrypt = 0x10000;
 inline constexpr u32 incompat_casefold = 0x20000;
 inline constexpr u32 ro_sparse_super = 0x1;
+inline constexpr u32 ro_large_file = 0x2;
 inline constexpr u32 ro_huge_file = 0x8;
+inline constexpr u32 ro_dir_nlink = 0x20;
 inline constexpr u32 ro_gdt_csum = 0x10;
 inline constexpr u32 ro_bigalloc = 0x200;
 inline constexpr u32 ro_metadata_csum = 0x400;
@@ -125,6 +132,9 @@ inline constexpr usize file_acl_hi = 0x76;
 inline constexpr usize checksum_lo = 0x7C;
 inline constexpr usize extra_isize = 0x80;
 inline constexpr usize checksum_hi = 0x82;
+inline constexpr usize links_count = 0x1A;
+inline constexpr usize dtime = 0x14;
+inline constexpr u32 flag_encrypt = 0x800;
 inline constexpr u32 flag_index = 0x1000;
 inline constexpr u32 flag_huge_file = 0x40000;
 inline constexpr u32 flag_extents = 0x80000;
@@ -135,6 +145,10 @@ inline constexpr u32 flag_inline_data = 0x10000000;
 inline constexpr u16 kExtentMagic = 0xF30A;
 /// The magic number of an extended attribute block.
 inline constexpr u32 kXattrMagic = 0xEA020000U;
+
+/// Tells if a group has a copy of the superblock and of the group descriptors: every group without SPARSE_SUPER;
+/// groups 0, 1 and the powers of 3, 5 and 7 with it; group 0 and the two groups of s_backup_bgs with SPARSE_SUPER2.
+[[nodiscard]] bool group_has_super(u32 group, std::span<const u8> super) noexcept;
 
 /// Gives the raw crc32c (no first and last XOR) of bytes from a seed, as ext4 chains its checksums.
 [[nodiscard]] u32 crc32c_raw(u32 seed, std::span<const u8> bytes) noexcept;

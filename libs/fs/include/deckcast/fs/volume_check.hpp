@@ -13,8 +13,8 @@
 /// the clusters that two files use (cross-links) and compares the used clusters with the allocation bitmap of the
 /// volume (lost clusters, and clusters in use that the bitmap gives as free).
 ///
-/// The file systems: NTFS, FAT12, FAT16, FAT32 and exFAT. See docs/modules/fs-check.md for the checks of each file
-/// system.
+/// The file systems: NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3 and ext4. See docs/modules/fs-check.md for the checks
+/// of each file system.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -102,6 +102,16 @@ struct ConsistencyReport {
 /// hash, duplicate names, the sizes), the cluster chain or run of each stream, and the clusters against the
 /// allocation bitmap. It fails with parse for a source without exFAT.
 [[nodiscard]] Result<ConsistencyReport> check_exfat(BlockSource& volume, const CheckOptions& options = {});
+
+/// Checks an ext2, ext3 or ext4 volume with the passes of e2fsck: the superblock, the group descriptors and their
+/// checksums, the bitmaps, each inode (checksum, mode, extent tree or block pointers, i_blocks, extended attribute
+/// block), the journal superblock, each directory block (checksum, entries, ".", "..", names), the folder tree from
+/// the root, the link counts, and the blocks and counts against the bitmaps. It fails with parse for a source without
+/// ext, and with unsupported for bigalloc and meta_bg.
+[[nodiscard]] Result<ConsistencyReport> check_ext(BlockSource& volume, const CheckOptions& options = {});
+
+/// Tells if a source has the magic number of an ext superblock at byte 1080.
+[[nodiscard]] bool has_ext(BlockSource& volume);
 
 /// Gives the report as text for a person: the file system, the counts and the findings.
 [[nodiscard]] std::string consistency_report_text(const ConsistencyReport& report);

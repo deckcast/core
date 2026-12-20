@@ -1584,6 +1584,45 @@ void BM_ExfatCheck(benchmark::State& state) {
 }
 BENCHMARK(BM_ExfatCheck)->Unit(benchmark::kMillisecond);
 
+/// Gives a 128 MiB ext4 volume of mkfs.ext4 -d with 30 folders of 100 small files and 8 files of 1 MiB, or nothing
+/// when e2fsprogs are not installed.
+const std::vector<u8>& ext_check_volume() {
+    static const std::vector<u8> bytes = [] {
+        const auto dir = std::filesystem::temp_directory_path() / "dc_ext_check_bench";
+        const std::string d = dir.string();
+        if (!bench_shell("rm -rf '" + d + "' && mkdir -p '" + d + "/tree' && cd '" + d +
+                         "/tree' && for f in $(seq 1 30); do mkdir \"folder $f\"; for i in $(seq 1 100); do echo $i > "
+                         "\"folder $f/file number $i.txt\"; done; done && for i in $(seq 1 8); do head -c 1048576 "
+                         "/dev/urandom > big$i.bin; done && mkfs.ext4 -q -F -d '" +
+                         d + "/tree' '" + d + "/img' 128M >/dev/null 2>&1")) {
+            return std::vector<u8>{};
+        }
+        return bench_file(dir / "img");
+    }();
+    return bytes;
+}
+
+/// Checks the ext4 volume of ext_check_volume() with check_ext(): the superblock, the group descriptors, the
+/// bitmaps, the 3008 inodes with their extent trees, the 31 folders, the link counts and the blocks against the
+/// bitmap.
+void BM_ExtCheck(benchmark::State& state) {
+    const auto& image = ext_check_volume();
+    if (image.empty()) {
+        state.SkipWithMessage("mkfs.ext4 is not installed");
+        return;
+    }
+    dc::fs::MemorySource source(image, 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_ext(source);
+        if (!report.ok() || !report.value().clean() || report.value().stats.files != 3008) {
+            state.SkipWithError("check_ext failed or found a problem");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_ExtCheck)->Unit(benchmark::kMillisecond);
+
 /// Adds one million extents in a random order to an ExtentLedger, sorts them and finds the overlaps: the cluster
 /// ledger of the consistency checks on a volume with one million file fragments.
 void BM_ExtentLedger(benchmark::State& state) {

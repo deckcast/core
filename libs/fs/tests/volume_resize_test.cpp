@@ -11,6 +11,7 @@
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/volume_check.hpp>
 #include <deckcast/fs/volume_format.hpp>
 #include <deckcast/fs/volume_resize.hpp>
 
@@ -586,6 +587,14 @@ TEST(VolumeResize, ShrinksAndGrowsExtWithE2fsprogs) {
         ASSERT_TRUE(grown.ok()) << grown.error().message;
         drive.value().reset();
         EXPECT_TRUE(run("e2fsck -fn '" + img + "' >/dev/null 2>&1"));
+        {
+            // The consistency check must agree with e2fsck.
+            MemorySource source(file_bytes(img), 512);
+            auto report = check_volume(source);
+            ASSERT_TRUE(report.ok()) << report.error().message;
+            EXPECT_TRUE(report.value().clean()) << consistency_report_text(report.value());
+            EXPECT_EQ(report.value().count(FindingLevel::warning), 0U) << consistency_report_text(report.value());
+        }
         for (u32 i = 0; i < files.size(); i += 5) {
             ASSERT_TRUE(run("debugfs -R 'dump /late/f" + std::to_string(i) + " " + dir + "/out' '" + img +
                             "' >/dev/null 2>&1"));

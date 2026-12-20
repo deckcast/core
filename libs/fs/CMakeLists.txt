@@ -91,6 +91,8 @@ dc_add_library(fs
     src/volume_checker.cpp
     src/fat_check.cpp
     src/exfat_check.cpp
+    src/ext_check.cpp
+    src/ext_check_dirs.cpp
     src/removable_drive.cpp
     src/partition_layout.cpp
     src/labels/amiga_label.cpp
@@ -178,6 +180,7 @@ dc_add_library(fs
     tests/ntfs_test.cpp
     tests/volume_check_test.cpp
     tests/fat_check_test.cpp
+    tests/ext_check_test.cpp
     tests/partition_test.cpp
     tests/partition_layout_test.cpp
     tests/partition_labels_test.cpp

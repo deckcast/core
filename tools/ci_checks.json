@@ -136,6 +136,12 @@
       "libs/fs/*/volume_check*",
       "tools/fat_fsck_check.py"
     ],
+    "ext_fsck": [
+      "libs/fs/*/ext_check*",
+      "libs/fs/*/ext_meta.*",
+      "libs/fs/*/volume_check*",
+      "tools/ext_fsck_check.py"
+    ],
     "ntfs_deleted": [
       "libs/fs/*/ntfs_reader.*",
       "libs/fs/*/recover.*",

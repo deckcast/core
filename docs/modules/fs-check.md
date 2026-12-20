@@ -1,10 +1,10 @@
 # dc_fs: consistency checks of volumes
 
-This file gives the overview of `deckcast/fs/volume_check.hpp`. The finding codes are in [fs-check-details.md](fs-check-details.md) (all file systems and NTFS) and [fs-check-fat.md](fs-check-fat.md) (FAT and exFAT). The overview of `dc_fs` is in [fs.md](fs.md).
+This file gives the overview of `deckcast/fs/volume_check.hpp`. The finding codes are in [fs-check-details.md](fs-check-details.md) (all file systems and NTFS) [fs-check-fat.md](fs-check-fat.md) (FAT and exFAT) and [fs-check-ext.md](fs-check-ext.md) (ext2, ext3 and ext4). The overview of `dc_fs` is in [fs.md](fs.md).
 
 `check_volume()` checks the structures of a file system, as fsck and chkdsk do. The check only reads: it is safe on evidence and on a volume that another program uses. It gives a `ConsistencyReport` with findings. The findings have the same levels as the partition report (`info`, `warning`, `problem`) and a stable code, for example `cross-link` or `index-order`.
 
-File systems with a checker: NTFS, FAT12, FAT16, FAT32 and exFAT. The checkers of ext2, ext3, ext4, HFS and HFS+ will use the same base class.
+File systems with a checker: NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3 and ext4. The checkers of HFS and HFS+ will use the same base class.
 
 ## Use
 
@@ -63,6 +63,19 @@ The passes follow fsck.fat and fsck.exfat:
 
 The tests damage volumes of the DeckCast writers in known ways (`tests/fat_check_test.cpp`), and the writer tests check each volume that they write. CI makes volumes with mkfs.fat and mtools, and with mkfs.exfat and the exFAT driver of Linux (`tools/fat_fsck_check.py`). The check and fsck.fat or fsck.exfat must both give each volume as clean, and both must find each kind of damage.
 
+## The ext checker
+
+The ext checker (`src/ext_checker.hpp`) runs the passes of e2fsck, in their order:
+
+1. The superblock, the group descriptors and their checksums, the bitmaps, and the orphan list.
+2. Pass 1: each inode in the inode tables (checksum, mode, extent tree or block pointers, `i_blocks`, extended attribute block). The blocks of each inode go to the ledger. Then the journal superblock.
+3. Pass 2: each block of each folder (checksum, entries, names, the inodes that they name, the file types).
+4. Pass 3: the walk of the folders from the root.
+5. Pass 4: the link count of each inode against the entries that name it.
+6. Pass 5: the blocks of all inodes against the block bitmaps, and the counts of each group.
+
+The tests make volumes with mke2fs and damage them with debugfs (`tests/ext_check_test.cpp`). The resize test also checks each volume that it shrinks and grows. CI also fills volumes with the ext4 driver of Linux (`tools/ext_fsck_check.py`); the check and e2fsck must both give each volume as clean, and both must find each kind of damage.
+
 ## Speed
 
-`BM_NtfsCheck`, `BM_FatCheck` (FAT32) and `BM_ExfatCheck` check a volume of 1000 files in 20 folders and one file of 32 MiB. A FAT check reads the whole FAT into memory (4 bytes for each cluster on FAT32 and exFAT). `BM_ExtentLedger` sorts one million runs and finds the overlaps. `BM_BitmapRuns` compares the bitmap of a volume of 2^28 clusters.
+`BM_NtfsCheck`, `BM_FatCheck` (FAT32) and `BM_ExfatCheck` check a volume of 1000 files in 20 folders and one file of 32 MiB. A FAT check reads the whole FAT into memory (4 bytes for each cluster on FAT32 and exFAT). `BM_ExtCheck` checks an ext4 volume of 128 MiB with 3008 files in 30 folders (1.9 ms). `BM_ExtentLedger` sorts one million runs and finds the overlaps. `BM_BitmapRuns` compares the bitmap of a volume of 2^28 clusters.
