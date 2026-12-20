@@ -661,6 +661,17 @@ jobs:
           command -v setfattr >/dev/null || sudo apt-get install -y attr
           python3 -I tools/ntfs_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/ntfs-fsck"
+      - name: Check the FAT and exFAT consistency checks against fsck.fat and fsck.exfat (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_fat_fsck != 'false'
+        # mkfs.fat and mtools make and fill FAT12, FAT16 and FAT32 volumes; mkfs.exfat and the exFAT driver of the
+        # kernel make and fill exFAT volumes. "dc_disc_image check" and fsck.fat -n or fsck.exfat -n must both give
+        # them as clean. Then known damage to copies of each volume must give its finding, and the fsck tool must
+        # also find it.
+        run: |
+          command -v mkfs.fat >/dev/null && command -v mcopy >/dev/null || sudo apt-get install -y dosfstools mtools
+          command -v mkfs.exfat >/dev/null || sudo apt-get install -y exfatprogs
+          python3 -I tools/fat_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/fat-fsck"
       - name: Check the deleted-file scan of the NTFS reader with ntfs-3g (Linux)
         if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_deleted != 'false'
         # ntfs-3g mounts NTFS volumes, writes files and deletes some of them; "dc_disc_image ntfs-deleted" must give

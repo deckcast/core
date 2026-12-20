@@ -5,6 +5,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/ntfs.hpp>
 
+#include "exfat_util.hpp"
 #include "le_bytes.hpp"
 
 #include <algorithm>
@@ -95,7 +96,7 @@ public:
 
 /// Adds a byte to an exFAT checksum: rotate right by one bit, then add.
 constexpr u32 checksum_step(u32 sum, u8 byte) noexcept {
-    return ((sum & 1U) != 0 ? 0x80000000U : 0U) + (sum >> 1U) + byte;
+    return detail::exfat_sum32_step(sum, byte);
 }
 
 /// exFAT, from the specification of Microsoft.

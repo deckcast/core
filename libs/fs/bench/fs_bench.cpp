@@ -34,7 +34,6 @@
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
-#include <deckcast/fs/volume_check.hpp>
 #include <deckcast/fs/partition_layout.hpp>
 #include <deckcast/fs/partition_report.hpp>
 #include <deckcast/fs/pc98.hpp>
@@ -47,6 +46,7 @@
 #include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/volume_check.hpp>
 #include <deckcast/fs/volume_format.hpp>
 #include <deckcast/fs/volume_header.hpp>
 #include <deckcast/fs/volume_resize.hpp>
@@ -1524,6 +1524,65 @@ void BM_NtfsCheck(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_NtfsCheck)->Unit(benchmark::kMillisecond);
+
+/// Checks the FAT32 volume of fat_bench_volume() with check_fat(): the boot sector, FSInfo, both FATs, the 21
+/// folders with their long names and the chain of each of the 1001 files, then the clusters against the FAT.
+void BM_FatCheck(benchmark::State& state) {
+    dc::fs::MemorySource source(fat_bench_volume(), 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_fat(source);
+        if (!report.ok() || !report.value().clean()) {
+            state.SkipWithError("check_fat failed or found a problem");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_FatCheck)->Unit(benchmark::kMillisecond);
+
+/// Gives an exFAT volume of 128 MiB in memory with 1000 small files in 20 folders and one file of 32 MiB, made once
+/// with format_volume() and the volume writer. The volume of the reader benchmarks has no allocation bitmap or
+/// up-case table, so the check cannot use it.
+const std::vector<dc::u8>& exfat_check_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        dc::fs::FormatOptions options;
+        options.kind = dc::fs::VolumeKind::exfat;
+        (void)dc::fs::format_volume(drive, 0, drive.size(), options);
+        auto writer = dc::fs::open_volume_writer(drive, 0, drive.size());
+        if (writer.ok()) {
+            auto& w = *writer.value();
+            const std::vector<dc::u8> small(3000, 0x5A);
+            for (int i = 0; i < 20; ++i) {
+                (void)w.make_folder("/folder " + std::to_string(i));
+            }
+            (void)w.make_folder("/sources");
+            for (int i = 0; i < 1000; ++i) {
+                (void)w.add_file("/folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt",
+                                 small);
+            }
+            (void)w.add_file("/sources/big.bin", std::vector<dc::u8>(dc::usize{32} << 20U, 0x5A));
+            (void)w.flush();
+        }
+        return drive.bytes();
+    }();
+    return bytes;
+}
+
+/// Checks the exFAT volume of exfat_check_volume() with check_exfat(): both boot regions, the FAT, the allocation
+/// bitmap, the up-case table, the 1022 entry sets (set checksum and name hash) and the clusters against the bitmap.
+void BM_ExfatCheck(benchmark::State& state) {
+    dc::fs::MemorySource source(exfat_check_volume(), 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_exfat(source);
+        if (!report.ok() || !report.value().clean() || report.value().stats.files < 1001) {
+            state.SkipWithError("check_exfat failed or found a problem");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_ExfatCheck)->Unit(benchmark::kMillisecond);
 
 /// Adds one million extents in a random order to an ExtentLedger, sorts them and finds the overlaps: the cluster
 /// ledger of the consistency checks on a volume with one million file fragments.

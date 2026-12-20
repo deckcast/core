@@ -85,18 +85,17 @@ void NtfsChecker::check_secure() {
         const SecureHeader stored = secure_header(sds.data() + h.offset);
         if (!same(stored, h)) {
             add(FindingLevel::problem, "secure-sds-entry",
-                "$Secure " + index + " does not agree with the header of $SDS entry ID " + std::to_string(h.id), offset);
+                "$Secure " + index + " does not agree with the header of $SDS entry ID " + std::to_string(h.id),
+                offset);
             return false;
         }
         const std::span<const u8> descriptor(sds.data() + h.offset + kSdsHeader, h.length - kSdsHeader);
         if (ntfs_security_hash(descriptor) != h.hash) {
             add(FindingLevel::problem, "secure-sds-hash",
-                "$SDS entry ID " + std::to_string(h.id) + " has a hash that is not the hash of its descriptor",
-                offset);
+                "$SDS entry ID " + std::to_string(h.id) + " has a hash that is not the hash of its descriptor", offset);
         }
         const u64 copy = h.offset + kSdsBlock;
-        if (copy + h.length <= sds.size() &&
-            std::memcmp(sds.data() + h.offset, sds.data() + copy, h.length) != 0) {
+        if (copy + h.length <= sds.size() && std::memcmp(sds.data() + h.offset, sds.data() + copy, h.length) != 0) {
             add(FindingLevel::problem, "secure-sds-mirror",
                 "$SDS entry ID " + std::to_string(h.id) + " is not the same as its copy 256 KiB later", offset);
         }
@@ -144,7 +143,8 @@ void NtfsChecker::check_secure() {
         const auto& info = records_[static_cast<usize>(n)];
         if (live_base(n) && info.security_id != 0 && ids.count(info.security_id) == 0) {
             add(FindingLevel::problem, "security-id-dangling",
-                describe(n) + " has the security ID " + std::to_string(info.security_id) + ", which $Secure does not have",
+                describe(n) + " has the security ID " + std::to_string(info.security_id) +
+                    ", which $Secure does not have",
                 record_offset(n));
         }
     }
@@ -153,7 +153,8 @@ void NtfsChecker::check_secure() {
 /// Finds each file of $Extend by its name and checks it.
 void NtfsChecker::check_extend() {
     if (!live_base(kRecordExtend)) {
-        add(FindingLevel::problem, "system-record", "MFT record 11 ($Extend) is not in use", record_offset(kRecordExtend));
+        add(FindingLevel::problem, "system-record", "MFT record 11 ($Extend) is not in use",
+            record_offset(kRecordExtend));
         return;
     }
     if (const auto r = child_of(kRecordExtend, u"$Reparse")) {
@@ -304,8 +305,9 @@ void NtfsChecker::check_reachability() {
             std::all_of(info.names.begin(), info.names.end(), [](const NtfsNameInfo& name) { return name.indexed; });
         if (all_indexed) {
             add(FindingLevel::problem, "unreachable",
-                describe(n) + " is in a folder that the root folder does not reach (a loop of folders, or a folder "
-                              "that no folder lists)",
+                describe(n) +
+                    " is in a folder that the root folder does not reach (a loop of folders, or a folder "
+                    "that no folder lists)",
                 record_offset(n));
         }
     }

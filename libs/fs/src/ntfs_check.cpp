@@ -85,7 +85,6 @@ std::u16string ntfs_units_of(const u8* p, usize count) {
     return out;
 }
 
-
 /// Runs each pass; a pass that cannot go on fails the check, the others give findings. The order follows the
 /// open-source NTFS checkers: $MFT and its bitmap, each record, the system files, the indexes from the root, the view
 /// indexes of $Secure and $Extend, the records that no index reaches, then the clusters of all files.
@@ -163,7 +162,8 @@ Result<void> NtfsChecker::check_boot() {
     report_.stats.clusters = clusters_;
     if (mirror_lcn_ >= clusters_) {
         add(FindingLevel::problem, "boot-mirror-place",
-            "The boot sector gives $MFTMirr at cluster " + std::to_string(mirror_lcn_) + ", after the end of the volume",
+            "The boot sector gives $MFTMirr at cluster " + std::to_string(mirror_lcn_) +
+                ", after the end of the volume",
             0x38);
     }
     if (sector_bytes_ != source().block_size() && source().block_size() <= 4096) {
@@ -281,8 +281,8 @@ Result<void> NtfsChecker::load_mft_runs() {
         std::vector<u8> r(static_cast<usize>(record_bytes_));
         u64 unit = ~u64{0};
         std::vector<u8> cache;
-        auto n = read_ntfs_stream(source(), static_cast<u32>(cluster_bytes_), mft, record * record_bytes_, r, unit,
-                                  cache);
+        auto n =
+            read_ntfs_stream(source(), static_cast<u32>(cluster_bytes_), mft, record * record_bytes_, r, unit, cache);
         if (!n.ok() || n.value() != r.size()) {
             return fail(ErrorCode::parse, "An extension record of $MFT is outside the runs that record 0 gives");
         }
@@ -342,8 +342,7 @@ void NtfsChecker::check_record(u64 n, std::span<u8> r) {
     }
     if (std::memcmp(r.data(), "BAAD", 4) == 0) {
         add(FindingLevel::problem, "record-baad",
-            "MFT record " + std::to_string(n) + " has the BAAD signature: a write of several sectors did not end",
-            at);
+            "MFT record " + std::to_string(n) + " has the BAAD signature: a write of several sectors did not end", at);
         return;
     }
     if (std::memcmp(r.data(), "FILE", 4) != 0) {
@@ -592,8 +591,8 @@ void NtfsChecker::check_attributes(u64 n, std::span<const u8> r, usize first, us
                         compressed_.push_back(base);
                     }
                 }
-                parts_.push_back(NtfsPart{base, n, type, name, start_vcn, end_vcn, allocated, size, compressed_size,
-                                          real, flags});
+                parts_.push_back(
+                    NtfsPart{base, n, type, name, start_vcn, end_vcn, allocated, size, compressed_size, real, flags});
                 if (keep) {
                     kept_attribute.size = size;
                     kept_attribute.initialized = std::min(initialized, size);
@@ -677,11 +676,8 @@ void NtfsChecker::check_resident(u64 n, u64 base, u32 type, std::span<const u8> 
             b.has_object_id = true;
             std::copy_n(v.begin(), 16, b.object_id.begin());
             return;
-        case kAttrReparsePoint:
-            check_reparse_value(base, v, offset);
-            return;
-        default:
-            return;
+        case kAttrReparsePoint: check_reparse_value(base, v, offset); return;
+        default: return;
     }
 }
 
@@ -793,8 +789,8 @@ Result<void> NtfsChecker::check_mft_bitmap() {
     }
     const auto& v = value.value();
     if (v.size() * 8 < record_count_) {
-        add(FindingLevel::problem, "mft-bitmap-size",
-            "The $BITMAP of $MFT has fewer bits than $MFT has records", record_offset(kRecordMft));
+        add(FindingLevel::problem, "mft-bitmap-size", "The $BITMAP of $MFT has fewer bits than $MFT has records",
+            record_offset(kRecordMft));
     }
     for (u64 n = 0; n < record_count_; ++n) {
         const bool bit = n / 8 < v.size() && ((v[static_cast<usize>(n / 8)] >> (n % 8)) & 1U) != 0;
@@ -827,7 +823,8 @@ Result<void> NtfsChecker::check_mirror() {
     }
     if (mirror->runs.front().sparse || mirror->runs.front().lcn != mirror_lcn_) {
         add(FindingLevel::problem, "boot-mirror-place",
-            "The boot sector gives $MFTMirr at cluster " + std::to_string(mirror_lcn_) + ", but its data starts at "
+            "The boot sector gives $MFTMirr at cluster " + std::to_string(mirror_lcn_) +
+                ", but its data starts at "
                 "another cluster",
             0x38);
     }
@@ -847,8 +844,7 @@ Result<void> NtfsChecker::check_mirror() {
         const auto offset = mirror_lcn_ * cluster_bytes_ + n * record_bytes_;
         if (!apply_ntfs_fixups(copy, "FILE").ok()) {
             add(FindingLevel::problem, "mirror-record",
-                "Record " + std::to_string(n) + " of $MFTMirr is damaged (signature or update sequence array)",
-                offset);
+                "Record " + std::to_string(n) + " of $MFTMirr is damaged (signature or update sequence array)", offset);
             continue;
         }
         if (!std::equal(copy.begin(), copy.end(), first_records_[static_cast<usize>(n)].begin())) {
@@ -894,7 +890,8 @@ Result<void> NtfsChecker::check_system_files() {
     if (const auto name = kept(kRecordVolume, kAttrVolumeName, u""); name && name->resident) {
         report_.label = ntfs_text_of(ntfs_units_of(name->value.data(), name->value.size() / 2));
     }
-    if (const auto vi = kept(kRecordVolume, kAttrVolumeInformation, u""); vi && vi->resident && vi->value.size() >= 12) {
+    if (const auto vi = kept(kRecordVolume, kAttrVolumeInformation, u"");
+        vi && vi->resident && vi->value.size() >= 12) {
         report_.version = std::to_string(vi->value[8]) + "." + std::to_string(vi->value[9]);
         if ((le16(vi->value.data() + 0x0A) & kVolumeDirty) != 0) {
             add(FindingLevel::warning, "volume-dirty",
@@ -952,8 +949,8 @@ void NtfsChecker::check_record_flags() {
         }
         const u64 offset = record_offset(n);
         if (!info.has_si) {
-            add(FindingLevel::problem, "standard-information-missing",
-                describe(n) + " has no $STANDARD_INFORMATION", offset);
+            add(FindingLevel::problem, "standard-information-missing", describe(n) + " has no $STANDARD_INFORMATION",
+                offset);
         }
         if (info.has_index != info.folder_flag) {
             add(FindingLevel::warning, "folder-flag",
@@ -987,8 +984,9 @@ void NtfsChecker::check_record_flags() {
             if (info.has_si && (((info.si_flags & kFileSparse) != 0) != ((info.data_flags & kAttrSparse) != 0) ||
                                 ((info.si_flags & kFileCompressed) != 0) != compressed)) {
                 add(FindingLevel::warning, "si-flags",
-                    describe(n) + " has sparse or compressed flags in $STANDARD_INFORMATION that do not agree with "
-                                  "its $DATA",
+                    describe(n) +
+                        " has sparse or compressed flags in $STANDARD_INFORMATION that do not agree with "
+                        "its $DATA",
                     offset);
             }
         }
@@ -1045,21 +1043,23 @@ void NtfsChecker::check_names() {
         }
         if (links != info.links) {
             add(FindingLevel::warning, "link-count",
-                describe(n) + " gives " + std::to_string(info.links) + " hard links, but has " +
-                    std::to_string(links) + " names",
+                describe(n) + " gives " + std::to_string(info.links) + " hard links, but has " + std::to_string(links) +
+                    " names",
                 record_offset(n));
         }
         if (options().forensic && info.has_si && main != nullptr && n >= kFirstUserRecord) {
             if (info.si_created < main->created) {
                 add(FindingLevel::info, "time-si-before-fn",
-                    describe(n) + " has a creation date in $STANDARD_INFORMATION that is earlier than the date in "
-                                  "$FILE_NAME (a program can have changed the dates)",
+                    describe(n) +
+                        " has a creation date in $STANDARD_INFORMATION that is earlier than the date in "
+                        "$FILE_NAME (a program can have changed the dates)",
                     record_offset(n));
             }
             if (info.si_created % 10'000'000ULL == 0 && main->created % 10'000'000ULL != 0) {
                 add(FindingLevel::info, "time-si-whole-seconds",
-                    describe(n) + " has a creation date in $STANDARD_INFORMATION without fractions of a second, but "
-                                  "the date in $FILE_NAME has them (a program can have set the date)",
+                    describe(n) +
+                        " has a creation date in $STANDARD_INFORMATION without fractions of a second, but "
+                        "the date in $FILE_NAME has them (a program can have set the date)",
                     record_offset(n));
             }
         }

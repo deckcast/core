@@ -13,7 +13,8 @@
 /// the clusters that two files use (cross-links) and compares the used clusters with the allocation bitmap of the
 /// volume (lost clusters, and clusters in use that the bitmap gives as free).
 ///
-/// The file systems: NTFS. See docs/modules/fs-check.md for the checks of each file system.
+/// The file systems: NTFS, FAT12, FAT16, FAT32 and exFAT. See docs/modules/fs-check.md for the checks of each file
+/// system.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -48,26 +49,26 @@ struct CheckOptions {
 
 /// The counts of the structures that the check read.
 struct CheckStats {
-    u64 records{0};             ///< The metadata records (NTFS: MFT records; ext: inodes).
-    u64 records_in_use{0};      ///< The records in use.
-    u64 files{0};               ///< The files.
-    u64 folders{0};             ///< The folders.
-    u64 index_entries{0};       ///< The folder entries.
-    u64 clusters{0};            ///< The clusters (or blocks) of the volume.
-    u64 clusters_marked{0};     ///< The clusters that the allocation bitmap gives as used.
-    u64 clusters_found{0};      ///< The clusters that the metadata gives to files.
-    u64 cluster_bytes{0};       ///< The bytes of one cluster.
+    u64 records{0};          ///< The metadata records (NTFS: MFT records; ext: inodes).
+    u64 records_in_use{0};   ///< The records in use.
+    u64 files{0};            ///< The files.
+    u64 folders{0};          ///< The folders.
+    u64 index_entries{0};    ///< The folder entries.
+    u64 clusters{0};         ///< The clusters (or blocks) of the volume.
+    u64 clusters_marked{0};  ///< The clusters that the allocation bitmap gives as used.
+    u64 clusters_found{0};   ///< The clusters that the metadata gives to files.
+    u64 cluster_bytes{0};    ///< The bytes of one cluster.
 };
 
 /// The result of a consistency check.
 struct ConsistencyReport {
-    std::string file_system;                                 ///< "NTFS" and so on.
-    std::string version;                                     ///< The version of the file system, for example "3.1".
-    std::string label;                                       ///< The volume label, or empty.
-    std::vector<Finding> findings;                           ///< The findings, the most serious first.
-    std::vector<std::pair<std::string, u64>> counts;         ///< The number of findings of each code.
-    CheckStats stats;                                        ///< The counts of the structures.
-    bool cancelled{false};                                   ///< The check stopped before its end.
+    std::string file_system;                          ///< "NTFS" and so on.
+    std::string version;                              ///< The version of the file system, for example "3.1".
+    std::string label;                                ///< The volume label, or empty.
+    std::vector<Finding> findings;                    ///< The findings, the most serious first.
+    std::vector<std::pair<std::string, u64>> counts;  ///< The number of findings of each code.
+    CheckStats stats;                                 ///< The counts of the structures.
+    bool cancelled{false};                            ///< The check stopped before its end.
 
     /// Tells if the check found no problem (warnings and info can be there).
     [[nodiscard]] bool clean() const noexcept;
@@ -89,6 +90,18 @@ struct ConsistencyReport {
 /// each entry), the names of each record in their folders, the link counts, $Volume, $LogFile and $UpCase. It fails
 /// with parse for a source without NTFS.
 [[nodiscard]] Result<ConsistencyReport> check_ntfs(BlockSource& volume, const CheckOptions& options = {});
+
+/// Checks a FAT12, FAT16 or FAT32 volume: the boot sector, its backup and FSInfo (FAT32), the copies of the FAT and
+/// its values, each folder from the root (the "." and ".." records, the long name records and their checksums, the
+/// short names, duplicate names, the volume label), the cluster chain of each file and folder against its size, and
+/// the clusters that no file uses. It fails with parse for a source without FAT.
+[[nodiscard]] Result<ConsistencyReport> check_fat(BlockSource& volume, const CheckOptions& options = {});
+
+/// Checks an exFAT volume: the main and backup boot regions and their checksums, the FAT, the allocation bitmap and
+/// the up-case table (with its checksum), each entry set of each folder from the root (the set checksum, the name
+/// hash, duplicate names, the sizes), the cluster chain or run of each stream, and the clusters against the
+/// allocation bitmap. It fails with parse for a source without exFAT.
+[[nodiscard]] Result<ConsistencyReport> check_exfat(BlockSource& volume, const CheckOptions& options = {});
 
 /// Gives the report as text for a person: the file system, the counts and the findings.
 [[nodiscard]] std::string consistency_report_text(const ConsistencyReport& report);

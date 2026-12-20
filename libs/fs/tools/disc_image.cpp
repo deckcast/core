@@ -90,10 +90,10 @@
 #include <deckcast/fs/volume_check.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -667,8 +667,8 @@ int print_ntfs_files(const char* file) {
 }
 
 /// Checks the volume of a volume image file (check_volume()), or of a partition of a disk image file with
-/// "--partition N", and writes the report as text, or as JSON with "--json". "--deep" sets CheckOptions::deep. The exit code is 0 for a volume without
-/// problems, 4 for a volume with problems, and 1 when the check cannot run.
+/// "--partition N", and writes the report as text, or as JSON with "--json". "--deep" sets CheckOptions::deep. The exit
+/// code is 0 for a volume without problems, 4 for a volume with problems, and 1 when the check cannot run.
 int print_check(const char* file, bool json, u32 partition, bool deep) {
     auto source = FileSource::open(path_from_utf8(file), 512);
     if (!source.ok()) {

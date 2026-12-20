@@ -3,11 +3,15 @@
 
 #include "volume_checker.hpp"
 
+#include "le_bytes.hpp"
 #include "report_text.hpp"
 
+#include <deckcast/fs/exfat_reader.hpp>
+#include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstring>
 
@@ -19,13 +23,10 @@ namespace {
 
 /// Reads up to 8 bytes of a bitmap from a byte index as a little-endian word; bytes past the end are zeros.
 u64 word_at(std::span<const u8> bitmap, usize byte) noexcept {
-    u64 w = 0;
+    std::array<u8, 8> b{};
     const usize n = std::min<usize>(8, bitmap.size() - byte);
-    std::memcpy(&w, bitmap.data() + byte, n);
-    if constexpr (std::endian::native == std::endian::big) {
-        w = __builtin_bswap64(w);
-    }
-    return w;
+    std::memcpy(b.data(), bitmap.data() + byte, n);
+    return le64(b.data());
 }
 
 /// Tells if a bit is set; a bit past the end of the bitmap is clear.
@@ -209,8 +210,8 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
         if (a == ~u64{0} || b == ~u64{0}) {
             const u64 owner = a == ~u64{0} ? b : a;
             add(FindingLevel::problem, "reserved-in-use",
-                describe(owner) + " uses " + std::to_string(count) + " clusters from cluster " +
-                    std::to_string(first) + " that the file system keeps for itself",
+                describe(owner) + " uses " + std::to_string(count) + " clusters from cluster " + std::to_string(first) +
+                    " that the file system keeps for itself",
                 cluster_offset(first));
             return;
         }
@@ -255,13 +256,15 @@ namespace {
 
 /// One file system that check_volume() knows: how to find it and how to check it.
 struct CheckerEntry {
-    bool (*probe)(BlockSource&);                                                ///< Tells if the source has it.
+    bool (*probe)(BlockSource&);                                            ///< Tells if the source has it.
     Result<ConsistencyReport> (*check)(BlockSource&, const CheckOptions&);  ///< Checks it.
 };
 
 /// The file systems with a checker.
 constexpr CheckerEntry kCheckers[] = {
     {&has_ntfs, &check_ntfs},
+    {&has_exfat, &check_exfat},
+    {&has_fat, &check_fat},
 };
 
 /// Gives a byte offset as hexadecimal text.
@@ -280,7 +283,8 @@ bool ConsistencyReport::clean() const noexcept {
 u64 ConsistencyReport::count(FindingLevel level) const noexcept {
     u64 n = 0;
     for (const auto& [code, total] : counts) {
-        const auto it = std::find_if(findings.begin(), findings.end(), [&](const Finding& f) { return f.code == code; });
+        const auto it =
+            std::find_if(findings.begin(), findings.end(), [&](const Finding& f) { return f.code == code; });
         if (it != findings.end() && it->level == level) {
             n += total;
         }
@@ -315,9 +319,14 @@ std::string consistency_report_text(const ConsistencyReport& report) {
     }
     out += "\n";
     const auto& s = report.stats;
-    out += "Records: " + std::to_string(s.records) + " (" + std::to_string(s.records_in_use) + " in use)\n";
-    out += "Files: " + std::to_string(s.files) + ", folders: " + std::to_string(s.folders) +
-           ", folder entries: " + std::to_string(s.index_entries) + "\n";
+    if (s.records != 0) {
+        out += "Records: " + std::to_string(s.records) + " (" + std::to_string(s.records_in_use) + " in use)\n";
+    }
+    out += "Files: " + std::to_string(s.files) + ", folders: " + std::to_string(s.folders);
+    if (s.index_entries != 0) {
+        out += ", folder entries: " + std::to_string(s.index_entries);
+    }
+    out += "\n";
     out += "Clusters: " + std::to_string(s.clusters) + " of " + std::to_string(s.cluster_bytes) +
            " bytes, used in the bitmap: " + std::to_string(s.clusters_marked) +
            ", used by files: " + std::to_string(s.clusters_found) + "\n";

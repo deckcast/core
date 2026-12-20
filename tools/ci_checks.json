@@ -126,6 +126,16 @@
       "libs/fs/*/ntfs_blocks.*",
       "tools/ntfs_fsck_check.py"
     ],
+    "fat_fsck": [
+      "libs/fs/*/fat_check*",
+      "libs/fs/*/exfat_check*",
+      "libs/fs/*/fat_layout.hpp",
+      "libs/fs/*/exfat_util.hpp",
+      "libs/fs/*/fat_reader.*",
+      "libs/fs/*/exfat_reader.*",
+      "libs/fs/*/volume_check*",
+      "tools/fat_fsck_check.py"
+    ],
     "ntfs_deleted": [
       "libs/fs/*/ntfs_reader.*",
       "libs/fs/*/recover.*",

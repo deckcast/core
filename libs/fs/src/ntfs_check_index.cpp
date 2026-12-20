@@ -64,8 +64,7 @@ void NtfsChecker::check_folder_index(u64 folder) {
     walk_index(folder, u"$I30", [&](const NtfsIndexEntry& e) {
         const auto& key = e.key;
         if (key.size() < 0x42 || key[0x40] == 0 || 0x42 + 2 * static_cast<usize>(key[0x40]) > key.size()) {
-            add(FindingLevel::problem, "index-key", describe(folder) + " has an index key that is not valid",
-                e.offset);
+            add(FindingLevel::problem, "index-key", describe(folder) + " has an index key that is not valid", e.offset);
             return;
         }
         const std::u16string name = ntfs_units_of(key.data() + 0x42, key[0x40]);
@@ -86,8 +85,7 @@ void NtfsChecker::check_folder_index(u64 folder) {
                 describe(folder) + " has the entry \"" + ntfs_text_of(name) + "\" with the sequence number 0",
                 e.offset);
         }
-        if (!live_base(target) ||
-            (sequence != 0 && records_[static_cast<usize>(target)].sequence != sequence)) {
+        if (!live_base(target) || (sequence != 0 && records_[static_cast<usize>(target)].sequence != sequence)) {
             add(FindingLevel::problem, "index-entry-dangling",
                 describe(folder) + " has the entry \"" + ntfs_text_of(name) + "\" for MFT record " +
                     std::to_string(target) + ", which is not in use or was used again for another file",
@@ -146,15 +144,17 @@ bool NtfsChecker::walk_index(u64 record, std::u16string_view name,
     const u32 rule = le32(rv.data() + 4);
     const u64 block_bytes = le32(rv.data() + 8);
     if (name == u"$I30" ? (indexed != kAttrFileName || rule != kCollateFileName) : indexed != 0) {
-        add(FindingLevel::problem, "index-root", what + " has an index root with an indexed type or a collation rule "
-                                                        "that is not valid",
+        add(FindingLevel::problem, "index-root",
+            what +
+                " has an index root with an indexed type or a collation rule "
+                "that is not valid",
             at_record);
         return false;
     }
     if (rule != kCollateBinary && rule != kCollateFileName && rule != kCollateUlong && rule != kCollateSid &&
         rule != kCollateSecurityHash && rule != kCollateUlongs) {
-        add(FindingLevel::problem, "index-root", what + " has the collation rule " + hex(rule, 2) + "h, which is not known",
-            at_record);
+        add(FindingLevel::problem, "index-root",
+            what + " has the collation rule " + hex(rule, 2) + "h, which is not known", at_record);
         return false;
     }
     if (block_bytes != index_bytes_) {
@@ -165,8 +165,7 @@ bool NtfsChecker::walk_index(u64 record, std::u16string_view name,
     }
     auto allocation = kept(record, kAttrIndexAllocation, name);
     if (allocation && allocation->resident) {
-        add(FindingLevel::problem, "index-allocation-resident", what + " has a resident $INDEX_ALLOCATION",
-            at_record);
+        add(FindingLevel::problem, "index-allocation-resident", what + " has a resident $INDEX_ALLOCATION", at_record);
         allocation.reset();
     }
     const auto bits = kept(record, kAttrBitmap, name);
@@ -182,8 +181,7 @@ bool NtfsChecker::walk_index(u64 record, std::u16string_view name,
     std::vector<u8> bitmap;
     if (allocation) {
         if (!bits) {
-            add(FindingLevel::problem, "index-bitmap-missing", what + " has index blocks, but no $BITMAP",
-                at_record);
+            add(FindingLevel::problem, "index-bitmap-missing", what + " has index blocks, but no $BITMAP", at_record);
         } else if (auto v = value_of(*bits, block_count / 8 + 8); v.ok()) {
             bitmap = std::move(v).value();
             if (bitmap.size() * 8 < block_count) {
@@ -205,7 +203,7 @@ bool NtfsChecker::walk_index(u64 record, std::u16string_view name,
 
     /// Checks the entries of a node, and the sub-nodes before the entries that point to them.
     std::function<void(std::vector<u8>, bool, int, u64)> node = [&](std::vector<u8> entries, bool large, int depth,
-                                                                     u64 offset) {
+                                                                    u64 offset) {
         bool has_children = false;
         for (usize at = 0; !broken;) {
             if (at + 16 > entries.size()) {
@@ -314,8 +312,7 @@ bool NtfsChecker::walk_index(u64 record, std::u16string_view name,
                 const usize data_offset = le16(e);
                 const usize data_length = le16(e + 2);
                 if (data_offset > length || data_length > length - data_offset) {
-                    add(FindingLevel::problem, "index-node", what + " has an index entry with data outside it",
-                        offset);
+                    add(FindingLevel::problem, "index-node", what + " has an index entry with data outside it", offset);
                     at += length;
                     continue;
                 }
@@ -339,9 +336,9 @@ bool NtfsChecker::walk_index(u64 record, std::u16string_view name,
         add(FindingLevel::problem, "index-root", what + " has an index root with a node that is not valid", at_record);
         return false;
     }
-    node(std::vector<u8>(rv.begin() + static_cast<std::ptrdiff_t>(first),
-                         rv.begin() + static_cast<std::ptrdiff_t>(end)),
-         (rv[28] & 0x01U) != 0, 0, at_record);
+    node(
+        std::vector<u8>(rv.begin() + static_cast<std::ptrdiff_t>(first), rv.begin() + static_cast<std::ptrdiff_t>(end)),
+        (rv[28] & 0x01U) != 0, 0, at_record);
     if (broken) {
         return false;
     }
@@ -402,8 +399,7 @@ int NtfsChecker::collate_keys(u32 rule, std::span<const u8> a, std::span<const u
             }
             return compare(a.size(), b.size());
         }
-        default:
-            return compare_bytes(a, b);
+        default: return compare_bytes(a, b);
     }
 }
 

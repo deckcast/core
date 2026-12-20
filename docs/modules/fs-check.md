@@ -1,10 +1,10 @@
 # dc_fs: consistency checks of volumes
 
-This file gives the overview of `deckcast/fs/volume_check.hpp`. The list of the checks and of the finding codes is in [fs-check-details.md](fs-check-details.md). The overview of `dc_fs` is in [fs.md](fs.md).
+This file gives the overview of `deckcast/fs/volume_check.hpp`. The finding codes are in [fs-check-details.md](fs-check-details.md) (all file systems and NTFS) and [fs-check-fat.md](fs-check-fat.md) (FAT and exFAT). The overview of `dc_fs` is in [fs.md](fs.md).
 
 `check_volume()` checks the structures of a file system, as fsck and chkdsk do. The check only reads: it is safe on evidence and on a volume that another program uses. It gives a `ConsistencyReport` with findings. The findings have the same levels as the partition report (`info`, `warning`, `problem`) and a stable code, for example `cross-link` or `index-order`.
 
-File systems with a checker: NTFS. The checkers of FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS and HFS+ will use the same base class.
+File systems with a checker: NTFS, FAT12, FAT16, FAT32 and exFAT. The checkers of ext2, ext3, ext4, HFS and HFS+ will use the same base class.
 
 ## Use
 
@@ -36,6 +36,8 @@ Each checker is a subclass of `detail::VolumeChecker` (`src/volume_checker.hpp`)
 
 The ledger does not keep a bit for each cluster of the volume, so its memory follows the number of runs, not the size of the volume.
 
+The FAT and exFAT checkers share a second base class, `detail::FatTableChecker` (`src/fat_checker.hpp`). It reads the FAT into memory, compares its copies, follows the cluster chains (the cycle search of Brent finds a loop without memory for each cluster) and compares each chain with the size of its file.
+
 ## The NTFS checker
 
 The NTFS checker (`src/ntfs_checker.hpp`) runs the passes of the open-source NTFS checkers, in their order:
@@ -49,6 +51,18 @@ The NTFS checker (`src/ntfs_checker.hpp`) runs the passes of the open-source NTF
 
 The tests damage volumes in known ways (`tests/volume_check_test.cpp`). CI also checks volumes that mkntfs and ntfs-3g write (`tools/ntfs_fsck_check.py`) and the volume of the NTFS writer after Windows mounted it and chkdsk passed it.
 
+## The FAT and exFAT checkers
+
+The passes follow fsck.fat and fsck.exfat:
+
+1. The boot sector and its backup (FAT32: also FSInfo; exFAT: the checksums of both boot regions).
+2. The FAT: its copies, the media entry, the clean shutdown bits and each value.
+3. Each folder from the root. FAT: the "." and ".." records, the long name records and their checksum, the short names, the volume label. exFAT: the allocation bitmap and the up-case table in the root folder, then the checksum, the name hash and the sizes of each entry set.
+4. The chain (or the run) of each file and folder against its size.
+5. The clusters of all files against the FAT (FAT) or the allocation bitmap (exFAT).
+
+The tests damage volumes of the DeckCast writers in known ways (`tests/fat_check_test.cpp`), and the writer tests check each volume that they write. CI makes volumes with mkfs.fat and mtools, and with mkfs.exfat and the exFAT driver of Linux (`tools/fat_fsck_check.py`). The check and fsck.fat or fsck.exfat must both give each volume as clean, and both must find each kind of damage.
+
 ## Speed
 
-`BM_NtfsCheck` checks a volume of 1000 files in 20 folders and one file of 32 MiB. `BM_ExtentLedger` sorts one million runs and finds the overlaps. `BM_BitmapRuns` compares the bitmap of a volume of 2^28 clusters.
+`BM_NtfsCheck`, `BM_FatCheck` (FAT32) and `BM_ExfatCheck` check a volume of 1000 files in 20 folders and one file of 32 MiB. A FAT check reads the whole FAT into memory (4 bytes for each cluster on FAT32 and exFAT). `BM_ExtentLedger` sorts one million runs and finds the overlaps. `BM_BitmapRuns` compares the bitmap of a volume of 2^28 clusters.

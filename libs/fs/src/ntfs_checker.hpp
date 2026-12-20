@@ -127,44 +127,44 @@ struct NtfsNameInfo {
 
 /// The facts of one MFT record that the later steps use.
 struct NtfsRecordInfo {
-    bool in_use{false};            ///< The record is in use and its header is valid.
-    bool folder_flag{false};       ///< The header has the directory flag.
-    bool view_flag{false};         ///< The header has the view index flag ($Secure, $Quota, $ObjId, $Reparse).
-    bool has_index{false};         ///< The record has an $I30 $INDEX_ROOT.
-    bool has_list{false};          ///< The record has an $ATTRIBUTE_LIST.
-    bool has_si{false};            ///< The record has a $STANDARD_INFORMATION.
-    bool has_data{false};          ///< The record has an unnamed $DATA.
-    bool has_reparse{false};       ///< The record has a $REPARSE_POINT.
-    bool has_object_id{false};     ///< The record has an $OBJECT_ID.
-    bool reached{false};           ///< The walk from the root folder reached the record.
-    u16 sequence{0};               ///< The sequence number.
-    u16 links{0};                  ///< The hard link count of the header.
-    u16 data_flags{0};             ///< The flags of the unnamed $DATA.
-    u32 si_flags{0};               ///< The file attribute flags of $STANDARD_INFORMATION.
-    u32 security_id{0};            ///< The security ID of $STANDARD_INFORMATION (NTFS 3.0), or 0.
-    u32 reparse_tag{0};            ///< The tag of the reparse point.
-    u64 base{0};                   ///< The file reference of the base record, or 0 for a base record.
-    u64 si_created{0};             ///< The creation time of $STANDARD_INFORMATION.
-    u64 usn{0};                    ///< The USN of $STANDARD_INFORMATION (NTFS 3.0), or 0.
-    u64 data_size{0};              ///< The bytes of the unnamed $DATA.
-    std::array<u8, 16> object_id{};  ///< The object ID of $OBJECT_ID.
-    std::vector<u64> list;         ///< The records that the attribute list names.
+    bool in_use{false};               ///< The record is in use and its header is valid.
+    bool folder_flag{false};          ///< The header has the directory flag.
+    bool view_flag{false};            ///< The header has the view index flag ($Secure, $Quota, $ObjId, $Reparse).
+    bool has_index{false};            ///< The record has an $I30 $INDEX_ROOT.
+    bool has_list{false};             ///< The record has an $ATTRIBUTE_LIST.
+    bool has_si{false};               ///< The record has a $STANDARD_INFORMATION.
+    bool has_data{false};             ///< The record has an unnamed $DATA.
+    bool has_reparse{false};          ///< The record has a $REPARSE_POINT.
+    bool has_object_id{false};        ///< The record has an $OBJECT_ID.
+    bool reached{false};              ///< The walk from the root folder reached the record.
+    u16 sequence{0};                  ///< The sequence number.
+    u16 links{0};                     ///< The hard link count of the header.
+    u16 data_flags{0};                ///< The flags of the unnamed $DATA.
+    u32 si_flags{0};                  ///< The file attribute flags of $STANDARD_INFORMATION.
+    u32 security_id{0};               ///< The security ID of $STANDARD_INFORMATION (NTFS 3.0), or 0.
+    u32 reparse_tag{0};               ///< The tag of the reparse point.
+    u64 base{0};                      ///< The file reference of the base record, or 0 for a base record.
+    u64 si_created{0};                ///< The creation time of $STANDARD_INFORMATION.
+    u64 usn{0};                       ///< The USN of $STANDARD_INFORMATION (NTFS 3.0), or 0.
+    u64 data_size{0};                 ///< The bytes of the unnamed $DATA.
+    std::array<u8, 16> object_id{};   ///< The object ID of $OBJECT_ID.
+    std::vector<u64> list;            ///< The records that the attribute list names.
     std::vector<NtfsNameInfo> names;  ///< The $FILE_NAME attributes (of an extension record: they go to the base).
 };
 
 /// One part of a non-resident attribute, without its runs.
 struct NtfsPart {
-    u64 base{0};          ///< The base record.
-    u64 record{0};        ///< The record that holds the part.
-    u32 type{0};          ///< The attribute type.
-    std::u16string name;  ///< The attribute name.
-    u64 start_vcn{0};     ///< The first VCN of the part.
-    u64 end_vcn{0};       ///< The VCN after the part (last VCN + 1).
-    u64 allocated{0};     ///< The allocated bytes (in the part with VCN 0).
-    u64 size{0};          ///< The data bytes (in the part with VCN 0).
-    u64 compressed{0};    ///< The compressed bytes (in the part with VCN 0 of a compressed or sparse attribute).
-    u64 real_clusters{0}; ///< The clusters of the runs that are not sparse.
-    u16 flags{0};         ///< The attribute flags.
+    u64 base{0};           ///< The base record.
+    u64 record{0};         ///< The record that holds the part.
+    u32 type{0};           ///< The attribute type.
+    std::u16string name;   ///< The attribute name.
+    u64 start_vcn{0};      ///< The first VCN of the part.
+    u64 end_vcn{0};        ///< The VCN after the part (last VCN + 1).
+    u64 allocated{0};      ///< The allocated bytes (in the part with VCN 0).
+    u64 size{0};           ///< The data bytes (in the part with VCN 0).
+    u64 compressed{0};     ///< The compressed bytes (in the part with VCN 0 of a compressed or sparse attribute).
+    u64 real_clusters{0};  ///< The clusters of the runs that are not sparse.
+    u16 flags{0};          ///< The attribute flags.
 };
 
 /// An attribute that the check keeps: of a system file, an index attribute, or an attribute read again later.
@@ -183,11 +183,11 @@ struct NtfsKeptAttribute {
 
 /// One entry of an index, as the index walker gives it.
 struct NtfsIndexEntry {
-    const u8* entry{nullptr};    ///< The entry header: for $I30 the file reference, else the data offset and length.
-    usize length{0};             ///< The bytes of the entry.
-    std::span<const u8> key;     ///< The key.
-    std::span<const u8> data;    ///< The data of a view index entry (empty for $I30).
-    u64 offset{0};               ///< The byte offset of the node of the entry, for a finding.
+    const u8* entry{nullptr};  ///< The entry header: for $I30 the file reference, else the data offset and length.
+    usize length{0};           ///< The bytes of the entry.
+    std::span<const u8> key;   ///< The key.
+    std::span<const u8> data;  ///< The data of a view index entry (empty for $I30).
+    u64 offset{0};             ///< The byte offset of the node of the entry, for a finding.
 };
 
 /// The NTFS checker.
@@ -239,10 +239,10 @@ private:
     void check_indexes();
     /// Checks the $I30 index of one folder.
     void check_folder_index(u64 folder);
-    /// Walks the B+ tree of the index of a record with a name ($I30, $SII, $SDH, $R, $O, $Q): the root, the INDX blocks,
-    /// the order of the keys by the collation rule of the root, the depth of the leaves and the index bitmap. It
-    /// calls the function for each entry with a key. It gives false when the index is missing or too damaged to
-    /// walk (and adds the finding).
+    /// Walks the B+ tree of the index of a record with a name ($I30, $SII, $SDH, $R, $O, $Q): the root, the INDX
+    /// blocks, the order of the keys by the collation rule of the root, the depth of the leaves and the index bitmap.
+    /// It calls the function for each entry with a key. It gives false when the index is missing or too damaged to walk
+    /// (and adds the finding).
     bool walk_index(u64 record, std::u16string_view name, const std::function<void(const NtfsIndexEntry&)>& entry);
     /// Compares two keys by a collation rule.
     [[nodiscard]] int collate_keys(u32 rule, std::span<const u8> a, std::span<const u8> b) const noexcept;
@@ -307,9 +307,9 @@ private:
     std::vector<NtfsRecordInfo> records_;
     std::vector<NtfsPart> parts_;
     std::unordered_map<u64, std::vector<NtfsKeptAttribute>> kept_;  ///< By base record.
-    std::vector<std::vector<u8>> first_records_;  ///< The fixed-up bytes of the records of $MFTMirr.
-    std::vector<u64> folders_;                    ///< The base records with an $I30 index.
-    std::vector<u64> compressed_;                 ///< The base records with a compressed unnamed $DATA.
+    std::vector<std::vector<u8>> first_records_;                    ///< The fixed-up bytes of the records of $MFTMirr.
+    std::vector<u64> folders_;                                      ///< The base records with an $I30 index.
+    std::vector<u64> compressed_;                         ///< The base records with a compressed unnamed $DATA.
     std::unordered_map<u64, std::vector<u64>> children_;  ///< The folders and files of each folder (not DOS names).
     std::unordered_map<u64, std::vector<std::pair<std::u16string, u64>>> named_children_;  ///< Root and $Extend.
     std::unordered_set<u64> loaded_;  ///< The records whose attributes load_attributes() read.

@@ -137,6 +137,7 @@ u64 record_of(const std::vector<u8>& v, const Places& p, const std::string& name
     return (at - p.mft) / p.record_bytes;
 }
 
+/// The volumes of the NTFS writer (clusters of 512 and 4096 bytes, small files in records or not) are clean.
 TEST(VolumeCheck, VolumesOfTheWriterAreClean) {
     for (const u32 cluster : {512U, 4096U}) {
         for (const bool small : {true, false}) {
@@ -153,6 +154,7 @@ TEST(VolumeCheck, VolumesOfTheWriterAreClean) {
     }
 }
 
+/// A record whose last sector was not written gives "record-torn".
 TEST(VolumeCheck, FindsATornRecord) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -164,6 +166,7 @@ TEST(VolumeCheck, FindsATornRecord) {
     EXPECT_GE(count_of(report, "index-entry-dangling"), 1U) << codes_of(report);
 }
 
+/// A changed byte in $MFTMirr gives "mirror-differs".
 TEST(VolumeCheck, FindsAMirrorThatDiffers) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -172,6 +175,7 @@ TEST(VolumeCheck, FindsAMirrorThatDiffers) {
     EXPECT_EQ(count_of(report, "mirror-differs"), 1U) << codes_of(report);
 }
 
+/// Clusters of a file that $Bitmap gives as free, and used bits that no file has, give their findings.
 TEST(VolumeCheck, FindsBitmapDamage) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -206,6 +210,7 @@ TEST(VolumeCheck, FindsBitmapDamage) {
     EXPECT_FALSE(report.clean());
 }
 
+/// A changed name in a record gives a stale folder entry and a name that no index has.
 TEST(VolumeCheck, FindsAStaleIndexEntryAndAnOrphanName) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -222,6 +227,7 @@ TEST(VolumeCheck, FindsAStaleIndexEntryAndAnOrphanName) {
     EXPECT_EQ(count_of(report, "orphan-name"), 1U) << codes_of(report);
 }
 
+/// The dirty flag of $Volume gives "volume-dirty", which is a warning.
 TEST(VolumeCheck, FindsTheDirtyFlag) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -234,13 +240,15 @@ TEST(VolumeCheck, FindsTheDirtyFlag) {
     ASSERT_NE(it, v.begin() + static_cast<std::ptrdiff_t>(record + p.record_bytes));
     *(it + 10) |= 0x01;
     // $MFTMirr has record 3 too: change it the same way, so that only the flag is a finding.
-    const usize mirror = static_cast<usize>(p.mirror + 3 * p.record_bytes) + static_cast<usize>(it - v.begin()) - record;
+    const usize mirror =
+        static_cast<usize>(p.mirror + 3 * p.record_bytes) + static_cast<usize>(it - v.begin()) - record;
     v[mirror + 10] |= 0x01;
     const auto report = check(v);
     EXPECT_EQ(count_of(report, "volume-dirty"), 1U) << codes_of(report);
     EXPECT_TRUE(report.clean()) << codes_of(report);
 }
 
+/// A changed byte in the backup boot sector gives "boot-backup-differs".
 TEST(VolumeCheck, FindsABackupBootSectorThatDiffers) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -250,6 +258,7 @@ TEST(VolumeCheck, FindsABackupBootSectorThatDiffers) {
     EXPECT_EQ(count_of(report, "boot-backup-differs"), 1U) << codes_of(report);
 }
 
+/// A changed byte of a security descriptor in $SDS gives its hash finding.
 TEST(VolumeCheck, FindsADamagedSecurityDescriptor) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -272,6 +281,7 @@ TEST(VolumeCheck, FindsADamagedSecurityDescriptor) {
     EXPECT_EQ(count_of(report, "secure-sds-mirror"), 1U) << codes_of(report);
 }
 
+/// A file whose folder entry has another name gives a stale entry and an orphan name.
 TEST(VolumeCheck, FindsAFileThatTheRootDoesNotReach) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -293,6 +303,7 @@ TEST(VolumeCheck, FindsAFileThatTheRootDoesNotReach) {
     EXPECT_GE(count_of(report, "orphan-name"), 1U) << codes_of(report);
 }
 
+/// The report keeps at most max_findings_per_code findings of a code, and counts all of them.
 TEST(VolumeCheck, KeepsALimitOfFindingsForEachCode) {
     auto v = written_volume();
     const auto p = places_of(v);
@@ -318,6 +329,7 @@ TEST(VolumeCheck, KeepsALimitOfFindingsForEachCode) {
     EXPECT_NE(json.find("\"clean\":false"), std::string::npos);
 }
 
+/// A set cancel flag stops the check and marks the report as cancelled.
 TEST(VolumeCheck, StopsWhenCancelled) {
     const auto v = written_volume();
     std::atomic<bool> cancel{true};
@@ -327,6 +339,7 @@ TEST(VolumeCheck, StopsWhenCancelled) {
     EXPECT_TRUE(report.cancelled);
 }
 
+/// The progress values go up from 0 to 1.
 TEST(VolumeCheck, GivesProgress) {
     const auto v = written_volume();
     f64 last = 0;
@@ -339,6 +352,7 @@ TEST(VolumeCheck, GivesProgress) {
     EXPECT_DOUBLE_EQ(last, 1.0);
 }
 
+/// A source without a known file system gives unsupported.
 TEST(VolumeCheck, RefusesOtherVolumes) {
     MemorySource zeros(std::vector<u8>(1u << 20U, 0), 512);
     EXPECT_FALSE(can_check_volume(zeros));
@@ -363,6 +377,7 @@ TEST(VolumeCheck, SurvivesDamagedVolumes) {
     }
 }
 
+/// The ledger finds the ranges that two owners share and joins the used ranges.
 TEST(ExtentLedger, FindsOverlapsAndJoinsRanges) {
     detail::ExtentLedger ledger;
     ledger.add(10, 5, 1);   // 10..14
@@ -383,13 +398,14 @@ TEST(ExtentLedger, FindsOverlapsAndJoinsRanges) {
     EXPECT_EQ(ledger.used_clusters(), 22U);
 }
 
+/// for_each_bit_run() gives each run of set and clear bits, across 64-bit words.
 TEST(ExtentLedger, FindsBitRuns) {
     std::vector<u8> bitmap(32, 0);
     // Bits 3..9 and 70..200 set.
-    for (u64 b = 3; b < 10; ++b) {
+    for (usize b = 3; b < 10; ++b) {
         bitmap[b / 8] |= static_cast<u8>(1U << (b % 8));
     }
-    for (u64 b = 70; b < 200; ++b) {
+    for (usize b = 70; b < 200; ++b) {
         bitmap[b / 8] |= static_cast<u8>(1U << (b % 8));
     }
     std::vector<std::pair<u64, u64>> set;
