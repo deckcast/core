@@ -171,7 +171,7 @@ public:
             return std::nullopt;
         }
         used_[next_] = true;
-        return next_;
+        return static_cast<u32>(next_);
     }
 
     /// Writes the bitmap from a block on: one bit for each block, set when free, block 0 in bit 7 of the first byte.
