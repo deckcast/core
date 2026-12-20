@@ -57,6 +57,9 @@ TEST(HfsCheck, ComparesNamesAsHfsPlus) {
     EXPECT_EQ(names(u"\u0100", u"\u0102"), detail::HfsTreeChecker::kOrderUnknown);
     EXPECT_LT(names(u"B", u"a", true), 0);
     EXPECT_GT(names(u"b", u"A", true), 0);
+    // HFSX binary order keeps NUL units: the private folder of hard links sorts first.
+    EXPECT_LT(names(std::u16string_view(u"\0\0\0\0HFS+ Private Data", 21), u".journal", true), 0);
+    EXPECT_GT(names(u"ab", u"a", true), 0);
 }
 
 #if !defined(_WIN32)
