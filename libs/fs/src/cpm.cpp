@@ -4,6 +4,8 @@
 #include <deckcast/fs/cpm.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "cpm_layout.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -13,10 +15,11 @@
 namespace dc::fs {
 namespace {
 
+using detail::cpm_record_offset;
 /// The bytes of a CP/M record.
-constexpr u32 kRecord = 128;
+constexpr u32 kRecord = detail::kCpmRecord;
 /// The bytes of a directory entry.
-constexpr u32 kEntry = 32;
+constexpr u32 kEntry = detail::kCpmEntry;
 /// The block of an extent that has no storage: it reads as zeros.
 constexpr u64 kHole = kHoleExtent;
 
@@ -38,18 +41,6 @@ const std::array<CpmFormat, 6> kFormats{{
 /// Reads a little-endian 16-bit value.
 u32 le16(const u8* p) noexcept {
     return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Gives the byte offset in the image of a 128-byte record of the data area (after the reserved tracks).
-u64 record_offset(const CpmFormat& f, u64 record) noexcept {
-    const u32 per_sector = f.sector_bytes / kRecord;
-    const u64 sector_index = record / per_sector;
-    const u64 track = f.reserved_tracks + sector_index / f.sectors;
-    auto sector = static_cast<u32>(sector_index % f.sectors);
-    if (!f.skew.empty() && sector < f.skew.size()) {
-        sector = f.skew[sector];
-    }
-    return (track * f.sectors + sector) * f.sector_bytes + (record % per_sector) * kRecord;
 }
 
 /// Tells if a name byte (without its attribute bit) is a printable character.
@@ -99,7 +90,8 @@ struct FileEntries {
 Result<std::vector<u8>> read_directory_bytes(BlockSource& source, const CpmFormat& f) {
     std::vector<u8> dir(usize{f.directory_entries} * kEntry);
     for (u32 r = 0; r < dir.size() / kRecord; ++r) {
-        if (auto got = source.read_bytes(record_offset(f, r), std::span<u8>(dir).subspan(usize{r} * kRecord, kRecord));
+        if (auto got =
+                source.read_bytes(cpm_record_offset(f, r), std::span<u8>(dir).subspan(usize{r} * kRecord, kRecord));
             !got.ok()) {
             return got.error();
         }
@@ -117,7 +109,7 @@ bool file_entry_ok(const u8* e, const CpmFormat& f) noexcept {
     if (e[12] > 31 || e[14] > 63 || e[15] > 0x80) {
         return false;
     }
-    const u32 dir_blocks = (f.directory_entries * kEntry + f.block_bytes - 1) / f.block_bytes;
+    const u32 dir_blocks = detail::cpm_directory_blocks(f);
     const bool wide = f.wide_blocks();
     for (u32 i = 0; i < (wide ? 8U : 16U); ++i) {
         const u32 b = wide ? le16(e + 16 + 2 * i) : e[16 + i];
@@ -237,7 +229,7 @@ Result<CpmVolume> open_cpm(BlockSource& source, const CpmFormat& f) {
                 const u32 i = slot % slots;
                 block = wide ? le16(e + 16 + 2 * i) : e[16 + i];
             }
-            const u64 at_byte = block == 0 ? kHole : record_offset(f, u64{block} * per_block + r % per_block);
+            const u64 at_byte = block == 0 ? kHole : cpm_record_offset(f, u64{block} * per_block + r % per_block);
             auto& ex = rec.entry.extents;
             if (!ex.empty() && at_byte != kHole && ex.back().block != kHole &&
                 ex.back().block + ex.back().length == at_byte) {

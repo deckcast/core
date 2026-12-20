@@ -52,6 +52,7 @@ dc_add_library(fs
     src/scp.cpp
     src/hfe.cpp
     src/cpm.cpp
+    src/cpm_make.cpp
     src/pc98.cpp
     src/msa.cpp
     src/adfs.cpp

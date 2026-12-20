@@ -227,5 +227,89 @@ TEST(Cpm, RefusesOtherDisks) {
     EXPECT_EQ(open_cpm(small, *find_cpm_format("Amstrad CPC data")).error().code, ErrorCode::invalid_argument);
 }
 
+/// Makes an image of each known format and reads it back: user areas, attributes, a label, an empty file, a file
+/// that is not a multiple of 128 bytes, and a file with many directory entries.
+TEST(Cpm, MakesImages) {
+    for (const auto& f : cpm_formats()) {
+        std::vector<CpmNewFile> files(4);
+        files[0].name = "stat.com";
+        files[0].read_only = true;
+        files[0].data = data(9, 1);
+        files[1].user = 3;
+        files[1].name = "GAME.BAS";
+        files[1].system = true;
+        files[1].data = data(3, 2);
+        files[1].data.resize(300);
+        files[2].name = "EMPTY";
+        // More than two entries on each format: 40 KiB.
+        files[3].name = "BIG.DAT";
+        files[3].data = data(320, 4);
+        auto img = make_cpm_image(f, files, "WORK");
+        ASSERT_TRUE(img.ok()) << f.name << ": " << img.error().message;
+        ASSERT_EQ(img.value().size(), f.bytes());
+        MemorySource source(img.value(), 1);
+        auto v = open_cpm(source, f);
+        ASSERT_TRUE(v.ok()) << f.name << ": " << v.error().message;
+        EXPECT_EQ(v.value().label(), "WORK") << f.name;
+        auto found = detect_cpm_format(source);
+        ASSERT_TRUE(found.ok()) << f.name;
+        EXPECT_EQ(found.value()->blocks(), f.blocks()) << f.name;
+        EXPECT_EQ(read_all(v.value(), "/STAT.COM"), files[0].data) << f.name;
+        auto game = read_all(v.value(), "/USER 3/GAME.BAS");
+        ASSERT_EQ(game.size(), 384U) << f.name;
+        EXPECT_TRUE(std::equal(files[1].data.begin(), files[1].data.end(), game.begin())) << f.name;
+        EXPECT_TRUE(std::all_of(game.begin() + 300, game.end(), [](u8 b) { return b == 0x1A; }))  /// Is CTRL-Z.
+            << f.name;
+        EXPECT_TRUE(read_all(v.value(), "/EMPTY").empty()) << f.name;
+        EXPECT_EQ(read_all(v.value(), "/BIG.DAT"), files[3].data) << f.name;
+        const auto stat = v.value().file_info(v.value().find("/STAT.COM").value()).value();
+        EXPECT_TRUE(stat.read_only);
+        EXPECT_FALSE(stat.system);
+        const auto info = v.value().file_info(v.value().find("/USER 3/GAME.BAS").value()).value();
+        EXPECT_TRUE(info.system);
+        EXPECT_EQ(info.user, 3U);
+    }
+}
+
+/// Fills a disk to the last block, and refuses one more record, a full directory and bad names.
+TEST(Cpm, RefusesBadNewImages) {
+    const CpmFormat& f = *find_cpm_format("Amstrad CPC data");
+    const u32 free_bytes = (f.blocks() - 2) * f.block_bytes;
+    std::vector<CpmNewFile> one(1);
+    one[0].name = "FULL.BIN";
+    one[0].data = std::vector<u8>(free_bytes, 7);
+    auto full = make_cpm_image(f, one);
+    ASSERT_TRUE(full.ok()) << full.error().message;
+    MemorySource source(full.value(), 1);
+    auto v = open_cpm(source, f);
+    ASSERT_TRUE(v.ok());
+    EXPECT_EQ(read_all(v.value(), "/FULL.BIN"), one[0].data);
+    one[0].data.push_back(7);
+    EXPECT_EQ(make_cpm_image(f, one).error().code, ErrorCode::invalid_argument);
+    one[0].data.clear();
+    for (const char* name : {"", "TOOLONGNAME.COM", "A.LONG", "A B.COM", "A*.COM", ".COM", "A,B"}) {
+        one[0].name = name;
+        EXPECT_EQ(make_cpm_image(f, one).error().code, ErrorCode::invalid_argument) << name;
+    }
+    one[0].name = "OK";
+    one[0].user = 16;
+    EXPECT_EQ(make_cpm_image(f, one).error().code, ErrorCode::invalid_argument);
+    std::vector<CpmNewFile> two(2);
+    two[0].name = "same.txt";
+    two[1].name = "SAME.TXT";
+    EXPECT_EQ(make_cpm_image(f, two).error().code, ErrorCode::invalid_argument);
+    two[1].user = 1;
+    EXPECT_TRUE(make_cpm_image(f, two).ok());
+    std::vector<CpmNewFile> many(f.directory_entries + 1);
+    for (usize i = 0; i < many.size(); ++i) {
+        many[i].name = "F" + std::to_string(i);
+    }
+    EXPECT_EQ(make_cpm_image(f, many).error().code, ErrorCode::invalid_argument);
+    many.pop_back();
+    EXPECT_TRUE(make_cpm_image(f, many).ok());
+    EXPECT_EQ(make_cpm_image(f, many, "LABEL").error().code, ErrorCode::invalid_argument);
+    EXPECT_EQ(make_cpm_image(f, {}, "BAD LABEL").error().code, ErrorCode::invalid_argument);
+}
+
 }  // namespace
 }  // namespace dc::fs
