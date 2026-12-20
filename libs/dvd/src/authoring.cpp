@@ -20,9 +20,6 @@
 namespace dc::dvd {
 namespace {
 
-/// The GPRM that keeps the menu page to return to.
-constexpr u8 kPageRegister = 0;
-
 /// Gives a contrast (0 to 15) from an alpha (0 to 255).
 u8 contrast_of(u8 alpha) {
     return static_cast<u8>((alpha * 15 + 127) / 255);
@@ -308,7 +305,7 @@ std::vector<vm::Command> menu_link_commands(const Link& link, const LinkContext&
         case LinkKind::next_page: return link_to(c.next_page);
         case LinkKind::loop: return link_to(c.self);
         case LinkKind::stop: return {vm::exit()};
-        case LinkKind::script: return {};  // The script PGCs come with the script authoring.
+        case LinkKind::script: return link_to(c.script ? c.script(link.target) : 0);
     }
     return {};
 }
@@ -330,15 +327,98 @@ std::vector<vm::Command> title_end_commands(const Link& link, const LinkContext&
             return commands.empty() ? std::vector<vm::Command>{vm::exit()} : commands;
         }
         case LinkKind::loop: return {vm::link_sub(vm::LinkSub::top_pgc)};
+        case LinkKind::script: {
+            const u16 pgcn = c.script ? c.script(link.target) : 0;
+            if (pgcn == 0) {
+                return {vm::exit()};
+            }
+            return {vm::set_gprm(kScriptPgcRegister, pgcn), vm::call_ss_vtsm(vm::MenuId::root)};
+        }
         case LinkKind::stop:
-        case LinkKind::none:
-        case LinkKind::script: return {vm::exit()};
+        case LinkKind::none: return {vm::exit()};
         case LinkKind::parent_menu:
         case LinkKind::calling_menu:
         case LinkKind::previous_page:
         case LinkKind::next_page: return {vm::call_ss_vtsm(vm::MenuId::root)};
     }
     return {vm::exit()};
+}
+
+namespace {
+
+/// Gives the operand byte of a script register or a system register.
+u8 register_byte(const Operand& o) {
+    return o.kind == OperandKind::system ? vm::sprm(static_cast<u8>(o.value)) : script_gprm(static_cast<u8>(o.value));
+}
+
+/// Gives the set operation of an assign operation.
+vm::SetOp set_op(AssignOp op) {
+    switch (op) {
+        case AssignOp::set: return vm::SetOp::mov;
+        case AssignOp::add: return vm::SetOp::add;
+        case AssignOp::subtract: return vm::SetOp::sub;
+        case AssignOp::multiply: return vm::SetOp::mul;
+        case AssignOp::divide: return vm::SetOp::div;
+        case AssignOp::modulo: return vm::SetOp::mod;
+        case AssignOp::bit_and: return vm::SetOp::bit_and;
+        case AssignOp::bit_or: return vm::SetOp::bit_or;
+        case AssignOp::bit_xor: return vm::SetOp::bit_xor;
+        case AssignOp::random: return vm::SetOp::rnd;
+    }
+    return vm::SetOp::mov;
+}
+
+/// Gives the VM compare of a compare operation.
+vm::Compare compare_op(CompareOp op) {
+    switch (op) {
+        case CompareOp::equal: return vm::Compare::equal;
+        case CompareOp::not_equal: return vm::Compare::not_equal;
+        case CompareOp::greater_eq: return vm::Compare::greater_eq;
+        case CompareOp::greater: return vm::Compare::greater;
+        case CompareOp::less_eq: return vm::Compare::less_eq;
+        case CompareOp::less: return vm::Compare::less;
+        case CompareOp::bit_and: return vm::Compare::bit_and;
+    }
+    return vm::Compare::equal;
+}
+
+}  // namespace
+
+/// Writes the body, then at_end, then one line for the link of each jump with a condition.
+std::vector<vm::Command> script_commands(const std::vector<ScriptCommand>& commands, const LinkContext& context,
+                                         const vm::Command& at_end, u8 first_line) {
+    std::vector<vm::Command> body;
+    std::vector<vm::Command> targets;
+    const auto end_line = static_cast<u8>(first_line + commands.size());
+    /// Gives the one command of a link, or at_end for a link that compiles to nothing.
+    auto link_command = [&](const Link& link) {
+        const auto c = menu_link_commands(link, context);
+        return c.empty() ? at_end : c.front();
+    };
+    for (const auto& command : commands) {
+        if (const auto* a = std::get_if<AssignCommand>(&command)) {
+            const u8 reg = script_gprm(a->reg);
+            body.push_back(a->value.kind == OperandKind::value
+                               ? vm::set_gprm(reg, set_op(a->op), a->value.value)
+                               : vm::set_gprm_register(reg, set_op(a->op), register_byte(a->value)));
+            continue;
+        }
+        const auto& jump = std::get<JumpCommand>(command);
+        if (!jump.when) {
+            body.push_back(link_command(jump.link));
+            continue;
+        }
+        const auto line = static_cast<u8>(end_line + 1 + targets.size());
+        const auto& w = *jump.when;
+        const u8 left = register_byte(w.left);
+        body.push_back(w.right.kind == OperandKind::value
+                           ? vm::go_to_if(left, compare_op(w.compare), w.right.value, line)
+                           : vm::go_to_if_register(left, compare_op(w.compare), register_byte(w.right), line));
+        targets.push_back(link_command(jump.link));
+    }
+    body.push_back(at_end);
+    body.insert(body.end(), targets.begin(), targets.end());
+    return body;
 }
 
 /// Draws each button, gives it its neighbours and its command, and converts the colour sets.
@@ -423,8 +503,16 @@ Result<AuthorReport> author_video_ts(const Project& project, const AuthorInput& 
             pages.emplace_back(&m, p);
         }
     }
-    if (pages.size() > 126) {
-        return fail(ErrorCode::invalid_argument, "A disc holds at most 126 menu pages");
+    std::map<u64, u16> script_pgcn;
+    for (usize i = 0; i < project.scripts.size(); ++i) {
+        script_pgcn[project.scripts[i].id] = static_cast<u16>(pages.size() + i + 2);
+    }
+    if (pages.size() + project.scripts.size() > 126) {
+        return fail(ErrorCode::invalid_argument, "A disc holds at most 126 menu pages and scripts");
+    }
+    if (pages.size() + 2 * project.scripts.size() + 1 > 128) {
+        return fail(ErrorCode::invalid_argument,
+                    "The menu pages and the scripts need more than the 128 commands of the root menu");
     }
     std::map<u64, u8> title_number;
     for (usize i = 0; i < project.titles.size(); ++i) {
@@ -436,6 +524,10 @@ Result<AuthorReport> author_video_ts(const Project& project, const AuthorInput& 
     std::map<u64, std::vector<u16>> chapter_program;  // Title id: the program of each chapter.
 
     LinkContext base;
+    base.script = [&](u64 id) {
+        const auto it = script_pgcn.find(id);
+        return it == script_pgcn.end() ? u16{0} : it->second;
+    };
     base.pgcn = [&](u64 menu, u32 page) {
         const auto it = page_pgcn.find({menu, page});
         return it == page_pgcn.end() ? u16{0} : it->second;
@@ -532,11 +624,22 @@ Result<AuthorReport> author_video_ts(const Project& project, const AuthorInput& 
     IfoPgc router;
     router.category = 0x83000000U;  // The entry PGC of the root menu.
     router.audio = false;
+    // A script that a title or the first play runs: GPRM 1 names its PGC; clear it, then link.
+    const auto script_lines = static_cast<u8>(project.scripts.size() + pages.size() + 2);
+    for (usize i = 0; i < project.scripts.size(); ++i) {
+        const u16 pgcn = script_pgcn[project.scripts[i].id];
+        router.pre.push_back(
+            vm::go_to_if(kScriptPgcRegister, vm::Compare::equal, pgcn, static_cast<u8>(script_lines + 2 * i)));
+    }
     for (usize i = 0; i < pages.size(); ++i) {
         const auto pgcn = static_cast<u16>(i + 2);
         router.pre.push_back(vm::link_pgcn_if(kPageRegister, vm::Compare::equal, pgcn, pgcn));
     }
     router.pre.push_back(vm::link_pgcn(2));
+    for (const auto& script : project.scripts) {
+        router.pre.push_back(vm::set_gprm(kScriptPgcRegister, 0));
+        router.pre.push_back(vm::link_pgcn(script_pgcn[script.id]));
+    }
     vts.menu_pgcs.push_back(router);
     for (usize i = 0; i < pages.size(); ++i) {
         const auto& [menu, page] = pages[i];
@@ -551,6 +654,10 @@ Result<AuthorReport> author_video_ts(const Project& project, const AuthorInput& 
         context.parent = parent != nullptr ? base.pgcn(parent->id, 0) : context.self;
         context.previous_page = page > 0 ? base.pgcn(menu->id, page - 1) : 0;
         context.next_page = base.pgcn(menu->id, page + 1);
+        if (const auto* start = project.find_script(menu->start_script)) {
+            const auto body = script_commands(start->commands, context, vm::break_commands(), 2);
+            pgc.pre.insert(pgc.pre.end(), body.begin(), body.end());
+        }
         const bool hold = menu->end_action.kind == LinkKind::loop || menu->end_action.kind == LinkKind::none;
         const u8 still = hold ? 255 : static_cast<u8>(std::clamp<s64>(menu->timeout / kTicksPerSecond, 1, 254));
         if (!hold) {
@@ -562,6 +669,15 @@ Result<AuthorReport> author_video_ts(const Project& project, const AuthorInput& 
         for (const auto& u : s.scan.units) {
             vts.menu_vobus.push_back(s.first_sector + u.first_sector);
         }
+        vts.menu_pgcs.push_back(std::move(pgc));
+    }
+    // A PGC of commands for each script, after the pages. Parent and calling menu go back through the router.
+    LinkContext script_context = base;
+    script_context.parent = 1;
+    for (const auto& script : project.scripts) {
+        IfoPgc pgc;
+        pgc.audio = false;
+        pgc.pre = script_commands(script.commands, script_context, vm::link_pgcn(1));
         vts.menu_pgcs.push_back(std::move(pgc));
     }
 
@@ -655,6 +771,9 @@ Result<AuthorReport> author_video_ts(const Project& project, const AuthorInput& 
         default: {
             const u16 pgcn = first.kind == LinkKind::menu ? base.pgcn(first.target, first.page) : 0;
             vmg.first_play.pre.push_back(vm::set_gprm(kPageRegister, pgcn));
+            if (first.kind == LinkKind::script) {
+                vmg.first_play.pre.push_back(vm::set_gprm(kScriptPgcRegister, base.script(first.target)));
+            }
             vmg.first_play.pre.push_back(vm::jump_ss_vtsm(1, 1, vm::MenuId::root));
             break;
         }

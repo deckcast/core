@@ -37,6 +37,28 @@ TEST(DvdVm, EncodesTheCommands) {
     EXPECT_EQ(vm::to_string(vm::nop()), "NOP");
 }
 
+/// Puts the set operation in byte 0, the register in byte 3 and the value or the source register after it, and the
+/// two registers of a register compare in bytes 3 and 5.
+TEST(DvdVm, EncodesSetsAndRegisterCompares) {
+    using A = std::array<u8, 8>;
+    EXPECT_EQ(bytes(vm::set_gprm(4, vm::SetOp::add, 0x0102)), (A{0x73, 0x00, 0, 0x04, 0x01, 0x02, 0, 0}));
+    EXPECT_EQ(bytes(vm::set_gprm(15, vm::SetOp::rnd, 6)), (A{0x78, 0x00, 0, 0x0f, 0x00, 0x06, 0, 0}));
+    EXPECT_EQ(bytes(vm::set_gprm_register(2, vm::SetOp::mov, 3)), (A{0x61, 0x00, 0, 0x02, 0, 0x03, 0, 0}));
+    EXPECT_EQ(bytes(vm::set_gprm_register(2, vm::SetOp::bit_xor, vm::sprm(8))),
+              (A{0x6b, 0x00, 0, 0x02, 0, 0x88, 0, 0}));
+    EXPECT_EQ(bytes(vm::go_to_if_register(2, vm::Compare::less, vm::sprm(4), 9)),
+              (A{0x00, 0x71, 0, 0x02, 0, 0x84, 0, 0x09}));
+    EXPECT_EQ(bytes(vm::go_to_if(vm::sprm(7), vm::Compare::greater_eq, 2, 4)),
+              (A{0x00, 0xc1, 0, 0x87, 0x00, 0x02, 0, 0x04}));
+    EXPECT_EQ(vm::sprm(23), 0x97);
+
+    EXPECT_EQ(vm::to_string(vm::set_gprm(4, vm::SetOp::add, 3)), "GPRM4 += 3");
+    EXPECT_EQ(vm::to_string(vm::set_gprm(4, vm::SetOp::rnd, 6)), "GPRM4 = rnd 6");
+    EXPECT_EQ(vm::to_string(vm::set_gprm_register(2, vm::SetOp::mov, vm::sprm(8))), "GPRM2 = SPRM8");
+    EXPECT_EQ(vm::to_string(vm::go_to_if_register(2, vm::Compare::less, 3, 9)), "if (GPRM2 cmp7 GPRM3) Goto 9");
+    EXPECT_EQ(vm::to_string(vm::go_to_if(vm::sprm(7), vm::Compare::equal, 2, 4)), "if (SPRM7 cmp2 2) Goto 4");
+}
+
 /// Codes runs in 4, 8, 12 and 16 bits, ends the line with a fill code and keeps the line on a byte boundary.
 TEST(DvdSubpicture, CodesRuns) {
     const std::vector<u8> two_ones{1, 1};

@@ -44,6 +44,26 @@ enum class Compare : u8 {
     less = 7,        ///< <
 };
 
+/// The set operations of SetGPRM (byte 0 bits 3-0).
+enum class SetOp : u8 {
+    mov = 1,       ///< =
+    swap = 2,      ///< <->
+    add = 3,       ///< +=
+    sub = 4,       ///< -=
+    mul = 5,       ///< *=
+    div = 6,       ///< /=
+    mod = 7,       ///< %=
+    rnd = 8,       ///< A random number from 1 to the value.
+    bit_and = 9,   ///< &=
+    bit_or = 10,   ///< |=
+    bit_xor = 11,  ///< ^=
+};
+
+/// Gives the operand byte of a system register (SPRM 0 to 23): 0x80 + the number. A GPRM is its number (0 to 15).
+[[nodiscard]] constexpr u8 sprm(u8 number) noexcept {
+    return static_cast<u8>(0x80 | number);
+}
+
 /// The link codes of LinkSIns (the link to a part of the PGC).
 enum class LinkSub : u8 {
     top_cell = 0x01,   ///< The first cell.
@@ -66,6 +86,8 @@ enum class LinkSub : u8 {
 [[nodiscard]] Command go_to(u8 line) noexcept;
 /// Goes to a line when GPRM reg compared with an immediate value is true.
 [[nodiscard]] Command go_to_if(u8 reg, Compare compare, u16 value, u8 line) noexcept;
+/// Goes to a line when a register (a GPRM, or sprm()) compared with another register is true.
+[[nodiscard]] Command go_to_if_register(u8 reg, Compare compare, u8 other, u8 line) noexcept;
 /// Stops the command list.
 [[nodiscard]] Command break_commands() noexcept;
 /// Starts a PGC of the same domain (menus or titles).
@@ -90,6 +112,10 @@ enum class LinkSub : u8 {
 [[nodiscard]] Command call_ss_vtsm(MenuId menu, u8 resume_cell = 1) noexcept;
 /// Sets GPRM reg to an immediate value.
 [[nodiscard]] Command set_gprm(u8 reg, u16 value) noexcept;
+/// Changes GPRM reg with a set operation and an immediate value.
+[[nodiscard]] Command set_gprm(u8 reg, SetOp op, u16 value) noexcept;
+/// Changes GPRM reg with a set operation and a register (a GPRM, or sprm()).
+[[nodiscard]] Command set_gprm_register(u8 reg, SetOp op, u8 source) noexcept;
 /// Selects a button (from 1) of the menu.
 [[nodiscard]] Command set_highlight_button(u8 button) noexcept;
 

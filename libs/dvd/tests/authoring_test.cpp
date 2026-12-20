@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 
@@ -116,6 +117,108 @@ TEST(DvdAuthoring, MapsLinksToCommands) {
     ASSERT_EQ(to_menu.size(), 2U);
     EXPECT_EQ(to_menu[0], vm::set_gprm(0, 2));
     EXPECT_EQ(title_end_commands({LinkKind::stop, 0, 0, 0}, c).front(), vm::exit());
+}
+
+/// Compiles assignments, jumps and conditions: the body, then the end command, then the conditional links.
+TEST(DvdAuthoring, CompilesScripts) {
+    LinkContext c;
+    c.pgcn = [](u64 menu, u32 page) { return static_cast<u16>(menu == 7 ? 2 + page : 0); };
+    c.ttn = [](u64 id) { return static_cast<u8>(id == 20 ? 1 : 0); };
+    c.script = [](u64 id) { return static_cast<u16>(id == 40 ? 5 : 0); };
+    c.parent = 1;
+    const std::vector<ScriptCommand> commands{
+        AssignCommand{0, AssignOp::random, {OperandKind::value, 3}},
+        AssignCommand{1, AssignOp::add, {OperandKind::reg, 0}},
+        AssignCommand{2, AssignOp::set, {OperandKind::system, 8}},
+        JumpCommand{{LinkKind::title, 20, 0, 0},
+                    Condition{{OperandKind::reg, 0}, CompareOp::equal, {OperandKind::value, 1}}},
+        JumpCommand{{LinkKind::script, 40, 0, 0},
+                    Condition{{OperandKind::system, 4}, CompareOp::less, {OperandKind::reg, 1}}},
+        JumpCommand{{LinkKind::menu, 7, 1, 0}, std::nullopt},
+    };
+    const auto out = script_commands(commands, c, vm::link_pgcn(1));
+    const std::vector<vm::Command> expected{
+        vm::set_gprm(2, vm::SetOp::rnd, 3),
+        vm::set_gprm_register(3, vm::SetOp::add, 2),
+        vm::set_gprm_register(4, vm::SetOp::mov, vm::sprm(8)),
+        vm::go_to_if(2, vm::Compare::equal, 1, 8),
+        vm::go_to_if_register(vm::sprm(4), vm::Compare::less, 3, 9),
+        vm::link_pgcn(3),
+        vm::link_pgcn(1),
+        vm::jump_vts_tt(1),
+        vm::link_pgcn(5),
+    };
+    EXPECT_EQ(out, expected);
+
+    // A start script after one command, ending in Break; a link without a target ends the script.
+    const auto start = script_commands(
+        {JumpCommand{{LinkKind::title, 99, 0, 0}, Condition{{OperandKind::reg, 5}, CompareOp::not_equal, {}}}}, c,
+        vm::break_commands(), 2);
+    EXPECT_EQ(start, (std::vector<vm::Command>{vm::go_to_if(7, vm::Compare::not_equal, 0, 4), vm::break_commands(),
+                                               vm::break_commands()}));
+
+    EXPECT_EQ(menu_link_commands({LinkKind::script, 40, 0, 0}, c).front(), vm::link_pgcn(5));
+    EXPECT_EQ(title_end_commands({LinkKind::script, 40, 0, 0}, c),
+              (std::vector<vm::Command>{vm::set_gprm(kScriptPgcRegister, 5), vm::call_ss_vtsm(vm::MenuId::root)}));
+    EXPECT_EQ(title_end_commands({LinkKind::script, 41, 0, 0}, c).front(), vm::exit());
+}
+
+/// Tells if the bytes of the commands are in a file, one after the other.
+bool has_commands(const std::vector<u8>& file, const std::vector<vm::Command>& commands) {
+    std::vector<u8> needle;
+    for (const auto& c : commands) {
+        needle.insert(needle.end(), c.bytes.begin(), c.bytes.end());
+    }
+    return std::search(file.begin(), file.end(), needle.begin(), needle.end()) != file.end();
+}
+
+/// Authors a disc with a script button, a start script, a title that ends in a script and a first play script.
+TEST(DvdAuthoring, AuthorsScripts) {
+    auto project = new_project("Test", VideoStandard::ntsc, Aspect::standard);
+    const u64 a = add_video_title(project, "A", "a.mpg");
+    const u64 menu = project.menus[0].id;
+    const u64 pick = add_script(project, "Pick");
+    project.find_script(pick)->commands = {
+        AssignCommand{0, AssignOp::add, {OperandKind::value, 1}},
+        JumpCommand{{LinkKind::title, a, 0, 0},
+                    Condition{{OperandKind::reg, 0}, CompareOp::greater_eq, {OperandKind::value, 2}}},
+    };
+    const u64 gate = add_script(project, "Gate");
+    project.find_script(gate)->commands = {AssignCommand{13, AssignOp::set, {OperandKind::value, 7}}};
+    project.menus[0].start_script = gate;
+    project.find_title(a)->end_action = {LinkKind::script, pick, 0, 0};
+    project.first_play = {LinkKind::script, pick, 0, 0};
+    MenuItem item;
+    item.id = project.new_id();
+    item.rect = {0.2, 0.4, 0.6, 0.5};
+    item.content = ButtonItem{"Pick", {}, {}, {LinkKind::script, pick, 0, 0}, {}};
+    project.menus[0].pages[0].items.push_back(item);
+
+    AuthorInput input;
+    input.pages.push_back({menu, 0, write_temp("menu-script.mpg", make_stream(1, 15, 3003))});
+    input.titles.push_back({a, write_temp("a-script.mpg", make_stream(2, 15, 3003))});
+    const auto out = std::filesystem::temp_directory_path() / "dc_dvd_authoring_test" / "scripts";
+    std::filesystem::remove_all(out);
+    auto report = author_video_ts(project, input, out);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().menu_pgcs, 4U);  // The router, the page and two scripts (PGC 3 and 4).
+
+    const auto vts = read_all(out / "VIDEO_TS" / "VTS_01_0.IFO");
+    // The router: GPRM1 names a script (lines 1-2), the page (line 3), the first page (line 4), then the links.
+    EXPECT_TRUE(has_commands(vts, {vm::go_to_if(1, vm::Compare::equal, 3, 5), vm::go_to_if(1, vm::Compare::equal, 4, 7),
+                                   vm::link_pgcn_if(0, vm::Compare::equal, 2, 2), vm::link_pgcn(2), vm::set_gprm(1, 0),
+                                   vm::link_pgcn(3), vm::set_gprm(1, 0), vm::link_pgcn(4)}));
+    // The page runs its start script after it notes its number, then plays.
+    EXPECT_TRUE(has_commands(vts, {vm::set_gprm(0, 2), vm::set_gprm(15, vm::SetOp::mov, 7), vm::break_commands()}));
+    // The script PGC.
+    EXPECT_TRUE(has_commands(vts, {vm::set_gprm(2, vm::SetOp::add, 1), vm::go_to_if(2, vm::Compare::greater_eq, 2, 4),
+                                   vm::link_pgcn(1), vm::jump_vts_tt(1)}));
+    // The title end action calls the script through the router.
+    EXPECT_TRUE(has_commands(vts, {vm::set_gprm(1, 3), vm::call_ss_vtsm(vm::MenuId::root)}));
+    const auto vmg = read_all(out / "VIDEO_TS" / "VIDEO_TS.IFO");
+    EXPECT_TRUE(has_commands(vmg, {vm::set_gprm(0, 0), vm::set_gprm(1, 3), vm::jump_ss_vtsm(1, 1, vm::MenuId::root)}));
+    const auto menu_vob = read_all(out / "VIDEO_TS" / "VTS_01_0.VOB");
+    EXPECT_TRUE(has_commands(menu_vob, {vm::link_pgcn(3)}));  // The button.
 }
 
 /// Authors a disc with a menu of two buttons and two titles with chapters, and checks the IFO files and NAV packs.
