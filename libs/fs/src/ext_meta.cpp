@@ -71,6 +71,32 @@ usize dx_count_offset(std::span<const u8> block) noexcept {
 
 }  // namespace
 
+namespace {
+
+/// Tells if a value is a power of a base (1 counts).
+bool power_of(u64 value, u64 base) noexcept {
+    while (value > 1 && value % base == 0) {
+        value /= base;
+    }
+    return value == 1;
+}
+
+}  // namespace
+
+/// Reads the features of the superblock, then applies the rule of the feature.
+bool group_has_super(u32 group, std::span<const u8> super) noexcept {
+    if (group == 0) {
+        return true;
+    }
+    if ((le32(&super[sb::feature_compat]) & feature::compat_sparse_super2) != 0) {
+        return group == le32(&super[sb::backup_bgs]) || group == le32(&super[sb::backup_bgs + 4]);
+    }
+    if (group == 1 || (le32(&super[sb::feature_ro_compat]) & feature::ro_sparse_super) == 0) {
+        return true;
+    }
+    return (group & 1U) != 0 && (power_of(group, 3) || power_of(group, 5) || power_of(group, 7));
+}
+
 /// Adds the bytes to the raw state with the Crc32c of the base library.
 u32 crc32c_raw(u32 seed, std::span<const u8> bytes) noexcept {
     Crc32c c(seed);

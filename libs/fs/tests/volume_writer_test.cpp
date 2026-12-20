@@ -8,6 +8,7 @@
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/volume_check.hpp>
 #include <deckcast/fs/volume_format.hpp>
 #include <deckcast/fs/volume_writer.hpp>
 
@@ -110,9 +111,17 @@ bool run(const std::string& command) {
 }
 #endif
 
-/// Checks a volume image with the checker of its file system (fsck.vfat, fsck.exfat or ntfsfix -n) when it is
-/// installed; else it does nothing.
+/// Checks a volume image with the consistency check of dc_fs (it must give no problem and no warning), then with the
+/// checker of its file system (fsck.vfat, fsck.exfat or ntfsfix -n) when it is installed.
 void check_with_tool(VolumeKind kind, const std::vector<u8>& bytes, const std::string& name) {
+    {
+        MemorySource source(bytes, 512);
+        auto report = check_volume(source);
+        ASSERT_TRUE(report.ok()) << name << ": " << report.error().message;
+        EXPECT_TRUE(report.value().clean() && report.value().count(FindingLevel::warning) == 0)
+            << name << ":\n"
+            << consistency_report_text(report.value());
+    }
 #if defined(_WIN32)
     (void)kind;
     (void)bytes;

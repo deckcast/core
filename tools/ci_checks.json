@@ -19,6 +19,8 @@
       "libs/fs/*/volume_editor.*",
       "libs/fs/*/volume_writer.*",
       "libs/fs/*/ntfs_sample.cpp",
+      "libs/fs/*/ntfs_check*",
+      "libs/fs/*/volume_check*",
       "libs/fs/src/platform/windows/volume_check_windows.cpp",
       "libs/base/src/process.cpp"
     ],
@@ -116,6 +118,35 @@
     "ntfs_reader": [
       "libs/fs/*/ntfs_reader.*",
       "tools/ntfs_check.py"
+    ],
+    "ntfs_fsck": [
+      "libs/fs/*/ntfs_check*",
+      "libs/fs/*/ntfs_checker.hpp",
+      "libs/fs/*/volume_check*",
+      "libs/fs/*/ntfs_blocks.*",
+      "tools/ntfs_fsck_check.py"
+    ],
+    "fat_fsck": [
+      "libs/fs/*/fat_check*",
+      "libs/fs/*/exfat_check*",
+      "libs/fs/*/fat_layout.hpp",
+      "libs/fs/*/exfat_util.hpp",
+      "libs/fs/*/fat_reader.*",
+      "libs/fs/*/exfat_reader.*",
+      "libs/fs/*/volume_check*",
+      "tools/fat_fsck_check.py"
+    ],
+    "ext_fsck": [
+      "libs/fs/*/ext_check*",
+      "libs/fs/*/ext_meta.*",
+      "libs/fs/*/volume_check*",
+      "tools/ext_fsck_check.py"
+    ],
+    "hfs_fsck": [
+      "libs/fs/*/hfs_check*",
+      "libs/fs/*/hfsplus_check*",
+      "libs/fs/*/volume_check*",
+      "tools/hfs_fsck_check.py"
     ],
     "ntfs_deleted": [
       "libs/fs/*/ntfs_reader.*",

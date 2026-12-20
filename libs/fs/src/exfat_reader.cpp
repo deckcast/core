@@ -5,6 +5,7 @@
 
 #include "erase_plan_util.hpp"
 #include "exfat_util.hpp"
+#include "fat_layout.hpp"
 
 #include <algorithm>
 #include <array>
@@ -129,21 +130,15 @@ DateTime exfat_date(u32 stamp, u8 increment, u8 utc_offset) noexcept {
     return d;
 }
 
-/// The fields of the main boot sector.
-struct Boot {
-    u32 sector_bytes{0};
-    u32 cluster_bytes{0};
-    u64 fat_offset{0};
-    u64 heap_offset{0};
-    u32 clusters{0};
-    u32 root_cluster{0};
-    u32 serial{0};
-    u16 revision{0};
-};
+}  // namespace
 
-/// Checks the main boot sector and gives its fields, as the specification asks: the name, the zero bytes where FAT
-/// keeps its BIOS parameter block, the sector and cluster shifts, and the places of the FAT and the cluster heap.
-Result<Boot> parse_boot(std::span<const u8> s) {
+namespace detail {
+
+/// Reads the fields at their offsets and checks them.
+Result<ExfatBoot> parse_exfat_boot(std::span<const u8> s) {
+    if (s.size() < 512) {
+        return fail(ErrorCode::parse, "No exFAT boot sector: the sector is too short");
+    }
     if (std::memcmp(s.data() + 3, "EXFAT   ", 8) != 0) {
         return fail(ErrorCode::parse, "No exFAT boot sector: the file system name is not EXFAT");
     }
@@ -156,7 +151,11 @@ Result<Boot> parse_boot(std::span<const u8> s) {
     if (sector_shift < 9 || sector_shift > 12 || cluster_shift > 25 - sector_shift || fats < 1 || fats > 2) {
         return fail(ErrorCode::parse, "The exFAT boot sector has shifts or a FAT count that are not valid");
     }
-    Boot b;
+    ExfatBoot b;
+    b.fats = fats;
+    b.sectors = le64(s.data() + 72);
+    b.flags = le16(s.data() + 106);
+    b.percent_in_use = s[112];
     b.sector_bytes = u32{1} << sector_shift;
     b.cluster_bytes = u32{1} << (sector_shift + cluster_shift);
     const u64 fat_sector = le32(s.data() + 80);
@@ -178,11 +177,12 @@ Result<Boot> parse_boot(std::span<const u8> s) {
                                                 ", and the reader knows revision 1");
     }
     b.fat_offset = fat_sector * b.sector_bytes;
+    b.fat_bytes = fat_sectors * b.sector_bytes;
     b.heap_offset = heap_sector * b.sector_bytes;
     return b;
 }
 
-}  // namespace
+}  // namespace detail
 
 /// Keeps the source and the limits.
 ExfatVolume::ExfatVolume(BlockSource& source, ReadLimits limits) noexcept : source_(&source), limits_(limits) {}
@@ -954,7 +954,7 @@ Result<ExfatVolume> open_exfat(BlockSource& source, const ReadLimits& limits) {
     if (auto r = source.read_bytes(0, s); !r.ok()) {
         return r.error();
     }
-    auto boot = parse_boot(s);
+    auto boot = detail::parse_exfat_boot(s);
     if (!boot.ok()) {
         return boot.error();
     }
@@ -994,7 +994,7 @@ bool has_exfat(BlockSource& source) {
     if (source.block_count() * source.block_size() < s.size() || !source.read_bytes(0, s).ok()) {
         return false;
     }
-    return parse_boot(s).ok();
+    return detail::parse_exfat_boot(s).ok();
 }
 
 /// Compares the two names with the rule of the file system.

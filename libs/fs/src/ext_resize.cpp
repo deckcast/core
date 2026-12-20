@@ -36,14 +36,6 @@ constexpr u16 kTypeDir = 0x4000;
 constexpr u16 kTypeFile = 0x8000;
 constexpr u16 kTypeLink = 0xA000;
 
-/// Tells if a value is a power of a base (1 counts).
-bool power_of(u64 value, u64 base) noexcept {
-    while (value > 1 && value % base == 0) {
-        value /= base;
-    }
-    return value == 1;
-}
-
 /// A run of data blocks of a file: logical blocks from logical, at blocks from (before) and to (after the resize).
 struct DataRun {
     u64 logical{0};  ///< The first block of the file.
@@ -260,12 +252,7 @@ private:
     /// Gives the GDT blocks and the reserved GDT blocks of each copy, which a resize keeps the same.
     [[nodiscard]] u32 total_gdt() const noexcept { return desc_blocks(groups_) + rsv_; }
     /// Tells if a group has a copy of the superblock and of the descriptors.
-    [[nodiscard]] bool has_super(u32 g) const noexcept {
-        if (g <= 1 || (ro_ & feature::ro_sparse_super) == 0) {
-            return true;
-        }
-        return (g & 1U) != 0 && (power_of(g, 3) || power_of(g, 5) || power_of(g, 7));
-    }
+    [[nodiscard]] bool has_super(u32 g) const noexcept { return ext::group_has_super(g, super_); }
     /// Gives the blocks of the superblock and descriptor copy of a group.
     [[nodiscard]] u64 backup_blocks(u32 g, u32 gdt) const noexcept { return has_super(g) ? 1U + gdt : 0U; }
     /// Gives the blocks of the structures of the first groups: the copies, the bitmaps and the inode tables.

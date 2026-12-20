@@ -53,8 +53,6 @@ constexpr u64 kIndexBytes = 4096;
 constexpr std::u16string_view kI30 = u"$I30";
 /// The flags of $VOLUME_INFORMATION and of a $LogFile restart area.
 constexpr u16 kVolumeDirty = 0x0001;
-constexpr u16 kRestartClean = 0x0002;
-constexpr u16 kNoClient = 0xFFFF;
 /// The flag of a record in use.
 constexpr u16 kRecordInUse = 0x0001;
 
@@ -249,23 +247,10 @@ Result<void> NtfsEditor::check_clean() {
     if (auto r = mft_.stream_io(log.value().runs, 0, page, false); !r.ok()) {
         return r.error();
     }
-    if (std::all_of(page.begin(), page.end(), [](u8 b) { return b == 0xFF; })) {
-        return {};
-    }
-    const auto unclean = fail(ErrorCode::unsupported,
-                              "Windows did not close this NTFS volume (hibernation or Fast Startup): shut Windows "
-                              "down fully or check the volume with chkdsk before Dub writes to it");
-    if (std::memcmp(page.data(), "RSTR", 4) != 0 || !apply_ntfs_fixups(page, "RSTR").ok()) {
-        return unclean;
-    }
-    const usize area = le16(page.data() + 0x18);
-    if (area + 0x10 > page.size()) {
-        return unclean;
-    }
-    const u16 in_use = le16(page.data() + area + 0x0C);
-    const u16 flags = le16(page.data() + area + 0x0E);
-    if (in_use != kNoClient && (flags & kRestartClean) == 0) {
-        return unclean;
+    if (!ntfs_log_page_clean(page)) {
+        return fail(ErrorCode::unsupported,
+                    "Windows did not close this NTFS volume (hibernation or Fast Startup): shut Windows "
+                    "down fully or check the volume with chkdsk before Dub writes to it");
     }
     return {};
 }
