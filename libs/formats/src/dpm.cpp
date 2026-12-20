@@ -29,7 +29,7 @@ std::optional<f64> DpmData::turns(s32 lba) const noexcept {
         return std::nullopt;
     }
     const auto rel = static_cast<u64>(lba - start);
-    const usize i = rel / resolution;
+    const auto i = static_cast<usize>(rel / resolution);
     const usize n = entries.size();
     f64 base = 0;
     f64 step = 0;
@@ -53,7 +53,7 @@ std::optional<f64> DpmData::density(s32 lba) const noexcept {
         return std::nullopt;
     }
     const auto rel = static_cast<u64>(lba - start);
-    const usize i = rel / resolution;
+    const auto i = static_cast<usize>(rel / resolution);
     const usize n = entries.size();
     const f64 step = i == 0   ? entries[0]
                      : i == n ? (n >= 2 ? static_cast<f64>(entries[n - 1]) - entries[n - 2] : entries[0])
