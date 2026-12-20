@@ -48,6 +48,11 @@ Command go_to_if(u8 reg, Compare compare, u16 value, u8 line) noexcept {
                 lo(value), 0, line);
 }
 
+/// Type 0, command 1 with a register compare: the first register in byte 3, the second in byte 5.
+Command go_to_if_register(u8 reg, Compare compare, u8 other, u8 line) noexcept {
+    return make(0x00, static_cast<u8>((static_cast<u8>(compare) << 4) | 0x01), 0, reg, 0, other, 0, line);
+}
+
 /// Type 0, command 2.
 Command break_commands() noexcept {
     return make(0x00, 0x02);
@@ -109,6 +114,17 @@ Command set_gprm(u8 reg, u16 value) noexcept {
     return make(0x71, 0x00, 0, static_cast<u8>(reg & 0x0f), hi(value), lo(value));
 }
 
+/// Type 3 with the immediate flag and the set operation: the register in byte 3, the value in bytes 4-5.
+Command set_gprm(u8 reg, SetOp op, u16 value) noexcept {
+    return make(static_cast<u8>(0x70 | static_cast<u8>(op)), 0x00, 0, static_cast<u8>(reg & 0x0f), hi(value),
+                lo(value));
+}
+
+/// Type 3 without the immediate flag: the register in byte 3, the source register in byte 5.
+Command set_gprm_register(u8 reg, SetOp op, u8 source) noexcept {
+    return make(static_cast<u8>(0x60 | static_cast<u8>(op)), 0x00, 0, static_cast<u8>(reg & 0x0f), 0, source);
+}
+
 /// Type 2 with the immediate flag and operation 6 (SetHL_BTNN): the button × 1024 in bytes 4-5.
 Command set_highlight_button(u8 button) noexcept {
     const auto value = static_cast<u16>(button << 10);
@@ -142,13 +158,25 @@ std::string to_string(const Command& c) {
         std::snprintf(text, sizeof text, "JumpSS %u vts %u ttn %u menu %u", b[5] >> 6, b[4], b[3], b[5] & 0x0f);
     } else if (b[0] == kJump && b[1] == 0x08) {
         std::snprintf(text, sizeof text, "CallSS %u menu %u resume %u", b[5] >> 6, b[5] & 0x0f, b[4]);
-    } else if (b[0] == 0x71 && b[1] == 0x00) {
-        std::snprintf(text, sizeof text, "GPRM%u = %u", b[3] & 0x0f, u16_45);
+    } else if ((b[0] & 0xe0) == 0x60 && b[1] == 0x00 && (b[0] & 0x0f) >= 1 && (b[0] & 0x0f) <= 11) {
+        static constexpr const char* kOps[] = {"", "=", "<->", "+=", "-=", "*=", "/=", "%=", "= rnd", "&=", "|=", "^="};
+        const char* op = kOps[b[0] & 0x0f];
+        if ((b[0] & 0x10) != 0) {
+            std::snprintf(text, sizeof text, "GPRM%u %s %u", b[3] & 0x0f, op, u16_45);
+        } else {
+            std::snprintf(text, sizeof text, "GPRM%u %s %s%u", b[3] & 0x0f, op, b[5] >= 0x80 ? "SPRM" : "GPRM",
+                          b[5] & 0x7f);
+        }
     } else if (b[0] == 0x56) {
         std::snprintf(text, sizeof text, "SetHL_BTNN %u", u16_45 >> 10);
     } else if (b[0] == 0x00 && (b[1] & 0x0f) == 0x01) {
-        if ((b[1] & 0x70) != 0) {
-            std::snprintf(text, sizeof text, "if (GPRM%u cmp%u %u) Goto %u", b[3], (b[1] >> 4) & 7, u16_45, b[7]);
+        const char* left = b[3] >= 0x80 ? "SPRM" : "GPRM";
+        if ((b[1] & 0x70) != 0 && (b[1] & 0x80) == 0) {
+            std::snprintf(text, sizeof text, "if (%s%u cmp%u %s%u) Goto %u", left, b[3] & 0x7f, (b[1] >> 4) & 7,
+                          b[5] >= 0x80 ? "SPRM" : "GPRM", b[5] & 0x7f, b[7]);
+        } else if ((b[1] & 0x70) != 0) {
+            std::snprintf(text, sizeof text, "if (%s%u cmp%u %u) Goto %u", left, b[3] & 0x7f, (b[1] >> 4) & 7, u16_45,
+                          b[7]);
         } else {
             std::snprintf(text, sizeof text, "Goto %u", b[7]);
         }

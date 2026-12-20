@@ -50,7 +50,7 @@ struct AuthorInput {
 struct AuthorReport {
     std::vector<std::filesystem::path> files;  ///< The files written, in disc order.
     u64 sectors{0};                            ///< The sectors of all files.
-    usize menu_pgcs{0};                        ///< The menu PGCs (the router and the pages).
+    usize menu_pgcs{0};                        ///< The menu PGCs (the router, the pages and the scripts).
     usize title_pgcs{0};                       ///< The title PGCs (titles and playlists).
 };
 
@@ -70,7 +70,26 @@ struct LinkContext {
     u16 parent{0};                                    ///< The PGC of the parent menu page.
     u16 previous_page{0};                             ///< The PGC of the page before, or 0.
     u16 next_page{0};                                 ///< The PGC of the page after, or 0.
+    std::function<u16(u64 script)> script;            ///< The menu PGC of a script, or 0.
 };
+
+/// The GPRM that keeps the menu page to return to.
+inline constexpr u8 kPageRegister = 0;
+/// The GPRM that keeps the PGC of the script that a title end action or the first play runs (through the router).
+inline constexpr u8 kScriptPgcRegister = 1;
+
+/// Gives the GPRM of a script register: r0 to r13 are GPRM 2 to 15.
+[[nodiscard]] constexpr u8 script_gprm(u8 reg) noexcept {
+    return static_cast<u8>(reg + 2);
+}
+
+/// Gives the VM commands of the commands of a script (milestone 7, step 8). Each command becomes one VM command: an
+/// assignment a SetGPRM, a jump its link. A jump with a condition becomes "if (...) Goto" to its link after the body.
+/// at_end runs when no jump runs: LinkPGCN 1 (the router) in the PGC of a script, Break in a start script.
+/// first_line is the line number (from 1) of the first command, for a body after other commands.
+[[nodiscard]] std::vector<vm::Command> script_commands(const std::vector<ScriptCommand>& commands,
+                                                       const LinkContext& context, const vm::Command& at_end,
+                                                       u8 first_line = 1);
 
 /// Gives the commands of a link from a menu button or a menu end action (menu domain).
 [[nodiscard]] std::vector<vm::Command> menu_link_commands(const Link& link, const LinkContext& context);

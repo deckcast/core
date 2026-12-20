@@ -4,19 +4,21 @@
 
 The ffmpeg program (a black box) encodes a menu of 1 s and two titles of 20 s
 and 6 s with its DVD target, for NTSC and for PAL. dc_dvd_sample authors a
-VIDEO_TS folder from them: a menu with three buttons (title 1, chapter 2 of
-title 1 and a playlist of both titles), title 1 with chapters at 0, 7 and
-14 s, and title 2.
+VIDEO_TS folder from them: a menu with four buttons (title 1, chapter 2 of
+title 1, a playlist of both titles and a script), title 1 with chapters at 0,
+7 and 14 s, and title 2. The menu has a start script and the playlist ends in
+a script without a jump.
 
 lsdvd (libdvdread) must read the IFO files: three titles (title 1, title 2
 and the playlist), the frame size and rate of the standard, one AC-3 stream
 and three chapters in title 1 with lengths near 7, 7 and 6 s.
 
 tools/dvd_nav_check.c plays the folder with libdvdnav (as a DVD player) once
-for each button. The menu must show three buttons at their places. Button 1
+for each button. The menu must show four buttons at their places. Button 1
 must play chapters 1 to 3 of title 1, button 2 chapters 2 and 3, and button 3
-title 3 (the playlist) with the cells of both titles. Each one must then come
-back to the menu.
+title 3 (the playlist) with the cells of both titles. Button 4 runs a script
+that uses registers, a system register and compares, and must play chapter 3
+of title 1 only. Each one must then come back to the menu.
 
 Usage: dvd_check.py DC_DVD_SAMPLE WORK_FOLDER
 """
@@ -91,12 +93,12 @@ def play(nav_check, folder, button):
 def check_navigation(nav_check, folder, ntsc):
     """Checks the menu buttons and the playback of each button with libdvdnav."""
     height = 480 if ntsc else 576
-    expected_cells = {1: [(1, 1), (1, 2), (1, 3)], 2: [(1, 2), (1, 3)]}
-    for button in (1, 2, 3):
+    expected_cells = {1: [(1, 1), (1, 2), (1, 3)], 2: [(1, 2), (1, 3)], 4: [(1, 3)]}
+    for button in (1, 2, 3, 4):
         lines = play(nav_check, folder, button)
         check(lines[0][:3] == ["titles", "3", "3"], f"libdvdnav gives {lines[0]}")
         buttons = [[int(v) for v in line[1:]] for line in lines if line[0] == "button"]
-        check(len(buttons) == 3, f"the menu has {len(buttons)} buttons, not 3")
+        check(len(buttons) == 4, f"the menu has {len(buttons)} buttons, not 4")
         check(buttons[0][1] == round(0.15 * 720) and buttons[0][2] == round(0.40 * height),
               f"button 1 is at {buttons[0][1:5]}")
         check(buttons[0][8] == 2 and buttons[1][7] == 1, f"button neighbours {buttons}")
