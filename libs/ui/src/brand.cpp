@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/ui/brand.hpp>
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/context.hpp>
 #include <deckcast/ui/font.hpp>
@@ -217,13 +218,7 @@ void draw_keep(Painter& p, const Grid& g, Color color) {
     p.fill_circle(c, g.len(7), kNight);
 }
 
-/// Lowers the case of an ASCII string.
-std::string lower(std::string_view s) {
-    std::string out(s);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    return out;
-}
+using text::ascii_lower;
 
 /// The word that starts a DeckCast word mark.
 constexpr std::string_view kDeckCast = "DeckCast";
@@ -289,7 +284,7 @@ Mark mark_for(Product product) noexcept {
 std::optional<Mark> mark_for_name(std::string_view name) noexcept {
     constexpr std::array<Mark, 8> kProducts{Mark::air, Mark::floor, Mark::dub,  Mark::label,
                                             Mark::vox, Mark::roll,  Mark::keep, Mark::core};
-    const std::string text = lower(name);
+    const std::string text = ascii_lower(name);
     bool deckcast = false;
     usize i = 0;
     while (i < text.size()) {
@@ -302,7 +297,7 @@ std::optional<Mark> mark_for_name(std::string_view name) noexcept {
         }
         const std::string_view word = std::string_view(text).substr(i, end - i);
         for (const Mark m : kProducts) {
-            if (word == lower(to_string(m))) {
+            if (word == ascii_lower(to_string(m))) {
                 return m;
             }
         }

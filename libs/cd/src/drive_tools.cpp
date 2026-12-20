@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/drive_tools.hpp>
 
+#include <deckcast/base/byte_order.hpp>
+
 #include "burn_internal.hpp"
 
 #include <bit>
@@ -31,20 +33,9 @@ void put16(Cdb& cdb, usize at, u16 value) noexcept {
     cdb.bytes[at + 1] = static_cast<u8>(value & 0xFFU);
 }
 
-/// Reads a big-endian 16-bit value.
-u16 be16(std::span<const u8> data, usize at) noexcept {
-    return static_cast<u16>((u16{data[at]} << 8U) | data[at + 1]);
-}
-
-/// Reads a big-endian 32-bit value.
-u32 be32(std::span<const u8> data, usize at) noexcept {
-    return (u32{data[at]} << 24U) | (u32{data[at + 1]} << 16U) | (u32{data[at + 2]} << 8U) | data[at + 3];
-}
-
-/// Reads a big-endian 24-bit value.
-u32 be24(std::span<const u8> data, usize at) noexcept {
-    return (u32{data[at]} << 16U) | (u32{data[at + 1]} << 8U) | data[at + 2];
-}
+using endian::be16;
+using endian::be24;
+using endian::be32;
 
 /// Tells if a bit of a byte is set.
 bool bit(u8 value, unsigned n) noexcept {

@@ -5,7 +5,9 @@
 /// @file
 /// Helpers that the importers and exporters share. Internal to dc_exchange.
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/exchange/exchange.hpp>
@@ -36,8 +38,8 @@ namespace dc::exchange::detail {
 /// without one goes through to_utf8().
 [[nodiscard]] std::string decode_text(std::string_view bytes);
 
-/// Removes spaces, tabs, CR and LF at the start and the end.
-[[nodiscard]] std::string_view trim(std::string_view text) noexcept;
+/// Removes spaces, tabs and line ends at the two ends, with trim() of dc_base.
+using text::trim;
 
 /// Reads a decimal number with a point as the decimal sign, in all locales. With whole true, the
 /// number must be all of the text; else it is at the start ("320.0kbps" gives 320). Gives no value
@@ -67,11 +69,16 @@ namespace dc::exchange::detail {
 /// Reads a "file://" URL (with or without "localhost") as a path. Gives no value for other text.
 [[nodiscard]] std::optional<std::filesystem::path> path_from_file_url(std::string_view url);
 
-/// Reads a whole file. A missing file gives ErrorCode::not_found.
-[[nodiscard]] Result<std::string> read_file(const std::filesystem::path& file);
+/// Reads the bytes of a file, with read_text_file() of dc_base. A missing file gives ErrorCode::not_found.
+[[nodiscard]] inline Result<std::string> read_file(const std::filesystem::path& file) {
+    return read_text_file(file);
+}
 
-/// Writes a whole file: a temporary file first, then a rename.
-[[nodiscard]] Result<void> write_file(const std::filesystem::path& file, std::string_view bytes);
+/// Writes a file through a temporary file and a rename, with write_file_atomic() of dc_base, so that a failed write
+/// does not destroy the old file. The folder of the file is made when it does not exist.
+[[nodiscard]] inline Result<void> write_file(const std::filesystem::path& file, std::string_view bytes) {
+    return write_file_atomic(file, bytes, true);
+}
 
 /// Starts a transaction when the connection has none, and commits only that one. Thus an import is
 /// one transaction, also inside a transaction of the caller.

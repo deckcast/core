@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/exchange/serato.hpp>
 
@@ -45,39 +46,10 @@ void write_u32(std::string& out, u32 v) {
 std::string utf8_to_utf16be(std::string_view s) {
     std::string out;
     out.reserve(s.size() * 2);
-    const auto put = [&](u32 u) {
-        out.push_back(static_cast<char>((u >> 8U) & 0xFFU));
-        out.push_back(static_cast<char>(u & 0xFFU));
-    };
-    usize i = 0;
-    while (i < s.size()) {
-        const auto c = static_cast<unsigned char>(s[i]);
-        u32 code = 0xFFFDU;
-        usize len = 1;
-        if (c < 0x80U) {
-            code = c;
-        } else if ((c & 0xE0U) == 0xC0U && i + 1 < s.size()) {
-            code = ((c & 0x1FU) << 6U) | (static_cast<unsigned char>(s[i + 1]) & 0x3FU);
-            len = 2;
-        } else if ((c & 0xF0U) == 0xE0U && i + 2 < s.size()) {
-            code = ((c & 0x0FU) << 12U) | ((static_cast<unsigned char>(s[i + 1]) & 0x3FU) << 6U) |
-                   (static_cast<unsigned char>(s[i + 2]) & 0x3FU);
-            len = 3;
-        } else if ((c & 0xF8U) == 0xF0U && i + 3 < s.size()) {
-            code = ((c & 0x07U) << 18U) | ((static_cast<unsigned char>(s[i + 1]) & 0x3FU) << 12U) |
-                   ((static_cast<unsigned char>(s[i + 2]) & 0x3FU) << 6U) |
-                   (static_cast<unsigned char>(s[i + 3]) & 0x3FU);
-            len = 4;
-        }
-        if (code >= 0x10000U && code <= 0x10FFFFU) {
-            code -= 0x10000U;
-            put(0xD800U + (code >> 10U));
-            put(0xDC00U + (code & 0x3FFU));
-        } else {
-            put(code);
-        }
-        i += len;
-    }
+    text::for_each_utf16_unit(s, [&out](u32 unit) {
+        out.push_back(static_cast<char>((unit >> 8U) & 0xFFU));
+        out.push_back(static_cast<char>(unit & 0xFFU));
+    });
     return out;
 }
 

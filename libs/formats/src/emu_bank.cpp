@@ -3,6 +3,8 @@
 
 #include <deckcast/formats/emu_bank.hpp>
 
+#include <deckcast/base/byte_order.hpp>
+
 #include <cstring>
 
 namespace dc::formats {
@@ -25,20 +27,9 @@ constexpr usize kSampleHeader = 92;
 /// The offset of the first offset field in the chunk data (after the number, the name and one unknown field).
 constexpr usize kSampleFields = 22;
 
-/// Reads a 16-bit big-endian value.
-u32 be16(const u8* p) {
-    return (u32{p[0]} << 8U) | p[1];
-}
-
-/// Reads a 32-bit big-endian value.
-u32 be32(const u8* p) {
-    return (u32{p[0]} << 24U) | (u32{p[1]} << 16U) | (u32{p[2]} << 8U) | p[3];
-}
-
-/// Reads a 32-bit little-endian value.
-u32 le32(const u8* p) {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
+using endian::be16;
+using endian::be32;
+using endian::le32;
 
 /// Gives the name of a 16-byte field: it ends at the first byte that is not printable ASCII, and the spaces at the
 /// end are removed.

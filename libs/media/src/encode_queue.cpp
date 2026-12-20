@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/thread_pool.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/media/decoder.hpp>
@@ -116,20 +117,14 @@ Result<void> encode_from_file(const EncodeJob& job, const std::filesystem::path&
     return encoder.value()->finish();
 }
 
-/// Gives the text in lower case (ASCII only).
-std::string to_lower(std::string_view text) {
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
+using text::ascii_lower;
 
 /// Gives the value of a tag, with the key compared without case, or nothing.
 std::optional<std::string> find_tag(const std::vector<std::pair<std::string, std::string>>& tags,
                                     std::string_view key) {
-    const std::string wanted = to_lower(key);
+    const std::string wanted = ascii_lower(key);
     for (const auto& [k, v] : tags) {
-        if (to_lower(k) == wanted && !v.empty()) {
+        if (ascii_lower(k) == wanted && !v.empty()) {
             return v;
         }
     }
@@ -182,7 +177,7 @@ std::string sanitize_name(std::string name) {
     static constexpr std::array<std::string_view, 22> reserved{
         "con",  "prn",  "aux",  "nul",  "com1", "com2", "com3", "com4", "com5", "com6", "com7",
         "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
-    const std::string stem = to_lower(name.substr(0, name.find('.')));
+    const std::string stem = ascii_lower(name.substr(0, name.find('.')));
     if (std::find(reserved.begin(), reserved.end(), stem) != reserved.end()) {
         name.insert(0, "_");
     }

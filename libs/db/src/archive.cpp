@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/db/archive.hpp>
 #include <deckcast/db/changes.hpp>
@@ -38,13 +39,7 @@ constexpr std::string_view table_suffix = ".jsonl";
 constexpr usize tar_block = 512;
 constexpr usize chunk_bytes = usize{64} << 10U;
 
-/// Gives text in lower case (ASCII).
-std::string lower(std::string text) {
-    for (auto& c : text) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return text;
-}
+using text::ascii_lower;
 
 /// Tells if a name is a table or column name that an archive can hold: 1 to 100 characters of a to
 /// z, 0 to 9 and "_". The names go into SQL text, so this check stops SQL injection from an archive.
@@ -110,7 +105,7 @@ Result<std::vector<std::string>> all_tables(Connection& connection) {
     }
     std::vector<std::string> names;
     for (const auto& row : rows.value().rows) {
-        names.push_back(lower(trimmed(text_of(row.at(0)))));
+        names.push_back(ascii_lower(trimmed(text_of(row.at(0)))));
     }
     std::sort(names.begin(), names.end());
     return names;
@@ -128,7 +123,7 @@ Result<std::vector<std::pair<std::string, std::string>>> foreign_keys(Connection
                 return rows.error();
             }
             for (const auto& row : rows.value().rows) {
-                keys.emplace_back(table, lower(text_of(row.at(0))));
+                keys.emplace_back(table, ascii_lower(text_of(row.at(0))));
             }
         }
         return keys;
@@ -142,7 +137,7 @@ Result<std::vector<std::pair<std::string, std::string>>> foreign_keys(Connection
         return rows.error();
     }
     for (const auto& row : rows.value().rows) {
-        keys.emplace_back(lower(trimmed(text_of(row.at(0)))), lower(trimmed(text_of(row.at(1)))));
+        keys.emplace_back(ascii_lower(trimmed(text_of(row.at(0)))), ascii_lower(trimmed(text_of(row.at(1)))));
     }
     return keys;
 }
@@ -789,7 +784,7 @@ Result<ArchiveTable> export_table(Connection& connection, const std::string& tab
         }
         if (columns.empty()) {
             for (int i = 0; i < s.column_count(); ++i) {
-                columns.push_back(lower(s.column_name(i)));
+                columns.push_back(ascii_lower(s.column_name(i)));
                 if (!is_plain_name(columns.back())) {
                     return fail(ErrorCode::unsupported,
                                 "The table " + table + " has a column name that an archive cannot hold.");
@@ -867,7 +862,7 @@ Result<std::map<std::string, std::string>> identity_columns(Connection& connecti
     }
     std::map<std::string, std::string> columns;
     for (const auto& row : rows.value().rows) {
-        columns[lower(trimmed(text_of(row.at(0))))] = lower(trimmed(text_of(row.at(1))));
+        columns[ascii_lower(trimmed(text_of(row.at(0))))] = ascii_lower(trimmed(text_of(row.at(1))));
     }
     return columns;
 }

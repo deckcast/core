@@ -3,6 +3,9 @@
 
 #include <deckcast/ui/theme_file.hpp>
 
+#include <deckcast/base/file_bytes.hpp>
+#include <deckcast/base/text.hpp>
+
 #include <array>
 #include <cctype>
 #include <cstdint>
@@ -19,16 +22,7 @@ namespace dc::ui {
 
 namespace {
 
-/// Removes spaces and tabs at the start and the end of a text.
-std::string_view trim(std::string_view s) noexcept {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
-        s.remove_prefix(1);
-    }
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) {
-        s.remove_suffix(1);
-    }
-    return s;
-}
+using text::trim;
 
 /// Gives the value of one hex digit, or -1.
 int hex_digit(char c) noexcept {
@@ -180,38 +174,16 @@ Result<ColorOverrides> read_theme_colors(const std::filesystem::path& file, std:
     if (!std::filesystem::exists(file, ec)) {
         return fail(ErrorCode::not_found, "There is no theme color file " + file.string());
     }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return fail(ErrorCode::io, "Cannot read " + file.string());
     }
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return parse_theme_colors(text, problems, file);
+    return parse_theme_colors(text.value(), problems, file);
 }
 
 /// Writes a theme color file through a temporary file.
 Result<void> write_theme_colors(const ColorOverrides& colors, const std::filesystem::path& file) {
-    std::error_code ec;
-    if (file.has_parent_path()) {
-        std::filesystem::create_directories(file.parent_path(), ec);
-        if (ec) {
-            return fail(ErrorCode::io, "Cannot make the folder " + file.parent_path().string() + ": " + ec.message());
-        }
-    }
-    std::filesystem::path temp = file;
-    temp += ".tmp";
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        out << format_theme_colors(colors);
-        if (!out) {
-            return fail(ErrorCode::io, "Cannot write " + temp.string());
-        }
-    }
-    std::filesystem::rename(temp, file, ec);
-    if (ec) {
-        std::filesystem::remove(temp, ec);
-        return fail(ErrorCode::io, "Cannot replace " + file.string());
-    }
-    return {};
+    return write_file_atomic(file, format_theme_colors(colors), true);
 }
 
 /// Gives the theme color files of a product.

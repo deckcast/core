@@ -53,4 +53,76 @@ Result<SharedBytes> read_file_bytes(const std::filesystem::path& file, const Rea
     return SharedBytes(std::move(bytes));
 }
 
+namespace {
+
+/// Reads all the bytes of a file into a container of bytes or characters: it gets the size, then reads one time.
+template <class Bytes>
+Result<Bytes> read_whole(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    if (!in) {
+        std::error_code ec;
+        const bool missing = !std::filesystem::exists(file, ec);
+        return fail(missing ? ErrorCode::not_found : ErrorCode::io, "Cannot open " + path_to_utf8(file));
+    }
+    const std::streamoff size = in.tellg();
+    if (size < 0) {
+        return fail(ErrorCode::io, "Cannot get the size of " + path_to_utf8(file));
+    }
+    Bytes bytes(static_cast<usize>(size), typename Bytes::value_type{});
+    in.seekg(0);
+    if (!bytes.empty() && !in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
+        return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
+    }
+    return bytes;
+}
+
+}  // namespace
+
+/// Reads the bytes with read_whole().
+Result<std::vector<u8>> read_whole_file(const std::filesystem::path& file) {
+    return read_whole<std::vector<u8>>(file);
+}
+
+/// Reads the text with read_whole().
+Result<std::string> read_text_file(const std::filesystem::path& file) {
+    return read_whole<std::string>(file);
+}
+
+/// Writes the temporary file, closes it, and renames it over the file.
+Result<void> write_file_atomic(const std::filesystem::path& file, std::span<const u8> bytes, bool create_folders) {
+    std::error_code ec;
+    if (create_folders && file.has_parent_path()) {
+        std::filesystem::create_directories(file.parent_path(), ec);
+        if (ec) {
+            return fail(ErrorCode::io,
+                        "Cannot make the folder " + path_to_utf8(file.parent_path()) + ": " + ec.message());
+        }
+    }
+    std::filesystem::path temp = file;
+    temp += ".tmp";
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        if (out) {
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            out.close();
+        }
+        if (!out) {
+            std::filesystem::remove(temp, ec);
+            return fail(ErrorCode::io, "Cannot write " + path_to_utf8(temp));
+        }
+    }
+    std::filesystem::rename(temp, file, ec);
+    if (ec) {
+        std::filesystem::remove(temp, ec);
+        return fail(ErrorCode::io, "Cannot replace " + path_to_utf8(file));
+    }
+    return {};
+}
+
+/// Writes the bytes of the text with the form for bytes.
+Result<void> write_file_atomic(const std::filesystem::path& file, std::string_view text, bool create_folders) {
+    return write_file_atomic(file, std::span<const u8>(reinterpret_cast<const u8*>(text.data()), text.size()),
+                             create_folders);
+}
+
 }  // namespace dc

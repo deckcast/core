@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/exchange/eac.hpp>
 
@@ -81,14 +82,7 @@ std::string rest_of(std::string_view line, int n) {
     return std::string(line);
 }
 
-/// Gives the text in upper case (ASCII).
-std::string upper(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) {
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
+using text::ascii_upper;
 
 /// Reads "mm:ss:ff" as CD frames. Gives no value for other text.
 std::optional<s64> frames_of(std::string_view text) {
@@ -209,7 +203,7 @@ std::optional<std::filesystem::path> find_cue_sheet(const std::filesystem::path&
     }
     std::optional<std::filesystem::path> found;
     for (const auto& entry : std::filesystem::directory_iterator(log.parent_path(), ec)) {
-        if (upper(path_to_utf8(entry.path().extension())) == ".CUE" && entry.is_regular_file(ec)) {
+        if (ascii_upper(path_to_utf8(entry.path().extension())) == ".CUE" && entry.is_regular_file(ec)) {
             if (found) {
                 return std::nullopt;  // More than one: none of them is sure.
             }
@@ -232,7 +226,7 @@ Result<CueSheet> parse_cue_sheet(std::string_view bytes) {
         if (words.empty()) {
             continue;
         }
-        const std::string command = upper(words[0]);
+        const std::string command = ascii_upper(words[0]);
         const std::string value = words.size() > 1 ? words[1] : std::string{};
         if (command == "FILE") {
             file = value;
@@ -253,7 +247,7 @@ Result<CueSheet> parse_cue_sheet(std::string_view bytes) {
         } else if (command == "CATALOG") {
             sheet.catalog = value;
         } else if (command == "REM" && track == nullptr && words.size() > 2) {
-            sheet.rem[upper(value)] = rest_of(line, 2);
+            sheet.rem[ascii_upper(value)] = rest_of(line, 2);
         } else if (command == "INDEX" && track != nullptr && words.size() > 2 && std::atoi(value.c_str()) == 1) {
             track->file = file;  // EAC can put INDEX 00 in the file before.
             track->start_frames = frames_of(words[2]).value_or(0);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/accuraterip.hpp>
 #include <deckcast/cd/mmc.hpp>
@@ -24,11 +25,7 @@ u32 digit_sum(u32 n) noexcept {
     return sum;
 }
 
-/// Reads a little-endian 32-bit value.
-u32 le32(std::span<const u8> data, usize offset) noexcept {
-    return u32{data[offset]} | (u32{data[offset + 1]} << 8U) | (u32{data[offset + 2]} << 16U) |
-           (u32{data[offset + 3]} << 24U);
-}
+using endian::le32;
 
 }  // namespace
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/exchange/playlist_file.hpp>
 
@@ -14,16 +15,7 @@ namespace dc::exchange {
 
 namespace {
 
-/// Gives the lower-case ASCII form of the text.
-std::string lower(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-    return out;
-}
+using text::ascii_lower;
 
 /// Reads a decimal number with a point. Gives no value for other text.
 std::optional<f64> parse_number(std::string_view text) {
@@ -125,7 +117,7 @@ Result<PlaylistFile> parse_pls(std::string_view text, const std::filesystem::pat
             continue;
         }
         if (line.starts_with('[')) {
-            in_playlist = lower(line) == "[playlist]";
+            in_playlist = ascii_lower(line) == "[playlist]";
             seen_section = seen_section || in_playlist;
             continue;
         }
@@ -136,7 +128,7 @@ Result<PlaylistFile> parse_pls(std::string_view text, const std::filesystem::pat
         if (eq == std::string_view::npos) {
             continue;
         }
-        const std::string key = lower(detail::trim(line.substr(0, eq)));
+        const std::string key = ascii_lower(detail::trim(line.substr(0, eq)));
         const std::string_view value = detail::trim(line.substr(eq + 1));
         const auto split = key.find_first_of("0123456789");
         if (split == std::string::npos) {
@@ -192,7 +184,7 @@ std::string length_text(const std::optional<f64>& length) {
 
 /// Compares the lower-case extension.
 Result<PlaylistFormat> playlist_format_of(const std::filesystem::path& file) {
-    const std::string ext = lower(path_to_utf8(file.extension()));
+    const std::string ext = ascii_lower(path_to_utf8(file.extension()));
     if (ext == ".m3u") {
         return PlaylistFormat::m3u;
     }

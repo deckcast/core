@@ -6,6 +6,7 @@
 /// Helpers that the server back ends share: text conversions, SQL text changes and a statement base
 /// class that keeps the current row as values. Internal to dc_db.
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/db/migrate.hpp>
@@ -40,11 +41,10 @@ namespace dc::db::detail {
 /// Reads a decimal number with a point as the decimal sign. Gives 0.0 for text that is not a number.
 [[nodiscard]] f64 parse_double(std::string_view text) noexcept;
 
-/// Converts UTF-8 to UTF-16. Bytes that are not valid UTF-8 become U+FFFD.
-[[nodiscard]] std::u16string utf8_to_utf16(std::string_view text);
-
-/// Converts UTF-16 to UTF-8. Unpaired surrogates become U+FFFD.
-[[nodiscard]] std::string utf16_to_utf8(std::u16string_view text);
+/// Converts UTF-8 to UTF-16 and back, with the text helpers of dc_base. Bytes that are not valid UTF-8 and unpaired
+/// surrogates become U+FFFD.
+using text::utf16_to_utf8;
+using text::utf8_to_utf16;
 
 /// Puts a value of an ODBC connection string in braces, so that ";" and "}" in it are text.
 [[nodiscard]] std::string odbc_braces(std::string_view value);

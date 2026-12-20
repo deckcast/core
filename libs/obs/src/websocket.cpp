@@ -6,6 +6,7 @@
 #include <cctype>
 #include <chrono>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/obs/websocket.hpp>
 #include <random>
@@ -27,25 +28,8 @@ using detail::Socket;
 /// The longest handshake response that the client reads.
 constexpr usize max_handshake = 16384;
 
-/// Gives text in lower case (ASCII).
-std::string lower(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
-
-/// Removes the spaces at the two ends.
-std::string_view trim(std::string_view text) {
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
+using text::ascii_lower;
+using text::trim;
 
 /// Gives the value of a header in a response, or nothing. The name is in lower case.
 std::optional<std::string> header_value(std::string_view response, std::string_view name) {
@@ -56,7 +40,7 @@ std::optional<std::string> header_value(std::string_view response, std::string_v
         const std::string_view line =
             response.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
         const usize colon = line.find(':');
-        if (colon != std::string_view::npos && lower(trim(line.substr(0, colon))) == name) {
+        if (colon != std::string_view::npos && ascii_lower(trim(line.substr(0, colon))) == name) {
             return std::string(trim(line.substr(colon + 1)));
         }
         at = end;
@@ -263,7 +247,7 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
     }
     const auto upgrade = header_value(head, "upgrade");
     const auto accept = header_value(head, "sec-websocket-accept");
-    if (!upgrade || lower(*upgrade) != "websocket" || !accept || *accept != detail::accept_key(key)) {
+    if (!upgrade || ascii_lower(*upgrade) != "websocket" || !accept || *accept != detail::accept_key(key)) {
         return Error{ErrorCode::parse, "The WebSocket handshake response is not valid."};
     }
     if (!options.protocol.empty()) {

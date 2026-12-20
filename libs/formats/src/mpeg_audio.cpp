@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/mpeg_audio.hpp>
 
+#include <deckcast/base/byte_order.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -31,10 +33,7 @@ constexpr std::array<std::array<u16, 15>, 2> kMpeg2Kbps{{
 /// The sample rates of MPEG-1 by index. MPEG-2 has half of them, MPEG 2.5 a quarter.
 constexpr std::array<u32, 3> kMpeg1Rates{44100, 48000, 32000};
 
-/// Reads a big-endian 32-bit word.
-u32 be32(const u8* p) noexcept {
-    return (static_cast<u32>(p[0]) << 24) | (static_cast<u32>(p[1]) << 16) | (static_cast<u32>(p[2]) << 8) | p[3];
-}
+using endian::be32;
 
 /// Tells if two headers can belong to one stream: the same version, layer and sample rate.
 bool same_stream(const MpegFrameHeader& a, const MpegFrameHeader& b) noexcept {

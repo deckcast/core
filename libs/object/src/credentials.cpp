@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/folders.hpp>
 #include <deckcast/object/credentials.hpp>
 
@@ -59,12 +60,11 @@ Result<Credentials> credentials_from_file(const std::filesystem::path& file, std
                     "Other accounts can read or change the credential file " + file.string() + ". Use chmod 600.");
     }
 #endif
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return fail(ErrorCode::not_found, "Cannot open the credential file " + file.string());
     }
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    const auto json = nlohmann::json::parse(text, nullptr, false);
+    const auto json = nlohmann::json::parse(text.value(), nullptr, false);
     if (json.is_discarded() || !json.is_object()) {
         return fail(ErrorCode::parse, "The credential file " + file.string() + " is not a JSON object");
     }

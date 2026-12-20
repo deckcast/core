@@ -5,6 +5,7 @@
 
 #include <deckcast/assets/hash.hpp>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -19,16 +20,7 @@ namespace dc::assets {
 
 namespace {
 
-/// Removes spaces and tabs at the two ends of a text.
-std::string_view trim(std::string_view text) noexcept {
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
+using text::trim;
 
 /// Reads a whole text as a number that is not negative. Other text gives no value.
 std::optional<s64> read_number(std::string_view text) noexcept {

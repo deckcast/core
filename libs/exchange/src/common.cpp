@@ -3,6 +3,7 @@
 #include "common.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -171,18 +172,6 @@ std::string to_utf8(std::string_view text) {
     return is_utf8(text) ? std::string(text) : latin1_to_utf8(text);
 }
 
-/// Removes white space at both ends.
-std::string_view trim(std::string_view text) noexcept {
-    const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
-    while (!text.empty() && space(text.front())) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && space(text.back())) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
-
 /// Uses a stream with the classic locale.
 std::optional<f64> parse_double(std::string_view text, bool whole) {
     text = trim(text);
@@ -202,45 +191,9 @@ std::optional<f64> parse_double(std::string_view text, bool whole) {
     return value;
 }
 
-/// Joins the two bytes of each unit in the order of big_endian, and encodes each code point.
+/// Reads the bytes as UTF-16 units with the text helpers of dc_base.
 std::string utf16_to_utf8(std::string_view b, bool big_endian) {
-    std::string out;
-    out.reserve(b.size() / 2);
-    const auto unit = [&](usize i) {
-        const auto first = static_cast<u32>(static_cast<unsigned char>(b[i]));
-        const auto second = static_cast<u32>(static_cast<unsigned char>(b[i + 1]));
-        return big_endian ? (first << 8U) | second : (second << 8U) | first;
-    };
-    for (usize i = 0; i + 1 < b.size(); i += 2) {
-        u32 c = unit(i);
-        if (c >= 0xD800U && c <= 0xDBFFU && i + 3 < b.size()) {
-            const u32 low = unit(i + 2);
-            if (low >= 0xDC00U && low <= 0xDFFFU) {
-                c = 0x10000U + ((c - 0xD800U) << 10U) + (low - 0xDC00U);
-                i += 2;
-            } else {
-                c = 0xFFFDU;
-            }
-        } else if (c >= 0xD800U && c <= 0xDFFFU) {
-            c = 0xFFFDU;
-        }
-        if (c < 0x80U) {
-            out.push_back(static_cast<char>(c));
-        } else if (c < 0x800U) {
-            out.push_back(static_cast<char>(0xC0U | (c >> 6U)));
-            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
-        } else if (c < 0x10000U) {
-            out.push_back(static_cast<char>(0xE0U | (c >> 12U)));
-            out.push_back(static_cast<char>(0x80U | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
-        } else {
-            out.push_back(static_cast<char>(0xF0U | (c >> 18U)));
-            out.push_back(static_cast<char>(0x80U | ((c >> 12U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80U | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80U | (c & 0x3FU)));
-        }
-    }
-    return out;
+    return text::utf16_bytes_to_utf8(std::span<const u8>(reinterpret_cast<const u8*>(b.data()), b.size()), big_endian);
 }
 
 /// Removes a byte order mark and decodes UTF-16 or UTF-8. Other text is read as Latin-1.
@@ -377,45 +330,6 @@ std::optional<std::filesystem::path> path_from_file_url(std::string_view url) {
         decoded.erase(0, 1);
     }
     return path_from_utf8(decoded);
-}
-
-/// Reads the bytes of the file.
-Result<std::string> read_file(const std::filesystem::path& file) {
-    std::error_code ec;
-    if (!std::filesystem::exists(file, ec)) {
-        return Error{ErrorCode::not_found, "The file " + path_to_utf8(file) + " does not exist."};
-    }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return Error{ErrorCode::io, "The file " + path_to_utf8(file) + " cannot be read."};
-    }
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-}
-
-/// Writes next to the file, then renames, so that a failed write does not destroy the old file.
-Result<void> write_file(const std::filesystem::path& file, std::string_view bytes) {
-    std::error_code ec;
-    if (file.has_parent_path()) {
-        std::filesystem::create_directories(file.parent_path(), ec);
-    }
-    std::filesystem::path temporary = file;
-    temporary += ".tmp";
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            return Error{ErrorCode::io, "The file " + path_to_utf8(temporary) + " cannot be written."};
-        }
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        if (!out) {
-            return Error{ErrorCode::io, "The file " + path_to_utf8(temporary) + " cannot be written."};
-        }
-    }
-    std::filesystem::rename(temporary, file, ec);
-    if (ec) {
-        std::filesystem::remove(temporary, ec);
-        return Error{ErrorCode::io, "The file " + path_to_utf8(file) + " cannot be replaced."};
-    }
-    return {};
 }
 
 /// Starts a transaction when none is open.

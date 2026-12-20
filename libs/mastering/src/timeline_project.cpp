@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/mastering/timeline_project.hpp>
 
@@ -271,23 +272,7 @@ Result<TimelineState> timeline_from_json(std::string_view text) {
 
 /// Writes the JSON to a temporary file and renames it over the target.
 Result<void> write_timeline_project(const std::filesystem::path& file, const TimelineState& state) {
-    const std::string text = timeline_to_json(state);
-    auto tmp = file;
-    tmp += ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << text;
-        out.close();
-        if (!out) {
-            std::error_code ec;
-            std::filesystem::remove(tmp, ec);
-            return fail(ErrorCode::io, "Cannot write \"" + path_to_utf8(file) + "\".");
-        }
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, file, ec);
-    if (ec) {
-        std::filesystem::remove(tmp, ec);
+    if (!write_file_atomic(file, timeline_to_json(state))) {
         return fail(ErrorCode::io, "Cannot write \"" + path_to_utf8(file) + "\".");
     }
     return {};
@@ -295,12 +280,11 @@ Result<void> write_timeline_project(const std::filesystem::path& file, const Tim
 
 /// Reads the file and parses it.
 Result<TimelineState> read_timeline_project(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return fail(ErrorCode::not_found, "Cannot open \"" + path_to_utf8(file) + "\".");
     }
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return timeline_from_json(text);
+    return timeline_from_json(text.value());
 }
 
 /// Places the files, cuts them at each PREGAP, then sets the markers from the INDEX lines.

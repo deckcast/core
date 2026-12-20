@@ -3,6 +3,7 @@
 
 #include <deckcast/control/rekordbox_import.hpp>
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -30,15 +31,7 @@ enum Column : usize {
 /// The number of deck columns.
 constexpr usize deck_count = 4;
 
-/// Gives text without spaces, tabs and line ends at the two ends.
-std::string_view trim(std::string_view text) noexcept {
-    const auto first = text.find_first_not_of(" \t\r\n");
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    const auto last = text.find_last_not_of(" \t\r\n");
-    return text.substr(first, last - first + 1);
-}
+using text::trim;
 
 /// Splits a row at the commas. The files have no quotes.
 std::vector<std::string> split(std::string_view line) {

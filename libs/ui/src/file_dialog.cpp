@@ -7,6 +7,8 @@
 
 #include <deckcast/ui/file_dialog.hpp>
 
+#include <deckcast/base/text.hpp>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -71,10 +73,7 @@ fs::path from_utf8(std::string_view text) {
     return fs::path(std::u8string(text.begin(), text.end()));
 }
 
-/// Gives the lower case of an ASCII letter, and any other byte as it is.
-constexpr char lower(char c) noexcept {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
+using text::ascii_lower;
 
 /// Tells if a byte is an ASCII digit.
 constexpr bool is_digit(char c) noexcept {
@@ -114,8 +113,8 @@ int compare_names(std::string_view a, std::string_view b) noexcept {
             j = ej;
             continue;
         }
-        const char ca = lower(a[i]);
-        const char cb = lower(b[j]);
+        const char ca = ascii_lower(a[i]);
+        const char cb = ascii_lower(b[j]);
         if (ca != cb) {
             return static_cast<unsigned char>(ca) < static_cast<unsigned char>(cb) ? -1 : 1;
         }
@@ -418,7 +417,7 @@ bool matches_pattern(std::string_view name, std::string_view pattern) noexcept {
     usize star = std::string_view::npos;
     usize resume = 0;
     while (n < name.size()) {
-        if (p < pattern.size() && (pattern[p] == '?' || lower(pattern[p]) == lower(name[n]))) {
+        if (p < pattern.size() && (pattern[p] == '?' || ascii_lower(pattern[p]) == ascii_lower(name[n]))) {
             ++n;
             ++p;
         } else if (p < pattern.size() && pattern[p] == '*') {

@@ -3,6 +3,7 @@
 
 #include <deckcast/ui/image.hpp>
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -382,11 +383,11 @@ Result<void> write_png(const Image& image, const std::filesystem::path& file) {
 
 /// Reads a PNG file.
 Result<Image> read_png(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    const auto read = read_whole_file(file);
+    if (!read) {
         return fail(ErrorCode::not_found, "Cannot open " + file.string());
     }
-    const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto& bytes = read.value();
     int w = 0, h = 0, channels = 0;
     unsigned char* data = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4);
     if (data == nullptr) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/settings.hpp>
 
 #include <deckcast/base/path.hpp>
@@ -130,23 +131,8 @@ Result<Settings> Settings::load(const std::filesystem::path& file) {
 
 /// Writes the settings to a JSON file. It writes a temporary file first, then renames it.
 Result<void> Settings::save(const std::filesystem::path& file) const {
-    std::filesystem::path temp = file;
-    temp += ".tmp";
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            return fail(ErrorCode::io, "Cannot write settings file " + path_to_utf8(temp) + ".");
-        }
-        out << to_json() << '\n';
-        if (!out.flush()) {
-            return fail(ErrorCode::io, "Cannot write settings file " + path_to_utf8(temp) + ".");
-        }
-    }
-    std::error_code ec;
-    std::filesystem::rename(temp, file, ec);
-    if (ec) {
-        std::filesystem::remove(temp, ec);
-        return fail(ErrorCode::io, "Cannot replace settings file " + path_to_utf8(file) + ".");
+    if (!write_file_atomic(file, to_json() + '\n')) {
+        return fail(ErrorCode::io, "Cannot write settings file " + path_to_utf8(file) + ".");
     }
     return {};
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/object/crypto.hpp>
 #include <deckcast/object/sigv4.hpp>
@@ -14,13 +15,7 @@ namespace dc::object {
 
 namespace {
 
-/// Gives text in lower case (ASCII only).
-std::string lower(std::string_view text) {
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; });
-    return out;
-}
+using text::ascii_lower;
 
 /// Removes the spaces at the start and the end, and makes each run of spaces inside one space.
 std::string trim_value(std::string_view text) {
@@ -74,7 +69,7 @@ Result<UrlParts> split_url(std::string_view url) {
         return fail(ErrorCode::invalid_argument, "The URL has no scheme: " + std::string(url));
     }
     UrlParts parts;
-    parts.scheme = lower(url.substr(0, scheme_end));
+    parts.scheme = ascii_lower(url.substr(0, scheme_end));
     if (parts.scheme != "http" && parts.scheme != "https") {
         return fail(ErrorCode::invalid_argument, "The URL is not http or https: " + std::string(url));
     }
@@ -98,7 +93,7 @@ Result<UrlParts> split_url(std::string_view url) {
             authority = authority.substr(0, colon);
         }
     }
-    parts.host = lower(authority);
+    parts.host = ascii_lower(authority);
     rest = authority_end == std::string_view::npos ? std::string_view{} : rest.substr(authority_end);
     const auto question = rest.find('?');
     parts.path = std::string(rest.substr(0, question));
@@ -189,7 +184,7 @@ Result<void> sign_request(net::HttpRequest& request, const Credentials& credenti
     const std::string date = amz_date(time);
     // Remove the headers that this function sets, so that a second signature replaces them.
     std::erase_if(request.headers, [](const auto& field) {
-        const auto name = lower(field.first);
+        const auto name = ascii_lower(field.first);
         return name == "host" || name == "x-amz-date" || name == "x-amz-content-sha256" ||
                name == "x-amz-security-token" || name == "authorization";
     });
@@ -202,7 +197,7 @@ Result<void> sign_request(net::HttpRequest& request, const Credentials& credenti
 
     std::vector<std::pair<std::string, std::string>> headers;
     for (const auto& [name, value] : request.headers) {
-        headers.emplace_back(lower(name), trim_value(value));
+        headers.emplace_back(ascii_lower(name), trim_value(value));
     }
     std::stable_sort(headers.begin(), headers.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::string canonical_headers;
