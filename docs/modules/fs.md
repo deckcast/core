@@ -159,6 +159,7 @@ The reader does not read El Torito at this time. The UDF reader is in its own se
 - `options.session_start` is the first block of a session on a multisession disc. Block 0 of the sink is that block, and the extents are absolute.
 - `options.xa` makes a CD-ROM XA volume. The primary volume descriptor gets "CD-XA001" at byte 1024. Each directory record gets the 14-byte XA system use field: attributes 0x8D55 for a folder and 0x0D55 for a file (Mode 2 Form 1, read and execute for all).
 - `options.path_table_blocks` is the least number of blocks for each path table.
+- `options.data_align` puts the first file data on a multiple of this number of blocks from the disc start, and `options.data_padding` adds empty blocks after it. The files follow one after the other in the order of `add_file`. A DVD-Video image uses an alignment of 16 (an ECC block) and the padding to put the layer break of a two-layer disc on an ECC block.
 - `plan(options)` places the volume as `build` does, but writes and reads nothing. The result gives the first block of each file (`file_blocks`) and the blocks that end a record (`record_ends`): the last block of each file and folder, and the volume descriptor set terminator. Use `plan` when a file must hold the blocks of other files.
 
 ## UDF builder
