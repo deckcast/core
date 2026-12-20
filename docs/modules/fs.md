@@ -478,7 +478,7 @@ The tests build a file by hand with the overflow example of the specification, r
 
 ## Flux sector maps
 
-`flux_map.hpp` keeps the sector map of a flux read, as flux tools show it. `read_kryoflux_dump()` and `read_scp_image()` put it in `FloppyReport::flux`.
+`flux_map.hpp` keeps the sector map of a flux read, as flux tools show it. `read_kryoflux_dump()` and `read_scp_image()` put it in `FloppyReport::flux`. `read_floppy()` of a Greaseweazle does the same from the last try of each track side; a sector that an earlier try read well is good on the map.
 
 - For each track side, `FluxSideMap` gives the cylinder of the drive, the head, the rotation speed from the index pulses, the revolutions and a histogram of the flux intervals (bins of 0.1 µs). The peaks of a good MFM track are at 2, 3 and 4 cells.
 - Each sector of a side is one `FluxSectorSpot`: its number, its angle from the index pulse (0 to 1 is one rotation), the part of the rotation that it uses, its reads over all revolutions, its good reads and its state. The state is good, bad data CRC, bad ID CRC or not found.
