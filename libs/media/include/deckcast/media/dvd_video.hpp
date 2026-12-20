@@ -148,7 +148,7 @@ struct DvdEncodeReport {
 /// Gets the progress of an encode: the ticks done and the ticks in all (0 when not known yet).
 using DvdEncodeProgress = std::function<void(s64 done, s64 total)>;
 
-/// Encodes a title into an MPEG-2 program stream. cancel stops the encode with ErrorCode::cancelled.
+/// Encodes a title into an MPEG-2 program stream. cancel stops the encode with ErrorCode::conflict ("The encode was stopped").
 [[nodiscard]] Result<DvdEncodeReport> encode_dvd_title(const DvdTitleSource& source, const std::filesystem::path& file,
                                                        const DvdVideoFormat& format,
                                                        const DvdEncodeProgress& progress = {},
