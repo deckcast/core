@@ -86,8 +86,16 @@ enum class TocFormat : u8 {
 /// then the sub-channel data. Disc images (BIN files) use this form.
 [[nodiscard]] Cdb read_cd_raw_cdb(s32 lba, u32 count, SubchannelMode subchannel = SubchannelMode::none) noexcept;
 
-/// Makes SET CD SPEED (BBh). Speeds are in kB/s (one "x" is 176 kB/s). 0xFFFF is the maximum speed.
-[[nodiscard]] Cdb set_cd_speed_cdb(u16 read_kbps, u16 write_kbps = 0xFFFF) noexcept;
+/// How the disc turns: at a constant linear velocity (the data rate is the same at all radii) or at a constant
+/// angular velocity (the disc turns at the same speed at all radii).
+enum class Rotation : u8 {
+    clv,  ///< Constant linear velocity (the default of the drive).
+    cav,  ///< Constant angular velocity.
+};
+
+/// Makes SET CD SPEED (BBh). Speeds are in kB/s (one "x" is 176 kB/s). 0xFFFF is the maximum speed. The rotation
+/// control is in bits 0 and 1 of byte 1 (MMC-3); a drive that does not know it keeps its own rotation.
+[[nodiscard]] Cdb set_cd_speed_cdb(u16 read_kbps, u16 write_kbps = 0xFFFF, Rotation rotation = Rotation::clv) noexcept;
 
 /// Makes START STOP UNIT (1Bh) to open (eject) or close the tray.
 [[nodiscard]] Cdb eject_cdb(bool open) noexcept;

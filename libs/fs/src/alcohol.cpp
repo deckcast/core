@@ -201,11 +201,34 @@ Result<std::unique_ptr<DiscImage>> open_alcohol(const std::filesystem::path& mds
         }
         data = upper;
     }
-    return std::make_unique<DiscImage>(std::move(layout), std::vector<std::filesystem::path>{data}, std::move(extents));
+    auto image =
+        std::make_unique<DiscImage>(std::move(layout), std::vector<std::filesystem::path>{data}, std::move(extents));
+    // The DPM blocks: a count, the offset of each block, then for each block its number, start sector, resolution,
+    // entry count and entries. Only the first block is used.
+    const u64 dpm_at = get_le(&file[0x54], 4);
+    if (dpm_at != 0 && fits(dpm_at, 8) && get_le(&file[static_cast<usize>(dpm_at)], 4) >= 1) {
+        const u64 block_at = get_le(&file[static_cast<usize>(dpm_at) + 4], 4);
+        if (fits(block_at, 16)) {
+            const u8* b = &file[static_cast<usize>(block_at)];
+            cd::DpmData dpm;
+            dpm.start = static_cast<s32>(get_le(b + 4, 4));
+            dpm.resolution = static_cast<u32>(get_le(b + 8, 4));
+            const u64 count = get_le(b + 12, 4);
+            if (dpm.resolution != 0 && fits(block_at + 16, count * 4)) {
+                dpm.entries.resize(static_cast<usize>(count));
+                for (usize i = 0; i < dpm.entries.size(); ++i) {
+                    dpm.entries[i] = static_cast<u32>(get_le(b + 16 + i * 4, 4));
+                }
+                image->set_dpm(std::move(dpm));
+            }
+        }
+    }
+    return image;
 }
 
 /// Writes the MDF file track by track, then the MDS file: the header, the session blocks, the entry blocks of each
-/// session (A0h, A1h, A2h, then the tracks), the extra blocks, one footer and the name "*.mdf".
+/// session (A0h, A1h, A2h, then the tracks), the extra blocks, one footer, the name "*.mdf" and the DPM block when the
+/// image has DPM data.
 Result<void> write_alcohol(const std::filesystem::path& mds, DiscImage& image, const std::function<void(f64)>& progress,
                            const std::atomic<bool>* cancel) {
     const auto& layout = image.layout();
@@ -294,7 +317,11 @@ Result<void> write_alcohol(const std::filesystem::path& mds, DiscImage& image, c
     const usize extras_at = entries_at + entries * kEntryBytes;
     const usize footer_at = extras_at + tracks * kExtraBytes;
     const usize name_at = footer_at + kFooterBytes;
-    std::vector<u8> m(name_at + 6, 0);
+    // The DPM data after the name: a count of 1, the offset of the block, then the block.
+    const auto& dpm = image.dpm();
+    const usize dpm_at = name_at + 8;
+    const usize dpm_bytes = dpm.empty() ? 0 : 8 + 16 + dpm.entries.size() * 4;
+    std::vector<u8> m(dpm.empty() ? name_at + 6 : dpm_at + dpm_bytes, 0);
     std::memcpy(m.data(), "MEDIA DESCRIPTOR", 16);
     m[0x10] = 1;
     m[0x11] = 3;
@@ -364,6 +391,18 @@ Result<void> write_alcohol(const std::filesystem::path& mds, DiscImage& image, c
     }
     put_le(&m[footer_at], name_at, 4);
     std::memcpy(&m[name_at], "*.mdf", 5);
+    if (!dpm.empty()) {
+        put_le(&m[0x54], dpm_at, 4);
+        put_le(&m[dpm_at], 1, 4);
+        put_le(&m[dpm_at + 4], dpm_at + 8, 4);
+        u8* b = &m[dpm_at + 8];
+        put_le(b + 4, static_cast<u64>(static_cast<s64>(dpm.start)), 4);
+        put_le(b + 8, dpm.resolution, 4);
+        put_le(b + 12, dpm.entries.size(), 4);
+        for (usize i = 0; i < dpm.entries.size(); ++i) {
+            put_le(b + 16 + i * 4, dpm.entries[i], 4);
+        }
+    }
     {
         std::ofstream text(temp(mds), std::ios::binary | std::ios::trunc);
         text.write(reinterpret_cast<const char*>(m.data()), static_cast<std::streamsize>(m.size()));

@@ -12,6 +12,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/cd/dpm.hpp>
 
 #include <array>
 #include <atomic>
@@ -21,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dc::fs {
@@ -140,6 +142,11 @@ public:
     [[nodiscard]] const std::vector<ImageExtent>& extents() const noexcept { return extents_; }
     /// Tells if the image stores the sub-channel of all sectors of its tracks.
     [[nodiscard]] bool has_subchannel() const noexcept;
+    /// Gives the measured angles of the sectors (DPM): from the DPM block of an MDS file, or from a DPM file next to
+    /// the image (see cd::dpm_file_for()). It is empty when the image has none.
+    [[nodiscard]] const cd::DpmData& dpm() const noexcept { return dpm_; }
+    /// Sets the measured angles of the sectors.
+    void set_dpm(cd::DpmData dpm) { dpm_ = std::move(dpm); }
 
     /// Reads count raw 2352-byte sectors from first into out (count * 2352 bytes). A sector of 2048 or 2336 stored
     /// bytes gets its sync, header, EDC and parity. A sector of a track that the files do not hold (a pregap that is
@@ -164,6 +171,7 @@ private:
     DiscLayout layout_;
     std::vector<std::filesystem::path> files_;
     std::vector<ImageExtent> extents_;
+    cd::DpmData dpm_;
     std::unique_ptr<Files> open_;
 };
 
