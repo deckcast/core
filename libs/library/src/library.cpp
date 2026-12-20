@@ -168,50 +168,8 @@ Track read_track(const db::Statement& s) {
     return t;
 }
 
-/// A transaction that starts only when none is open, so that library functions can run inside a
-/// transaction of the caller.
-class Batch {
-public:
-    /// Starts a transaction when the connection has none.
-    [[nodiscard]] static Result<Batch> begin(db::Connection& db) {
-        if (db.in_transaction()) {
-            return Batch(std::nullopt);
-        }
-        auto t = db::Transaction::begin(db);
-        if (!t) {
-            return t.error();
-        }
-        return Batch(std::move(t).value());
-    }
-
-    /// Commits the transaction that this Batch started. Does nothing when the caller owns the transaction.
-    [[nodiscard]] Result<void> commit() {
-        if (transaction_) {
-            return transaction_->commit();
-        }
-        return {};
-    }
-
-private:
-    /// Keeps the transaction, or no value.
-    explicit Batch(std::optional<db::Transaction> t) : transaction_(std::move(t)) {}
-
-    std::optional<db::Transaction> transaction_;
-};
-
-/// Runs a statement that gives no rows and checks that it changed one row. Zero changes give
-/// ErrorCode::not_found with the message.
-Result<void> run_one(db::Connection& db, std::string_view sql, std::initializer_list<Value> values,
-                     const char* not_found) {
-    auto changed = db.run(sql, values);
-    if (!changed) {
-        return changed.error();
-    }
-    if (changed.value() == 0) {
-        return Error{ErrorCode::not_found, not_found};
-    }
-    return {};
-}
+using db::Batch;
+using db::run_one;
 
 /// Gives the integers of the first column of a query.
 Result<std::vector<s64>> query_ids(db::Connection& db, std::string_view sql, std::initializer_list<Value> values) {

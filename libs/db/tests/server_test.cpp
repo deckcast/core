@@ -47,8 +47,6 @@ using dc::db::Connection;
 using dc::db::Value;
 using dc::db::test::drop_sql;
 using dc::db::test::environment;
-using dc::db::test::parse_config;
-using dc::db::test::variable_of;
 
 /// The column types of the test tables in the dialect of a back end.
 struct Dialect {
@@ -79,14 +77,11 @@ class Server : public ::testing::TestWithParam<Backend> {
 protected:
     /// Opens the connection, or skips the test when the back end or the server is not there.
     void SetUp() override {
-        if (!dc::db::has_backend(GetParam())) {
-            GTEST_SKIP() << dc::db::to_string(GetParam()) << " is not in this build.";
+        auto server = dc::db::test::server_config(GetParam());
+        if (const auto* reason = std::get_if<std::string>(&server)) {
+            GTEST_SKIP() << *reason;
         }
-        const auto text = environment(variable_of(GetParam()));
-        if (!text) {
-            GTEST_SKIP() << "Set " << variable_of(GetParam()) << " to run this test.";
-        }
-        config_ = parse_config(GetParam(), *text);
+        config_ = std::get<Config>(std::move(server));
         db_ = open();
         ASSERT_TRUE(db_);
         table_ = std::string("dc_test_") + ::testing::UnitTest::GetInstance()->current_test_info()->name();
@@ -615,20 +610,6 @@ TEST_P(Server, Archive) {
     std::filesystem::remove(file, ec);
 }
 
-/// Gives the name of a back end for the test names.
-std::string backend_name(const ::testing::TestParamInfo<Backend>& param_info) {
-    switch (param_info.param) {
-        case Backend::mysql: return "MySql";
-        case Backend::postgresql: return "PostgreSql";
-        case Backend::sqlserver: return "SqlServer";
-        case Backend::firebird: return "Firebird";
-        case Backend::sqlite: break;
-    }
-    return "Sqlite";
-}
-
-INSTANTIATE_TEST_SUITE_P(Backends, Server,
-                         ::testing::Values(Backend::mysql, Backend::postgresql, Backend::sqlserver, Backend::firebird),
-                         backend_name);
+INSTANTIATE_TEST_SUITE_P(Backends, Server, dc::db::test::server_backends(), dc::db::test::backend_name);
 
 }  // namespace
