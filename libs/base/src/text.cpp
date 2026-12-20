@@ -81,19 +81,24 @@ std::string utf16_bytes_to_utf8(std::span<const u8> bytes, bool big, bool stop_a
     return utf16_to_utf8(count, [p](usize k) { return u32{endian::le16(p + 2 * k)}; });
 }
 
-/// Puts each unit at the end of a char16_t string.
+/// Writes the units into a buffer of one unit for each byte (the most that the text can need), then cuts it.
 std::u16string utf8_to_utf16(std::string_view text) {
-    std::u16string out;
-    out.reserve(text.size());
-    for_each_utf16_unit(text, [&out](u32 unit) { out.push_back(static_cast<char16_t>(unit)); });
+    std::u16string out(text.size(), u'\0');
+    char16_t* q = out.data();
+    for_each_utf16_unit(text, [&q](u32 unit) { *q++ = static_cast<char16_t>(unit); });
+    out.resize(static_cast<usize>(q - out.data()));
     return out;
 }
 
-/// Puts each unit at the end of the bytes, low byte first.
+/// Writes the units into a buffer of two bytes for each byte of the text, low byte first, then cuts it.
 std::vector<u8> utf8_to_utf16le(std::string_view text) {
-    std::vector<u8> out;
-    out.reserve(text.size() * 2);
-    for_each_utf16_unit(text, [&out](u32 unit) { endian::append_le(out, unit, 2); });
+    std::vector<u8> out(text.size() * 2);
+    u8* q = out.data();
+    for_each_utf16_unit(text, [&q](u32 unit) {
+        endian::put_le16(q, unit);
+        q += 2;
+    });
+    out.resize(static_cast<usize>(q - out.data()));
     return out;
 }
 

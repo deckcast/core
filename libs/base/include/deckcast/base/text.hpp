@@ -19,23 +19,31 @@ namespace dc::text {
 /// The code point that replaces a bad sequence or a surrogate without its pair.
 inline constexpr u32 kReplacementChar = 0xFFFD;
 
+/// Writes a code point as UTF-8 (one to four bytes) at p, and gives the position after it. p must have room for four
+/// bytes.
+inline char* encode_utf8(char* p, u32 cp) noexcept {
+    if (cp < 0x80U) {
+        *p++ = static_cast<char>(cp);
+    } else if (cp < 0x800U) {
+        *p++ = static_cast<char>(0xC0U | (cp >> 6U));
+        *p++ = static_cast<char>(0x80U | (cp & 0x3FU));
+    } else if (cp < 0x10000U) {
+        *p++ = static_cast<char>(0xE0U | (cp >> 12U));
+        *p++ = static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+        *p++ = static_cast<char>(0x80U | (cp & 0x3FU));
+    } else {
+        *p++ = static_cast<char>(0xF0U | (cp >> 18U));
+        *p++ = static_cast<char>(0x80U | ((cp >> 12U) & 0x3FU));
+        *p++ = static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+        *p++ = static_cast<char>(0x80U | (cp & 0x3FU));
+    }
+    return p;
+}
+
 /// Adds a code point to UTF-8 text: one to four bytes.
 inline void put_utf8(std::string& out, u32 cp) {
-    if (cp < 0x80U) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800U) {
-        out.push_back(static_cast<char>(0xC0U | (cp >> 6U)));
-        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
-    } else if (cp < 0x10000U) {
-        out.push_back(static_cast<char>(0xE0U | (cp >> 12U)));
-        out.push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
-    } else {
-        out.push_back(static_cast<char>(0xF0U | (cp >> 18U)));
-        out.push_back(static_cast<char>(0x80U | ((cp >> 12U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
-    }
+    char bytes[4];
+    out.append(bytes, static_cast<usize>(encode_utf8(bytes, cp) - bytes));
 }
 
 /// Reads the next code point of UTF-8 text from byte i, and moves i past it. A bad sequence, a surrogate or a value
@@ -60,13 +68,35 @@ template <class UnitAt>
     return lone;
 }
 
-/// Makes UTF-8 text of count UTF-16 units. unit(k) gives unit k. A surrogate without its pair gives lone.
+/// Gives the count of UTF-8 bytes of a code point: one to four.
+[[nodiscard]] constexpr usize utf8_size(u32 cp) noexcept {
+    return cp < 0x80U ? 1 : cp < 0x800U ? 2 : cp < 0x10000U ? 3 : 4;
+}
+
+/// Makes UTF-8 text of count UTF-16 units. unit(k) gives unit k. A surrogate without its pair gives lone. The first
+/// pass counts the UTF-8 bytes, so that the second pass writes into a string of the exact size.
 template <class UnitAt>
 [[nodiscard]] std::string utf16_to_utf8(usize count, const UnitAt& unit, u32 lone = kReplacementChar) {
-    std::string out;
-    out.reserve(count);
+    usize size = 0;
     for (usize i = 0; i < count;) {
-        put_utf8(out, next_utf16(count, unit, i, lone));
+        const u32 c = unit(i);
+        if (c < 0x80U) {
+            ++size;
+            ++i;
+        } else {
+            size += utf8_size(next_utf16(count, unit, i, lone));
+        }
+    }
+    std::string out(size, '\0');
+    char* p = out.data();
+    for (usize i = 0; i < count;) {
+        const u32 c = unit(i);
+        if (c < 0x80U) {
+            *p++ = static_cast<char>(c);
+            ++i;
+        } else {
+            p = encode_utf8(p, next_utf16(count, unit, i, lone));
+        }
     }
     return out;
 }
@@ -86,6 +116,12 @@ template <class UnitAt>
 template <class PutUnit>
 void for_each_utf16_unit(std::string_view text, const PutUnit& put) {
     for (usize i = 0; i < text.size();) {
+        const auto b = static_cast<u8>(text[i]);
+        if (b < 0x80U) {
+            put(u32{b});
+            ++i;
+            continue;
+        }
         const u32 cp = next_code_point(text, i);
         if (cp >= 0x10000U) {
             const u32 v = cp - 0x10000U;
@@ -122,8 +158,26 @@ void for_each_utf16_unit(std::string_view text, const PutUnit& put) {
 /// Tells if two names are equal when the case of ASCII letters is ignored.
 [[nodiscard]] bool same_name_ascii(std::string_view a, std::string_view b) noexcept;
 
-/// Gives text without the characters of chars at its two ends. The default removes spaces, tabs and line ends.
-[[nodiscard]] constexpr std::string_view trim(std::string_view text, std::string_view chars = " \t\r\n") noexcept {
+/// Tells if a character is a space, a tab, a CR or an LF: the characters that trim() removes by default.
+[[nodiscard]] constexpr bool is_trim_space(char c) noexcept {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+/// Gives text without spaces, tabs, CR and LF at its two ends.
+[[nodiscard]] constexpr std::string_view trim(std::string_view text) noexcept {
+    usize first = 0;
+    usize end = text.size();
+    while (first < end && is_trim_space(text[first])) {
+        ++first;
+    }
+    while (end > first && is_trim_space(text[end - 1])) {
+        --end;
+    }
+    return text.substr(first, end - first);
+}
+
+/// Gives text without the characters of chars at its two ends.
+[[nodiscard]] constexpr std::string_view trim(std::string_view text, std::string_view chars) noexcept {
     const usize first = text.find_first_not_of(chars);
     if (first == std::string_view::npos) {
         return {};
