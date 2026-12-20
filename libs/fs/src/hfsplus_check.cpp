@@ -138,6 +138,16 @@ int order(T a, T b) noexcept {
 
 /// Compares two UTF-16BE names: with the case fold of HFS+, or unit by unit for binary order.
 int HfsPlusChecker::compare_names(std::span<const u8> a, std::span<const u8> b, bool binary) {
+    if (binary) {
+        // HFSX binary order: unit by unit, a NUL unit included, then the shorter name first.
+        const usize n = std::min(a.size(), b.size()) / 2;
+        for (usize i = 0; i < n; ++i) {
+            if (const u16 x = be16(a.data() + 2 * i), y = be16(b.data() + 2 * i); x != y) {
+                return x < y ? -1 : 1;
+            }
+        }
+        return a.size() == b.size() ? 0 : (a.size() < b.size() ? -1 : 1);
+    }
     usize i = 0;
     usize j = 0;
     bool unknown = false;
@@ -145,11 +155,11 @@ int HfsPlusChecker::compare_names(std::span<const u8> a, std::span<const u8> b, 
         u16 x = 0;
         u16 y = 0;
         while (i + 1 < a.size() && x == 0) {
-            x = binary ? be16(a.data() + i) : fold(be16(a.data() + i), unknown);
+            x = fold(be16(a.data() + i), unknown);
             i += 2;
         }
         while (j + 1 < b.size() && y == 0) {
-            y = binary ? be16(b.data() + j) : fold(be16(b.data() + j), unknown);
+            y = fold(be16(b.data() + j), unknown);
             j += 2;
         }
         if (x != y) {
@@ -484,11 +494,10 @@ void HfsPlusChecker::catalog_leaf(std::span<const u8> key, std::span<const u8> d
     item.offset = offset;
     const u32 cnid = be32(d + 8);
     const u32 special = be32(d + 44);
-    // The bit of the text encoding of the name: the encoding number, except Mac Unicode (49) and Mac Farsi (48).
-    const u32 encoding = be32(d + 80);
-    const u32 bit = encoding == 0x7E ? 49 : (encoding == 0x8C ? 48 : encoding);
-    if (bit < 64) {
-        encodings_ |= u64{1} << bit;
+    // The bit of the text encoding of the name. macOS does not set a bit for Mac Unicode (7Eh) or the other
+    // encodings from 64, so the check requires only the bits of the encodings below 64.
+    if (const u32 encoding = be32(d + 80); encoding < 64) {
+        encodings_ |= u64{1} << encoding;
     }
     std::vector<std::pair<u8, ForkData>> forks;
     if (folder) {
