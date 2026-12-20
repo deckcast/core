@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/greaseweazle.hpp>
+
+#include "le_bytes.hpp"
 
 #include <deckcast/fs/hfe.hpp>
 
@@ -12,6 +15,10 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::append_le;
+using detail::le32;
+
 namespace {
 
 /// The baud rate that clears the command state of the board.
@@ -29,18 +36,6 @@ constexpr u32 kTrackHead = 80 + 12 + 4 + 50;
 /// The bytes of a sector on the track without gap 3 and without the data: the sync, the ID field and its CRC, gap 2,
 /// the sync, the data mark and the CRC.
 constexpr u32 kSectorOverhead = 12 + 4 + 4 + 2 + 22 + 12 + 4 + 2;
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
-
-/// Puts a little-endian 32-bit value at the end of the bytes.
-void put32(std::vector<u8>& out, u32 v) {
-    for (int i = 0; i < 4; ++i) {
-        out.push_back(static_cast<u8>(v >> (8U * static_cast<unsigned>(i))));
-    }
-}
 
 /// Turns the board, motor and drive off at the end of a job, also on an error.
 class DriveSession {
@@ -351,7 +346,7 @@ Result<void> Greaseweazle::reset() {
 Result<FluxTrack> Greaseweazle::read_flux(u32 revolutions, u32 ticks) {
     for (int attempt = 0;; ++attempt) {
         std::vector<u8> cmd{static_cast<u8>(GwCommand::read_flux), 8};
-        put32(cmd, ticks);
+        append_le(cmd, ticks, 4);
         const u32 revs = revolutions == 0 ? 0 : revolutions + 1;
         cmd.push_back(static_cast<u8>(revs));
         cmd.push_back(static_cast<u8>(revs >> 8U));
@@ -411,7 +406,7 @@ Result<void> Greaseweazle::write_flux(std::span<const u32> flux, bool cue_at_ind
 /// Sends EraseFlux, waits for the sync byte and checks GetFluxStatus.
 Result<void> Greaseweazle::erase(u32 ticks) {
     std::vector<u8> cmd{static_cast<u8>(GwCommand::erase_flux), 6};
-    put32(cmd, ticks);
+    append_le(cmd, ticks, 4);
     if (auto r = command(cmd); !r.ok()) {
         return r;
     }
@@ -518,7 +513,7 @@ Result<FloppyReport> read_floppy(Greaseweazle& gw, const FloppyTrackGeometry& ge
     const u32 step = options.drive.double_step ? 2 : 1;
     for (u32 c = 0; c < geometry.cylinders; ++c) {
         for (u32 h = 0; h < geometry.heads; ++h) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return cancelled();
             }
             if (progress) {
@@ -578,7 +573,7 @@ Result<FloppyReport> write_floppy(Greaseweazle& gw, const FloppyTrackGeometry& g
     const u32 step = options.drive.double_step ? 2 : 1;
     for (u32 c = 0; c < geometry.cylinders; ++c) {
         for (u32 h = 0; h < geometry.heads; ++h) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return cancelled();
             }
             if (progress) {

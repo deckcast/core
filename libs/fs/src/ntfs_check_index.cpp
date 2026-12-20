@@ -12,6 +12,7 @@
 #include "report_text.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <set>
 
@@ -20,11 +21,6 @@ namespace dc::fs::detail {
 using namespace ntfs_check;
 
 namespace {
-
-/// Tells if a value is a power of two.
-bool power_of_two(u64 v) noexcept {
-    return v != 0 && (v & (v - 1)) == 0;
-}
 
 /// Compares two values: -1, 0 or 1.
 template <typename T>
@@ -175,7 +171,7 @@ bool NtfsChecker::walk_index(u64 record, std::u16string_view name,
         blocks.initialized = allocation->initialized;
         blocks.runs = allocation->runs;
     }
-    const bool can_have_blocks = allocation && power_of_two(block_bytes) && block_bytes >= kNtfsStride;
+    const bool can_have_blocks = allocation && std::has_single_bit(block_bytes) && block_bytes >= kNtfsStride;
     const u64 vcn_bytes = block_bytes >= cluster_bytes_ ? cluster_bytes_ : kNtfsStride;
     const u64 block_count = can_have_blocks ? blocks.size / block_bytes : 0;
     std::vector<u8> bitmap;

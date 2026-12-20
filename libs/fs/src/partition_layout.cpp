@@ -6,6 +6,7 @@
 
 #include "le_bytes.hpp"
 #include "table_scheme.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -17,10 +18,13 @@
 
 namespace dc::fs {
 
-namespace {
-
+using detail::for_each_utf16_unit;
+using detail::put_le16;
 using detail::put_le32;
 using detail::put_le64;
+using detail::utf8_to_utf16le;
+
+namespace {
 
 /// The GPT entries that a new table has, and their size: 128 entries of 128 bytes (16 KiB).
 constexpr u32 kGptEntries = 128;
@@ -78,40 +82,12 @@ std::array<u8, 16> random_guid() {
 /// Counts the UTF-16 code units of UTF-8 text, and writes them when out is not null. Bad bytes count as U+FFFD.
 usize utf8_to_utf16le(std::string_view text, u8* out, usize max_units) {
     usize units = 0;
-    const auto put = [&](u32 unit) {
+    for_each_utf16_unit(text, [&](u32 unit) {
         if (out != nullptr && units < max_units) {
-            out[units * 2] = static_cast<u8>(unit);
-            out[units * 2 + 1] = static_cast<u8>(unit >> 8U);
+            put_le16(out + units * 2, unit);
         }
         ++units;
-    };
-    for (usize i = 0; i < text.size();) {
-        const auto c = static_cast<u8>(text[i]);
-        u32 cp = 0xFFFD;
-        usize length = 1;
-        if (c < 0x80) {
-            cp = c;
-        } else if ((c & 0xE0U) == 0xC0U && i + 1 < text.size()) {
-            cp = ((c & 0x1FU) << 6U) | (static_cast<u8>(text[i + 1]) & 0x3FU);
-            length = 2;
-        } else if ((c & 0xF0U) == 0xE0U && i + 2 < text.size()) {
-            cp = ((c & 0x0FU) << 12U) | ((static_cast<u8>(text[i + 1]) & 0x3FU) << 6U) |
-                 (static_cast<u8>(text[i + 2]) & 0x3FU);
-            length = 3;
-        } else if ((c & 0xF8U) == 0xF0U && i + 3 < text.size()) {
-            cp = ((c & 0x07U) << 18U) | ((static_cast<u8>(text[i + 1]) & 0x3FU) << 12U) |
-                 ((static_cast<u8>(text[i + 2]) & 0x3FU) << 6U) | (static_cast<u8>(text[i + 3]) & 0x3FU);
-            length = 4;
-        }
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            put(0xD800 + (cp >> 10U));
-            put(0xDC00 + (cp & 0x3FFU));
-        } else {
-            put(cp);
-        }
-        i += length;
-    }
+    });
     return units;
 }
 

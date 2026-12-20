@@ -2,10 +2,13 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "ewf_internal.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
-#include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/ewf.hpp>
 
@@ -15,6 +18,12 @@
 #include <limits>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::put_le64;
+using detail::utf16_bytes_to_utf8;
 
 using namespace ewf;
 
@@ -135,7 +144,7 @@ std::string ltree_text(std::span<const u8> data) {
     if (size > 0 && size < text.size()) {
         text = text.first(static_cast<usize>(size));
     }
-    return utf16_to_utf8(text, true);
+    return utf16_bytes_to_utf8(text, false);
 }
 
 /// Gives the text of a serialized object of EWF2: zlib data or plain bytes, then UTF-16 with or without a byte
@@ -741,7 +750,7 @@ Result<usize> EwfImage::read_chunk(u64 chunk, std::span<u8> out) {
     switch (c.kind) {
         case ChunkKind::pattern: {
             std::array<u8, 8> pattern{};
-            put64(pattern.data(), c.offset);
+            put_le64(pattern.data(), c.offset);
             for (usize i = 0; i < len; ++i) {
                 out[i] = pattern[i % 8];
             }
@@ -830,12 +839,12 @@ Result<EwfVerifyReport> verify_ewf(EwfImage& image, const std::function<void(f64
                                    const std::atomic<bool>* cancel) {
     const auto& info = image.info();
     EwfVerifyReport report;
-    cd::Md5 md5;
+    Md5 md5;
     Sha1 sha1;
     std::vector<u8> buffer(image.chunk_bytes());
     u64 done = 0;
     for (u64 c = 0; c < info.chunks && done < info.media_bytes; ++c) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The check was stopped");
         }
         auto n = image.read_chunk(c, buffer);

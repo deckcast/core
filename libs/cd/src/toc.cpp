@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/toc.hpp>
@@ -10,15 +11,8 @@ namespace dc::cd {
 
 namespace {
 
-/// Reads a big-endian 16-bit value.
-u32 be16(std::span<const u8> data, usize offset) noexcept {
-    return (u32{data[offset]} << 8U) | data[offset + 1];
-}
-
-/// Reads a big-endian 32-bit value.
-u32 be32(std::span<const u8> data, usize offset) noexcept {
-    return (be16(data, offset) << 16U) | be16(data, offset + 2);
-}
+using endian::be16;
+using endian::be32;
 
 /// Sets the flags of a track from the CONTROL field (the low four bits of the ADR/CONTROL byte).
 void set_control(TocTrack& track, u8 adr_control) noexcept {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include "le_bytes.hpp"
 #include "packed_internal.hpp"
 #include "vdisk_internal.hpp"
 
@@ -18,6 +19,9 @@
 #include <random>
 
 namespace dc::fs {
+
+using detail::get_be;
+using detail::get_le;
 
 namespace detail {
 
@@ -124,75 +128,6 @@ std::filesystem::path foreign_path(std::string text, const std::filesystem::path
         p = child.parent_path() / p;
     }
     return p.lexically_normal();
-}
-
-/// UTF-16 to UTF-8 with surrogate pairs.
-std::string utf16_to_utf8(std::span<const u8> bytes, bool big) {
-    std::string out;
-    for (usize i = 0; i + 1 < bytes.size(); i += 2) {
-        u32 c = big ? (u32{bytes[i]} << 8U) | bytes[i + 1] : (u32{bytes[i + 1]} << 8U) | bytes[i];
-        if (c == 0) {
-            break;
-        }
-        if (c >= 0xD800 && c < 0xDC00 && i + 3 < bytes.size()) {
-            const u32 low = big ? (u32{bytes[i + 2]} << 8U) | bytes[i + 3] : (u32{bytes[i + 3]} << 8U) | bytes[i + 2];
-            if (low >= 0xDC00 && low < 0xE000) {
-                c = 0x10000 + ((c - 0xD800) << 10U) + (low - 0xDC00);
-                i += 2;
-            }
-        }
-        if (c < 0x80) {
-            out += static_cast<char>(c);
-        } else if (c < 0x800) {
-            out += static_cast<char>(0xC0 | (c >> 6U));
-            out += static_cast<char>(0x80 | (c & 0x3FU));
-        } else if (c < 0x10000) {
-            out += static_cast<char>(0xE0 | (c >> 12U));
-            out += static_cast<char>(0x80 | ((c >> 6U) & 0x3FU));
-            out += static_cast<char>(0x80 | (c & 0x3FU));
-        } else {
-            out += static_cast<char>(0xF0 | (c >> 18U));
-            out += static_cast<char>(0x80 | ((c >> 12U) & 0x3FU));
-            out += static_cast<char>(0x80 | ((c >> 6U) & 0x3FU));
-            out += static_cast<char>(0x80 | (c & 0x3FU));
-        }
-    }
-    return out;
-}
-
-/// UTF-8 to UTF-16 little-endian, with surrogate pairs.
-std::vector<u8> utf8_to_utf16le(const std::string& text) {
-    std::vector<u8> out;
-    const auto put = [&](u32 unit) {
-        out.push_back(static_cast<u8>(unit));
-        out.push_back(static_cast<u8>(unit >> 8U));
-    };
-    for (usize i = 0; i < text.size();) {
-        const auto b = static_cast<u8>(text[i]);
-        u32 c = b;
-        usize n = 1;
-        if (b >= 0xF0 && i + 3 < text.size()) {
-            c = ((b & 0x07U) << 18U) | ((static_cast<u8>(text[i + 1]) & 0x3FU) << 12U) |
-                ((static_cast<u8>(text[i + 2]) & 0x3FU) << 6U) | (static_cast<u8>(text[i + 3]) & 0x3FU);
-            n = 4;
-        } else if (b >= 0xE0 && i + 2 < text.size()) {
-            c = ((b & 0x0FU) << 12U) | ((static_cast<u8>(text[i + 1]) & 0x3FU) << 6U) |
-                (static_cast<u8>(text[i + 2]) & 0x3FU);
-            n = 3;
-        } else if (b >= 0xC0 && i + 1 < text.size()) {
-            c = ((b & 0x1FU) << 6U) | (static_cast<u8>(text[i + 1]) & 0x3FU);
-            n = 2;
-        }
-        i += n;
-        if (c >= 0x10000) {
-            c -= 0x10000;
-            put(0xD800 + (c >> 10U));
-            put(0xDC00 + (c & 0x3FFU));
-        } else {
-            put(c);
-        }
-    }
-    return out;
 }
 
 /// Random bytes from a generator seeded with the time and the random device.

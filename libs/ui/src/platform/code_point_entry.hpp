@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/event.hpp>
 
@@ -47,7 +48,7 @@ public:
 
     /// Adds a hexadecimal digit. Other characters and a seventh digit are used and ignored.
     Step digit(char c) {
-        if (hex_value(c) >= 0 && digits_.size() < max_digits) {
+        if (text::hex_digit_value(c) >= 0 && digits_.size() < max_digits) {
             digits_ += static_cast<char>(c >= 'A' && c <= 'F' ? c - 'A' + 'a' : c);
         }
         return shown();
@@ -67,7 +68,7 @@ public:
         Step s = cancel();
         const u32 value = parse(digits_);
         if (value != 0 && value <= 0x10FFFF && !(value >= 0xD800 && value <= 0xDFFF)) {
-            s.commit = utf8(value);
+            text::put_utf8(s.commit, value);
         }
         digits_.clear();
         return s;
@@ -107,29 +108,15 @@ public:
             case Key::backspace: return backspace();
             default: break;
         }
-        if (hex_value(k.character) >= 0) {
+        if (text::hex_digit_value(k.character) >= 0) {
             return digit(k.character);
         }
-        if (k.text.size() == 1 && hex_value(k.text[0]) >= 0) {
+        if (k.text.size() == 1 && text::hex_digit_value(k.text[0]) >= 0) {
             return digit(k.text[0]);
         }
         Step s;
         s.used = true;
         return s;
-    }
-
-    /// Gives the value of a hexadecimal digit, or -1.
-    static int hex_value(char c) noexcept {
-        if (c >= '0' && c <= '9') {
-            return c - '0';
-        }
-        if (c >= 'a' && c <= 'f') {
-            return c - 'a' + 10;
-        }
-        if (c >= 'A' && c <= 'F') {
-            return c - 'A' + 10;
-        }
-        return -1;
     }
 
 private:
@@ -147,30 +134,9 @@ private:
     static u32 parse(const std::string& digits) noexcept {
         u32 v = 0;
         for (char c : digits) {
-            v = v * 16 + static_cast<u32>(hex_value(c));
+            v = v * 16 + static_cast<u32>(text::hex_digit_value(c));
         }
         return v;
-    }
-
-    /// Gives the UTF-8 form of a code point.
-    static std::string utf8(u32 c) {
-        std::string out;
-        if (c < 0x80) {
-            out += static_cast<char>(c);
-        } else if (c < 0x800) {
-            out += static_cast<char>(0xC0 | (c >> 6));
-            out += static_cast<char>(0x80 | (c & 0x3F));
-        } else if (c < 0x10000) {
-            out += static_cast<char>(0xE0 | (c >> 12));
-            out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (c & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (c >> 18));
-            out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (c & 0x3F));
-        }
-        return out;
     }
 
     std::string prefix_;

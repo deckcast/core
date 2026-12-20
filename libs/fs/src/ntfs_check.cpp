@@ -9,11 +9,13 @@
 #include "ntfs_blocks.hpp"
 #include "ntfs_checker.hpp"
 #include "report_text.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -22,6 +24,11 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::utf16_to_utf8;
 
 namespace detail {
 
@@ -39,41 +46,11 @@ u64 size_of_field(u8 raw, u64 cluster_bytes) noexcept {
     return shift >= 9 && shift <= 16 ? u64{1} << static_cast<unsigned>(shift) : 0;
 }
 
-/// Tells if a value is a power of two.
-bool power_of_two(u64 v) noexcept {
-    return v != 0 && (v & (v - 1)) == 0;
-}
-
 }  // namespace
 
 /// Gives UTF-8 text of a UTF-16 name for a finding. An unpaired surrogate becomes '?'.
 std::string ntfs_text_of(std::u16string_view units) {
-    std::string out;
-    for (usize i = 0; i < units.size(); ++i) {
-        u32 c = units[i];
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
-            c = 0x10000 + ((c - 0xD800) << 10U) + (static_cast<u32>(units[i + 1]) - 0xDC00);
-            ++i;
-        } else if (c >= 0xD800 && c < 0xE000) {
-            c = '?';
-        }
-        if (c < 0x80) {
-            out.push_back(static_cast<char>(c));
-        } else if (c < 0x800) {
-            out.push_back(static_cast<char>(0xC0 | (c >> 6U)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        } else if (c < 0x10000) {
-            out.push_back(static_cast<char>(0xE0 | (c >> 12U)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        } else {
-            out.push_back(static_cast<char>(0xF0 | (c >> 18U)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 12U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        }
-    }
-    return out;
+    return utf16_to_utf8(units.size(), [units](usize k) { return u32{units[k]}; }, u32{'?'});
 }
 
 /// Gives the UTF-16 code units of little-endian bytes.
@@ -143,8 +120,8 @@ Result<void> NtfsChecker::check_boot() {
     sector_bytes_ = le16(boot.data() + 11);
     const u8 spc = boot[13];
     const u64 sectors_per_cluster = spc <= 0x80 ? spc : (u64{1} << static_cast<unsigned>(256 - spc));
-    if (!power_of_two(sector_bytes_) || sector_bytes_ < 256 || sector_bytes_ > 4096 ||
-        !power_of_two(sectors_per_cluster) || sectors_per_cluster * sector_bytes_ > (u64{1} << 21U)) {
+    if (!std::has_single_bit(sector_bytes_) || sector_bytes_ < 256 || sector_bytes_ > 4096 ||
+        !std::has_single_bit(sectors_per_cluster) || sectors_per_cluster * sector_bytes_ > (u64{1} << 21U)) {
         return fail(ErrorCode::parse, "The NTFS boot sector has a sector or a cluster size that is not valid");
     }
     cluster_bytes_ = sectors_per_cluster * sector_bytes_;
@@ -154,8 +131,9 @@ Result<void> NtfsChecker::check_boot() {
     mirror_lcn_ = le64(boot.data() + 0x38);
     record_bytes_ = size_of_field(boot[0x40], cluster_bytes_);
     index_bytes_ = size_of_field(boot[0x44], cluster_bytes_);
-    if (clusters_ == 0 || mft_lcn_ >= clusters_ || !power_of_two(record_bytes_) || record_bytes_ < kNtfsStride ||
-        record_bytes_ > 65536 || !power_of_two(index_bytes_) || index_bytes_ < kNtfsStride || index_bytes_ > 65536) {
+    if (clusters_ == 0 || mft_lcn_ >= clusters_ || !std::has_single_bit(record_bytes_) || record_bytes_ < kNtfsStride ||
+        record_bytes_ > 65536 || !std::has_single_bit(index_bytes_) || index_bytes_ < kNtfsStride ||
+        index_bytes_ > 65536) {
         return fail(ErrorCode::parse, "The NTFS boot sector has no valid place or size for $MFT");
     }
     report_.stats.cluster_bytes = cluster_bytes_;

@@ -2,8 +2,10 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "ewf_internal.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/base/hash.hpp>
+#include <deckcast/base/text.hpp>
 
 #include <algorithm>
 #include <array>
@@ -25,95 +27,16 @@ u32 adler32(std::span<const u8> bytes) noexcept {
     return a.value();
 }
 
-/// Appends one code point to UTF-8 text.
-static void append_utf8(std::string& out, u32 cp) {
-    if (cp < 0x80U) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800U) {
-        out.push_back(static_cast<char>(0xC0U | (cp >> 6U)));
-        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
-    } else if (cp < 0x10000U) {
-        out.push_back(static_cast<char>(0xE0U | (cp >> 12U)));
-        out.push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
-    } else {
-        out.push_back(static_cast<char>(0xF0U | (cp >> 18U)));
-        out.push_back(static_cast<char>(0x80U | ((cp >> 12U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
-    }
-}
-
-/// Decodes UTF-16 code units; a pair of surrogates gives one code point, an unpaired surrogate gives U+FFFD.
-std::string utf16_to_utf8(std::span<const u8> bytes, bool little) {
-    std::string out;
-    out.reserve(bytes.size() / 2);
-    const auto unit = [&](usize i) -> u32 {
-        return little ? u32{bytes[i]} | (u32{bytes[i + 1]} << 8U) : (u32{bytes[i]} << 8U) | u32{bytes[i + 1]};
-    };
-    for (usize i = 0; i + 1 < bytes.size(); i += 2) {
-        const u32 u = unit(i);
-        if (u >= 0xD800U && u < 0xDC00U && i + 3 < bytes.size()) {
-            const u32 low = unit(i + 2);
-            if (low >= 0xDC00U && low < 0xE000U) {
-                append_utf8(out, 0x10000U + ((u - 0xD800U) << 10U) + (low - 0xDC00U));
-                i += 2;
-                continue;
-            }
-        }
-        append_utf8(out, u >= 0xD800U && u < 0xE000U ? 0xFFFDU : u);
-    }
-    return out;
-}
-
-/// Encodes UTF-8 text as UTF-16 little-endian. A bad UTF-8 sequence gives U+FFFD.
-std::vector<u8> utf8_to_utf16le(std::string_view text) {
-    std::vector<u8> out;
-    out.reserve(text.size() * 2);
-    const auto put = [&out](u32 unit) {
-        out.push_back(static_cast<u8>(unit));
-        out.push_back(static_cast<u8>(unit >> 8U));
-    };
-    for (usize i = 0; i < text.size();) {
-        const auto c = static_cast<u8>(text[i]);
-        u32 cp = 0xFFFDU;
-        usize n = 1;
-        if (c < 0x80U) {
-            cp = c;
-        } else if ((c & 0xE0U) == 0xC0U && i + 1 < text.size()) {
-            cp = ((c & 0x1FU) << 6U) | (static_cast<u8>(text[i + 1]) & 0x3FU);
-            n = 2;
-        } else if ((c & 0xF0U) == 0xE0U && i + 2 < text.size()) {
-            cp = ((c & 0x0FU) << 12U) | ((static_cast<u8>(text[i + 1]) & 0x3FU) << 6U) |
-                 (static_cast<u8>(text[i + 2]) & 0x3FU);
-            n = 3;
-        } else if ((c & 0xF8U) == 0xF0U && i + 3 < text.size()) {
-            cp = ((c & 0x07U) << 18U) | ((static_cast<u8>(text[i + 1]) & 0x3FU) << 12U) |
-                 ((static_cast<u8>(text[i + 2]) & 0x3FU) << 6U) | (static_cast<u8>(text[i + 3]) & 0x3FU);
-            n = 4;
-        }
-        i += n;
-        if (cp >= 0x10000U) {
-            cp -= 0x10000U;
-            put(0xD800U + (cp >> 10U));
-            put(0xDC00U + (cp & 0x3FFU));
-        } else {
-            put(cp);
-        }
-    }
-    return out;
-}
-
 /// Finds the encoding of a header text from its first bytes.
 std::string decode_text(std::span<const u8> bytes) {
     if (bytes.size() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
-        return utf16_to_utf8(bytes.subspan(2), true);
+        return utf16_bytes_to_utf8(bytes.subspan(2), false);
     }
     if (bytes.size() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
-        return utf16_to_utf8(bytes.subspan(2), false);
+        return utf16_bytes_to_utf8(bytes.subspan(2), true);
     }
     if (bytes.size() >= 2 && bytes[1] == 0 && bytes[0] != 0) {
-        return utf16_to_utf8(bytes, true);
+        return utf16_bytes_to_utf8(bytes, false);
     }
     std::string out;
     out.reserve(bytes.size());
@@ -121,7 +44,7 @@ std::string decode_text(std::span<const u8> bytes) {
         if (b == 0) {
             break;
         }
-        append_utf8(out, b);
+        put_utf8(out, b);
     }
     return out;
 }
@@ -312,20 +235,6 @@ bool all_zero(std::span<const u8> bytes) noexcept {
     return std::all_of(bytes.begin(), bytes.end(), [](u8 b) { return b == 0; });
 }
 
-/// Gives 0 to 15 for 0-9, a-f and A-F.
-int hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
-
 /// Parses a decimal integer with an optional "-".
 s64 parse_int(std::string_view text, s64 fallback) noexcept {
     while (!text.empty() && text.front() == ' ') {
@@ -387,6 +296,9 @@ s64 now_seconds() {
 }  // namespace dc::fs::ewf
 
 namespace dc::fs {
+
+using detail::put_utf8;
+using detail::utf16_bytes_to_utf8;
 
 /// Gives the names of the media types.
 const char* to_string(EwfMedia media) noexcept {

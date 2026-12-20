@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/control/device.hpp>
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <cctype>
@@ -10,14 +11,7 @@ namespace dc::control {
 
 namespace {
 
-/// Gives the lower-case form of ASCII text.
-std::string lower(std::string_view text) {
-    std::string out(text);
-    for (auto& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
+using text::ascii_lower;
 
 /// Removes the spaces at the end of text.
 void trim_end(std::string& text) {
@@ -34,7 +28,7 @@ std::string device_name(std::string_view port_name) {
     trim_end(name);
     for (const char* suffix : {" input", " output", " in", " out"}) {
         const std::string_view s(suffix);
-        if (name.size() > s.size() && lower(std::string_view(name).substr(name.size() - s.size())) == s) {
+        if (name.size() > s.size() && ascii_lower(std::string_view(name).substr(name.size() - s.size())) == s) {
             name.erase(name.size() - s.size());
             trim_end(name);
             break;
@@ -50,9 +44,9 @@ int find_paired_output(const MidiPort& input, std::span<const MidiPort> ports) {
             return static_cast<int>(i);
         }
     }
-    const auto wanted = lower(device_name(input.name));
+    const auto wanted = ascii_lower(device_name(input.name));
     for (usize i = 0; i < ports.size(); ++i) {
-        if (ports[i].direction == PortDirection::output && lower(device_name(ports[i].name)) == wanted) {
+        if (ports[i].direction == PortDirection::output && ascii_lower(device_name(ports[i].name)) == wanted) {
             return static_cast<int>(i);
         }
     }
@@ -62,7 +56,7 @@ int find_paired_output(const MidiPort& input, std::span<const MidiPort> ports) {
 /// Tells if a port is a port of the system that is not a controller.
 bool is_system_port(std::string_view port_name) noexcept {
     try {
-        const auto name = lower(port_name);
+        const auto name = ascii_lower(port_name);
         return name.find("midi through") != std::string::npos ||
                name.find("microsoft gs wavetable") != std::string::npos;
     } catch (...) {

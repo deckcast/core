@@ -3,6 +3,9 @@
 
 #include <deckcast/formats/emu_bank.hpp>
 
+#include <deckcast/base/byte_order.hpp>
+#include <deckcast/base/text.hpp>
+
 #include <cstring>
 
 namespace dc::formats {
@@ -25,20 +28,10 @@ constexpr usize kSampleHeader = 92;
 /// The offset of the first offset field in the chunk data (after the number, the name and one unknown field).
 constexpr usize kSampleFields = 22;
 
-/// Reads a 16-bit big-endian value.
-u32 be16(const u8* p) {
-    return (u32{p[0]} << 8U) | p[1];
-}
-
-/// Reads a 32-bit big-endian value.
-u32 be32(const u8* p) {
-    return (u32{p[0]} << 24U) | (u32{p[1]} << 16U) | (u32{p[2]} << 8U) | p[3];
-}
-
-/// Reads a 32-bit little-endian value.
-u32 le32(const u8* p) {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
+using endian::be16;
+using endian::be32;
+using endian::le16;
+using endian::le32;
 
 /// Gives the name of a 16-byte field: it ends at the first byte that is not printable ASCII, and the spaces at the
 /// end are removed.
@@ -56,40 +49,11 @@ std::string field_name(const u8* p) {
 /// Gives the name of a field of 32 UTF-16LE characters as UTF-8: it ends at the first NUL, and the spaces at the end
 /// are removed. A surrogate pair gives one character; a lone surrogate gives U+FFFD.
 std::string utf16_name(const u8* p) {
-    std::string out;
-    /// Appends a code point as UTF-8.
-    const auto put = [&out](u32 c) {
-        if (c < 0x80) {
-            out.push_back(static_cast<char>(c));
-        } else if (c < 0x800) {
-            out.push_back(static_cast<char>(0xC0 | (c >> 6)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-        } else if (c < 0x10000) {
-            out.push_back(static_cast<char>(0xE0 | (c >> 12)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-        } else {
-            out.push_back(static_cast<char>(0xF0 | (c >> 18)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 12) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-        }
-    };
-    for (usize i = 0; i < 32; ++i) {
-        const u32 c = u32{p[2 * i]} | (u32{p[2 * i + 1]} << 8U);
-        if (c == 0) {
-            break;
-        }
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < 32) {
-            const u32 low = u32{p[2 * i + 2]} | (u32{p[2 * i + 3]} << 8U);
-            if (low >= 0xDC00 && low < 0xE000) {
-                put(0x10000 + ((c - 0xD800) << 10U) + (low - 0xDC00));
-                ++i;
-                continue;
-            }
-        }
-        put(c >= 0xD800 && c < 0xE000 ? 0xFFFD : c);
+    usize count = 0;
+    while (count < 32 && le16(p + 2 * count) != 0) {
+        ++count;
     }
+    std::string out = text::utf16_to_utf8(count, [p](usize k) { return u32{le16(p + 2 * k)}; });
     while (!out.empty() && out.back() == ' ') {
         out.pop_back();
     }

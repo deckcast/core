@@ -6,6 +6,8 @@
 // (BAT). All values are little-endian; GUIDs are in their binary form. A log with entries is replayed in memory: the
 // reader takes the 4 KiB pages of the active sequence in place of the pages of the file.
 
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "vdisk_internal.hpp"
 
 #include <deckcast/base/hash.hpp>
@@ -481,8 +483,8 @@ Result<std::unique_ptr<DiskSource>> open_vhdx(std::unique_ptr<RandomFile> f, int
             if (ko + kl > loc.size() || vo + vl > loc.size()) {
                 continue;
             }
-            values[utf16_to_utf8(loc.subspan(static_cast<usize>(ko), static_cast<usize>(kl)), false)] =
-                utf16_to_utf8(loc.subspan(static_cast<usize>(vo), static_cast<usize>(vl)), false);
+            values[utf16_bytes_to_utf8(loc.subspan(static_cast<usize>(ko), static_cast<usize>(kl)), false, true)] =
+                utf16_bytes_to_utf8(loc.subspan(static_cast<usize>(vo), static_cast<usize>(vl)), false, true);
         }
         for (const char* key : {"relative_path", "absolute_win32_path", "volume_path"}) {
             if (const auto it = values.find(key); it != values.end()) {

@@ -3,6 +3,8 @@
 
 #include "deckcast/formats/akai_sample.hpp"
 
+#include <deckcast/base/byte_order.hpp>
+
 #include <algorithm>
 #include <string_view>
 
@@ -14,15 +16,8 @@ constexpr std::string_view kAkaiCode = "0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ#+-
 /// The S1000 type byte of a sample.
 constexpr u8 kS1000SampleMark = 3;
 
-/// Reads a 16-bit value, least significant byte first.
-u32 le16(const std::vector<u8>& d, usize at) noexcept {
-    return d[at] | (u32{d[at + 1]} << 8U);
-}
-
-/// Reads a 32-bit value, least significant byte first.
-u32 le32(const std::vector<u8>& d, usize at) noexcept {
-    return le16(d, at) | (le16(d, at + 2) << 16U);
-}
+using endian::le16;
+using endian::le32;
 
 /// Removes the spaces at the end. An empty name gives "Sample".
 std::string trimmed(std::string name) {

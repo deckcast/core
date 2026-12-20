@@ -91,11 +91,6 @@ private:
 /// path is taken from the folder of the child.
 [[nodiscard]] std::filesystem::path foreign_path(std::string text, const std::filesystem::path& child);
 
-/// Gives UTF-8 text from UTF-16 bytes (little-endian, or big-endian with big set), up to the first zero.
-[[nodiscard]] std::string utf16_to_utf8(std::span<const u8> bytes, bool big);
-/// Gives UTF-16 little-endian bytes of UTF-8 text.
-[[nodiscard]] std::vector<u8> utf8_to_utf16le(const std::string& text);
-
 /// Gives 16 random bytes, with the bits of a version 4 UUID.
 [[nodiscard]] std::array<u8, 16> random_uuid();
 

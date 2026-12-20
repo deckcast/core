@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "byte_io.hpp"
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 
@@ -34,27 +35,9 @@ Result<std::vector<std::byte>> read_file(const std::filesystem::path& file) {
     return bytes;
 }
 
-/// Writes bytes to a file through a temporary file.
+/// Writes bytes to a file through a temporary file, with write_file_atomic() of dc_base.
 Result<void> write_file(const std::filesystem::path& file, std::span<const std::byte> bytes) {
-    std::filesystem::path temp = file;
-    temp += ".tmp";
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            return fail(ErrorCode::io, "Cannot create " + path_to_utf8(temp));
-        }
-        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        if (!out) {
-            return fail(ErrorCode::io, "Cannot write " + path_to_utf8(temp));
-        }
-    }
-    std::error_code ec;
-    std::filesystem::rename(temp, file, ec);
-    if (ec) {
-        std::filesystem::remove(temp, ec);
-        return fail(ErrorCode::io, "Cannot replace " + path_to_utf8(file));
-    }
-    return {};
+    return write_file_atomic(file, std::span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()));
 }
 
 }  // namespace dc::formats::detail

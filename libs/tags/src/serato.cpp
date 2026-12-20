@@ -6,6 +6,7 @@
 
 #include <deckcast/tags/serato.hpp>
 
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <aifffile.h>
@@ -114,15 +115,8 @@ std::string base64_encode(std::span<const u8> bytes) {
     return out;
 }
 
-/// Reads a big-endian 32-bit number. The caller checks the size.
-u32 be32(std::span<const u8> bytes, usize at) noexcept {
-    return (u32{bytes[at]} << 24U) | (u32{bytes[at + 1]} << 16U) | (u32{bytes[at + 2]} << 8U) | u32{bytes[at + 3]};
-}
-
-/// Reads a big-endian 24-bit RGB colour. The caller checks the size.
-u32 be24(std::span<const u8> bytes, usize at) noexcept {
-    return (u32{bytes[at]} << 16U) | (u32{bytes[at + 1]} << 8U) | u32{bytes[at + 2]};
-}
+using endian::be24;
+using endian::be32;
 
 /// Appends a big-endian 32-bit number.
 void put32(std::vector<u8>& out, u32 value) {

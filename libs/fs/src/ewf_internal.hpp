@@ -7,9 +7,13 @@
 /// sections and the serialized objects, and the constants of the format.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/iso9660.hpp>
+
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <array>
 #include <optional>
@@ -19,6 +23,16 @@
 #include <vector>
 
 namespace dc::fs::ewf {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::put_le16;
+using detail::put_le32;
+using detail::put_le64;
+using detail::put_utf8;
+using detail::utf16_bytes_to_utf8;
+using detail::utf8_to_utf16le;
 
 /// The signature of an E01 or S01 segment file (EWF version 1).
 inline constexpr std::array<u8, 8> kEvf1{'E', 'V', 'F', 0x09, 0x0D, 0x0A, 0xFF, 0x00};
@@ -71,42 +85,9 @@ enum ChunkFlag2 : u32 {
     kPatternFill = 0x04,
 };
 
-/// Reads a little-endian 16-bit value.
-[[nodiscard]] inline u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-/// Reads a little-endian 32-bit value.
-[[nodiscard]] inline u32 le32(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
-/// Reads a little-endian 64-bit value.
-[[nodiscard]] inline u64 le64(const u8* p) noexcept {
-    return u64{le32(p)} | (u64{le32(p + 4)} << 32U);
-}
-/// Writes a little-endian 16-bit value.
-inline void put16(u8* p, u16 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-/// Writes a little-endian 32-bit value.
-inline void put32(u8* p, u32 v) noexcept {
-    for (int i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * static_cast<u32>(i)));
-    }
-}
-/// Writes a little-endian 64-bit value.
-inline void put64(u8* p, u64 v) noexcept {
-    put32(p, static_cast<u32>(v));
-    put32(p + 4, static_cast<u32>(v >> 32U));
-}
-
 /// Gives the Adler-32 checksum of bytes.
 [[nodiscard]] u32 adler32(std::span<const u8> bytes) noexcept;
 
-/// Gives UTF-8 text from UTF-16 code units in bytes. little tells the byte order. An unpaired surrogate gives U+FFFD.
-[[nodiscard]] std::string utf16_to_utf8(std::span<const u8> bytes, bool little);
-/// Gives UTF-16 little-endian bytes of UTF-8 text, without a byte order mark.
-[[nodiscard]] std::vector<u8> utf8_to_utf16le(std::string_view text);
 /// Gives the UTF-8 text of a header text: UTF-16 with a byte order mark, UTF-16 little-endian without one (when the
 /// second byte is zero), or 8-bit text (taken as Latin-1).
 [[nodiscard]] std::string decode_text(std::span<const u8> bytes);
@@ -143,8 +124,8 @@ void apply_case(const MainValues& values, EwfCase& info);
 [[nodiscard]] std::array<u8, 16> random_guid();
 /// Tells if all bytes are zero.
 [[nodiscard]] bool all_zero(std::span<const u8> bytes) noexcept;
-/// Gives the value of a hexadecimal digit, or -1.
-[[nodiscard]] int hex_value(char c) noexcept;
+/// Gives the value of a hexadecimal digit, or -1: hex_digit_value() of dc_base.
+using text::hex_digit_value;
 /// Gives the bytes of a hexadecimal digest, or no value for a bad length, bad digits or all zeros.
 template <usize N>
 [[nodiscard]] std::optional<std::array<u8, N>> digest_from_hex(std::string_view hex) {
@@ -153,8 +134,8 @@ template <usize N>
     }
     std::array<u8, N> out{};
     for (usize i = 0; i < N; ++i) {
-        const int hi = hex_value(hex[2 * i]);
-        const int lo = hex_value(hex[2 * i + 1]);
+        const int hi = hex_digit_value(hex[2 * i]);
+        const int lo = hex_digit_value(hex[2 * i + 1]);
         if (hi < 0 || lo < 0) {
             return std::nullopt;
         }

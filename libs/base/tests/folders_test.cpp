@@ -21,6 +21,16 @@ TEST(Folders, AreAbsoluteAndNamed) {
 /// Checks that a variable that is not set gives no value.
 TEST(Folders, MissingVariable) {
     EXPECT_FALSE(dc::environment_variable("DC_TEST_VARIABLE_THAT_IS_NOT_SET_4711").has_value());
+    EXPECT_TRUE(dc::environment_path("DC_TEST_VARIABLE_THAT_IS_NOT_SET_4711").empty());
+}
+
+/// Checks that the home folder is the value of its variable.
+TEST(Folders, HomeFolder) {
+#if defined(_WIN32)
+    EXPECT_EQ(dc::home_folder(), dc::environment_path("USERPROFILE"));
+#else
+    EXPECT_EQ(dc::home_folder(), dc::environment_path("HOME"));
+#endif
 }
 
 }  // namespace

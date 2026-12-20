@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include "mount_block_internal.hpp"
+#include "text_codec.hpp"
 
 #include <cctype>
 #include <utility>
 
 namespace dc::fs {
+
+using detail::ascii_lower;
 
 /// Gives the name of a method.
 const char* mount_block_method_name(MountBlockMethod method) noexcept {
@@ -42,15 +45,6 @@ std::string without_spaces(std::string_view text) {
         if (std::isspace(static_cast<unsigned char>(c)) == 0) {
             out += c;
         }
-    }
-    return out;
-}
-
-/// Gives the lowercase copy of an ASCII text.
-std::string lowercase(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     return out;
 }
@@ -185,7 +179,7 @@ Result<WindowsMountState> parse_diskpart_state(std::string_view output) {
         if (end == std::string_view::npos) {
             end = output.size();
         }
-        const std::string line = lowercase(output.substr(start, end - start));
+        const std::string line = ascii_lower(output.substr(start, end - start));
         const usize colon = line.find(':');
         if (line.find("san policy") != std::string::npos && colon != std::string::npos) {
             // Keep the case of diskpart ("Online All") but not its spaces.
@@ -222,7 +216,7 @@ std::optional<u32> parse_write_protect(std::string_view output) {
     u32 value = 0;
     usize i = hex + 2;
     for (; i < output.size() && std::isxdigit(static_cast<unsigned char>(output[i])) != 0; ++i) {
-        const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(output[i])));
+        const char c = ascii_lower(output[i]);
         value = value * 16 + static_cast<u32>(c <= '9' ? c - '0' : c - 'a' + 10);
     }
     if (i == hex + 2) {

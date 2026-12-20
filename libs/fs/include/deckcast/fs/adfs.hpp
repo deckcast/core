@@ -39,6 +39,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/record_volume.hpp>
 #include <deckcast/fs/volume.hpp>
 
 #include <functional>
@@ -94,41 +95,20 @@ enum class AdfsFormat {
 };
 
 /// An open ADFS volume. The source must live longer than the volume.
-class AdfsVolume final : public Volume {
+class AdfsVolume final : public RecordVolume<AdfsFile> {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const AdfsInfo& info() const noexcept { return info_; }
-    /// Lists a folder in the order of its directory.
-    [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
-    /// Reads bytes of a file from a byte offset.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
-    /// Gives the ADFS facts of an entry.
-    [[nodiscard]] Result<AdfsFile> file_info(const Entry& entry) const;
-
-protected:
-    /// Compares a name in a path with the name of an entry: case is not significant.
-    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
 
 private:
     /// Lets open_adfs fill the volume.
     friend Result<AdfsVolume> open_adfs(BlockSource& source);
     /// Lets the reader of the structures fill the volume.
     friend struct AdfsBuilder;
-    /// One file or folder.
-    struct Record {
-        Entry entry;            ///< The entry, with the extents of its data (byte offsets in the source).
-        AdfsFile file;          ///< The ADFS facts.
-        std::vector<u64> kids;  ///< The Entry::id values of the contents of a folder.
-    };
     /// Keeps the source.
-    explicit AdfsVolume(BlockSource& source) noexcept : source_(&source) {}
-    /// Gives the contents of a folder by its Entry::id.
-    [[nodiscard]] const std::vector<u64>& kids_of(u64 id) const noexcept;
+    explicit AdfsVolume(BlockSource& source) noexcept : RecordVolume(source) {}
 
-    BlockSource* source_;
     AdfsInfo info_;
-    std::vector<u64> root_kids_;
-    std::vector<Record> records_;  ///< The entries, by Entry::id - 1.
 };
 
 /// Tells if a source holds an ADFS volume (old map or new map). Give a source with blocks of 1, 256, 512 or 1024

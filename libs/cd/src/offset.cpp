@@ -3,6 +3,7 @@
 
 #include "deckcast/cd/offset.hpp"
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -45,14 +46,7 @@ void sort_votes(std::vector<OffsetVote>& votes) {
     });
 }
 
-/// Gives the text in lower case.
-std::string lower(std::string_view text) {
-    std::string out(text);
-    for (auto& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
+using text::ascii_lower;
 
 }  // namespace
 
@@ -251,9 +245,9 @@ Result<std::vector<DriveOffset>> parse_drive_offsets(std::span<const u8> data) {
 
 /// Compares the names in lower case.
 std::optional<s32> find_drive_offset(const std::vector<DriveOffset>& list, std::string_view name) {
-    const auto want = lower(name);
+    const auto want = ascii_lower(name);
     for (const auto& d : list) {
-        if (lower(d.name) == want) {
+        if (ascii_lower(d.name) == want) {
             return d.offset;
         }
     }

@@ -24,6 +24,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/record_volume.hpp>
 #include <deckcast/fs/volume.hpp>
 
 #include <filesystem>
@@ -69,20 +70,14 @@ struct EnsoniqFile {
 [[nodiscard]] const char* ensoniq_type_name(u8 type) noexcept;
 
 /// An open Ensoniq disk. The source must live longer than the volume.
-class EnsoniqVolume final : public Volume {
+class EnsoniqVolume final : public RecordVolume<EnsoniqFile> {
 public:
     /// Gives the facts of the disk.
     [[nodiscard]] const EnsoniqInfo& info() const noexcept { return info_; }
     /// Lists a folder: folders first, then files, each by name.
     [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
-    /// Reads bytes of a file from a byte offset. The read stops at the end of the file.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
-    /// Gives the Ensoniq facts of an entry.
-    [[nodiscard]] Result<EnsoniqFile> file_info(const Entry& entry) const;
 
 protected:
-    /// Compares a name in a path with the name of an entry: case is not significant.
-    [[nodiscard]] bool names_match(std::string_view entry_name, std::string_view path_part) const override;
     /// Gives the depth limit of the read limits.
     [[nodiscard]] int max_depth() const noexcept override;
 
@@ -90,14 +85,8 @@ private:
     /// Lets open_ensoniq fill the volume.
     friend Result<EnsoniqVolume> open_ensoniq(BlockSource& source, const ReadLimits& limits);
 
-    /// One directory entry that the volume has read.
-    struct Record {
-        Entry entry;       ///< The entry, with the extents of its data (byte offsets).
-        EnsoniqFile file;  ///< The Ensoniq facts.
-    };
-
     /// Keeps the source and the limits.
-    EnsoniqVolume(BlockSource& source, ReadLimits limits) noexcept : source_(&source), limits_(limits) {}
+    EnsoniqVolume(BlockSource& source, ReadLimits limits) noexcept : RecordVolume(source), limits_(limits) {}
 
     /// Gives the FAT entry of a block: 0 free, 1 end of file, 2 bad, else the next block.
     [[nodiscard]] Result<u32> fat_entry(u32 block);
@@ -106,13 +95,9 @@ private:
     /// Reads the directory in the blocks of a folder and adds its records with the parent ID, then the records of its
     /// folders. The parent pointer (type 8) is left out.
     [[nodiscard]] Result<void> read_directory(const std::vector<Extent>& blocks, u64 parent, int depth);
-    /// Gives the record of an entry (Entry::id is the index in records_ plus 1; the root has 0).
-    [[nodiscard]] Result<const Record*> record_of(const Entry& entry) const;
 
-    BlockSource* source_;
     ReadLimits limits_;
     EnsoniqInfo info_;
-    std::vector<Record> records_;         // Each file and folder of the disk, by Entry::id - 1.
     std::multimap<u64, usize> children_;  // The ID of a folder (0 for the root) to the index in records_.
     std::vector<u8> fat_cache_;           // The file allocation block in fat_block_.
     u32 fat_block_{0};                    // The block in fat_cache_, or 0 for none.

@@ -118,6 +118,12 @@ void BM_Crc32c(benchmark::State& state) {
 }
 BENCHMARK(BM_Crc32c)->Unit(benchmark::kMillisecond);
 
+/// Calculates the CRC-32 of zlib of 16 MiB.
+void BM_Crc32(benchmark::State& state) {
+    hash_16mib<dc::Crc32>(state);
+}
+BENCHMARK(BM_Crc32)->Unit(benchmark::kMillisecond);
+
 /// Calculates SHA-224 of 16 MiB.
 void BM_Sha224(benchmark::State& state) {
     hash_16mib<dc::Sha224>(state);
@@ -153,6 +159,12 @@ void BM_Md4(benchmark::State& state) {
     hash_16mib<dc::Md4>(state);
 }
 BENCHMARK(BM_Md4)->Unit(benchmark::kMillisecond);
+
+/// Calculates MD5 of 16 MiB.
+void BM_Md5(benchmark::State& state) {
+    hash_16mib<dc::Md5>(state);
+}
+BENCHMARK(BM_Md5)->Unit(benchmark::kMillisecond);
 
 /// Calculates the ED2K hash of 16 MiB.
 void BM_Ed2k(benchmark::State& state) {

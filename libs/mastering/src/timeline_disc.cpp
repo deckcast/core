@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/cd/cdtext.hpp>
 #include <deckcast/cd/ddp.hpp>
 #include <deckcast/cd/pq_sheet.hpp>
@@ -41,16 +42,7 @@ bool is_letter(char c) noexcept {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
 
-/// Gives the upper-case form of an ASCII text.
-std::string upper(std::string_view text) {
-    std::string out(text);
-    for (auto& c : out) {
-        if (c >= 'a' && c <= 'z') {
-            c = static_cast<char>(c - 'a' + 'A');
-        }
-    }
-    return out;
-}
+using text::ascii_upper;
 
 /// Gives the sector where each track ends: the start of the pause of the next track, or the end of
 /// the timeline for the last track.
@@ -105,7 +97,7 @@ cd::CdText make_text(const TimelineState& s) {
         e.composer = t.data.composer;
         e.arranger = t.data.arranger;
         e.message = t.data.message;
-        e.code = upper(t.data.isrc);
+        e.code = ascii_upper(t.data.isrc);
         block.tracks.push_back(std::move(e));
     }
     cd::CdText text;
@@ -413,7 +405,7 @@ Result<TimelineDisc> make_disc(const TimelineState& s) {
                 track.indexes.push_back(static_cast<s32>(x.position - t.position));
             }
         }
-        track.isrc = upper(t.data.isrc);
+        track.isrc = ascii_upper(t.data.isrc);
         track.pre_emphasis = t.data.pre_emphasis;
         track.copy_permitted = t.data.copy_permitted;
         disc.layout.tracks.push_back(std::move(track));

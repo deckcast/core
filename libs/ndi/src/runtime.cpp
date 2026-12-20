@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <deckcast/base/folders.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ndi/runtime.hpp>
 #include <mutex>
@@ -485,23 +486,6 @@ std::filesystem::path library_name() {
 #endif
 }
 
-/// Reads an environment variable. Gives an empty text when it is not set.
-std::string environment(const char* name) {
-#if defined(_WIN32)
-    char* value = nullptr;
-    usize size = 0;
-    if (_dupenv_s(&value, &size, name) != 0 || value == nullptr) {
-        return {};
-    }
-    std::string text(value);
-    std::free(value);
-    return text;
-#else
-    const char* value = std::getenv(name);
-    return value != nullptr ? value : "";
-#endif
-}
-
 }  // namespace
 
 namespace detail {
@@ -516,9 +500,9 @@ std::shared_ptr<Runtime> make_runtime(const api::Functions& functions) {
 /// Gives the library paths to try, in order.
 std::vector<std::filesystem::path> runtime_candidates() {
     std::vector<std::filesystem::path> out;
-    const std::string folder = environment("NDI_RUNTIME_DIR_V6");
+    const std::filesystem::path folder = environment_path("NDI_RUNTIME_DIR_V6");
     if (!folder.empty()) {
-        out.push_back(std::filesystem::path(folder) / library_name());
+        out.push_back(folder / library_name());
     }
 #if defined(__APPLE__)
     out.emplace_back("/Library/NDI SDK for Apple/lib/macOS/libndi.dylib");

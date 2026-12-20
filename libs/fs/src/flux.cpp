@@ -3,11 +3,16 @@
 
 #include <deckcast/fs/flux.hpp>
 
+#include "checksum.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 
 namespace dc::fs {
+
+using detail::crc16_ccitt;
+
 namespace {
 
 /// The byte that starts an opcode of the flux stream.
@@ -43,17 +48,6 @@ void write28(std::vector<u8>& out, u32 x) {
     out.push_back(static_cast<u8>(1U | ((x >> 6U) & 0xFFU)));
     out.push_back(static_cast<u8>(1U | ((x >> 13U) & 0xFFU)));
     out.push_back(static_cast<u8>(1U | ((x >> 20U) & 0xFFU)));
-}
-
-/// Adds bytes to a CRC-16/CCITT (polynomial 1021h, no inversion), one bit at a time.
-u16 crc16(u16 crc, std::span<const u8> bytes) {
-    for (const u8 b : bytes) {
-        crc = static_cast<u16>(crc ^ (u32{b} << 8U));
-        for (int i = 0; i < 8; ++i) {
-            crc = (crc & 0x8000U) != 0 ? static_cast<u16>((u32{crc} << 1U) ^ 0x1021U) : static_cast<u16>(crc << 1U);
-        }
-    }
-    return crc;
 }
 
 /// Writes MFM cells into packed bytes, least significant bit first, and remembers the last data bit for the clock
@@ -304,7 +298,7 @@ Result<CellTrack> encode_mfm_track(const MfmTrackLayout& layout, const std::vect
         }
         const std::array<u8, 5> id{0xFE, static_cast<u8>(layout.cylinder), static_cast<u8>(layout.head),
                                    static_cast<u8>(layout.first_sector + s), static_cast<u8>(size_code)};
-        const u16 id_crc = crc16(crc16(0xFFFF, kSync), id);
+        const u16 id_crc = crc16_ccitt(id, crc16_ccitt(kSync, 0xFFFF));
         for (const u8 b : id) {
             w.byte(b);
         }
@@ -316,7 +310,7 @@ Result<CellTrack> encode_mfm_track(const MfmTrackLayout& layout, const std::vect
             w.word(kSyncA1);
         }
         static constexpr std::array<u8, 1> kMark{0xFB};
-        const u16 crc = crc16(crc16(crc16(0xFFFF, kSync), kMark), sectors[s]);
+        const u16 crc = crc16_ccitt(sectors[s], crc16_ccitt(kMark, crc16_ccitt(kSync, 0xFFFF)));
         w.byte(0xFB);
         for (const u8 b : sectors[s]) {
             w.byte(b);

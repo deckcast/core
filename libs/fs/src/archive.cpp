@@ -7,6 +7,7 @@
 
 #include "archive_internal.hpp"
 #include "image_io.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,6 +28,9 @@
 #endif
 
 namespace dc::fs {
+
+using detail::put_utf8;
+using detail::utf16_to_utf8;
 
 namespace {
 
@@ -246,35 +250,17 @@ Result<ArchivePtr> open_reader(const std::filesystem::path& file, bool raw, cons
 
 /// Converts wide characters (UTF-16 on Windows, UTF-32 elsewhere) to UTF-8. A bad surrogate becomes U+FFFD.
 std::string wide_to_utf8(const wchar_t* text) {
-    std::string out;
-    for (const wchar_t* p = text; *p != 0; ++p) {
-        auto cp = static_cast<u32>(*p);
-        if constexpr (sizeof(wchar_t) == 2) {
-            if (cp >= 0xD800 && cp < 0xDC00 && p[1] >= 0xDC00 && p[1] < 0xE000) {
-                cp = 0x10000 + ((cp - 0xD800) << 10) + (static_cast<u32>(p[1]) - 0xDC00);
-                ++p;
-            }
+    const usize count = std::wcslen(text);
+    if constexpr (sizeof(wchar_t) == 2) {
+        return utf16_to_utf8(count, [text](usize k) { return static_cast<u32>(text[k]); });
+    } else {
+        std::string out;
+        for (usize k = 0; k < count; ++k) {
+            const auto cp = static_cast<u32>(text[k]);
+            put_utf8(out, (cp >= 0xD800U && cp < 0xE000U) || cp > 0x10FFFFU ? detail::kReplacementChar : cp);
         }
-        if ((cp >= 0xD800 && cp < 0xE000) || cp > 0x10FFFF) {
-            cp = 0xFFFD;
-        }
-        if (cp < 0x80) {
-            out += static_cast<char>(cp);
-        } else if (cp < 0x800) {
-            out += static_cast<char>(0xC0 | (cp >> 6));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else if (cp < 0x10000) {
-            out += static_cast<char>(0xE0 | (cp >> 12));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (cp >> 18));
-            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        }
+        return out;
     }
-    return out;
 }
 
 /// Gives a text of an entry in UTF-8 from the first of its forms that libarchive gives: UTF-8, wide characters

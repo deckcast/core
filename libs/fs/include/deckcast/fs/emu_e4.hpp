@@ -20,6 +20,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/record_volume.hpp>
 #include <deckcast/fs/volume.hpp>
 
 #include <functional>
@@ -49,7 +50,7 @@ struct EmuE4File {
 };
 
 /// An open E4 volume. The source must live longer than the volume.
-class EmuE4Volume final : public Volume {
+class EmuE4Volume final : public RecordVolume<EmuE4File> {
 public:
     /// Gives the facts of the volume.
     [[nodiscard]] const EmuE4Info& info() const noexcept { return info_; }
@@ -57,20 +58,15 @@ public:
     [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Finds the entry of a path such as "/Winds/Bansuris.E4B". Case is ignored.
     [[nodiscard]] Result<Entry> find(std::string_view path) override;
-    /// Reads bytes of a file from a byte offset. The read stops at the end of the file.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
-    /// Gives the E4 facts of a file.
-    [[nodiscard]] Result<EmuE4File> file_info(const Entry& file) const;
+
+protected:
+    /// Gives the index of a file in records_: a file has the Entry::id 2^32 plus its index; a folder has no record.
+    [[nodiscard]] std::optional<usize> record_index(const Entry& entry) const noexcept override;
 
 private:
     /// Lets open_emu_e4 fill the volume.
     friend Result<EmuE4Volume> open_emu_e4(BlockSource& source);
 
-    /// One file of a folder.
-    struct Record {
-        Entry entry;     ///< The entry, with the extents of its data (byte offsets in the source).
-        EmuE4File file;  ///< The E4 facts.
-    };
     /// One folder of the root.
     struct Folder {
         Entry entry;               ///< The entry of the folder.
@@ -78,15 +74,13 @@ private:
     };
 
     /// Keeps the source.
-    explicit EmuE4Volume(BlockSource& source) noexcept : source_(&source) {}
+    explicit EmuE4Volume(BlockSource& source) noexcept : RecordVolume(source) {}
 
     /// Reads the folder table, the file table and the cluster map, and makes the records.
     [[nodiscard]] Result<void> read_tables(std::span<const u8> header);
 
-    BlockSource* source_;
     EmuE4Info info_;
     std::vector<Folder> folders_;
-    std::vector<Record> records_;
 };
 
 /// Tells if a source holds an E4 volume: block 0 starts with "EMU3", and its table fields are in order.

@@ -4,11 +4,19 @@
 #include <deckcast/fs/emu_e4.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::same_name_ascii;
+
 namespace {
 
 /// The bytes of one block.
@@ -23,16 +31,6 @@ constexpr usize kFolderBlocks = 7;
 constexpr u16 kLastCluster = 0x7FFF;
 /// The highest block of the tables that the reader takes (the tables are at the start of the volume).
 constexpr u32 kMaxTableBlock = 1U << 20U;
-
-/// Reads a 16-bit little-endian value.
-u16 le16(const u8* p) {
-    return static_cast<u16>(p[0] | (u32{p[1]} << 8U));
-}
-
-/// Reads a 32-bit little-endian value.
-u32 le32(const u8* p) {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
 
 /// The fields of block 0.
 struct Header {
@@ -85,15 +83,6 @@ std::string entry_name(const u8* p) {
         out.pop_back();
     }
     return out;
-}
-
-/// Compares two names, ignoring the case of ASCII letters.
-bool same_name(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               /// Makes an ASCII letter small.
-               const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-               return lower(x) == lower(y);
-           });
 }
 
 /// Gives the extension of a file type: ".E4B" for a bank, else "." and the type.
@@ -247,7 +236,7 @@ Result<Entry> EmuE4Volume::find(std::string_view path) {
     const auto slash = path.find('/');
     const std::string_view first = path.substr(0, slash);
     for (const auto& f : folders_) {
-        if (!same_name(f.entry.name, first)) {
+        if (!same_name_ascii(f.entry.name, first)) {
             continue;
         }
         if (slash == std::string_view::npos) {
@@ -255,7 +244,7 @@ Result<Entry> EmuE4Volume::find(std::string_view path) {
         }
         const std::string_view rest = path.substr(slash + 1);
         for (const usize i : f.files) {
-            if (same_name(records_[i].entry.name, rest)) {
+            if (same_name_ascii(records_[i].entry.name, rest)) {
                 return records_[i].entry;
             }
         }
@@ -263,18 +252,13 @@ Result<Entry> EmuE4Volume::find(std::string_view path) {
     return fail(ErrorCode::not_found, "Not found: " + std::string(path));
 }
 
-/// Reads through the extents of the file.
-Result<usize> EmuE4Volume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Finds the record by the entry ID.
-Result<EmuE4File> EmuE4Volume::file_info(const Entry& file) const {
-    const u64 index = file.id - (u64{1} << 32U);
-    if (file.folder || file.id < (u64{1} << 32U) || index >= records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of the volume");
+/// Takes the index from Entry::id - 2^32; a folder and the root have no record.
+std::optional<usize> EmuE4Volume::record_index(const Entry& entry) const noexcept {
+    const u64 first = u64{1} << 32U;
+    if (entry.folder || entry.id < first || entry.id - first >= records_.size()) {
+        return std::nullopt;
     }
-    return records_[static_cast<usize>(index)].file;
+    return static_cast<usize>(entry.id - first);
 }
 
 /// Reads block 0 and checks it.

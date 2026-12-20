@@ -5,6 +5,7 @@
 
 #include <deckcast/base/hash.hpp>
 
+#include "checksum.hpp"
 #include "le_bytes.hpp"
 
 #include <algorithm>
@@ -12,21 +13,6 @@
 
 namespace dc::fs::detail::ext {
 namespace {
-
-/// Makes the table of the reflected crc16 with polynomial A001h.
-constexpr std::array<u16, 256> make_crc16_table() noexcept {
-    std::array<u16, 256> t{};
-    for (u32 i = 0; i < 256; ++i) {
-        u32 c = i;
-        for (int k = 0; k < 8; ++k) {
-            c = (c & 1U) != 0 ? (c >> 1U) ^ 0xA001U : c >> 1U;
-        }
-        t[i] = static_cast<u16>(c);
-    }
-    return t;
-}
-
-constexpr auto kCrc16 = make_crc16_table();
 
 /// Gives the raw crc32c of a little-endian u32.
 u32 crc32c_u32(u32 seed, u32 value) noexcept {
@@ -104,14 +90,6 @@ u32 crc32c_raw(u32 seed, std::span<const u8> bytes) noexcept {
     return c.state();
 }
 
-/// Adds the bytes one at a time with the table.
-u16 crc16(u16 crc, std::span<const u8> bytes) noexcept {
-    for (const u8 b : bytes) {
-        crc = static_cast<u16>((crc >> 8U) ^ kCrc16[(crc ^ b) & 0xFFU]);
-    }
-    return crc;
-}
-
 /// Reads the features and makes the seed: s_checksum_seed with CSUM_SEED, else the raw crc32c of the UUID.
 Checksums::Checksums(std::span<const u8> super) {
     const u32 incompat = le32(&super[sb::feature_incompat]);
@@ -139,10 +117,10 @@ void Checksums::set_group(std::span<u8> desc, u32 group) const noexcept {
     } else if (gdt_) {
         std::array<u8, 4> g{};
         put_le32(g.data(), group);
-        u16 c = crc16(0xFFFF, uuid_);
-        c = crc16(c, g);
-        c = crc16(c, desc.first(gd::checksum));
-        c = crc16(c, desc.subspan(gd::checksum + 2));
+        u16 c = crc16_arc(uuid_, 0xFFFF);
+        c = crc16_arc(g, c);
+        c = crc16_arc(desc.first(gd::checksum), c);
+        c = crc16_arc(desc.subspan(gd::checksum + 2), c);
         put_le16(&desc[gd::checksum], c);
     }
 }

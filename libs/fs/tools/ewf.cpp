@@ -16,8 +16,8 @@
 // logical evidence: the path, the size and the MD5 of the data that the reader gives, separated by tab characters.
 
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
-#include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/ewf.hpp>
 
@@ -152,7 +152,7 @@ int files(const std::filesystem::path& path) {
             }
             continue;
         }
-        cd::Md5 md5;
+        Md5 md5;
         for (u64 off = 0; off < e.size;) {
             auto n = ev.read(e, off, buffer);
             if (!n.ok()) {

@@ -38,8 +38,7 @@ std::span<const u8> bytes_of(std::string_view text) noexcept {
 void Sha256::block(const u8* data) noexcept {
     std::array<u32, 64> w{};
     for (usize i = 0; i < 16; ++i) {
-        w[i] = (u32{data[i * 4]} << 24U) | (u32{data[i * 4 + 1]} << 16U) | (u32{data[i * 4 + 2]} << 8U) |
-               u32{data[i * 4 + 3]};
+        w[i] = endian::be32(data + i * 4);
     }
     for (usize i = 16; i < 64; ++i) {
         const u32 s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3U);
@@ -68,54 +67,12 @@ void Sha256::block(const u8* data) noexcept {
     }
 }
 
-/// Adds bytes to the digest.
-void Sha256::update(std::span<const u8> data) noexcept {
-    usize used = static_cast<usize>(length_ % 64U);
-    length_ += data.size();
-    usize pos = 0;
-    if (used > 0) {
-        const usize take = std::min(data.size(), 64 - used);
-        std::memcpy(buffer_.data() + used, data.data(), take);
-        pos = take;
-        used += take;
-        if (used < 64) {
-            return;
-        }
-        block(buffer_.data());
-    }
-    for (; pos + 64 <= data.size(); pos += 64) {
-        block(data.data() + pos);
-    }
-    if (pos < data.size()) {
-        std::memcpy(buffer_.data(), data.data() + pos, data.size() - pos);
-    }
-}
-
-/// Adds the bytes of text to the digest.
-void Sha256::update(std::string_view data) noexcept {
-    update(bytes_of(data));
-}
-
-/// Ends the digest and gives its 32 bytes.
+/// Adds the padding, then gives the state big-endian.
 Sha256Digest Sha256::finish() noexcept {
-    const u64 bits = length_ * 8U;
-    const u8 one = 0x80;
-    update(std::span<const u8>(&one, 1));
-    const u8 zero = 0;
-    while (length_ % 64U != 56U) {
-        update(std::span<const u8>(&zero, 1));
-    }
-    std::array<u8, 8> size{};
-    for (usize i = 0; i < 8; ++i) {
-        size[i] = static_cast<u8>(bits >> (56U - 8U * i));
-    }
-    update(size);
+    pad();
     Sha256Digest out{};
     for (usize i = 0; i < 8; ++i) {
-        out[i * 4] = static_cast<u8>(state_[i] >> 24U);
-        out[i * 4 + 1] = static_cast<u8>(state_[i] >> 16U);
-        out[i * 4 + 2] = static_cast<u8>(state_[i] >> 8U);
-        out[i * 4 + 3] = static_cast<u8>(state_[i]);
+        endian::put_be32(out.data() + 4 * i, state_[i]);
     }
     return out;
 }

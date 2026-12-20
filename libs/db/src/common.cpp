@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include "common.hpp"
@@ -100,17 +101,7 @@ bool is_keyword(std::string_view word, std::string_view keyword) noexcept {
     return true;
 }
 
-/// Removes the spaces, tabs and line ends at the start and at the end.
-std::string_view trim(std::string_view text) noexcept {
-    const auto is_space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
-    while (!text.empty() && is_space(text.front())) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && is_space(text.back())) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
+using text::trim;
 
 }  // namespace
 
@@ -218,86 +209,6 @@ f64 parse_double(std::string_view text) noexcept {
     } catch (...) {
         return 0.0;
     }
-}
-
-/// Decodes UTF-8 sequences of 1 to 4 bytes and writes UTF-16 code units, with surrogate pairs above U+FFFF.
-std::u16string utf8_to_utf16(std::string_view text) {
-    std::u16string out;
-    out.reserve(text.size());
-    usize i = 0;
-    while (i < text.size()) {
-        const auto b0 = static_cast<unsigned char>(text[i]);
-        char32_t cp = 0xFFFD;
-        usize len = 1;
-        if (b0 < 0x80) {
-            cp = b0;
-        } else if ((b0 & 0xE0) == 0xC0) {
-            len = 2;
-        } else if ((b0 & 0xF0) == 0xE0) {
-            len = 3;
-        } else if ((b0 & 0xF8) == 0xF0) {
-            len = 4;
-        }
-        if (len > 1) {
-            if (i + len > text.size()) {
-                len = 1;
-            } else {
-                cp = b0 & (0x7F >> len);
-                for (usize k = 1; k < len; ++k) {
-                    const auto b = static_cast<unsigned char>(text[i + k]);
-                    if ((b & 0xC0) != 0x80) {
-                        cp = 0xFFFD;
-                        len = 1;
-                        break;
-                    }
-                    cp = (cp << 6) | (b & 0x3F);
-                }
-                if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-                    cp = 0xFFFD;
-                }
-            }
-        }
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out += static_cast<char16_t>(0xD800 + (cp >> 10));
-            out += static_cast<char16_t>(0xDC00 + (cp & 0x3FF));
-        } else {
-            out += static_cast<char16_t>(cp);
-        }
-        i += len;
-    }
-    return out;
-}
-
-/// Joins surrogate pairs and writes UTF-8 sequences of 1 to 4 bytes.
-std::string utf16_to_utf8(std::u16string_view text) {
-    std::string out;
-    out.reserve(text.size());
-    for (usize i = 0; i < text.size(); ++i) {
-        char32_t cp = text[i];
-        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < text.size() && text[i + 1] >= 0xDC00 && text[i + 1] <= 0xDFFF) {
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (text[i + 1] - 0xDC00);
-            ++i;
-        } else if (cp >= 0xD800 && cp <= 0xDFFF) {
-            cp = 0xFFFD;
-        }
-        if (cp < 0x80) {
-            out += static_cast<char>(cp);
-        } else if (cp < 0x800) {
-            out += static_cast<char>(0xC0 | (cp >> 6));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else if (cp < 0x10000) {
-            out += static_cast<char>(0xE0 | (cp >> 12));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (cp >> 18));
-            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        }
-    }
-    return out;
 }
 
 /// Doubles each "}" and adds the braces.

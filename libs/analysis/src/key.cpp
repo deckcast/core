@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analysis/key.hpp>
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <cctype>
@@ -58,14 +59,7 @@ std::string compact(std::string_view text) {
     return out;
 }
 
-/// Gives the text in lower case.
-std::string lower(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
+using text::ascii_lower;
 
 }  // namespace
 
@@ -127,7 +121,7 @@ std::optional<Key> parse_key(std::string_view text) {
     } else if (mode_text.empty() || mode_text == "M") {
         mode = Mode::major;
     } else {
-        const std::string word = lower(mode_text);
+        const std::string word = ascii_lower(mode_text);
         if (word == "min" || word == "minor") {
             mode = Mode::minor;
         } else if (word == "maj" || word == "major") {

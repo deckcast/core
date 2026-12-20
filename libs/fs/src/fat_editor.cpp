@@ -9,6 +9,9 @@
 
 #include <deckcast/fs/fat32.hpp>
 
+#include "fat_layout.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -31,27 +34,6 @@ constexpr u8 kArchive = 0x20;
 constexpr u8 kLongName = 0x0F;
 /// The first byte of a deleted entry.
 constexpr u8 kDeleted = 0xE5;
-/// Gives a 16-bit little-endian value.
-u32 get16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Gives a 32-bit little-endian value.
-u32 get32(const u8* p) noexcept {
-    return get16(p) | (get16(p + 2) << 16U);
-}
-
-/// Puts a 16-bit little-endian value.
-void put16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-
-/// Puts a 32-bit little-endian value.
-void put32(u8* p, u32 v) noexcept {
-    put16(p, v & 0xFFFFU);
-    put16(p + 2, v >> 16U);
-}
 
 /// Puts an ASCII letter in upper case.
 char upper(char c) noexcept {
@@ -84,38 +66,17 @@ std::u16string short_text(const u8* e) {
     return out;
 }
 
-/// Gives the FAT date of a date: the years from 1980, the month and the day.
-u32 fat_date(const DateTime& d) noexcept {
-    if (!d.valid() || d.year < 1980) {
-        return (1U << 5U) | 1U;
-    }
-    if (d.year > 2107) {
-        return (127U << 9U) | (12U << 5U) | 31U;
-    }
-    return (static_cast<u32>(d.year - 1980) << 9U) | (static_cast<u32>(std::clamp(d.month, 1, 12)) << 5U) |
-           static_cast<u32>(std::clamp(d.day, 1, 31));
-}
-
-/// Gives the FAT time of a date: the hours, the minutes and the seconds divided by 2.
-u32 fat_time(const DateTime& d) noexcept {
-    if (!d.valid() || d.year < 1980 || d.year > 2107) {
-        return 0;
-    }
-    return (static_cast<u32>(std::clamp(d.hour, 0, 23)) << 11U) |
-           (static_cast<u32>(std::clamp(d.minute, 0, 59)) << 5U) | static_cast<u32>(std::clamp(d.second, 0, 59) / 2);
-}
-
 /// Writes the dates and the first cluster into a short entry.
 void put_dates_and_cluster(u8* e, const DateTime& modified, u32 cluster) {
-    const u32 date = fat_date(modified);
-    const u32 time = fat_time(modified);
-    put16(e + 14, time);
-    put16(e + 16, date);
-    put16(e + 18, date);
-    put16(e + 20, cluster >> 16U);
-    put16(e + 22, time);
-    put16(e + 24, date);
-    put16(e + 26, cluster & 0xFFFFU);
+    const u32 date = pack_fat_date(modified);
+    const u32 time = pack_fat_time(modified);
+    put_le16(e + 14, time);
+    put_le16(e + 16, date);
+    put_le16(e + 18, date);
+    put_le16(e + 20, cluster >> 16U);
+    put_le16(e + 22, time);
+    put_le16(e + 24, date);
+    put_le16(e + 26, cluster & 0xFFFFU);
 }
 
 }  // namespace
@@ -146,22 +107,22 @@ Result<std::unique_ptr<FatEditor>> FatEditor::open(RawDrive& drive, u64 offset, 
     }
     const u8* b = first.data();
     std::unique_ptr<FatEditor> e(new FatEditor(drive, offset));
-    e->sector_bytes_ = get16(b + 11);
+    e->sector_bytes_ = le16(b + 11);
     e->cluster_sectors_ = b[13];
-    e->reserved_ = get16(b + 14);
+    e->reserved_ = le16(b + 14);
     e->fats_ = b[16];
-    e->root_entries_ = get16(b + 17);
-    u32 total = get16(b + 19);
+    e->root_entries_ = le16(b + 17);
+    u32 total = le16(b + 19);
     if (total == 0) {
-        total = get32(b + 32);
+        total = le32(b + 32);
     }
-    e->fat_sectors_ = get16(b + 22);
+    e->fat_sectors_ = le16(b + 22);
     const bool fat32_bpb = e->fat_sectors_ == 0;
     if (fat32_bpb) {
-        e->fat_sectors_ = get32(b + 36);
-        e->root_cluster_ = get32(b + 44);
-        e->fsinfo_ = get16(b + 48);
-        const u32 flags = get16(b + 40);
+        e->fat_sectors_ = le32(b + 36);
+        e->root_cluster_ = le32(b + 44);
+        e->fsinfo_ = le16(b + 48);
+        const u32 flags = le16(b + 40);
         e->mirror_ = (flags & 0x80U) == 0;
         e->active_fat_ = e->mirror_ ? 0 : flags & 0x0FU;
     }
@@ -226,13 +187,13 @@ u32 FatEditor::fat_get(u32 cluster) const noexcept {
     const u8* fat = fat_.data();
     if (bits_ == 12) {
         const usize at = usize{cluster} + cluster / 2;
-        const u32 v = get16(fat + at);
+        const u32 v = le16(fat + at);
         return (cluster & 1U) != 0 ? v >> 4U : v & 0xFFFU;
     }
     if (bits_ == 16) {
-        return get16(fat + usize{cluster} * 2);
+        return le16(fat + usize{cluster} * 2);
     }
-    return get32(fat + usize{cluster} * 4) & 0x0FFFFFFFU;
+    return le32(fat + usize{cluster} * 4) & 0x0FFFFFFFU;
 }
 
 /// Writes the entry in the FAT in memory and marks the sectors that hold it.
@@ -242,16 +203,16 @@ void FatEditor::fat_set(u32 cluster, u32 value) noexcept {
     usize width = 2;
     if (bits_ == 12) {
         at = usize{cluster} + cluster / 2;
-        u32 v = get16(fat + at);
+        u32 v = le16(fat + at);
         v = (cluster & 1U) != 0 ? (v & 0x000FU) | ((value & 0xFFFU) << 4U) : (v & 0xF000U) | (value & 0xFFFU);
-        put16(fat + at, v);
+        put_le16(fat + at, v);
     } else if (bits_ == 16) {
         at = usize{cluster} * 2;
-        put16(fat + at, value);
+        put_le16(fat + at, value);
     } else {
         at = usize{cluster} * 4;
         width = 4;
-        put32(fat + at, (get32(fat + at) & 0xF0000000U) | (value & 0x0FFFFFFFU));
+        put_le32(fat + at, (le32(fat + at) & 0xF0000000U) | (value & 0x0FFFFFFFU));
     }
     fat_dirty_.mark(at / sector_bytes_);
     fat_dirty_.mark((at + width - 1) / sector_bytes_);
@@ -402,7 +363,7 @@ Result<const std::vector<FatEditor::Found>*> FatEditor::entries(u32 folder) cons
             }
             std::u16string part;
             for (const usize p : kLongPlace) {
-                part += static_cast<char16_t>(get16(e + p));
+                part += static_cast<char16_t>(le16(e + p));
             }
             parts[order - 1] = part;
             pending.push_back(at);
@@ -413,8 +374,8 @@ Result<const std::vector<FatEditor::Found>*> FatEditor::entries(u32 folder) cons
         f.parent = folder;
         f.short_name = short_text(e);
         f.attributes = e[11];
-        f.cluster = get16(e + 26) | (bits_ == 32 ? get16(e + 20) << 16U : 0U);
-        f.size = get32(e + 28);
+        f.cluster = u32{le16(e + 26)} | (bits_ == 32 ? u32{le16(e + 20)} << 16U : 0U);
+        f.size = le32(e + 28);
         std::array<char, 11> raw{};
         std::memcpy(raw.data(), e, 11);
         if (!parts.empty() && expect == 0 && fat_short_name_checksum(raw) == sum) {
@@ -464,7 +425,7 @@ Result<FatEditor::Found> FatEditor::lookup(u32 folder, std::string_view name) co
     if (!list.ok()) {
         return list.error();
     }
-    const std::u16string want = udf::utf8_to_utf16(name);
+    const std::u16string want = utf8_to_utf16(name);
     for (const auto& f : *list.value()) {
         if (same_name(f.name, want) || same_name(f.short_name, want)) {
             return f;
@@ -512,7 +473,7 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
         }
         hint = tail + 1;
     }
-    const std::u16string utf16 = udf::utf8_to_utf16(name);
+    const std::u16string utf16 = utf8_to_utf16(name);
     const usize longs = needs_long ? (utf16.size() + kLongChars - 1) / kLongChars : 0;
     const usize need = longs + 1;
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -548,7 +509,7 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
                 for (usize c = 0; c < kLongChars; ++c) {
                     const usize at = (part - 1) * kLongChars + c;
                     const u32 v = at < utf16.size() ? utf16[at] : at == utf16.size() ? 0U : 0xFFFFU;
-                    put16(e + kLongPlace[c], v);
+                    put_le16(e + kLongPlace[c], v);
                 }
                 touch(s[start + k]);
             }
@@ -564,7 +525,7 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
             }
             e[11] = attributes;
             put_dates_and_cluster(e, modified, cluster);
-            put32(e + 28, size);
+            put_le32(e + 28, size);
             touch(s[start + longs]);
             if (auto* kept = listings_.edit(folder); kept != nullptr) {
                 // The new name joins the kept list, as entries() would read it.
@@ -912,8 +873,8 @@ Result<void> FatEditor::flush() {
         if (auto r = drive_.write(offset_, boot_); !r.ok()) {
             return r;
         }
-        if (bits_ == 32 && get16(boot_.data() + 50) != 0 && get16(boot_.data() + 50) < reserved_) {
-            if (auto r = drive_.write(offset_ + get16(boot_.data() + 50) * sb, boot_); !r.ok()) {
+        if (bits_ == 32 && le16(boot_.data() + 50) != 0 && le16(boot_.data() + 50) < reserved_) {
+            if (auto r = drive_.write(offset_ + le16(boot_.data() + 50) * sb, boot_); !r.ok()) {
                 return r;
             }
         }
@@ -923,9 +884,9 @@ Result<void> FatEditor::flush() {
         if (auto r = drive_.read(offset_ + fsinfo_ * sb, sector); !r.ok()) {
             return r;
         }
-        if (get32(sector.data()) == 0x41615252 && get32(sector.data() + 484) == 0x61417272) {
-            put32(sector.data() + 488, free_);
-            put32(sector.data() + 492, next_);
+        if (le32(sector.data()) == 0x41615252 && le32(sector.data() + 484) == 0x61417272) {
+            put_le32(sector.data() + 488, free_);
+            put_le32(sector.data() + 492, next_);
             if (auto r = drive_.write(offset_ + fsinfo_ * sb, sector); !r.ok()) {
                 return r;
             }

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "dialect.hpp"
 
+#include <deckcast/base/text.hpp>
+
 #include <array>
 #include <cctype>
 
@@ -9,14 +11,7 @@ namespace dc::db::detail {
 
 namespace {
 
-/// Gives the text in upper case (ASCII).
-std::string upper(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) {
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
+using text::ascii_upper;
 
 /// SQLite: a file on this computer.
 class SqliteDialect final : public Dialect {
@@ -195,7 +190,7 @@ public:
     std::string_view name() const noexcept override { return "Firebird"; }
 
     /// Uses double quotes in upper case: Firebird keeps unquoted names in upper case.
-    std::string quote(std::string_view identifier) const override { return "\"" + upper(identifier) + "\""; }
+    std::string quote(std::string_view identifier) const override { return "\"" + ascii_upper(identifier) + "\""; }
 
     /// Uses OFFSET and FETCH.
     std::string_view limit_clause() const noexcept override { return " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY"; }
@@ -203,7 +198,7 @@ public:
     /// Uses an EXECUTE BLOCK: Firebird has no CREATE TABLE IF NOT EXISTS.
     std::string create_table_if_missing(std::string_view table, std::string_view columns) const override {
         return "EXECUTE BLOCK AS BEGIN IF (NOT EXISTS (SELECT 1 FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = '" +
-               upper(table) + "')) THEN EXECUTE STATEMENT 'CREATE TABLE " + std::string(table) + " (" +
+               ascii_upper(table) + "')) THEN EXECUTE STATEMENT 'CREATE TABLE " + std::string(table) + " (" +
                std::string(columns) + ")'; END";
     }
 

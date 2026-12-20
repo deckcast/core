@@ -2,10 +2,15 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/sacd.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <cstring>
 
 namespace dc::fs {
+
+using detail::be16;
+using detail::be32;
 
 namespace {
 
@@ -17,16 +22,6 @@ constexpr u64 kMasterToc = 510;
 constexpr u32 kDsd64 = 2'822'400;
 /// The largest DST frame.
 constexpr usize kMaxFrame = 65'536;
-
-/// Reads a big-endian 16-bit value.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>((p[0] << 8) | p[1]);
-}
-
-/// Reads a big-endian 32-bit value.
-u32 be32(const u8* p) noexcept {
-    return (static_cast<u32>(p[0]) << 24) | (static_cast<u32>(p[1]) << 16) | (static_cast<u32>(p[2]) << 8) | p[3];
-}
 
 /// Gives the frame number of a time code: minutes, seconds and frames as binary bytes.
 u32 time_code(const u8* p) noexcept {

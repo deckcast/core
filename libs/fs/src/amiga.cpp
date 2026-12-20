@@ -4,12 +4,17 @@
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "text_codec.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <map>
 
 namespace dc::fs {
+
+using detail::ascii_lower;
+using detail::same_name_ascii;
+
 namespace {
 
 /// The longs of a block.
@@ -217,22 +222,6 @@ u32 amiga_hash(std::span<const u8> name, bool intl) noexcept {
     return hash % kHashSize;
 }
 
-/// Compares names without case.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
-}
-
-/// Gives a name in lower case, to sort without case.
-std::string fold(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
-
 /// Reads one block of the volume.
 Result<void> read_block(BlockSource& source, u32 block, std::span<u8> out) {
     return source.read_bytes(u64{block} * kAmigaBlockBytes, out.first(kAmigaBlockBytes));
@@ -407,7 +396,6 @@ Result<void> AmigaVolume::read_folder(u32 folder_block, u64 id, u32 depth) {
             }
             const auto sec = static_cast<s32>(get(h, kSecType));
             Record rec;
-            rec.parent = id;
             rec.file.header = b;
             rec.file.type = sec;
             rec.file.protection = get(h, kProtect);
@@ -489,35 +477,14 @@ Result<void> AmigaVolume::read_folder(u32 folder_block, u64 id, u32 depth) {
     return {};
 }
 
-/// Gives the contents of a folder.
-const std::vector<u64>& AmigaVolume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
-}
-
-/// Gives the entries of the contents of a folder, sorted by name.
+/// Lists the kids of the folder, then sorts them by name without case.
 Result<std::vector<Entry>> AmigaVolume::list(const Entry& folder) {
-    if (!folder.folder || folder.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a folder of this volume");
+    auto out = list_kids(folder);
+    if (out.ok()) {
+        std::sort(out.value().begin(), out.value().end(),
+                  [](const Entry& a, const Entry& b) { return ascii_lower(a.name) < ascii_lower(b.name); });
     }
-    std::vector<Entry> out;
-    for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[static_cast<usize>(k - 1)].entry);
-    }
-    std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return fold(a.name) < fold(b.name); });
     return out;
-}
-
-/// Copies the bytes of the extents.
-Result<usize> AmigaVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record of the entry.
-Result<AmigaFile> AmigaVolume::file_info(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
-    }
-    return records_[static_cast<usize>(entry.id - 1)].file;
 }
 
 /// Lays out the boot block, the root, the bitmap and the entries, then writes the bitmap.
@@ -607,7 +574,7 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
         if (!comment.ok() || comment.value().size() > 79) {
             return fail(ErrorCode::invalid_argument, "The comment of " + f.path + " is too long");
         }
-        const auto parent = folders.find(fold(parent_path));
+        const auto parent = folders.find(ascii_lower(parent_path));
         if (parent == folders.end()) {
             return fail(ErrorCode::invalid_argument, "The folder of " + f.path + " is not in the list before it");
         }
@@ -638,7 +605,7 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
             put(blk(last), kHashChain, hb);
         }
         if (f.folder) {
-            folders[fold(path)] = hb;
+            folders[ascii_lower(path)] = hb;
             continue;
         }
         put(h, kByteSize, static_cast<u32>(f.data.size()));
@@ -713,11 +680,6 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
     }
     put(bm, 0, static_cast<u32>(0U - sum));
     return img;
-}
-
-/// Compares the two names with the rule of the file system.
-bool AmigaVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name(entry_name, path_part);
 }
 
 }  // namespace dc::fs

@@ -2,7 +2,10 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso_builder.hpp>
 
+#include "checksum.hpp"
 #include "el_torito.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -15,6 +18,14 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::crc16_ccitt;
+using detail::next_code_point;
+using detail::put_be16;
+using detail::put_be32;
+using detail::put_le16;
+using detail::put_le32;
+using detail::utf8_to_utf16;
 
 namespace {
 
@@ -48,32 +59,6 @@ constexpr usize kXaBytes = 14;
 constexpr u32 kXaFolder = 0x8D55;
 /// The XA attributes of a file: as a folder, without the directory bit.
 constexpr u32 kXaFile = 0x0D55;
-
-/// Writes a little-endian 16-bit value.
-void put_le16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-
-/// Writes a big-endian 16-bit value.
-void put_be16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v >> 8U);
-    p[1] = static_cast<u8>(v);
-}
-
-/// Writes a little-endian 32-bit value.
-void put_le32(u8* p, u32 v) noexcept {
-    for (u32 i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * i));
-    }
-}
-
-/// Writes a big-endian 32-bit value.
-void put_be32(u8* p, u32 v) noexcept {
-    for (u32 i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * (3 - i)));
-    }
-}
 
 /// Writes a 16-bit value in both byte orders: little-endian, then big-endian.
 void put_both16(u8* p, u32 v) noexcept {
@@ -137,7 +122,7 @@ std::string to_iso_chars(std::string_view s, bool a_chars) {
     std::string out;
     usize i = 0;
     while (i < s.size()) {
-        const u32 cp = udf::next_code_point(s, i);
+        const u32 cp = next_code_point(s, i);
         char c = '_';
         if (cp >= 'a' && cp <= 'z') {
             c = static_cast<char>(cp - 'a' + 'A');
@@ -167,7 +152,7 @@ void put_joliet_text(u8* p, usize n, std::string_view text) {
     if (n % 2 != 0) {
         p[n - 1] = 0;
     }
-    const std::u16string t = udf::utf8_to_utf16(text);
+    const std::u16string t = utf8_to_utf16(text);
     for (usize i = 0; i < t.size() && 2 * i + 1 < n; ++i) {
         put_be16(p + 2 * i, t[i]);
     }
@@ -176,7 +161,7 @@ void put_joliet_text(u8* p, usize n, std::string_view text) {
 /// Changes a name into a Joliet name: the characters * / : ; ? and \ become '_', and the name has at most 64
 /// UTF-16 units.
 std::u16string joliet_name(std::string_view name) {
-    std::u16string n = udf::utf8_to_utf16(name);
+    std::u16string n = utf8_to_utf16(name);
     for (auto& c : n) {
         if (c < 0x20 || c == u'*' || c == u'/' || c == u':' || c == u';' || c == u'?' || c == u'\\') {
             c = u'_';
@@ -888,7 +873,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             mbr.total_blocks = total;
             const std::string& label = options.header.label;
             const u32 label_crc =
-                udf::crc16(std::span<const u8>(reinterpret_cast<const u8*>(label.data()), label.size()));
+                crc16_ccitt(std::span<const u8>(reinterpret_cast<const u8*>(label.data()), label.size()));
             mbr.signature = (label_crc << 16U) | static_cast<u32>(total & 0xFFFFU);
             el_torito::write_hybrid_mbr(std::span<u8>(head.data(), 512), mbr);
         }

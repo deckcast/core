@@ -3,7 +3,6 @@
 
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/hash.hpp>
-#include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_image.hpp>
@@ -72,7 +71,7 @@ std::vector<u8> media(usize bytes, u32 seed = 7) {
 
 /// Gives the MD5 of bytes.
 std::array<u8, 16> md5_of(const std::vector<u8>& bytes) {
-    cd::Md5 m;
+    Md5 m;
     m.update(bytes);
     return m.finish();
 }

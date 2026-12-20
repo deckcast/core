@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "xml.hpp"
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/object/crypto.hpp>
 #include <deckcast/object/s3.hpp>
@@ -17,13 +18,7 @@ namespace {
 using detail::xml_elements;
 using detail::xml_text;
 
-/// Gives text in lower case (ASCII only).
-std::string lower(std::string_view text) {
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; });
-    return out;
-}
+using text::ascii_lower;
 
 /// Reads a whole number that is 0 or more. Gives -1 for other text.
 s64 to_int(std::string_view text) {
@@ -92,7 +87,7 @@ void add_put_headers(net::HttpRequest& request, const PutOptions& options, bool 
         }
     }
     for (const auto& [name, value] : options.metadata) {
-        request.headers.emplace_back("x-amz-meta-" + lower(name), value);
+        request.headers.emplace_back("x-amz-meta-" + ascii_lower(name), value);
     }
     if (options.if_none_match && conditional_writes) {
         request.headers.emplace_back("If-None-Match", "*");
@@ -218,7 +213,7 @@ Result<ObjectInfo> S3Client::head_object(std::string_view key) {
         info.modified_ms = *time;
     }
     for (const auto& [name, value] : r.headers) {
-        const auto lower_name = lower(name);
+        const auto lower_name = ascii_lower(name);
         if (lower_name.starts_with("x-amz-meta-")) {
             info.metadata.emplace_back(lower_name.substr(11), value);
         }

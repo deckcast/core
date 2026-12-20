@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/nero.hpp>
+
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -13,6 +16,9 @@
 
 namespace dc::fs {
 
+using detail::append_be;
+using detail::get_be;
+
 namespace {
 
 /// The sectors before LBA 0 that a Nero image stores as the pregap of track 1.
@@ -20,22 +26,6 @@ constexpr s32 kLeadPregap = 150;
 constexpr usize kDaoHeaderBytes = 22;
 constexpr usize kDaoxTrackBytes = 42;
 constexpr usize kDaoiTrackBytes = 30;
-
-/// Reads a big-endian value of n bytes.
-u64 get_be(const u8* p, usize n) noexcept {
-    u64 v = 0;
-    for (usize i = 0; i < n; ++i) {
-        v = (v << 8U) | p[i];
-    }
-    return v;
-}
-
-/// Appends a big-endian value of n bytes.
-void put_be(std::vector<u8>& out, u64 v, usize n) {
-    for (usize i = n; i > 0; --i) {
-        out.push_back(static_cast<u8>(v >> (8 * (i - 1))));
-    }
-}
 
 /// Gives the value of a BCD byte.
 int from_bcd(u8 b) noexcept {
@@ -343,7 +333,7 @@ Result<void> write_nero(const std::filesystem::path& nrg, DiscImage& image, cons
         const s32 from = first_stored(ti);
         Offsets o{written, written + u64(static_cast<u32>(t.start - from)) * sector_size, 0};
         for (s32 lba = from; lba < t.end;) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return abandon(fail(ErrorCode::conflict, "The write was cancelled"));
             }
             const auto n = static_cast<u32>(std::min<s32>(lba < 0 ? -lba : static_cast<s32>(kRun), t.end - lba));
@@ -403,7 +393,7 @@ Result<void> write_nero(const std::filesystem::path& nrg, DiscImage& image, cons
     std::vector<u8> c;
     const auto chunk = [&c](const char* id, const std::vector<u8>& body) {
         c.insert(c.end(), id, id + 4);
-        put_be(c, body.size(), 4);
+        append_be(c, body.size(), 4);
         c.insert(c.end(), body.begin(), body.end());
     };
     for (const auto& session : layout.sessions) {
@@ -422,7 +412,7 @@ Result<void> write_nero(const std::filesystem::path& nrg, DiscImage& image, cons
             cue.push_back(track);
             cue.push_back(index);
             cue.push_back(0);
-            put_be(cue, static_cast<u32>(lba), 4);
+            append_be(cue, static_cast<u32>(lba), 4);
         };
         const auto& first = layout.tracks[own.front()];
         entry(first.control, 0x00, 0x00, own.front() == 0 ? -kLeadPregap : first.pregap);
@@ -442,11 +432,11 @@ Result<void> write_nero(const std::filesystem::path& nrg, DiscImage& image, cons
         chunk("CUEX", cue);
 
         std::vector<u8> dao;
-        put_be(dao, kDaoHeaderBytes + own.size() * kDaoxTrackBytes + 8, 4);
+        append_be(dao, kDaoHeaderBytes + own.size() * kDaoxTrackBytes + 8, 4);
         std::string upc = layout.catalog.size() == 13 ? layout.catalog : std::string();
         upc.resize(14, '\0');
         dao.insert(dao.end(), upc.begin(), upc.end());
-        put_be(dao, session.disc_type, 2);
+        append_be(dao, session.disc_type, 2);
         dao.push_back(static_cast<u8>(first.number));
         dao.push_back(static_cast<u8>(layout.tracks[own.back()].number));
         for (const usize i : own) {
@@ -454,32 +444,33 @@ Result<void> write_nero(const std::filesystem::path& nrg, DiscImage& image, cons
             std::string isrc = t.isrc.size() == 12 ? t.isrc : std::string();
             isrc.resize(12, '\0');
             dao.insert(dao.end(), isrc.begin(), isrc.end());
-            put_be(dao, sector_size, 2);
+            append_be(dao, sector_size, 2);
             dao.push_back(mode_byte(t.mode, sub));
             dao.insert(dao.end(), {0, 0, 0});
-            put_be(dao, offsets[i].index0, 8);
-            put_be(dao, offsets[i].index1, 8);
-            put_be(dao, offsets[i].end, 8);
+            append_be(dao, offsets[i].index0, 8);
+            append_be(dao, offsets[i].index1, 8);
+            append_be(dao, offsets[i].end, 8);
         }
         chunk("DAOX", dao);
     }
     for (const auto& session : layout.sessions) {
         std::vector<u8> sinf;
-        put_be(sinf,
-               static_cast<u64>(std::count_if(layout.tracks.begin(), layout.tracks.end(),
-                                              [&session](const ImageTrack& t) { return t.session == session.number; })),
-               4);
+        append_be(
+            sinf,
+            static_cast<u64>(std::count_if(layout.tracks.begin(), layout.tracks.end(),
+                                           [&session](const ImageTrack& t) { return t.session == session.number; })),
+            4);
         chunk("SINF", sinf);
     }
     if (!layout.cd_text.empty()) {
         chunk("CDTX", layout.cd_text);
     }
     std::vector<u8> mtyp;
-    put_be(mtyp, 1, 4);  // A CD.
+    append_be(mtyp, 1, 4);  // A CD.
     chunk("MTYP", mtyp);
     chunk("END!", {});
     c.insert(c.end(), {'N', 'E', 'R', '5'});
-    put_be(c, written, 8);
+    append_be(c, written, 8);
     data.write(reinterpret_cast<const char*>(c.data()), static_cast<std::streamsize>(c.size()));
     data.close();
     if (!data) {

@@ -153,9 +153,6 @@ inline constexpr u32 kXattrMagic = 0xEA020000U;
 /// Gives the raw crc32c (no first and last XOR) of bytes from a seed, as ext4 chains its checksums.
 [[nodiscard]] u32 crc32c_raw(u32 seed, std::span<const u8> bytes) noexcept;
 
-/// Gives the crc16 (reflected polynomial A001h, no last XOR) of bytes from a value, as GDT_CSUM uses it.
-[[nodiscard]] u16 crc16(u16 crc, std::span<const u8> bytes) noexcept;
-
 /// The checksums of one ext volume: which features it has and the seed of METADATA_CSUM.
 class Checksums {
 public:

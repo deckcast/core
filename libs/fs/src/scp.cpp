@@ -2,18 +2,26 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "flux_sides.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
+#include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/scp.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 
 namespace dc::fs {
+
+using detail::ascii_lower;
+using detail::le16;
+using detail::le32;
+using detail::put_le32;
+
 namespace {
 
 /// The bytes of the header.
@@ -26,23 +34,6 @@ constexpr usize kExtendedTable = 0x80;
 constexpr usize kFooterBytes = 0x30;
 /// The ticks that a flux value of 0 adds to the next value.
 constexpr u64 kOverflow = 0x10000;
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
-
-/// Writes a little-endian 32-bit value at an offset.
-void set32(std::vector<u8>& out, usize at, u32 v) {
-    for (u32 i = 0; i < 4; ++i) {
-        out[at + i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Gives the 32-bit sum of the bytes from offset 10h.
 u32 checksum(std::span<const u8> bytes) noexcept {
@@ -146,11 +137,7 @@ bool is_scp(std::span<const u8> bytes) noexcept {
 
 /// Compares the extension without case.
 bool is_scp_file(const std::filesystem::path& file) {
-    std::string ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   /// Makes a letter small.
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-    return ext == ".scp";
+    return lower_extension(file) == ".scp";
 }
 
 /// Names the disk types of the specification.
@@ -303,7 +290,7 @@ Result<std::vector<u8>> encode_scp(std::span<const FluxTrack> tracks, u32 heads,
     out[0x0A] = static_cast<u8>(heads == 2 ? 0 : 1);
     for (usize s = 0; s < sides.size(); ++s) {
         const usize at = out.size();
-        set32(out, kHeaderBytes + usize{number(s)} * 4, static_cast<u32>(at));
+        put_le32(&out[kHeaderBytes + usize{number(s)} * 4], static_cast<u32>(at));
         out.push_back('T');
         out.push_back('R');
         out.push_back('K');
@@ -325,12 +312,12 @@ Result<std::vector<u8>> encode_scp(std::span<const FluxTrack> tracks, u32 heads,
                 out.push_back(static_cast<u8>(rest >> 8U));
                 out.push_back(static_cast<u8>(rest));
             }
-            set32(out, entries + r * 12, static_cast<u32>(std::min<u64>(rev.time, 0xFFFFFFFFU)));
-            set32(out, entries + r * 12 + 4, static_cast<u32>((out.size() - data) / 2));
-            set32(out, entries + r * 12 + 8, static_cast<u32>(data - at));
+            put_le32(&out[entries + r * 12], static_cast<u32>(std::min<u64>(rev.time, 0xFFFFFFFFU)));
+            put_le32(&out[entries + r * 12 + 4], static_cast<u32>((out.size() - data) / 2));
+            put_le32(&out[entries + r * 12 + 8], static_cast<u32>(data - at));
         }
     }
-    set32(out, 12, checksum(out));
+    put_le32(&out[12], checksum(out));
     return out;
 }
 

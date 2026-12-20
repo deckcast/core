@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/crypto.hpp>
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/log.hpp>
 #include <deckcast/base/types.hpp>
@@ -13,8 +14,6 @@
 #ifdef DC_STEMS_HAS_NET
 #include <deckcast/net/http.hpp>
 #endif
-
-#include "sha256.hpp"
 
 namespace dc::stems {
 
@@ -103,12 +102,12 @@ Result<std::string> sha256_of_file(const std::filesystem::path& file) {
         return fail(std::filesystem::exists(file, ec) ? ErrorCode::io : ErrorCode::not_found,
                     "Cannot open " + file.string());
     }
-    detail::Sha256 hash;
+    Sha256 hash;
     std::vector<char> buffer(usize{1} << 20U);
     while (in) {
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
         const auto got = static_cast<usize>(in.gcount());
-        hash.add(std::as_bytes(std::span(buffer.data(), got)));
+        hash.update(std::string_view(buffer.data(), got));
     }
     if (in.bad()) {
         return fail(ErrorCode::io, "Cannot read " + file.string());

@@ -6,6 +6,8 @@
 // ("cxsparse"), a block allocation table of 32-bit sector numbers, and blocks of a sector bitmap and data. All values
 // are big-endian.
 
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "vdisk_internal.hpp"
 
 #include <algorithm>
@@ -240,12 +242,12 @@ Result<std::unique_ptr<DiskSource>> open_vhd(std::unique_ptr<RandomFile> f, int 
                     continue;
                 }
                 const bool utf16 = wanted[0] == 'W';
-                const std::string s = utf16 ? utf16_to_utf8(text, false)
+                const std::string s = utf16 ? utf16_bytes_to_utf8(text, false, true)
                                             : std::string(text.begin(), std::find(text.begin(), text.end(), u8{0}));
                 candidates.push_back(foreign_path(s, f->path()));
             }
         }
-        const std::string parent_name = utf16_to_utf8(std::span<const u8>(&h[64], 512), true);
+        const std::string parent_name = utf16_bytes_to_utf8(std::span<const u8>(&h[64], 512), true, true);
         if (!parent_name.empty()) {
             candidates.push_back(f->path().parent_path() / foreign_path(parent_name, f->path()).filename());
         }

@@ -7,7 +7,6 @@ dc_add_library(stems
     src/mdx.cpp
     src/models.cpp
     src/onnx_model.cpp
-    src/sha256.cpp
     src/spectrogram.cpp
     src/stems.cpp
   DEPS

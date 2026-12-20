@@ -6,28 +6,22 @@
 /// Checksums of CD data: CRC-32 of the audio (as in rip logs), CRC-16 of the Q sub-channel and CD-TEXT, and
 /// MD5 of the files of a DDP fileset.
 
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/types.hpp>
 
-#include <array>
-#include <cstddef>
-#include <cstdint>
 #include <span>
-#include <string>
 
 namespace dc::cd {
 
-/// Calculates a CRC-32 (ISO-HDLC: polynomial 04C11DB7h, reflected, the same as zlib and PKZIP) in parts.
-class Crc32 {
-public:
-    /// Adds bytes to the checksum.
-    void update(std::span<const u8> data) noexcept;
+/// The CRC-32 of dc_base: ISO-HDLC, the same as zlib and PKZIP.
+using dc::Crc32;
 
-    /// Gives the checksum of the bytes so far.
-    [[nodiscard]] u32 value() const noexcept { return ~state_; }
+/// The CRC-16 of dc_base with polynomial 1021h. The Q sub-channel and CD-TEXT packs use it with start value 0, and the
+/// disc stores the inverted value, high byte first.
+using dc::crc16_ccitt;
 
-private:
-    u32 state_{0xFFFFFFFFU};
-};
+/// The MD5 digest of dc_base, for the files of a DDP fileset.
+using dc::Md5;
 
 /// Calculates the CRC-32 of 16-bit stereo audio, without the samples that are zero (the "CRC without
 /// null samples" of some rip logs). Each 16-bit sample that is not zero adds its two bytes.
@@ -41,32 +35,6 @@ public:
 
 private:
     Crc32 crc_;
-};
-
-/// Calculates the CRC-16 of the Q sub-channel and CD-TEXT packs: polynomial 1021h, initial value 0,
-/// not reflected. The disc stores the inverted value, high byte first.
-[[nodiscard]] u16 crc16_ccitt(std::span<const u8> data) noexcept;
-
-/// Calculates an MD5 digest (RFC 1321) in parts. MD5 is not secure against attacks: use it only to find
-/// changed or damaged files.
-class Md5 {
-public:
-    /// Adds bytes to the digest.
-    void update(std::span<const u8> data) noexcept;
-
-    /// Ends the digest and gives its 16 bytes. Call it one time, after the last update().
-    [[nodiscard]] std::array<u8, 16> finish() noexcept;
-
-    /// Ends the digest and gives it as 32 lower-case hexadecimal digits.
-    [[nodiscard]] std::string finish_hex();
-
-private:
-    /// Processes one block of 64 bytes.
-    void block(const u8* data) noexcept;
-
-    std::array<u32, 4> state_{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U};
-    std::array<u8, 64> buffer_{};
-    u64 length_{0};
 };
 
 }  // namespace dc::cd

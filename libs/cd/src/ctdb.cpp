@@ -3,6 +3,7 @@
 
 #include "deckcast/cd/ctdb.hpp"
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include "ctdb_rs.hpp"
@@ -121,28 +122,7 @@ std::string attribute(std::string_view tag, std::string_view name) {
             if (end == std::string_view::npos) {
                 return {};
             }
-            std::string raw(tag.substr(eq + 2, end - eq - 2));
-            std::string out;
-            for (usize i = 0; i < raw.size(); ++i) {
-                if (raw[i] == '&') {
-                    static constexpr std::pair<std::string_view, char> kEntities[] = {
-                        {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''}};
-                    bool done = false;
-                    for (const auto& [text, c] : kEntities) {
-                        if (std::string_view(raw).substr(i, text.size()) == text) {
-                            out += c;
-                            i += text.size() - 1;
-                            done = true;
-                            break;
-                        }
-                    }
-                    if (done) {
-                        continue;
-                    }
-                }
-                out += raw[i];
-            }
-            return out;
+            return text::xml_unescape(tag.substr(eq + 2, end - eq - 2));
         }
         at = eq;
     }

@@ -3,10 +3,15 @@
 
 #include <deckcast/fs/amiga_track.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <array>
 
 namespace dc::fs {
+
+using detail::be32;
+
 namespace {
 
 /// The bytes of an Amiga sector.
@@ -79,11 +84,6 @@ constexpr u32 odd_bits(u32 value) noexcept {
 /// Gives the even bits of a long at the data positions.
 constexpr u32 even_bits(u32 value) noexcept {
     return value & kDataBits;
-}
-
-/// Reads a big-endian long.
-u32 be32(const u8* p) noexcept {
-    return (u32{p[0]} << 24U) | (u32{p[1]} << 16U) | (u32{p[2]} << 8U) | u32{p[3]};
 }
 
 /// Reads 32 cells from a cell position as a long, the first cell as the most significant bit.

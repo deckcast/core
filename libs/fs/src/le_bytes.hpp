@@ -3,82 +3,33 @@
 #pragma once
 
 /// @file
-/// Reads and writes of little-endian and big-endian integers in a byte buffer, for the readers and the writers of
-/// on-disk structures (partition tables, boot sectors). Each function works on a raw pointer, which must point to
-/// enough bytes.
+/// The byte-order helpers of dc_base (deckcast/base/byte_order.hpp) in the namespace of the library sources. A reader
+/// or a writer must not make its own copy of these helpers.
 
-#include <deckcast/base/types.hpp>
+#include <deckcast/base/byte_order.hpp>
 
 namespace dc::fs::detail {
 
-/// Reads a little-endian u16.
-[[nodiscard]] inline u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a little-endian u32.
-[[nodiscard]] inline u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
-
-/// Reads a little-endian u64.
-[[nodiscard]] inline u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32U);
-}
-
-/// Reads a big-endian u16.
-[[nodiscard]] inline u16 be16(const u8* p) noexcept {
-    return static_cast<u16>((p[0] << 8U) | p[1]);
-}
-
-/// Reads a big-endian u32.
-[[nodiscard]] inline u32 be32(const u8* p) noexcept {
-    return (static_cast<u32>(p[0]) << 24U) | (static_cast<u32>(p[1]) << 16U) | (static_cast<u32>(p[2]) << 8U) |
-           static_cast<u32>(p[3]);
-}
-
-/// Reads a big-endian u64.
-[[nodiscard]] inline u64 be64(const u8* p) noexcept {
-    return (static_cast<u64>(be32(p)) << 32U) | be32(p + 4);
-}
-
-/// Writes a little-endian u16.
-inline void put_le16(u8* p, u16 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-
-/// Writes a little-endian u32.
-inline void put_le32(u8* p, u32 v) noexcept {
-    for (int i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * static_cast<u32>(i)));
-    }
-}
-
-/// Writes a little-endian u64.
-inline void put_le64(u8* p, u64 v) noexcept {
-    put_le32(p, static_cast<u32>(v));
-    put_le32(p + 4, static_cast<u32>(v >> 32U));
-}
-
-/// Writes a big-endian u16.
-inline void put_be16(u8* p, u16 v) noexcept {
-    p[0] = static_cast<u8>(v >> 8U);
-    p[1] = static_cast<u8>(v);
-}
-
-/// Writes a big-endian u32.
-inline void put_be32(u8* p, u32 v) noexcept {
-    for (int i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * static_cast<u32>(3 - i)));
-    }
-}
-
-/// Writes a big-endian u64.
-inline void put_be64(u8* p, u64 v) noexcept {
-    put_be32(p, static_cast<u32>(v >> 32U));
-    put_be32(p + 4, static_cast<u32>(v));
-}
+using endian::append_be;
+using endian::append_le;
+using endian::be16;
+using endian::be24;
+using endian::be32;
+using endian::be64;
+using endian::get_be;
+using endian::get_le;
+using endian::le16;
+using endian::le24;
+using endian::le32;
+using endian::le64;
+using endian::les32;
+using endian::put_be;
+using endian::put_be16;
+using endian::put_be32;
+using endian::put_be64;
+using endian::put_le;
+using endian::put_le16;
+using endian::put_le32;
+using endian::put_le64;
 
 }  // namespace dc::fs::detail

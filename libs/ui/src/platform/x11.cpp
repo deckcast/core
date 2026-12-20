@@ -5,6 +5,7 @@
 
 // The dc_ui headers come first, because Xlib defines macros such as None, Status and Success.
 #if defined(DC_UI_HAS_ACCESSKIT)
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include "accesskit_bridge.hpp"
@@ -242,26 +243,11 @@ int physical(f32 logical, f32 scale) {
 class X11Platform;
 
 /// An X11 window.
-/// Appends one Unicode code point to UTF-8 text. Values that are not code points become U+FFFD.
+/// Appends one Unicode code point to UTF-8 text, with put_utf8() of dc_base. Values that are not code points become
+/// U+FFFD.
 void append_utf8(std::string& out, char32_t c) {
-    if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
-        c = 0xFFFD;
-    }
-    if (c < 0x80) {
-        out += static_cast<char>(c);
-    } else if (c < 0x800) {
-        out += static_cast<char>(0xC0 | (c >> 6));
-        out += static_cast<char>(0x80 | (c & 0x3F));
-    } else if (c < 0x10000) {
-        out += static_cast<char>(0xE0 | (c >> 12));
-        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (c & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (c >> 18));
-        out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (c & 0x3F));
-    }
+    const bool valid = c <= 0x10FFFF && (c < 0xD800 || c > 0xDFFF);
+    text::put_utf8(out, valid ? static_cast<u32>(c) : text::kReplacementChar);
 }
 
 /// Gives the characters of an input method text: wide characters, or multi-byte text in the locale encoding.

@@ -7,7 +7,10 @@
 // with a 12-byte header (the sector and the size), markers, and its grain directory at the end (in a footer). All
 // values are little-endian.
 
+#include <deckcast/base/text.hpp>
 #include "codecs.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "vdisk_internal.hpp"
 
 #include <algorithm>
@@ -90,15 +93,7 @@ struct Descriptor {
     std::vector<Line> extents;  ///< The extent lines.
 };
 
-/// Takes away spaces at the start and the end.
-std::string trim(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) {
-        return {};
-    }
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
+using text::trim;
 
 /// Reads the lines of a descriptor.
 Descriptor parse_descriptor(const std::string& text) {
@@ -110,13 +105,7 @@ Descriptor parse_descriptor(const std::string& text) {
         if (line.empty() || line[0] == '#') {
             continue;
         }
-        const std::string upper = [&] {
-            std::string u = line.substr(0, 8);
-            for (char& c : u) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            }
-            return u;
-        }();
+        const std::string upper = ascii_upper(std::string_view(line).substr(0, 8));
         if (upper.rfind("RW ", 0) == 0 || upper.rfind("RDONLY ", 0) == 0 || upper.rfind("NOACCESS", 0) == 0) {
             std::istringstream fields(line);
             std::string access;
@@ -137,11 +126,11 @@ Descriptor parse_descriptor(const std::string& text) {
         }
         const auto eq = line.find('=');
         if (eq != std::string::npos) {
-            std::string value = trim(line.substr(eq + 1));
+            std::string value(trim(std::string_view(line).substr(eq + 1)));
             if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
                 value = value.substr(1, value.size() - 2);
             }
-            d.keys[trim(line.substr(0, eq))] = value;
+            d.keys[std::string(trim(std::string_view(line).substr(0, eq)))] = value;
         }
     }
     return d;

@@ -4,10 +4,13 @@
 #include "deckcast/fs/ntfs_reader.hpp"
 
 #include "erase_plan_util.hpp"
+#include "le_bytes.hpp"
 #include "ntfs_blocks.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -15,6 +18,12 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::ascii_lower;
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::utf16_to_utf8;
 
 namespace {
 
@@ -55,59 +64,6 @@ constexpr u64 kSeconds1601To1970 = 11644473600ULL;
 constexpr u64 kMaxAttributeList = u64{16} << 20U;
 constexpr usize kMaxExtensionRecords = 4096;
 
-/// Reads a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
-
-/// Reads a little-endian u64.
-u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32U);
-}
-
-/// Appends a code point to UTF-8 text.
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out.push_back(static_cast<char>(c));
-    } else if (c < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (c >> 6U)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    } else if (c < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (c >> 12U)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (c >> 18U)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 12U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    }
-}
-
-/// Gives UTF-8 text of UTF-16 code units. An unpaired surrogate becomes U+FFFD.
-std::string utf16_to_utf8(std::u16string_view units) {
-    std::string out;
-    out.reserve(units.size());
-    for (usize i = 0; i < units.size(); ++i) {
-        const u32 c = units[i];
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
-            put_utf8(out, 0x10000 + ((c - 0xD800) << 10U) + (static_cast<u32>(units[i + 1]) - 0xDC00));
-            ++i;
-        } else if (c >= 0xD800 && c < 0xE000) {
-            put_utf8(out, 0xFFFD);
-        } else {
-            put_utf8(out, c);
-        }
-    }
-    return out;
-}
-
 /// Gives the UTF-16 code units of little-endian bytes.
 std::u16string units_of(const u8* p, usize count) {
     std::u16string out(count, u'\0');
@@ -146,22 +102,6 @@ DateTime ntfs_date(u64 time) noexcept {
     return d;
 }
 
-/// Makes ASCII letters small, for a comparison that ignores their case.
-std::string fold(std::string_view text) {
-    std::string out(text);
-    for (auto& c : out) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-    return out;
-}
-
-/// Tells if a value is a power of two.
-bool power_of_two(u64 v) noexcept {
-    return v != 0 && (v & (v - 1)) == 0;
-}
-
 /// The fields of the boot sector.
 struct Boot {
     u32 sector_bytes{0};
@@ -194,12 +134,12 @@ Result<Boot> parse_boot(std::span<const u8> s) {
     }
     Boot b;
     b.sector_bytes = le16(s.data() + 11);
-    if (!power_of_two(b.sector_bytes) || b.sector_bytes < 256 || b.sector_bytes > 4096) {
+    if (!std::has_single_bit(b.sector_bytes) || b.sector_bytes < 256 || b.sector_bytes > 4096) {
         return fail(ErrorCode::parse, "The NTFS boot sector has a sector size that is not valid");
     }
     const u8 spc = s[13];
     const u64 sectors_per_cluster = spc <= 0x80 ? spc : (u64{1} << static_cast<unsigned>(256 - spc));
-    if (!power_of_two(sectors_per_cluster) || sectors_per_cluster * b.sector_bytes > (u64{1} << 21U)) {
+    if (!std::has_single_bit(sectors_per_cluster) || sectors_per_cluster * b.sector_bytes > (u64{1} << 21U)) {
         return fail(ErrorCode::parse, "The NTFS boot sector has a cluster size that is not valid");
     }
     b.cluster_bytes = static_cast<u32>(sectors_per_cluster * b.sector_bytes);
@@ -210,8 +150,8 @@ Result<Boot> parse_boot(std::span<const u8> s) {
     if (b.clusters == 0 || b.mft_lcn >= b.clusters) {
         return fail(ErrorCode::parse, "The NTFS boot sector has no valid place for $MFT");
     }
-    if (!power_of_two(record) || record < kStride || record > 65536 || !power_of_two(index) || index < kStride ||
-        index > 65536) {
+    if (!std::has_single_bit(record) || record < kStride || record > 65536 || !std::has_single_bit(index) ||
+        index < kStride || index > 65536) {
         return fail(ErrorCode::parse, "The NTFS boot sector has a record or an index size that is not valid");
     }
     b.record_bytes = static_cast<u32>(record);
@@ -519,7 +459,7 @@ Result<std::vector<Entry>> NtfsVolume::list(const Entry& folder) {
     }
     const NtfsStream blocks = allocation != nullptr ? stream_of(*allocation) : NtfsStream{};
     const u64 block_bytes = le32(root->value.data() + 8);
-    if (allocation != nullptr && (!power_of_two(block_bytes) || block_bytes < kStride || block_bytes > 65536)) {
+    if (allocation != nullptr && (!std::has_single_bit(block_bytes) || block_bytes < kStride || block_bytes > 65536)) {
         return fail(ErrorCode::parse, "The folder " + folder.name + " has an index block size that is not valid");
     }
     // A VCN of an index block counts clusters, or 512-byte units when a block is smaller than a cluster.
@@ -1173,7 +1113,7 @@ bool has_ntfs(BlockSource& source) {
 
 /// Compares the two names with the rule of the file system.
 bool NtfsVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return fold(entry_name) == fold(path_part);
+    return ascii_lower(entry_name) == ascii_lower(path_part);
 }
 
 /// Gives the depth limit of the read limits.
