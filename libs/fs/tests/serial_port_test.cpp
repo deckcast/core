@@ -48,7 +48,7 @@ private:
     int fd_;
 };
 
-// Bytes go both ways through a port on a pseudo terminal, and a read with no bytes ends at the time.
+/// Bytes go both ways through a port on a pseudo terminal, and a read with no bytes ends at the time.
 TEST(SerialPort, PseudoTerminal) {
     PseudoTerminal pty;
     if (pty.fd() < 0) {
@@ -82,7 +82,7 @@ TEST(SerialPort, PseudoTerminal) {
 
 #endif
 
-// A port that does not exist gives not_found.
+/// A port that does not exist gives not_found.
 TEST(SerialPort, MissingPort) {
     auto port = dc::fs::open_serial_port("/dev/dc-no-such-port");
     ASSERT_FALSE(port.ok());
