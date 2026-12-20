@@ -7,11 +7,13 @@
 #include <deckcast/fs/fat32.hpp>
 
 #include "boot/boot_code.hpp"
+#include "fat_layout.hpp"
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <map>
 #include <set>
@@ -19,6 +21,8 @@
 
 namespace dc::fs {
 
+using detail::pack_fat_date;
+using detail::pack_fat_time;
 using detail::put_le16;
 using detail::put_le32;
 using detail::utf8_to_utf16;
@@ -38,11 +42,6 @@ constexpr usize kLongChars = 13;
 constexpr usize kMaxFolderEntries = 65536;
 /// The bytes of a part of a file or of the FAT for one write.
 constexpr usize kPart = usize{4} << 20;
-
-/// Tells if a value is a power of two.
-bool power_of_two(u64 v) noexcept {
-    return v != 0 && (v & (v - 1)) == 0;
-}
 
 /// Tells if a character can be in a short name (other than the letters, which are upper case there).
 bool short_char(char c) noexcept {
@@ -77,27 +76,6 @@ bool bad_long_name(std::string_view name) noexcept {
     });
 }
 
-/// Gives the FAT date of a date: the years from 1980, the month and the day.
-u32 fat_date(const DateTime& d) noexcept {
-    if (!d.valid() || d.year < 1980) {
-        return (1U << 5) | 1U;
-    }
-    if (d.year > 2107) {
-        return (127U << 9) | (12U << 5) | 31U;
-    }
-    return (static_cast<u32>(d.year - 1980) << 9) | (static_cast<u32>(std::clamp(d.month, 1, 12)) << 5) |
-           static_cast<u32>(std::clamp(d.day, 1, 31));
-}
-
-/// Gives the FAT time of a date: the hours, the minutes and the seconds divided by 2.
-u32 fat_time(const DateTime& d) noexcept {
-    if (!d.valid() || d.year < 1980 || d.year > 2107) {
-        return 0;
-    }
-    return (static_cast<u32>(std::clamp(d.hour, 0, 23)) << 11) | (static_cast<u32>(std::clamp(d.minute, 0, 59)) << 5) |
-           static_cast<u32>(std::clamp(d.second, 0, 59) / 2);
-}
-
 /// One file or folder of the tree.
 struct Item {
     std::string name;                   ///< The long name.
@@ -123,8 +101,8 @@ usize long_entries(const Item& item) noexcept {
 void put_short(u8* e, std::span<const char, 11> name, u8 attributes, u32 cluster, u32 size, const DateTime& when) {
     std::memcpy(e, name.data(), 11);
     e[11] = attributes;
-    const u32 date = fat_date(when);
-    const u32 time = fat_time(when);
+    const u32 date = pack_fat_date(when);
+    const u32 time = pack_fat_time(when);
     put_le16(e + 14, time);
     put_le16(e + 16, date);
     put_le16(e + 18, date);
@@ -359,7 +337,8 @@ Result<Fat32Layout> plan_fat32(u64 bytes, u32 sector_size, u32 cluster_bytes) {
     if (sector_size != 512 && sector_size != 1024 && sector_size != 2048 && sector_size != 4096) {
         return fail(ErrorCode::invalid_argument, "FAT32 needs sectors of 512, 1024, 2048 or 4096 bytes");
     }
-    if (cluster_bytes != 0 && (!power_of_two(cluster_bytes) || cluster_bytes < sector_size || cluster_bytes > 65536)) {
+    if (cluster_bytes != 0 &&
+        (!std::has_single_bit(cluster_bytes) || cluster_bytes < sector_size || cluster_bytes > 65536)) {
         return fail(ErrorCode::invalid_argument, "The FAT32 cluster size must be a power of two up to 64 KiB");
     }
     const u64 sectors = bytes / sector_size;

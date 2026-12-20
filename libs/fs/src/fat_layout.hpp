@@ -11,6 +11,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 
+#include <algorithm>
 #include <span>
 
 namespace dc::fs::detail {
@@ -56,5 +57,28 @@ struct ExfatBoot {
 /// bytes where FAT keeps its BIOS parameter block, the sector and cluster shifts, and the places of the FAT and the
 /// cluster heap. It gives parse for a sector that is not exFAT and unsupported for a revision other than 1.
 [[nodiscard]] Result<ExfatBoot> parse_exfat_boot(std::span<const u8> sector);
+
+/// Gives the FAT date word of a time: the year from 1980 (bits 9 to 15), the month and the day. A time that is not
+/// valid or before 1980 gives 1980-01-01; a time after 2107 gives 2107-12-31.
+[[nodiscard]] inline u32 pack_fat_date(const DateTime& d) noexcept {
+    if (!d.valid() || d.year < 1980) {
+        return (1U << 5U) | 1U;
+    }
+    if (d.year > 2107) {
+        return (127U << 9U) | (12U << 5U) | 31U;
+    }
+    return (static_cast<u32>(d.year - 1980) << 9U) | (static_cast<u32>(std::clamp(d.month, 1, 12)) << 5U) |
+           static_cast<u32>(std::clamp(d.day, 1, 31));
+}
+
+/// Gives the FAT time word of a time: the hour (bits 11 to 15), the minute and the second in 2-second steps. A time
+/// outside 1980 to 2107 gives 0.
+[[nodiscard]] inline u32 pack_fat_time(const DateTime& d) noexcept {
+    if (!d.valid() || d.year < 1980 || d.year > 2107) {
+        return 0;
+    }
+    return (static_cast<u32>(std::clamp(d.hour, 0, 23)) << 11U) |
+           (static_cast<u32>(std::clamp(d.minute, 0, 59)) << 5U) | static_cast<u32>(std::clamp(d.second, 0, 59) / 2);
+}
 
 }  // namespace dc::fs::detail

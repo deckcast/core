@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -101,11 +102,6 @@ DateTime ntfs_date(u64 time) noexcept {
     return d;
 }
 
-/// Tells if a value is a power of two.
-bool power_of_two(u64 v) noexcept {
-    return v != 0 && (v & (v - 1)) == 0;
-}
-
 /// The fields of the boot sector.
 struct Boot {
     u32 sector_bytes{0};
@@ -138,12 +134,12 @@ Result<Boot> parse_boot(std::span<const u8> s) {
     }
     Boot b;
     b.sector_bytes = le16(s.data() + 11);
-    if (!power_of_two(b.sector_bytes) || b.sector_bytes < 256 || b.sector_bytes > 4096) {
+    if (!std::has_single_bit(b.sector_bytes) || b.sector_bytes < 256 || b.sector_bytes > 4096) {
         return fail(ErrorCode::parse, "The NTFS boot sector has a sector size that is not valid");
     }
     const u8 spc = s[13];
     const u64 sectors_per_cluster = spc <= 0x80 ? spc : (u64{1} << static_cast<unsigned>(256 - spc));
-    if (!power_of_two(sectors_per_cluster) || sectors_per_cluster * b.sector_bytes > (u64{1} << 21U)) {
+    if (!std::has_single_bit(sectors_per_cluster) || sectors_per_cluster * b.sector_bytes > (u64{1} << 21U)) {
         return fail(ErrorCode::parse, "The NTFS boot sector has a cluster size that is not valid");
     }
     b.cluster_bytes = static_cast<u32>(sectors_per_cluster * b.sector_bytes);
@@ -154,8 +150,8 @@ Result<Boot> parse_boot(std::span<const u8> s) {
     if (b.clusters == 0 || b.mft_lcn >= b.clusters) {
         return fail(ErrorCode::parse, "The NTFS boot sector has no valid place for $MFT");
     }
-    if (!power_of_two(record) || record < kStride || record > 65536 || !power_of_two(index) || index < kStride ||
-        index > 65536) {
+    if (!std::has_single_bit(record) || record < kStride || record > 65536 || !std::has_single_bit(index) ||
+        index < kStride || index > 65536) {
         return fail(ErrorCode::parse, "The NTFS boot sector has a record or an index size that is not valid");
     }
     b.record_bytes = static_cast<u32>(record);
@@ -463,7 +459,7 @@ Result<std::vector<Entry>> NtfsVolume::list(const Entry& folder) {
     }
     const NtfsStream blocks = allocation != nullptr ? stream_of(*allocation) : NtfsStream{};
     const u64 block_bytes = le32(root->value.data() + 8);
-    if (allocation != nullptr && (!power_of_two(block_bytes) || block_bytes < kStride || block_bytes > 65536)) {
+    if (allocation != nullptr && (!std::has_single_bit(block_bytes) || block_bytes < kStride || block_bytes > 65536)) {
         return fail(ErrorCode::parse, "The folder " + folder.name + " has an index block size that is not valid");
     }
     // A VCN of an index block counts clusters, or 512-byte units when a block is smaller than a cluster.

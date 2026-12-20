@@ -16,6 +16,7 @@
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -64,11 +65,6 @@ enum : u64 {
 /// a record or a part of a write.
 constexpr usize sz(u64 v) noexcept {
     return static_cast<usize>(v);
-}
-
-/// Tells if a value is a power of two.
-bool power_of_two(u64 v) noexcept {
-    return v != 0 && (v & (v - 1)) == 0;
 }
 
 /// Gives the base-2 logarithm of a power of two.
@@ -340,7 +336,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         return fail(ErrorCode::invalid_argument, "An NTFS volume needs at least 8 MiB");
     }
     const u32 cb = options.cluster_bytes == 0 ? std::max<u32>(4096, ss) : options.cluster_bytes;
-    if (!power_of_two(cb) || cb < ss || cb > kIndexBlock || !power_of_two(ss) || ss < 512 || ss > 4096) {
+    if (!std::has_single_bit(cb) || cb < ss || cb > kIndexBlock || !std::has_single_bit(ss) || ss < 512 || ss > 4096) {
         return fail(ErrorCode::invalid_argument,
                     "The NTFS cluster size must be a power of two from the sector size "
                     "to 4096 bytes");

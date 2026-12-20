@@ -9,6 +9,7 @@
 
 #include <deckcast/fs/fat32.hpp>
 
+#include "fat_layout.hpp"
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
 #include "udf_descriptors.hpp"
@@ -65,31 +66,10 @@ std::u16string short_text(const u8* e) {
     return out;
 }
 
-/// Gives the FAT date of a date: the years from 1980, the month and the day.
-u32 fat_date(const DateTime& d) noexcept {
-    if (!d.valid() || d.year < 1980) {
-        return (1U << 5U) | 1U;
-    }
-    if (d.year > 2107) {
-        return (127U << 9U) | (12U << 5U) | 31U;
-    }
-    return (static_cast<u32>(d.year - 1980) << 9U) | (static_cast<u32>(std::clamp(d.month, 1, 12)) << 5U) |
-           static_cast<u32>(std::clamp(d.day, 1, 31));
-}
-
-/// Gives the FAT time of a date: the hours, the minutes and the seconds divided by 2.
-u32 fat_time(const DateTime& d) noexcept {
-    if (!d.valid() || d.year < 1980 || d.year > 2107) {
-        return 0;
-    }
-    return (static_cast<u32>(std::clamp(d.hour, 0, 23)) << 11U) |
-           (static_cast<u32>(std::clamp(d.minute, 0, 59)) << 5U) | static_cast<u32>(std::clamp(d.second, 0, 59) / 2);
-}
-
 /// Writes the dates and the first cluster into a short entry.
 void put_dates_and_cluster(u8* e, const DateTime& modified, u32 cluster) {
-    const u32 date = fat_date(modified);
-    const u32 time = fat_time(modified);
+    const u32 date = pack_fat_date(modified);
+    const u32 time = pack_fat_time(modified);
     put_le16(e + 14, time);
     put_le16(e + 16, date);
     put_le16(e + 18, date);
