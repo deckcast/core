@@ -124,4 +124,21 @@ private:
 /// and the most files. It fails with not_found when no format fits.
 [[nodiscard]] Result<const CpmFormat*> detect_cpm_format(BlockSource& source);
 
+/// A file to put on a new CP/M image.
+struct CpmNewFile {
+    u32 user{0};            ///< The user number: 0 to 15.
+    std::string name;       ///< The name and the type, for example "STAT.COM": 1 to 8 and 0 to 3 characters.
+    bool read_only{false};  ///< The read-only attribute.
+    bool system{false};     ///< The system (hidden) attribute.
+    std::vector<u8> data;   ///< The bytes. The last record is filled to 128 bytes with 1Ah (CTRL-Z).
+};
+
+/// Makes a CP/M image of a format with the files, and a CP/M 3 disk label when the label is not empty. The image is
+/// E5h (a formatted disk) apart from the directory and the data. The reserved tracks hold no system, so the disk does
+/// not start the computer. Names become capitals. It fails with invalid_argument for a bad format, a bad user number,
+/// a bad name or label (a character that is not printable ASCII, or one of < > . , ; : = ? * [ ] / and space), two
+/// files with the same user and name, too many directory entries, or files that do not fit.
+[[nodiscard]] Result<std::vector<u8>> make_cpm_image(const CpmFormat& format, std::span<const CpmNewFile> files,
+                                                     std::string_view label = {});
+
 }  // namespace dc::fs

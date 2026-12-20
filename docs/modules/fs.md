@@ -44,7 +44,7 @@
 | `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump`, `save_kryoflux_image` and `open_kryoflux_source`: KryoFlux stream files |
 | `deckcast/fs/scp.hpp` | `ScpImage`, `is_scp`, `is_scp_file`, `decode_scp`, `encode_scp`, `scp_disk_type_name`, `read_scp_image`, `save_scp_image` and `open_scp_source`: SCP flux images |
 | `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
-| `deckcast/fs/cpm.hpp` | `CpmFormat`, `cpm_formats`, `find_cpm_format`, `CpmVolume`, `open_cpm` and `detect_cpm_format`: CP/M disks (IBM 8-inch, Amstrad CPC and PCW) |
+| `deckcast/fs/cpm.hpp` | `CpmFormat`, `cpm_formats`, `find_cpm_format`, `CpmVolume`, `open_cpm` and `detect_cpm_format`: CP/M disks (IBM 8-inch, Amstrad CPC and PCW); `CpmNewFile` and `make_cpm_image`: new CP/M images |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text`, `parse_guid`, `mbr_type_text`, `gpt_type_text`, `is_extended_mbr_type` and `gpt_crc32` |
 | `deckcast/fs/partition_layout.hpp` | `LayoutEntry`, `PartitionKind`, `partition_kinds`, `find_partition_kind`, `gpt_type_of_mbr_type`, `mbr_type_of_gpt_type`, `PartitionLayout` (`make`, `from_table`, `add`, `remove`, `resize`, `move`, `update`, `free_ranges`, `validate`, `converted`, `set_geometry`, `alignment`, `type_text`), `TableWrite`, `TableWriteOptions`, `render_partition_layout` and `write_partition_layout`. See [fs-partitions.md](fs-partitions.md) and [fs-partition-labels.md](fs-partition-labels.md) |
@@ -490,6 +490,15 @@ The tests encode the examples of the description (E5 AA 00 06 for six 0xAA bytes
 - `detect_cpm_format()` tries each layout of the size of the source and keeps the one whose directory has the most good entries and no bad ones.
 
 The reader is safe on damaged disks: an entry with a block outside the disk, a bad name or a bad extent is left out, and the other files stay. The tests build Amstrad CPC, IBM 8-inch and PCW 720 KB disks by hand, with skewed sectors, files of more than one entry, 16-bit block numbers, a file part without storage and user folders, and they check that other disks give an error. `BM_CpmOpen` opens a PCW 720 KB disk with a full directory of 256 files and reads them.
+
+`make_cpm_image()` makes a new CP/M image of a format from a list of `CpmNewFile` values, from the same notes.
+
+- The image starts as E5h (a formatted disk). The reserved tracks hold no system, so the disk does not start the computer.
+- A disk label makes a CP/M 3 label entry (user 20h) first. The files get blocks in order after the directory, and one directory entry for each 16 or 8 blocks. The last record of a file is filled with 1Ah (CTRL-Z).
+- Names become capitals. A name has 1 to 8 characters and a type of 0 to 3. The characters `< > . , ; : = ? * [ ] /` and space are refused.
+- The sector skew of the format applies to the directory and the data, as in the reader. `cpm_layout.hpp` holds the offset rule that the reader and the maker share.
+
+The tests make an image of each known format and open it with `open_cpm()` and `detect_cpm_format()`. No CP/M tool is on the list of black-box validators.
 
 ## FAT floppy images
 
