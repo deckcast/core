@@ -163,7 +163,7 @@ Result<std::vector<u8>> make_cpm_image(const CpmFormat& f, std::span<const CpmNe
                     e[16 + i] = static_cast<u8>(b);
                 }
                 for (u32 k = 0; k < per_block && i * per_block + k < here; ++k) {
-                    const usize from = (usize{first} + i * per_block + k) * kCpmRecord;
+                    const usize from = (usize{first} + usize{i} * per_block + k) * kCpmRecord;
                     u8* out = image.data() + cpm_record_offset(f, u64{b} * per_block + k);
                     const usize take = std::min<usize>(kCpmRecord, file.data.size() - from);
                     std::copy_n(file.data.begin() + static_cast<std::ptrdiff_t>(from), take, out);
