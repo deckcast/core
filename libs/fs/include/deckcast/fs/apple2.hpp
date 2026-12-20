@@ -121,4 +121,32 @@ private:
 /// fails with parse for a source without a volume.
 [[nodiscard]] Result<Apple2Volume> open_apple2(BlockSource& source);
 
+/// A file or a folder to put on a new Apple II image.
+struct Apple2NewFile {
+    std::string path;      ///< ProDOS: the path, for example "GAMES/HELLO". DOS 3.3: the name (no folders).
+    bool folder{false};    ///< A ProDOS folder (subdirectory).
+    u8 type{0x06};         ///< The file type: the DOS 3.3 type byte without bit 7 (0 T, 1 I, 2 A, 4 B), or ProDOS.
+    u16 aux_type{0};       ///< The ProDOS auxiliary type (for example the load address of a BIN file).
+    bool locked{false};    ///< DOS 3.3: locked. ProDOS: the access byte denies write, rename and delete.
+    std::vector<u8> data;  ///< The bytes of a file. DOS 3.3 keeps them as they are (with the header of a B or A file).
+};
+
+/// Makes a 5.25-inch DOS 3.3 image (143360 bytes) with a volume number (1 to 254) and the files, in the sector order
+/// of the image. Tracks 0 to 2 are marked as used, as on a disk that INIT made, but they hold no DOS, so the disk does
+/// not start the computer. Track 17 holds the VTOC and the catalog (15 sectors, 105 files). It fails with
+/// invalid_argument for a bad volume number, a name of more than 30 characters or with a character that is not
+/// printable ASCII or is a comma, a folder, two files with the same name, too many files, or files that do not fit.
+[[nodiscard]] Result<std::vector<u8>> make_dos33_image(u32 volume, std::span<const Apple2NewFile> files,
+                                                       Apple2Order order = Apple2Order::dos);
+
+/// Makes a ProDOS image of a number of 512-byte blocks (280 for a 5.25-inch disk, 1600 for a 3.5-inch disk, up to
+/// 65535) with a volume name and the files and folders, in the sector order of the image (DOS order is only for 280
+/// blocks). Blocks 0 and 1 hold no boot code. The volume directory takes blocks 2 to 5 and the bitmap follows. Files
+/// are seedling, sapling or tree files. All dates are the date created. It fails with invalid_argument for a bad
+/// name (1 to 15 letters, digits and periods, starting with a letter), a path whose folder is not in the list before
+/// it, two entries with the same path, more than 51 entries in the volume directory, or files that do not fit.
+[[nodiscard]] Result<std::vector<u8>> make_prodos_image(std::string_view label, u32 blocks,
+                                                        std::span<const Apple2NewFile> files, const DateTime& created,
+                                                        Apple2Order order = Apple2Order::prodos);
+
 }  // namespace dc::fs

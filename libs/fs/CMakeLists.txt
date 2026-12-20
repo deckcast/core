@@ -58,6 +58,7 @@ dc_add_library(fs
     src/amiga.cpp
     src/amiga_track.cpp
     src/apple2.cpp
+    src/apple2_make.cpp
     src/d64.cpp
     src/iso9660.cpp
     src/iso_builder.cpp
