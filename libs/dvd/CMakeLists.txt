@@ -5,6 +5,7 @@
 dc_add_library(dvd
   SOURCES
     src/check.cpp
+    src/navigation.cpp
     src/project.cpp
     src/project_file.cpp
   DEPS
@@ -13,6 +14,7 @@ dc_add_library(dvd
     nlohmann_json::nlohmann_json
   TESTS
     tests/check_test.cpp
+    tests/navigation_test.cpp
     tests/project_file_test.cpp
     tests/project_test.cpp
   BENCHMARKS
