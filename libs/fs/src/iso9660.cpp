@@ -3,6 +3,7 @@
 #include <deckcast/fs/iso9660.hpp>
 
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/base/types.hpp>
 
@@ -17,6 +18,7 @@ namespace dc::fs {
 
 using detail::le16;
 using detail::le32;
+using detail::utf16_bytes_to_utf8;
 
 namespace {
 
@@ -60,25 +62,6 @@ std::string clean_name(std::string name) {
         name.pop_back();
     }
     return name;
-}
-
-/// Adds a code point to a UTF-8 text.
-void append_utf8(std::string& out, u32 cp) {
-    if (cp < 0x80) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (cp >> 6U)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3FU)));
-    } else if (cp < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (cp >> 12U)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3FU)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (cp >> 18U)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 12U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3FU)));
-    }
 }
 
 /// The fields of one directory record.
@@ -186,24 +169,7 @@ DateTime parse_volume_date(std::span<const u8, 17> b) noexcept {
 
 /// Joins surrogate pairs. A lone surrogate becomes U+FFFD.
 std::string joliet_to_utf8(std::span<const u8> bytes) {
-    std::string out;
-    out.reserve(bytes.size());
-    for (usize i = 0; i + 1 < bytes.size(); i += 2) {
-        u32 cp = (static_cast<u32>(bytes[i]) << 8U) | bytes[i + 1];
-        if (cp >= 0xD800 && cp <= 0xDBFF && i + 3 < bytes.size()) {
-            const u32 low = (static_cast<u32>(bytes[i + 2]) << 8U) | bytes[i + 3];
-            if (low >= 0xDC00 && low <= 0xDFFF) {
-                cp = 0x10000 + ((cp - 0xD800) << 10U) + (low - 0xDC00);
-                i += 2;
-            } else {
-                cp = 0xFFFD;
-            }
-        } else if (cp >= 0xD800 && cp <= 0xDFFF) {
-            cp = 0xFFFD;
-        }
-        append_utf8(out, cp);
-    }
-    return out;
+    return utf16_bytes_to_utf8(bytes, true);
 }
 
 /// Reads block 16 of the session and compares the standard identifier.

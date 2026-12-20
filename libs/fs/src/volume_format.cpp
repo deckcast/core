@@ -7,24 +7,25 @@
 
 #include "exfat_util.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cctype>
 #include <chrono>
 #include <cstring>
 #include <memory>
 
 namespace dc::fs {
 
-namespace {
-
+using detail::ascii_lower;
 using detail::le16;
 using detail::le64;
 using detail::put_le16;
 using detail::put_le32;
 using detail::put_le64;
+
+namespace {
 
 /// The bytes that the exFAT writer gives to the drive in one write.
 constexpr usize kWriteChunk = 1U << 20U;
@@ -298,10 +299,7 @@ const char* to_string(VolumeKind kind) noexcept {
 
 /// Compares the name without case.
 Result<VolumeKind> parse_volume_kind(std::string_view name) {
-    std::string lower;
-    for (const char c : name) {
-        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
+    const std::string lower = ascii_lower(name);
     if (lower == "fat32") {
         return VolumeKind::fat32;
     }

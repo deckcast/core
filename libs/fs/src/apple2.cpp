@@ -6,11 +6,11 @@
 #include <deckcast/fs/extent_read.hpp>
 #include "apple2_layout.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cctype>
 #include <optional>
 
 namespace dc::fs {
@@ -22,6 +22,7 @@ using detail::kProdosToPhysical;
 using detail::le16;
 using detail::le24;
 using detail::le32;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -97,13 +98,6 @@ std::string dos_type_name(u8 type) {
         case 0x40: return "BB";
         default: return "?";
     }
-}
-
-/// Compares names without case.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
 }
 
 /// Adds a piece of a file to extents, and joins it to the last extent when they touch.
@@ -654,7 +648,7 @@ Result<Apple2File> Apple2Volume::file_info(const Entry& entry) const {
 
 /// Compares the two names with the rule of the file system.
 bool Apple2Volume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name(entry_name, path_part);
+    return same_name_ascii(entry_name, path_part);
 }
 
 }  // namespace dc::fs

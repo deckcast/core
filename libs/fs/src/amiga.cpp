@@ -4,12 +4,17 @@
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "text_codec.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <map>
 
 namespace dc::fs {
+
+using detail::ascii_lower;
+using detail::same_name_ascii;
+
 namespace {
 
 /// The longs of a block.
@@ -215,22 +220,6 @@ u32 amiga_hash(std::span<const u8> name, bool intl) noexcept {
         hash = (hash * 13 + amiga_upper(c, intl)) & 0x7FFU;
     }
     return hash % kHashSize;
-}
-
-/// Compares names without case.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
-}
-
-/// Gives a name in lower case, to sort without case.
-std::string fold(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
 }
 
 /// Reads one block of the volume.
@@ -503,7 +492,8 @@ Result<std::vector<Entry>> AmigaVolume::list(const Entry& folder) {
     for (const u64 k : kids_of(folder.id)) {
         out.push_back(records_[static_cast<usize>(k - 1)].entry);
     }
-    std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return fold(a.name) < fold(b.name); });
+    std::sort(out.begin(), out.end(),
+              [](const Entry& a, const Entry& b) { return ascii_lower(a.name) < ascii_lower(b.name); });
     return out;
 }
 
@@ -607,7 +597,7 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
         if (!comment.ok() || comment.value().size() > 79) {
             return fail(ErrorCode::invalid_argument, "The comment of " + f.path + " is too long");
         }
-        const auto parent = folders.find(fold(parent_path));
+        const auto parent = folders.find(ascii_lower(parent_path));
         if (parent == folders.end()) {
             return fail(ErrorCode::invalid_argument, "The folder of " + f.path + " is not in the list before it");
         }
@@ -638,7 +628,7 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
             put(blk(last), kHashChain, hb);
         }
         if (f.folder) {
-            folders[fold(path)] = hb;
+            folders[ascii_lower(path)] = hb;
             continue;
         }
         put(h, kByteSize, static_cast<u32>(f.data.size()));
@@ -717,7 +707,7 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
 
 /// Compares the two names with the rule of the file system.
 bool AmigaVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name(entry_name, path_part);
+    return same_name_ascii(entry_name, path_part);
 }
 
 }  // namespace dc::fs

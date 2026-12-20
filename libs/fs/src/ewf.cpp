@@ -3,6 +3,7 @@
 
 #include "ewf_internal.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/path.hpp>
@@ -16,6 +17,12 @@
 #include <limits>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::put_le64;
+using detail::utf16_bytes_to_utf8;
 
 using namespace ewf;
 
@@ -136,7 +143,7 @@ std::string ltree_text(std::span<const u8> data) {
     if (size > 0 && size < text.size()) {
         text = text.first(static_cast<usize>(size));
     }
-    return utf16_to_utf8(text, true);
+    return utf16_bytes_to_utf8(text, false);
 }
 
 /// Gives the text of a serialized object of EWF2: zlib data or plain bytes, then UTF-16 with or without a byte

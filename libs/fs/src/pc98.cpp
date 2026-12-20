@@ -5,14 +5,15 @@
 #include <deckcast/fs/pc98.hpp>
 
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <fstream>
 #include <map>
 
 namespace dc::fs {
 
+using detail::ascii_lower;
 using detail::le16;
 using detail::le32;
 using detail::put_le16;
@@ -108,10 +109,7 @@ Result<std::vector<u8>> read_bytes(const std::filesystem::path& file) {
 
 /// Gives the extension of a file in lower case.
 std::string lower_extension(const std::filesystem::path& file) {
-    std::string ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-    return ext;
+    return ascii_lower(file.extension().string());
 }
 
 }  // namespace

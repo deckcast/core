@@ -5,10 +5,10 @@
 
 #include "deckcast/fs/extent_read.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -18,6 +18,7 @@ namespace dc::fs {
 using detail::be16;
 using detail::be24;
 using detail::be32;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -58,13 +59,6 @@ std::string entry_name(const u8* p, usize n) {
         name.pop_back();
     }
     return name.empty() ? std::string("_") : name;
-}
-
-/// Tells if two names are the same without case.
-bool same_name(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
 }
 
 /// Puts folders first, then sorts by name.
@@ -325,7 +319,7 @@ Result<EnsoniqFile> EnsoniqVolume::file_info(const Entry& entry) const {
 
 /// Compares the two names with the rule of the file system.
 bool EnsoniqVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name(entry_name, path_part);
+    return same_name_ascii(entry_name, path_part);
 }
 
 /// Gives the depth limit of the read limits.

@@ -5,20 +5,22 @@
 #include <deckcast/fs/extent_read.hpp>
 
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <map>
 #include <optional>
 #include <set>
 
 namespace dc::fs {
 
+using detail::ascii_upper;
 using detail::le16;
 using detail::le24;
 using detail::le32;
 using detail::put_le;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -168,13 +170,6 @@ DateTime date_of(u64 centiseconds) {
                     static_cast<int>(rest / 60 % 60),
                     static_cast<int>(rest % 60),
                     0};
-}
-
-/// Tells if two names are the same when case is ignored.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
 }
 
 /// Adds a piece of data to extents, and joins it to the last extent when they touch.
@@ -676,9 +671,8 @@ void write_dir(std::vector<u8>& img, u64 at, u32 dir_bytes, bool nick, const std
         /// Compares two names without case.
         const auto& x = nodes[a].name;
         const auto& y = nodes[b].name;
-        return std::lexicographical_compare(x.begin(), x.end(), y.begin(), y.end(), [](char p, char q) {
-            return std::toupper(static_cast<unsigned char>(p)) < std::toupper(static_cast<unsigned char>(q));
-        });
+        return std::lexicographical_compare(x.begin(), x.end(), y.begin(), y.end(),
+                                            [](char p, char q) { return ascii_upper(p) < ascii_upper(q); });
     });
     const bool small = dir_bytes == kSmallDir;
     usize e = 5;
@@ -743,7 +737,7 @@ Result<std::vector<Node>> build_tree(std::span<const AdfsNewFile> files, usize m
             const auto& kids = nodes[at].kids;
             const auto found = std::find_if(kids.begin(), kids.end(),
                                             /// Finds a node of the same name.
-                                            [&](usize k) { return same_name(nodes[k].name, name); });
+                                            [&](usize k) { return same_name_ascii(nodes[k].name, name); });
             if (slash == std::string_view::npos) {
                 if (found != kids.end()) {
                     return fail(ErrorCode::invalid_argument, "Two files have the path " + f.path);
@@ -937,7 +931,7 @@ Result<std::vector<u8>> make_adfs_image(AdfsFormat format, std::string_view labe
 
 /// Compares the two names with the rule of the file system.
 bool AdfsVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name(entry_name, path_part);
+    return same_name_ascii(entry_name, path_part);
 }
 
 }  // namespace dc::fs

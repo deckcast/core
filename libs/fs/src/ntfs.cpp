@@ -12,6 +12,7 @@
 #include "ntfs_blocks.hpp"
 #include "ntfs_build.hpp"
 #include "ntfs_upcase.hpp"
+#include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -22,6 +23,8 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::utf8_to_utf16;
 
 namespace {
 
@@ -109,7 +112,7 @@ Result<std::vector<Item>> build_items(const std::vector<FatNode>& nodes) {
         std::string_view rest = node.path;
         for (;;) {
             const auto slash = rest.find('/');
-            const std::u16string name = udf::utf8_to_utf16(rest.substr(0, slash));
+            const std::u16string name = utf8_to_utf16(rest.substr(0, slash));
             const bool last = slash == std::string_view::npos;
             if (bad_name(name) || name.size() > 255) {
                 return fail(ErrorCode::invalid_argument,
@@ -342,7 +345,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
                     "The NTFS cluster size must be a power of two from the sector size "
                     "to 4096 bytes");
     }
-    const auto label = udf::utf8_to_utf16(options.label);
+    const auto label = utf8_to_utf16(options.label);
     if (label.size() > 32) {
         return fail(ErrorCode::invalid_argument, "An NTFS volume label has at most 32 characters");
     }

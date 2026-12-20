@@ -10,6 +10,7 @@
 #include "image_io.hpp"
 #include "le_bytes.hpp"
 #include "lzh.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/cd/crc.hpp>
 
@@ -80,20 +81,6 @@ u32 crc32_of(std::span<const u8> bytes) noexcept {
     cd::Crc32 crc;
     crc.update(bytes);
     return crc.value();
-}
-
-/// Appends a code point to UTF-8 text.
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out.push_back(static_cast<char>(c));
-    } else if (c < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (c >> 6)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-    } else {
-        out.push_back(static_cast<char>(0xE0 | (c >> 12)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-    }
 }
 
 /// Tells if bytes are UTF-8 text with a byte that is not ASCII.

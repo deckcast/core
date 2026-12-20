@@ -5,14 +5,15 @@
 
 #include "deckcast/fs/extent_read.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 
 namespace dc::fs {
 
 using detail::le16;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -224,10 +225,7 @@ Result<u8> AkaiVolume::file_type(const Entry& entry) const {
 
 /// Compares the names without case.
 bool AkaiVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return entry_name.size() == path_part.size() &&
-           std::equal(entry_name.begin(), entry_name.end(), path_part.begin(), [](char a, char b) {
-               return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-           });
+    return same_name_ascii(entry_name, path_part);
 }
 
 }  // namespace dc::fs

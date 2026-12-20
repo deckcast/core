@@ -7,6 +7,7 @@ dc_add_library(fs
     src/block_source.cpp
     src/byte_source.cpp
     src/codecs.cpp
+    src/text_codec.cpp
     src/image_io.cpp
     src/packed_image.cpp
     src/stream_image.cpp

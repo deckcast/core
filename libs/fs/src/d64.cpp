@@ -4,6 +4,7 @@
 #include "deckcast/fs/d64.hpp"
 
 #include "deckcast/fs/extent_read.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,9 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::ascii_lower;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -51,13 +55,6 @@ std::string petscii_name(std::span<const u8> bytes) {
         }
     }
     return name;
-}
-
-/// Tells if two names are the same without case.
-bool same_name(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
 }
 
 /// Gives the tracks and the error-byte flag of an image size, or 0 tracks for a size that is not a D64.
@@ -234,9 +231,7 @@ Result<void> D64Volume::read_directory() {
             rec.file.blocks = static_cast<u16>(p[0x1E] | (p[0x1F] << 8U));
             rec.file.raw_name = petscii_name(std::span<const u8>(p + 5, 16));
             std::string name = rec.file.raw_name.empty() ? std::string("_") : rec.file.raw_name;
-            std::string ext = d64_type_name(type);
-            std::transform(ext.begin(), ext.end(), ext.begin(),
-                           [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+            const std::string ext = ascii_lower(d64_type_name(type));
             rec.entry.name = name + "." + ext;
             auto extents = chain(p[3], p[4]);
             if (extents.ok()) {
@@ -276,7 +271,7 @@ Result<Entry> D64Volume::find(std::string_view path) {
         return root_;
     }
     for (const auto& rec : records_) {
-        if (same_name(rec.entry.name, path)) {
+        if (same_name_ascii(rec.entry.name, path)) {
             return rec.entry;
         }
     }

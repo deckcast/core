@@ -5,6 +5,7 @@
 #include <deckcast/fs/extent_read.hpp>
 
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,7 @@ namespace dc::fs {
 
 using detail::le16;
 using detail::le32;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -81,15 +83,6 @@ std::string entry_name(const u8* p) {
         out.pop_back();
     }
     return out;
-}
-
-/// Compares two names, ignoring the case of ASCII letters.
-bool same_name(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               /// Makes an ASCII letter small.
-               const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-               return lower(x) == lower(y);
-           });
 }
 
 /// Gives the extension of a file type: ".E4B" for a bank, else "." and the type.
@@ -243,7 +236,7 @@ Result<Entry> EmuE4Volume::find(std::string_view path) {
     const auto slash = path.find('/');
     const std::string_view first = path.substr(0, slash);
     for (const auto& f : folders_) {
-        if (!same_name(f.entry.name, first)) {
+        if (!same_name_ascii(f.entry.name, first)) {
             continue;
         }
         if (slash == std::string_view::npos) {
@@ -251,7 +244,7 @@ Result<Entry> EmuE4Volume::find(std::string_view path) {
         }
         const std::string_view rest = path.substr(slash + 1);
         for (const usize i : f.files) {
-            if (same_name(records_[i].entry.name, rest)) {
+            if (same_name_ascii(records_[i].entry.name, rest)) {
                 return records_[i].entry;
             }
         }

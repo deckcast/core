@@ -14,9 +14,11 @@
 
 #include "apple2_layout.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 namespace dc::fs {
 
+using detail::ascii_upper;
 using detail::put_le16;
 
 namespace {
@@ -363,9 +365,7 @@ Result<std::vector<u8>> make_prodos_image(std::string_view label, u32 blocks, st
         if (!name.ok()) {
             return name.error();
         }
-        std::string upper_folder = folder;
-        std::transform(upper_folder.begin(), upper_folder.end(), upper_folder.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        const std::string upper_folder = ascii_upper(folder);
         const auto found = dir_of.find(upper_folder);
         if (found == dir_of.end()) {
             return bad("The folder of " + f.path + " is not in the list before it");

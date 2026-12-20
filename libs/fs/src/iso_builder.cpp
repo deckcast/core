@@ -4,6 +4,7 @@
 
 #include "el_torito.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -17,10 +18,12 @@
 
 namespace dc::fs {
 
+using detail::next_code_point;
 using detail::put_be16;
 using detail::put_be32;
 using detail::put_le16;
 using detail::put_le32;
+using detail::utf8_to_utf16;
 
 namespace {
 
@@ -117,7 +120,7 @@ std::string to_iso_chars(std::string_view s, bool a_chars) {
     std::string out;
     usize i = 0;
     while (i < s.size()) {
-        const u32 cp = udf::next_code_point(s, i);
+        const u32 cp = next_code_point(s, i);
         char c = '_';
         if (cp >= 'a' && cp <= 'z') {
             c = static_cast<char>(cp - 'a' + 'A');
@@ -147,7 +150,7 @@ void put_joliet_text(u8* p, usize n, std::string_view text) {
     if (n % 2 != 0) {
         p[n - 1] = 0;
     }
-    const std::u16string t = udf::utf8_to_utf16(text);
+    const std::u16string t = utf8_to_utf16(text);
     for (usize i = 0; i < t.size() && 2 * i + 1 < n; ++i) {
         put_be16(p + 2 * i, t[i]);
     }
@@ -156,7 +159,7 @@ void put_joliet_text(u8* p, usize n, std::string_view text) {
 /// Changes a name into a Joliet name: the characters * / : ; ? and \ become '_', and the name has at most 64
 /// UTF-16 units.
 std::u16string joliet_name(std::string_view name) {
-    std::u16string n = udf::utf8_to_utf16(name);
+    std::u16string n = utf8_to_utf16(name);
     for (auto& c : n) {
         if (c < 0x20 || c == u'*' || c == u'/' || c == u':' || c == u';' || c == u'?' || c == u'\\') {
             c = u'_';

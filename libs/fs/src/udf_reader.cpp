@@ -7,6 +7,7 @@
 #include <deckcast/fs/udf_reader.hpp>
 
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,8 @@ namespace dc::fs {
 using detail::le16;
 using detail::le32;
 using detail::le64;
+using detail::put_utf8;
+using detail::utf16_bytes_to_utf8;
 
 namespace {
 
@@ -51,25 +54,6 @@ bool tag_is(std::span<const u8> d, u16 id) noexcept {
         }
     }
     return sum == d[4];
-}
-
-/// Puts a code point in UTF-8.
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out += static_cast<char>(c);
-    } else if (c < 0x800) {
-        out += static_cast<char>(0xC0 | (c >> 6U));
-        out += static_cast<char>(0x80 | (c & 0x3FU));
-    } else if (c < 0x10000) {
-        out += static_cast<char>(0xE0 | (c >> 12U));
-        out += static_cast<char>(0x80 | ((c >> 6U) & 0x3FU));
-        out += static_cast<char>(0x80 | (c & 0x3FU));
-    } else {
-        out += static_cast<char>(0xF0 | (c >> 18U));
-        out += static_cast<char>(0x80 | ((c >> 12U) & 0x3FU));
-        out += static_cast<char>(0x80 | ((c >> 6U) & 0x3FU));
-        out += static_cast<char>(0x80 | (c & 0x3FU));
-    }
 }
 
 /// Gives the text of a dstring field: the last byte is the length of the CS0 string at the start.
@@ -483,17 +467,7 @@ std::string udf_cs0_to_utf8(std::span<const u8> bytes) {
             put_utf8(out, bytes[i]);
         }
     } else if (bytes[0] == 16) {
-        for (usize i = 1; i + 1 < bytes.size(); i += 2) {
-            u32 c = (u32{bytes[i]} << 8U) | bytes[i + 1];
-            if (c >= 0xD800 && c < 0xDC00 && i + 3 < bytes.size()) {
-                const u32 low = (u32{bytes[i + 2]} << 8U) | bytes[i + 3];
-                if (low >= 0xDC00 && low < 0xE000) {
-                    c = 0x10000 + ((c - 0xD800) << 10U) + (low - 0xDC00);
-                    i += 2;
-                }
-            }
-            put_utf8(out, c);
-        }
+        out = utf16_bytes_to_utf8(bytes.subspan(1), true);
     }
     return out;
 }

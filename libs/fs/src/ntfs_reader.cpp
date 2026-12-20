@@ -6,6 +6,7 @@
 #include "erase_plan_util.hpp"
 #include "le_bytes.hpp"
 #include "ntfs_blocks.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,9 +18,11 @@
 
 namespace dc::fs {
 
+using detail::ascii_lower;
 using detail::le16;
 using detail::le32;
 using detail::le64;
+using detail::utf16_to_utf8;
 
 namespace {
 
@@ -60,43 +63,6 @@ constexpr u64 kSeconds1601To1970 = 11644473600ULL;
 constexpr u64 kMaxAttributeList = u64{16} << 20U;
 constexpr usize kMaxExtensionRecords = 4096;
 
-/// Appends a code point to UTF-8 text.
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out.push_back(static_cast<char>(c));
-    } else if (c < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (c >> 6U)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    } else if (c < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (c >> 12U)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (c >> 18U)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 12U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-    }
-}
-
-/// Gives UTF-8 text of UTF-16 code units. An unpaired surrogate becomes U+FFFD.
-std::string utf16_to_utf8(std::u16string_view units) {
-    std::string out;
-    out.reserve(units.size());
-    for (usize i = 0; i < units.size(); ++i) {
-        const u32 c = units[i];
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
-            put_utf8(out, 0x10000 + ((c - 0xD800) << 10U) + (static_cast<u32>(units[i + 1]) - 0xDC00));
-            ++i;
-        } else if (c >= 0xD800 && c < 0xE000) {
-            put_utf8(out, 0xFFFD);
-        } else {
-            put_utf8(out, c);
-        }
-    }
-    return out;
-}
-
 /// Gives the UTF-16 code units of little-endian bytes.
 std::u16string units_of(const u8* p, usize count) {
     std::u16string out(count, u'\0');
@@ -133,17 +99,6 @@ DateTime ntfs_date(u64 time) noexcept {
     d.minute = static_cast<int>(in_day / 60 % 60);
     d.second = static_cast<int>(in_day % 60);
     return d;
-}
-
-/// Makes ASCII letters small, for a comparison that ignores their case.
-std::string fold(std::string_view text) {
-    std::string out(text);
-    for (auto& c : out) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-    return out;
 }
 
 /// Tells if a value is a power of two.
@@ -1162,7 +1117,7 @@ bool has_ntfs(BlockSource& source) {
 
 /// Compares the two names with the rule of the file system.
 bool NtfsVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return fold(entry_name) == fold(path_part);
+    return ascii_lower(entry_name) == ascii_lower(path_part);
 }
 
 /// Gives the depth limit of the read limits.

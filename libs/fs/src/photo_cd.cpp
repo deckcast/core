@@ -8,9 +8,9 @@
 #include <deckcast/fs/photo_cd.hpp>
 
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstring>
 
@@ -18,6 +18,7 @@ namespace dc::fs {
 
 using detail::be16;
 using detail::be32;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -243,17 +244,10 @@ u8 srgb_byte(f64 v) noexcept {
     return to_byte(e * 255.0);
 }
 
-/// Tells if two names are the same without regard to case.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
-}
-
 /// Finds an entry of a list by name, without regard to case.
 const Entry* find_name(const std::vector<Entry>& list, std::string_view name, bool folder) {
     for (const auto& e : list) {
-        if (e.folder == folder && same_name(e.name, name)) {
+        if (e.folder == folder && same_name_ascii(e.name, name)) {
             return &e;
         }
     }
@@ -607,7 +601,8 @@ Result<PhotoCd> find_photo_cd(IsoVolume& volume) {
     }
     PhotoCd disc;
     for (const auto& e : list.value()) {
-        if (!e.folder && e.name.size() > 4 && same_name(std::string_view(e.name).substr(e.name.size() - 4), ".PCD")) {
+        if (!e.folder && e.name.size() > 4 &&
+            same_name_ascii(std::string_view(e.name).substr(e.name.size() - 4), ".PCD")) {
             disc.images.push_back(e);
         }
     }

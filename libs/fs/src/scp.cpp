@@ -3,12 +3,12 @@
 
 #include "flux_sides.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/scp.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -16,6 +16,7 @@
 
 namespace dc::fs {
 
+using detail::ascii_lower;
 using detail::le16;
 using detail::le32;
 
@@ -141,11 +142,7 @@ bool is_scp(std::span<const u8> bytes) noexcept {
 
 /// Compares the extension without case.
 bool is_scp_file(const std::filesystem::path& file) {
-    std::string ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   /// Makes a letter small.
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-    return ext == ".scp";
+    return ascii_lower(file.extension().string()) == ".scp";
 }
 
 /// Names the disk types of the specification.

@@ -8,6 +8,8 @@
 // values are little-endian.
 
 #include "codecs.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "vdisk_internal.hpp"
 
 #include <algorithm>
@@ -110,13 +112,7 @@ Descriptor parse_descriptor(const std::string& text) {
         if (line.empty() || line[0] == '#') {
             continue;
         }
-        const std::string upper = [&] {
-            std::string u = line.substr(0, 8);
-            for (char& c : u) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            }
-            return u;
-        }();
+        const std::string upper = ascii_upper(std::string_view(line).substr(0, 8));
         if (upper.rfind("RW ", 0) == 0 || upper.rfind("RDONLY ", 0) == 0 || upper.rfind("NOACCESS", 0) == 0) {
             std::istringstream fields(line);
             std::string access;

@@ -3,6 +3,7 @@
 
 #include "flux_sides.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/hfe.hpp>
@@ -20,6 +21,7 @@
 namespace dc::fs {
 
 using detail::append_le;
+using detail::ascii_lower;
 using detail::le16;
 using detail::le32;
 
@@ -108,9 +110,7 @@ Result<std::vector<u8>> read_bytes(const std::filesystem::path& file) {
 
 /// Gives the cylinder and the head of a track file name, or false when the name has another form.
 bool parse_track_name(const std::filesystem::path& file, u32& cylinder, u32& head) {
-    std::string name = file.filename().string();
-    std::transform(name.begin(), name.end(), name.begin(),
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    const std::string name = ascii_lower(file.filename().string());
     // trackCC.H.raw: five letters, one or more digits, a dot, one digit, ".raw".
     if (name.size() < 12 || name.compare(0, 5, "track") != 0 || name.compare(name.size() - 4, 4, ".raw") != 0) {
         return false;

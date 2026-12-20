@@ -8,6 +8,7 @@
 
 #include "boot/boot_code.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -20,6 +21,7 @@ namespace dc::fs {
 
 using detail::put_le16;
 using detail::put_le32;
+using detail::utf8_to_utf16;
 
 namespace {
 
@@ -291,7 +293,7 @@ Result<void> name_items(std::vector<Item>& items, u64 cluster_bytes) {
         for (const usize c : folder.children) {
             Item& item = items[c];
             item.long_name = fat_needs_long_name(item.name);
-            item.utf16 = udf::utf8_to_utf16(item.name);
+            item.utf16 = utf8_to_utf16(item.name);
             if (item.utf16.size() > 255) {
                 return fail(ErrorCode::invalid_argument,
                             "The name \"" + item.name + "\" is longer than 255 characters");

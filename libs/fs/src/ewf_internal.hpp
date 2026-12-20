@@ -12,6 +12,7 @@
 #include <deckcast/fs/iso9660.hpp>
 
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <array>
 #include <optional>
@@ -28,6 +29,9 @@ using detail::le64;
 using detail::put_le16;
 using detail::put_le32;
 using detail::put_le64;
+using detail::put_utf8;
+using detail::utf16_bytes_to_utf8;
+using detail::utf8_to_utf16le;
 
 /// The signature of an E01 or S01 segment file (EWF version 1).
 inline constexpr std::array<u8, 8> kEvf1{'E', 'V', 'F', 0x09, 0x0D, 0x0A, 0xFF, 0x00};
@@ -83,10 +87,6 @@ enum ChunkFlag2 : u32 {
 /// Gives the Adler-32 checksum of bytes.
 [[nodiscard]] u32 adler32(std::span<const u8> bytes) noexcept;
 
-/// Gives UTF-8 text from UTF-16 code units in bytes. little tells the byte order. An unpaired surrogate gives U+FFFD.
-[[nodiscard]] std::string utf16_to_utf8(std::span<const u8> bytes, bool little);
-/// Gives UTF-16 little-endian bytes of UTF-8 text, without a byte order mark.
-[[nodiscard]] std::vector<u8> utf8_to_utf16le(std::string_view text);
 /// Gives the UTF-8 text of a header text: UTF-16 with a byte order mark, UTF-16 little-endian without one (when the
 /// second byte is zero), or 8-bit text (taken as Latin-1).
 [[nodiscard]] std::string decode_text(std::span<const u8> bytes);

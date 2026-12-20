@@ -5,7 +5,9 @@
 // so the readers make one: access points of the deflate stream, and the blocks of a bzip2 stream.
 
 #include "codecs.hpp"
+#include "le_bytes.hpp"
 #include "packed_internal.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/base/thread_pool.hpp>
 #include <deckcast/fs/block_source.hpp>
@@ -630,9 +632,7 @@ void read_zip64_extra(std::span<const u8> extra, ZipEntry& e, bool size_max, boo
 
 /// Tells if a name has an extension of a disc or disk image.
 bool image_name(const std::string& name) {
-    std::string lower = name;
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    const std::string lower = ascii_lower(name);
     for (const char* ext : {".iso", ".bin", ".img", ".ima", ".udf", ".toast", ".cdr", ".vfd", ".flp", ".dsk"}) {
         const std::string e(ext);
         if (lower.size() > e.size() && lower.compare(lower.size() - e.size(), e.size(), e) == 0) {

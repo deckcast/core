@@ -6,6 +6,7 @@
 
 #include "deckcast/fs/hfsplus.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/partition.hpp>
@@ -23,6 +24,8 @@ namespace dc::fs {
 using detail::be16;
 using detail::be32;
 using detail::be64;
+using detail::next_utf16;
+using detail::put_utf8;
 
 namespace {
 
@@ -135,32 +138,9 @@ std::u16string uni_name(std::span<const u8> bytes) {
 std::string utf8_name(std::u16string_view name) {
     std::string out;
     out.reserve(name.size());
-    for (usize i = 0; i < name.size(); ++i) {
-        u32 cp = name[i];
-        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < name.size() && name[i + 1] >= 0xDC00 && name[i + 1] < 0xE000) {
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (static_cast<u32>(name[i + 1]) - 0xDC00);
-            ++i;
-        } else if (cp >= 0xD800 && cp < 0xE000) {
-            cp = 0xFFFD;
-        }
-        if (cp == '/') {
-            cp = ':';
-        }
-        if (cp < 0x80) {
-            out += static_cast<char>(cp);
-        } else if (cp < 0x800) {
-            out += static_cast<char>(0xC0 | (cp >> 6));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else if (cp < 0x10000) {
-            out += static_cast<char>(0xE0 | (cp >> 12));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (cp >> 18));
-            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        }
+    for (usize i = 0; i < name.size();) {
+        const u32 cp = next_utf16(name.size(), [name](usize k) { return u32{name[k]}; }, i);
+        put_utf8(out, cp == '/' ? u32{':'} : cp);
     }
     return out;
 }

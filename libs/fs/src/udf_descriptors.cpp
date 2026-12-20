@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include "udf_descriptors.hpp"
+#include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,6 +10,8 @@
 #include <cstring>
 
 namespace dc::fs::udf {
+
+using detail::utf8_to_utf16;
 
 namespace {
 
@@ -187,64 +191,6 @@ std::string volume_set_id(const Volume& v) {
 }
 
 }  // namespace
-
-/// Reads the next code point of a UTF-8 text. A bad sequence gives U+FFFD and moves one byte.
-u32 next_code_point(std::string_view s, usize& i) noexcept {
-    const auto b0 = static_cast<u8>(s[i]);
-    usize n = 0;
-    u32 cp = 0;
-    if (b0 < 0x80) {
-        ++i;
-        return b0;
-    }
-    if ((b0 & 0xE0U) == 0xC0) {
-        n = 1;
-        cp = b0 & 0x1FU;
-    } else if ((b0 & 0xF0U) == 0xE0) {
-        n = 2;
-        cp = b0 & 0x0FU;
-    } else if ((b0 & 0xF8U) == 0xF0) {
-        n = 3;
-        cp = b0 & 0x07U;
-    } else {
-        ++i;
-        return 0xFFFD;
-    }
-    if (i + n >= s.size()) {
-        ++i;
-        return 0xFFFD;
-    }
-    for (usize k = 1; k <= n; ++k) {
-        const auto b = static_cast<u8>(s[i + k]);
-        if ((b & 0xC0U) != 0x80) {
-            ++i;
-            return 0xFFFD;
-        }
-        cp = (cp << 6U) | (b & 0x3FU);
-    }
-    i += n + 1;
-    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-        return 0xFFFD;
-    }
-    return cp;
-}
-
-/// Reads each code point and writes it as one or two UTF-16 units.
-std::u16string utf8_to_utf16(std::string_view s) {
-    std::u16string out;
-    usize i = 0;
-    while (i < s.size()) {
-        const u32 cp = next_code_point(s, i);
-        if (cp >= 0x10000) {
-            const u32 v = cp - 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (v >> 10U)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (v & 0x3FFU)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-    }
-    return out;
-}
 
 /// Computes the CRC a byte at a time with a table of 256 values.
 u16 crc16(std::span<const u8> bytes) noexcept {

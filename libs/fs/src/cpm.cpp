@@ -6,10 +6,10 @@
 
 #include "cpm_layout.hpp"
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <map>
 #include <tuple>
 
@@ -17,6 +17,7 @@ namespace dc::fs {
 
 using detail::cpm_record_offset;
 using detail::le16;
+using detail::same_name_ascii;
 
 namespace {
 
@@ -65,13 +66,6 @@ std::string entry_name(const u8* e) {
         type.pop_back();
     }
     return type.empty() ? name : name + "." + type;
-}
-
-/// Compares names without case.
-bool same_name(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
 }
 
 /// The name of the folder of a user number.
@@ -161,7 +155,7 @@ std::span<const CpmFormat> cpm_formats() noexcept {
 /// Looks for the name in the table.
 const CpmFormat* find_cpm_format(std::string_view name) noexcept {
     for (const auto& f : kFormats) {
-        if (same_name(f.name, name)) {
+        if (same_name_ascii(f.name, name)) {
             return &f;
         }
     }
@@ -297,7 +291,7 @@ Result<Entry> CpmVolume::find(std::string_view path) {
         name = path.substr(slash + 1);
         bool found = false;
         for (u32 u = 1; u < 16 && !found; ++u) {
-            if (same_name(folder, user_folder(u))) {
+            if (same_name_ascii(folder, user_folder(u))) {
                 user = u;
                 found = true;
             }
@@ -307,13 +301,13 @@ Result<Entry> CpmVolume::find(std::string_view path) {
         }
     }
     for (const auto& r : records_) {
-        if (r.file.user == user && same_name(r.entry.name, name)) {
+        if (r.file.user == user && same_name_ascii(r.entry.name, name)) {
             return r.entry;
         }
     }
     if (slash == std::string_view::npos) {
         for (u32 u = 1; u < 16; ++u) {
-            if (same_name(name, user_folder(u))) {
+            if (same_name_ascii(name, user_folder(u))) {
                 for (const auto& r : records_) {
                     if (r.file.user == u) {
                         Entry e;

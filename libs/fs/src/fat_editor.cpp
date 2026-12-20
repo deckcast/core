@@ -10,6 +10,7 @@
 #include <deckcast/fs/fat32.hpp>
 
 #include "le_bytes.hpp"
+#include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -444,7 +445,7 @@ Result<FatEditor::Found> FatEditor::lookup(u32 folder, std::string_view name) co
     if (!list.ok()) {
         return list.error();
     }
-    const std::u16string want = udf::utf8_to_utf16(name);
+    const std::u16string want = utf8_to_utf16(name);
     for (const auto& f : *list.value()) {
         if (same_name(f.name, want) || same_name(f.short_name, want)) {
             return f;
@@ -492,7 +493,7 @@ Result<u64> FatEditor::write_entry(u32 folder, std::string_view name, u8 attribu
         }
         hint = tail + 1;
     }
-    const std::u16string utf16 = udf::utf8_to_utf16(name);
+    const std::u16string utf16 = utf8_to_utf16(name);
     const usize longs = needs_long ? (utf16.size() + kLongChars - 1) / kLongChars : 0;
     const usize need = longs + 1;
     for (int attempt = 0; attempt < 2; ++attempt) {

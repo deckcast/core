@@ -9,6 +9,7 @@
 #include "ntfs_blocks.hpp"
 #include "ntfs_checker.hpp"
 #include "report_text.hpp"
+#include "text_codec.hpp"
 
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
@@ -22,6 +23,11 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::utf16_to_utf8;
 
 namespace detail {
 
@@ -48,32 +54,7 @@ bool power_of_two(u64 v) noexcept {
 
 /// Gives UTF-8 text of a UTF-16 name for a finding. An unpaired surrogate becomes '?'.
 std::string ntfs_text_of(std::u16string_view units) {
-    std::string out;
-    for (usize i = 0; i < units.size(); ++i) {
-        u32 c = units[i];
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
-            c = 0x10000 + ((c - 0xD800) << 10U) + (static_cast<u32>(units[i + 1]) - 0xDC00);
-            ++i;
-        } else if (c >= 0xD800 && c < 0xE000) {
-            c = '?';
-        }
-        if (c < 0x80) {
-            out.push_back(static_cast<char>(c));
-        } else if (c < 0x800) {
-            out.push_back(static_cast<char>(0xC0 | (c >> 6U)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        } else if (c < 0x10000) {
-            out.push_back(static_cast<char>(0xE0 | (c >> 12U)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        } else {
-            out.push_back(static_cast<char>(0xF0 | (c >> 18U)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 12U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)));
-            out.push_back(static_cast<char>(0x80 | (c & 0x3FU)));
-        }
-    }
-    return out;
+    return utf16_to_utf8(units.size(), [units](usize k) { return u32{units[k]}; }, u32{'?'});
 }
 
 /// Gives the UTF-16 code units of little-endian bytes.

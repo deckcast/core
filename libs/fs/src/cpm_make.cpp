@@ -4,19 +4,21 @@
 #include <deckcast/fs/cpm.hpp>
 
 #include "cpm_layout.hpp"
+#include "text_codec.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <set>
 #include <utility>
 
 namespace dc::fs {
-namespace {
 
+using detail::ascii_upper;
 using detail::cpm_record_offset;
 using detail::kCpmEntry;
 using detail::kCpmRecord;
+
+namespace {
 
 /// The byte that fills the last record of a file (CTRL-Z, the end of a CP/M text file).
 constexpr u8 kFill = 0x1A;
@@ -45,7 +47,7 @@ bool put_name(u8* out, std::string_view text, usize n) {
             if (!name_char_ok(text[i])) {
                 return false;
             }
-            out[i] = static_cast<u8>(std::toupper(static_cast<unsigned char>(text[i])));
+            out[i] = static_cast<u8>(ascii_upper(text[i]));
         } else {
             out[i] = ' ';
         }
