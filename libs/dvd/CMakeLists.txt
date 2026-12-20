@@ -7,6 +7,7 @@ dc_add_library(dvd
     src/authoring.cpp
     src/check.cpp
     src/ifo.cpp
+    src/layer_break.cpp
     src/navigation.cpp
     src/project.cpp
     src/project_file.cpp
@@ -20,6 +21,7 @@ dc_add_library(dvd
   TESTS
     tests/authoring_test.cpp
     tests/check_test.cpp
+    tests/layer_break_test.cpp
     tests/navigation_test.cpp
     tests/project_file_test.cpp
     tests/project_test.cpp

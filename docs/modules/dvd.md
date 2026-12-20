@@ -16,6 +16,7 @@ The rules come from the mechanics sheet of the `dub-re-dvda` reference design (`
 | `deckcast/dvd/subpicture.hpp` | `SubpictureImage`, `SubpictureColors`, `encode_subpicture_line`, `encode_subpicture` and `subpicture_packs` |
 | `deckcast/dvd/vob.hpp` | `kSectorSize`, `VobUnit`, `ProgramStream`, `scan_program_stream`, `HighlightButton`, `HighlightColors`, `Highlight`, `NavPackData`, `vobu_search_pointers` and `fill_nav_pack` |
 | `deckcast/dvd/ifo.hpp` | `IfoCell`, `IfoPgc`, `IfoCellAddress`, `IfoVideo`, `TitleSetIfo`, `IfoTitle`, `VideoManagerIfo`, `ifo_sectors`, `palette_entry`, `write_pgc`, `write_title_set_ifo` and `write_video_manager_ifo` |
+| `deckcast/dvd/layer_break.hpp` | `kEccSectors`, `BreakPoint`, `title_break_points`, `title_vobs_sector`, `LayerBreak` and `choose_layer_break` |
 | `deckcast/dvd/authoring.hpp` | `AuthorPage`, `AuthorTitle`, `AuthorInput`, `AuthorReport`, `AuthorProgress`, `kMaxVobSectors`, `LinkContext`, `menu_link_commands`, `title_end_commands`, `PageHighlight`, `page_highlight` and `author_video_ts` |
 
 ## Project
@@ -100,10 +101,17 @@ The IFO tables each start on their own sector. The VM commands are 8-byte values
 
 A cancel stops the authoring with `ErrorCode::conflict`. A missing stream, a stream without NAV packs or a write error stops it with an error.
 
+## Layer break
+
+A two-layer disc (DVD-9) uses the opposite track path: layer 0 holds at least half of the sectors, and layer 1 starts on the first sector of an ECC block (a multiple of 16 sectors). A player jumps to layer 1 with a short pause, so the break must be on the first sector of a VOBU of a title.
+
+- `title_break_points()` reads the first sector of each VOBU of the title VOBS from the VOBU address map of a VTS IFO file (`VTS_VOBU_ADMAP`, pointer at 0xE4), and marks the VOBUs that start a cell (`VTS_C_ADT`, pointer at 0xE0). `title_vobs_sector()` gives the start of the title VOBS in the title set (0xC4).
+- `choose_layer_break()` takes the points as disc sectors. For each point it finds the padding (0 to 15 empty sectors before the first file) that puts the point on an ECC block. Layer 0 must hold at least half of the sectors and at most the capacity of a layer, and so must layer 1. A cell start comes first, then the point nearest to the middle. The disc image writes the padding with `IsoBuildOptions::data_padding` of `dc_fs`, because the files of `VIDEO_TS` must stay one after the other.
+
 ## Tests and benchmarks
 
 The tests make projects with each kind of part, check each rule, write and read project files, and play a disc with menus, chapters, pages and a playlist in the player. `BM_CheckProject` checks a project with 99 titles of 99 chapters and 20 menus of 36 buttons (the editor runs the check after each change). `BM_ProjectJsonRoundTrip` writes and reads the same project.
 
-The authoring tests use synthetic program streams (`tests/synthetic_stream.hpp`) with the pack layout of the FFmpeg DVD muxer. They check the scan, the search pointers, the VM command bytes, the sub-picture run-length code, the PGC layout, the palette and a full `VIDEO_TS` folder (the title table, the title set sectors, the router PGC, the NAV packs and the highlight). `BM_ScanProgramStream` scans a stream of 2000 VOBUs, `BM_FillNavPacks` fills the NAV packs of the same stream and `BM_EncodeSubpicture` codes a menu highlight with 36 buttons.
+The authoring tests use synthetic program streams (`tests/synthetic_stream.hpp`) with the pack layout of the FFmpeg DVD muxer. They check the scan, the search pointers, the VM command bytes, the sub-picture run-length code, the PGC layout, the palette and a full `VIDEO_TS` folder (the title table, the title set sectors, the router PGC, the NAV packs and the highlight). `BM_ScanProgramStream` scans a stream of 2000 VOBUs, `BM_FillNavPacks` fills the NAV packs of the same stream and `BM_EncodeSubpicture` codes a menu highlight with 36 buttons. The layer break tests read the points of a VTS IFO file and choose breaks with padding, cell starts and full layers. The layer break runs once for each disc, so it has no benchmark.
 
 CI also plays real discs (`tools/dvd_check.py`, Linux). The ffmpeg program encodes a menu and two titles with its DVD target, for NTSC and for PAL. `dc_dvd_sample` authors a folder with three menu buttons (a title, a chapter and a playlist). lsdvd (libdvdread) must read the three titles, their video and audio and the chapters. A small program with the public libdvdnav API (`tools/dvd_nav_check.c`) plays the folder as a DVD player, once for each button. Each button must play its title, chapter or playlist, and the playback must come back to the menu. ffmpeg, lsdvd and libdvdnav are black boxes: their source was not read.

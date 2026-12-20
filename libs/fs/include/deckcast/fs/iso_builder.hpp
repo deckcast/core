@@ -97,11 +97,15 @@ struct IsoBuildOptions {
     /// the master boot record, with the 512-byte sector of the BIOS boot image at byte 432. Partition 1 is then an
     /// active partition of type 0x17 over the whole image. Needs a BIOS (x86) boot entry. Empty: UEFI only.
     std::vector<u8> hybrid_code;
-    bool iso9660{true};  ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
-                         ///< then name a revision.
-    bool xa{false};      ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
-                         ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
-                         ///< all). Photo CD and CD-i Bridge discs need it.
+    bool iso9660{true};   ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
+                          ///< then name a revision.
+    u64 data_align{1};    ///< The first block of the file data is a multiple of this number of blocks (from the
+                          ///< disc start). DVD-Video discs use 16, the size of an ECC block.
+    u64 data_padding{0};  ///< Empty blocks after the alignment, before the first file data. The DVD-Video image uses
+                          ///< them to put a layer break on the start of an ECC block.
+    bool xa{false};       ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
+                          ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
+                          ///< all). Photo CD and CD-i Bridge discs need it.
 };
 
 /// The first block of a file on the disc.

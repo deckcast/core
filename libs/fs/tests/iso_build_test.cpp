@@ -236,6 +236,33 @@ TEST(IsoBuild, SessionStart) {
     EXPECT_EQ(v.value().info().block_count, source.block_count());
 }
 
+/// Puts the first file data on a multiple of the alignment, then the padding blocks, with the files after it in
+/// order, as a DVD-Video image needs.
+TEST(IsoBuild, AlignsTheFileData) {
+    IsoBuilder b;
+    add_bytes(b, "/VIDEO_TS/VIDEO_TS.IFO", 4096, date(2026, 1, 1, 0, 0, 0, 0));
+    add_bytes(b, "/VIDEO_TS/VIDEO_TS.BUP", 4096, date(2026, 1, 1, 0, 0, 0, 0));
+    IsoBuildOptions o;
+    o.joliet = false;
+    o.udf = UdfRevision::r1_02;
+    o.data_align = 16;
+    o.data_padding = 3;
+    auto plan = b.plan(o);
+    ASSERT_TRUE(plan.ok()) << plan.error().message;
+    ASSERT_EQ(plan.value().file_blocks.size(), 2U);
+    EXPECT_EQ(plan.value().file_blocks[0].block % 16, 3U);
+    EXPECT_EQ(plan.value().file_blocks[1].block, plan.value().file_blocks[0].block + 2);
+    MemorySource source(build(b, o), 2048);
+    auto v = open_iso9660(source, {});
+    ASSERT_TRUE(v.ok()) << v.error().message;
+    auto f = v.value().find("/VIDEO_TS/VIDEO_TS.BUP");
+    ASSERT_TRUE(f.ok());
+    EXPECT_EQ(read_all(v.value(), f.value()), counting(4096, static_cast<u8>(4096)));
+
+    o.data_align = 0;
+    EXPECT_EQ(b.plan(o).error().code, ErrorCode::invalid_argument);
+}
+
 /// Checks a volume without Joliet, the errors of bad paths, and a reader that fails.
 TEST(IsoBuild, OptionsAndErrors) {
     IsoBuilder b;

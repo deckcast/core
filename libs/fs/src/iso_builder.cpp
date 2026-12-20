@@ -675,6 +675,12 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             next += blocks_for(options.boot[j].size);
         }
     }
+    if (options.data_align == 0) {
+        return Error{ErrorCode::invalid_argument, "The data alignment must be 1 or more blocks."};
+    }
+    // The file data starts on a multiple of data_align (from the disc start), then data_padding empty blocks.
+    const u64 disc_next = options.session_start + next;
+    next += (options.data_align - disc_next % options.data_align) % options.data_align + options.data_padding;
     std::vector<u64> data_block(nodes_.size(), 0);
     for (usize i = 1; i < nodes_.size(); ++i) {
         if (!nodes_[i].folder && nodes_[i].existing.empty()) {
