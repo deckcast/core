@@ -285,8 +285,8 @@ private:
     int head_{0};
 };
 
-/// Puts an image (the sectors in order) on the emulated disk as MFM flux of the geometry. A step of 2 puts the tracks
-/// of a 40-track disk on every second cylinder of an 80-track drive.
+/// Puts an image (the sectors in order) on the emulated disk as MFM flux of the geometry and its encoding. A step of 2
+/// puts the tracks of a 40-track disk on every second cylinder of an 80-track drive.
 inline void load_gw_disk(GwEmulatorState& state, const FloppyTrackGeometry& g, std::span<const u8> image,
                          u32 step = 1) {
     const usize track_bytes = usize{g.sectors} * g.sector_bytes;
@@ -298,14 +298,7 @@ inline void load_gw_disk(GwEmulatorState& state, const FloppyTrackGeometry& g, s
                 sectors.emplace_back(image.begin() + static_cast<std::ptrdiff_t>(at),
                                      image.begin() + static_cast<std::ptrdiff_t>(at + g.sector_bytes));
             }
-            MfmTrackLayout layout;
-            layout.cylinder = c;
-            layout.head = h;
-            layout.first_sector = g.first_sector;
-            layout.sector_bytes = g.sector_bytes;
-            layout.gap3 = g.gap3;
-            layout.cells = g.track_cells;
-            auto cells = encode_mfm_track(layout, sectors);
+            auto cells = encode_track_side(g, c, h, sectors);
             state.tracks[{static_cast<int>(c * step), static_cast<int>(h)}] =
                 cells_to_flux(cells.value(), g.cell_us, state.sample_freq);
         }

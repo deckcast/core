@@ -33,9 +33,10 @@ struct FluxSide {
 [[nodiscard]] Result<FloppyReport> read_flux_sides(std::span<const FluxSide> sides, const char* what,
                                                    const std::atomic<bool>* cancel);
 
-/// Encodes the sectors of a disk image as MFM flux of the given clock: revolutions copies of each track side, with
-/// an index pulse at the start of each copy. The sides are in the order cylinder 0 head 0, cylinder 0 head 1, and
-/// so on. It fails with invalid_argument when the image does not have the size of the geometry.
+/// Encodes the sectors of a disk image as MFM flux of the given clock, in the encoding of the geometry (ISO/IBM or
+/// Amiga): revolutions copies of each track side, with an index pulse at the start of each copy. The sides are in the
+/// order cylinder 0 head 0, cylinder 0 head 1, and so on. It fails with invalid_argument when the image does not have
+/// the size of the geometry.
 [[nodiscard]] Result<std::vector<FluxTrack>> mfm_flux_tracks(const FloppyTrackGeometry& geometry,
                                                              std::span<const u8> image, u32 sample_freq,
                                                              u32 revolutions);

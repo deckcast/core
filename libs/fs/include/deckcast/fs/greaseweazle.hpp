@@ -155,6 +155,12 @@ private:
 /// Opens the board on a port, or on the first port of list_greaseweazle_ports() when the port is empty.
 [[nodiscard]] Result<Greaseweazle> open_greaseweazle(const std::string& port = {});
 
+/// How the sectors of a track side are encoded.
+enum class TrackEncoding : u8 {
+    ibm_mfm,    ///< ISO/IBM MFM (PC, Atari ST and the other FAT disks): a sector ID and a data field with CRCs.
+    amiga_mfm,  ///< Amiga MFM: 11 or 22 sectors of 512 bytes with odd and even bits and checksums, from sector 0.
+};
+
 /// The tracks of a floppy format as the drive sees them.
 struct FloppyTrackGeometry {
     u32 cylinders{80};          ///< The cylinders.
@@ -166,12 +172,22 @@ struct FloppyTrackGeometry {
     usize track_cells{200000};  ///< The cells of one revolution.
     u32 gap3{84};               ///< The bytes of gap 3 when the track is written.
     u32 rpm{300};               ///< The speed of the drive.
+    TrackEncoding encoding{TrackEncoding::ibm_mfm};  ///< How the sectors are encoded.
 };
 
 /// Gives the tracks of a floppy format: double density for up to 11 sectors (with 300 rpm), the 1.2 MB format at
 /// 360 rpm, high density for 18 to 21 sectors and extra density for 36 sectors. It picks the largest gap 3, up to
 /// 84 bytes, that lets the sectors fit. It fails with unsupported when the sectors do not fit a track.
 [[nodiscard]] Result<FloppyTrackGeometry> track_geometry(const FloppyFormat& format);
+
+/// Gives the tracks of an Amiga disk: 80 cylinders, 2 heads and 11 sectors (double density, 880 KB) or 22 sectors
+/// (high density, 1.76 MB) of 512 bytes from sector 0, at 300 rpm.
+[[nodiscard]] FloppyTrackGeometry amiga_track_geometry(bool high_density);
+
+/// Encodes the sectors (in order) of one track side of the geometry as MFM cells of one revolution. It fails with
+/// invalid_argument when the sectors do not agree with the geometry.
+[[nodiscard]] Result<CellTrack> encode_track_side(const FloppyTrackGeometry& geometry, u32 cylinder, u32 head,
+                                                  const std::vector<std::vector<u8>>& sectors);
 
 /// The drive of a read or a write.
 struct FloppyDriveOptions {

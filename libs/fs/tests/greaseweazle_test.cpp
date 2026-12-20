@@ -143,6 +143,64 @@ TEST(Greaseweazle, ReportsBadSectors) {
     EXPECT_NE(stopped.error().message.find("Cylinder 4, head 1"), std::string::npos);
 }
 
+/// Gives a test ADF image of n bytes.
+std::vector<u8> pattern_adf(usize n) {
+    std::vector<u8> image(n);
+    for (usize i = 0; i < image.size(); ++i) {
+        image[i] = static_cast<u8>((i / 512) * 7 + i * 3);
+    }
+    return image;
+}
+
+/// Gives the Amiga geometry: 80 cylinders, 2 heads and 11 or 22 sectors from sector 0, with the Amiga encoding.
+TEST(Greaseweazle, GivesTheAmigaGeometry) {
+    const auto dd = amiga_track_geometry(false);
+    EXPECT_EQ(dd.encoding, TrackEncoding::amiga_mfm);
+    EXPECT_EQ(dd.sectors, 11U);
+    EXPECT_EQ(dd.first_sector, 0U);
+    EXPECT_DOUBLE_EQ(dd.cell_us, 2.0);
+    EXPECT_EQ(usize{dd.cylinders} * dd.heads * dd.sectors * dd.sector_bytes, 901120U);
+    const auto hd = amiga_track_geometry(true);
+    EXPECT_EQ(hd.sectors, 22U);
+    EXPECT_DOUBLE_EQ(hd.cell_us, 1.0);
+    EXPECT_FALSE(encode_track_side(dd, 0, 0, {std::vector<u8>(512)}).ok());
+}
+
+/// Reads a high density Amiga disk, writes a double density ADF image with verify, and reports missing sectors.
+TEST(Greaseweazle, ReadsAndWritesAmigaDisks) {
+    {
+        const auto hd = amiga_track_geometry(true);
+        const auto image = pattern_adf(1802240);
+        test::GwEmulatorState state;
+        test::load_gw_disk(state, hd, image);
+        auto gw = open_board(state);
+        auto read = read_floppy(gw, hd, {{}, 1, 0});
+        ASSERT_TRUE(read.ok()) << read.error().message;
+        EXPECT_TRUE(read.value().bad.empty());
+        EXPECT_EQ(read.value().image, image);
+    }
+    const auto g = amiga_track_geometry(false);
+    const auto image = pattern_adf(901120);
+    test::GwEmulatorState state;
+    auto gw = open_board(state);
+    auto written = write_floppy(gw, g, image);
+    ASSERT_TRUE(written.ok()) << written.error().message;
+    EXPECT_TRUE(written.value().bad.empty());
+    EXPECT_EQ(state.writes, 160);
+    auto back = read_floppy(gw, g);
+    ASSERT_TRUE(back.ok()) << back.error().message;
+    EXPECT_EQ(back.value().image, image);
+
+    // A track side of another cylinder gives "not found" for its sectors.
+    state.tracks[{5, 1}] = state.tracks[{6, 1}];
+    auto moved = read_floppy(gw, g, {{}, 1, 0});
+    ASSERT_TRUE(moved.ok()) << moved.error().message;
+    ASSERT_EQ(moved.value().bad.size(), 11U);
+    EXPECT_EQ(moved.value().bad.front().cylinder, 5U);
+    EXPECT_EQ(moved.value().bad.front().head, 1U);
+    EXPECT_EQ(moved.value().bad.front().problem, "not found");
+}
+
 /// Reads a 40-track disk in an 80-track drive with double steps, and stops at a cancel.
 TEST(Greaseweazle, DoubleStepsAndCancels) {
     const auto& format = *find_floppy_format("360 KB");

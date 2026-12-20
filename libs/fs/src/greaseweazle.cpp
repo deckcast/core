@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/greaseweazle.hpp>
 
 #include <deckcast/fs/hfe.hpp>
@@ -80,22 +81,94 @@ private:
     u8 unit_;
 };
 
-/// Gives the good sectors of a track side that have the cylinder, keyed by sector number, and the sector numbers
-/// that were seen with a bad CRC.
-void collect_sectors(const CellTrack& cells, const FloppyTrackGeometry& g, u32 cylinder,
-                     std::map<u32, std::vector<u8>>& good, std::map<u32, std::string>& bad) {
-    for (auto& s : decode_mfm_track(cells.bits)) {
-        if (s.cylinder != cylinder || s.sector < g.first_sector || s.sector >= g.first_sector + g.sectors ||
-            s.size != g.sector_bytes || good.count(s.sector) != 0) {
-            continue;
-        }
-        if (s.header_ok && s.data_ok) {
-            good[s.sector] = std::move(s.data);
-            bad.erase(s.sector);
-        } else {
-            bad[s.sector] = s.header_ok ? "bad data CRC" : "bad header CRC";
+/// Encodes and decodes the sectors of track sides in one TrackEncoding. read_floppy(), write_floppy() and
+/// encode_track_side() use the codec of the geometry, so the drive loops are the same for each encoding.
+class TrackCodec {
+public:
+    /// Makes the codec.
+    TrackCodec() = default;
+    TrackCodec(const TrackCodec&) = delete;
+    TrackCodec& operator=(const TrackCodec&) = delete;
+    /// Releases the codec.
+    virtual ~TrackCodec() = default;
+    /// Encodes the sectors (in order) of one track side as the cells of one revolution.
+    [[nodiscard]] virtual Result<CellTrack> encode(const FloppyTrackGeometry& g, u32 cylinder, u32 head,
+                                                   const std::vector<std::vector<u8>>& sectors) const = 0;
+    /// Adds the good sectors of a decoded track side that belong to the cylinder and the head to good, keyed by
+    /// sector number, and the sector numbers that were seen with a bad checksum to bad.
+    virtual void collect(const CellTrack& cells, const FloppyTrackGeometry& g, u32 cylinder, u32 head,
+                         std::map<u32, std::vector<u8>>& good, std::map<u32, std::string>& bad) const = 0;
+};
+
+/// The ISO/IBM MFM codec: the sector ID gives the cylinder and the sector number.
+class IbmMfmCodec final : public TrackCodec {
+public:
+    /// Encodes the track with the gap 3 and the cells of the geometry.
+    [[nodiscard]] Result<CellTrack> encode(const FloppyTrackGeometry& g, u32 cylinder, u32 head,
+                                           const std::vector<std::vector<u8>>& sectors) const override {
+        MfmTrackLayout layout;
+        layout.cylinder = cylinder;
+        layout.head = head;
+        layout.first_sector = g.first_sector;
+        layout.sector_bytes = g.sector_bytes;
+        layout.gap3 = g.gap3;
+        layout.cells = g.track_cells;
+        return encode_mfm_track(layout, sectors);
+    }
+
+    /// Keeps the sectors with the cylinder, a number of the geometry and the sector size. The head of the drive gives
+    /// the side.
+    void collect(const CellTrack& cells, const FloppyTrackGeometry& g, u32 cylinder, u32 /*head*/,
+                 std::map<u32, std::vector<u8>>& good, std::map<u32, std::string>& bad) const override {
+        for (auto& s : decode_mfm_track(cells.bits)) {
+            if (s.cylinder != cylinder || s.sector < g.first_sector || s.sector >= g.first_sector + g.sectors ||
+                s.size != g.sector_bytes || good.count(s.sector) != 0) {
+                continue;
+            }
+            if (s.header_ok && s.data_ok) {
+                good[s.sector] = std::move(s.data);
+                bad.erase(s.sector);
+            } else {
+                bad[s.sector] = s.header_ok ? "bad data CRC" : "bad header CRC";
+            }
         }
     }
+};
+
+/// The Amiga MFM codec: the header gives the track number (cylinder × 2 + head) and the sector number, from 0.
+class AmigaMfmCodec final : public TrackCodec {
+public:
+    /// Encodes the track with the track number of the cylinder and the head.
+    [[nodiscard]] Result<CellTrack> encode(const FloppyTrackGeometry& /*g*/, u32 cylinder, u32 head,
+                                           const std::vector<std::vector<u8>>& sectors) const override {
+        return encode_amiga_mfm_track(cylinder * 2 + head, sectors);
+    }
+
+    /// Keeps the sectors with a good header for the track number and a sector number of the geometry.
+    void collect(const CellTrack& cells, const FloppyTrackGeometry& g, u32 cylinder, u32 head,
+                 std::map<u32, std::vector<u8>>& good, std::map<u32, std::string>& bad) const override {
+        for (auto& s : decode_amiga_mfm_track(cells.bits, cells.count)) {
+            if (!s.header_ok || s.track != cylinder * 2 + head || s.sector >= g.sectors || good.count(s.sector) != 0) {
+                continue;
+            }
+            if (s.data_ok) {
+                good[s.sector] = std::move(s.data);
+                bad.erase(s.sector);
+            } else {
+                bad[s.sector] = "bad data checksum";
+            }
+        }
+    }
+};
+
+/// Gives the codec of an encoding.
+const TrackCodec& codec_of(TrackEncoding encoding) {
+    static const IbmMfmCodec ibm;
+    static const AmigaMfmCodec amiga;
+    if (encoding == TrackEncoding::amiga_mfm) {
+        return amiga;
+    }
+    return ibm;
 }
 
 /// Gives the error of a cancel.
@@ -410,6 +483,26 @@ Result<FloppyTrackGeometry> track_geometry(const FloppyFormat& format) {
     return g;
 }
 
+/// 80 cylinders and 2 heads, 11 sectors at 2 µs cells or 22 sectors at 1 µs cells, from sector 0.
+FloppyTrackGeometry amiga_track_geometry(bool high_density) {
+    FloppyTrackGeometry g;
+    g.cylinders = 80;
+    g.heads = 2;
+    g.sectors = high_density ? 22 : 11;
+    g.sector_bytes = 512;
+    g.first_sector = 0;
+    g.cell_us = high_density ? 1.0 : 2.0;
+    g.track_cells = high_density ? 200000 : 100000;
+    g.encoding = TrackEncoding::amiga_mfm;
+    return g;
+}
+
+/// Uses the codec of the encoding of the geometry.
+Result<CellTrack> encode_track_side(const FloppyTrackGeometry& geometry, u32 cylinder, u32 head,
+                                    const std::vector<std::vector<u8>>& sectors) {
+    return codec_of(geometry.encoding).encode(geometry, cylinder, head, sectors);
+}
+
 /// Seeks to each track side and reads it until all sectors are good or the tries are used.
 Result<FloppyReport> read_floppy(Greaseweazle& gw, const FloppyTrackGeometry& geometry,
                                  const FloppyReadOptions& options, const FloppyProgress& progress,
@@ -418,6 +511,7 @@ Result<FloppyReport> read_floppy(Greaseweazle& gw, const FloppyTrackGeometry& ge
     if (!session.ok()) {
         return session.error();
     }
+    const TrackCodec& codec = codec_of(geometry.encoding);
     FloppyReport report;
     const usize track_bytes = usize{geometry.sectors} * geometry.sector_bytes;
     report.image.assign(track_bytes * geometry.cylinders * geometry.heads, 0);
@@ -444,7 +538,7 @@ Result<FloppyReport> read_floppy(Greaseweazle& gw, const FloppyTrackGeometry& ge
                     return flux.error();
                 }
                 const auto cells = flux_to_cells(flux.value(), geometry.cell_us, std::max<u32>(options.revolutions, 1));
-                collect_sectors(cells, geometry, c, good, bad);
+                codec.collect(cells, geometry, c, h, good, bad);
             }
             u8* out = report.image.data() + (usize{c} * geometry.heads + h) * track_bytes;
             for (u32 s = 0; s < geometry.sectors; ++s) {
@@ -479,6 +573,7 @@ Result<FloppyReport> write_floppy(Greaseweazle& gw, const FloppyTrackGeometry& g
     if (!session.ok()) {
         return session.error();
     }
+    const TrackCodec& codec = codec_of(geometry.encoding);
     FloppyReport report;
     const u32 step = options.drive.double_step ? 2 : 1;
     for (u32 c = 0; c < geometry.cylinders; ++c) {
@@ -498,14 +593,7 @@ Result<FloppyReport> write_floppy(Greaseweazle& gw, const FloppyTrackGeometry& g
                 const auto data = track.subspan(usize{s} * geometry.sector_bytes, geometry.sector_bytes);
                 sectors.emplace_back(data.begin(), data.end());
             }
-            MfmTrackLayout layout;
-            layout.cylinder = c;
-            layout.head = h;
-            layout.first_sector = geometry.first_sector;
-            layout.sector_bytes = geometry.sector_bytes;
-            layout.gap3 = geometry.gap3;
-            layout.cells = geometry.track_cells;
-            auto cells = encode_mfm_track(layout, sectors);
+            auto cells = codec.encode(geometry, c, h, sectors);
             if (!cells.ok()) {
                 return cells.error();
             }
@@ -527,7 +615,7 @@ Result<FloppyReport> write_floppy(Greaseweazle& gw, const FloppyTrackGeometry& g
                 }
                 std::map<u32, std::vector<u8>> good;
                 std::map<u32, std::string> bad;
-                collect_sectors(flux_to_cells(back.value(), geometry.cell_us, 1), geometry, c, good, bad);
+                codec.collect(flux_to_cells(back.value(), geometry.cell_us, 1), geometry, c, h, good, bad);
                 wrong.clear();
                 for (u32 s = 0; s < geometry.sectors; ++s) {
                     const auto found = good.find(geometry.first_sector + s);
