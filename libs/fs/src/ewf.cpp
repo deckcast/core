@@ -6,8 +6,8 @@
 #include "text_codec.hpp"
 
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
-#include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/ewf.hpp>
 
@@ -838,7 +838,7 @@ Result<EwfVerifyReport> verify_ewf(EwfImage& image, const std::function<void(f64
                                    const std::atomic<bool>* cancel) {
     const auto& info = image.info();
     EwfVerifyReport report;
-    cd::Md5 md5;
+    Md5 md5;
     Sha1 sha1;
     std::vector<u8> buffer(image.chunk_bytes());
     u64 done = 0;

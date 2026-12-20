@@ -6,8 +6,8 @@
 #include "le_bytes.hpp"
 
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
-#include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/ewf.hpp>
 
@@ -567,7 +567,7 @@ Result<EwfWriteReport> write_ewf(const std::filesystem::path& first, BlockSource
     }
     EwfWriteReport report;
     report.media_bytes = media_bytes;
-    cd::Md5 md5;
+    Md5 md5;
     Sha1 sha1;
     std::vector<u8> chunk(options.chunk_bytes);
     for (u64 c = 0; c < setup.chunks; ++c) {

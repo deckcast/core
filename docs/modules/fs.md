@@ -440,9 +440,9 @@ The sources of `dc_fs` keep each low-level helper in one place. A reader or a wr
 
 | File | Helpers |
 | --- | --- |
-| `src/le_bytes.hpp` | Little-endian and big-endian reads and writes: `le16` to `le64`, `be16` to `be64`, `get_le`, `put_le32`, `append_be` and the others |
-| `src/text_codec.hpp` | UTF-8 and UTF-16 conversion (`put_utf8`, `next_utf16`, `utf16_to_utf8`, `utf16_bytes_to_utf8`, `utf8_to_utf16`, `utf8_to_utf16le`) and ASCII case (`ascii_lower`, `ascii_upper`, `same_name_ascii`) |
-| `src/checksum.hpp` | `crc32`, `crc16_ccitt` (over the tables of `dc_cd`) and `crc16_arc` |
+| `src/le_bytes.hpp` | The byte-order helpers of `dc_base` (`deckcast/base/byte_order.hpp`) in `dc::fs::detail` |
+| `src/text_codec.hpp` | The text helpers of `dc_base` (`deckcast/base/text.hpp`) in `dc::fs::detail` |
+| `src/checksum.hpp` | `crc32`, `crc16_ccitt` and `crc16_arc` as functions of one call, over the CRC classes of `dc_base` |
 | `src/fat_layout.hpp` | `pack_fat_date` and `pack_fat_time`, with the FAT boot sector fields |
 
 ## FAT reader

@@ -13,7 +13,7 @@
 #include "lzh.hpp"
 #include "text_codec.hpp"
 
-#include <deckcast/cd/crc.hpp>
+#include <deckcast/base/hash.hpp>
 
 #include <algorithm>
 #include <array>

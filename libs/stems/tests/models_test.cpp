@@ -11,7 +11,7 @@
 #include <fstream>
 #include <string>
 
-#include "../src/sha256.hpp"
+#include <deckcast/base/crypto.hpp>
 
 using dc::u64;
 using dc::usize;
@@ -23,8 +23,8 @@ using dc::stems::ModelDownload;
 
 /// Gives the SHA-256 of text.
 std::string sha256_of(const std::string& text) {
-    dc::stems::detail::Sha256 hash;
-    hash.add(std::as_bytes(std::span(text.data(), text.size())));
+    dc::Sha256 hash;
+    hash.update(std::string_view(text));
     return hash.finish_hex();
 }
 

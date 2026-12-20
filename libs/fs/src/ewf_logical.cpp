@@ -6,8 +6,8 @@
 #include "le_bytes.hpp"
 
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
-#include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/ewf.hpp>
 
 #include <algorithm>
@@ -368,7 +368,7 @@ Result<LogicalVerifyReport> verify_logical(LogicalEvidence& evidence, const std:
         if (!info.ok()) {
             return info.error();
         }
-        cd::Md5 md5;
+        Md5 md5;
         bool good = true;
         for (u64 off = 0; off < e.size;) {
             auto n = evidence.read(e, off, buffer);
@@ -598,7 +598,7 @@ Result<EwfWriteReport> write_logical(const std::filesystem::path& first, const s
     if (auto r = writer.start(); !r.ok()) {
         return r.error();
     }
-    cd::Md5 all_md5;
+    Md5 all_md5;
     Sha1 all_sha1;
     std::vector<u8> chunk;
     chunk.reserve(chunk_bytes);
@@ -614,7 +614,7 @@ Result<EwfWriteReport> write_logical(const std::filesystem::path& first, const s
             return fail(ErrorCode::not_found, "Cannot read " + path_to_utf8(n.file));
         }
         n.offset = media;
-        cd::Md5 md5;
+        Md5 md5;
         while (true) {
             if (cancel != nullptr && cancel->load()) {
                 return fail(ErrorCode::conflict, "The write was stopped");
@@ -681,7 +681,7 @@ Result<EwfWriteReport> write_logical(const std::filesystem::path& first, const s
     text += "\n";
     const auto utf16 = utf8_to_utf16le(text);
     std::vector<u8> ltree(48 + utf16.size());
-    cd::Md5 tree_md5;
+    Md5 tree_md5;
     tree_md5.update(utf16);
     const auto digest = tree_md5.finish();
     std::copy(digest.begin(), digest.end(), ltree.begin());

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/text.hpp>
 
-#include "text_codec.hpp"
-
-#include "le_bytes.hpp"
+#include <deckcast/base/byte_order.hpp>
 
 #include <algorithm>
 
-namespace dc::fs::detail {
+namespace dc::text {
 
 /// Reads the lead byte, then the continuation bytes, then rejects the surrogates and the values above U+10FFFF.
 u32 next_code_point(std::string_view s, usize& i) noexcept {
@@ -74,9 +73,9 @@ std::string utf16_bytes_to_utf8(std::span<const u8> bytes, bool big, bool stop_a
         }
     }
     if (big) {
-        return utf16_to_utf8(count, [p](usize k) { return u32{be16(p + 2 * k)}; });
+        return utf16_to_utf8(count, [p](usize k) { return u32{endian::be16(p + 2 * k)}; });
     }
-    return utf16_to_utf8(count, [p](usize k) { return u32{le16(p + 2 * k)}; });
+    return utf16_to_utf8(count, [p](usize k) { return u32{endian::le16(p + 2 * k)}; });
 }
 
 /// Puts each unit at the end of a char16_t string.
@@ -91,7 +90,7 @@ std::u16string utf8_to_utf16(std::string_view text) {
 std::vector<u8> utf8_to_utf16le(std::string_view text) {
     std::vector<u8> out;
     out.reserve(text.size() * 2);
-    for_each_utf16_unit(text, [&out](u32 unit) { append_le(out, unit, 2); });
+    for_each_utf16_unit(text, [&out](u32 unit) { endian::append_le(out, unit, 2); });
     return out;
 }
 
@@ -119,4 +118,4 @@ bool same_name_ascii(std::string_view a, std::string_view b) noexcept {
            std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return ascii_lower(x) == ascii_lower(y); });
 }
 
-}  // namespace dc::fs::detail
+}  // namespace dc::text

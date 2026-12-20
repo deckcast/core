@@ -10,11 +10,13 @@ dc_add_library(base
     src/folders.cpp
     src/hash.cpp
     src/log.cpp
+    src/md5.cpp
     src/path.cpp
     src/process.cpp
     src/result.cpp
     src/settings.cpp
     src/sha1.cpp
+    src/text.cpp
     src/thread_pool.cpp
   DEPS
     Threads::Threads
@@ -23,6 +25,7 @@ dc_add_library(base
     deckcast::xxhash
   TESTS
     tests/about_test.cpp
+    tests/byte_order_test.cpp
     tests/clock_test.cpp
     tests/crypto_test.cpp
     tests/file_bytes_test.cpp
@@ -34,6 +37,7 @@ dc_add_library(base
     tests/result_test.cpp
     tests/ring_buffer_test.cpp
     tests/settings_test.cpp
+    tests/text_test.cpp
     tests/thread_pool_test.cpp
     tests/types_test.cpp
   BENCHMARKS

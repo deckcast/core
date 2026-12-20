@@ -195,6 +195,47 @@ TEST(Hash, Md4) {
     expect_digest<Md4>(pattern(5000), "68b150b8d63fc1c4d07e1f0139a1cdf0");
 }
 
+/// MD5 gives the digests of RFC 1321, appendix A.5, and of Python hashlib, and finish_hex() gives the same digits.
+TEST(Hash, Md5) {
+    expect_digest<Md5>({}, "d41d8cd98f00b204e9800998ecf8427e");
+    expect_digest<Md5>(text("abc"), "900150983cd24fb0d6963f7d28e17f72");
+    expect_digest<Md5>(text("message digest"), "f96b697d7cb7938d525a2f31aaf161d0");
+    expect_digest<Md5>(pattern(1025), "57cc4c72e31c409fb4b4e03234a352c5");
+    expect_digest<Md5>(pattern(5000), "b99b845e0b725ee1922e350d02526580");
+    Md5 md5;
+    md5.update(std::string_view("abc"));
+    EXPECT_EQ(md5.finish_hex(), "900150983cd24fb0d6963f7d28e17f72");
+}
+
+/// CRC-32 gives its check value and the values of zlib in each part size, and continues from an earlier value.
+/// CRC-16/XMODEM and CRC-16/CCITT-FALSE give their check values.
+TEST(Hash, Crc32AndCrc16Ccitt) {
+    struct Case {
+        std::vector<u8> data;
+        u32 crc32;
+    };
+    const std::vector<Case> cases{{{}, 0x00000000U},
+                                  {text("123456789"), 0xCBF43926U},
+                                  {pattern(1025), 0x3ADD1A75U},
+                                  {pattern(5000), 0xDB1D87CAU},
+                                  {pattern(100000), 0x2F398DCEU}};
+    for (const auto& c : cases) {
+        for (const usize part : {usize{1}, usize{3}, usize{8}, usize{1000}, c.data.size() + 1}) {
+            EXPECT_EQ(value_in_parts<Crc32>(c.data, part), c.crc32) << c.data.size() << " bytes, part " << part;
+        }
+    }
+    const auto p = pattern(5000);
+    Crc32 first;
+    first.update(std::span<const u8>(p).first(777));
+    Crc32 rest(first.value());
+    rest.update(std::span<const u8>(p).subspan(777));
+    EXPECT_EQ(rest.value(), 0xDB1D87CAU);
+    EXPECT_EQ(crc16_ccitt(text("123456789")), 0x31C3U);
+    EXPECT_EQ(crc16_ccitt(text("123456789"), 0xFFFFU), 0x29B1U);
+    EXPECT_EQ(crc16_ccitt(std::span<const u8>(p).subspan(100), crc16_ccitt(std::span<const u8>(p).first(100))),
+              0x838FU);
+}
+
 /// The ED2K hash is the MD4 of a small file, and the MD4 of the part digests of a large file.
 TEST(Hash, Ed2k) {
     const auto hash = [](const std::vector<u8>& data, usize part) {

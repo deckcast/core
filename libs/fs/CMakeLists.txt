@@ -7,8 +7,6 @@ dc_add_library(fs
     src/block_source.cpp
     src/byte_source.cpp
     src/codecs.cpp
-    src/text_codec.cpp
-    src/checksum.cpp
     src/image_io.cpp
     src/packed_image.cpp
     src/stream_image.cpp
@@ -135,7 +133,6 @@ dc_add_library(fs
     src/wim_split.cpp
   DEPS
     deckcast::base
-    deckcast::cd
     deckcast::formats
   TESTS
     tests/archive_test.cpp
@@ -180,7 +177,7 @@ dc_add_library(fs
     tests/udf_reader_test.cpp
     tests/volume_test.cpp
     tests/record_volume_test.cpp
-    tests/text_codec_test.cpp
+    tests/checksum_test.cpp
     tests/packed_image_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
@@ -330,7 +327,7 @@ add_executable(dc_fat_image tools/fat_image.cpp)
 target_link_libraries(dc_fat_image PRIVATE deckcast::fs)
 # dc_ewf: reads and writes EWF forensic images (E01, Ex01, L01); CI checks them with libewf as a black box.
 add_executable(dc_ewf tools/ewf.cpp)
-target_link_libraries(dc_ewf PRIVATE deckcast::fs deckcast::cd)
+target_link_libraries(dc_ewf PRIVATE deckcast::fs)
 
 # dc_image_pack: writes and reads compressed images (CSO, ZSO, DAX, GZ, BZ2, ZIP) and virtual disks (VHD, VHDX, VMDK,
 # VDI, QCOW2); CI checks them with qemu-img, 7-Zip, gzip, bzip2, unzip and maxcso.
