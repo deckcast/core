@@ -48,9 +48,9 @@ struct FatInfo {
     u32 clusters{0};               ///< The count of clusters of the data region.
     u64 sectors{0};                ///< The sectors of the volume.
     u32 fats{0};                   ///< The copies of the FAT.
-    u32 reserved_sectors{0};       ///< The sectors before the first FAT: the boot sector and the other reserved sectors.
-    u32 fat_sectors{0};            ///< The sectors of one copy of the FAT.
-    u32 root_sectors{0};           ///< The sectors of the fixed root folder after the FATs (0 for FAT32).
+    u32 reserved_sectors{0};  ///< The sectors before the first FAT: the boot sector and the other reserved sectors.
+    u32 fat_sectors{0};       ///< The sectors of one copy of the FAT.
+    u32 root_sectors{0};      ///< The sectors of the fixed root folder after the FATs (0 for FAT32).
 };
 
 /// An open FAT volume. The source must live longer than the volume. For FAT, Entry::id is the first cluster of the

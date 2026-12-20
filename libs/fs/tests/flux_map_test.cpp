@@ -37,9 +37,8 @@ HfeSector sector_at(u32 number, usize cell, bool header_ok, bool data_ok) {
 
 /// Gives the spot of a sector number, or nullptr.
 const FluxSectorSpot* find_spot(const FluxSideMap& map, u32 number, FluxSectorState state) {
-    const auto it = std::find_if(map.sectors.begin(), map.sectors.end(), [&](const FluxSectorSpot& s) {
-        return s.sector == number && s.state == state;
-    });
+    const auto it = std::find_if(map.sectors.begin(), map.sectors.end(),
+                                 [&](const FluxSectorSpot& s) { return s.sector == number && s.state == state; });
     return it == map.sectors.end() ? nullptr : &*it;
 }
 
@@ -66,15 +65,15 @@ TEST(FluxMap, MeasuresTheTrack) {
 TEST(FluxMap, MapsTheSectorsOfASide) {
     const auto track = rotation_track();  // 100000 cells of 2 µs in one rotation.
     std::vector<HfeSector> sectors{
-        sector_at(1, 1000, true, true),            // Sector 1 at 0.01.
-        sector_at(2, 12000, true, false),          // Sector 2 at 0.12: bad data in the first revolution.
-        sector_at(4, 45000, false, false),         // A bad ID at 0.45, not on a named sector.
-        sector_at(1, 101000, true, true),          // Sector 1 again in the second revolution.
-        sector_at(2, 112000, true, true),          // Sector 2 good in the second revolution.
-        sector_at(5, 56000, true, false),          // Sector 5 with bad data only.
-        sector_at(6, 167000, false, false),        // A bad ID at 0.67 in the second revolution...
-        sector_at(6, 67100, true, true),           // ...on sector 6 found later with a good ID.
-        sector_at(40, 80000, true, true),          // A good ID out of the range: not a sector of the disk.
+        sector_at(1, 1000, true, true),      // Sector 1 at 0.01.
+        sector_at(2, 12000, true, false),    // Sector 2 at 0.12: bad data in the first revolution.
+        sector_at(4, 45000, false, false),   // A bad ID at 0.45, not on a named sector.
+        sector_at(1, 101000, true, true),    // Sector 1 again in the second revolution.
+        sector_at(2, 112000, true, true),    // Sector 2 good in the second revolution.
+        sector_at(5, 56000, true, false),    // Sector 5 with bad data only.
+        sector_at(6, 167000, false, false),  // A bad ID at 0.67 in the second revolution...
+        sector_at(6, 67100, true, true),     // ...on sector 6 found later with a good ID.
+        sector_at(40, 80000, true, true),    // A good ID out of the range: not a sector of the disk.
     };
     const auto map = map_mfm_side(track, {3, 1, 2.0, 1, 6}, sectors);
     EXPECT_EQ(map.cylinder, 3U);
@@ -111,8 +110,8 @@ TEST(FluxMap, MapsTheSectorsOfASide) {
 
     EXPECT_TRUE(std::is_sorted(map.sectors.begin(), map.sectors.end(),
                                [](const FluxSectorSpot& a, const FluxSectorSpot& b) { return a.angle < b.angle; }));
-    EXPECT_TRUE(std::none_of(map.sectors.begin(), map.sectors.end(),
-                             [](const FluxSectorSpot& s) { return s.sector == 40; }));
+    EXPECT_TRUE(
+        std::none_of(map.sectors.begin(), map.sectors.end(), [](const FluxSectorSpot& s) { return s.sector == 40; }));
 }
 
 /// Marks a side without sector IDs as unformatted, without missing sectors.

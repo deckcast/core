@@ -96,7 +96,8 @@ Result<FloppyReport> read_amiga_sides(std::span<const FluxSide> sides, const cha
             return flux.error();
         }
         auto sectors = decode_amiga_flux(flux.value(), cell_us);
-        map.sides.push_back(map_amiga_side(flux.value(), {side.cylinder, side.head, cell_us, 0, per_track - 1}, sectors));
+        map.sides.push_back(
+            map_amiga_side(flux.value(), {side.cylinder, side.head, cell_us, 0, per_track - 1}, sectors));
         for (auto& s : sectors) {
             // The head of the drive gives the side; the header gives the cylinder.
             if (!s.header_ok || s.sector >= per_track || s.track / 2 >= 100) {

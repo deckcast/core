@@ -155,13 +155,15 @@ FluxSideMap map_side(const FluxTrack& track, const FluxSideFacts& facts, std::sp
             // Estimate the angle from the placed sector with the nearest number.
             const FluxSectorSpot* best = nullptr;
             for (const auto& [m, placed] : by_number) {
-                if (placed.placed && (best == nullptr || std::abs(static_cast<s64>(m) - static_cast<s64>(n)) <
-                                                             std::abs(static_cast<s64>(best->sector) - static_cast<s64>(n)))) {
+                if (placed.placed &&
+                    (best == nullptr || std::abs(static_cast<s64>(m) - static_cast<s64>(n)) <
+                                            std::abs(static_cast<s64>(best->sector) - static_cast<s64>(n)))) {
                     best = &placed;
                 }
             }
             if (best != nullptr) {
-                const f32 a = best->angle + static_cast<f32>(static_cast<s64>(n) - static_cast<s64>(best->sector)) * pitch;
+                const f32 a =
+                    best->angle + static_cast<f32>(static_cast<s64>(n) - static_cast<s64>(best->sector)) * pitch;
                 spot.angle = a - std::floor(a);
                 spot.span = best->span;
             }
@@ -240,8 +242,7 @@ FluxSideMap map_mfm_side(const FluxTrack& track, const FluxSideFacts& facts, std
 }
 
 /// Maps the side with the Amiga traits.
-FluxSideMap map_amiga_side(const FluxTrack& track, const FluxSideFacts& facts,
-                           std::span<const AmigaSector> sectors) {
+FluxSideMap map_amiga_side(const FluxTrack& track, const FluxSideFacts& facts, std::span<const AmigaSector> sectors) {
     return map_side<AmigaTraits>(track, facts, sectors);
 }
 

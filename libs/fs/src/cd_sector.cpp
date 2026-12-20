@@ -110,8 +110,8 @@ u32 cd_edc(std::span<const u8> bytes) noexcept {
     const auto& t = kEdcSlices;
     for (; n >= 8; n -= 8, p += 8) {
         const u32 lo = crc ^ (u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U));
-        crc = t[7][lo & 0xFFU] ^ t[6][(lo >> 8U) & 0xFFU] ^ t[5][(lo >> 16U) & 0xFFU] ^ t[4][lo >> 24U] ^
-              t[3][p[4]] ^ t[2][p[5]] ^ t[1][p[6]] ^ t[0][p[7]];
+        crc = t[7][lo & 0xFFU] ^ t[6][(lo >> 8U) & 0xFFU] ^ t[5][(lo >> 16U) & 0xFFU] ^ t[4][lo >> 24U] ^ t[3][p[4]] ^
+              t[2][p[5]] ^ t[1][p[6]] ^ t[0][p[7]];
     }
     for (; n > 0; --n, ++p) {
         crc = (crc >> 8) ^ kTables.edc[(crc ^ *p) & 0xFFU];

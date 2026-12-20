@@ -36,12 +36,12 @@ enum class FluxSectorState : u8 {
 
 /// One sector on a track side.
 struct FluxSectorSpot {
-    u32 sector{0};                                  ///< The sector number of the ID.
-    u32 cylinder{0};                                ///< The cylinder of the ID (it can differ from the track).
-    f32 angle{0};                                   ///< The start, from the index pulse: 0 to 1 is one rotation.
-    f32 span{0};                                    ///< The part of the rotation that the sector uses, 0 to 1.
+    u32 sector{0};                                    ///< The sector number of the ID.
+    u32 cylinder{0};                                  ///< The cylinder of the ID (it can differ from the track).
+    f32 angle{0};                                     ///< The start, from the index pulse: 0 to 1 is one rotation.
+    f32 span{0};                                      ///< The part of the rotation that the sector uses, 0 to 1.
     FluxSectorState state{FluxSectorState::missing};  ///< How well the sector was read.
-    bool deleted{false};                            ///< The data has the deleted data mark.
+    bool deleted{false};                              ///< The data has the deleted data mark.
     bool placed{false};  ///< True when the angle comes from the flux; false when it is an estimate (missing).
     u16 reads{0};        ///< The times that the decoder found the sector over all revolutions.
     u16 good_reads{0};   ///< The reads with good data.
@@ -58,21 +58,21 @@ using FluxHistogram = std::array<u32, kFluxHistogramBins>;
 
 /// The map of one track side.
 struct FluxSideMap {
-    u32 cylinder{0};                     ///< The cylinder of the drive that read the side.
-    u32 head{0};                         ///< The head.
-    f32 rpm{0};                          ///< The rotation speed from the index pulses, or 0 without two pulses.
-    u32 revolutions{0};                  ///< The full revolutions of the flux.
-    bool unformatted{false};             ///< True when the side has no sector IDs at all (for example a skipped track).
+    u32 cylinder{0};          ///< The cylinder of the drive that read the side.
+    u32 head{0};              ///< The head.
+    f32 rpm{0};               ///< The rotation speed from the index pulses, or 0 without two pulses.
+    u32 revolutions{0};       ///< The full revolutions of the flux.
+    bool unformatted{false};  ///< True when the side has no sector IDs at all (for example a skipped track).
     std::vector<FluxSectorSpot> sectors;  ///< The sectors, in the order of their angles.
-    FluxHistogram histogram{};           ///< The flux intervals, by length (kFluxHistogramBinUs for each bin).
+    FluxHistogram histogram{};            ///< The flux intervals, by length (kFluxHistogramBinUs for each bin).
 };
 
 /// The map of all track sides of a flux read.
 struct FluxMap {
-    bool amiga{false};             ///< True for Amiga MFM tracks, false for ISO/IBM MFM tracks.
-    f32 cell_us{0};                ///< The width of a bit cell that the reader found: 2, 1 or 0.5 µs.
-    u32 first_sector{1};           ///< The lowest sector number of the disk.
-    u32 sectors_per_side{0};       ///< The sectors of a track side.
+    bool amiga{false};               ///< True for Amiga MFM tracks, false for ISO/IBM MFM tracks.
+    f32 cell_us{0};                  ///< The width of a bit cell that the reader found: 2, 1 or 0.5 µs.
+    u32 first_sector{1};             ///< The lowest sector number of the disk.
+    u32 sectors_per_side{0};         ///< The sectors of a track side.
     std::vector<FluxSideMap> sides;  ///< The sides, in the order of the image (cylinder, then head).
 
     /// Counts the sectors of all sides in a state.
@@ -93,11 +93,11 @@ void add_flux_histogram(const FluxTrack& track, std::span<u32, kFluxHistogramBin
 
 /// The facts that the side map needs besides the sectors.
 struct FluxSideFacts {
-    u32 cylinder{0};       ///< The cylinder of the drive.
-    u32 head{0};           ///< The head.
-    f64 cell_us{2.0};      ///< The cell width of the decode.
-    u32 first_sector{1};   ///< The lowest sector number of the disk.
-    u32 last_sector{9};    ///< The highest sector number of the disk.
+    u32 cylinder{0};      ///< The cylinder of the drive.
+    u32 head{0};          ///< The head.
+    f64 cell_us{2.0};     ///< The cell width of the decode.
+    u32 first_sector{1};  ///< The lowest sector number of the disk.
+    u32 last_sector{9};   ///< The highest sector number of the disk.
 };
 
 /// Makes the map of an ISO/IBM MFM track side from its flux and the sectors that decode_mfm_track() found in the
