@@ -61,7 +61,10 @@
 // consistency check of the volume of a volume image file, or of partition N of a disk image file with "--partition N"
 // (check_volume()), and writes the report as text, or as JSON with "--json". "--deep" also expands each compression
 // unit of the compressed files (CheckOptions::deep). Its exit code is 0 for a volume without
-// problems and 4 for a volume with problems.
+// problems and 4 for a volume with problems. "repair" repairs the volume of an image file, or of partition N, in
+// place (repair_volume()): FAT12, FAT16, FAT32 and exFAT. A repair can lose data, so it writes only with "--yes";
+// without it, it writes the warning and stops with exit code 3. "--dry-run" writes the changes that it would make and
+// changes nothing. The exit code is 0 when the volume is clean after the repair and 4 when it still has problems.
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/emu_bank.hpp>
@@ -79,6 +82,7 @@
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/file_drive.hpp>
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
@@ -88,6 +92,7 @@
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
 #include <deckcast/fs/recover.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/volume_check.hpp>
 
@@ -694,6 +699,64 @@ int print_ntfs_files(const char* file) {
     return print_walk(volume.value());
 }
 
+/// Finds the byte offset and the bytes of partition N of a disk image (or the whole source for N = 0). The bytes of an
+/// NTFS backup boot sector after the volume are not part of the range. It writes the error and gives false.
+bool partition_range(BlockSource& source, u32 partition, u64& offset, u64& bytes) {
+    offset = 0;
+    bytes = source.block_count() * source.block_size();
+    if (partition == 0) {
+        return true;
+    }
+    auto table = read_partitions(source);
+    if (!table.ok()) {
+        std::fprintf(stderr, "%s\n", table.error().message.c_str());
+        return false;
+    }
+    const auto& parts = table.value().partitions;
+    const auto it = std::find_if(parts.begin(), parts.end(), [&](const Partition& p) { return p.number == partition; });
+    if (it == parts.end()) {
+        std::fprintf(stderr, "The disk has no partition %u\n", partition);
+        return false;
+    }
+    offset = it->offset;
+    bytes = it->bytes;
+    return true;
+}
+
+/// Repairs the volume of an image file, or of a partition of a disk image file, in place (repair_volume()). Without
+/// yes and dry_run it writes the warning of repair_warning_text() and gives 3.
+int print_repair(const char* file, bool json, u32 partition, bool dry_run, bool yes) {
+    if (!yes && !dry_run) {
+        std::fprintf(stderr, "%.*s\nAdd --yes to repair the volume, or --dry-run to see the changes first.\n",
+                     static_cast<int>(repair_warning_text().size()), repair_warning_text().data());
+        return 3;
+    }
+    auto drive = FileDrive::open(path_from_utf8(file), dry_run ? DriveAccess::read_only : DriveAccess::read_write);
+    if (!drive.ok()) {
+        std::fprintf(stderr, "%s\n", drive.error().message.c_str());
+        return 1;
+    }
+    u64 offset = 0;
+    u64 bytes = 0;
+    {
+        RawDriveSource source(std::make_unique<BorrowedDrive>(*drive.value()));
+        if (!partition_range(source, partition, offset, bytes)) {
+            return 1;
+        }
+    }
+    RepairOptions options;
+    options.dry_run = dry_run;
+    auto report = repair_volume(*drive.value(), offset, bytes, options);
+    if (!report.ok()) {
+        std::fprintf(stderr, "%s\n", report.error().message.c_str());
+        return 1;
+    }
+    const std::string text = json ? repair_report_json(report.value()) + "\n" : repair_report_text(report.value());
+    std::fputs(text.c_str(), stdout);
+    const ConsistencyReport& last = dry_run ? report.value().before : report.value().after;
+    return last.clean() ? 0 : 4;
+}
+
 /// Checks the volume of a volume image file (check_volume()), or of a partition of a disk image file with
 /// "--partition N", and writes the report as text, or as JSON with "--json". "--deep" sets CheckOptions::deep. The exit
 /// code is 0 for a volume without problems, 4 for a volume with problems, and 1 when the check cannot run.
@@ -706,20 +769,13 @@ int print_check(const char* file, bool json, u32 partition, bool deep) {
     BlockSource* volume = source.value().get();
     std::optional<RangeSource> range;
     if (partition != 0) {
-        auto table = read_partitions(*source.value());
-        if (!table.ok()) {
-            std::fprintf(stderr, "%s\n", table.error().message.c_str());
-            return 1;
-        }
-        const auto& parts = table.value().partitions;
-        const auto it =
-            std::find_if(parts.begin(), parts.end(), [&](const Partition& p) { return p.number == partition; });
-        if (it == parts.end()) {
-            std::fprintf(stderr, "The disk has no partition %u\n", partition);
+        u64 offset = 0;
+        u64 bytes = 0;
+        if (!partition_range(*source.value(), partition, offset, bytes)) {
             return 1;
         }
         // The backup boot sector of NTFS is after the last sector of the volume: give the range one more sector.
-        range.emplace(*source.value(), it->offset / 512, it->bytes / 512 + 1);
+        range.emplace(*source.value(), offset / 512, bytes / 512 + 1);
         volume = &*range;
     }
     CheckOptions options;
@@ -883,6 +939,7 @@ int main(int argc, char** argv) {
             "hfsplus-files IMAGE | "
             "archive-files "
             "ARCHIVE | partitions DISK | check IMAGE [--json] [--deep] [--partition N] | "
+            "repair IMAGE [--yes] [--dry-run] [--json] [--partition N] | "
             "convert IMAGE OUTPUT\n",
             stderr);
         return 2;
@@ -957,6 +1014,25 @@ int main(int argc, char** argv) {
             }
         }
         return print_check(argv[2], json, partition, deep);
+    }
+    if (command == "repair") {
+        bool json = false;
+        bool dry_run = false;
+        bool yes = false;
+        u32 partition = 0;
+        for (int i = 3; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg == "--json") {
+                json = true;
+            } else if (arg == "--dry-run") {
+                dry_run = true;
+            } else if (arg == "--yes") {
+                yes = true;
+            } else if (arg == "--partition" && i + 1 < argc) {
+                partition = static_cast<u32>(std::strtoul(argv[++i], nullptr, 10));
+            }
+        }
+        return print_repair(argv[2], json, partition, dry_run, yes);
     }
     auto image = open_disc_image(path_from_utf8(argv[2]));
     if (!image.ok()) {

@@ -1,6 +1,6 @@
 # dc_fs: consistency checks of volumes
 
-This file gives the overview of `deckcast/fs/volume_check.hpp`. The finding codes are in [fs-check-details.md](fs-check-details.md) (all file systems and NTFS) [fs-check-fat.md](fs-check-fat.md) (FAT and exFAT), [fs-check-ext.md](fs-check-ext.md) (ext2, ext3 and ext4) and [fs-check-hfs.md](fs-check-hfs.md) (HFS, HFS+ and HFSX). The overview of `dc_fs` is in [fs.md](fs.md).
+This file gives the overview of `deckcast/fs/volume_check.hpp`. The finding codes are in [fs-check-details.md](fs-check-details.md) (all file systems and NTFS) [fs-check-fat.md](fs-check-fat.md) (FAT and exFAT), [fs-check-ext.md](fs-check-ext.md) (ext2, ext3 and ext4) and [fs-check-hfs.md](fs-check-hfs.md) (HFS, HFS+ and HFSX). The overview of `dc_fs` is in [fs.md](fs.md). The repair of FAT and exFAT volumes is in [fs-repair.md](fs-repair.md).
 
 `check_volume()` checks the structures of a file system, as fsck and chkdsk do. The check only reads: it is safe on evidence and on a volume that another program uses. It gives a `ConsistencyReport` with findings. The findings have the same levels as the partition report (`info`, `warning`, `problem`) and a stable code, for example `cross-link` or `index-order`.
 

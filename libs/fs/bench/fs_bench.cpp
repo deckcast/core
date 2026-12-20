@@ -67,6 +67,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -1615,6 +1616,66 @@ void BM_ExfatCheck(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ExfatCheck)->Unit(benchmark::kMillisecond);
+
+/// Repairs a copy of a volume with damage on a memory drive with repair_volume(); the copy is not timed.
+void repair_bench(benchmark::State& state, const std::vector<dc::u8>& good,
+                  const std::function<void(std::vector<dc::u8>&)>& damage) {
+    std::vector<dc::u8> bad = good;
+    damage(bad);
+    for (auto _ : state) {
+        state.PauseTiming();
+        dc::fs::MemoryDrive drive(bad.size());
+        std::copy(bad.begin(), bad.end(), drive.bytes().begin());
+        state.ResumeTiming();
+        auto report = dc::fs::repair_volume(drive, 0, drive.size());
+        if (!report.ok() || !report.value().repaired() || report.value().actions.empty()) {
+            state.SkipWithError("repair_volume failed or did not repair the volume");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+
+/// Repairs the FAT32 volume of fat_bench_volume() with a second FAT of zeros: the repair writes all of FAT 1 to
+/// FAT 2, then checks the volume again (two passes of the checker in the repair mode and one check).
+void BM_FatRepair(benchmark::State& state) {
+    repair_bench(state, fat_bench_volume(), [](std::vector<dc::u8>& b) {
+        const dc::usize sector = dc::usize{b[11]} | (dc::usize{b[12]} << 8U);
+        const dc::usize fat = (dc::usize{b[14]} | (dc::usize{b[15]} << 8U)) * sector;
+        const dc::usize fat_bytes =
+            (dc::usize{b[36]} | (dc::usize{b[37]} << 8U) | (dc::usize{b[38]} << 16U) | (dc::usize{b[39]} << 24U)) *
+            sector;
+        std::fill(b.begin() + static_cast<std::ptrdiff_t>(fat + fat_bytes),
+                  b.begin() + static_cast<std::ptrdiff_t>(fat + 2 * fat_bytes), dc::u8{0});
+    });
+}
+BENCHMARK(BM_FatRepair)->Unit(benchmark::kMillisecond);
+
+/// Repairs the exFAT volume of exfat_check_volume() with an allocation bitmap of zeros: each cluster in use is a
+/// finding, and the repair writes the bitmap again.
+void BM_ExfatRepair(benchmark::State& state) {
+    repair_bench(state, exfat_check_volume(), [](std::vector<dc::u8>& b) {
+        const dc::usize sector = dc::usize{1} << b[108];
+        const dc::usize cluster = sector << b[109];
+        const dc::usize heap =
+            (dc::usize{b[88]} | (dc::usize{b[89]} << 8U) | (dc::usize{b[90]} << 16U) | (dc::usize{b[91]} << 24U)) *
+            sector;
+        const dc::usize root_cluster =
+            dc::usize{b[96]} | (dc::usize{b[97]} << 8U) | (dc::usize{b[98]} << 16U) | (dc::usize{b[99]} << 24U);
+        const dc::usize root = heap + (root_cluster - 2) * cluster;
+        for (dc::usize at = root; at < root + cluster; at += 32) {
+            if (b[at] == 0x81) {
+                const dc::usize first = dc::usize{b[at + 20]} | (dc::usize{b[at + 21]} << 8U) |
+                                        (dc::usize{b[at + 22]} << 16U) | (dc::usize{b[at + 23]} << 24U);
+                const dc::usize length =
+                    dc::usize{b[at + 24]} | (dc::usize{b[at + 25]} << 8U) | (dc::usize{b[at + 26]} << 16U);
+                const auto start = b.begin() + static_cast<std::ptrdiff_t>(heap + (first - 2) * cluster);
+                std::fill(start, start + static_cast<std::ptrdiff_t>(length), dc::u8{0});
+            }
+        }
+    });
+}
+BENCHMARK(BM_ExfatRepair)->Unit(benchmark::kMillisecond);
 
 /// Gives a 128 MiB ext4 volume of mkfs.ext4 -d with 30 folders of 100 small files and 8 files of 1 MiB, or nothing
 /// when e2fsprogs are not installed.
