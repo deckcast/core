@@ -19,6 +19,10 @@ const MenuItem* find_item(const MenuPage& page, u64 id) {
     return it == page.items.end() ? nullptr : &*it;
 }
 
+/// The distance under which two centres are on the same line. x87 math (32-bit x86) keeps more precision in
+/// registers than in memory, so two equal centres can differ by a tiny amount.
+constexpr double kSameLine = 1e-9;
+
 /// Gives the index of a direction in ButtonItem::neighbours.
 usize direction_index(Direction d) {
     return static_cast<usize>(d);
@@ -80,7 +84,7 @@ u64 next_button(const MenuPage& page, u64 from, Direction direction) {
                 across = std::abs(dy);
                 break;
         }
-        if (along <= 0.0) {
+        if (along <= kSameLine) {
             continue;
         }
         const double score = along + 2.0 * across;
