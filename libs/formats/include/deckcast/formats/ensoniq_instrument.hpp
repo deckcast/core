@@ -80,6 +80,13 @@ struct EnsoniqWavesample {
     u8 high_key{0};    ///< The highest key.
 };
 
+/// What open_ensoniq_instrument accepts when the instrument is larger than the bytes.
+enum class EnsoniqParts {
+    whole_only,        ///< The bytes must hold the whole instrument.
+    allow_first_part,  ///< The bytes can be the first parts of an instrument that spans more than one disk. The
+                       ///< instrument gives only the wavesamples whose objects are inside the bytes.
+};
+
 /// An Ensoniq instrument as a SampleBank: one sample for each wavesample with sample data, in the order of the file.
 class EnsoniqInstrument final : public SampleBank {
 public:
@@ -94,20 +101,26 @@ public:
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
     /// Gives the facts of each sample of samples().
     [[nodiscard]] std::span<const EnsoniqWavesample> wavesamples() const noexcept { return wavesamples_; }
+    /// Tells if the bytes hold the whole instrument. It is false for the first part of an instrument that spans more
+    /// than one disk, opened with EnsoniqParts::allow_first_part.
+    [[nodiscard]] bool complete() const noexcept { return complete_; }
 
 private:
     /// Lets open_ensoniq_instrument fill the instrument.
-    friend Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data);
+    friend Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data, EnsoniqParts parts);
 
     std::vector<u8> data_;                        ///< The bytes of the instrument file.
     std::string name_;                            ///< The name of the instrument.
     std::vector<EnsoniqWavesample> wavesamples_;  ///< The facts of each sample.
     std::vector<BankSample> samples_;             ///< The bank facts of each sample.
+    bool complete_{true};                         ///< The bytes hold the whole instrument.
 };
 
 /// Opens the bytes of an instrument file (without an EFE header). It fails with parse when the instrument size is not
-/// inside the bytes or an object runs past the end of the instrument.
-[[nodiscard]] Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data);
+/// inside the bytes (unless parts is allow_first_part) or an object runs past the end of the instrument. The parts of
+/// an instrument that spans more than one disk, joined in the order of their multi-file index, are a whole instrument.
+[[nodiscard]] Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data,
+                                                                EnsoniqParts parts = EnsoniqParts::whole_only);
 
 /// Opens the instrument of an EFE file. It fails with parse when the file is not an EFE file of an instrument.
 [[nodiscard]] Result<EnsoniqInstrument> open_efe_instrument(std::span<const u8> file);
