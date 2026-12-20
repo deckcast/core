@@ -294,6 +294,13 @@ TEST(DvdNavigation, RunsMenuEndActionsAfterTheTimeout) {
     timed.advance(kTicksPerSecond, length);
     EXPECT_EQ(timed.state().mode, PlayerMode::title);
     EXPECT_EQ(timed.state().title, disc.movie);
+
+    main.end_action = {LinkKind::stop};
+    Player holding(disc.project);
+    holding.start();
+    holding.advance(120 * kTicksPerSecond, length);
+    EXPECT_EQ(holding.state().mode, PlayerMode::menu);
+    EXPECT_EQ(holding.state().time, length);
 }
 
 }  // namespace

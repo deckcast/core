@@ -79,8 +79,8 @@ public:
     /// Goes to the menu with the button that leads to the shown menu, or to the title menu (the first menu).
     void menu_key();
     /// Moves the time on. Titles run their end action at their length, menus at their length (unless the end action
-    /// is loop, which starts the menu again) or after the timeout without a key. length is the length of the shown
-    /// title or menu in ticks; 0 means not known (the end comes from end_of_title()).
+    /// is loop, which starts the menu again, or stop, which holds the last frame) or after the timeout without a key.
+    /// length is the length of the shown title or menu in ticks; 0 means not known (the end comes from end_of_title()).
     void advance(s64 ticks, s64 length);
     /// Tells the player that the shown title has ended (the preview knows the length of its video).
     void end_of_title();

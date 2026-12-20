@@ -63,7 +63,7 @@ The project file is JSON with the format `deckcast-dvd-project` and version 1. `
 | `press()`, `select()` | The selection moves. It stays when no button lies in that direction |
 | `activate()` | The button shows the activated colours for 0.25 s, then its link runs |
 | `menu_key()` | The menu with the button that leads to the shown menu, or the first menu from a title |
-| `advance()` | The time moves on. A loop menu starts again at its length. Other menus hold the last frame and run their end action after the timeout without a key. A title runs its end action at its length |
+| `advance()` | The time moves on. A loop menu starts again at its length. A stop menu holds its last frame. Other menus hold the last frame and run their end action after the timeout without a key. A title runs its end action at its length |
 | `end_of_title()` | The next title of the playlist, else the end action of the playlist or the title |
 
 The player keeps the menus that were shown, so that `calling_menu` goes back through them.

@@ -194,6 +194,12 @@ void Player::advance(s64 ticks, s64 length) {
         }
         return;
     }
+    if (menu->end_action.kind == LinkKind::stop) {
+        if (length > 0 && state_.time >= length) {
+            state_.time = length;  // Stop holds the last frame of the menu.
+        }
+        return;
+    }
     if ((length > 0 && state_.time >= length) || idle_ >= menu->timeout) {
         if (length > 0 && state_.time >= length && idle_ < menu->timeout) {
             state_.time = length;  // Hold the last frame until the timeout.
