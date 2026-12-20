@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/greaseweazle.hpp>
 
@@ -512,7 +513,7 @@ Result<FloppyReport> read_floppy(Greaseweazle& gw, const FloppyTrackGeometry& ge
     const u32 step = options.drive.double_step ? 2 : 1;
     for (u32 c = 0; c < geometry.cylinders; ++c) {
         for (u32 h = 0; h < geometry.heads; ++h) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return cancelled();
             }
             if (progress) {
@@ -572,7 +573,7 @@ Result<FloppyReport> write_floppy(Greaseweazle& gw, const FloppyTrackGeometry& g
     const u32 step = options.drive.double_step ? 2 : 1;
     for (u32 c = 0; c < geometry.cylinders; ++c) {
         for (u32 h = 0; h < geometry.heads; ++h) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return cancelled();
             }
             if (progress) {

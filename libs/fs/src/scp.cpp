@@ -5,6 +5,7 @@
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
 
+#include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/scp.hpp>
 
@@ -136,7 +137,7 @@ bool is_scp(std::span<const u8> bytes) noexcept {
 
 /// Compares the extension without case.
 bool is_scp_file(const std::filesystem::path& file) {
-    return ascii_lower(file.extension().string()) == ".scp";
+    return lower_extension(file) == ".scp";
 }
 
 /// Names the disk types of the specification.

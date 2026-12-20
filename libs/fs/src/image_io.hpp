@@ -7,6 +7,7 @@
 /// an output file that gets its name only when it is complete. The byte-order helpers of le_bytes.hpp come with this
 /// file.
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
@@ -87,10 +88,7 @@ private:
 /// Gives an error for a cancelled write.
 [[nodiscard]] Error cancelled();
 
-/// Tells if a cancel flag is set.
-[[nodiscard]] inline bool is_cancelled(const std::atomic<bool>* cancel) noexcept {
-    return cancel != nullptr && cancel->load(std::memory_order_relaxed);
-}
+using dc::is_cancelled;
 
 /// Calls the progress, when there is one, with done / total.
 void report(const std::function<void(f64)>& progress, u64 done, u64 total);

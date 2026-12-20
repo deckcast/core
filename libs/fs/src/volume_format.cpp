@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/fs/volume_format.hpp>
 
 #include <deckcast/fs/fat32.hpp>
@@ -142,7 +143,7 @@ public:
             return fail(ErrorCode::invalid_argument, "The volume is too small for exFAT");
         }
         const auto check = [&]() -> Result<void> {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The format was stopped");
             }
             return {};

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/raw_image.hpp>
@@ -41,16 +42,11 @@ constexpr u32 kC2dMaxBlocks = 400;
 /// The highest first LBA of a BlindWrite data block.
 constexpr s32 kMaxBlockLba = 10'000'000;
 
-/// Gives a text in lower case (ASCII letters only).
-std::string lower(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(),
-                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
-    return text;
-}
+using text::ascii_lower;
 
 /// Tells if a text ends with a suffix, without case.
 bool ends_with_nocase(const std::string& text, std::string_view suffix) {
-    return text.size() >= suffix.size() && lower(text.substr(text.size() - suffix.size())) == suffix;
+    return text.size() >= suffix.size() && ascii_lower(text.substr(text.size() - suffix.size())) == suffix;
 }
 
 /// Tells if a sector size is one that the containers store: 2048, 2336, 2352 or 2448.
@@ -83,10 +79,10 @@ std::optional<std::filesystem::path> find_in_folder(const std::filesystem::path&
     if (std::filesystem::exists(exact)) {
         return exact;
     }
-    const auto wanted = lower(name);
+    const auto wanted = ascii_lower(name);
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(folder.empty() ? "." : folder, error)) {
-        if (lower(path_to_utf8(entry.path().filename())) == wanted) {
+        if (ascii_lower(path_to_utf8(entry.path().filename())) == wanted) {
             return entry.path();
         }
     }
@@ -555,7 +551,7 @@ Result<std::unique_ptr<DiscImage>> open_blindwrite(const std::filesystem::path& 
         return fail(ErrorCode::not_found, "Cannot open " + path_to_utf8(file));
     }
     auto descriptor = file;
-    if (lower(path_to_utf8(file.extension())) == ".b5i" || lower(path_to_utf8(file.extension())) == ".b6i") {
+    if (lower_extension(file) == ".b5i" || lower_extension(file) == ".b6i") {
         const auto found = descriptor_of(file);
         if (!found) {
             return open_scanned_image(file);

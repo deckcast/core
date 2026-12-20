@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/text.hpp>
 #include <deckcast/fs/cd_sector.hpp>
@@ -450,7 +451,7 @@ Result<void> write_clonecd(const std::filesystem::path& ccd, DiscImage& image, c
     std::vector<u8> subs(usize{kRun} * kSubchannelBytes);
     const s32 end = layout.end();
     for (s32 lba = 0; lba < end;) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             remove_parts();
             return fail(ErrorCode::conflict, "The write was cancelled");
         }

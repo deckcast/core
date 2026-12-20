@@ -15,6 +15,12 @@ namespace dc {
 /// Gives the value of an environment variable as UTF-8 text, or no value when it is not set.
 [[nodiscard]] std::optional<std::string> environment_variable(const char* name);
 
+/// Gives the value of an environment variable as a path, or an empty path when it is not set or empty.
+[[nodiscard]] std::filesystem::path environment_path(const char* name);
+
+/// Gives the home folder of the user (USERPROFILE on Windows, HOME on other systems), or an empty path.
+[[nodiscard]] std::filesystem::path home_folder();
+
 /// Gives the settings folder of the user:
 ///   Windows: %APPDATA%\DeckCast
 ///   macOS:   ~/Library/Application Support/DeckCast

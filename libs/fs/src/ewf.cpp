@@ -5,6 +5,7 @@
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
@@ -843,7 +844,7 @@ Result<EwfVerifyReport> verify_ewf(EwfImage& image, const std::function<void(f64
     std::vector<u8> buffer(image.chunk_bytes());
     u64 done = 0;
     for (u64 c = 0; c < info.chunks && done < info.media_bytes; ++c) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The check was stopped");
         }
         auto n = image.read_chunk(c, buffer);

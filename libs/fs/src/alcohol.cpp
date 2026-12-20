@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/cd_sector.hpp>
@@ -238,7 +239,7 @@ Result<void> write_alcohol(const std::filesystem::path& mds, DiscImage& image, c
     for (const auto& t : layout.tracks) {
         offsets.push_back(written);
         for (s32 lba = t.pregap; lba < t.end;) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return abandon(fail(ErrorCode::conflict, "The write was cancelled"));
             }
             const auto n = static_cast<u32>(std::min<s32>(static_cast<s32>(kRun), t.end - lba));

@@ -14,6 +14,14 @@ TEST(Path, RoundTripsUtf8) {
     EXPECT_EQ(dc::path_to_utf8(p.extension()), ".flac");
 }
 
+/// Checks that the extension is in lower case, with its dot, and that the other letters stay.
+TEST(Path, LowerExtension) {
+    EXPECT_EQ(dc::lower_extension("Disc.ISO"), ".iso");
+    EXPECT_EQ(dc::lower_extension("folder.D/Track.Flac"), ".flac");
+    EXPECT_EQ(dc::lower_extension(dc::path_from_utf8("\xC3\x84lbum.\xC3\x84WAV")), ".\xC3\x84wav");
+    EXPECT_EQ(dc::lower_extension("README"), "");
+}
+
 /// Checks that an empty text gives an empty path.
 TEST(Path, Empty) {
     EXPECT_TRUE(dc::path_from_utf8("").empty());

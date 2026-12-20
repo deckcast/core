@@ -7,6 +7,7 @@
 
 #include <deckcast/ui/file_dialog.hpp>
 
+#include <deckcast/base/folders.hpp>
 #include <deckcast/base/text.hpp>
 
 #include <algorithm>
@@ -182,33 +183,6 @@ std::string time_text(s64 seconds) {
     std::array<char, 32> buffer{};
     std::strftime(buffer.data(), buffer.size(), "%Y-%m-%d %H:%M", &local);
     return buffer.data();
-}
-
-/// Gives the value of an environment variable as a path, or an empty path.
-fs::path env_path(const char* name) {
-#ifdef _WIN32
-    std::wstring wide(name, name + std::char_traits<char>::length(name));
-    const DWORD n = GetEnvironmentVariableW(wide.c_str(), nullptr, 0);
-    if (n == 0) {
-        return {};
-    }
-    std::wstring value(n, L'\0');
-    const DWORD got = GetEnvironmentVariableW(wide.c_str(), value.data(), n);
-    value.resize(got);
-    return fs::path(value);
-#else
-    const char* value = std::getenv(name);
-    return value != nullptr && *value != '\0' ? fs::path(value) : fs::path();
-#endif
-}
-
-/// Gives the home folder of the user.
-fs::path home_folder() {
-#ifdef _WIN32
-    return env_path("USERPROFILE");
-#else
-    return env_path("HOME");
-#endif
 }
 
 /// Tells if a path is a folder, without an exception.
@@ -525,7 +499,7 @@ std::vector<FilePlace> file_places() {
     const fs::path home = home_folder();
     add("Home", home);
 #if !defined(_WIN32) && !defined(__APPLE__)
-    fs::path config = env_path("XDG_CONFIG_HOME");
+    fs::path config = environment_path("XDG_CONFIG_HOME");
     if (config.empty()) {
         config = home / ".config";
     }

@@ -37,7 +37,9 @@ std::optional<std::wstring> wide_environment(const char* name) {
 }
 #endif
 
-/// Gives an environment variable as a path, or an empty path when it is not set or empty.
+}  // namespace
+
+/// Reads the wide value on Windows, so that a value with characters outside the code page is correct.
 std::filesystem::path environment_path(const char* name) {
 #if defined(_WIN32)
     // Read the wide value, so that a user name with characters outside the code page is correct.
@@ -49,14 +51,14 @@ std::filesystem::path environment_path(const char* name) {
 #endif
 }
 
-#if !defined(_WIN32)
-/// Gives the home folder from HOME, or an empty path.
+/// Uses USERPROFILE on Windows and HOME on other systems.
 std::filesystem::path home_folder() {
+#if defined(_WIN32)
+    return environment_path("USERPROFILE");
+#else
     return environment_path("HOME");
-}
 #endif
-
-}  // namespace
+}
 
 /// Reads the variable with the wide API on Windows, and converts it to UTF-8.
 std::optional<std::string> environment_variable(const char* name) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/pc98.hpp>
 
@@ -105,11 +106,6 @@ Result<std::vector<u8>> read_bytes(const std::filesystem::path& file) {
         return fail(ErrorCode::not_found, "Cannot open the floppy image");
     }
     return std::vector<u8>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-}
-
-/// Gives the extension of a file in lower case.
-std::string lower_extension(const std::filesystem::path& file) {
-    return ascii_lower(file.extension().string());
 }
 
 }  // namespace

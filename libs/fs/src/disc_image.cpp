@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/cue.hpp>
 #include <deckcast/fs/alcohol.hpp>
@@ -800,7 +801,7 @@ Result<void> write_user_data_image(const std::filesystem::path& file, DiscImage&
     const u64 total = source.value()->block_count();
     std::vector<u8> buffer(usize{64} * kUserSectorBytes);
     for (u64 at = 0; at < total;) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return abandon(fail(ErrorCode::conflict, "The write was cancelled"));
         }
         const auto n = static_cast<u32>(std::min<u64>(64, total - at));

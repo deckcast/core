@@ -7,6 +7,7 @@
 // $MFT, $MFTMirr, $LogFile, $Volume, $AttrDef, the root folder, $Bitmap, $Boot, $BadClus, $Secure, $UpCase and
 // $Extend with $Quota, $ObjId and $Reparse.
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/fs/ntfs.hpp>
 
 #include "ntfs_blocks.hpp"
@@ -266,11 +267,6 @@ std::vector<u8> boot_sector(const NtfsLayout& l, const NtfsOptions& options) {
     b[510] = 0x55;
     b[511] = 0xAA;
     return b;
-}
-
-/// Tells if the cancel flag is set.
-bool stopped(const std::atomic<bool>* cancel) noexcept {
-    return cancel != nullptr && cancel->load();
 }
 
 /// Gives a view index entry (for $SII and $SDH): the key and the data after it.
@@ -950,7 +946,7 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         place.size = item.size;
         place.offset = item.resident ? 0 : item.lcn * cb;
         for (u64 at = 0; !item.resident && at < item.size; at += buffer.size()) {
-            if (stopped(cancel)) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The write was cancelled");
             }
             const u64 data = std::min<u64>(buffer.size(), item.size - at);

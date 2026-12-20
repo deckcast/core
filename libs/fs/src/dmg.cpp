@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
@@ -827,7 +828,7 @@ Result<void> write_dmg(const std::filesystem::path& dmg, BlockSource& source, co
         ++chunks;
     };
     for (u64 block = 0; block < source.block_count(); block += chunk_blocks) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return abandon(fail(ErrorCode::conflict, "The write was cancelled"));
         }
         const auto n = static_cast<u32>(std::min<u64>(chunk_blocks, source.block_count() - block));

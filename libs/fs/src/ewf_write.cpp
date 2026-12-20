@@ -5,6 +5,7 @@
 #include "ewf_writer.hpp"
 #include "le_bytes.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
@@ -571,7 +572,7 @@ Result<EwfWriteReport> write_ewf(const std::filesystem::path& first, BlockSource
     Sha1 sha1;
     std::vector<u8> chunk(options.chunk_bytes);
     for (u64 c = 0; c < setup.chunks; ++c) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The write was stopped");
         }
         const u64 first_block = c * setup.sectors_per_chunk;

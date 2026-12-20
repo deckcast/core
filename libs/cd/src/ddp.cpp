@@ -853,7 +853,7 @@ Result<std::vector<DdpChecksum>> verify_ddp_checksums(const std::filesystem::pat
     bool found = false;
     for (const auto& file : files) {
         const std::string name = path_to_utf8(file.filename());
-        const bool md5 = ascii_lower(path_to_utf8(file.extension())) == ".md5";
+        const bool md5 = lower_extension(file) == ".md5";
         if (!md5 && std::filesystem::file_size(file, ec) > 65536) {
             continue;
         }

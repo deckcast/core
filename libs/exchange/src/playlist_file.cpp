@@ -184,7 +184,7 @@ std::string length_text(const std::optional<f64>& length) {
 
 /// Compares the lower-case extension.
 Result<PlaylistFormat> playlist_format_of(const std::filesystem::path& file) {
-    const std::string ext = ascii_lower(path_to_utf8(file.extension()));
+    const std::string ext = lower_extension(file);
     if (ext == ".m3u") {
         return PlaylistFormat::m3u;
     }

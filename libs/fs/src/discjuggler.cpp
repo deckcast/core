@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/discjuggler.hpp>
@@ -388,7 +389,7 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
         const auto& t = layout.tracks[ti];
         const s32 fill_end = filled_end(ti);
         for (s32 lba = first_stored(ti); lba < t.end;) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return abandon(fail(ErrorCode::conflict, "The write was cancelled"));
             }
             const auto count =

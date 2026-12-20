@@ -5,6 +5,7 @@
 #include "ewf_writer.hpp"
 #include "le_bytes.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/hash.hpp>
 #include <deckcast/base/path.hpp>
@@ -351,7 +352,7 @@ Result<LogicalVerifyReport> verify_logical(LogicalEvidence& evidence, const std:
     while (!todo.empty()) {
         const Entry e = todo.back();
         todo.pop_back();
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The check was stopped");
         }
         if (e.folder) {
@@ -616,7 +617,7 @@ Result<EwfWriteReport> write_logical(const std::filesystem::path& first, const s
         n.offset = media;
         Md5 md5;
         while (true) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The write was stopped");
             }
             in.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));

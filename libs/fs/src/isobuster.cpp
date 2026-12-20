@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
@@ -76,14 +77,6 @@ std::filesystem::path with_extension(const std::filesystem::path& file, std::str
     }
     auto out = file;
     return out.replace_extension(ext);
-}
-
-/// Gives the extension of a file in lower case.
-std::string lower_extension(const std::filesystem::path& file) {
-    std::string e = file.extension().string();
-    std::transform(e.begin(), e.end(), e.begin(),
-                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
-    return e;
 }
 
 /// Reads a whole file.
@@ -718,7 +711,7 @@ Result<void> write_ibp(const std::filesystem::path& ibp, DiscImage& image, const
     std::vector<u8> raw(usize{kRun} * kRawSectorBytes);
     std::vector<u8> out(usize{kRun} * block);
     for (u64 lba = 0; lba < sectors;) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The write was cancelled");
         }
         const bool missing = ((bitmap[static_cast<usize>(lba / 8)] >> (lba % 8)) & 1U) != 0;
@@ -1030,7 +1023,7 @@ Result<void> write_ib_dump(const std::filesystem::path& ibdat, DiscImage& image,
     constexpr u32 kRun = 64;
     std::vector<u8> user(usize{kRun} * kUserSectorBytes);
     for (u64 i = 0; i < count;) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The write was cancelled");
         }
         const auto n = static_cast<u32>(std::min<u64>(kRun, count - i));

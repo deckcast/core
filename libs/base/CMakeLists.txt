@@ -26,6 +26,7 @@ dc_add_library(base
   TESTS
     tests/about_test.cpp
     tests/byte_order_test.cpp
+    tests/cancel_test.cpp
     tests/clock_test.cpp
     tests/crypto_test.cpp
     tests/file_bytes_test.cpp

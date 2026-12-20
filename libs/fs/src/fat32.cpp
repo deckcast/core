@@ -6,6 +6,8 @@
 
 #include <deckcast/fs/fat32.hpp>
 
+#include <deckcast/base/cancel.hpp>
+
 #include "boot/boot_code.hpp"
 #include "fat_layout.hpp"
 #include "le_bytes.hpp"
@@ -324,11 +326,6 @@ void make_records(std::vector<Item>& items, usize index, usize parent, std::span
     }
 }
 
-/// Tells if the cancel flag is set.
-bool stopped(const std::atomic<bool>* cancel) noexcept {
-    return cancel != nullptr && cancel->load();
-}
-
 }  // namespace
 
 /// Takes the cluster size of the Microsoft table, then a smaller one until the count of clusters is large enough,
@@ -537,7 +534,7 @@ Result<Fat32Report> write_fat32(RawDrive& drive, u64 offset, u64 bytes, const st
         place.offset = item.first_cluster == 0 ? 0 : l.cluster_offset(item.first_cluster);
         place.size = item.size;
         for (u64 at = 0; at < item.size; at += buffer.size()) {
-            if (stopped(cancel)) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The write was cancelled");
             }
             const u64 data = std::min<u64>(buffer.size(), item.size - at);

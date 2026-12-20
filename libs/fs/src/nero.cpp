@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/nero.hpp>
@@ -332,7 +333,7 @@ Result<void> write_nero(const std::filesystem::path& nrg, DiscImage& image, cons
         const s32 from = first_stored(ti);
         Offsets o{written, written + u64(static_cast<u32>(t.start - from)) * sector_size, 0};
         for (s32 lba = from; lba < t.end;) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return abandon(fail(ErrorCode::conflict, "The write was cancelled"));
             }
             const auto n = static_cast<u32>(std::min<s32>(lba < 0 ? -lba : static_cast<s32>(kRun), t.end - lba));
