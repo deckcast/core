@@ -12,7 +12,7 @@ HFS+ sorts names without the case of letters. The check folds the letters of Lat
 |---|---|---|
 | `boot-size` | problem | The volume header gives more bytes than the source has. The end of the volume is missing. |
 | `header-version` | warning | The version is not 4 (HFS+) or 5 (HFSX). |
-| `header-field` | warning | A default clump size is 0, or the encodings bitmap does not have the text encoding of a name. fsck_hfs repairs these fields. |
+| `header-field` | warning | A default clump size is 0, or the encodings bitmap does not have the text encoding (below 64) of a name. fsck_hfs repairs these fields. |
 | `volume-dirty` | warning | The volume was not unmounted correctly. |
 | `volume-errors` | warning | The system found errors on the volume (the inconsistent bit). |
 | `backup-header-differs` | warning | The backup volume header (or master directory block) does not give the signature, the block size, the blocks or the first catalog extent of the main one. |

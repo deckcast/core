@@ -8,8 +8,9 @@ not ASCII, a symbolic link and a hard link. fsck_hfs -fn checks each volume
 through hdiutil attach -nomount.
 
 Linux: mkfs.hfsplus makes HFS+, journaled HFS+ and HFSX volumes. When the
-kernel has the hfsplus driver, a loop mount fills them with a tree; else they
-stay as mkfs.hfsplus makes them. hformat and hcopy (hfsutils) make and fill
+kernel has the hfsplus driver, a loop mount fills them with a tree; else (and
+for the journaled volume, which the driver mounts read-only) they stay as
+mkfs.hfsplus makes them. hformat and hcopy (hfsutils) make and fill
 an HFS volume. fsck.hfsplus -fn and fsck.hfs -fn check them. hfsutils writes
 values in reserved fields of the catalog records that fsck_hfs reports; the
 script ignores that message, and the message for free B-tree nodes that
@@ -124,6 +125,9 @@ def make_volumes(work: pathlib.Path) -> list:
         if mounted.returncode == 0:
             try:
                 shutil.copytree(src, mount, symlinks=True, dirs_exist_ok=True)
+            except (OSError, shutil.Error):
+                # The hfsplus driver mounts a journaled volume read-only: it does not write the journal.
+                print(f"{name}: the kernel mounts the volume read-only, so it stays as mkfs.hfsplus made it")
             finally:
                 run(["sudo", "umount", str(mount)])
         else:
