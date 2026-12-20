@@ -11,6 +11,7 @@
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -174,9 +175,50 @@ inline void hfsp_header_node(HfsPlusTree& tree, u32 node_size, u16 max_key, u8 c
     hfsp_put(n, node_size - 4, 120, 2);
     hfsp_put(n, node_size - 6, 248, 2);
     hfsp_put(n, node_size - 8, node_size - 8, 2);
+    // The map record: all nodes of the tree are in use.
+    for (usize i = 0; i < tree.nodes.size() && 248 + i / 8 < node_size - 8; ++i) {
+        n[248 + i / 8] = static_cast<u8>(n[248 + i / 8] | (0x80U >> (i % 8)));
+    }
 }
 
-/// Builds an HFS+ volume image with 512-byte allocation blocks.
+/// Reads a big-endian u16.
+inline u16 hfsp_get16(const u8* p) {
+    return static_cast<u16>((p[0] << 8U) | p[1]);
+}
+
+/// Reads a big-endian u32.
+inline u32 hfsp_get32(const u8* p) {
+    return (u32{p[0]} << 24U) | (u32{p[1]} << 16U) | (u32{p[2]} << 8U) | p[3];
+}
+
+/// Compares two catalog names as HFS+ does for ASCII names (a NUL unit sorts last, letters without case), or as
+/// HFSX with binary compare does.
+inline bool hfsp_name_less(const std::vector<u8>& a, const std::vector<u8>& b, bool binary) {
+    const auto unit = [&](const std::vector<u8>& k, usize i) {
+        u32 u = hfsp_get16(&k[8 + 2 * i]);
+        if (!binary) {
+            u = u == 0 ? 0xFFFF : (u >= 'A' && u <= 'Z' ? u + 32 : u);
+        }
+        return u;
+    };
+    const u32 pa = hfsp_get32(&a[2]);
+    const u32 pb = hfsp_get32(&b[2]);
+    if (pa != pb) {
+        return pa < pb;
+    }
+    const usize na = hfsp_get16(&a[6]);
+    const usize nb = hfsp_get16(&b[6]);
+    for (usize i = 0; i < std::min(na, nb); ++i) {
+        if (unit(a, i) != unit(b, i)) {
+            return unit(a, i) < unit(b, i);
+        }
+    }
+    return na < nb;
+}
+
+/// Builds an HFS+ volume image with 512-byte allocation blocks: the catalog and extents overflow B-trees with their
+/// node maps, the folder valences, the allocation file and the backup volume header, so that the consistency check
+/// and fsck_hfs give it as clean.
 inline std::vector<u8> build_hfsplus(const std::vector<HfsPlusTestEntry>& entries, const HfsPlusTestOptions& o = {}) {
     constexpr u32 kBlock = 512;
     constexpr u32 kDate = 3'900'000'000U;
@@ -203,6 +245,7 @@ inline std::vector<u8> build_hfsplus(const std::vector<HfsPlusTestEntry>& entrie
         }
     };
     std::vector<std::pair<std::vector<u8>, std::vector<u8>>> overflow;  // Extents overflow records.
+    std::vector<u32> gaps;  // The free blocks between the runs of fragmented files.
     /// Writes bytes into new blocks: one run, or one run per block with a gap after each (fragmented).
     const auto store = [&](const std::vector<u8>& bytes, bool fragmented, u32 id, u8 fork_type) {
         std::vector<std::pair<u32, u32>> runs;
@@ -217,6 +260,7 @@ inline std::vector<u8> build_hfsplus(const std::vector<HfsPlusTestEntry>& entrie
         } else {
             for (u32 b = 0; b < blocks; ++b) {
                 const u32 at = take(2);  // One block of data and one gap.
+                gaps.push_back(at + 1);
                 const usize from = usize{b} * kBlock;
                 const usize n = std::min<usize>(kBlock, bytes.size() - from);
                 std::copy_n(bytes.begin() + static_cast<long>(from), n,
@@ -292,16 +336,19 @@ inline std::vector<u8> build_hfsplus(const std::vector<HfsPlusTestEntry>& entrie
         records.emplace_back(hfsp_key(e.parent, e.name), d);
         records.emplace_back(hfsp_key(e.id, u""), thread(e.folder, e.parent, e.name));
     }
-    /// Orders keys by the parent ID, then by the UTF-16 units of the name.
-    const auto order = [](const std::vector<u8>& k) {
-        std::u16string name;
-        for (usize i = 8; i + 1 < k.size(); i += 2) {
-            name.push_back(static_cast<char16_t>((k[i] << 8) | k[i + 1]));
+    // The valence of each folder: the items in it.
+    std::map<u32, u32> valence;
+    for (const auto& e : entries) {
+        ++valence[e.parent];
+    }
+    for (auto& [key, data] : records) {
+        if (hfsp_get16(data.data()) == 1) {
+            hfsp_put(data, 4, valence[hfsp_get32(&data[8])], 4);
         }
-        return std::tuple{(u32{k[2]} << 24) | (u32{k[3]} << 16) | (u32{k[4]} << 8) | k[5], name};
-    };
+    }
+    // Keys in the order of the parent ID, then of the names (case-insensitive for HFS+, binary for HFSX).
     std::sort(records.begin(), records.end(),
-              [&order](const auto& a, const auto& b) { return order(a.first) < order(b.first); });
+              [&o](const auto& a, const auto& b) { return hfsp_name_less(a.first, b.first, o.hfsx); });
     std::sort(overflow.begin(), overflow.end(), [](const auto& a, const auto& b) {
         return std::tuple{a.first[4], a.first[5], a.first[6],  a.first[7], a.first[2],
                           a.first[8], a.first[9], a.first[10], a.first[11]} <
@@ -325,7 +372,27 @@ inline std::vector<u8> build_hfsplus(const std::vector<HfsPlusTestEntry>& entrie
     };
     const auto extents_runs = put_tree(extents, 512);
     const auto catalog_runs = put_tree(catalog, o.node_size);
-    take(4);  // Room after the last block, and the alternate volume header place.
+    // The allocation file, then two free blocks and the two blocks of the backup volume header and the end.
+    const u32 alloc_blocks = (next + 8 + 4) / (kBlock * 8) + 1;
+    const u32 alloc_at = take(alloc_blocks);
+    take(4);
+    const u32 total = next;
+    std::vector<u8> bitmap(usize{alloc_blocks} * kBlock, 0);
+    /// Marks a block as used.
+    const auto mark = [&bitmap](u32 b) { bitmap[b / 8] = static_cast<u8>(bitmap[b / 8] | (0x80U >> (b % 8))); };
+    u32 used = 0;
+    for (u32 b = 0; b < total - 4; ++b) {
+        // Blocks 3 to 7 (after the first 1536 bytes) and the gaps of fragmented files are free.
+        if ((b >= 3 && b < 8) || std::find(gaps.begin(), gaps.end(), b) != gaps.end()) {
+            continue;
+        }
+        mark(b);
+        ++used;
+    }
+    mark(total - 2);
+    mark(total - 1);
+    used += 2;
+    std::copy(bitmap.begin(), bitmap.end(), image.begin() + static_cast<long>(usize{alloc_at} * kBlock));
 
     std::vector<u8> h(512, 0);
     hfsp_put(h, 0, o.hfsx ? 0x4858 : 0x482B, 2);
@@ -336,48 +403,18 @@ inline std::vector<u8> build_hfsplus(const std::vector<HfsPlusTestEntry>& entrie
     hfsp_put(h, 32, files, 4);
     hfsp_put(h, 36, folders, 4);
     hfsp_put(h, 40, kBlock, 4);
-    hfsp_put(h, 44, next, 4);
-    hfsp_put(h, 48, 4, 4);
+    hfsp_put(h, 44, total, 4);
+    hfsp_put(h, 48, total - used, 4);
+    hfsp_put(h, 56, 65536, 4);  // The default clump sizes of resource and data forks.
+    hfsp_put(h, 60, 65536, 4);
     hfsp_put(h, 64, next_id, 4);
+    hfsp_put(h, 72, 1, 8);  // The encodings bitmap: Mac Roman.
     put_fork(h, 192, u64{extents.nodes.size()} * 512, extents_runs);
     put_fork(h, 272, u64{catalog.nodes.size()} * o.node_size, catalog_runs);
+    put_fork(h, 112, bitmap.size(), {{alloc_at, alloc_blocks}});
     std::copy(h.begin(), h.end(), image.begin() + 1024);
+    std::copy(h.begin(), h.end(), image.begin() + static_cast<long>(usize{total} * kBlock - 1024));
     return image;
-}
-
-/// Reads a big-endian u16.
-inline u16 hfsp_get16(const u8* p) {
-    return static_cast<u16>((p[0] << 8U) | p[1]);
-}
-
-/// Reads a big-endian u32.
-inline u32 hfsp_get32(const u8* p) {
-    return (u32{p[0]} << 24U) | (u32{p[1]} << 16U) | (u32{p[2]} << 8U) | p[3];
-}
-
-/// Compares two catalog names as HFS+ does for ASCII names (a NUL unit sorts last, letters without case), or as
-/// HFSX with binary compare does.
-inline bool hfsp_name_less(const std::vector<u8>& a, const std::vector<u8>& b, bool binary) {
-    const auto unit = [&](const std::vector<u8>& k, usize i) {
-        u32 u = hfsp_get16(&k[8 + 2 * i]);
-        if (!binary) {
-            u = u == 0 ? 0xFFFF : (u >= 'A' && u <= 'Z' ? u + 32 : u);
-        }
-        return u;
-    };
-    const u32 pa = hfsp_get32(&a[2]);
-    const u32 pb = hfsp_get32(&b[2]);
-    if (pa != pb) {
-        return pa < pb;
-    }
-    const usize na = hfsp_get16(&a[6]);
-    const usize nb = hfsp_get16(&b[6]);
-    for (usize i = 0; i < std::min(na, nb); ++i) {
-        if (unit(a, i) != unit(b, i)) {
-            return unit(a, i) < unit(b, i);
-        }
-    }
-    return na < nb;
 }
 
 /// Adds files to the root folder of a new HFS+ volume of mkfs.hfsplus (its catalog is one leaf node): a file record

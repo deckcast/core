@@ -57,7 +57,11 @@
 // does, with the session number and "replaced" or "deleted" before each line. "partitions" reads the partition table of
 // a raw disk image file (not a disc image container) and writes the scheme, then one line for each partition: the
 // number, the first 512-byte sector, the 512-byte sectors, the type (the MBR type byte in hexadecimal, the GPT type
-// GUID or the Apple type) and the name. The fields are separated by tab characters.
+// GUID or the Apple type) and the name. The fields are separated by tab characters. "check" runs the read-only
+// consistency check of the volume of a volume image file, or of partition N of a disk image file with "--partition N"
+// (check_volume()), and writes the report as text, or as JSON with "--json". "--deep" also expands each compression
+// unit of the compressed files (CheckOptions::deep). Its exit code is 0 for a volume without
+// problems and 4 for a volume with problems.
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/emu_bank.hpp>
@@ -85,11 +89,13 @@
 #include <deckcast/fs/partition.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/session_scan.hpp>
+#include <deckcast/fs/volume_check.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -688,6 +694,47 @@ int print_ntfs_files(const char* file) {
     return print_walk(volume.value());
 }
 
+/// Checks the volume of a volume image file (check_volume()), or of a partition of a disk image file with
+/// "--partition N", and writes the report as text, or as JSON with "--json". "--deep" sets CheckOptions::deep. The exit
+/// code is 0 for a volume without problems, 4 for a volume with problems, and 1 when the check cannot run.
+int print_check(const char* file, bool json, u32 partition, bool deep) {
+    auto source = FileSource::open(path_from_utf8(file), 512);
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    BlockSource* volume = source.value().get();
+    std::optional<RangeSource> range;
+    if (partition != 0) {
+        auto table = read_partitions(*source.value());
+        if (!table.ok()) {
+            std::fprintf(stderr, "%s\n", table.error().message.c_str());
+            return 1;
+        }
+        const auto& parts = table.value().partitions;
+        const auto it =
+            std::find_if(parts.begin(), parts.end(), [&](const Partition& p) { return p.number == partition; });
+        if (it == parts.end()) {
+            std::fprintf(stderr, "The disk has no partition %u\n", partition);
+            return 1;
+        }
+        // The backup boot sector of NTFS is after the last sector of the volume: give the range one more sector.
+        range.emplace(*source.value(), it->offset / 512, it->bytes / 512 + 1);
+        volume = &*range;
+    }
+    CheckOptions options;
+    options.deep = deep;
+    auto report = check_volume(*volume, options);
+    if (!report.ok()) {
+        std::fprintf(stderr, "%s\n", report.error().message.c_str());
+        return 1;
+    }
+    const std::string text =
+        json ? consistency_report_json(report.value()) + "\n" : consistency_report_text(report.value());
+    std::fputs(text.c_str(), stdout);
+    return report.value().clean() ? 0 : 4;
+}
+
 /// Writes the partition table of a raw disk image file.
 int print_partitions(const char* file) {
     auto source = FileSource::open(path_from_utf8(file), 512);
@@ -835,7 +882,7 @@ int main(int argc, char** argv) {
             "E4B [FOLDER] | hfe HFE [OUTPUT] | floppy-edit IMAGE SCRIPT | "
             "hfsplus-files IMAGE | "
             "archive-files "
-            "ARCHIVE | partitions DISK | "
+            "ARCHIVE | partitions DISK | check IMAGE [--json] [--deep] [--partition N] | "
             "convert IMAGE OUTPUT\n",
             stderr);
         return 2;
@@ -894,6 +941,22 @@ int main(int argc, char** argv) {
     }
     if (command == "partitions") {
         return print_partitions(argv[2]);
+    }
+    if (command == "check") {
+        bool json = false;
+        bool deep = false;
+        u32 partition = 0;
+        for (int i = 3; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg == "--json") {
+                json = true;
+            } else if (arg == "--deep") {
+                deep = true;
+            } else if (arg == "--partition" && i + 1 < argc) {
+                partition = static_cast<u32>(std::strtoul(argv[++i], nullptr, 10));
+            }
+        }
+        return print_check(argv[2], json, partition, deep);
     }
     auto image = open_disc_image(path_from_utf8(argv[2]));
     if (!image.ok()) {
@@ -955,7 +1018,7 @@ int main(int argc, char** argv) {
         "[FOLDER] | hfe HFE [OUTPUT] | "
         "hfsplus-files IMAGE | "
         "archive-files "
-        "ARCHIVE | partitions DISK | "
+        "ARCHIVE | partitions DISK | check IMAGE [--json] [--deep] [--partition N] | "
         "convert IMAGE OUTPUT\n",
         stderr);
     return 2;

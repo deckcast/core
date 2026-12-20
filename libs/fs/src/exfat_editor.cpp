@@ -191,20 +191,7 @@ Result<std::unique_ptr<ExfatEditor>> ExfatEditor::open(RawDrive& drive, u64 offs
     if (table.size() < upcase_length) {
         return fail(ErrorCode::parse, "The exFAT up-case table is shorter than its length");
     }
-    e->upcase_.resize(65536);
-    for (u32 i = 0; i < 65536; ++i) {
-        e->upcase_[i] = static_cast<u16>(i);
-    }
-    u32 code = 0;
-    for (usize i = 0; i + 1 < upcase_length && code < 65536; i += 2) {
-        const u16 v = le16(table.data() + i);
-        if (v == 0xFFFF && i + 3 < upcase_length) {
-            i += 2;
-            code += le16(table.data() + i);
-            continue;
-        }
-        e->upcase_[code++] = v;
-    }
+    e->upcase_ = exfat_expand_upcase(std::span<const u8>(table.data(), static_cast<usize>(upcase_length)));
     return e;
 }
 

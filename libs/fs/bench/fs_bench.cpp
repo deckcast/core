@@ -46,6 +46,7 @@
 #include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/volume_check.hpp>
 #include <deckcast/fs/volume_format.hpp>
 #include <deckcast/fs/volume_header.hpp>
 #include <deckcast/fs/volume_resize.hpp>
@@ -73,6 +74,7 @@
 #include <zlib.h>
 #endif
 
+#include "../src/volume_checker.hpp"
 #include "../tests/arj_writer.hpp"
 #include "../tests/chm_writer.hpp"
 #include "../tests/emu_e4_image.hpp"
@@ -286,6 +288,38 @@ void BM_HfsPlusOpenWalk(benchmark::State& state) {
     state.SetItemsProcessed(walked);
 }
 BENCHMARK(BM_HfsPlusOpenWalk);
+
+/// Checks an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes, with index nodes) and a file of 2 MiB
+/// with 4096 extents (most in the extents overflow file) with check_hfsplus(): the B-trees, the catalog hierarchy,
+/// the forks and the allocation file.
+void BM_HfsPlusCheck(benchmark::State& state) {
+    std::vector<dc::fs::test::HfsPlusTestEntry> entries;
+    dc::u32 id = 16;
+    for (int f = 0; f < 20; ++f) {
+        const dc::u32 folder = id++;
+        entries.push_back(hfsplus_entry(2, folder, "Folder " + std::to_string(f), true, {}));
+        for (int i = 0; i < 100; ++i) {
+            entries.push_back(
+                hfsplus_entry(folder, id++, "Photo " + std::to_string(i), false, std::vector<dc::u8>(100, 1)));
+        }
+    }
+    auto big = hfsplus_entry(2, id, "big.bin", false, std::vector<dc::u8>(2U << 20U, 7));
+    big.fragmented = true;
+    entries.push_back(big);
+    dc::fs::test::HfsPlusTestOptions options;
+    options.node_size = 4096;
+    dc::fs::MemorySource source(dc::fs::test::build_hfsplus(entries, options), 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_hfsplus(source);
+        if (!report.ok() || !report.value().clean() || report.value().stats.files != 2001) {
+            state.SkipWithError(report.ok() ? dc::fs::consistency_report_text(report.value()).c_str()
+                                            : report.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_HfsPlusCheck)->Unit(benchmark::kMillisecond);
 
 /// Reads a file of 8 MiB with 16384 extents (one for each 512-byte block, most in the extents overflow file) in 64 KiB
 /// parts.
@@ -1507,6 +1541,163 @@ void BM_NtfsRead(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(file.value().size));
 }
 BENCHMARK(BM_NtfsRead)->Unit(benchmark::kMillisecond);
+
+/// Checks the NTFS volume of ntfs_bench_volume() with check_ntfs(): each MFT record, the run lists, the $I30 index of
+/// each folder, the names, $MFTMirr and the comparison of the runs with $Bitmap.
+void BM_NtfsCheck(benchmark::State& state) {
+    dc::fs::MemorySource source(ntfs_bench_volume(), 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_ntfs(source);
+        if (!report.ok() || !report.value().clean()) {
+            state.SkipWithError("check_ntfs failed or found a problem");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_NtfsCheck)->Unit(benchmark::kMillisecond);
+
+/// Checks the FAT32 volume of fat_bench_volume() with check_fat(): the boot sector, FSInfo, both FATs, the 21
+/// folders with their long names and the chain of each of the 1001 files, then the clusters against the FAT.
+void BM_FatCheck(benchmark::State& state) {
+    dc::fs::MemorySource source(fat_bench_volume(), 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_fat(source);
+        if (!report.ok() || !report.value().clean()) {
+            state.SkipWithError("check_fat failed or found a problem");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_FatCheck)->Unit(benchmark::kMillisecond);
+
+/// Gives an exFAT volume of 128 MiB in memory with 1000 small files in 20 folders and one file of 32 MiB, made once
+/// with format_volume() and the volume writer. The volume of the reader benchmarks has no allocation bitmap or
+/// up-case table, so the check cannot use it.
+const std::vector<dc::u8>& exfat_check_volume() {
+    static const std::vector<dc::u8> bytes = [] {
+        dc::fs::MemoryDrive drive(dc::u64{128} << 20);
+        dc::fs::FormatOptions options;
+        options.kind = dc::fs::VolumeKind::exfat;
+        (void)dc::fs::format_volume(drive, 0, drive.size(), options);
+        auto writer = dc::fs::open_volume_writer(drive, 0, drive.size());
+        if (writer.ok()) {
+            auto& w = *writer.value();
+            const std::vector<dc::u8> small(3000, 0x5A);
+            for (int i = 0; i < 20; ++i) {
+                (void)w.make_folder("/folder " + std::to_string(i));
+            }
+            (void)w.make_folder("/sources");
+            for (int i = 0; i < 1000; ++i) {
+                (void)w.add_file("/folder " + std::to_string(i % 20) + "/file number " + std::to_string(i) + ".txt",
+                                 small);
+            }
+            (void)w.add_file("/sources/big.bin", std::vector<dc::u8>(dc::usize{32} << 20U, 0x5A));
+            (void)w.flush();
+        }
+        return drive.bytes();
+    }();
+    return bytes;
+}
+
+/// Checks the exFAT volume of exfat_check_volume() with check_exfat(): both boot regions, the FAT, the allocation
+/// bitmap, the up-case table, the 1022 entry sets (set checksum and name hash) and the clusters against the bitmap.
+void BM_ExfatCheck(benchmark::State& state) {
+    dc::fs::MemorySource source(exfat_check_volume(), 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_exfat(source);
+        if (!report.ok() || !report.value().clean() || report.value().stats.files < 1001) {
+            state.SkipWithError("check_exfat failed or found a problem");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_ExfatCheck)->Unit(benchmark::kMillisecond);
+
+/// Gives a 128 MiB ext4 volume of mkfs.ext4 -d with 30 folders of 100 small files and 8 files of 1 MiB, or nothing
+/// when e2fsprogs are not installed.
+const std::vector<u8>& ext_check_volume() {
+    static const std::vector<u8> bytes = [] {
+        const auto dir = std::filesystem::temp_directory_path() / "dc_ext_check_bench";
+        const std::string d = dir.string();
+        if (!bench_shell("rm -rf '" + d + "' && mkdir -p '" + d + "/tree' && cd '" + d +
+                         "/tree' && for f in $(seq 1 30); do mkdir \"folder $f\"; for i in $(seq 1 100); do echo $i > "
+                         "\"folder $f/file number $i.txt\"; done; done && for i in $(seq 1 8); do head -c 1048576 "
+                         "/dev/urandom > big$i.bin; done && mkfs.ext4 -q -F -d '" +
+                         d + "/tree' '" + d + "/img' 128M >/dev/null 2>&1")) {
+            return std::vector<u8>{};
+        }
+        return bench_file(dir / "img");
+    }();
+    return bytes;
+}
+
+/// Checks the ext4 volume of ext_check_volume() with check_ext(): the superblock, the group descriptors, the
+/// bitmaps, the 3008 inodes with their extent trees, the 31 folders, the link counts and the blocks against the
+/// bitmap.
+void BM_ExtCheck(benchmark::State& state) {
+    const auto& image = ext_check_volume();
+    if (image.empty()) {
+        state.SkipWithMessage("mkfs.ext4 is not installed");
+        return;
+    }
+    dc::fs::MemorySource source(image, 512);
+    for (auto _ : state) {
+        auto report = dc::fs::check_ext(source);
+        if (!report.ok() || !report.value().clean() || report.value().stats.files != 3008) {
+            state.SkipWithError("check_ext failed or found a problem");
+            break;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+}
+BENCHMARK(BM_ExtCheck)->Unit(benchmark::kMillisecond);
+
+/// Adds one million extents in a random order to an ExtentLedger, sorts them and finds the overlaps: the cluster
+/// ledger of the consistency checks on a volume with one million file fragments.
+void BM_ExtentLedger(benchmark::State& state) {
+    std::vector<std::pair<dc::u64, dc::u64>> extents;
+    dc::u64 at = 0;
+    for (dc::u64 i = 0; i < 1'000'000; ++i) {
+        const dc::u64 length = 1 + (i * 2654435761U >> 20U) % 64;
+        extents.emplace_back(at, length);
+        at += length + (i % 3);
+    }
+    for (dc::usize i = extents.size() - 1; i > 0; --i) {
+        std::swap(extents[i], extents[(i * 40503U) % (i + 1)]);
+    }
+    for (auto _ : state) {
+        dc::fs::detail::ExtentLedger ledger;
+        for (dc::usize i = 0; i < extents.size(); ++i) {
+            ledger.add(extents[i].first, extents[i].second, i);
+        }
+        ledger.finish();
+        dc::u64 shared = 0;
+        ledger.overlaps([&](dc::u64, dc::u64, dc::u64, dc::u64 count) { shared += count; });
+        benchmark::DoNotOptimize(shared);
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(extents.size()));
+}
+BENCHMARK(BM_ExtentLedger)->Unit(benchmark::kMillisecond);
+
+/// Finds the runs of clear bits in the bitmap of a volume of 2^28 clusters (1 TiB of 4 KiB clusters) that is mostly
+/// full: the comparison of the used ranges with the allocation bitmap.
+void BM_BitmapRuns(benchmark::State& state) {
+    constexpr dc::u64 kBits = dc::u64{1} << 28U;
+    std::vector<dc::u8> bitmap(kBits / 8, 0xFF);
+    for (dc::usize i = 0; i < bitmap.size(); i += 4099) {
+        bitmap[i] = 0x0F;
+    }
+    for (auto _ : state) {
+        dc::u64 clear = 0;
+        dc::fs::detail::for_each_bit_run(bitmap, 0, kBits, false, [&](dc::u64, dc::u64 n) { clear += n; });
+        benchmark::DoNotOptimize(clear);
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(bitmap.size()));
+}
+BENCHMARK(BM_BitmapRuns)->Unit(benchmark::kMillisecond);
 
 /// Gives an NTFS volume of 64 MiB in memory, made once, with 1000 deleted files of 3000 bytes in 20 folders: the
 /// in-use flags of their MFT records and the bits of their clusters in $Bitmap are clear. The writer puts $MFT and

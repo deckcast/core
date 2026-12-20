@@ -396,6 +396,16 @@ jobs:
             Dismount-DiskImage -ImagePath $vhd | Out-Null
             if ($chkdsk -ne 0) { Save-Head 'after.bin' }
           }
+      - name: Check the NTFS consistency check against chkdsk (Windows)
+        if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
+        shell: pwsh
+        # The VHD of the step before: Windows mounted it (and added its own files) and chkdsk found no problem, so
+        # "dc_disc_image check" must find no problem either.
+        run: |
+          $tool = Get-ChildItem build/${{ matrix.preset }} -Recurse -Filter dc_disc_image.exe | Select-Object -First 1
+          $vhd = Join-Path $env:RUNNER_TEMP 'ntfs.vhd'
+          & $tool.FullName check $vhd --partition 1
+          if ($LASTEXITCODE -ne 0) { Write-Host "dc_disc_image check found problems that chkdsk did not find"; exit 1 }
       - name: Upload the Windows upper case table
         if: always() && matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
         uses: actions/upload-artifact@v7
@@ -642,6 +652,46 @@ jobs:
           command -v mkntfs >/dev/null && command -v ntfscp >/dev/null || sudo apt-get install -y ntfs-3g
           python3 -I tools/ntfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/ntfs"
+      - name: Check the NTFS consistency check with mkntfs and ntfs-3g (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_fsck != 'false'
+        # mkntfs makes NTFS volumes and ntfs-3g fills them (folders, many files, deletes, a hard link, a sparse file,
+        # streams, compressed files); "dc_disc_image check" must find no problem and no warning. Then known damage to
+        # copies of each volume (a torn record, $MFTMirr, the backup boot sector, $SDS) must give its finding.
+        run: |
+          command -v mkntfs >/dev/null && command -v ntfs-3g >/dev/null || sudo apt-get install -y ntfs-3g
+          command -v setfattr >/dev/null || sudo apt-get install -y attr
+          python3 -I tools/ntfs_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/ntfs-fsck"
+      - name: Check the FAT and exFAT consistency checks against fsck.fat and fsck.exfat (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_fat_fsck != 'false'
+        # mkfs.fat and mtools make and fill FAT12, FAT16 and FAT32 volumes; mkfs.exfat and the exFAT driver of the
+        # kernel make and fill exFAT volumes. "dc_disc_image check" and fsck.fat -n or fsck.exfat -n must both give
+        # them as clean. Then known damage to copies of each volume must give its finding, and the fsck tool must
+        # also find it.
+        run: |
+          command -v mkfs.fat >/dev/null && command -v mcopy >/dev/null || sudo apt-get install -y dosfstools mtools
+          command -v mkfs.exfat >/dev/null || sudo apt-get install -y exfatprogs
+          python3 -I tools/fat_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/fat-fsck"
+      - name: Check the ext consistency check against e2fsck (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ext_fsck != 'false'
+        # mke2fs makes ext2, ext3 and ext4 volumes and the ext4 driver of the kernel fills them (a hashed folder,
+        # deletes, extended attributes, links, a sparse file). "dc_disc_image check" and e2fsck -fn must both give
+        # them as clean. Then debugfs damages copies of each volume in known ways; the check must give the code of
+        # each damage, and e2fsck must also find it.
+        run: |
+          command -v mke2fs >/dev/null && command -v debugfs >/dev/null || sudo apt-get install -y e2fsprogs
+          python3 -I tools/ext_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/ext-fsck"
+      - name: Check the HFS and HFS+ consistency checks against fsck_hfs (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_hfs_fsck != 'false'
+        # mkfs.hfsplus makes HFS+, journaled HFS+ and HFSX volumes (the kernel fills them when it has the hfsplus
+        # driver); hformat and hcopy make and fill an HFS volume. "dc_disc_image check" and fsck.hfsplus or fsck.hfs
+        # must both give each volume as clean, and both must find each kind of planted damage.
+        run: |
+          command -v mkfs.hfsplus >/dev/null && command -v hformat >/dev/null || sudo apt-get install -y hfsprogs hfsutils
+          python3 -I tools/hfs_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/hfs-fsck"
       - name: Check the deleted-file scan of the NTFS reader with ntfs-3g (Linux)
         if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_deleted != 'false'
         # ntfs-3g mounts NTFS volumes, writes files and deletes some of them; "dc_disc_image ntfs-deleted" must give
@@ -683,6 +733,15 @@ jobs:
         run: |
           python3 -I tools/dmg_check.py "$(find build/${{ matrix.preset }} -name dc_dmg -type f | head -n 1)" \
             "$RUNNER_TEMP/dmg"
+      - name: Check the HFS+ consistency check against fsck_hfs (macOS)
+        if: matrix.preset == 'macos-clang' && steps.select.outputs.check_hfs_fsck != 'false'
+        # hdiutil makes HFS+, journaled HFS+ and HFSX volumes of a tree with hard links, symbolic links and names that
+        # are not ASCII. "dc_disc_image check" and fsck_hfs -fn must both give each volume as clean, and both must
+        # find each kind of planted damage.
+        timeout-minutes: 15
+        run: |
+          python3 -I tools/hfs_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$RUNNER_TEMP/hfs-fsck"
       - name: Check the HFS+ reader with hdiutil (macOS)
         if: matrix.preset == 'macos-clang' && steps.select.outputs.check_hfsplus_hdiutil != 'false'
         # hdiutil makes HFS+, journaled HFS+ and case-sensitive HFSX volumes, with and without a partition map, and

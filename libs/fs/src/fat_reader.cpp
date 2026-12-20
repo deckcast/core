@@ -6,6 +6,7 @@
 #include "deckcast/fs/msa.hpp"
 
 #include "erase_plan_util.hpp"
+#include "fat_layout.hpp"
 
 #include <algorithm>
 #include <array>
@@ -281,24 +282,15 @@ std::string fold(std::string_view text) {
     return out;
 }
 
-/// The fields of a boot sector that open_fat() uses.
-struct Bpb {
-    u32 sector_bytes{0};
-    u32 cluster_sectors{0};
-    u32 reserved{0};
-    u32 fats{0};
-    u32 root_entries{0};
-    u64 sectors{0};
-    u32 fat_sectors{0};
-    u32 root_cluster{0};
-    u64 data_sectors{0};
-    u32 clusters{0};
-    FatType type{FatType::fat12};
-};
+}  // namespace
 
-/// Reads and checks the BIOS parameter block, and finds the FAT type from the count of clusters (section 3.5 of the
-/// specification). It gives unsupported for exFAT and parse for a sector that is not a FAT boot sector.
-Result<Bpb> parse_bpb(const std::array<u8, 512>& s) {
+namespace detail {
+
+/// Reads the fields at their offsets, then checks them and finds the type from the count of clusters.
+Result<FatBpb> parse_fat_bpb(std::span<const u8> s) {
+    if (s.size() < 512) {
+        return fail(ErrorCode::parse, "No FAT boot sector: the sector is too short");
+    }
     if (std::memcmp(s.data() + 3, "EXFAT   ", 8) == 0) {
         return fail(ErrorCode::unsupported, "The volume is exFAT, which Dub does not read yet");
     }
@@ -306,7 +298,7 @@ Result<Bpb> parse_bpb(const std::array<u8, 512>& s) {
     if (!(s[0] == 0xEB && s[2] == 0x90) && s[0] != 0xE9 && s[0] != 0xEB && !is_atari_boot_sector(s)) {
         return fail(ErrorCode::parse, "No FAT boot sector: the first byte is not a jump");
     }
-    Bpb b;
+    FatBpb b;
     b.sector_bytes = le16(s.data() + 11);
     b.cluster_sectors = s[13];
     b.reserved = le16(s.data() + 14);
@@ -354,7 +346,7 @@ Result<Bpb> parse_bpb(const std::array<u8, 512>& s) {
     return b;
 }
 
-}  // namespace
+}  // namespace detail
 
 /// Gives the name of the type.
 const char* to_string(FatType type) noexcept {
@@ -1055,7 +1047,7 @@ Result<FatVolume> open_fat(BlockSource& source, const ReadLimits& limits) {
     if (auto r = source.read_bytes(0, s); !r.ok()) {
         return r.error();
     }
-    auto bpb = parse_bpb(s);
+    auto bpb = detail::parse_fat_bpb(s);
     if (!bpb.ok()) {
         return bpb.error();
     }
@@ -1121,7 +1113,7 @@ bool has_fat(BlockSource& source) {
     if (source.block_count() * source.block_size() < s.size() || !source.read_bytes(0, s).ok()) {
         return false;
     }
-    return parse_bpb(s).ok();
+    return detail::parse_fat_bpb(s).ok();
 }
 
 /// Compares the two names with the rule of the file system.

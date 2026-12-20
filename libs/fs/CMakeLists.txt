@@ -87,6 +87,17 @@ dc_add_library(fs
     src/ntfs_build.cpp
     src/ntfs_records.cpp
     src/ntfs_resize.cpp
+    src/ntfs_check.cpp
+    src/ntfs_check_extend.cpp
+    src/ntfs_check_index.cpp
+    src/volume_checker.cpp
+    src/fat_check.cpp
+    src/exfat_check.cpp
+    src/ext_check.cpp
+    src/ext_check_dirs.cpp
+    src/hfs_checker.cpp
+    src/hfsplus_check.cpp
+    src/hfs_check.cpp
     src/removable_drive.cpp
     src/partition_layout.cpp
     src/labels/amiga_label.cpp
@@ -172,6 +183,10 @@ dc_add_library(fs
     tests/fat32_test.cpp
     tests/fat_image_test.cpp
     tests/ntfs_test.cpp
+    tests/volume_check_test.cpp
+    tests/fat_check_test.cpp
+    tests/ext_check_test.cpp
+    tests/hfs_check_test.cpp
     tests/partition_test.cpp
     tests/partition_layout_test.cpp
     tests/partition_labels_test.cpp

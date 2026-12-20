@@ -121,9 +121,9 @@ TEST(HfsPlus, ReadsFoldersFilesAndForks) {
     for (const auto& e : root.value()) {
         names.push_back(e.name);
     }
-    // The private folders are not in the list.
+    // The private folders are not in the list. The list has the case-insensitive order of the HFS+ catalog.
     EXPECT_EQ(names, (std::vector<std::string>{"Compressed", "Documents", "Folder link", "Fragmented.bin", "Hidden",
-                                               "Many", "SimpleText", "link"}));
+                                               "link", "Many", "SimpleText"}));
 
     auto report = v.find("/Documents/Report:2026.txt");
     ASSERT_TRUE(report.ok()) << report.error().message;

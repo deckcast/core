@@ -18,6 +18,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/finding.hpp>
 #include <deckcast/fs/partition.hpp>
 
 #include <array>
@@ -45,23 +46,8 @@ struct VolumeSignature {
 /// kProbeBytes find only the file systems whose signature is in them. Bytes without a known signature give nothing.
 [[nodiscard]] std::optional<VolumeSignature> probe_volume(std::span<const u8> start);
 
-/// How serious a finding is.
-enum class FindingLevel : u8 {
-    info,     ///< A fact to know, for example a partition that is not aligned to 1 MiB.
-    warning,  ///< A sign of a change or of a hidden volume, for example a volume in the free space.
-    problem,  ///< Damage, for example a GPT header with a bad CRC-32 or two partitions that overlap.
-};
-
-/// Gives the name of a level: "info", "warning" or "problem".
-[[nodiscard]] const char* to_string(FindingLevel level) noexcept;
-
-/// One finding of the report.
-struct PartitionFinding {
-    FindingLevel level{FindingLevel::info};  ///< How serious it is.
-    std::string code;                        ///< A short stable key, for example "gpt-backup-crc".
-    std::string text;                        ///< The sentence for a person.
-    u64 offset{0};                           ///< The byte offset on the disk that the finding is about.
-};
+/// One finding of the partition report.
+using PartitionFinding = Finding;
 
 /// The facts of one entry of an MBR or of an extended boot record.
 struct MbrEntryFacts {
