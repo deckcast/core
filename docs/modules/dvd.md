@@ -11,6 +11,7 @@ The rules come from the mechanics sheet of the `dub-re-dvda` reference design (`
 | `deckcast/dvd/project.hpp` | `VideoStandard`, `Aspect`, `DiscSize`, `disc_sectors`, `frame_width`, `frame_height`, `frame_ticks`, `Rect`, `safe_area`, `Rgba`, `ColorSet`, `LinkKind`, `Link`, `TextStyle`, `TextItem`, `PictureItem`, `ButtonItem`, `MenuItem`, `MenuPage`, `ButtonColors`, `Menu`, `ClipKind`, `Clip`, `Chapter`, `Title`, `Playlist`, `Project`, `default_color_sets`, `new_project`, `add_video_title`, `add_slideshow`, `add_chapter` and `remove_part` |
 | `deckcast/dvd/check.hpp` | `Severity`, `Issue`, `max_buttons`, `check_project` and `has_errors` |
 | `deckcast/dvd/project_file.hpp` | `project_to_json`, `project_from_json`, `write_project` and `read_project` |
+| `deckcast/dvd/navigation.hpp` | `Direction`, `next_button`, `page_buttons`, `kActivatedTime`, `PlayerMode`, `PlayerState` and `Player` |
 
 ## Project
 
@@ -52,6 +53,21 @@ The menu items use a `std::variant` of `TextItem`, `PictureItem` and `ButtonItem
 
 The project file is JSON with the format `deckcast-dvd-project` and version 1. `project_from_json()` reads older versions, gives fields that are missing their default values and sets `next_id` above all ids. It fails with `parse` for other files and with `unsupported` for newer versions. `write_project()` writes a temporary file, then renames it, so a failure does not leave a part-written file.
 
+## Navigation
+
+`navigation.hpp` does what a DVD player does with a project, so that the preview of the editor can show it. `next_button()` gives the button that an arrow key moves to: the neighbour that the button names, else the nearest button whose centre lies in that direction. The score is the distance along the direction plus two times the distance across it. `Player` keeps a `PlayerState` (menu, page, selected button, title, time and playlist) and changes it for each key and each tick:
+
+| Event | Result |
+|---|---|
+| `start()` | The first play link, else the first menu, else the first title |
+| `press()`, `select()` | The selection moves. It stays when no button lies in that direction |
+| `activate()` | The button shows the activated colours for 0.25 s, then its link runs |
+| `menu_key()` | The menu with the button that leads to the shown menu, or the first menu from a title |
+| `advance()` | The time moves on. A loop menu starts again at its length. A stop menu holds its last frame. Other menus hold the last frame and run their end action after the timeout without a key. A title runs its end action at its length |
+| `end_of_title()` | The next title of the playlist, else the end action of the playlist or the title |
+
+The player keeps the menus that were shown, so that `calling_menu` goes back through them.
+
 ## Tests and benchmarks
 
-The tests make projects with each kind of part, check each rule, and write and read project files. `BM_CheckProject` checks a project with 99 titles of 99 chapters and 20 menus of 36 buttons (the editor runs the check after each change). `BM_ProjectJsonRoundTrip` writes and reads the same project.
+The tests make projects with each kind of part, check each rule, write and read project files, and play a disc with menus, chapters, pages and a playlist in the player. `BM_CheckProject` checks a project with 99 titles of 99 chapters and 20 menus of 36 buttons (the editor runs the check after each change). `BM_ProjectJsonRoundTrip` writes and reads the same project.
