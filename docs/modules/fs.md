@@ -41,6 +41,7 @@
 | `deckcast/fs/flux.hpp` | `FluxTrack`, `decode_gw_flux`, `encode_gw_flux`, `CellTrack`, `flux_to_cells`, `cells_to_flux`, `MfmTrackLayout` and `encode_mfm_track`: flux timings, bit cells and MFM tracks |
 | `deckcast/fs/serial_port.hpp` | `SerialPort`, `read_exact`, `open_serial_port`, `SerialPortInfo` and `list_serial_ports`: raw serial ports on Linux, macOS and Windows |
 | `deckcast/fs/greaseweazle.hpp` | `GwCommand`, `GwAck`, `FloppyBus`, `GreaseweazleInfo`, `Greaseweazle`, `list_greaseweazle_ports`, `open_greaseweazle`, `TrackEncoding`, `FloppyTrackGeometry`, `track_geometry`, `amiga_track_geometry`, `encode_track_side`, `FloppyDriveOptions`, `FloppyReport`, `read_floppy` and `write_floppy`: Greaseweazle USB floppy adapters |
+| `deckcast/fs/flux_map.hpp` | `FluxMap`, `FluxSideMap`, `FluxSectorSpot`, `FluxSectorState`, `map_mfm_side`, `map_amiga_side`, `add_flux_histogram`, `flux_rpm` and `rotation_cells`: where each sector is on each track side of a flux read |
 | `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump`, `save_kryoflux_image` and `open_kryoflux_source`: KryoFlux stream files |
 | `deckcast/fs/scp.hpp` | `ScpImage`, `is_scp`, `is_scp_file`, `decode_scp`, `encode_scp`, `scp_disk_type_name`, `read_scp_image`, `save_scp_image` and `open_scp_source`: SCP flux images |
 | `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
@@ -475,6 +476,18 @@ The tests build streams block by block, encode and decode random flux with long 
 
 The tests build a file by hand with the overflow example of the specification, refuse cut and bad files, encode and decode long intervals, save and read disks of one and two heads, and read a footer. `BM_ScpTrackDecode` decodes an SCP file of two revolutions of a 1.44 MB track to its sectors.
 
+## Flux sector maps
+
+`flux_map.hpp` keeps the sector map of a flux read, as flux tools show it. `read_kryoflux_dump()` and `read_scp_image()` put it in `FloppyReport::flux`.
+
+- For each track side, `FluxSideMap` gives the cylinder of the drive, the head, the rotation speed from the index pulses, the revolutions and a histogram of the flux intervals (bins of 0.1 µs). The peaks of a good MFM track are at 2, 3 and 4 cells.
+- Each sector of a side is one `FluxSectorSpot`: its number, its angle from the index pulse (0 to 1 is one rotation), the part of the rotation that it uses, its reads over all revolutions, its good reads and its state. The state is good, bad data CRC, bad ID CRC or not found.
+- The decoders give the cell of each sector on the track (`HfeSector::cell`, `AmigaSector::cell`). The angle is that cell divided by the cells of one rotation.
+- A sector with a bad ID joins the sector at its angle. Else it is a spot of its own. A sector of the range that no read found gets an angle from the found sector with the nearest number, one sector pitch for each number between them. A side without sector IDs is unformatted, without spots.
+- One template makes the map for ISO/IBM and Amiga sectors: each kind gives its facts through a small traits class.
+
+The tests map a side by hand (reads over two revolutions, a bad ID on a good sector, a bad ID alone, a missing sector, a number out of the range) and map SCP images of PC and Amiga disks. `BM_FluxSideMap` maps one 1.44 MB track side of two revolutions.
+
 ## Atari ST floppy images
 
 `msa.hpp` reads and writes MSA files (Magic Shadow Archiver), from the prose description of Damien Burke (ST-to-MSA 1.0, 1997). A plain ST image (`.st`) is the sectors in order, as an IMG file, and needs no decoder.
@@ -881,7 +894,7 @@ On Linux, CI checks the formats with libewf as a black box (`tools/ewf_check.py`
 `cd_sector.hpp` makes raw 2352-byte sectors as ECMA-130 gives them.
 
 - `encode_mode1_sector` and `encode_mode2_form1_sector` write the sync, the address of the logical sector (in BCD, sector + 150), the XA subheader (Mode 2), the user data, the EDC and the P and Q parity.
-- `cd_edc` is the 32-bit EDC. `put_cd_parity` writes the Reed-Solomon product code over GF(2^8). A Mode 2 sector takes the header as zero for the parity.
+- `cd_edc` is the 32-bit EDC. It reads eight bytes at a time with eight slices of the table (about four times faster than one byte at a time; `BM_CdEdc`). `put_cd_parity` writes the Reed-Solomon product code over GF(2^8). A Mode 2 sector takes the header as zero for the parity.
 - `check_cd_sector` tells if the EDC and the parity of a Mode 1 or Mode 2 Form 1 sector are correct.
 - `Mode2Form1Sink` is a `BlockSink` of 2048-byte blocks on a sink of 2352-byte blocks. It writes each block as a Mode 2 Form 1 sector. A block in `record_ends` gets the submode 0x89 (end of record, data, end of file). Other blocks get 0x08 (data). Use it with `IsoBuilder` to make a BIN file for a CUE sheet with "MODE2/2352".
 

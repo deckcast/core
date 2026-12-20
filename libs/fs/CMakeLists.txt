@@ -46,6 +46,7 @@ dc_add_library(fs
     src/extent_read.cpp
     src/akai.cpp
     src/flux.cpp
+    src/flux_map.cpp
     src/greaseweazle.cpp
     src/flux_sides.cpp
     src/kryoflux.cpp
@@ -156,6 +157,7 @@ dc_add_library(fs
     tests/ensoniq_test.cpp
     tests/akai_test.cpp
     tests/flux_test.cpp
+    tests/flux_map_test.cpp
     tests/greaseweazle_test.cpp
     tests/kryoflux_test.cpp
     tests/scp_test.cpp

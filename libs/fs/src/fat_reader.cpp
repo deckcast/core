@@ -1059,6 +1059,9 @@ Result<FatVolume> open_fat(BlockSource& source, const ReadLimits& limits) {
     v.info_.clusters = b.clusters;
     v.info_.sectors = b.sectors;
     v.info_.fats = b.fats;
+    v.info_.reserved_sectors = b.reserved;
+    v.info_.fat_sectors = b.fat_sectors;
+    v.info_.root_sectors = static_cast<u32>((u64{b.root_entries} * kRecordBytes + b.sector_bytes - 1) / b.sector_bytes);
     v.info_.oem = std::string(reinterpret_cast<const char*>(s.data() + 3), 8);
     while (!v.info_.oem.empty() && (v.info_.oem.back() == ' ' || v.info_.oem.back() == '\0')) {
         v.info_.oem.pop_back();

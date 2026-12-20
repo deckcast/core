@@ -53,6 +53,23 @@ constexpr Tables make_tables() noexcept {
 
 constexpr Tables kTables = make_tables();
 
+/// The slices of the EDC table for eight bytes at a time: slice k gives the CRC of a byte followed by k zero bytes.
+using EdcSlices = std::array<std::array<u32, 256>, 8>;
+
+/// Makes the slices at compile time from the table of one byte.
+constexpr EdcSlices make_edc_slices() noexcept {
+    EdcSlices s{};
+    s[0] = kTables.edc;
+    for (usize k = 1; k < s.size(); ++k) {
+        for (usize i = 0; i < 256; ++i) {
+            s[k][i] = (s[k - 1][i] >> 8) ^ s[0][s[k - 1][i] & 0xFFU];
+        }
+    }
+    return s;
+}
+
+constexpr EdcSlices kEdcSlices = make_edc_slices();
+
 /// Gives the two parity symbols of a Reed-Solomon vector whose check equations are: the sum of all
 /// symbols is 0, and the sum of symbol k times alpha^(n-1-k) is 0. s0 is the sum of the data
 /// symbols and s1 the weighted sum of the data symbols, with the weights of their places.
@@ -84,11 +101,20 @@ void put_le32(u8* p, u32 v) noexcept {
 
 }  // namespace
 
-/// Takes the CRC with the table, one byte at a time, from 0.
+/// Takes the CRC from 0 with the slices, eight bytes at a time (the bytes are read in order, so the result does not
+/// depend on the byte order of the machine), then one byte at a time for the rest.
 u32 cd_edc(std::span<const u8> bytes) noexcept {
     u32 crc = 0;
-    for (const u8 b : bytes) {
-        crc = (crc >> 8) ^ kTables.edc[(crc ^ b) & 0xFFU];
+    const u8* p = bytes.data();
+    usize n = bytes.size();
+    const auto& t = kEdcSlices;
+    for (; n >= 8; n -= 8, p += 8) {
+        const u32 lo = crc ^ (u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U));
+        crc = t[7][lo & 0xFFU] ^ t[6][(lo >> 8U) & 0xFFU] ^ t[5][(lo >> 16U) & 0xFFU] ^ t[4][lo >> 24U] ^
+              t[3][p[4]] ^ t[2][p[5]] ^ t[1][p[6]] ^ t[0][p[7]];
+    }
+    for (; n > 0; --n, ++p) {
+        crc = (crc >> 8) ^ kTables.edc[(crc ^ *p) & 0xFFU];
     }
     return crc;
 }

@@ -397,7 +397,8 @@ Result<FloppyReport> read_kryoflux_dump(const std::filesystem::path& track_file,
                                               path.filename().string() + ": " + stream.error().message};
                              }
                              return std::move(stream).value().track;
-                         }});
+                         },
+                         f.cylinder});
     }
     return detail::read_flux_sides(sides, "KryoFlux dump", cancel);
 }

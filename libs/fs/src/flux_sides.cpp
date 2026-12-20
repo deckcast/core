@@ -4,6 +4,7 @@
 #include "flux_sides.hpp"
 
 #include <deckcast/fs/amiga_track.hpp>
+#include <deckcast/fs/flux_map.hpp>
 #include <deckcast/fs/hfe.hpp>
 
 #include <algorithm>
@@ -14,13 +15,18 @@
 namespace dc::fs::detail {
 namespace {
 
+/// Decodes the MFM sectors of the flux of a side with a cell width.
+std::vector<HfeSector> decode_flux(const FluxTrack& flux, double cell_us) {
+    return decode_mfm_track(flux_to_cells(flux, cell_us, 0).bits);
+}
+
 /// Decodes the MFM sectors of a side with a cell width.
 Result<std::vector<HfeSector>> decode_side(const FluxSide& side, double cell_us) {
     auto flux = side.load();
     if (!flux.ok()) {
         return flux.error();
     }
-    return decode_mfm_track(flux_to_cells(flux.value(), cell_us, 0).bits);
+    return decode_flux(flux.value(), cell_us);
 }
 
 /// Counts the sectors with good CRCs.
@@ -29,14 +35,19 @@ usize count_good(const std::vector<HfeSector>& sectors) {
         std::count_if(sectors.begin(), sectors.end(), [](const HfeSector& s) { return s.header_ok && s.data_ok; }));
 }
 
+/// Decodes the Amiga sectors of the flux of a side with a cell width.
+std::vector<AmigaSector> decode_amiga_flux(const FluxTrack& flux, double cell_us) {
+    const auto cells = flux_to_cells(flux, cell_us, 0);
+    return decode_amiga_mfm_track(cells.bits, cells.count);
+}
+
 /// Decodes the Amiga sectors of a side with a cell width.
 Result<std::vector<AmigaSector>> decode_amiga_side(const FluxSide& side, double cell_us) {
     auto flux = side.load();
     if (!flux.ok()) {
         return flux.error();
     }
-    const auto cells = flux_to_cells(flux.value(), cell_us, 0);
-    return decode_amiga_mfm_track(cells.bits, cells.count);
+    return decode_amiga_flux(flux.value(), cell_us);
 }
 
 /// Counts the Amiga sectors with good checksums.
@@ -70,15 +81,23 @@ Result<FloppyReport> read_amiga_sides(std::span<const FluxSide> sides, const cha
     std::map<std::pair<u32, u32>, std::vector<u8>> good;  // By track number and sector.
     std::map<std::pair<u32, u32>, std::string> bad;
     u32 tracks = 0;
+    FluxMap map;
+    map.amiga = true;
+    map.cell_us = static_cast<f32>(cell_us);
+    map.first_sector = 0;
+    map.sectors_per_side = per_track;
+    map.sides.reserve(sides.size());
     for (const auto& side : sides) {
         if (cancel != nullptr && cancel->load()) {
             return fail(ErrorCode::conflict, "The floppy job was stopped");
         }
-        auto sectors = decode_amiga_side(side, cell_us);
-        if (!sectors.ok()) {
-            return sectors.error();
+        auto flux = side.load();
+        if (!flux.ok()) {
+            return flux.error();
         }
-        for (auto& s : sectors.value()) {
+        auto sectors = decode_amiga_flux(flux.value(), cell_us);
+        map.sides.push_back(map_amiga_side(flux.value(), {side.cylinder, side.head, cell_us, 0, per_track - 1}, sectors));
+        for (auto& s : sectors) {
             // The head of the drive gives the side; the header gives the cylinder.
             if (!s.header_ok || s.sector >= per_track || s.track / 2 >= 100) {
                 continue;
@@ -96,6 +115,7 @@ Result<FloppyReport> read_amiga_sides(std::span<const FluxSide> sides, const cha
     }
     tracks += tracks % 2;
     FloppyReport report;
+    report.flux = std::move(map);
     const usize track_bytes = usize{per_track} * 512;
     report.image.assign(track_bytes * tracks, 0);
     for (u32 t = 0; t < tracks; ++t) {
@@ -156,15 +176,22 @@ Result<FloppyReport> read_flux_sides(std::span<const FluxSide> sides, const char
     std::map<std::tuple<u32, u32, u32>, std::string> bad;
     u32 cylinders = 0;
     u32 heads = 1;
+    FluxMap map;
+    map.cell_us = static_cast<f32>(cell_us);
+    map.first_sector = low;
+    map.sectors_per_side = per_track;
+    map.sides.reserve(sides.size());
     for (const auto& side : sides) {
         if (cancel != nullptr && cancel->load()) {
             return fail(ErrorCode::conflict, "The floppy job was stopped");
         }
-        auto sectors = decode_side(side, cell_us);
-        if (!sectors.ok()) {
-            return sectors.error();
+        auto flux = side.load();
+        if (!flux.ok()) {
+            return flux.error();
         }
-        for (auto& s : sectors.value()) {
+        auto sectors = decode_flux(flux.value(), cell_us);
+        map.sides.push_back(map_mfm_side(flux.value(), {side.cylinder, side.head, cell_us, low, high}, sectors));
+        for (auto& s : sectors) {
             if (!s.header_ok || s.size != sector_bytes || s.sector < low || s.sector > high || s.cylinder >= 100) {
                 continue;
             }
@@ -180,6 +207,7 @@ Result<FloppyReport> read_flux_sides(std::span<const FluxSide> sides, const char
         }
     }
     FloppyReport report;
+    report.flux = std::move(map);
     const usize track_bytes = usize{per_track} * sector_bytes;
     report.image.assign(track_bytes * cylinders * heads, 0);
     for (u32 c = 0; c < cylinders; ++c) {
