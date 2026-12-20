@@ -4,6 +4,7 @@
 #include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "date_time.hpp"
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
 
@@ -152,24 +153,7 @@ std::string adfs_name(const u8* p, usize n, u8 mask) {
 
 /// Gives the date of a count of centiseconds from 1 January 1900 (UTC).
 DateTime date_of(u64 centiseconds) {
-    const s64 seconds = static_cast<s64>(centiseconds / 100);
-    const s64 z = seconds / 86400 - kDays1900To1970 + 719468;  // Days from 1 March of year 0.
-    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
-    const s64 doe = z - era * 146097;
-    const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const s64 mp = (5 * doy + 2) / 153;
-    const s64 day = doy - (153 * mp + 2) / 5 + 1;
-    const s64 month = mp < 10 ? mp + 3 : mp - 9;
-    const s64 year = yoe + era * 400 + (month <= 2 ? 1 : 0);
-    const s64 rest = seconds % 86400;
-    return DateTime{static_cast<int>(year),
-                    static_cast<int>(month),
-                    static_cast<int>(day),
-                    static_cast<int>(rest / 3600),
-                    static_cast<int>(rest / 60 % 60),
-                    static_cast<int>(rest % 60),
-                    0};
+    return detail::date_of_seconds(static_cast<s64>(centiseconds / 100) - kDays1900To1970 * 86400);
 }
 
 /// Adds a piece of data to extents, and joins it to the last extent when they touch.

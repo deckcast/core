@@ -11,6 +11,7 @@
 #include "boot/boot_code.hpp"
 #include "fat_layout.hpp"
 #include "le_bytes.hpp"
+#include "node_tree.hpp"
 #include "text_codec.hpp"
 #include "udf_descriptors.hpp"
 
@@ -202,64 +203,25 @@ std::array<char, 11> volume_label(std::string_view text) {
 
 /// Builds the tree of the nodes. Item 0 is the root folder.
 Result<std::vector<Item>> build_tree(const std::vector<FatNode>& nodes) {
-    std::vector<Item> items(1);
-    items[0].folder = true;
-    std::vector<std::map<std::string, usize>> names(1);
-    for (usize n = 0; n < nodes.size(); ++n) {
-        const auto& node = nodes[n];
+    for (const FatNode& node : nodes) {
         if (!node.folder && node.size >= (u64{1} << 32)) {
             return fail(ErrorCode::invalid_argument, node.path + " is 4 GiB or larger; FAT32 cannot keep it");
         }
-        usize parent = 0;
-        std::string_view rest = node.path;
-        for (;;) {
-            const auto slash = rest.find('/');
-            const std::string_view name = rest.substr(0, slash);
-            const bool last = slash == std::string_view::npos;
-            if (bad_long_name(name) || name.size() > 255) {
-                return fail(ErrorCode::invalid_argument,
-                            "The path \"" + node.path + "\" has a name that FAT cannot keep");
-            }
-            const std::string key = fold(name);
-            const auto found = names[parent].find(key);
-            if (found != names[parent].end()) {
-                Item& old = items[found->second];
-                if (!last) {
-                    if (!old.folder) {
-                        return fail(ErrorCode::invalid_argument, "The path \"" + node.path + "\" goes through a file");
-                    }
-                    parent = found->second;
-                    rest = rest.substr(slash + 1);
-                    continue;
-                }
-                if (!node.folder || !old.folder || old.node >= 0) {
-                    return fail(ErrorCode::invalid_argument, "Two entries have the name \"" + node.path + "\"");
-                }
-                old.node = static_cast<s64>(n);
-                old.modified = node.modified;
-                break;
-            }
-            Item item;
-            item.name = std::string(name);
-            item.folder = !last || node.folder;
-            if (last) {
-                item.node = static_cast<s64>(n);
-                item.size = node.folder ? 0 : node.size;
-                item.modified = node.modified;
-            }
-            const usize index = items.size();
-            items.push_back(std::move(item));
-            names.emplace_back();
-            names[parent].emplace(key, index);
-            items[parent].children.push_back(index);
-            if (last) {
-                break;
-            }
-            parent = index;
-            rest = rest.substr(slash + 1);
-        }
     }
-    return items;
+    /// Checks a long name and gives its case-folded key.
+    auto make_key = [](std::string_view name, usize, const FatNode& node) -> Result<std::string> {
+        if (bad_long_name(name) || name.size() > 255) {
+            return fail(ErrorCode::invalid_argument, "The path \"" + node.path + "\" has a name that FAT cannot keep");
+        }
+        return fold(name);
+    };
+    /// Makes an item with the name.
+    auto make_item = [](std::string_view name, const std::string&, usize) {
+        Item item;
+        item.name = std::string(name);
+        return item;
+    };
+    return detail::build_node_tree<Item, std::string>(nodes, Item{}, make_key, make_item);
 }
 
 /// Gives the short names of the items of each folder and the count of clusters of each folder.

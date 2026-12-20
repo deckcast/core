@@ -5,6 +5,7 @@
 
 #include "erase_plan_util.hpp"
 #include "exfat_util.hpp"
+#include "fat_chain_read.hpp"
 #include "fat_layout.hpp"
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
@@ -48,8 +49,6 @@ constexpr u8 kNoFatChain = 0x02;
 constexpr usize kNameChars = 15;
 /// The FAT values from the bad cluster mark up end a chain.
 constexpr u32 kBadCluster = 0xFFFFFFF7;
-/// The largest number of FAT sectors that the cache keeps before it starts again.
-constexpr usize kFatCacheSectors = 4096;
 
 /// Gives the date of an exFAT timestamp: the year from 1980, the month, the day and the time in 2-second steps, with
 /// the 10 ms increments and the offset from UTC in 15-minute steps when its valid bit is set.
@@ -143,20 +142,11 @@ bool ExfatVolume::chain_ends(u32 value) const noexcept {
 
 /// Reads the FAT entry of the cluster from the first FAT, through the sector cache.
 Result<u32> ExfatVolume::next_cluster(u32 cluster) {
-    const u64 at = fat_offset_ + static_cast<u64>(cluster) * 4;
-    const u64 sector = at / info_.sector_bytes;
-    auto it = fat_cache_.find(sector);
-    if (it == fat_cache_.end()) {
-        if (fat_cache_.size() >= kFatCacheSectors) {
-            fat_cache_.clear();
-        }
-        std::vector<u8> data(info_.sector_bytes);
-        if (auto r = source_->read_bytes(sector * info_.sector_bytes, data); !r.ok()) {
-            return r.error();
-        }
-        it = fat_cache_.emplace(sector, std::move(data)).first;
+    auto entry = fat_cache_.find(*source_, 0, fat_offset_ + static_cast<u64>(cluster) * 4, info_.sector_bytes);
+    if (!entry.ok()) {
+        return entry.error();
     }
-    return le32(it->second.data() + static_cast<usize>(at % info_.sector_bytes));
+    return le32(entry.value());
 }
 
 /// Gives the clusters of a folder: the contiguous run of its data length, or its FAT chain (the root folder always
@@ -499,48 +489,19 @@ Result<usize> ExfatVolume::read(const Entry& file, u64 offset, std::span<u8> out
         }
         return static_cast<usize>(want);
     }
-    const u64 index = offset / info_.cluster_bytes;
-    u32 cluster = static_cast<u32>(file.id);
-    u64 at = 0;
-    if (last_first_ == file.id && last_index_ <= index) {
-        cluster = last_cluster_;
-        at = last_index_;
-    }
-    for (; at < index; ++at) {
-        auto next = next_cluster(cluster);
-        if (!next.ok()) {
-            return next.error();
-        }
-        if (chain_ends(next.value())) {
+    /// Gives the next cluster, or an error at the end of the chain.
+    auto next = [this, &file](u32 cluster) -> Result<u32> {
+        auto n = next_cluster(cluster);
+        if (n.ok() && chain_ends(n.value())) {
             return fail(ErrorCode::parse, "The cluster chain of " + file.name + " is shorter than the file");
         }
-        cluster = next.value();
-    }
-    u64 done = 0;
-    u64 inside = offset % info_.cluster_bytes;
-    while (done < valid) {
-        const u64 n = std::min<u64>(valid - done, info_.cluster_bytes - inside);
-        if (auto r = source_->read_bytes(cluster_offset(cluster) + inside,
-                                         out.subspan(static_cast<usize>(done), static_cast<usize>(n)));
-            !r.ok()) {
-            return r.error();
-        }
-        done += n;
-        inside = 0;
-        last_first_ = static_cast<u32>(file.id);
-        last_index_ = at;
-        last_cluster_ = cluster;
-        if (done < valid) {
-            auto next = next_cluster(cluster);
-            if (!next.ok()) {
-                return next.error();
-            }
-            if (chain_ends(next.value())) {
-                return fail(ErrorCode::parse, "The cluster chain of " + file.name + " is shorter than the file");
-            }
-            cluster = next.value();
-            ++at;
-        }
+        return n;
+    };
+    if (auto r = detail::read_chain(*source_, cursor_, static_cast<u32>(file.id), info_.cluster_bytes, offset,
+                                    out.first(static_cast<usize>(valid)), next,
+                                    [this](u32 cluster) { return cluster_offset(cluster); });
+        !r.ok()) {
+        return r.error();
     }
     return static_cast<usize>(want);
 }

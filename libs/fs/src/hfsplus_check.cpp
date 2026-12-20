@@ -128,12 +128,6 @@ u16 fold(u16 c, bool& unknown) noexcept {
     return c;
 }
 
-/// Compares two values: -1, 0 or 1.
-template <typename T>
-int order(T a, T b) noexcept {
-    return a < b ? -1 : (a > b ? 1 : 0);
-}
-
 }  // namespace
 
 /// Compares two UTF-16BE names: with the case fold of HFS+, or unit by unit for binary order.
@@ -401,15 +395,8 @@ int HfsPlusChecker::compare_keys(const BTree& tree, std::span<const u8> a, std::
             return order(be32(a.data() + 8), be32(b.data() + 8));
         }
         case TreeKind::catalog: {
-            const auto na = catalog_name(a);
-            const auto nb = catalog_name(b);
-            if (!na || !nb) {
-                return kOrderUnknown;
-            }
-            if (const int c = order(be32(a.data() + 2), be32(b.data() + 2)); c != 0) {
-                return c;
-            }
-            return compare_names(*na, *nb, binary_);
+            return compare_catalog_keys(a, b, catalog_name,
+                                        [this](auto x, auto y) { return compare_names(x, y, binary_); });
         }
         case TreeKind::attributes: {
             if (a.size() < 14 || b.size() < 14) {

@@ -10,6 +10,7 @@
 // permanent at once, as in the other back ends. While a query has rows to read, it uses a
 // "commit retaining", which keeps the open cursors.
 
+#include <deckcast/base/civil.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -270,28 +271,9 @@ private:
     std::vector<fb::ISC_SHORT> indicators_;
 };
 
-/// Gives the civil date of a day number, counted from 1970-01-01. The algorithm of Howard Hinnant.
-void civil_from_days(s64 z, int& year, unsigned& month, unsigned& day) noexcept {
-    z += 719468;
-    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
-    const auto doe = static_cast<unsigned>(z - era * 146097);
-    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const unsigned mp = (5 * doy + 2) / 153;
-    day = doy - (153 * mp + 2) / 5 + 1;
-    month = mp < 10 ? mp + 3 : mp - 9;
-    year = static_cast<int>(static_cast<s64>(yoe) + era * 400 + (month <= 2 ? 1 : 0));
-}
-
 /// Writes a Firebird date as YYYY-MM-DD. Firebird counts days from 1858-11-17.
 std::string format_date(fb::ISC_DATE date) {
-    int year = 0;
-    unsigned month = 0;
-    unsigned day = 0;
-    civil_from_days(static_cast<s64>(date) - 40587, year, month, day);
-    char text[32];
-    std::snprintf(text, sizeof(text), "%04d-%02u-%02u", year, month, day);
-    return text;
+    return civil::iso_date(static_cast<s64>(date) - 40587);
 }
 
 /// Writes a Firebird time of day as HH:MM:SS.ffff. Firebird counts units of 100 microseconds.

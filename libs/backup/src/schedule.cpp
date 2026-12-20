@@ -4,7 +4,7 @@
 
 #include <deckcast/base/types.hpp>
 
-#include "civil.hpp"
+#include <deckcast/base/civil.hpp>
 
 #include <algorithm>
 #include <array>
@@ -198,7 +198,7 @@ std::optional<s64> fixed_offset(std::string_view text) {
 }
 
 /// Tells if a day matches the day fields of the schedule.
-bool day_matches(const CronSchedule& s, const detail::Civil& date) {
+bool day_matches(const CronSchedule& s, const civil::Civil& date) {
     if (!s.months[static_cast<usize>(date.month)]) {
         return false;
     }
@@ -349,12 +349,12 @@ bool has_time_zone_database() noexcept {
 
 /// Walks the local days, hours and minutes after the start, and gives the first UTC time after it.
 Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 after_ms) {
-    const s64 after_s = detail::floor_div(after_ms, 1000);
-    const s64 first_minute = detail::floor_div(after_s + zone.offset_s(after_s), 60) + 1;
-    const s64 first_day = detail::floor_div(first_minute, 1440);
+    const s64 after_s = civil::floor_div(after_ms, 1000);
+    const s64 first_minute = civil::floor_div(after_s + zone.offset_s(after_s), 60) + 1;
+    const s64 first_day = civil::floor_div(first_minute, 1440);
     constexpr s64 max_days = 8 * 366;
     for (s64 day = first_day; day < first_day + max_days; ++day) {
-        const detail::Civil date = detail::civil_of_day(day);
+        const civil::Civil date = civil::civil_of_day(day);
         if (!day_matches(schedule, date)) {
             continue;
         }

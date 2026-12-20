@@ -11,6 +11,7 @@
 /// HfsTreeChecker checks the B-trees, the forks, the catalog hierarchy and the bitmap; the subclasses give the key
 /// order and decode the records (hfs_check.cpp and hfsplus_check.cpp).
 
+#include "le_bytes.hpp"
 #include "volume_checker.hpp"
 
 #include <map>
@@ -31,6 +32,28 @@ public:
     /// compare_keys() gives this when it cannot tell the order of two keys (a name with characters that the check
     /// does not fold).
     static constexpr int kOrderUnknown = 2;
+
+    /// Compares two values: -1, 0 or 1.
+    template <typename T>
+    [[nodiscard]] static int order(T a, T b) noexcept {
+        return a < b ? -1 : (a > b ? 1 : 0);
+    }
+
+    /// Compares two catalog keys: the parent ID at byte 2, then the names. name(key) gives the name of a key, or no
+    /// value for a key that is not valid. names(a, b) compares two names.
+    template <class Name, class Names>
+    [[nodiscard]] static int compare_catalog_keys(std::span<const u8> a, std::span<const u8> b, Name name,
+                                                  Names names) {
+        const auto na = name(a);
+        const auto nb = name(b);
+        if (!na || !nb) {
+            return kOrderUnknown;
+        }
+        if (const int c = order(be32(a.data() + 2), be32(b.data() + 2)); c != 0) {
+            return c;
+        }
+        return names(*na, *nb);
+    }
 
 protected:
     /// Keeps the source, the options and the name of the file system.

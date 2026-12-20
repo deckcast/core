@@ -3,6 +3,7 @@
 
 #include <deckcast/ui/schedule.hpp>
 
+#include <deckcast/base/civil.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/icon.hpp>
 #include <deckcast/ui/painter.hpp>
@@ -19,29 +20,15 @@ namespace dc::ui {
 
 // --- Dates ------------------------------------------------------------------------------
 
-/// Gives the date for a number of days from 1970-01-01. This is the civil_from_days algorithm of Howard Hinnant.
+/// Gives the date for a number of days from 1970-01-01.
 Date Date::from_days(long long days) noexcept {
-    const long long z = days + 719468;
-    const long long era = (z >= 0 ? z : z - 146096) / 146097;
-    const long long doe = z - era * 146097;
-    const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const long long mp = (5 * doy + 2) / 153;
-    const long long d = doy - (153 * mp + 2) / 5 + 1;
-    const long long m = mp < 10 ? mp + 3 : mp - 9;
-    const long long y = yoe + era * 400 + (m <= 2 ? 1 : 0);
-    return Date{static_cast<int>(y), static_cast<int>(m), static_cast<int>(d)};
+    const civil::Civil c = civil::civil_of_day(days);
+    return Date{static_cast<int>(c.year), c.month, c.day};
 }
 
-/// Gives the number of days from 1970-01-01. This is the days_from_civil algorithm of Howard Hinnant.
+/// Gives the number of days from 1970-01-01.
 long long Date::to_days() const noexcept {
-    const long long y = static_cast<long long>(year) - (month <= 2 ? 1 : 0);
-    const long long era = (y >= 0 ? y : y - 399) / 400;
-    const long long yoe = y - era * 400;
-    const long long m = month;
-    const long long doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + day - 1;
-    const long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
+    return civil::day_of_civil(year, month, day);
 }
 
 /// Gives the same day in another month, or the last day of that month when it is shorter.

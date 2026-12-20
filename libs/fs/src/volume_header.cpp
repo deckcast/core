@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/civil.hpp>
 #include <deckcast/fs/volume_header.hpp>
 
 #include <ctime>
@@ -9,19 +10,9 @@ namespace dc::fs {
 
 namespace {
 
-/// Gives the number of days from 1970-01-01 to a date of the proleptic Gregorian calendar.
-s64 days_from_civil(s64 y, s64 m, s64 d) noexcept {
-    y -= m <= 2 ? 1 : 0;
-    const s64 era = (y >= 0 ? y : y - 399) / 400;
-    const s64 yoe = y - era * 400;
-    const s64 doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    const s64 doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
-}
-
 /// Gives the seconds from 1970-01-01 00:00 to the fields of a calendar time, without a time zone.
 s64 seconds_of(const std::tm& t) noexcept {
-    return days_from_civil(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday) * 86400 + t.tm_hour * 3600 + t.tm_min * 60 +
+    return civil::day_of_civil(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday) * 86400 + t.tm_hour * 3600 + t.tm_min * 60 +
            t.tm_sec;
 }
 

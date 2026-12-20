@@ -11,6 +11,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/fat_chain.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/volume.hpp>
@@ -146,13 +147,11 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     ExfatInfo info_;
-    u64 fat_offset_{0};                                   ///< The byte offset of the first FAT.
-    u64 heap_offset_{0};                                  ///< The byte offset of cluster 2.
-    std::unordered_map<u64, std::vector<u8>> fat_cache_;  ///< FAT sectors that were read, by sector.
+    u64 fat_offset_{0};                        ///< The byte offset of the first FAT.
+    u64 heap_offset_{0};                       ///< The byte offset of cluster 2.
+    detail::FatSectorCache fat_cache_;         ///< FAT sectors that were read.
     std::unordered_map<u32, Stream> streams_;  ///< The streams of the entries that list() gave, by first cluster.
-    u32 last_first_{0};                        ///< read(): the first cluster of the last file read.
-    u64 last_index_{0};                        ///< read(): the index of the last cluster in its chain.
-    u32 last_cluster_{0};                      ///< read(): the last cluster.
+    detail::ChainCursor cursor_;               ///< read(): the place of the last read in its chain.
     std::vector<u8> bitmap_;                   ///< deleted(): the allocation bitmap, a bit for each cluster from 2.
     std::vector<Extent> bitmap_places_;        ///< The byte ranges of the source that bitmap_ came from.
     bool bitmap_loaded_{false};                ///< deleted(): load_bitmap() ran.

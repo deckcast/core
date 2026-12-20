@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include "date_time.hpp"
 #include "ewf_internal.hpp"
 #include "text_codec.hpp"
 
@@ -248,43 +249,16 @@ s64 parse_int(std::string_view text, s64 fallback) noexcept {
     return v;
 }
 
-namespace {
-
-/// Converts POSIX seconds to a civil date in UTC (the days-from-civil algorithm of Howard Hinnant, public domain).
-DateTime civil(s64 seconds) {
-    const s64 days = seconds >= 0 ? seconds / 86400 : (seconds - 86399) / 86400;
-    const s64 rest = seconds - days * 86400;
-    const s64 z = days + 719468;
-    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
-    const s64 doe = z - era * 146097;
-    const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const s64 mp = (5 * doy + 2) / 153;
-    const s64 d = doy - (153 * mp + 2) / 5 + 1;
-    const s64 m = mp < 10 ? mp + 3 : mp - 9;
-    const s64 y = yoe + era * 400 + (m <= 2 ? 1 : 0);
-    DateTime t;
-    t.year = static_cast<int>(y);
-    t.month = static_cast<int>(m);
-    t.day = static_cast<int>(d);
-    t.hour = static_cast<int>(rest / 3600);
-    t.minute = static_cast<int>((rest / 60) % 60);
-    t.second = static_cast<int>(rest % 60);
-    return t;
-}
-
-}  // namespace
-
 /// Writes the fields of the civil date with spaces between them.
 std::string header_date(s64 seconds) {
-    const DateTime t = civil(seconds);
+    const DateTime t = detail::date_of_seconds(seconds);
     return std::to_string(t.year) + " " + std::to_string(t.month) + " " + std::to_string(t.day) + " " +
            std::to_string(t.hour) + " " + std::to_string(t.minute) + " " + std::to_string(t.second);
 }
 
 /// Gives the civil date, or an empty date for 0.
 DateTime date_of(s64 seconds) {
-    return seconds == 0 ? DateTime{} : civil(seconds);
+    return detail::date_from_unix(seconds);
 }
 
 /// Reads the system clock.

@@ -10,6 +10,7 @@
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/fs/ntfs.hpp>
 
+#include "node_tree.hpp"
 #include "ntfs_blocks.hpp"
 #include "ntfs_build.hpp"
 #include "ntfs_upcase.hpp"
@@ -99,68 +100,30 @@ struct Item {
 
 /// Builds the tree of the nodes. Item 0 is the root folder.
 Result<std::vector<Item>> build_items(const std::vector<FatNode>& nodes) {
-    std::vector<Item> items(1);
-    items[0].folder = true;
-    items[0].record = kRoot;
-    std::vector<std::map<std::u16string, usize>> names(1);
-    for (usize n = 0; n < nodes.size(); ++n) {
-        const auto& node = nodes[n];
-        usize parent = 0;
-        std::string_view rest = node.path;
-        for (;;) {
-            const auto slash = rest.find('/');
-            const std::u16string name = utf8_to_utf16(rest.substr(0, slash));
-            const bool last = slash == std::string_view::npos;
-            if (bad_name(name) || name.size() > 255) {
-                return fail(ErrorCode::invalid_argument,
-                            "The path \"" + node.path + "\" has a name that NTFS cannot keep");
-            }
-            std::u16string key = upcase(name);
-            if (parent == 0 && !key.empty() && key[0] == u'$') {
-                return fail(ErrorCode::invalid_argument,
-                            "The path \"" + node.path + "\" starts with '$', which the system files use");
-            }
-            const auto found = names[parent].find(key);
-            if (found != names[parent].end()) {
-                Item& old = items[found->second];
-                if (!last) {
-                    if (!old.folder) {
-                        return fail(ErrorCode::invalid_argument, "The path \"" + node.path + "\" goes through a file");
-                    }
-                    parent = found->second;
-                    rest = rest.substr(slash + 1);
-                    continue;
-                }
-                if (!node.folder || !old.folder || old.node >= 0) {
-                    return fail(ErrorCode::invalid_argument, "Two entries have the name \"" + node.path + "\"");
-                }
-                old.node = static_cast<s64>(n);
-                old.modified = node.modified;
-                break;
-            }
-            Item item;
-            item.name = name;
-            item.key = std::move(key);
-            item.folder = !last || node.folder;
-            item.parent = parent;
-            if (last) {
-                item.node = static_cast<s64>(n);
-                item.size = node.folder ? 0 : node.size;
-                item.modified = node.modified;
-            }
-            const usize index = items.size();
-            names[parent].emplace(item.key, index);
-            items.push_back(std::move(item));
-            names.emplace_back();
-            items[parent].children.push_back(index);
-            if (last) {
-                break;
-            }
-            parent = index;
-            rest = rest.substr(slash + 1);
+    Item root;
+    root.record = kRoot;
+    /// Checks a name and gives its upper-case key. A name in the root must not start with '$'.
+    auto make_key = [](std::string_view name, usize parent, const FatNode& node) -> Result<std::u16string> {
+        const std::u16string wide = utf8_to_utf16(name);
+        if (bad_name(wide) || wide.size() > 255) {
+            return fail(ErrorCode::invalid_argument, "The path \"" + node.path + "\" has a name that NTFS cannot keep");
         }
-    }
-    return items;
+        std::u16string key = upcase(wide);
+        if (parent == 0 && !key.empty() && key[0] == u'$') {
+            return fail(ErrorCode::invalid_argument,
+                        "The path \"" + node.path + "\" starts with '$', which the system files use");
+        }
+        return key;
+    };
+    /// Makes an item with the name, the key and the parent.
+    auto make_item = [](std::string_view name, const std::u16string& key, usize parent) {
+        Item item;
+        item.name = utf8_to_utf16(name);
+        item.key = key;
+        item.parent = parent;
+        return item;
+    };
+    return detail::build_node_tree<Item, std::u16string>(nodes, std::move(root), make_key, make_item);
 }
 
 /// Makes a self-relative security descriptor: the owner and the group are the Administrators group, and the

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/civil.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/exchange/rekordbox.hpp>
@@ -72,32 +73,6 @@ std::optional<u32> parse_colour(std::string_view text) {
     return value;
 }
 
-/// Gives the days since 1970-01-01 of a date in the proleptic Gregorian calendar.
-s64 days_from_civil(s64 y, unsigned m, unsigned d) noexcept {
-    y -= m <= 2 ? 1 : 0;
-    const s64 era = (y >= 0 ? y : y - 399) / 400;
-    const auto yoe = static_cast<unsigned>(y - era * 400);
-    const unsigned doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
-    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + static_cast<s64>(doe) - 719468;
-}
-
-/// Gives the date of a number of days since 1970-01-01 as "YYYY-MM-DD".
-std::string civil_from_days(s64 z) {
-    z += 719468;
-    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
-    const auto doe = static_cast<unsigned>(z - era * 146097);
-    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const s64 y = static_cast<s64>(yoe) + era * 400;
-    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const unsigned mp = (5 * doy + 2) / 153;
-    const unsigned d = doy - (153 * mp + 2) / 5 + 1;
-    const unsigned m = mp < 10 ? mp + 3 : mp - 9;
-    char buffer[48];
-    std::snprintf(buffer, sizeof(buffer), "%04lld-%02u-%02u", static_cast<long long>(y + (m <= 2 ? 1 : 0)), m, d);
-    return buffer;
-}
-
 /// Reads "YYYY-MM-DD" as ms since 1970 (UTC midnight). Gives 0 for other text.
 s64 date_to_ms(std::string_view text) {
     int y = 0;
@@ -112,7 +87,7 @@ s64 date_to_ms(std::string_view text) {
         !ok(std::from_chars(text.data() + 8, text.data() + 10, d)) || m < 1 || m > 12 || d < 1 || d > 31) {
         return 0;
     }
-    return days_from_civil(y, m, d) * 86400000;
+    return civil::day_of_civil(y, static_cast<int>(m), static_cast<int>(d)) * 86400000;
 }
 
 /// Writes a number with up to the given decimals, without trailing zeros after the point.
@@ -423,7 +398,7 @@ Result<std::string> export_rekordbox_xml_text(library::Library& library, const E
         }
         node.append_attribute("AverageBpm") = number_text(t.bpm.value_or(0.0), 2).c_str();
         if (t.date_added_ms > 0) {
-            node.append_attribute("DateAdded") = civil_from_days(t.date_added_ms / 86400000).c_str();
+            node.append_attribute("DateAdded") = civil::iso_date(t.date_added_ms / 86400000).c_str();
         }
         if (t.bitrate_kbps > 0) {
             node.append_attribute("BitRate") = t.bitrate_kbps;

@@ -4,6 +4,7 @@
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "date_time.hpp"
 #include "text_codec.hpp"
 
 #include <algorithm>
@@ -162,28 +163,15 @@ std::string field_text(std::span<const u8> b, u32 byte, u32 max) {
     return latin1_to_utf8(b.subspan(byte + 1, n));
 }
 
+/// The days from 1970-01-01 to 1978-01-01, the epoch of the Amiga dates.
+constexpr s64 kDays1970To1978 = 2922;
+
 /// Gives the civil date of a day count from 1 January 1978, with the minutes and the ticks.
 DateTime amiga_date(u32 days, u32 minutes, u32 ticks) {
-    DateTime d;
     if (days > 200000 || minutes >= 1440 || ticks >= 3000) {
-        return d;
+        return {};
     }
-    // Days from 1970-01-01, then the civil date (the algorithm of Howard Hinnant for the proleptic Gregorian calendar).
-    const s64 z = s64{days} + 2922 + 719468;
-    const s64 era = z / 146097;
-    const auto doe = static_cast<u32>(z - era * 146097);
-    const u32 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const u32 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const u32 mp = (5 * doy + 2) / 153;
-    const u32 day = doy - (153 * mp + 2) / 5 + 1;
-    const u32 month = mp < 10 ? mp + 3 : mp - 9;
-    d.year = static_cast<int>(s64{yoe} + era * 400 + (month <= 2 ? 1 : 0));
-    d.month = static_cast<int>(month);
-    d.day = static_cast<int>(day);
-    d.hour = static_cast<int>(minutes / 60);
-    d.minute = static_cast<int>(minutes % 60);
-    d.second = static_cast<int>(ticks / 50);
-    return d;
+    return detail::date_of_seconds((s64{days} + kDays1970To1978) * 86400 + s64{minutes} * 60 + ticks / 50);
 }
 
 /// Gives the days from 1 January 1978, the minutes and the ticks of a date. A date that is not set gives zeros.
@@ -191,14 +179,7 @@ std::array<u32, 3> amiga_stamp(const DateTime& d) {
     if (!d.valid() || d.year < 1978) {
         return {0, 0, 0};
     }
-    // Days from 1970-01-01 of the civil date (Howard Hinnant), then from 1978-01-01.
-    const s64 y = d.year - (d.month <= 2 ? 1 : 0);
-    const s64 era = y / 400;
-    const auto yoe = static_cast<u32>(y - era * 400);
-    const auto m = static_cast<u32>(d.month);
-    const u32 doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + static_cast<u32>(d.day) - 1;
-    const u32 doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    const s64 days = era * 146097 + doe - 719468 - 2922;
+    const s64 days = civil::day_of_civil(d.year, d.month, d.day) - kDays1970To1978;
     return {static_cast<u32>(days), static_cast<u32>(d.hour * 60 + d.minute), static_cast<u32>(d.second * 50)};
 }
 

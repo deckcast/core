@@ -6,6 +6,7 @@
 #include "deckcast/fs/msa.hpp"
 
 #include "erase_plan_util.hpp"
+#include "fat_chain_read.hpp"
 #include "fat_layout.hpp"
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
@@ -37,8 +38,6 @@ constexpr u8 kAttrDirectory = 0x10;
 constexpr u8 kAttrLongName = kAttrReadOnly | kAttrHidden | kAttrSystem | kAttrVolumeId;
 /// The free clusters after the last cluster of a deleted folder that deleted() reads to find its next cluster.
 constexpr u64 kFolderProbe = 4096;
-/// The largest number of FAT sectors that the cache keeps before it starts again.
-constexpr usize kFatCacheSectors = 4096;
 
 /// The Unicode code points of the bytes 80h to FFh of code page 437, the OEM code page of short names.
 constexpr std::array<u16, 128> kCp437High{
@@ -334,20 +333,11 @@ Result<u32> FatVolume::next_cluster(u32 cluster) {
     const usize size = info_.type == FatType::fat32 ? 4 : 2;
     std::array<u8, 4> bytes{};
     for (usize i = 0; i < size; ++i) {
-        const u64 offset = at + i;
-        const u64 sector = offset / info_.sector_bytes;
-        auto it = fat_cache_.find(sector);
-        if (it == fat_cache_.end()) {
-            if (fat_cache_.size() >= kFatCacheSectors) {
-                fat_cache_.clear();
-            }
-            std::vector<u8> data(info_.sector_bytes);
-            if (auto r = source_->read_bytes(fat_offset_ + sector * info_.sector_bytes, data); !r.ok()) {
-                return r.error();
-            }
-            it = fat_cache_.emplace(sector, std::move(data)).first;
+        auto byte = fat_cache_.find(*source_, fat_offset_, at + i, info_.sector_bytes);
+        if (!byte.ok()) {
+            return byte.error();
         }
-        bytes[i] = it->second[static_cast<usize>(offset % info_.sector_bytes)];
+        bytes[i] = *byte.value();
     }
     switch (info_.type) {
         case FatType::fat12: {
@@ -716,50 +706,21 @@ Result<usize> FatVolume::read(const Entry& file, u64 offset, std::span<u8> out) 
     if (file.id < 2 || file.id >= info_.clusters + 2ULL) {
         return fail(ErrorCode::parse, "The file " + file.name + " has no valid first cluster");
     }
-    const u64 index = offset / info_.cluster_bytes;
-    u32 cluster = static_cast<u32>(file.id);
-    u64 at = 0;
-    if (last_first_ == file.id && last_index_ <= index) {
-        cluster = last_cluster_;
-        at = last_index_;
-    }
-    for (; at < index; ++at) {
-        auto next = next_cluster(cluster);
-        if (!next.ok()) {
-            return next.error();
-        }
-        if (chain_ends(next.value())) {
+    /// Gives the next cluster, or an error at the end of the chain.
+    auto next = [this, &file](u32 cluster) -> Result<u32> {
+        auto n = next_cluster(cluster);
+        if (n.ok() && chain_ends(n.value())) {
             return fail(ErrorCode::parse, "The cluster chain of " + file.name + " is shorter than the file");
         }
-        cluster = next.value();
+        return n;
+    };
+    if (auto r = detail::read_chain(*source_, cursor_, static_cast<u32>(file.id), info_.cluster_bytes, offset,
+                                    out.first(static_cast<usize>(want)), next,
+                                    [this](u32 cluster) { return cluster_offset(cluster); });
+        !r.ok()) {
+        return r.error();
     }
-    u64 done = 0;
-    u64 inside = offset % info_.cluster_bytes;
-    while (done < want) {
-        const u64 n = std::min<u64>(want - done, info_.cluster_bytes - inside);
-        if (auto r = source_->read_bytes(cluster_offset(cluster) + inside,
-                                         out.subspan(static_cast<usize>(done), static_cast<usize>(n)));
-            !r.ok()) {
-            return r.error();
-        }
-        done += n;
-        inside = 0;
-        last_first_ = static_cast<u32>(file.id);
-        last_index_ = at;
-        last_cluster_ = cluster;
-        if (done < want) {
-            auto next = next_cluster(cluster);
-            if (!next.ok()) {
-                return next.error();
-            }
-            if (chain_ends(next.value())) {
-                return fail(ErrorCode::parse, "The cluster chain of " + file.name + " is shorter than the file");
-            }
-            cluster = next.value();
-            ++at;
-        }
-    }
-    return static_cast<usize>(done);
+    return static_cast<usize>(want);
 }
 
 /// Reads the FAT entry of the cluster.

@@ -12,6 +12,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/fat_chain.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/volume.hpp>
@@ -147,16 +148,14 @@ private:
     BlockSource* source_;
     ReadLimits limits_;
     FatInfo info_;
-    u64 fat_offset_{0};     ///< The byte offset of the first FAT.
-    u64 fat_bytes_{0};      ///< The bytes of one FAT.
-    u64 fsinfo_offset_{0};  ///< FAT32: the byte offset of the FSInfo sector, or 0 without a valid one.
-    u64 root_offset_{0};    ///< FAT12 and FAT16: the byte offset of the fixed root folder.
-    u32 root_entries_{0};   ///< FAT12 and FAT16: the records of the fixed root folder.
-    u64 data_offset_{0};    ///< The byte offset of cluster 2.
-    std::unordered_map<u64, std::vector<u8>> fat_cache_;  ///< FAT sectors that were read, by sector.
-    u32 last_first_{0};                                   ///< read(): the first cluster of the last file read.
-    u64 last_index_{0};                                   ///< read(): the index of the last cluster in its chain.
-    u32 last_cluster_{0};                                 ///< read(): the last cluster.
+    u64 fat_offset_{0};                 ///< The byte offset of the first FAT.
+    u64 fat_bytes_{0};                  ///< The bytes of one FAT.
+    u64 fsinfo_offset_{0};              ///< FAT32: the byte offset of the FSInfo sector, or 0 without a valid one.
+    u64 root_offset_{0};                ///< FAT12 and FAT16: the byte offset of the fixed root folder.
+    u32 root_entries_{0};               ///< FAT12 and FAT16: the records of the fixed root folder.
+    u64 data_offset_{0};                ///< The byte offset of cluster 2.
+    detail::FatSectorCache fat_cache_;  ///< FAT sectors that were read.
+    detail::ChainCursor cursor_;        ///< read(): the place of the last read in its chain.
 };
 
 /// Opens the FAT12, FAT16 or FAT32 volume at the start of a source. It checks the boot sector (the jump, the bytes

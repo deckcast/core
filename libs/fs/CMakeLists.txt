@@ -74,6 +74,7 @@ dc_add_library(fs
     src/fat_editor.cpp
     src/fat_image.cpp
     src/exfat_reader.cpp
+    src/fat_chain.cpp
     src/fat_reader.cpp
     src/recover.cpp
     src/carve.cpp

@@ -10,6 +10,8 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/archive.hpp>
 
+#include "date_time.hpp"
+
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -17,9 +19,6 @@
 #include <vector>
 
 namespace dc::fs::detail {
-
-/// Gives the date of POSIX seconds (since 1970-01-01 00:00), with an offset of 0. 0 gives no date.
-[[nodiscard]] DateTime date_from_unix(s64 seconds);
 
 /// Tells from the first bytes of a file (head) and its size whether it is a MacBinary, BinHex, AppleSingle or
 /// AppleDouble file, and gives the format, or ArchiveFormat::unknown.
