@@ -832,6 +832,17 @@ jobs:
         run: |
           sudo apt-get install -y qemu-system-x86
           python3 -I tools/bios_boot_check.py "$(find build/${{ matrix.preset }} -name dc_fat_image -type f | head -n 1)"
+      - name: Play the authored DVD-Video folders with lsdvd and libdvdnav (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_dvd != 'false'
+        # ffmpeg encodes a menu and two titles with its DVD target (NTSC and PAL), and dc_dvd_sample authors a
+        # VIDEO_TS folder from them. lsdvd must read the titles, chapters, video and audio. A small libdvdnav program
+        # plays the folder once for each menu button; each button must play its title, chapter or playlist and come
+        # back to the menu.
+        run: |
+          command -v ffmpeg >/dev/null && command -v lsdvd >/dev/null || sudo apt-get install -y ffmpeg lsdvd
+          pkg-config --exists dvdnav || sudo apt-get install -y libdvdnav-dev
+          python3 -I tools/dvd_check.py "$(find build/${{ matrix.preset }} -name dc_dvd_sample -type f | head -n 1)" \
+            "$RUNNER_TEMP/dvd"
       - name: Start the Windows boot manager with the BIOS boot code (Windows)
         if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_bios_boot != 'false'
         shell: pwsh
@@ -905,7 +916,7 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update
           sudo apt-get install -y ninja-build ccache g++-multilib pkg-config zlib1g-dev:i386 \
-            libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386 \
+            libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libswscale-dev:i386 libavutil-dev:i386 \
             libcurl4-openssl-dev:i386 libssl-dev:i386
       - name: Restore ccache
         uses: actions/cache/restore@v6
@@ -1046,7 +1057,7 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update
           sudo apt-get install -y ninja-build ccache pkg-config zlib1g-dev \
-            libavcodec-dev libavformat-dev libswresample-dev libavutil-dev libcurl4-openssl-dev libssl-dev \
+            libavcodec-dev libavformat-dev libswresample-dev libswscale-dev libavutil-dev libcurl4-openssl-dev libssl-dev \
             libpq-dev libmariadb-dev unixodbc-dev tdsodbc libfbclient2 firebird3.0-server-core
           # The tdsodbc package registers the driver as "FreeTDS". Register it when it did not.
           if ! odbcinst -q -d -n FreeTDS > /dev/null 2>&1; then

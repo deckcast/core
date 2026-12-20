@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <deckcast/media/decoder.hpp>
+#include <deckcast/media/dvd_video.hpp>
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <cmath>
+#include <fstream>
+#include <numbers>
+#include <vector>
+
+#include "media_test_util.hpp"
+
+namespace dc::media {
+namespace {
+
+/// Makes a test picture: a gradient with a bar that moves with the frame number.
+RgbFrame make_picture(u32 width, u32 height, u32 frame) {
+    RgbFrame f;
+    f.width = width;
+    f.height = height;
+    f.pixels.resize(static_cast<usize>(width) * height * 3);
+    for (u32 y = 0; y < height; ++y) {
+        for (u32 x = 0; x < width; ++x) {
+            u8* p = &f.pixels[(static_cast<usize>(y) * width + x) * 3];
+            const bool bar = (x + frame * 8) % width < 40;
+            p[0] = bar ? 255 : static_cast<u8>(x * 255 / width);
+            p[1] = bar ? 255 : static_cast<u8>(y * 255 / height);
+            p[2] = 96;
+        }
+    }
+    return f;
+}
+
+/// Writes a 24-bit BMP file of one colour.
+void write_bmp(const std::filesystem::path& file, u32 width, u32 height, u8 r, u8 g, u8 b) {
+    const u32 row = (width * 3 + 3) & ~3U;
+    const u32 size = 54 + row * height;
+    std::vector<u8> bytes(size, 0);
+    /// Stores a little-endian value of n bytes.
+    auto put = [&bytes](usize at, u32 value, int n) {
+        for (int i = 0; i < n; ++i) {
+            bytes[at + static_cast<usize>(i)] = static_cast<u8>(value >> (8 * i));
+        }
+    };
+    bytes[0] = 'B';
+    bytes[1] = 'M';
+    put(2, size, 4);
+    put(10, 54, 4);
+    put(14, 40, 4);
+    put(18, width, 4);
+    put(22, height, 4);
+    put(26, 1, 2);
+    put(28, 24, 2);
+    put(34, row * height, 4);
+    for (u32 y = 0; y < height; ++y) {
+        for (u32 x = 0; x < width; ++x) {
+            u8* p = &bytes[54 + static_cast<usize>(y) * row + x * 3];
+            p[0] = b;
+            p[1] = g;
+            p[2] = r;
+        }
+    }
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+/// Writes a stream of a number of frames of the test picture with a 440 Hz tone.
+void write_test_stream(const std::filesystem::path& file, const DvdVideoFormat& format, u32 frames) {
+    auto writer = DvdStreamWriter::create(file, format);
+    ASSERT_TRUE(writer.ok()) << writer.error().message;
+    const auto per_frame = static_cast<usize>(48000 * dvd_frame_ticks(format.system) / kDvdTicksPerSecond);
+    std::vector<f32> tone(per_frame * 2);
+    usize n = 0;
+    for (u32 i = 0; i < frames; ++i) {
+        ASSERT_TRUE(writer.value()->write_frame(make_picture(320, 240, i)).ok());
+        for (usize s = 0; s < per_frame; ++s, ++n) {
+            const f32 v =
+                0.4f * static_cast<f32>(std::sin(2.0 * std::numbers::pi * 440.0 * static_cast<f64>(n) / 48000.0));
+            tone[s * 2] = v;
+            tone[s * 2 + 1] = v;
+        }
+        ASSERT_TRUE(writer.value()->write_audio(tone).ok());
+    }
+    ASSERT_TRUE(writer.value()->finish().ok());
+    EXPECT_EQ(writer.value()->frames(), frames);
+}
+
+/// Gives the size of a file.
+u64 size_of(const std::filesystem::path& file) {
+    return static_cast<u64>(std::filesystem::file_size(file));
+}
+
+/// Fits wide pictures with bars above and below, narrow pictures with bars at the sides, and keeps the sizes even.
+TEST(DvdVideo, FitsPicturesIntoTheFrame) {
+    EXPECT_EQ(fit_picture(640, 480, TvSystem::ntsc, false), (FrameArea{0, 0, 720, 480}));
+    EXPECT_EQ(fit_picture(1920, 1080, TvSystem::ntsc, true), (FrameArea{0, 0, 720, 480}));
+    EXPECT_EQ(fit_picture(1920, 1080, TvSystem::ntsc, false), (FrameArea{0, 60, 720, 360}));
+    EXPECT_EQ(fit_picture(640, 480, TvSystem::pal, true), (FrameArea{90, 0, 540, 576}));
+    const FrameArea tall = fit_picture(1080, 1920, TvSystem::pal, false);
+    EXPECT_EQ(tall.height, 576U);
+    EXPECT_EQ(tall.width % 2, 0U);
+    EXPECT_EQ(tall.x + tall.width / 2, 360U);
+    EXPECT_EQ(fit_picture(0, 10, TvSystem::pal, false), (FrameArea{}));
+}
+
+/// Writes an NTSC stream in 2048-byte packs that FFmpeg reads back as MPEG-2 video and AC-3 audio.
+TEST(DvdVideo, WritesADvdProgramStream) {
+    test::TempFile file("ntsc.mpg");
+    DvdVideoFormat format;
+    write_test_stream(file.path(), format, 60);
+    EXPECT_EQ(size_of(file.path()) % 2048, 0U);
+    std::ifstream in(file.path(), std::ios::binary);
+    char head[4] = {};
+    in.read(head, 4);
+    EXPECT_EQ(std::vector<u8>(head, head + 4), (std::vector<u8>{0x00, 0x00, 0x01, 0xBA}));
+
+    auto info = probe_video(file.path());
+    ASSERT_TRUE(info.ok()) << info.error().message;
+    EXPECT_EQ(info.value().codec, "mpeg2video");
+    EXPECT_EQ(info.value().width, 720U);
+    EXPECT_EQ(info.value().height, 480U);
+    EXPECT_NEAR(info.value().frame_rate, 29.97, 0.01);
+    EXPECT_NEAR(info.value().display_aspect, 4.0 / 3.0, 0.01);
+    EXPECT_EQ(info.value().audio_codec, "ac3");
+    EXPECT_EQ(info.value().audio_rate, 48000U);
+    EXPECT_EQ(info.value().audio_channels, 2);
+
+    auto audio = decode_file(file.path(), DecoderOptions{48000, 2});
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    EXPECT_NEAR(static_cast<f64>(audio.value().frames()) / 48000.0, 60.0 * 1001.0 / 30000.0, 0.05);
+    EXPECT_GT(test::channel_rms(audio.value(), 0, 9600, 48000), 0.2);
+}
+
+/// Makes a PAL 16:9 slideshow with a crossfade and silence, and gives the start of each picture.
+TEST(DvdVideo, EncodesASlideshow) {
+    test::TempFile red("red.bmp");
+    test::TempFile blue("blue.bmp");
+    test::TempFile file("slides.mpg");
+    write_bmp(red.path(), 64, 48, 255, 0, 0);
+    write_bmp(blue.path(), 48, 64, 0, 0, 255);
+    auto picture = read_picture(red.path());
+    ASSERT_TRUE(picture.ok()) << picture.error().message;
+    EXPECT_EQ(picture.value().width, 64U);
+    EXPECT_EQ(picture.value().pixels[0], 255);
+    EXPECT_EQ(picture.value().pixels[2], 0);
+
+    DvdTitleSource source;
+    source.clips.push_back({DvdClip::Kind::picture, red.path(), 0, 0, kDvdTicksPerSecond});
+    source.clips.push_back({DvdClip::Kind::picture, blue.path(), 0, 0, 0});
+    source.slide_time = kDvdTicksPerSecond / 2;
+    source.crossfade = kDvdTicksPerSecond / 5;
+    DvdVideoFormat format;
+    format.system = TvSystem::pal;
+    format.widescreen = true;
+    s64 last_done = -1;
+    auto report =
+        encode_dvd_title(source, file.path(), format, [&last_done](s64 done, s64 /*total*/) { last_done = done; });
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().frames, 25 + 13);
+    EXPECT_EQ(report.value().clip_starts, (std::vector<s64>{0, 25 * 3600}));
+    EXPECT_EQ(last_done, report.value().duration);
+    auto info = probe_video(file.path());
+    ASSERT_TRUE(info.ok());
+    EXPECT_EQ(info.value().height, 576U);
+    EXPECT_NEAR(info.value().frame_rate, 25.0, 0.01);
+    EXPECT_NEAR(info.value().display_aspect, 16.0 / 9.0, 0.01);
+}
+
+/// Encodes a part of a video file into PAL: the in time moves the start, the frame rate changes, and the sound
+/// comes along.
+TEST(DvdVideo, EncodesAPartOfAVideo) {
+    test::TempFile input("input.mpg");
+    test::TempFile file("part.mpg");
+    write_test_stream(input.path(), DvdVideoFormat{}, 90);  // 3.003 s of NTSC.
+    DvdTitleSource source;
+    source.clips.push_back({DvdClip::Kind::video, input.path(), kDvdTicksPerSecond, 2 * kDvdTicksPerSecond, 0});
+    DvdVideoFormat format;
+    format.system = TvSystem::pal;
+    auto report = encode_dvd_title(source, file.path(), format);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_NEAR(static_cast<f64>(report.value().frames), 25.0, 1.0);
+    auto audio = decode_file(file.path(), DecoderOptions{48000, 2});
+    ASSERT_TRUE(audio.ok());
+    EXPECT_GT(test::channel_rms(audio.value(), 0, 4800, 38400), 0.2);
+
+    DvdTitleSource whole;
+    whole.clips.push_back({DvdClip::Kind::video, input.path(), 0, 0, 0});
+    auto all = encode_dvd_title(whole, file.path(), DvdVideoFormat{});
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_NEAR(static_cast<f64>(all.value().frames), 90.0, 2.0);
+}
+
+/// Refuses bad rates, empty titles and missing files, and stops when asked.
+TEST(DvdVideo, RefusesBadInputAndStops) {
+    test::TempFile file("bad.mpg");
+    DvdVideoFormat fast;
+    fast.video_kbps = 9500;
+    EXPECT_FALSE(DvdStreamWriter::create(file.path(), fast).ok());
+    EXPECT_FALSE(encode_dvd_title({}, file.path(), DvdVideoFormat{}).ok());
+    DvdTitleSource missing;
+    missing.clips.push_back({DvdClip::Kind::picture, test::temp_file("missing.png"), 0, 0, 0});
+    EXPECT_FALSE(encode_dvd_title(missing, file.path(), DvdVideoFormat{}).ok());
+    EXPECT_FALSE(probe_video(test::temp_file("missing.mpg")).ok());
+
+    test::TempFile red("stop.bmp");
+    write_bmp(red.path(), 16, 16, 200, 10, 10);
+    DvdTitleSource slides;
+    slides.clips.push_back({DvdClip::Kind::picture, red.path(), 0, 0, 0});
+    std::atomic<bool> cancel{true};
+    auto stopped = encode_dvd_title(slides, file.path(), DvdVideoFormat{}, {}, &cancel);
+    ASSERT_FALSE(stopped.ok());
+    EXPECT_EQ(stopped.error().code, ErrorCode::conflict);
+}
+
+}  // namespace
+}  // namespace dc::media

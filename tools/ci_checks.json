@@ -3,9 +3,10 @@
   "programs": [
     "dc_disc_image",
     "dc_dmg",
+    "dc_dvd_sample",
     "dc_ewf",
-    "dc_image_pack",
     "dc_fat_image",
+    "dc_image_pack",
     "dc_ntfs_sample",
     "dc_wim_split"
   ],
@@ -209,6 +210,11 @@
       "libs/fs/*/fat32.*",
       "libs/fs/*/fat_image.*",
       "tools/bios_boot_check.py"
+    ],
+    "dvd": [
+      "libs/dvd/*",
+      "tools/dvd_check.py",
+      "tools/dvd_nav_check.c"
     ]
   }
 }
