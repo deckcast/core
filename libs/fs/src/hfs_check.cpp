@@ -51,12 +51,6 @@ HfsTreeChecker::BlockRuns extent_record(const u8* p) {
     return runs;
 }
 
-/// Compares two values: -1, 0 or 1.
-template <typename T>
-int order(T a, T b) noexcept {
-    return a < b ? -1 : (a > b ? 1 : 0);
-}
-
 /// Folds a Mac Roman byte for the case-insensitive order of HFS names: lower-case letters sort as upper-case letters.
 /// The bytes whose place in the order of the Mac OS the check does not know set unknown.
 u8 fold(u8 c, bool& unknown) noexcept {
@@ -83,7 +77,7 @@ int compare_names(std::span<const u8> a, std::span<const u8> b) {
     if (unknown) {
         return HfsTreeChecker::kOrderUnknown;
     }
-    return order(a.size(), b.size());
+    return HfsTreeChecker::order(a.size(), b.size());
 }
 
 /// Gives the name bytes of a catalog key (length, reserved, parent u32, then a Pascal string), or nothing.
@@ -211,15 +205,7 @@ int HfsChecker::compare_keys(const BTree& tree, std::span<const u8> a, std::span
         }
         return order(be16(a.data() + 6), be16(b.data() + 6));
     }
-    const auto na = catalog_name(a);
-    const auto nb = catalog_name(b);
-    if (!na || !nb) {
-        return kOrderUnknown;
-    }
-    if (const int c = order(be32(a.data() + 2), be32(b.data() + 2)); c != 0) {
-        return c;
-    }
-    return compare_names(*na, *nb);
+    return compare_catalog_keys(a, b, catalog_name, [](auto x, auto y) { return compare_names(x, y); });
 }
 
 /// Keeps the overflow extents, or decodes a catalog record.

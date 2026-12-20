@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "deckcast/fs/hfs.hpp"
+#include "date_time.hpp"
 #include "le_bytes.hpp"
 
 #include <algorithm>
@@ -55,33 +56,7 @@ constexpr std::array<u16, 128> kMacRoman{
 
 /// Gives the date of an HFS time: seconds since 1904-01-01 00:00 (local time). 0 gives no date.
 DateTime hfs_date(u32 seconds) {
-    DateTime out;
-    if (seconds == 0) {
-        return out;
-    }
-    const s64 unix_seconds = static_cast<s64>(seconds) - kEpochTo1970;
-    s64 days = unix_seconds / 86400;
-    s64 rest = unix_seconds % 86400;
-    if (rest < 0) {
-        rest += 86400;
-        --days;
-    }
-    // The civil date of a day number (days from 1970-01-01), from the proleptic Gregorian calendar.
-    days += 719468;
-    const s64 era = (days >= 0 ? days : days - 146096) / 146097;
-    const s64 doe = days - era * 146097;
-    const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const s64 mp = (5 * doy + 2) / 153;
-    const s64 day = doy - (153 * mp + 2) / 5 + 1;
-    const s64 month = mp < 10 ? mp + 3 : mp - 9;
-    out.year = static_cast<int>(yoe + era * 400 + (month <= 2 ? 1 : 0));
-    out.month = static_cast<int>(month);
-    out.day = static_cast<int>(day);
-    out.hour = static_cast<int>(rest / 3600);
-    out.minute = static_cast<int>(rest % 3600 / 60);
-    out.second = static_cast<int>(rest % 60);
-    return out;
+    return seconds == 0 ? DateTime{} : detail::date_of_seconds(static_cast<s64>(seconds) - kEpochTo1970);
 }
 
 /// The extents of a fork, in allocation blocks: the start and the count of each.

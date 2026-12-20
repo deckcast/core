@@ -3,6 +3,7 @@
 
 #include "deckcast/fs/ntfs_reader.hpp"
 
+#include "date_time.hpp"
 #include "erase_plan_util.hpp"
 #include "le_bytes.hpp"
 #include "ntfs_blocks.hpp"
@@ -76,30 +77,11 @@ std::u16string units_of(const u8* p, usize count) {
 /// Gives the date (UTC) of an NTFS time: the 100 ns intervals from 1601-01-01. A time before 1970 gives an empty
 /// date.
 DateTime ntfs_date(u64 time) noexcept {
-    DateTime d;
     const u64 seconds = time / 10'000'000ULL;
     if (seconds < kSeconds1601To1970) {
-        return d;
+        return {};
     }
-    const u64 unix_seconds = seconds - kSeconds1601To1970;
-    // The civil date of a day count, from the algorithm of Howard Hinnant (public domain).
-    const s64 z = static_cast<s64>(unix_seconds / 86400) + 719468;
-    const s64 era = z / 146097;
-    const s64 doe = z - era * 146097;
-    const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const s64 mp = (5 * doy + 2) / 153;
-    const s64 day = doy - (153 * mp + 2) / 5 + 1;
-    const s64 month = mp < 10 ? mp + 3 : mp - 9;
-    const s64 year = yoe + era * 400 + (month <= 2 ? 1 : 0);
-    const u64 in_day = unix_seconds % 86400;
-    d.year = static_cast<int>(year);
-    d.month = static_cast<int>(month);
-    d.day = static_cast<int>(day);
-    d.hour = static_cast<int>(in_day / 3600);
-    d.minute = static_cast<int>(in_day / 60 % 60);
-    d.second = static_cast<int>(in_day % 60);
-    return d;
+    return detail::date_of_seconds(static_cast<s64>(seconds - kSeconds1601To1970));
 }
 
 /// The fields of the boot sector.

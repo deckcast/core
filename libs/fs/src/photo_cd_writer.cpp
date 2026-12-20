@@ -8,6 +8,7 @@
 
 #include <deckcast/fs/cd_sector.hpp>
 
+#include "date_time.hpp"
 #include "le_bytes.hpp"
 
 #include <algorithm>
@@ -824,31 +825,9 @@ Result<std::vector<u8>> make_overview_pcd(std::span<const std::vector<u8>> pacs)
     return out;
 }
 
-/// Changes days since 1970-01-01 into a civil date, with the proleptic Gregorian calendar.
+/// Gives the UTC date of seconds since 1970-01-01 00:00.
 DateTime utc_date(s64 seconds) noexcept {
-    s64 days = seconds / 86400;
-    s64 rest = seconds % 86400;
-    if (rest < 0) {
-        rest += 86400;
-        --days;
-    }
-    // The era is a cycle of 400 years (146097 days) from 0000-03-01.
-    const s64 z = days + 719468;
-    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
-    const s64 doe = z - era * 146097;
-    const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const s64 mp = (5 * doy + 2) / 153;
-    const s64 day = doy - (153 * mp + 2) / 5 + 1;
-    const s64 month = mp < 10 ? mp + 3 : mp - 9;
-    DateTime d;
-    d.year = static_cast<int>(yoe + era * 400 + (month <= 2 ? 1 : 0));
-    d.month = static_cast<int>(month);
-    d.day = static_cast<int>(day);
-    d.hour = static_cast<int>(rest / 3600);
-    d.minute = static_cast<int>(rest / 60 % 60);
-    d.second = static_cast<int>(rest % 60);
-    return d;
+    return detail::date_of_seconds(seconds);
 }
 
 /// Reads the head of each Image Pac for OVERVIEW.PCD and its attribute byte, adds the files to an

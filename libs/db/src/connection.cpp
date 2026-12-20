@@ -190,4 +190,37 @@ Result<void> Transaction::rollback() {
     return result;
 }
 
+/// Starts a transaction when the connection has none.
+Result<Batch> Batch::begin(Connection& connection) {
+    if (connection.in_transaction()) {
+        return Batch(std::nullopt);
+    }
+    auto transaction = Transaction::begin(connection);
+    if (!transaction) {
+        return transaction.error();
+    }
+    return Batch(std::move(transaction).value());
+}
+
+/// Commits the transaction that this Batch started.
+Result<void> Batch::commit() {
+    if (transaction_) {
+        return transaction_->commit();
+    }
+    return {};
+}
+
+/// Runs a statement that must change one row.
+Result<void> run_one(Connection& connection, std::string_view sql, std::initializer_list<Value> values,
+                     const char* not_found) {
+    auto changed = connection.run(sql, values);
+    if (!changed) {
+        return changed.error();
+    }
+    if (changed.value() == 0) {
+        return Error{ErrorCode::not_found, not_found};
+    }
+    return {};
+}
+
 }  // namespace dc::db

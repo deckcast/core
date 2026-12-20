@@ -3,13 +3,16 @@
 #pragma once
 
 /// @file
-/// Calendar dates from day numbers, with no time zone or locale. Internal to dc_backup.
+/// Calendar dates from day numbers, with no time zone or locale. The algorithms are those of Howard Hinnant
+/// (public domain), for the proleptic Gregorian calendar. Day 0 is 1970-01-01.
 
 #include <deckcast/base/types.hpp>
 
-#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <utility>
 
-namespace dc::backup::detail {
+namespace dc::civil {
 
 /// A date of the proleptic Gregorian calendar.
 struct Civil {
@@ -39,6 +42,12 @@ constexpr Civil civil_of_day(s64 days) noexcept {
             static_cast<int>(weekday)};
 }
 
+/// Gives the day number and the seconds in the day of a time in seconds since 1970-01-01 00:00.
+constexpr std::pair<s64, s64> split_seconds(s64 seconds) noexcept {
+    const s64 day = floor_div(seconds, 86400);
+    return {day, seconds - day * 86400};
+}
+
 /// Gives the day number of a date (days since 1970-01-01).
 constexpr s64 day_of_civil(s64 year, int month, int day) noexcept {
     const s64 y = year - (month <= 2 ? 1 : 0);
@@ -50,4 +59,12 @@ constexpr s64 day_of_civil(s64 year, int month, int day) noexcept {
     return era * 146097 + doe - 719468;
 }
 
-}  // namespace dc::backup::detail
+/// Writes the date of a day number as "YYYY-MM-DD".
+inline std::string iso_date(s64 days) {
+    const Civil c = civil_of_day(days);
+    char text[32];
+    std::snprintf(text, sizeof(text), "%04lld-%02d-%02d", static_cast<long long>(c.year), c.month, c.day);
+    return text;
+}
+
+}  // namespace dc::civil

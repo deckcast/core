@@ -80,22 +80,8 @@ using text::trim;
     return write_file_atomic(file, bytes, true);
 }
 
-/// Starts a transaction when the connection has none, and commits only that one. Thus an import is
-/// one transaction, also inside a transaction of the caller.
-class Batch {
-public:
-    /// Starts a transaction when the connection has none.
-    [[nodiscard]] static Result<Batch> begin(db::Connection& connection);
-
-    /// Commits the transaction that this Batch started.
-    [[nodiscard]] Result<void> commit();
-
-private:
-    /// Keeps the transaction, or no value.
-    explicit Batch(std::optional<db::Transaction> transaction) : transaction_(std::move(transaction)) {}
-
-    std::optional<db::Transaction> transaction_;
-};
+/// The transaction of an import: see db::Batch.
+using db::Batch;
 
 /// Finds the track with the path of the incoming track, or adds it. When the track exists and
 /// options.update_existing is true, copies the fields of the incoming track that have a value into

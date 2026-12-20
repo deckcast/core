@@ -15,12 +15,17 @@
 
 #include <deckcast/base/types.hpp>
 
+#include <gtest/gtest.h>
+
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
+#include <vector>
 
 namespace dc::db::test {
 
@@ -103,5 +108,74 @@ inline std::string drop_sql(Backend backend, const std::string& table) {
     }
     return "DROP TABLE IF EXISTS " + table;
 }
+
+/// Gives the configuration of the test server of a back end, or the reason to skip the test: the build
+/// does not have the back end, or no environment variable names a server.
+inline std::variant<Config, std::string> server_config(Backend backend) {
+    if (!has_backend(backend)) {
+        return std::string(to_string(backend)) + " is not in this build.";
+    }
+    const auto text = environment(variable_of(backend));
+    if (!text) {
+        return std::string("Set ") + variable_of(backend) + " to run this test.";
+    }
+    return parse_config(backend, *text);
+}
+
+/// Gives the name of a back end for the test names.
+inline std::string backend_name(const ::testing::TestParamInfo<Backend>& param_info) {
+    switch (param_info.param) {
+        case Backend::sqlite: return "Sqlite";
+        case Backend::mysql: return "MySql";
+        case Backend::postgresql: return "PostgreSql";
+        case Backend::sqlserver: return "SqlServer";
+        case Backend::firebird: return "Firebird";
+    }
+    return "Unknown";
+}
+
+/// Gives all the back ends, SQLite first.
+inline auto all_backends() {
+    return ::testing::Values(Backend::sqlite, Backend::mysql, Backend::postgresql, Backend::sqlserver,
+                             Backend::firebird);
+}
+
+/// Gives the server back ends, without SQLite.
+inline auto server_backends() {
+    return ::testing::Values(Backend::mysql, Backend::postgresql, Backend::sqlserver, Backend::firebird);
+}
+
+/// Runs a test on one back end: SQLite in memory, or a test server that an environment variable
+/// names. The test is skipped when the build or the environment does not have the back end. On a
+/// server, the set-up removes the tables of the module, so that each test starts empty. A derived
+/// fixture gives the tables in its constructor and opens its own store with config_.
+class BackendTest : public ::testing::TestWithParam<Backend> {
+protected:
+    /// Keeps the tables to remove, in an order that the foreign keys accept.
+    explicit BackendTest(std::initializer_list<const char*> tables) : tables_(tables) {}
+
+    /// Gets the configuration and removes the tables of an earlier run.
+    void SetUp() override {
+        if (GetParam() == Backend::sqlite) {
+            return;
+        }
+        auto server = server_config(GetParam());
+        if (const auto* reason = std::get_if<std::string>(&server)) {
+            GTEST_SKIP() << *reason;
+        }
+        config_ = std::get<Config>(std::move(server));
+        auto connection = Connection::open(config_);
+        ASSERT_TRUE(connection.ok()) << connection.error().message;
+        for (const char* table : tables_) {
+            auto dropped = connection.value()->execute(drop_sql(GetParam(), table));
+            ASSERT_TRUE(dropped.ok()) << table << ": " << dropped.error().message;
+        }
+    }
+
+    Config config_;  ///< The configuration of the back end.
+
+private:
+    std::vector<const char*> tables_;
+};
 
 }  // namespace dc::db::test

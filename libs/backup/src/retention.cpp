@@ -4,7 +4,7 @@
 
 #include <deckcast/base/types.hpp>
 
-#include "civil.hpp"
+#include <deckcast/base/civil.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -18,8 +18,8 @@ namespace {
 
 /// Gives the local day number of a UTC time in milliseconds.
 s64 local_day(s64 time_ms, const TimeZone& zone) {
-    const s64 s = detail::floor_div(time_ms, 1000);
-    return detail::floor_div(s + zone.offset_s(s), 86400);
+    const s64 s = civil::floor_div(time_ms, 1000);
+    return civil::floor_div(s + zone.offset_s(s), 86400);
 }
 
 /// Keeps one archive for each of the newest periods. times is sorted newest first. pick_first
@@ -96,9 +96,9 @@ std::vector<s64> archives_to_keep(std::span<const s64> archive_times_ms, const R
     keep.insert(times.front());
     const auto day = [&](s64 t) { return local_day(t, zone); };
     // Day 0 (1970-01-01) was a Thursday, so day + 3 starts each week on a Monday.
-    const auto week = [&](s64 t) { return detail::floor_div(local_day(t, zone) + 3, 7); };
+    const auto week = [&](s64 t) { return civil::floor_div(local_day(t, zone) + 3, 7); };
     const auto month = [&](s64 t) {
-        const auto date = detail::civil_of_day(local_day(t, zone));
+        const auto date = civil::civil_of_day(local_day(t, zone));
         return date.year * 12 + date.month - 1;
     };
     keep_by_period(times, policy.daily, false, day, keep);

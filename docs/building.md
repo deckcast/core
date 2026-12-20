@@ -135,7 +135,7 @@ ccache needs a Ninja or Makefile generator. On Windows, the Visual Studio genera
 
 ## Caches in CI
 
-CI keeps these caches between runs. Each job restores them at the start and saves them at the end, also when the job fails.
+CI keeps these caches between runs. Each job restores them at the start and saves them at the end, also when the job fails. The build and benchmark jobs use the shared actions `setup-build` and `save-build-caches` of [deckcast/.github](https://github.com/deckcast/.github), which the programs use too. Its `docs/ci-caches.md` gives the full rules.
 
 | Cache | Contents | Shared by |
 | --- | --- | --- |
@@ -228,3 +228,11 @@ The online song lookup of `dc_net` needs the application key of DeckCast at Acou
 | `DC_BUILD_EXAMPLES` | ON | Builds the example programs, for example `dc_play` |
 | `DC_FETCH_DEPS` | OFF | Downloads missing libraries with `FetchContent` |
 | `DC_WARNINGS_AS_ERRORS` | OFF | Treats warnings as errors. The presets set it ON |
+
+## Presets of the programs
+
+The programs (Air, Dub, Keep and Label) use the presets in `cmake/presets/app-presets.json`. The `CMakePresets.json` file of a program includes this file from `external/core` and has only the presets that are special to the program, for example the package presets of Dub.
+
+The shared presets do not know the name of the program. Thus they set `DC_APP_BUILD_TESTS`, `DC_APP_BUILD_BENCHMARKS` and `DC_APP_BUILD_APP`. A program declares its options with `dc_app_option()` from `cmake/AppOptions.cmake`, which uses these variables as the defaults. For example, `dc_app_option(DUB_BUILD_TESTS TESTS "..." ON)` gives `DUB_BUILD_TESTS` the value of `DC_APP_BUILD_TESTS`. A value on the command line wins.
+
+The `linux-bench` preset builds Release without the tests and without the window program, because the benchmarks do not use them.

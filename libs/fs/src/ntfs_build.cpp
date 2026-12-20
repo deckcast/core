@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "ntfs_build.hpp"
+#include "date_time.hpp"
 
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/ntfs.hpp>
@@ -10,27 +11,13 @@
 
 namespace dc::fs::ntfs_detail {
 
-namespace {
-
-/// Gives the days from 1970-01-01 to a date of the Gregorian calendar.
-s64 days_from_civil(s64 y, s64 m, s64 d) noexcept {
-    y -= m <= 2 ? 1 : 0;
-    const s64 era = (y >= 0 ? y : y - 399) / 400;
-    const s64 yoe = y - era * 400;
-    const s64 doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    const s64 doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
-}
-
-}  // namespace
-
 /// Gives the NTFS time of a date: the 100 ns intervals from 1601-01-01 UTC. A date that is not set gives the
 /// fallback.
 u64 nt_time(const DateTime& d, const DateTime& fallback) noexcept {
-    const DateTime& t = d.valid() ? d : fallback;
-    const s64 days = days_from_civil(t.year, std::clamp(t.month, 1, 12), std::clamp(t.day, 1, 31));
-    const s64 seconds = days * 86400 + s64{t.hour} * 3600 + s64{t.minute} * 60 + t.second - s64{t.utc_offset_min} * 60;
-    const s64 since_1601 = seconds + 11644473600LL;
+    DateTime t = d.valid() ? d : fallback;
+    t.month = std::clamp(t.month, 1, 12);
+    t.day = std::clamp(t.day, 1, 31);
+    const s64 since_1601 = detail::seconds_of_date(t) - s64{t.utc_offset_min} * 60 + 11644473600LL;
     return since_1601 < 0 ? 0 : static_cast<u64>(since_1601) * 10000000ULL;
 }
 

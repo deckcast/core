@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/civil.hpp>
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
@@ -986,22 +987,13 @@ std::string archive_file_name(std::string_view host, s64 time_ms) {
     if (clean.empty()) {
         clean = "host";
     }
-    // Days to a civil date (Howard Hinnant's algorithm), so that no time zone or locale is used.
-    const s64 seconds = time_ms >= 0 ? time_ms / 1000 : (time_ms - 999) / 1000;
-    s64 days = seconds >= 0 ? seconds / 86400 : (seconds - 86399) / 86400;
-    const s64 rest = seconds - days * 86400;
-    days += 719468;
-    const s64 era = (days >= 0 ? days : days - 146096) / 146097;
-    const s64 doe = days - era * 146097;
-    const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const s64 mp = (5 * doy + 2) / 153;
-    const s64 day = doy - (153 * mp + 2) / 5 + 1;
-    const s64 month = mp < 10 ? mp + 3 : mp - 9;
-    const s64 year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+    // A civil date with no time zone or locale.
+    const auto [days, rest] = civil::split_seconds(civil::floor_div(time_ms, 1000));
+    const civil::Civil date = civil::civil_of_day(days);
     std::array<char, 128> stamp{};
-    std::snprintf(stamp.data(), stamp.size(), "%04lld%02lld%02lldT%02lld%02lld%02lldZ", static_cast<long long>(year),
-                  static_cast<long long>(month), static_cast<long long>(day), static_cast<long long>(rest / 3600),
+    std::snprintf(stamp.data(), stamp.size(), "%04lld%02lld%02lldT%02lld%02lld%02lldZ",
+                  static_cast<long long>(date.year), static_cast<long long>(date.month),
+                  static_cast<long long>(date.day), static_cast<long long>(rest / 3600),
                   static_cast<long long>(rest / 60 % 60), static_cast<long long>(rest % 60));
     return "deckcast-db-" + clean + "-" + stamp.data() + std::string(archive_extension);
 }

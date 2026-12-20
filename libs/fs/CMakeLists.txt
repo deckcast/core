@@ -74,6 +74,7 @@ dc_add_library(fs
     src/fat_editor.cpp
     src/fat_image.cpp
     src/exfat_reader.cpp
+    src/fat_chain.cpp
     src/fat_reader.cpp
     src/recover.cpp
     src/carve.cpp
@@ -149,6 +150,7 @@ dc_add_library(fs
     tests/exfat_reader_test.cpp
     tests/fat_reader_test.cpp
     tests/carve_test.cpp
+    tests/serial_port_test.cpp
     tests/session_scan_test.cpp
     tests/ntfs_reader_test.cpp
     tests/hfs_test.cpp
@@ -216,11 +218,11 @@ if(WIN32)
   target_link_libraries(dc_fs PRIVATE setupapi)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(dc_fs PRIVATE src/platform/linux/removable_linux.cpp src/platform/linux/serial_linux.cpp
-                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp
+                                src/platform/posix/posix_drive.cpp src/platform/posix/posix_serial.cpp src/platform/other/volume_check_other.cpp
                                 src/platform/linux/mount_block_linux.cpp)
 elseif(APPLE)
   target_sources(dc_fs PRIVATE src/platform/macos/removable_macos.cpp src/platform/macos/serial_macos.cpp
-                                src/platform/posix/posix_drive.cpp src/platform/other/volume_check_other.cpp
+                                src/platform/posix/posix_drive.cpp src/platform/posix/posix_serial.cpp src/platform/other/volume_check_other.cpp
                                 src/platform/macos/mount_block_macos.cpp)
   target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework IOKit" "-framework DiskArbitration")
 else()

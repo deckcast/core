@@ -6,26 +6,18 @@
 #include <deckcast/fs/serial_port.hpp>
 
 #include <asm/termbits.h>
-#include <fcntl.h>
-#include <poll.h>
 #include <sys/ioctl.h>
-#include <unistd.h>
 
 #include <algorithm>
-#include <cerrno>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
 
+#include "../posix/posix_serial.hpp"
+
 namespace dc::fs {
 namespace {
-
-/// Gives the text of errno.
-std::string os_error() {
-    return std::strerror(errno);
-}
 
 /// Reads the first line of a sysfs file, or an empty text.
 std::string read_line(const std::filesystem::path& file) {
@@ -35,70 +27,17 @@ std::string read_line(const std::filesystem::path& file) {
     return line;
 }
 
-/// A serial port of Linux: a file descriptor of a tty in raw mode.
-class LinuxSerialPort final : public SerialPort {
+/// A serial port of Linux: a tty in raw mode, set with termios2.
+class LinuxSerialPort final : public detail::PosixSerialPort {
 public:
     /// Keeps the path to open the port again.
-    explicit LinuxSerialPort(std::string path) : path_(std::move(path)) {}
-    /// Closes the port.
-    ~LinuxSerialPort() override { close_port(); }
-    LinuxSerialPort(const LinuxSerialPort&) = delete;
-    LinuxSerialPort& operator=(const LinuxSerialPort&) = delete;
-
-    /// Opens the tty and sets raw mode at the current baud rate.
-    Result<void> open_port() {
-        fd_ = ::open(path_.c_str(), O_RDWR | O_NOCTTY | O_CLOEXEC);
-        if (fd_ < 0) {
-            return fail(errno == ENOENT ? ErrorCode::not_found : ErrorCode::io, path_ + ": " + os_error());
-        }
-        return set_baud(baud_);
-    }
-
-    /// Writes until all bytes are sent.
-    Result<void> write(std::span<const u8> bytes) override {
-        usize done = 0;
-        while (done < bytes.size()) {
-            const ssize_t n = ::write(fd_, bytes.data() + done, bytes.size() - done);
-            if (n < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                return fail(ErrorCode::io, path_ + ": " + os_error());
-            }
-            done += static_cast<usize>(n);
-        }
-        return {};
-    }
-
-    /// Waits with poll(), then reads what is there.
-    Result<usize> read(std::span<u8> out, u32 timeout_ms) override {
-        if (out.empty()) {
-            return usize{0};
-        }
-        pollfd p{fd_, POLLIN, 0};
-        const int ready = ::poll(&p, 1, static_cast<int>(std::min<u32>(timeout_ms, 0x7FFFFFFF)));
-        if (ready < 0) {
-            return errno == EINTR ? Result<usize>(usize{0}) : fail(ErrorCode::io, path_ + ": " + os_error());
-        }
-        if (ready == 0) {
-            return usize{0};
-        }
-        const ssize_t n = ::read(fd_, out.data(), out.size());
-        if (n < 0) {
-            return errno == EAGAIN || errno == EINTR ? Result<usize>(usize{0})
-                                                     : fail(ErrorCode::io, path_ + ": " + os_error());
-        }
-        if (n == 0) {
-            return fail(ErrorCode::io, path_ + ": the device was removed");
-        }
-        return static_cast<usize>(n);
-    }
+    explicit LinuxSerialPort(std::string path) : PosixSerialPort(std::move(path), 0) {}
 
     /// Sets raw mode, 8N1 and the baud rate with termios2.
     Result<void> set_baud(u32 baud) override {
         termios2 t{};
         if (::ioctl(fd_, TCGETS2, &t) != 0) {
-            return fail(ErrorCode::io, path_ + ": " + os_error());
+            return os_failure();
         }
         t.c_iflag = 0;
         t.c_oflag = 0;
@@ -109,44 +48,20 @@ public:
         t.c_ispeed = baud;
         t.c_ospeed = baud;
         if (::ioctl(fd_, TCSETS2, &t) != 0) {
-            return fail(ErrorCode::io, path_ + ": " + os_error());
+            return os_failure();
         }
         baud_ = baud;
         return {};
     }
 
-    /// Drops the received bytes.
-    Result<void> flush_input() override { return flush(TCIFLUSH); }
-
-    /// Drops the bytes that are not sent.
-    Result<void> flush_output() override { return flush(TCOFLUSH); }
-
-    /// Closes and opens the tty.
-    Result<void> reopen() override {
-        close_port();
-        return open_port();
-    }
-
-private:
+protected:
     /// Runs TCFLSH.
-    Result<void> flush(int which) {
-        if (::ioctl(fd_, TCFLSH, which) != 0) {
-            return fail(ErrorCode::io, path_ + ": " + os_error());
+    Result<void> drop(bool input) override {
+        if (::ioctl(fd_, TCFLSH, input ? TCIFLUSH : TCOFLUSH) != 0) {
+            return os_failure();
         }
         return {};
     }
-
-    /// Closes the descriptor.
-    void close_port() {
-        if (fd_ >= 0) {
-            ::close(fd_);
-            fd_ = -1;
-        }
-    }
-
-    std::string path_;
-    int fd_{-1};
-    u32 baud_{9600};
 };
 
 }  // namespace

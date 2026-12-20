@@ -61,52 +61,18 @@ inline void write_file(const std::filesystem::path& root, const std::string& rel
     out << text;
 }
 
-/// Gives the name of a back end for the test names.
-inline std::string backend_name(const ::testing::TestParamInfo<db::Backend>& param_info) {
-    switch (param_info.param) {
-        case db::Backend::sqlite: return "Sqlite";
-        case db::Backend::mysql: return "MySql";
-        case db::Backend::postgresql: return "PostgreSql";
-        case db::Backend::sqlserver: return "SqlServer";
-        case db::Backend::firebird: return "Firebird";
-    }
-    return "Unknown";
-}
+using db::test::all_backends;
+using db::test::backend_name;
 
-/// The back ends of the store tests.
-inline auto all_backends() {
-    return ::testing::Values(db::Backend::sqlite, db::Backend::mysql, db::Backend::postgresql, db::Backend::sqlserver,
-                             db::Backend::firebird);
-}
-
-/// Runs a test on one back end: SQLite in memory, or a test server that an environment variable
-/// names (see server_env.hpp). The test is skipped when the build or the environment does not have
-/// the back end. On a server, the set-up removes the asset tables, so that each test starts empty.
-class BackendTest : public ::testing::TestWithParam<db::Backend> {
+/// Runs a test on one back end (see db::test::BackendTest), and removes the asset tables first.
+class BackendTest : public db::test::BackendTest {
 protected:
-    /// Gets the configuration and removes the tables of an earlier run.
-    void SetUp() override {
-        if (GetParam() == db::Backend::sqlite) {
-            return;
-        }
-        if (!db::has_backend(GetParam())) {
-            GTEST_SKIP() << db::to_string(GetParam()) << " is not in this build.";
-        }
-        const auto text = db::test::environment(db::test::variable_of(GetParam()));
-        if (!text) {
-            GTEST_SKIP() << "Set " << db::test::variable_of(GetParam()) << " to run this test.";
-        }
-        config_ = db::test::parse_config(GetParam(), *text);
-        auto connection = db::Connection::open(config_);
-        ASSERT_TRUE(connection.ok()) << connection.error().message;
-        for (const char* table :
-             {"track_asset", "asset_volume_prefix", "asset_volume_member", "asset_volume", "asset_object_store",
-              "asset_replica", "asset_file", "asset", "asset_mount", "asset_storage", "asset_host", "dc_schema_version",
-              "dc_module_version", "dc_change"}) {
-            auto dropped = connection.value()->execute(db::test::drop_sql(GetParam(), table));
-            ASSERT_TRUE(dropped.ok()) << table << ": " << dropped.error().message;
-        }
-    }
+    /// Names the asset tables.
+    BackendTest()
+        : db::test::BackendTest({"track_asset", "asset_volume_prefix", "asset_volume_member", "asset_volume",
+                                 "asset_object_store", "asset_replica", "asset_file", "asset", "asset_mount",
+                                 "asset_storage", "asset_host", "dc_schema_version", "dc_module_version",
+                                 "dc_change"}) {}
 
     /// Opens the store, and fails the test when that fails. On SQLite, each call gives a new store
     /// in memory.
@@ -115,8 +81,6 @@ protected:
         EXPECT_TRUE(store.ok()) << (store.ok() ? "" : store.error().message);
         return store.ok() ? std::move(store).value() : nullptr;
     }
-
-    db::Config config_;  ///< The configuration of the back end.
 };
 
 /// Adds a host with a new UUID, and fails the test when that fails.

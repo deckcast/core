@@ -320,23 +320,6 @@ std::optional<std::filesystem::path> path_from_file_url(std::string_view url) {
     return path_from_utf8(decoded);
 }
 
-/// Starts a transaction when none is open.
-Result<Batch> Batch::begin(db::Connection& connection) {
-    if (connection.in_transaction()) {
-        return Batch(std::nullopt);
-    }
-    auto t = db::Transaction::begin(connection);
-    if (!t) {
-        return t.error();
-    }
-    return Batch(std::move(t).value());
-}
-
-/// Commits the transaction of this Batch, if it has one.
-Result<void> Batch::commit() {
-    return transaction_ ? transaction_->commit() : Result<void>{};
-}
-
 /// Looks up the path, then updates or adds the track.
 Result<library::TrackId> find_or_add(library::Library& library, const library::Track& incoming,
                                      const ImportOptions& options, Report& report) {

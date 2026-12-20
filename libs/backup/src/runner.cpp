@@ -16,7 +16,7 @@
 #include <set>
 #include <system_error>
 
-#include "civil.hpp"
+#include <deckcast/base/civil.hpp>
 
 namespace dc::backup {
 
@@ -33,10 +33,10 @@ std::string padded(s64 value, usize width) {
 
 /// Gives a time as "yyyymmddThhmmssZ" (UTC).
 std::string stamp(s64 time_ms) {
-    const s64 s = detail::floor_div(time_ms, 1000);
-    const s64 day = detail::floor_div(s, 86400);
+    const s64 s = civil::floor_div(time_ms, 1000);
+    const s64 day = civil::floor_div(s, 86400);
     const s64 rest = s - day * 86400;
-    const auto c = detail::civil_of_day(day);
+    const auto c = civil::civil_of_day(day);
     return padded(c.year, 4) + padded(c.month, 2) + padded(c.day, 2) + "T" + padded(rest / 3600, 2) +
            padded(rest / 60 % 60, 2) + padded(rest % 60, 2) + "Z";
 }
@@ -66,7 +66,7 @@ std::optional<s64> read_stamp(std::string_view text) {
         *se > 60) {
         return std::nullopt;
     }
-    const s64 day = detail::day_of_civil(*y, *mo, *d);
+    const s64 day = civil::day_of_civil(*y, *mo, *d);
     return ((day * 86400) + *h * 3600LL + *mi * 60LL + *se) * 1000;
 }
 

@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -231,5 +232,27 @@ private:
 
     Connection* connection_;
 };
+
+/// A transaction that starts only when the connection has none. Thus a function that writes many rows
+/// is one transaction, and it also runs inside a transaction of the caller.
+class Batch {
+public:
+    /// Starts a transaction when the connection has none.
+    [[nodiscard]] static Result<Batch> begin(Connection& connection);
+
+    /// Commits the transaction that this Batch started. Does nothing when the caller owns the transaction.
+    [[nodiscard]] Result<void> commit();
+
+private:
+    /// Keeps the transaction, or no value.
+    explicit Batch(std::optional<Transaction> transaction) : transaction_(std::move(transaction)) {}
+
+    std::optional<Transaction> transaction_;
+};
+
+/// Runs a statement that gives no rows and must change one row. When it changes no row, gives
+/// ErrorCode::not_found with the message.
+[[nodiscard]] Result<void> run_one(Connection& connection, std::string_view sql, std::initializer_list<Value> values,
+                                   const char* not_found);
 
 }  // namespace dc::db

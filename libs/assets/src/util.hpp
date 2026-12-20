@@ -145,14 +145,14 @@ public:
 
     /// Starts a transaction when none is open. Call it before each change.
     [[nodiscard]] Result<void> before() {
-        if (transaction_ || db_.in_transaction()) {
+        if (batch_) {
             return {};
         }
-        auto t = db::Transaction::begin(db_);
-        if (!t) {
-            return t.error();
+        auto batch = db::Batch::begin(db_);
+        if (!batch) {
+            return batch.error();
         }
-        transaction_.emplace(std::move(t).value());
+        batch_.emplace(std::move(batch).value());
         return {};
     }
 
@@ -172,11 +172,11 @@ public:
     /// Commits the open transaction of the batcher.
     [[nodiscard]] Result<void> finish() {
         count_ = 0;
-        if (!transaction_) {
+        if (!batch_) {
             return {};
         }
-        auto committed = transaction_->commit();
-        transaction_.reset();
+        auto committed = batch_->commit();
+        batch_.reset();
         return committed;
     }
 
@@ -184,7 +184,7 @@ private:
     db::Connection& db_;
     int limit_;
     int count_{0};
-    std::optional<db::Transaction> transaction_;
+    std::optional<db::Batch> batch_;
 };
 
 }  // namespace dc::assets::detail

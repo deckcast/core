@@ -108,14 +108,11 @@ protected:
     void SetUp() override {
         dc::db::Config config;
         if (GetParam() != dc::db::Backend::sqlite) {
-            if (!dc::db::has_backend(GetParam())) {
-                GTEST_SKIP() << dc::db::to_string(GetParam()) << " is not in this build.";
+            auto server = dc::db::test::server_config(GetParam());
+            if (const auto* reason = std::get_if<std::string>(&server)) {
+                GTEST_SKIP() << *reason;
             }
-            const auto text = dc::db::test::environment(dc::db::test::variable_of(GetParam()));
-            if (!text) {
-                GTEST_SKIP() << "Set " << dc::db::test::variable_of(GetParam()) << " to run this test.";
-            }
-            config = dc::db::test::parse_config(GetParam(), *text);
+            config = std::get<dc::db::Config>(std::move(server));
         }
         auto sam = dc::db::Connection::open(config);
         ASSERT_TRUE(sam.ok()) << sam.error().message;
@@ -206,17 +203,7 @@ TEST_P(SamBroadcaster, Import) {
     EXPECT_EQ(lib->play_stats(dc::library::apps::air, one->id).value().play_count, 9);
 }
 
-/// Gives a test name for a back end, without spaces.
-std::string backend_name(const ::testing::TestParamInfo<dc::db::Backend>& param_info) {
-    std::string name = dc::db::to_string(param_info.param);
-    std::erase(name, ' ');
-    return name;
-}
-
-INSTANTIATE_TEST_SUITE_P(Backends, SamBroadcaster,
-                         ::testing::Values(dc::db::Backend::sqlite, dc::db::Backend::mysql, dc::db::Backend::postgresql,
-                                           dc::db::Backend::sqlserver, dc::db::Backend::firebird),
-                         backend_name);
+INSTANTIATE_TEST_SUITE_P(Backends, SamBroadcaster, dc::db::test::all_backends(), dc::db::test::backend_name);
 
 /// Checks that a database without SAM tables gives an error and changes nothing.
 TEST(SamBroadcasterErrors, NotSam) {
