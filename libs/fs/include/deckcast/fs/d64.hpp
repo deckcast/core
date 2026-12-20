@@ -114,4 +114,19 @@ private:
 /// D64 image.
 [[nodiscard]] Result<D64Volume> open_d64(BlockSource& source);
 
+/// A file to put on a new D64 image.
+struct D64NewFile {
+    std::string name;      ///< The name, at most 16 characters of printable ASCII (letters are stored as capitals).
+    u8 type{0x82};         ///< The file type byte: $81 SEQ, $82 PRG or $83 USR, with bit 7 (closed) and bit 6 (locked).
+    std::vector<u8> data;  ///< The bytes of the file.
+};
+
+/// Makes a 35-track D64 image (174848 bytes) with a disk name, a two-character ID and the files, as a 1541 formats
+/// and saves them: the BAM at 18/0 with DOS type "2A", the directory from 18/1 with an interleave of 3, and the
+/// sectors of each file from the tracks next to track 18 out, with an interleave of 10. It fails with invalid_argument
+/// for a name of more than 16 characters or a character that is not printable ASCII, a type that is not SEQ, PRG or
+/// USR, two files with the same name, more than 144 files, or files that do not fit (664 blocks of 254 bytes).
+[[nodiscard]] Result<std::vector<u8>> make_d64_image(std::string_view label, std::string_view id,
+                                                     std::span<const D64NewFile> files);
+
 }  // namespace dc::fs
