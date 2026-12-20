@@ -218,14 +218,7 @@ Result<std::vector<FluxTrack>> mfm_flux_tracks(const FloppyTrackGeometry& geomet
                 const auto data = track.subspan(usize{s} * geometry.sector_bytes, geometry.sector_bytes);
                 sectors.emplace_back(data.begin(), data.end());
             }
-            MfmTrackLayout layout;
-            layout.cylinder = c;
-            layout.head = h;
-            layout.first_sector = geometry.first_sector;
-            layout.sector_bytes = geometry.sector_bytes;
-            layout.gap3 = geometry.gap3;
-            layout.cells = geometry.track_cells;
-            auto cells = encode_mfm_track(layout, sectors);
+            auto cells = encode_track_side(geometry, c, h, sectors);
             if (!cells.ok()) {
                 return cells.error();
             }

@@ -3,6 +3,7 @@
 
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/amiga_track.hpp>
+#include <deckcast/fs/greaseweazle.hpp>
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/scp.hpp>
 
@@ -104,6 +105,19 @@ TEST(AmigaTrack, ReadsAnAmigaScpImage) {
         ASSERT_TRUE(volume.ok()) << volume.error().message;
         EXPECT_EQ(volume.value().info().label, "Flux");
     }
+}
+
+/// An SCP image saved with the Amiga geometry holds Amiga tracks, and reads back as the same ADF image.
+TEST(AmigaTrack, SavesAnAmigaScpImage) {
+    const auto adf = sample_adf(false);
+    auto scp = save_scp_image(amiga_track_geometry(false), adf);
+    ASSERT_TRUE(scp.ok()) << scp.error().message;
+    auto image = decode_scp(scp.value());
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    auto report = read_scp_image(image.value());
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_TRUE(report.value().bad.empty());
+    EXPECT_EQ(report.value().image, adf);
 }
 
 /// Writes an HFE file with the Amiga MFM encoding and reads the ADF image back from it.
