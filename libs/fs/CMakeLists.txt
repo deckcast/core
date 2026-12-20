@@ -46,6 +46,7 @@ dc_add_library(fs
     src/emu_e4.cpp
     src/ensoniq.cpp
     src/extent_read.cpp
+    src/record_volume.cpp
     src/akai.cpp
     src/flux.cpp
     src/greaseweazle.cpp
@@ -178,6 +179,8 @@ dc_add_library(fs
     tests/virtual_disk_test.cpp
     tests/udf_reader_test.cpp
     tests/volume_test.cpp
+    tests/record_volume_test.cpp
+    tests/text_codec_test.cpp
     tests/packed_image_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp

@@ -83,7 +83,7 @@ A reader changes the rules of `find` and `walk` with these protected functions. 
 
 | Function | Default | Readers that change it |
 | --- | --- | --- |
-| `names_match(name, part)` | The bytes are the same | FAT, exFAT, NTFS, ADFS, Amiga, Apple II, Ensoniq: the case is not significant |
+| `names_match(name, part)` | The bytes are the same | FAT, exFAT, NTFS and the record volumes (see below): the case is not significant |
 | `max_depth()` | 64 | The readers with `ReadLimits` give `max_depth` of the limits |
 | `walk_order()` | `WalkOrder::depth_first` | ISO 9660, UDF and HFS+: `WalkOrder::folder_first` |
 | `can_open(entry)` | `entry.folder` | FAT and exFAT: not a folder with cluster 0. ISO 9660: not a folder without an extent |
@@ -418,9 +418,32 @@ The reader is safe on damaged disks: a bad block size, a file that starts outsid
 
 The reader is safe on damaged disks: a file whose chain leaves the disk, or ends before its size, is left out, and the other files stay. The tests write S900, S1000 and S3000 disks with `tests/akai_disk_writer.hpp`, with chains in reverse order of the blocks and a damaged entry. Local checks on seven factory library disks (three S900, two S950 and two S1000) and three S3000 disks found all the programs and samples.
 
-## Shared extent reads
+## Record volumes and shared extent reads
 
-`read_byte_extents()` reads the bytes of a file whose `Extent::block` values are byte offsets in a source. `kHoleExtent` marks an extent of zeros that is not stored. The Akai, Ensoniq, E-mu E4, Amiga, Apple II, ADFS, CP/M and Commodore 1541 readers use it for `Volume::read`.
+`read_byte_extents()` reads the bytes of a file whose `Extent::block` values are byte offsets in a source. `kHoleExtent` marks an extent of zeros that is not stored.
+
+`RecordVolume<Facts>` (`deckcast/fs/record_volume.hpp`) is the base class of the readers that keep all entries in a table in memory: `AdfsVolume`, `AkaiVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume` and `EnsoniqVolume`. Each record holds the entry and the facts of the file system (`AdfsFile`, `D64File` and so on). The base class gives:
+
+| Member | Use |
+| --- | --- |
+| `read(file, offset, out)` | Reads through the byte extents with `read_byte_extents()` |
+| `file_info(entry)` | The facts of a record. It fails with `invalid_argument` for the root and for an entry of another volume |
+| `list(folder)` | The kids of a folder, in the order of the directory. A reader with another folder layout overrides it |
+| `names_match(name, part)` | The case of ASCII letters is not significant |
+| `record_index(entry)` | Protected. Entry::id - 1 by default; E-mu E4 overrides it for its file IDs |
+
+A new reader of this kind derives from `RecordVolume`, fills `records_` (and `root_kids_` and `Record::kids` for a tree), and gives only what is different for its file system.
+
+### Shared helpers in the sources
+
+The sources of `dc_fs` keep each low-level helper in one place. A reader or a writer uses these and does not make its own copy:
+
+| File | Helpers |
+| --- | --- |
+| `src/le_bytes.hpp` | Little-endian and big-endian reads and writes: `le16` to `le64`, `be16` to `be64`, `get_le`, `put_le32`, `append_be` and the others |
+| `src/text_codec.hpp` | UTF-8 and UTF-16 conversion (`put_utf8`, `next_utf16`, `utf16_to_utf8`, `utf16_bytes_to_utf8`, `utf8_to_utf16`, `utf8_to_utf16le`) and ASCII case (`ascii_lower`, `ascii_upper`, `same_name_ascii`) |
+| `src/checksum.hpp` | `crc32`, `crc16_ccitt` (over the tables of `dc_cd`) and `crc16_arc` |
+| `src/fat_layout.hpp` | `pack_fat_date` and `pack_fat_time`, with the FAT boot sector fields |
 
 ## FAT reader
 

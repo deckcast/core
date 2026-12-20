@@ -596,36 +596,6 @@ Result<AdfsVolume> open_adfs(BlockSource& source) {
     return v;
 }
 
-/// Gives the contents of a folder.
-const std::vector<u64>& AdfsVolume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
-}
-
-/// Gives the entries of the contents of a folder.
-Result<std::vector<Entry>> AdfsVolume::list(const Entry& folder) {
-    if (!folder.folder || folder.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a folder of this volume");
-    }
-    std::vector<Entry> out;
-    for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[static_cast<usize>(k - 1)].entry);
-    }
-    return out;
-}
-
-/// Copies the bytes of the extents.
-Result<usize> AdfsVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record of the entry.
-Result<AdfsFile> AdfsVolume::file_info(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
-    }
-    return records_[static_cast<usize>(entry.id - 1)].file;
-}
-
 namespace {
 
 /// One folder or file of a new image.
@@ -927,11 +897,6 @@ Result<std::vector<u8>> make_adfs_image(AdfsFormat format, std::string_view labe
         return fail(ErrorCode::invalid_argument, "An ADFS disk name has at most 10 characters");
     }
     return format == AdfsFormat::e ? make_e(label, files) : make_old_map(format, label, files);
-}
-
-/// Compares the two names with the rule of the file system.
-bool AdfsVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name_ascii(entry_name, path_part);
 }
 
 }  // namespace dc::fs

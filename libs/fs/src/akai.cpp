@@ -192,11 +192,10 @@ Result<AkaiVolume> open_akai(BlockSource& source) {
         if (!good) {
             continue;  // A damaged entry does not hide the others.
         }
-        e.id = volume.files_.size() + 1;
-        volume.files_.push_back(std::move(e));
-        volume.types_.push_back(type);
+        e.id = volume.records_.size() + 1;
+        volume.records_.push_back({std::move(e), type, {}});
     }
-    if (volume.files_.empty()) {
+    if (volume.records_.empty()) {
         return fail(ErrorCode::parse, "The Akai directory has no file");
     }
     return volume;
@@ -207,25 +206,7 @@ Result<std::vector<Entry>> AkaiVolume::list(const Entry& folder) {
     if (!folder.folder || folder.id != 0) {
         return fail(ErrorCode::invalid_argument, "An Akai floppy has only its root folder");
     }
-    return files_;
-}
-
-/// Copies the bytes from the extents.
-Result<usize> AkaiVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the type of the file with Entry::id.
-Result<u8> AkaiVolume::file_type(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > types_.size()) {
-        return fail(ErrorCode::not_found, "The entry is not on this Akai disk");
-    }
-    return types_[static_cast<usize>(entry.id - 1)];
-}
-
-/// Compares the names without case.
-bool AkaiVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name_ascii(entry_name, path_part);
+    return all_entries();
 }
 
 }  // namespace dc::fs

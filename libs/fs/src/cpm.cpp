@@ -323,19 +323,6 @@ Result<Entry> CpmVolume::find(std::string_view path) {
     return fail(ErrorCode::not_found, "No such file: " + std::string(path));
 }
 
-/// Copies the bytes of the extents, with zeros for the parts without storage.
-Result<usize> CpmVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record of the entry.
-Result<CpmFile> CpmVolume::file_info(const Entry& file) const {
-    if (file.folder || file.id == 0 || file.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
-    }
-    return records_[static_cast<usize>(file.id - 1)].file;
-}
-
 /// Visits the files of user 0, then the files of each user folder.
 Result<void> CpmVolume::walk(const Visitor& visit) {
     for (u32 u = 0; u < 16; ++u) {

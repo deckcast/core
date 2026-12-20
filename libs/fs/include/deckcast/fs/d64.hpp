@@ -17,6 +17,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/record_volume.hpp>
 #include <deckcast/fs/volume.hpp>
 
 #include <array>
@@ -64,7 +65,7 @@ struct D64File {
 [[nodiscard]] const char* d64_type_name(u8 type) noexcept;
 
 /// An open D64 image. The source must live longer than the volume.
-class D64Volume final : public Volume {
+class D64Volume final : public RecordVolume<D64File> {
 public:
     /// Gives the facts of the image.
     [[nodiscard]] const D64Info& info() const noexcept { return info_; }
@@ -72,10 +73,6 @@ public:
     [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Finds the entry of a path such as "/GAME.prg". Case is ignored.
     [[nodiscard]] Result<Entry> find(std::string_view path) override;
-    /// Reads bytes of a file from a byte offset. The read stops at the end of the file.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
-    /// Gives the Commodore facts of a file.
-    [[nodiscard]] Result<D64File> file_info(const Entry& file) const;
     /// Reads the 256 bytes of a sector by its track (1 to 40) and sector.
     [[nodiscard]] Result<void> read_sector(u32 track, u32 sector, std::span<u8, kD64SectorBytes> out);
     /// Gives the error byte of a sector (1 is no error), or 1 when the image has no error bytes.
@@ -85,23 +82,15 @@ private:
     /// Lets open_d64 fill the volume.
     friend Result<D64Volume> open_d64(BlockSource& source);
 
-    /// One file of the directory.
-    struct Record {
-        Entry entry;   ///< The entry, with the extents of its data (byte offsets in the image).
-        D64File file;  ///< The Commodore facts.
-    };
-
     /// Keeps the source.
-    explicit D64Volume(BlockSource& source) noexcept : source_(&source) {}
+    explicit D64Volume(BlockSource& source) noexcept : RecordVolume(source) {}
 
     /// Follows the sector chain of a file from its first sector and gives the extents of its bytes.
     [[nodiscard]] Result<std::vector<Extent>> chain(u32 track, u32 sector);
     /// Reads the directory chain from 18/1 and makes the records.
     [[nodiscard]] Result<void> read_directory();
 
-    BlockSource* source_;
     D64Info info_;
-    std::vector<Record> records_;  // The files in the order of the directory, by Entry::id - 1.
 };
 
 /// Tells if a source holds a D64 image. Give a source with blocks of 1 byte (or of 256 bytes for an image without

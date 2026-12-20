@@ -396,7 +396,6 @@ Result<void> AmigaVolume::read_folder(u32 folder_block, u64 id, u32 depth) {
             }
             const auto sec = static_cast<s32>(get(h, kSecType));
             Record rec;
-            rec.parent = id;
             rec.file.header = b;
             rec.file.type = sec;
             rec.file.protection = get(h, kProtect);
@@ -478,36 +477,14 @@ Result<void> AmigaVolume::read_folder(u32 folder_block, u64 id, u32 depth) {
     return {};
 }
 
-/// Gives the contents of a folder.
-const std::vector<u64>& AmigaVolume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
-}
-
-/// Gives the entries of the contents of a folder, sorted by name.
+/// Lists the kids of the folder, then sorts them by name without case.
 Result<std::vector<Entry>> AmigaVolume::list(const Entry& folder) {
-    if (!folder.folder || folder.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a folder of this volume");
+    auto out = list_kids(folder);
+    if (out.ok()) {
+        std::sort(out.value().begin(), out.value().end(),
+                  [](const Entry& a, const Entry& b) { return ascii_lower(a.name) < ascii_lower(b.name); });
     }
-    std::vector<Entry> out;
-    for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[static_cast<usize>(k - 1)].entry);
-    }
-    std::sort(out.begin(), out.end(),
-              [](const Entry& a, const Entry& b) { return ascii_lower(a.name) < ascii_lower(b.name); });
     return out;
-}
-
-/// Copies the bytes of the extents.
-Result<usize> AmigaVolume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record of the entry.
-Result<AmigaFile> AmigaVolume::file_info(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
-    }
-    return records_[static_cast<usize>(entry.id - 1)].file;
 }
 
 /// Lays out the boot block, the root, the bitmap and the entries, then writes the bitmap.
@@ -703,11 +680,6 @@ Result<std::vector<u8>> make_adf_image(const AdfOptions& options, std::span<cons
     }
     put(bm, 0, static_cast<u32>(0U - sum));
     return img;
-}
-
-/// Compares the two names with the rule of the file system.
-bool AmigaVolume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name_ascii(entry_name, path_part);
 }
 
 }  // namespace dc::fs

@@ -28,6 +28,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/record_volume.hpp>
 #include <deckcast/fs/volume.hpp>
 
 #include <functional>
@@ -80,7 +81,7 @@ struct CpmFile {
 
 /// An open CP/M volume. The source must live longer than the volume. User 0 files are in the root folder; the files
 /// of user n are in the folder "USER n".
-class CpmVolume final : public Volume {
+class CpmVolume final : public RecordVolume<CpmFile> {
 public:
     /// Gives the format of the volume.
     [[nodiscard]] const CpmFormat& format() const noexcept { return *format_; }
@@ -90,10 +91,6 @@ public:
     [[nodiscard]] Result<std::vector<Entry>> list(const Entry& folder) override;
     /// Finds the entry of a path such as "/USER 3/GAME.COM". Case is ignored.
     [[nodiscard]] Result<Entry> find(std::string_view path) override;
-    /// Reads bytes of a file from a byte offset. A part without storage reads as zeros.
-    [[nodiscard]] Result<usize> read(const Entry& file, u64 offset, std::span<u8> out) override;
-    /// Gives the CP/M facts of a file.
-    [[nodiscard]] Result<CpmFile> file_info(const Entry& file) const;
     /// Calls visit for each file with its path. visit returns false to stop.
     [[nodiscard]] Result<void> walk(const Visitor& visit) override;
 
@@ -101,19 +98,11 @@ private:
     /// Lets open_cpm fill the volume.
     friend Result<CpmVolume> open_cpm(BlockSource& source, const CpmFormat& format);
 
-    /// One file of the directory.
-    struct Record {
-        Entry entry;   ///< The entry, with the extents of its data (byte offsets in the image).
-        CpmFile file;  ///< The CP/M facts.
-    };
-
     /// Keeps the source and the format.
-    CpmVolume(BlockSource& source, const CpmFormat& format) noexcept : source_(&source), format_(&format) {}
+    CpmVolume(BlockSource& source, const CpmFormat& format) noexcept : RecordVolume(source), format_(&format) {}
 
-    BlockSource* source_;
     const CpmFormat* format_;
     std::string label_;
-    std::vector<Record> records_;  ///< The files, by Entry::id - 1.
 };
 
 /// Opens the CP/M volume of a source with a format. It fails with invalid_argument when the source is smaller than

@@ -249,17 +249,12 @@ Result<void> D64Volume::read_directory() {
     return {};
 }
 
-/// Gives the entries of the root folder.
+/// Gives all files: a 1541 disk has only its root folder.
 Result<std::vector<Entry>> D64Volume::list(const Entry& folder) {
     if (!folder.folder) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder");
     }
-    std::vector<Entry> out;
-    out.reserve(records_.size());
-    for (const auto& rec : records_) {
-        out.push_back(rec.entry);
-    }
-    return out;
+    return all_entries();
 }
 
 /// Finds the name in the root folder.
@@ -276,19 +271,6 @@ Result<Entry> D64Volume::find(std::string_view path) {
         }
     }
     return fail(ErrorCode::not_found, "Not found: " + std::string(path));
-}
-
-/// Copies the bytes from the extents.
-Result<usize> D64Volume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the record facts.
-Result<D64File> D64Volume::file_info(const Entry& file) const {
-    if (file.id == 0 || file.id > records_.size()) {
-        return fail(ErrorCode::not_found, "The entry is not on this 1541 disk");
-    }
-    return records_[static_cast<usize>(file.id - 1)].file;
 }
 
 /// Reads one sector of the image.

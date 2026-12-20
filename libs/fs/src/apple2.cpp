@@ -616,39 +616,4 @@ Result<Apple2Volume> open_apple2(BlockSource& source) {
     return v;
 }
 
-/// Gives the contents of a folder.
-const std::vector<u64>& Apple2Volume::kids_of(u64 id) const noexcept {
-    return id == 0 ? root_kids_ : records_[static_cast<usize>(id - 1)].kids;
-}
-
-/// Gives the entries of the contents of a folder.
-Result<std::vector<Entry>> Apple2Volume::list(const Entry& folder) {
-    if (!folder.folder || folder.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a folder of this volume");
-    }
-    std::vector<Entry> out;
-    for (const u64 k : kids_of(folder.id)) {
-        out.push_back(records_[static_cast<usize>(k - 1)].entry);
-    }
-    return out;
-}
-
-/// Copies the bytes of the extents, with zeros for the parts without storage.
-Result<usize> Apple2Volume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Gives the facts of the record of the entry.
-Result<Apple2File> Apple2Volume::file_info(const Entry& entry) const {
-    if (entry.id == 0 || entry.id > records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of this volume");
-    }
-    return records_[static_cast<usize>(entry.id - 1)].file;
-}
-
-/// Compares the two names with the rule of the file system.
-bool Apple2Volume::names_match(std::string_view entry_name, std::string_view path_part) const {
-    return same_name_ascii(entry_name, path_part);
-}
-
 }  // namespace dc::fs

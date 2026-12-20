@@ -252,18 +252,13 @@ Result<Entry> EmuE4Volume::find(std::string_view path) {
     return fail(ErrorCode::not_found, "Not found: " + std::string(path));
 }
 
-/// Reads through the extents of the file.
-Result<usize> EmuE4Volume::read(const Entry& file, u64 offset, std::span<u8> out) {
-    return read_byte_extents(*source_, file, offset, out);
-}
-
-/// Finds the record by the entry ID.
-Result<EmuE4File> EmuE4Volume::file_info(const Entry& file) const {
-    const u64 index = file.id - (u64{1} << 32U);
-    if (file.folder || file.id < (u64{1} << 32U) || index >= records_.size()) {
-        return fail(ErrorCode::invalid_argument, "The entry is not a file of the volume");
+/// Takes the index from Entry::id - 2^32; a folder and the root have no record.
+std::optional<usize> EmuE4Volume::record_index(const Entry& entry) const noexcept {
+    const u64 first = u64{1} << 32U;
+    if (entry.folder || entry.id < first || entry.id - first >= records_.size()) {
+        return std::nullopt;
     }
-    return records_[static_cast<usize>(index)].file;
+    return static_cast<usize>(entry.id - first);
 }
 
 /// Reads block 0 and checks it.
