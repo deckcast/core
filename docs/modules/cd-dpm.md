@@ -1,10 +1,10 @@
 # Sector angles (DPM)
 
-This file gives the details of `deckcast/cd/dpm.hpp`. The overview is in [cd.md](cd.md#sector-angles-dpm).
+This file gives the details of `deckcast/cd/dpm.hpp` and `deckcast/formats/dpm.hpp`. The overview is in [cd.md](cd.md#sector-angles-dpm).
 
 ## Data
 
-`DpmData` has the layout of the DPM block of an Alcohol 120% MDS file:
+`DpmData` is in dc_formats (`deckcast/formats/dpm.hpp`), thus dc_fs can keep it with an image without dc_cd. dc_cd gives the same names in `dc::cd`. `DpmData` has the layout of the DPM block of an Alcohol 120% MDS file:
 
 | Field | Meaning |
 | --- | --- |

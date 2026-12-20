@@ -200,7 +200,7 @@ Result<std::unique_ptr<DiscImage>> open_alcohol(const std::filesystem::path& mds
         const u64 block_at = get_le(&file[static_cast<usize>(dpm_at) + 4], 4);
         if (fits(block_at, 16)) {
             const u8* b = &file[static_cast<usize>(block_at)];
-            cd::DpmData dpm;
+            formats::DpmData dpm;
             dpm.start = static_cast<s32>(get_le(b + 4, 4));
             dpm.resolution = static_cast<u32>(get_le(b + 8, 4));
             const u64 count = get_le(b + 12, 4);

@@ -485,8 +485,8 @@ TEST(Alcohol, WritesAndOpens) {
 TEST(Alcohol, KeepsDpmData) {
     const Folder folder("dc_alcohol_dpm");
     const auto cue_file = make_cue(folder);
-    const cd::DpmData dpm{0, 100, {300, 620, 950, 1290, 1640}};
-    ASSERT_TRUE(cd::write_dpm_file(cd::dpm_file_for(cue_file), dpm).ok());
+    const formats::DpmData dpm{0, 100, {300, 620, 950, 1290, 1640}};
+    ASSERT_TRUE(formats::write_dpm_file(formats::dpm_file_for(cue_file), dpm).ok());
     auto cue = open_disc_image(cue_file);
     ASSERT_TRUE(cue.ok());
     EXPECT_EQ(cue.value()->dpm().entries, dpm.entries);
@@ -498,7 +498,7 @@ TEST(Alcohol, KeepsDpmData) {
     EXPECT_EQ(image.value()->dpm().resolution, 100U);
     EXPECT_EQ(image.value()->dpm().entries, dpm.entries);
     // An image without DPM data has none.
-    std::filesystem::remove(cd::dpm_file_for(cue_file));
+    std::filesystem::remove(formats::dpm_file_for(cue_file));
     EXPECT_TRUE(open_disc_image(cue_file).value()->dpm().empty());
 }
 

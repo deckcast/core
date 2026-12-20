@@ -744,9 +744,9 @@ Result<std::unique_ptr<DiscImage>> open_disc_image(const std::filesystem::path& 
         auto image = info->open(file, options);
         if (image.ok() && image.value()->dpm().empty()) {
             std::error_code ignored;
-            const auto dpm_file = cd::dpm_file_for(file);
+            const auto dpm_file = formats::dpm_file_for(file);
             if (dpm_file != file && std::filesystem::is_regular_file(dpm_file, ignored)) {
-                if (auto dpm = cd::read_dpm_file(dpm_file); dpm.ok()) {
+                if (auto dpm = formats::read_dpm_file(dpm_file); dpm.ok()) {
                     image.value()->set_dpm(std::move(dpm.value()));
                 }
             }

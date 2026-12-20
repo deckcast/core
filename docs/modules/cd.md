@@ -29,7 +29,7 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | `deckcast/cd/pq_sheet.hpp` | `format_pq_sheet`, `format_pq_csv`, `format_absolute_msf` and `format_length_msf` |
 | `deckcast/cd/ddp.hpp` | `DdpWriteOptions`, `DdpPq`, `DdpImage`, `DdpChecksum`, `make_ddp_id`, `make_ddp_pq`, `parse_ddp_pq`, `write_ddp`, `read_ddp`, `ddp_audio_source` and `verify_ddp_checksums` |
 | `deckcast/cd/verify.hpp` | `VerifyOptions`, `TrackVerify`, `VerifyReport` and `verify_disc` |
-| `deckcast/cd/dpm.hpp` | `DpmData`, `write_dpm_file`, `read_dpm_file`, `dpm_file_for`, `DpmProbe`, `DriveDpmProbe`, `DpmSettings`, `DpmMeasurement`, `find_rotation_period` and `measure_dpm`: the angles of the sectors of a disc from timed reads |
+| `deckcast/cd/dpm.hpp` | `DpmProbe`, `DriveDpmProbe`, `DpmSettings`, `DpmMeasurement`, `find_rotation_period` and `measure_dpm`: the angles of the sectors of a disc from timed reads. The data (`DpmData` and its file) is in `deckcast/formats/dpm.hpp` |
 
 Drive access and ripping are not for the audio thread. Use a worker thread. One `Drive` must be used by one thread at a time.
 

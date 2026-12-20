@@ -28,6 +28,7 @@ dc_add_library(cd
     src/verify.cpp
   DEPS
     deckcast::base
+    deckcast::formats
   TESTS
     tests/accuraterip_test.cpp
     tests/burn_test.cpp

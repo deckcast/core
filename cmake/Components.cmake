@@ -24,7 +24,7 @@ set(_dc_needs_assets base db)
 set(_dc_needs_exchange base db library)
 set(_dc_needs_analysis base dsp formats)
 set(_dc_needs_stems base dsp)  # Also dc_net, for the model download, when it is built.
-set(_dc_needs_cd base)
+set(_dc_needs_cd base formats)
 set(_dc_needs_fs base formats)
 set(_dc_needs_mastering base dsp formats cd fx)
 set(_dc_needs_dvd base)
