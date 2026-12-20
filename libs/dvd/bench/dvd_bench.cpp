@@ -96,7 +96,8 @@ void BM_RunScript(benchmark::State& state) {
     player.start();
     for (auto _ : state) {
         player.follow({dvd::LinkKind::script, id, 0, 0});
-        benchmark::DoNotOptimize(player.registers());
+        auto registers = player.registers();
+        benchmark::DoNotOptimize(registers);
     }
 }
 BENCHMARK(BM_RunScript);
