@@ -4,6 +4,8 @@
 #include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -12,6 +14,12 @@
 #include <set>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le24;
+using detail::le32;
+using detail::put_le;
+
 namespace {
 
 /// The bytes of an old map sector and of the unit of an old map start sector.
@@ -36,28 +44,6 @@ constexpr u64 kBootRecord = 0x1C0;
 constexpr u32 kMaxDepth = 32;
 /// The days from 1 January 1900 to 1 January 1970.
 constexpr s64 kDays1900To1970 = 25567;
-
-/// Reads a little-endian value of 16 bits.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Reads a little-endian value of 24 bits.
-u32 le24(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U);
-}
-
-/// Reads a little-endian value of 32 bits.
-u32 le32(const u8* p) noexcept {
-    return le24(p) | (u32{p[3]} << 24U);
-}
-
-/// Writes a little-endian value of n bytes.
-void put_le(u8* p, u64 v, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) {
-        p[i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Gives the check byte of an old map sector: from a start value (255 in the mdfs.net notes, 0 in the RISC OS
 /// manual), add the bytes 254 down to 0, each with the carry of the addition before it.

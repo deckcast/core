@@ -7,6 +7,7 @@
 
 #include "archive_internal.hpp"
 #include "image_io.hpp"
+#include "le_bytes.hpp"
 
 #include <deckcast/fs/hfs.hpp>
 
@@ -70,16 +71,6 @@ constexpr std::array<u16, 256> make_crc16_table() {
 }
 /// The table of the XMODEM CRC-16.
 constexpr std::array<u16, 256> kCrc16Table = make_crc16_table();
-
-/// Reads a big-endian 16-bit value.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>(get_be(p, 2));
-}
-
-/// Reads a big-endian 32-bit value.
-u32 be32(const u8* p) noexcept {
-    return static_cast<u32>(get_be(p, 4));
-}
 
 /// Rounds a size up to a multiple of 128 bytes.
 u64 pad128(u64 bytes) noexcept {

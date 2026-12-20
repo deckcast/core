@@ -7,6 +7,8 @@
 #include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/raw_image.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -19,6 +21,10 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::get_le;
+using detail::put_le;
+
 namespace {
 
 /// The signature at the start of an IBP file: "IBP file", two zeros, AA BB CC DD EE FF.
@@ -42,22 +48,6 @@ constexpr std::string_view kDumpData = "ISOBUSTER DEBUG DUMP FILE ";
 constexpr std::string_view kDumpAddresses = "ISOBUSTER DEBUG AD DUMP FILE";
 /// The bytes of the header of an .ibdat file.
 constexpr u64 kDumpHeader = 0x30;
-
-/// Gives a little-endian integer of n bytes at an offset.
-u64 get_le(std::span<const u8> b, usize at, usize n) {
-    u64 v = 0;
-    for (usize i = 0; i < n; ++i) {
-        v |= u64{b[at + i]} << (8 * i);
-    }
-    return v;
-}
-
-/// Puts a little-endian integer of n bytes at an offset.
-void put_le(std::span<u8> b, usize at, u64 v, usize n) {
-    for (usize i = 0; i < n; ++i) {
-        b[at + i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Gives the reflected CRC-32 table (polynomial EDB88320h).
 const std::array<u32, 256>& crc_table() {
@@ -265,8 +255,8 @@ Result<ParsedIbp> parse_ibp(const std::filesystem::path& file) {
     }
     ParsedIbp out;
     auto& info = out.info;
-    info.version = static_cast<u32>(get_le(b, 0x10, 4));
-    info.sub_version = static_cast<u32>(get_le(b, 0x28, 4));
+    info.version = static_cast<u32>(get_le(&b[0x10], 4));
+    info.sub_version = static_cast<u32>(get_le(&b[0x28], 4));
     if (info.version < 2) {
         return fail(ErrorCode::unsupported, name + " is an IBP file of version " + std::to_string(info.version) +
                                                 ", which has no header block");
@@ -280,25 +270,25 @@ Result<ParsedIbp> parse_ibp(const std::filesystem::path& file) {
     for (usize i = kHeaderStart; i < kTrackTable; ++i) {
         h[i] ^= key;
     }
-    if (ibp_checksum(std::span<const u8>(h).subspan(kHeaderStart, kHeaderBytes)) != get_le(b, 0x1C, 4)) {
+    if (ibp_checksum(std::span<const u8>(h).subspan(kHeaderStart, kHeaderBytes)) != get_le(&b[0x1C], 4)) {
         return fail(ErrorCode::parse, name + " has a damaged header: its checksum does not agree");
     }
-    info.block_bytes = static_cast<u32>(get_le(h, 0xA8, 4));
-    info.read_mode = static_cast<u32>(get_le(h, 0xAC, 4));
-    info.sectors = get_le(h, 0xB8, 8);
-    info.sessions = static_cast<u32>(get_le(h, 0xC0, 4));
-    info.disc_variant = static_cast<u32>(get_le(h, 0xC8, 4));
+    info.block_bytes = static_cast<u32>(get_le(&h[0xA8], 4));
+    info.read_mode = static_cast<u32>(get_le(&h[0xAC], 4));
+    info.sectors = get_le(&h[0xB8], 8);
+    info.sessions = static_cast<u32>(get_le(&h[0xC0], 4));
+    info.disc_variant = static_cast<u32>(get_le(&h[0xC8], 4));
     info.session_format = h[0xCC];
     info.disc_status = h[0xCD];
     info.layers = h[0xCF];
     info.generic_device = h[0xA7] != 0;
-    info.clone_device = info.version == 4 ? static_cast<u32>(get_le(h, 0xFC, 4)) : 0;
-    info.scan_range = get_le(h, 0x80, 8);
-    info.sectors_per_bit = std::max<u32>(1, static_cast<u32>(get_le(h, 0x74, 4)));
+    info.clone_device = info.version == 4 ? static_cast<u32>(get_le(&h[0xFC], 4)) : 0;
+    info.scan_range = get_le(&h[0x80], 8);
+    info.sectors_per_bit = std::max<u32>(1, static_cast<u32>(get_le(&h[0x74], 4)));
 
     // The track records.
-    const u32 tracks = info.generic_device ? 0 : static_cast<u32>(get_le(h, 0xC4, 4));
-    const u64 table = get_le(h, 0x90, 8);
+    const u32 tracks = info.generic_device ? 0 : static_cast<u32>(get_le(&h[0xC4], 4));
+    const u64 table = get_le(&h[0x90], 8);
     if (tracks > 99 || table > b.size() || u64{tracks} * kRecordBytes > b.size() - table) {
         return fail(ErrorCode::parse, name + " has a damaged track table");
     }
@@ -310,14 +300,14 @@ Result<ParsedIbp> parse_ibp(const std::filesystem::path& file) {
             r[k] ^= r[0];
         }
         IbpTrack t;
-        t.number = static_cast<u32>(get_le(r, 0x04, 4));
-        t.start = get_le(r, 0x08, 8);
-        t.length = get_le(r, 0x10, 8);
-        t.session = std::max<u32>(1, static_cast<u32>(get_le(r, 0x18, 4)));
+        t.number = static_cast<u32>(get_le(&r[0x04], 4));
+        t.start = get_le(&r[0x08], 8);
+        t.length = get_le(&r[0x10], 8);
+        t.session = std::max<u32>(1, static_cast<u32>(get_le(&r[0x18], 4)));
         t.mode_code = r[0x1C];
         t.adr_control = r[0x1D];
         // Version 5: the first track was stored from LBA 0, with its real start at 34h.
-        const u64 moved = get_le(r, 0x34, 4);
+        const u64 moved = get_le(&r[0x34], 4);
         if (t.start == 0 && moved != 0 && t.length > moved) {
             t.start = moved;
             t.length -= moved;
@@ -326,8 +316,8 @@ Result<ParsedIbp> parse_ibp(const std::filesystem::path& file) {
     }
 
     // The CD-TEXT: a READ TOC format 5 response with its 4-byte header.
-    const u64 text_at = get_le(h, 0x9C, 8);
-    const u64 text_bytes = get_le(h, 0xA4, 2);
+    const u64 text_at = get_le(&h[0x9C], 8);
+    const u64 text_bytes = get_le(&h[0xA4], 2);
     if (text_bytes > 4 && text_at <= b.size() && text_bytes <= b.size() - text_at) {
         const u64 packs = (text_bytes - 4) / 18;
         const auto from = b.begin() + static_cast<std::ptrdiff_t>(text_at + 4);
@@ -338,18 +328,18 @@ Result<ParsedIbp> parse_ibp(const std::filesystem::path& file) {
     auto& map = out.map;
     map.per_bit = info.sectors_per_bit;
     map.scan_range = info.scan_range;
-    const u64 bitmap_at = get_le(h, 0x60, 8);
-    const u64 bitmap_bytes = info.version >= 3 ? get_le(h, 0xE8, 8) : get_le(h, 0x68, 4);
-    map.covered = std::min((get_le(h, 0x6C, 8) + map.per_bit - 1) / map.per_bit, bitmap_bytes * 8);
-    const u64 index_at = get_le(h, 0xF0, 8);
-    const u64 entries = get_le(h, 0xF8, 4);
+    const u64 bitmap_at = get_le(&h[0x60], 8);
+    const u64 bitmap_bytes = info.version >= 3 ? get_le(&h[0xE8], 8) : get_le(&h[0x68], 4);
+    map.covered = std::min((get_le(&h[0x6C], 8) + map.per_bit - 1) / map.per_bit, bitmap_bytes * 8);
+    const u64 index_at = get_le(&h[0xF0], 8);
+    const u64 entries = get_le(&h[0xF8], 4);
     map.kind = 3;
     if (info.sub_version > 2 && entries == 1 && index_at <= b.size() && b.size() - index_at >= kIndexBytes &&
-        get_le(b, static_cast<usize>(index_at + 4), 4) == bitmap_bytes) {
+        get_le(&b[static_cast<usize>(index_at + 4)], 4) == bitmap_bytes) {
         const auto at = static_cast<usize>(index_at);
         map.kind = std::min<u32>(b[at], 3);
-        map.range_first = get_le(b, at + 8, 4);
-        map.range_bits = get_le(b, at + 12, 4);
+        map.range_first = get_le(&b[at + 8], 4);
+        map.range_bits = get_le(&b[at + 12], 4);
     }
     if (map.kind == 3) {
         if (bitmap_at > b.size()) {
@@ -773,37 +763,37 @@ Result<void> write_ibp(const std::filesystem::path& ibp, DiscImage& image, const
     const usize index_at = (bitmap_end + 0x18) & ~usize{7};
     std::vector<u8> f(index_at + kIndexBytes, 0);
     std::copy(kIbpSignature.begin(), kIbpSignature.end(), f.begin());
-    put_le(f, 0x10, version, 4);
-    put_le(f, 0x20, kChecksumSeed, 4);
+    put_le(&f[0x10], version, 4);
+    put_le(&f[0x20], kChecksumSeed, 4);
     std::copy(kKeyBytes.begin(), kKeyBytes.end(), f.begin() + 0x24);
-    put_le(f, 0x28, 5, 4);
-    put_le(f, 0x58, f.size(), 8);
-    put_le(f, 0x60, bitmap_at, 8);
-    put_le(f, 0x68, bitmap.size(), 4);
-    put_le(f, 0x6C, sectors, 8);
-    put_le(f, 0x74, 1, 4);
-    put_le(f, 0x80, sectors, 8);
-    put_le(f, 0x88, gaps, 8);
-    put_le(f, 0x90, kTrackTable, 8);
-    put_le(f, 0x98, tracks * kRecordBytes, 4);
-    put_le(f, 0x9C, text_at, 8);
-    put_le(f, 0xA4, text_bytes, 2);
-    put_le(f, 0xA8, block, 4);
-    put_le(f, 0xAC, user_only ? 2 : 3, 4);
-    put_le(f, 0xB0, 0x105, 8);
-    put_le(f, 0xB8, sectors, 8);
-    put_le(f, 0xC0, layout.sessions.size(), 4);
-    put_le(f, 0xC4, tracks, 4);
+    put_le(&f[0x28], 5, 4);
+    put_le(&f[0x58], f.size(), 8);
+    put_le(&f[0x60], bitmap_at, 8);
+    put_le(&f[0x68], bitmap.size(), 4);
+    put_le(&f[0x6C], sectors, 8);
+    put_le(&f[0x74], 1, 4);
+    put_le(&f[0x80], sectors, 8);
+    put_le(&f[0x88], gaps, 8);
+    put_le(&f[0x90], kTrackTable, 8);
+    put_le(&f[0x98], tracks * kRecordBytes, 4);
+    put_le(&f[0x9C], text_at, 8);
+    put_le(&f[0xA4], text_bytes, 2);
+    put_le(&f[0xA8], block, 4);
+    put_le(&f[0xAC], user_only ? 2 : 3, 4);
+    put_le(&f[0xB0], 0x105, 8);
+    put_le(&f[0xB8], sectors, 8);
+    put_le(&f[0xC0], layout.sessions.size(), 4);
+    put_le(&f[0xC4], tracks, 4);
     const bool mode2 = std::any_of(layout.tracks.begin(), layout.tracks.end(),
                                    [](const ImageTrack& t) { return t.mode == TrackMode::mode2; });
     const u8 disc_type = layout.sessions.front().disc_type;
     f[0xCC] = disc_type != 0 ? disc_type : mode2 ? u8{0x20} : u8{0};
     f[0xCD] = 2;
     f[0xCF] = 1;
-    put_le(f, 0xE8, bitmap.size(), 8);
-    put_le(f, 0xF0, index_at, 8);
-    put_le(f, 0xF8, 1, 4);
-    put_le(f, 0x1C, ibp_checksum(std::span<const u8>(f).subspan(kHeaderStart, kHeaderBytes)), 4);
+    put_le(&f[0xE8], bitmap.size(), 8);
+    put_le(&f[0xF0], index_at, 8);
+    put_le(&f[0xF8], 1, 4);
+    put_le(&f[0x1C], ibp_checksum(std::span<const u8>(f).subspan(kHeaderStart, kHeaderBytes)), 4);
     const u8 key = kKeyBytes[2];
     for (usize i = kHeaderStart; i < kTrackTable; ++i) {
         f[i] ^= key;
@@ -814,17 +804,17 @@ Result<void> write_ibp(const std::filesystem::path& ibp, DiscImage& image, const
         u64 start = static_cast<u64>(t.start);
         u64 length = static_cast<u64>(t.end - t.start);
         if (i == 0 && version == 5) {
-            put_le(r, 0x34, start, 4);
+            put_le(&r[0x34], start, 4);
             length += start;
             start = 0;
         }
-        put_le(r, 0x04, static_cast<u64>(t.number), 4);
-        put_le(r, 0x08, start, 8);
-        put_le(r, 0x10, length, 8);
-        put_le(r, 0x18, static_cast<u64>(t.session), 4);
+        put_le(&r[0x04], static_cast<u64>(t.number), 4);
+        put_le(&r[0x08], start, 8);
+        put_le(&r[0x10], length, 8);
+        put_le(&r[0x18], static_cast<u64>(t.session), 4);
         r[0x1C] = t.mode == TrackMode::audio ? u8{0xF0} : t.mode == TrackMode::mode1 ? u8{0x01} : u8{0x02};
         r[0x1D] = static_cast<u8>(0x10U | (t.control & 0x0FU));
-        put_le(r, 0x24, length, 4);
+        put_le(&r[0x24], length, 4);
         r[0] = static_cast<u8>(length);
         for (usize k = 1; k < 0x63; ++k) {
             r[k] ^= r[0];
@@ -837,7 +827,7 @@ Result<void> write_ibp(const std::filesystem::path& ibp, DiscImage& image, const
     }
     std::copy(bitmap.begin(), bitmap.end(), f.begin() + static_cast<std::ptrdiff_t>(bitmap_at));
     f[index_at] = gaps == 0 ? 0 : 3;
-    put_le(f, index_at + 4, bitmap.size(), 4);
+    put_le(&f[index_at + 4], bitmap.size(), 4);
 
     if (auto r = data.commit(); !r.ok()) {
         return r;
@@ -870,11 +860,11 @@ Result<ParsedDump> parse_dump(const std::filesystem::path& file) {
         return fail(ErrorCode::parse, path_to_utf8(out.data) + " is not an IsoBuster debug dump");
     }
     auto& info = out.info;
-    info.version = static_cast<u32>(get_le(h, 0x1A, 2));
-    info.block_bytes = static_cast<u32>(get_le(h, 0x1C, 4));
-    info.raw_bytes = static_cast<u32>(get_le(h, 0x20, 4));
-    info.device_type = static_cast<u32>(get_le(h, 0x24, 4));
-    info.medium_blocks = get_le(h, 0x28, 8);
+    info.version = static_cast<u32>(get_le(&h[0x1A], 2));
+    info.block_bytes = static_cast<u32>(get_le(&h[0x1C], 4));
+    info.raw_bytes = static_cast<u32>(get_le(&h[0x20], 4));
+    info.device_type = static_cast<u32>(get_le(&h[0x24], 4));
+    info.medium_blocks = get_le(&h[0x28], 8);
     if (info.version != 1 && info.version != 2) {
         return fail(ErrorCode::unsupported,
                     "Debug dumps of version " + std::to_string(info.version) + " are not supported");
@@ -901,7 +891,7 @@ Result<ParsedDump> parse_dump(const std::filesystem::path& file) {
     info.blocks = std::min<u64>(entries, (data_bytes - kDumpHeader) / b);
     out.map.reserve(static_cast<usize>(info.blocks));
     for (u64 i = 0; i < info.blocks; ++i) {
-        out.map.emplace_back(get_le(a, kDumpAddresses.size() + static_cast<usize>(i) * entry, entry), i);
+        out.map.emplace_back(get_le(&a[kDumpAddresses.size() + static_cast<usize>(i) * entry], entry), i);
     }
     std::stable_sort(out.map.begin(), out.map.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
     out.map.erase(
@@ -1027,11 +1017,11 @@ Result<void> write_ib_dump(const std::filesystem::path& ibdat, DiscImage& image,
     PartWriter blocks(ibdat, 0);
     std::array<u8, kDumpHeader> h{};
     std::memcpy(h.data(), kDumpData.data(), kDumpData.size());
-    put_le(h, 0x1A, 2, 2);
-    put_le(h, 0x1C, kUserSectorBytes, 4);
-    put_le(h, 0x20, kRawSectorBytes, 4);
-    put_le(h, 0x24, 5, 4);
-    put_le(h, 0x28, static_cast<u64>(data->end), 8);
+    put_le(&h[0x1A], 2, 2);
+    put_le(&h[0x1C], kUserSectorBytes, 4);
+    put_le(&h[0x20], kRawSectorBytes, 4);
+    put_le(&h[0x24], 5, 4);
+    put_le(&h[0x28], static_cast<u64>(data->end), 8);
     if (auto r = blocks.write(h); !r.ok()) {
         return r;
     }
@@ -1052,7 +1042,7 @@ Result<void> write_ib_dump(const std::filesystem::path& ibdat, DiscImage& image,
             return r;
         }
         for (u32 k = 0; k < n; ++k) {
-            put_le(list, kDumpAddresses.size() + static_cast<usize>(i + k) * 8, static_cast<u64>(data->start) + i + k,
+            put_le(&list[kDumpAddresses.size() + static_cast<usize>(i + k) * 8], static_cast<u64>(data->start) + i + k,
                    8);
         }
         i += n;

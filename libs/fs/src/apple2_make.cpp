@@ -13,8 +13,12 @@
 #include <utility>
 
 #include "apple2_layout.hpp"
+#include "le_bytes.hpp"
 
 namespace dc::fs {
+
+using detail::put_le16;
+
 namespace {
 
 /// The bytes of an Apple II sector.
@@ -36,15 +40,9 @@ constexpr usize kEntriesPerBlock = 13;
 /// The blocks of the ProDOS volume directory.
 constexpr u32 kVolumeDirBlocks = 4;
 
-/// Writes a little-endian 16-bit value.
-void put16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-
 /// Writes a little-endian 24-bit value.
 void put24(u8* p, u32 v) noexcept {
-    put16(p, v);
+    put_le16(p, v);
     p[2] = static_cast<u8>(v >> 16U);
 }
 
@@ -215,7 +213,7 @@ std::array<u8, 4> prodos_stamp(const DateTime& d) {
         return out;
     }
     const auto year = static_cast<u32>(d.year % 100);
-    put16(out.data(), (year << 9U) | (static_cast<u32>(d.month) << 5U) | static_cast<u32>(d.day));
+    put_le16(out.data(), (year << 9U) | (static_cast<u32>(d.month) << 5U) | static_cast<u32>(d.day));
     out[2] = static_cast<u8>(d.minute);
     out[3] = static_cast<u8>(d.hour);
     return out;
@@ -291,7 +289,7 @@ Result<std::vector<u8>> make_dos33_image(u32 volume, std::span<const Apple2NewFi
                 ts[1] = static_cast<u8>(list_at[l + 1].first);
                 ts[2] = static_cast<u8>(list_at[l + 1].second);
             }
-            put16(ts + 5, static_cast<u32>(l * kPairsPerList));
+            put_le16(ts + 5, static_cast<u32>(l * kPairsPerList));
             for (usize k = 0; k < kPairsPerList && l * kPairsPerList + k < data_sectors; ++k) {
                 const auto& d = data_at[l * kPairsPerList + k];
                 ts[0x0C + 2 * k] = static_cast<u8>(d.first);
@@ -316,7 +314,7 @@ Result<std::vector<u8>> make_dos33_image(u32 volume, std::span<const Apple2NewFi
             entry[1] = static_cast<u8>(p.first_list.second);
             entry[2] = p.type;
             std::copy(p.name.begin(), p.name.end(), entry + 3);
-            put16(entry + 33, p.sectors);
+            put_le16(entry + 33, p.sectors);
         }
     }
     u8* vtoc = sector(kCatalogTrack, 0);
@@ -327,7 +325,7 @@ Result<std::vector<u8>> make_dos33_image(u32 volume, std::span<const Apple2NewFi
     vtoc[0x27] = static_cast<u8>(kPairsPerList);
     vtoc[0x34] = static_cast<u8>(kTracks);
     vtoc[0x35] = 16;
-    put16(vtoc + 0x36, static_cast<u32>(kSector));
+    put_le16(vtoc + 0x36, static_cast<u32>(kSector));
     alloc.write(vtoc);
     return order == Apple2Order::dos ? image : reorder(image, false);
 }
@@ -486,8 +484,8 @@ Result<std::vector<u8>> make_prodos_image(std::string_view label, u32 blocks, st
         const auto& dir = dirs[d];
         for (usize b = 0; b < dir.blocks.size(); ++b) {
             u8* blk = block(dir.blocks[b]);
-            put16(blk, b > 0 ? dir.blocks[b - 1] : 0);
-            put16(blk + 2, b + 1 < dir.blocks.size() ? dir.blocks[b + 1] : 0);
+            put_le16(blk, b > 0 ? dir.blocks[b - 1] : 0);
+            put_le16(blk + 2, b + 1 < dir.blocks.size() ? dir.blocks[b + 1] : 0);
         }
         u8* h = block(dir.blocks[0]) + 4;
         h[0] = static_cast<u8>((d == 0 ? 0xF0U : 0xE0U) | dir.name.size());
@@ -499,16 +497,16 @@ Result<std::vector<u8>> make_prodos_image(std::string_view label, u32 blocks, st
         h[0x1E] = 0xC3;
         h[0x1F] = static_cast<u8>(kEntryBytes);
         h[0x20] = static_cast<u8>(kEntriesPerBlock);
-        put16(h + 0x21, static_cast<u32>(dir.entries.size()));
+        put_le16(h + 0x21, static_cast<u32>(dir.entries.size()));
         if (d == 0) {
-            put16(h + 0x23, bitmap_at);
-            put16(h + 0x25, blocks);
+            put_le16(h + 0x23, bitmap_at);
+            put_le16(h + 0x25, blocks);
         } else {
             const usize self = *dir.self;
             const auto& up = dirs[parent[self]];
             const auto pos = std::find(up.entries.begin(), up.entries.end(), self) - up.entries.begin();
             const auto [pblock, pnumber] = entry_place(up, static_cast<usize>(pos));
-            put16(h + 0x23, pblock);
+            put_le16(h + 0x23, pblock);
             h[0x25] = static_cast<u8>(pnumber);
             h[0x26] = static_cast<u8>(kEntryBytes);
         }
@@ -539,14 +537,14 @@ Result<std::vector<u8>> make_prodos_image(std::string_view label, u32 blocks, st
             entry[0] = static_cast<u8>((u32{storage} << 4U) | name.size());
             std::copy(name.begin(), name.end(), entry + 1);
             entry[0x10] = type;
-            put16(entry + 0x11, key);
-            put16(entry + 0x13, used);
+            put_le16(entry + 0x11, key);
+            put_le16(entry + 0x13, used);
             put24(entry + 0x15, eof);
             std::copy(stamp.begin(), stamp.end(), entry + 0x18);
             entry[0x1E] = f.locked ? 0x21 : 0xE3;
-            put16(entry + 0x1F, f.folder ? 0 : f.aux_type);
+            put_le16(entry + 0x1F, f.folder ? 0 : f.aux_type);
             std::copy(stamp.begin(), stamp.end(), entry + 0x21);
-            put16(entry + 0x25, dir.blocks[0]);
+            put_le16(entry + 0x25, dir.blocks[0]);
         }
     }
     alloc.write(block(bitmap_at));

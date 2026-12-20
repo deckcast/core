@@ -4,6 +4,7 @@
 #include "deckcast/fs/hfe.hpp"
 
 #include "deckcast/fs/amiga_track.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,8 @@
 #include <tuple>
 
 namespace dc::fs {
+
+using detail::le16;
 
 namespace {
 
@@ -31,11 +34,6 @@ constexpr u8 kDeletedMark = 0xF8;
 constexpr usize kMaxHeaderToData = 16 * 80;
 /// The largest sector size code: 128 << 6 = 8192 bytes.
 constexpr u8 kMaxSizeCode = 6;
-
-/// Reads a 16-bit value, least significant byte first.
-u16 le16(const u8* p) {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
 
 /// Makes the table of the CRC-16/CCITT (polynomial 1021h) for one byte.
 constexpr std::array<u16, 256> make_crc_table() {

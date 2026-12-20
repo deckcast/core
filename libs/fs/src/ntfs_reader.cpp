@@ -4,6 +4,7 @@
 #include "deckcast/fs/ntfs_reader.hpp"
 
 #include "erase_plan_util.hpp"
+#include "le_bytes.hpp"
 #include "ntfs_blocks.hpp"
 
 #include <algorithm>
@@ -15,6 +16,10 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
 
 namespace {
 
@@ -54,22 +59,6 @@ constexpr u64 kSeconds1601To1970 = 11644473600ULL;
 /// The largest attribute list and the largest number of extension records of one file.
 constexpr u64 kMaxAttributeList = u64{16} << 20U;
 constexpr usize kMaxExtensionRecords = 4096;
-
-/// Reads a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
-
-/// Reads a little-endian u64.
-u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32U);
-}
 
 /// Appends a code point to UTF-8 text.
 void put_utf8(std::string& out, u32 c) {

@@ -3,6 +3,7 @@
 
 #include "ewf_internal.hpp"
 #include "ewf_writer.hpp"
+#include "le_bytes.hpp"
 
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/path.hpp>
@@ -684,8 +685,8 @@ Result<EwfWriteReport> write_logical(const std::filesystem::path& first, const s
     tree_md5.update(utf16);
     const auto digest = tree_md5.finish();
     std::copy(digest.begin(), digest.end(), ltree.begin());
-    put64(ltree.data() + 16, utf16.size());
-    put32(ltree.data() + 24, adler32(std::span<const u8>(ltree).first(48)));
+    put_le64(ltree.data() + 16, utf16.size());
+    put_le32(ltree.data() + 24, adler32(std::span<const u8>(ltree).first(48)));
     std::copy(utf16.begin(), utf16.end(), ltree.begin() + 48);
     auto files = writer.finish(report.md5, report.sha1, ltree);
     if (!files.ok()) {

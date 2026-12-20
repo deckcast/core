@@ -4,12 +4,16 @@
 #include "deckcast/fs/akai.hpp"
 
 #include "deckcast/fs/extent_read.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 
 namespace dc::fs {
+
+using detail::le16;
+
 namespace {
 
 /// The directory entries and the bytes of one entry. An S900 or S1000 disk has the directory at byte 0, with 64
@@ -36,11 +40,6 @@ constexpr u64 kDoubleDensityBlocks = 800;
 constexpr u64 kHighDensityBlocks = 1600;
 /// The characters of the S1000 code, from code 0.
 constexpr std::string_view kAkaiCode = "0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ#+-.";
-
-/// Reads a 16-bit value, least significant byte first.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
 
 /// Tells if the type is a known file type of the family. An S3000 type can have bit 7 set.
 bool known_type(AkaiFamily family, u8 type) noexcept {

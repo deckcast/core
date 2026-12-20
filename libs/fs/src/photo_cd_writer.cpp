@@ -8,6 +8,8 @@
 
 #include <deckcast/fs/cd_sector.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,6 +17,10 @@
 #include <memory>
 
 namespace dc::fs {
+
+using detail::put_be16;
+using detail::put_be32;
+
 namespace {
 
 /// The first sector of each plain level.
@@ -49,18 +55,6 @@ constexpr usize kRecordMaxData = 496;
 constexpr u32 kPlaneLuma = 0;
 constexpr u32 kPlaneC1 = 2;
 constexpr u32 kPlaneC2 = 3;
-
-/// Writes a big-endian 16-bit value.
-void put16(std::span<u8> b, usize at, u32 v) noexcept {
-    b[at] = static_cast<u8>(v >> 8U);
-    b[at + 1] = static_cast<u8>(v);
-}
-
-/// Writes a big-endian 32-bit value.
-void put32(std::span<u8> b, usize at, u32 v) noexcept {
-    put16(b, at, v >> 16U);
-    put16(b, at + 2, v & 0xFFFFU);
-}
 
 /// Writes text into a field, cut to the field and padded with spaces.
 void put_text(std::span<u8> b, usize at, usize length, const std::string& text) noexcept {
@@ -227,7 +221,7 @@ usize put_table(std::span<u8> file, usize at, const PcdHuffmanTable& table) {
     file[at++] = static_cast<u8>(table.size() - 1);
     for (const PcdCode& c : table) {
         file[at] = static_cast<u8>(c.length - 1);
-        put16(file, at + 1, c.bits);
+        put_be16(&file[at + 1], c.bits);
         file[at + 3] = static_cast<u8>(c.value);
         at += 4;
     }
@@ -538,8 +532,8 @@ Result<ImagePacResult> encode_image_pac(const PcdPyramid& pyramid, const ImagePa
         four_pointers.assign(512, 0);
         for (u32 r = 0; r < 1024; ++r) {
             if (r % 4 == 0) {
-                put16(four_pointers, usize{r / 4} * 2,
-                      sector_of_bit(bits.position(), kFourBaseStream - kFourBaseStart));
+                put_be16(&four_pointers[usize{r / 4} * 2],
+                         sector_of_bit(bits.position(), kFourBaseStream - kFourBaseStart));
             }
             bits.row(kPlaneLuma, r);
             q.code(bits, pyramid.four->y.data() + usize{r} * 1536, four_recon.data() + usize{r} * 1536, 1536);
@@ -564,13 +558,13 @@ Result<ImagePacResult> encode_image_pac(const PcdPyramid& pyramid, const ImagePa
         sixteen_pointers.assign(4096, 0);
         for (u32 r = 0; r < 2048; ++r) {
             if (r % 2 == 0) {
-                put16(sixteen_pointers, usize{r / 2} * 4, sector_of_bit(bits.position(), kSixteenStream));
+                put_be16(&sixteen_pointers[usize{r / 2} * 4], sector_of_bit(bits.position(), kSixteenStream));
             }
             bits.row(kPlaneLuma, r);
             ql.code(bits, t.y.data() + usize{r} * 3072, y.data() + usize{r} * 3072, 3072);
         }
         for (u32 r = 0; r < 1024; ++r) {
-            put16(sixteen_pointers, usize{r} * 4 + 2, sector_of_bit(bits.position(), kSixteenStream));
+            put_be16(&sixteen_pointers[usize{r} * 4 + 2], sector_of_bit(bits.position(), kSixteenStream));
             bits.row(kPlaneC1, 2 * r);
             q1.code(bits, t.c1.data() + usize{r} * 1536, c1.data() + usize{r} * 1536, 1536);
             bits.row(kPlaneC2, 2 * r);
@@ -588,8 +582,8 @@ Result<ImagePacResult> encode_image_pac(const PcdPyramid& pyramid, const ImagePa
     // The attribute block, in its record and in each of the five slots.
     std::array<u8, 10> attr{};
     attr[2] = result.attributes;
-    put16(attr, 3, e4);
-    put16(attr, 5, e16);
+    put_be16(&attr[3], e4);
+    put_be16(&attr[5], e16);
     attr[9] = 1;
     put_record(f.first(kPcdSectorBytes), kRecordAttributes, 0, attr);
     for (const u32 s : kRecordCopies) {
@@ -608,8 +602,8 @@ Result<ImagePacResult> encode_image_pac(const PcdPyramid& pyramid, const ImagePa
     ipi[10] = 0xFF;
     ipi[11] = 1;
     ipi[12] = 0;
-    put32(ipi, 13, options.scanned ? static_cast<u32>(*options.scanned) : 0xFFFFFFFFU);
-    put32(ipi, 17, options.modified ? static_cast<u32>(*options.modified) : 0xFFFFFFFFU);
+    put_be32(&ipi[13], options.scanned ? static_cast<u32>(*options.scanned) : 0xFFFFFFFFU);
+    put_be32(&ipi[17], options.modified ? static_cast<u32>(*options.modified) : 0xFFFFFFFFU);
     ipi[21] = options.medium;
     put_text(ipi, 22, 20, options.product);
     put_text(ipi, 42, 20, options.scanner_vendor);
@@ -777,9 +771,9 @@ std::vector<u8> make_info_pcd(const std::string& serial, s64 created, s64 modifi
     b[8] = 0;
     b[9] = 6;
     put_text(b, 0x0A, 12, serial);
-    put32(b, 0x16, static_cast<u32>(created));
-    put32(b, 0x1A, static_cast<u32>(modified));
-    put16(b, 0x1E, static_cast<u32>(images.size()));
+    put_be32(&b[0x16], static_cast<u32>(created));
+    put_be32(&b[0x1A], static_cast<u32>(modified));
+    put_be16(&b[0x1E], static_cast<u32>(images.size()));
     const u32 address = session_end + 150;
     auto bcd = [](u32 v) { return static_cast<u8>(((v / 10) << 4U) | (v % 10)); };
     const std::array<u8, 3> msf{bcd(address / 75 / 60), bcd(address / 75 % 60), bcd(address % 75)};
@@ -787,13 +781,13 @@ std::vector<u8> make_info_pcd(const std::string& serial, s64 created, s64 modifi
     b[0x21] = 0x22;
     std::memcpy(out.data() + 0x22, msf.data(), 3);
     b[0x25] = 0x01;
-    put16(b, 0x26, static_cast<u32>(images.size()));
+    put_be16(&b[0x26], static_cast<u32>(images.size()));
     std::memcpy(out.data() + 0x2B, msf.data(), 3);
     put_text(b, 0x2E, 56, "");
     b[0x52] = '0';
-    put32(b, 0x66, static_cast<u32>(created));
+    put_be32(&b[0x66], static_cast<u32>(created));
     for (usize i = 0; i < images.size(); ++i) {
-        put32(b, 0x6A + 6 * i, images[i].sector);
+        put_be32(&b[0x6A + 6 * i], images[i].sector);
         b[0x6E + 6 * i] = images[i].attributes;
         b[0x6F + 6 * i] = 0x01;
     }
@@ -807,7 +801,7 @@ Result<std::vector<u8>> make_overview_pcd(std::span<const std::vector<u8>> pacs)
     std::memcpy(out.data(), "PCD_OPA", 7);
     b[7] = 0;
     b[8] = 6;
-    put16(b, 0x0A, static_cast<u32>(pacs.size()));
+    put_be16(&b[0x0A], static_cast<u32>(pacs.size()));
     for (usize i = 0; i < pacs.size(); ++i) {
         auto info = read_image_pac_info(pacs[i]);
         if (!info.ok()) {

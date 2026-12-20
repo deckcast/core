@@ -11,6 +11,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/volume.hpp>
 
+#include "le_bytes.hpp"
 #include "ntfs_blocks.hpp"
 
 #include <cstring>
@@ -21,6 +22,10 @@
 #include <vector>
 
 namespace dc::fs::ntfs_detail {
+
+using detail::put_le16;
+using detail::put_le32;
+using detail::put_le64;
 
 /// The bytes of an INDX block.
 constexpr u32 kIndexBlock = 4096;
@@ -61,24 +66,19 @@ constexpr u32 kCollateSid = 0x11;
 constexpr u32 kCollateSecurityHash = 0x12;
 constexpr u32 kCollateUlongs = 0x13;
 
-/// Puts a 16-bit little-endian value.
+/// Puts the low 16 bits of a value, little-endian. The builder keeps its sizes in u64, so these forms take a u64.
 inline void put16(u8* p, u64 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
+    put_le16(p, static_cast<u32>(v));
 }
 
-/// Puts a 32-bit little-endian value.
+/// Puts the low 32 bits of a value, little-endian.
 inline void put32(u8* p, u64 v) noexcept {
-    for (usize i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * i));
-    }
+    put_le32(p, static_cast<u32>(v));
 }
 
 /// Puts a 64-bit little-endian value.
 inline void put64(u8* p, u64 v) noexcept {
-    for (usize i = 0; i < 8; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * i));
-    }
+    put_le64(p, v);
 }
 
 /// Rounds a value up to a multiple of a step.

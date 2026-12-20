@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "flux_sides.hpp"
+#include "le_bytes.hpp"
 
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/scp.hpp>
@@ -14,6 +15,10 @@
 #include <iterator>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+
 namespace {
 
 /// The bytes of the header.
@@ -26,16 +31,6 @@ constexpr usize kExtendedTable = 0x80;
 constexpr usize kFooterBytes = 0x30;
 /// The ticks that a flux value of 0 adds to the next value.
 constexpr u64 kOverflow = 0x10000;
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
 
 /// Writes a little-endian 32-bit value at an offset.
 void set32(std::vector<u8>& out, usize at, u32 v) {

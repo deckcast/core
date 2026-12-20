@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/iso9660.hpp>
 
+#include "le_bytes.hpp"
+
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -12,6 +14,9 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
 
 namespace {
 
@@ -27,17 +32,6 @@ enum DescriptorType : u8 { kBoot = 0, kPrimary = 1, kSupplementary = 2, kPartiti
 
 /// The flags of a directory record.
 enum RecordFlag : u8 { kHidden = 0x01, kDirectory = 0x02, kMultiExtent = 0x80 };
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U);
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
 
 /// Gives a text field with the spaces at the end removed.
 std::string trim_text(const u8* p, usize n) {

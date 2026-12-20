@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "flux_sides.hpp"
+#include "le_bytes.hpp"
 
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/hfe.hpp>
@@ -17,6 +18,11 @@
 #include <tuple>
 
 namespace dc::fs {
+
+using detail::append_le;
+using detail::le16;
+using detail::le32;
+
 namespace {
 
 /// The first byte of an out-of-band block.
@@ -39,23 +45,6 @@ constexpr u8 kOobInfo = 0x04;
 constexpr u8 kOobEof = 0x0D;
 /// The value that an Ovl16 block adds.
 constexpr u64 kOverflow = 0x10000;
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
-
-/// Adds a little-endian 32-bit value.
-void put32(std::vector<u8>& out, u32 v) {
-    for (u32 i = 0; i < 4; ++i) {
-        out.push_back(static_cast<u8>(v >> (8 * i)));
-    }
-}
 
 /// Adds the header of an out-of-band block.
 void put_oob(std::vector<u8>& out, u8 type, u32 size) {
@@ -324,14 +313,14 @@ std::vector<u8> encode_kryoflux_stream(const FluxTrack& track) {
     u32 position = 0;
     usize next = 0;
     put_oob(out, kOobStreamInfo, 8);
-    put32(out, position);
-    put32(out, 0);
+    append_le(out, position, 4);
+    append_le(out, 0, 4);
     /// Adds an Index block for the pulse at a time, given the position and the time of the previous transition.
     const auto put_index = [&out, ick, sck](u32 pos, u64 time, u64 sample) {
         put_oob(out, kOobIndex, 12);
-        put32(out, pos);
-        put32(out, static_cast<u32>(sample));
-        put32(out, static_cast<u32>(std::llround(static_cast<double>(time) * ick / sck)));
+        append_le(out, pos, 4);
+        append_le(out, static_cast<u32>(sample), 4);
+        append_le(out, static_cast<u32>(std::llround(static_cast<double>(time) * ick / sck)), 4);
     };
     u64 in_time = 0;
     u64 start = 0;
@@ -370,8 +359,8 @@ std::vector<u8> encode_kryoflux_stream(const FluxTrack& track) {
         put_index(position, pulses[next], pulses[next] - start);
     }
     put_oob(out, kOobStreamEnd, 8);
-    put32(out, position);
-    put32(out, 0);
+    append_le(out, position, 4);
+    append_le(out, 0, 4);
     put_oob(out, kOobEof, 0x0D0D);
     return out;
 }

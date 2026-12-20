@@ -5,6 +5,7 @@
 // the names of TN1150.
 
 #include "deckcast/fs/hfsplus.hpp"
+#include "le_bytes.hpp"
 
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/partition.hpp>
@@ -18,6 +19,10 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::be16;
+using detail::be32;
+using detail::be64;
 
 namespace {
 
@@ -81,21 +86,6 @@ constexpr usize kNodeCacheSize = 4096;
 constexpr std::u16string_view kPrivateFiles{u"\0\0\0\0HFS+ Private Data", 21};
 /// The name of the private folder of folder hard links.
 constexpr std::u16string_view kPrivateFolders = u".HFS+ Private Directory Data\r";
-
-/// Reads a big-endian 16-bit value.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>((p[0] << 8) | p[1]);
-}
-
-/// Reads a big-endian 32-bit value.
-u32 be32(const u8* p) noexcept {
-    return (u32{p[0]} << 24) | (u32{p[1]} << 16) | (u32{p[2]} << 8) | u32{p[3]};
-}
-
-/// Reads a big-endian 64-bit value.
-u64 be64(const u8* p) noexcept {
-    return (u64{be32(p)} << 32) | be32(p + 4);
-}
 
 /// Gives the date of an HFS+ time: seconds since 1904-01-01 00:00. 0 gives no date.
 DateTime hfs_time(u32 seconds) {

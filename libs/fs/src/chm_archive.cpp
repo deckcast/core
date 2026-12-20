@@ -7,6 +7,7 @@
 
 #include "archive_internal.hpp"
 #include "image_io.hpp"
+#include "le_bytes.hpp"
 #include "lzx.hpp"
 
 #include <algorithm>
@@ -40,17 +41,6 @@ constexpr const char* kControl = "::DataSpace/Storage/MSCompressed/ControlData";
 /// The reset table of the section: the compressed offset of each frame.
 constexpr const char* kResetTable =
     "::DataSpace/Storage/MSCompressed/Transform/{7FC28940-9D31-11D0-9B27-00A0C91E9C7C}/InstanceData/ResetTable";
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) | (static_cast<u32>(p[2]) << 16) |
-           (static_cast<u32>(p[3]) << 24);
-}
-
-/// Reads a little-endian 64-bit value.
-u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32);
-}
 
 /// Gives a parse error for a damaged CHM file.
 Error bad_chm(const std::string& what) {

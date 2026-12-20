@@ -5,6 +5,7 @@
 #include <deckcast/fs/extent_read.hpp>
 
 #include "cpm_layout.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,9 +14,12 @@
 #include <tuple>
 
 namespace dc::fs {
-namespace {
 
 using detail::cpm_record_offset;
+using detail::le16;
+
+namespace {
+
 /// The bytes of a CP/M record.
 constexpr u32 kRecord = detail::kCpmRecord;
 /// The bytes of a directory entry.
@@ -37,11 +41,6 @@ const std::array<CpmFormat, 6> kFormats{{
     {"Amstrad PCW 720 KB", 80, 2, 9, 512, 1, 2048, 256, {}},
     {"Amstrad PCW16 1.44 MB", 80, 2, 18, 512, 1, 4096, 256, {}},
 }};
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
 
 /// Tells if a name byte (without its attribute bit) is a printable character.
 bool name_byte_ok(u8 b) noexcept {

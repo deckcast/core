@@ -43,15 +43,6 @@ constexpr u32 kFiveEntryId = 0xA5A5A5A5;
 /// The most bits of an LZW code of method 2.
 constexpr unsigned kLzwMaxBits = 14;
 
-/// Gives a big-endian u16.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>(get_be(p, 2));
-}
-/// Gives a big-endian u32.
-u32 be32(const u8* p) noexcept {
-    return static_cast<u32>(get_be(p, 4));
-}
-
 /// A fork of a file in the archive: where its compressed bytes are and how to expand them.
 struct Fork {
     u64 offset{0};      ///< The byte offset of the compressed bytes in the file.
@@ -452,6 +443,7 @@ constexpr std::array<int, 37> kMetaCodes{0x5d8, 0x058, 0x040, 0x0c0, 0x000, 0x07
 constexpr std::array<int, 37> kMetaLengths{11, 8,  8,  8,  8,  7,  6,  5,  5,  5,  5,  6,  5, 6, 7, 7, 9, 12, 10,
                                            11, 11, 12, 12, 11, 11, 11, 12, 12, 12, 12, 12, 5, 2, 2, 3, 4, 5};
 
+#include "le_bytes.hpp"
 #include "stuffit_tables.inc"
 
 /// Reads the code lengths of one code with the meta-code ("Reading a code").

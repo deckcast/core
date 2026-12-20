@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "ewf_internal.hpp"
+#include "le_bytes.hpp"
 
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/path.hpp>
@@ -741,7 +742,7 @@ Result<usize> EwfImage::read_chunk(u64 chunk, std::span<u8> out) {
     switch (c.kind) {
         case ChunkKind::pattern: {
             std::array<u8, 8> pattern{};
-            put64(pattern.data(), c.offset);
+            put_le64(pattern.data(), c.offset);
             for (usize i = 0; i < len; ++i) {
                 out[i] = pattern[i % 8];
             }

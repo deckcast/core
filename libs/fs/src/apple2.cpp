@@ -5,6 +5,7 @@
 
 #include <deckcast/fs/extent_read.hpp>
 #include "apple2_layout.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,15 @@
 #include <optional>
 
 namespace dc::fs {
+
+using detail::kDosToPhysical;
+using detail::kPhysicalToDos;
+using detail::kPhysicalToProdos;
+using detail::kProdosToPhysical;
+using detail::le16;
+using detail::le24;
+using detail::le32;
+
 namespace {
 
 /// The bytes of an Apple II sector.
@@ -29,26 +39,6 @@ constexpr usize kEntryBytes = 39;
 constexpr usize kEntriesPerBlock = 13;
 /// The deepest folder that the reader follows.
 constexpr u32 kMaxDepth = 32;
-
-using detail::kDosToPhysical;
-using detail::kPhysicalToDos;
-using detail::kPhysicalToProdos;
-using detail::kProdosToPhysical;
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Reads a little-endian 24-bit value.
-u32 le24(const u8* p) noexcept {
-    return le16(p) | (u32{p[2]} << 16U);
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return le16(p) | (le16(p + 2) << 16U);
-}
 
 /// Gives the date of a ProDOS date and time (4 bytes: the date word, the minute and the hour).
 DateTime prodos_date(const u8* p) {

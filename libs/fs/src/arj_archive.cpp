@@ -8,6 +8,7 @@
 
 #include "archive_internal.hpp"
 #include "image_io.hpp"
+#include "le_bytes.hpp"
 #include "lzh.hpp"
 
 #include <deckcast/cd/crc.hpp>
@@ -68,17 +69,6 @@ constexpr std::array<u16, 32> kCp1252High{
     0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
     0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
 };
-
-/// Reads a little-endian 16-bit value.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8));
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) | (static_cast<u32>(p[2]) << 16) |
-           (static_cast<u32>(p[3]) << 24);
-}
 
 /// Gives a parse error for a damaged ARJ archive.
 Error bad_arj(const std::string& what) {

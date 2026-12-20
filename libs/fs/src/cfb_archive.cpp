@@ -7,6 +7,7 @@
 
 #include "archive_internal.hpp"
 #include "image_io.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,11 +46,6 @@ constexpr u64 kMaxFatSectors = u64{1} << 20;
 constexpr u64 kFiletimeToUnix = 116444736000000000ULL;
 /// The characters of the Windows Installer stream names, in the order of their codes.
 constexpr std::string_view kMsiAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._";
-
-/// Gives a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(get_le(p, 4));
-}
 
 /// Appends a code point as UTF-8.
 void append_utf8(std::string& out, u32 cp) {

@@ -4,11 +4,17 @@
 #include <deckcast/fs/emu_e4.hpp>
 #include <deckcast/fs/extent_read.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+
 namespace {
 
 /// The bytes of one block.
@@ -23,16 +29,6 @@ constexpr usize kFolderBlocks = 7;
 constexpr u16 kLastCluster = 0x7FFF;
 /// The highest block of the tables that the reader takes (the tables are at the start of the volume).
 constexpr u32 kMaxTableBlock = 1U << 20U;
-
-/// Reads a 16-bit little-endian value.
-u16 le16(const u8* p) {
-    return static_cast<u16>(p[0] | (u32{p[1]} << 8U));
-}
-
-/// Reads a 32-bit little-endian value.
-u32 le32(const u8* p) {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
 
 /// The fields of block 0.
 struct Header {

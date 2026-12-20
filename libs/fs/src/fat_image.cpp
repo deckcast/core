@@ -9,6 +9,7 @@
 #include <deckcast/fs/fat32.hpp>
 
 #include "fat_editor.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +17,9 @@
 #include <set>
 
 namespace dc::fs {
+
+using detail::put_le16;
+using detail::put_le32;
 
 namespace {
 
@@ -46,18 +50,6 @@ constexpr std::array<u8, 34> kBootCode{
 };
 /// The message of the boot code, at byte 60h.
 constexpr std::string_view kBootMessage = "Not a system disk. Press a key to start from the next device.\r\n";
-
-/// Puts a 16-bit little-endian value.
-void put16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8);
-}
-
-/// Puts a 32-bit little-endian value.
-void put32(u8* p, u32 v) noexcept {
-    put16(p, v & 0xFFFF);
-    put16(p + 2, v >> 16);
-}
 
 }  // namespace
 
@@ -94,21 +86,21 @@ Result<std::vector<u8>> make_floppy_image(const FloppyFormat& format, const Flop
     std::string oem = options.oem.substr(0, 8);
     oem.resize(8, ' ');
     std::memcpy(b + 3, oem.data(), 8);
-    put16(b + 11, 512);
+    put_le16(b + 11, 512);
     b[13] = format.sectors_per_cluster;
-    put16(b + 14, 1);
+    put_le16(b + 14, 1);
     b[16] = 2;
-    put16(b + 17, format.root_entries);
-    put16(b + 19, format.sectors());
+    put_le16(b + 17, format.root_entries);
+    put_le16(b + 19, format.sectors());
     b[21] = format.media;
-    put16(b + 22, format.fat_sectors);
-    put16(b + 24, format.sectors_per_track);
-    put16(b + 26, format.heads);
-    put32(b + 28, 0);
-    put32(b + 32, 0);
+    put_le16(b + 22, format.fat_sectors);
+    put_le16(b + 24, format.sectors_per_track);
+    put_le16(b + 26, format.heads);
+    put_le32(b + 28, 0);
+    put_le32(b + 32, 0);
     b[36] = 0x00;
     b[38] = 0x29;
-    put32(b + 39, options.volume_id);
+    put_le32(b + 39, options.volume_id);
     const auto label = detail::fat_label_field(options.label.empty() ? std::string_view("NO NAME") : options.label);
     std::memcpy(b + 43, label.data(), 11);
     std::memcpy(b + 54, "FAT12   ", 8);

@@ -7,6 +7,7 @@
 
 #include "erase_plan_util.hpp"
 #include "fat_layout.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,9 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
 
 namespace {
 
@@ -45,17 +49,6 @@ constexpr std::array<u16, 128> kCp437High{
     0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229, 0x2261, 0x00B1, 0x2265, 0x2264, 0x2320,
     0x2321, 0x00F7, 0x2248, 0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
 };
-
-/// Reads a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
 
 /// Appends a code point to UTF-8 text.
 void put_utf8(std::string& out, u32 c) {

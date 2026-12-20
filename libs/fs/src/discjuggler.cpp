@@ -5,6 +5,8 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -14,6 +16,8 @@
 #include <vector>
 
 namespace dc::fs {
+
+using detail::append_le;
 
 namespace {
 
@@ -144,13 +148,6 @@ u32 sector_size_of(u32 code) noexcept {
     }
 }
 
-/// Appends a little-endian value of n bytes.
-void put_le(std::vector<u8>& out, u64 v, usize n) {
-    for (usize i = 0; i < n; ++i) {
-        out.push_back(static_cast<u8>(v >> (8 * i)));
-    }
-}
-
 /// Appends n zero bytes.
 void put_zeros(std::vector<u8>& out, usize n) {
     out.insert(out.end(), n, u8{0});
@@ -176,13 +173,13 @@ void put_extension(std::vector<u8>& out) {
 /// tracks, the two start marks, the track count, the file name, the disc fields (the lead-out as the capacity and the
 /// length, and the medium type), an empty volume ID, the MCN fields and the CD-TEXT length.
 void put_disc_block(std::vector<u8>& d, const DiscLayout& layout, std::string_view name) {
-    put_le(d, 0, 2);
+    append_le(d, 0, 2);
     put_zeros(d, 5);
     d.insert(d.end(), kTrackMark.begin(), kTrackMark.end());
     d.insert(d.end(), kTrackMark.begin(), kTrackMark.end());
     put_zeros(d, 3);
-    put_le(d, std::min<usize>(layout.tracks.size(), 99), 1);
-    put_le(d, name.size(), 1);
+    append_le(d, std::min<usize>(layout.tracks.size(), 99), 1);
+    append_le(d, name.size(), 1);
     d.insert(d.end(), name.begin(), name.end());
     const auto leadout = static_cast<u32>(layout.sessions.back().leadout);
     std::array<u8, 35> disc{};
@@ -194,12 +191,12 @@ void put_disc_block(std::vector<u8>& d, const DiscLayout& layout, std::string_vi
     disc[29] = static_cast<u8>(kMediumCd);
     std::copy(value.begin(), value.end(), disc.begin() + 31);  // The disc length.
     d.insert(d.end(), disc.begin(), disc.end());
-    put_le(d, 0, 1);  // The volume ID: empty.
+    append_le(d, 0, 1);  // The volume ID: empty.
     const std::array<u8, 9> after_id{0, 1, 0, 0, 0, 1, 0, 0, 0};
     d.insert(d.end(), after_id.begin(), after_id.end());
-    put_zeros(d, 13);  // The MCN.
-    put_le(d, 0, 4);   // The MCN is not valid.
-    put_le(d, 0, 4);   // No CD-TEXT.
+    put_zeros(d, 13);    // The MCN.
+    append_le(d, 0, 4);  // The MCN is not valid.
+    append_le(d, 0, 4);  // No CD-TEXT.
     put_zeros(d, 8);
 }
 
@@ -428,7 +425,7 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
     const auto name = path_to_utf8(cdi.filename());
     const auto name_bytes = std::min<usize>(name.size(), 255);
     std::vector<u8> d;
-    put_le(d, layout.sessions.size(), 2);
+    append_le(d, layout.sessions.size(), 2);
     for (const auto& session : layout.sessions) {
         std::vector<usize> own;
         for (usize i = 0; i < layout.tracks.size(); ++i) {
@@ -436,16 +433,16 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
                 own.push_back(i);
             }
         }
-        put_le(d, own.size(), 2);
+        append_le(d, own.size(), 2);
         for (const usize i : own) {
             const auto& t = layout.tracks[i];
             const s32 pregap = t.start - first_stored(i);
             const s32 length = t.end - t.start;
-            put_le(d, 0, 4);
+            append_le(d, 0, 4);
             d.insert(d.end(), kTrackMark.begin(), kTrackMark.end());
             d.insert(d.end(), kTrackMark.begin(), kTrackMark.end());
             put_zeros(d, 4);
-            put_le(d, name_bytes, 1);
+            append_le(d, name_bytes, 1);
             d.insert(d.end(), name.begin(), name.begin() + static_cast<std::ptrdiff_t>(name_bytes));
             // The fields after the name. libmirage (a black-box check in CI) wants 2 in byte 11.
             std::array<u8, 19> after{};
@@ -453,21 +450,21 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
             d.insert(d.end(), after.begin(), after.end());
             // The DiscJuggler 4 flag and its 8 bytes, which libmirage (a black-box check in CI) wants. The medium
             // type is in the last 2 bytes.
-            put_le(d, kExtraFlag, 4);
+            append_le(d, kExtraFlag, 4);
             put_zeros(d, 6);
-            put_le(d, kMediumCd, 2);
+            append_le(d, kMediumCd, 2);
             // libmirage (a black-box check in CI) reads the number of indices here: index 0 is the pregap and
             // index 1 is the length.
-            put_le(d, 2, 2);
-            put_le(d, static_cast<u32>(pregap), 4);
-            put_le(d, static_cast<u32>(length), 4);
+            append_le(d, 2, 2);
+            append_le(d, static_cast<u32>(pregap), 4);
+            append_le(d, static_cast<u32>(length), 4);
             put_zeros(d, 6);
-            put_le(d, t.mode == TrackMode::audio ? 0U : t.mode == TrackMode::mode1 ? 1U : 2U, 4);
+            append_le(d, t.mode == TrackMode::audio ? 0U : t.mode == TrackMode::mode1 ? 1U : 2U, 4);
             put_zeros(d, 12);
-            put_le(d, static_cast<u32>(t.start), 4);
-            put_le(d, static_cast<u32>(pregap + length), 4);
+            append_le(d, static_cast<u32>(t.start), 4);
+            append_le(d, static_cast<u32>(pregap + length), 4);
             put_zeros(d, 16);
-            put_le(d, 2, 4);  // 2352-byte sectors.
+            append_le(d, 2, 4);  // 2352-byte sectors.
             put_zeros(d, 29);
             put_extension(d);
         }
@@ -476,8 +473,8 @@ Result<void> write_discjuggler(const std::filesystem::path& cdi, DiscImage& imag
         put_zeros(d, &session == &layout.sessions.back() ? 12 : 13);
     }
     put_disc_block(d, layout, name.substr(0, name_bytes));
-    put_le(d, kVersion35, 4);
-    put_le(d, d.size() + 4, 4);  // From the descriptor to the end of the file, with the trailer.
+    append_le(d, kVersion35, 4);
+    append_le(d, d.size() + 4, 4);  // From the descriptor to the end of the file, with the trailer.
     data.write(reinterpret_cast<const char*>(d.data()), static_cast<std::streamsize>(d.size()));
     data.close();
     if (!data) {

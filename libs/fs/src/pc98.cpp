@@ -4,12 +4,20 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/pc98.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <map>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::put_le16;
+using detail::put_le32;
+
 namespace {
 
 /// The offset of the D88 track table.
@@ -22,29 +30,6 @@ constexpr u32 kD88OldHeader = 0x2A0;
 constexpr usize kD88Sector = 16;
 /// The bytes of the FDI header that DeckCast writes.
 constexpr u32 kFdiHeader = 4096;
-
-/// Reads a little-endian 16-bit value.
-u32 le16(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U);
-}
-
-/// Reads a little-endian 32-bit value.
-u32 le32(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
-
-/// Writes a little-endian 16-bit value.
-void put16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-
-/// Writes a little-endian 32-bit value.
-void put32(u8* p, u32 v) noexcept {
-    for (u32 i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Tells if a sector size is a power of two from 128 to 8192 bytes.
 bool sector_size_ok(u32 bytes) noexcept {
@@ -92,7 +77,7 @@ void read_d88_track(std::span<const u8> file, usize at, usize end, std::vector<D
         // The data size field is often wrong: take it when the next sector header follows it, else the size of N.
         u32 length = 0;
         bool found = false;
-        for (const u32 candidate : {le16(h + 14), s.bytes}) {
+        for (const u32 candidate : {u32{le16(h + 14)}, s.bytes}) {
             const usize next = at + kD88Sector + candidate;
             if (next > end) {
                 continue;
@@ -246,20 +231,20 @@ Result<std::vector<u8>> encode_d88(std::span<const u8> image, const Pc98Geometry
     std::vector<u8> out(kD88Header + track_bytes * g.cylinders * g.heads, 0);
     std::copy_n(name.begin(), std::min<usize>(name.size(), 16), out.begin());
     out[0x1B] = media;
-    put32(&out[0x1C], static_cast<u32>(out.size()));
+    put_le32(&out[0x1C], static_cast<u32>(out.size()));
     usize at = kD88Header;
     const u8* data = image.data();
     for (u32 c = 0; c < g.cylinders; ++c) {
         for (u32 h = 0; h < g.heads; ++h) {
-            put32(&out[kD88Table + 4 * (usize{c} * g.heads + h)], static_cast<u32>(at));
+            put_le32(&out[kD88Table + 4 * (usize{c} * g.heads + h)], static_cast<u32>(at));
             for (u32 r = 1; r <= g.sectors; ++r) {
                 u8* s = &out[at];
                 s[0] = static_cast<u8>(c);
                 s[1] = static_cast<u8>(h);
                 s[2] = static_cast<u8>(r);
                 s[3] = static_cast<u8>(n);
-                put16(s + 4, g.sectors);
-                put16(s + 14, g.sector_bytes);
+                put_le16(s + 4, g.sectors);
+                put_le16(s + 14, g.sector_bytes);
                 std::copy_n(data, g.sector_bytes, s + kD88Sector);
                 data += g.sector_bytes;
                 at += kD88Sector + g.sector_bytes;
@@ -288,13 +273,13 @@ Result<std::vector<u8>> encode_fdi(std::span<const u8> image, const Pc98Geometry
     }
     std::vector<u8> out(kFdiHeader, 0);
     const u32 type = g.sector_bytes == 1024 || g.sectors == 15 ? 0x90 : g.sectors == 18 ? 0x30 : 0x10;
-    put32(&out[4], type);
-    put32(&out[8], kFdiHeader);
-    put32(&out[12], static_cast<u32>(image.size()));
-    put32(&out[16], g.sector_bytes);
-    put32(&out[20], g.sectors);
-    put32(&out[24], g.heads);
-    put32(&out[28], g.cylinders);
+    put_le32(&out[4], type);
+    put_le32(&out[8], kFdiHeader);
+    put_le32(&out[12], static_cast<u32>(image.size()));
+    put_le32(&out[16], g.sector_bytes);
+    put_le32(&out[20], g.sectors);
+    put_le32(&out[24], g.heads);
+    put_le32(&out[28], g.cylinders);
     out.insert(out.end(), image.begin(), image.end());
     return out;
 }

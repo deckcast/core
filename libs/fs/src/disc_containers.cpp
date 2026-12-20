@@ -6,6 +6,8 @@
 #include <deckcast/fs/disc_containers.hpp>
 #include <deckcast/fs/raw_image.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -18,6 +20,11 @@
 #include <vector>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::les32;
 
 namespace {
 
@@ -33,26 +40,6 @@ constexpr usize kC2dBlockBytes = 44;
 constexpr u32 kC2dMaxBlocks = 400;
 /// The highest first LBA of a BlindWrite data block.
 constexpr s32 kMaxBlockLba = 10'000'000;
-
-/// Gives a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (u32{p[1]} << 8U));
-}
-
-/// Gives a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return p[0] | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
-
-/// Gives a little-endian s32.
-s32 les32(const u8* p) noexcept {
-    return static_cast<s32>(le32(p));
-}
-
-/// Gives a little-endian u64.
-u64 le64(const u8* p) noexcept {
-    return le32(p) | (u64{le32(p + 4)} << 32U);
-}
 
 /// Gives a text in lower case (ASCII letters only).
 std::string lower(std::string text) {

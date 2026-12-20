@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "deckcast/fs/hfs.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,9 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::be16;
+using detail::be32;
 
 namespace {
 
@@ -48,16 +52,6 @@ constexpr std::array<u16, 128> kMacRoman{
     0x20AC, 0x2039, 0x203A, 0xFB01, 0xFB02, 0x2021, 0x00B7, 0x201A, 0x201E, 0x2030, 0x00C2, 0x00CA, 0x00C1,
     0x00CB, 0x00C8, 0x00CD, 0x00CE, 0x00CF, 0x00CC, 0x00D3, 0x00D4, 0xF8FF, 0x00D2, 0x00DA, 0x00DB, 0x00D9,
     0x0131, 0x02C6, 0x02DC, 0x00AF, 0x02D8, 0x02D9, 0x02DA, 0x00B8, 0x02DD, 0x02DB, 0x02C7};
-
-/// Reads a big-endian 16-bit value.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>((p[0] << 8) | p[1]);
-}
-
-/// Reads a big-endian 32-bit value.
-u32 be32(const u8* p) noexcept {
-    return (u32{p[0]} << 24) | (u32{p[1]} << 16) | (u32{p[2]} << 8) | u32{p[3]};
-}
 
 /// Gives the date of an HFS time: seconds since 1904-01-01 00:00 (local time). 0 gives no date.
 DateTime hfs_date(u32 seconds) {

@@ -3,12 +3,19 @@
 
 #include <deckcast/fs/msa.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <string>
 
 namespace dc::fs {
+
+using detail::append_be;
+using detail::be16;
+using detail::le16;
+
 namespace {
 
 /// The mark of an MSA file.
@@ -22,22 +29,6 @@ constexpr u8 kRunMark = 0xE5;
 constexpr u32 kMaxSectors = 64;
 /// The most tracks that the reader takes.
 constexpr u32 kMaxTracks = 256;
-
-/// Reads a big-endian 16-bit value.
-u16 be16(const u8* p) noexcept {
-    return static_cast<u16>((p[0] << 8) | p[1]);
-}
-
-/// Reads a little-endian 16-bit value.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8));
-}
-
-/// Puts a big-endian 16-bit value at the end of the bytes.
-void put_be16(std::vector<u8>& out, u32 v) {
-    out.push_back(static_cast<u8>(v >> 8));
-    out.push_back(static_cast<u8>(v));
-}
 
 /// The fields of the MSA header.
 struct Header {
@@ -78,7 +69,7 @@ std::vector<u8> encode_track(std::span<const u8> track) {
         if (run >= 4 || b == kRunMark) {
             out.push_back(kRunMark);
             out.push_back(b);
-            put_be16(out, static_cast<u32>(run));
+            append_be(out, static_cast<u32>(run), 2);
         } else {
             out.insert(out.end(), track.begin() + static_cast<std::ptrdiff_t>(i),
                        track.begin() + static_cast<std::ptrdiff_t>(i + run));
@@ -187,19 +178,19 @@ Result<std::vector<u8>> encode_msa(std::span<const u8> image, u32 sectors_per_tr
     }
     std::vector<u8> out;
     out.reserve(kHeaderBytes + image.size() / 2);
-    put_be16(out, kMsaMark);
-    put_be16(out, sectors_per_track);
-    put_be16(out, heads - 1);
-    put_be16(out, 0);
-    put_be16(out, static_cast<u32>(tracks - 1));
+    append_be(out, kMsaMark, 2);
+    append_be(out, sectors_per_track, 2);
+    append_be(out, heads - 1, 2);
+    append_be(out, 0, 2);
+    append_be(out, static_cast<u32>(tracks - 1), 2);
     for (usize t = 0; t < tracks * heads; ++t) {
         const auto track = image.subspan(t * track_bytes, track_bytes);
         const auto packed = encode_track(track);
         if (packed.empty()) {
-            put_be16(out, static_cast<u32>(track_bytes));
+            append_be(out, static_cast<u32>(track_bytes), 2);
             out.insert(out.end(), track.begin(), track.end());
         } else {
-            put_be16(out, static_cast<u32>(packed.size()));
+            append_be(out, static_cast<u32>(packed.size()), 2);
             out.insert(out.end(), packed.begin(), packed.end());
         }
     }

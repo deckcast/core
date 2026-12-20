@@ -4,6 +4,7 @@
 #include "deckcast/fs/ensoniq.hpp"
 
 #include "deckcast/fs/extent_read.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,10 @@
 #include <iterator>
 
 namespace dc::fs {
+
+using detail::be16;
+using detail::be24;
+using detail::be32;
 
 namespace {
 
@@ -40,21 +45,6 @@ constexpr u32 kMaxBlocks = 1U << 24U;
 constexpr usize kGkhLead = 8;
 constexpr usize kGkhTagBytes = 10;
 constexpr u8 kGkhDataTag = 0x0B;
-
-/// Reads a 16-bit value, most significant byte first.
-u16 be16(const u8* p) {
-    return static_cast<u16>((p[0] << 8U) | p[1]);
-}
-
-/// Reads a 24-bit value, most significant byte first.
-u32 be24(const u8* p) {
-    return (u32{p[0]} << 16U) | (u32{p[1]} << 8U) | p[2];
-}
-
-/// Reads a 32-bit value, most significant byte first.
-u32 be32(const u8* p) {
-    return (u32{p[0]} << 24U) | (u32{p[1]} << 16U) | (u32{p[2]} << 8U) | p[3];
-}
 
 /// Gives the name of a directory entry: the 12 bytes without the spaces at the end. Bytes that are not printable
 /// ASCII, and "/", become "_".

@@ -6,6 +6,7 @@
 #include "erase_plan_util.hpp"
 #include "exfat_util.hpp"
 #include "fat_layout.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,10 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
 
 namespace {
 
@@ -42,22 +47,6 @@ constexpr usize kNameChars = 15;
 constexpr u32 kBadCluster = 0xFFFFFFF7;
 /// The largest number of FAT sectors that the cache keeps before it starts again.
 constexpr usize kFatCacheSectors = 4096;
-
-/// Reads a little-endian u16.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a little-endian u32.
-u32 le32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8U) | (static_cast<u32>(p[2]) << 16U) |
-           (static_cast<u32>(p[3]) << 24U);
-}
-
-/// Reads a little-endian u64.
-u64 le64(const u8* p) noexcept {
-    return static_cast<u64>(le32(p)) | (static_cast<u64>(le32(p + 4)) << 32U);
-}
 
 /// Appends a code point to UTF-8 text.
 void put_utf8(std::string& out, u32 c) {

@@ -6,6 +6,8 @@
 
 #include <deckcast/fs/udf_reader.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -13,6 +15,10 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
 
 namespace {
 
@@ -32,21 +38,6 @@ enum Tag : u16 {
 
 /// The deepest chain of allocation extent descriptors that the reader follows.
 constexpr int kMaxAdChain = 1024;
-
-/// Reads a 16-bit little-endian value.
-u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-
-/// Reads a 32-bit little-endian value.
-u32 le32(const u8* p) noexcept {
-    return u32{le16(p)} | (u32{le16(p + 2)} << 16U);
-}
-
-/// Reads a 64-bit little-endian value.
-u64 le64(const u8* p) noexcept {
-    return u64{le32(p)} | (u64{le32(p + 4)} << 32U);
-}
 
 /// Tells if a descriptor tag has the identifier and a good checksum (the sum of bytes 0 to 3 and 5 to 15).
 bool tag_is(std::span<const u8> d, u16 id) noexcept {

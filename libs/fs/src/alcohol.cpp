@@ -5,6 +5,8 @@
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 
+#include "le_bytes.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -12,6 +14,9 @@
 #include <string>
 
 namespace dc::fs {
+
+using detail::get_le;
+using detail::put_le;
 
 namespace {
 
@@ -22,22 +27,6 @@ constexpr usize kExtraBytes = 8;
 constexpr usize kFooterBytes = 16;
 /// The pregap of track 1 (00:00:00 to 00:02:00), which an MDF file does not hold.
 constexpr u32 kFirstPregap = 150;
-
-/// Reads a little-endian value of n bytes.
-u64 get_le(const u8* p, usize n) noexcept {
-    u64 v = 0;
-    for (usize i = 0; i < n; ++i) {
-        v |= u64{p[i]} << (8 * i);
-    }
-    return v;
-}
-
-/// Writes a little-endian value of n bytes.
-void put_le(u8* p, u64 v, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) {
-        p[i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Gives the mode byte of a track entry: A9h audio, AAh Mode 1, ABh Mode 2.
 u8 mode_byte(TrackMode mode) noexcept {

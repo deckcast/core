@@ -3,6 +3,7 @@
 #include <deckcast/fs/iso_builder.hpp>
 
 #include "el_torito.hpp"
+#include "le_bytes.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -15,6 +16,11 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::put_be16;
+using detail::put_be32;
+using detail::put_le16;
+using detail::put_le32;
 
 namespace {
 
@@ -48,32 +54,6 @@ constexpr usize kXaBytes = 14;
 constexpr u32 kXaFolder = 0x8D55;
 /// The XA attributes of a file: as a folder, without the directory bit.
 constexpr u32 kXaFile = 0x0D55;
-
-/// Writes a little-endian 16-bit value.
-void put_le16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-
-/// Writes a big-endian 16-bit value.
-void put_be16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v >> 8U);
-    p[1] = static_cast<u8>(v);
-}
-
-/// Writes a little-endian 32-bit value.
-void put_le32(u8* p, u32 v) noexcept {
-    for (u32 i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * i));
-    }
-}
-
-/// Writes a big-endian 32-bit value.
-void put_be32(u8* p, u32 v) noexcept {
-    for (u32 i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * (3 - i)));
-    }
-}
 
 /// Writes a 16-bit value in both byte orders: little-endian, then big-endian.
 void put_both16(u8* p, u32 v) noexcept {

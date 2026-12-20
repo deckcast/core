@@ -7,6 +7,7 @@
 #include <deckcast/fs/dmg.hpp>
 
 #include "dmg_store.hpp"
+#include "le_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,26 +38,13 @@
 
 namespace dc::fs {
 
+using detail::get_be;
+using detail::put_be;
+
 namespace {
 
 constexpr u32 kSector = 512;
 constexpr usize kKolyBytes = 512;
-
-/// Reads a big-endian value of n bytes.
-u64 get_be(const u8* p, usize n) noexcept {
-    u64 v = 0;
-    for (usize i = 0; i < n; ++i) {
-        v = (v << 8U) | p[i];
-    }
-    return v;
-}
-
-/// Writes a big-endian value of n bytes.
-void put_be(u8* p, u64 v, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) {
-        p[n - 1 - i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Expands a bzip2 chunk into out, which has the size of the expanded chunk.
 Result<void> expand_bzip2(std::span<u8> in, std::span<u8> out) {

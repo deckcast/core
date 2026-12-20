@@ -7,6 +7,7 @@
 #include <deckcast/fs/fat32.hpp>
 
 #include "boot/boot_code.hpp"
+#include "le_bytes.hpp"
 #include "udf_descriptors.hpp"
 
 #include <algorithm>
@@ -16,6 +17,9 @@
 #include <utility>
 
 namespace dc::fs {
+
+using detail::put_le16;
+using detail::put_le32;
 
 namespace {
 
@@ -32,18 +36,6 @@ constexpr usize kLongChars = 13;
 constexpr usize kMaxFolderEntries = 65536;
 /// The bytes of a part of a file or of the FAT for one write.
 constexpr usize kPart = usize{4} << 20;
-
-/// Puts a 16-bit little-endian value.
-void put16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8);
-}
-
-/// Puts a 32-bit little-endian value.
-void put32(u8* p, u32 v) noexcept {
-    put16(p, v & 0xFFFF);
-    put16(p + 2, v >> 16);
-}
 
 /// Tells if a value is a power of two.
 bool power_of_two(u64 v) noexcept {
@@ -131,14 +123,14 @@ void put_short(u8* e, std::span<const char, 11> name, u8 attributes, u32 cluster
     e[11] = attributes;
     const u32 date = fat_date(when);
     const u32 time = fat_time(when);
-    put16(e + 14, time);
-    put16(e + 16, date);
-    put16(e + 18, date);
-    put16(e + 20, cluster >> 16);
-    put16(e + 22, time);
-    put16(e + 24, date);
-    put16(e + 26, cluster & 0xFFFF);
-    put32(e + 28, size);
+    put_le16(e + 14, time);
+    put_le16(e + 16, date);
+    put_le16(e + 18, date);
+    put_le16(e + 20, cluster >> 16);
+    put_le16(e + 22, time);
+    put_le16(e + 24, date);
+    put_le16(e + 26, cluster & 0xFFFF);
+    put_le32(e + 28, size);
 }
 
 /// Puts the long name entries of an item, the last part first, and gives the next entry.
@@ -153,7 +145,7 @@ u8* put_long(u8* e, const Item& item) {
         for (usize i = 0; i < kLongChars; ++i) {
             const usize at = (k - 1) * kLongChars + i;
             const u32 c = at < item.utf16.size() ? item.utf16[at] : at == item.utf16.size() ? 0U : 0xFFFFU;
-            put16(e + kPlace[i], c);
+            put_le16(e + kPlace[i], c);
         }
         e += kEntry;
     }
@@ -167,22 +159,22 @@ std::vector<u8> boot_sector(const Fat32Layout& l, const Fat32Options& options, s
     s[1] = 0x58;
     s[2] = 0x90;
     std::memcpy(&s[3], "MSWIN4.1", 8);
-    put16(&s[11], l.sector_size);
+    put_le16(&s[11], l.sector_size);
     s[13] = static_cast<u8>(l.sectors_per_cluster);
-    put16(&s[14], l.reserved_sectors);
+    put_le16(&s[14], l.reserved_sectors);
     s[16] = 2;
     s[21] = 0xF8;
-    put16(&s[24], 63);
-    put16(&s[26], 255);
-    put32(&s[28], options.hidden_sectors);
-    put32(&s[32], static_cast<u32>(l.sectors));
-    put32(&s[36], l.fat_sectors);
-    put32(&s[44], 2);
-    put16(&s[48], 1);
-    put16(&s[50], 6);
+    put_le16(&s[24], 63);
+    put_le16(&s[26], 255);
+    put_le32(&s[28], options.hidden_sectors);
+    put_le32(&s[32], static_cast<u32>(l.sectors));
+    put_le32(&s[36], l.fat_sectors);
+    put_le32(&s[44], 2);
+    put_le16(&s[48], 1);
+    put_le16(&s[50], 6);
     s[64] = 0x80;
     s[66] = 0x29;
-    put32(&s[67], options.volume_id);
+    put_le32(&s[67], options.volume_id);
     std::memcpy(&s[71], label.data(), 11);
     std::memcpy(&s[82], "FAT32   ", 8);
     if (options.bios_boot) {
@@ -200,11 +192,11 @@ std::vector<u8> boot_sector(const Fat32Layout& l, const Fat32Options& options, s
 /// Makes the FSInfo sector with the free clusters and the next free cluster.
 std::vector<u8> fsinfo_sector(u32 sector_size, u32 free, u32 next) {
     std::vector<u8> s(sector_size, 0);
-    put32(&s[0], 0x41615252);
-    put32(&s[484], 0x61417272);
-    put32(&s[488], free);
-    put32(&s[492], next);
-    put32(&s[508], 0xAA550000);
+    put_le32(&s[0], 0x41615252);
+    put_le32(&s[484], 0x61417272);
+    put_le32(&s[488], free);
+    put_le32(&s[492], next);
+    put_le32(&s[508], 0xAA550000);
     return s;
 }
 
@@ -334,7 +326,7 @@ void make_records(std::vector<Item>& items, usize index, usize parent, std::span
     u8* e = folder.records.data();
     if (index == 0) {
         put_short(e, label, 0x08, 0, 0, {});
-        put16(e + 18, 0);
+        put_le16(e + 18, 0);
         e += kEntry;
     } else {
         static constexpr std::array<char, 11> kDot{'.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
@@ -537,7 +529,7 @@ Result<Fat32Report> write_fat32(RawDrive& drive, u64 offset, u64 bytes, const st
                                                                                  : kEndOfChain;
                 }
             }
-            put32(&part[i * 4], value);
+            put_le32(&part[i * 4], value);
         }
         for (u64 copy = 0; copy < 2; ++copy) {
             const u64 place = offset + (u64{l.reserved_sectors} + copy * l.fat_sectors) * ss + at;
@@ -662,7 +654,7 @@ Result<std::array<u8, 512>> make_mbr(std::span<const MbrPartition> partitions, s
     }
     std::array<u8, 512> s{};
     std::copy(boot_code.begin(), boot_code.end(), s.begin());
-    put32(&s[440], disk_signature);
+    put_le32(&s[440], disk_signature);
     const auto chs = [](u8* p, u64 lba) {
         constexpr u64 kHeads = 255;
         constexpr u64 kSectors = 63;
@@ -684,8 +676,8 @@ Result<std::array<u8, 512>> make_mbr(std::span<const MbrPartition> partitions, s
         chs(e + 1, p.first);
         e[4] = p.type;
         chs(e + 5, u64{p.first} + (p.sectors == 0 ? 0 : p.sectors - 1));
-        put32(e + 8, p.first);
-        put32(e + 12, p.sectors);
+        put_le32(e + 8, p.first);
+        put_le32(e + 12, p.sectors);
     }
     s[510] = 0x55;
     s[511] = 0xAA;

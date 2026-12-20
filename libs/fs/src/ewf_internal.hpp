@@ -11,6 +11,8 @@
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/iso9660.hpp>
 
+#include "le_bytes.hpp"
+
 #include <array>
 #include <optional>
 #include <span>
@@ -19,6 +21,13 @@
 #include <vector>
 
 namespace dc::fs::ewf {
+
+using detail::le16;
+using detail::le32;
+using detail::le64;
+using detail::put_le16;
+using detail::put_le32;
+using detail::put_le64;
 
 /// The signature of an E01 or S01 segment file (EWF version 1).
 inline constexpr std::array<u8, 8> kEvf1{'E', 'V', 'F', 0x09, 0x0D, 0x0A, 0xFF, 0x00};
@@ -70,35 +79,6 @@ enum ChunkFlag2 : u32 {
     kChecksummed = 0x02,
     kPatternFill = 0x04,
 };
-
-/// Reads a little-endian 16-bit value.
-[[nodiscard]] inline u16 le16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8U));
-}
-/// Reads a little-endian 32-bit value.
-[[nodiscard]] inline u32 le32(const u8* p) noexcept {
-    return u32{p[0]} | (u32{p[1]} << 8U) | (u32{p[2]} << 16U) | (u32{p[3]} << 24U);
-}
-/// Reads a little-endian 64-bit value.
-[[nodiscard]] inline u64 le64(const u8* p) noexcept {
-    return u64{le32(p)} | (u64{le32(p + 4)} << 32U);
-}
-/// Writes a little-endian 16-bit value.
-inline void put16(u8* p, u16 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-/// Writes a little-endian 32-bit value.
-inline void put32(u8* p, u32 v) noexcept {
-    for (int i = 0; i < 4; ++i) {
-        p[i] = static_cast<u8>(v >> (8U * static_cast<u32>(i)));
-    }
-}
-/// Writes a little-endian 64-bit value.
-inline void put64(u8* p, u64 v) noexcept {
-    put32(p, static_cast<u32>(v));
-    put32(p + 4, static_cast<u32>(v >> 32U));
-}
 
 /// Gives the Adler-32 checksum of bytes.
 [[nodiscard]] u32 adler32(std::span<const u8> bytes) noexcept;
