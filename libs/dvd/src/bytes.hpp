@@ -53,7 +53,7 @@ inline void put32(u8* p, u32 v) noexcept {
 /// Writes a 33-bit PTS with the prefix bits (0010 for a PTS alone).
 inline void put_pts(u8* p, s64 pts, u8 prefix = 0x2) noexcept {
     const u64 v = static_cast<u64>(pts) & 0x1ffffffffULL;
-    p[0] = static_cast<u8>((prefix << 4) | ((v >> 29) & 0x0e) | 1);
+    p[0] = static_cast<u8>((static_cast<u64>(prefix) << 4) | ((v >> 29) & 0x0e) | 1);
     p[1] = static_cast<u8>(v >> 22);
     p[2] = static_cast<u8>(((v >> 14) & 0xfe) | 1);
     p[3] = static_cast<u8>(v >> 7);
