@@ -98,6 +98,11 @@ public:
     /// sector number, and the sector numbers that were seen with a bad checksum to bad.
     virtual void collect(const CellTrack& cells, const FloppyTrackGeometry& g, u32 cylinder, u32 head,
                          std::map<u32, std::vector<u8>>& good, std::map<u32, std::string>& bad) const = 0;
+    /// Makes the sector map of one read of a track side from its flux and its cells.
+    [[nodiscard]] virtual FluxSideMap map(const FluxTrack& flux, const CellTrack& cells,
+                                          const FluxSideFacts& facts) const = 0;
+    /// Tells if the codec decodes Amiga tracks.
+    [[nodiscard]] virtual bool amiga() const noexcept = 0;
 };
 
 /// The ISO/IBM MFM codec: the sector ID gives the cylinder and the sector number.
@@ -133,6 +138,15 @@ public:
             }
         }
     }
+
+    /// Maps the ISO/IBM sectors of the cells.
+    [[nodiscard]] FluxSideMap map(const FluxTrack& flux, const CellTrack& cells,
+                                  const FluxSideFacts& facts) const override {
+        return map_mfm_side(flux, facts, decode_mfm_track(cells.bits));
+    }
+
+    /// Gives false.
+    [[nodiscard]] bool amiga() const noexcept override { return false; }
 };
 
 /// The Amiga MFM codec: the header gives the track number (cylinder × 2 + head) and the sector number, from 0.
@@ -159,6 +173,15 @@ public:
             }
         }
     }
+
+    /// Maps the Amiga sectors of the cells.
+    [[nodiscard]] FluxSideMap map(const FluxTrack& flux, const CellTrack& cells,
+                                  const FluxSideFacts& facts) const override {
+        return map_amiga_side(flux, facts, decode_amiga_mfm_track(cells.bits, cells.count));
+    }
+
+    /// Gives true.
+    [[nodiscard]] bool amiga() const noexcept override { return true; }
 };
 
 /// Gives the codec of an encoding.
@@ -515,6 +538,11 @@ Result<FloppyReport> read_floppy(Greaseweazle& gw, const FloppyTrackGeometry& ge
     FloppyReport report;
     const usize track_bytes = usize{geometry.sectors} * geometry.sector_bytes;
     report.image.assign(track_bytes * geometry.cylinders * geometry.heads, 0);
+    report.flux.amiga = codec.amiga();
+    report.flux.cell_us = static_cast<f32>(geometry.cell_us);
+    report.flux.first_sector = geometry.first_sector;
+    report.flux.sectors_per_side = geometry.sectors;
+    report.flux.sides.reserve(usize{geometry.cylinders} * geometry.heads);
     const u32 step = options.drive.double_step ? 2 : 1;
     for (u32 c = 0; c < geometry.cylinders; ++c) {
         for (u32 h = 0; h < geometry.heads; ++h) {
@@ -529,6 +557,7 @@ Result<FloppyReport> read_floppy(Greaseweazle& gw, const FloppyTrackGeometry& ge
             }
             std::map<u32, std::vector<u8>> good;
             std::map<u32, std::string> bad;
+            FluxSideMap side;
             for (u32 attempt = 0; attempt <= options.retries && good.size() < geometry.sectors; ++attempt) {
                 if (attempt == 1) {
                     ++report.retried_tracks;
@@ -539,7 +568,19 @@ Result<FloppyReport> read_floppy(Greaseweazle& gw, const FloppyTrackGeometry& ge
                 }
                 const auto cells = flux_to_cells(flux.value(), geometry.cell_us, std::max<u32>(options.revolutions, 1));
                 codec.collect(cells, geometry, c, h, good, bad);
+                // The map of the last read: its angles, its histogram and its speed.
+                side = codec.map(flux.value(), cells,
+                                 {c, h, geometry.cell_us, geometry.first_sector,
+                                  geometry.first_sector + std::max<u32>(geometry.sectors, 1) - 1});
             }
+            // A sector that an earlier try read well is good on the map too.
+            for (auto& spot : side.sectors) {
+                if (good.count(spot.sector) != 0) {
+                    spot.state = FluxSectorState::good;
+                    spot.good_reads = std::max<u16>(spot.good_reads, 1);
+                }
+            }
+            report.flux.sides.push_back(std::move(side));
             u8* out = report.image.data() + (usize{c} * geometry.heads + h) * track_bytes;
             for (u32 s = 0; s < geometry.sectors; ++s) {
                 const u32 number = geometry.first_sector + s;

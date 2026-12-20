@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -83,6 +85,16 @@ TEST(Greaseweazle, ReadsADisk) {
     EXPECT_EQ(report.value().image, image);
     EXPECT_FALSE(state.motor);
     EXPECT_FALSE(state.selected);
+    // The read keeps a sector map of each side, as a flux image does.
+    const FluxMap& map = report.value().flux;
+    EXPECT_FALSE(map.amiga);
+    EXPECT_EQ(map.sides.size(), 160U);
+    EXPECT_EQ(map.sectors_per_side, 18U);
+    EXPECT_EQ(map.count(FluxSectorState::good), 160U * 18U);
+    EXPECT_EQ(map.sides[3].cylinder, 1U);
+    EXPECT_EQ(map.sides[3].head, 1U);
+    EXPECT_NEAR(map.sides[3].rpm, 300.0f, 3.0f);
+    EXPECT_GT(map.sides[3].histogram[20], 0U);  // Peaks at 2, 3 and 4 cells of 1 µs.
 }
 
 /// Writes a 720 KB image to a blank disk with verify, and reads it back.
@@ -137,6 +149,11 @@ TEST(Greaseweazle, ReportsBadSectors) {
     EXPECT_EQ(report.value().bad[0].cylinder, 4u);
     EXPECT_EQ(report.value().bad[0].head, 1u);
     EXPECT_EQ(report.value().retried_tracks, 1u);
+    // The map shows the bad sector of that side.
+    const FluxSideMap& side = report.value().flux.sides[4 * 2 + 1];
+    EXPECT_EQ(std::count_if(side.sectors.begin(), side.sectors.end(),
+                            [](const FluxSectorSpot& s) { return s.state != FluxSectorState::good; }),
+              static_cast<std::ptrdiff_t>(report.value().bad.size()));
     options.stop_on_error = true;
     auto stopped = read_floppy(gw, g, options);
     ASSERT_FALSE(stopped.ok());
@@ -178,6 +195,8 @@ TEST(Greaseweazle, ReadsAndWritesAmigaDisks) {
         ASSERT_TRUE(read.ok()) << read.error().message;
         EXPECT_TRUE(read.value().bad.empty());
         EXPECT_EQ(read.value().image, image);
+        EXPECT_TRUE(read.value().flux.amiga);
+        EXPECT_EQ(read.value().flux.count(FluxSectorState::good), 160U * 22U);
     }
     const auto g = amiga_track_geometry(false);
     const auto image = pattern_adf(901120);
