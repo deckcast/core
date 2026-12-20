@@ -1,8 +1,8 @@
 # dc_dvd
 
-`dc_dvd` is layer 3 of core. It has the data of DVD-Video mastering (Dub milestone 7): the project of a disc, its rules check and its project file. It uses `dc_base` and no other library.
+`dc_dvd` is layer 3 of core. It has the data of DVD-Video mastering (Dub milestone 7): the project of a disc, its rules check, its project file, the menu player and the authoring of the VIDEO_TS folder. It uses `dc_base` and no other library.
 
-The rules come from the mechanics sheet of the `dub-re-dvda` reference design (`MECHANICS.md`) and the public DVD-Video limits. No program source was read.
+The rules come from the mechanics sheet of the `dub-re-dvda` reference design (`MECHANICS.md`) and the public DVD-Video limits. The byte layouts of the authoring come from the public DVD-Video information pages (dvd.sourceforge.net/dvdinfo: IFO, PGC, PCI, DSI, SPU and VM commands). No program source was read.
 
 ## Contents
 
@@ -12,6 +12,11 @@ The rules come from the mechanics sheet of the `dub-re-dvda` reference design (`
 | `deckcast/dvd/check.hpp` | `Severity`, `Issue`, `max_buttons`, `check_project` and `has_errors` |
 | `deckcast/dvd/project_file.hpp` | `project_to_json`, `project_from_json`, `write_project` and `read_project` |
 | `deckcast/dvd/navigation.hpp` | `Direction`, `next_button`, `page_buttons`, `kActivatedTime`, `PlayerMode`, `PlayerState` and `Player` |
+| `deckcast/dvd/vm.hpp` | `vm::Command`, `vm::MenuId`, `vm::Compare`, `vm::LinkSub`, the command builders and `vm::to_string` |
+| `deckcast/dvd/subpicture.hpp` | `SubpictureImage`, `SubpictureColors`, `encode_subpicture_line`, `encode_subpicture` and `subpicture_packs` |
+| `deckcast/dvd/vob.hpp` | `kSectorSize`, `VobUnit`, `ProgramStream`, `scan_program_stream`, `HighlightButton`, `HighlightColors`, `Highlight`, `NavPackData`, `vobu_search_pointers` and `fill_nav_pack` |
+| `deckcast/dvd/ifo.hpp` | `IfoCell`, `IfoPgc`, `IfoCellAddress`, `IfoVideo`, `TitleSetIfo`, `IfoTitle`, `VideoManagerIfo`, `ifo_sectors`, `palette_entry`, `write_pgc`, `write_title_set_ifo` and `write_video_manager_ifo` |
+| `deckcast/dvd/authoring.hpp` | `AuthorPage`, `AuthorTitle`, `AuthorInput`, `AuthorReport`, `AuthorProgress`, `kMaxVobSectors`, `LinkContext`, `menu_link_commands`, `title_end_commands`, `PageHighlight`, `page_highlight` and `author_video_ts` |
 
 ## Project
 
@@ -68,6 +73,35 @@ The project file is JSON with the format `deckcast-dvd-project` and version 1. `
 
 The player keeps the menus that were shown, so that `calling_menu` goes back through them.
 
+## Authoring
+
+`author_video_ts()` writes the `VIDEO_TS` and `AUDIO_TS` folders of a project. The input is one MPEG-2 program stream for each menu page and for each title, as the DVD encode of `dc_media` writes them (a NAV pack at the start of each VOBU, with an empty PCI and DSI). The authoring does not encode video.
+
+The steps are:
+
+1. Scan each stream once (`scan_program_stream()`). The scan finds the VOBUs, their sectors, their first and last video times, the ends of their first three reference pictures and their first audio and sub-picture packs.
+2. Make the sub-picture of each menu page (`page_highlight()`). Each button is a fill in pixel code 1 with a 2-pixel edge in code 2. The highlight colours come from the colour sets of the project, with 4 palette entries for each set (BT.601 YCrCb). The sub-picture packs go after the first NAV pack of the page.
+3. Make the cells. A title has a cell at each chapter: the first VOBU at or after the chapter time.
+4. Write the title set: `VTS_01_0.IFO`, `VTS_01_0.VOB` (the menus) and `VTS_01_1.VOB` and on (the titles, split at 524,287 sectors), then `VTS_01_0.BUP`. The authoring fills the PCI and the DSI of each NAV pack while it writes the VOB.
+5. Write the video manager: `VIDEO_TS.IFO` and `VIDEO_TS.BUP` with the first play and the title table.
+
+The disc uses one title set. Its navigation follows the plan of the mechanics sheet:
+
+| Part | Commands |
+| --- | --- |
+| First play | `GPRM0 = page PGC` (0 by default), then `JumpSS VTSM root`, or `JumpTT` for a title, chapter or playlist |
+| Menu PGC 1 (root) | A router: `if GPRM0 == n LinkPGCN n` for each page, else `LinkPGCN 2` |
+| Menu page PGC | Pre command `GPRM0 = own PGC`. A loop or stop menu has an infinite cell still. Other menus have a still of the timeout and the end action as post commands |
+| Button | `LinkPGCN` (a menu, a page, the page before or after, the parent), `JumpVTS_TT` (a title or a playlist), `JumpVTS_PTT` (a chapter) or `Exit` (stop) |
+| Title PGC | Post command `CallSS VTSM root`. GPRM0 keeps the last menu page, so playback goes back to the calling menu. A menu end action sets GPRM0 to that page first. A title, chapter or playlist end action jumps there. Loop plays the title again and stop exits |
+| Playlist PGC | The cells of its titles, one after the other |
+
+The IFO tables each start on their own sector. The VM commands are 8-byte values that the builders of `vm.hpp` make. `vm::to_string()` gives a readable form for logs and tests.
+
+A cancel stops the authoring with `ErrorCode::conflict`. A missing stream, a stream without NAV packs or a write error stops it with an error.
+
 ## Tests and benchmarks
 
 The tests make projects with each kind of part, check each rule, write and read project files, and play a disc with menus, chapters, pages and a playlist in the player. `BM_CheckProject` checks a project with 99 titles of 99 chapters and 20 menus of 36 buttons (the editor runs the check after each change). `BM_ProjectJsonRoundTrip` writes and reads the same project.
+
+The authoring tests use synthetic program streams (`tests/synthetic_stream.hpp`) with the pack layout of the FFmpeg DVD muxer. They check the scan, the search pointers, the VM command bytes, the sub-picture run-length code, the PGC layout, the palette and a full `VIDEO_TS` folder (the title table, the title set sectors, the router PGC, the NAV packs and the highlight). `BM_ScanProgramStream` scans a stream of 2000 VOBUs, `BM_FillNavPacks` fills the NAV packs of the same stream and `BM_EncodeSubpicture` codes a menu highlight with 36 buttons.

@@ -2,10 +2,17 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dvd/check.hpp>
 #include <deckcast/dvd/project_file.hpp>
+#include <deckcast/dvd/subpicture.hpp>
+#include <deckcast/dvd/vob.hpp>
+
+#include "../tests/synthetic_stream.hpp"
 
 #include <benchmark/benchmark.h>
 
+#include <cstdint>
+#include <cstring>
 #include <string>
+#include <vector>
 
 namespace dvd = dc::dvd;
 
@@ -56,5 +63,65 @@ void BM_ProjectJsonRoundTrip(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ProjectJsonRoundTrip);
+
+/// Measures the scan of a program stream of 2000 VOBUs (about 33 minutes of NTSC video in 34000 sectors). The
+/// authoring scans each title once before it writes the disc.
+void BM_ScanProgramStream(benchmark::State& state) {
+    const auto bytes = dvd::synthetic::make_stream(2000, 15, 3003);
+    for (auto _ : state) {
+        auto scan = dvd::scan_program_stream(bytes, 3003);
+        benchmark::DoNotOptimize(scan);
+    }
+    state.SetBytesProcessed(static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(bytes.size()));
+}
+BENCHMARK(BM_ScanProgramStream);
+
+/// Measures the search pointers and the PCI and DSI of each NAV pack of a 2000-VOBU title (the write of a title).
+void BM_FillNavPacks(benchmark::State& state) {
+    const auto bytes = dvd::synthetic::make_stream(2000, 15, 3003);
+    const auto scan = dvd::scan_program_stream(bytes, 3003);
+    const auto& units = scan.value().units;
+    std::vector<dc::u32> starts;
+    for (const auto& u : units) {
+        starts.push_back(static_cast<dc::u32>(u.first_sector));
+    }
+    std::vector<dc::u8> packs(units.size() * dvd::kSectorSize);
+    for (dc::usize i = 0; i < units.size(); ++i) {
+        std::memcpy(packs.data() + i * dvd::kSectorSize, bytes.data() + units[i].first_sector * dvd::kSectorSize,
+                    dvd::kSectorSize);
+    }
+    for (auto _ : state) {
+        for (dc::usize i = 0; i < units.size(); ++i) {
+            dvd::NavPackData data;
+            data.lbn = starts[i];
+            data.unit = &units[i];
+            data.vob_end_pts = units.back().end_pts;
+            data.vob_start_pts = units.front().start_pts;
+            data.last_in_stream = i + 1 == units.size();
+            data.search = dvd::vobu_search_pointers(units, starts, i, 0, units.size() - 1);
+            auto ok = dvd::fill_nav_pack(packs.data() + i * dvd::kSectorSize, data);
+            benchmark::DoNotOptimize(ok);
+        }
+    }
+    state.SetItemsProcessed(static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(units.size()));
+}
+BENCHMARK(BM_FillNavPacks);
+
+/// Measures the run-length code of a full-frame menu highlight with 36 framed buttons.
+void BM_EncodeSubpicture(benchmark::State& state) {
+    dvd::SubpictureImage image(720, 480);
+    for (dc::u32 b = 0; b < 36; ++b) {
+        const dc::u32 x = 72 + 96 * (b % 6);
+        const dc::u32 y = 48 + 64 * (b / 6);
+        image.fill(x, y, x + 80, y + 48, 1);
+        image.frame(x, y, x + 80, y + 48, 2, 2);
+    }
+    const dvd::SubpictureColors colors{{0, 1, 2, 3}, {0, 15, 15, 15}};
+    for (auto _ : state) {
+        auto unit = dvd::encode_subpicture(image, colors);
+        benchmark::DoNotOptimize(unit);
+    }
+}
+BENCHMARK(BM_EncodeSubpicture);
 
 }  // namespace

@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <deckcast/dvd/authoring.hpp>
+#include <deckcast/dvd/ifo.hpp>
+#include <deckcast/dvd/vob.hpp>
+
+#include "synthetic_stream.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <fstream>
+
+namespace dc::dvd {
+namespace {
+
+using synthetic::make_stream;
+
+/// Reads a big-endian 16-bit value.
+u32 be16(const u8* p) {
+    return (static_cast<u32>(p[0]) << 8) | p[1];
+}
+
+/// Reads a big-endian 32-bit value.
+u32 be32(const u8* p) {
+    return (be16(p) << 16) | be16(p + 2);
+}
+
+/// Writes bytes into a file of the test folder.
+std::filesystem::path write_temp(const std::string& name, const std::vector<u8>& bytes) {
+    const auto dir = std::filesystem::temp_directory_path() / "dc_dvd_authoring_test";
+    std::filesystem::create_directories(dir);
+    const auto file = dir / name;
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return file;
+}
+
+/// Reads a whole file.
+std::vector<u8> read_all(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// Finds the VOBUs, their times, their reference pictures and their first audio pack.
+TEST(DvdVob, ScansAProgramStream) {
+    const auto bytes = make_stream(3, 15, 3003);
+    auto scan = scan_program_stream(bytes, 3003);
+    ASSERT_TRUE(scan.ok()) << scan.error().message;
+    const auto& s = scan.value();
+    ASSERT_EQ(s.units.size(), 3U);
+    EXPECT_EQ(s.sectors, 3U * 17);
+    EXPECT_EQ(s.mux_rate, 25200U);
+    EXPECT_EQ(s.units[1].first_sector, 17U);
+    EXPECT_EQ(s.units[1].sectors, 17U);
+    EXPECT_EQ(s.units[0].start_pts, 45000);
+    EXPECT_EQ(s.units[1].start_pts, 45000 + 15 * 3003);
+    EXPECT_EQ(s.units[0].end_pts, s.units[1].start_pts);
+    EXPECT_EQ(s.units[2].end_pts, 45000 + 45 * 3003);
+    EXPECT_EQ(s.units[0].first_audio, 1U);
+    EXPECT_EQ(s.units[0].reference_end[0], 3U);  // The I picture ends where the next picture starts.
+    EXPECT_EQ(s.units[0].reference_end[1], 4U);
+    EXPECT_EQ(s.units[0].reference_end[2], 5U);
+
+    EXPECT_FALSE(scan_program_stream(std::vector<u8>(100, 0), 3003).ok());
+    EXPECT_FALSE(scan_program_stream(std::vector<u8>(kSectorSize, 0), 3003).ok());
+}
+
+/// Points to the next and the previous VOBU and to the VOBUs at the time spans.
+TEST(DvdVob, MakesSearchPointers) {
+    std::vector<VobUnit> units(10);
+    std::vector<u32> starts;
+    for (usize i = 0; i < units.size(); ++i) {
+        units[i].start_pts = static_cast<s64>(i) * 45000;  // 0.5 s VOBUs.
+        units[i].end_pts = static_cast<s64>(i + 1) * 45000;
+        starts.push_back(static_cast<u32>(i * 10));
+    }
+    const auto p = vobu_search_pointers(units, starts, 4, 0, 9);
+    EXPECT_EQ(p[0], 0x80000000U | 10);   // Next VOBU with video.
+    EXPECT_EQ(p[1], 0x3fffffffU);        // 120 s: past the cell.
+    EXPECT_EQ(p[19], 0x80000000U | 10);  // 0.5 s forward.
+    EXPECT_EQ(p[18], 0x80000000U | 20);  // 1 s forward.
+    EXPECT_EQ(p[20], 0x80000000U | 10);
+    EXPECT_EQ(p[21], 0x80000000U | 10);
+    EXPECT_EQ(p[22], 0x80000000U | 10);  // 0.5 s back.
+    EXPECT_EQ(p[23], 0x80000000U | 20);  // 1 s back.
+    EXPECT_EQ(p[40], 0x3fffffffU);       // 120 s back.
+    const auto last = vobu_search_pointers(units, starts, 9, 0, 9);
+    EXPECT_EQ(last[0], 0xbfffffffU);
+    EXPECT_EQ(last[20], 0x3fffffffU);
+}
+
+/// Makes the button commands of each kind of link.
+TEST(DvdAuthoring, MapsLinksToCommands) {
+    LinkContext c;
+    c.pgcn = [](u64 menu, u32 page) { return static_cast<u16>(menu == 7 ? 2 + page : 0); };
+    c.ttn = [](u64 id) { return static_cast<u8>(id == 20 ? 1 : id == 30 ? 2 : 0); };
+    c.pttn = [](u64, u64 chapter) { return static_cast<u16>(chapter == 21 ? 3 : 0); };
+    c.self = 2;
+    c.parent = 5;
+    c.next_page = 3;
+    EXPECT_EQ(menu_link_commands({LinkKind::menu, 7, 1, 0}, c).front(), vm::link_pgcn(3));
+    EXPECT_EQ(menu_link_commands({LinkKind::title, 20, 0, 0}, c).front(), vm::jump_vts_tt(1));
+    EXPECT_EQ(menu_link_commands({LinkKind::playlist, 30, 0, 0}, c).front(), vm::jump_vts_tt(2));
+    EXPECT_EQ(menu_link_commands({LinkKind::chapter, 20, 0, 21}, c).front(), vm::jump_vts_ptt(1, 3));
+    EXPECT_EQ(menu_link_commands({LinkKind::parent_menu, 0, 0, 0}, c).front(), vm::link_pgcn(5));
+    EXPECT_EQ(menu_link_commands({LinkKind::next_page, 0, 0, 0}, c).front(), vm::link_pgcn(3));
+    EXPECT_TRUE(menu_link_commands({LinkKind::previous_page, 0, 0, 0}, c).empty());
+    EXPECT_EQ(menu_link_commands({LinkKind::stop, 0, 0, 0}, c).front(), vm::exit());
+
+    const auto back = title_end_commands({LinkKind::calling_menu, 0, 0, 0}, c);
+    ASSERT_EQ(back.size(), 1U);
+    EXPECT_EQ(back[0], vm::call_ss_vtsm(vm::MenuId::root));
+    const auto to_menu = title_end_commands({LinkKind::menu, 7, 0, 0}, c);
+    ASSERT_EQ(to_menu.size(), 2U);
+    EXPECT_EQ(to_menu[0], vm::set_gprm(0, 2));
+    EXPECT_EQ(title_end_commands({LinkKind::stop, 0, 0, 0}, c).front(), vm::exit());
+}
+
+/// Authors a disc with a menu of two buttons and two titles with chapters, and checks the IFO files and NAV packs.
+TEST(DvdAuthoring, AuthorsAVideoTsFolder) {
+    auto project = new_project("Test", VideoStandard::ntsc, Aspect::standard);
+    const u64 a = add_video_title(project, "A", "a.mpg");
+    const u64 b = add_video_title(project, "B", "b.mpg");
+    add_chapter(project, a, 2 * kTicksPerSecond, "Second");
+    const u64 menu = project.menus[0].id;
+    for (const u64 t : {a, b}) {
+        MenuItem item;
+        item.id = project.new_id();
+        item.rect = {0.2, t == a ? 0.4 : 0.6, 0.6, t == a ? 0.5 : 0.7};
+        ButtonItem button;
+        button.label = t == a ? "A" : "B";
+        button.link = {LinkKind::title, t, 0, 0};
+        item.content = button;
+        project.menus[0].pages[0].items.push_back(item);
+    }
+
+    AuthorInput input;
+    input.pages.push_back({menu, 0, write_temp("menu.mpg", make_stream(1, 15, 3003))});
+    input.titles.push_back({a, write_temp("a.mpg", make_stream(8, 15, 3003))});
+    input.titles.push_back({b, write_temp("b.mpg", make_stream(2, 15, 3003))});
+    const auto out = std::filesystem::temp_directory_path() / "dc_dvd_authoring_test" / "disc";
+    std::filesystem::remove_all(out);
+    std::vector<u64> steps;
+    auto report = author_video_ts(project, input, out, [&](u64 done, u64) { steps.push_back(done); });
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().menu_pgcs, 2U);
+    EXPECT_EQ(report.value().title_pgcs, 2U);
+    EXPECT_TRUE(std::filesystem::is_directory(out / "AUDIO_TS"));
+    const auto vts_dir = out / "VIDEO_TS";
+    for (const char* name :
+         {"VIDEO_TS.IFO", "VIDEO_TS.BUP", "VTS_01_0.IFO", "VTS_01_0.BUP", "VTS_01_0.VOB", "VTS_01_1.VOB"}) {
+        EXPECT_TRUE(std::filesystem::exists(vts_dir / name)) << name;
+    }
+    EXPECT_FALSE(steps.empty());
+
+    const auto vmg = read_all(vts_dir / "VIDEO_TS.IFO");
+    ASSERT_GE(vmg.size(), 3 * kSectorSize);
+    EXPECT_EQ(std::string(vmg.begin(), vmg.begin() + 12), "DVDVIDEO-VMG");
+    EXPECT_EQ(be16(vmg.data() + 0x3e), 1U);
+    const u32 tt = be32(vmg.data() + 0xc4) * kSectorSize;
+    EXPECT_EQ(be16(vmg.data() + tt), 2U);
+    EXPECT_EQ(be16(vmg.data() + tt + 8 + 2), 2U);  // Title A has two chapters.
+    EXPECT_EQ(be32(vmg.data() + tt + 8 + 8), 2 * (vmg.size() / kSectorSize));
+    EXPECT_EQ(vmg[0x400 + 0xec + 8 + 8 + 5], 0x83);  // First play: GPRM0 = 0, JumpSS to the root menu.
+
+    const auto vts = read_all(vts_dir / "VTS_01_0.IFO");
+    EXPECT_EQ(std::string(vts.begin(), vts.begin() + 12), "DVDVIDEO-VTS");
+    const u32 vts_sectors = static_cast<u32>(vts.size() / kSectorSize);
+    const auto menu_vob = read_all(vts_dir / "VTS_01_0.VOB");
+    const auto title_vob = read_all(vts_dir / "VTS_01_1.VOB");
+    EXPECT_EQ(be32(vts.data() + 0xc0), vts_sectors);
+    EXPECT_EQ(be32(vts.data() + 0xc4), vts_sectors + menu_vob.size() / kSectorSize);
+    EXPECT_EQ(be32(vts.data() + 0x0c), 2 * vts_sectors + (menu_vob.size() + title_vob.size()) / kSectorSize - 1);
+    EXPECT_EQ(title_vob.size(), (8 + 2) * 17 * kSectorSize);
+
+    // Title PGC table: two titles, the first with two cells (one for each chapter).
+    const u32 pgcit = be32(vts.data() + 0xcc) * kSectorSize;
+    EXPECT_EQ(be16(vts.data() + pgcit), 2U);
+    EXPECT_EQ(vts[pgcit + 8], 0x81);
+    const u32 pgc1 = pgcit + be32(vts.data() + pgcit + 12);
+    EXPECT_EQ(vts[pgc1 + 2], 2);  // Programs.
+    EXPECT_EQ(vts[pgc1 + 3], 2);  // Cells.
+
+    // The NAV packs of the title VOB are filled: the sector of each pack and the VOB and cell numbers.
+    const u8* nav = title_vob.data() + 4 * 17 * kSectorSize;  // The fifth VOBU of title A (2 s: the second cell).
+    EXPECT_EQ(be32(nav + 0x2d), 4U * 17);
+    EXPECT_EQ(be32(nav + 0x40b), 4U * 17);
+    EXPECT_EQ(be32(nav + 0x40f), 16U);
+    EXPECT_EQ(be16(nav + 0x41f), 1U);
+    EXPECT_EQ(nav[0x422], 2);
+    const u8* nav_b = title_vob.data() + 8 * 17 * kSectorSize;
+    EXPECT_EQ(be16(nav_b + 0x41f), 2U);
+    EXPECT_EQ(nav_b[0x422], 1);
+
+    // The menu VOB has the sub-picture packs after its NAV pack, and the highlight of the two buttons.
+    ASSERT_GT(menu_vob.size(), 17 * kSectorSize);
+    const u8* menu_nav = menu_vob.data();
+    EXPECT_EQ(be16(menu_nav + 0x8d), 1U);
+    EXPECT_EQ(menu_nav[0x9e], 2);  // Two buttons.
+    EXPECT_EQ(menu_vob[kSectorSize + 17], 0xbd);
+    EXPECT_EQ(menu_vob[kSectorSize + 28], 0x20);
+    const u8* button1 = menu_nav + 0xbb;
+    EXPECT_EQ(std::memcmp(button1 + 10, vm::jump_vts_tt(1).bytes.data(), 8), 0);
+    EXPECT_EQ(button1[7], 2);  // Down goes to button 2.
+}
+
+/// Refuses a project without the stream of a title or a menu page.
+TEST(DvdAuthoring, RefusesMissingStreams) {
+    auto project = new_project("Test", VideoStandard::pal, Aspect::widescreen);
+    add_video_title(project, "A", "a.mpg");
+    const auto out = std::filesystem::temp_directory_path() / "dc_dvd_authoring_test" / "missing";
+    EXPECT_FALSE(author_video_ts(project, {}, out).ok());
+    AuthorInput input;
+    input.pages.push_back({project.menus[0].id, 0, write_temp("menu-pal.mpg", make_stream(1, 12, 3600))});
+    auto r = author_video_ts(project, input, out);
+    ASSERT_FALSE(r.ok());
+    EXPECT_NE(r.error().message.find("\"A\""), std::string::npos) << r.error().message;
+}
+
+}  // namespace
+}  // namespace dc::dvd
