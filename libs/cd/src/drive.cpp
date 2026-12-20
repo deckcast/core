@@ -272,6 +272,15 @@ Result<void> Drive::set_speed(u16 read_kbps) {
     return {};
 }
 
+/// Sends SET CD SPEED with the rotation control.
+Result<void> Drive::set_speed(u16 read_kbps, Rotation rotation) {
+    auto status = run(set_cd_speed_cdb(read_kbps, 0xFFFF, rotation), {}, DataDirection::none);
+    if (!status.ok()) {
+        return status.error();
+    }
+    return {};
+}
+
 /// Opens or closes the tray.
 Result<void> Drive::eject(bool open) {
     auto status = run(eject_cdb(open), {}, DataDirection::none, std::chrono::seconds(60));

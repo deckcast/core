@@ -110,6 +110,8 @@ public:
 
     /// Sets the read speed in kB/s (176 kB/s is 1x; 0xFFFF is the maximum).
     [[nodiscard]] Result<void> set_speed(u16 read_kbps);
+    /// Sets the read speed in kB/s and the rotation (constant linear or angular velocity).
+    [[nodiscard]] Result<void> set_speed(u16 read_kbps, Rotation rotation);
 
     /// Opens or closes the tray.
     [[nodiscard]] Result<void> eject(bool open);

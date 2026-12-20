@@ -339,7 +339,7 @@ Result<FloppyReport> read_scp_image(const ScpImage& image, const std::atomic<boo
     sides.reserve(image.tracks.size());
     for (const auto& [n, track] : image.tracks) {
         /// Gives the flux of the track (the side loads it from the decoded image).
-        sides.push_back({n % 2, [&track]() -> Result<FluxTrack> { return track; }});
+        sides.push_back({n % 2, [&track]() -> Result<FluxTrack> { return track; }, n / 2});
     }
     return detail::read_flux_sides(sides, "SCP image", cancel);
 }

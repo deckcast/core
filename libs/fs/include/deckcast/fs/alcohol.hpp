@@ -22,14 +22,15 @@ namespace dc::fs {
 
 /// Opens an Alcohol image from its MDS file. The data file is the MDF file of the same name ("*.mdf") or the file
 /// that the MDS names. It fails with not_found for a missing file, with parse for an MDS file without a usable
-/// layout, and with unsupported for an MDS version 2 file (Daemon Tools MDX).
+/// layout, and with unsupported for an MDS version 2 file (Daemon Tools MDX). The first DPM block of the MDS file
+/// becomes DiscImage::dpm().
 [[nodiscard]] Result<std::unique_ptr<DiscImage>> open_alcohol(const std::filesystem::path& mds);
 
 /// Writes a disc image as an Alcohol image: the MDS file and, next to it, the MDF file with the sectors of each
 /// track from its pregap (the pregap of track 1 is not stored), as raw 2352-byte sectors, or 2448 bytes with the
-/// sub-channel when the image has one. The files are written under temporary names and renamed at the end. The
-/// progress gives 0 to 1. It fails with invalid_argument for an image whose first track starts before LBA 0, with
-/// the errors of the image, with io, and with conflict when cancel becomes true.
+/// sub-channel when the image has one, and the DPM data of the image as a DPM block. The files are written under
+/// temporary names and renamed at the end. The progress gives 0 to 1. It fails with invalid_argument for an image whose
+/// first track starts before LBA 0, with the errors of the image, with io, and with conflict when cancel becomes true.
 [[nodiscard]] Result<void> write_alcohol(const std::filesystem::path& mds, DiscImage& image,
                                          const std::function<void(f64)>& progress = {},
                                          const std::atomic<bool>* cancel = nullptr);

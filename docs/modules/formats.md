@@ -12,6 +12,7 @@
 | `deckcast/formats/dsd.hpp` | Read and write DSD audio in DSF and DSDIFF files, and get DST frames |
 | `deckcast/formats/mpeg_audio.hpp` | Read MPEG audio frame headers (MP1, MP2, MP3), and find a constant or a variable bit rate |
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
+| `deckcast/formats/dpm.hpp` | `DpmData`, `write_dpm_file`, `read_dpm_file` and `dpm_file_for`: the angles of the sectors of a disc and the `.dpm` file next to an image. See [cd-dpm.md](cd-dpm.md#data) |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
 | `deckcast/formats/emu_bank.hpp` | E-mu E4 banks and Emulator X banks and samples: `EmuItemKind`, `emu_item_kind`, `read_emu_bank`, `emu_sample_info`, `decode_emu_sample`, `EmuSampleBank` and `open_emu_sample_bank` |

@@ -20,6 +20,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/flux.hpp>
+#include <deckcast/fs/flux_map.hpp>
 #include <deckcast/fs/serial_port.hpp>
 
 #include <atomic>
@@ -209,6 +210,7 @@ struct FloppyReport {
     std::vector<u8> image;               ///< The sectors in order (read only). A bad sector is zeros.
     std::vector<FloppySectorError> bad;  ///< The sectors that failed.
     u32 retried_tracks{0};               ///< The track sides that needed another try.
+    FluxMap flux;  ///< Where each sector is on each side (see flux_map.hpp): a flux image, or a read of read_floppy().
 };
 
 /// The progress of a read or a write: the cylinder and the head that the drive works on now.

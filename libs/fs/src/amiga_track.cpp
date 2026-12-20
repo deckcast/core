@@ -113,6 +113,7 @@ std::vector<AmigaSector> decode_amiga_mfm_track(std::span<const u8> cells, usize
         /// Gives the encoded long n after the sync, without its clock bits.
         const auto at = [&](usize n) { return cells_long(cells, start + n * 32) & kDataBits; };
         AmigaSector s;
+        s.cell = i;
         const u32 info = (at(0) << 1U) | at(1);
         u32 header_sum = 0;
         for (usize n = 0; n < 2 + 8; ++n) {

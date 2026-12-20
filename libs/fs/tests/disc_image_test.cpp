@@ -481,6 +481,27 @@ TEST(Alcohol, WritesAndOpens) {
     EXPECT_EQ(std::memcmp(&m[m.size() - 6], "*.mdf", 6), 0);
 }
 
+/// Takes the DPM file next to a CUE sheet, writes it as the DPM block of an Alcohol image, and reads the block again.
+TEST(Alcohol, KeepsDpmData) {
+    const Folder folder("dc_alcohol_dpm");
+    const auto cue_file = make_cue(folder);
+    const formats::DpmData dpm{0, 100, {300, 620, 950, 1290, 1640}};
+    ASSERT_TRUE(formats::write_dpm_file(formats::dpm_file_for(cue_file), dpm).ok());
+    auto cue = open_disc_image(cue_file);
+    ASSERT_TRUE(cue.ok());
+    EXPECT_EQ(cue.value()->dpm().entries, dpm.entries);
+    const auto mds = folder / "dpm.mds";
+    ASSERT_TRUE(write_alcohol(mds, *cue.value()).ok());
+    auto image = open_disc_image(mds);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    EXPECT_EQ(image.value()->dpm().start, 0);
+    EXPECT_EQ(image.value()->dpm().resolution, 100U);
+    EXPECT_EQ(image.value()->dpm().entries, dpm.entries);
+    // An image without DPM data has none.
+    std::filesystem::remove(formats::dpm_file_for(cue_file));
+    EXPECT_TRUE(open_disc_image(cue_file).value()->dpm().empty());
+}
+
 /// Keeps the sub-channel of a CloneCD image in 2448-byte sectors, and keeps two sessions.
 TEST(Alcohol, KeepsSubchannelAndSessions) {
     const Folder folder("dc_alcohol_sub");
