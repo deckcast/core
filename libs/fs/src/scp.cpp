@@ -19,6 +19,7 @@ namespace dc::fs {
 using detail::ascii_lower;
 using detail::le16;
 using detail::le32;
+using detail::put_le32;
 
 namespace {
 
@@ -32,13 +33,6 @@ constexpr usize kExtendedTable = 0x80;
 constexpr usize kFooterBytes = 0x30;
 /// The ticks that a flux value of 0 adds to the next value.
 constexpr u64 kOverflow = 0x10000;
-
-/// Writes a little-endian 32-bit value at an offset.
-void set32(std::vector<u8>& out, usize at, u32 v) {
-    for (u32 i = 0; i < 4; ++i) {
-        out[at + i] = static_cast<u8>(v >> (8 * i));
-    }
-}
 
 /// Gives the 32-bit sum of the bytes from offset 10h.
 u32 checksum(std::span<const u8> bytes) noexcept {
@@ -295,7 +289,7 @@ Result<std::vector<u8>> encode_scp(std::span<const FluxTrack> tracks, u32 heads,
     out[0x0A] = static_cast<u8>(heads == 2 ? 0 : 1);
     for (usize s = 0; s < sides.size(); ++s) {
         const usize at = out.size();
-        set32(out, kHeaderBytes + usize{number(s)} * 4, static_cast<u32>(at));
+        put_le32(&out[kHeaderBytes + usize{number(s)} * 4], static_cast<u32>(at));
         out.push_back('T');
         out.push_back('R');
         out.push_back('K');
@@ -317,12 +311,12 @@ Result<std::vector<u8>> encode_scp(std::span<const FluxTrack> tracks, u32 heads,
                 out.push_back(static_cast<u8>(rest >> 8U));
                 out.push_back(static_cast<u8>(rest));
             }
-            set32(out, entries + r * 12, static_cast<u32>(std::min<u64>(rev.time, 0xFFFFFFFFU)));
-            set32(out, entries + r * 12 + 4, static_cast<u32>((out.size() - data) / 2));
-            set32(out, entries + r * 12 + 8, static_cast<u32>(data - at));
+            put_le32(&out[entries + r * 12], static_cast<u32>(std::min<u64>(rev.time, 0xFFFFFFFFU)));
+            put_le32(&out[entries + r * 12 + 4], static_cast<u32>((out.size() - data) / 2));
+            put_le32(&out[entries + r * 12 + 8], static_cast<u32>(data - at));
         }
     }
-    set32(out, 12, checksum(out));
+    put_le32(&out[12], checksum(out));
     return out;
 }
 

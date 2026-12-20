@@ -12,6 +12,10 @@
 
 namespace dc::fs::udf {
 
+using detail::put_le16;
+using detail::put_le32;
+using detail::put_le64;
+
 using detail::utf8_to_utf16;
 
 namespace {
@@ -50,34 +54,16 @@ constexpr u8 kTypeFile = 5;
 /// The size of most volume descriptors.
 constexpr usize kDescriptorBytes = 512;
 
-/// Writes a little-endian 16-bit value.
-void le16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8U);
-}
-
-/// Writes a little-endian 32-bit value.
-void le32(u8* p, u32 v) noexcept {
-    le16(p, v & 0xFFFFU);
-    le16(p + 2, v >> 16U);
-}
-
-/// Writes a little-endian 64-bit value.
-void le64(u8* p, u64 v) noexcept {
-    le32(p, static_cast<u32>(v));
-    le32(p + 4, static_cast<u32>(v >> 32U));
-}
-
 /// Fills the 16-byte tag of a descriptor of size bytes: the CRC of the bytes after the tag, then the checksum of
 /// the tag.
 void finish_tag(u8* d, usize size, u16 id, const Volume& v, u32 location) noexcept {
-    le16(d, id);
-    le16(d + 2, v.descriptor_version());
+    put_le16(d, id);
+    put_le16(d + 2, v.descriptor_version());
     d[5] = 0;
-    le16(d + 6, 1);
-    le16(d + 8, detail::crc16_ccitt(std::span<const u8>(d + 16, size - 16)));
-    le16(d + 10, static_cast<u32>(size - 16));
-    le32(d + 12, location);
+    put_le16(d + 6, 1);
+    put_le16(d + 8, detail::crc16_ccitt(std::span<const u8>(d + 16, size - 16)));
+    put_le16(d + 10, static_cast<u32>(size - 16));
+    put_le32(d + 12, location);
     u32 sum = 0;
     for (usize i = 0; i < 16; ++i) {
         if (i != 4) {
@@ -97,7 +83,7 @@ void put_regid(u8* p, std::string_view id, std::span<const u8> suffix) noexcept 
 /// Writes the domain identifier: "*OSTA UDF Compliant" with the revision.
 void put_domain(u8* p, const Volume& v) noexcept {
     std::array<u8, 8> suffix{};
-    le16(suffix.data(), v.revision);
+    put_le16(suffix.data(), v.revision);
     put_regid(p, kDomain, suffix);
 }
 
@@ -109,7 +95,7 @@ void put_implementation(u8* p) noexcept {
 /// Writes a UDF identifier, such as "*UDF LV Info", with the revision.
 void put_udf_id(u8* p, std::string_view id, const Volume& v) noexcept {
     std::array<u8, 8> suffix{};
-    le16(suffix.data(), v.revision);
+    put_le16(suffix.data(), v.revision);
     put_regid(p, id, suffix);
 }
 
@@ -153,8 +139,8 @@ void put_timestamp(u8* p, const DateTime& date, const Volume& v) noexcept {
     if (!d.valid()) {
         return;
     }
-    le16(p, (1U << 12U) | (static_cast<u32>(d.utc_offset_min) & 0x0FFFU));
-    le16(p + 2, static_cast<u32>(d.year));
+    put_le16(p, (1U << 12U) | (static_cast<u32>(d.utc_offset_min) & 0x0FFFU));
+    put_le16(p + 2, static_cast<u32>(d.year));
     p[4] = static_cast<u8>(d.month);
     p[5] = static_cast<u8>(d.day);
     p[6] = static_cast<u8>(d.hour);
@@ -164,16 +150,16 @@ void put_timestamp(u8* p, const DateTime& date, const Volume& v) noexcept {
 
 /// Writes an extent descriptor: a length in bytes and a block of the session, as an absolute sector.
 void put_extent(u8* p, u64 bytes, u64 block, const Volume& v) noexcept {
-    le32(p, static_cast<u32>(bytes));
-    le32(p + 4, static_cast<u32>(v.session_start + block));
+    put_le32(p, static_cast<u32>(bytes));
+    put_le32(p + 4, static_cast<u32>(v.session_start + block));
 }
 
 /// Writes a long allocation descriptor of one block in a partition, with the unique ID in its implementation use.
 void put_long_ad(u8* p, u32 block, u64 unique_id, u16 partition) noexcept {
-    le32(p, kBlock);
-    le32(p + 4, block);
-    le16(p + 8, partition);
-    le32(p + 12, static_cast<u32>(unique_id));
+    put_le32(p, kBlock);
+    put_le32(p + 4, block);
+    put_le16(p + 8, partition);
+    put_le32(p + 12, static_cast<u32>(unique_id));
 }
 
 /// Gives the 128-byte volume set identifier: 16 hex digits from the recording date and the label, then the
@@ -236,15 +222,15 @@ void write_sequence(std::span<u8> blocks, u64 at, const Volume& v) {
 
     // The primary volume descriptor.
     u8* d = block(0);
-    le32(d + 16, 0);
-    le32(d + 20, 0);
+    put_le32(d + 16, 0);
+    put_le32(d + 20, 0);
     put_dstring(d + 24, 32, h.label);
-    le16(d + 56, 1);
-    le16(d + 58, 1);
-    le16(d + 60, 2);
-    le16(d + 62, 3);
-    le32(d + 64, 1);
-    le32(d + 68, 1);
+    put_le16(d + 56, 1);
+    put_le16(d + 58, 1);
+    put_le16(d + 60, 2);
+    put_le16(d + 62, 3);
+    put_le32(d + 64, 1);
+    put_le32(d + 68, 1);
     put_dstring(d + 72, 128, volume_set_id(v));
     put_charspec(d + 200);
     put_charspec(d + 264);
@@ -255,7 +241,7 @@ void write_sequence(std::span<u8> blocks, u64 at, const Volume& v) {
 
     // The implementation use volume descriptor with the logical volume information.
     d = block(1);
-    le32(d + 16, 1);
+    put_le32(d + 16, 1);
     put_udf_id(d + 20, "*UDF LV Info", v);
     put_charspec(d + 52);
     put_dstring(d + 116, 128, h.label);
@@ -266,52 +252,52 @@ void write_sequence(std::span<u8> blocks, u64 at, const Volume& v) {
 
     // The partition descriptor: partition 0, read only, after the first anchor.
     d = block(2);
-    le32(d + 16, 2);
-    le16(d + 20, 1);
-    le16(d + 22, 0);
+    put_le32(d + 16, 2);
+    put_le16(d + 20, 1);
+    put_le16(d + 22, 0);
     put_regid(d + 24, v.revision >= 0x0200 ? "+NSR03" : "+NSR02", {});
-    le32(d + 184, 1);
-    le32(d + 188, static_cast<u32>(v.session_start + kPartitionStart));
-    le32(d + 192, v.partition_length);
+    put_le32(d + 184, 1);
+    put_le32(d + 188, static_cast<u32>(v.session_start + kPartitionStart));
+    put_le32(d + 192, v.partition_length);
     put_implementation(d + 196);
     finish_tag(d, kDescriptorBytes, kPartition, v, loc(2));
 
     // The logical volume descriptor with one type 1 partition map.
     d = block(3);
-    le32(d + 16, 3);
+    put_le32(d + 16, 3);
     put_charspec(d + 20);
     put_dstring(d + 84, 128, h.label);
-    le32(d + 212, kBlock);
+    put_le32(d + 212, kBlock);
     put_domain(d + 216, v);
     put_long_ad(d + 248, 0, 0, v.entry_partition());
-    le32(d + 264, v.metadata() ? 70 : 6);
-    le32(d + 268, v.metadata() ? 2 : 1);
+    put_le32(d + 264, v.metadata() ? 70 : 6);
+    put_le32(d + 268, v.metadata() ? 2 : 1);
     put_implementation(d + 272);
     put_extent(d + 432, kIntegrityBlocks * kBlock, kIntegrity, v);
     d[440] = 1;
     d[441] = 6;
-    le16(d + 442, 1);
-    le16(d + 444, 0);
+    put_le16(d + 442, 1);
+    put_le16(d + 444, 0);
     if (v.metadata()) {
         // The type 2 map of the metadata partition on partition 0, with a duplicate (mirror) and no bitmap.
         u8* m = d + 446;
         m[0] = 2;
         m[1] = 64;
         put_udf_id(m + 4, "*UDF Metadata Partition", v);
-        le16(m + 36, 1);
-        le16(m + 38, 0);
-        le32(m + 40, v.metadata_file);
-        le32(m + 44, v.metadata_mirror);
-        le32(m + 48, 0xFFFFFFFF);
-        le32(m + 52, kMetadataUnit);
-        le16(m + 56, kMetadataUnit);
+        put_le16(m + 36, 1);
+        put_le16(m + 38, 0);
+        put_le32(m + 40, v.metadata_file);
+        put_le32(m + 44, v.metadata_mirror);
+        put_le32(m + 48, 0xFFFFFFFF);
+        put_le32(m + 52, kMetadataUnit);
+        put_le16(m + 56, kMetadataUnit);
         m[58] = 1;
     }
     finish_tag(d, v.metadata() ? 446 + 64 : 446, kLogicalVolume, v, loc(3));
 
     // The unallocated space descriptor: no free space on a read-only volume.
     d = block(4);
-    le32(d + 16, 4);
+    put_le32(d + 16, 4);
     finish_tag(d, 24, kUnallocated, v, loc(4));
 
     d = block(5);
@@ -322,19 +308,19 @@ void write_sequence(std::span<u8> blocks, u64 at, const Volume& v) {
 void write_integrity(std::span<u8> blocks, const Volume& v) {
     u8* d = blocks.data();
     put_timestamp(d + 16, v.recorded, v);
-    le32(d + 28, 1);
-    le64(d + 40, v.next_unique_id);
-    le32(d + 72, 1);
-    le32(d + 76, 46);
-    le32(d + 80, 0);
-    le32(d + 84, v.partition_length);
+    put_le32(d + 28, 1);
+    put_le64(d + 40, v.next_unique_id);
+    put_le32(d + 72, 1);
+    put_le32(d + 76, 46);
+    put_le32(d + 80, 0);
+    put_le32(d + 84, v.partition_length);
     u8* use = d + 88;
     put_implementation(use);
-    le32(use + 32, v.files);
-    le32(use + 36, v.folders);
-    le16(use + 40, v.revision);
-    le16(use + 42, v.revision);
-    le16(use + 44, v.revision);
+    put_le32(use + 32, v.files);
+    put_le32(use + 36, v.folders);
+    put_le16(use + 40, v.revision);
+    put_le16(use + 42, v.revision);
+    put_le16(use + 44, v.revision);
     finish_tag(d, 88 + 46, kIntegrityTag, v, static_cast<u32>(v.session_start + kIntegrity));
     finish_tag(blocks.data() + kBlock, kDescriptorBytes, kTerminating, v,
                static_cast<u32>(v.session_start + kIntegrity + 1));
@@ -345,10 +331,10 @@ void write_file_set(std::span<u8> blocks, const Volume& v) {
     const VolumeHeader& h = v.header;
     u8* d = blocks.data();
     put_timestamp(d + 16, v.recorded, v);
-    le16(d + 28, 3);
-    le16(d + 30, 3);
-    le32(d + 32, 1);
-    le32(d + 36, 1);
+    put_le16(d + 28, 3);
+    put_le16(d + 30, 3);
+    put_le32(d + 32, 1);
+    put_le32(d + 36, 1);
     put_charspec(d + 48);
     put_dstring(d + 112, 128, h.label);
     put_charspec(d + 240);
@@ -364,34 +350,34 @@ void write_file_set(std::span<u8> blocks, const Volume& v) {
 /// Writes the ICB tag, the owner, the permissions, the dates and the short allocation descriptors.
 void write_file_entry(std::span<u8> block, const FileEntryInfo& e, const Volume& v) {
     u8* d = block.data();
-    le16(d + 16 + 4, kStrategy4);
-    le16(d + 16 + 8, 1);
+    put_le16(d + 16 + 4, kStrategy4);
+    put_le16(d + 16 + 8, 1);
     d[16 + 11] = e.type != 0 ? e.type : (e.folder ? kTypeFolder : kTypeFile);
     const bool long_ads = e.descriptors == Descriptors::long_ad;
-    le16(d + 16 + 18, long_ads ? 1 : 0);
-    le32(d + 36, 0xFFFFFFFF);
-    le32(d + 40, 0xFFFFFFFF);
-    le32(d + 44, e.folder ? kFolderPermissions : kFilePermissions);
-    le16(d + 48, e.links);
-    le64(d + 56, e.size);
+    put_le16(d + 16 + 18, long_ads ? 1 : 0);
+    put_le32(d + 36, 0xFFFFFFFF);
+    put_le32(d + 40, 0xFFFFFFFF);
+    put_le32(d + 44, e.folder ? kFolderPermissions : kFilePermissions);
+    put_le16(d + 48, e.links);
+    put_le64(d + 56, e.size);
     u64 recorded = 0;
     for (const ShortExtent& x : e.extents) {
         recorded += (static_cast<u64>(x.bytes) + kBlock - 1) / kBlock;
     }
-    le64(d + 64, recorded);
+    put_le64(d + 64, recorded);
     put_timestamp(d + 72, e.modified, v);
     put_timestamp(d + 84, e.modified, v);
     put_timestamp(d + 96, e.modified, v);
-    le32(d + 108, 1);
+    put_le32(d + 108, 1);
     put_implementation(d + 128);
-    le64(d + 160, e.unique_id);
-    le32(d + 168, 0);
+    put_le64(d + 160, e.unique_id);
+    put_le32(d + 168, 0);
     const usize ad_bytes = long_ads ? 16 : 8;
-    le32(d + 172, static_cast<u32>(e.extents.size() * ad_bytes));
+    put_le32(d + 172, static_cast<u32>(e.extents.size() * ad_bytes));
     u8* ad = d + kFileEntryBytes;
     for (const ShortExtent& x : e.extents) {
-        le32(ad, x.bytes);
-        le32(ad + 4, x.block);
+        put_le32(ad, x.bytes);
+        put_le32(ad + 4, x.block);
         ad += ad_bytes;
     }
     finish_tag(d, kFileEntryBytes + e.extents.size() * ad_bytes, kFileEntry, v, e.location);
@@ -401,11 +387,11 @@ void write_file_entry(std::span<u8> block, const FileEntryInfo& e, const Volume&
 usize write_file_id(u8* p, const FileIdInfo& f, const Volume& v) {
     const usize len = file_id_length(f.name.size());
     std::memset(p, 0, len);
-    le16(p + 16, 1);
+    put_le16(p + 16, 1);
     p[18] = f.characteristics;
     p[19] = static_cast<u8>(f.name.size());
     put_long_ad(p + 20, f.entry, f.unique_id, v.entry_partition());
-    le16(p + 36, 0);
+    put_le16(p + 36, 0);
     std::memcpy(p + 38, f.name.data(), f.name.size());
     finish_tag(p, len, kFileId, v, f.location);
     return len;
