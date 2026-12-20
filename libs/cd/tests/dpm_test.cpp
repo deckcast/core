@@ -25,7 +25,12 @@ public:
     /// disc moves by drift turns over each minute; with a cache, a sector in one of the last 4 read-ahead segments of
     /// 64 sectors comes back at once.
     SpinningDisc(f64 pitch, f64 period, f64 noise, f64 drift = 0.0, bool cache = false)
-        : pitch_(pitch), period_(period), drift_(drift), cache_(cache), noise_(0.0, noise) {}
+        : pitch_(pitch),
+          period_(period),
+          drift_(drift),
+          cache_(cache),
+          noise_(0.0, noise > 0.0 ? noise : 1.0),
+          noisy_(noise > 0.0) {}
 
     /// Gives the true turns of a sector from sector 0.
     [[nodiscard]] f64 turns(s32 lba) const {
@@ -65,7 +70,7 @@ public:
             when -= (spin(when) - target) / rate;
         }
         now_ = when + 0.0002;
-        return now_ + noise_(rng_);
+        return noisy_ ? now_ + noise_(rng_) : now_;  // The MSVC library refuses a zero spread.
     }
 
     /// Gives the turns of the disc at a time.
@@ -87,6 +92,7 @@ private:
     std::mt19937 rng_{7};
     std::uniform_real_distribution<f64> overhead_{0.3, 2.7};
     std::normal_distribution<f64> noise_;
+    bool noisy_;
 };
 
 /// Finds the period of a turn from gaps of different whole turns, and not a multiple of it.
