@@ -253,13 +253,14 @@ std::string wide_to_utf8(const wchar_t* text) {
     const usize count = std::wcslen(text);
     if constexpr (sizeof(wchar_t) == 2) {
         return utf16_to_utf8(count, [text](usize k) { return static_cast<u32>(text[k]); });
+    } else {
+        std::string out;
+        for (usize k = 0; k < count; ++k) {
+            const auto cp = static_cast<u32>(text[k]);
+            put_utf8(out, (cp >= 0xD800U && cp < 0xE000U) || cp > 0x10FFFFU ? detail::kReplacementChar : cp);
+        }
+        return out;
     }
-    std::string out;
-    for (usize k = 0; k < count; ++k) {
-        const auto cp = static_cast<u32>(text[k]);
-        put_utf8(out, (cp >= 0xD800U && cp < 0xE000U) || cp > 0x10FFFFU ? detail::kReplacementChar : cp);
-    }
-    return out;
 }
 
 /// Gives a text of an entry in UTF-8 from the first of its forms that libarchive gives: UTF-8, wide characters
