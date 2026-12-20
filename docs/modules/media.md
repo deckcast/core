@@ -1,6 +1,6 @@
 # dc_media
 
-`dc_media` is layer 2 of core. It decodes and encodes audio files with FFmpeg. It uses `dc_base` and `dc_formats`. FFmpeg is a private dependency: the public headers do not include FFmpeg headers.
+`dc_media` is layer 2 of core. It decodes and encodes audio files with FFmpeg, and encodes DVD-Video titles. It uses `dc_base` and `dc_formats`. FFmpeg is a private dependency: the public headers do not include FFmpeg headers.
 
 Build it with `DC_WITH_FFMPEG=ON` (the default). It needs FFmpeg 6.0 or later. CI builds it with FFmpeg 9 from vcpkg and FFmpeg 6.1 from Ubuntu (32-bit job).
 
@@ -11,6 +11,7 @@ Build it with `DC_WITH_FFMPEG=ON` (the default). It needs FFmpeg 6.0 or later. C
 | `deckcast/media/decoder.hpp` | `Decoder` (`open`, `open_memory`), `DecoderOptions`, `MediaInfo` and `decode_file` |
 | `deckcast/media/encoder.hpp` | `Encoder`, `EncoderOptions`, `Codec`, `encode_file`, `has_encoder` and `ffmpeg_version` |
 | `deckcast/media/encode_queue.hpp` | `EncodeQueue`, `EncodeJob`, `run_encode_job` and `expand_output_template` |
+| `deckcast/media/dvd_video.hpp` | `TvSystem`, `DvdVideoFormat`, `RgbFrame`, `FrameArea`, `fit_picture`, `DvdStreamWriter`, `DvdClip`, `DvdTitleSource`, `DvdEncodeReport`, `encode_dvd_title`, `VideoInfo`, `probe_video` and `read_picture` |
 
 These classes are not for the audio thread, because they allocate and do file I/O. Use them on a loader thread. Send the samples to the audio thread through a `dc::RingBuffer`.
 
@@ -106,6 +107,31 @@ A brace that is not closed, or a width that is not a number, gives a `parse` err
 ### Benchmark
 
 `dc_media_bench` has `BM_EncodeQueueFlac`. It encodes eight 10-second tracks to FLAC with 1 and with 4 threads.
+
+## DVD-Video encode
+
+`DvdStreamWriter` writes the MPEG-2 program stream that DVD-Video authoring cuts into VOB files. FFmpeg does the work: the `mpeg2video` and `ac3` encoders, the `dvd` muxer and `libswscale` for the colour conversion and the scale.
+
+| Setting | NTSC | PAL |
+| --- | --- | --- |
+| Frame | 720×480 | 720×576 |
+| Frame rate | 30000/1001 | 25 |
+| GOP | 18 frames, 2 B-frames | 15 frames, 2 B-frames |
+| Pixel shape 4:3 / 16:9 | 8:9 / 32:27 | 16:15 / 64:45 |
+
+The video rate is 6000 kbit/s by default (1000 to 9000), the peak rate is at most 9000 kbit/s, and the buffer is 224 KiB. The audio is AC-3 at 48 kHz in stereo, 192 kbit/s by default (96 to 448). Video and audio together are at most 9800 kbit/s. The muxer writes 2048-byte packs at a multiplex rate of 10.08 Mbit/s. `finish()` pads the audio with silence to the length of the video.
+
+`write_frame()` takes RGB pictures. A picture of the frame size goes in as it is. A picture of another size goes into the frame with `fit_picture()`: the largest area with the shape of the picture on the TV, with black bars. The sizes are even.
+
+`encode_dvd_title()` makes one title from `DvdClip`s:
+
+- **Video:** the best video stream from `in` to `out` (0: the end). The frames are fitted into the frame with their pixel shape. The newest decoded frame at each DVD frame time is used, so frames repeat or drop for the frame rate. The sound comes from the audio `Decoder` at 48 kHz, from the same `in` time.
+- **Picture:** `read_picture()` reads it, and it shows for its `duration` (0: the slide time of the title). When the next clip is a picture too, the last frames mix into it over the crossfade time.
+- **Music:** when the title has music, it plays in place of the clip sound, then silence.
+
+The report gives the frames, the length and the start of each clip (for the chapters). A set cancel flag stops the encode with a `conflict` error. `probe_video()` gives the facts of a video file. All times are 90 kHz ticks, as in `dc_dvd`.
+
+`BM_DvdWriteFrames` encodes 30 frames (1 s of NTSC) of a full-size picture.
 
 ## Licence
 

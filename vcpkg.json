@@ -49,6 +49,7 @@
         "avcodec",
         "avformat",
         "swresample",
+        "swscale",
         "mp3lame",
         "opus",
         "vorbis"

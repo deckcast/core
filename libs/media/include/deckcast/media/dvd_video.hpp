@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The encode of DVD-Video titles with FFmpeg (Dub milestone 7, step 5). DvdStreamWriter writes an MPEG-2 program
+/// stream that the DVD-Video authoring can cut into VOB files: MPEG-2 video at 720×480 (NTSC, 29.97 frames a
+/// second) or 720×576 (PAL, 25 frames a second) with a 4:3 or 16:9 display shape, and AC-3 audio at 48 kHz in
+/// stereo, in 2048-byte packs. encode_dvd_title() makes one title from video clips and pictures: it decodes each
+/// clip, scales its frames into the frame with black bars so that the picture keeps its shape, changes the frame
+/// rate, shows each picture for its time with a crossfade into the next picture, and uses the sound of the clips or
+/// the music of the title. All times are 90 kHz ticks, as in deckcast/dvd. The settings follow the DVD-Video limits:
+/// at most 9.8 Mbit/s for video and audio together, and a GOP of at most 18 frames (NTSC) or 15 frames (PAL).
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+
+#include <atomic>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace dc::media {
+
+/// The 90 kHz clock of DVD-Video times.
+inline constexpr s64 kDvdTicksPerSecond = 90000;
+
+/// The TV system of a DVD.
+enum class TvSystem {
+    ntsc,  ///< 720×480, 30000/1001 frames a second.
+    pal,   ///< 720×576, 25 frames a second.
+};
+
+/// Gives the frame width of the TV system: 720.
+[[nodiscard]] constexpr u32 dvd_frame_width(TvSystem /*system*/) noexcept {
+    return 720;
+}
+
+/// Gives the frame height of the TV system: 480 or 576.
+[[nodiscard]] constexpr u32 dvd_frame_height(TvSystem system) noexcept {
+    return system == TvSystem::ntsc ? 480 : 576;
+}
+
+/// Gives the time of one frame in 90 kHz ticks: 3003 (NTSC) or 3600 (PAL).
+[[nodiscard]] constexpr s64 dvd_frame_ticks(TvSystem system) noexcept {
+    return system == TvSystem::ntsc ? 3003 : 3600;
+}
+
+/// The settings of a DVD-Video stream.
+struct DvdVideoFormat {
+    TvSystem system{TvSystem::ntsc};  ///< The TV system.
+    bool widescreen{false};           ///< 16:9 in place of 4:3.
+    u32 video_kbps{6000};             ///< The average video rate in kbit/s, 1000 to 9000.
+    u32 audio_kbps{192};              ///< The AC-3 rate in kbit/s: 96 to 448.
+};
+
+/// A picture in RGB: 3 bytes for each pixel, rows from the top, no padding.
+struct RgbFrame {
+    u32 width{0};            ///< The width in pixels.
+    u32 height{0};           ///< The height in pixels.
+    std::vector<u8> pixels;  ///< width × height × 3 bytes.
+    /// Tells if the size and the bytes agree.
+    [[nodiscard]] bool valid() const noexcept {
+        return width > 0 && height > 0 && pixels.size() == static_cast<usize>(width) * height * 3;
+    }
+};
+
+/// A place in the DVD frame, in storage pixels.
+struct FrameArea {
+    u32 x{0};       ///< The left edge.
+    u32 y{0};       ///< The top edge.
+    u32 width{0};   ///< The width.
+    u32 height{0};  ///< The height.
+    /// Compares all fields.
+    friend bool operator==(const FrameArea&, const FrameArea&) = default;
+};
+
+/// Gives the place of a picture with square pixels in the DVD frame: the largest area with the shape of the picture
+/// on the TV (4:3 or 16:9), in the middle, with black bars above and below (letterbox) or on the sides (pillarbox).
+/// The sizes are even, because the video stores colour at half the size.
+[[nodiscard]] FrameArea fit_picture(u32 picture_width, u32 picture_height, TvSystem system, bool widescreen) noexcept;
+
+/// Writes an MPEG-2 program stream for DVD-Video.
+class DvdStreamWriter {
+public:
+    /// Opens the file and the encoders. It replaces a file that exists.
+    [[nodiscard]] static Result<std::unique_ptr<DvdStreamWriter>> create(const std::filesystem::path& file,
+                                                                         const DvdVideoFormat& format);
+    /// Closes the file. A writer that did not finish leaves a stream without its end.
+    ~DvdStreamWriter();
+    DvdStreamWriter(const DvdStreamWriter&) = delete;
+    DvdStreamWriter& operator=(const DvdStreamWriter&) = delete;
+
+    /// Writes the next frame. A picture of another size is scaled into the frame with fit_picture(). A picture of the
+    /// frame size is used as it is (it has the pixel shape of the DVD frame).
+    [[nodiscard]] Result<void> write_frame(const RgbFrame& frame);
+    /// Writes stereo audio at 48 kHz: interleaved samples, left then right, from -1 to 1.
+    [[nodiscard]] Result<void> write_audio(std::span<const f32> stereo);
+    /// Writes the frames and the audio that wait in the encoders, then the end of the stream. The audio is padded
+    /// with silence to the length of the video.
+    [[nodiscard]] Result<void> finish();
+
+    /// Gives the number of frames written.
+    [[nodiscard]] s64 frames() const noexcept;
+    /// Gives the length of the written video in 90 kHz ticks.
+    [[nodiscard]] s64 duration() const noexcept;
+    /// Gives the format.
+    [[nodiscard]] const DvdVideoFormat& format() const noexcept;
+
+private:
+    struct Impl;
+    /// Keeps the state. Use create().
+    explicit DvdStreamWriter(std::unique_ptr<Impl> impl) noexcept;
+    std::unique_ptr<Impl> impl_;
+};
+
+/// One part of a title.
+struct DvdClip {
+    /// What the clip is.
+    enum class Kind {
+        video,                   ///< A video file. Its sound plays unless the title has music.
+        picture,                 ///< A picture file, shown for a time.
+    } kind{Kind::video};         ///< The kind.
+    std::filesystem::path path;  ///< The file.
+    s64 in{0};                   ///< Video: the start in the file in ticks.
+    s64 out{0};                  ///< Video: the end in the file in ticks (0: the end of the file).
+    s64 duration{0};             ///< Picture: the time on the screen in ticks (0: the slide time of the title).
+};
+
+/// What a title is made of.
+struct DvdTitleSource {
+    std::vector<DvdClip> clips;              ///< The parts in order.
+    std::filesystem::path music;             ///< Music in place of the sound of the clips, or empty.
+    s64 slide_time{5 * kDvdTicksPerSecond};  ///< The time of a picture without its own duration.
+    s64 crossfade{kDvdTicksPerSecond};       ///< The crossfade from a picture into the next picture.
+};
+
+/// The result of a title encode.
+struct DvdEncodeReport {
+    s64 frames{0};                 ///< The frames written.
+    s64 duration{0};               ///< The length in ticks.
+    std::vector<s64> clip_starts;  ///< The time of the first frame of each clip, in ticks.
+};
+
+/// Gets the progress of an encode: the ticks done and the ticks in all (0 when not known yet).
+using DvdEncodeProgress = std::function<void(s64 done, s64 total)>;
+
+/// Encodes a title into an MPEG-2 program stream. cancel stops the encode with ErrorCode::cancelled.
+[[nodiscard]] Result<DvdEncodeReport> encode_dvd_title(const DvdTitleSource& source, const std::filesystem::path& file,
+                                                       const DvdVideoFormat& format,
+                                                       const DvdEncodeProgress& progress = {},
+                                                       const std::atomic<bool>* cancel = nullptr);
+
+/// What probe_video() finds in a video file.
+struct VideoInfo {
+    std::string container;    ///< The FFmpeg container name, for example "mpeg" or "mov,mp4,m4a,3gp,3g2,mj2".
+    std::string codec;        ///< The FFmpeg name of the video codec, for example "mpeg2video".
+    u32 width{0};             ///< The width in pixels.
+    u32 height{0};            ///< The height in pixels.
+    f64 frame_rate{0.0};      ///< The frames in a second.
+    f64 display_aspect{0.0};  ///< The shape on the screen: width / height with the pixel shape.
+    s64 duration{0};          ///< The length in 90 kHz ticks, or 0 when the file does not give it.
+    std::string audio_codec;  ///< The FFmpeg name of the audio codec, or empty when there is no sound.
+    u32 audio_rate{0};        ///< The sample rate of the sound.
+    u16 audio_channels{0};    ///< The channels of the sound.
+};
+
+/// Reads the facts of the best video stream and the best audio stream of a file.
+[[nodiscard]] Result<VideoInfo> probe_video(const std::filesystem::path& file);
+
+/// Reads one picture file (PNG, JPEG, BMP, TIFF and the other formats that FFmpeg reads) into RGB.
+[[nodiscard]] Result<RgbFrame> read_picture(const std::filesystem::path& file);
+
+}  // namespace dc::media

@@ -1,0 +1,899 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/media/decoder.hpp>
+#include <deckcast/media/dvd_video.hpp>
+
+#include <deckcast/base/path.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <optional>
+#include <string>
+
+#include "ffmpeg.hpp"
+
+extern "C" {
+#include <libswscale/swscale.h>
+}
+
+namespace dc::media {
+
+using namespace detail;
+
+namespace {
+
+/// The audio rate of DVD-Video AC-3.
+constexpr int kAudioRate = 48000;
+/// The highest video rate that the DVD-Video limit of 9.8 Mbit/s leaves next to the audio, in bit/s.
+constexpr s64 kMaxVideoRate = 9000000;
+/// The video buffer of DVD-Video: 224 KiB.
+constexpr int kVideoBuffer = 224 * 1024 * 8;
+/// The pack size of a VOB.
+constexpr int kPackSize = 2048;
+/// The multiplex rate of DVD-Video: 10.08 Mbit/s.
+constexpr int kMuxRate = 10080000;
+
+/// Frees a scaler.
+struct SwsFreer {
+    /// Frees the scaler.
+    void operator()(SwsContext* p) const noexcept { sws_freeContext(p); }
+};
+using SwsPtr = std::unique_ptr<SwsContext, SwsFreer>;
+
+/// Gives the display shape of the frame: 4:3 or 16:9.
+f64 display_aspect(bool widescreen) noexcept {
+    return widescreen ? 16.0 / 9.0 : 4.0 / 3.0;
+}
+
+/// Gives the pixel shape (width / height of one pixel) that makes the frame show at its display shape.
+AVRational pixel_aspect(TvSystem system, bool widescreen) noexcept {
+    AVRational r{0, 1};
+    const s64 num = (widescreen ? 16 : 4) * static_cast<s64>(dvd_frame_height(system));
+    const s64 den = (widescreen ? 9 : 3) * static_cast<s64>(dvd_frame_width(system));
+    av_reduce(&r.num, &r.den, num, den, 1 << 16);
+    return r;
+}
+
+/// Gives the frame rate of the TV system.
+AVRational frame_rate(TvSystem system) noexcept {
+    return system == TvSystem::ntsc ? AVRational{30000, 1001} : AVRational{25, 1};
+}
+
+/// Gives the number of audio samples (one channel) from the start to the end of a frame count.
+s64 samples_for_frames(s64 frames, TvSystem system) noexcept {
+    return frames * dvd_frame_ticks(system) * kAudioRate / kDvdTicksPerSecond;
+}
+
+/// Makes the stopped error.
+Error stopped() {
+    return fail(ErrorCode::conflict, "The encode was stopped");
+}
+
+/// Makes a black RGB picture of the DVD frame size.
+RgbFrame black_frame(TvSystem system) {
+    RgbFrame f;
+    f.width = dvd_frame_width(system);
+    f.height = dvd_frame_height(system);
+    f.pixels.assign(static_cast<usize>(f.width) * f.height * 3, 0);
+    return f;
+}
+
+/// Scales an image of any pixel format into the DVD frame with black bars, as RGB. display_width and display_height
+/// give the shape of the source on a screen (its pixels can be not square).
+Result<RgbFrame> fit_into_frame(SwsPtr& sws, const u8* const* data, const int* linesize, int width, int height,
+                                AVPixelFormat format, u32 display_width, u32 display_height, TvSystem system,
+                                bool widescreen) {
+    const FrameArea area = fit_picture(display_width, display_height, system, widescreen);
+    RgbFrame out = black_frame(system);
+    if (area.width == 0 || area.height == 0) {
+        return out;
+    }
+    sws.reset(sws_getCachedContext(sws.release(), width, height, format, static_cast<int>(area.width),
+                                   static_cast<int>(area.height), AV_PIX_FMT_RGB24, SWS_BICUBIC, nullptr, nullptr,
+                                   nullptr));
+    if (!sws) {
+        return fail(ErrorCode::unsupported, "FFmpeg cannot scale this picture");
+    }
+    u8* dst[4] = {out.pixels.data() + (static_cast<usize>(area.y) * out.width + area.x) * 3, nullptr, nullptr, nullptr};
+    const int dst_linesize[4] = {static_cast<int>(out.width * 3), 0, 0, 0};
+    sws_scale(sws.get(), data, linesize, 0, height, dst, dst_linesize);
+    return out;
+}
+
+/// Mixes two pictures of the same size: t = 0 gives a and t = 1 gives b.
+RgbFrame blend(const RgbFrame& a, const RgbFrame& b, f64 t) {
+    RgbFrame out = a;
+    const u32 w = static_cast<u32>(std::lround(std::clamp(t, 0.0, 1.0) * 256.0));
+    for (usize i = 0; i < out.pixels.size(); ++i) {
+        out.pixels[i] = static_cast<u8>((a.pixels[i] * (256 - w) + b.pixels[i] * w + 128) >> 8);
+    }
+    return out;
+}
+
+/// Gives the sound of a title: the clip sound, the music or silence. Each source gives silence after its end.
+class AudioFeed {
+public:
+    /// Lets derived feeds be deleted through the base.
+    virtual ~AudioFeed() = default;
+    /// Fills the samples (stereo, 48 kHz, interleaved).
+    [[nodiscard]] virtual Result<void> read(std::span<f32> stereo) = 0;
+};
+
+/// Gives silence.
+class SilenceFeed final : public AudioFeed {
+public:
+    /// Fills with zeros.
+    Result<void> read(std::span<f32> stereo) override {
+        std::fill(stereo.begin(), stereo.end(), 0.0f);
+        return {};
+    }
+};
+
+/// Gives the sound of a file through the audio Decoder, then silence.
+class FileFeed final : public AudioFeed {
+public:
+    /// Keeps the open decoder.
+    explicit FileFeed(std::unique_ptr<Decoder> decoder) : decoder_(std::move(decoder)) {}
+    /// Reads from the decoder until the span is full or the file ends.
+    Result<void> read(std::span<f32> stereo) override {
+        usize filled = 0;
+        while (!ended_ && filled < stereo.size()) {
+            auto got = decoder_->read(stereo.subspan(filled));
+            if (!got.ok()) {
+                return got.error();
+            }
+            if (got.value() == 0) {
+                ended_ = true;
+                break;
+            }
+            filled += got.value() * 2;
+        }
+        std::fill(stereo.begin() + static_cast<std::ptrdiff_t>(filled), stereo.end(), 0.0f);
+        return {};
+    }
+
+private:
+    std::unique_ptr<Decoder> decoder_;
+    bool ended_{false};
+};
+
+/// Opens the sound of a file from a time in ticks, or silence when the file has no sound.
+std::unique_ptr<AudioFeed> open_feed(const std::filesystem::path& file, s64 start) {
+    auto decoder = Decoder::open(file, DecoderOptions{kAudioRate, 2});
+    if (!decoder.ok()) {
+        return std::make_unique<SilenceFeed>();
+    }
+    if (start > 0) {
+        (void)decoder.value()->seek(start * kAudioRate / kDvdTicksPerSecond);
+    }
+    return std::make_unique<FileFeed>(std::move(decoder).value());
+}
+
+}  // namespace
+
+/// Fits the shape of the picture on the TV into the frame and makes the sizes even.
+FrameArea fit_picture(u32 picture_width, u32 picture_height, TvSystem system, bool widescreen) noexcept {
+    const u32 fw = dvd_frame_width(system);
+    const u32 fh = dvd_frame_height(system);
+    if (picture_width == 0 || picture_height == 0) {
+        return {0, 0, 0, 0};
+    }
+    const f64 shape = static_cast<f64>(picture_width) / static_cast<f64>(picture_height);
+    const f64 screen = display_aspect(widescreen);
+    u32 w = fw;
+    u32 h = fh;
+    if (shape > screen) {
+        h = static_cast<u32>(std::lround(static_cast<f64>(fh) * screen / shape));
+    } else {
+        w = static_cast<u32>(std::lround(static_cast<f64>(fw) * shape / screen));
+    }
+    w = std::max<u32>(2, std::min(fw, w & ~1U));
+    h = std::max<u32>(2, std::min(fh, h & ~1U));
+    return {((fw - w) / 2) & ~1U, ((fh - h) / 2) & ~1U, w, h};
+}
+
+/// The encoders, the muxer and the counters of a writer.
+struct DvdStreamWriter::Impl {
+    DvdVideoFormat format;
+    std::string url;
+    OutputPtr output;
+    CodecPtr video;
+    CodecPtr audio;
+    AVStream* video_stream{nullptr};
+    AVStream* audio_stream{nullptr};
+    FramePtr yuv;
+    FramePtr pcm;
+    PacketPtr packet;
+    SwsPtr to_yuv;
+    SwsPtr fit;
+    std::vector<f32> pending;  ///< Audio that waits for a whole AC-3 frame, interleaved.
+    s64 frames{0};
+    s64 audio_samples{0};
+    bool opened_io{false};
+    bool finished{false};
+
+    /// Gives the packets of an encoder to the muxer.
+    Result<void> drain(AVCodecContext* codec, AVStream* stream) {
+        for (;;) {
+            const int rc = avcodec_receive_packet(codec, packet.get());
+            if (rc == AVERROR(EAGAIN) || rc == AVERROR_EOF) {
+                return {};
+            }
+            if (rc < 0) {
+                return av_fail(rc, "The DVD encoder failed");
+            }
+            av_packet_rescale_ts(packet.get(), codec->time_base, stream->time_base);
+            packet->stream_index = stream->index;
+            const int wrc = av_interleaved_write_frame(output.get(), packet.get());
+            if (wrc < 0) {
+                return av_fail(wrc, "Cannot write " + url);
+            }
+        }
+    }
+
+    /// Encodes the whole AC-3 frames of the pending audio.
+    Result<void> encode_pending(bool pad) {
+        const usize frame_size = static_cast<usize>(audio->frame_size);
+        while (pending.size() >= frame_size * 2 || (pad && !pending.empty())) {
+            if (pending.size() < frame_size * 2) {
+                pending.resize(frame_size * 2, 0.0f);
+            }
+            if (const int rc = av_frame_make_writable(pcm.get()); rc < 0) {
+                return av_fail(rc, "FFmpeg frame");
+            }
+            auto* left = reinterpret_cast<f32*>(pcm->data[0]);
+            auto* right = reinterpret_cast<f32*>(pcm->data[1]);
+            for (usize i = 0; i < frame_size; ++i) {
+                left[i] = pending[i * 2];
+                right[i] = pending[i * 2 + 1];
+            }
+            pending.erase(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(frame_size * 2));
+            pcm->pts = audio_samples;
+            audio_samples += static_cast<s64>(frame_size);
+            if (const int rc = avcodec_send_frame(audio.get(), pcm.get()); rc < 0) {
+                return av_fail(rc, "The AC-3 encoder failed");
+            }
+            if (auto r = drain(audio.get(), audio_stream); !r.ok()) {
+                return r;
+            }
+        }
+        return {};
+    }
+};
+
+/// Sets up MPEG-2 video and AC-3 audio with the DVD limits, and the DVD program stream muxer.
+Result<std::unique_ptr<DvdStreamWriter>> DvdStreamWriter::create(const std::filesystem::path& file,
+                                                                 const DvdVideoFormat& format) {
+    if (format.video_kbps < 1000 || format.video_kbps > 9000 || format.audio_kbps < 96 || format.audio_kbps > 448 ||
+        format.video_kbps + format.audio_kbps > 9800) {
+        return fail(ErrorCode::invalid_argument,
+                    "The DVD rates must be 1000 to 9000 kbit/s for video and 96 to 448 "
+                    "kbit/s for audio, at most 9800 kbit/s together");
+    }
+    auto impl = std::make_unique<Impl>();
+    impl->format = format;
+    impl->url = path_to_utf8(file);
+    AVFormatContext* raw = nullptr;
+    if (const int rc = avformat_alloc_output_context2(&raw, nullptr, "dvd", impl->url.c_str()); rc < 0 || !raw) {
+        return av_fail(rc < 0 ? rc : AVERROR_MUXER_NOT_FOUND, "FFmpeg has no DVD muxer");
+    }
+    impl->output.reset(raw);
+
+    const AVCodec* mpeg2 = avcodec_find_encoder(AV_CODEC_ID_MPEG2VIDEO);
+    const AVCodec* ac3 = avcodec_find_encoder(AV_CODEC_ID_AC3);
+    if (mpeg2 == nullptr || ac3 == nullptr) {
+        return fail(ErrorCode::unsupported, "FFmpeg has no MPEG-2 video or AC-3 encoder");
+    }
+    impl->video.reset(avcodec_alloc_context3(mpeg2));
+    impl->audio.reset(avcodec_alloc_context3(ac3));
+    impl->yuv.reset(av_frame_alloc());
+    impl->pcm.reset(av_frame_alloc());
+    impl->packet.reset(av_packet_alloc());
+    if (!impl->video || !impl->audio || !impl->yuv || !impl->pcm || !impl->packet) {
+        return fail(ErrorCode::internal, "Out of memory for the DVD encoder");
+    }
+
+    AVCodecContext* v = impl->video.get();
+    const AVRational rate = frame_rate(format.system);
+    v->width = static_cast<int>(dvd_frame_width(format.system));
+    v->height = static_cast<int>(dvd_frame_height(format.system));
+    v->time_base = av_inv_q(rate);
+    v->framerate = rate;
+    v->pix_fmt = AV_PIX_FMT_YUV420P;
+    v->sample_aspect_ratio = pixel_aspect(format.system, format.widescreen);
+    v->bit_rate = static_cast<s64>(format.video_kbps) * 1000;
+    v->rc_max_rate = std::min<s64>(kMaxVideoRate, (9800 - static_cast<s64>(format.audio_kbps)) * 1000);
+    v->rc_min_rate = 0;
+    v->rc_buffer_size = kVideoBuffer;
+    v->gop_size = format.system == TvSystem::ntsc ? 18 : 15;
+    v->max_b_frames = 2;
+    if (const int rc = avcodec_open2(v, mpeg2, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot open the MPEG-2 encoder");
+    }
+
+    AVCodecContext* a = impl->audio.get();
+    a->sample_rate = kAudioRate;
+    a->sample_fmt = AV_SAMPLE_FMT_FLTP;
+    a->bit_rate = static_cast<s64>(format.audio_kbps) * 1000;
+    a->time_base = AVRational{1, kAudioRate};
+    av_channel_layout_default(&a->ch_layout, 2);
+    if (const int rc = avcodec_open2(a, ac3, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot open the AC-3 encoder");
+    }
+
+    impl->video_stream = avformat_new_stream(raw, nullptr);
+    impl->audio_stream = avformat_new_stream(raw, nullptr);
+    if (impl->video_stream == nullptr || impl->audio_stream == nullptr) {
+        return fail(ErrorCode::internal, "Out of memory for the DVD streams");
+    }
+    impl->video_stream->time_base = v->time_base;
+    impl->video_stream->sample_aspect_ratio = v->sample_aspect_ratio;
+    impl->audio_stream->time_base = a->time_base;
+    avcodec_parameters_from_context(impl->video_stream->codecpar, v);
+    avcodec_parameters_from_context(impl->audio_stream->codecpar, a);
+
+    impl->yuv->format = AV_PIX_FMT_YUV420P;
+    impl->yuv->width = v->width;
+    impl->yuv->height = v->height;
+    impl->pcm->format = AV_SAMPLE_FMT_FLTP;
+    impl->pcm->sample_rate = kAudioRate;
+    impl->pcm->nb_samples = a->frame_size;
+    av_channel_layout_default(&impl->pcm->ch_layout, 2);
+    if (av_frame_get_buffer(impl->yuv.get(), 0) < 0 || av_frame_get_buffer(impl->pcm.get(), 0) < 0) {
+        return fail(ErrorCode::internal, "Out of memory for the DVD frames");
+    }
+
+    if (const int rc = avio_open(&raw->pb, impl->url.c_str(), AVIO_FLAG_WRITE); rc < 0) {
+        return av_fail(rc, "Cannot create " + impl->url);
+    }
+    impl->opened_io = true;
+    AVDictionary* options = nullptr;
+    av_dict_set_int(&options, "packetsize", kPackSize, 0);
+    av_dict_set_int(&options, "muxrate", kMuxRate, 0);
+    const int rc = avformat_write_header(raw, &options);
+    av_dict_free(&options);
+    if (rc < 0) {
+        return av_fail(rc, "Cannot write the start of " + impl->url);
+    }
+    return std::unique_ptr<DvdStreamWriter>(new DvdStreamWriter(std::move(impl)));
+}
+
+/// Keeps the state.
+DvdStreamWriter::DvdStreamWriter(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+
+/// Closes the file when the writer did not finish.
+DvdStreamWriter::~DvdStreamWriter() {
+    if (impl_ && impl_->opened_io && impl_->output) {
+        avio_closep(&impl_->output->pb);
+    }
+}
+
+/// Fits the picture into the frame when its size is not the frame size, converts it to YUV and encodes it.
+Result<void> DvdStreamWriter::write_frame(const RgbFrame& frame) {
+    auto& s = *impl_;
+    if (s.finished || !frame.valid()) {
+        return fail(ErrorCode::invalid_argument, s.finished ? "The DVD stream is finished" : "The picture is empty");
+    }
+    const RgbFrame* source = &frame;
+    RgbFrame fitted;
+    if (frame.width != dvd_frame_width(s.format.system) || frame.height != dvd_frame_height(s.format.system)) {
+        const u8* data[4] = {frame.pixels.data(), nullptr, nullptr, nullptr};
+        const int linesize[4] = {static_cast<int>(frame.width * 3), 0, 0, 0};
+        auto fit = fit_into_frame(s.fit, data, linesize, static_cast<int>(frame.width), static_cast<int>(frame.height),
+                                  AV_PIX_FMT_RGB24, frame.width, frame.height, s.format.system, s.format.widescreen);
+        if (!fit.ok()) {
+            return fit.error();
+        }
+        fitted = std::move(fit).value();
+        source = &fitted;
+    }
+    const int w = static_cast<int>(source->width);
+    const int h = static_cast<int>(source->height);
+    s.to_yuv.reset(sws_getCachedContext(s.to_yuv.release(), w, h, AV_PIX_FMT_RGB24, w, h, AV_PIX_FMT_YUV420P,
+                                        SWS_BICUBIC, nullptr, nullptr, nullptr));
+    if (!s.to_yuv) {
+        return fail(ErrorCode::unsupported, "FFmpeg cannot convert RGB to YUV");
+    }
+    if (const int rc = av_frame_make_writable(s.yuv.get()); rc < 0) {
+        return av_fail(rc, "FFmpeg frame");
+    }
+    const u8* src[4] = {source->pixels.data(), nullptr, nullptr, nullptr};
+    const int src_linesize[4] = {w * 3, 0, 0, 0};
+    sws_scale(s.to_yuv.get(), src, src_linesize, 0, h, s.yuv->data, s.yuv->linesize);
+    s.yuv->pts = s.frames++;
+    if (const int rc = avcodec_send_frame(s.video.get(), s.yuv.get()); rc < 0) {
+        return av_fail(rc, "The MPEG-2 encoder failed");
+    }
+    return s.drain(s.video.get(), s.video_stream);
+}
+
+/// Adds the samples to the pending audio and encodes the whole AC-3 frames.
+Result<void> DvdStreamWriter::write_audio(std::span<const f32> stereo) {
+    auto& s = *impl_;
+    if (s.finished) {
+        return fail(ErrorCode::invalid_argument, "The DVD stream is finished");
+    }
+    s.pending.insert(s.pending.end(), stereo.begin(), stereo.end() - static_cast<std::ptrdiff_t>(stereo.size() % 2));
+    return s.encode_pending(false);
+}
+
+/// Pads the audio to the video length, flushes both encoders and writes the end of the stream.
+Result<void> DvdStreamWriter::finish() {
+    auto& s = *impl_;
+    if (s.finished) {
+        return {};
+    }
+    s.finished = true;
+    const s64 wanted = samples_for_frames(s.frames, s.format.system);
+    const s64 have = s.audio_samples + static_cast<s64>(s.pending.size() / 2);
+    if (have < wanted) {
+        s.pending.resize(s.pending.size() + static_cast<usize>(wanted - have) * 2, 0.0f);
+    }
+    if (auto r = s.encode_pending(true); !r.ok()) {
+        return r;
+    }
+    for (auto [codec, stream] : {std::pair{s.video.get(), s.video_stream}, std::pair{s.audio.get(), s.audio_stream}}) {
+        if (const int rc = avcodec_send_frame(codec, nullptr); rc < 0 && rc != AVERROR_EOF) {
+            return av_fail(rc, "The DVD encoder failed");
+        }
+        if (auto r = s.drain(codec, stream); !r.ok()) {
+            return r;
+        }
+    }
+    if (const int rc = av_write_trailer(s.output.get()); rc < 0) {
+        return av_fail(rc, "Cannot write the end of " + s.url);
+    }
+    s.opened_io = false;
+    if (const int rc = avio_closep(&s.output->pb); rc < 0) {
+        return av_fail(rc, "Cannot close " + s.url);
+    }
+    return {};
+}
+
+/// Gives the frame count.
+s64 DvdStreamWriter::frames() const noexcept {
+    return impl_->frames;
+}
+
+/// Multiplies the frame count by the frame time.
+s64 DvdStreamWriter::duration() const noexcept {
+    return impl_->frames * dvd_frame_ticks(impl_->format.system);
+}
+
+/// Gives the format.
+const DvdVideoFormat& DvdStreamWriter::format() const noexcept {
+    return impl_->format;
+}
+
+/// Opens the file, finds the streams and reads their parameters.
+Result<VideoInfo> probe_video(const std::filesystem::path& file) {
+    const std::string url = path_to_utf8(file);
+    AVFormatContext* raw = nullptr;
+    if (const int rc = avformat_open_input(&raw, url.c_str(), nullptr, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot open " + url);
+    }
+    InputPtr input(raw);
+    if (const int rc = avformat_find_stream_info(raw, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot read " + url);
+    }
+    VideoInfo info;
+    info.container = raw->iformat != nullptr && raw->iformat->name != nullptr ? raw->iformat->name : "";
+    if (raw->duration > 0) {
+        info.duration = av_rescale(raw->duration, kDvdTicksPerSecond, AV_TIME_BASE);
+    }
+    const int video = av_find_best_stream(raw, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (video < 0) {
+        return fail(ErrorCode::parse, url + " has no video");
+    }
+    const AVStream* vs = raw->streams[video];
+    info.codec = avcodec_get_name(vs->codecpar->codec_id);
+    info.width = static_cast<u32>(vs->codecpar->width);
+    info.height = static_cast<u32>(vs->codecpar->height);
+    const AVRational rate = vs->avg_frame_rate.num > 0 ? vs->avg_frame_rate : vs->r_frame_rate;
+    info.frame_rate = rate.den > 0 ? av_q2d(rate) : 0.0;
+    const AVRational sar = vs->codecpar->sample_aspect_ratio;
+    const f64 pixel = sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1.0;
+    info.display_aspect = info.height > 0 ? static_cast<f64>(info.width) * pixel / info.height : 0.0;
+    const int audio = av_find_best_stream(raw, AVMEDIA_TYPE_AUDIO, -1, video, nullptr, 0);
+    if (audio >= 0) {
+        const AVCodecParameters* ap = raw->streams[audio]->codecpar;
+        info.audio_codec = avcodec_get_name(ap->codec_id);
+        info.audio_rate = static_cast<u32>(ap->sample_rate);
+        info.audio_channels = static_cast<u16>(ap->ch_layout.nb_channels);
+    }
+    return info;
+}
+
+/// Opens the file with FFmpeg, decodes its first video frame and converts it to RGB.
+Result<RgbFrame> read_picture(const std::filesystem::path& file) {
+    const std::string url = path_to_utf8(file);
+    AVFormatContext* raw = nullptr;
+    if (const int rc = avformat_open_input(&raw, url.c_str(), nullptr, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot open " + url);
+    }
+    InputPtr input(raw);
+    if (const int rc = avformat_find_stream_info(raw, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot read " + url);
+    }
+    const int index = av_find_best_stream(raw, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (index < 0) {
+        return fail(ErrorCode::parse, url + " is not a picture");
+    }
+    const AVCodec* codec = avcodec_find_decoder(raw->streams[index]->codecpar->codec_id);
+    if (codec == nullptr) {
+        return fail(ErrorCode::unsupported, "FFmpeg cannot decode " + url);
+    }
+    CodecPtr ctx(avcodec_alloc_context3(codec));
+    FramePtr frame(av_frame_alloc());
+    PacketPtr packet(av_packet_alloc());
+    if (!ctx || !frame || !packet) {
+        return fail(ErrorCode::internal, "Out of memory for FFmpeg");
+    }
+    avcodec_parameters_to_context(ctx.get(), raw->streams[index]->codecpar);
+    if (const int rc = avcodec_open2(ctx.get(), codec, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot open the decoder of " + url);
+    }
+    bool sent_end = false;
+    for (;;) {
+        const int rc = avcodec_receive_frame(ctx.get(), frame.get());
+        if (rc == 0) {
+            break;
+        }
+        if (rc != AVERROR(EAGAIN) || sent_end) {
+            return rc == AVERROR_EOF ? fail(ErrorCode::parse, url + " has no picture")
+                                     : av_fail(rc, "Cannot decode " + url);
+        }
+        const int read = av_read_frame(raw, packet.get());
+        if (read < 0) {
+            avcodec_send_packet(ctx.get(), nullptr);
+            sent_end = true;
+            continue;
+        }
+        if (packet->stream_index == index) {
+            avcodec_send_packet(ctx.get(), packet.get());
+        }
+        av_packet_unref(packet.get());
+    }
+    RgbFrame out;
+    out.width = static_cast<u32>(frame->width);
+    out.height = static_cast<u32>(frame->height);
+    out.pixels.resize(static_cast<usize>(out.width) * out.height * 3);
+    SwsPtr sws(sws_getContext(frame->width, frame->height, static_cast<AVPixelFormat>(frame->format), frame->width,
+                              frame->height, AV_PIX_FMT_RGB24, SWS_BICUBIC, nullptr, nullptr, nullptr));
+    if (!sws) {
+        return fail(ErrorCode::unsupported, "FFmpeg cannot convert " + url);
+    }
+    u8* dst[4] = {out.pixels.data(), nullptr, nullptr, nullptr};
+    const int dst_linesize[4] = {static_cast<int>(out.width * 3), 0, 0, 0};
+    sws_scale(sws.get(), frame->data, frame->linesize, 0, frame->height, dst, dst_linesize);
+    return out;
+}
+
+namespace {
+
+/// Gives the frames of one clip at the frame rate of the DVD, fitted into the frame. Pictures and video files are
+/// the two kinds.
+class ClipFrames {
+public:
+    /// Lets derived clips be deleted through the base.
+    virtual ~ClipFrames() = default;
+    /// Gives the next frame, or nothing at the end of the clip.
+    [[nodiscard]] virtual Result<std::optional<RgbFrame>> next() = 0;
+    /// Gives the length of the clip in ticks, or 0 when it is not known.
+    [[nodiscard]] virtual s64 length() const noexcept = 0;
+};
+
+/// Shows a picture for a time, with a crossfade into the next picture at its end.
+class PictureFrames final : public ClipFrames {
+public:
+    /// Keeps the fitted picture, the next fitted picture (for the crossfade) and the times.
+    PictureFrames(RgbFrame picture, std::optional<RgbFrame> next, s64 duration, s64 crossfade, TvSystem system)
+        : picture_(std::move(picture)), next_(std::move(next)), system_(system) {
+        const s64 ft = dvd_frame_ticks(system);
+        total_ = std::max<s64>(1, (duration + ft / 2) / ft);
+        fade_ = next_ ? std::min(total_, std::max<s64>(0, (crossfade + ft / 2) / ft)) : 0;
+    }
+    /// Gives the picture, or a mix with the next picture in the last frames.
+    Result<std::optional<RgbFrame>> next() override {
+        if (index_ >= total_) {
+            return std::optional<RgbFrame>{};
+        }
+        const s64 i = index_++;
+        const s64 fade_start = total_ - fade_;
+        if (fade_ > 0 && i >= fade_start) {
+            return std::optional<RgbFrame>(
+                blend(picture_, *next_, static_cast<f64>(i - fade_start + 1) / static_cast<f64>(fade_ + 1)));
+        }
+        return std::optional<RgbFrame>(picture_);
+    }
+    /// Gives the frame count times the frame time.
+    s64 length() const noexcept override { return total_ * dvd_frame_ticks(system_); }
+
+private:
+    RgbFrame picture_;
+    std::optional<RgbFrame> next_;
+    TvSystem system_;
+    s64 total_{0};
+    s64 fade_{0};
+    s64 index_{0};
+};
+
+/// Decodes a video file from its in time to its out time and repeats or skips frames for the DVD frame rate.
+class VideoFrames final : public ClipFrames {
+public:
+    /// Opens the file and its video decoder, and moves to the in time.
+    static Result<std::unique_ptr<VideoFrames>> open(const DvdClip& clip, TvSystem system, bool widescreen) {
+        auto v = std::unique_ptr<VideoFrames>(new VideoFrames(system, widescreen));
+        v->url_ = path_to_utf8(clip.path);
+        AVFormatContext* raw = nullptr;
+        if (const int rc = avformat_open_input(&raw, v->url_.c_str(), nullptr, nullptr); rc < 0) {
+            return av_fail(rc, "Cannot open " + v->url_);
+        }
+        v->input_.reset(raw);
+        if (const int rc = avformat_find_stream_info(raw, nullptr); rc < 0) {
+            return av_fail(rc, "Cannot read " + v->url_);
+        }
+        v->index_ = av_find_best_stream(raw, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+        if (v->index_ < 0) {
+            return fail(ErrorCode::parse, v->url_ + " has no video");
+        }
+        AVStream* st = raw->streams[v->index_];
+        const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+        if (codec == nullptr) {
+            return fail(ErrorCode::unsupported, "FFmpeg cannot decode the video of " + v->url_);
+        }
+        v->codec_.reset(avcodec_alloc_context3(codec));
+        v->frame_.reset(av_frame_alloc());
+        v->packet_.reset(av_packet_alloc());
+        if (!v->codec_ || !v->frame_ || !v->packet_) {
+            return fail(ErrorCode::internal, "Out of memory for FFmpeg");
+        }
+        avcodec_parameters_to_context(v->codec_.get(), st->codecpar);
+        if (const int rc = avcodec_open2(v->codec_.get(), codec, nullptr); rc < 0) {
+            return av_fail(rc, "Cannot open the video decoder of " + v->url_);
+        }
+        v->time_base_ = av_q2d(st->time_base);
+        v->start_ = st->start_time != AV_NOPTS_VALUE ? static_cast<f64>(st->start_time) * v->time_base_ : 0.0;
+        v->in_ = static_cast<f64>(clip.in) / kDvdTicksPerSecond;
+        f64 end = raw->duration > 0 ? static_cast<f64>(raw->duration) / AV_TIME_BASE : 0.0;
+        if (clip.out > 0) {
+            end = end > 0.0 ? std::min(end, static_cast<f64>(clip.out) / kDvdTicksPerSecond)
+                            : static_cast<f64>(clip.out) / kDvdTicksPerSecond;
+        }
+        v->out_ = end;
+        if (clip.in > 0) {
+            const s64 target = static_cast<s64>((v->start_ + v->in_) / v->time_base_);
+            av_seek_frame(raw, v->index_, target, AVSEEK_FLAG_BACKWARD);
+            avcodec_flush_buffers(v->codec_.get());
+        }
+        return v;
+    }
+
+    /// Gives the next DVD frame: the newest decoded frame at its time, or nothing at the end.
+    Result<std::optional<RgbFrame>> next() override {
+        const f64 t =
+            in_ + static_cast<f64>(emitted_) * static_cast<f64>(dvd_frame_ticks(system_)) / kDvdTicksPerSecond;
+        if (out_ > 0.0 && t >= out_ - 1e-6) {
+            return std::optional<RgbFrame>{};
+        }
+        // Decode until the next decoded frame is after t, keeping the newest frame at or before t.
+        while (!ended_ && (!ahead_ || ahead_time_ <= t + 1e-6)) {
+            if (ahead_) {
+                current_ = std::move(ahead_);
+                ahead_.reset();
+            }
+            auto got = decode_one();
+            if (!got.ok()) {
+                return got.error();
+            }
+        }
+        if (!current_) {
+            if (ended_ && !ahead_) {
+                return std::optional<RgbFrame>{};
+            }
+            current_ = ahead_;  // The first frame is a little after the in time.
+        }
+        if (ended_ && !ahead_ && out_ <= 0.0 && t >= last_time_ + frame_length_) {
+            return std::optional<RgbFrame>{};
+        }
+        ++emitted_;
+        return std::optional<RgbFrame>(*current_);
+    }
+
+    /// Gives out minus in when the end is known.
+    s64 length() const noexcept override {
+        return out_ > 0.0 ? static_cast<s64>(std::llround((out_ - in_) * kDvdTicksPerSecond)) : 0;
+    }
+
+private:
+    /// Keeps the frame settings.
+    VideoFrames(TvSystem system, bool widescreen) : system_(system), widescreen_(widescreen) {}
+
+    /// Decodes one frame into ahead_, or sets ended_.
+    Result<void> decode_one() {
+        for (;;) {
+            const int rc = avcodec_receive_frame(codec_.get(), frame_.get());
+            if (rc == 0) {
+                const s64 pts = frame_->best_effort_timestamp;
+                const f64 time =
+                    (pts == AV_NOPTS_VALUE ? last_time_ + frame_length_ : static_cast<f64>(pts) * time_base_) - start_;
+                if (time + 1e-6 < in_ - frame_length_) {
+                    continue;  // Before the in time: the seek went to the key frame before it.
+                }
+                if (frame_->duration > 0) {
+                    frame_length_ = static_cast<f64>(frame_->duration) * time_base_;
+                }
+                last_time_ = time;
+                u32 dw = static_cast<u32>(frame_->width);
+                u32 dh = static_cast<u32>(frame_->height);
+                if (frame_->sample_aspect_ratio.num > 0 && frame_->sample_aspect_ratio.den > 0) {
+                    dw = static_cast<u32>(std::lround(dw * av_q2d(frame_->sample_aspect_ratio)));
+                }
+                auto fitted = fit_into_frame(sws_, frame_->data, frame_->linesize, frame_->width, frame_->height,
+                                             static_cast<AVPixelFormat>(frame_->format), dw, dh, system_, widescreen_);
+                if (!fitted.ok()) {
+                    return fitted.error();
+                }
+                ahead_ = std::move(fitted).value();
+                ahead_time_ = time;
+                return {};
+            }
+            if (rc == AVERROR_EOF) {
+                ended_ = true;
+                return {};
+            }
+            if (rc != AVERROR(EAGAIN)) {
+                return av_fail(rc, "Cannot decode the video of " + url_);
+            }
+            const int read = av_read_frame(input_.get(), packet_.get());
+            if (read < 0) {
+                avcodec_send_packet(codec_.get(), nullptr);
+                continue;
+            }
+            if (packet_->stream_index == index_) {
+                avcodec_send_packet(codec_.get(), packet_.get());
+            }
+            av_packet_unref(packet_.get());
+        }
+    }
+
+    TvSystem system_;
+    bool widescreen_;
+    std::string url_;
+    InputPtr input_;
+    CodecPtr codec_;
+    FramePtr frame_;
+    PacketPtr packet_;
+    SwsPtr sws_;
+    int index_{-1};
+    f64 time_base_{0.0};
+    f64 start_{0.0};
+    f64 in_{0.0};
+    f64 out_{0.0};
+    f64 last_time_{0.0};
+    f64 frame_length_{1.0 / 25.0};
+    s64 emitted_{0};
+    bool ended_{false};
+    std::optional<RgbFrame> current_;
+    std::optional<RgbFrame> ahead_;
+    f64 ahead_time_{0.0};
+};
+
+/// Reads a picture and fits it into the DVD frame.
+Result<RgbFrame> fitted_picture(const std::filesystem::path& file, TvSystem system, bool widescreen) {
+    auto picture = read_picture(file);
+    if (!picture.ok()) {
+        return picture.error();
+    }
+    const auto& p = picture.value();
+    const u8* data[4] = {p.pixels.data(), nullptr, nullptr, nullptr};
+    const int linesize[4] = {static_cast<int>(p.width * 3), 0, 0, 0};
+    SwsPtr sws;
+    return fit_into_frame(sws, data, linesize, static_cast<int>(p.width), static_cast<int>(p.height), AV_PIX_FMT_RGB24,
+                          p.width, p.height, system, widescreen);
+}
+
+}  // namespace
+
+/// Opens each clip in turn, writes its frames and the sound up to the end of each frame, and reports the progress.
+Result<DvdEncodeReport> encode_dvd_title(const DvdTitleSource& source, const std::filesystem::path& file,
+                                         const DvdVideoFormat& format, const DvdEncodeProgress& progress,
+                                         const std::atomic<bool>* cancel) {
+    if (source.clips.empty()) {
+        return fail(ErrorCode::invalid_argument, "The title has no clips");
+    }
+    auto writer = DvdStreamWriter::create(file, format);
+    if (!writer.ok()) {
+        return writer.error();
+    }
+    auto& out = *writer.value();
+    const TvSystem system = format.system;
+    std::unique_ptr<AudioFeed> music = source.music.empty() ? nullptr : open_feed(source.music, 0);
+
+    // The fitted pictures, read once each, for the crossfades.
+    std::vector<std::optional<RgbFrame>> pictures(source.clips.size());
+    s64 total = 0;
+    for (usize i = 0; i < source.clips.size(); ++i) {
+        const auto& c = source.clips[i];
+        if (c.kind == DvdClip::Kind::picture) {
+            auto p = fitted_picture(c.path, system, format.widescreen);
+            if (!p.ok()) {
+                return p.error();
+            }
+            pictures[i] = std::move(p).value();
+            total += c.duration > 0 ? c.duration : source.slide_time;
+        } else if (c.out > c.in) {
+            total += c.out - c.in;
+        }
+    }
+
+    DvdEncodeReport report;
+    std::vector<f32> audio;
+    for (usize i = 0; i < source.clips.size(); ++i) {
+        const auto& c = source.clips[i];
+        report.clip_starts.push_back(out.duration());
+        std::unique_ptr<ClipFrames> frames;
+        std::unique_ptr<AudioFeed> clip_sound;
+        if (c.kind == DvdClip::Kind::picture) {
+            std::optional<RgbFrame> next;
+            if (i + 1 < source.clips.size() && pictures[i + 1]) {
+                next = pictures[i + 1];
+            }
+            frames = std::make_unique<PictureFrames>(*pictures[i], std::move(next),
+                                                     c.duration > 0 ? c.duration : source.slide_time, source.crossfade,
+                                                     system);
+            clip_sound = std::make_unique<SilenceFeed>();
+        } else {
+            auto v = VideoFrames::open(c, system, format.widescreen);
+            if (!v.ok()) {
+                return v.error();
+            }
+            frames = std::move(v).value();
+            if (!music) {
+                clip_sound = open_feed(c.path, c.in);
+            }
+        }
+        AudioFeed& sound = music ? *music : *clip_sound;
+        for (;;) {
+            if (cancel != nullptr && cancel->load()) {
+                return stopped();
+            }
+            auto frame = frames->next();
+            if (!frame.ok()) {
+                return frame.error();
+            }
+            if (!frame.value()) {
+                break;
+            }
+            if (auto r = out.write_frame(*frame.value()); !r.ok()) {
+                return r.error();
+            }
+            const s64 want = samples_for_frames(out.frames(), system) - samples_for_frames(out.frames() - 1, system);
+            audio.resize(static_cast<usize>(want) * 2);
+            if (auto r = sound.read(audio); !r.ok()) {
+                return r.error();
+            }
+            if (auto r = out.write_audio(audio); !r.ok()) {
+                return r.error();
+            }
+            if (progress && out.frames() % 15 == 0) {
+                progress(out.duration(), total);
+            }
+        }
+    }
+    if (out.frames() == 0) {
+        return fail(ErrorCode::parse, "The clips of the title gave no frames");
+    }
+    if (auto r = out.finish(); !r.ok()) {
+        return r.error();
+    }
+    report.frames = out.frames();
+    report.duration = out.duration();
+    if (progress) {
+        progress(report.duration, std::max(total, report.duration));
+    }
+    return report;
+}
+
+}  // namespace dc::media

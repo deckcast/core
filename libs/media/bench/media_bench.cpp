@@ -7,6 +7,7 @@
 #include <deckcast/base/file_bytes.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/media/decoder.hpp>
+#include <deckcast/media/dvd_video.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -18,6 +19,7 @@
 #include <numbers>
 #include <string>
 #include <system_error>
+#include <vector>
 
 using dc::f32;
 using dc::f64;
@@ -86,6 +88,38 @@ std::filesystem::path write_track_wav() {
     (void)dc::formats::write_wav(path, *make_track(), dc::formats::SampleFormat::int16);
     return path;
 }
+
+/// Encodes 30 NTSC frames (1 s) of a moving picture with silence into a DVD program stream: the encode of a title
+/// writes each frame through the same path.
+void BM_DvdWriteFrames(benchmark::State& state) {
+    const auto file = std::filesystem::temp_directory_path() / "dc_media_bench_dvd.mpg";
+    std::vector<dc::media::RgbFrame> frames(2);
+    for (usize i = 0; i < frames.size(); ++i) {
+        frames[i].width = 720;
+        frames[i].height = 480;
+        frames[i].pixels.resize(720 * 480 * 3);
+        for (usize p = 0; p < frames[i].pixels.size(); ++p) {
+            frames[i].pixels[p] = static_cast<dc::u8>((p / 3 + i * 97) % 251);
+        }
+    }
+    const std::vector<f32> silence(1602 * 2, 0.0f);
+    for (auto _ : state) {
+        auto writer = dc::media::DvdStreamWriter::create(file, {});
+        if (!writer.ok()) {
+            state.SkipWithError(writer.error().message.c_str());
+            return;
+        }
+        for (int i = 0; i < 30; ++i) {
+            (void)writer.value()->write_frame(frames[static_cast<usize>(i) % frames.size()]);
+            (void)writer.value()->write_audio(silence);
+        }
+        (void)writer.value()->finish();
+    }
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    state.SetItemsProcessed(state.iterations() * 30);
+}
+BENCHMARK(BM_DvdWriteFrames)->Unit(benchmark::kMillisecond);
 
 }  // namespace
 

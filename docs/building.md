@@ -46,7 +46,7 @@ ctest --preset dev
 `FetchContent` cannot build FFmpeg. Without vcpkg, install the FFmpeg development packages, which CMake finds through `pkg-config`. On Debian and Ubuntu:
 
 ```
-sudo apt-get install pkg-config libavcodec-dev libavformat-dev libswresample-dev libavutil-dev
+sudo apt-get install pkg-config libavcodec-dev libavformat-dev libswresample-dev libswscale-dev libavutil-dev
 ```
 
 To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_reader` and `dc_play` are not built.
@@ -119,7 +119,7 @@ The `linux-i686` preset also uses `FetchContent`. It needs the `g++-multilib` pa
 ```
 sudo dpkg --add-architecture i386
 sudo apt-get update
-sudo apt-get install g++-multilib zlib1g-dev:i386 libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libavutil-dev:i386
+sudo apt-get install g++-multilib zlib1g-dev:i386 libavcodec-dev:i386 libavformat-dev:i386 libswresample-dev:i386 libswscale-dev:i386 libavutil-dev:i386
 ```
 
 ## Faster builds with ccache
