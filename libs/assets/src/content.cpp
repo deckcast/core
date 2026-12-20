@@ -36,16 +36,7 @@ std::optional<s64> read_number(std::string_view text) noexcept {
     return value;
 }
 
-/// Gives the value of one hex digit, or -1.
-int hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    return -1;
-}
+using text::hex_digit_value;
 
 /// Makes the content of a disk replica.
 Result<FileContent> content_of(AssetStore& store, const AssetFile& file, ReplicaId replica, bool object) {
@@ -185,7 +176,7 @@ std::string digest_header_value(std::string_view content_hash) {
     const std::string_view hex = content_hash.substr(blake3_prefix.size());
     std::array<u8, 32> bytes{};
     for (usize i = 0; i < bytes.size(); ++i) {
-        bytes[i] = static_cast<u8>((hex_value(hex[2 * i]) << 4) | hex_value(hex[(2 * i) + 1]));
+        bytes[i] = static_cast<u8>((hex_digit_value(hex[2 * i]) << 4) | hex_digit_value(hex[(2 * i) + 1]));
     }
     return "blake3=" + to_base64(bytes);
 }

@@ -7,6 +7,7 @@
 /// sections and the serialized objects, and the constants of the format.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/iso9660.hpp>
@@ -123,8 +124,8 @@ void apply_case(const MainValues& values, EwfCase& info);
 [[nodiscard]] std::array<u8, 16> random_guid();
 /// Tells if all bytes are zero.
 [[nodiscard]] bool all_zero(std::span<const u8> bytes) noexcept;
-/// Gives the value of a hexadecimal digit, or -1.
-[[nodiscard]] int hex_value(char c) noexcept;
+/// Gives the value of a hexadecimal digit, or -1: hex_digit_value() of dc_base.
+using text::hex_digit_value;
 /// Gives the bytes of a hexadecimal digest, or no value for a bad length, bad digits or all zeros.
 template <usize N>
 [[nodiscard]] std::optional<std::array<u8, N>> digest_from_hex(std::string_view hex) {
@@ -133,8 +134,8 @@ template <usize N>
     }
     std::array<u8, N> out{};
     for (usize i = 0; i < N; ++i) {
-        const int hi = hex_value(hex[2 * i]);
-        const int lo = hex_value(hex[2 * i + 1]);
+        const int hi = hex_digit_value(hex[2 * i]);
+        const int lo = hex_digit_value(hex[2 * i + 1]);
         if (hi < 0 || lo < 0) {
             return std::nullopt;
         }

@@ -4,6 +4,7 @@
 /// @file
 /// The FileChooser portal client: it loads libdbus, sends OpenFile or SaveFile, and waits for the Response signal.
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #include "portal.hpp"
@@ -184,19 +185,7 @@ bool means_unavailable(const char* name) {
            n.rfind("org.freedesktop.DBus.Error.Spawn", 0) == 0;
 }
 
-/// Gives a hex digit value, or -1.
-int hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
+using text::hex_digit_value;
 
 /// Gives a new token for each request of the process.
 std::string next_token() {
@@ -449,8 +438,8 @@ std::filesystem::path path_from_file_uri(std::string_view uri) {
     out.reserve(rest.size());
     for (usize i = 0; i < rest.size(); ++i) {
         if (rest[i] == '%' && i + 2 < rest.size()) {
-            const int hi = hex_value(rest[i + 1]);
-            const int lo = hex_value(rest[i + 2]);
+            const int hi = hex_digit_value(rest[i + 1]);
+            const int lo = hex_digit_value(rest[i + 2]);
             if (hi >= 0 && lo >= 0) {
                 out.push_back(static_cast<char>(hi * 16 + lo));
                 i += 2;

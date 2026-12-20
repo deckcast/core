@@ -4,8 +4,8 @@
 
 /// @file
 /// Text helpers for all the libraries: UTF-8 and UTF-16 conversion, ASCII case change and name compare, and the
-/// removal of spaces at the two ends of text. A library must not make its own copy of these helpers. The case
-/// functions change only the ASCII letters and do not use the C locale.
+/// removal of spaces at the two ends of text, hexadecimal digits, and XML entities. A library must not make its own
+/// copy of these helpers. The case functions change only the ASCII letters and do not use the C locale.
 
 #include <deckcast/base/types.hpp>
 
@@ -130,5 +130,27 @@ void for_each_utf16_unit(std::string_view text, const PutUnit& put) {
     }
     return text.substr(first, text.find_last_not_of(chars) - first + 1);
 }
+
+/// Gives the value of a hexadecimal digit (0 to 9, a to f, A to F), or -1 for another character.
+[[nodiscard]] constexpr int hex_digit_value(char c) noexcept {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+/// Gives text with the five XML special characters (& < > " ') as entities, for element text and attribute values.
+[[nodiscard]] std::string xml_escape(std::string_view text);
+
+/// Replaces the five named XML entities and the numeric entities (&#nnn; and &#xhhh;) with their characters. An
+/// unknown entity, an entity that is not a code point and a "&" without its ";" in the next 10 characters stay as
+/// they are.
+[[nodiscard]] std::string xml_unescape(std::string_view text);
 
 }  // namespace dc::text

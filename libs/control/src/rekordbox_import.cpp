@@ -48,19 +48,7 @@ std::vector<std::string> split(std::string_view line) {
     }
 }
 
-/// Gives the value of a hexadecimal digit, or -1.
-int hex_digit(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
+using text::hex_digit_value;
 
 /// A MIDI message of a row: the status byte and the first data byte.
 struct Message {
@@ -76,7 +64,7 @@ std::optional<Message> parse_message(std::string_view text) noexcept {
     }
     std::array<int, 4> digits{};
     for (usize i = 0; i < 4; ++i) {
-        digits[i] = hex_digit(text[i]);
+        digits[i] = hex_digit_value(text[i]);
         if (digits[i] < 0) {
             return std::nullopt;
         }

@@ -5,6 +5,7 @@
 #include "text_codec.hpp"
 
 #include <deckcast/base/hash.hpp>
+#include <deckcast/base/text.hpp>
 
 #include <algorithm>
 #include <array>
@@ -232,20 +233,6 @@ std::array<u8, 16> random_guid() {
 /// Tests each byte for zero.
 bool all_zero(std::span<const u8> bytes) noexcept {
     return std::all_of(bytes.begin(), bytes.end(), [](u8 b) { return b == 0; });
-}
-
-/// Gives 0 to 15 for 0-9, a-f and A-F.
-int hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
 }
 
 /// Parses a decimal integer with an optional "-".

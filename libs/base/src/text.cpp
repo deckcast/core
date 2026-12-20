@@ -5,6 +5,9 @@
 #include <deckcast/base/byte_order.hpp>
 
 #include <algorithm>
+#include <charconv>
+#include <system_error>
+#include <utility>
 
 namespace dc::text {
 
@@ -116,6 +119,63 @@ std::string ascii_upper(std::string_view text) {
 bool same_name_ascii(std::string_view a, std::string_view b) noexcept {
     return a.size() == b.size() &&
            std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return ascii_lower(x) == ascii_lower(y); });
+}
+
+/// Copies the text, and puts an entity in place of each special character.
+std::string xml_escape(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (const char c : text) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            case '\'': out += "&apos;"; break;
+            default: out += c; break;
+        }
+    }
+    return out;
+}
+
+/// Copies the text, and decodes each entity that ends with ";" in the next 10 characters.
+std::string xml_unescape(std::string_view text) {
+    static constexpr std::pair<std::string_view, char> kNamed[] = {
+        {"amp", '&'}, {"lt", '<'}, {"gt", '>'}, {"quot", '"'}, {"apos", '\''}};
+    std::string out;
+    out.reserve(text.size());
+    for (usize i = 0; i < text.size(); ++i) {
+        const usize end = text[i] == '&' ? text.find(';', i) : std::string_view::npos;
+        if (end == std::string_view::npos || end - i > 10) {
+            out += text[i];
+            continue;
+        }
+        const std::string_view entity = text.substr(i + 1, end - i - 1);
+        bool decoded = false;
+        for (const auto& [name, c] : kNamed) {
+            if (entity == name) {
+                out += c;
+                decoded = true;
+                break;
+            }
+        }
+        if (!decoded && entity.size() > 1 && entity[0] == '#') {
+            const bool hex = entity[1] == 'x' || entity[1] == 'X';
+            const std::string_view digits = entity.substr(hex ? 2 : 1);
+            u32 cp = 0;
+            const auto [ptr, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), cp, hex ? 16 : 10);
+            if (!digits.empty() && ec == std::errc{} && ptr == digits.data() + digits.size() && cp <= 0x10FFFFU &&
+                (cp < 0xD800U || cp >= 0xE000U)) {
+                put_utf8(out, cp);
+                decoded = true;
+            }
+        }
+        if (!decoded) {
+            out += text.substr(i, end - i + 1);
+        }
+        i = end;
+    }
+    return out;
 }
 
 }  // namespace dc::text

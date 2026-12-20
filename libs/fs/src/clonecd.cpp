@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 
@@ -15,24 +16,8 @@ namespace dc::fs {
 
 namespace {
 
-/// Gives a text in lower case.
-std::string lower(std::string_view text) {
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
-    return out;
-}
-
-/// Removes the spaces and the tabs at the start and at the end of a text.
-std::string_view trim(std::string_view text) {
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\r')) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
+using text::ascii_lower;
+using text::trim;
 
 /// The sections of an INI file: the section names and the keys in lower case.
 using Ini = std::map<std::string, std::map<std::string, std::string>>;
@@ -46,7 +31,7 @@ Ini parse_ini(std::string_view text) {
         const std::string_view line = trim(text.substr(0, end));
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
         if (line.size() >= 2 && line.front() == '[' && line.back() == ']') {
-            section = lower(trim(line.substr(1, line.size() - 2)));
+            section = ascii_lower(trim(line.substr(1, line.size() - 2)));
             ini[section];
             continue;
         }
@@ -54,7 +39,7 @@ Ini parse_ini(std::string_view text) {
         if (section.empty() || eq == std::string_view::npos) {
             continue;
         }
-        ini[section][lower(trim(line.substr(0, eq)))] = std::string(trim(line.substr(eq + 1)));
+        ini[section][ascii_lower(trim(line.substr(0, eq)))] = std::string(trim(line.substr(eq + 1)));
     }
     return ini;
 }

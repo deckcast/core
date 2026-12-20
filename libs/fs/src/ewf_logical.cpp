@@ -58,7 +58,7 @@ bool parse_hex(std::string_view s, u64& v) {
     }
     v = 0;
     for (const char c : s) {
-        const int d = hex_value(c);
+        const int d = hex_digit_value(c);
         if (d < 0) {
             return false;
         }

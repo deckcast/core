@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/audio/output.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dsp/denormal.hpp>
 
@@ -47,19 +48,7 @@ std::string encode_id(const ma_device_id& id) {
     return text;
 }
 
-/// Gives the value of one hexadecimal digit, or -1 when the character is not a digit.
-int hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
+using text::hex_digit_value;
 
 /// Reads a device id from the text that encode_id() wrote. Gives false when the text is not valid.
 bool decode_id(std::string_view text, ma_device_id& id) noexcept {
@@ -69,8 +58,8 @@ bool decode_id(std::string_view text, ma_device_id& id) noexcept {
     }
     auto* bytes = reinterpret_cast<unsigned char*>(&id);
     for (usize i = 0; i < text.size() / 2; ++i) {
-        const int high = hex_value(text[i * 2]);
-        const int low = hex_value(text[i * 2 + 1]);
+        const int high = hex_digit_value(text[i * 2]);
+        const int low = hex_digit_value(text[i * 2 + 1]);
         if (high < 0 || low < 0) {
             return false;
         }

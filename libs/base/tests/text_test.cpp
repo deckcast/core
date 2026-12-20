@@ -62,5 +62,25 @@ TEST(Text, Trims) {
     EXPECT_EQ(trim(std::string_view("\0ab\0", 4), std::string_view("\0", 1)), "ab");
 }
 
+/// The hexadecimal digits give their values; other characters give -1.
+TEST(Text, HexDigits) {
+    EXPECT_EQ(hex_digit_value('0'), 0);
+    EXPECT_EQ(hex_digit_value('9'), 9);
+    EXPECT_EQ(hex_digit_value('a'), 10);
+    EXPECT_EQ(hex_digit_value('F'), 15);
+    EXPECT_EQ(hex_digit_value('g'), -1);
+    EXPECT_EQ(hex_digit_value(' '), -1);
+}
+
+/// XML text goes through xml_escape() and xml_unescape() without change, and the numeric entities give UTF-8.
+TEST(Text, XmlEntities) {
+    const std::string text = "a & b < c > \"d\" 'e'";
+    EXPECT_EQ(xml_escape(text), "a &amp; b &lt; c &gt; &quot;d&quot; &apos;e&apos;");
+    EXPECT_EQ(xml_unescape(xml_escape(text)), text);
+    EXPECT_EQ(xml_unescape("&#65;&#x42;&#xe9;&#x1F3A7;"), "AB\xC3\xA9\xF0\x9F\x8E\xA7");
+    EXPECT_EQ(xml_unescape("&unknown; &#xD800; &#; & alone &amp"), "&unknown; &#xD800; &#; & alone &amp");
+    EXPECT_EQ(xml_unescape("&verylongentity;"), "&verylongentity;");
+}
+
 }  // namespace
 }  // namespace dc::text

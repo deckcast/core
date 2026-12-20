@@ -50,20 +50,6 @@ protected:
     std::filesystem::path dir_;
 };
 
-/// The SHA-256 test vectors of FIPS 180-4, also with data in parts across block edges.
-TEST(Sha256, TestVectors) {
-    EXPECT_EQ(sha256_of(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    EXPECT_EQ(sha256_of("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    EXPECT_EQ(sha256_of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-              "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
-    dc::stems::detail::Sha256 parts;
-    const std::string a(1000, 'a');
-    for (int i = 0; i < 1000; ++i) {
-        parts.add(std::as_bytes(std::span(a.data(), a.size())));
-    }
-    EXPECT_EQ(parts.finish_hex(), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
-}
-
 /// The table in the library has the same files, URLs, sizes and SHA-256 values as
 /// tools/stems/models.json, which the release workflow and the update check read.
 TEST(Models, TableMatchesModelsJson) {

@@ -40,19 +40,7 @@ namespace dc::exchange::detail {
 
 namespace {
 
-/// Gives the value of a hexadecimal digit, or -1.
-int hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
+using text::hex_digit_value;
 
 /// Copies a text field when the incoming value is not empty.
 void merge_text(std::string& into, const std::string& from) {
@@ -277,8 +265,8 @@ std::string percent_decode(std::string_view text) {
     out.reserve(text.size());
     for (usize i = 0; i < text.size(); ++i) {
         if (text[i] == '%' && i + 2 < text.size()) {
-            const int hi = hex_value(text[i + 1]);
-            const int lo = hex_value(text[i + 2]);
+            const int hi = hex_digit_value(text[i + 1]);
+            const int lo = hex_digit_value(text[i + 2]);
             if (hi >= 0 && lo >= 0) {
                 out.push_back(static_cast<char>(hi * 16 + lo));
                 i += 2;
