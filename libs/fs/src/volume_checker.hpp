@@ -6,10 +6,17 @@
 /// The base class of the read-only consistency checkers (volume_check.hpp), and the extent ledger that the checkers
 /// share: the findings with a limit for each code, the progress and the cancel, the byte reads, and the comparison of
 /// the clusters that the files use with the allocation bitmap of the volume.
+///
+/// The base also has the repair mode of repair_volume(). A checker in the repair mode reads the volume as in a check,
+/// and for each finding that it can fix it calls fix() (the action for the report) and patch() (the bytes to write).
+/// The patches go to a cache of whole sectors; the reads of the checker see them, so that two changes of one
+/// structure in a pass build on each other. apply() writes the changed sectors to the drive after the pass.
 
 #include <deckcast/fs/volume_check.hpp>
 
 #include <functional>
+#include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -72,6 +79,14 @@ public:
     /// Runs the check and gives the report. It fails only with the error that check() gives.
     [[nodiscard]] Result<ConsistencyReport> run();
 
+    /// Turns on the repair mode before run(): the checker plans the changes of the findings that it can fix.
+    void enable_repair() noexcept { repair_ = true; }
+    /// Gives the changes that the last run() planned.
+    [[nodiscard]] std::vector<RepairAction> take_actions() { return std::move(actions_); }
+    /// Writes the changed sectors to the drive of the volume, which starts at a byte offset of the drive, and gives
+    /// the count of sectors. The sectors that follow each other go in one write.
+    [[nodiscard]] Result<u64> apply(RawDrive& drive, u64 volume_offset);
+
 protected:
     /// Keeps the source, the options and the name of the file system.
     VolumeChecker(BlockSource& source, const CheckOptions& options, std::string file_system);
@@ -100,6 +115,24 @@ protected:
                           const std::vector<LedgerExtent>& reserved, const std::function<std::string(u64)>& describe,
                           const std::function<u64(u64)>& cluster_offset);
 
+    /// Tells if the checker is in the repair mode.
+    [[nodiscard]] bool repairing() const noexcept { return repair_; }
+    /// Adds a change to the actions of the repair.
+    void fix(std::string_view code, std::string text, u64 offset);
+    /// Puts bytes at a byte offset of the volume in the cache of changed sectors. It fails for bytes past the end of
+    /// the source, or a sector that cannot be read.
+    Result<void> patch(u64 offset, std::span<const u8> bytes);
+
+    /// In the repair mode, check_allocation() calls this for a range of clusters that two owners use (an owner of
+    /// ~0 is a reserved range). The base does nothing.
+    virtual void on_shared(u64 first_owner, u64 second_owner, u64 first, u64 count);
+    /// In the repair mode, check_allocation() calls this for a range that the bitmap gives as used and no file uses.
+    /// The base does nothing.
+    virtual void on_lost(u64 first, u64 count);
+    /// In the repair mode, check_allocation() calls this for a range that a file uses and the bitmap gives as free.
+    /// The base does nothing.
+    virtual void on_free_in_use(u64 first, u64 count);
+
     /// Gives the options.
     [[nodiscard]] const CheckOptions& options() const noexcept { return options_; }
     /// Gives the source.
@@ -108,9 +141,23 @@ protected:
     ConsistencyReport report_;  ///< The report that run() gives. A subclass sets the facts and the statistics.
 
 private:
+    /// Copies the changed sectors of the cache over the bytes of a read at a byte offset.
+    void overlay(u64 offset, std::span<u8> out) const;
+
     BlockSource& source_;
     const CheckOptions& options_;
     std::unordered_map<std::string, usize> code_index_;  ///< The place of each code in report_.counts.
+    bool repair_{false};                                 ///< The repair mode is on.
+    std::vector<RepairAction> actions_;                  ///< The changes of the repair mode.
+    std::map<u64, std::vector<u8>> patched_;             ///< The changed sectors, by sector index.
 };
+
+/// Makes a checker of a file system in a source, for repair_volume().
+using RepairerFactory = std::unique_ptr<VolumeChecker> (*)(BlockSource& source, const CheckOptions& options);
+
+/// Makes the FAT12, FAT16 and FAT32 checker (fat_check.cpp).
+[[nodiscard]] std::unique_ptr<VolumeChecker> make_fat_checker(BlockSource& source, const CheckOptions& options);
+/// Makes the exFAT checker (exfat_check.cpp).
+[[nodiscard]] std::unique_ptr<VolumeChecker> make_exfat_checker(BlockSource& source, const CheckOptions& options);
 
 }  // namespace dc::fs::detail

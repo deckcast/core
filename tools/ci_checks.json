@@ -135,6 +135,7 @@
       "libs/fs/*/fat_reader.*",
       "libs/fs/*/exfat_reader.*",
       "libs/fs/*/volume_check*",
+      "libs/fs/tools/disc_image.cpp",
       "tools/fat_fsck_check.py"
     ],
     "ext_fsck": [

@@ -15,6 +15,11 @@
 ///
 /// The file systems: NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS, HFS+ and HFSX. See
 /// docs/modules/fs-check.md for the checks of each file system.
+///
+/// repair_volume() also writes: it runs the checker of the file system in its repair mode, which plans a change for
+/// each finding that it can fix, writes the changes, and checks again until the volume is clean. A repair can delete
+/// damaged files and folders, so an application must show repair_warning_text() and get a confirmation first. The
+/// file systems with a repair: FAT12, FAT16, FAT32 and exFAT. See docs/modules/fs-repair.md.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -24,10 +29,13 @@
 #include <atomic>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace dc::fs {
+
+class RawDrive;
 
 /// The options of a consistency check.
 struct CheckOptions {
@@ -135,5 +143,59 @@ struct ConsistencyReport {
 
 /// Gives the report as JSON for a program, with the same facts as the text.
 [[nodiscard]] std::string consistency_report_json(const ConsistencyReport& report);
+
+/// One change that a repair made, or that a dry run would make.
+struct RepairAction {
+    std::string code;  ///< The code of the finding that the change fixes, for example "chain-short".
+    std::string text;  ///< What the change does, for a person.
+    u64 offset{0};     ///< The byte offset in the volume of the structure that the change writes.
+};
+
+/// The options of a repair.
+struct RepairOptions {
+    CheckOptions check;  ///< The options of the checks that the repair runs.
+    /// Plans the changes of the first pass and gives them, but writes nothing.
+    bool dry_run{false};
+    /// The most passes of check and repair. A change can show a new finding (for example, a chain that is cut gives
+    /// a file size to fix), so the repair checks again after each pass that writes.
+    u32 max_passes{4};
+};
+
+/// The result of a repair.
+struct RepairReport {
+    ConsistencyReport before;  ///< The findings of the first pass, before a change.
+    ConsistencyReport after;   ///< The findings of the check after the last pass (the same as before in a dry run).
+    std::vector<RepairAction> actions;  ///< The changes, in the order of the passes.
+    u32 passes{0};                      ///< The passes that planned changes.
+    u64 sectors_written{0};             ///< The sectors that the repair wrote.
+    bool dry_run{false};                ///< The repair wrote nothing.
+
+    /// Tells if the volume has no problem after the repair.
+    [[nodiscard]] bool repaired() const noexcept { return after.clean(); }
+};
+
+/// Gives the text that an application must show, and that the person must accept, before a repair.
+[[nodiscard]] std::string_view repair_warning_text() noexcept;
+
+/// Tells if repair_volume() has a repair for the file system at the start of a source.
+[[nodiscard]] bool can_repair_volume(BlockSource& volume);
+
+/// Repairs the volume of bytes at a byte offset of a drive (both multiples of the sector size), as fsck -a does: each
+/// pass checks the volume, plans a change for each finding that it can fix, and writes the changes; it stops when a
+/// pass plans no change or after max_passes. Then it checks the volume again. The repairs follow fsck.fat and
+/// fsck.exfat: it cuts a cluster chain at a link that is not valid, a loop or a cluster that another file uses, sets
+/// the size of a file to its chain, frees lost clusters, deletes long name records without a file and entries that
+/// are not valid, renames a duplicate name, writes the FAT copies, the allocation bitmap, the checksums and the
+/// backup boot sectors again, and clears the dirty flag. Damaged files can lose data or be deleted: see
+/// repair_warning_text(). The volume must not be mounted. It fails with unsupported for a file system without a
+/// repair, with the errors of the checker, and with the write errors of the drive.
+[[nodiscard]] Result<RepairReport> repair_volume(RawDrive& drive, u64 offset, u64 bytes,
+                                                 const RepairOptions& options = {});
+
+/// Gives the report of a repair as text for a person: the changes, then the report of the check after the repair.
+[[nodiscard]] std::string repair_report_text(const RepairReport& report);
+
+/// Gives the report of a repair as JSON for a program: the changes, and the reports before and after.
+[[nodiscard]] std::string repair_report_json(const RepairReport& report);
 
 }  // namespace dc::fs

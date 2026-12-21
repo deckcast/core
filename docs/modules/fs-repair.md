@@ -1,0 +1,46 @@
+# dc_fs: repair of volumes
+
+This file gives the overview of the repair in `deckcast/fs/volume_check.hpp`. The change for each finding code is in [fs-repair-fat.md](fs-repair-fat.md) (FAT12, FAT16, FAT32 and exFAT). The checks are in [fs-check.md](fs-check.md).
+
+`repair_volume()` repairs a volume on a `RawDrive` (a removable drive, an image file through `FileDrive`, or a `MemoryDrive`), as `fsck -a` does. File systems with a repair: FAT12, FAT16, FAT32 and exFAT. Other open-source tools repair these file systems fully, and CI compares the result with them.
+
+## Data loss
+
+A repair writes to the volume. It can cut a file whose clusters are damaged or shared with another file, delete entries that are not valid, and free clusters that no file uses. An application must show `repair_warning_text()` and get a confirmation before it starts a repair. The text starts with "This may cause data loss". The volume must not be mounted during the repair.
+
+## Use
+
+```cpp
+dc::fs::RepairOptions options;
+options.dry_run = true;  // Plan the changes, write nothing.
+auto plan = dc::fs::repair_volume(drive, offset, bytes, options);
+// Show plan.value().actions and repair_warning_text(), then get a confirmation.
+options.dry_run = false;
+auto report = dc::fs::repair_volume(drive, offset, bytes, options);
+if (report.ok() && report.value().repaired()) { /* The volume is clean now. */ }
+```
+
+- `actions` gives each change: the code of the finding, a text for a person and the byte offset of the structure.
+- `before` is the report of the first pass. `after` is the report after the last pass.
+- `repaired()` is true when `after` has no problem.
+- `repair_report_text()` and `repair_report_json()` give the report for a person and for a program.
+
+The command line tool `dc_disc_image repair IMAGE [--yes] [--dry-run] [--json] [--partition N]` repairs a volume image, or a partition of a disk image, in place. Without `--yes` it writes the warning and stops with exit code 3. `--dry-run` writes the changes that it would make and changes nothing. The exit code is 0 for a clean volume after the repair and 4 for a volume that still has problems.
+
+## Design
+
+The repair is a mode of the checkers, not a second walk of the volume. The same code finds a problem and plans its change, so the check and the repair cannot disagree about the structures.
+
+1. `detail::VolumeChecker` has `enable_repair()`. In the repair mode, a checker calls `fix()` (the action for the report) and `patch()` (the bytes to write) for each finding that it can fix.
+2. `patch()` keeps whole sectors in a cache. The reads of the checker see the cache, so two changes of one structure in a pass build on each other.
+3. `check_allocation()` calls the virtual functions `on_shared()`, `on_lost()` and `on_free_in_use()` for the ranges that it finds. A subclass overrides them to cut a chain, to free clusters or to set bits of the allocation bitmap.
+4. `apply()` writes the changed sectors after the pass. Sectors that follow each other go in one write of up to 1 MiB.
+5. `repair_volume()` runs passes until a pass plans no change, at most `max_passes` (4). A change can show a new finding: for example, a chain that the repair cuts gives a file size to fix in the next pass. Then it checks the volume again.
+
+`detail::FatTableChecker` keeps the FAT changes in memory and writes the changed FAT sectors to each FAT copy at the end of the pass. It keeps the entry of each file (the places of its records), so that a repair of a chain can change the first cluster and the size of the entry. The subclasses give the form of the entry: `FatChecker::set_entry()` writes a short record, and `ExfatChecker::set_entry()` writes the Stream Extension entry and the set checksum.
+
+## Tests and CI
+
+- `tests/fat_check_test.cpp` damages FAT12, FAT32 and exFAT volumes in known ways. The repair of each damage must give a clean volume with no warning, a second repair must change nothing, a dry run must write nothing, and a file that the damage does not touch must keep its data. Random damage must not stop the repair.
+- `tools/fat_fsck_check.py` (CI, Linux) damages volumes that mkfs.fat, mtools, mkfs.exfat and the exFAT driver of Linux made. After `dc_disc_image repair --yes`, fsck.fat -n and fsck.exfat -n must give each volume as clean.
+- `BM_FatRepair` and `BM_ExfatRepair` time a repair that writes a whole FAT copy and a whole allocation bitmap.

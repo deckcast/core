@@ -16,9 +16,15 @@ give the code of each damage, and the fsck tool of Linux must also find an
 error in the copy (exit code not 0, or for two warnings the notice of
 fsck.fat), so that both tools agree:
 - FAT: "fat-copies-differ", "chain-short", "lfn-checksum", "dot-entry",
-  "cross-link" and (FAT32) "boot-backup-differs";
-- exFAT: "boot-checksum", "set-checksum", "bitmap-free-in-use" and
-  "chain-loop".
+  "cross-link", "chain-loop", "chain-free", "bitmap-lost", "name-duplicate"
+  and (FAT32) "boot-backup-differs";
+- exFAT: "boot-checksum", "set-checksum", "bitmap-free-in-use",
+  "chain-loop", "cross-link" and "name-hash".
+
+Then "dc_disc_image repair --yes" repairs each damaged copy. The repair must
+end with a clean volume with no warning for "dc_disc_image check", and
+fsck.fat -n or fsck.exfat -n must also give the repaired copy as clean, so
+that the repairs agree with the fsck tools of Linux.
 
 Usage: fat_fsck_check.py DC_DISC_IMAGE WORK_FOLDER
 """
@@ -62,20 +68,42 @@ def check(tool: str, image: pathlib.Path) -> dict:
     return json.loads(out.stdout)
 
 
-# fsck.fat gives these two kinds of damage as notices with exit code 0; the check gives them as warnings.
+# fsck.fat gives these kinds of damage as notices with exit code 0; the check gives them as warnings.
 FSCK_NOTICES = {
     "lfn-checksum": "Wrong checksum for long file name",
     "boot-backup-differs": "differences between boot sector and its backup",
+    "bitmap-lost": "unused clusters",
 }
 
 
+def repair(tool: str, image: pathlib.Path) -> tuple:
+    """Runs the repair and gives its exit code and its JSON report."""
+    out = subprocess.run([tool, "repair", str(image), "--yes", "--json"], capture_output=True, check=False)
+    if out.returncode not in (0, 4):
+        raise RuntimeError(f"dc_disc_image repair failed ({out.returncode}): {out.stderr.decode(errors='replace')}")
+    return out.returncode, json.loads(out.stdout)
+
+
+def fsck_output(fat: bool, image: pathlib.Path) -> subprocess.CompletedProcess:
+    """Runs fsck.fat -n or fsck.exfat -n, which do not write."""
+    return subprocess.run(["fsck.fat" if fat else "fsck.exfat", "-n", str(image)], capture_output=True, check=False)
+
+
 def fsck_finds_errors(fat: bool, image: pathlib.Path, what: str = "") -> bool:
-    """Runs fsck.fat -n or fsck.exfat -n, which do not write, and tells if it found an error (or the notice of the
-    damage)."""
-    tool = "fsck.fat" if fat else "fsck.exfat"
-    out = subprocess.run([tool, "-n", str(image)], capture_output=True, check=False)
+    """Tells if fsck.fat -n or fsck.exfat -n found an error (or the notice of the damage)."""
+    out = fsck_output(fat, image)
     notice = FSCK_NOTICES.get(what)
     return out.returncode != 0 or (notice is not None and notice in out.stdout.decode(errors="replace"))
+
+
+def fsck_clean(fat: bool, image: pathlib.Path) -> str:
+    """Gives an empty text when fsck.fat -n or fsck.exfat -n finds the volume clean (exit code 0 and no notice of
+    the kinds that FSCK_NOTICES names), else the output of the tool."""
+    out = fsck_output(fat, image)
+    text = out.stdout.decode(errors="replace") + out.stderr.decode(errors="replace")
+    if out.returncode != 0 or any(notice in text for notice in FSCK_NOTICES.values()):
+        return text
+    return ""
 
 
 def fill_fat(image: pathlib.Path, work: pathlib.Path) -> None:
@@ -148,7 +176,14 @@ def fat_layout(data: bytes) -> dict:
     root_entries = struct.unpack_from("<H", data, 17)[0]
     sectors = struct.unpack_from("<H", data, 19)[0] or struct.unpack_from("<I", data, 32)[0]
     fat_sectors = struct.unpack_from("<H", data, 22)[0] or struct.unpack_from("<I", data, 36)[0]
+    fat_sectors16 = struct.unpack_from("<H", data, 22)[0]
+    if fat_sectors16 == 0:
+        bits = 32
+    else:
+        clusters = (sectors - reserved - fats * fat_sectors16 - (root_entries * 32 + sector - 1) // sector) // data[13]
+        bits = 12 if clusters < 4085 else 16
     return {
+        "bits": bits,
         "sector": sector,
         "fat": reserved * sector,
         "fat_bytes": fat_sectors * sector,
@@ -156,6 +191,44 @@ def fat_layout(data: bytes) -> dict:
         "root_entries": root_entries,
         "sectors": sectors,
     }
+
+
+def fat_first_cluster(data: bytes, record: int) -> int:
+    """Gives the first cluster of a short record."""
+    return struct.unpack_from("<H", data, record + 26)[0] | (struct.unpack_from("<H", data, record + 20)[0] << 16)
+
+
+def fat_clusters(data: bytes, lay: dict) -> int:
+    """Gives the count of clusters of the data region."""
+    cluster_sectors = data[13]
+    root_sectors = (lay["root_entries"] * 32 + lay["sector"] - 1) // lay["sector"]
+    data_start = lay["fat"] // lay["sector"] + lay["fats"] * lay["fat_bytes"] // lay["sector"] + root_sectors
+    return (lay["sectors"] - data_start) // cluster_sectors
+
+
+def fat_get(data: bytes, lay: dict, copy: int, cluster: int) -> int:
+    """Reads a FAT entry of a copy of the FAT."""
+    base = lay["fat"] + copy * lay["fat_bytes"]
+    if lay["bits"] == 12:
+        v = struct.unpack_from("<H", data, base + cluster + cluster // 2)[0]
+        return v >> 4 if cluster & 1 else v & 0xFFF
+    if lay["bits"] == 16:
+        return struct.unpack_from("<H", data, base + 2 * cluster)[0]
+    return struct.unpack_from("<I", data, base + 4 * cluster)[0] & 0x0FFFFFFF
+
+
+def fat_put(data: bytearray, lay: dict, copy: int, cluster: int, value: int) -> None:
+    """Writes a FAT entry of a copy of the FAT."""
+    base = lay["fat"] + copy * lay["fat_bytes"]
+    if lay["bits"] == 12:
+        at = base + cluster + cluster // 2
+        v = struct.unpack_from("<H", data, at)[0]
+        v = (v & 0x000F) | (value << 4) if cluster & 1 else (v & 0xF000) | value
+        struct.pack_into("<H", data, at, v)
+    elif lay["bits"] == 16:
+        struct.pack_into("<H", data, base + 2 * cluster, value)
+    else:
+        struct.pack_into("<I", data, base + 4 * cluster, value)
 
 
 def damaged_fat(work: pathlib.Path, image: pathlib.Path, what: str) -> pathlib.Path:
@@ -179,6 +252,22 @@ def damaged_fat(work: pathlib.Path, image: pathlib.Path, what: str) -> pathlib.P
         data[small + 20:small + 22] = data[short + 20:short + 22]
     elif what == "boot-backup-differs":
         data[6 * lay["sector"] + 67] ^= 0xFF
+    elif what in ("chain-loop", "chain-free"):
+        # The second cluster of the random file links back to the first, or is free, in each FAT.
+        first = fat_first_cluster(data, short)
+        second = fat_get(data, lay, 0, first)
+        for copy in range(lay["fats"]):
+            fat_put(data, lay, copy, second, first if what == "chain-loop" else 0)
+    elif what == "bitmap-lost":
+        # The last cluster of the volume gets an end mark in each FAT.
+        last = fat_clusters(data, lay) + 1
+        for copy in range(lay["fats"]):
+            fat_put(data, lay, copy, last, 0xFFFFFFF if lay["bits"] == 32 else (1 << lay["bits"]) - 1)
+    elif what == "name-duplicate":
+        # Two files of "Folder A" get the same short name.
+        one = data.find(b"FILENU~")
+        two = data.find(b"FILENU~", one + 32)
+        data[two:two + 11] = data[one:one + 11]
     out = work / f"{image.stem}-{what}.img"
     out.write_bytes(data)
     return out
@@ -209,6 +298,25 @@ def first_cluster_of(data: bytes, name: str) -> tuple:
     return struct.unpack_from("<I", data, stream + 20)[0], (data[stream + 1] & 0x02) != 0
 
 
+def stream_of(data: bytes, name: str) -> int:
+    """Gives the offset of the Stream Extension entry of the first entry set whose name starts with a text."""
+    at = data.find(name.encode("utf-16-le"))
+    stream = at - 2 - 32
+    assert data[stream] == 0xC0, "the File Name entry does not follow a Stream Extension entry"
+    return stream
+
+
+def reseal(data: bytearray, file: int) -> None:
+    """Writes the set checksum of the entry set that starts at a File entry."""
+    count = data[file + 1]
+    total = 0
+    for i, b in enumerate(data[file:file + (1 + count) * 32]):
+        if i in (2, 3):
+            continue
+        total = (((total >> 1) | ((total & 1) << 15)) + b) & 0xFFFF
+    struct.pack_into("<H", data, file + 2, total)
+
+
 def damaged_exfat(work: pathlib.Path, image: pathlib.Path, what: str) -> pathlib.Path:
     """Makes a copy of an exFAT volume with one kind of damage."""
     data = bytearray(image.read_bytes())
@@ -229,9 +337,37 @@ def damaged_exfat(work: pathlib.Path, image: pathlib.Path, what: str) -> pathlib
                 break
         else:
             raise RuntimeError("exfat-fuse wrote no file with a FAT chain")
+    elif what == "cross-link":
+        # "Grüße äöü €.txt" starts at the first cluster of random.bin.
+        target = stream_of(bytes(data), "random.bin")
+        victim = stream_of(bytes(data), "Grüße")
+        data[victim + 20:victim + 24] = data[target + 20:target + 24]
+        reseal(data, victim - 32)
+    elif what == "name-hash":
+        stream = stream_of(bytes(data), "random.bin")
+        data[stream + 4] ^= 0x01
+        reseal(data, stream - 32)
     out = work / f"{image.stem}-{what}.img"
     out.write_bytes(data)
     return out
+
+
+def verify_repair(tool: str, name: str, copy: pathlib.Path, fat: bool, what: str) -> int:
+    """Repairs a damaged copy, then requires a clean check with no warning and a clean fsck. Gives 1 for a failure."""
+    code, report = repair(tool, copy)
+    after = check(tool, copy)
+    bad = [f for f in after["findings"] if f["level"] != "info"]
+    if code != 0 or not after["clean"] or bad:
+        print(f"{name}: the repair of {what} did not make the volume clean:")
+        for f in bad:
+            print(f"  {f['level']} {f['code']}: {f['text']}")
+        return 1
+    fsck = fsck_clean(fat, copy)
+    if fsck:
+        print(f"{name}: after the repair of {what}, the fsck tool finds errors:\n{fsck}")
+        return 1
+    print(f"{name}: repaired {what} with {len(report['actions'])} changes")
+    return 0
 
 
 def verify(tool: str, name: str, image: pathlib.Path, fat: bool, damage) -> int:
@@ -258,6 +394,7 @@ def verify(tool: str, name: str, image: pathlib.Path, fat: bool, damage) -> int:
         elif not fsck_finds_errors(fat, copy, what):
             failures += 1
             print(f"{name}: the check found {what}, but the fsck tool found no error")
+        failures += verify_repair(tool, name, copy, fat, what)
         copy.unlink()
     return failures
 
@@ -279,7 +416,8 @@ def main() -> int:
             f.truncate(size)
         run(["mkfs.fat", "-F", str(bits), *extra, "-n", name.upper(), str(image)])
         fill_fat(image, work)
-        kinds = ["fat-copies-differ", "chain-short", "lfn-checksum", "dot-entry", "cross-link"]
+        kinds = ["fat-copies-differ", "chain-short", "lfn-checksum", "dot-entry", "cross-link", "chain-loop",
+                 "chain-free", "bitmap-lost", "name-duplicate"]
         if bits == 32:
             kinds.append("boot-backup-differs")
         failures += verify(tool, name, image, True,
@@ -296,7 +434,7 @@ def main() -> int:
             fill_exfat(mount, cluster)
         finally:
             unmount_exfat(mount)
-        kinds = ["boot-checksum", "set-checksum", "bitmap-free-in-use", "chain-loop"]
+        kinds = ["boot-checksum", "set-checksum", "bitmap-free-in-use", "chain-loop", "cross-link", "name-hash"]
         failures += verify(tool, name, image, False,
                            [(k, lambda what, i=image: damaged_exfat(work, i, what)) for k in kinds])
     if failures:

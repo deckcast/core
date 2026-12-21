@@ -9,6 +9,7 @@
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 
 #include <algorithm>
 #include <array>
@@ -183,13 +184,102 @@ void VolumeChecker::progress(f64 value) const {
     }
 }
 
-/// Reads through BlockSource::read_bytes().
+/// Reads through BlockSource::read_bytes(), then puts the changed sectors of the repair mode over the bytes.
 Result<void> VolumeChecker::read(u64 offset, std::span<u8> out) {
     if (offset > source_bytes() || out.size() > source_bytes() - offset) {
         return fail(ErrorCode::parse, "The volume ends before the bytes at offset " + std::to_string(offset));
     }
-    return source_.read_bytes(offset, out);
+    if (auto r = source_.read_bytes(offset, out); !r.ok()) {
+        return r;
+    }
+    if (!patched_.empty()) {
+        overlay(offset, out);
+    }
+    return {};
 }
+
+/// Finds the first changed sector that can touch the read, then copies each changed sector inside the read.
+void VolumeChecker::overlay(u64 offset, std::span<u8> out) const {
+    const u64 block = source_.block_size();
+    const u64 end = offset + out.size();
+    for (auto it = patched_.lower_bound(offset / block); it != patched_.end() && it->first * block < end; ++it) {
+        const u64 from = std::max(offset, it->first * block);
+        const u64 to = std::min(end, (it->first + 1) * block);
+        std::memcpy(out.data() + (from - offset), it->second.data() + (from - it->first * block),
+                    static_cast<usize>(to - from));
+    }
+}
+
+/// Keeps the action.
+void VolumeChecker::fix(std::string_view code, std::string text, u64 offset) {
+    actions_.push_back(RepairAction{std::string(code), std::move(text), offset});
+}
+
+/// Reads each sector of the range on its first change (with the changes before it), then puts the bytes in it.
+Result<void> VolumeChecker::patch(u64 offset, std::span<const u8> bytes) {
+    if (offset > source_bytes() || bytes.size() > source_bytes() - offset) {
+        return fail(ErrorCode::parse, "The change at offset " + std::to_string(offset) + " is past the volume");
+    }
+    const u64 block = source_.block_size();
+    const u64 end = offset + bytes.size();
+    for (u64 sector = offset / block; sector * block < end; ++sector) {
+        auto it = patched_.find(sector);
+        if (it == patched_.end()) {
+            std::vector<u8> data(static_cast<usize>(block));
+            if (auto r = source_.read_bytes(sector * block, data); !r.ok()) {
+                return r;
+            }
+            it = patched_.emplace(sector, std::move(data)).first;
+        }
+        const u64 from = std::max(offset, sector * block);
+        const u64 to = std::min(end, (sector + 1) * block);
+        std::memcpy(it->second.data() + (from - sector * block), bytes.data() + (from - offset),
+                    static_cast<usize>(to - from));
+    }
+    return {};
+}
+
+/// Joins the sectors that follow each other into writes of up to 1 MiB.
+Result<u64> VolumeChecker::apply(RawDrive& drive, u64 volume_offset) {
+    const u64 block = source_.block_size();
+    constexpr u64 kMaxWrite = u64{1} << 20U;
+    std::vector<u8> run;
+    u64 run_first = 0;
+    const auto write_run = [&]() -> Result<void> {
+        if (run.empty()) {
+            return {};
+        }
+        auto r = drive.write(volume_offset + run_first * block, run);
+        run.clear();
+        return r;
+    };
+    for (const auto& [sector, data] : patched_) {
+        if (!run.empty() && (sector != run_first + run.size() / block || run.size() >= kMaxWrite)) {
+            if (auto r = write_run(); !r.ok()) {
+                return r.error();
+            }
+        }
+        if (run.empty()) {
+            run_first = sector;
+        }
+        run.insert(run.end(), data.begin(), data.end());
+    }
+    if (auto r = write_run(); !r.ok()) {
+        return r.error();
+    }
+    const u64 count = patched_.size();
+    patched_.clear();
+    return count;
+}
+
+/// Does nothing: a checker without a repair of shared clusters keeps the finding.
+void VolumeChecker::on_shared(u64 /*first_owner*/, u64 /*second_owner*/, u64 /*first*/, u64 /*count*/) {}
+
+/// Does nothing: a checker without a repair of lost clusters keeps the finding.
+void VolumeChecker::on_lost(u64 /*first*/, u64 /*count*/) {}
+
+/// Does nothing: a checker without a repair of the bitmap keeps the finding.
+void VolumeChecker::on_free_in_use(u64 /*first*/, u64 /*count*/) {}
 
 /// Gives the blocks times the block size.
 u64 VolumeChecker::source_bytes() const noexcept {
@@ -207,6 +297,12 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
     }
     ledger.finish();
     ledger.overlaps([&](u64 a, u64 b, u64 first, u64 count) {
+        if (repair_) {
+            on_shared(a, b, first, count);
+        }
+        if (a == b) {  // A chain with a loop adds its clusters twice: the loop has its own finding.
+            return;
+        }
         if (a == ~u64{0} || b == ~u64{0}) {
             const u64 owner = a == ~u64{0} ? b : a;
             add(FindingLevel::problem, "reserved-in-use",
@@ -225,6 +321,9 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
     u64 at = 0;
     const auto lost_run = [&](u64 first, u64 count) {
         lost += count;
+        if (repair_) {
+            on_lost(first, count);
+        }
         add(FindingLevel::warning, "bitmap-lost",
             "The bitmap gives " + std::to_string(count) + " clusters from cluster " + std::to_string(first) +
                 " as used, but no file uses them",
@@ -236,6 +335,9 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
         for_each_bit_run(bitmap, at, first, true, lost_run);
         for_each_bit_run(bitmap, first, end, false, [&](u64 f, u64 count) {
             free_in_use += count;
+            if (repair_) {
+                on_free_in_use(f, count);
+            }
             add(FindingLevel::problem, "bitmap-free-in-use",
                 "The bitmap gives " + std::to_string(count) + " clusters from cluster " + std::to_string(f) +
                     " as free, but a file uses them: a new file can overwrite them",
@@ -254,21 +356,70 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
 
 namespace {
 
-/// One file system that check_volume() knows: how to find it and how to check it.
+/// One file system that check_volume() knows: how to find it, how to check it and how to make its repairer.
 struct CheckerEntry {
     bool (*probe)(BlockSource&);                                            ///< Tells if the source has it.
     Result<ConsistencyReport> (*check)(BlockSource&, const CheckOptions&);  ///< Checks it.
+    detail::RepairerFactory repairer;  ///< Makes its checker for the repair mode, or nullptr without a repair.
 };
 
-/// The file systems with a checker.
+/// The file systems with a checker. The order matters: exFAT before FAT.
 constexpr CheckerEntry kCheckers[] = {
-    {&has_ntfs, &check_ntfs},
-    {&has_exfat, &check_exfat},
-    {&has_fat, &check_fat},
-    {&has_ext, &check_ext},
-    {&has_hfsplus_volume, &check_hfsplus},
-    {&has_hfs_volume, &check_hfs},
+    {&has_ntfs, &check_ntfs, nullptr},
+    {&has_exfat, &check_exfat, &detail::make_exfat_checker},
+    {&has_fat, &check_fat, &detail::make_fat_checker},
+    {&has_ext, &check_ext, nullptr},
+    {&has_hfsplus_volume, &check_hfsplus, nullptr},
+    {&has_hfs_volume, &check_hfs, nullptr},
 };
+
+/// Gives the checker entry of the file system of a source, or nullptr.
+const CheckerEntry* entry_of(BlockSource& volume) {
+    for (const auto& c : kCheckers) {
+        if (c.probe(volume)) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+/// A range of a drive as a source of sectors, without a cache: the repair reads the bytes that it wrote last.
+class DriveRangeSource final : public BlockSource {
+public:
+    /// Keeps the drive and the range, in whole sectors.
+    DriveRangeSource(RawDrive& drive, u64 offset, u64 bytes) noexcept
+        : drive_(drive), offset_(offset), count_(bytes / drive.sector_size()) {}
+    /// Gives the sector size of the drive.
+    [[nodiscard]] u32 block_size() const noexcept override { return drive_.sector_size(); }
+    /// Gives the sectors of the range.
+    [[nodiscard]] u64 block_count() const noexcept override { return count_; }
+    /// Reads sectors of the range from the drive.
+    Result<void> read(u64 first, u32 count, std::span<u8> out) override {
+        if (first > count_ || count > count_ - first) {
+            return fail(ErrorCode::invalid_argument, "The read is past the end of the volume");
+        }
+        const u64 bytes = u64{count} * drive_.sector_size();
+        return drive_.read(offset_ + first * drive_.sector_size(), out.first(static_cast<usize>(bytes)));
+    }
+
+private:
+    RawDrive& drive_;
+    u64 offset_;
+    u64 count_;
+};
+
+/// Gives a list of repair actions as a JSON array.
+std::string actions_json(const std::vector<RepairAction>& actions) {
+    using detail::json_text;
+    std::string out = "[";
+    for (usize i = 0; i < actions.size(); ++i) {
+        const auto& a = actions[i];
+        out += (i == 0 ? "{" : ",{");
+        out += "\"code\":" + json_text(a.code) + ",\"offset\":" + std::to_string(a.offset) +
+               ",\"text\":" + json_text(a.text) + "}";
+    }
+    return out + "]";
+}
 
 /// Gives a byte offset as hexadecimal text.
 std::string offset_text(u64 offset) {
@@ -297,18 +448,111 @@ u64 ConsistencyReport::count(FindingLevel level) const noexcept {
 
 /// Asks the probe of each checker.
 bool can_check_volume(BlockSource& volume) {
-    return std::any_of(std::begin(kCheckers), std::end(kCheckers),
-                       [&](const CheckerEntry& c) { return c.probe(volume); });
+    return entry_of(volume) != nullptr;
 }
 
 /// Runs the first checker whose probe knows the source.
 Result<ConsistencyReport> check_volume(BlockSource& volume, const CheckOptions& options) {
-    for (const auto& c : kCheckers) {
-        if (c.probe(volume)) {
-            return c.check(volume, options);
+    const CheckerEntry* entry = entry_of(volume);
+    if (entry == nullptr) {
+        return fail(ErrorCode::unsupported, "No consistency check knows the file system of this volume");
+    }
+    return entry->check(volume, options);
+}
+
+/// The text is the same in each application.
+std::string_view repair_warning_text() noexcept {
+    return "This may cause data loss. A repair writes to the volume: it can cut files whose clusters are damaged or "
+           "shared, delete entries that are not valid, and free clusters that no file uses. Make a copy of the volume "
+           "first if its data is important. Do not use the volume in another program during the repair.";
+}
+
+/// Asks the probe of the file system, then looks for its repairer.
+bool can_repair_volume(BlockSource& volume) {
+    const CheckerEntry* entry = entry_of(volume);
+    return entry != nullptr && entry->repairer != nullptr;
+}
+
+/// Runs passes of the checker in the repair mode until a pass plans no change, then checks again.
+Result<RepairReport> repair_volume(RawDrive& drive, u64 offset, u64 bytes, const RepairOptions& options) {
+    if (auto r = check_raw_range(offset, bytes, drive.sector_size(), drive.size()); !r.ok()) {
+        return r.error();
+    }
+    DriveRangeSource source(drive, offset, bytes);
+    const CheckerEntry* entry = entry_of(source);
+    if (entry == nullptr || entry->repairer == nullptr) {
+        return fail(ErrorCode::unsupported, "No repair knows the file system of this volume");
+    }
+    RepairReport out;
+    out.dry_run = options.dry_run;
+    const u32 passes = std::max<u32>(1, options.max_passes);
+    for (u32 pass = 0; pass < passes; ++pass) {
+        auto checker = entry->repairer(source, options.check);
+        checker->enable_repair();
+        auto report = checker->run();
+        if (!report.ok()) {
+            return report.error();
+        }
+        auto actions = checker->take_actions();
+        if (pass == 0) {
+            out.before = report.value();
+        }
+        if (report.value().cancelled || actions.empty()) {
+            out.after = std::move(report).value();
+            return out;
+        }
+        ++out.passes;
+        out.actions.insert(out.actions.end(), std::make_move_iterator(actions.begin()),
+                           std::make_move_iterator(actions.end()));
+        if (options.dry_run) {
+            out.after = std::move(report).value();
+            return out;
+        }
+        auto written = checker->apply(drive, offset);
+        if (!written.ok()) {
+            return written.error();
+        }
+        out.sectors_written += written.value();
+        if (auto r = drive.flush(); !r.ok()) {
+            return r.error();
         }
     }
-    return fail(ErrorCode::unsupported, "No consistency check knows the file system of this volume");
+    auto after = entry->check(source, options.check);
+    if (!after.ok()) {
+        return after.error();
+    }
+    out.after = std::move(after).value();
+    return out;
+}
+
+/// Writes the changes, then the report after the repair.
+std::string repair_report_text(const RepairReport& report) {
+    std::string out = report.dry_run ? "Changes that a repair would make (nothing was written):\n" : "Changes:\n";
+    for (const auto& a : report.actions) {
+        out += a.code + "\t" + offset_text(a.offset) + "\t" + a.text + "\n";
+    }
+    if (report.actions.empty()) {
+        out += "(none)\n";
+    }
+    if (!report.dry_run) {
+        out += "Passes: " + std::to_string(report.passes) +
+               ", sectors written: " + std::to_string(report.sectors_written) + "\n";
+        out += report.repaired() ? "The volume is clean now.\n" : "The volume still has problems.\n";
+    }
+    out += "\n" + consistency_report_text(report.dry_run ? report.before : report.after);
+    return out;
+}
+
+/// Writes one JSON object with the facts, the actions and the two reports.
+std::string repair_report_json(const RepairReport& report) {
+    std::string out = "{\"dry_run\":" + std::string(report.dry_run ? "true" : "false");
+    out += ",\"repaired\":" + std::string(report.repaired() ? "true" : "false");
+    out += ",\"passes\":" + std::to_string(report.passes);
+    out += ",\"sectors_written\":" + std::to_string(report.sectors_written);
+    out += ",\"actions\":" + actions_json(report.actions);
+    out += ",\"before\":" + consistency_report_json(report.before);
+    out += ",\"after\":" + consistency_report_json(report.after);
+    return out + "}";
 }
 
 /// Writes a heading, the statistics, then one line for each finding.
