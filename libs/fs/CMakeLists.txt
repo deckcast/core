@@ -98,6 +98,7 @@ dc_add_library(fs
     src/exfat_check.cpp
     src/ext_check.cpp
     src/ext_check_dirs.cpp
+    src/ext_repair.cpp
     src/hfs_checker.cpp
     src/hfsplus_check.cpp
     src/hfs_check.cpp

@@ -141,7 +141,10 @@
     "ext_fsck": [
       "libs/fs/*/ext_check*",
       "libs/fs/*/ext_meta.*",
+      "libs/fs/*/ext_repair*",
+      "libs/fs/*/report_text.*",
       "libs/fs/*/volume_check*",
+      "libs/fs/tools/disc_image.cpp",
       "tools/ext_fsck_check.py"
     ],
     "hfs_fsck": [

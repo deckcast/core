@@ -16,7 +16,9 @@ Each volume must be clean with no warning for "dc_disc_image check", and
 Then debugfs damages copies of each volume in known ways. The check must give
 the code of each damage, and e2fsck -fn must also find an error in the copy
 (exit code not 0, or for a descriptor checksum its notice), so that both tools
-agree.
+agree. Then "dc_disc_image repair --yes" repairs each copy: the check must
+give the repaired copy as clean with no warning, and e2fsck -fn must also give
+it as clean.
 
 Usage: ext_fsck_check.py DC_DISC_IMAGE WORK_FOLDER
 """
@@ -58,6 +60,20 @@ def check(tool: str, image: pathlib.Path) -> dict:
 E2FSCK_NOTICES = {
     "group-checksum": "checksum is",
 }
+
+
+def repair(tool: str, image: pathlib.Path) -> tuple:
+    """Runs the repair and gives its exit code and its JSON report."""
+    out = subprocess.run([tool, "repair", str(image), "--yes", "--json"], capture_output=True, check=False)
+    if out.returncode not in (0, 4):
+        raise RuntimeError(f"dc_disc_image repair failed ({out.returncode}): {out.stderr.decode(errors='replace')}")
+    return out.returncode, json.loads(out.stdout)
+
+
+def e2fsck_errors(image: pathlib.Path) -> str:
+    """Runs e2fsck -fn and gives its output when it finds an error, else an empty string."""
+    out = subprocess.run(["e2fsck", "-fn", str(image)], capture_output=True, check=False)
+    return out.stdout.decode(errors="replace") if out.returncode != 0 else ""
 
 
 def e2fsck_finds_errors(image: pathlib.Path, what: str = "") -> bool:
@@ -170,6 +186,36 @@ def group_desc_offset(image: pathlib.Path, group: int) -> int:
     return first + group * max(size, 32)
 
 
+def dir_block(image: pathlib.Path, path: str, block: int) -> int:
+    """Gives the byte offset of the first block of a folder."""
+    return first_block(image, path) * block
+
+
+def block_bytes(image: pathlib.Path) -> int:
+    """Gives the bytes of one block."""
+    with open(image, "rb") as f:
+        f.seek(1024 + 24)
+        return 1024 << int.from_bytes(f.read(4), "little")
+
+
+def patch(image: pathlib.Path, offset: int, data: bytes) -> None:
+    """Writes bytes into the volume directly."""
+    with open(image, "r+b") as f:
+        f.seek(offset)
+        f.write(data)
+
+
+def name_offset(image: pathlib.Path, folder: str, name: bytes) -> int:
+    """Gives the byte offset of a name in the blocks of a folder (the journal can have old copies of the blocks)."""
+    size = block_bytes(image)
+    data = image.read_bytes()
+    for block in [w for w in debugfs(image, f'blocks "{folder}"').split() if w.isdigit()]:
+        at = data.find(name, int(block) * size, (int(block) + 1) * size)
+        if at >= 0:
+            return at
+    raise RuntimeError(f"{folder} has no name {name!r}")
+
+
 def with_debugfs(*commands) -> object:
     """Gives a damage that runs debugfs commands; a command can be a function of the image."""
     def apply(image: pathlib.Path) -> None:
@@ -189,6 +235,19 @@ def damages(features: str) -> list:
         ("bitmap-lost", with_debugfs(lambda i: f"setb {free_block(i)}")),
         ("unreachable", with_debugfs('unlink "/Folder A/Sub folder"')),
     ]
+    out += [
+        ("inode-blocks", with_debugfs('set_inode_field "/small.txt" blocks 40')),
+        ("dir-size", with_debugfs('set_inode_field "/Folder A" size 99999')),
+        ("cross-link", with_debugfs(lambda i: f"set_inode_field /small.txt block[{5 if 'extent' in features else 0}] "
+                                              f"{first_block(i, '/Folder A/Sub folder/random.bin')}")),
+        ("dir-entry-type", lambda i: patch(i, dir_block(i, "/Folder A", block_bytes(i)) + 24 + 7, b"\x07")),
+        ("dot-entry", lambda i: patch(i, dir_block(i, "/Folder A/Sub folder", block_bytes(i)) + 12,
+                                      (11).to_bytes(4, "little"))),
+        ("name-duplicate", lambda i: patch(i, name_offset(i, "/many", b"file number 2 with a long name.txt") + 12,
+                                           b"4")),
+    ]
+    if "resize_inode" in features:
+        out.append(("resize-inode", with_debugfs("set_inode_field <7> block[DIND] 0")))
     if "extent" in features:
         out.append(("extent-header", with_debugfs('set_inode_field "/frag1.bin" block[0] 0')))
     if "metadata_csum" in features:
@@ -228,8 +287,28 @@ def verify(tool: str, work: pathlib.Path, name: str, image: pathlib.Path) -> int
         elif not e2fsck_finds_errors(copy, what):
             failures += 1
             print(f"{name}: the check found {what}, but e2fsck found no error")
+        failures += verify_repair(tool, name, copy, what)
         copy.unlink()
     return failures
+
+
+def verify_repair(tool: str, name: str, copy: pathlib.Path, what: str) -> int:
+    """Repairs a damaged copy, then requires a clean check with no warning and a clean e2fsck. Gives 1 for a
+    failure."""
+    code, report = repair(tool, copy)
+    after = check(tool, copy)
+    bad = [f for f in after["findings"] if f["level"] != "info"]
+    if code != 0 or not after["clean"] or bad:
+        print(f"{name}: the repair of {what} did not make the volume clean:")
+        for f in bad:
+            print(f"  {f['level']} {f['code']}: {f['text']}")
+        return 1
+    errors = e2fsck_errors(copy)
+    if errors:
+        print(f"{name}: after the repair of {what}, e2fsck finds errors:\n{errors}")
+        return 1
+    print(f"{name}: repaired {what} with {len(report['actions'])} changes")
+    return 0
 
 
 def main() -> int:

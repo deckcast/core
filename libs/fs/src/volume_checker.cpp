@@ -368,7 +368,7 @@ constexpr CheckerEntry kCheckers[] = {
     {&has_ntfs, &check_ntfs, nullptr},
     {&has_exfat, &check_exfat, &detail::make_exfat_checker},
     {&has_fat, &check_fat, &detail::make_fat_checker},
-    {&has_ext, &check_ext, nullptr},
+    {&has_ext, &check_ext, &detail::make_ext_checker},
     {&has_hfsplus_volume, &check_hfsplus, nullptr},
     {&has_hfs_volume, &check_hfs, nullptr},
 };
@@ -463,8 +463,9 @@ Result<ConsistencyReport> check_volume(BlockSource& volume, const CheckOptions& 
 /// The text is the same in each application.
 std::string_view repair_warning_text() noexcept {
     return "This may cause data loss. A repair writes to the volume: it can cut files whose clusters are damaged or "
-           "shared, delete entries that are not valid, and free clusters that no file uses. Make a copy of the volume "
-           "first if its data is important. Do not use the volume in another program during the repair.";
+           "shared, delete entries and files that are not valid, move files that no folder names to lost+found, and "
+           "free clusters that no file uses. Make a copy of the volume first if its data is important. Do not use the "
+           "volume in another program during the repair.";
 }
 
 /// Asks the probe of the file system, then looks for its repairer.

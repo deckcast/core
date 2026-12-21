@@ -567,12 +567,13 @@ jobs:
           command -v mkfs.exfat >/dev/null || sudo apt-get install -y exfatprogs
           python3 -I tools/fat_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/fat-fsck"
-      - name: Check the ext consistency check against e2fsck (Linux)
+      - name: Check the ext consistency check and repair against e2fsck (Linux)
         if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ext_fsck != 'false'
         # mke2fs makes ext2, ext3 and ext4 volumes and the ext4 driver of the kernel fills them (a hashed folder,
         # deletes, extended attributes, links, a sparse file). "dc_disc_image check" and e2fsck -fn must both give
         # them as clean. Then debugfs damages copies of each volume in known ways; the check must give the code of
-        # each damage, and e2fsck must also find it.
+        # each damage, and e2fsck must also find it. Then "dc_disc_image repair" repairs each damaged copy; the
+        # check and e2fsck -fn must then both give it as clean.
         run: |
           command -v mke2fs >/dev/null && command -v debugfs >/dev/null || sudo apt-get install -y e2fsprogs
           python3 -I tools/ext_fsck_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
