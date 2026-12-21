@@ -644,8 +644,16 @@ Result<DvdImport> Importer::run() {
         }
     }
     const auto& fp = vmg.value().vmg.first_play;
-    std::vector<vm::Command> fp_commands = fp.pre;
-    fp_commands.insert(fp_commands.end(), fp.post.begin(), fp.post.end());
+    std::vector<vm::Command> fp_commands;
+    for (const auto* list : {&fp.pre, &fp.post}) {
+        for (const auto& c : *list) {
+            // The registers start at 0, so a first play that sets a register to 0 changes nothing.
+            if (c.bytes[0] == 0x71 && c.bytes[1] == 0 && c.bytes[4] == 0 && c.bytes[5] == 0) {
+                continue;
+            }
+            fp_commands.push_back(c);
+        }
+    }
     project.first_play = first_link(fp_commands, kManagerDomain, 0, "First play");
 
     // The menu that the disc shows first becomes the main menu.

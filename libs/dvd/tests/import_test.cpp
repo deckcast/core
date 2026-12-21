@@ -123,7 +123,7 @@ TEST(DvdImport, ImportsAnAuthoredDisc) {
     for (const auto& n : r.notes) {
         notes += n + "\n";
     }
-    EXPECT_EQ(notes, "First play: the command \"GPRM0 = 0\" was not imported\n");  // The page register of Dub.
+    EXPECT_EQ(notes, "");  // The first play sets the page register to 0, as it starts.
 }
 
 /// Fails for a folder without VIDEO_TS.IFO, and reads the BUP copy when the IFO is damaged.
