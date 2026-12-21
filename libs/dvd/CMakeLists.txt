@@ -7,6 +7,8 @@ dc_add_library(dvd
     src/authoring.cpp
     src/check.cpp
     src/ifo.cpp
+    src/ifo_read.cpp
+    src/import.cpp
     src/layer_break.cpp
     src/navigation.cpp
     src/project.cpp
@@ -21,6 +23,8 @@ dc_add_library(dvd
     nlohmann_json::nlohmann_json
   TESTS
     tests/authoring_test.cpp
+    tests/ifo_read_test.cpp
+    tests/import_test.cpp
     tests/check_test.cpp
     tests/layer_break_test.cpp
     tests/navigation_test.cpp

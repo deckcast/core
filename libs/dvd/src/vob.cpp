@@ -222,7 +222,78 @@ void put_highlight(u8* pack, const Highlight& h) {
     }
 }
 
+/// Reads the four nibbles that put_nibbles() writes: codes 3 and 2 in the first byte, codes 1 and 0 in the second.
+std::array<u8, 4> get_nibbles(const u8* p) noexcept {
+    return {static_cast<u8>(p[1] & 0x0f), static_cast<u8>(p[1] >> 4), static_cast<u8>(p[0] & 0x0f),
+            static_cast<u8>(p[0] >> 4)};
+}
+
+/// Tells if a pack of 2048 bytes is a NAV pack: a PCI packet at 0x26 and a DSI packet at 0x400.
+bool is_nav_pack(const u8* pack) noexcept {
+    const u8 pci_head[] = {0x00, 0x00, 0x01, 0xbf, 0x03, 0xd4, 0x00};
+    const u8 dsi_head[] = {0x00, 0x00, 0x01, 0xbf, 0x03, 0xfa, 0x01};
+    return std::memcmp(pack, "\x00\x00\x01\xba", 4) == 0 && std::memcmp(pack + 0x26, pci_head, sizeof pci_head) == 0 &&
+           std::memcmp(pack + 0x400, dsi_head, sizeof dsi_head) == 0;
+}
+
 }  // namespace
+
+/// Reads the highlight general information, the colour groups and the button entries of the first group.
+std::optional<Highlight> read_highlight(const u8* pack) {
+    if (!is_nav_pack(pack) || (detail::get16(pack + 0x8d) & 0x03) == 0) {
+        return std::nullopt;
+    }
+    Highlight h;
+    h.start_pts = detail::get32(pack + 0x8f);
+    h.end_pts = detail::get32(pack + 0x93);
+    const u32 groups = std::max<u32>(1, (detail::get16(pack + 0x9b) >> 12) & 0x03);
+    const usize slots = 36 / groups;
+    const usize count = std::min<usize>(pack[0x9e], slots);
+    h.force_select = pack[0xa1];
+    for (usize g = 0; g < 3; ++g) {
+        const u8* c = pack + 0xa3 + 8 * g;
+        h.groups[g].selected_color = get_nibbles(c);
+        h.groups[g].selected_contrast = get_nibbles(c + 2);
+        h.groups[g].action_color = get_nibbles(c + 4);
+        h.groups[g].action_contrast = get_nibbles(c + 6);
+    }
+    for (usize i = 0; i < count; ++i) {
+        const u8* e = pack + 0xbb + 18 * i;
+        HighlightButton b;
+        b.color_set = static_cast<u8>(e[0] >> 6);
+        b.left = static_cast<u16>(((e[0] & 0x3f) << 4) | (e[1] >> 4));
+        b.right = static_cast<u16>(((e[1] & 0x03) << 8) | e[2]);
+        b.top = static_cast<u16>(((e[3] & 0x3f) << 4) | (e[4] >> 4));
+        b.bottom = static_cast<u16>(((e[4] & 0x03) << 8) | e[5]);
+        for (usize k = 0; k < 4; ++k) {
+            b.neighbours[k] = static_cast<u8>(e[6 + k] & 0x3f);
+        }
+        std::memcpy(b.command.bytes.data(), e + 10, 8);
+        h.buttons.push_back(b);
+    }
+    return h;
+}
+
+/// Reads the sectors of the cell in blocks and gives the highlight of the first NAV pack that has one.
+Result<std::optional<Highlight>> read_cell_highlight(const std::filesystem::path& vob, u32 first_sector,
+                                                     u32 last_sector) {
+    std::ifstream in(vob, std::ios::binary);
+    if (!in) {
+        return fail(ErrorCode::not_found, "The menu VOB " + vob.string() + " could not be opened");
+    }
+    in.seekg(static_cast<std::streamoff>(first_sector) * static_cast<std::streamoff>(kSectorSize));
+    std::vector<u8> sector(kSectorSize);
+    for (u32 s = first_sector; s <= last_sector; ++s) {
+        in.read(reinterpret_cast<char*>(sector.data()), static_cast<std::streamsize>(sector.size()));
+        if (in.gcount() != static_cast<std::streamsize>(sector.size())) {
+            break;
+        }
+        if (auto h = read_highlight(sector.data())) {
+            return h;
+        }
+    }
+    return std::optional<Highlight>{};
+}
 
 /// Reads the file pack by pack.
 Result<ProgramStream> scan_program_stream(const std::filesystem::path& file, s64 frame_ticks,
