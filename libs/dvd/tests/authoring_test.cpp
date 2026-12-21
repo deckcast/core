@@ -307,6 +307,35 @@ TEST(DvdAuthoring, AuthorsAVideoTsFolder) {
     const u8* button1 = menu_nav + 0xbb;
     EXPECT_EQ(std::memcmp(button1 + 10, vm::jump_vts_tt(1).bytes.data(), 8), 0);
     EXPECT_EQ(button1[7], 2);  // Down goes to button 2.
+
+    // The readers of step 10 read the folder back: the titles, the chapters, the menus and the buttons.
+    auto vmg_read = read_video_manager_ifo(vmg);
+    ASSERT_TRUE(vmg_read.ok()) << vmg_read.error().message;
+    EXPECT_EQ(vmg_read.value().title_sets, 1U);
+    ASSERT_EQ(vmg_read.value().vmg.titles.size(), 2U);
+    EXPECT_EQ(vmg_read.value().vmg.titles[0].chapters, 2U);
+    auto vts_read = read_title_set_ifo(vts);
+    ASSERT_TRUE(vts_read.ok()) << vts_read.error().message;
+    const auto& set = vts_read.value();
+    EXPECT_EQ(set.title_pgcs.size(), 2U);
+    ASSERT_EQ(set.chapters.size(), 2U);
+    EXPECT_EQ(set.chapters[0].size(), 2U);
+    EXPECT_EQ(set.menu_pgcs.size(), 2U);
+    EXPECT_EQ(set.menu_vob_sectors, menu_vob.size() / kSectorSize);
+    EXPECT_EQ(set.title_vob_sectors, title_vob.size() / kSectorSize);
+    ASSERT_FALSE(set.menu_cells.empty());
+    auto highlight =
+        read_cell_highlight(vts_dir / "VTS_01_0.VOB", set.menu_cells[0].first_sector, set.menu_cells[0].last_sector);
+    ASSERT_TRUE(highlight.ok()) << highlight.error().message;
+    ASSERT_TRUE(highlight.value().has_value());
+    const auto& buttons = highlight.value()->buttons;
+    ASSERT_EQ(buttons.size(), 2U);
+    EXPECT_EQ(buttons[0].command, vm::jump_vts_tt(1));
+    EXPECT_EQ(buttons[0].neighbours[1], 2);
+    EXPECT_NEAR(buttons[0].left, 0.2 * 720, 2.0);
+    EXPECT_NEAR(buttons[1].top, 0.6 * 480, 2.0);
+    EXPECT_FALSE(read_highlight(title_vob.data() + kSectorSize).has_value());  // Not a NAV pack.
+    EXPECT_FALSE(read_cell_highlight(vts_dir / "missing.VOB", 0, 1).ok());
 }
 
 /// Counts the places of the bytes of a command in a file.

@@ -110,4 +110,16 @@ struct NavPackData {
 /// Writes the PCI and the DSI of a NAV pack. The pack must be a NAV pack of 2048 bytes (as FFmpeg writes it).
 [[nodiscard]] Result<void> fill_nav_pack(u8* pack, const NavPackData& data);
 
+/// Reads the highlight of the PCI of a NAV pack of 2048 bytes: the times, the colour groups and the buttons of the
+/// first button group. It gives nothing when the pack is not a NAV pack or has no highlight. When the PCI has 2 or 3
+/// button groups (for the shapes of the screen), each group is taken to have 36 / groups slots [guess: the public
+/// pages do not say].
+[[nodiscard]] std::optional<Highlight> read_highlight(const u8* pack);
+
+/// Reads the NAV packs of a cell of a menu VOB, from its first sector to its last sector (from the start of the
+/// file), and gives the first highlight. It gives nothing when the cell has no highlight. It fails when the file
+/// cannot be read.
+[[nodiscard]] Result<std::optional<Highlight>> read_cell_highlight(const std::filesystem::path& vob, u32 first_sector,
+                                                                   u32 last_sector);
+
 }  // namespace dc::dvd

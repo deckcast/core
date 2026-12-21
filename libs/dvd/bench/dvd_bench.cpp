@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dvd/check.hpp>
+#include <deckcast/dvd/ifo.hpp>
 #include <deckcast/dvd/navigation.hpp>
 #include <deckcast/dvd/project_file.hpp>
 #include <deckcast/dvd/script_text.hpp>
@@ -161,5 +162,34 @@ void BM_EncodeSubpicture(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_EncodeSubpicture);
+
+/// Reads a title set IFO with 99 titles of 99 chapters and their cells (the import of a large disc).
+void BM_ReadTitleSetIfo(benchmark::State& state) {
+    dvd::TitleSetIfo vts;
+    for (dc::u16 t = 1; t <= 99; ++t) {
+        dvd::IfoPgc pgc;
+        pgc.category = (0x80U | t) << 24;
+        std::vector<std::array<dc::u16, 2>> chapters;
+        for (dc::u16 c = 1; c <= 99; ++c) {
+            pgc.programs.push_back(static_cast<dc::u8>(c > 255 ? 255 : c));
+            dvd::IfoCell cell;
+            cell.frames = 300;
+            cell.first_sector = 1000U * c;
+            cell.last_sector = 1000U * c + 999;
+            cell.cell_id = static_cast<dc::u8>(c);
+            pgc.cells.push_back(cell);
+            chapters.push_back({t, c});
+            vts.title_cells.push_back({1, static_cast<dc::u8>(c), 1000U * c, 1000U * c + 999});
+        }
+        vts.title_pgcs.push_back(pgc);
+        vts.chapters.push_back(chapters);
+    }
+    const auto bytes = dvd::write_title_set_ifo(vts);
+    for (auto _ : state) {
+        auto read = dvd::read_title_set_ifo(bytes);
+        benchmark::DoNotOptimize(read);
+    }
+}
+BENCHMARK(BM_ReadTitleSetIfo);
 
 }  // namespace
