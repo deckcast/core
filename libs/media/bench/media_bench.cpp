@@ -121,6 +121,24 @@ void BM_DvdWriteFrames(benchmark::State& state) {
 }
 BENCHMARK(BM_DvdWriteFrames)->Unit(benchmark::kMillisecond);
 
+/// Lays a 640 x 480 page with see-through, half see-through and covered parts over a 720 x 480 frame: the encode of a
+/// moving menu does this for each frame.
+void BM_LayOverlay(benchmark::State& state) {
+    dc::media::RgbaFrame overlay{640, 480, std::vector<dc::u8>(640 * 480 * 4)};
+    for (usize p = 0; p < overlay.pixels.size(); p += 4) {
+        overlay.pixels[p] = static_cast<dc::u8>(p % 251);
+        overlay.pixels[p + 3] = static_cast<dc::u8>((p / 4) % 3 * 127);
+    }
+    dc::media::RgbFrame frame{720, 480, std::vector<dc::u8>(720 * 480 * 3, 90)};
+    for (auto _ : state) {
+        dc::media::lay_over(frame, overlay);
+        benchmark::DoNotOptimize(frame.pixels.data());
+        benchmark::ClobberMemory();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_LayOverlay)->Unit(benchmark::kMicrosecond);
+
 }  // namespace
 
 /// Opens and decodes 10 s of WAV from a file. The reference for BM_DecodeMemory.

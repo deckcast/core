@@ -309,6 +309,40 @@ TEST(DvdAuthoring, AuthorsAVideoTsFolder) {
     EXPECT_EQ(button1[7], 2);  // Down goes to button 2.
 }
 
+/// Counts the places of the bytes of a command in a file.
+usize count_command(const std::vector<u8>& file, const vm::Command& command) {
+    usize count = 0;
+    for (auto it = file.begin();; ++it) {
+        it = std::search(it, file.end(), command.bytes.begin(), command.bytes.end());
+        if (it == file.end()) {
+            return count;
+        }
+        ++count;
+    }
+}
+
+/// A moving menu that loops plays again from its start (a post-command to itself); a still menu holds its picture.
+TEST(DvdAuthoring, ReplaysMovingMenus) {
+    auto project = new_project("Test", VideoStandard::ntsc, Aspect::standard);
+    const u64 a = add_video_title(project, "A", "a.mpg");
+    const u64 menu = project.menus[0].id;
+    const auto stream = write_temp("menu-moving.mpg", make_stream(2, 15, 3003));
+    const auto title = write_temp("a-moving.mpg", make_stream(1, 15, 3003));
+    std::vector<std::vector<u8>> ifos;
+    for (const bool moving : {false, true}) {
+        AuthorInput input;
+        input.pages.push_back({menu, 0, stream, moving});
+        input.titles.push_back({a, title});
+        const auto out =
+            std::filesystem::temp_directory_path() / "dc_dvd_authoring_test" / (moving ? "moving" : "still");
+        std::filesystem::remove_all(out);
+        auto report = author_video_ts(project, input, out);
+        ASSERT_TRUE(report.ok()) << report.error().message;
+        ifos.push_back(read_all(out / "VIDEO_TS" / "VTS_01_0.IFO"));
+    }
+    EXPECT_EQ(count_command(ifos[1], vm::link_pgcn(2)), count_command(ifos[0], vm::link_pgcn(2)) + 1);
+}
+
 /// Refuses a project without the stream of a title or a menu page.
 TEST(DvdAuthoring, RefusesMissingStreams) {
     auto project = new_project("Test", VideoStandard::pal, Aspect::widescreen);

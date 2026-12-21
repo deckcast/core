@@ -155,6 +155,44 @@ using DvdEncodeProgress = std::function<void(s64 done, s64 total)>;
                                                        const DvdEncodeProgress& progress = {},
                                                        const std::atomic<bool>* cancel = nullptr);
 
+/// A picture with see-through parts: 4 bytes for each pixel (red, green, blue, alpha), alpha not multiplied into the
+/// colour. Alpha 0 lets the frame under it through, and 255 covers it.
+struct RgbaFrame {
+    u32 width{0};            ///< The width in pixels.
+    u32 height{0};           ///< The height in pixels.
+    std::vector<u8> pixels;  ///< The pixels, row by row.
+    /// Tells if the size and the pixel count agree and the frame is not empty.
+    [[nodiscard]] bool valid() const noexcept {
+        return width > 0 && height > 0 && pixels.size() == static_cast<usize>(width) * height * 4;
+    }
+};
+
+/// Makes a see-through picture from two paints of the same picture: one on black and one on white. Where the two
+/// paints differ, the picture lets the background through: alpha = 255 - (white - black), and the colour is the
+/// black paint divided by alpha. Fails when the sizes are not the same or a paint is not valid.
+[[nodiscard]] Result<RgbaFrame> overlay_from_mattes(const RgbFrame& on_black, const RgbFrame& on_white);
+
+/// Lays a see-through picture over a frame. An overlay of another size is scaled to the frame with the nearest
+/// pixel.
+void lay_over(RgbFrame& frame, const RgbaFrame& overlay);
+
+/// What a menu video is made of: a still picture, or a video that loops under the page, and the music.
+struct DvdMenuSource {
+    std::filesystem::path video;  ///< A video that loops for the length, or empty for the still picture.
+    RgbFrame still;               ///< The picture when there is no video (any size: it is fitted into the frame).
+    RgbaFrame overlay;            ///< The page that goes over each frame of the video, or empty.
+    std::filesystem::path music;  ///< The music (it plays once from the start), or empty for silence.
+    s64 length{0};                ///< The length in ticks. A length shorter than one frame gives one frame.
+};
+
+/// Encodes a menu into an MPEG-2 program stream: the still picture, or the video with the overlay on each frame,
+/// which starts again at its end, with the music or silence, for the length. cancel stops the encode with
+/// ErrorCode::conflict ("The encode was stopped").
+[[nodiscard]] Result<DvdEncodeReport> encode_dvd_menu(const DvdMenuSource& source, const std::filesystem::path& file,
+                                                      const DvdVideoFormat& format,
+                                                      const DvdEncodeProgress& progress = {},
+                                                      const std::atomic<bool>* cancel = nullptr);
+
 /// What probe_video() finds in a video file.
 struct VideoInfo {
     std::string container;    ///< The FFmpeg container name, for example "mpeg" or "mov,mp4,m4a,3gp,3g2,mj2".

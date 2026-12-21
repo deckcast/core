@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
     add_button(project, menu, {0.55, 0.60, 0.85, 0.70}, "Choose", {dvd::LinkKind::script, choose, 0, 0});
 
     dvd::AuthorInput input;
-    input.pages.push_back({menu.id, 0, argv[2]});
+    input.pages.push_back({menu.id, 0, argv[2], true});  // A moving menu: it plays again at its end.
     input.titles.push_back({one, argv[3]});
     input.titles.push_back({two, argv[4]});
     auto report = dvd::author_video_ts(project, input, argv[5]);

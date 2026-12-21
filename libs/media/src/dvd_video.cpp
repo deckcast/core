@@ -896,4 +896,144 @@ Result<DvdEncodeReport> encode_dvd_title(const DvdTitleSource& source, const std
     return report;
 }
 
+/// Takes the alpha from the difference of the two paints and the colour from the black paint.
+Result<RgbaFrame> overlay_from_mattes(const RgbFrame& on_black, const RgbFrame& on_white) {
+    if (!on_black.valid() || !on_white.valid() || on_black.width != on_white.width ||
+        on_black.height != on_white.height) {
+        return fail(ErrorCode::invalid_argument, "The two paints of the overlay must have the same size");
+    }
+    RgbaFrame out{on_black.width, on_black.height, {}};
+    const usize count = static_cast<usize>(out.width) * out.height;
+    out.pixels.resize(count * 4);
+    for (usize i = 0; i < count; ++i) {
+        const u8* b = &on_black.pixels[i * 3];
+        const u8* w = &on_white.pixels[i * 3];
+        int diff = 0;
+        for (int c = 0; c < 3; ++c) {
+            diff = std::max(diff, static_cast<int>(w[c]) - static_cast<int>(b[c]));
+        }
+        const int alpha = 255 - std::clamp(diff, 0, 255);
+        u8* o = &out.pixels[i * 4];
+        for (int c = 0; c < 3; ++c) {
+            o[c] = alpha == 0 ? 0 : static_cast<u8>(std::min(255, (static_cast<int>(b[c]) * 255 + alpha / 2) / alpha));
+        }
+        o[3] = static_cast<u8>(alpha);
+    }
+    return out;
+}
+
+/// Maps each frame pixel to its overlay pixel once for each row and column, then mixes by alpha.
+void lay_over(RgbFrame& frame, const RgbaFrame& overlay) {
+    if (!frame.valid() || !overlay.valid()) {
+        return;
+    }
+    std::vector<usize> columns(frame.width);
+    for (u32 x = 0; x < frame.width; ++x) {
+        columns[x] = static_cast<usize>(static_cast<u64>(x) * overlay.width / frame.width);
+    }
+    for (u32 y = 0; y < frame.height; ++y) {
+        const usize oy = static_cast<usize>(static_cast<u64>(y) * overlay.height / frame.height);
+        const u8* orow = &overlay.pixels[oy * overlay.width * 4];
+        u8* frow = &frame.pixels[static_cast<usize>(y) * frame.width * 3];
+        for (u32 x = 0; x < frame.width; ++x) {
+            const u8* o = orow + columns[x] * 4;
+            const u32 a = o[3];
+            if (a == 0) {
+                continue;
+            }
+            u8* f = frow + static_cast<usize>(x) * 3;
+            if (a == 255) {
+                f[0] = o[0];
+                f[1] = o[1];
+                f[2] = o[2];
+                continue;
+            }
+            for (int c = 0; c < 3; ++c) {
+                f[c] = static_cast<u8>((o[c] * a + f[c] * (255 - a) + 127) / 255);
+            }
+        }
+    }
+}
+
+/// Writes the frames of the length: the still picture, or the video frames with the overlay, opening the video again
+/// at its end. The music fills the sound of each frame, then silence.
+Result<DvdEncodeReport> encode_dvd_menu(const DvdMenuSource& source, const std::filesystem::path& file,
+                                        const DvdVideoFormat& format, const DvdEncodeProgress& progress,
+                                        const std::atomic<bool>* cancel) {
+    if (source.video.empty() && !source.still.valid()) {
+        return fail(ErrorCode::invalid_argument, "The menu has no picture and no video");
+    }
+    auto writer = DvdStreamWriter::create(file, format);
+    if (!writer.ok()) {
+        return writer.error();
+    }
+    auto& out = *writer.value();
+    const TvSystem system = format.system;
+    const s64 frame_ticks = dvd_frame_ticks(system);
+    const s64 count = std::max<s64>(1, (source.length + frame_ticks - 1) / frame_ticks);
+    std::unique_ptr<AudioFeed> sound =
+        source.music.empty() ? std::make_unique<SilenceFeed>() : open_feed(source.music, 0);
+    const DvdClip clip{DvdClip::Kind::video, source.video, 0, 0, 0};
+    std::unique_ptr<VideoFrames> video;
+    std::vector<f32> audio;
+    for (s64 i = 0; i < count; ++i) {
+        if (cancel != nullptr && cancel->load()) {
+            return stopped();
+        }
+        if (source.video.empty()) {
+            if (auto r = out.write_frame(source.still); !r.ok()) {
+                return r.error();
+            }
+        } else {
+            std::optional<RgbFrame> frame;
+            for (int attempt = 0; attempt < 2 && !frame; ++attempt) {
+                if (!video) {
+                    auto v = VideoFrames::open(clip, system, format.widescreen);
+                    if (!v.ok()) {
+                        return v.error();
+                    }
+                    video = std::move(v).value();
+                }
+                auto next = video->next();
+                if (!next.ok()) {
+                    return next.error();
+                }
+                frame = std::move(next).value();
+                if (!frame) {
+                    video.reset();  // The end of the video: it starts again.
+                }
+            }
+            if (!frame) {
+                return fail(ErrorCode::parse, "The video " + path_to_utf8(source.video) + " gave no frames");
+            }
+            lay_over(*frame, source.overlay);
+            if (auto r = out.write_frame(*frame); !r.ok()) {
+                return r.error();
+            }
+        }
+        const s64 want = samples_for_frames(out.frames(), system) - samples_for_frames(out.frames() - 1, system);
+        audio.resize(static_cast<usize>(want) * 2);
+        if (auto r = sound->read(audio); !r.ok()) {
+            return r.error();
+        }
+        if (auto r = out.write_audio(audio); !r.ok()) {
+            return r.error();
+        }
+        if (progress && out.frames() % 15 == 0) {
+            progress(out.duration(), count * frame_ticks);
+        }
+    }
+    if (auto r = out.finish(); !r.ok()) {
+        return r.error();
+    }
+    DvdEncodeReport report;
+    report.frames = out.frames();
+    report.duration = out.duration();
+    report.clip_starts = {0};
+    if (progress) {
+        progress(report.duration, report.duration);
+    }
+    return report;
+}
+
 }  // namespace dc::media

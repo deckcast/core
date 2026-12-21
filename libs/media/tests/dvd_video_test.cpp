@@ -194,6 +194,68 @@ TEST(DvdVideo, EncodesAPartOfAVideo) {
     EXPECT_NEAR(static_cast<f64>(all.value().frames), 90.0, 2.0);
 }
 
+/// Takes the alpha and the colour of an overlay from a paint on black and a paint on white.
+TEST(DvdVideo, MakesOverlaysFromMattes) {
+    RgbFrame black{3, 1, {200, 10, 10, 0, 0, 0, 64, 64, 64}};
+    RgbFrame white{3, 1, {200, 10, 10, 255, 255, 255, 191, 191, 191}};
+    auto overlay = overlay_from_mattes(black, white);
+    ASSERT_TRUE(overlay.ok()) << overlay.error().message;
+    EXPECT_EQ(overlay.value().pixels, (std::vector<u8>{200, 10, 10, 255, 0, 0, 0, 0, 128, 128, 128, 128}));
+    EXPECT_FALSE(overlay_from_mattes(black, RgbFrame{1, 1, {0, 0, 0}}).ok());
+}
+
+/// Lays an overlay of another size over a frame: covered, see-through and half see-through pixels.
+TEST(DvdVideo, LaysOverlaysOverFrames) {
+    RgbFrame frame{4, 2, std::vector<u8>(4 * 2 * 3, 100)};
+    RgbaFrame overlay{2, 1, {255, 0, 0, 255, 0, 0, 255, 128}};
+    lay_over(frame, overlay);
+    EXPECT_EQ(frame.pixels[0], 255);  // Covered by red.
+    EXPECT_EQ(frame.pixels[1], 0);
+    const usize right = 3 * 3;  // The last pixel of the first row: half blue.
+    EXPECT_EQ(frame.pixels[right], 50);
+    EXPECT_EQ(frame.pixels[right + 2], 178);
+    EXPECT_EQ(frame.pixels[(4 + 1) * 3], 255);  // The second row uses the same overlay row.
+}
+
+/// Encodes a still menu with silence, and a moving menu whose video starts again, with the overlay and the music.
+TEST(DvdVideo, EncodesStillAndMovingMenus) {
+    test::TempFile input("menu-input.mpg");
+    test::TempFile file("menu.mpg");
+    write_test_stream(input.path(), DvdVideoFormat{}, 30);  // About 1 s of NTSC with a tone.
+
+    DvdMenuSource still;
+    still.still = make_picture(320, 240, 0);
+    still.length = kDvdTicksPerSecond / 2;
+    auto a = encode_dvd_menu(still, file.path(), DvdVideoFormat{});
+    ASSERT_TRUE(a.ok()) << a.error().message;
+    EXPECT_EQ(a.value().frames, 15);
+
+    DvdMenuSource moving;
+    moving.video = input.path();
+    moving.music = input.path();
+    moving.length = 5 * kDvdTicksPerSecond / 2;
+    moving.overlay = RgbaFrame{2, 2, {255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+    auto b = encode_dvd_menu(moving, file.path(), DvdVideoFormat{});
+    ASSERT_TRUE(b.ok()) << b.error().message;
+    EXPECT_NEAR(static_cast<f64>(b.value().frames), 75.0, 1.0);
+    auto first = read_picture(file.path());
+    ASSERT_TRUE(first.ok()) << first.error().message;
+    EXPECT_GT(first.value().pixels[0], 230);  // The white quarter of the overlay.
+    auto audio = decode_file(file.path(), DecoderOptions{48000, 2});
+    ASSERT_TRUE(audio.ok());
+    EXPECT_GT(test::channel_rms(audio.value(), 0, 4800, 38400), 0.2);    // The music.
+    EXPECT_LT(test::channel_rms(audio.value(), 0, 72000, 96000), 0.02);  // Silence after the music.
+
+    EXPECT_FALSE(encode_dvd_menu({}, file.path(), DvdVideoFormat{}).ok());
+    DvdMenuSource missing;
+    missing.video = test::temp_file("missing-menu.mpg");
+    EXPECT_FALSE(encode_dvd_menu(missing, file.path(), DvdVideoFormat{}).ok());
+    std::atomic<bool> cancel{true};
+    auto stopped = encode_dvd_menu(still, file.path(), DvdVideoFormat{}, {}, &cancel);
+    ASSERT_FALSE(stopped.ok());
+    EXPECT_EQ(stopped.error().code, ErrorCode::conflict);
+}
+
 /// Refuses bad rates, empty titles and missing files, and stops when asked.
 TEST(DvdVideo, RefusesBadInputAndStops) {
     test::TempFile file("bad.mpg");
