@@ -117,6 +117,8 @@ protected:
 
     /// Tells if the checker is in the repair mode.
     [[nodiscard]] bool repairing() const noexcept { return repair_; }
+    /// Tells if the repair mode planned a change in this pass.
+    [[nodiscard]] bool has_actions() const noexcept { return !actions_.empty(); }
     /// Adds a change to the actions of the repair.
     void fix(std::string_view code, std::string text, u64 offset);
     /// Puts bytes at a byte offset of the volume in the cache of changed sectors. It fails for bytes past the end of
@@ -159,5 +161,7 @@ using RepairerFactory = std::unique_ptr<VolumeChecker> (*)(BlockSource& source, 
 [[nodiscard]] std::unique_ptr<VolumeChecker> make_fat_checker(BlockSource& source, const CheckOptions& options);
 /// Makes the exFAT checker (exfat_check.cpp).
 [[nodiscard]] std::unique_ptr<VolumeChecker> make_exfat_checker(BlockSource& source, const CheckOptions& options);
+/// Makes the ext2, ext3 and ext4 checker (ext_repair.cpp).
+[[nodiscard]] std::unique_ptr<VolumeChecker> make_ext_checker(BlockSource& source, const CheckOptions& options);
 
 }  // namespace dc::fs::detail

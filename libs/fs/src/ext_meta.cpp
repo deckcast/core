@@ -241,4 +241,151 @@ void write_leaf(std::span<u8> node, const std::vector<Extent>& extents) noexcept
     }
 }
 
+namespace {
+
+/// Turns a value to the left by bits.
+constexpr u32 rotl(u32 value, u32 bits) noexcept {
+    return (value << bits) | (value >> (32U - bits));
+}
+
+/// Gives a byte of a name as the signed or unsigned char of the hash, widened to 32 bits.
+u32 hash_char(u8 c, bool is_signed) noexcept {
+    return is_signed ? static_cast<u32>(static_cast<s32>(static_cast<s8>(c))) : u32{c};
+}
+
+/// Packs at most 4 * words bytes of a name into words of 32 bits, padded with a value of the length, as the hash
+/// reads a name.
+void pack_name(std::span<const u8> name, std::span<u32> words, bool is_signed) noexcept {
+    const auto len = static_cast<u32>(name.size());
+    u32 pad = (len & 0xFFU) | ((len & 0xFFU) << 8U);
+    pad |= pad << 16U;
+    u32 value = pad;
+    usize out = 0;
+    const usize take = std::min(name.size(), words.size() * 4);
+    for (usize i = 0; i < take; ++i) {
+        value = hash_char(name[i], is_signed) + (value << 8U);
+        if (i % 4 == 3) {
+            words[out++] = value;
+            value = pad;
+        }
+    }
+    if (out < words.size()) {
+        words[out++] = value;
+    }
+    while (out < words.size()) {
+        words[out++] = pad;
+    }
+}
+
+/// Runs the three rounds of half MD4 on the state with 8 words of input.
+void half_md4(std::span<u32, 4> state, std::span<const u32, 8> in) noexcept {
+    u32 a = state[0];
+    u32 b = state[1];
+    u32 c = state[2];
+    u32 d = state[3];
+    const auto f = [](u32 x, u32 y, u32 z) { return z ^ (x & (y ^ z)); };
+    const auto g = [](u32 x, u32 y, u32 z) { return (x & y) + ((x ^ y) & z); };
+    const auto h = [](u32 x, u32 y, u32 z) { return x ^ y ^ z; };
+    constexpr u32 k2 = 0x5A827999U;
+    constexpr u32 k3 = 0x6ED9EBA1U;
+    const auto step = [](auto fn, u32& w, u32 x, u32 y, u32 z, u32 input, u32 shift) {
+        w = rotl(w + fn(x, y, z) + input, shift);
+    };
+    step(f, a, b, c, d, in[0], 3);
+    step(f, d, a, b, c, in[1], 7);
+    step(f, c, d, a, b, in[2], 11);
+    step(f, b, c, d, a, in[3], 19);
+    step(f, a, b, c, d, in[4], 3);
+    step(f, d, a, b, c, in[5], 7);
+    step(f, c, d, a, b, in[6], 11);
+    step(f, b, c, d, a, in[7], 19);
+    step(g, a, b, c, d, in[1] + k2, 3);
+    step(g, d, a, b, c, in[3] + k2, 5);
+    step(g, c, d, a, b, in[5] + k2, 9);
+    step(g, b, c, d, a, in[7] + k2, 13);
+    step(g, a, b, c, d, in[0] + k2, 3);
+    step(g, d, a, b, c, in[2] + k2, 5);
+    step(g, c, d, a, b, in[4] + k2, 9);
+    step(g, b, c, d, a, in[6] + k2, 13);
+    step(h, a, b, c, d, in[3] + k3, 3);
+    step(h, d, a, b, c, in[7] + k3, 9);
+    step(h, c, d, a, b, in[2] + k3, 11);
+    step(h, b, c, d, a, in[6] + k3, 15);
+    step(h, a, b, c, d, in[1] + k3, 3);
+    step(h, d, a, b, c, in[5] + k3, 9);
+    step(h, c, d, a, b, in[0] + k3, 11);
+    step(h, b, c, d, a, in[4] + k3, 15);
+    state[0] += a;
+    state[1] += b;
+    state[2] += c;
+    state[3] += d;
+}
+
+/// Runs 16 rounds of TEA on the first two words of the state with 4 words of input.
+void tea(std::span<u32, 4> state, std::span<const u32, 4> in) noexcept {
+    u32 sum = 0;
+    u32 b0 = state[0];
+    u32 b1 = state[1];
+    for (int n = 0; n < 16; ++n) {
+        sum += 0x9E3779B9U;
+        b0 += ((b1 << 4U) + in[0]) ^ (b1 + sum) ^ ((b1 >> 5U) + in[1]);
+        b1 += ((b0 << 4U) + in[2]) ^ (b0 + sum) ^ ((b0 >> 5U) + in[3]);
+    }
+    state[0] += b0;
+    state[1] += b1;
+}
+
+/// The legacy hash of ext3: a mix of each byte into two words.
+u32 legacy_hash(std::span<const u8> name, bool is_signed) noexcept {
+    u32 h0 = 0x12A3FE2DU;
+    u32 h1 = 0x37ABE8F9U;
+    for (const u8 c : name) {
+        u32 h = h1 + (h0 ^ (hash_char(c, is_signed) * 7152373U));
+        if ((h & 0x80000000U) != 0) {
+            h -= 0x7FFFFFFFU;
+        }
+        h1 = h0;
+        h0 = h;
+    }
+    return h0 << 1U;
+}
+
+}  // namespace
+
+/// Runs the hash of the kind over the name in parts of 32 bytes (half MD4) or 16 bytes (TEA).
+std::optional<u32> dx_hash(std::span<const u8> name, u32 kind, std::span<const u32, 4> seed) noexcept {
+    const bool is_signed = kind < dx::unsigned_offset;
+    const u32 base = is_signed ? kind : kind - dx::unsigned_offset;
+    if (kind >= dx::siphash) {
+        return std::nullopt;
+    }
+    std::array<u32, 4> state{0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U};
+    if (seed[0] != 0 || seed[1] != 0 || seed[2] != 0 || seed[3] != 0) {
+        std::copy(seed.begin(), seed.end(), state.begin());
+    }
+    u32 hash = 0;
+    if (base == dx::legacy) {
+        hash = legacy_hash(name, is_signed);
+    } else if (base == dx::half_md4) {
+        std::array<u32, 8> in{};
+        for (usize at = 0; at < name.size(); at += 32) {
+            pack_name(name.subspan(at), in, is_signed);
+            half_md4(state, in);
+        }
+        hash = state[1];
+    } else {
+        std::array<u32, 4> in{};
+        for (usize at = 0; at < name.size(); at += 16) {
+            pack_name(name.subspan(at), in, is_signed);
+            tea(state, in);
+        }
+        hash = state[0];
+    }
+    hash &= ~1U;
+    if (hash == 0xFFFFFFFEU) {
+        hash = 0xFFFFFFFCU;
+    }
+    return hash;
+}
+
 }  // namespace dc::fs::detail::ext

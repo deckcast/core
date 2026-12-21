@@ -1745,6 +1745,24 @@ void BM_ExtCheck(benchmark::State& state) {
 }
 BENCHMARK(BM_ExtCheck)->Unit(benchmark::kMillisecond);
 
+/// Repairs the ext4 volume of ext_check_volume() with a block bitmap of zeros in group 0: each run of blocks in use
+/// is a finding, and the repair writes the bitmap, its checksum and the free counts again.
+void BM_ExtRepair(benchmark::State& state) {
+    const auto& image = ext_check_volume();
+    if (image.empty()) {
+        state.SkipWithMessage("mkfs.ext4 is not installed");
+        return;
+    }
+    repair_bench(state, image, [](std::vector<dc::u8>& b) {
+        constexpr dc::usize kBlock = 4096;  // mkfs.ext4 uses blocks of 4096 bytes for 128 MiB.
+        const dc::usize bitmap = dc::usize{b[kBlock]} | (dc::usize{b[kBlock + 1]} << 8U) |
+                                 (dc::usize{b[kBlock + 2]} << 16U) | (dc::usize{b[kBlock + 3]} << 24U);
+        const auto start = b.begin() + static_cast<std::ptrdiff_t>(bitmap * kBlock);
+        std::fill(start, start + static_cast<std::ptrdiff_t>(kBlock), dc::u8{0});
+    });
+}
+BENCHMARK(BM_ExtRepair)->Unit(benchmark::kMillisecond);
+
 /// Adds one million extents in a random order to an ExtentLedger, sorts them and finds the overlaps: the cluster
 /// ledger of the consistency checks on a volume with one million file fragments.
 void BM_ExtentLedger(benchmark::State& state) {

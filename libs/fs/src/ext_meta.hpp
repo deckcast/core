@@ -10,6 +10,7 @@
 #include <deckcast/base/types.hpp>
 
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -42,9 +43,12 @@ inline constexpr usize volume_name = 0x78;         ///< 16 bytes
 inline constexpr usize reserved_gdt = 0xCE;        ///< u16
 inline constexpr usize journal_inum = 0xE0;        ///< u32
 inline constexpr usize last_orphan = 0xE8;         ///< u32
+inline constexpr usize hash_seed = 0xEC;           ///< 4 u32: the seed of the htree hash
+inline constexpr usize def_hash_version = 0xFC;    ///< u8: the hash of new htree folders
 inline constexpr usize desc_size = 0xFE;           ///< u16
 inline constexpr usize jnl_blocks = 0x10C;         ///< 17 u32: the i_block of the journal, i_size_high, i_size
 inline constexpr usize blocks_hi = 0x150;          ///< u32
+inline constexpr usize flags = 0x160;              ///< u32: 1 signed htree hash, 2 unsigned htree hash
 inline constexpr usize r_blocks_hi = 0x154;        ///< u32
 inline constexpr usize free_blocks_hi = 0x158;     ///< u32
 inline constexpr usize mmp_block = 0x168;          ///< u64
@@ -89,6 +93,7 @@ inline constexpr u32 ro_dir_nlink = 0x20;
 inline constexpr u32 ro_gdt_csum = 0x10;
 inline constexpr u32 ro_bigalloc = 0x200;
 inline constexpr u32 ro_metadata_csum = 0x400;
+inline constexpr u32 ro_quota = 0x100;
 }  // namespace feature
 
 /// The offsets of the fields of a group descriptor (the high halves are in descriptors of 64 bytes).
@@ -127,6 +132,7 @@ inline constexpr usize block = 0x28;  ///< 60 bytes: the extent root or the bloc
 inline constexpr usize generation = 0x64;
 inline constexpr usize file_acl_lo = 0x68;
 inline constexpr usize size_high = 0x6C;
+inline constexpr usize faddr = 0x70;
 inline constexpr usize blocks_hi = 0x74;
 inline constexpr usize file_acl_hi = 0x76;
 inline constexpr usize checksum_lo = 0x7C;
@@ -139,6 +145,7 @@ inline constexpr u32 flag_index = 0x1000;
 inline constexpr u32 flag_huge_file = 0x40000;
 inline constexpr u32 flag_extents = 0x80000;
 inline constexpr u32 flag_inline_data = 0x10000000;
+inline constexpr u32 flag_casefold = 0x40000000;
 }  // namespace ino
 
 /// The magic number of an extent header.
@@ -190,6 +197,21 @@ private:
     u32 seed_{0};
     std::array<u8, 16> uuid_{};
 };
+
+/// The hashes of the htree index of a folder (dx_root.hash_version). The unsigned kinds are the signed kinds + 3: the
+/// superblock flags choose them for the folders that give the signed kind.
+namespace dx {
+inline constexpr u32 legacy = 0;
+inline constexpr u32 half_md4 = 1;
+inline constexpr u32 tea = 2;
+inline constexpr u32 unsigned_offset = 3;
+inline constexpr u32 siphash = 6;
+}  // namespace dx
+
+/// Gives the htree hash of a name: the hash of the kind (legacy, half MD4 or TEA, signed or unsigned, 0 to 5) from the
+/// seed of the superblock, with the low bit clear, as the folder index keeps it. The algorithms come from the ext4
+/// disk layout of the Linux kernel documentation. It gives nothing for another kind.
+[[nodiscard]] std::optional<u32> dx_hash(std::span<const u8> name, u32 kind, std::span<const u32, 4> seed) noexcept;
 
 /// One extent of a leaf of the extent tree.
 struct Extent {

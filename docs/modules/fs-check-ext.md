@@ -2,7 +2,7 @@
 
 This file gives each finding code of `check_ext()`. The overview is in [fs-check.md](fs-check.md). The levels and the codes that all file systems share (`cross-link`, `reserved-in-use`, `bitmap-free-in-use`, `bitmap-lost`) are in [fs-check-details.md](fs-check-details.md). For ext, `bitmap-free-in-use` and `bitmap-lost` compare the blocks of the inodes with the block bitmaps of the groups.
 
-The passes follow e2fsck (e2fsprogs). The check does not replay the journal and does not write. CI makes volumes with mke2fs, fills them with the ext4 driver of Linux, damages copies with debugfs, and requires that the check and `e2fsck -fn` give the same result (`tools/ext_fsck_check.py`).
+The passes follow e2fsck (e2fsprogs). The check does not replay the journal and does not write. The repair of each code is in [fs-repair-ext.md](fs-repair-ext.md). CI makes volumes with mke2fs, fills them with the ext4 driver of Linux, damages copies with debugfs, and requires that the check and `e2fsck -fn` give the same result (`tools/ext_fsck_check.py`).
 
 The check refuses volumes with the `bigalloc` or `meta_bg` features (unsupported).
 
@@ -21,6 +21,8 @@ The check refuses volumes with the `bigalloc` or `meta_bg` features (unsupported
 | `group-location` | problem | A group has a block bitmap, an inode bitmap or an inode table outside its group (outside the volume with flex_bg). |
 | `bitmap-read` | problem | A block bitmap or an inode bitmap cannot be read. |
 | `bitmap-checksum` | problem | The checksum of a bitmap in its group descriptor does not agree with the bitmap. |
+| `bitmap-padding` | warning | A bitmap block has clear bits after the last block or inode of its group. mke2fs sets them. |
+| `inode-bitmap-lost` | warning | The inode bitmap marks inodes in the part of the inode table of a group that is not initialized (`bg_itable_unused`). |
 | `group-free-count` | warning | A group descriptor gives free counts that are not the counts of its bitmaps. |
 | `group-dir-count` | warning | A group descriptor gives a folder count that is not the number of folders in the group. |
 | `super-free-count` | info | The superblock gives free counts that are not the counts of the bitmaps. The system updates these counts at the unmount. |
@@ -35,6 +37,14 @@ The check refuses volumes with the `bigalloc` or `meta_bg` features (unsupported
 | `inode-mode` | problem | The mode of an inode has no valid file type. |
 | `root-invalid` | problem | Inode 2 (the root folder) is not a folder. |
 | `inode-extra-size` | problem | The extra size of an inode goes past the end of the inode. |
+| `inode-faddr` | warning | An inode has a fragment address. Linux does not use it, and e2fsck asks for 0. |
+| `file-size` | problem | The size of a file ends before its last written block, or is larger than the largest file of its block map. |
+| `resize-inode` | problem | The resize inode (inode 7) does not list the reserved GDT blocks: the double indirect block, each reserved block at its place and its copies. |
+| `quota-inode` | warning | Inode 3 or 4 is a quota inode that the volume does not use, but it has links or blocks. |
+| `inode-orphan-dtime` | warning | The delete time of an inode is an inode number: it was a link of an orphan list that is lost. |
+| `inode-zero-dtime` | warning | An inode is free, has a mode and no links, but has no delete time. |
+| `inode-dtime` | warning | An inode is in use, but has a delete time. |
+| `inode-free-links` | warning | The inode bitmap gives an inode as free and no folder names it, but it has links. e2fsck reads it as in use. |
 | `inode-blocks` | warning | `i_blocks` is not the number of blocks that the inode uses. |
 | `orphan-list` | problem | The orphan list names an inode that is not valid, or names an inode two times. |
 | `orphan-pending` | info | Inodes are on the orphan list: they were deleted or cut while open. The next mount finishes that. |
@@ -61,9 +71,12 @@ The check refuses volumes with the `bigalloc` or `meta_bg` features (unsupported
 | `dir-entry-inode` | problem | An entry names an inode number that is not valid. |
 | `dir-entry-dangling` | problem | An entry names an inode that is not in use. |
 | `inode-bitmap-free-in-use` | problem | An entry names an inode that is in use, but the inode bitmap gives it as free. A new file can overwrite it. |
+| `inode-uninit` | problem | An entry names an inode in the part of the inode table of its group that is not initialized: the count of unused inodes of the group is wrong. |
 | `dir-entry-type` | warning | The file type of an entry is not the type of its inode. |
 | `name-duplicate` | problem | Two entries of a folder have the same name. |
 | `dir-hard-link` | problem | A folder is in two folders. |
+| `htree-invalid` | problem | The htree index of a hashed folder is not valid: the root, a count or limit, the order of the hashes, a block that the index names twice or that the folder does not have, or a block of names that the index does not name. |
+| `htree-hash` | problem | A name of a hashed folder is not in the leaf block of its hash. The system cannot find it by name. The hash is the legacy, half MD4 or TEA hash of the folder, with the seed of the superblock. |
 
 ## Connections and link counts (passes 3 and 4)
 
