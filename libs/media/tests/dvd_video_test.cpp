@@ -246,12 +246,67 @@ TEST(DvdVideo, EncodesStillAndMovingMenus) {
     EXPECT_GT(test::channel_rms(audio.value(), 0, 4800, 38400), 0.2);    // The music.
     EXPECT_LT(test::channel_rms(audio.value(), 0, 72000, 96000), 0.02);  // Silence after the music.
 
+    // A still menu with a video button in the top left quarter: the video goes into its part, the rest stays black.
+    DvdMenuSource button;
+    button.still = RgbFrame{64, 48, std::vector<u8>(64 * 48 * 3, 0)};
+    button.videos.push_back({input.path(), kDvdTicksPerSecond / 2, 0.0, 0.0, 0.5, 0.5});
+    button.length = 2 * kDvdTicksPerSecond;
+    auto c = encode_dvd_menu(button, file.path(), DvdVideoFormat{});
+    ASSERT_TRUE(c.ok()) << c.error().message;
+    EXPECT_EQ(c.value().frames, 60);
+    auto with_button = read_picture(file.path());
+    ASSERT_TRUE(with_button.ok());
+    const auto& bp = with_button.value();
+    EXPECT_GT(bp.pixels[(120 * bp.width + 180) * 3 + 2], 60);  // The blue of the test picture in the part.
+    EXPECT_LT(bp.pixels[(360 * bp.width + 540) * 3 + 2], 30);  // Black outside it.
+
     EXPECT_FALSE(encode_dvd_menu({}, file.path(), DvdVideoFormat{}).ok());
     DvdMenuSource missing;
     missing.video = test::temp_file("missing-menu.mpg");
     EXPECT_FALSE(encode_dvd_menu(missing, file.path(), DvdVideoFormat{}).ok());
     std::atomic<bool> cancel{true};
     auto stopped = encode_dvd_menu(still, file.path(), DvdVideoFormat{}, {}, &cancel);
+    ASSERT_FALSE(stopped.ok());
+    EXPECT_EQ(stopped.error().code, ErrorCode::conflict);
+}
+
+/// Reads the frames of a video for the editor: 12 frames in a second, cut to cover the size, and at most the limit.
+TEST(DvdVideo, ReadsVideoFramesForTheEditor) {
+    test::TempFile input("frames-input.mpg");
+    write_test_stream(input.path(), DvdVideoFormat{}, 60);  // About 2 s of NTSC.
+    auto frames = read_video_frames(input.path());
+    ASSERT_TRUE(frames.ok()) << frames.error().message;
+    EXPECT_NEAR(static_cast<f64>(frames.value().size()), 24.0, 2.0);
+    EXPECT_EQ(frames.value().front().width, 320U);
+    EXPECT_EQ(frames.value().front().height, 240U);
+    EXPECT_NE(frames.value().front().pixels, frames.value()[12].pixels);  // The bar moves.
+
+    VideoFrameRequest later{12.0, 320, 240, 720, kDvdTicksPerSecond};
+    auto second = read_video_frames(input.path(), later);
+    ASSERT_TRUE(second.ok()) << second.error().message;
+    EXPECT_NEAR(static_cast<f64>(second.value().size()), 12.0, 2.0);
+    /// Gives the mean difference of the bytes of two frames of the same size.
+    auto difference = [](const RgbFrame& a, const RgbFrame& b) {
+        f64 sum = 0.0;
+        for (usize i = 0; i < a.pixels.size(); ++i) {
+            sum += std::abs(static_cast<f64>(a.pixels[i]) - static_cast<f64>(b.pixels[i]));
+        }
+        return sum / static_cast<f64>(a.pixels.size());
+    };
+    // It starts 1 s in: its first frame is close to frame 12 of the whole read, not to frame 0.
+    EXPECT_LT(difference(second.value().front(), frames.value()[12]),
+              difference(second.value().front(), frames.value()[0]) / 4.0);
+
+    VideoFrameRequest small{6.0, 64, 64, 5, 0};
+    auto few = read_video_frames(input.path(), small);
+    ASSERT_TRUE(few.ok()) << few.error().message;
+    EXPECT_EQ(few.value().size(), 5U);
+    EXPECT_EQ(few.value().front().width, 64U);
+
+    EXPECT_FALSE(read_video_frames(test::temp_file("missing-frames.mpg")).ok());
+    EXPECT_FALSE(read_video_frames(input.path(), VideoFrameRequest{0.0, 320, 240, 10}).ok());
+    std::atomic<bool> cancel{true};
+    auto stopped = read_video_frames(input.path(), {}, &cancel);
     ASSERT_FALSE(stopped.ok());
     EXPECT_EQ(stopped.error().code, ErrorCode::conflict);
 }

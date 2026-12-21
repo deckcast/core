@@ -6,6 +6,7 @@
 #include <deckcast/base/path.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -572,6 +573,25 @@ Result<RgbFrame> read_picture(const std::filesystem::path& file) {
 
 namespace {
 
+/// Copies a full DVD frame of a video into a part of another frame, scaled with the nearest pixel.
+void put_into(RgbFrame& frame, const RgbFrame& video, const DvdMenuVideo& part) {
+    const auto x0 = static_cast<u32>(std::clamp(part.left, 0.0, 1.0) * frame.width);
+    const auto y0 = static_cast<u32>(std::clamp(part.top, 0.0, 1.0) * frame.height);
+    const auto x1 = static_cast<u32>(std::clamp(part.right, 0.0, 1.0) * frame.width);
+    const auto y1 = static_cast<u32>(std::clamp(part.bottom, 0.0, 1.0) * frame.height);
+    if (x1 <= x0 || y1 <= y0 || !video.valid()) {
+        return;
+    }
+    for (u32 y = y0; y < y1; ++y) {
+        const usize sy = static_cast<usize>(y - y0) * video.height / (y1 - y0);
+        for (u32 x = x0; x < x1; ++x) {
+            const usize sx = static_cast<usize>(x - x0) * video.width / (x1 - x0);
+            std::memcpy(&frame.pixels[(static_cast<usize>(y) * frame.width + x) * 3],
+                        &video.pixels[(sy * video.width + sx) * 3], 3);
+        }
+    }
+}
+
 /// Gives the frames of one clip at the frame rate of the DVD, fitted into the frame. Pictures and video files are
 /// the two kinds.
 class ClipFrames {
@@ -963,6 +983,20 @@ Result<DvdEncodeReport> encode_dvd_menu(const DvdMenuSource& source, const std::
     if (source.video.empty() && !source.still.valid()) {
         return fail(ErrorCode::invalid_argument, "The menu has no picture and no video");
     }
+    // The still picture fitted into the frame once, for menus whose videos go over it.
+    RgbFrame still_frame;
+    if (source.video.empty() && !source.videos.empty()) {
+        const u8* data[4] = {source.still.pixels.data(), nullptr, nullptr, nullptr};
+        const int linesize[4] = {static_cast<int>(source.still.width * 3), 0, 0, 0};
+        SwsPtr sws;
+        auto fitted = fit_into_frame(sws, data, linesize, static_cast<int>(source.still.width),
+                                     static_cast<int>(source.still.height), AV_PIX_FMT_RGB24, source.still.width,
+                                     source.still.height, format.system, format.widescreen);
+        if (!fitted.ok()) {
+            return fitted.error();
+        }
+        still_frame = std::move(fitted).value();
+    }
     auto writer = DvdStreamWriter::create(file, format);
     if (!writer.ok()) {
         return writer.error();
@@ -975,13 +1009,50 @@ Result<DvdEncodeReport> encode_dvd_menu(const DvdMenuSource& source, const std::
         source.music.empty() ? std::make_unique<SilenceFeed>() : open_feed(source.music, 0);
     const DvdClip clip{DvdClip::Kind::video, source.video, 0, 0, 0};
     std::unique_ptr<VideoFrames> video;
+    // The videos in parts of the frame: each one opens at its start time, and again at its end.
+    std::vector<std::unique_ptr<VideoFrames>> parts(source.videos.size());
+    /// Gives the next frame of a part video, from its start again at its end.
+    auto part_frame = [&](usize i) -> Result<RgbFrame> {
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (!parts[i]) {
+                const DvdClip c{DvdClip::Kind::video, source.videos[i].file, source.videos[i].start, 0, 0};
+                auto v = VideoFrames::open(c, system, format.widescreen);
+                if (!v.ok()) {
+                    return v.error();
+                }
+                parts[i] = std::move(v).value();
+            }
+            auto next = parts[i]->next();
+            if (!next.ok()) {
+                return next.error();
+            }
+            if (next.value()) {
+                return std::move(*next.value());
+            }
+            parts[i].reset();
+        }
+        return fail(ErrorCode::parse, "The video " + path_to_utf8(source.videos[i].file) + " gave no frames");
+    };
     std::vector<f32> audio;
     for (s64 i = 0; i < count; ++i) {
         if (cancel != nullptr && cancel->load()) {
             return stopped();
         }
-        if (source.video.empty()) {
+        if (source.video.empty() && source.videos.empty()) {
             if (auto r = out.write_frame(source.still); !r.ok()) {
+                return r.error();
+            }
+        } else if (source.video.empty()) {
+            RgbFrame frame = still_frame;
+            for (usize v = 0; v < parts.size(); ++v) {
+                auto part = part_frame(v);
+                if (!part.ok()) {
+                    return part.error();
+                }
+                put_into(frame, part.value(), source.videos[v]);
+            }
+            lay_over(frame, source.overlay);
+            if (auto r = out.write_frame(frame); !r.ok()) {
                 return r.error();
             }
         } else {
@@ -1005,6 +1076,13 @@ Result<DvdEncodeReport> encode_dvd_menu(const DvdMenuSource& source, const std::
             }
             if (!frame) {
                 return fail(ErrorCode::parse, "The video " + path_to_utf8(source.video) + " gave no frames");
+            }
+            for (usize v = 0; v < parts.size(); ++v) {
+                auto part = part_frame(v);
+                if (!part.ok()) {
+                    return part.error();
+                }
+                put_into(*frame, part.value(), source.videos[v]);
             }
             lay_over(*frame, source.overlay);
             if (auto r = out.write_frame(*frame); !r.ok()) {
@@ -1034,6 +1112,166 @@ Result<DvdEncodeReport> encode_dvd_menu(const DvdMenuSource& source, const std::
         progress(report.duration, report.duration);
     }
     return report;
+}
+
+/// Decodes the video from its start. For each wanted time (frame n at n / fps), keeps the newest decoded frame at or
+/// before it, scales it so that it covers the size (with the pixel shape), and cuts the middle out.
+Result<std::vector<RgbFrame>> read_video_frames(const std::filesystem::path& file, const VideoFrameRequest& request,
+                                                const std::atomic<bool>* cancel) {
+    if (request.fps <= 0.0 || request.width == 0 || request.height == 0) {
+        return fail(ErrorCode::invalid_argument, "The frame rate and the size must be more than 0");
+    }
+    const std::string url = path_to_utf8(file);
+    AVFormatContext* raw = nullptr;
+    if (const int rc = avformat_open_input(&raw, url.c_str(), nullptr, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot open " + url);
+    }
+    InputPtr input(raw);
+    if (const int rc = avformat_find_stream_info(raw, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot read " + url);
+    }
+    const int index = av_find_best_stream(raw, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (index < 0) {
+        return fail(ErrorCode::parse, url + " has no video");
+    }
+    AVStream* st = raw->streams[index];
+    const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+    if (codec == nullptr) {
+        return fail(ErrorCode::unsupported, "FFmpeg cannot decode the video of " + url);
+    }
+    CodecPtr ctx(avcodec_alloc_context3(codec));
+    FramePtr frame(av_frame_alloc());
+    PacketPtr packet(av_packet_alloc());
+    if (!ctx || !frame || !packet) {
+        return fail(ErrorCode::internal, "Out of memory for FFmpeg");
+    }
+    avcodec_parameters_to_context(ctx.get(), st->codecpar);
+    if (const int rc = avcodec_open2(ctx.get(), codec, nullptr); rc < 0) {
+        return av_fail(rc, "Cannot open the video decoder of " + url);
+    }
+    const f64 time_base = av_q2d(st->time_base);
+    const f64 start = st->start_time != AV_NOPTS_VALUE ? static_cast<f64>(st->start_time) * time_base : 0.0;
+    const f64 from = static_cast<f64>(std::max<s64>(0, request.start)) / kDvdTicksPerSecond;
+    // A seek can land after the time (a program stream seeks by bytes): seek earlier each time the first frame comes
+    // after the start, and at last to the start of the file.
+    static constexpr std::array<f64, 3> kBackoff{1.0, 10.0, -1.0};
+    usize backoff = 0;
+    bool check_seek = false;
+    /// Seeks to the back-off before the start time, or to the start of the file.
+    auto seek = [&]() {
+        const f64 at = kBackoff[backoff] < 0.0 ? 0.0 : std::max(0.0, from - kBackoff[backoff]);
+        av_seek_frame(raw, index, static_cast<s64>((start + at) / time_base), AVSEEK_FLAG_BACKWARD);
+        avcodec_flush_buffers(ctx.get());
+        check_seek = at > 0.0;
+    };
+    if (from > 0.0) {
+        seek();
+    }
+    SwsPtr sws;
+    std::vector<u8> scaled;
+    std::vector<RgbFrame> frames;
+    std::optional<RgbFrame> newest;
+    f64 last_time = 0.0;
+
+    /// Scales the decoded frame to cover the size, and gives the middle part.
+    auto convert = [&](const AVFrame& f) -> Result<RgbFrame> {
+        f64 display_width = f.width;
+        if (f.sample_aspect_ratio.num > 0 && f.sample_aspect_ratio.den > 0) {
+            display_width *= av_q2d(f.sample_aspect_ratio);
+        }
+        const f64 scale = std::max(static_cast<f64>(request.width) / display_width,
+                                   static_cast<f64>(request.height) / static_cast<f64>(f.height));
+        const int sw = std::max(static_cast<int>(request.width), static_cast<int>(std::lround(display_width * scale)));
+        const int sh = std::max(static_cast<int>(request.height), static_cast<int>(std::lround(f.height * scale)));
+        sws.reset(sws_getCachedContext(sws.release(), f.width, f.height, static_cast<AVPixelFormat>(f.format), sw, sh,
+                                       AV_PIX_FMT_RGB24, SWS_BILINEAR, nullptr, nullptr, nullptr));
+        if (!sws) {
+            return fail(ErrorCode::unsupported, "FFmpeg cannot scale the video of " + url);
+        }
+        scaled.resize(static_cast<usize>(sw) * static_cast<usize>(sh) * 3);
+        u8* dst[4] = {scaled.data(), nullptr, nullptr, nullptr};
+        const int dst_linesize[4] = {sw * 3, 0, 0, 0};
+        sws_scale(sws.get(), f.data, f.linesize, 0, f.height, dst, dst_linesize);
+        RgbFrame out{request.width, request.height, {}};
+        out.pixels.resize(static_cast<usize>(out.width) * out.height * 3);
+        const usize x0 = static_cast<usize>(sw - static_cast<int>(request.width)) / 2;
+        const usize y0 = static_cast<usize>(sh - static_cast<int>(request.height)) / 2;
+        for (u32 y = 0; y < request.height; ++y) {
+            std::memcpy(&out.pixels[static_cast<usize>(y) * out.width * 3],
+                        &scaled[((y0 + y) * static_cast<usize>(sw) + x0) * 3], static_cast<usize>(out.width) * 3);
+        }
+        return out;
+    };
+
+    bool sent_end = false;
+    while (frames.size() < request.max_frames) {
+        if (cancel != nullptr && cancel->load()) {
+            return stopped();
+        }
+        const int rc = avcodec_receive_frame(ctx.get(), frame.get());
+        if (rc == 0) {
+            const s64 pts = frame->best_effort_timestamp;
+            const f64 time = pts == AV_NOPTS_VALUE ? last_time : static_cast<f64>(pts) * time_base - start - from;
+            last_time = time;
+            if (check_seek) {
+                check_seek = false;
+                if (time > 1e-6 && backoff + 1 < kBackoff.size()) {
+                    ++backoff;  // The seek went past the start time.
+                    seek();
+                    continue;
+                }
+            }
+            if (time < -1e-6) {
+                auto early = convert(*frame);  // Before the start: the seek went to the key frame before it.
+                if (!early.ok()) {
+                    return early.error();
+                }
+                newest = std::move(early).value();
+                continue;
+            }
+            // Each wanted time before this frame gets the newest frame before it.
+            while (newest && frames.size() < request.max_frames &&
+                   static_cast<f64>(frames.size()) / request.fps < time - 1e-6) {
+                frames.push_back(*newest);
+            }
+            auto converted = convert(*frame);
+            if (!converted.ok()) {
+                return converted.error();
+            }
+            newest = std::move(converted).value();
+            if (frames.empty() && time > 0.0) {
+                frames.push_back(*newest);  // The first frame starts a little late.
+            }
+            continue;
+        }
+        if (rc == AVERROR_EOF) {
+            break;
+        }
+        if (rc != AVERROR(EAGAIN)) {
+            return av_fail(rc, "Cannot decode the video of " + url);
+        }
+        if (sent_end) {
+            break;
+        }
+        if (av_read_frame(raw, packet.get()) < 0) {
+            avcodec_send_packet(ctx.get(), nullptr);
+            sent_end = true;
+            continue;
+        }
+        if (packet->stream_index == index) {
+            avcodec_send_packet(ctx.get(), packet.get());
+        }
+        av_packet_unref(packet.get());
+    }
+    // The last frame shows until the end of its time.
+    if (newest && frames.size() < request.max_frames &&
+        static_cast<f64>(frames.size()) / request.fps <= last_time + 1e-6) {
+        frames.push_back(*newest);
+    }
+    if (frames.empty()) {
+        return fail(ErrorCode::parse, "The video " + url + " gave no frames");
+    }
+    return frames;
 }
 
 }  // namespace dc::media
