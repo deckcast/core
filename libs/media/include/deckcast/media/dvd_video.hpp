@@ -155,6 +155,74 @@ using DvdEncodeProgress = std::function<void(s64 done, s64 total)>;
                                                        const DvdEncodeProgress& progress = {},
                                                        const std::atomic<bool>* cancel = nullptr);
 
+/// A picture with see-through parts: 4 bytes for each pixel (red, green, blue, alpha), alpha not multiplied into the
+/// colour. Alpha 0 lets the frame under it through, and 255 covers it.
+struct RgbaFrame {
+    u32 width{0};            ///< The width in pixels.
+    u32 height{0};           ///< The height in pixels.
+    std::vector<u8> pixels;  ///< The pixels, row by row.
+    /// Tells if the size and the pixel count agree and the frame is not empty.
+    [[nodiscard]] bool valid() const noexcept {
+        return width > 0 && height > 0 && pixels.size() == static_cast<usize>(width) * height * 4;
+    }
+};
+
+/// Makes a see-through picture from two paints of the same picture: one on black and one on white. Where the two
+/// paints differ, the picture lets the background through: alpha = 255 - (white - black), and the colour is the
+/// black paint divided by alpha. Fails when the sizes are not the same or a paint is not valid.
+[[nodiscard]] Result<RgbaFrame> overlay_from_mattes(const RgbFrame& on_black, const RgbFrame& on_white);
+
+/// Lays a see-through picture over a frame. An overlay of another size is scaled to the frame with the nearest
+/// pixel.
+void lay_over(RgbFrame& frame, const RgbaFrame& overlay);
+
+/// A video in a part of a menu, for example the picture of a scene button. It plays from its start time, and from
+/// the start time again at the end of the file.
+struct DvdMenuVideo {
+    std::filesystem::path file;  ///< The video file.
+    s64 start{0};                ///< The time in the file where it starts, in ticks.
+    f64 left{0.0};               ///< The left side, from 0 to 1 of the frame width.
+    f64 top{0.0};                ///< The top side, from 0 to 1 of the frame height.
+    f64 right{1.0};              ///< The right side, from 0 to 1 of the frame width.
+    f64 bottom{1.0};             ///< The bottom side, from 0 to 1 of the frame height.
+};
+
+/// What a menu video is made of: a still picture, or a video that loops under the page, the videos in parts of the
+/// page (under the page), and the music.
+struct DvdMenuSource {
+    std::filesystem::path video;       ///< A video that loops for the length, or empty for the still picture.
+    RgbFrame still;                    ///< The picture when there is no video (any size: it is fitted into the frame).
+    std::vector<DvdMenuVideo> videos;  ///< The videos in parts of the frame, over the background, under the page.
+    RgbaFrame overlay;                 ///< The page that goes over each frame, or empty.
+    std::filesystem::path music;       ///< The music (it plays once from the start), or empty for silence.
+    s64 length{0};                     ///< The length in ticks. A length shorter than one frame gives one frame.
+};
+
+/// Encodes a menu into an MPEG-2 program stream: on each frame the still picture or the background video, then the
+/// videos in their parts, then the overlay. Each video starts again at its end. The music or silence plays for the
+/// length. cancel stops the encode with
+/// ErrorCode::conflict ("The encode was stopped").
+[[nodiscard]] Result<DvdEncodeReport> encode_dvd_menu(const DvdMenuSource& source, const std::filesystem::path& file,
+                                                      const DvdVideoFormat& format,
+                                                      const DvdEncodeProgress& progress = {},
+                                                      const std::atomic<bool>* cancel = nullptr);
+
+/// What read_video_frames() reads: the frame rate, the size and the most frames.
+struct VideoFrameRequest {
+    f64 fps{12.0};        ///< The frames in a second.
+    u32 width{320};       ///< The width of each frame.
+    u32 height{240};      ///< The height of each frame.
+    u32 max_frames{720};  ///< The most frames (720 at 12 fps: 60 s).
+    s64 start{0};         ///< The time in the video of the first frame, in ticks.
+};
+
+/// Reads the frames of a video at a frame rate for a small view, from the start time of the request: each frame is
+/// scaled to cover the size and the parts outside are cut off (the middle stays). The editor of a menu loops them.
+/// cancel stops the read with ErrorCode::conflict.
+[[nodiscard]] Result<std::vector<RgbFrame>> read_video_frames(const std::filesystem::path& file,
+                                                              const VideoFrameRequest& request = {},
+                                                              const std::atomic<bool>* cancel = nullptr);
+
 /// What probe_video() finds in a video file.
 struct VideoInfo {
     std::string container;    ///< The FFmpeg container name, for example "mpeg" or "mov,mp4,m4a,3gp,3g2,mj2".

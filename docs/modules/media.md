@@ -11,7 +11,7 @@ Build it with `DC_WITH_FFMPEG=ON` (the default). It needs FFmpeg 6.0 or later. C
 | `deckcast/media/decoder.hpp` | `Decoder` (`open`, `open_memory`), `DecoderOptions`, `MediaInfo` and `decode_file` |
 | `deckcast/media/encoder.hpp` | `Encoder`, `EncoderOptions`, `Codec`, `encode_file`, `has_encoder` and `ffmpeg_version` |
 | `deckcast/media/encode_queue.hpp` | `EncodeQueue`, `EncodeJob`, `run_encode_job` and `expand_output_template` |
-| `deckcast/media/dvd_video.hpp` | `TvSystem`, `DvdVideoFormat`, `RgbFrame`, `FrameArea`, `fit_picture`, `DvdStreamWriter`, `DvdClip`, `DvdTitleSource`, `DvdEncodeReport`, `encode_dvd_title`, `VideoInfo`, `probe_video` and `read_picture` |
+| `deckcast/media/dvd_video.hpp` | `TvSystem`, `DvdVideoFormat`, `RgbFrame`, `FrameArea`, `fit_picture`, `DvdStreamWriter`, `DvdClip`, `DvdTitleSource`, `DvdEncodeReport`, `encode_dvd_title`, `RgbaFrame`, `overlay_from_mattes`, `lay_over`, `DvdMenuVideo`, `DvdMenuSource`, `encode_dvd_menu`, `VideoFrameRequest`, `read_video_frames`, `VideoInfo`, `probe_video` and `read_picture` |
 
 These classes are not for the audio thread, because they allocate and do file I/O. Use them on a loader thread. Send the samples to the audio thread through a `dc::RingBuffer`.
 
@@ -131,7 +131,18 @@ The video rate is 6000 kbit/s by default (1000 to 9000), the peak rate is at mos
 
 The report gives the frames, the length and the start of each clip (for the chapters). A set cancel flag stops the encode with a `conflict` error. `probe_video()` gives the facts of a video file. All times are 90 kHz ticks, as in `dc_dvd`.
 
-`BM_DvdWriteFrames` encodes 30 frames (1 s of NTSC) of a full-size picture.
+`encode_dvd_menu()` makes the video of one menu page for its length (Dub milestone 7, step 9):
+
+- **Still:** the picture of the page, fitted into the frame, for each frame.
+- **Moving:** the frames of the background video, and the page over each frame (`lay_over()`). At the end of the video, the video starts again from its start.
+- **Videos in parts:** each `DvdMenuVideo` (for example the video of a scene button) plays in its rectangle from its start time, over the background and under the page. At the end of the file it starts again from its start time.
+- **Sound:** the music plays once from its start, then silence. A menu without music has silence.
+
+`read_video_frames()` reads a video for the menu editor of Dub: 12 frames in a second from a start time, each one scaled to cover 320 × 240 with the middle kept, and at most 720 frames (60 s). A program stream seeks by bytes and can land after the start time, so the read seeks earlier again (1 s, then 10 s, then the start of the file) until the first frame is not after the start time.
+
+The page over a video is an `RgbaFrame` with see-through parts. `overlay_from_mattes()` makes it from two paints of the page: one on black and one on white. A pixel that is the same in both paints covers the video. A pixel that is black on black and white on white lets the video through. Between the two, alpha = 255 − (white − black), and the colour is the black paint divided by alpha. A painter that draws with alpha blending gives the exact see-through parts in this way. `lay_over()` scales the overlay to the frame with the nearest pixel and mixes each pixel by its alpha.
+
+`BM_DvdWriteFrames` encodes 30 frames (1 s of NTSC) of a full-size picture. `BM_LayOverlay` lays a 640 × 480 page over a 720 × 480 frame (each frame of a moving menu). `BM_ReadVideoFrames` reads 2 s of a stream as frames for the editor.
 
 ## Licence
 

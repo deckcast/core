@@ -2,8 +2,8 @@
 /* Copyright (C) 2026 The DeckCast authors */
 
 /* dvd_nav_check: plays a VIDEO_TS folder with the public API of libdvdnav (a black box, as a DVD player) and prints
- * what happens, one event on each line. On the first menu still it prints the buttons of the highlight, then it
- * activates a button. It stops when the playback comes back to a menu after a title, at the end of the disc or after
+ * what happens, one event on each line. On the first menu still, or the first NAV pack of a moving menu with
+ * buttons, it prints the buttons of the highlight, then it activates a button. It stops when the playback comes back to a menu after a title, at the end of the disc or after
  * a limit of blocks. tools/dvd_check.py reads the lines.
  *
  * Usage: dvd_nav_check FOLDER BUTTON
@@ -71,6 +71,15 @@ int main(int argc, char** argv) {
                     pressed = 1;
                 } else {
                     dvdnav_still_skip(nav);
+                }
+                break;
+            case DVDNAV_NAV_PACKET:
+                /* A moving menu has no still: press the button while it plays, as a viewer does. */
+                if (!pressed && dvdnav_is_domain_vtsm(nav) &&
+                    dvdnav_get_current_nav_pci(nav)->hli.hl_gi.btn_ns > 0) {
+                    print_buttons(nav);
+                    dvdnav_button_select_and_activate(nav, dvdnav_get_current_nav_pci(nav), button);
+                    pressed = 1;
                 }
                 break;
             case DVDNAV_WAIT: dvdnav_wait_skip(nav); break;

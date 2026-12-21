@@ -32,6 +32,7 @@ struct AuthorPage {
     u64 menu{0};                   ///< The id of the menu.
     u32 page{0};                   ///< The page, from 0.
     std::filesystem::path stream;  ///< The stream file.
+    bool moving{false};            ///< The stream moves or has music: a loop plays it again, not holds its end.
 };
 
 /// The encoded video of one title.

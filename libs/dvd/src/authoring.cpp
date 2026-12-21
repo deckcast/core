@@ -39,6 +39,7 @@ struct PlacedStream {
     u16 vob_id{1};                      ///< The VOB number.
     std::vector<usize> cell_first;      ///< The first VOBU of each cell.
     std::optional<PageHighlight> page;  ///< The highlight of a menu page.
+    bool moving{false};                 ///< A menu page that moves or has music.
 };
 
 /// Gives the first VOBU of each cell of a title: one cell for each chapter, at the first VOBU at or after its time.
@@ -568,6 +569,7 @@ Result<AuthorReport> author_video_ts(const Project& project, const AuthorInput& 
             return bytes.error();
         }
         s.bytes = std::move(bytes).value();
+        s.moving = it->moving;
         auto scan = scan_program_stream(s.bytes, frame);
         if (!scan.ok()) {
             return scan.error();
@@ -659,8 +661,12 @@ Result<AuthorReport> author_video_ts(const Project& project, const AuthorInput& 
             pgc.pre.insert(pgc.pre.end(), body.begin(), body.end());
         }
         const bool hold = menu->end_action.kind == LinkKind::loop || menu->end_action.kind == LinkKind::none;
-        const u8 still = hold ? 255 : static_cast<u8>(std::clamp<s64>(menu->timeout / kTicksPerSecond, 1, 254));
-        if (!hold) {
+        // A moving menu that loops plays again from its start; a still menu holds its picture.
+        const bool replay = hold && s.moving && menu->end_action.kind == LinkKind::loop;
+        const u8 still = replay ? 0
+                         : hold ? 255
+                                : static_cast<u8>(std::clamp<s64>(menu->timeout / kTicksPerSecond, 1, 254));
+        if (!hold || replay) {
             pgc.post = menu_link_commands(menu->end_action, context);
         }
         pgc.programs = {1};
