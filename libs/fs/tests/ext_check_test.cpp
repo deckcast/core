@@ -243,7 +243,7 @@ std::function<void(std::vector<u8>&)> by_debugfs(std::string commands) {
 
 /// Changes the first letter of a name of "many" to "F" where that moves its hash to the other leaf of the index,
 /// which has two leaves: the name is then in the wrong leaf.
-void move_to_other_leaf(std::vector<u8>& b, u64 root) {
+void move_to_other_leaf(std::vector<u8>& b, usize root) {
     std::array<u32, 4> seed{};
     std::memcpy(seed.data(), &b[1024 + 0xEC], 16);
     u32 flags = 0;
@@ -272,12 +272,12 @@ void move_to_other_leaf(std::vector<u8>& b, u64 root) {
 /// The kinds of damage for an ext4 volume with an htree folder (blocks of 4096 bytes).
 std::vector<Damage> ext4_damage(const std::vector<u8>& good) {
     const u64 shared = bmap(good, "/Folder A/Sub folder/random.bin");
-    const u64 folder = bmap(good, "/Folder A");
-    const u64 sub = bmap(good, "/Folder A/Sub folder");
-    const u64 many = bmap(good, "/many");
-    constexpr u64 bs = 4096;
-    const auto put16 = [](std::vector<u8>& b, u64 at, u16 v) { std::memcpy(&b[at], &v, 2); };
-    const auto put32 = [](std::vector<u8>& b, u64 at, u32 v) { std::memcpy(&b[at], &v, 4); };
+    const auto folder = static_cast<usize>(bmap(good, "/Folder A"));
+    const auto sub = static_cast<usize>(bmap(good, "/Folder A/Sub folder"));
+    const auto many = static_cast<usize>(bmap(good, "/many"));
+    constexpr usize bs = 4096;
+    const auto put16 = [](std::vector<u8>& b, usize at, u16 v) { std::memcpy(&b[at], &v, 2); };
+    const auto put32 = [](std::vector<u8>& b, usize at, u32 v) { std::memcpy(&b[at], &v, 4); };
     return {
         {"link-count", by_debugfs("set_inode_field /small.txt links_count 1\n")},
         {"unattached", by_debugfs("unlink \"/Folder A/Sub folder/random.bin\"\n")},
