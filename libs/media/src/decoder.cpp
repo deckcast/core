@@ -335,6 +335,9 @@ Result<std::unique_ptr<Decoder>> Decoder::finish_open(std::unique_ptr<Impl> impl
     info.codec = avcodec_get_name(stream->codecpar->codec_id);
     info.sample_rate = static_cast<u32>(impl->codec->sample_rate);
     info.channels = static_cast<u16>(impl->codec->ch_layout.nb_channels);
+    if (impl->codec->ch_layout.order == AV_CHANNEL_ORDER_NATIVE) {
+        info.channel_mask = impl->codec->ch_layout.u.mask;
+    }
     info.bit_rate = impl->codec->bit_rate > 0 ? impl->codec->bit_rate : impl->format->bit_rate;
     if (stream->duration != AV_NOPTS_VALUE) {
         info.duration_s = static_cast<f64>(stream->duration) * av_q2d(stream->time_base);
@@ -354,7 +357,12 @@ Result<std::unique_ptr<Decoder>> Decoder::finish_open(std::unique_ptr<Impl> impl
 
     impl->out_rate = options.sample_rate != 0 ? options.sample_rate : info.sample_rate;
     impl->out_channels = options.channels != 0 ? options.channels : info.channels;
-    if (impl->out_channels == info.channels && impl->codec->ch_layout.order != AV_CHANNEL_ORDER_UNSPEC) {
+    if (options.channel_mask != 0) {
+        if (av_channel_layout_from_mask(&impl->out_layout, options.channel_mask) < 0) {
+            return fail(ErrorCode::invalid_argument, "The channel mask is not valid");
+        }
+        impl->out_channels = static_cast<u16>(impl->out_layout.nb_channels);
+    } else if (impl->out_channels == info.channels && impl->codec->ch_layout.order != AV_CHANNEL_ORDER_UNSPEC) {
         av_channel_layout_copy(&impl->out_layout, &impl->codec->ch_layout);
     } else {
         av_channel_layout_default(&impl->out_layout, impl->out_channels);

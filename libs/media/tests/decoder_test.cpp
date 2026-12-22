@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <fstream>
 #include <memory>
 #include <vector>
@@ -135,6 +136,36 @@ TEST(Decoder, ResamplesAndDownmixes) {
     EXPECT_EQ(out.value().sample_rate, 48000U);
     EXPECT_EQ(out.value().channels, 1U);
     EXPECT_NEAR(static_cast<f64>(out.value().frames()), 48000.0, 64.0);
+}
+
+/// Checks that a channel mask sets the output speakers and their order: a stereo file goes to the front pair of 5.1,
+/// and the other speakers are silent.
+TEST(Decoder, MapsToChannelMask) {
+    const TempFile file("mask.wav");
+    const auto in = write_wav(file, 4410);
+    namespace bit = dc::media::channel_bit;
+    dc::media::DecoderOptions options;
+    options.channel_mask =
+        bit::front_left | bit::front_right | bit::front_center | bit::low_frequency | bit::back_left | bit::back_right;
+    auto decoder = Decoder::open(file.path(), options);
+    ASSERT_TRUE(decoder.ok()) << decoder.error().message;
+    const auto mask = decoder.value()->info().channel_mask;
+    EXPECT_TRUE(mask == 0 || mask == (bit::front_left | bit::front_right)) << mask;
+    EXPECT_EQ(decoder.value()->channels(), 6U);
+    std::vector<f32> out(4410 * 6);
+    const auto n = decoder.value()->read(out);
+    ASSERT_TRUE(n.ok());
+    ASSERT_GT(n.value(), 1000);
+    f64 front = 0.0;
+    f64 rest = 0.0;
+    for (usize f = 0; f < static_cast<usize>(n.value()); ++f) {
+        front += std::abs(out[f * 6]) + std::abs(out[f * 6 + 1]);
+        for (usize c = 2; c < 6; ++c) {
+            rest += std::abs(out[f * 6 + c]);
+        }
+    }
+    EXPECT_GT(front, 1.0);
+    EXPECT_EQ(rest, 0.0);
 }
 
 /// Checks the errors for a missing file and for a file that is not audio.
