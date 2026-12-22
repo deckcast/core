@@ -277,7 +277,7 @@ The file has 3 sectors when the disc has no menu and no still pictures. The sect
 | 63 | 1 | Number of groups, with a group of video tracks |
 | 64 | 64 | Reserved |
 | 128 | 4 | Last byte of this table: `07FFh` |
-| 132 | … | Zero on a disc without a menu |
+| 132 | … | Zero on a disc without a menu (?). The programs always write two pointers here: see [dvd-audio-programs.md](dvd-audio-programs.md), section 4.1 |
 
 ### 5.2 Sector 2: all titles
 
