@@ -171,20 +171,12 @@ void read_access_list(const std::vector<u8>& toc, usize at, SacdArea& area) {
     }
 }
 
-/// Gives the byte where a list of the area TOC starts, or 0 when the TOC does not have the list. The pointer field of
-/// the first sector gives the place. Images of older writers have no pointers, so the other sectors are tried too.
-usize find_list(const std::vector<u8>& toc, usize pointer_field, const char* signature) {
-    const auto starts = [&](usize at) {
-        /// Tells if a sector starts with the signature.
-        return at != 0 && at + kSector <= toc.size() && std::memcmp(toc.data() + at, signature, 8) == 0;
-    };
-    if (pointer_field != 0) {
-        if (const usize at = usize{be16(toc.data() + pointer_field)} * kSector; starts(at)) {
-            return at;
-        }
-    }
+/// Gives the byte where a list of the area TOC starts, or 0 when the TOC does not have the list. Each list starts a
+/// sector with its signature. Some programs do not use the order or the pointers of the format, so the reader looks for
+/// the signature.
+usize find_list(const std::vector<u8>& toc, const char* signature) {
     for (usize at = kSector; at < toc.size(); at += kSector) {
-        if (starts(at)) {
+        if (std::memcmp(toc.data() + at, signature, 8) == 0) {
             return at;
         }
     }
@@ -244,13 +236,13 @@ Result<SacdArea> read_area(SectorReader& reader, u32 lsn, u32 sectors, bool mult
         area.tracks[i].number = i + 1;
     }
 
-    // The track lists and the ISRC list are always there. The other lists have a pointer in the first sector.
-    const usize sectors_at = find_list(toc, 0, "SACDTRL1");
-    const usize times_at = find_list(toc, 0, "SACDTRL2");
+    // The track lists are always there. The other lists are optional.
+    const usize sectors_at = find_list(toc, "SACDTRL1");
+    const usize times_at = find_list(toc, "SACDTRL2");
     if (sectors_at == 0 || times_at == 0) {
         return parse_error("An SACD area TOC has no track list.");
     }
-    const usize isrc_at = find_list(toc, 0, "SACD_IGL");
+    const usize isrc_at = find_list(toc, "SACD_IGL");
     const bool has_isrcs = isrc_at != 0 && isrc_at + 2 * usize{kSector} <= toc.size();
     for (usize i = 0; i < track_count; ++i) {
         SacdTrack& t = area.tracks[i];
@@ -263,13 +255,13 @@ Result<SacdArea> read_area(SectorReader& reader, u32 lsn, u32 sectors, bool mult
             t.genre = genre_at(toc.data() + isrc_at + 3072 + 4 * i);
         }
     }
-    if (const usize at = find_list(toc, 128, "SACDTTxt"); at != 0) {
+    if (const usize at = find_list(toc, "SACDTTxt"); at != 0) {
         read_track_text(toc, at, area);
     }
-    if (const usize at = find_list(toc, 130, "SACD_Ind"); at != 0) {
+    if (const usize at = find_list(toc, "SACD_Ind"); at != 0) {
         read_indexes(toc, at, area);
     }
-    if (const usize at = find_list(toc, 132, "SACD_ACC"); at != 0) {
+    if (const usize at = find_list(toc, "SACD_ACC"); at != 0) {
         read_access_list(toc, at, area);
     }
     return area;

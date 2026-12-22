@@ -939,7 +939,7 @@ The reader gives back each field that the builder writes. The tests build volume
 - `read_sacd_track(source, disc, area, track)` gives a track as `formats::DsdAudio`, which `formats::write_dsf` and `formats::write_dsdiff` can write. A DST-coded frame gives `ErrorCode::unsupported`: read the frames with `read_sacd_frames` and decode them with `dsp::DstDecoder`. A missing frame becomes DSD silence.
 - Text in the Latin character sets becomes UTF-8. Other character sets are given back without a change.
 
-The reader takes versions 1 and 2 of the format. For a version 2 disc, it reads the area TOCs for older players, so it does not show bonus tracks. The pointers of the area TOC give the places of its lists. The images of the first writer of core have no pointers, so the reader then looks for the lists by their names.
+The reader takes versions 1 and 2 of the format. For a version 2 disc, it reads the area TOCs for older players, so it does not show bonus tracks. It finds the lists of the area TOC by their names, because some programs do not use the order of the format.
 
 The reader is written from the documents of the format, not from the code of other readers. The tests build images with `tests/sacd_image.hpp`. The reader also gives the same bytes as an independent test image of the clean-room work (the SHA-256 of each channel).
 

@@ -5,8 +5,7 @@
 /// @file
 /// Builds small SACD images for the dc_fs tests, from the documents of the format: a master TOC with its text and
 /// manufacturer sectors and two copies, one area with its TOC (twice), the track lists, ISRCs, the access list, track
-/// text, index points, and audio sectors with plain DSD (3 in 14) or DST frames. It also makes the images of the first
-/// writer of DeckCast, which had another order of the lists.
+/// text, index points, and audio sectors with plain DSD (3 in 14) or DST frames.
 
 #include <deckcast/base/types.hpp>
 
@@ -40,7 +39,6 @@ struct SacdTestDisc {
     std::string catalog{"DC0001"};                          ///< The album and disc catalogue number.
     u32 stored_sector{2048};                                ///< The stored sector size: 2048 or 2064.
     u8 version{1};                                          ///< The major version of the format: 1 or 2.
-    bool old_layout{false};  ///< True: the layout of the first writer (area at 540, track text first, no pointers).
 };
 
 /// Gives the byte of plain DSD for byte k of channel c of frame f, so that the tests can check every byte.
@@ -82,8 +80,8 @@ struct SacdTestAudio {
 };
 
 /// Makes plain DSD 3-in-14 audio sectors: 32 bytes of header, records and supplementary data, then 2016 bytes of
-/// audio. The last sector ends with a dummy frame of padding, but not in the old layout.
-inline SacdTestAudio plain_audio(u32 frames, u32 channels, bool old_layout) {
+/// audio. The last sector ends with a dummy frame of padding.
+inline SacdTestAudio plain_audio(u32 frames, u32 channels) {
     std::vector<u8> stream;
     const u32 per = channels * 4704U;
     stream.reserve(static_cast<usize>(frames) * per);
@@ -110,7 +108,7 @@ inline SacdTestAudio plain_audio(u32 frames, u32 channels, bool old_layout) {
         const usize head = 1 + 2 * packets + (starts ? 3 : 0);
         s[0] = static_cast<u8>((packets << 5U) | ((starts ? 1U : 0U) << 2U));
         usize r = 1;
-        SectorWriter::be16(s.data() + r, ((old_layout ? 7U : 3U) << 11U) | static_cast<u32>(32 - head));
+        SectorWriter::be16(s.data() + r, (3U << 11U) | static_cast<u32>(32 - head));
         r += 2;
         if (first_part > 0) {
             SectorWriter::be16(s.data() + r, (2U << 11U) | static_cast<u32>(first_part));
@@ -124,9 +122,6 @@ inline SacdTestAudio plain_audio(u32 frames, u32 channels, bool old_layout) {
         }
         std::memcpy(s.data() + 32, stream.data() + at, n);
         out.sectors.push_back(std::move(s));
-    }
-    if (old_layout) {
-        return out;
     }
     // The dummy frame: a padding packet with the frame start bit and a time of FF FF FF.
     const usize rest = stream.size() % kAudio;
@@ -224,16 +219,15 @@ inline std::vector<u8> build_sacd(const SacdTestDisc& d) {
     for (const auto& t : d.tracks) {
         total += t.frames;
     }
-    const SacdTestAudio audio =
-        d.dst ? dst_audio(d.dst_frames, d.channels) : plain_audio(total, d.channels, d.old_layout);
-    // The places of the lists in the area TOC. The first writer had the track text first and no other lists.
-    const u32 toc = d.old_layout ? 540 : 544;
-    const u32 trl1_at = d.old_layout ? 4 : 1;
-    const u32 igl_at = d.old_layout ? 2 : 3;
-    const u32 access_at = d.dst && !d.old_layout ? 5 : 0;
-    const u32 text_at = d.old_layout ? 1 : (access_at != 0 ? 37 : 5);
-    const u32 index_at = d.old_layout ? 0 : text_at + 3;
-    const u32 toc_sectors = d.old_layout ? 6 : index_at + 1;
+    const SacdTestAudio audio = d.dst ? dst_audio(d.dst_frames, d.channels) : plain_audio(total, d.channels);
+    // The places of the lists in the area TOC.
+    constexpr u32 toc = 544;
+    constexpr u32 trl1_at = 1;
+    constexpr u32 igl_at = 3;
+    const u32 access_at = d.dst ? 5 : 0;
+    const u32 text_at = d.dst ? 37 : 5;
+    const u32 index_at = text_at + 3;
+    const u32 toc_sectors = index_at + 1;
     const u32 first_audio = toc + toc_sectors;
     const auto audio_count = static_cast<u32>(audio.sectors.size());
     const u32 last_audio = first_audio + audio_count - 1;
@@ -305,19 +299,17 @@ inline std::vector<u8> build_sacd(const SacdTestDisc& d) {
 
     u8* ttxt = sector(toc + text_at);
     std::memcpy(ttxt, "SACDTTxt", 8);
-    usize tp = d.old_layout ? 8 + 2 * 255 : 4096;
+    usize tp = 4096;
     u8* igl = sector(toc + igl_at);
     std::memcpy(igl, "SACD_IGL", 8);
     u8* trl1 = sector(toc + trl1_at);
     std::memcpy(trl1, "SACDTRL1", 8);
     u8* trl2 = sector(toc + trl1_at + 1);
     std::memcpy(trl2, "SACDTRL2", 8);
-    if (!d.old_layout) {
-        SectorWriter::be16(a + 128, text_at);
-        SectorWriter::be16(a + 130, index_at);
-        SectorWriter::be16(a + 132, access_at);
-        std::memcpy(sector(toc + index_at), "SACD_Ind", 8);
-    }
+    SectorWriter::be16(a + 128, text_at);
+    SectorWriter::be16(a + 130, index_at);
+    SectorWriter::be16(a + 132, access_at);
+    std::memcpy(sector(toc + index_at), "SACD_Ind", 8);
     if (access_at != 0) {
         // One entry for each 10 frames: an error limit of 0 and the start sector.
         u8* acc = sector(toc + access_at);
@@ -335,7 +327,7 @@ inline std::vector<u8> build_sacd(const SacdTestDisc& d) {
     u32 start = 0;
     for (usize i = 0; i < d.tracks.size(); ++i) {
         const SacdTestTrack& t = d.tracks[i];
-        if (!d.old_layout && !t.indexes.empty()) {
+        if (!t.indexes.empty()) {
             u8* list = sector(toc + index_at);
             SectorWriter::be16(list + 8 + 2 * i, static_cast<u32>(ip));
             list[ip++] = static_cast<u8>(t.indexes.size());

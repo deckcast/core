@@ -98,8 +98,6 @@ Limits:
 
 The layout comes from the documents of the format. The writer does not copy text or code from the documents or from other programs. The tests compare the fields of the image with the documents, read each image back with `fs::read_sacd` and compare each byte of the audio.
 
-Images from core before this layout had the first area at sector 540, a different order of the parts, one track text part for each channel and no index points. `fs::read_sacd` still reads them.
-
 ## Tests and benchmarks
 
 The tests make projects with each problem and look for its issue, and write and read project files. The render tests cut DSF, DSDIFF and DST files and compare the bits, convert PCM and measure the level, measure the level of a gain and of fades, and check the errors. The image tests write a stereo image and an image with a plain stereo area and a DST 6-channel area, read the TOCs, the text and the audio back with `dc_fs`, and refuse bad projects. They also check the order of the parts of the area TOC, the packets of each plain DSD sector, the access list, the byte rate, the mute flags and the DST encoder. The benchmarks check a large project (two areas of 255 tracks with 20 index points each), write it to JSON and read it back, render two cuts of a DSF file, convert 1 s of PCM, and write an image of 10 s of stereo with plain DSD, with DST sectors and with the DST encoder (`BM_WriteSacdImage`).
