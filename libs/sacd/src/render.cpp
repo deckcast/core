@@ -79,9 +79,9 @@ Result<std::vector<std::vector<u8>>> decode_dst(const Clip& clip, u32 channels, 
     }
     dsp::DstDecoder decoder(channels);
     std::vector<u8> frame_out(decoder.output_bytes());
-    std::vector<std::vector<u8>> out(channels, std::vector<u8>(clip.length * kFrameBytes));
+    std::vector<std::vector<u8>> out(channels, std::vector<u8>(static_cast<usize>(clip.length * kFrameBytes)));
     for (u64 f = 0; f < clip.length; ++f) {
-        const auto& frame = frames.value()[clip.source_start + f];
+        const auto& frame = frames.value()[static_cast<usize>(clip.source_start + f)];
         const std::span<const u8> in{reinterpret_cast<const u8*>(frame.data()), frame.size()};
         if (auto r = decoder.decode(in, frame_out); !r) {
             return fail(r.error().code, clip_name(clip) + ": DST frame " + std::to_string(clip.source_start + f) +
@@ -89,7 +89,7 @@ Result<std::vector<std::vector<u8>>> decode_dst(const Clip& clip, u32 channels, 
         }
         for (u64 b = 0; b < kFrameBytes; ++b) {
             for (u32 c = 0; c < channels; ++c) {
-                out[c][f * kFrameBytes + b] = frame_out[b * channels + c];
+                out[c][static_cast<usize>(f * kFrameBytes + b)] = frame_out[static_cast<usize>(b * channels + c)];
             }
         }
     }
@@ -115,15 +115,15 @@ Result<std::vector<std::vector<u8>>> convert_pcm(const Clip& clip, u32 channels,
     }
     const u64 pcm_frames = clip.length * block.value().sample_rate / kFramesPerSecond;
     auto& samples = block.value().samples;
-    samples.resize(pcm_frames * channels, 0.0F);
+    samples.resize(static_cast<usize>(pcm_frames * channels), 0.0F);
     std::vector<std::vector<u8>> out(channels);
     for (auto& ch : out) {
-        ch.reserve(clip.length * kFrameBytes);
+        ch.reserve(static_cast<usize>(clip.length * kFrameBytes));
     }
     converter.value().process(samples, out);
     converter.value().finish(out);
     for (auto& ch : out) {
-        ch.resize(clip.length * kFrameBytes, formats::kDsdSilence);
+        ch.resize(static_cast<usize>(clip.length * kFrameBytes), formats::kDsdSilence);
     }
     return out;
 }
@@ -277,7 +277,7 @@ Result<formats::DsdAudio> render_area_audio(const Area& area, const ClipReadFn& 
     const u32 channels = area_channels(area.kind);
     audio.channels.resize(channels);
     for (auto& ch : audio.channels) {
-        ch.reserve(area_length(area) * kFrameBytes);
+        ch.reserve(static_cast<usize>(area_length(area) * kFrameBytes));
     }
     auto r = render_area(area, read, [&](std::span<const std::vector<u8>> part) -> Result<void> {
         /// Appends the bytes of a clip to each channel.

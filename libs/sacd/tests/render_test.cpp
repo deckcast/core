@@ -20,9 +20,9 @@ constexpr u32 kPcmRate = 88'200;
 
 /// Makes interleaved stereo PCM of a 1 kHz sine at a level, for a number of SACD frames.
 std::vector<f32> sine(u64 frames, f32 level, u32 rate = kPcmRate) {
-    const u64 n = frames * rate / kFramesPerSecond;
+    const auto n = static_cast<usize>(frames * rate / kFramesPerSecond);
     std::vector<f32> out(n * 2);
-    for (u64 i = 0; i < n; ++i) {
+    for (usize i = 0; i < n; ++i) {
         const auto v = static_cast<f32>(level * std::sin(2.0 * std::numbers::pi * 1000.0 * static_cast<f64>(i) / rate));
         out[2 * i] = v;
         out[2 * i + 1] = v;
@@ -55,7 +55,7 @@ f64 level(const std::vector<std::vector<u8>>& channels, u64 first_frame, u64 fra
     f64 sum = 0;
     u64 count = 0;
     for (u64 i = first_frame * per_frame; i < (first_frame + frames) * per_frame; ++i) {
-        const f64 v = pcm[i * channels.size()];
+        const f64 v = pcm[static_cast<usize>(i) * channels.size()];
         sum += v * v;
         ++count;
     }
@@ -142,8 +142,8 @@ TEST_F(SacdRender, DecodesDstFiles) {
     for (u64 f = 0; f < 20; ++f) {
         std::vector<u8> frame{0x40};
         for (u64 b = 0; b < kFrameBytes; ++b) {
-            frame.push_back(audio_.channels[0][f * kFrameBytes + b]);
-            frame.push_back(audio_.channels[1][f * kFrameBytes + b]);
+            frame.push_back(audio_.channels[0][static_cast<usize>(f * kFrameBytes + b)]);
+            frame.push_back(audio_.channels[1][static_cast<usize>(f * kFrameBytes + b)]);
         }
         ASSERT_TRUE(writer.value().write_dst_frame(frame).ok());
     }

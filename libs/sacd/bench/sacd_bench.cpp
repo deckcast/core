@@ -62,9 +62,9 @@ BENCHMARK(BM_ProjectJson);
 
 /// Makes interleaved stereo PCM at 88.2 kHz of a 1 kHz sine for a number of SACD frames.
 std::vector<float> bench_sine(dc::u64 frames) {
-    const dc::u64 n = frames * 88'200 / 75;
+    const auto n = static_cast<dc::usize>(frames * 88'200 / 75);
     std::vector<float> out(n * 2);
-    for (dc::u64 i = 0; i < n; ++i) {
+    for (dc::usize i = 0; i < n; ++i) {
         const auto v =
             static_cast<float>(0.25 * std::sin(6.283185307179586 * 1000.0 * static_cast<double>(i) / 88'200.0));
         out[2 * i] = v;
