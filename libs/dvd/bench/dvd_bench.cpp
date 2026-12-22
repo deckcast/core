@@ -3,6 +3,7 @@
 #include <deckcast/dvd/check.hpp>
 #include <deckcast/dvd/ifo.hpp>
 #include <deckcast/dvd/navigation.hpp>
+#include <deckcast/dvd/program_stream.hpp>
 #include <deckcast/dvd/project_file.hpp>
 #include <deckcast/dvd/script_text.hpp>
 #include <deckcast/dvd/subpicture.hpp>
@@ -191,5 +192,20 @@ void BM_ReadTitleSetIfo(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ReadTitleSetIfo);
+
+/// Measures the packs of 1 MB of audio in private stream 1 with a 4-byte sub-stream header.
+void BM_PrivateStreamPacks(benchmark::State& state) {
+    const std::vector<std::uint8_t> payload(1 << 20, 0x5a);
+    dvd::PrivatePackOptions options;
+    options.substream_header = {0xa0, 0, 0, 0};
+    options.pts = 0;
+    options.mux_rate = 25200;
+    for (auto _ : state) {
+        auto packs = dvd::private_stream_packs(payload, options);
+        benchmark::DoNotOptimize(packs.data());
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(payload.size()));
+}
+BENCHMARK(BM_PrivateStreamPacks);
 
 }  // namespace
