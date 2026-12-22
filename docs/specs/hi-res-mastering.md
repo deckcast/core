@@ -81,6 +81,8 @@ DST is the lossless compression of SACD (MPEG-4 Audio DST, ISO/IEC 14496-3). A m
 
 The benchmarks measure the encoder and the decoder for stereo and 5.1 DSD64.
 
+Status: done in `dc_dsp` (`DstEncoder`, see `docs/modules/dsp.md`): one filter and one table for each channel and frame, with a check decode of each frame. A search for smaller frames (segments, more filters) is not done.
+
 ### 3.4 Scarlet Book image
 
 Status: the reader is done (`dc_fs`, `read_sacd`, see `docs/modules/fs.md`). It reads unencrypted images and gives the tracks as DSD or as DST frames. The writer is not done.
