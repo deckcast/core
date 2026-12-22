@@ -13,6 +13,8 @@ DeckCast wrote this document. It is not a book of the DVD Forum. The sources are
 
 ## 2 Layout
 
+![The layout of a UDF bridge disc](images/dvd-file-system-layout.svg)
+
 | Sector | Contents |
 | --- | --- |
 | 0 to 15 | Zeros |
@@ -73,6 +75,8 @@ The two high bits of the length of an allocation descriptor give its type. 0 = r
 A string starts with a compression byte: 8 = one byte for each character, 16 = two bytes for each character with the most significant byte first. A string in a field of constant length has its length in the last byte of the field.
 
 ## 4 UDF volume
+
+![How a reader finds a file](images/dvd-file-system-path.svg)
 
 A reader does these steps:
 

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 177" width="960" height="177" role="img" aria-label="A DVD-R with two borders" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="176" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">A DVD-R with two borders</text>
+<text x="24.0" y="69.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Disc</text>
+<rect x="24.0" y="78.0" width="56.0" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="52.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">PCA</text>
+<rect x="80.0" y="78.0" width="56.0" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="108.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">RMA</text>
+<rect x="136.0" y="78.0" width="80.0" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="176.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Lead-in</text>
+<rect x="216.0" y="78.0" width="176.0" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="304.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Data</text>
+<rect x="392.0" y="78.0" width="96.0" height="48.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="440.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Border-out</text>
+<rect x="488.0" y="78.0" width="96.0" height="48.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="536.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Border-in</text>
+<rect x="584.0" y="78.0" width="176.0" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="672.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Data</text>
+<rect x="760.0" y="78.0" width="96.0" height="48.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="808.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Border-out</text>
+<rect x="856.0" y="78.0" width="80.0" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="896.0" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Lead-out</text>
+<text x="24.0" y="153.0" font-size="13" text-anchor="start" fill="#5b6875">A border-out and the next border-in make a border zone. The first border zone is larger than the others.</text>
+</svg>

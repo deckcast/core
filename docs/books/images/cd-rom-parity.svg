@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 358" width="960" height="358" role="img" aria-label="The parity of a CD-ROM sector, for one half of each word" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="357" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">The parity of a CD-ROM sector, for one half of each word</text>
+<rect x="24.0" y="58.0" width="802.0" height="220.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="425.0" y="164.5" font-size="14" text-anchor="middle" fill="#1f2933">Header, user data, EDC and zero bytes</text>
+<text x="425.0" y="181.5" font-size="14" text-anchor="middle" fill="#1f2933">24 rows × 43 columns</text>
+<rect x="826.0" y="58.0" width="110.0" height="220.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="881.0" y="156.0" font-size="14" text-anchor="middle" fill="#1f2933">Q parity</text>
+<text x="881.0" y="173.0" font-size="14" text-anchor="middle" fill="#1f2933">2 columns ×</text>
+<text x="881.0" y="190.0" font-size="14" text-anchor="middle" fill="#1f2933">26 diagonals</text>
+<rect x="24.0" y="278.0" width="802.0" height="56.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="425.0" y="311.0" font-size="14" text-anchor="middle" fill="#1f2933">P parity: 2 rows × 43 columns</text>
+<rect x="826.0" y="278.0" width="110.0" height="56.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="881.0" y="311.0" font-size="14" text-anchor="middle" fill="#1f2933"></text>
+</svg>

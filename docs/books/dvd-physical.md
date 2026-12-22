@@ -11,9 +11,15 @@ DeckCast wrote this document. It is not a book of the DVD Forum. The source is a
 - PSN is the physical sector number. LSN is the logical sector number that a computer uses. LSN = PSN − 30000h on layer 0.
 - An *ECC block* has 16 sectors, which is 32 768 bytes of user data.
 
+A recorder changes the user data in these steps. Sections 3 to 5 describe them.
+
+![From user data to channel bits](images/dvd-data-chain.svg)
+
 ## 2 The disc
 
 ### 2.1 Types
+
+![The four types of DVD](images/dvd-disc-types.svg)
 
 | Type | Sides | Layers on a side | 120 mm | 80 mm | Common name |
 | --- | --- | --- | --- | --- | --- |
@@ -56,6 +62,8 @@ DeckCast wrote this document. It is not a book of the DVD Forum. The source is a
 
 ## 3 Data frame
 
+![A data frame: 12 rows of 172 bytes](images/dvd-data-frame.svg)
+
 One sector of user data becomes a data frame of 2064 bytes: 12 rows of 172 bytes.
 
 | Pos | Len | Field | Contents |
@@ -81,10 +89,21 @@ One sector of user data becomes a data frame of 2064 bytes: 12 rows of 172 bytes
 
 ### 3.2 Error detection codes
 
-- **IED**: a Reed-Solomon code over GF(2⁸) with the polynomial x⁸ + x⁴ + x³ + x² + 1. The generator is (x + 1)(x + α).
-- **EDC**: a 32-bit CRC with the polynomial x³² + x³¹ + x⁴ + 1. The start value is 0, and the most significant bit is first.
+**IED**: a Reed-Solomon code over GF(2⁸). α is a root of the polynomial x⁸ + x⁴ + x³ + x² + 1. *I*(x) has the four ID bytes as coefficients, with the first byte as the highest one.
+
+```math
+\mathrm{IED}(x) = I(x) \, x^2 \bmod (x + 1)(x + \alpha)
+```
+
+**EDC**: a 32-bit CRC. The start value is 0, and the most significant bit is first.
+
+```math
+G(x) = x^{32} + x^{31} + x^4 + 1
+```
 
 ### 3.3 Scrambler
+
+![The scrambler of a DVD](images/dvd-scrambler.svg)
 
 Only the main data is scrambled. A 15-bit shift register makes the sequence. Its feedback is the exclusive-or of bits 14 and 10. Use bits 7 to 0 as the first scramble byte, then shift 8 times for each new byte.
 
@@ -103,6 +122,8 @@ Bits 7 to 4 of the sector number select the start value. All 16 sectors of an EC
 
 ## 4 ECC block
 
+![An ECC block and its recording frames](images/dvd-ecc-block.svg)
+
 16 data frames make 192 rows of 172 bytes. The first sector number of a block is a multiple of 16.
 
 | Code | Calculation | Added bytes |
@@ -111,10 +132,19 @@ Bits 7 to 4 of the sector number select the start value. All 16 sectors of an EC
 | Inner parity (PI) | RS (182, 172) for each of the 208 rows | 10 columns |
 
 - A block has 208 × 182 = 37 856 bytes.
-- Calculate PO first, then PI.
+- Calculate PO first, then PI. Their generators are:
+
+  ```math
+  G_{PO}(x) = \prod_{k=0}^{15} (x + \alpha^k) \qquad G_{PI}(x) = \prod_{k=0}^{9} (x + \alpha^k)
+  ```
+
 - The PI code corrects 5 wrong bytes in a row. The PO code corrects 8 wrong bytes in a column, or 16 if it knows their positions.
 
-**Recording frame:** the recorder puts one PO row after each 12 data rows. This gives 16 recording frames of 13 rows × 182 bytes = 2366 bytes.
+**Recording frame:** the recorder puts one PO row after each 12 data rows. This gives 16 recording frames of 13 rows × 182 bytes = 2366 bytes. Row *i* of the ECC block becomes row *m*:
+
+```math
+m = \begin{cases} i + \lfloor i / 12 \rfloor & i \le 191 \\ 13(i - 191) - 1 & i \ge 192 \end{cases}
+```
 
 ## 5 Channel code
 
@@ -136,6 +166,8 @@ Bits 7 to 4 of the sector number select the start value. All 16 sectors of an EC
 - ECMA-267, Annex G, has the tables.
 
 ### 5.2 Physical sector
+
+![A physical sector: 13 rows of two sync frames](images/dvd-physical-sector.svg)
 
 A row of 182 bytes becomes two sync frames. A sync frame has a 32-bit sync code and 91 × 16 = 1456 channel bits, which is 1488 channel bits.
 
@@ -167,6 +199,8 @@ The table gives the first 16 bits of each code. The last 16 bits are always 0011
 
 ### 6.1 Single layer
 
+![The areas of a single-layer DVD](images/dvd-lead-in.svg)
+
 | PSN | Area |
 | --- | --- |
 | before 2F000h | Lead-in, zeros |
@@ -191,6 +225,8 @@ These diameters are for a disc of 120 mm.
 
 ### 6.2 Dual layer
 
+![The two track paths of a dual-layer DVD](images/dvd-track-paths.svg)
+
 | Type | Layer 1 |
 | --- | --- |
 | Parallel track path (PTP) | Each layer has its own lead-in and lead-out. The sector numbers of both layers start at 30000h |
@@ -198,7 +234,11 @@ These diameters are for a disc of 120 mm.
 
 On an OTP disc, the PSN of the first sector of layer 1 is the bit-inverted PSN of the last sector of layer 0. The LSN continues without a gap:
 
-    PSN on layer 1 = 1000000h + LSN − (sectors on layer 0) − (last PSN on layer 0) − 1
+```math
+\mathrm{PSN}_1 = 2^{24} - 1 - \mathrm{PSN}_{last} + \mathrm{LSN} - N_0
+```
+
+PSN₁ is the sector number on layer 1. PSN with "last" is the last sector number on layer 0. *N*₀ is the number of sectors on layer 0.
 
 Layer 1 cannot continue past the start of the data area on layer 0. Thus layer 0 has the same number of sectors as layer 1, or more. The layer change is at the end of an ECC block.
 

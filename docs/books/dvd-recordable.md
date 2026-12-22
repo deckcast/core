@@ -98,6 +98,8 @@ A copy of the RMD uses one ECC block. The recorder adds a new copy when the stat
 
 ### 3.5 Borders
 
+![A DVD-R with two borders](images/dvd-r-borders.svg)
+
 A border closes a part of the disc, so that a read-only drive can read it. It is the DVD name for a session. A *border zone* has a border-out and the border-in of the next part.
 
 | First sector of the border-out | First border zone | Other border zones |
@@ -157,6 +159,8 @@ The groove has a wobble with a period of 32 channel bits (4.2656 µm). The phase
 The positions of the lead-out are for a full disc.
 
 ### 4.3 Sessions
+
+![The sessions of a DVD+R](images/dvd-plus-r-sessions.svg)
 
 A disc can have a maximum of 191 sessions.
 

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 140" width="960" height="140" role="img" aria-label="The areas of a CD-R, from the centre to the outer side" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="139" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">The areas of a CD-R, from the centre to the outer side</text>
+<rect x="24.0" y="58.0" width="153.4" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="100.7" y="78.5" font-size="14" text-anchor="middle" fill="#1f2933">PCA</text>
+<text x="100.7" y="95.5" font-size="14" text-anchor="middle" fill="#1f2933">test area</text>
+<text x="24.0" y="121.0" font-size="12" text-anchor="start" fill="#5b6875">SLI − 00:35:65</text>
+<rect x="177.4" y="58.0" width="136.4" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="245.6" y="78.5" font-size="14" text-anchor="middle" fill="#1f2933">PCA</text>
+<text x="245.6" y="95.5" font-size="14" text-anchor="middle" fill="#1f2933">count area</text>
+<text x="177.4" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">SLI − 00:15:05</text>
+<rect x="313.8" y="58.0" width="119.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="373.5" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">PMA</text>
+<text x="313.8" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">SLI − 00:13:25</text>
+<rect x="433.1" y="58.0" width="102.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="484.3" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Lead-in</text>
+<text x="433.1" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">SLI</text>
+<rect x="535.4" y="58.0" width="298.3" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="684.6" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Program area</text>
+<text x="535.4" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">00:00:00</text>
+<rect x="833.7" y="58.0" width="102.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="884.9" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Lead-out</text>
+<text x="833.7" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">SLO or before</text>
+</svg>

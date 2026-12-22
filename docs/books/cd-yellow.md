@@ -12,6 +12,8 @@ DeckCast wrote this document. It is not the Yellow Book of Philips and Sony. The
 
 ## 2 The sector
 
+![The sectors of a CD: 2352 bytes each](images/cd-rom-sectors.svg)
+
 All sectors start with the same 16 bytes:
 
 | Pos | Len | Field | Contents |
@@ -42,12 +44,19 @@ Bytes 16–2351 are 2336 bytes of user data without more protection. CD-ROM XA a
 
 ## 3 Error detection (EDC)
 
-- The EDC is a 32-bit CRC. Its polynomial is (x¹⁶ + x¹⁵ + x² + 1)(x¹⁶ + x² + x + 1).
+- The EDC is a 32-bit CRC. Its polynomial is:
+
+  ```math
+  P(x) = (x^{16} + x^{15} + x^2 + 1)(x^{16} + x^2 + x + 1)
+  ```
+
 - The calculation starts with 0. It uses the least significant bit of each byte first. There is no final inversion.
 - The least significant byte of the result is first on the disc.
 - With the bits in reverse order, the polynomial is D8018001h.
 
 ## 4 Error correction (ECC)
+
+![The parity of a CD-ROM sector, for one half of each word](images/cd-rom-parity.svg)
 
 The ECC is a Reed-Solomon product code over GF(2⁸), with the polynomial x⁸ + x⁴ + x³ + x² + 1. It protects bytes 12–2351.
 
@@ -57,11 +66,21 @@ The ECC is a Reed-Solomon product code over GF(2⁸), with the polynomial x⁸ +
 
 The word of diagonal *n* (0 to 25) at position *m* (0 to 42) is:
 
-    (44 × m + 43 × n) mod 1118
+```math
+(44m + 43n) \bmod 1118
+```
+
+Each code word *s* has *N* symbols: 26 for P and 45 for Q. The two parity symbols are the last ones. They make these sums zero:
+
+```math
+\sum_{i=0}^{N-1} s_i = 0 \qquad \sum_{i=0}^{N-1} s_i \, \alpha^{N-1-i} = 0
+```
 
 A decoder can repeat P and Q in turns until the EDC is correct.
 
 ## 5 Scrambler
+
+![The scrambler of a CD-ROM](images/cd-rom-scrambler.svg)
 
 The recorder scrambles bytes 12–2351 of each sector. It does not scramble the sync. The scrambler prevents regular patterns on the disc.
 

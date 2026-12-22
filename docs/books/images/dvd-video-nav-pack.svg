@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 167" width="960" height="167" role="img" aria-label="A navigation pack: 2048 bytes" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="166" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">A navigation pack: 2048 bytes</text>
+<rect x="24.0" y="58.0" width="99.1" height="48.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="73.6" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Pack header</text>
+<text x="24.0" y="121.0" font-size="12" text-anchor="start" fill="#5b6875">000</text>
+<rect x="123.1" y="58.0" width="99.1" height="48.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="172.7" y="78.5" font-size="14" text-anchor="middle" fill="#1f2933">System</text>
+<text x="172.7" y="95.5" font-size="14" text-anchor="middle" fill="#1f2933">header</text>
+<text x="123.1" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">00E</text>
+<rect x="222.3" y="58.0" width="99.1" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="271.8" y="78.5" font-size="14" text-anchor="middle" fill="#1f2933">Packet</text>
+<text x="271.8" y="95.5" font-size="14" text-anchor="middle" fill="#1f2933">header</text>
+<text x="222.3" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">026</text>
+<rect x="321.4" y="58.0" width="257.7" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="450.3" y="78.5" font-size="14" text-anchor="middle" fill="#1f2933">PCI</text>
+<text x="450.3" y="95.5" font-size="14" text-anchor="middle" fill="#1f2933">Menus and times</text>
+<text x="321.4" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">02D</text>
+<rect x="579.1" y="58.0" width="99.1" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="628.7" y="78.5" font-size="14" text-anchor="middle" fill="#1f2933">Packet</text>
+<text x="628.7" y="95.5" font-size="14" text-anchor="middle" fill="#1f2933">header</text>
+<text x="579.1" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">400</text>
+<rect x="678.3" y="58.0" width="257.7" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="807.1" y="78.5" font-size="14" text-anchor="middle" fill="#1f2933">DSI</text>
+<text x="807.1" y="95.5" font-size="14" text-anchor="middle" fill="#1f2933">Search and angles</text>
+<text x="678.3" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">407</text>
+<text x="936.0" y="121.0" font-size="12" text-anchor="end" fill="#5b6875">800</text>
+<text x="24.0" y="143.0" font-size="13" text-anchor="start" fill="#5b6875">The numbers are hexadecimal positions.</text>
+</svg>

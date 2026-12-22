@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 489" width="960" height="489" role="img" aria-label="The four types of DVD" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="488" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">The four types of DVD</text>
+<text x="127.5" y="68.0" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="600">Type A: DVD-5</text>
+<rect x="24.0" y="246.0" width="207.0" height="58.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="127.5" y="279.5" font-size="13" text-anchor="middle" fill="#1f2933">Dummy substrate</text>
+<rect x="24.0" y="304.0" width="207.0" height="26.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="127.5" y="321.5" font-size="13" text-anchor="middle" fill="#1f2933">Adhesive</text>
+<rect x="24.0" y="330.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="127.5" y="345.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer</text>
+<rect x="24.0" y="352.0" width="207.0" height="58.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="127.5" y="385.5" font-size="13" text-anchor="middle" fill="#1f2933">Substrate</text>
+<polyline points="127.5,442.0 127.5,413.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="135.5" y="434.0" font-size="12" text-anchor="start" fill="#5b6875">Laser</text>
+<text x="362.5" y="68.0" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="600">Type B: DVD-10</text>
+<polyline points="362.5,194.0 362.5,221.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="370.5" y="210.0" font-size="12" text-anchor="start" fill="#5b6875">Laser</text>
+<rect x="259.0" y="224.0" width="207.0" height="58.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="362.5" y="257.5" font-size="13" text-anchor="middle" fill="#1f2933">Substrate</text>
+<rect x="259.0" y="282.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="362.5" y="297.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer</text>
+<rect x="259.0" y="304.0" width="207.0" height="26.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="362.5" y="321.5" font-size="13" text-anchor="middle" fill="#1f2933">Adhesive</text>
+<rect x="259.0" y="330.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="362.5" y="345.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer</text>
+<rect x="259.0" y="352.0" width="207.0" height="58.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="362.5" y="385.5" font-size="13" text-anchor="middle" fill="#1f2933">Substrate</text>
+<polyline points="362.5,442.0 362.5,413.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="370.5" y="434.0" font-size="12" text-anchor="start" fill="#5b6875">Laser</text>
+<text x="597.5" y="68.0" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="600">Type C: DVD-9</text>
+<rect x="494.0" y="220.0" width="207.0" height="58.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="597.5" y="253.5" font-size="13" text-anchor="middle" fill="#1f2933">Dummy substrate</text>
+<rect x="494.0" y="278.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="597.5" y="293.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer 1</text>
+<rect x="494.0" y="300.0" width="207.0" height="30.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="597.5" y="319.5" font-size="13" text-anchor="middle" fill="#1f2933">Spacer</text>
+<rect x="494.0" y="330.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="597.5" y="345.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer 0</text>
+<rect x="494.0" y="352.0" width="207.0" height="58.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="597.5" y="385.5" font-size="13" text-anchor="middle" fill="#1f2933">Substrate</text>
+<polyline points="597.5,442.0 597.5,413.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="605.5" y="434.0" font-size="12" text-anchor="start" fill="#5b6875">Laser</text>
+<text x="832.5" y="68.0" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="600">Type D: DVD-18</text>
+<polyline points="832.5,90.0 832.5,117.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="840.5" y="106.0" font-size="12" text-anchor="start" fill="#5b6875">Laser</text>
+<rect x="729.0" y="120.0" width="207.0" height="58.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="832.5" y="153.5" font-size="13" text-anchor="middle" fill="#1f2933">Substrate</text>
+<rect x="729.0" y="178.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="832.5" y="193.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer 0</text>
+<rect x="729.0" y="200.0" width="207.0" height="30.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="832.5" y="219.5" font-size="13" text-anchor="middle" fill="#1f2933">Spacer</text>
+<rect x="729.0" y="230.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="832.5" y="245.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer 1</text>
+<rect x="729.0" y="252.0" width="207.0" height="26.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="832.5" y="269.5" font-size="13" text-anchor="middle" fill="#1f2933">Adhesive</text>
+<rect x="729.0" y="278.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="832.5" y="293.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer 1</text>
+<rect x="729.0" y="300.0" width="207.0" height="30.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="832.5" y="319.5" font-size="13" text-anchor="middle" fill="#1f2933">Spacer</text>
+<rect x="729.0" y="330.0" width="207.0" height="22.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="832.5" y="345.5" font-size="13" text-anchor="middle" fill="#1f2933">Layer 0</text>
+<rect x="729.0" y="352.0" width="207.0" height="58.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="832.5" y="385.5" font-size="13" text-anchor="middle" fill="#1f2933">Substrate</text>
+<polyline points="832.5,442.0 832.5,413.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="840.5" y="434.0" font-size="12" text-anchor="start" fill="#5b6875">Laser</text>
+<text x="24.0" y="465.0" font-size="13" text-anchor="start" fill="#5b6875">Not to scale. In type C, the spacer can also be the adhesive.</text>
+</svg>

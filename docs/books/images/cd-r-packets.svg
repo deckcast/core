@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 287" width="960" height="287" role="img" aria-label="Packets in a track" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="286" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">Packets in a track</text>
+<text x="24.0" y="69.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Track</text>
+<rect x="24.0" y="78.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="154.3" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Packet 1</text>
+<rect x="284.6" y="78.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="414.9" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Packet 2</text>
+<rect x="545.1" y="78.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="675.4" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Packet 3</text>
+<rect x="805.7" y="78.0" width="130.3" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="870.9" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">…</text>
+<polyline points="284.6,126.0 24.0,162.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="545.1,126.0 936.0,162.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="179.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">One packet</text>
+<rect x="24.0" y="188.0" width="86.9" height="48.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="67.4" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">Link</text>
+<text x="67.4" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">101</text>
+<rect x="110.9" y="188.0" width="91.2" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="156.5" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">Run-in 1</text>
+<text x="156.5" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">100</text>
+<rect x="202.1" y="188.0" width="91.2" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="247.7" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">Run-in 2</text>
+<text x="247.7" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">011</text>
+<rect x="293.3" y="188.0" width="91.2" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="338.9" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">Run-in 3</text>
+<text x="338.9" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">010</text>
+<rect x="384.5" y="188.0" width="91.2" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="430.1" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">Run-in 4</text>
+<text x="430.1" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">001</text>
+<rect x="475.7" y="188.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="605.9" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">User data blocks</text>
+<text x="605.9" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">000</text>
+<rect x="736.2" y="188.0" width="99.9" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="786.2" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">Run-out 1</text>
+<text x="786.2" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">111</text>
+<rect x="836.1" y="188.0" width="99.9" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="886.1" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">Run-out 2</text>
+<text x="886.1" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">110</text>
+<text x="24.0" y="263.0" font-size="13" text-anchor="start" fill="#5b6875">The three digits are bits 7 to 5 of the mode byte. All parts have one block, but the user data has more.</text>
+</svg>
