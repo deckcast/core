@@ -1,0 +1,24 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{A sector of a DVD-RAM}
+\strip[name=One sector: 2697 bytes]{
+  \part[1.5]{layer}{Header\\128, pressed}
+  \part[0.8]{clear}{Mirror\\2}
+  \part[5]{data}{Recording\\2567}
+}
+\strip[name=Recording,detail=3-3]{
+  \part[0.8]{empty}{Gap\\10}
+  \part[1.1]{empty}{Guard 1\\20 to 27}
+  \part[0.8]{sync}{VFO\\35}
+  \part[1.1]{sync}{Pre-sync\\3}
+  \part[3]{data}{Data\\2418}
+  \part[0.7]{sync}{End\\1}
+  \part[1.1]{empty}{Guard 2\\48 to 55}
+  \part[0.9]{empty}{Buffer\\25}
+}
+\remark{The numbers in the boxes are bytes. A byte has 16 channel bits. The gap can be up to one byte longer, and the buffer is then shorter.}
+\end{diagram}
+\end{document}

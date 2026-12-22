@@ -1,0 +1,23 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{A bit shift of two bits}
+\strip[name={Studio: a sample of group 2, 20 bits}]{
+  \part[2]{empty}{Equal to\\the sign}
+  \part[16]{data}{16 bits}
+  \part[2]{layer}{Lost\\2 bits}
+}
+\strip[name={Disc: 16 bits, after a shift of two bits up}]{
+  \part[16]{data}{16 bits}
+  \part[4]{clear}{Not stored: 4 bits}
+}
+\strip[name={Player: 20 bits, after a shift of two bits down}]{
+  \part[2]{empty}{Copies of\\the sign}
+  \part[16]{data}{16 bits}
+  \part[2]{empty}{Zeros\\2 bits}
+}
+\remark{The most significant bit is at the left. The first two bits of the studio sample have the same value as the bit after them, so no information goes away there. Without the shift, the last four bits would be lost.}
+\end{diagram}
+\end{document}

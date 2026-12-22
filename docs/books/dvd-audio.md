@@ -2,7 +2,7 @@
 
 This document describes a DVD-Audio disc: the files, the audio packs and the navigation tables.
 
-DeckCast wrote this document. It is not the DVD-Audio book of the DVD Forum, and we did not read that book. The source is an open description from the analysis of discs: see section 10. That description does not explain all the fields.
+DeckCast wrote this document. It is not the DVD-Audio book of the DVD Forum, and we did not read that book. The sources are an open description from the analysis of discs and a technical guide of Pioneer: see section 10. They do not explain all the fields.
 
 ## 1 Conventions
 
@@ -46,6 +46,7 @@ All files are in the folder `AUDIO_TS`, in this order on the disc, one after the
 | Group | What the user selects, for example an album. A maximum of 9 on a disc. A group is one title set |
 | Title | One or more tracks with the same audio format. They play without a gap |
 | Track (chapter) | One piece of music. A maximum of 99 in a group |
+| Index | A part of a track. It has one or more cells. The numbers start at 1 in each track. Optional |
 | AOB | An audio stream. It can hold more than one track of the same format |
 
 ## 3 Audio packs
@@ -104,11 +105,12 @@ An AOB is an MPEG program stream. Each sector is one pack. A pack has a pack hea
 
 - A frame is 75 PTS units in the 48 kHz family and 81.63 PTS units in the 44.1 kHz family.
 - 16-bit samples are signed. The channels follow each other for each sample.
-- The byte order of 20-bit and 24-bit samples is not in our source.
+- The byte order of 20-bit and 24-bit samples is not in our sources.
+- The maximum rate is 9.6 Mbit/s for LPCM and for MLP. Six channels with 96 kHz and 24 bits need 13.824 Mbit/s, so they are possible only with MLP.
 
 ### 3.4 Channel assignment
 
-Group 2 can have a lower sample rate or a smaller sample size than group 1. Our source shows the groups in a table that is not fully clear, so the split of codes 2 to 20 is not sure.
+A stream with three or more channels always has two groups, also if all the channels have the same format. The groups let the less important channels use less space.
 
 | Code | Group 1 | Group 2 |
 | --- | --- | --- |
@@ -136,9 +138,53 @@ Group 2 can have a lower sample rate or a smaller sample size than group 1. Our 
 
 L = left, R = right, C = centre, S = one surround channel, Ls and Rs = left and right surround.
 
+Rules for the groups:
+
+| Item | Group 1 | Group 2 |
+| --- | --- | --- |
+| Channels | 1 to 4. It has L and R, but not in mono | 0 to 4 |
+| Sample rate | 48 or 44.1 kHz | The same |
+| | 96 or 88.2 kHz | The same, or half |
+| | 192 or 176.4 kHz: only mono or stereo | Not permitted |
+| Sample size | 16, 20 or 24 bits | The same, or smaller |
+
+If the sample rates are different, each sample of group 2 has the same time as a sample of group 1.
+
+For example, L, R and C with 96 kHz and 24 bits, and LFE, Ls and Rs with 48 kHz and 16 bits, need 9.216 Mbit/s.
+
 ### 3.5 MLP
 
-MLP is a lossless compression. A packet with MLP also has a decoding time (DTS), approximately 1 ms before the PTS. Our source does not describe the packing of MLP.
+MLP is a lossless compression. A packet with MLP also has a decoding time (DTS), approximately 1 ms before the PTS. Our sources do not describe the packing of MLP.
+
+### 3.6 Bit shift
+
+![A bit shift of two bits](images/dvd-audio-bit-shift.svg)
+
+Group 2 frequently has a low level, so its highest bits have no information. The bit shift uses this space:
+
+1. The studio shifts the samples of group 2 up by 1 to 4 bits, and then cuts them to the smaller sample size.
+2. The disc stores the number of bits.
+3. The player shifts the samples down by the same number.
+
+Two bits need a peak level of less than −12 dB, and they give 12 dB more dynamic range. The bit shift is only for group 2 of LPCM, and only if its sample size is smaller than that of group 1. Each track can have a different value. Our sources do not give the position of the value on the disc.
+
+### 3.7 Mix to stereo
+
+A disc can tell the player how to make stereo from more channels:
+
+```math
+\begin{aligned}
+L_{mix} &= \alpha_0 L + \alpha_1 R + \alpha_2 C + \alpha_3 L_s + \alpha_4 R_s + \alpha_5 \mathit{LFE} \\
+R_{mix} &= \beta_0 L + \beta_1 R + \beta_2 C + \beta_3 L_s + \beta_4 R_s + \beta_5 \mathit{LFE}
+\end{aligned}
+```
+
+- With one surround channel, S uses the coefficients of Ls.
+- A coefficient can be negative. This inverts the phase of the channel.
+- The smallest step is 0.2 dB.
+- Each track can have different coefficients. They are in the title set: see section 6.1.
+
+A disc can also have a stereo version and a surround version of the same track. The player then selects one of them, and does not mix.
 
 ## 4 AUDIO_PP.IFO
 
@@ -258,7 +304,7 @@ The file usually has 2 sectors.
 | 204 | 4 | Sector of the title table. Relative |
 | 208 | 48 | Reserved |
 | 256 | 128 | Audio formats: 8 records of 16 bytes |
-| 384 | 256 | Mix to stereo: 16 records of 16 bytes. The contents are not known |
+| 384 | 256 | Mix to stereo (section 3.7): 16 records of 16 bytes. The layout is not known |
 
 Audio format record:
 
@@ -325,23 +371,37 @@ Sector record, 12 bytes:
 
 A disc for all players has the same music in `AUDIO_TS` and `VIDEO_TS`. See [dvd-video.md](dvd-video.md) for the video part.
 
+### 7.1 Still pictures, text and video
+
+| Part | Rules |
+| --- | --- |
+| Still pictures | The player reads a set of pictures into its memory before the music starts, so the music does not stop. The disc or the user changes the picture. The order is fixed or random. Fade, dissolve and wipe are optional |
+| Text for the full disc | Optional. If it exists, it has the names of the album, the groups and the tracks |
+| Text with the music | Optional, for example the words of a song. It can change each second, in a maximum of 8 languages |
+| Video | The rules of DVD-Video, but with a maximum of two audio streams, and one of them is LPCM. There is no parental control, no region and no interactive command |
+
+The text uses ISO 8859-1, or Music Shift JIS for Japanese.
+
 ## 8 Limits
 
 | Item | Maximum |
 | --- | --- |
 | Groups | 9 |
 | Tracks in a group | 99 |
+| Titles on a disc | 99 |
 | AOB files in a title set | 9 |
 | Audio formats in a title set | 8 |
 | Sample size | 24 bits |
 | Sample rate | 192 kHz |
-| Channels | 6 |
+| Channels | 6, or 2 with 176.4 and 192 kHz |
+| Audio rate | 9.6 Mbit/s |
 
 ## 9 Not in this document
 
-- The menu tables, the still pictures and the packing of MLP: our source does not describe them.
+- The menu tables, the still pictures and the packing of MLP: our sources do not describe them.
 - The copy protection of DVD-Audio.
 
 ## 10 Sources
 
 - [Unofficial DVD-Audio Specification](https://dvd-audio.sourceforge.io/spec/), DVD-Audio Tools project: an open description from the analysis of discs.
+- [DVD Technical Guide](https://www.cdrinfo.com/d7/content/dvd-technical-guide) by the research department of Pioneer, chapter 5: the channel groups, the bit shift, the mix to stereo, the pictures and the text.
