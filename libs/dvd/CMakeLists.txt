@@ -14,6 +14,7 @@ dc_add_library(dvd
     src/project.cpp
     src/project_file.cpp
     src/script_text.cpp
+    src/program_stream.cpp
     src/subpicture.cpp
     src/vm.cpp
     src/vob.cpp
@@ -29,6 +30,7 @@ dc_add_library(dvd
     tests/layer_break_test.cpp
     tests/navigation_test.cpp
     tests/project_file_test.cpp
+    tests/program_stream_test.cpp
     tests/project_test.cpp
     tests/script_text_test.cpp
     tests/vm_test.cpp

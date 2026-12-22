@@ -3,6 +3,8 @@
 
 #include <deckcast/dvd/subpicture.hpp>
 
+#include <deckcast/dvd/program_stream.hpp>
+
 #include "bytes.hpp"
 
 #include <algorithm>
@@ -55,28 +57,6 @@ void put_run(NibbleWriter& w, u32 n, u8 code) {
     } else {
         w.value((n << 2) | c, 4);
     }
-}
-
-/// The size of a pack header.
-constexpr usize kPackHeader = 14;
-
-/// Writes an MPEG-2 pack header with the SCR (no extension) and the mux rate.
-void put_pack_header(u8* p, s64 scr, u32 mux_rate) {
-    const u64 v = static_cast<u64>(scr) & 0x1ffffffffULL;
-    p[0] = 0x00;
-    p[1] = 0x00;
-    p[2] = 0x01;
-    p[3] = 0xba;
-    p[4] = static_cast<u8>(0x44 | ((v >> 27) & 0x38) | ((v >> 28) & 0x03));
-    p[5] = static_cast<u8>(v >> 20);
-    p[6] = static_cast<u8>(((v >> 12) & 0xf8) | 0x04 | ((v >> 13) & 0x03));
-    p[7] = static_cast<u8>(v >> 5);
-    p[8] = static_cast<u8>(((v << 3) & 0xf8) | 0x04);
-    p[9] = 0x01;
-    p[10] = static_cast<u8>(mux_rate >> 14);
-    p[11] = static_cast<u8>(mux_rate >> 6);
-    p[12] = static_cast<u8>(((mux_rate << 2) & 0xfc) | 0x03);
-    p[13] = 0xf8;
 }
 
 }  // namespace
@@ -178,53 +158,15 @@ std::vector<u8> encode_subpicture(const SubpictureImage& image, const Subpicture
     return unit;
 }
 
-/// Splits the unit into PES packets of private stream 1, one in each pack. The last pack is filled with a padding
-/// packet, or with stuffing bytes in the PES header when less than 6 bytes are left.
+/// Puts the unit into packs of private stream 1 with the sub-stream ID of the stream.
 std::vector<std::array<u8, 2048>> subpicture_packs(const std::vector<u8>& unit, s64 pts, s64 scr, u32 mux_rate,
                                                    u8 stream) {
-    std::vector<std::array<u8, 2048>> packs;
-    usize done = 0;
-    while (done < unit.size() || packs.empty()) {
-        std::array<u8, 2048> pack{};
-        put_pack_header(pack.data(), scr, mux_rate);
-        const bool first = packs.empty();
-        const usize header = 9 + (first ? 5 : 0);  // 00 00 01 BD, length, flags, header length, PTS.
-        const usize room = pack.size() - kPackHeader - header - 1;
-        const usize take = std::min(room, unit.size() - done);
-        usize left = room - take;
-        const usize stuffing = left < 6 ? left : 0;
-        left -= stuffing;
-        u8* p = pack.data() + kPackHeader;
-        p[0] = 0x00;
-        p[1] = 0x00;
-        p[2] = 0x01;
-        p[3] = 0xbd;
-        detail::put16(p + 4, static_cast<u32>(header - 6 + stuffing + 1 + take));
-        p[6] = 0x81;
-        p[7] = first ? 0x80 : 0x00;
-        p[8] = static_cast<u8>((first ? 5 : 0) + stuffing);
-        usize at = 9;
-        if (first) {
-            detail::put_pts(p + at, pts);
-            at += 5;
-        }
-        std::memset(p + at, 0xff, stuffing);
-        at += stuffing;
-        p[at++] = static_cast<u8>(0x20 + (stream & 0x1f));
-        std::memcpy(p + at, unit.data() + done, take);
-        at += take;
-        done += take;
-        if (left > 0) {
-            p[at] = 0x00;
-            p[at + 1] = 0x00;
-            p[at + 2] = 0x01;
-            p[at + 3] = 0xbe;
-            detail::put16(p + at + 4, static_cast<u32>(left - 6));
-            std::memset(p + at + 6, 0xff, left - 6);
-        }
-        packs.push_back(pack);
-    }
-    return packs;
+    PrivatePackOptions options;
+    options.substream_header = {static_cast<u8>(0x20 + (stream & 0x1f))};
+    options.pts = pts;
+    options.scr = scr;
+    options.mux_rate = mux_rate;
+    return private_stream_packs(unit, options);
 }
 
 }  // namespace dc::dvd
