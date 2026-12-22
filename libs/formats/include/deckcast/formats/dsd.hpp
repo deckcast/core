@@ -134,9 +134,36 @@ struct DsdiffMetadata {
 [[nodiscard]] Result<void> write_dsdiff(const std::filesystem::path& file, const DsdAudio& audio,
                                         const DsdiffMetadata& metadata = {});
 
-/// Gives the DSF channel type for a channel count: 1 mono, 2 stereo, 3 three channels, 4 quad, 5 four channels,
-/// 6 five channels. Gives 0 for other counts. A 5.1 file (type 7) also has 6 channels.
+/// Gives the DSF channel type for a channel count: 1 mono (1), 2 stereo (2), 3 three channels (3), 4 quad (4),
+/// 5 five channels (6: front left, front right, centre, left surround, right surround) and 6 5.1 (7). Gives 0 for
+/// other counts. Type 5 (four channels with LFE) is not given, because 4 channels give quad.
 [[nodiscard]] u32 dsf_channel_type(usize channels) noexcept;
+
+/// The text of the ID3v2.3 tag of a DSF file. An empty field, or a number of 0, is not in the tag.
+struct DsfTag {
+    std::string title;         ///< The track title (TIT2), UTF-8.
+    std::string artist;        ///< The track artist (TPE1), UTF-8.
+    std::string album;         ///< The album title (TALB), UTF-8.
+    std::string album_artist;  ///< The album artist (TPE2), UTF-8.
+    std::string composer;      ///< The composer (TCOM), UTF-8.
+    std::string isrc;          ///< The ISRC (TSRC).
+    std::string year;          ///< The year (TYER), four digits.
+    u32 track{0};              ///< The track number (TRCK).
+    u32 track_total{0};        ///< The number of tracks (TRCK "n/total"). Used only with a track number.
+    u32 disc{0};               ///< The disc number (TPOS).
+    u32 disc_total{0};         ///< The number of discs (TPOS "n/total"). Used only with a disc number.
+
+    /// Tells if the tag has no field.
+    [[nodiscard]] bool empty() const noexcept {
+        return title.empty() && artist.empty() && album.empty() && album_artist.empty() && composer.empty() &&
+               isrc.empty() && year.empty() && track == 0 && disc == 0;
+    }
+};
+
+/// Encodes an ID3v2.3 tag with text frames. A text that has only code points below U+0100 is ISO-8859-1
+/// (encoding 0); other text is UTF-16 with a byte order mark (encoding 1), with surrogate pairs above U+FFFF. The
+/// tag has no padding, no unsynchronisation and no extended header. An empty tag gives no bytes.
+[[nodiscard]] std::vector<std::byte> encode_id3v23(const DsfTag& tag);
 
 /// The kind of file that a DsdFileWriter writes.
 enum class DsdFileKind {
@@ -152,6 +179,7 @@ struct DsdFileFormat {
     u32 channels{2};                       ///< The number of channels, 1 to 6.
     std::vector<std::string> channel_ids;  ///< The DSDIFF channel IDs. Empty gives the standard IDs.
     std::optional<u64> start_time;         ///< The DSDIFF start time in samples (ABSS chunk). Empty: no chunk.
+    DsfTag tag;                            ///< DSF: the ID3v2.3 tag at the end of the file. Empty: no tag.
 };
 
 /// Writes a DSF or DSDIFF file part by part, so that a long track does not need to be in memory. The writer
@@ -182,8 +210,8 @@ public:
     [[nodiscard]] Result<void> write_dst_frame(std::span<const u8> frame);
 
     /// Writes the end of the file and the sizes, closes it and gives it its name. The metadata goes into the
-    /// DSDIFF file (ABSS comes from the format); a DSF file ignores it. Markers after the end give
-    /// invalid_argument.
+    /// DSDIFF file (ABSS comes from the format); a DSF file ignores it, and gets the tag of the format. Markers after
+    /// the end give invalid_argument.
     [[nodiscard]] Result<void> finish(const DsdiffMetadata& metadata = {});
 
     /// Gives the samples of each channel so far.

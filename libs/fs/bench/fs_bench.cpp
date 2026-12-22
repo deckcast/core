@@ -291,26 +291,34 @@ void BM_HfsPlusOpenWalk(benchmark::State& state) {
 }
 BENCHMARK(BM_HfsPlusOpenWalk);
 
-/// Checks an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes, with index nodes) and a file of 2 MiB
-/// with 4096 extents (most in the extents overflow file) with check_hfsplus(): the B-trees, the catalog hierarchy,
-/// the forks and the allocation file.
-void BM_HfsPlusCheck(benchmark::State& state) {
-    std::vector<dc::fs::test::HfsPlusTestEntry> entries;
-    dc::u32 id = 16;
-    for (int f = 0; f < 20; ++f) {
-        const dc::u32 folder = id++;
-        entries.push_back(hfsplus_entry(2, folder, "Folder " + std::to_string(f), true, {}));
-        for (int i = 0; i < 100; ++i) {
-            entries.push_back(
-                hfsplus_entry(folder, id++, "Photo " + std::to_string(i), false, std::vector<dc::u8>(100, 1)));
+/// Makes an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes, with index nodes) and a file of 2 MiB
+/// with 4096 extents (most in the extents overflow file). The volume is made one time.
+const std::vector<dc::u8>& hfsplus_check_volume() {
+    static const std::vector<dc::u8> image = [] {
+        std::vector<dc::fs::test::HfsPlusTestEntry> entries;
+        dc::u32 id = 16;
+        for (int f = 0; f < 20; ++f) {
+            const dc::u32 folder = id++;
+            entries.push_back(hfsplus_entry(2, folder, "Folder " + std::to_string(f), true, {}));
+            for (int i = 0; i < 100; ++i) {
+                entries.push_back(
+                    hfsplus_entry(folder, id++, "Photo " + std::to_string(i), false, std::vector<dc::u8>(100, 1)));
+            }
         }
-    }
-    auto big = hfsplus_entry(2, id, "big.bin", false, std::vector<dc::u8>(2U << 20U, 7));
-    big.fragmented = true;
-    entries.push_back(big);
-    dc::fs::test::HfsPlusTestOptions options;
-    options.node_size = 4096;
-    dc::fs::MemorySource source(dc::fs::test::build_hfsplus(entries, options), 512);
+        auto big = hfsplus_entry(2, id, "big.bin", false, std::vector<dc::u8>(2U << 20U, 7));
+        big.fragmented = true;
+        entries.push_back(big);
+        dc::fs::test::HfsPlusTestOptions options;
+        options.node_size = 4096;
+        return dc::fs::test::build_hfsplus(entries, options);
+    }();
+    return image;
+}
+
+/// Checks the volume of hfsplus_check_volume() with check_hfsplus(): the B-trees, the catalog hierarchy, the forks
+/// and the allocation file.
+void BM_HfsPlusCheck(benchmark::State& state) {
+    dc::fs::MemorySource source(hfsplus_check_volume(), 512);
     for (auto _ : state) {
         auto report = dc::fs::check_hfsplus(source);
         if (!report.ok() || !report.value().clean() || report.value().stats.files != 2001) {
@@ -1778,6 +1786,20 @@ void BM_ExtRepair(benchmark::State& state) {
     });
 }
 BENCHMARK(BM_ExtRepair)->Unit(benchmark::kMillisecond);
+
+/// Repairs the HFS+ volume of hfsplus_check_volume() with a wrong count of leaf records in the header node of the
+/// catalog: the repair writes the catalog B-tree again from its 2000 leaf records and more, then checks the volume
+/// again.
+void BM_HfsPlusRepair(benchmark::State& state) {
+    repair_bench(state, hfsplus_check_volume(), [](std::vector<dc::u8>& b) {
+        const auto be32 = [&](dc::usize at) {
+            return (dc::u32{b[at]} << 24U) | (dc::u32{b[at + 1]} << 16U) | (dc::u32{b[at + 2]} << 8U) | b[at + 3];
+        };
+        const dc::usize catalog = dc::usize{be32(1024 + 272 + 16)} * be32(1024 + 40);
+        b[catalog + 14 + 9] ^= 0x01;  // The low byte of the count of leaf records.
+    });
+}
+BENCHMARK(BM_HfsPlusRepair)->Unit(benchmark::kMillisecond);
 
 /// Adds one million extents in a random order to an ExtentLedger, sorts them and finds the overlaps: the cluster
 /// ledger of the consistency checks on a volume with one million file fragments.

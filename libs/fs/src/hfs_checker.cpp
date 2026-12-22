@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
 
 namespace dc::fs::detail {
 
@@ -14,15 +15,7 @@ namespace {
 
 /// The deepest B-tree that the check walks. HFS and HFS+ trees have at most 8 levels in practice.
 constexpr u32 kMaxTreeDepth = 16;
-/// The node kinds of a node descriptor.
-constexpr s8 kLeafNode = -1;
-constexpr s8 kIndexNode = 0;
-constexpr s8 kHeaderNode = 1;
-constexpr s8 kMapNode = 2;
-/// The bytes of a node descriptor.
-constexpr usize kDescriptorBytes = 14;
-/// The attribute of a B-tree with index keys of their own length (kBTVariableIndexKeysMask).
-constexpr u32 kVariableIndexKeys = 0x4;
+using namespace btree;
 /// The catalog node ID of the bad block file, which has only overflow extents.
 constexpr u32 kBadBlockFile = 5;
 
@@ -41,25 +34,38 @@ constexpr std::array<u8, 256> reversed_bits() {
 
 constexpr std::array<u8, 256> kReversed = reversed_bits();
 
-/// Tells if bit i of a bitmap with the high bit first is set.
-bool msb_bit(std::span<const u8> bitmap, u64 i) noexcept {
-    return i / 8 < bitmap.size() && ((bitmap[static_cast<usize>(i / 8)] >> (7U - i % 8U)) & 1U) != 0;
-}
-
 }  // namespace
 
 /// Adds the overflow runs in the order of their first file block. Each record must start where the runs before it
 /// end, and the runs must hold the blocks of the fork.
-HfsTreeChecker::BlockRuns HfsTreeChecker::full_runs(u32 cnid, u8 fork, const BlockRuns& first, u32 blocks) {
+HfsTreeChecker::BlockRuns HfsTreeChecker::full_runs(u32 cnid, u8 fork, const BlockRuns& first, u32 blocks, u64& valid,
+                                                    bool& gap) {
     BlockRuns runs;
     u64 sum = 0;
-    for (const auto& r : first) {
-        if (r.second == 0) {
-            continue;  // fsck_hfs accepts an empty extent before a used one.
+    bool in_place = true;
+    gap = false;
+    valid = 0;
+    /// Adds the runs of one extent record. fsck_hfs ends the fork at an empty extent: a used extent after it is not
+    /// valid.
+    const auto take = [&](const BlockRuns& record) {
+        bool empty = false;
+        for (const auto& r : record) {
+            if (r.second == 0) {
+                empty = true;
+                gap = gap || r.first != 0;  // An empty extent has the start block 0.
+                continue;
+            }
+            if (empty) {
+                gap = true;
+                in_place = false;
+            }
+            runs.push_back(r);
+            sum += r.second;
+            in_place = in_place && u64{r.first} + r.second <= blocks_;
+            valid += in_place ? r.second : 0U;
         }
-        runs.push_back(r);
-        sum += r.second;
-    }
+    };
+    take(first);
     if (const auto it = overflow_.find({cnid, fork}); it != overflow_.end()) {
         overflow_used_.insert(it->first);
         for (const auto& [start, more] : it->second) {
@@ -67,14 +73,15 @@ HfsTreeChecker::BlockRuns HfsTreeChecker::full_runs(u32 cnid, u8 fork, const Blo
                 add(FindingLevel::problem, "fork-extents",
                     fork_text(cnid, fork) + " has an overflow extent record from file block " + std::to_string(start) +
                         ", but its runs before it hold " + std::to_string(sum) + " blocks");
+                in_place = false;
             }
-            for (const auto& r : more) {
-                if (r.second != 0) {
-                    runs.push_back(r);
-                    sum += r.second;
-                }
-            }
+            take(more);
         }
+    }
+    if (gap) {
+        add(FindingLevel::problem, "fork-extents",
+            fork_text(cnid, fork) + " has an empty extent with a start block or before a used extent: the fork " +
+                "ends at the empty extent");
     }
     if (sum != blocks) {
         add(FindingLevel::problem, "fork-extents",
@@ -86,7 +93,16 @@ HfsTreeChecker::BlockRuns HfsTreeChecker::full_runs(u32 cnid, u8 fork, const Blo
 
 /// Checks the size against the blocks, then adds each run that is in the volume to the ledger.
 HfsTreeChecker::BlockRuns HfsTreeChecker::add_fork(u32 cnid, u8 fork, u64 size, u32 blocks, const BlockRuns& first) {
-    const BlockRuns runs = full_runs(cnid, fork, first, blocks);
+    u64 valid = 0;
+    bool gap = false;
+    const BlockRuns runs = full_runs(cnid, fork, first, blocks, valid, gap);
+    u64 counted = 0;
+    for (const auto& r : runs) {
+        counted += r.second;
+    }
+    if (repairing() && (gap || valid != counted || counted != blocks || size > u64{blocks} * block_size_)) {
+        repair_fork(ForkState{cnid, fork, size, blocks, counted, valid, gap});
+    }
     if (size > u64{blocks} * block_size_) {
         add(FindingLevel::problem, "fork-size",
             fork_text(cnid, fork) + " has " + std::to_string(size) + " bytes, but only " + std::to_string(blocks) +
@@ -144,6 +160,7 @@ bool HfsTreeChecker::load_tree(BTree& tree, const BlockRuns& runs, u64 size) {
     tree.max_key = be16(h + 20);
     tree.total_nodes = be32(h + 22);
     tree.free_nodes = be32(h + 26);
+    tree.clump = be32(h + 32);
     tree.compare_type = h[37];
     tree.attributes = be32(h + 38);
     const u32 ns = tree.node_size;
@@ -152,17 +169,47 @@ bool HfsTreeChecker::load_tree(BTree& tree, const BlockRuns& runs, u64 size) {
             tree_offset(tree, 0));
         return false;
     }
-    if (u64{tree.total_nodes} * ns > size) {
+    if (u64{tree.total_nodes} * ns != size / ns * ns) {
         add(FindingLevel::problem, "btree-header",
             name + " gives " + std::to_string(tree.total_nodes) + " nodes, but has bytes for " +
                 std::to_string(size / ns),
             tree_offset(tree, 0));
-        tree.total_nodes = static_cast<u32>(size / ns);
+        tree.total_nodes = std::min(tree.total_nodes, static_cast<u32>(size / ns));
+        need_rebuild(tree, "btree-header");
+    }
+    if (tree.expected_max_key != 0 && tree.max_key != tree.expected_max_key) {
+        add(FindingLevel::problem, "btree-header",
+            name + " gives the largest key length " + std::to_string(tree.max_key) + ", but the tree has " +
+                std::to_string(tree.expected_max_key),
+            tree_offset(tree, 0));
+        tree.max_key = tree.expected_max_key;
+        need_rebuild(tree, "btree-header");
+    }
+    // The B-tree type is 0 (kHFSBTreeType), 128 (kUserBTreeType) or 255 (kReservedBTreeType), and the reserved
+    // fields of the header record are zero.
+    const u8 type = h[36];
+    if ((type != 0 && type != 128 && type != 255) || be16(h + 30) != 0 ||
+        std::any_of(h + 42, h + 106, [](u8 b) { return b != 0; })) {
+        add(FindingLevel::problem, "btree-header",
+            name + " has the B-tree type " + std::to_string(type) + " or reserved fields that are not zero",
+            tree_offset(tree, 0));
+        need_rebuild(tree, "btree-header");
     }
     if (tree.depth > kMaxTreeDepth) {
         add(FindingLevel::problem, "btree-header", name + " gives the depth " + std::to_string(tree.depth),
             tree_offset(tree, 0));
         return false;
+    }
+    tree.loaded = true;
+    // The header node has three records: the header record, the user data record and the map record.
+    const u8* n = tree.bytes.data();
+    if (n[9] != 0 || be16(n + 10) != 3 || be16(n + ns - 2) != kDescriptorBytes ||
+        be16(n + ns - 4) != kHeaderMapAt - kUserDataBytes || be16(n + ns - 6) != kHeaderMapAt ||
+        be16(n + ns - 8) != ns - 8) {
+        add(FindingLevel::problem, "btree-header",
+            name + " has a header node with a height, a record count or record offsets that are not valid",
+            tree_offset(tree, 0));
+        need_rebuild(tree, "btree-header");
     }
     return true;
 }
@@ -206,11 +253,13 @@ void HfsTreeChecker::walk_node(BTree& tree, u32 node, u32 height, std::span<cons
     const u64 node_at = u64{node} * tree.node_size;
     if (node == 0 || node >= tree.total_nodes) {
         add(FindingLevel::problem, "btree-node", name + " names node " + std::to_string(node) + ", which is not in it");
+        damage(tree, "btree-node");
         return;
     }
     if (visited[node] != 0) {
         add(FindingLevel::problem, "btree-links", name + " reaches node " + std::to_string(node) + " two times",
             tree_offset(tree, node_at));
+        damage(tree, "btree-links");
         return;
     }
     visited[node] = 1;
@@ -225,6 +274,7 @@ void HfsTreeChecker::walk_node(BTree& tree, u32 node, u32 height, std::span<cons
                 std::to_string(n[9]) + " and " + std::to_string(count) + " records; the tree needs a " +
                 (leaf ? "leaf" : "index node") + " of height " + std::to_string(height),
             tree_offset(tree, node_at));
+        damage(tree, "btree-node");
         return;
     }
     levels[height].push_back(node);
@@ -236,6 +286,7 @@ void HfsTreeChecker::walk_node(BTree& tree, u32 node, u32 height, std::span<cons
             add(FindingLevel::problem, "btree-node",
                 name + " has node " + std::to_string(node) + " with a record offset or key length that is not valid",
                 tree_offset(tree, node_at));
+            damage(tree, "btree-node");
             return;
         }
         if (i == 0 && !parent_key.empty() && compare_keys(tree, parent_key, key) > 0 &&
@@ -243,6 +294,7 @@ void HfsTreeChecker::walk_node(BTree& tree, u32 node, u32 height, std::span<cons
             add(FindingLevel::problem, "btree-order",
                 name + " has an index key after the first key of its node " + std::to_string(node),
                 tree_offset(tree, node_at));
+            need_rebuild(tree, "btree-order");
         }
         const std::span<const u8> before = leaf ? std::span<const u8>(last_key) : prev;
         if (!before.empty() && !(leaf && last_key.empty())) {
@@ -251,23 +303,36 @@ void HfsTreeChecker::walk_node(BTree& tree, u32 node, u32 height, std::span<cons
                 add(FindingLevel::problem, tree.kind == TreeKind::catalog ? "name-duplicate" : "key-duplicate",
                     name + " has two records with the same key in node " + std::to_string(node),
                     tree_offset(tree, node_at));
+                tree.unsorted = true;
+                need_rebuild(tree, tree.kind == TreeKind::catalog ? "name-duplicate" : "key-duplicate");
             } else if (c > 0 && c != kOrderUnknown) {
                 add(FindingLevel::problem, "btree-order",
                     name + " has keys that are not in order in node " + std::to_string(node),
                     tree_offset(tree, node_at));
+                tree.unsorted = true;
+                need_rebuild(tree, "btree-order");
             }
         }
         prev = key;
         if (leaf) {
             last_key.assign(key.begin(), key.end());
             ++leaf_count;
+            current_record_ = kNoRecord;
+            if (repairing()) {
+                tree.records.push_back(LeafRecord{std::vector<u8>(key.begin(), key.end()),
+                                                  std::vector<u8>(data.begin(), data.end()),
+                                                  node_at + static_cast<u64>(data.data() - n.data()), false});
+                current_record_ = tree.records.size() - 1;
+            }
             leaf_record(tree, key, data, tree_offset(tree, node_at + static_cast<u64>(key.data() - n.data())));
+            current_record_ = kNoRecord;
             continue;
         }
         if (data.size() < 4) {
             add(FindingLevel::problem, "btree-node",
                 name + " has an index record without a child in node " + std::to_string(node),
                 tree_offset(tree, node_at));
+            damage(tree, "btree-node");
             return;
         }
         walk_node(tree, be32(data.data()), height - 1, key, visited, levels, last_key, leaf_count);
@@ -281,8 +346,11 @@ void HfsTreeChecker::walk_node(BTree& tree, u32 node, u32 height, std::span<cons
 std::vector<u8> HfsTreeChecker::node_map(BTree& tree) {
     std::vector<u8> map;
     const usize ns = tree.node_size;
-    /// Adds record r of a node with count records to the map.
-    const auto take = [&](std::span<const u8> n, u16 count, u16 r) {
+    tree.map_places.clear();
+    tree.map_nodes.clear();
+    /// Adds record r of node `at` with count records to the map.
+    const auto take = [&](u32 at, u16 count, u16 r) {
+        const std::span<const u8> n(tree.bytes.data() + u64{at} * ns, ns);
         const usize start = be16(n.data() + ns - 2 * (usize{r} + 1));
         const usize end = be16(n.data() + ns - 2 * (usize{r} + 2));
         if (r >= count || start < kDescriptorBytes || end < start || end > ns - 2 * (usize{count} + 1)) {
@@ -290,26 +358,29 @@ std::vector<u8> HfsTreeChecker::node_map(BTree& tree) {
         }
         map.insert(map.end(), n.begin() + static_cast<std::ptrdiff_t>(start),
                    n.begin() + static_cast<std::ptrdiff_t>(end));
+        tree.map_places.emplace_back(u64{at} * ns + start, end - start);
         return true;
     };
     const std::span<const u8> header(tree.bytes.data(), ns);
-    if (!take(header, be16(header.data() + 10), 2)) {
-        add(FindingLevel::problem, "btree-header",
-            std::string("The header node of the ") + tree.name + " B-tree has no map record", tree_offset(tree, 0));
-        return map;
+    if (!take(0, be16(header.data() + 10), 2)) {
+        // load_tree() gave the finding: the map record is at its usual place.
+        map.assign(header.begin() + kHeaderMapAt, header.end() - 8);
+        tree.map_places.emplace_back(kHeaderMapAt, ns - 8 - kHeaderMapAt);
     }
     std::vector<u8> seen(tree.total_nodes, 0);
     for (u32 node = be32(header.data()); node != 0;) {
         const std::span<const u8> n(tree.bytes.data() + u64{node} * ns, ns);
         if (node >= tree.total_nodes || seen[node] != 0 || static_cast<s8>(n[8]) != kMapNode ||
-            !take(n, be16(n.data() + 10), 0)) {
+            !take(node, be16(n.data() + 10), 0)) {
             add(FindingLevel::problem, "btree-map",
                 std::string("The ") + tree.name + " B-tree has a map node chain that is not valid at node " +
                     std::to_string(node),
                 tree_offset(tree, 0));
+            need_rebuild(tree, "btree-map");
             break;
         }
         seen[node] = 1;
+        tree.map_nodes.push_back(node);
         node = be32(n.data());
     }
     return map;
@@ -329,11 +400,13 @@ void HfsTreeChecker::check_tree(BTree& tree) {
         if (tree.depth == 0) {
             add(FindingLevel::problem, "btree-header", name + " has a root node, but the depth 0",
                 tree_offset(tree, 0));
+            damage(tree, "btree-header");
         } else {
             walk_node(tree, tree.root, tree.depth, {}, visited, levels, last_key, leaf_count);
         }
     } else if (tree.depth != 0 || tree.leaf_records != 0) {
         add(FindingLevel::problem, "btree-header", name + " has no root node, but gives records", tree_offset(tree, 0));
+        damage(tree, "btree-header");
     }
 
     // The sibling links of each level.
@@ -348,6 +421,7 @@ void HfsTreeChecker::check_tree(BTree& tree) {
                     name + " has node " + std::to_string(level[i]) + " with sibling links that are not the nodes " +
                         "beside it",
                     tree_offset(tree, u64{level[i]} * tree.node_size));
+                need_rebuild(tree, "btree-links");
             }
         }
     }
@@ -358,12 +432,14 @@ void HfsTreeChecker::check_tree(BTree& tree) {
                 std::to_string(tree.last_leaf) + ", but they are " + std::to_string(levels[1].front()) + " and " +
                 std::to_string(levels[1].back()),
             tree_offset(tree, 0));
+        need_rebuild(tree, "btree-links");
     }
     if (leaf_count != tree.leaf_records && !report_.cancelled) {
         add(FindingLevel::warning, "btree-record-count",
             name + " gives " + std::to_string(tree.leaf_records) + " leaf records, but has " +
                 std::to_string(leaf_count),
             tree_offset(tree, 0));
+        need_rebuild(tree, "btree-record-count");
     }
 
     // The node map against the nodes in use.
@@ -373,6 +449,10 @@ void HfsTreeChecker::check_tree(BTree& tree) {
             name + " has a map of " + std::to_string(map.size() * 8) + " nodes for " +
                 std::to_string(tree.total_nodes) + " nodes",
             tree_offset(tree, 0));
+        need_rebuild(tree, "btree-map");
+    }
+    if (repairing()) {
+        tree.visited = visited;
     }
     // Map nodes are in use too.
     for (u32 node = be32(tree.bytes.data()), guard = 0;
@@ -383,6 +463,10 @@ void HfsTreeChecker::check_tree(BTree& tree) {
     u32 marked = 0;
     u32 free_in_use = 0;
     u32 lost = 0;
+    // The bits past the last node are 0.
+    for (u64 node = tree.total_nodes; node < u64{map.size()} * 8; ++node) {
+        lost += msb_bit(map, node) ? 1U : 0U;
+    }
     for (u32 node = 0; node < tree.total_nodes; ++node) {
         const bool in_map = msb_bit(map, node);
         marked += in_map ? 1U : 0U;
@@ -405,22 +489,26 @@ void HfsTreeChecker::check_tree(BTree& tree) {
             name + " has " + std::to_string(not_erased) +
                 " free nodes that are not erased: they can hold records of deleted files",
             tree_offset(tree, 0));
+        need_rebuild(tree, "btree-free-node-data");  // fsck_hfs erases them.
     }
     if (free_in_use != 0) {
         add(FindingLevel::problem, "btree-map",
             name + " has " + std::to_string(free_in_use) + " nodes in use that its map gives as free",
             tree_offset(tree, 0));
+        need_rebuild(tree, "btree-map");
     }
     if (lost != 0 && !report_.cancelled) {
         add(FindingLevel::warning, "btree-map-lost",
             name + " has " + std::to_string(lost) + " nodes that its map gives as used, but the tree does not use",
             tree_offset(tree, 0));
+        need_rebuild(tree, "btree-map-lost");
     }
     if (tree.free_nodes != tree.total_nodes - marked) {
         add(FindingLevel::warning, "btree-free-count",
             name + " gives " + std::to_string(tree.free_nodes) + " free nodes, but its map gives " +
                 std::to_string(tree.total_nodes - marked),
             tree_offset(tree, 0));
+        need_rebuild(tree, "btree-free-count");
     }
 }
 
@@ -467,34 +555,47 @@ void HfsTreeChecker::check_hierarchy(u64 header_files, u64 header_folders, u32 n
                 "The catalog record of " + name_text(item.name) + " (ID " + std::to_string(cnid) + ") is in folder " +
                     std::to_string(item.parent) + ", which has no folder record",
                 item.offset);
+            if (may_fix()) {
+                repair_item(cnid, ItemFix::reconnect, 0);
+            }
             continue;
         }
         ++parent->second.children;
         parent->second.subfolders += item.folder ? 1U : 0U;
     }
+    // The counts wait until the end: a move to lost+found changes them.
+    std::vector<std::tuple<u32, ItemFix, u32>> counts;
     for (const auto& [cnid, item] : items_) {
         if (item.folder && item.valence != item.children) {
             add(FindingLevel::warning, "folder-valence",
                 "The folder " + describe(cnid) + " gives " + std::to_string(item.valence) + " items, but has " +
                     std::to_string(item.children),
                 item.offset);
+            counts.emplace_back(cnid, ItemFix::valence, item.children);
         }
         if (item.folder && item.has_folder_count && item.folder_count != item.subfolders) {
             add(FindingLevel::warning, "folder-count",
                 "The folder " + describe(cnid) + " gives " + std::to_string(item.folder_count) + " folders, but has " +
                     std::to_string(item.subfolders),
                 item.offset);
+            counts.emplace_back(cnid, ItemFix::folder_count, item.subfolders);
         }
         const auto thread = threads_.find(cnid);
         if (thread == threads_.end()) {
             if (item.needs_thread) {
                 add(FindingLevel::problem, "thread-missing", describe(cnid) + " has no thread record", item.offset);
+                if (may_fix()) {
+                    repair_item(cnid, ItemFix::thread_missing, 0);
+                }
             }
         } else if (thread->second.parent != item.parent || thread->second.name != item.name ||
                    thread->second.folder != item.folder) {
             add(FindingLevel::problem, "thread-invalid",
                 "The thread record of " + describe(cnid) + " does not give the folder and the name of its record",
                 thread->second.offset);
+            if (may_fix()) {
+                repair_item(cnid, ItemFix::thread_invalid, 0);
+            }
         }
     }
     for (const auto& [cnid, thread] : threads_) {
@@ -503,12 +604,16 @@ void HfsTreeChecker::check_hierarchy(u64 header_files, u64 header_folders, u32 n
                 "The thread record of ID " + std::to_string(cnid) + " (" + name_text(thread.name) +
                     ") has no file or folder record",
                 thread.offset);
+            if (may_fix()) {
+                repair_item(cnid, ItemFix::thread_orphan, 0);
+            }
         }
     }
 
     // Each folder must reach the root through its parents: a loop of folders does not.
     std::unordered_map<u32, u8> state;  // 1: reaches the root, 2: does not.
     state[kRootFolder] = 1;
+    u32 first_unreachable = 0;
     for (const auto& [cnid, item] : items_) {
         if (!item.folder || state.contains(cnid)) {
             continue;
@@ -536,7 +641,12 @@ void HfsTreeChecker::check_hierarchy(u64 header_files, u64 header_folders, u32 n
                 "No path of folders from the root reaches the folder " + name_text(item.name) + " (ID " +
                     std::to_string(cnid) + ")",
                 item.offset);
+            first_unreachable = first_unreachable == 0 ? cnid : std::min(first_unreachable, cnid);
         }
+    }
+    // One folder of a loop goes to lost+found in a pass; the next pass checks the rest of the loop.
+    if (first_unreachable != 0 && may_fix()) {
+        repair_item(first_unreachable, ItemFix::reconnect, 0);
     }
 
     report_.stats.files = files;
@@ -554,10 +664,26 @@ void HfsTreeChecker::check_hierarchy(u64 header_files, u64 header_folders, u32 n
             "The volume header gives " + std::to_string(header_folders) + " folders, but the catalog has " +
                 std::to_string(counted_folders));
     }
-    if (!ids_reused && largest >= next_id) {
+    const bool next_wrong = !ids_reused && largest >= next_id;
+    if (next_wrong) {
         add(FindingLevel::problem, "next-catalog-id",
             "The catalog has the catalog node ID " + std::to_string(largest) + ", but the volume header gives " +
                 std::to_string(next_id) + " as the next free ID");
+    }
+    if (!may_fix()) {
+        return;
+    }
+    if (next_wrong) {
+        repair_counts(header_files, header_folders, largest + 1);
+    }
+    if (rescan_) {
+        return;  // The items move in this pass: the next pass counts them.
+    }
+    for (const auto& [cnid, fix, value] : counts) {
+        repair_item(cnid, fix, value);
+    }
+    if (files != header_files || counted_folders != header_folders) {
+        repair_counts(files, counted_folders, next_wrong ? largest + 1 : next_id);
     }
 }
 
@@ -579,10 +705,20 @@ void HfsTreeChecker::check_overflow_orphans() {
         }
         if (key.first == kBadBlockFile) {
             add(FindingLevel::info, "bad-blocks", "The bad block file has " + std::to_string(sum) + " blocks");
-        } else {
-            add(FindingLevel::warning, "extent-orphan",
-                "The extents overflow file has " + std::to_string(sum) + " blocks of a fork of ID " +
-                    std::to_string(key.first) + ", which has no catalog record");
+            continue;
+        }
+        add(FindingLevel::warning, "extent-orphan",
+            "The extents overflow file has " + std::to_string(sum) + " blocks of a fork of ID " +
+                std::to_string(key.first) + ", which has no catalog record");
+        if (const auto refs = overflow_records_.find(key);
+            may_fix() && extents_tree_ != nullptr && refs != overflow_records_.end()) {
+            for (const auto& [start, record] : refs->second) {
+                drop_record(*extents_tree_, record);
+            }
+            fix("extent-orphan",
+                "Removed the extent records of " + std::to_string(sum) + " blocks of ID " + std::to_string(key.first) +
+                    ", which has no catalog record: the next pass frees the blocks",
+                0);
         }
     }
 }
@@ -597,6 +733,12 @@ void HfsTreeChecker::check_bitmap(std::span<const u8> bitmap, const std::vector<
     }
     if ((blocks_ & 7U) != 0 && !bits.empty()) {
         bits.back() &= static_cast<u8>((1U << (blocks_ & 7U)) - 1U);
+    }
+    if (repairing()) {
+        bitmap_.assign(bitmap.begin(), bitmap.begin() + static_cast<std::ptrdiff_t>(n));
+        bitmap_.resize(bits.size(), 0);
+        bitmap_fixed_ = bitmap_;
+        reserved_ = reserved;
     }
     check_allocation(
         ledger_, bits, blocks_, reserved, [this](u64 owner) { return describe(owner); },

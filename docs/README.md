@@ -36,6 +36,7 @@
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
 | [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums, with minimum-phase or linear-phase EQ, and the export of an album to a DDP master |
 | [modules/dvd.md](modules/dvd.md) | The `dc_dvd` library: the project of a DVD-Video disc (menus, titles, chapters and playlists), its rules check, its project file, the menu player and the authoring of the VIDEO_TS folder |
+| [modules/sacd.md](modules/sacd.md) | The `dc_sacd` library: the project of an SACD album (discs, areas, clips, tracks, index points and text), its rules check, its project file, the render of its areas and the SACD image writer |
 | [modules/minidisc.md](modules/minidisc.md) | The `dc_minidisc` library: MiniDisc titles and groups, the UTOC, the track layout of a disc, AEA (ATRAC1) files and the NetMD USB protocol |
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg, and the encode queue |
 | [modules/stems.md](modules/stems.md) | The `dc_stems` library: AI stem separation with HT-Demucs and MDX-Net models on ONNX Runtime |

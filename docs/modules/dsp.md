@@ -19,6 +19,7 @@
 | `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `PcmToDsd` and `PcmToDsdOptions` (PCM to DSD conversion), `dop_pack` and `dop_unpack` |
 | `deckcast/dsp/dsd_edit.hpp` | `process_dsd_region`, `apply_dsd_gain` and `apply_dsd_fade` (DSD edits through DXD), `DsdFrameRange`, `DxdProcessor` and `DsdEditResult` |
 | `deckcast/dsp/dst.hpp` | `DstDecoder` (DST decoding of SACD and DSDIFF frames) and `DstFrameInfo` |
+| `deckcast/dsp/dst_encoder.hpp` | `DstEncoder` (DST encoding of DSD frames), `DstEncoderOptions` and `DstEncodeInfo` |
 | `deckcast/dsp/hdcd.hpp` | `HdcdDecoder` (HDCD decoding), `HdcdOptions`, `HdcdChannelStats`, `HdcdReport`, `HdcdEncoder` (HDCD mastering), `HdcdEncoderOptions` and `HdcdEncodeResult` |
 | `deckcast/dsp/dither.hpp` | `Dither` (TPDF dither and noise shaping) and `float_to_int16` |
 | `deckcast/dsp/processor.hpp` | The `InPlaceProcessor` concept, `process_chain`, `process_each`, `reset_each` and `for_each_block` |
@@ -208,7 +209,17 @@ The bits before the range do not change. The bits after the range change only up
 
 The decoder was written from a clean-room description of the format (the dirty side read the public sources and wrote the description; the decoder side read only the description). The tests decode the 8 vectors of that description (`libs/dsp/tests/dst`): plain and coded frames, one to five channels, all optional features of the header, and the DSD of a 1 kHz sine. They also check the refusals. `BM_DstDecodeFrame` measures one stereo and one five-channel frame: in a Release build about 700 and 240 frames each second, against 75 for real time.
 
-There is no DST encoder yet.
+### DST encoder
+
+`DstEncoder` makes DST frames from plain DSD frames (the same layout as the output of `DstDecoder`). Make one encoder for each stream with the channel count (1 to 6) and the bytes of one channel in a frame. `encode(frame)` gives one coded frame, which `DstDecoder` decodes to the same bits.
+
+- Each channel gets one prediction filter and one probability table for the whole frame. The filter is the linear predictor of the ±1 samples of the channel (Levinson-Durbin on the autocorrelation of the frame), scaled and rounded to 9-bit coefficients. The order is `DstEncoderOptions::order` (1 to 128, 64 by default).
+- The encoder runs the prediction as the decoder does, counts how often each table entry sees a wrong prediction, and makes the table from the counts. Then it writes the arithmetic code of the bits, with the carry into the bits already written.
+- The header uses one segment for each channel, plain coefficients and plain table entries, and no half-probability bits. The decoder reads all of these choices.
+- When the coded frame is not smaller than the plain frame (for example for random bits), the encoder stores the plain DSD: a first byte of 0, then the frame. So a frame is at most channels × frame bytes + 1 bytes.
+- With `DstEncoderOptions::verify` (on by default), the encoder decodes each coded frame and keeps the plain frame when the bits are not the same. `last_frame()` tells if that happened.
+
+The encoder was written from the decoder of core: it makes the bitstream that the decoder reads. The decoder and the encoder share the bit helpers, the filter lookup, the prediction and the range split (`src/dst_internal.hpp`). The tests code PCM to DSD sines with one to six channels and filter orders 1 to 128, DSD silence, DSD128, random bits and the DSD of the decoder vectors, and decode each frame again. A stereo sine of PCM to DSD is coded to about 51 % of its size with order 64 (49 % with order 128). `BM_DstEncodeFrame` measures one stereo and one five-channel frame with the check decode.
 
 ## HDCD
 

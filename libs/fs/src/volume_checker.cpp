@@ -353,6 +353,12 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
             on_shared(a, b, first, count);
         }
         if (a == b) {  // A chain with a loop adds its clusters twice: the loop has its own finding.
+            if (own_overlaps_) {
+                add(FindingLevel::problem, "cross-link",
+                    describe(a) + " uses " + std::to_string(count) + " clusters from cluster " + std::to_string(first) +
+                        " two times",
+                    cluster_offset(first));
+            }
             return;
         }
         if (a == ~u64{0} || b == ~u64{0}) {
@@ -417,9 +423,12 @@ struct CheckerEntry {
 
 /// The file systems with a checker. The order matters: exFAT before FAT.
 constexpr CheckerEntry kCheckers[] = {
-    {&has_ntfs, &check_ntfs, &detail::make_ntfs_checker}, {&has_exfat, &check_exfat, &detail::make_exfat_checker},
-    {&has_fat, &check_fat, &detail::make_fat_checker},    {&has_ext, &check_ext, &detail::make_ext_checker},
-    {&has_hfsplus_volume, &check_hfsplus, nullptr},       {&has_hfs_volume, &check_hfs, nullptr},
+    {&has_ntfs, &check_ntfs, &detail::make_ntfs_checker},
+    {&has_exfat, &check_exfat, &detail::make_exfat_checker},
+    {&has_fat, &check_fat, &detail::make_fat_checker},
+    {&has_ext, &check_ext, &detail::make_ext_checker},
+    {&has_hfsplus_volume, &check_hfsplus, &detail::make_hfsplus_checker},
+    {&has_hfs_volume, &check_hfs, nullptr},
 };
 
 /// Gives the checker entry of the file system of a source, or nullptr.

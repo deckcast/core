@@ -19,7 +19,8 @@
 /// repair_volume() also writes: it runs the checker of the file system in its repair mode, which plans a change for
 /// each finding that it can fix, writes the changes, and checks again until the volume is clean. A repair can delete
 /// damaged files and folders, so an application must show repair_warning_text() and get a confirmation first. The
-/// file systems with a repair: FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4 and NTFS. See docs/modules/fs-repair.md.
+/// file systems with a repair: FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS+, HFSX and NTFS. See
+/// docs/modules/fs-repair.md.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>

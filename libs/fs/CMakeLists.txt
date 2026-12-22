@@ -104,6 +104,8 @@ dc_add_library(fs
     src/hfs_checker.cpp
     src/hfsplus_check.cpp
     src/hfs_check.cpp
+    src/hfs_repair.cpp
+    src/hfsplus_repair.cpp
     src/removable_drive.cpp
     src/partition_layout.cpp
     src/labels/amiga_label.cpp

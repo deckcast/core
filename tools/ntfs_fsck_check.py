@@ -28,6 +28,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import ntfs_damage  # noqa: E402
@@ -116,6 +117,15 @@ def mount_volume(image: pathlib.Path, mount: pathlib.Path, options: str) -> None
     subprocess.run(["sudo", "ntfs-3g", "-o", f"{ids},{options}", str(image), str(mount)], check=True)
 
 
+def unmount(mount: pathlib.Path) -> None:
+    """Unmounts a volume. umount can fail for a moment while other threads mount volumes, so it tries again."""
+    for wait in (0.2, 0.5, 1, 2):
+        if subprocess.run(["sudo", "umount", str(mount)], check=False).returncode == 0:
+            return
+        time.sleep(wait)
+    subprocess.run(["sudo", "umount", str(mount)], check=True)
+
+
 def hashes(image: pathlib.Path, mount: pathlib.Path) -> dict:
     """Mounts a volume read-only and gives the hash of each file by its path."""
     def fail(error: OSError) -> None:
@@ -130,7 +140,7 @@ def hashes(image: pathlib.Path, mount: pathlib.Path) -> dict:
                 out[str(path.relative_to(mount))] = hashlib.md5(path.read_bytes()).hexdigest()
         return out
     finally:
-        subprocess.run(["sudo", "umount", str(mount)], check=True)
+        unmount(mount)
 
 
 def verify_repair(tool: str, image: pathlib.Path, what: str, before: dict) -> list:
@@ -198,7 +208,7 @@ def main() -> int:
                                check=False, capture_output=True)
                 (mount / "compressed.txt").write_bytes(b"more compressible text " * 50000)
         finally:
-            subprocess.run(["sudo", "umount", str(mount)], check=True)
+            unmount(mount)
         report = check(tool, image)
         bad = [f for f in report["findings"] if f["level"] != "info"]
         if not report["clean"] or bad:

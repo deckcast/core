@@ -63,7 +63,7 @@ The master is DSF or DSDIFF files, or PCM through the modulator (`docs/specs/dsd
 - A cut on a frame edge copies the DSD bits without a change.
 - A fade, a gain or an effect changes only its region. The program converts the region to DXD, applies the change, modulates it to DSD again and joins it to the DSD bits at the two ends.
 
-Status: the region edit is done (`deckcast/dsp/dsd_edit.hpp`, see `docs/modules/dsp.md`). A join adds less than 3e-5 of full scale below 20 kHz. The DSD project in Dub is not done.
+Status: the region edit is done (`deckcast/dsp/dsd_edit.hpp`, see `docs/modules/dsp.md`). A join adds less than 3e-5 of full scale below 20 kHz. The project of an SACD album, with its clips, tracks, index points and text, its rules check (the verifier of `dub-re-psa`) and its project file are done in `dc_sacd` (see `docs/modules/sacd.md`). The render of the areas is done too (`deckcast/sacd/render.hpp`): DSD cuts on frames keep their bits, DST is decoded, PCM goes through PCM to DSD, and the gain and the fades of each clip use the region edit. The DSD project in Dub is not done.
 
 ### 3.2 DSDIFF Edited Master
 
@@ -81,9 +81,11 @@ DST is the lossless compression of SACD (MPEG-4 Audio DST, ISO/IEC 14496-3). A m
 
 The benchmarks measure the encoder and the decoder for stereo and 5.1 DSD64.
 
+Status: done in `dc_dsp` (`DstEncoder`, see `docs/modules/dsp.md`): one filter and one table for each channel and frame, with a check decode of each frame. A search for smaller frames (segments, more filters) is not done.
+
 ### 3.4 Scarlet Book image
 
-Status: the reader is done (`dc_fs`, `read_sacd`, see `docs/modules/fs.md`). It reads unencrypted images and gives the tracks as DSD or as DST frames. The writer is not done.
+Status: the reader is done (`dc_fs`, `read_sacd`, see `docs/modules/fs.md`). It reads unencrypted images and gives the tracks as DSD or as DST frames. The writer is done in `dc_sacd` (`write_sacd_image`, see `docs/modules/sacd.md`): plain DSD areas, and DST areas through a frame coder. The DST encoder is not done, and the index points are not written.
 
 Core writes an SACD image without encryption: the master TOC, the area TOCs, the text, the ISRCs and the audio sectors (plain DSD or DST). The rule checker of `dub-re-psa` (MECHANICS.md, "Verifier") checks the project first.
 

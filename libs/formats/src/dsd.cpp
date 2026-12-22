@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/formats/dsd.hpp>
 
+#include <deckcast/base/text.hpp>
+
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -88,6 +90,13 @@ Result<std::vector<Chunk>> dsdiff_chunks(std::span<const std::byte> bytes, u64 b
         const std::byte* p = bytes.data() + at;
         const u64 size = read_be<8>(p + 4);
         if (size > end - at - 12) {
+            // The bytes can be only the start of a file (a probe of the header). Then an audio chunk can go past
+            // them: keep it, as the last chunk. Other chunks must be whole.
+            const std::string_view id(reinterpret_cast<const char*>(p), 4);
+            if (end == bytes.size() && (id == "DSD " || id == "DST " || id == "DSTF")) {
+                chunks.push_back({id, at + 12, size});
+                break;
+            }
             return parse_error("A DSDIFF chunk is larger than its form.");
         }
         chunks.push_back({std::string_view(reinterpret_cast<const char*>(p), 4), at + 12, size});
@@ -199,7 +208,7 @@ Result<DsdInfo> probe_dsdiff(std::span<const std::byte> bytes) {
         }
         info.data_offset = data->offset;
         info.data_bytes = data->size;
-        auto inner = dsdiff_chunks(bytes, data->offset, data->offset + data->size);
+        auto inner = dsdiff_chunks(bytes, data->offset, std::min<u64>(data->offset + data->size, bytes.size()));
         if (!inner.ok()) {
             return inner.error();
         }
@@ -228,7 +237,93 @@ Result<void> check_data(const DsdInfo& info, std::span<const std::byte> bytes) {
 
 /// Gives the DSF channel type of the counts that DSF names.
 u32 dsf_channel_type(usize channels) noexcept {
-    return channels >= 1 && channels <= 6 ? static_cast<u32>(channels) : 0;
+    switch (channels) {
+        case 1:
+        case 2:
+        case 3:
+        case 4: return static_cast<u32>(channels);
+        case 5: return 6;
+        case 6: return 7;
+        default: return 0;
+    }
+}
+
+namespace {
+
+/// Adds a code unit of UTF-16 in little-endian order.
+void put_utf16le(std::vector<std::byte>& out, u32 unit) {
+    out.push_back(static_cast<std::byte>(unit & 0xFFU));
+    out.push_back(static_cast<std::byte>((unit >> 8) & 0xFFU));
+}
+
+/// Adds one ID3v2.3 text frame: the ID, the size (not sync-safe in version 2.3), no flags, the encoding byte and
+/// the text, with no terminator.
+void put_text_frame(std::vector<std::byte>& out, const char* id, std::string_view utf8) {
+    if (utf8.empty()) {
+        return;
+    }
+    std::vector<u32> cps;
+    for (usize i = 0; i < utf8.size();) {
+        cps.push_back(text::next_code_point(utf8, i));
+    }
+    const bool latin1 = std::all_of(cps.begin(), cps.end(), [](u32 cp) { return cp < 0x100U; });
+    std::vector<std::byte> body;
+    if (latin1) {
+        body.push_back(std::byte{0});
+        for (const u32 cp : cps) {
+            body.push_back(static_cast<std::byte>(cp));
+        }
+    } else {
+        body.push_back(std::byte{1});
+        put_utf16le(body, 0xFEFFU);
+        for (const u32 cp : cps) {
+            if (cp >= 0x10000U) {
+                put_utf16le(body, 0xD800U + ((cp - 0x10000U) >> 10));
+                put_utf16le(body, 0xDC00U + ((cp - 0x10000U) & 0x3FFU));
+            } else {
+                put_utf16le(body, cp);
+            }
+        }
+    }
+    write_fourcc(out, id);
+    write_be<4>(out, body.size());
+    write_be<2>(out, 0);
+    out.insert(out.end(), body.begin(), body.end());
+}
+
+/// Gives "n" or "n/total" for TRCK and TPOS, or empty text when n is 0.
+std::string number_text(u32 n, u32 total) {
+    if (n == 0) {
+        return {};
+    }
+    return total == 0 ? std::to_string(n) : std::to_string(n) + "/" + std::to_string(total);
+}
+
+}  // namespace
+
+/// Adds the text frames of the fields that are set, then puts the header with the sync-safe size before them.
+std::vector<std::byte> encode_id3v23(const DsfTag& tag) {
+    if (tag.empty()) {
+        return {};
+    }
+    std::vector<std::byte> frames;
+    put_text_frame(frames, "TIT2", tag.title);
+    put_text_frame(frames, "TPE1", tag.artist);
+    put_text_frame(frames, "TALB", tag.album);
+    put_text_frame(frames, "TPE2", tag.album_artist);
+    put_text_frame(frames, "TCOM", tag.composer);
+    put_text_frame(frames, "TSRC", tag.isrc);
+    put_text_frame(frames, "TYER", tag.year);
+    put_text_frame(frames, "TRCK", number_text(tag.track, tag.track_total));
+    put_text_frame(frames, "TPOS", number_text(tag.disc, tag.disc_total));
+    std::vector<std::byte> out{std::byte{'I'}, std::byte{'D'}, std::byte{'3'},
+                               std::byte{3},   std::byte{0},   std::byte{0}};
+    const usize n = frames.size();
+    for (int shift = 21; shift >= 0; shift -= 7) {
+        out.push_back(static_cast<std::byte>((n >> shift) & 0x7FU));
+    }
+    out.insert(out.end(), frames.begin(), frames.end());
+    return out;
 }
 
 /// Tells the format from the first four bytes, then reads its header.
@@ -872,14 +967,22 @@ Result<void> DsdFileWriter::finish(const DsdiffMetadata& metadata) {
         if (!st.pending.front().empty()) {
             st.put_dsf_group();
         }
+        const u64 data_end = static_cast<u64>(st.out.tellp());
+        const auto tag = encode_id3v23(f.tag);
+        st.put(tag);
         const u64 total = static_cast<u64>(st.out.tellp());
         write_le<8>(v, total);
         st.patch(12, v);
+        if (!tag.empty()) {
+            v.clear();
+            write_le<8>(v, data_end);
+            st.patch(20, v);
+        }
         v.clear();
         write_le<8>(v, samples);
         st.patch(64, v);
         v.clear();
-        write_le<8>(v, total - st.data_at + 12);
+        write_le<8>(v, data_end - st.data_at + 12);
         st.patch(st.data_at - 8, v);
     } else {
         if (auto ok = check_metadata(metadata, samples, f.channels, f.sample_rate); !ok.ok()) {

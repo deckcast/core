@@ -153,6 +153,10 @@ protected:
     /// The base does nothing.
     virtual void on_free_in_use(u64 first, u64 count);
 
+    /// Makes check_allocation() report a range that one owner uses two times as a "cross-link". A FAT chain with a
+    /// loop does that and has its own finding, so the base does not report it.
+    void report_own_overlaps() noexcept { own_overlaps_ = true; }
+
     /// Gives the options.
     [[nodiscard]] const CheckOptions& options() const noexcept { return options_; }
     /// Gives the source. In the repair mode, its reads see the changed sectors.
@@ -195,6 +199,7 @@ private:
     bool repair_{false};                                 ///< The repair mode is on.
     bool paused_{false};                                 ///< pause_repair() stopped the plan of changes.
     std::vector<PlannedCopy> copies_;                    ///< The copies of the repair mode.
+    bool own_overlaps_{false};                           ///< A range that one owner uses two times is damage.
     std::vector<RepairAction> actions_;                  ///< The changes of the repair mode.
     std::map<u64, std::vector<u8>> patched_;             ///< The changed sectors, by sector index.
 };
@@ -210,5 +215,7 @@ using RepairerFactory = std::unique_ptr<VolumeChecker> (*)(BlockSource& source, 
 [[nodiscard]] std::unique_ptr<VolumeChecker> make_ext_checker(BlockSource& source, const CheckOptions& options);
 /// Makes the NTFS checker (ntfs_repair.cpp).
 [[nodiscard]] std::unique_ptr<VolumeChecker> make_ntfs_checker(BlockSource& source, const CheckOptions& options);
+/// Makes the HFS+ and HFSX checker (hfsplus_repair.cpp).
+[[nodiscard]] std::unique_ptr<VolumeChecker> make_hfsplus_checker(BlockSource& source, const CheckOptions& options);
 
 }  // namespace dc::fs::detail
