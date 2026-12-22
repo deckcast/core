@@ -4,6 +4,7 @@
 
 dc_add_library(sacd
   SOURCES
+    src/area_lists.cpp
     src/check.cpp
     src/image.cpp
     src/project.cpp

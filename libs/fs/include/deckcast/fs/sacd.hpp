@@ -6,7 +6,7 @@
 /// Read SACD disc images (Scarlet Book): the master TOC, the disc text, the stereo and multi-channel areas, their
 /// tracks and text, and the audio frames of a track as DSD or as DST frames.
 ///
-/// The reader is written from a clean-room description of the format, not from the code of other readers (see
+/// The reader is written from the documents of the format, not from the code of other readers (see
 /// docs/modules/fs.md). It reads images whose audio is not encrypted, with 2048, 2054 or 2064 bytes in each stored
 /// sector.
 
@@ -32,8 +32,8 @@ inline constexpr u32 kSacdFrameBytes = 4704;
 
 /// A genre entry: the table (0 none, 1 general, 2 Japanese) and the index in the table.
 struct SacdGenre {
-    u8 table{0};  ///< The genre table.
-    u8 index{0};  ///< The index in the table. In the general table, 1 to 29.
+    u8 table{0};   ///< The genre table.
+    u16 index{0};  ///< The index or the code in the table. In the general table, 1 to 29.
 };
 
 /// The text of an album or a disc.
@@ -53,18 +53,20 @@ struct SacdTrackText {
     std::string arranger;       ///< Item 5: the arranger.
     std::string message;        ///< Item 6: the message of the content provider.
     std::string extra_message;  ///< Item 7: an extra message.
+    std::string copyright;      ///< Item 8: the copyright. Discs of version 2 only.
 };
 
 /// A track of an area. Times are in SACD frames (1/75 s) from the start of the area.
 struct SacdTrack {
-    u32 number{0};       ///< The track number in the area, from 1.
-    u32 start_frame{0};  ///< The first frame of the track.
-    u32 frames{0};       ///< The length of the track in frames.
-    u32 start_lsn{0};    ///< The sector that holds the start of the track. A seek hint only.
-    u32 sectors{0};      ///< The number of sectors of the track.
-    std::string isrc;    ///< The ISRC, 12 characters, or empty.
-    SacdGenre genre;     ///< The genre.
-    SacdTrackText text;  ///< The text of the first text channel, in UTF-8 for the Latin character sets.
+    u32 number{0};             ///< The track number in the area, from 1.
+    u32 start_frame{0};        ///< The first frame of the track.
+    u32 frames{0};             ///< The length of the track in frames.
+    u32 start_lsn{0};          ///< The sector that holds the start of the track. A seek hint only.
+    u32 sectors{0};            ///< The number of sectors of the track.
+    std::vector<u32> indexes;  ///< The frames where index 2, 3 and so on start.
+    std::string isrc;          ///< The ISRC, 12 characters, or empty.
+    SacdGenre genre;           ///< The genre.
+    SacdTrackText text;        ///< The text of the first text channel, in UTF-8 for the Latin character sets.
 };
 
 /// The frame format of an area.
@@ -92,6 +94,8 @@ struct SacdArea {
     std::string description;                               ///< The area description.
     std::string copyright;                                 ///< The area copyright.
     std::vector<SacdTrack> tracks;                         ///< The tracks, in order.
+    u32 access_step{0};                                    ///< The frames between the entries of the access list.
+    std::vector<u32> access_lsns;  ///< The sector where each frame n × access_step starts. DST areas only.
 
     /// Gives the number of bytes in one plain DSD frame: channels × 4704.
     [[nodiscard]] u32 frame_bytes() const noexcept { return channels * kSacdFrameBytes; }
@@ -100,7 +104,7 @@ struct SacdArea {
 /// The facts of an SACD image, from its master TOC and area TOCs.
 struct SacdDisc {
     u32 stored_sector_size{2048};           ///< The size of a sector in the image: 2048, 2054 or 2064.
-    u8 version_major{0};                    ///< The format version, major (1).
+    u8 version_major{0};                    ///< The format version, major (1 or 2).
     u8 version_minor{0};                    ///< The format version, minor (20).
     u16 set_size{0};                        ///< The number of discs in the album.
     u16 sequence{0};                        ///< The number of this disc in the album, from 1.

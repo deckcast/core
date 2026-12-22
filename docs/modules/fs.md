@@ -933,13 +933,15 @@ The reader gives back each field that the builder writes. The tests build volume
 `read_sacd(source)` reads an SACD disc image (Scarlet Book) without encryption. The image can have 2048, 2054 or 2064 bytes in each stored sector. The reader finds the size from the place of the master TOC.
 
 - `SacdDisc` holds the master TOC: the version, the album set, the catalogue numbers, the genres, the date, the language and the album and disc text. It also holds the stereo area and the multi-channel area, when the disc has them.
-- `SacdArea` holds the area TOC: the frame format (plain DSD 3 in 14, 3 in 16, or DST), the channels, the play time, the audio sectors, the area text and the tracks.
-- `SacdTrack` holds the start and the length in frames (1/75 s), the start sector, the ISRC, the genre and the track text.
-- `read_sacd_frames(source, disc, area, first, count)` gives the audio frames from frame `first`. It selects the frames by the time codes in the audio sectors. The start sector of a track is only a seek hint.
-- `read_sacd_track(source, disc, area, track)` gives a track as `formats::DsdAudio`, which `formats::write_dsf` and `formats::write_dsdiff` can write. A DST-coded frame gives `ErrorCode::unsupported`, because core has no DST decoder yet. A missing frame becomes DSD silence.
+- `SacdArea` holds the area TOC: the frame format (plain DSD 3 in 14, 3 in 16, or DST), the channels, the play time, the audio sectors, the area text, the tracks and the entries of the access list.
+- `SacdTrack` holds the start and the length in frames (1/75 s), the start sector, the index points, the ISRC, the genre and the track text.
+- `read_sacd_frames(source, disc, area, first, count)` gives the audio frames from frame `first`. It selects the frames by the time codes in the audio sectors. The start sector of a track and the access list of a DST area are only seek hints.
+- `read_sacd_track(source, disc, area, track)` gives a track as `formats::DsdAudio`, which `formats::write_dsf` and `formats::write_dsdiff` can write. A DST-coded frame gives `ErrorCode::unsupported`: read the frames with `read_sacd_frames` and decode them with `dsp::DstDecoder`. A missing frame becomes DSD silence.
 - Text in the Latin character sets becomes UTF-8. Other character sets are given back without a change.
 
-The reader is written from a clean-room description of the format, not from the code of other readers. The tests build images with `tests/sacd_image.hpp`. The reader also gives the same bytes as an independent test image of the clean-room work (the SHA-256 of each channel).
+The reader takes versions 1 and 2 of the format. For a version 2 disc, it reads the area TOCs for older players, so it does not show bonus tracks. The pointers of the area TOC give the places of its lists. The images of the first writer of core have no pointers, so the reader then looks for the lists by their names.
+
+The reader is written from the documents of the format, not from the code of other readers. The tests build images with `tests/sacd_image.hpp`. The reader also gives the same bytes as an independent test image of the clean-room work (the SHA-256 of each channel).
 
 ## Photo CD
 
@@ -1010,6 +1012,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_IsoBuildData`: build a volume with one file of 8 MiB.
 - `BM_UdfBridgeManyFiles`: build a bridge volume (ISO 9660, Joliet and UDF 2.01) with 1600 small files in 40 folders.
 - `BM_SacdReadTrack`: read a stereo SACD track of 10 seconds as DSD.
+- `BM_SacdSeekInDstTrack`: read 1 second of DST frames near the end of a track of 2 minutes.
 - `BM_PhotoCd16Base`: decode a Photo CD picture at 16Base (3072 x 2048).
 - `BM_PhotoCdBaseRgb`: turn a Base Photo CD picture (768 x 512) into RGB.
 - `BM_PhotoCdEncode16Base`: encode a 16Base Image Pac from PhotoYCC planes.

@@ -916,6 +916,23 @@ void BM_SacdReadTrack(benchmark::State& state) {
 }
 BENCHMARK(BM_SacdReadTrack);
 
+/// Reads 1 s of DST frames near the end of a track of 2 minutes. The access list gives the place to start.
+void BM_SacdSeekInDstTrack(benchmark::State& state) {
+    constexpr dc::u32 kFrames = 9'000;
+    dc::fs::test::SacdTestDisc d;
+    d.dst = true;
+    d.tracks = {dc::fs::test::SacdTestTrack{kFrames, "Two minutes", "", ""}};
+    d.dst_frames.assign(kFrames, std::vector<u8>(4'000, 0x80));
+    dc::fs::MemorySource src(dc::fs::test::build_sacd(d), 2048);
+    const dc::fs::SacdDisc disc = dc::fs::read_sacd(src).value();
+    for (auto _ : state) {
+        auto frames = dc::fs::read_sacd_frames(src, disc, *disc.stereo, kFrames - 150, 75);
+        benchmark::DoNotOptimize(frames.value().size());
+    }
+    state.SetItemsProcessed(state.iterations() * 75);
+}
+BENCHMARK(BM_SacdSeekInDstTrack);
+
 #ifdef DC_PHOTO_CD_VECTORS
 
 /// Reads the 16Base Image Pac of the clean-room vectors (3.4 MiB after gunzip).
