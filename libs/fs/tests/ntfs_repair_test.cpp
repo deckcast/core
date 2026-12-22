@@ -189,10 +189,27 @@ RepairReport repaired(Bytes& b, bool dry_run = false) {
     return report.ok() ? std::move(report).value() : RepairReport{};
 }
 
+/// Gives the value of an environment variable, or the standard value if it is not set.
+std::string setting(const char* name, std::string standard = {}) {
+#if defined(_MSC_VER)
+    char* text = nullptr;
+    usize size = 0;
+    if (_dupenv_s(&text, &size, name) == 0 && text != nullptr) {
+        standard = text;
+        std::free(text);
+    }
+#else
+    if (const char* text = std::getenv(name); text != nullptr) {  // NOLINT(concurrency-mt-unsafe)
+        standard = text;
+    }
+#endif
+    return standard;
+}
+
 /// Writes a volume to the folder of DC_NTFS_REPAIR_DIR, for a check with other programs.
 void save(const Bytes& b, const std::string& name) {
-    if (const char* folder = std::getenv("DC_NTFS_REPAIR_DIR"); folder != nullptr) {
-        std::ofstream out(std::string(folder) + "/" + name + ".img", std::ios::binary);
+    if (const std::string folder = setting("DC_NTFS_REPAIR_DIR"); !folder.empty()) {
+        std::ofstream out(folder + "/" + name + ".img", std::ios::binary);
         out.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
     }
 }
@@ -752,12 +769,8 @@ TEST(NtfsRepair, SurvivesDamagedVolumes) {
     const Bytes volumes[] = {written_volume(), rich_volume(), written_volume(512)};
     u32 clean = 0;
     // Other rounds, for a long search by hand: each round has its own seed, thus one round can run alone.
-    const auto setting = [](const char* name, int standard) {
-        const char* text = std::getenv(name);
-        return text != nullptr ? std::atoi(text) : standard;
-    };
-    const int first = setting("DC_NTFS_REPAIR_FIRST", 0);
-    const int rounds = setting("DC_NTFS_REPAIR_ROUNDS", 45);
+    const int first = std::stoi(setting("DC_NTFS_REPAIR_FIRST", "0"));
+    const int rounds = std::stoi(setting("DC_NTFS_REPAIR_ROUNDS", "45"));
     for (int round = first; round < first + rounds; ++round) {
         std::mt19937 random(static_cast<u32>(round));
         SCOPED_TRACE(round);
