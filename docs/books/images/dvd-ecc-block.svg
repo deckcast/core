@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 358" width="960" height="358" role="img" aria-label="An ECC block and its recording frames" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="357" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">An ECC block and its recording frames</text>
+<rect x="24.0" y="58.0" width="330.0" height="220.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="189.0" y="164.5" font-size="14" text-anchor="middle" fill="#1f2933">16 scrambled frames</text>
+<text x="189.0" y="181.5" font-size="14" text-anchor="middle" fill="#1f2933">192 rows × 172 bytes</text>
+<rect x="354.0" y="58.0" width="110.0" height="220.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="409.0" y="164.5" font-size="14" text-anchor="middle" fill="#1f2933">PI</text>
+<text x="409.0" y="181.5" font-size="14" text-anchor="middle" fill="#1f2933">10 bytes</text>
+<rect x="24.0" y="278.0" width="330.0" height="56.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="189.0" y="311.0" font-size="14" text-anchor="middle" fill="#1f2933">PO: 16 rows</text>
+<rect x="354.0" y="278.0" width="110.0" height="56.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="409.0" y="311.0" font-size="14" text-anchor="middle" fill="#1f2933">PI of PO</text>
+<polyline points="472.0,196.0 530.0,196.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<rect x="538.0" y="58.0" width="398.0" height="50.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="737.0" y="88.0" font-size="14" text-anchor="middle" fill="#1f2933">Rows 0 to 11</text>
+<rect x="538.0" y="108.0" width="398.0" height="26.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="737.0" y="126.0" font-size="14" text-anchor="middle" fill="#1f2933">PO row 0</text>
+<rect x="538.0" y="134.0" width="398.0" height="50.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="737.0" y="164.0" font-size="14" text-anchor="middle" fill="#1f2933">Rows 12 to 23</text>
+<rect x="538.0" y="184.0" width="398.0" height="26.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="737.0" y="202.0" font-size="14" text-anchor="middle" fill="#1f2933">PO row 1</text>
+<rect x="538.0" y="210.0" width="398.0" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="737.0" y="239.0" font-size="14" text-anchor="middle" fill="#1f2933">…</text>
+<rect x="538.0" y="258.0" width="398.0" height="50.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="737.0" y="288.0" font-size="14" text-anchor="middle" fill="#1f2933">Rows 180 to 191</text>
+<rect x="538.0" y="308.0" width="398.0" height="26.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="737.0" y="326.0" font-size="14" text-anchor="middle" fill="#1f2933">PO row 15</text>
+</svg>

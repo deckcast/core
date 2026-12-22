@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 261" width="960" height="261" role="img" aria-label="The scrambler of a CD-ROM" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="260" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">The scrambler of a CD-ROM</text>
+<rect x="792.0" y="124.0" width="48.0" height="40.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="816.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r0</text>
+<rect x="744.0" y="124.0" width="48.0" height="40.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="768.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r1</text>
+<rect x="696.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="720.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r2</text>
+<rect x="648.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="672.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r3</text>
+<rect x="600.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="624.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r4</text>
+<rect x="552.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="576.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r5</text>
+<rect x="504.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="528.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r6</text>
+<rect x="456.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="480.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r7</text>
+<rect x="408.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="432.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r8</text>
+<rect x="360.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="384.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r9</text>
+<rect x="312.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="336.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r10</text>
+<rect x="264.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="288.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r11</text>
+<rect x="216.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="240.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r12</text>
+<rect x="168.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="192.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r13</text>
+<rect x="120.0" y="124.0" width="48.0" height="40.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="144.0" y="149.0" font-size="14" text-anchor="middle" fill="#1f2933">r14</text>
+<polyline points="768.0,124.0 768.0,102.0 781.0,102.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="816.0,124.0 816.0,102.0 803.0,102.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<circle cx="792.0" cy="102.0" r="11" fill="#ffffff" stroke="#1f2933"/>
+<text x="792.0" y="107.0" font-size="16" text-anchor="middle" fill="#1f2933">⊕</text>
+<polyline points="792.0,91.0 792.0,78.0 94.0,78.0 94.0,144.0 120.0,144.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="443.0" y="71.0" font-size="12" text-anchor="middle" fill="#5b6875">Feedback</text>
+<polyline points="816.0,164.0 816.0,190.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="816.0" y="208.0" font-size="13" text-anchor="middle" fill="#1f2933">Scramble bit</text>
+<polyline points="270.0,184.0 350.0,184.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="260.0" y="188.0" font-size="12" text-anchor="end" fill="#5b6875">Shift to the right</text>
+<text x="24.0" y="237.0" font-size="13" text-anchor="start" fill="#5b6875">The register starts with r0 = 1 and all other bits 0. The first scramble bit goes with the least significant bit of byte 12.</text>
+</svg>

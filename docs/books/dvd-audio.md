@@ -16,6 +16,8 @@ DeckCast wrote this document. It is not the DVD-Audio book of the DVD Forum, and
 
 ## 2 Structure
 
+![From the disc to a pack](images/dvd-audio-structure.svg)
+
 ### 2.1 Files
 
 All files are in the folder `AUDIO_TS`, in this order on the disc, one after the other.

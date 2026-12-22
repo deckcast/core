@@ -16,6 +16,8 @@ DeckCast wrote this document. It is not the Red Book of Philips and Sony, and it
 
 ### 2.1 Dimensions
 
+![The areas of a 120 mm CD, from the centre to the outer side](images/cd-disc-areas.svg)
+
 | Property | 120 mm disc | 80 mm disc |
 | --- | --- | --- |
 | Outer diameter | 120 ± 0.3 mm | 80 ± 0.2 mm |
@@ -67,6 +69,8 @@ The 3T signal has a frequency of 720 kHz. The 11T signal has a frequency of 196 
 
 ### 4.1 Channel frame
 
+![A channel frame: 588 channel bits](images/cd-channel-frame.svg)
+
 A channel frame holds 6 stereo samples and has 588 channel bits:
 
 | Part | Channel bits |
@@ -89,6 +93,8 @@ A channel frame holds 6 stereo samples and has 588 channel bits:
 
 ### 4.3 Control symbols
 
+![A section: 98 channel frames with one control symbol each](images/cd-section.svg)
+
 Each channel frame carries one control symbol. The 98 control symbols of a section make the sub-channel. The first two symbols are special patterns that are not in the EFM table:
 
 | Symbol | Pattern |
@@ -100,6 +106,8 @@ The other 96 symbols each hold one bit of the sub-channels P, Q, R, S, T, U, V a
 
 ## 5 Error correction (CIRC)
 
+![The CIRC encoder](images/cd-circ.svg)
+
 CIRC is two Reed-Solomon codes with interleaving between them. Both codes use GF(2⁸) with the polynomial x⁸ + x⁴ + x³ + x² + 1. The primitive element α is 2.
 
 An encoder does these steps on the 24 bytes of each channel frame:
@@ -110,6 +118,12 @@ An encoder does these steps on the 24 bytes of each channel frame:
 4. Calculate the four P parity symbols. This is the C1 code, (32, 28).
 5. Delay each second symbol by one channel frame.
 6. Invert all bits of the P and Q parity symbols.
+
+The parity symbols make these four sums zero, for the *n* symbols *s* of a code word (*n* = 28 for C2 and 32 for C1):
+
+```math
+\sum_{i=0}^{n-1} s_i \, \alpha^{k(n-1-i)} = 0 \qquad k = 0, 1, 2, 3
+```
 
 The delay of the interleave is between 3 and 108 channel frames. C1 corrects small random errors and marks bad frames. C2 corrects long bursts. When C2 cannot correct a sample, a player interpolates.
 

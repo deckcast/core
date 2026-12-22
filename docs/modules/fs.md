@@ -196,7 +196,7 @@ UDF 2.50 and 2.60 put the file set, the file entries and the folders in a metada
 - The metadata file starts at block 32 of partition 0. Its size is a multiple of 32 blocks. The mirror file follows it, with the same bytes.
 - The file set descriptor, the file identifiers and the root entry point to partition reference 1. The file entry of a file has long allocation descriptors to its data in partition 0.
 
-Sources: ECMA-167 3rd edition (volume and file structure), the OSTA UDF specification revision 2.01, and revision 2.60 for the metadata partition. Both are public specifications. The builder was written from these specifications, not from the code of other UDF programs. The tests read the volumes with a small UDF reader in the test file. It checks each tag, the CRC, the reserve sequence and the file data. Outside the tests, the images were also opened with 7-Zip (all revisions) and pycdlib (1.02 to 2.01; pycdlib does not read the metadata partition).
+Sources: ECMA-167 3rd edition (volume and file structure), the OSTA UDF specification revision 2.01, and revision 2.60 for the metadata partition. [ECMA TR/112](https://ecma-international.org/publications-and-standards/technical-reports/ecma-tr-112/) has all the revisions from 1.02 to 2.60. All of these are public specifications. The builder was written from these specifications, not from the code of other UDF programs. The tests read the volumes with a small UDF reader in the test file. It checks each tag, the CRC, the reserve sequence and the file data. Outside the tests, the images were also opened with 7-Zip (all revisions) and pycdlib (1.02 to 2.01; pycdlib does not read the metadata partition).
 
 ## Bootable discs
 

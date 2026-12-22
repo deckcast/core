@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 179" width="960" height="179" role="img" aria-label="The layout of a UDF bridge disc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="178" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">The layout of a UDF bridge disc</text>
+<rect x="24.0" y="58.0" width="70.8" height="60.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="59.4" y="93.0" font-size="14" text-anchor="middle" fill="#1f2933">Zeros</text>
+<text x="24.0" y="133.0" font-size="12" text-anchor="start" fill="#5b6875">0</text>
+<rect x="94.8" y="58.0" width="124.0" height="60.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="156.8" y="84.5" font-size="14" text-anchor="middle" fill="#1f2933">ISO 9660</text>
+<text x="156.8" y="101.5" font-size="14" text-anchor="middle" fill="#1f2933">descriptors</text>
+<text x="94.8" y="133.0" font-size="12" text-anchor="middle" fill="#5b6875">16</text>
+<rect x="218.8" y="58.0" width="79.7" height="60.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="258.6" y="76.0" font-size="14" text-anchor="middle" fill="#1f2933">BEA01</text>
+<text x="258.6" y="93.0" font-size="14" text-anchor="middle" fill="#1f2933">NSR02</text>
+<text x="258.6" y="110.0" font-size="14" text-anchor="middle" fill="#1f2933">TEA01</text>
+<rect x="298.5" y="58.0" width="124.0" height="60.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="360.5" y="84.5" font-size="14" text-anchor="middle" fill="#1f2933">Volume</text>
+<text x="360.5" y="101.5" font-size="14" text-anchor="middle" fill="#1f2933">descriptors</text>
+<text x="298.5" y="133.0" font-size="12" text-anchor="middle" fill="#5b6875">32</text>
+<rect x="422.4" y="58.0" width="70.8" height="60.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="457.9" y="93.0" font-size="14" text-anchor="middle" fill="#1f2933">Copy</text>
+<rect x="493.3" y="58.0" width="88.5" height="60.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="537.6" y="93.0" font-size="14" text-anchor="middle" fill="#1f2933">Anchor</text>
+<text x="493.3" y="133.0" font-size="12" text-anchor="middle" fill="#5b6875">256</text>
+<rect x="581.8" y="58.0" width="265.6" height="60.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="714.6" y="84.5" font-size="14" text-anchor="middle" fill="#1f2933">UDF partition</text>
+<text x="714.6" y="101.5" font-size="14" text-anchor="middle" fill="#1f2933">Folders and files</text>
+<text x="581.8" y="133.0" font-size="12" text-anchor="middle" fill="#5b6875">257</text>
+<rect x="847.5" y="58.0" width="88.5" height="60.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="891.7" y="93.0" font-size="14" text-anchor="middle" fill="#1f2933">Anchor</text>
+<text x="847.5" y="133.0" font-size="12" text-anchor="middle" fill="#5b6875">N</text>
+<text x="24.0" y="155.0" font-size="13" text-anchor="start" fill="#5b6875">The numbers are sectors. Both file systems use the same file data.</text>
+</svg>

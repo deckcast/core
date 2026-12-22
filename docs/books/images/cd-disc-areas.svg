@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 167" width="960" height="167" role="img" aria-label="The areas of a 120 mm CD, from the centre to the outer side" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="166" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">The areas of a 120 mm CD, from the centre to the outer side</text>
+<rect x="24.0" y="58.0" width="94.3" height="48.0" fill="#eaf5fa" stroke="#7fa9bd"/>
+<text x="71.2" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Hole</text>
+<text x="24.0" y="121.0" font-size="12" text-anchor="start" fill="#5b6875">0</text>
+<rect x="118.3" y="58.0" width="62.9" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="149.8" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933"></text>
+<text x="118.3" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">15 mm</text>
+<rect x="181.2" y="58.0" width="110.1" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="236.3" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Clamping area</text>
+<text x="181.2" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">26 mm</text>
+<rect x="291.3" y="58.0" width="62.9" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="322.8" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933"></text>
+<text x="291.3" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">33 mm</text>
+<rect x="354.2" y="58.0" width="94.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="401.4" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Lead-in</text>
+<text x="354.2" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">46 mm</text>
+<rect x="448.6" y="58.0" width="393.1" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="645.1" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Program area</text>
+<text x="448.6" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">50 mm</text>
+<rect x="841.7" y="58.0" width="94.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="888.8" y="87.0" font-size="14" text-anchor="middle" fill="#1f2933">Lead-out</text>
+<text x="841.7" y="121.0" font-size="12" text-anchor="middle" fill="#5b6875">116 mm</text>
+<text x="936.0" y="121.0" font-size="12" text-anchor="end" fill="#5b6875">120 mm</text>
+<text x="24.0" y="143.0" font-size="13" text-anchor="start" fill="#5b6875">The numbers are diameters. The areas are not to scale. The lead-out starts after the last track, so it can start before 116 mm.</text>
+</svg>

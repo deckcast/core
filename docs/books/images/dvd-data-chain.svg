@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 240" width="960" height="240" role="img" aria-label="From user data to channel bits" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="239" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">From user data to channel bits</text>
+<rect x="24.0" y="58.0" width="190.0" height="58.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="119.0" y="83.5" font-size="14" text-anchor="middle" fill="#1f2933">Main data</text>
+<text x="119.0" y="100.5" font-size="14" text-anchor="middle" fill="#1f2933">2048 bytes</text>
+<rect x="264.7" y="58.0" width="190.0" height="58.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="359.7" y="83.5" font-size="14" text-anchor="middle" fill="#1f2933">Data frame</text>
+<text x="359.7" y="100.5" font-size="14" text-anchor="middle" fill="#1f2933">2064 bytes</text>
+<rect x="505.3" y="58.0" width="190.0" height="58.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="600.3" y="83.5" font-size="14" text-anchor="middle" fill="#1f2933">Scrambled frame</text>
+<text x="600.3" y="100.5" font-size="14" text-anchor="middle" fill="#1f2933">2064 bytes</text>
+<rect x="746.0" y="58.0" width="190.0" height="58.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="841.0" y="83.5" font-size="14" text-anchor="middle" fill="#1f2933">ECC block</text>
+<text x="841.0" y="100.5" font-size="14" text-anchor="middle" fill="#1f2933">208 × 182 bytes</text>
+<rect x="505.3" y="160.0" width="190.0" height="58.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="600.3" y="185.5" font-size="14" text-anchor="middle" fill="#1f2933">16 recording frames</text>
+<text x="600.3" y="202.5" font-size="14" text-anchor="middle" fill="#1f2933">13 × 182 bytes</text>
+<rect x="264.7" y="160.0" width="190.0" height="58.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="359.7" y="185.5" font-size="14" text-anchor="middle" fill="#1f2933">Physical sector</text>
+<text x="359.7" y="202.5" font-size="14" text-anchor="middle" fill="#1f2933">38 688 channel bits</text>
+<rect x="24.0" y="160.0" width="190.0" height="58.0" fill="#f6d5d5" stroke="#b04848"/>
+<text x="119.0" y="194.0" font-size="14" text-anchor="middle" fill="#1f2933">Pits on the disc</text>
+<polyline points="214.0,87.0 264.7,87.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="239.3" y="80.0" font-size="12" text-anchor="middle" fill="#5b6875">+ 16</text>
+<polyline points="454.7,87.0 505.3,87.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="695.3,87.0 746.0,87.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="720.7" y="80.0" font-size="12" text-anchor="middle" fill="#5b6875">× 16</text>
+<polyline points="841.0,116.0 841.0,138.0 600.3,138.0 600.3,160.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="505.3,189.0 454.7,189.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="264.7,189.0 214.0,189.0" fill="none" stroke="#5b6875" stroke-width="1.4" marker-end="url(#arrow)"/>
+</svg>

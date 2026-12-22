@@ -18,6 +18,8 @@ A commercial SACD is encrypted. This document describes only the structure of th
 
 ### 2.1 Disc types
 
+![The three types of Super Audio CD](images/sacd-disc-types.svg)
+
 | Type | Structure | Capacity of the high-density layers |
 | --- | --- | --- |
 | Single layer | One high-density layer | 4.7 GB |
@@ -29,6 +31,8 @@ A commercial SACD is encrypted. This document describes only the structure of th
 - The high-density layer of a hybrid disc lets the 780 nm light through. A CD player reads the CD layer behind it.
 
 ### 2.2 Layout
+
+![The layout of a Super Audio CD](images/sacd-layout.svg)
 
 | LSN | Contents |
 | --- | --- |
@@ -218,7 +222,9 @@ DST frames do not have a constant size. This list helps a player to find a time.
 | 16 | 5 × *n* | The main list |
 | 32 768 | 27 × *m* | The detailed lists |
 
-    n = 1 + (total frames − 1) / s        (round down)
+```math
+n = 1 + \left\lfloor \frac{\mathrm{total\ frames} - 1}{s} \right\rfloor
+```
 
 A main list entry has 2 bytes and then a 3-byte sector number. This is the sector where frame *N* × *s* starts.
 

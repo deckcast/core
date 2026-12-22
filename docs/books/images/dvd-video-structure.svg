@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 727" width="960" height="727" role="img" aria-label="From the disc to a pack" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="726" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">From the disc to a pack</text>
+<text x="24.0" y="69.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Files of VIDEO_TS</text>
+<rect x="24.0" y="78.0" width="165.8" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="106.9" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">VMG</text>
+<text x="106.9" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">The disc</text>
+<rect x="189.8" y="78.0" width="331.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="355.6" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">VTS 01</text>
+<rect x="521.5" y="78.0" width="331.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="687.3" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">VTS 02</text>
+<rect x="853.1" y="78.0" width="82.9" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="894.5" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">…</text>
+<polyline points="189.8,126.0 24.0,162.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="521.5,126.0 936.0,162.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="179.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">One title set</text>
+<rect x="24.0" y="188.0" width="124.9" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="86.5" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">IFO</text>
+<text x="86.5" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">Tables</text>
+<rect x="148.9" y="188.0" width="162.4" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="230.1" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">Menu VOB</text>
+<text x="230.1" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">(optional)</text>
+<rect x="311.3" y="188.0" width="499.7" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="561.2" y="217.0" font-size="14" text-anchor="middle" fill="#1f2933">Title VOB files</text>
+<rect x="811.1" y="188.0" width="124.9" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="873.5" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">BUP</text>
+<text x="873.5" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">Copy</text>
+<polyline points="311.3,236.0 24.0,272.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="811.1,236.0 936.0,272.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="289.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Title stream</text>
+<rect x="24.0" y="298.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="154.3" y="327.0" font-size="14" text-anchor="middle" fill="#1f2933">VOB 1</text>
+<rect x="284.6" y="298.0" width="390.9" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="480.0" y="327.0" font-size="14" text-anchor="middle" fill="#1f2933">VOB 2</text>
+<rect x="675.4" y="298.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="805.7" y="327.0" font-size="14" text-anchor="middle" fill="#1f2933">VOB 3</text>
+<polyline points="284.6,346.0 24.0,382.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="675.4,346.0 936.0,382.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="399.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">One VOB</text>
+<rect x="24.0" y="408.0" width="304.0" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="176.0" y="437.0" font-size="14" text-anchor="middle" fill="#1f2933">Cell 1</text>
+<rect x="328.0" y="408.0" width="304.0" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="480.0" y="437.0" font-size="14" text-anchor="middle" fill="#1f2933">Cell 2</text>
+<rect x="632.0" y="408.0" width="304.0" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="784.0" y="437.0" font-size="14" text-anchor="middle" fill="#1f2933">Cell 3</text>
+<polyline points="328.0,456.0 24.0,492.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="632.0,456.0 936.0,492.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="509.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">One cell</text>
+<rect x="24.0" y="518.0" width="202.7" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="125.3" y="547.0" font-size="14" text-anchor="middle" fill="#1f2933">VOBU</text>
+<rect x="226.7" y="518.0" width="202.7" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="328.0" y="547.0" font-size="14" text-anchor="middle" fill="#1f2933">VOBU</text>
+<rect x="429.3" y="518.0" width="202.7" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="530.7" y="547.0" font-size="14" text-anchor="middle" fill="#1f2933">VOBU</text>
+<rect x="632.0" y="518.0" width="202.7" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="733.3" y="547.0" font-size="14" text-anchor="middle" fill="#1f2933">VOBU</text>
+<rect x="834.7" y="518.0" width="101.3" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="885.3" y="547.0" font-size="14" text-anchor="middle" fill="#1f2933">…</text>
+<polyline points="226.7,566.0 24.0,602.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="429.3,566.0 936.0,602.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="619.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">One VOBU</text>
+<rect x="24.0" y="628.0" width="115.4" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="81.7" y="657.0" font-size="14" text-anchor="middle" fill="#1f2933">NAV</text>
+<rect x="139.4" y="628.0" width="115.4" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="197.2" y="657.0" font-size="14" text-anchor="middle" fill="#1f2933">Video</text>
+<rect x="254.9" y="628.0" width="115.4" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="312.6" y="657.0" font-size="14" text-anchor="middle" fill="#1f2933">Video</text>
+<rect x="370.3" y="628.0" width="115.4" height="48.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="428.1" y="657.0" font-size="14" text-anchor="middle" fill="#1f2933">Audio</text>
+<rect x="485.8" y="628.0" width="115.4" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="543.5" y="657.0" font-size="14" text-anchor="middle" fill="#1f2933">Video</text>
+<rect x="601.2" y="628.0" width="150.1" height="48.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="676.3" y="657.0" font-size="14" text-anchor="middle" fill="#1f2933">Sub-picture</text>
+<rect x="751.3" y="628.0" width="115.4" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="809.0" y="657.0" font-size="14" text-anchor="middle" fill="#1f2933">Video</text>
+<rect x="866.7" y="628.0" width="69.3" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="901.4" y="657.0" font-size="14" text-anchor="middle" fill="#1f2933">…</text>
+<text x="24.0" y="703.0" font-size="13" text-anchor="start" fill="#5b6875">Each box of the lowest strip is one pack: one sector of 2048 bytes.</text>
+</svg>

@@ -13,6 +13,8 @@ DeckCast wrote this document. It is not a book of the DVD Forum. The sources are
 
 ## 2 Layout
 
+![The layout of a UDF bridge disc](images/dvd-file-system-layout.svg)
+
 | Sector | Contents |
 | --- | --- |
 | 0 to 15 | Zeros |
@@ -74,6 +76,8 @@ A string starts with a compression byte: 8 = one byte for each character, 16 = t
 
 ## 4 UDF volume
 
+![How a reader finds a file](images/dvd-file-system-path.svg)
+
 A reader does these steps:
 
 1. Read sector 256. The anchor has the extent of the volume descriptor sequence at byte 16, and the extent of the copy at byte 24.
@@ -83,6 +87,38 @@ A reader does these steps:
 5. In the file set descriptor, read the address of the root folder at byte 400.
 
 The version is `0102h` for UDF 1.02. The domain identifier is `*OSTA UDF Compliant`.
+
+### 4.1 Rules of UDF 1.02
+
+| Item | Rule |
+| --- | --- |
+| Volume descriptor sequence and its copy | A minimum of 16 sectors each |
+| Primary volume, partition and logical volume descriptors | One of each on a DVD-ROM |
+| Unallocated space descriptor | One, also when no space is free |
+| Logical volume integrity descriptor | Necessary |
+| Partition map | Type 1 only |
+| Name of the logical volume | Must not be empty. Give each different disc a different name |
+| File entry | Not larger than one block |
+| File identifier | Not larger than one block |
+| Name of a file | 255 bytes maximum |
+| Path | 1023 bytes maximum |
+| One extent | 2³⁰ − 2048 bytes maximum |
+| Allocation descriptors | Short and long only |
+
+UDF 2.00 and later versions use `NSR03` and descriptor version 3. A DVD-Video disc must not use them.
+
+### 4.2 Logical volume integrity
+
+The descriptor has a free space table and a size table, with one 4-byte number for each partition. On a DVD-ROM, the free space is 0. The program data follows the tables:
+
+| Pos | Len | Contents |
+| --- | --- | --- |
+| 0 | 32 | Identifier of the program that wrote the disc |
+| 32 | 4 | The number of files |
+| 36 | 4 | The number of folders, with the root folder |
+| 40 | 2 | The minimum UDF version to read the disc |
+| 42 | 2 | The minimum UDF version to write the disc |
+| 44 | 2 | The maximum UDF version of the programs that wrote the disc |
 
 ## 5 Files and folders
 
@@ -140,6 +176,8 @@ A DVD player has a small UDF reader and does not read ISO 9660. The UDF specific
 6. Use names with one byte for each character.
 7. Put the `VIDEO_TS` folder in the root folder. Do not use links.
 
+The player reads `VIDEO_TS.IFO` first. Rules 3 to 7 apply only to the files that the player needs.
+
 These rules are for the disc maker:
 
 - Write the ISO 9660 file system too, for older computers.
@@ -151,5 +189,5 @@ A DVD-ROM for computers can have other files and folders on the same disc.
 
 - [ECMA-167](https://ecma-international.org/publications-and-standards/standards/ecma-167/), 3rd edition: the volume and file structure that UDF uses.
 - [ECMA-119](https://ecma-international.org/publications-and-standards/standards/ecma-119/): the same as ISO 9660.
-- [UDF 2.60](https://archive.org/details/universal-disk-format-specification-revision-2.60), OSTA. Section 6.9 has the rules for DVD-Video. We could not open revision 1.02. The values that are special to 1.02 come from `dc_fs`.
+- [ECMA TR/112](https://ecma-international.org/publications-and-standards/technical-reports/ecma-tr-112/): the UDF specification of OSTA, as free documents. [Part 7](https://ecma-international.org/wp-content/uploads/ECMA_TR-112-7_1st_edition_december_2023.pdf) is UDF 1.02. Its section 6.9 has the rules for DVD-Video. [Part 5](https://ecma-international.org/wp-content/uploads/ECMA_TR-112-5_1st_edition_december_2023.pdf) is UDF 2.00.
 - The `dc_fs` library of DeckCast.

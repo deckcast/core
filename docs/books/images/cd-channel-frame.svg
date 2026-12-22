@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 259" width="960" height="259" role="img" aria-label="A channel frame: 588 channel bits" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="258" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">A channel frame: 588 channel bits</text>
+<text x="24.0" y="69.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Before the channel code: 33 symbols of 8 bits</text>
+<rect x="24.0" y="78.0" width="93.1" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="70.5" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">Control</text>
+<text x="70.5" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">1</text>
+<rect x="117.1" y="78.0" width="279.2" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="256.7" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">Data</text>
+<text x="256.7" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">12</text>
+<rect x="396.2" y="78.0" width="130.3" height="48.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="461.4" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">Q parity</text>
+<text x="461.4" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">4</text>
+<rect x="526.5" y="78.0" width="279.2" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="666.1" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">Data</text>
+<text x="666.1" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">12</text>
+<rect x="805.7" y="78.0" width="130.3" height="48.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="870.9" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">P parity</text>
+<text x="870.9" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">4</text>
+<text x="24.0" y="151.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">On the disc</text>
+<rect x="24.0" y="160.0" width="106.8" height="48.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="77.4" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">Sync</text>
+<text x="77.4" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">24</text>
+<rect x="130.8" y="160.0" width="41.1" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="151.4" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">M</text>
+<text x="151.4" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">3</text>
+<rect x="171.9" y="160.0" width="106.8" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="225.3" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">Control</text>
+<text x="225.3" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">14</text>
+<rect x="278.7" y="160.0" width="41.1" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="299.2" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">M</text>
+<text x="299.2" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">3</text>
+<rect x="319.8" y="160.0" width="115.0" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="377.3" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">Symbol 1</text>
+<text x="377.3" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">14</text>
+<rect x="434.8" y="160.0" width="41.1" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="455.4" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">M</text>
+<text x="455.4" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">3</text>
+<rect x="475.9" y="160.0" width="115.0" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="533.4" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">Symbol 2</text>
+<text x="533.4" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">14</text>
+<rect x="590.9" y="160.0" width="41.1" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="611.5" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">M</text>
+<text x="611.5" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">3</text>
+<rect x="632.0" y="160.0" width="131.5" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="697.7" y="189.0" font-size="14" text-anchor="middle" fill="#1f2933">…</text>
+<rect x="763.5" y="160.0" width="131.5" height="48.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="829.2" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">Symbol 32</text>
+<text x="829.2" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">14</text>
+<rect x="894.9" y="160.0" width="41.1" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="915.5" y="180.5" font-size="14" text-anchor="middle" fill="#1f2933">M</text>
+<text x="915.5" y="197.5" font-size="14" text-anchor="middle" fill="#1f2933">3</text>
+<text x="24.0" y="235.0" font-size="13" text-anchor="start" fill="#5b6875">M = merging bits. The numbers in the lower strip are channel bits.</text>
+</svg>

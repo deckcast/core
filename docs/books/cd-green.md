@@ -24,6 +24,8 @@ DeckCast wrote this document. It is not the Green Book of Philips and Sony. The 
 
 ### 2.2 Track 1
 
+![Track 1 of a CD-i disc](images/cd-i-track.svg)
+
 | Blocks | Contents |
 | --- | --- |
 | −150 to 15 | 166 message sectors |
@@ -208,7 +210,9 @@ A sector thus has 2016 samples at level A and 4032 samples at levels B and C. In
 
 ### 7.3 Decoder
 
-    y[n] = d × 2^(S − range) + K0 × y[n − 1] + K1 × y[n − 2]
+```math
+y_n = d \times 2^{S - \mathrm{range}} + K_0 \, y_{n-1} + K_1 \, y_{n-2}
+```
 
 - *d* is the sample as a two's complement number. *S* is 8 for level A and 12 for levels B and C.
 - Limit the result to 16 bits.
@@ -257,15 +261,22 @@ Add the difference modulo 256.
 - A pair of pixels has two bytes. Byte 1 has the U code (bits 7 to 4) and the first Y code. Byte 2 has the V code (bits 7 to 4) and the second Y code.
 - To make DYUV from R, G and B (0 to 1):
 
-      Y =  65.5 R + 128.5 G +  25.0 B +  16
-      U = −37.8 R −  74.2 G + 112.0 B + 128
-      V = 112.0 R −  93.8 G −  18.2 B + 128
+  ```math
+  \begin{bmatrix} Y \\ U \\ V \end{bmatrix} =
+  \begin{bmatrix} 65.5 & 128.5 & 25.0 \\ -37.8 & -74.2 & 112.0 \\ 112.0 & -93.8 & -18.2 \end{bmatrix}
+  \begin{bmatrix} R \\ G \\ B \end{bmatrix} +
+  \begin{bmatrix} 16 \\ 128 \\ 128 \end{bmatrix}
+  ```
 
 - To make RGB from DYUV:
 
-      R = Y + 1.371 (V − 128)
-      B = Y + 1.733 (U − 128)
-      G = (Y − 0.299 R − 0.114 B) / 0.587
+  ```math
+  \begin{aligned}
+  R &= Y + 1.371 \, (V - 128) \\
+  B &= Y + 1.733 \, (U - 128) \\
+  G &= \frac{Y - 0.299 \, R - 0.114 \, B}{0.587}
+  \end{aligned}
+  ```
 
 ### 8.4 Colour table pictures
 

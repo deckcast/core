@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 307" width="960" height="307" role="img" aria-label="The areas of a single-layer DVD" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="306" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">The areas of a single-layer DVD</text>
+<text x="24.0" y="69.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Disc</text>
+<rect x="24.0" y="78.0" width="260.6" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="154.3" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Lead-in</text>
+<rect x="284.6" y="78.0" width="521.1" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="545.1" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Data area</text>
+<text x="284.6" y="141.0" font-size="12" text-anchor="middle" fill="#5b6875">30000h</text>
+<rect x="805.7" y="78.0" width="130.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="870.9" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">Lead-out</text>
+<polyline points="24.0,146.0 24.0,172.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="284.6,146.0 936.0,172.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="189.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Lead-in</text>
+<rect x="24.0" y="198.0" width="132.2" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="90.1" y="227.0" font-size="14" text-anchor="middle" fill="#1f2933">Zeros</text>
+<rect x="156.2" y="198.0" width="198.3" height="48.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="255.3" y="218.5" font-size="14" text-anchor="middle" fill="#1f2933">Reference code</text>
+<text x="255.3" y="235.5" font-size="14" text-anchor="middle" fill="#1f2933">32</text>
+<text x="156.2" y="261.0" font-size="12" text-anchor="middle" fill="#5b6875">2F000h</text>
+<rect x="354.4" y="198.0" width="158.6" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="433.7" y="218.5" font-size="14" text-anchor="middle" fill="#1f2933">Buffer 1</text>
+<text x="433.7" y="235.5" font-size="14" text-anchor="middle" fill="#1f2933">480</text>
+<text x="354.4" y="261.0" font-size="12" text-anchor="middle" fill="#5b6875">2F020h</text>
+<rect x="513.0" y="198.0" width="264.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="645.2" y="218.5" font-size="14" text-anchor="middle" fill="#1f2933">Control data</text>
+<text x="645.2" y="235.5" font-size="14" text-anchor="middle" fill="#1f2933">3072</text>
+<text x="513.0" y="261.0" font-size="12" text-anchor="middle" fill="#5b6875">2F200h</text>
+<rect x="777.4" y="198.0" width="158.6" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="856.7" y="218.5" font-size="14" text-anchor="middle" fill="#1f2933">Buffer 2</text>
+<text x="856.7" y="235.5" font-size="14" text-anchor="middle" fill="#1f2933">512</text>
+<text x="777.4" y="261.0" font-size="12" text-anchor="middle" fill="#5b6875">2FE00h</text>
+<text x="936.0" y="261.0" font-size="12" text-anchor="end" fill="#5b6875">30000h</text>
+<text x="24.0" y="283.0" font-size="13" text-anchor="start" fill="#5b6875">The numbers in the boxes are sectors.</text>
+</svg>

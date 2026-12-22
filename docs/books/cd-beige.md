@@ -77,7 +77,11 @@ DeckCast wrote this document. It is not the Beige Book of Kodak and Philips. The
 
 ## 5 The Image Pac
 
+![The resolutions of an Image Pac, to scale](images/photo-cd-resolutions.svg)
+
 ### 5.1 Layout
+
+![The sectors of an Image Pac](images/photo-cd-image-pac.svg)
 
 | Sector | Contents |
 | --- | --- |
@@ -231,21 +235,25 @@ The primary colours and the white point are those of ITU-R BT.709. 1.0 is a whit
 2. Y′ = 0.299 R′ + 0.587 G′ + 0.114 B′. C1′ = B′ − Y′. C2′ = R′ − Y′.
 3. The 8-bit codes are:
 
-       Y  = (255 / 1.402) × Y′
-       C1 = 111.40 × C1′ + 156
-       C2 = 135.64 × C2′ + 137
+   ```math
+   \begin{aligned}
+   Y &= \frac{255}{1.402} \times Y' \\
+   C_1 &= 111.40 \times C_1' + 156 \\
+   C_2 &= 135.64 \times C_2' + 137
+   \end{aligned}
+   ```
 
 Grey has C1 = 156 and C2 = 137. White has Y = 182.
 
 ### 7.2 From code to display
 
-    L = 1.3584 × Y
-    A = 2.2179 × (C1 − 156)
-    B = 1.8215 × (C2 − 137)
-
-    red   = L + B
-    green = L − 0.194 × A − 0.509 × B
-    blue  = L + A
+```math
+\begin{aligned}
+L &= 1.3584 \times Y & \mathrm{red} &= L + B \\
+A &= 2.2179 \times (C_1 - 156) & \mathrm{green} &= L - 0.194 \times A - 0.509 \times B \\
+B &= 1.8215 \times (C_2 - 137) & \mathrm{blue} &= L + A
+\end{aligned}
+```
 
 White then has the value 247. Light parts can go up to 347. If you cut them at 255, the picture loses detail in the light parts. A curve that compresses them gives a better result.
 

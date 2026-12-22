@@ -47,6 +47,8 @@ In the lead-in, some ATIP frames hold parameters instead of a time. The most sig
 
 ## 3 Areas of the disc
 
+![The areas of a CD-R, from the centre to the outer side](images/cd-r-areas.svg)
+
 From the inner side to the outer side:
 
 | Area | Use | Position |
@@ -84,6 +86,8 @@ The PMA keeps the track data until the session has a TOC. The information is in 
 
 ### 6.1 The link
 
+![Packets in a track](images/cd-r-packets.svg)
+
 When a recorder stops and starts, it makes a *link*. The link is in the 26th EFM frame after the sync of a section. The new recording can be a maximum of 4 EFM frames early, and the old recording can be a maximum of 4 EFM frames late.
 
 CIRC spreads data over 108 EFM frames. Thus the data near a link has errors, and some blocks around it hold no user data:
@@ -104,7 +108,9 @@ One packet thus has 7 blocks of overhead.
 
 A track with *N* fixed packets of *P* user blocks has this length:
 
-    N × (P + 7) − 5
+```math
+N \times (P + 7) - 5
+```
 
 ### 6.3 Track descriptor
 
@@ -131,6 +137,8 @@ The CONTROL field of a track with packets is 01x1b.
 ## 8 Multisession discs
 
 ### 8.1 Layout
+
+![A disc with three sessions](images/cd-r-sessions.svg)
 
 - The first lead-out is 1 min 30 s long. All subsequent lead-outs are 30 s long.
 - Track numbers continue in the next session. The disc has a maximum of 99 tracks.

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 507" width="960" height="507" role="img" aria-label="From the disc to a pack" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="506" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">From the disc to a pack</text>
+<text x="24.0" y="69.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Files of AUDIO_TS</text>
+<rect x="24.0" y="78.0" width="131.9" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="89.9" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">SAMG</text>
+<text x="89.9" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">Track list</text>
+<rect x="155.9" y="78.0" width="131.9" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="221.8" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">AMG</text>
+<text x="221.8" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">Titles</text>
+<rect x="287.7" y="78.0" width="153.8" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="364.6" y="98.5" font-size="14" text-anchor="middle" fill="#1f2933">Still pictures</text>
+<text x="364.6" y="115.5" font-size="14" text-anchor="middle" fill="#1f2933">(optional)</text>
+<rect x="441.5" y="78.0" width="219.8" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="551.4" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">ATS 01</text>
+<rect x="661.3" y="78.0" width="219.8" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="771.2" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">ATS 02</text>
+<rect x="881.1" y="78.0" width="54.9" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="908.5" y="107.0" font-size="14" text-anchor="middle" fill="#1f2933">…</text>
+<polyline points="441.5,126.0 24.0,162.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="661.3,126.0 936.0,162.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="179.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">One title set</text>
+<rect x="24.0" y="188.0" width="130.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="89.1" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">IFO</text>
+<text x="89.1" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">Tables</text>
+<rect x="154.3" y="188.0" width="651.4" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="480.0" y="217.0" font-size="14" text-anchor="middle" fill="#1f2933">AOB files</text>
+<rect x="805.7" y="188.0" width="130.3" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="870.9" y="208.5" font-size="14" text-anchor="middle" fill="#1f2933">BUP</text>
+<text x="870.9" y="225.5" font-size="14" text-anchor="middle" fill="#1f2933">Copy</text>
+<polyline points="154.3,236.0 24.0,272.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="805.7,236.0 936.0,272.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="289.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">Audio</text>
+<rect x="24.0" y="298.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="154.3" y="327.0" font-size="14" text-anchor="middle" fill="#1f2933">Pack 1</text>
+<rect x="284.6" y="298.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="414.9" y="327.0" font-size="14" text-anchor="middle" fill="#1f2933">Pack 2</text>
+<rect x="545.1" y="298.0" width="260.6" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="675.4" y="327.0" font-size="14" text-anchor="middle" fill="#1f2933">Pack 3</text>
+<rect x="805.7" y="298.0" width="130.3" height="48.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="870.9" y="327.0" font-size="14" text-anchor="middle" fill="#1f2933">…</text>
+<polyline points="284.6,346.0 24.0,382.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<polyline points="545.1,346.0 936.0,382.0" fill="none" stroke="#5b6875" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="24.0" y="399.0" font-size="14" text-anchor="start" fill="#5b6875" font-weight="600">One pack</text>
+<rect x="24.0" y="408.0" width="144.0" height="48.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="96.0" y="428.5" font-size="14" text-anchor="middle" fill="#1f2933">Pack header</text>
+<text x="96.0" y="445.5" font-size="14" text-anchor="middle" fill="#1f2933">14</text>
+<rect x="168.0" y="408.0" width="144.0" height="48.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="240.0" y="437.0" font-size="14" text-anchor="middle" fill="#1f2933">Packet header</text>
+<rect x="312.0" y="408.0" width="144.0" height="48.0" fill="#e9e0f5" stroke="#7551a6"/>
+<text x="384.0" y="437.0" font-size="14" text-anchor="middle" fill="#1f2933">Private header</text>
+<rect x="456.0" y="408.0" width="480.0" height="48.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="696.0" y="428.5" font-size="14" text-anchor="middle" fill="#1f2933">Audio</text>
+<text x="696.0" y="445.5" font-size="14" text-anchor="middle" fill="#1f2933">To the end of the sector</text>
+<text x="24.0" y="483.0" font-size="13" text-anchor="start" fill="#5b6875">The first pack also has a system header of 18 bytes after the pack header.</text>
+</svg>

@@ -16,6 +16,8 @@ DeckCast wrote this document. It is not the DVD-Video book of the DVD Forum, and
 
 ## 2 Structure
 
+![From the disc to a pack](images/dvd-video-structure.svg)
+
 ### 2.1 Files
 
 All files are in the folder `VIDEO_TS`. An `AUDIO_TS` folder can exist and can be empty.
@@ -243,6 +245,8 @@ The last four values are positions from the start of the PGC. 0 = the part does 
 
 ### 4.3 How a PGC plays
 
+![How a program chain plays](images/dvd-video-pgc.svg)
+
 1. Do the pre commands.
 2. Play the cells. After each cell, wait for its still time and then do its cell command.
 3. Wait for the still time of the PGC.
@@ -314,6 +318,8 @@ LPCM has three more bytes:
 
 ### 5.4 Navigation pack
 
+![A navigation pack: 2048 bytes](images/dvd-video-nav-pack.svg)
+
 Each VOBU starts with a navigation pack. It has a system header and two packets of stream BFh.
 
 | Position in the sector | Contents |
@@ -371,6 +377,8 @@ Each VOBU starts with a navigation pack. It has a system header and two packets 
 - 3FFFFFFFh = there is no such VOBU in the cell. For the first and the last entry, it is BFFFFFFFh.
 
 ### 5.5 Angles
+
+![An interleaved block with three angles](images/dvd-video-angles.svg)
 
 Angle cells are in an interleaved block. Each angle has its own VOB, cut into interleaved units. The units of the angles alternate on the disc. All angles have the same play time. A title has a maximum of 9 angles.
 

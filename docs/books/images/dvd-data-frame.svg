@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 281" width="960" height="281" role="img" aria-label="A data frame: 12 rows of 172 bytes" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="280" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">A data frame: 12 rows of 172 bytes</text>
+<text x="515.0" y="64.0" font-size="13" text-anchor="middle" fill="#5b6875">172 bytes</text>
+<text x="56.0" y="98.5" font-size="13" text-anchor="middle" fill="#1f2933">Row 0</text>
+<rect x="94.0" y="72.0" width="70.0" height="44.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="90.5" font-size="14" text-anchor="middle" fill="#1f2933">ID</text>
+<text x="129.0" y="107.5" font-size="14" text-anchor="middle" fill="#1f2933">4</text>
+<rect x="164.0" y="72.0" width="60.0" height="44.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="194.0" y="90.5" font-size="14" text-anchor="middle" fill="#1f2933">IED</text>
+<text x="194.0" y="107.5" font-size="14" text-anchor="middle" fill="#1f2933">2</text>
+<rect x="224.0" y="72.0" width="90.0" height="44.0" fill="#eef0f2" stroke="#8a96a1"/>
+<text x="269.0" y="90.5" font-size="14" text-anchor="middle" fill="#1f2933">CPR_MAI</text>
+<text x="269.0" y="107.5" font-size="14" text-anchor="middle" fill="#1f2933">6</text>
+<rect x="314.0" y="72.0" width="622.0" height="44.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="625.0" y="99.0" font-size="14" text-anchor="middle" fill="#1f2933">Main data 0 to 159</text>
+<text x="56.0" y="160.9" font-size="13" text-anchor="middle" fill="#1f2933">Rows 1</text>
+<text x="56.0" y="176.9" font-size="13" text-anchor="middle" fill="#1f2933">to 10</text>
+<rect x="94.0" y="116.0" width="842.0" height="96.8" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="515.0" y="169.4" font-size="14" text-anchor="middle" fill="#1f2933">Main data: 172 bytes in each row</text>
+<text x="56.0" y="239.3" font-size="13" text-anchor="middle" fill="#1f2933">Row 11</text>
+<rect x="94.0" y="212.8" width="772.0" height="44.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="480.0" y="239.8" font-size="14" text-anchor="middle" fill="#1f2933">Main data 1880 to 2047</text>
+<rect x="866.0" y="212.8" width="70.0" height="44.0" fill="#fbe6cf" stroke="#b8722a"/>
+<text x="901.0" y="231.3" font-size="14" text-anchor="middle" fill="#1f2933">EDC</text>
+<text x="901.0" y="248.3" font-size="14" text-anchor="middle" fill="#1f2933">4</text>
+</svg>

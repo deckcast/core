@@ -15,6 +15,8 @@ DeckCast wrote this document. It is not the White Book. The sources are in secti
 
 ### 2.1 Tracks
 
+![The tracks of a Video CD](images/video-cd-tracks.svg)
+
 | Track | Contents |
 | --- | --- |
 | 1 | The ISO 9660 file system, the control files, the segment items and the CD-i program |

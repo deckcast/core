@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 455" width="960" height="455" role="img" aria-label="The resolutions of an Image Pac, to scale" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="454" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">The resolutions of an Image Pac, to scale</text>
+<rect x="24.0" y="58.0" width="560.0" height="373.3" fill="#eef0f2" stroke="#8a96a1"/>
+<polyline points="584.0,417.3 630.0,417.3" fill="none" stroke="#5b6875" stroke-width="1.4"/>
+<text x="638.0" y="422.3" font-size="14" text-anchor="start" fill="#1f2933">16Base: 3072 × 2048</text>
+<rect x="24.0" y="58.0" width="280.0" height="186.7" fill="#eaf5fa" stroke="#7fa9bd"/>
+<polyline points="304.0,230.7 630.0,230.7" fill="none" stroke="#5b6875" stroke-width="1.4"/>
+<text x="638.0" y="235.7" font-size="14" text-anchor="start" fill="#1f2933">4Base: 1536 × 1024</text>
+<rect x="24.0" y="58.0" width="140.0" height="93.3" fill="#dbe8f8" stroke="#3a6ea8"/>
+<polyline points="164.0,137.3 630.0,137.3" fill="none" stroke="#5b6875" stroke-width="1.4"/>
+<text x="638.0" y="142.3" font-size="14" text-anchor="start" fill="#1f2933">Base: 768 × 512</text>
+<rect x="24.0" y="58.0" width="70.0" height="46.7" fill="#e9e0f5" stroke="#7551a6"/>
+<polyline points="94.0,104.7 630.0,104.7" fill="none" stroke="#5b6875" stroke-width="1.4"/>
+<text x="638.0" y="109.7" font-size="14" text-anchor="start" fill="#1f2933">Base/4: 384 × 256</text>
+<rect x="24.0" y="58.0" width="35.0" height="23.3" fill="#dcefe3" stroke="#3d8b5f"/>
+<polyline points="59.0,81.3 630.0,81.3" fill="none" stroke="#5b6875" stroke-width="1.4"/>
+<text x="638.0" y="86.3" font-size="14" text-anchor="start" fill="#1f2933">Base/16: 192 × 128</text>
+</svg>

@@ -14,6 +14,8 @@ This description is from version 0.9 of the format (May 1995). Compare a disc wi
 
 ## 2 The disc
 
+![The two sessions of an enhanced CD](images/enhanced-cd-sessions.svg)
+
 | Session | Contents |
 | --- | --- |
 | 1 | Audio tracks only, 98 maximum. It obeys [cd-red.md](cd-red.md) |
@@ -24,7 +26,9 @@ This description is from version 0.9 of the format (May 1995). Compare a disc wi
 - The disc is a pressed disc or a CD-R.
 - Sector addresses count from the start of the disc:
 
-      LSN = 4500 × minutes + 75 × seconds + frames − 150
+  ```math
+  \mathrm{LSN} = 4500 \times \mathrm{minutes} + 75 \times \mathrm{seconds} + \mathrm{frames} - 150
+  ```
 
 ## 3 Files
 

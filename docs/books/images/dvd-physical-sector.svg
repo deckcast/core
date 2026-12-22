@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 408" width="960" height="408" role="img" aria-label="A physical sector: 13 rows of two sync frames" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6875"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="407" rx="8" fill="#ffffff" stroke="#d5dbe1"/>
+<text x="24.0" y="32.0" font-size="17" text-anchor="start" fill="#1f2933" font-weight="600">A physical sector: 13 rows of two sync frames</text>
+<text x="129.0" y="64.0" font-size="12" text-anchor="middle" fill="#5b6875">32 bits</text>
+<text x="339.5" y="64.0" font-size="12" text-anchor="middle" fill="#5b6875">1456 channel bits: 91 bytes</text>
+<text x="550.0" y="64.0" font-size="12" text-anchor="middle" fill="#5b6875">32 bits</text>
+<text x="760.5" y="64.0" font-size="12" text-anchor="middle" fill="#5b6875">1456 channel bits: 91 bytes</text>
+<text x="24.0" y="89.0" font-size="13" text-anchor="start" fill="#1f2933">Row 0</text>
+<rect x="94.0" y="72.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="88.5" font-size="13" text-anchor="middle" fill="#1f2933">SY0</text>
+<rect x="164.0" y="72.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="88.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="72.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="88.5" font-size="13" text-anchor="middle" fill="#1f2933">SY5</text>
+<rect x="585.0" y="72.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="88.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="113.0" font-size="13" text-anchor="start" fill="#1f2933">Row 1</text>
+<rect x="94.0" y="96.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="112.5" font-size="13" text-anchor="middle" fill="#1f2933">SY1</text>
+<rect x="164.0" y="96.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="112.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="96.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="112.5" font-size="13" text-anchor="middle" fill="#1f2933">SY5</text>
+<rect x="585.0" y="96.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="112.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="137.0" font-size="13" text-anchor="start" fill="#1f2933">Row 2</text>
+<rect x="94.0" y="120.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="136.5" font-size="13" text-anchor="middle" fill="#1f2933">SY2</text>
+<rect x="164.0" y="120.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="136.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="120.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="136.5" font-size="13" text-anchor="middle" fill="#1f2933">SY5</text>
+<rect x="585.0" y="120.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="136.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="161.0" font-size="13" text-anchor="start" fill="#1f2933">Row 3</text>
+<rect x="94.0" y="144.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="160.5" font-size="13" text-anchor="middle" fill="#1f2933">SY3</text>
+<rect x="164.0" y="144.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="160.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="144.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="160.5" font-size="13" text-anchor="middle" fill="#1f2933">SY5</text>
+<rect x="585.0" y="144.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="160.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="185.0" font-size="13" text-anchor="start" fill="#1f2933">Row 4</text>
+<rect x="94.0" y="168.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="184.5" font-size="13" text-anchor="middle" fill="#1f2933">SY4</text>
+<rect x="164.0" y="168.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="184.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="168.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="184.5" font-size="13" text-anchor="middle" fill="#1f2933">SY5</text>
+<rect x="585.0" y="168.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="184.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="209.0" font-size="13" text-anchor="start" fill="#1f2933">Row 5</text>
+<rect x="94.0" y="192.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="208.5" font-size="13" text-anchor="middle" fill="#1f2933">SY1</text>
+<rect x="164.0" y="192.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="208.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="192.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="208.5" font-size="13" text-anchor="middle" fill="#1f2933">SY6</text>
+<rect x="585.0" y="192.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="208.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="233.0" font-size="13" text-anchor="start" fill="#1f2933">Row 6</text>
+<rect x="94.0" y="216.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="232.5" font-size="13" text-anchor="middle" fill="#1f2933">SY2</text>
+<rect x="164.0" y="216.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="232.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="216.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="232.5" font-size="13" text-anchor="middle" fill="#1f2933">SY6</text>
+<rect x="585.0" y="216.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="232.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="257.0" font-size="13" text-anchor="start" fill="#1f2933">Row 7</text>
+<rect x="94.0" y="240.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="256.5" font-size="13" text-anchor="middle" fill="#1f2933">SY3</text>
+<rect x="164.0" y="240.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="256.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="240.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="256.5" font-size="13" text-anchor="middle" fill="#1f2933">SY6</text>
+<rect x="585.0" y="240.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="256.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="281.0" font-size="13" text-anchor="start" fill="#1f2933">Row 8</text>
+<rect x="94.0" y="264.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="280.5" font-size="13" text-anchor="middle" fill="#1f2933">SY4</text>
+<rect x="164.0" y="264.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="280.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="264.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="280.5" font-size="13" text-anchor="middle" fill="#1f2933">SY6</text>
+<rect x="585.0" y="264.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="280.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="305.0" font-size="13" text-anchor="start" fill="#1f2933">Row 9</text>
+<rect x="94.0" y="288.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="304.5" font-size="13" text-anchor="middle" fill="#1f2933">SY1</text>
+<rect x="164.0" y="288.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="304.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="288.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="304.5" font-size="13" text-anchor="middle" fill="#1f2933">SY7</text>
+<rect x="585.0" y="288.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="304.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="329.0" font-size="13" text-anchor="start" fill="#1f2933">Row 10</text>
+<rect x="94.0" y="312.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="328.5" font-size="13" text-anchor="middle" fill="#1f2933">SY2</text>
+<rect x="164.0" y="312.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="328.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="312.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="328.5" font-size="13" text-anchor="middle" fill="#1f2933">SY7</text>
+<rect x="585.0" y="312.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="328.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="353.0" font-size="13" text-anchor="start" fill="#1f2933">Row 11</text>
+<rect x="94.0" y="336.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="352.5" font-size="13" text-anchor="middle" fill="#1f2933">SY3</text>
+<rect x="164.0" y="336.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="352.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="336.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="352.5" font-size="13" text-anchor="middle" fill="#1f2933">SY7</text>
+<rect x="585.0" y="336.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="352.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+<text x="24.0" y="377.0" font-size="13" text-anchor="start" fill="#1f2933">Row 12</text>
+<rect x="94.0" y="360.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="129.0" y="376.5" font-size="13" text-anchor="middle" fill="#1f2933">SY4</text>
+<rect x="164.0" y="360.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="339.5" y="376.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 0 to 90 of the row</text>
+<rect x="515.0" y="360.0" width="70.0" height="24.0" fill="#dbe8f8" stroke="#3a6ea8"/>
+<text x="550.0" y="376.5" font-size="13" text-anchor="middle" fill="#1f2933">SY7</text>
+<rect x="585.0" y="360.0" width="351.0" height="24.0" fill="#dcefe3" stroke="#3d8b5f"/>
+<text x="760.5" y="376.0" font-size="12" text-anchor="middle" fill="#1f2933">Bytes 91 to 181 of the row</text>
+</svg>
