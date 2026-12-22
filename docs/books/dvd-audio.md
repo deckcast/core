@@ -277,7 +277,7 @@ The file has 3 sectors when the disc has no menu and no still pictures. The sect
 | 63 | 1 | Number of groups, with a group of video tracks |
 | 64 | 64 | Reserved |
 | 128 | 4 | Last byte of this table: `07FFh` |
-| 132 | … | Zero on a disc without a menu (?). The programs always write two pointers here: see [dvd-audio-programs.md](dvd-audio-programs.md), section 4.1 |
+| 132 | … | Zero on a disc without a menu (?) |
 
 ### 5.2 Sector 2: all titles
 
@@ -389,9 +389,9 @@ Title header:
 | 8 | 2 | Reserved (P) |
 | 10 | 2 | Position of the track records, from the start of the title header: `0010h` (P) |
 | 12 | 2 | Position of the cell records, from the start of the title header: 16 + 20 × number of tracks (P) |
-| 14 | 2 | Zero without still pictures. With still pictures, the position of the table in section 6.3 |
+| 14 | 2 | Reserved (P) |
 
-The title header has 16 bytes. The open description of section 10 has two more bytes, but the patent and the programs do not.
+The title header has 16 bytes. The open description of section 10 has two more bytes, but the patent does not.
 
 Track record, 20 bytes:
 
@@ -429,7 +429,7 @@ Cell record, 12 bytes:
 
 ### 6.3 Still picture lists
 
-A title with still pictures has one more table after its cell records (P). It gives a list of pictures to each track.
+A title with still pictures has one more table (P). The patent does not give its position. It gives a list of pictures to each track.
 
 First, a record of 6 bytes for each track:
 
