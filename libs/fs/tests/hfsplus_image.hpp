@@ -460,10 +460,16 @@ inline bool add_hfsplus_files(std::vector<u8>& img, const std::vector<std::vecto
         hfsp_put(rec, 32 + 10, 0100644, 2);
         hfsp_put(rec, 88, bytes.size(), 8);
         hfsp_put(rec, 88 + 12, blocks, 4);
-        hfsp_put(rec, 88 + 16, start, 4);
-        hfsp_put(rec, 88 + 20, half, 4);
-        hfsp_put(rec, 88 + 24, start + half + 1, 4);
-        hfsp_put(rec, 88 + 28, blocks - half, 4);
+        if (half == 0) {
+            // fsck_hfs ends a fork at an empty extent, so a file of one block has one extent.
+            hfsp_put(rec, 88 + 16, start + 1, 4);
+            hfsp_put(rec, 88 + 20, blocks, 4);
+        } else {
+            hfsp_put(rec, 88 + 16, start, 4);
+            hfsp_put(rec, 88 + 20, half, 4);
+            hfsp_put(rec, 88 + 24, start + half + 1, 4);
+            hfsp_put(rec, 88 + 28, blocks - half, 4);
+        }
         const std::u16string name = u"f" + std::u16string(1, static_cast<char16_t>(u'0' + i));
         std::vector<u8> thread(10 + 2 * name.size(), 0);
         hfsp_put(thread, 0, 4, 2);

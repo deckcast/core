@@ -24,6 +24,10 @@ fsck_hfs must also find an error in the copy, so that both tools agree:
 "bitmap-lost", "btree-node", "btree-map" and "folder-valence" (for HFS, not the
 first one: fsck_hfs does not compare the free blocks of HFS).
 
+For HFS+ and HFSX, a dry run of "dc_disc_image repair" must plan no change on
+each clean volume. Then "dc_disc_image repair" repairs each damaged copy; the
+check must then give it as clean with no warning, and fsck_hfs must agree.
+
 Usage: hfs_fsck_check.py DC_DISC_IMAGE WORK_FOLDER
 """
 
@@ -59,6 +63,15 @@ def check(tool: str, image: pathlib.Path) -> dict:
     if out.returncode not in (0, 4):
         raise RuntimeError(f"dc_disc_image check failed ({out.returncode}): {out.stderr.decode(errors='replace')}")
     return json.loads(out.stdout)
+
+
+def repair(tool: str, image: pathlib.Path, dry_run: bool = False) -> tuple:
+    """Runs the repair (or its dry run) and gives its exit code and its JSON report."""
+    out = subprocess.run([tool, "repair", str(image), "--dry-run" if dry_run else "--yes", "--json"],
+                         capture_output=True, check=False)
+    if out.returncode not in (0, 4):
+        raise RuntimeError(f"dc_disc_image repair failed ({out.returncode}): {out.stderr.decode(errors='replace')}")
+    return out.returncode, json.loads(out.stdout)
 
 
 def fsck_finds_errors(image: pathlib.Path, hfs: bool) -> bool:
@@ -229,6 +242,11 @@ def verify(tool: str, work: pathlib.Path, name: str, image: pathlib.Path, hfs: b
         print(f"{name}: the check gives a clean volume, but fsck_hfs finds errors")
     else:
         print(f"{name}: clean, {report['stats']['files']} files, {report['stats']['folders']} folders")
+    if not hfs:
+        _, planned = repair(tool, image, dry_run=True)
+        if planned["actions"]:
+            failures += 1
+            print(f"{name}: the repair plans changes on a clean volume: {planned['actions']}")
     # fsck_hfs does not compare the free block count of an HFS master directory block with the bitmap.
     for what in [d for d in DAMAGE if not (hfs and d == "volume-free-count")]:
         copy = damaged(work, image, hfs, what)
@@ -239,8 +257,28 @@ def verify(tool: str, work: pathlib.Path, name: str, image: pathlib.Path, hfs: b
         elif not fsck_finds_errors(copy, hfs):
             failures += 1
             print(f"{name}: the check found {what}, but fsck_hfs found no error")
+        elif not hfs:
+            failures += verify_repair(tool, name, copy, what)
         copy.unlink()
     return failures
+
+
+def verify_repair(tool: str, name: str, copy: pathlib.Path, what: str) -> int:
+    """Repairs a damaged copy, then requires a clean check with no warning and a clean fsck_hfs. Gives 1 for a
+    failure."""
+    code, report = repair(tool, copy)
+    after = check(tool, copy)
+    bad = [f for f in after["findings"] if f["level"] != "info"]
+    if code != 0 or not after["clean"] or bad:
+        print(f"{name}: the repair of {what} did not make the volume clean:")
+        for f in bad:
+            print(f"  {f['level']} {f['code']}: {f['text']}")
+        return 1
+    if fsck_finds_errors(copy, False):
+        print(f"{name}: after the repair of {what}, fsck_hfs finds errors")
+        return 1
+    print(f"{name}: repaired {what} with {len(report['actions'])} changes")
+    return 0
 
 
 def main() -> int:
