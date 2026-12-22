@@ -61,7 +61,7 @@ The sample rate in AIFF is an 80-bit extended value. `extended_to_double` and `d
 
 | Format | Read | Write |
 | --- | --- | --- |
-| DSF | 1 to 6 channels, all DSD rates, either bit order. The reader ignores the ID3v2 tag | 1 to 6 channels, low bit first, blocks of 4096 bytes, no tag |
+| DSF | 1 to 6 channels, all DSD rates, either bit order. The reader ignores the ID3v2 tag | 1 to 6 channels, low bit first, blocks of 4096 bytes. `encode_dsf` writes no tag. `DsdFileWriter` writes the ID3v2.3 tag of `DsdFileFormat::tag` |
 | DSDIFF | Plain DSD, 1 to 6 channels, with the channel IDs | Plain DSD, with the channel IDs of `DsdAudio` or the standard IDs |
 | DSDIFF with DST | `probe_dsd` and `read_dst_frames` give the frames without a decode. `decode_dsdiff` gives `ErrorCode::unsupported` | `DsdFileWriter` with `DsdFileKind::dsdiff_dst` writes DST frames as they are given, with `FRTE` and one `DSTF` chunk for each frame |
 | DSDIFF Edited Master | `read_dsdiff_metadata` gives the markers (`MARK`), the title (`DITI`), the artist (`DIAR`), the edited master ID (`EMID`) and the start time (`ABSS`) | `encode_dsdiff` and `write_dsdiff` with a `DsdiffMetadata` |
@@ -76,7 +76,9 @@ The rates are DSD64 (2.8224 MHz) to DSD1024, and the 48 kHz family (3.072 MHz an
 2. `write(channels)` adds plain DSD: the same number of bytes for each channel, with the first sample in bit 7. `write_dst_frame(frame)` adds one DST frame (1/75 s) to a `dsdiff_dst` file.
 3. `finish(metadata)` writes the end, sets the sizes in the header, adds the `DIIN` chunk of the metadata to a DSDIFF file, and gives the file its name.
 
-A writer that is destroyed before `finish()` removes the part file. For plain DSD, the file has the same bytes as `encode_dsf` and `encode_dsdiff` give for the same audio. The writer does not encode or decode DST.
+A DSF file gets the channel type of `dsf_channel_type()`: 5 channels are type 6 (front left, front right, centre, left surround, right surround) and 6 channels are type 7 (5.1), as the channels of SACD multi-channel areas. When `DsdFileFormat::tag` is not empty, `finish()` writes an ID3v2.3 tag after the audio and puts its offset in the DSF header. `encode_id3v23()` makes the tag: text frames for the title (`TIT2`), artist (`TPE1`), album (`TALB`), album artist (`TPE2`), composer (`TCOM`), ISRC (`TSRC`), year (`TYER`), track (`TRCK`) and disc (`TPOS`). Text with only code points below U+0100 is ISO-8859-1, and other text is UTF-16 with a byte order mark. DSD players read version 2.3 better than version 2.4.
+
+A writer that is destroyed before `finish()` removes the part file. For plain DSD without a tag, the file has the same bytes as `encode_dsf` and `encode_dsdiff` give for the same audio. The writer does not encode or decode DST.
 
 ## MPEG audio frame headers
 

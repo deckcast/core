@@ -329,6 +329,81 @@ TEST(DsdFileWriter, DsdiffMetadata) {
     std::filesystem::remove(file);
 }
 
+/// Checks the DSF channel types: 5 channels are type 6 and 6 channels are type 7 (5.1).
+TEST(Dsd, DsfChannelTypes) {
+    EXPECT_EQ(dc::formats::dsf_channel_type(0), 0U);
+    EXPECT_EQ(dc::formats::dsf_channel_type(2), 2U);
+    EXPECT_EQ(dc::formats::dsf_channel_type(4), 4U);
+    EXPECT_EQ(dc::formats::dsf_channel_type(5), 6U);
+    EXPECT_EQ(dc::formats::dsf_channel_type(6), 7U);
+    EXPECT_EQ(dc::formats::dsf_channel_type(7), 0U);
+}
+
+/// Checks the bytes of a small ID3v2.3 tag: the header with the sync-safe size, then ISO-8859-1 text frames.
+TEST(Dsd, Id3v23Latin1Frames) {
+    EXPECT_TRUE(dc::formats::encode_id3v23({}).empty());
+    dc::formats::DsfTag tag;
+    tag.title = "Ab";
+    tag.track = 3;
+    tag.track_total = 12;
+    const auto bytes = dc::formats::encode_id3v23(tag);
+    const std::string want = std::string("ID3\x03\x00\x00\x00\x00\x00\x1C", 10) +
+                             std::string(
+                                 "TIT2\x00\x00\x00\x03\x00\x00\x00"
+                                 "Ab",
+                                 13) +
+                             std::string(
+                                 "TRCK\x00\x00\x00\x05\x00\x00\x00"
+                                 "3/12",
+                                 15);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()), want);
+}
+
+/// Checks a UTF-16 frame: the encoding byte 1, the byte order mark, and a surrogate pair above U+FFFF.
+TEST(Dsd, Id3v23Utf16Frames) {
+    dc::formats::DsfTag tag;
+    tag.artist = "\xE6\x97\xA5\xF0\x9F\x8E\xB5";  // U+65E5 and U+1F3B5.
+    const auto bytes = dc::formats::encode_id3v23(tag);
+    const std::array<u8, 19> want{'T', 'P',  'E',  '1',  0,    0,    0,    9,    0,   0,
+                                  1,   0xFF, 0xFE, 0xE5, 0x65, 0x3C, 0xD8, 0xB5, 0xDF};
+    ASSERT_EQ(bytes.size(), 10U + 19U);
+    for (usize i = 0; i < 19; ++i) {
+        EXPECT_EQ(static_cast<u8>(bytes[10 + i]), want[i]) << i;
+    }
+    EXPECT_EQ(static_cast<u8>(bytes[9]), 19U);
+}
+
+/// Checks that the streaming DSF writer puts the tag after the audio, points the header at it, and keeps the audio.
+TEST(DsdFileWriter, DsfTag) {
+    const auto file = dc::formats::test::temp_file("writer_tag.dsf");
+    const DsdAudio audio = make_audio(6, (4096 + 50) * 8);
+    dc::formats::DsdFileFormat format;
+    format.channels = 6;
+    format.tag.title = "One";
+    format.tag.album = "Album";
+    format.tag.track = 1;
+    auto w = dc::formats::DsdFileWriter::create(file, format);
+    ASSERT_TRUE(w.ok());
+    std::vector<std::span<const u8>> parts;
+    for (const auto& c : audio.channels) {
+        parts.emplace_back(c);
+    }
+    ASSERT_TRUE(w.value().write(parts).ok());
+    ASSERT_TRUE(w.value().finish().ok());
+    const auto bytes = file_bytes(file);
+    const auto tag = dc::formats::encode_id3v23(format.tag);
+    auto info = dc::formats::probe_dsd(bytes);
+    ASSERT_TRUE(info.ok()) << info.error().message;
+    EXPECT_EQ(info.value().dsf_channel_type, 7U);
+    EXPECT_EQ(info.value().metadata_offset, bytes.size() - tag.size());
+    EXPECT_EQ(info.value().data_offset + info.value().data_bytes, info.value().metadata_offset);
+    EXPECT_TRUE(std::equal(tag.begin(), tag.end(), bytes.end() - static_cast<std::ptrdiff_t>(tag.size())));
+    auto back = dc::formats::decode_dsf(bytes);
+    ASSERT_TRUE(back.ok()) << back.error().message;
+    EXPECT_EQ(back.value().channels, audio.channels);
+    std::filesystem::remove(file);
+}
+
 /// Checks a DST file: the frames, the frame count and the samples come back, also odd frame sizes.
 TEST(DsdFileWriter, DstFramesRoundTrip) {
     const auto file = dc::formats::test::temp_file("writer.dst.dff");
