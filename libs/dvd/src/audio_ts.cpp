@@ -305,7 +305,11 @@ std::vector<u8> make_atsi(const DvdAudioGroup& group, const std::vector<AudioTsT
     const usize n = tracks.size();
     detail::put16(t, 1);
     const usize title = 8 + 8;
-    const usize timestamps = title + 18;
+    // The title record has a 16-byte header: the tracks at 2, the cells at 3, the length at 4, the place of the
+    // track records at 10 (16), the place of the cell (sector) records at 12, and of the still picture table at 14
+    // (0: none). The track records follow the header.
+    constexpr usize kTitleHeader = 16;
+    const usize timestamps = title + kTitleHeader;
     const usize pointers = timestamps + 20 * n;
     const usize end = pointers + 12 * n;
     detail::put32(t + 4, static_cast<u32>(end - 1));
@@ -317,8 +321,8 @@ std::vector<u8> make_atsi(const DvdAudioGroup& group, const std::vector<AudioTsT
     }
     detail::put16(t + title + 2, static_cast<u32>((n << 8) | n));
     detail::put32(t + title + 4, static_cast<u32>(length));
-    detail::put16(t + title + 12, 0x0010);
-    detail::put16(t + title + 14, static_cast<u32>(pointers - title));
+    detail::put16(t + title + 10, static_cast<u32>(kTitleHeader));
+    detail::put16(t + title + 12, static_cast<u32>(pointers - title));
     for (usize i = 0; i < n; ++i) {
         u8* r = t + timestamps + 20 * i;
         detail::put16(r, i == 0 ? 0xc010 : 0x0010);
