@@ -20,6 +20,8 @@ constexpr u32 kSector = 2048;
 constexpr u64 kMasterToc = 510;
 /// The DSD64 rate, the only rate that SACD defines.
 constexpr u32 kDsd64 = 2'822'400;
+/// The type of an audio packet.
+constexpr u32 kAudioPacket = 2;
 /// The largest DST frame.
 constexpr usize kMaxFrame = 65'536;
 
@@ -99,12 +101,12 @@ std::string string_at(const std::vector<u8>& buf, usize pos, u8 charset) {
 
 /// Reads a genre entry.
 SacdGenre genre_at(const u8* p) noexcept {
-    return {p[0], p[3]};
+    return {p[0], be16(p + 2)};
 }
 
-/// Reads the track text of one SACDTTxt sector into the tracks.
+/// Reads the first text channel of the track text (SACDTTxt) at byte at of the area TOC into the tracks.
 void read_track_text(const std::vector<u8>& toc, usize at, SacdArea& area) {
-    // The positions are from the start of the SACDTTxt sector. The strings can run to the end of the area TOC.
+    // The positions are from the start of the track text. The strings can run to the end of the area TOC.
     const std::vector<u8> view(toc.begin() + static_cast<std::ptrdiff_t>(at), toc.end());
     for (usize i = 0; i < area.tracks.size(); ++i) {
         const usize pos = be16(view.data() + 8 + 2 * i);
@@ -134,10 +136,51 @@ void read_track_text(const std::vector<u8>& toc, usize at, SacdArea& area) {
                 case 0x05: t.arranger = std::move(text); break;
                 case 0x06: t.message = std::move(text); break;
                 case 0x07: t.extra_message = std::move(text); break;
+                case 0x08: t.copyright = std::move(text); break;
                 default: break;  // Phonetic items and unknown items are not kept.
             }
         }
     }
+}
+
+/// Reads the index points (SACD_Ind) at byte at of the area TOC into the tracks.
+void read_indexes(const std::vector<u8>& toc, usize at, SacdArea& area) {
+    for (usize i = 0; i < area.tracks.size(); ++i) {
+        const usize pos = be16(toc.data() + at + 8 + 2 * i);
+        const usize list = at + pos;
+        if (pos == 0 || list >= toc.size() || list + 1 + 3 * usize{toc[list]} > toc.size()) {
+            continue;
+        }
+        for (usize k = 0; k < toc[list]; ++k) {
+            area.tracks[i].indexes.push_back(time_code(toc.data() + list + 1 + 3 * k));
+        }
+    }
+}
+
+/// Reads the entries of the access list (SACD_ACC) at byte at of the area TOC. The error limits and the detailed
+/// lists are not kept, because the reader uses an entry as the place to start a search.
+void read_access_list(const std::vector<u8>& toc, usize at, SacdArea& area) {
+    const usize entries = be16(toc.data() + at + 8);
+    if (toc[at + 10] == 0 || at + 16 + 5 * entries > toc.size()) {
+        return;
+    }
+    area.access_step = toc[at + 10];
+    area.access_lsns.reserve(entries);
+    for (usize i = 0; i < entries; ++i) {
+        area.access_lsns.push_back(be32(toc.data() + at + 17 + 5 * i) & 0xFFFFFFU);
+    }
+}
+
+/// Gives the byte where a list of the area TOC starts, or 0 when the TOC does not have the list. Each list starts a
+/// sector with its signature. Some programs do not use the order or the pointers of the format, so the reader looks for
+/// the signature.
+usize find_list(const std::vector<u8>& toc, const char* signature) {
+    for (usize at = kSector; at < toc.size(); at += kSector) {
+        if (std::memcmp(toc.data() + at, signature, 8) == 0) {
+            return at;
+        }
+    }
+    return 0;
 }
 
 /// Reads one area TOC.
@@ -155,7 +198,7 @@ Result<SacdArea> read_area(SectorReader& reader, u32 lsn, u32 sectors, bool mult
     if (std::memcmp(h, want, 8) != 0) {
         return parse_error("An SACD area TOC has a wrong signature.");
     }
-    if (h[8] != 1) {
+    if (h[8] != 1 && h[8] != 2) {
         return Error{ErrorCode::unsupported, "The SACD area TOC version is not supported."};
     }
     SacdArea area;
@@ -193,47 +236,33 @@ Result<SacdArea> read_area(SectorReader& reader, u32 lsn, u32 sectors, bool mult
         area.tracks[i].number = i + 1;
     }
 
-    // Walk the sub-structures from the second sector. An unknown signature ends the walk.
-    bool have_lsns = false;
-    bool have_times = false;
-    std::vector<usize> text_sectors;
-    for (u32 s = 1; s < sectors;) {
-        const usize at = static_cast<usize>(s) * kSector;
-        const u8* p = toc.data() + at;
-        if (std::memcmp(p, "SACDTTxt", 8) == 0) {
-            text_sectors.push_back(at);
-            s += 1;
-        } else if (std::memcmp(p, "SACD_IGL", 8) == 0 && s + 2 <= sectors) {
-            for (u32 i = 0; i < track_count; ++i) {
-                area.tracks[i].isrc = fixed_text(p + 8 + 12 * i, 12);
-                area.tracks[i].genre = genre_at(p + 3072 + 4 * i);
-            }
-            s += 2;
-        } else if (std::memcmp(p, "SACD_ACC", 8) == 0) {
-            s += 32;
-        } else if (std::memcmp(p, "SACDTRL1", 8) == 0) {
-            for (u32 i = 0; i < track_count; ++i) {
-                area.tracks[i].start_lsn = be32(p + 8 + 4 * i);
-                area.tracks[i].sectors = be32(p + 1028 + 4 * i);
-            }
-            have_lsns = true;
-            s += 1;
-        } else if (std::memcmp(p, "SACDTRL2", 8) == 0) {
-            for (u32 i = 0; i < track_count; ++i) {
-                area.tracks[i].start_frame = time_code(p + 8 + 4 * i);
-                area.tracks[i].frames = time_code(p + 1028 + 4 * i);
-            }
-            have_times = true;
-            s += 1;
-        } else {
-            break;
-        }
-    }
-    if (!have_lsns || !have_times) {
+    // The track lists are always there. The other lists are optional.
+    const usize sectors_at = find_list(toc, "SACDTRL1");
+    const usize times_at = find_list(toc, "SACDTRL2");
+    if (sectors_at == 0 || times_at == 0) {
         return parse_error("An SACD area TOC has no track list.");
     }
-    if (!text_sectors.empty()) {
-        read_track_text(toc, text_sectors.front(), area);
+    const usize isrc_at = find_list(toc, "SACD_IGL");
+    const bool has_isrcs = isrc_at != 0 && isrc_at + 2 * usize{kSector} <= toc.size();
+    for (usize i = 0; i < track_count; ++i) {
+        SacdTrack& t = area.tracks[i];
+        t.start_lsn = be32(toc.data() + sectors_at + 8 + 4 * i);
+        t.sectors = be32(toc.data() + sectors_at + 1028 + 4 * i);
+        t.start_frame = time_code(toc.data() + times_at + 8 + 4 * i);
+        t.frames = time_code(toc.data() + times_at + 1028 + 4 * i);
+        if (has_isrcs) {
+            t.isrc = fixed_text(toc.data() + isrc_at + 8 + 12 * i, 12);
+            t.genre = genre_at(toc.data() + isrc_at + 3072 + 4 * i);
+        }
+    }
+    if (const usize at = find_list(toc, "SACDTTxt"); at != 0) {
+        read_track_text(toc, at, area);
+    }
+    if (const usize at = find_list(toc, "SACD_Ind"); at != 0) {
+        read_indexes(toc, at, area);
+    }
+    if (const usize at = find_list(toc, "SACD_ACC"); at != 0) {
+        read_access_list(toc, at, area);
     }
     return area;
 }
@@ -245,12 +274,12 @@ Result<void> demux(SectorReader& reader, const SacdArea& area, u32 start_lsn, Em
     std::vector<u8> sector(kSector);
     SacdFrame frame;
     bool open = false;  // A frame is being collected.
-    u32 dst_left = 0;   // The DST packets that the open frame still needs.
+    u64 dst_end = 0;    // The last sector of the open DST frame.
     const usize plain = area.frame_bytes();
     // Gives the open frame to emit when it is complete. Returns false when emit wants no more frames.
-    const auto close = [&]() -> bool {
+    const auto close = [&](u64 lsn) -> bool {
         bool more = true;
-        if (open && (frame.dst ? dst_left == 0 : frame.bytes.size() == plain)) {
+        if (open && (frame.dst ? lsn >= dst_end : frame.bytes.size() == plain)) {
             more = emit(std::move(frame));
         }
         frame = SacdFrame{};
@@ -279,11 +308,8 @@ Result<void> demux(SectorReader& reader, const SacdArea& area, u32 start_lsn, Em
             }
             const u8* bytes = sector.data() + data;
             data += length;
-            if (type != 2) {
-                continue;  // Supplementary data and padding.
-            }
             if (start) {
-                if (!close()) {
+                if (!close(lsn)) {
                     return {};
                 }
                 if (next_record >= frames) {
@@ -292,22 +318,20 @@ Result<void> demux(SectorReader& reader, const SacdArea& area, u32 start_lsn, Em
                 const u8* r = sector.data() + records_at + record * next_record++;
                 frame.time = time_code(r);
                 frame.dst = dst;
-                dst_left = dst ? std::max<u32>(1U, (r[3] >> 2U) & 0x1FU) : 0;
-                open = true;
+                dst_end = lsn + (dst ? std::max<u32>(1U, (r[3] >> 2U) & 0x1FU) - 1 : 0);
+                // The last sector of a plain area ends with a dummy frame of padding, without a time.
+                open = type == kAudioPacket;
             }
-            if (!open) {
-                continue;  // The end of a frame that started before the first sector read.
+            if (!open || type != kAudioPacket) {
+                continue;  // The end of a frame that started before the first sector, supplementary data or padding.
             }
             if (frame.bytes.size() + length > kMaxFrame) {
                 return parse_error("An SACD frame is too large.");
             }
             frame.bytes.insert(frame.bytes.end(), bytes, bytes + length);
-            if (frame.dst && dst_left > 0) {
-                --dst_left;
-            }
         }
     }
-    close();
+    close(area.last_lsn);
     return {};
 }
 
@@ -368,7 +392,7 @@ Result<SacdDisc> read_sacd(BlockSource& source) {
     disc.stored_sector_size = format.value().first;
     disc.version_major = m[8];
     disc.version_minor = m[9];
-    if (disc.version_major != 1) {
+    if (disc.version_major != 1 && disc.version_major != 2) {
         return Error{ErrorCode::unsupported, "The SACD format version is not supported."};
     }
     disc.set_size = be16(m.data() + 16);
@@ -418,7 +442,7 @@ Result<SacdDisc> read_sacd(BlockSource& source) {
     return disc;
 }
 
-/// Starts at the area's first audio sector and keeps the frames in the range of time codes.
+/// Starts at the place that the track list or the access list gives, and keeps the frames in the range of time codes.
 Result<std::vector<SacdFrame>> read_sacd_frames(BlockSource& source, const SacdDisc& disc, const SacdArea& area,
                                                 u32 first, u32 count) {
     SectorReader reader(source, disc.stored_sector_size,
@@ -431,6 +455,13 @@ Result<std::vector<SacdFrame>> read_sacd_frames(BlockSource& source, const SacdD
         if (t.start_frame <= first && t.start_lsn > area.first_lsn && t.start_lsn - 1 > start &&
             t.start_lsn <= area.last_lsn) {
             start = t.start_lsn - 1;
+        }
+    }
+    // The access list of a DST area gives a place that is nearer, for a start in a long track.
+    if (area.access_step != 0 && !area.access_lsns.empty()) {
+        const u32 lsn = area.access_lsns[std::min<usize>(first / area.access_step, area.access_lsns.size() - 1)];
+        if (lsn > start && lsn <= area.last_lsn) {
+            start = lsn;
         }
     }
     std::vector<SacdFrame> out;

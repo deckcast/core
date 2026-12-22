@@ -118,7 +118,8 @@ void BM_RenderPcmClip(benchmark::State& state) {
 BENCHMARK(BM_RenderPcmClip)->Unit(benchmark::kMillisecond);
 
 /// Writes an SACD image of 10 s of stereo into memory: the render, the interleave and the sectors. With range 1, the
-/// frames go through a DST coder that stores plain DSD, so the DST sectors are measured.
+/// frames go through a DST coder that stores plain DSD, so the DST sectors and the access list are measured. With range
+/// 2, the DST encoder of dc_dsp codes the frames on all the processors.
 void BM_WriteSacdImage(benchmark::State& state) {
     sacd::Project p = sacd::new_project("Bench");
     sacd::Disc& disc = p.discs[0];
@@ -143,11 +144,13 @@ void BM_WriteSacdImage(benchmark::State& state) {
             return out;
         };
     }
+    options.encode_stereo = state.range(0) == 2;
     for (auto _ : state) {
         dc::fs::MemorySink sink(sacd::kImageSector);
         benchmark::DoNotOptimize(sacd::write_sacd_image(p, disc, read, sink, options));
     }
 }
 BENCHMARK(BM_WriteSacdImage)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_WriteSacdImage)->Arg(2)->Unit(benchmark::kMillisecond)->UseRealTime();
 
 }  // namespace

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/dsp/dst.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/sacd.hpp>
 #include <deckcast/sacd/image.hpp>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <string>
 #include <vector>
 
 namespace dc::sacd {
@@ -88,6 +91,45 @@ fs::MemorySource write_image(const Project& p, const ImageOptions& options = {},
     return fs::MemorySource(sink.take(), kImageSector);
 }
 
+/// Reads the fields of an image, to compare them with the documents of the format without the reader of dc_fs.
+class ImageView {
+public:
+    /// Keeps the bytes of the image.
+    explicit ImageView(const std::vector<u8>& bytes) : bytes_(bytes) {}
+
+    /// Gives an unsigned big-endian number of 1 to 4 bytes at byte at of a sector. at can be larger than a sector.
+    [[nodiscard]] u32 number(u32 sector, usize at, usize size) const {
+        u32 v = 0;
+        for (usize i = 0; i < size; ++i) {
+            v = (v << 8U) | bytes_.at(usize{sector} * kImageSector + at + i);
+        }
+        return v;
+    }
+    /// Gives a text of a number of bytes.
+    [[nodiscard]] std::string text(u32 sector, usize at, usize size) const {
+        const auto begin = bytes_.begin() + static_cast<std::ptrdiff_t>(usize{sector} * kImageSector + at);
+        return {begin, begin + static_cast<std::ptrdiff_t>(size)};
+    }
+    /// Gives a time code as a number of frames.
+    [[nodiscard]] u32 time(u32 sector, usize at) const {
+        return (number(sector, at, 1) * 60 + number(sector, at + 1, 1)) * 75 + number(sector, at + 2, 1);
+    }
+
+private:
+    const std::vector<u8>& bytes_;  ///< The image.
+};
+
+/// Writes the image of the first disc and gives its bytes.
+std::vector<u8> image_bytes(const Project& p, const ImageOptions& options, ImageReport& report) {
+    fs::MemorySink sink(kImageSector);
+    auto r = write_sacd_image(p, p.discs[0], test_reader(), sink, options);
+    EXPECT_TRUE(r.ok()) << r.error().message;
+    if (r) {
+        report = r.value();
+    }
+    return sink.take();
+}
+
 /// Codes each frame as a DST frame that holds plain DSD: a first byte with bit 7 clear, then the frame.
 FrameCoderFn plain_dst() {
     return [](std::span<const u8> frame, u32) -> Result<std::vector<u8>> {
@@ -96,6 +138,16 @@ FrameCoderFn plain_dst() {
         out.insert(out.end(), frame.begin(), frame.end());
         return out;
     };
+}
+
+/// Makes a multi-channel area of two tracks of 100 and 80 frames.
+Area test_multichannel(Project& p, AreaKind kind) {
+    Area mc;
+    mc.kind = kind;
+    set_text(mc.texts, 0, TextType::title, "5.1 mix");
+    add_clip(p, mc, "mc.dff", 0, 100);
+    add_clip(p, mc, "mc2.dff", 10, 80);
+    return mc;
 }
 
 /// The reader of dc_fs reads the master TOC, the area TOC, the text and the audio of a written stereo image.
@@ -166,15 +218,7 @@ TEST(SacdImage, WritesAStereoImageThatTheReaderReads) {
 TEST(SacdImage, WritesTwoAreasAndDstFrames) {
     Project p = test_project();
     Disc& disc = p.discs[0];
-    Area mc;
-    mc.kind = AreaKind::six;
-    set_text(mc.texts, 0, TextType::title, "5.1 mix");
-    add_clip(p, mc, "mc.dff", 0, 100);
-    add_clip(p, mc, "mc2.dff", 10, 80);
-    for (auto& t : mc.tracks) {
-        t.groups = area_groups(AreaKind::six);
-    }
-    disc.multichannel = mc;
+    disc.multichannel = test_multichannel(p, AreaKind::six);
     ImageOptions options;
     options.multichannel_dst = plain_dst();
     ImageReport report;
@@ -213,6 +257,289 @@ TEST(SacdImage, WritesTwoAreasAndDstFrames) {
     EXPECT_EQ(stereo.value().channels[1], expected_channel(*disc.stereo, 1, 0, 100));
 }
 
+/// The area TOC of a plain stereo area has the lists in the order of the format, with the pointers to them, the text
+/// of all channels in one track text, and the index points.
+TEST(SacdImage, PlacesTheListsOfTheAreaToc) {
+    Project p = test_project();
+    p.channels.push_back({CharacterSet::ascii, "de"});
+    Area& area = *p.discs[0].stereo;
+    set_text(area.texts, 1, TextType::title, "Zweikanal");
+    set_text(area.tracks[1].texts, 1, TextType::title, "Milchkaffee");
+    // The items go out in the order of their types, not in the order of the project.
+    area.tracks[0].texts[0] = {{TextType::performer, false, "Vox"}, {TextType::title, false, "Neon"}};
+    area.tracks[1].indexes = {110, 150};
+    area.tracks[1].genre = {GenreTable::japanese, 110};
+    ImageReport report;
+    const auto bytes = image_bytes(p, {}, report);
+    const ImageView v(bytes);
+
+    const u32 toc = v.number(kMasterTocSector, 64, 4);
+    EXPECT_EQ(toc, 544U);
+    EXPECT_EQ(v.text(toc, 0, 8), "TWOCHTOC");
+    EXPECT_EQ(v.text(toc + 1, 0, 8), "SACDTRL1");
+    EXPECT_EQ(v.text(toc + 2, 0, 8), "SACDTRL2");
+    EXPECT_EQ(v.text(toc + 3, 0, 8), "SACD_IGL");
+    EXPECT_EQ(v.number(toc + 4, 0, 4), 0U);
+    EXPECT_EQ(v.number(toc, 128, 2), 5U);
+    EXPECT_EQ(v.number(toc, 130, 2), 8U);
+    EXPECT_EQ(v.number(toc, 132, 2), 0U);
+    EXPECT_EQ(v.text(toc + 5, 0, 8), "SACDTTxt");
+    EXPECT_EQ(v.text(toc + 8, 0, 8), "SACD_Ind");
+    EXPECT_EQ(v.number(toc, 10, 2), 9U);
+    EXPECT_EQ(report.stereo.toc_sectors, 9U);
+    EXPECT_EQ(v.number(toc, 72, 4), toc + 9);
+    EXPECT_EQ(v.number(toc, 16, 4), 716'800U);
+    EXPECT_EQ(report.stereo.max_byte_rate, 716'800U);
+    EXPECT_FALSE(report.stereo.over_byte_rate);
+    // TOC-2 is a copy of TOC-1.
+    EXPECT_EQ(v.text(v.number(kMasterTocSector, 68, 4), 0, 9 * kImageSector), v.text(toc, 0, 9 * kImageSector));
+
+    // The area text: the first text at byte 208, and the text of the second channel.
+    EXPECT_EQ(v.number(toc, 144, 2), 208U);
+    EXPECT_EQ(v.text(toc, 208, 11), std::string("Stereo mix\0", 11));
+    EXPECT_EQ(v.text(toc, v.number(toc, 152, 2), 10), std::string("Zweikanal\0", 10));
+    EXPECT_EQ(v.number(toc, 154, 2), 0U);
+
+    // The track text: the positions of the first channel, then the positions of the second channel.
+    const u32 text = toc + 5;
+    EXPECT_EQ(v.number(text, 8, 2), 4096U);
+    EXPECT_EQ(v.number(text, 4096, 4), 0x02000000U);
+    EXPECT_EQ(v.text(text, 4100, 8), std::string("\x01 Neon\0\0", 8));
+    EXPECT_EQ(v.text(text, 4108, 8), std::string("\x02 Vox\0\0\0", 8));
+    EXPECT_EQ(v.number(text, 10, 2), 4116U);
+    EXPECT_EQ(v.number(text, 12, 2), 0U);
+    EXPECT_EQ(v.text(text, v.number(text, 14, 2) + 4, 16), std::string("\x01 Milchkaffee\0\0\0", 16));
+
+    // The index points of track 2, its flag, and the 16-bit code of its genre.
+    const u32 index = toc + 8;
+    EXPECT_EQ(v.number(index, 8, 2), 0U);
+    EXPECT_EQ(v.number(index, 10, 2), 524U);
+    EXPECT_EQ(v.number(index, 524, 1), 2U);
+    EXPECT_EQ(v.time(index, 525), 110U);
+    EXPECT_EQ(v.time(index, 528), 150U);
+    EXPECT_EQ(v.number(toc + 2, 1031, 1), 0U);
+    EXPECT_EQ(v.number(toc + 2, 1035, 1), 0x80U);
+    EXPECT_EQ(v.number(toc + 3, 3072 + 4, 4), 0x02000000U | 110U);
+
+    fs::MemorySource source(bytes, kImageSector);
+    auto disc = fs::read_sacd(source);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+    const auto& tracks = disc.value().stereo->tracks;
+    EXPECT_EQ(tracks[1].indexes, (std::vector<u32>{110, 150}));
+    EXPECT_EQ(tracks[1].genre.index, 110);
+    EXPECT_EQ(tracks[1].text.title, "Caf\xc3\xa9 au lait");
+}
+
+/// An area without track text and index points has only the lists that are always there.
+TEST(SacdImage, LeavesOutEmptyLists) {
+    Project p = test_project();
+    for (auto& t : p.discs[0].stereo->tracks) {
+        t.texts.clear();
+    }
+    ImageReport report;
+    const auto bytes = image_bytes(p, {}, report);
+    const ImageView v(bytes);
+    EXPECT_EQ(report.stereo.toc_sectors, 5U);
+    EXPECT_EQ(v.number(kFirstAreaSector, 128, 4), 0U);
+    EXPECT_EQ(v.number(kFirstAreaSector, 132, 4), 0U);
+}
+
+/// The audio sectors of plain DSD have the fixed packets of "3 frames in 14 sectors", and the last sector has the dummy
+/// frame, for each number of frames in the last group.
+TEST(SacdImage, WritesTheFixedPacketsOfPlainDsd) {
+    for (const u64 frames : {75U, 76U, 77U}) {
+        SCOPED_TRACE(frames);
+        Project p = test_project();
+        Area& area = *p.discs[0].stereo;
+        area.clips.resize(1);
+        area.tracks.resize(1);
+        area.clips[0].length = frames;
+        area.tracks[0].length = frames;
+        ImageReport report;
+        const auto bytes = image_bytes(p, {}, report);
+        const ImageView v(bytes);
+        const u32 first = report.stereo.first_audio;
+        const u32 last = report.stereo.last_audio;
+        // The sectors of the frames, then the sector or the part of a sector with the dummy frame.
+        EXPECT_EQ(last - first, frames * 14 / 3);
+        for (u32 s = first; s <= last; ++s) {
+            const u32 place = (s - first) % 14;
+            const bool dummy = s == last;
+            const u32 frame = (s - first) / 14 * 3 + (place + 4) / 5;
+            // A supplementary data packet, then the audio. Three sectors of a group have a frame start.
+            const bool starts = place == 0 || place == 4 || place == 9;
+            const u32 before = place == 0 ? 0 : (place == 4 ? 1344 : 672);
+            const u32 packets = starts && before > 0 ? 3 : 2;
+            const u32 head = 1 + 2 * packets + (starts ? 3 : 0);
+            ASSERT_EQ(v.number(s, 0, 1), packets << 5U | (starts ? 4U : 0U)) << "sector " << s;
+            ASSERT_EQ(v.number(s, 1, 2), 3U << 11U | (32 - head));
+            const u32 type = dummy ? 7 : 2;
+            if (!starts) {
+                ASSERT_EQ(v.number(s, 3, 2), 2U << 11U | 2016U);
+                continue;
+            }
+            if (before > 0) {
+                ASSERT_EQ(v.number(s, 3, 2), 2U << 11U | before);
+            }
+            ASSERT_EQ(v.number(s, 2 * packets - 1, 2), 0x8000U | type << 11U | (2016 - before));
+            if (dummy) {
+                ASSERT_EQ(v.number(s, 2 * packets + 1, 3), 0xFFFFFFU);
+            } else {
+                ASSERT_EQ(v.time(s, 2 * packets + 1), frame);
+            }
+        }
+        // The track ends in the last sector, which holds its last supplementary data packet.
+        EXPECT_EQ(v.number(kFirstAreaSector + 1, 1028, 4), last - first + 1);
+    }
+}
+
+/// The access list of a DST area gives the first sector of each step of frames, and an estimate that is never after
+/// the frame. The byte rate is the highest rate of 15 frames.
+TEST(SacdImage, WritesTheAccessListOfADstArea) {
+    Project p = test_project();
+    ImageOptions options;
+    u32 seed = 1;
+    options.stereo_dst = [&seed](std::span<const u8>, u32) -> Result<std::vector<u8>> {
+        /// Gives a frame of 100 to 9,108 bytes whose first bit marks it as coded.
+        seed = seed * 1'103'515'245U + 12'345U;
+        return std::vector<u8>(100 + (seed >> 16U) % 9'009U, 0x80);
+    };
+    ImageReport report;
+    const auto bytes = image_bytes(p, options, report);
+    const ImageView v(bytes);
+    const u32 toc = kFirstAreaSector;
+    EXPECT_EQ(v.number(toc, 21, 1), 0U);
+    EXPECT_EQ(v.number(toc, 132, 2), 5U);
+    EXPECT_EQ(v.number(toc, 128, 2), 37U);
+    EXPECT_EQ(v.text(toc + 5, 0, 8), "SACD_ACC");
+    EXPECT_EQ(v.text(toc + 37, 0, 8), "SACDTTxt");
+
+    // The start sector of each frame, from the frame records of the audio sectors.
+    std::vector<u32> starts;
+    for (u32 s = report.stereo.first_audio; s <= report.stereo.last_audio; ++s) {
+        const u32 head = v.number(s, 0, 1);
+        ASSERT_EQ(head & 1U, 1U);
+        const u32 packets = head >> 5U;
+        ASSERT_GE(packets, 1U);
+        for (u32 k = 0; k < packets; ++k) {
+            const u32 length = v.number(s, 1 + 2 * k, 2) & 0x7FFU;
+            ASSERT_GE(length, 1U);
+            ASSERT_LE(length, 2045U);
+        }
+        for (u32 r = 0; r < (head >> 2U & 7U); ++r) {
+            ASSERT_EQ(v.time(s, 1 + 2 * packets + 4 * r), starts.size());
+            ASSERT_LE(v.number(s, 4 + 2 * packets + 4 * r, 1) >> 2U, 7U);
+            starts.push_back(s);
+        }
+    }
+    ASSERT_EQ(starts.size(), 180U);
+
+    const u32 acc = toc + 5;
+    const u32 entries = v.number(acc, 8, 2);
+    const u32 step = v.number(acc, 10, 1);
+    ASSERT_EQ(step, 10U);
+    ASSERT_EQ(entries, 18U);
+    for (u32 f = 0; f < 180; ++f) {
+        const u32 n = f / step;
+        const u32 entry = v.number(acc, 16 + 5 * n + 2, 3);
+        const u32 next = n + 1 < entries ? v.number(acc, 16 + 5 * (n + 1) + 2, 3) : report.stereo.last_audio;
+        const u32 margin = v.number(acc, 16 + 5 * n, 2);
+        ASSERT_EQ(margin & 0x8000U, 0U);
+        if (f % step == 0) {
+            EXPECT_EQ(entry, starts[f]);
+        }
+        const u32 estimate = entry + f % step * (next - entry) / step;
+        EXPECT_LE(std::max(entry, estimate - std::min(margin, estimate)), starts[f]) << "frame " << f;
+    }
+
+    u32 most = 0;
+    for (usize f = 0; f + 15 < starts.size(); ++f) {
+        most = std::max(most, starts[f + 15] - starts[f]);
+    }
+    EXPECT_EQ(v.number(toc, 16, 4), most * 2048 * 5);
+    EXPECT_EQ(report.stereo.max_byte_rate, most * 2048 * 5);
+}
+
+/// Without a coder, the DST encoder of dc_dsp makes the frames of the multi-channel area, and of the stereo area when
+/// the options ask for it. The decoder gives the same bits back.
+TEST(SacdImage, CodesTheAreasWithTheDstEncoder) {
+    Project p = test_project();
+    p.discs[0].multichannel = test_multichannel(p, AreaKind::five);
+    const ClipReadFn read = [](const Clip& clip, u32 channels) -> Result<std::vector<std::vector<u8>>> {
+        /// Gives a repeated pattern that is not the same for each channel, so that the encoder can code it.
+        std::vector<std::vector<u8>> out(channels,
+                                         std::vector<u8>(static_cast<usize>(clip.length * kFrameBytes), 0x69));
+        for (u32 c = 0; c < channels; ++c) {
+            for (usize k = c; k < out[c].size(); k += 3 + c) {
+                out[c][k] = 0x96;
+            }
+        }
+        return out;
+    };
+    ImageOptions options;
+    options.encode_stereo = true;
+    fs::MemorySink sink(kImageSector);
+    auto r = write_sacd_image(p, p.discs[0], read, sink, options);
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_TRUE(r.value().stereo.dst);
+    EXPECT_TRUE(r.value().multichannel.dst);
+    EXPECT_FALSE(r.value().multichannel.over_byte_rate);
+    EXPECT_LT(r.value().multichannel.frame_bytes, 180U * 5U * kFrameBytes / 2);
+
+    fs::MemorySource source(sink.take(), kImageSector);
+    auto disc = fs::read_sacd(source);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+    const auto& area = *disc.value().multichannel;
+    auto frames = fs::read_sacd_frames(source, disc.value(), area, 0, 180);
+    ASSERT_TRUE(frames.ok()) << frames.error().message;
+    ASSERT_EQ(frames.value().size(), 180U);
+    dsp::DstDecoder decoder(5);
+    std::vector<u8> plain(decoder.output_bytes());
+    const auto clip = read(p.discs[0].multichannel->clips[0], 5).value();
+    for (const u32 f : {0U, 63U, 64U, 99U}) {
+        ASSERT_TRUE(decoder.decode(frames.value()[f].bytes, plain).ok());
+        for (u32 c = 0; c < 5; ++c) {
+            for (usize k = 0; k < kFrameBytes; ++k) {
+                ASSERT_EQ(plain[k * 5 + c], clip[c][f * static_cast<usize>(kFrameBytes) + k]) << f << " " << c;
+            }
+        }
+    }
+}
+
+/// A track without some channel groups gets their mute flags and silence in those channels, but not the other track.
+TEST(SacdImage, MutesTheChannelsThatATrackDoesNotHave) {
+    Project p = test_project();
+    Area mc = test_multichannel(p, AreaKind::six);
+    mc.tracks[0].groups = {true, true, false, false};
+    mc.tracks[1].groups = {true, true, true, false};
+    p.discs[0].multichannel = mc;
+    ImageOptions options;
+    options.multichannel_dst = plain_dst();
+    ImageReport report;
+    const auto bytes = image_bytes(p, options, report);
+    const ImageView v(bytes);
+    const u32 toc = report.multichannel.toc_sector;
+    EXPECT_EQ(v.number(toc + 2, 1031, 1), 0x60U);
+    EXPECT_EQ(v.number(toc + 2, 1035, 1), 0x40U);
+    EXPECT_EQ(v.number(toc, 34, 1), 5U);
+    EXPECT_EQ(v.number(toc, 35, 1), 0x10U);
+    // Six channels of plain DSD in DST frames are more than a player can read.
+    EXPECT_TRUE(report.multichannel.over_byte_rate);
+
+    fs::MemorySource source(bytes, kImageSector);
+    auto disc = fs::read_sacd(source);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+    const auto& area = *disc.value().multichannel;
+    const auto one = fs::read_sacd_track(source, disc.value(), area, area.tracks[0]);
+    const auto two = fs::read_sacd_track(source, disc.value(), area, area.tracks[1]);
+    ASSERT_TRUE(one.ok() && two.ok());
+    const std::vector<u8> silence(100 * static_cast<usize>(kFrameBytes), formats::kDsdSilence);
+    EXPECT_EQ(one.value().channels[2], silence);
+    EXPECT_EQ(one.value().channels[3], silence);
+    EXPECT_EQ(one.value().channels[4], expected_channel(mc, 4, 0, 100));
+    EXPECT_EQ(two.value().channels[2], expected_channel(mc, 2, 100, 80));
+}
+
 /// The writer refuses a disc with check errors, text that its character set cannot hold, and a cancelled job.
 TEST(SacdImage, RefusesBadProjects) {
     Project p = test_project();
@@ -240,6 +567,9 @@ TEST(SacdImage, EncodesText) {
     EXPECT_EQ(encode_sacd_text("Caf\xc3\xa9", CharacterSet::ascii).error().code, ErrorCode::unsupported);
     EXPECT_EQ(encode_sacd_text("\xe2\x82\xac", CharacterSet::latin1).error().code, ErrorCode::unsupported);
     EXPECT_EQ(encode_sacd_text("\xe3\x81\x82", CharacterSet::japanese).error().code, ErrorCode::unsupported);
+    EXPECT_EQ(encode_sacd_text("two\nlines", CharacterSet::latin1).error().code, ErrorCode::unsupported);
+    EXPECT_EQ(encode_sacd_text("\x7f", CharacterSet::ascii).error().code, ErrorCode::unsupported);
+    EXPECT_EQ(encode_sacd_text("\x1b", CharacterSet::latin1_escape).value(), "\x1b");
     EXPECT_EQ(encode_sacd_text("x", CharacterSet::none).error().code, ErrorCode::invalid_argument);
 }
 

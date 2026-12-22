@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include "sector_bytes.hpp"
+#include "text_rules.hpp"
+
 #include <deckcast/base/path.hpp>
 #include <deckcast/sacd/check.hpp>
 
@@ -20,8 +23,6 @@ constexpr usize kMaxCatalog = 16;
 constexpr usize kMaxImageName = 32;
 /// The highest index of the general genre table.
 constexpr u16 kMaxGeneralGenre = 29;
-/// The bytes of a sector of track text.
-constexpr usize kTextSector = 2048;
 
 /// Reads the next code point of UTF-8 text at pos and moves pos on. It gives no value for bad UTF-8.
 std::optional<u32> next_code_point(std::string_view text, usize& pos) noexcept {
@@ -72,12 +73,25 @@ u32 group_channels(const ChannelGroups& g) noexcept {
     return (g.front ? 2U : 0U) + (g.surround ? 2U : 0U) + (g.center ? 1U : 0U) + (g.lfe ? 1U : 0U);
 }
 
-/// Gives the bytes of a list of text items in a character set (a zero byte ends each item). Items with characters
-/// outside the set count as their UTF-8 size.
+/// Gives the bytes of a text in a character set. A text with characters outside the set counts as its UTF-8 size.
+usize text_size(const TextItem& item, CharacterSet charset) {
+    return encoded_size(item.text, charset).value_or(item.text.size());
+}
+
+/// Gives the bytes of a list of text items in a sector of album, disc or area text, with the end of each item.
 usize items_size(const std::vector<TextItem>& items, CharacterSet charset) {
     usize total = 0;
     for (const auto& item : items) {
-        total += encoded_size(item.text, charset).value_or(item.text.size()) + 1;
+        total += text_size(item, charset) + terminator_bytes(charset);
+    }
+    return total;
+}
+
+/// Gives the bytes of the text items of one track in one channel of the track text: a count of 4 bytes and the items.
+usize track_items_size(const std::vector<TextItem>& items, CharacterSet charset) {
+    usize total = 4;
+    for (const auto& item : items) {
+        total += item.text.empty() ? 0 : track_item_bytes(text_size(item, charset), charset);
     }
     return total;
 }
@@ -390,9 +404,9 @@ private:
                 }
                 break;
             case AreaKind::five:
-                if (n == 0 || g.lfe) {
+                if (!g.front || n < 3 || g.lfe) {
                     add(Severity::error, disc.id, track.id,
-                        at + ": a 5-channel track must have at least one channel and no LFE");
+                        at + ": a 5-channel track must have LF and RF, at least 3 channels and no LFE");
                 }
                 break;
             case AreaKind::six:
@@ -483,6 +497,7 @@ private:
             return;
         }
         usize area_bytes = 0;
+        usize track_bytes = 0;
         for (usize c = 0; c < project_.channels.size(); ++c) {
             const auto charset = project_.channels[c].charset;
             if (charset == CharacterSet::none) {
@@ -492,22 +507,20 @@ private:
             if (area_text) {
                 area_bytes += items_size(area.texts[c], charset);
             }
-            usize track_bytes = 0;
             bool track_text = false;
             for (const auto& t : area.tracks) {
                 if (c < t.texts.size() && !t.texts[c].empty()) {
                     track_text = true;
-                    track_bytes += items_size(t.texts[c], charset);
+                    track_bytes += track_items_size(t.texts[c], charset);
                 }
             }
             const std::string channel = std::to_string(c + 1);
             if (!area_text && !track_text) {
                 add(Severity::error, disc.id, 0, where + ": text channel " + channel + " has no area or track text");
             }
-            if ((track_bytes + kTextSector - 1) / kTextSector > kMaxTrackTextSectors) {
-                add(Severity::error, disc.id, 0,
-                    where + ": the track text of channel " + channel + " needs more than 30 sectors");
-            }
+        }
+        if (sectors_for(track_bytes) > kMaxTrackTextSectors) {
+            add(Severity::error, disc.id, 0, where + ": the track text needs more than 30 sectors");
         }
         if (area_bytes > kMaxAreaTextBytes) {
             add(Severity::error, disc.id, 0,
@@ -606,7 +619,7 @@ std::optional<usize> encoded_size(std::string_view utf8, CharacterSet charset) n
     usize pos = 0;
     while (pos < utf8.size()) {
         const auto cp = next_code_point(utf8, pos);
-        if (!cp) {
+        if (!cp || is_bad_control(*cp, charset)) {
             return std::nullopt;
         }
         switch (charset) {

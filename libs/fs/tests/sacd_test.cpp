@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -21,13 +22,26 @@ using test::test_dsd_byte;
 SacdTestDisc two_tracks() {
     SacdTestDisc d;
     d.tracks = {SacdTestTrack{75, "Opening", "Sydney", "ZZDUB2600001"},
-                SacdTestTrack{150, "Caf\xE9", "The DeckCast Band", "ZZDUB2600002"}};
+                SacdTestTrack{150, "Caf\xE9", "The DeckCast Band", "ZZDUB2600002", {100, 180}}};
     return d;
 }
 
 /// Makes a memory source for an image with the stored sector size of the test disc.
 MemorySource source_for(const SacdTestDisc& d) {
     return MemorySource(build_sacd(d), d.stored_sector);
+}
+
+/// Makes DST frames that hold plain DSD: a byte of 0, then the test bytes interleaved by channel.
+std::vector<std::vector<u8>> plain_dst_frames(u32 count, u32 channels) {
+    std::vector<std::vector<u8>> frames(count, std::vector<u8>{0x00});
+    for (u32 f = 0; f < count; ++f) {
+        for (u32 k = 0; k < kSacdFrameBytes; ++k) {
+            for (u32 c = 0; c < channels; ++c) {
+                frames[f].push_back(test_dsd_byte(f, k, c));
+            }
+        }
+    }
+    return frames;
 }
 
 /// Checks that a DSD track holds the test bytes of its frames.
@@ -79,22 +93,23 @@ TEST(Sacd, ReadsDiscAndAreaFacts) {
 
     const SacdArea& a = *s.stereo;
     EXPECT_FALSE(a.multichannel);
-    EXPECT_EQ(a.toc_lsn, 540U);
-    EXPECT_EQ(a.toc_sectors, 6U);
+    EXPECT_EQ(a.toc_lsn, 544U);
+    EXPECT_EQ(a.toc_sectors, 9U);
     EXPECT_EQ(a.sample_rate, 2'822'400U);
     EXPECT_EQ(a.format, SacdFrameFormat::dsd_3_in_14);
     EXPECT_EQ(a.channels, 2U);
     EXPECT_EQ(a.speaker_config, 0);
     EXPECT_EQ(a.max_byte_rate, 705'600U);
     EXPECT_EQ(a.play_frames, 225U);
-    EXPECT_EQ(a.first_lsn, 546U);
+    EXPECT_EQ(a.first_lsn, 553U);
     EXPECT_EQ(a.frame_bytes(), 9408U);
     EXPECT_EQ(a.description, "Stereo");
     ASSERT_EQ(a.tracks.size(), 2U);
     EXPECT_EQ(a.tracks[0].number, 1U);
     EXPECT_EQ(a.tracks[0].start_frame, 0U);
     EXPECT_EQ(a.tracks[0].frames, 75U);
-    EXPECT_EQ(a.tracks[0].start_lsn, 546U);
+    EXPECT_EQ(a.tracks[0].start_lsn, 553U);
+    EXPECT_TRUE(a.tracks[0].indexes.empty());
     EXPECT_EQ(a.tracks[0].isrc, "ZZDUB2600001");
     EXPECT_EQ(a.tracks[0].genre.table, 1);
     EXPECT_EQ(a.tracks[0].genre.index, 14);
@@ -104,9 +119,40 @@ TEST(Sacd, ReadsDiscAndAreaFacts) {
     EXPECT_EQ(a.tracks[1].start_frame, 75U);
     EXPECT_EQ(a.tracks[1].frames, 150U);
     EXPECT_GT(a.tracks[1].start_lsn, a.tracks[0].start_lsn);
+    EXPECT_EQ(a.tracks[1].indexes, (std::vector<u32>{100, 180}));
     EXPECT_EQ(a.tracks[1].isrc, "ZZDUB2600002");
     EXPECT_EQ(a.tracks[1].text.title, "Caf\xC3\xA9");
     EXPECT_EQ(a.tracks[1].text.performer, "The DeckCast Band");
+}
+
+/// Reads an area TOC with its lists in another order, as in the images of some other programs.
+TEST(Sacd, ReadsListsInAnyOrder) {
+    std::vector<u8> img = build_sacd(two_tracks());
+    // Move the track lists and the ISRC list after the track text and the index list.
+    const auto sector = [&](u32 lsn) { return img.begin() + static_cast<std::ptrdiff_t>(lsn) * 2048; };
+    std::rotate(sector(545), sector(549), sector(553));
+    MemorySource src(std::move(img), 2048);
+    auto disc = read_sacd(src);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+    const SacdTrack& t = disc.value().stereo->tracks.at(1);
+    EXPECT_EQ(t.start_frame, 75U);
+    EXPECT_EQ(t.isrc, "ZZDUB2600002");
+    EXPECT_EQ(t.text.title, "Caf\xC3\xA9");
+    EXPECT_EQ(t.indexes, (std::vector<u32>{100, 180}));
+}
+
+/// Reads a disc of version 2, and refuses a version that the reader does not know.
+TEST(Sacd, ReadsVersionTwo) {
+    SacdTestDisc d = two_tracks();
+    d.version = 2;
+    MemorySource src = source_for(d);
+    auto disc = read_sacd(src);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+    EXPECT_EQ(disc.value().version_major, 2);
+    EXPECT_EQ(disc.value().stereo->tracks.size(), 2U);
+    d.version = 3;
+    MemorySource next = source_for(d);
+    EXPECT_EQ(read_sacd(next).error().code, ErrorCode::unsupported);
 }
 
 /// Reads each track of a plain stereo area byte for byte.
@@ -144,6 +190,8 @@ TEST(Sacd, ReadsMultichannelArea) {
     SacdTestDisc d;
     d.channels = 6;
     d.multichannel = true;
+    d.dst = true;
+    d.dst_frames = plain_dst_frames(22, 6);
     d.area_description = "5.1";
     d.tracks = {SacdTestTrack{10, "One", "", ""}, SacdTestTrack{12, "Two", "", ""}};
     MemorySource src = source_for(d);
@@ -212,6 +260,15 @@ TEST(Sacd, ReadsDstFrames) {
     ASSERT_TRUE(disc.ok()) << disc.error().message;
     const SacdArea& a = *disc.value().stereo;
     EXPECT_EQ(a.format, SacdFrameFormat::dst);
+    EXPECT_EQ(a.access_step, 10U);
+    ASSERT_EQ(a.access_lsns.size(), 4U);
+    EXPECT_EQ(a.access_lsns[0], a.first_lsn);
+    EXPECT_EQ(a.access_lsns[2], a.tracks[1].start_lsn);
+    // A start in the middle of a track uses the access list. The frames before the start are not given.
+    auto middle = read_sacd_frames(src, disc.value(), a, 33, 3);
+    ASSERT_TRUE(middle.ok());
+    ASSERT_EQ(middle.value().size(), 3U);
+    EXPECT_EQ(middle.value().front().bytes, d.dst_frames[33]);
     auto frames = read_sacd_frames(src, disc.value(), a, 0, 40);
     ASSERT_TRUE(frames.ok()) << frames.error().message;
     ASSERT_EQ(frames.value().size(), 40U);
@@ -234,14 +291,7 @@ TEST(Sacd, ReadsUncodedDstFrames) {
     SacdTestDisc d;
     d.dst = true;
     d.tracks = {SacdTestTrack{6, "Plain", "", ""}};
-    for (u32 f = 0; f < 6; ++f) {
-        std::vector<u8> v{0x00};
-        for (u32 k = 0; k < kSacdFrameBytes; ++k) {
-            v.push_back(test_dsd_byte(f, k, 0));
-            v.push_back(test_dsd_byte(f, k, 1));
-        }
-        d.dst_frames.push_back(std::move(v));
-    }
+    d.dst_frames = plain_dst_frames(6, 2);
     MemorySource src = source_for(d);
     auto disc = read_sacd(src);
     ASSERT_TRUE(disc.ok()) << disc.error().message;
@@ -264,14 +314,14 @@ TEST(Sacd, RejectsBadImages) {
     SacdTestDisc d = two_tracks();
     std::vector<u8> img = build_sacd(d);
     std::vector<u8> no_trl = img;
-    std::memcpy(no_trl.data() + 544 * 2048, "XXXXXXXX", 8);  // SACDTRL1 of TOC-1.
+    std::memcpy(no_trl.data() + 545 * 2048, "XXXXXXXX", 8);  // SACDTRL1 of TOC-1.
     MemorySource a(std::move(no_trl), 2048);
     auto missing = read_sacd(a);
     ASSERT_FALSE(missing.ok());
     EXPECT_EQ(missing.error().code, ErrorCode::parse);
 
     std::vector<u8> rate = img;
-    rate[540 * 2048 + 20] = 5;
+    rate[544 * 2048 + 20] = 5;
     MemorySource b(std::move(rate), 2048);
     auto unsupported = read_sacd(b);
     ASSERT_FALSE(unsupported.ok());
@@ -279,8 +329,8 @@ TEST(Sacd, RejectsBadImages) {
 
     // A packet that runs past the end of its sector, as in an encrypted image.
     std::vector<u8> broken = img;
-    broken[546 * 2048 + 1] = 0x17;
-    broken[546 * 2048 + 2] = 0xFF;
+    broken[553 * 2048 + 1] = 0x17;
+    broken[553 * 2048 + 2] = 0xFF;
     MemorySource c(std::move(broken), 2048);
     auto disc = read_sacd(c);
     ASSERT_TRUE(disc.ok());

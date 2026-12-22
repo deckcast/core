@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include "area_lists.hpp"
+#include "sector_bytes.hpp"
+#include "text_rules.hpp"
+
 #include <deckcast/base/text.hpp>
+#include <deckcast/base/thread_pool.hpp>
+#include <deckcast/dsp/dst_encoder.hpp>
 #include <deckcast/sacd/check.hpp>
 #include <deckcast/sacd/image.hpp>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -21,50 +29,31 @@ constexpr u32 kMasterTocSectors = 10;
 constexpr std::array<u32, 3> kMasterTocCopies{kMasterTocSector, 520, 530};
 /// The audio bytes of a plain DSD sector ("3 in 14"): the end of the sector, after a preamble of 32 bytes.
 constexpr usize kPlainAudioBytes = 2016;
-/// The bytes before the audio in a plain DSD sector: the header, the records and a padding packet.
+/// The bytes before the audio in a plain DSD sector: the header, the records and a supplementary data packet.
 constexpr usize kPlainPreamble = kImageSector - kPlainAudioBytes;
 /// The most packets in an audio sector, and the most frame records.
 constexpr usize kMaxSectorRecords = 7;
-/// The most sectors of one DST frame: the 5 bits of the sector count.
-constexpr usize kMaxDstSectors = 31;
 /// The packet types of an audio sector.
 constexpr u32 kAudioPacket = 2;
+/// The packet type of supplementary data. The writer has none, so these packets hold zeros.
+constexpr u32 kSupplementaryPacket = 3;
 /// The packet type of padding.
 constexpr u32 kPaddingPacket = 7;
 /// The sectors that the writer gives to the sink at one time.
 constexpr usize kSinkBatch = 256;
-/// The bytes of the most frames of one area time: 255:59:74 fits in the 3 bytes of a time code.
-constexpr u32 kFramesPerMinute = 75 * 60;
-/// The first byte of the strings in a master text sector, as the authoring tool of dub-re-psa leaves 1984 bytes.
+/// The frames that the writer codes at one time.
+constexpr usize kFrameBatch = 64;
+/// The highest byte rate of a plain DSD area with 3 frames in 14 sectors.
+constexpr u32 kPlainByteRate = 716'800;
+/// The highest byte rates that the format allows for a DST area: stereo and multi-channel.
+constexpr u32 kMaxStereoByteRate = 839'680;
+constexpr u32 kMaxMultichannelByteRate = 1'873'920;
+/// The sectors of an area TOC that are always there: sector 0, the two track lists and the ISRC and genre list.
+constexpr u32 kFixedTocSectors = 5;
+/// The first byte of the strings in a master text sector.
 constexpr usize kMasterTextStart = 64;
 /// The first byte of the area text strings in area TOC sector 0.
-constexpr usize kAreaTextStart = 152;
-/// The first byte of the text blocks in a track text sector: after the 255 positions.
-constexpr usize kTrackTextStart = 8 + 2 * kMaxTracks;
-
-/// Writes a 16-bit big-endian value.
-void put16(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v >> 8U);
-    p[1] = static_cast<u8>(v);
-}
-
-/// Writes a 32-bit big-endian value.
-void put32(u8* p, u32 v) noexcept {
-    put16(p, v >> 16U);
-    put16(p + 2, v);
-}
-
-/// Writes a time code of 3 bytes: minutes, seconds and frames.
-void put_time(u8* p, u64 frame) noexcept {
-    p[0] = static_cast<u8>(frame / kFramesPerMinute);
-    p[1] = static_cast<u8>(frame / kFramesPerSecond % 60U);
-    p[2] = static_cast<u8>(frame % kFramesPerSecond);
-}
-
-/// Writes a signature of 8 characters.
-void put_signature(u8* p, const char* sig) noexcept {
-    std::memcpy(p, sig, 8);
-}
+constexpr usize kAreaTextStart = 208;
 
 /// Writes a fixed text field: the text padded with spaces, or zeros when the text is empty.
 void put_fixed(u8* p, std::string_view text, usize size) noexcept {
@@ -75,19 +64,11 @@ void put_fixed(u8* p, std::string_view text, usize size) noexcept {
     std::memcpy(p, text.data(), std::min(size, text.size()));
 }
 
-/// Writes a genre entry: the table and the index. A Japanese code (110 to 990) is written divided by 10, because the
-/// entry has one byte for the index (an estimate, see docs/modules/sacd.md).
+/// Writes a genre entry: the table, a zero byte and the 16-bit index or code.
 void put_genre(u8* p, const Genre& genre) noexcept {
-    switch (genre.table) {
-        case GenreTable::none: return;
-        case GenreTable::general:
-            p[0] = 1;
-            p[3] = static_cast<u8>(genre.index);
-            return;
-        case GenreTable::japanese:
-            p[0] = 2;
-            p[3] = static_cast<u8>(genre.index / 10U);
-            return;
+    if (genre.table != GenreTable::none) {
+        p[0] = genre.table == GenreTable::general ? 1 : 2;
+        put16(p + 2, genre.index);
     }
 }
 
@@ -128,14 +109,17 @@ public:
         if (!bytes) {
             return fail(bytes.error().code, std::string(what) + ": " + bytes.error().message);
         }
-        if (pos_ + bytes.value().size() + 1 > kImageSector) {
+        if (pos_ + bytes.value().size() + terminator_bytes(charset_) > kImageSector) {
             return fail(ErrorCode::invalid_argument, std::string(what) + " does not fit in its sector.");
         }
         put16(sector_ + field, static_cast<u32>(pos_));
         std::memcpy(sector_ + pos_, bytes.value().data(), bytes.value().size());
-        pos_ += bytes.value().size() + 1;
+        pos_ += bytes.value().size() + terminator_bytes(charset_);
         return {};
     }
+
+    /// Gives the next free byte.
+    [[nodiscard]] usize end() const noexcept { return pos_; }
 
 private:
     u8* sector_;            ///< The sector.
@@ -201,9 +185,10 @@ private:
     std::vector<u8> queue_;  ///< The sectors that the sink did not get yet.
 };
 
-/// Packs plain DSD frames as "3 in 14": each sector has a preamble of 32 bytes (the header, the packet records, a
-/// frame record and a padding packet) and 2016 bytes of the stream of frames. A frame is larger than 2016 bytes, so
-/// at most one frame starts in a sector.
+/// Packs plain stereo DSD frames as "3 in 14": each sector has a preamble of 32 bytes (the header, the packet
+/// records, a frame record and a supplementary data packet) and 2016 bytes of the stream of frames. A frame is larger
+/// than 2016 bytes, so at most one frame starts in a sector. The last supplementary data packet of each third frame is
+/// in the sector after its audio.
 class PlainPacker final : public SectorPacker {
 public:
     using SectorPacker::SectorPacker;
@@ -221,22 +206,25 @@ public:
             std::memcpy(sector_.data() + kPlainPreamble + used_, frame.data() + done, n);
             used_ += n;
             done += n;
-            where.last = count();
             if (used_ == kPlainAudioBytes) {
                 if (auto r = write_sector(); !r) {
                     return r.error();
                 }
             }
         }
+        // A frame that fills its last sector still has a supplementary data packet in the next sector.
+        where.last = count();
         return where;
     }
 
-    /// Writes the part sector at the end of the stream, with a padding packet after the audio.
+    /// Writes the last sector: the end of the stream, then a dummy frame of one padding packet without a time.
     Result<u32> finish() override {
-        if (used_ > 0) {
-            if (auto r = write_sector(); !r) {
-                return r.error();
-            }
+        start_ = used_;
+        used_ = kPlainAudioBytes;
+        starts_ = true;
+        dummy_ = true;
+        if (auto r = write_sector(); !r) {
+            return r.error();
         }
         if (auto r = flush_queue(); !r) {
             return r.error();
@@ -252,27 +240,25 @@ private:
     Result<void> write_sector() {
         const usize first_part = starts_ ? start_ : used_;
         const usize second_part = starts_ ? used_ - start_ : 0;
-        const usize tail = kPlainAudioBytes - used_;
-        const u32 packets = 1U + (first_part > 0 ? 1U : 0U) + (starts_ ? 1U : 0U) + (tail > 0 ? 1U : 0U);
+        const u32 packets = 1U + (first_part > 0 ? 1U : 0U) + (starts_ ? 1U : 0U);
         const usize head = 1 + 2 * usize{packets} + (starts_ ? 3U : 0U);
         sector_[0] = static_cast<u8>((packets << 5U) | ((starts_ ? 1U : 0U) << 2U));
         usize r = 1;
-        put16(sector_.data() + r, (kPaddingPacket << 11U) | static_cast<u32>(kPlainPreamble - head));
+        put16(sector_.data() + r, (kSupplementaryPacket << 11U) | static_cast<u32>(kPlainPreamble - head));
         r += 2;
         if (first_part > 0) {
             put16(sector_.data() + r, (kAudioPacket << 11U) | static_cast<u32>(first_part));
             r += 2;
         }
         if (starts_) {
-            put16(sector_.data() + r, 0x8000U | (kAudioPacket << 11U) | static_cast<u32>(second_part));
+            const u32 type = dummy_ ? kPaddingPacket : kAudioPacket;
+            put16(sector_.data() + r, 0x8000U | (type << 11U) | static_cast<u32>(second_part));
             r += 2;
-        }
-        if (tail > 0) {
-            put16(sector_.data() + r, (kPaddingPacket << 11U) | static_cast<u32>(tail));
-            r += 2;
-        }
-        if (starts_) {
-            put_time(sector_.data() + r, start_time_);
+            if (dummy_) {
+                std::memset(sector_.data() + r, 0xFF, 3);
+            } else {
+                put_time(sector_.data() + r, start_time_);
+            }
         }
         auto pushed = push(sector_);
         sector_.fill(0);
@@ -287,11 +273,12 @@ private:
     usize start_{0};                         ///< The audio byte where a frame starts in the sector.
     u64 start_time_{0};                      ///< The time of the frame that starts in the sector.
     bool starts_{false};                     ///< A frame starts in the sector.
+    bool dummy_{false};                      ///< The frame that starts in the sector is the dummy frame at the end.
 };
 
 /// Packs DST frames back to back. The first packet of a frame has the frame-start bit and a frame record of 4 bytes
 /// with the number of sectors of the frame. Each later sector of the frame holds one packet of it. A frame can start
-/// in the last sector of the frame before it.
+/// in the last sector of the frame before it. Zero bytes fill a sector that has no space for more audio.
 class DstPacker final : public SectorPacker {
 public:
     using SectorPacker::SectorPacker;
@@ -300,6 +287,9 @@ public:
     Result<FrameSectors> add(std::span<const u8> frame, u64 time) override {
         if (frame.empty()) {
             return fail(ErrorCode::internal, "The DST coder gave an empty frame.");
+        }
+        if (frame.size() > usize{channels()} * kFrameBytes + 1) {
+            return fail(ErrorCode::invalid_argument, "A DST frame is larger than the plain DSD frame and one byte.");
         }
         constexpr usize kRecords = 2 + 4;  // A packet record and a frame record.
         if (open_ && (words_.size() + 1 > kMaxSectorRecords || records_.size() + 1 > kMaxSectorRecords ||
@@ -313,9 +303,6 @@ public:
         const usize rest = frame.size() - first;
         constexpr usize kContinue = kImageSector - 1 - 2;
         const usize sectors = 1 + (rest + kContinue - 1) / kContinue;
-        if (sectors > kMaxDstSectors) {
-            return fail(ErrorCode::invalid_argument, "A DST frame needs more than 31 sectors.");
-        }
         FrameSectors where;
         where.first = count();
         records_.push_back({time, static_cast<u32>(sectors)});
@@ -371,13 +358,8 @@ private:
         data_.insert(data_.end(), bytes.begin(), bytes.end());
     }
 
-    /// Fills the rest of the open sector with a padding packet, writes the sector and gives it to the queue.
+    /// Writes the open sector, with zero bytes after its packets, and gives it to the queue.
     Result<void> close_sector() {
-        if (words_.size() < kMaxSectorRecords && used() + 2 <= kImageSector) {
-            const usize pad = kImageSector - used() - 2;
-            words_.push_back((kPaddingPacket << 11U) | static_cast<u32>(pad));
-            data_.resize(data_.size() + pad, 0);
-        }
         std::array<u8, kImageSector> s{};
         s[0] = static_cast<u8>((words_.size() << 5U) | (records_.size() << 2U) | 1U);
         usize p = 1;
@@ -391,7 +373,7 @@ private:
             s[p + 3] = static_cast<u8>(((rec.sectors & 0x1FU) << 2U) | channel_bits);
             p += 4;
         }
-        std::memcpy(s.data() + p, data_.data(), std::min(data_.size(), kImageSector - p));
+        std::memcpy(s.data() + p, data_.data(), data_.size());
         words_.clear();
         records_.clear();
         data_.clear();
@@ -416,11 +398,108 @@ u8 speaker_code(AreaKind kind) noexcept {
     return 0;
 }
 
-/// Gives the code of a text item type in a track text block: 1 to 7, with bit 7 for the phonetic form.
-u8 item_code(const TextItem& item) noexcept {
-    const auto code = static_cast<u8>(static_cast<u8>(item.type) + 1U);
-    return item.phonetic ? static_cast<u8>(code | 0x80U) : code;
+/// Gives the mute flags of a track: a bit for each channel group of the area that has no audio in the track. Bit 3 is
+/// LF and RF, bit 4 LS and RS, bit 5 C and bit 6 LFE.
+u8 mute_flags(const ChannelGroups& groups, AreaKind kind) noexcept {
+    const ChannelGroups all = area_groups(kind);
+    return static_cast<u8>((all.front && !groups.front ? 0x08U : 0U) | (all.surround && !groups.surround ? 0x10U : 0U) |
+                           (all.center && !groups.center ? 0x20U : 0U) | (all.lfe && !groups.lfe ? 0x40U : 0U));
 }
+
+/// Gives the channels that a set of mute flags mutes, as a bit for each channel. The channels are L, R, C, then LFE
+/// in an area of 6 channels, then LS and RS.
+u32 muted_channels(u8 flags, u32 channels) noexcept {
+    const u32 surround = channels - 2;
+    return ((flags & 0x08U) != 0 ? 0x03U : 0U) | ((flags & 0x10U) != 0 ? 0x03U << surround : 0U) |
+           ((flags & 0x20U) != 0 ? 0x04U : 0U) | ((flags & 0x40U) != 0 ? 0x08U : 0U);
+}
+
+/// Codes the frames of an area. The two kinds call the coder of the caller, or use the DST encoder of dc_dsp.
+class FrameCoder {
+public:
+    /// Makes a coder.
+    FrameCoder() = default;
+    /// Releases the coder.
+    virtual ~FrameCoder() = default;
+    FrameCoder(const FrameCoder&) = delete;
+    FrameCoder& operator=(const FrameCoder&) = delete;
+
+    /// Codes plain frames of size bytes that follow each other in frames, and gives one coded frame for each.
+    virtual Result<std::vector<std::vector<u8>>> code(std::span<const u8> frames, usize size) = 0;
+};
+
+/// Gives each frame to the coder of the caller, one after the other.
+class CallbackCoder final : public FrameCoder {
+public:
+    /// Uses the function of the caller for an area with a number of channels.
+    CallbackCoder(const FrameCoderFn& coder, u32 channels) : coder_(coder), channels_(channels) {}
+
+    /// Calls the function for each frame.
+    Result<std::vector<std::vector<u8>>> code(std::span<const u8> frames, usize size) override {
+        std::vector<std::vector<u8>> out;
+        for (usize at = 0; at < frames.size(); at += size) {
+            auto coded = coder_(frames.subspan(at, size), channels_);
+            if (!coded) {
+                return coded.error();
+            }
+            out.push_back(std::move(coded.value()));
+        }
+        return out;
+    }
+
+private:
+    const FrameCoderFn& coder_;  ///< The function of the caller.
+    u32 channels_;               ///< The channels of the area.
+};
+
+/// Codes the frames with DST encoders on all the processors. The frames have no link to each other, so the result is
+/// the same for each number of threads.
+class DstCoder final : public FrameCoder {
+public:
+    /// Makes one encoder for each thread.
+    explicit DstCoder(u32 channels) {
+        for (usize i = 0; i < pool_.thread_count(); ++i) {
+            encoders_.push_back(std::make_unique<dsp::DstEncoder>(channels));
+        }
+    }
+
+    /// Gives each encoder a part of the frames and waits for all the parts.
+    Result<std::vector<std::vector<u8>>> code(std::span<const u8> frames, usize size) override {
+        const usize count = frames.size() / size;
+        const usize workers = encoders_.size();
+        std::vector<std::vector<u8>> out(count);
+        std::vector<std::future<Result<void>>> jobs;
+        for (usize w = 0; w < std::min(workers, count); ++w) {
+            jobs.push_back(pool_.submit([&, w]() -> Result<void> {
+                /// Codes each frame whose number is w plus a multiple of the number of encoders.
+                for (usize f = w; f < count; f += workers) {
+                    auto coded = encoders_[w]->encode(frames.subspan(f * size, size));
+                    if (!coded) {
+                        return coded.error();
+                    }
+                    out[f] = std::move(coded.value());
+                }
+                return {};
+            }));
+        }
+        // All the jobs must end before the frames and the results go away.
+        pool_.wait_idle();
+        Result<void> all;
+        for (auto& job : jobs) {
+            if (auto r = job.get(); !r) {
+                all = r;
+            }
+        }
+        if (!all) {
+            return all.error();
+        }
+        return out;
+    }
+
+private:
+    std::vector<std::unique_ptr<dsp::DstEncoder>> encoders_;  ///< The encoder of each thread.
+    ThreadPool pool_;                                         ///< The threads. They stop before the encoders go away.
+};
 
 /// The facts of an area that its TOC needs after the audio is written.
 struct AreaLayout {
@@ -431,8 +510,18 @@ struct AreaLayout {
     u32 first_audio{0};                     ///< The first audio sector.
     u32 audio_sectors{0};                   ///< The audio sectors.
     bool dst{false};                        ///< The audio is DST.
+    std::vector<u8> text;                   ///< The track text, or empty.
+    std::vector<u8> indexes;                ///< The index list, or empty.
+    std::vector<u32> frame_starts;          ///< The sector where each frame starts. Empty for plain DSD.
     std::vector<FrameSectors> track_spans;  ///< The first sector of the first frame and the last sector of the last
                                             ///< frame of each track.
+
+    /// Gives the first sector of the access list in the TOC.
+    [[nodiscard]] static u32 access_at() noexcept { return kFixedTocSectors; }
+    /// Gives the first sector of the track text in the TOC.
+    [[nodiscard]] u32 text_at() const noexcept { return access_at() + (dst ? kAccessListSectors : 0); }
+    /// Gives the first sector of the index list in the TOC.
+    [[nodiscard]] u32 indexes_at() const noexcept { return text_at() + static_cast<u32>(sectors_for(text.size())); }
 };
 
 /// Builds the area TOC and the master TOC, and renders the audio, for one disc.
@@ -506,59 +595,74 @@ private:
     /// Gives the number of text channels.
     [[nodiscard]] usize channel_count() const noexcept { return std::min(project_.channels.size(), kMaxTextChannels); }
 
-    /// Renders the area into audio sectors after its TOC-1, then writes TOC-1 and TOC-2.
-    Result<AreaLayout> write_area(const Area& area, bool multichannel, u32 toc, ImageAreaReport& report) {
-        AreaLayout layout;
-        layout.area = &area;
-        layout.multichannel = multichannel;
-        layout.toc = toc;
-        layout.toc_sectors = static_cast<u32>(1 + channel_count() + 2 + 1 + 1);
-        layout.first_audio = toc + layout.toc_sectors;
-        const u32 channels = area_channels(area.kind);
-        const FrameCoderFn& coder = multichannel ? options_.multichannel_dst : options_.stereo_dst;
-        std::unique_ptr<SectorPacker> packer;
-        if (coder) {
-            packer = std::make_unique<DstPacker>(sink_, layout.first_audio, channels);
-        } else {
-            packer = std::make_unique<PlainPacker>(sink_, layout.first_audio, channels);
+    /// Gives the coder of an area, or no coder for plain DSD. A multi-channel area must be DST.
+    [[nodiscard]] std::unique_ptr<FrameCoder> make_coder(bool multichannel, u32 channels) const {
+        const FrameCoderFn& own = multichannel ? options_.multichannel_dst : options_.stereo_dst;
+        if (own) {
+            return std::make_unique<CallbackCoder>(own, channels);
         }
-        layout.dst = packer->dst();
-        layout.track_spans.resize(area.tracks.size());
+        if (multichannel || options_.encode_stereo) {
+            return std::make_unique<DstCoder>(channels);
+        }
+        return nullptr;
+    }
+
+    /// Renders the audio of the area, codes it and gives it to the packer. It keeps the sectors of each frame and
+    /// track in the layout, and gives the report of the render.
+    Result<RenderReport> write_audio(AreaLayout& layout, FrameCoder* coder, SectorPacker& packer, u64& coded_bytes) {
+        const Area& area = *layout.area;
+        const u32 channels = area_channels(area.kind);
+        const usize size = usize{channels} * kFrameBytes;
         usize next_start = 0;
         usize next_end = 0;
         u64 time = 0;
-        std::vector<u8> frame(usize{channels} * kFrameBytes);
+        std::vector<u8> batch(kFrameBatch * size);
+        const auto place = [&](std::span<const u8> frame) -> Result<void> {
+            /// Packs one frame, and keeps its sectors for the lists of the TOC.
+            coded_bytes += frame.size();
+            auto where = packer.add(frame, time);
+            if (!where) {
+                return where.error();
+            }
+            if (layout.dst) {
+                layout.frame_starts.push_back(layout.first_audio + where.value().first);
+            }
+            while (next_start < area.tracks.size() && area.tracks[next_start].start <= time) {
+                layout.track_spans[next_start++].first = where.value().first;
+            }
+            ++time;
+            while (next_end < area.tracks.size() &&
+                   area.tracks[next_end].start + area.tracks[next_end].length <= time) {
+                layout.track_spans[next_end++].last = where.value().last;
+            }
+            return {};
+        };
         const auto sink = [&](std::span<const std::vector<u8>> bytes) -> Result<void> {
-            /// Interleaves each frame of the clip, codes it and gives it to the packer.
-            const u64 frames = bytes.empty() ? 0 : bytes[0].size() / kFrameBytes;
-            for (u64 f = 0; f < frames; ++f, ++time) {
-                const usize base = static_cast<usize>(f * kFrameBytes);
-                for (usize k = 0; k < kFrameBytes; ++k) {
-                    for (usize c = 0; c < channels; ++c) {
-                        frame[k * channels + c] = bytes[c][base + k];
-                    }
+            /// Interleaves the frames of the clip in batches, codes them and places them.
+            const usize frames = bytes.empty() ? 0 : bytes[0].size() / kFrameBytes;
+            for (usize done = 0; done < frames; done += kFrameBatch) {
+                if (cancel_ != nullptr && cancel_->load()) {
+                    return fail(ErrorCode::conflict, "The job was cancelled.");
                 }
-                std::vector<u8> coded;
-                std::span<const u8> out = frame;
-                if (coder) {
-                    auto r = coder(frame, channels);
+                const usize count = std::min(kFrameBatch, frames - done);
+                for (usize f = 0; f < count; ++f) {
+                    interleave(area, bytes, done + f, time + f, std::span(batch).subspan(f * size, size));
+                }
+                const std::span<const u8> plain = std::span<const u8>(batch).first(count * size);
+                std::vector<std::vector<u8>> coded;
+                if (coder != nullptr) {
+                    auto r = coder->code(plain, size);
                     if (!r) {
                         return r.error();
                     }
                     coded = std::move(r.value());
-                    out = coded;
                 }
-                report.frame_bytes += out.size();
-                auto where = packer->add(out, time);
-                if (!where) {
-                    return where.error();
-                }
-                while (next_start < area.tracks.size() && area.tracks[next_start].start <= time) {
-                    layout.track_spans[next_start++].first = where.value().first;
-                }
-                while (next_end < area.tracks.size() &&
-                       area.tracks[next_end].start + area.tracks[next_end].length <= time + 1) {
-                    layout.track_spans[next_end++].last = where.value().last;
+                for (usize f = 0; f < count; ++f) {
+                    if (auto r =
+                            place(coder != nullptr ? std::span<const u8>(coded[f]) : plain.subspan(f * size, size));
+                        !r) {
+                        return r;
+                    }
                 }
             }
             return {};
@@ -571,7 +675,66 @@ private:
                 progress_(frames_done_, total_frames_);
             }
         };
-        auto render = render_area(area, read_, sink, progress, cancel_);
+        return render_area(area, read_, sink, progress, cancel_);
+    }
+
+    /// Puts frame f of a clip into out, interleaved by channel. time is the time of the frame in the area. The
+    /// channels that its track does not have get DSD silence.
+    static void interleave(const Area& area, std::span<const std::vector<u8>> bytes, usize f, u64 time,
+                           std::span<u8> out) {
+        const auto channels = static_cast<u32>(bytes.size());
+        // The first track that ends after the frame.
+        const auto track = std::partition_point(area.tracks.begin(), area.tracks.end(), [&](const Track& t) {
+            /// Tells if a track ends before the frame.
+            return t.start + t.length <= time;
+        });
+        const bool inside = track != area.tracks.end() && track->start <= time;
+        const u32 muted = inside ? muted_channels(mute_flags(track->groups, area.kind), channels) : 0;
+        for (usize c = 0; c < channels; ++c) {
+            const u8* in = bytes[c].data() + f * kFrameBytes;
+            u8* to = out.data() + c;
+            if ((muted >> c & 1U) != 0) {
+                for (usize k = 0; k < kFrameBytes; ++k) {
+                    to[k * channels] = formats::kDsdSilence;
+                }
+                continue;
+            }
+            for (usize k = 0; k < kFrameBytes; ++k) {
+                to[k * channels] = in[k];
+            }
+        }
+    }
+
+    /// Renders the area into audio sectors after its TOC-1, then writes TOC-1 and TOC-2.
+    Result<AreaLayout> write_area(const Area& area, bool multichannel, u32 toc, ImageAreaReport& report) {
+        AreaLayout layout;
+        layout.area = &area;
+        layout.multichannel = multichannel;
+        layout.toc = toc;
+        layout.track_spans.resize(area.tracks.size());
+        const u32 channels = area_channels(area.kind);
+        const std::unique_ptr<FrameCoder> coder = make_coder(multichannel, channels);
+        layout.dst = coder != nullptr;
+        // The lists come first, because their size sets the first audio sector.
+        auto text = build_track_text(std::span(project_.channels).first(channel_count()), area);
+        if (!text) {
+            return text.error();
+        }
+        auto indexes = build_index_list(area);
+        if (!indexes) {
+            return indexes.error();
+        }
+        layout.text = std::move(text.value());
+        layout.indexes = std::move(indexes.value());
+        layout.toc_sectors = layout.indexes_at() + static_cast<u32>(sectors_for(layout.indexes.size()));
+        layout.first_audio = toc + layout.toc_sectors;
+        std::unique_ptr<SectorPacker> packer;
+        if (layout.dst) {
+            packer = std::make_unique<DstPacker>(sink_, layout.first_audio, channels);
+        } else {
+            packer = std::make_unique<PlainPacker>(sink_, layout.first_audio, channels);
+        }
+        auto render = write_audio(layout, coder.get(), *packer, report.frame_bytes);
         if (!render) {
             return render.error();
         }
@@ -579,11 +742,13 @@ private:
         if (!sectors) {
             return sectors.error();
         }
-        if (sectors.value() == 0) {
+        if (render.value().frames == 0) {
             return fail(ErrorCode::invalid_argument, "An area of the disc has no audio.");
         }
         layout.audio_sectors = sectors.value();
-        auto toc_bytes = build_area_toc(layout);
+        report.max_byte_rate = layout.dst ? dst_byte_rate(layout.frame_starts) : kPlainByteRate;
+        report.over_byte_rate = report.max_byte_rate > (multichannel ? kMaxMultichannelByteRate : kMaxStereoByteRate);
+        auto toc_bytes = build_area_toc(layout, report.max_byte_rate);
         if (!toc_bytes) {
             return toc_bytes.error();
         }
@@ -600,127 +765,104 @@ private:
         report.first_audio = layout.first_audio;
         report.last_audio = layout.first_audio + layout.audio_sectors - 1;
         report.render = render.value();
-        for (const auto& t : area.tracks) {
-            report.dropped_indexes += t.indexes.size();
-        }
         return layout;
     }
 
-    /// Builds the sectors of an area TOC: sector 0, the track text of each channel, the ISRC and genre list and the
-    /// two track lists.
-    Result<std::vector<u8>> build_area_toc(const AreaLayout& layout) const {
-        const Area& area = *layout.area;
+    /// Builds the sectors of an area TOC: sector 0, the two track lists, the ISRC and genre list, and the access list,
+    /// the track text and the index list when the area has them.
+    Result<std::vector<u8>> build_area_toc(const AreaLayout& layout, u32 byte_rate) const {
         std::vector<u8> toc(usize{layout.toc_sectors} * kImageSector, 0);
         const auto sector = [&](usize i) {
             /// Gives sector i of the TOC.
             return toc.data() + i * kImageSector;
         };
+        if (auto r = put_area_facts(sector(0), layout, byte_rate); !r) {
+            return r.error();
+        }
+        put_track_lists(sector(1), sector(2), sector(3), layout);
+        const auto put_list = [&](usize field, u32 at, const std::vector<u8>& list) {
+            /// Copies a list to its first sector and writes the pointer to it.
+            if (!list.empty()) {
+                put16(sector(0) + field, at);
+                std::memcpy(sector(at), list.data(), list.size());
+            }
+        };
+        put_list(128, layout.text_at(), layout.text);
+        put_list(130, layout.indexes_at(), layout.indexes);
+        if (layout.dst) {
+            const u32 last = layout.first_audio + layout.audio_sectors - 1;
+            put_list(132, AreaLayout::access_at(), build_access_list(layout.frame_starts, last));
+        }
+        return toc;
+    }
+
+    /// Writes sector 0 of an area TOC: the facts of the area and its text in each channel. The pointers to the lists
+    /// stay zero.
+    Result<void> put_area_facts(u8* a, const AreaLayout& layout, u32 byte_rate) const {
+        const Area& area = *layout.area;
         const u32 channels = area_channels(area.kind);
-        u8* a = sector(0);
         put_signature(a, layout.multichannel ? "MULCHTOC" : "TWOCHTOC");
         a[8] = 1;
         a[9] = 20;
         put16(a + 10, layout.toc_sectors);
-        put32(a + 16, channels * (kSacdDsdRate / 8U));
+        put32(a + 16, byte_rate);
         a[20] = 4;
         a[21] = layout.dst ? 0 : 2;
         a[32] = static_cast<u8>(channels);
         a[33] = speaker_code(area.kind);
-        a[34] = static_cast<u8>(channels);
+        // The most channels of a track, and the channel groups that no track has.
+        u8 muted = 0xFF;
+        for (const Track& t : area.tracks) {
+            const u8 flags = mute_flags(t.groups, area.kind);
+            const auto silent = static_cast<u32>(std::popcount(muted_channels(flags, channels)));
+            a[34] = std::max(a[34], static_cast<u8>(channels - silent));
+            muted = static_cast<u8>(muted & flags);
+        }
+        a[35] = static_cast<u8>(muted >> 2U);
         put_time(a + 64, area_length(area));
         a[68] = static_cast<u8>(std::min<u32>(disc_.track_offset, 255));
         a[69] = static_cast<u8>(area.tracks.size());
         put32(a + 72, layout.first_audio);
         put32(a + 76, layout.first_audio + layout.audio_sectors - 1);
         a[80] = static_cast<u8>(channel_count());
+        usize text_at = kAreaTextStart;
         for (usize c = 0; c < channel_count(); ++c) {
             put_locale(a + 88 + 4 * c, project_.channels[c]);
-        }
-        if (channel_count() > 0) {
-            StringArea strings(a, kAreaTextStart, project_.channels[0].charset);
-            const std::array<std::pair<usize, std::pair<TextType, bool>>, 4> fields{{
-                {144, {TextType::title, false}},
-                {146, {TextType::extra, false}},
-                {148, {TextType::title, true}},
-                {150, {TextType::extra, true}},
-            }};
-            for (const auto& [field, item] : fields) {
-                if (auto r = strings.put(field, find_text(area.texts, 0, item.first, item.second), "The area text");
-                    !r) {
-                    return r.error();
+            StringArea strings(a, text_at, project_.channels[c].charset);
+            usize field = 144 + 8 * c;
+            for (const bool phonetic : {false, true}) {
+                for (const TextType type : {TextType::title, TextType::extra}) {
+                    if (auto r = strings.put(field, find_text(area.texts, c, type, phonetic), "The area text"); !r) {
+                        return r;
+                    }
+                    field += 2;
                 }
             }
+            text_at = strings.end();
         }
-        for (usize c = 0; c < channel_count(); ++c) {
-            if (auto r = put_track_text(sector(1 + c), area, c); !r) {
-                return r.error();
-            }
-        }
-        const usize igl = 1 + channel_count();
-        u8* g = sector(igl);
-        put_signature(g, "SACD_IGL");
-        put_signature(sector(igl + 1), "SACD_IGL");
-        u8* trl1 = sector(igl + 2);
+        return {};
+    }
+
+    /// Writes the lists of the track sectors (trl1) and times (trl2) and the 2 sectors of ISRCs and genres (igl).
+    static void put_track_lists(u8* trl1, u8* trl2, u8* igl, const AreaLayout& layout) {
         put_signature(trl1, "SACDTRL1");
-        u8* trl2 = sector(igl + 3);
         put_signature(trl2, "SACDTRL2");
+        put_signature(igl, "SACD_IGL");
+        const Area& area = *layout.area;
         for (usize i = 0; i < area.tracks.size(); ++i) {
             const Track& t = area.tracks[i];
             if (t.isrc.size() == 12) {
-                std::memcpy(g + 8 + 12 * i, t.isrc.data(), 12);
+                std::memcpy(igl + 8 + 12 * i, t.isrc.data(), 12);
             }
-            put_genre(g + 3072 + 4 * i, t.genre);
+            put_genre(igl + 3072 + 4 * i, t.genre);
             const FrameSectors span = layout.track_spans[i];
             put32(trl1 + 8 + 4 * i, layout.first_audio + span.first);
             put32(trl1 + 1028 + 4 * i, span.last - span.first + 1);
             put_time(trl2 + 8 + 4 * i, t.start);
             put_time(trl2 + 1028 + 4 * i, t.length);
+            const u32 has_indexes = t.indexes.empty() ? 0U : 0x80U;
+            trl2[1031 + 4 * i] = static_cast<u8>(has_indexes | mute_flags(t.groups, area.kind));
         }
-        return toc;
-    }
-
-    /// Writes the track text sector of a channel: the position of each track's block and the blocks of text items.
-    Result<void> put_track_text(u8* s, const Area& area, usize channel) const {
-        put_signature(s, "SACDTTxt");
-        const CharacterSet charset = project_.channels[channel].charset;
-        usize pos = kTrackTextStart;
-        for (usize i = 0; i < area.tracks.size(); ++i) {
-            const Track& t = area.tracks[i];
-            if (channel >= t.texts.size() || t.texts[channel].empty()) {
-                continue;
-            }
-            const usize block = pos;
-            usize items = 0;
-            pos += 4;
-            for (const auto& item : t.texts[channel]) {
-                if (item.text.empty()) {
-                    continue;
-                }
-                auto bytes = encode_sacd_text(item.text, charset);
-                if (!bytes) {
-                    return fail(bytes.error().code,
-                                "The text of track " + std::to_string(i + 1) + ": " + bytes.error().message);
-                }
-                const usize end = (pos + 2 + bytes.value().size() + 1 + 3) / 4 * 4;
-                if (end > kImageSector) {
-                    return fail(
-                        ErrorCode::invalid_argument,
-                        "The track text of channel " + std::to_string(channel + 1) + " does not fit in one sector.");
-                }
-                s[pos] = item_code(item);
-                s[pos + 1] = 0x20;
-                std::memcpy(s + pos + 2, bytes.value().data(), bytes.value().size());
-                pos = end;
-                ++items;
-            }
-            if (items == 0) {
-                pos = block;
-                continue;
-            }
-            s[block] = static_cast<u8>(items);
-            put16(s + 8 + 2 * i, static_cast<u32>(block));
-        }
-        return {};
     }
 
     /// Writes the master TOC, its eight text sectors and the manufacturer sector at 510, 520 and 530.
@@ -824,7 +966,10 @@ Result<std::string> encode_sacd_text(std::string_view utf8, CharacterSet charset
     usize i = 0;
     while (i < utf8.size()) {
         const u32 cp = text::next_code_point(utf8, i);
-        if (cp == 0 || cp > limit) {
+        if (is_bad_control(cp, charset)) {
+            return fail(ErrorCode::unsupported, "\"" + std::string(utf8) + "\" has a control character.");
+        }
+        if (cp > limit) {
             const bool asian = limit == 0x7F && charset != CharacterSet::ascii;
             return fail(
                 ErrorCode::unsupported,

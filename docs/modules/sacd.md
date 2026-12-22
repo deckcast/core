@@ -1,6 +1,6 @@
 # dc_sacd
 
-`dc_sacd` is layer 3 of core. It has the data of SACD mastering (Dub milestone 8, steps 5 and 6): the project of an SACD album, its rules check, its project file, the render of the DSD of its areas and the SACD image writer. It uses `dc_base`, `dc_formats` (the DSF and DSDIFF files), `dc_dsp` (PCM to DSD, the DST decoder and the DSD edits) and `dc_fs` (the block sinks of the image writer).
+`dc_sacd` is layer 3 of core. It has the data of SACD mastering (Dub milestone 8, steps 5 and 6): the project of an SACD album, its rules check, its project file, the render of the DSD of its areas and the SACD image writer. It uses `dc_base`, `dc_formats` (the DSF and DSDIFF files), `dc_dsp` (PCM to DSD, the DST decoder and encoder, and the DSD edits) and `dc_fs` (the block sinks of the image writer).
 
 The data model and the rules come from the rules sheet of the `deckcast/dub-re-psa` reference design (MECHANICS.md). The plan is `docs/specs/hi-res-mastering.md`, section 3. Do not copy code from the reference repository.
 
@@ -28,9 +28,9 @@ Text is UTF-8 in the project. Each text channel has a character set and a langua
 
 | Group | Rules |
 | --- | --- |
-| General | The set size (1 to 65535) and the number of discs, the disc numbers, the catalog numbers (16 characters), the genres, the dates, at least one area on each disc, the disc image name (1 to 32 characters of 0-9, A-Z and _), the track offsets, 1 to 255 tracks in an area, and the channel groups of each track for its area kind |
+| General | The set size (1 to 65535) and the number of discs, the disc numbers, the catalog numbers (16 characters), the genres, the dates, at least one area on each disc, the disc image name (1 to 32 characters of 0-9, A-Z and _), the track offsets, 1 to 255 tracks in an area, and the channel groups of each track for its area kind (LF and RF, at least 3 channels in a multi-channel area, and at least 4 with LFE) |
 | Times | Clips with a length and fades that fit, the area time (255:59:74), the track order, tracks of at least 1 s inside the audio, at most 254 index points in a track, index points in order inside their track, and the index points of an area (6652 less one for each 3 tracks with index points) |
-| Text | At most 8 text channels, ISO 639 languages, at most 10 items in a channel of a track, items without text, characters outside the character set, text in a channel that the album does not have, channels without area or track text, the master text (1984 bytes in each channel), the area text (1840 bytes), the track text (30 sectors of 2048 bytes in each channel) and the ISRCs |
+| Text | At most 8 text channels, ISO 639 languages, at most 10 items in a channel of a track, items without text, characters outside the character set, control characters, text in a channel that the album does not have, channels without area or track text, the master text (1984 bytes in each channel), the area text (1840 bytes), the track text (30 sectors of 2048 bytes for all channels of an area) and the ISRCs |
 | Files | A clip for each area, files that open, the channel count of the area, DSD64 for DSD files, clips inside their files, and a warning for plain DSD in a multi-channel area |
 | Match | The track count, and the length, title, ISRC and genre of each track, in the stereo and the multi-channel areas |
 
@@ -61,23 +61,43 @@ Then the gain of the clip and its fades change only their frames, through DXD (`
 | 0 to 509 | Zero |
 | 510 to 519 | The master TOC: `SACDMTOC` (version 1.20, the album set, the catalog numbers, the genres, the date, the hybrid flag, the text channels and the place of each area TOC), eight `SACDText` sectors (the album and disc text of each channel) and `SACD_Man` |
 | 520 to 529 and 530 to 539 | Two copies of the master TOC |
-| From 540 | For each area (stereo first): TOC-1, the audio sectors and TOC-2. An area TOC has sector 0 (`TWOCHTOC` or `MULCHTOC`: the format, the channels, the play time, the audio sectors, the locales and the area text), one `SACDTTxt` sector for each text channel, `SACD_IGL` (2 sectors: the ISRCs and the genres), `SACDTRL1` (the sectors of each track) and `SACDTRL2` (the start and the length of each track) |
+| 540 to 543 | Zero |
+| From 544 | For each area (stereo first): TOC-1, the audio sectors and TOC-2, which is a copy of TOC-1 |
+
+An area TOC has these parts, in this order. The first sector has the pointers to the parts that are not always there.
+
+| Part | Sectors | Content |
+| --- | --- | --- |
+| `TWOCHTOC` or `MULCHTOC` | 1 | The highest byte rate, the format, the channels, the mute flags of the area, the play time, the audio sectors, the text channels and the area text of each channel |
+| `SACDTRL1` | 1 | The first sector and the number of sectors of each track |
+| `SACDTRL2` | 1 | The start, the length and the flags of each track (index points and mute flags) |
+| `SACD_IGL` | 2 | The ISRC and the genre of each track |
+| `SACD_ACC` | 32 | DST areas only: the access list, with the start sector of each step of frames and the largest error of a linear estimate |
+| `SACDTTxt` | 3 to 32 | The text of the tracks in all channels, if there is text |
+| `SACD_Ind` | 1 to 10 | The times of index 2 and higher, if a track has index points |
 
 Audio sectors:
 
-- Plain DSD uses the frame format "3 in 14": each sector has 32 bytes of header, records and a padding packet, then 2016 bytes of the stream of frames. A frame is byte-interleaved by channel, with the first sample in bit 7.
-- A DST area uses the `FrameCoderFn` of `ImageOptions` for each frame. The frames follow each other: the first packet of a frame has a frame record with its sector count (at most 31), and a frame can start in the last sector of the frame before it. The DST encoder of core is not done yet; a coder can store plain DSD in a DST frame (a first byte with bit 7 clear).
+- Plain DSD uses the frame format "3 in 14": each sector has 32 bytes of header, records and a supplementary data packet of zeros, then 2016 bytes of the stream of frames. A frame is byte-interleaved by channel, with the first sample in bit 7. The last sector ends with a dummy frame: a padding packet with the time FF FF FF.
+- In a DST area, the frames follow each other. The first packet of a frame has a frame record with its sector count, and a frame can start in the last sector of the frame before it. Zero bytes fill the space that is left.
 
-Text: `encode_sacd_text` changes UTF-8 to ASCII or ISO 8859-1. The Asian character sets take ASCII text only, because core has no code tables for them. The album and disc text items go into the master text: title, performer (artist), message (publisher) and extra message (copyright), each also as phonetic text. The area text of the first channel gives the area description (title) and the area copyright (extra message). Each track text block holds the items of a track in one channel; the blocks of a channel must fit in one sector.
+The format permits plain DSD in the stereo area only. The writer uses `dsp::DstEncoder` on all the processors for the multi-channel area, and for the stereo area with `ImageOptions::encode_stereo`. A program can give its own coder (`FrameCoderFn`) for each area.
 
-Estimates and limits, from the clean-room description of the format (the open points of that description):
+`ImageAreaReport::max_byte_rate` is the highest average of 15 frames. The format allows 839,680 bytes each second in the stereo area and 1,873,920 in the multi-channel area. Audio that the encoder cannot make smaller, such as noise in 6 channels, can be above the limit. Then the writer still makes the image and sets `over_byte_rate`.
 
-- A Japanese genre code (110 to 990) is written divided by 10, because the genre entry has one byte.
-- The index points of the tracks are not written, because the layout of the index list is not known. The report counts them (`dropped_indexes`).
-- The access list (`SACD_ACC`), the copy management bits and the area text of the other channels are not written.
+A track can have fewer channel groups than its area. The writer sets the mute flags of the track and puts DSD silence in the channels that the track does not have.
 
-The layout comes from a clean-room description of the format, written from the public descriptions and readers. Neither the description nor the writer copies code from other programs. The tests read each image back with `fs::read_sacd` and compare each byte of the audio. An independent reader that was written from the same description also reads the images without warnings.
+Text: `encode_sacd_text` changes UTF-8 to ASCII or ISO 8859-1. The format does not allow control characters, such as a new line. The Asian character sets take ASCII text only, because core has no code tables for them. The album and disc text items go into the master text: title, performer (artist), message (publisher) and extra message (copyright), each also as phonetic text. The area text gives the area description (title) and the area copyright (extra message) in each channel. The items of a track are in the order of their types.
+
+Limits:
+
+- ASCII text in an Asian character set has one byte for each character. The format has two bytes for each character in these sets.
+- The web links and the detailed lists of the access list are optional, and the writer does not write them.
+- The copy management bits stay zero, because they are part of the copy protection.
+- The image has no areas of copy protection, so it is a version 1.20 image. A version 2.0 disc must have them.
+
+The layout comes from the documents of the format. The writer does not copy text or code from the documents or from other programs. The tests compare the fields of the image with the documents, read each image back with `fs::read_sacd` and compare each byte of the audio.
 
 ## Tests and benchmarks
 
-The tests make projects with each problem and look for its issue, and write and read project files. The render tests cut DSF, DSDIFF and DST files and compare the bits, convert PCM and measure the level, measure the level of a gain and of fades, and check the errors. The image tests write a stereo image and an image with a plain stereo area and a DST 6-channel area, read the TOCs, the text and the audio back with `dc_fs`, and refuse bad projects. The benchmarks check a large project (two areas of 255 tracks with 20 index points each), write it to JSON and read it back, render two cuts of a DSF file, convert 1 s of PCM, and write an image of 10 s of stereo with plain DSD and with DST sectors (`BM_WriteSacdImage`).
+The tests make projects with each problem and look for its issue, and write and read project files. The render tests cut DSF, DSDIFF and DST files and compare the bits, convert PCM and measure the level, measure the level of a gain and of fades, and check the errors. The image tests write a stereo image and an image with a plain stereo area and a DST 6-channel area, read the TOCs, the text and the audio back with `dc_fs`, and refuse bad projects. They also check the order of the parts of the area TOC, the packets of each plain DSD sector, the access list, the byte rate, the mute flags and the DST encoder. The benchmarks check a large project (two areas of 255 tracks with 20 index points each), write it to JSON and read it back, render two cuts of a DSF file, convert 1 s of PCM, and write an image of 10 s of stereo with plain DSD, with DST sectors and with the DST encoder (`BM_WriteSacdImage`).

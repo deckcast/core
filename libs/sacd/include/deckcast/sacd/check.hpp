@@ -64,7 +64,7 @@ inline constexpr u32 kSacdDsdRate = 2'822'400;
 inline constexpr usize kMaxMasterTextBytes = 1984;
 /// The most bytes of area text in all channels.
 inline constexpr usize kMaxAreaTextBytes = 1840;
-/// The most sectors of 2048 bytes of track text of an area in one channel (estimated in the reference design).
+/// The most sectors of 2048 bytes of track text of an area in all channels.
 inline constexpr usize kMaxTrackTextSectors = 30;
 
 /// Checks a project. The issues come in the order of the project: the album, then each disc with its areas, clips

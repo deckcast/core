@@ -220,6 +220,10 @@ TEST(SacdCheck, FindsTrackProblems) {
     EXPECT_TRUE(has(issues, Severity::error, "only LF and RF")) << messages(issues);
     EXPECT_TRUE(has(issues, Severity::error, "no LFE"));
 
+    p.discs[0].multichannel->tracks[0].groups = {true, false, false, false};
+    issues = check_project(p, options());
+    EXPECT_TRUE(has(issues, Severity::error, "at least 3 channels and no LFE"));
+
     p.discs[0].multichannel->kind = AreaKind::six;
     p.discs[0].multichannel->tracks[0].groups = {true, false, false, true};
     issues = check_project(p, options());
@@ -305,6 +309,10 @@ TEST(SacdCheck, ChecksIsrcsAndTextSizes) {
     EXPECT_EQ(encoded_size("Café", CharacterSet::latin1), 4U);
     EXPECT_FALSE(encoded_size("日本", CharacterSet::latin1).has_value());
     EXPECT_EQ(encoded_size("A日本", CharacterSet::japanese), 5U);
+    EXPECT_FALSE(encoded_size("two\nlines", CharacterSet::latin1).has_value());
+    EXPECT_FALSE(encoded_size("\x7f", CharacterSet::ascii).has_value());
+    EXPECT_FALSE(encoded_size("\x1b", CharacterSet::latin1).has_value());
+    EXPECT_EQ(encoded_size("\x1b", CharacterSet::latin1_escape), 1U);
     EXPECT_FALSE(encoded_size("x", CharacterSet::none).has_value());
     EXPECT_EQ(encoded_size("", CharacterSet::none), 0U);
     EXPECT_FALSE(encoded_size("\xc3", CharacterSet::latin1).has_value());
