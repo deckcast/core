@@ -279,33 +279,33 @@ void HfsPlusChecker::on_shared(u64 first_owner, u64 second_owner, u64 first, u64
     if (other == victim && !holders.empty()) {
         holders.erase(holders.begin());
     }
-    for (const auto& [fork, s] : holders) {
-        {
-            const std::pair<u64, u32> key{(s.tree == &extents_ ? u64{1} << 63U : 0U) | s.record, s.at};
-            if (moved_.contains(key)) {
-                return;
-            }
-            moved_.insert(key);
-            const std::string what = fork_text(cnid, fork);
-            if (const auto to = allocate(s.count); to && copy_blocks(s.start, *to, s.count)) {
-                edit_record32(*s.tree, s.record, s.at, *to);
-                fix(code,
-                    "Copied the " + std::to_string(s.count) + " blocks from block " + std::to_string(s.start) + " of " +
-                        what + ", which " + with + " also uses, to block " + std::to_string(*to),
-                    block_offset(s.start));
-                return;
-            }
-            const auto ref = fork_refs_.at({cnid, fork});
-            const auto& data = catalog_.records[ref.record].data;
-            const u64 size = std::min<u64>(be64(data.data() + ref.at), s.file_block * block_size_);
-            truncate_fork(cnid, fork, s.file_block, size);
-            fix(code,
-                "Cut " + what + " to its first " + std::to_string(s.file_block) + " blocks: the volume has no room " +
-                    "for a copy of its blocks that " + with + " also uses",
-                block_offset(s.start));
-            return;
-        }
+    // Only the first holder moves in this pass: a move can change the slots, and the next pass checks again.
+    if (holders.empty()) {
+        return;
     }
+    const auto& [fork, s] = holders.front();
+    const std::pair<u64, u32> key{(s.tree == &extents_ ? u64{1} << 63U : 0U) | s.record, s.at};
+    if (moved_.contains(key)) {
+        return;
+    }
+    moved_.insert(key);
+    const std::string what = fork_text(cnid, fork);
+    if (const auto to = allocate(s.count); to && copy_blocks(s.start, *to, s.count)) {
+        edit_record32(*s.tree, s.record, s.at, *to);
+        fix(code,
+            "Copied the " + std::to_string(s.count) + " blocks from block " + std::to_string(s.start) + " of " + what +
+                ", which " + with + " also uses, to block " + std::to_string(*to),
+            block_offset(s.start));
+        return;
+    }
+    const auto ref = fork_refs_.at({cnid, fork});
+    const auto& data = catalog_.records[ref.record].data;
+    const u64 size = std::min<u64>(be64(data.data() + ref.at), s.file_block * block_size_);
+    truncate_fork(cnid, fork, s.file_block, size);
+    fix(code,
+        "Cut " + what + " to its first " + std::to_string(s.file_block) + " blocks: the volume has no room " +
+            "for a copy of its blocks that " + with + " also uses",
+        block_offset(s.start));
 }
 
 /// Uses the IDs after the largest one of the catalog and the next free ID of the volume header.
