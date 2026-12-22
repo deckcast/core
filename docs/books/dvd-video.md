@@ -2,7 +2,7 @@
 
 This document describes a DVD-Video disc: the files, the navigation tables, the video stream, the menus and the commands.
 
-DeckCast wrote this document. It is not the DVD-Video book of the DVD Forum, and we did not read that book. The sources are open descriptions from the analysis of discs, and our own code: see section 10.
+DeckCast wrote this document. It is not the DVD-Video book of the DVD Forum, and we did not read that book. The sources are open descriptions from the analysis of discs, a technical guide of Pioneer, and our own code: see section 10.
 
 ## 1 Conventions
 
@@ -310,11 +310,12 @@ LPCM has three more bytes:
 | 1 | 2 to 0 | The number of channels − 1 |
 | 2 | | Dynamic range. 80h = no change |
 
-| Audio | Frame length |
-| --- | --- |
-| LPCM | 1/600 s: 80 samples at 48 kHz |
-| AC-3 | 32 ms |
-| DTS | 10.67 ms |
+| Audio | Frame length | Maximum rate of a stream |
+| --- | --- | --- |
+| LPCM | 1/600 s: 80 samples at 48 kHz | 6.144 Mbit/s |
+| AC-3 | 32 ms | 448 kbit/s |
+| MPEG | 24 ms | 912 kbit/s |
+| DTS | 10.67 ms | – |
 
 ### 5.4 Navigation pack
 
@@ -330,6 +331,8 @@ Each VOBU starts with a navigation pack. It has a system header and two packets 
 | 02D | PCI data |
 | 400 | Packet header, length 3FAh, type 01: data search information (DSI) |
 | 407 | DSI data |
+
+A player has a memory between the disc and the decoders, the *track buffer*. Thus it reads a sector some time before it shows the picture. The DSI is for the disc side: the player uses it before the data goes into the buffer. The PCI is for the display side: the player uses it when the data comes out of the buffer.
 
 **PCI** (positions from 02D):
 
@@ -386,7 +389,7 @@ Angle cells are in an interleaved block. Each angle has its own VOB, cut into in
 
 ### 6.1 Sub-picture unit
 
-A sub-picture is a picture with 4 pixel values: 0 = background, 1 = pattern, 2 = emphasis 1, 3 = emphasis 2. Subtitles and menu buttons use it.
+A sub-picture is a picture with 4 pixel values: 0 = background, 1 = pattern, 2 = emphasis 1, 3 = emphasis 2. Subtitles and menu buttons use it. A unit has a maximum of approximately 52 kB.
 
 | Part | Contents |
 | --- | --- |
@@ -618,4 +621,5 @@ A call keeps the position in the title. The resume link goes back to it. If the 
 
 - [DVD-Video information](http://dvd.sourceforge.net/dvdinfo/): an open description from the analysis of discs.
 - [DVD-Video information, STN Software](http://stnsoft.com/DVD/): the newer version of the same pages.
+- [DVD Technical Guide](https://www.cdrinfo.com/d7/content/dvd-technical-guide) by the research department of Pioneer, chapter 4: the audio rates and the track buffer.
 - The `dc_dvd` library of DeckCast: [dvd.md](../modules/dvd.md).

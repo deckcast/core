@@ -2,7 +2,7 @@
 
 This document describes the pressed DVD: the disc, the sectors, the error correction, the channel code and the areas.
 
-DeckCast wrote this document. It is not a book of the DVD Forum. The source is a free standard: see section 9.
+DeckCast wrote this document. It is not a book of the DVD Forum. The sources are free standards and a technical guide of Pioneer: see section 9.
 
 ## 1 Conventions
 
@@ -41,13 +41,19 @@ A recorder changes the user data in these steps. Sections 3 to 5 describe them.
 | Clamping area | 22 mm to 33 mm |
 | Mass, 120 mm | 13 g to 20 g |
 | Distance between two layers | 55 ± 15 µm |
+| Tilt | 0.80° maximum in the radial direction, 0.30° maximum along the track |
+| Radial movement of the track in one turn | 100 µm maximum, peak to peak |
+| Vertical movement of the information layer | 0.3 mm maximum |
+
+The tilt is the angle between the incident beam and the reflected beam.
 
 ### 2.3 Track and optical properties
 
 | Property | Single layer | Dual layer |
 | --- | --- | --- |
-| Track pitch | 0.74 ± 0.03 µm | the same |
+| Track pitch | 0.74 ± 0.03 µm, with an average of 0.74 ± 0.01 µm | the same |
 | Channel bit length | 133.3 ± 1.4 nm | 146.7 ± 1.5 nm |
+| Shortest pit (3 channel bits) | 0.40 µm | 0.44 µm |
 | Reference velocity | 3.49 ± 0.03 m/s | 3.84 ± 0.03 m/s |
 | Reflectivity | 45 % to 85 % | 18 % to 30 % |
 | Modulation I14 / I14H | 0.60 minimum | the same |
@@ -59,6 +65,7 @@ A recorder changes the user data in these steps. Sections 3 to 5 describe them.
 - The laser has a wavelength of 650 ± 5 nm. The numerical aperture is 0.60 ± 0.01.
 - The channel bit rate is 26.15625 Mbit/s at 1× speed. The user data rate is approximately 11.08 Mbit/s.
 - The birefringence is a maximum of 100 nm.
+- The player follows the track with the differential phase method. It compares the phases of the signals from the parts of the detector. The pits have a depth of approximately λ/4, which gives the strongest signal.
 
 ## 3 Data frame
 
@@ -105,9 +112,11 @@ G(x) = x^{32} + x^{31} + x^4 + 1
 
 ![The scrambler of a DVD](images/dvd-scrambler.svg)
 
+The scrambler makes the data look random. This keeps the low-frequency content small. It also makes sure that adjacent tracks have different pits, because the player cannot follow the track correctly if they are the same.
+
 Only the main data is scrambled. A 15-bit shift register makes the sequence. Its feedback is the exclusive-or of bits 14 and 10. Use bits 7 to 0 as the first scramble byte, then shift 8 times for each new byte.
 
-Bits 7 to 4 of the sector number select the start value. All 16 sectors of an ECC block thus have the same start value.
+Bits 7 to 4 of the sector number select the start value. All 16 sectors of an ECC block thus have the same start value, and the values repeat after 256 sectors. One turn of the disc has approximately 29 sectors at the inner side and 70 sectors at the outer side, so adjacent sectors have different values.
 
 | Bits 7 to 4 | Start | Bits 7 to 4 | Start |
 | --- | --- | --- | --- |
@@ -139,6 +148,7 @@ Bits 7 to 4 of the sector number select the start value. All 16 sectors of an EC
   ```
 
 - The PI code corrects 5 wrong bytes in a row. The PO code corrects 8 wrong bytes in a column, or 16 if it knows their positions.
+- The codes can thus repair a damaged length of approximately 6 mm on the track.
 
 **Recording frame:** the recorder puts one PO row after each 12 data rows. This gives 16 recording frames of 13 rows × 182 bytes = 2366 bytes. Row *i* of the ECC block becomes row *m*:
 
@@ -311,4 +321,5 @@ Each code has the letters or the logo of IFPI and then 4 characters. The height 
 
 - [ECMA-267](https://ecma-international.org/publications-and-standards/standards/ecma-267/), 3rd edition: 120 mm DVD read-only disc. The Internet Archive has [a copy](https://archive.org/details/Ecma267).
 - [ECMA-268](https://ecma-international.org/publications-and-standards/standards/ecma-268/), 3rd edition: 80 mm DVD read-only disc.
+- [DVD Technical Guide](https://www.cdrinfo.com/d7/content/dvd-technical-guide) by the research department of Pioneer: the tracking method, the reason for the scrambler and the length of a burst that the codes can repair.
 - The book types of the recordable discs are from the standards in [dvd-recordable.md](dvd-recordable.md).

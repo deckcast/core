@@ -1,0 +1,35 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{From the manager to the recordings}
+\strip[name=Manager]{
+  \part[1.2]{control}{Header\\512 bytes}
+  \part[2]{control}{Program table}
+  \part[2]{sync}{Default\\program sets}
+  \part[2]{empty}{User program sets\\(optional)}
+  \part[1.6]{empty}{Text\\(optional)}
+}
+\strip[name=Program table,detail=2-2]{
+  \part{sync}{Table header}
+  \part[1.2]{control}{Stream formats}
+  \part[1.4]{sync}{List of programs}
+  \part[1.4]{data}{Program 1}
+  \part[1.4]{data}{Program 2}
+  \part[0.5]{empty}{\dots}
+}
+\strip[name=One program,detail=4-4]{
+  \part[1.6]{control}{Date, format\\and times}
+  \part[1.4]{sync}{Map header}
+  \part[1.6]{sync}{Time entries}
+  \part[2.6]{data}{VOBU entries\\Length of each VOBU}
+}
+\strip[name={VR\_MOVIE.VRO}]{
+  \part[2]{data}{VOB of program 1}
+  \part[2.6]{data}{VOB of program 2}
+  \part[0.5]{empty}{\dots}
+}
+\remark{The map header has the first sector of the VOB in the file VR\_MOVIE.VRO.}
+\end{diagram}
+\end{document}

@@ -1,0 +1,29 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{Layer jump recording}
+% \block{role}{x}{y}{width}{text} draws one area of a layer.
+\newcommand{\block}[5]{\cell{#1}{#2}{#3}{#4}{44}{#5}}
+\node at (60,102) {Layer 1};
+\block{control}{104}{80}{130}{Lead-out}
+\block{data}{234}{80}{180}{2}
+\block{data}{414}{80}{180}{4}
+\block{parity}{594}{80}{110}{Shifted\\middle}
+\block{empty}{704}{80}{232}{Empty}
+\node at (60,172) {Layer 0};
+\block{control}{104}{150}{130}{Lead-in}
+\block{data}{234}{150}{180}{1}
+\block{data}{414}{150}{180}{3}
+\block{parity}{594}{150}{110}{Shifted\\middle}
+\block{empty}{704}{150}{232}{Empty}
+% The jumps up are at the end of each part of layer 0. The way back down is at its start.
+\draw[flow] (394,150) -- (394,124);
+\draw[flow] (574,150) -- (574,124);
+\draw[flow] (254,124) .. controls (254,140) and (434,134) .. (434,150);
+\node[remark,anchor=base west] at (104,216) {Centre of the disc};
+\node[remark,anchor=base east] at (936,216) {Outer side};
+\node[remark,anchor=base west] at (104,238) {The numbers show the order of the recording. Layer 0 goes to the outer side, and layer 1 goes back to the centre.};
+\end{diagram}
+\end{document}

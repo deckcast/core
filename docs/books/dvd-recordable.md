@@ -1,8 +1,8 @@
 # DVD: recordable and rewritable discs
 
-This document describes DVD-R, DVD-RW, DVD+R, DVD+R DL, DVD+RW and DVD-RAM: how each disc gives the position before the recording, where its areas are, and how a recorder adds data.
+This document describes DVD-R, DVD-RW, DVD+R, DVD+RW, their dual-layer versions (DL), and DVD-RAM: how each disc gives the position before the recording, where its areas are, and how a recorder adds data.
 
-DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Alliance. The sources are free standards: see section 9.
+DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Alliance. The sources are free standards and a technical guide of Pioneer: see section 9.
 
 ## 1 Conventions
 
@@ -16,6 +16,8 @@ DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Al
 | --- | --- | --- | --- | --- | --- |
 | DVD-R | Once | 1 | 45 % to 85 % | 4.7 GB | Land pre-pits |
 | DVD-RW | Many times | 1 | 18 % to 30 % | 4.7 GB | Land pre-pits |
+| DVD-R DL | Once | 2 | 16 % to 27 % | 8.54 GB | Land pre-pits |
+| DVD-RW DL | Many times | 2 | 5 % to 10 % | 8.54 GB | Land pre-pits |
 | DVD+R | Once | 1 | 45 % to 85 % | 2 295 104 | Groove wobble (ADIP) |
 | DVD+R DL | Once | 2 | 16 % to 30 % | 2 × 2 086 912 | Groove wobble (ADIP) |
 | DVD+RW | Many times | 1 | 18 % to 30 % | 2 295 104 | Groove wobble (ADIP) |
@@ -23,6 +25,21 @@ DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Al
 
 - DVD-R, DVD-RW, DVD+R and DVD+RW use a groove with a pitch of 0.74 µm. The recorder writes in the groove.
 - DVD-RAM uses the groove and the land between the grooves. The pitch is 0.615 µm.
+- The recording layer of DVD-RW, DVD+RW and DVD-RAM changes its phase. A short pulse of high power melts the material, and it becomes amorphous (dark). Medium power makes it crystalline (bright) again.
+
+**First versions of the DVD Forum discs:**
+
+| Disc | Version | Date | Capacity of a side |
+| --- | --- | --- | --- |
+| DVD-R | 1.0 | July 1997 | 3.95 GB |
+| DVD-R for Authoring | 2.0 | February 2000 | 4.7 GB |
+| DVD-R for General | 2.0 | May 2000 | 4.7 GB |
+| DVD-RW | 1.0 | November 1999 | 4.7 GB |
+| DVD-RW | 1.1 | September 2000 | 4.7 GB |
+| DVD-RAM | 1.0 | 1997 | 2.6 GB |
+| DVD-RAM | 2.0 | 1999 | 4.7 GB |
+
+*DVD-R for General* is the usual disc. *DVD-R for Authoring* is for studios. The two discs need a different laser and have different addresses, so a recorder for one of them cannot write the other one. This document describes the disc for General.
 
 ## 3 DVD-R and DVD-RW
 
@@ -30,6 +47,7 @@ DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Al
 
 The groove has a small wobble for the speed control. Pits on the land between the grooves give the position. This is the *pre-pit* information.
 
+- One sync frame has 8 periods of the wobble. The pre-pits are at the first three periods.
 - There is one group of three possible pre-pits in each pair of sync frames.
 
 | Pits | Meaning |
@@ -96,7 +114,19 @@ A copy of the RMD uses one ECC block. The recorder adds a new copy when the stat
 | 32K link | 32 768 bytes: one ECC block |
 | Lossless link | No loss. The recorder continues exactly where it stopped |
 
-### 3.5 Borders
+### 3.5 Laser pulses
+
+Heat makes the marks, so a long constant pulse gives a mark that is too wide at its end. The recorder thus divides the pulse. This is the *write strategy*.
+
+| Part of the pulse | Purpose |
+| --- | --- |
+| Top pulse | Starts the mark. A mark of 3 channel bits has only this pulse |
+| Multi-pulse train | One short pulse for each more channel bit |
+| Cooling pulse | Only DVD-RW: stops the heat at the end of the mark |
+
+DVD-R uses two power levels: write and bias. DVD-RW uses three, because it must also erase the old marks. The pre-pit fields 2 and 5 can give the best values for the disc.
+
+### 3.6 Borders
 
 ![A DVD-R with two borders](images/dvd-r-borders.svg)
 
@@ -111,6 +141,50 @@ A border closes a part of the disc, so that a read-only drive can read it. It is
 - A border-out starts at an ECC block. It starts with 5 copies of the RMD.
 - A border-out has three markers. They tell a drive whether a next part exists.
 - The border-in has the updated format information.
+
+### 3.7 Dual layer: DVD-R DL and DVD-RW DL
+
+The disc uses the opposite track path: see [dvd-physical.md](dvd-physical.md), section 6.2. The tables show a blank disc.
+
+| Area, layer 0 | First sector | ECC blocks |
+| --- | --- | --- |
+| Inner disc test | 01F880 | 581 |
+| Recording management | 021CE0 | 629 |
+| Lead-in | 024440 | 3004 |
+| Data | 030000 | 130 806 |
+| Fixed middle | 22EF60 | 1088 |
+| Outer disc test | 233360 | 1091 |
+
+| Area, layer 1 | First sector | ECC blocks |
+| --- | --- | --- |
+| Outer disc test | DC6490 | 1091 |
+| Fixed middle | DCA8C0 | 1662 |
+| Data | DD10A0 | 129 926 |
+| Lead-out | FCC900 | 3311 |
+| Recording management | FDA5D0 | 189 |
+| Inner disc test | FDBF50 | 581 |
+
+- The manufacturer sets the exact end of the data on layer 0, and the start of the data and of the lead-out on layer 1.
+- The minimum mark is 440 nm instead of 400 nm, because a channel bit is 146.7 nm long.
+- If the disc is not full, the recorder can write a *shifted middle* area nearer to the centre. The jump to layer 1 is then earlier.
+
+**Layer jump recording:** a read-only drive cannot read past the empty part of a layer. In the usual order, the recorder must fill all of layer 0 before it uses layer 1. In layer jump recording, it uses the two layers in turns, so that the recorded areas always end at the same radius.
+
+![Layer jump recording](images/dvd-r-layer-jump.svg)
+
+- The recorder writes on layer 0 up to the *layer jump address*. Then it continues on layer 1, back in the direction of the centre.
+- The sector number on layer 1 after a jump is the bit-inverted value of the layer jump address.
+- The next part starts on layer 0 immediately after the layer jump address.
+- The recorder can use a constant *jump interval*, or set each jump address.
+- A border zone on layer 0 has an equal zone on layer 1 at the same radius. It is the *superficial border zone*.
+
+| Disc | Write modes | RMD |
+| --- | --- | --- |
+| DVD-R DL | Disc at once, incremental | Format 1. A maximum of 2302 RZones |
+| | Incremental with layer jump | Format 4. It also has the layer jump address of each RZone. A maximum of 1149 RZones |
+| DVD-RW DL | Restricted overwrite, with or without layer jump | Formats 2 and 3 |
+
+DVD-RW DL divides the recording management area into 5 segments of 28 sets. A set has 5 equal copies of the RMD. The first set of a segment has format 2: it points to the valid set. The other sets have format 3: they have the state of the disc, the jump addresses and an optional map of the defects.
 
 ## 4 DVD+R
 
@@ -209,11 +283,32 @@ DVD-RAM is made for use as a removable drive. It has defect management and no le
 ### 7.1 Sectors and zones
 
 - Each sector has a pressed header with its address. The recorder writes the data after it.
+- The header has the address of the next land sector two times, and then the address of the next groove sector two times. The first pair is half a track to the outer side of the groove, and the second pair is half a track to the inner side. The drive can thus read them from the groove and from the land.
+- The groove has a wobble with a period of 186 channel bits. The drive counts the periods to find the next header.
+- The groove has a depth of approximately λ/6*n* (70 nm), where *n* is the refractive index of the substrate. At this depth, the land and the groove do not disturb each other.
 - A groove track is one turn, then a land track follows, and so on.
 - The data area has 35 zones. Each zone has 1568 tracks, but the last zone has 1792 tracks. The disc has a constant speed in a zone.
 - Zone 0 has 25 sectors in a track. Each next zone has one more. Zone 34 has 59.
 - An 80 mm disc has 14 zones.
 - The user data rate is 22.16 Mbit/s at 2× speed.
+- The older disc of 2.6 GB has a pitch of 0.74 µm and 24 zones, with 17 to 40 sectors in a track. Its rate is 11.08 Mbit/s.
+
+![A sector of a DVD-RAM](images/dvd-ram-sector.svg)
+
+| Field | Bytes | Use |
+| --- | --- | --- |
+| Header | 128 | The land address and the groove address, two times each, pressed |
+| Mirror | 2 | Flat surface |
+| Gap | 10 to 10.9 | Time for the drive to change to write |
+| Guard 1 | 20 to 27 | Protects the start of the sector |
+| VFO | 35 | A regular pattern for the clock of the drive |
+| Pre-sync | 3 | Shows the start of the data |
+| Data | 2418 | A physical sector, as on a pressed DVD |
+| Postamble | 1 | Ends the last code word |
+| Guard 2 | 48 to 55 | Protects the end of the sector |
+| Buffer | 24.1 to 25 | Space for the tolerance of the length |
+
+A sector always has 2697 bytes of 16 channel bits. The recorder changes the length of the gap and of guard 1 at random, and it also inverts the signal at random. Guard 2 and the buffer compensate for the difference. The marks are thus not always at the same position, and the material lasts longer.
 
 ### 7.2 Areas
 
@@ -245,6 +340,15 @@ These rules are for a disc that a DVD recorder and a computer both use. The file
 
 A DVD-Video disc is different. It uses UDF 1.02, also on a recordable disc.
 
+| Use | DVD-ROM | DVD-R for General | DVD-RW | DVD-RAM |
+| --- | --- | --- | --- | --- |
+| DVD-Video | UDF with ISO 9660 | the same | the same | – |
+| DVD-Audio | UDF with ISO 9660 | – | – | – |
+| Video recording | – | UDF with a VAT | UDF | UDF |
+| Data | UDF with ISO 9660 | UDF, or with ISO 9660 | UDF, or with ISO 9660 | UDF |
+
+This table shows the state in 2001.
+
 | Item | DVD-RAM | DVD-RW, restricted overwrite | DVD-R, incremental |
 | --- | --- | --- | --- |
 | Partition | Overwritable (access type 4) | Sparable | Write once, with a virtual partition |
@@ -263,7 +367,7 @@ A DVD-Video disc is different. It uses UDF 1.02, also on a recordable disc.
 | 1 | File entry of the root folder |
 | 2 to 255 | File entries of `DVD_RTAV` and of its files |
 
-A video recorder puts its files in the `DVD_RTAV` folder of the root folder. The recordings are real-time files: the file type in the ICB tag is 249. Other programs must not change this folder. The free space of DVD-RAM is then always a bitmap.
+A video recorder puts its files in the `DVD_RTAV` folder of the root folder. [dvd-vr.md](dvd-vr.md) describes the files. The recordings are real-time files: the file type in the ICB tag is 249. Other programs must not change this folder. The free space of DVD-RAM is then always a bitmap.
 
 ## 9 Sources
 
@@ -271,9 +375,13 @@ A video recorder puts its files in the `DVD_RTAV` folder of the root folder. The
 | --- | --- |
 | DVD-R | [ECMA-359](https://ecma-international.org/publications-and-standards/standards/ecma-359/) |
 | DVD-RW | [ECMA-338](https://ecma-international.org/publications-and-standards/standards/ecma-338/) |
+| DVD-R DL | [ECMA-382](https://ecma-international.org/publications-and-standards/standards/ecma-382/) |
+| DVD-RW DL | [ECMA-384](https://ecma-international.org/publications-and-standards/standards/ecma-384/) |
 | DVD+R | [ECMA-349](https://ecma-international.org/publications-and-standards/standards/ecma-349/) |
 | DVD+R DL | [ECMA-364](https://ecma-international.org/publications-and-standards/standards/ecma-364/) |
 | DVD+RW | [ECMA-337](https://ecma-international.org/publications-and-standards/standards/ecma-337/) |
 | DVD+RW DL | [ECMA-374](https://ecma-international.org/publications-and-standards/standards/ecma-374/) |
 | DVD-RAM | [ECMA-330](https://ecma-international.org/publications-and-standards/standards/ecma-330/) |
 | File system | [ECMA TR/112, part 5](https://ecma-international.org/wp-content/uploads/ECMA_TR-112-5_1st_edition_december_2023.pdf): UDF 2.00, section 6.12 |
+
+The versions, the laser pulses, the groove depth and the table of uses are from the [DVD Technical Guide](https://www.cdrinfo.com/d7/content/dvd-technical-guide) by the research department of Pioneer. The sectors in a track of the 2.6 GB disc are from ISO/IEC 16824, because the guide has a different number.
