@@ -185,5 +185,5 @@ A *VOBU* is a group of pictures of approximately 0.5 seconds. Bits 9–0 of a VO
 
 ## 7 Sources
 
-- [dvd-vr](https://www.pixelbeat.org/programs/dvd-vr/) by Pádraig Brady: an open program from the analysis of discs. We used only its facts, not its code.
+- [dvd-vr](https://www.pixelbeat.org/programs/dvd-vr/) by Pádraig Brady: version 0.9.7, licence GPL-2.0 or later. We read its source code to learn the layout in sections 3 to 5. We did not copy its code.
 - [DVD-VR](https://en.wikipedia.org/wiki/DVD-VR), Wikipedia: the structure and the maximum rate.
