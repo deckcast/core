@@ -580,6 +580,25 @@ Result<AudioTsReport> write_audio_ts(const std::filesystem::path& folder, const 
     return report;
 }
 
+/// Finds the first sector of the first AOB file of each group from the files of the report, then writes the file.
+Result<void> write_audio_pp(const std::filesystem::path& folder, const std::vector<DvdAudioGroup>& groups,
+                            const AudioTsReport& report, u64 first_sector) {
+    if (report.tracks.size() != groups.size()) {
+        return error(ErrorCode::invalid_argument, "The report does not belong to the groups.");
+    }
+    std::vector<u64> aob_starts(groups.size(), 0);
+    u64 at = first_sector;
+    for (const auto& f : report.files) {
+        for (usize g = 0; g < groups.size(); ++g) {
+            if (f.name == ats_name(g + 1, 1, "AOB")) {
+                aob_starts[g] = at;
+            }
+        }
+        at += f.sectors;
+    }
+    return write_file(folder / "AUDIO_PP.IFO", make_samg(groups, report.tracks, aob_starts));
+}
+
 /// Walks the packs, takes the audio bytes of each LPCM packet, then decodes them.
 Result<AobAudio> read_aob_lpcm(std::span<const u8> bytes) {
     if (bytes.empty() || bytes.size() % kPackBytes != 0) {

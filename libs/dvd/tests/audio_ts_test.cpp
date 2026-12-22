@@ -207,6 +207,14 @@ TEST(AudioTs, IfoFiles) {
     EXPECT_EQ(samg[16 + 104 + 2], 2);
     EXPECT_EQ(samg[16 + 104 + 18], 0x1f);
 
+    // A new first sector moves the sectors of AUDIO_PP.IFO only.
+    ASSERT_TRUE(dc::dvd::write_audio_pp(dir, groups, report.value(), 2000));
+    const auto moved = read_file(dir / "AUDIO_PP.IFO");
+    EXPECT_EQ(get32(moved.data() + 16 + 40), aob1 + 1000);
+    EXPECT_EQ(get32(moved.data() + 16 + 104 + 40), aob2 + 1000);
+    EXPECT_EQ(get32(moved.data() + 16 + 4), get32(samg.data() + 16 + 4));
+    EXPECT_FALSE(dc::dvd::write_audio_pp(dir, {}, report.value(), 0));
+
     const auto amg = read_file(dir / "AUDIO_TS.IFO");
     EXPECT_EQ(std::string(amg.begin(), amg.begin() + 12), "DVDAUDIO-AMG");
     EXPECT_EQ(amg[2048 + 1], 2);

@@ -107,6 +107,13 @@ inline constexpr u64 kAobMaxSectors = 524'272;
                                                    u64 first_sector = 0, const DvdAudioProgressFn& progress = {},
                                                    const std::atomic<bool>* cancel = nullptr);
 
+/// Writes AUDIO_PP.IFO of a folder again for a new first_sector (the absolute sector of AUDIO_PP.IFO on the disc),
+/// with the groups and the report of write_audio_ts(). The disc image uses it when it knows where the folder goes. The
+/// other files do not change. It fails with invalid_argument when the report has another number of groups, and with
+/// io when the file cannot be written.
+[[nodiscard]] Result<void> write_audio_pp(const std::filesystem::path& folder, const std::vector<DvdAudioGroup>& groups,
+                                          const AudioTsReport& report, u64 first_sector);
+
 /// The LPCM audio of an AOB file, read back.
 struct AobAudio {
     DvdAudioFormat format;     ///< The format of the first LPCM pack.
