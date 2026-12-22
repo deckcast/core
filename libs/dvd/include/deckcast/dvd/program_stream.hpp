@@ -40,6 +40,10 @@ struct PrivatePackOptions {
     std::optional<s64> pts;            ///< The PTS of the first pack (90 kHz). Empty: no PTS.
     s64 scr{0};                        ///< The SCR of each pack.
     u32 mux_rate{0};                   ///< The mux rate of each pack, in units of 50 bytes a second.
+    std::vector<u8> system_header;     ///< A system header (00 00 01 BB …) after the pack header of the first pack.
+                                       ///< Empty: none.
+    std::optional<u16> pstd_buffer;    ///< The 13-bit P-STD buffer size (in units of 1024 bytes) in a PES extension of
+                                       ///< the first pack. Empty: no extension.
 };
 
 /// Puts a payload into 2048-byte packs of private stream 1. Each pack has a pack header, a PES header (with the PTS in
@@ -51,5 +55,8 @@ struct PrivatePackOptions {
 [[nodiscard]] constexpr usize private_pack_room(usize substream_header, bool pts) noexcept {
     return kPackBytes - kPackHeaderBytes - 9 - (pts ? 5 : 0) - substream_header;
 }
+
+/// Gives the payload bytes of the first pack of private_stream_packs() with the options.
+[[nodiscard]] usize first_private_pack_room(const PrivatePackOptions& options) noexcept;
 
 }  // namespace dc::dvd

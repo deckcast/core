@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/dvd/audio_ts.hpp>
 #include <deckcast/dvd/check.hpp>
 #include <deckcast/dvd/ifo.hpp>
 #include <deckcast/dvd/navigation.hpp>
@@ -15,6 +16,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -207,5 +209,27 @@ void BM_PrivateStreamPacks(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(payload.size()));
 }
 BENCHMARK(BM_PrivateStreamPacks);
+
+/// Measures the AUDIO_TS writer with 10 s of 24-bit stereo audio at 96 kHz in two tracks: the sample packing, the
+/// packs and the IFO files.
+void BM_WriteAudioTs(benchmark::State& state) {
+    const auto dir = std::filesystem::temp_directory_path() / "dc_dvd_bench_audio_ts";
+    const std::vector<dvd::DvdAudioGroup> groups{{{96'000, 24, 2}, {{480'000, "a"}, {480'000, "b"}}}};
+    /// Fills the samples with a ramp.
+    const dvd::DvdAudioReadFn read = [](dc::usize, dc::usize, std::span<dc::s32> out) -> dc::Result<void> {
+        for (dc::usize i = 0; i < out.size(); ++i) {
+            out[i] = static_cast<dc::s32>(i * 4099 % 16'777'216) - 8'388'608;
+        }
+        return {};
+    };
+    for (auto _ : state) {
+        auto report = dvd::write_audio_ts(dir, groups, read);
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 960'000 * 6);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+BENCHMARK(BM_WriteAudioTs);
 
 }  // namespace
