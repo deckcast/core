@@ -1,0 +1,22 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{An ECC block and its recording frames}
+% The ECC block.
+\cell{data}{24}{58}{330}{220}{16 scrambled frames\\192 rows $\times$ 172 bytes}
+\cell{parity}{354}{58}{110}{220}{PI\\10 bytes}
+\cell{parity}{24}{278}{330}{56}{PO: 16 rows}
+\cell{parity}{354}{278}{110}{56}{PI of PO}
+\draw[flow] (472,196) -- (530,196);
+% The recording frames: one PO row after each 12 rows.
+\cell{data}{538}{58}{398}{50}{Rows 0 to 11}
+\cell{parity}{538}{108}{398}{26}{PO row 0}
+\cell{data}{538}{134}{398}{50}{Rows 12 to 23}
+\cell{parity}{538}{184}{398}{26}{PO row 1}
+\cell{empty}{538}{210}{398}{48}{\dots}
+\cell{data}{538}{258}{398}{50}{Rows 180 to 191}
+\cell{parity}{538}{308}{398}{26}{PO row 15}
+\end{diagram}
+\end{document}

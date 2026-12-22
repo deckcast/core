@@ -1,0 +1,41 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The four types of DVD}
+\stack{24}{207}{410}{Type A: DVD-5}{
+  \slab[58]{clear}{Substrate}
+  \slab{layer}{Layer}
+  \slab[26]{empty}{Adhesive}
+  \slab[58]{clear}{Dummy substrate}
+}
+\stack[two sides]{259}{207}{410}{Type B: DVD-10}{
+  \slab[58]{clear}{Substrate}
+  \slab{layer}{Layer}
+  \slab[26]{empty}{Adhesive}
+  \slab{layer}{Layer}
+  \slab[58]{clear}{Substrate}
+}
+\stack{494}{207}{410}{Type C: DVD-9}{
+  \slab[58]{clear}{Substrate}
+  \slab{layer}{Layer 0}
+  \slab[30]{parity}{Spacer}
+  \slab{layer}{Layer 1}
+  \slab[58]{clear}{Dummy substrate}
+}
+\stack[two sides]{729}{207}{410}{Type D: DVD-18}{
+  \slab[58]{clear}{Substrate}
+  \slab{layer}{Layer 0}
+  \slab[30]{parity}{Spacer}
+  \slab{layer}{Layer 1}
+  \slab[26]{empty}{Adhesive}
+  \slab{layer}{Layer 1}
+  \slab[30]{parity}{Spacer}
+  \slab{layer}{Layer 0}
+  \slab[58]{clear}{Substrate}
+}
+\advancecursor{396}
+\remark{Not to scale. In type C, the spacer can also be the adhesive.}
+\end{diagram}
+\end{document}

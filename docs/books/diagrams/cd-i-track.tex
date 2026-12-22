@@ -1,0 +1,16 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{Track 1 of a CD-i disc}
+\strip{
+  \part[1.6]{empty}{Message sectors}[$-$150]
+  \part{control}{Disc label}[16]
+  \part[2]{empty}{Message sectors, 2250 or more}
+  \part[3.4]{data}{Path table, directories, files and empty sectors}
+  \part[2]{empty}{Message sectors, 2250 or more}
+}
+\remark{The numbers are blocks. The last message sectors are necessary only if audio tracks follow.}
+\end{diagram}
+\end{document}

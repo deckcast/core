@@ -1,0 +1,24 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The sessions of a DVD+R}
+\strip[side=First]{
+  \part[1.2]{control}{Lead-in}
+  \part[5]{data}{Data}
+  \part[1.2]{parity}{Closure\\1024}
+}
+\strip[side=Middle]{
+  \part[1.2]{parity}{Intro\\1024}
+  \part[5]{data}{Data}
+  \part[1.2]{parity}{Closure\\1024}
+}
+\strip[side=Last]{
+  \part[1.2]{parity}{Intro\\1024}
+  \part[5]{data}{Data}
+  \part[1.2]{control}{Lead-out}
+}
+\remark{The sessions follow each other on the disc. The numbers are sectors.}
+\end{diagram}
+\end{document}

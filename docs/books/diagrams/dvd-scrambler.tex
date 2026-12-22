@@ -1,0 +1,18 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The scrambler of a DVD}
+% Bits 14 and 10 go to the feedback. Bits 7 to 0 are the scramble byte.
+\newcommand{\bitrole}[1]{\ifnum#1=14 sync\else\ifnum#1=10 sync\else\ifnum#1<8 data\else empty\fi\fi\fi}
+\register{\bitrole}
+\feedback{14}{10}{866}{840}
+\foreach \bit in {0,...,7} \draw[flow] (low-\bit) -- ++(0,26);
+\node[anchor=base] at (648,208) {Scramble byte};
+\node[remark,anchor=east] at (260,186) {Shift to the left};
+\draw[flow] (350,186) -- (270,186);
+\advancecursor{162}
+\remark{Bits r7 to r0 give one byte. The register then shifts 8 times for the next byte.}
+\end{diagram}
+\end{document}

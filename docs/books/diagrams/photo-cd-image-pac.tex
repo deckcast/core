@@ -1,0 +1,22 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The sectors of an Image Pac}
+\strip[name=File]{
+  \part[1.3]{control}{Attributes}[0]
+  \part[1.2]{data}{Base/16}[4]
+  \part[1.2]{data}{Base/4}[23]
+  \part[1.6]{data}{Base}[96]
+  \part[1.8]{sync}{4Base}[385]
+  \part[2.4]{sync}{16Base}[E + 1]
+}
+\strip[name=16Base,detail=6-6]{
+  \part[1.3]{control}{Line pointers}[E + 1]
+  \part[1.3]{control}{Huffman tables}[E + 12]
+  \part[3]{data}{Differences}[E + 14]
+}
+\remark{The numbers are sectors. E is the end sector of 4Base. The green pictures are complete. 4Base and 16Base hold only the differences from the next smaller picture. Sectors 3, 22, 95, 384 and E have a copy of the attributes for simple players.}
+\end{diagram}
+\end{document}

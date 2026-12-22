@@ -1,0 +1,17 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The resolutions of an Image Pac, to scale}
+% One unit is 5.4857 pixels. All pictures start at the top left corner.
+\foreach \name/\width/\height/\kind in {16Base/3072/2048/empty,4Base/1536/1024/clear,Base/768/512/sync,Base{/}4/384/256/control,Base{/}16/192/128/data} {
+  \pgfmathsetmacro{\w}{\width/5.4857}
+  \pgfmathsetmacro{\h}{\height/5.4857}
+  \draw[\kind] (24,58) rectangle ++(\w,\h);
+  \pgfmathsetmacro{\y}{58+\h-(\height>300 ? 14 : 0)}
+  \draw[soft] ({24+\w},\y) -- (630,\y);
+  \node[anchor=west,inner sep=0pt] at (638,\y) {\name: \width\ $\times$ \height};
+}
+\end{diagram}
+\end{document}

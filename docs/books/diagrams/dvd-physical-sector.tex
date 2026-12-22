@@ -1,0 +1,19 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{A physical sector: 13 rows of two sync frames}
+% The columns are not to scale.
+\foreach \x/\text in {129/32 bits,339.5/{1456 channel bits: 91 bytes},550/32 bits,760.5/{1456 channel bits: 91 bytes}}
+  \node[remark,anchor=base] at (\x,64) {\text};
+\foreach \first/\second [count=\row from 0] in {0/5,1/5,2/5,3/5,4/5,1/6,2/6,3/6,4/6,1/7,2/7,3/7,4/7} {
+  \pgfmathsetmacro{\y}{72+24*\row}
+  \node[anchor=west,inner sep=0pt] at (24,{\y+12}) {Row \row};
+  \cell{sync}{94}{\y}{70}{24}{SY\first}
+  \cell{data}{164}{\y}{351}{24}{Bytes 0 to 90 of the row}
+  \cell{sync}{515}{\y}{70}{24}{SY\second}
+  \cell{data}{585}{\y}{351}{24}{Bytes 91 to 181 of the row}
+}
+\end{diagram}
+\end{document}

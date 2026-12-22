@@ -1,0 +1,23 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The two track paths of a dual-layer DVD}
+% \tracks{y}{layer}{inner area}{outer area}{role of the outer area}{start of the arrow}{end of the arrow}
+\newcommand{\tracks}[7]{
+  \node at (60,{#1+19}) {#2};
+  \cell{control}{104}{#1}{130}{38}{#3}
+  \cell{data}{234}{#1}{572}{38}{Data}
+  \cell{#5}{806}{#1}{130}{38}{#4}
+  \draw[flow] (#6,{#1+19}) -- (#7,{#1+19});}
+\node[heading,anchor=base west] at (24,66) {Parallel track path (PTP)};
+\tracks{78}{Layer 1}{Lead-in}{Lead-out}{control}{264}{470}
+\tracks{124}{Layer 0}{Lead-in}{Lead-out}{control}{264}{470}
+\node[heading,anchor=base west] at (24,196) {Opposite track path (OTP)};
+\tracks{208}{Layer 1}{Lead-out}{Middle}{empty}{470}{264}
+\tracks{254}{Layer 0}{Lead-in}{Middle}{empty}{264}{470}
+\node[remark,anchor=base west] at (104,312) {Centre of the disc};
+\node[remark,anchor=base east] at (936,312) {Outer side};
+\end{diagram}
+\end{document}

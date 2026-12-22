@@ -1,0 +1,26 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The two sessions of an enhanced CD}
+\strip[name=Disc]{
+  \part[0.8]{control}{Lead-in}
+  \part[1.2]{data}{Audio track 1}
+  \part[1.2]{data}{Audio track 2}
+  \part[0.4]{empty}{\dots}
+  \part[0.8]{control}{Lead-out}
+  \part[0.8]{control}{Lead-in}
+  \part[2]{sync}{Data track\\(CD-ROM XA)}
+  \part[0.8]{control}{Lead-out}
+}
+\strip[name=Data track,detail=7-7]{
+  \part{empty}{Empty}[0]
+  \part[1.5]{control}{Primary volume descriptor}[16]
+  \part[0.6]{empty}{\dots}[17]
+  \part[1.2]{control}{INFO.CDP}[75]
+  \part[3]{data}{Other files}[76]
+}
+\remark{The numbers are sectors from the start of the data track. An audio player plays only session 1.}
+\end{diagram}
+\end{document}

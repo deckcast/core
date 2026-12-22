@@ -1,0 +1,25 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{Packets in a track}
+\strip[name=Track]{
+  \part{data}{Packet 1}
+  \part{data}{Packet 2}
+  \part{data}{Packet 3}
+  \part[0.5]{empty}{\dots}
+}
+\strip[name=One packet,detail=2-2]{
+  \part{layer}{Link\\101}
+  \part[1.05]{control}{Run-in 1\\100}
+  \part[1.05]{control}{Run-in 2\\011}
+  \part[1.05]{control}{Run-in 3\\010}
+  \part[1.05]{control}{Run-in 4\\001}
+  \part[3]{data}{User data blocks\\000}
+  \part[1.15]{control}{Run-out 1\\111}
+  \part[1.15]{control}{Run-out 2\\110}
+}
+\remark{The three digits are bits 7 to 5 of the mode byte. All parts have one block, but the user data has more.}
+\end{diagram}
+\end{document}

@@ -1,0 +1,11 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The parity of a CD-ROM sector, for one half of each word}
+\cell{data}{24}{58}{802}{220}{Header, user data, EDC and zero bytes\\24 rows $\times$ 43 columns}
+\cell{parity}{826}{58}{110}{276}{Q parity\\2 columns $\times$ 26 diagonals}
+\cell{parity}{24}{278}{802}{56}{P parity: 2 rows $\times$ 43 columns}
+\end{diagram}
+\end{document}

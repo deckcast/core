@@ -1,0 +1,28 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{A section: 98 channel frames with one control symbol each}
+\foreach \channel [count=\i from 0] in {P,Q,R,S,T,U,V,W}
+  \node[heading,anchor=base] at ({131+34*\i},64) {\channel};
+\node[heading,anchor=base] at (661,64) {Audio or data};
+% Two frames with a pattern, then 96 frames with one bit of each channel. The dots are for the frames that are not shown.
+\foreach \y/\frame in {72/0,98/1} {
+  \node[anchor=west,inner sep=0pt] at (24,{\y+13}) {Frame \frame};
+  \cell{sync}{114}{\y}{272}{26}{Synchronisation pattern S\frame}
+  \cell{data}{386}{\y}{550}{26}{24 data bytes and 8 parity bytes}
+}
+\foreach \y/\frame/\bit in {124/2/0,150/3/1,176/4/2,228/97/95} {
+  \node[anchor=west,inner sep=0pt] at (24,{\y+13}) {Frame \frame};
+  \foreach \i/\kind in {0/control,1/control,2/empty,3/empty,4/empty,5/empty,6/empty,7/empty} {
+    \cell{\kind}{114+34*\i}{\y}{34}{26}{\bit}
+  }
+  \cell{data}{386}{\y}{550}{26}{24 data bytes and 8 parity bytes}
+}
+\node at (54,215) {\dots};
+\node at (250,215) {\dots};
+\advancecursor{204}
+\remark{The numbers are the positions of the bits. One bit of each channel comes from each frame: 96 bits of P, 96 bits of Q and so on.}
+\end{diagram}
+\end{document}

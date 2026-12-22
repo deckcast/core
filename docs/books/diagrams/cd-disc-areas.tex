@@ -1,0 +1,18 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The areas of a 120 mm CD, from the centre to the outer side}
+\strip[end=120 mm]{
+  \part[1.2]{clear}{Hole}[0]
+  \part[0.8]{empty}{}[15 mm]
+  \part[1.4]{empty}{Clamping area}[26 mm]
+  \part[0.8]{empty}{}[33 mm]
+  \part[1.2]{control}{Lead-in}[46 mm]
+  \part[5]{data}{Program area}[50 mm]
+  \part[1.2]{control}{Lead-out}[116 mm]
+}
+\remark{The numbers are diameters. The areas are not to scale. The lead-out starts after the last track, so it can start before 116 mm.}
+\end{diagram}
+\end{document}

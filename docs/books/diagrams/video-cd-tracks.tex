@@ -1,0 +1,23 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The tracks of a Video CD}
+\strip[name=Disc]{
+  \part[0.8]{control}{Lead-in}
+  \part[2]{control}{Track 1\\Files and segments}
+  \part[1.6]{data}{Track 2\\MPEG}
+  \part[1.6]{data}{Track 3\\MPEG}
+  \part[0.5]{empty}{\dots}
+  \part[1.3]{empty}{Audio tracks\\(optional)}
+  \part[0.8]{control}{Lead-out}
+}
+\strip[name=One MPEG track,detail=3-3]{
+  \part[1.2]{empty}{Pause\\150 sectors}
+  \part[1.2]{empty}{Front margin\\15 or more}
+  \part[4]{data}{MPEG stream}
+  \part[1.2]{empty}{Rear margin\\15 or more}
+}
+\end{diagram}
+\end{document}

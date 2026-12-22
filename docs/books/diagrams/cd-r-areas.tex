@@ -1,0 +1,16 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The areas of a CD-R, from the centre to the outer side}
+\strip{
+  \part[1.8]{empty}{PCA\\test area}[SLI $-$ 00:35:65]
+  \part[1.6]{empty}{PCA\\count area}[SLI $-$ 00:15:05]
+  \part[1.4]{control}{PMA}[SLI $-$ 00:13:25]
+  \part[1.2]{control}{Lead-in}[SLI]
+  \part[3.5]{data}{Program area}[00:00:00]
+  \part[1.2]{control}{Lead-out}[SLO or before]
+}
+\end{diagram}
+\end{document}

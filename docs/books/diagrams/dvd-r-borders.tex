@@ -1,0 +1,20 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{A DVD-R with two borders}
+\strip[name=Disc]{
+  \part[0.7]{empty}{PCA}
+  \part[0.7]{control}{RMA}
+  \part{control}{Lead-in}
+  \part[2.2]{data}{Data}
+  \part[1.2]{parity}{Border-out}
+  \part[1.2]{parity}{Border-in}
+  \part[2.2]{data}{Data}
+  \part[1.2]{parity}{Border-out}
+  \part{control}{Lead-out}
+}
+\remark{A border-out and the next border-in make a border zone. The first border zone is larger than the others.}
+\end{diagram}
+\end{document}
