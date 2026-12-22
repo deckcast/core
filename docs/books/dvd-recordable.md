@@ -1,0 +1,248 @@
+# DVD: recordable and rewritable discs
+
+This document describes DVD-R, DVD-RW, DVD+R, DVD+R DL, DVD+RW and DVD-RAM: how each disc gives the position before the recording, where its areas are, and how a recorder adds data.
+
+DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Alliance. The sources are free standards: see section 8.
+
+## 1 Conventions
+
+- The conventions are the same as in [dvd-physical.md](dvd-physical.md). The sectors, the ECC blocks and the channel code are also the same.
+- Sector numbers are hexadecimal in the area tables. The number of sectors is decimal.
+- All positions are for a disc of 120 mm.
+
+## 2 The formats
+
+| Format | Write | Layers | Reflectivity | Capacity or user sectors | Position information |
+| --- | --- | --- | --- | --- | --- |
+| DVD-R | Once | 1 | 45 % to 85 % | 4.7 GB | Land pre-pits |
+| DVD-RW | Many times | 1 | 18 % to 30 % | 4.7 GB | Land pre-pits |
+| DVD+R | Once | 1 | 45 % to 85 % | 2 295 104 | Groove wobble (ADIP) |
+| DVD+R DL | Once | 2 | 16 % to 30 % | 2 × 2 086 912 | Groove wobble (ADIP) |
+| DVD+RW | Many times | 1 | 18 % to 30 % | 2 295 104 | Groove wobble (ADIP) |
+| DVD-RAM | Many times | 1 | 15 % to 25 % | 2 295 072 | Pressed headers |
+
+- DVD-R, DVD-RW, DVD+R and DVD+RW use a groove with a pitch of 0.74 µm. The recorder writes in the groove.
+- DVD-RAM uses the groove and the land between the grooves. The pitch is 0.615 µm.
+
+## 3 DVD-R and DVD-RW
+
+### 3.1 Land pre-pits
+
+The groove has a small wobble for the speed control. Pits on the land between the grooves give the position. This is the *pre-pit* information.
+
+- There is one group of three possible pre-pits in each pair of sync frames.
+
+| Pits | Meaning |
+| --- | --- |
+| 111 | Start, in an even sync frame |
+| 110 | Start, in an odd sync frame |
+| 101 | Data bit 1 |
+| 100 | Data bit 0 |
+
+- A pre-pit block goes with one ECC block.
+- Its first part has the ECC block address (3 bytes) and 3 parity bytes.
+- Its second part has a field number (1 byte), information (6 bytes) and 3 parity bytes.
+
+| Field | Contents |
+| --- | --- |
+| 0 | ECC block address |
+| 1 | Application code and physical data |
+| 2 | Recommended power and write strategy |
+| 3 and 4 | Manufacturer |
+| 5 | Write strategy |
+
+The ECC block address is the bit-inverted value of bits 23 to 4 of the sector number.
+
+### 3.2 Areas
+
+| First sector | Area | Use |
+| --- | --- | --- |
+| Before the lead-in | Power calibration area (PCA) | The recorder tests its laser power. 7088 sectors |
+| Before the lead-in | Recording management area (RMA) | The recorder keeps the state of the disc |
+| 022FA0 | Lead-in: initial zone | |
+| 02E200 | Lead-in: buffer 0 | |
+| 02E400 | Lead-in: format information of the blank disc | 3072 sectors |
+| 02F000 | Lead-in: reference code | 32 sectors |
+| 02F020 | Lead-in: buffer 1 | 480 sectors |
+| 02F200 | Lead-in: control data | 3072 sectors |
+| 02FE00 | Lead-in: extra border zone | 512 sectors |
+| 030000 | Data area | |
+| After the data | Lead-out | |
+
+### 3.3 Recording management data (RMD)
+
+A copy of the RMD uses one ECC block. The recorder adds a new copy when the state of the disc changes. The last copy is the valid one. The RMD has:
+
+- The state of the disc, and the identification of the disc
+- The results of the power calibration
+- The start of each border-out area
+- The start and the last recorded address of each RZone
+
+### 3.4 Write modes
+
+| Mode | Discs | Description |
+| --- | --- | --- |
+| Disc at once | R, RW | The recorder writes the lead-in, the data and the lead-out without a stop |
+| Incremental | R, RW | The recorder writes the data in parts |
+| Restricted overwrite | RW | The recorder replaces full ECC blocks on a formatted disc |
+
+**RZone:** an area that the recorder reserves for data. It is the DVD name for a track. A maximum of two RZones can be open at the same time.
+
+**Linking:** a stop and a new start damage some data. There are three methods to connect the parts:
+
+| Method | Loss |
+| --- | --- |
+| 2K link | 2048 bytes: one sector |
+| 32K link | 32 768 bytes: one ECC block |
+| Lossless link | No loss. The recorder continues exactly where it stopped |
+
+### 3.5 Borders
+
+A border closes a part of the disc, so that a read-only drive can read it. It is the DVD name for a session. A *border zone* has a border-out and the border-in of the next part.
+
+| First sector of the border-out | First border zone | Other border zones |
+| --- | --- | --- |
+| 03FF00 to 0B25FF | 1792 ECC blocks (56 MB) | 384 ECC blocks (12 MB) |
+| 0B2600 to 1656FF | 2368 ECC blocks (74 MB) | 480 ECC blocks (15 MB) |
+| 165700 and more | 2944 ECC blocks (92 MB) | 608 ECC blocks (19 MB) |
+
+- A border-out starts at an ECC block. It starts with 5 copies of the RMD.
+- A border-out has three markers. They tell a drive whether a next part exists.
+- The border-in has the updated format information.
+
+## 4 DVD+R
+
+### 4.1 Address in pre-groove (ADIP)
+
+The groove has a wobble with a period of 32 channel bits (4.2656 µm). The phase of the wobble changes to give the data.
+
+- 93 wobbles go with two sync frames. 8 of them carry data.
+- An ADIP word goes with four physical sectors. It has 52 units: one sync unit and 51 data bits.
+
+| Bits | Contents |
+| --- | --- |
+| 1 | Reserved |
+| 2 to 23 | Address: the sector number divided by 4 |
+| 24 to 31 | Auxiliary byte |
+| 32 to 51 | Parity: RS (13, 8) with symbols of 4 bits |
+
+256 auxiliary bytes make one table with the physical format information, the recommended power and the write strategies.
+
+### 4.2 Areas
+
+| First sector | Sectors | Area |
+| --- | --- | --- |
+| 023080 | 16 384 | Inner disc test |
+| 027080 | 1024 | Run-in |
+| 027480 | 4096 | Test counter |
+| 028480 | 4096 | Disc administration |
+| 029480 | 4096 | Table of contents |
+| 02A480 | 14 848 | Lead-in: guard 1 |
+| 02DE80 | 4096 | Lead-in: reserved 1 |
+| 02EE80 | 64 | Lead-in: reserved 2 |
+| 02EEC0 | 256 | Lead-in: inner disc identification |
+| 02EFC0 | 64 | Lead-in: reserved 3 |
+| 02F000 | 32 | Lead-in: reference code |
+| 02F020 | 480 | Lead-in: buffer 1 |
+| 02F200 | 3072 | Lead-in: control data |
+| 02FE00 | 512 | Lead-in: buffer 2 |
+| 030000 | 2 295 104 maximum | Data |
+| 260540 | 768 | Lead-out: buffer 3 |
+| 260840 | 256 | Lead-out: outer disc identification |
+| 260940 | 4096 minimum | Lead-out: guard 2 |
+| 261940 | 4096 | Outer administration |
+| 262940 | 4096 | Outer test counter |
+| 263940 | 16 384 | Outer disc test |
+
+The positions of the lead-out are for a full disc.
+
+### 4.3 Sessions
+
+A disc can have a maximum of 191 sessions.
+
+| Session | Starts with | Ends with |
+| --- | --- | --- |
+| First | Lead-in | Closure |
+| Middle | Intro | Closure |
+| Last (final) | Intro | Lead-out |
+
+| Area | Parts |
+| --- | --- |
+| Intro, 1024 sectors | Buffer A (64), session identification (256), session control data (640), buffer B (64) |
+| Closure, 1024 sectors | Buffer C (768), session identification (256) |
+
+- The area bits in the ID of the intro and the closure sectors show "data area".
+- A new session changes the table of contents: the recorder writes the next ECC block with the list of all the closed sessions.
+- A track is a *fragment*. A fragment starts at an ECC block.
+- Links between ECC blocks are lossless.
+
+## 5 DVD+R DL
+
+- The disc uses the opposite track path: see [dvd-physical.md](dvd-physical.md), section 6.2.
+- Each layer has 2 086 912 user sectors. The lead-out on layer 1 starts at FD0000, or before if the disc is not full.
+- The recorder can set the layer jump at an earlier position. It must be at the end of an ECC block. The recorder writes the last sector of layer 0 in the table of contents and in the control data.
+- Before it writes the first block on layer 1, the recorder writes 4 ECC blocks in the middle area of layer 1.
+- An 80 mm disc has 649 728 user sectors on each layer.
+
+DVD+RW DL has the same structure on rewritable material (ECMA-374).
+
+## 6 DVD+RW
+
+- The ADIP is the same as for DVD+R.
+- The recorder can replace any ECC block. Links are lossless. The smallest unit is one ECC block, so a change of one sector needs a read of the block first.
+- There are no sessions.
+
+**Background format:** the recorder first writes only the lead-in. The disc is then ready for use. In the free time, the recorder fills the empty part of the data area with zeros (*de-icing*). When all of the area is full, it writes the lead-out.
+
+If you eject the disc before the end, the recorder writes a temporary lead-out after the last data. The temporary lead-out has a minimum of 64 ECC blocks. The recorder can replace it later.
+
+The inner disc identification area keeps the state of the format: a map of the recorded blocks and the last address.
+
+## 7 DVD-RAM
+
+DVD-RAM is made for use as a removable drive. It has defect management and no lead-out after the data.
+
+### 7.1 Sectors and zones
+
+- Each sector has a pressed header with its address. The recorder writes the data after it.
+- A groove track is one turn, then a land track follows, and so on.
+- The data area has 35 zones. Each zone has 1568 tracks, but the last zone has 1792 tracks. The disc has a constant speed in a zone.
+- Zone 0 has 25 sectors in a track. Each next zone has one more. Zone 34 has 59.
+- An 80 mm disc has 14 zones.
+- The user data rate is 22.16 Mbit/s at 2× speed.
+
+### 7.2 Areas
+
+| First sector | Area |
+| --- | --- |
+| 02F000 | Reference code, pressed |
+| 02F200 | Control data, pressed |
+| 030200 | Disc test and drive test |
+| 030F00 | Disc identification |
+| 030F80 | Defect management areas 1 and 2 |
+| 031000 | Data area: spare blocks, then user blocks |
+| 265F60 | Defect management areas 3 and 4 |
+| 266020 | Lead-out |
+
+### 7.3 Defect management
+
+- A disc has 143 442 user blocks of 32 768 bytes. The primary spare area has 800 blocks. An 80 mm disc has 320.
+- The user can add a supplementary spare area at the end of the user area.
+- The four defect management areas have the same contents. If one is damaged, use another one.
+
+| Method | When | Effect |
+| --- | --- | --- |
+| Slipping | At the format of the disc | The logical sectors skip the bad sectors. This does not make the drive slower |
+| Linear replacement | In use | A spare block replaces the bad block. The drive must move to the spare area |
+
+## 8 Sources
+
+| Format | Standard |
+| --- | --- |
+| DVD-R | [ECMA-359](https://ecma-international.org/publications-and-standards/standards/ecma-359/) |
+| DVD-RW | [ECMA-338](https://ecma-international.org/publications-and-standards/standards/ecma-338/) |
+| DVD+R | [ECMA-349](https://ecma-international.org/publications-and-standards/standards/ecma-349/) |
+| DVD+R DL | [ECMA-364](https://ecma-international.org/publications-and-standards/standards/ecma-364/) |
+| DVD+RW | [ECMA-337](https://ecma-international.org/publications-and-standards/standards/ecma-337/) |
+| DVD+RW DL | [ECMA-374](https://ecma-international.org/publications-and-standards/standards/ecma-374/) |
+| DVD-RAM | [ECMA-330](https://ecma-international.org/publications-and-standards/standards/ecma-330/) |
