@@ -1,0 +1,21 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{From user data to channel bits}
+\step{main}{0}{0}{data}{Main data\\2048 bytes}
+\step{frame}{1}{0}{data}{Data frame\\2064 bytes}
+\step{scrambled}{2}{0}{data}{Scrambled frame\\2064 bytes}
+\step{ecc}{3}{0}{parity}{ECC block\\208 $\times$ 182 bytes}
+\step{recording}{2}{1}{parity}{16 recording frames\\13 $\times$ 182 bytes}
+\step{sector}{1}{1}{sync}{Physical sector\\38 688 channel bits}
+\step{disc}{0}{1}{layer}{Pits on the disc}
+\draw[flow] (main) -- node[remark,above=2pt,midway] {+ 16} (frame);
+\draw[flow] (frame) -- (scrambled);
+\draw[flow] (scrambled) -- node[remark,above=2pt,midway] {$\times$ 16} (ecc);
+\draw[flow] (ecc.south) -- ++(0,22) -| (recording.north);
+\draw[flow] (recording) -- (sector);
+\draw[flow] (sector) -- (disc);
+\end{diagram}
+\end{document}

@@ -31,4 +31,4 @@ These documents describe the CD and DVD formats that DeckCast reads and writes. 
 - We used the official documents only to learn facts. We did not copy their text.
 - The documents do not describe copy protection.
 - Each document has a list of its sources at the end.
-- The diagrams and the formulas are our own. [How to change a diagram](images/README.md).
+- The diagrams and the formulas are our own. [How to change a diagram](diagrams/README.md).

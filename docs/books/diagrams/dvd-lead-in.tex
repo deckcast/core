@@ -1,0 +1,21 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The areas of a single-layer DVD}
+\strip[name=Disc]{
+  \part[2]{control}{Lead-in}
+  \part[4]{data}{Data area}[30000h]
+  \part{control}{Lead-out}
+}
+\strip[name=Lead-in,detail=1-1,end=30000h]{
+  \part{empty}{Zeros}
+  \part[1.5]{sync}{Reference code\\32}[2F000h]
+  \part[1.2]{empty}{Buffer 1\\480}[2F020h]
+  \part[2]{control}{Control data\\3072}[2F200h]
+  \part[1.2]{empty}{Buffer 2\\512}[2FE00h]
+}
+\remark{The numbers in the boxes are sectors.}
+\end{diagram}
+\end{document}

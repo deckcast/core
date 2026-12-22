@@ -1,0 +1,31 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The three types of Super Audio CD}
+\stack{24}{285.333}{336}{Single layer}{
+  \slab[58]{clear}{Substrate, 0.6 mm}
+  \slab{layer}{High-density layer}
+  \slab[58]{clear}{Substrate, 0.6 mm}
+  \slab[26]{empty}{Label}
+}
+\stack{337.333}{285.333}{336}{Dual layer}{
+  \slab[58]{clear}{Substrate, 0.6 mm}
+  \slab{layer}{High-density layer 0}
+  \slab[30]{parity}{Spacer}
+  \slab{layer}{High-density layer 1}
+  \slab[58]{clear}{Substrate, 0.6 mm}
+  \slab[26]{empty}{Label}
+}
+\stack{650.667}{285.333}{336}{Hybrid}{
+  \slab[58]{clear}{Substrate, 0.6 mm}
+  \slab{layer}{High-density layer}
+  \slab[58]{clear}{Substrate, 0.6 mm}
+  \slab{layer}{CD layer}
+  \slab[26]{empty}{Label}
+}
+\advancecursor{322}
+\remark{On a hybrid disc, the 650 nm laser reads the high-density layer. The 780 nm laser of a CD player goes through it and reads the CD layer. Not to scale.}
+\end{diagram}
+\end{document}

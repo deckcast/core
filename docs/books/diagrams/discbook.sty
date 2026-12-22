@@ -1,0 +1,191 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+%
+% The shapes of the book diagrams. README.md describes the commands.
+%
+% One unit is 1/960 of the width of a diagram. The y axis points down.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{discbook}[2026/12/22 Diagrams of the DeckCast disc books]
+\RequirePackage[utf8]{inputenc}
+\RequirePackage[T1]{fontenc}
+\RequirePackage{helvet}
+\RequirePackage{amsmath}
+\RequirePackage{tikz}
+\usetikzlibrary{arrows.meta,calc}
+\renewcommand{\familydefault}{\sfdefault}
+% Text in a diagram has no hyphens at the ends of the lines, and one space after a full stop.
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+\frenchspacing
+
+% ---- Colours: one fill and one border for each role -------------------------------------------------------
+
+% \role{name}{fill}{border} defines the TikZ style of a role.
+\newcommand{\role}[3]{%
+  \definecolor{#1fill}{HTML}{#2}\definecolor{#1edge}{HTML}{#3}%
+  \tikzset{#1/.style={fill=#1fill,draw=#1edge}}}
+\role{data}{DCEFE3}{3D8B5F}
+\role{sync}{DBE8F8}{3A6EA8}
+\role{parity}{FBE6CF}{B8722A}
+\role{control}{E9E0F5}{7551A6}
+\role{empty}{EEF0F2}{8A96A1}
+\role{layer}{F6D5D5}{B04848}
+\role{clear}{EAF5FA}{7FA9BD}
+\definecolor{ink}{HTML}{1F2933}
+\definecolor{soft}{HTML}{5B6875}
+
+% ---- The frame of a diagram ---------------------------------------------------------------------------------
+
+\newlength{\unit}\setlength{\unit}{0.64pt}
+\newcommand{\bookfont}{\fontsize{9}{11}\selectfont}
+\newcommand{\bookfontsmall}{\fontsize{8}{10}\selectfont}
+
+\tikzset{
+  every picture/.style={x=\unit,y=-\unit,line width=0.6pt,text=ink,font=\bookfont},
+  flow/.style={draw=soft,-{Triangle[length=5pt,width=4.5pt]},line width=0.9pt},
+  detail/.style={draw=soft,dash pattern=on 3pt off 2.5pt},
+  remark/.style={text=soft,font=\bookfontsmall,inner sep=0pt},
+  heading/.style={font=\bookfont\bfseries,inner sep=0pt},
+  step/.style={#1,minimum width=190\unit,minimum height=58\unit,text width=178\unit,align=center,inner sep=0pt},
+}
+
+% \begin{diagram}{title} draws the title, the contents and a border around them.
+% \cursor is the y position of the next shape.
+\newenvironment{diagram}[1]{%
+  \begin{tikzpicture}%
+  \gdef\cursor{58}%
+  \node[anchor=base west,inner sep=0pt,font=\fontsize{11}{13}\selectfont\bfseries] at (24,32) {#1};
+}{%
+  \begin{pgfonlayer}{background}
+    \draw[draw=ink!20,fill=white,rounded corners=5pt]
+      (0,0) rectangle (960,0 |- {$(current bounding box.south)+(0,20)$});
+  \end{pgfonlayer}
+  \end{tikzpicture}}
+\pgfdeclarelayer{background}
+\pgfsetlayers{background,main}
+
+% \advancecursor{units} moves the cursor down.
+\newcommand{\advancecursor}[1]{\pgfmathparse{\cursor+(#1)}\global\let\cursor\pgfmathresult}
+
+% \cell{role}{x}{y}{width}{height}{text} draws a box with a text in its middle.
+% It stops with an error if the text is higher than the box. A word that is too wide gives an "Overfull" message.
+\newcommand{\cell}[6]{%
+  \draw[#1] (#2,#3) rectangle ++(#4,#5);
+  \node[inner sep=0pt,align=center,text width={(#4-6)*\unit}] (celltext) at ({#2+(#4)/2},{#3+(#5)/2}) {#6};
+  \path let \p1=(celltext.north), \p2=(celltext.south) in
+    \pgfextra{\pgfmathparse{\y1-\y2>(#5)*\unit}\ifnum\pgfmathresult=1
+      \PackageError{discbook}{A text is higher than its box}{Make the box larger or the text shorter.}\fi};}
+
+% \remark{text} writes an explanation below the diagram.
+\newcommand{\remark}[1]{%
+  \node[remark,anchor=north west,text width=912\unit] at (24,\cursor) {#1};}
+
+% ---- Strips: a row of parts ---------------------------------------------------------------------------------
+
+% \strip[keys]{parts} draws a row. The parts are \part commands.
+%   name=text    the name of the strip, above it
+%   side=text    the name of the strip, at its left side
+%   detail=a-b   shows the parts a to b of the strip above in more detail
+%   end=text     the mark at the right end
+%   height=n     the height of the strip
+\pgfkeys{/strip/.is family,/strip,
+  name/.store in=\stripname,side/.store in=\stripside,detail/.store in=\stripdetail,
+  end/.store in=\stripend,height/.store in=\stripheight,
+  defaults/.style={name=,side=,detail=,end=,height=48}}
+\newcount\partnumber
+\newif\ifmarks
+
+\newcommand{\strip}[2][]{%
+  \pgfkeys{/strip,defaults,#1}%
+  \ifx\stripside\empty\def\stripleft{24}\else\def\stripleft{124}\fi
+  \ifx\stripdetail\empty\else\expandafter\drawdetail\stripdetail\relax\fi
+  \ifx\stripname\empty\else
+    \node[heading,text=soft,anchor=base west] at (24,{\cursor+11}) {\stripname};
+    \advancecursor{20}%
+  \fi
+  \ifx\stripside\empty\else
+    \node[heading,align=center,text width=90\unit] at (69,{\cursor+\stripheight/2}) {\stripside};
+  \fi
+  % The first pass adds the shares and looks for marks. The second pass draws the parts.
+  \def\total{0}\marksfalse
+  \let\part\measurepart #2%
+  \ifx\stripend\empty\else\markstrue\fi
+  \pgfmathsetmacro{\stripscale}{(936-\stripleft)/\total}%
+  \edef\partx{\stripleft}\partnumber=0
+  \ifmarks\pgfmathsetmacro{\striplow}{\cursor+\stripheight+20}\else\pgfmathsetmacro{\striplow}{\cursor+\stripheight}\fi
+  \let\part\drawpart #2%
+  \ifx\stripend\empty\else
+    \node[remark,anchor=base east] at (936,{\cursor+\stripheight+15}) {\stripend};
+  \fi
+  \ifmarks\advancecursor{\stripheight+24}\else\advancecursor{\stripheight+14}\fi}
+
+% \part[share]{role}{text}[mark]: one part of a strip. The mark is a position at its start.
+\NewDocumentCommand{\measurepart}{O{1} m m O{}}{%
+  \pgfmathsetmacro{\total}{\total+#1}\if\relax\detokenize{#4}\relax\else\markstrue\fi}
+\NewDocumentCommand{\drawpart}{O{1} m m O{}}{%
+  \advance\partnumber by 1
+  \pgfmathsetmacro{\partwidth}{#1*\stripscale}%
+  \cell{#2}{\partx}{\cursor}{\partwidth}{\stripheight}{#3}
+  \if\relax\detokenize{#4}\relax\else
+    \ifnum\partnumber=1
+      \node[remark,anchor=base west] at (\partx,{\cursor+\stripheight+15}) {#4};
+    \else
+      \node[remark,anchor=base] at (\partx,{\cursor+\stripheight+15}) {#4};
+    \fi
+  \fi
+  \coordinate (from-\the\partnumber) at (\partx,\striplow);
+  \pgfmathsetmacro{\partx}{\partx+\partwidth}%
+  \coordinate (to-\the\partnumber) at (\partx,\striplow);}
+
+% \drawdetail a-b\relax draws the lines from the parts a to b of the strip above.
+\def\drawdetail#1-#2\relax{%
+  \draw[detail] (from-#1) -- (\stripleft,{\cursor+22});
+  \draw[detail] (to-#2) -- (936,{\cursor+22});
+  \advancecursor{28}}
+
+% ---- Cross-sections of discs --------------------------------------------------------------------------------
+
+% \stack[two sides]{x}{width}{bottom}{name}{layers} draws a cross-section. The layers are \slab commands, from the
+% bottom to the top. The laser comes from below. With "two sides", it also comes from above.
+\NewDocumentCommand{\stack}{O{} m m m m m}{%
+  \def\stackx{#2}\def\stackwidth{#3}\def\stacky{#4}%
+  \pgfmathsetmacro{\middle}{#2+#3/2}%
+  \node[heading,anchor=base] at (\middle,68) {#5};
+  #6%
+  \draw[flow] (\middle,{#4+32}) -- (\middle,{#4+3});
+  \node[remark,anchor=west] at ({\middle+8},{#4+20}) {Laser};
+  \if\relax\detokenize{#1}\relax\else
+    \draw[flow] (\middle,{\stacky-30}) -- (\middle,{\stacky-3});
+    \node[remark,anchor=west] at ({\middle+8},{\stacky-18}) {Laser};
+  \fi}
+
+% \slab[height]{role}{text} puts a layer on the layers that are there.
+\newcommand{\slab}[3][22]{%
+  \pgfmathsetmacro{\stacky}{\stacky-#1}%
+  \cell{#2}{\stackx}{\stacky}{\stackwidth}{#1}{#3}}
+
+% ---- Steps with arrows --------------------------------------------------------------------------------------
+
+% \step{name}{column}{row}{role}{text}: a box on a grid of four columns. Columns and rows start at 0.
+% Connect the boxes with \draw[flow] (a) -- (b).
+\newcommand{\step}[5]{%
+  \node[step=#4] (#1) at ({119+#2*240.67},{87+#3*102}) {#5};
+  \pgfmathsetmacro{\bottom}{max(\cursor,130+#3*102)}\global\let\cursor\bottom}
+
+% ---- Shift registers ----------------------------------------------------------------------------------------
+
+% \register{role of a bit}: draws 15 bits, bit 14 at the left. The argument is a macro that gives the role of bit #1.
+\newcommand{\register}[1]{%
+  \foreach \bit in {0,...,14} {%
+    \pgfmathsetmacro{\bitx}{120+(14-\bit)*48}%
+    \cell{#1{\bit}}{\bitx}{124}{48}{40}{r\bit}
+    \coordinate (top-\bit) at ({\bitx+24},124);
+    \coordinate (low-\bit) at ({\bitx+24},164);}}
+
+% \feedback{bit a}{bit b}{x of the return line}{x of the register end}: the exclusive-or of two bits, and its way back.
+\newcommand{\feedback}[4]{%
+  \node[circle,draw=ink,fill=white,inner sep=0pt,minimum size=22\unit] (xor) at ($(top-#1)!0.5!(top-#2)+(0,-22)$) {$+$};
+  \draw[flow] (top-#1) |- (xor);
+  \draw[flow] (top-#2) |- (xor);
+  \draw[flow] (xor) -- (xor |- 0,78) -- (#3,78) -- (#3,144) -- (#4,144);
+  \node[remark,anchor=base] at ($(xor |- 0,72)!0.5!(#3,72)$) {Feedback};}
+\endinput

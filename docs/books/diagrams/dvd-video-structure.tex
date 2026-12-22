@@ -1,0 +1,48 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{From the disc to a pack}
+\strip[name=Files of VIDEO\_TS]{
+  \part[1.2]{control}{VMG\\The disc}
+  \part[2.4]{data}{VTS 01}
+  \part[2.4]{data}{VTS 02}
+  \part[0.6]{empty}{\dots}
+}
+\strip[name=One title set,detail=2-2]{
+  \part{control}{IFO\\Tables}
+  \part[1.3]{empty}{Menu VOB\\(optional)}
+  \part[4]{data}{Title VOB files}
+  \part{control}{BUP\\Copy}
+}
+\strip[name=Title stream,detail=3-3]{
+  \part[2]{data}{VOB 1}
+  \part[3]{data}{VOB 2}
+  \part[2]{data}{VOB 3}
+}
+\strip[name=One VOB,detail=2-2]{
+  \part[2]{data}{Cell 1}
+  \part[2]{data}{Cell 2}
+  \part[2]{data}{Cell 3}
+}
+\strip[name=One cell,detail=2-2]{
+  \part{data}{VOBU}
+  \part{data}{VOBU}
+  \part{data}{VOBU}
+  \part{data}{VOBU}
+  \part[0.5]{empty}{\dots}
+}
+\strip[name=One VOBU,detail=2-2]{
+  \part{control}{NAV}
+  \part{data}{Video}
+  \part{data}{Video}
+  \part{sync}{Audio}
+  \part{data}{Video}
+  \part[1.3]{parity}{Sub-picture}
+  \part{data}{Video}
+  \part[0.6]{empty}{\dots}
+}
+\remark{Each box of the lowest strip is one pack: one sector of 2048 bytes.}
+\end{diagram}
+\end{document}

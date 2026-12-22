@@ -1,0 +1,42 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The sectors of a CD: 2352 bytes each}
+\strip[side=Audio]{
+  \part{data}{588 stereo samples: 2352 bytes}
+}
+\strip[side=Mode 1]{
+  \part{sync}{Sync\\12}
+  \part{control}{Header\\4}
+  \part[6.05]{data}{User data\\2048}
+  \part[0.8]{parity}{EDC\\4}
+  \part[0.8]{empty}{Zero\\8}
+  \part[1.2]{parity}{P parity\\172}
+  \part[1.2]{parity}{Q parity\\104}
+}
+\strip[side=Mode 2]{
+  \part{sync}{Sync\\12}
+  \part{control}{Header\\4}
+  \part[10.05]{data}{User data\\2336}
+}
+\strip[side={Mode 2, form 1}]{
+  \part{sync}{Sync\\12}
+  \part{control}{Header\\4}
+  \part[1.35]{control}{Subheader\\8}
+  \part[5.5]{data}{User data\\2048}
+  \part[0.8]{parity}{EDC\\4}
+  \part[1.2]{parity}{P parity\\172}
+  \part[1.2]{parity}{Q parity\\104}
+}
+\strip[side={Mode 2, form 2}]{
+  \part{sync}{Sync\\12}
+  \part{control}{Header\\4}
+  \part[1.35]{control}{Subheader\\8}
+  \part[7.9]{data}{User data\\2324}
+  \part[0.8]{parity}{EDC\\4}
+}
+\remark{The numbers are bytes. The fields are not to scale.}
+\end{diagram}
+\end{document}

@@ -1,0 +1,17 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{A navigation pack: 2048 bytes}
+\strip[end=800]{
+  \part{sync}{Pack header}[000]
+  \part{sync}{System header}[00E]
+  \part{control}{Packet header}[026]
+  \part[2.6]{data}{PCI\\Menus and times}[02D]
+  \part{control}{Packet header}[400]
+  \part[2.6]{data}{DSI\\Search and angles}[407]
+}
+\remark{The numbers are hexadecimal positions.}
+\end{diagram}
+\end{document}

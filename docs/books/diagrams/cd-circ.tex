@@ -1,0 +1,24 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The CIRC encoder}
+\step{in}{0}{0}{data}{24 bytes of audio}
+\step{swap}{1}{0}{control}{Delay the even samples by 2 frames}
+\step{c2}{2}{0}{parity}{C2 encoder\\(28, 24)}
+\step{long}{3}{0}{control}{Delay symbol n by 4 $\times$ n frames}
+\step{c1}{3}{1}{parity}{C1 encoder\\(32, 28)}
+\step{short}{2}{1}{control}{Delay each second symbol by 1 frame}
+\step{invert}{1}{1}{control}{Invert the parity symbols}
+\step{out}{0}{1}{data}{32 symbols to the channel code}
+\draw[flow] (in) -- node[remark,above=2pt,midway] {24} (swap);
+\draw[flow] (swap) -- node[remark,above=2pt,midway] {24} (c2);
+\draw[flow] (c2) -- node[remark,above=2pt,midway] {28} (long);
+\draw[flow] (long) -- node[remark,right=3pt,midway] {28} (c1);
+\draw[flow] (c1) -- node[remark,above=2pt,midway] {32} (short);
+\draw[flow] (short) -- node[remark,above=2pt,midway] {32} (invert);
+\draw[flow] (invert) -- node[remark,above=2pt,midway] {32} (out);
+\remark{A decoder does the steps in the opposite order. The number at an arrow is the number of symbols.}
+\end{diagram}
+\end{document}

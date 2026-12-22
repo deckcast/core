@@ -1,0 +1,20 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{A disc with three sessions}
+\strip[name=Disc]{
+  \part{empty}{PCA and PMA}
+  \part[3]{data}{Session 1}
+  \part[3]{data}{Session 2}
+  \part[3]{data}{Session 3}
+}
+\strip[name=Session 2,detail=3-3]{
+  \part[1.5]{control}{Lead-in\\TOC of session 2 and mode 5 items}
+  \part[2.5]{data}{Program area\\Tracks of session 2}
+  \part{control}{Lead-out\\30 s}
+}
+\remark{Item B0h in each lead-in gives the start of the next program area. The lead-out of session 1 is longer: 1 min 30 s.}
+\end{diagram}
+\end{document}

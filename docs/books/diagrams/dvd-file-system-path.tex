@@ -1,0 +1,26 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{How a reader finds a file}
+\step{anchor}{0}{0}{layer}{Anchor\\Sector 256}
+\step{sequence}{1}{0}{control}{Volume descriptor sequence}
+\step{partition}{2}{0}{control}{Partition descriptor\\Start of the partition}
+\step{logical}{2}{1}{control}{Logical volume descriptor}
+\step{set}{3}{1}{control}{File set}
+\step{root}{3}{2}{sync}{File entry of the root folder}
+\step{names}{2}{2}{data}{Root folder: a list of names}
+\step{entry}{1}{2}{sync}{File entry of the file}
+\step{data}{0}{2}{data}{Data of the file}
+\draw[flow] (anchor) -- (sequence);
+\draw[flow] (sequence) -- (partition);
+\draw[flow] (sequence.south) -- ++(0,22) -| (logical.north);
+\draw[flow] (logical) -- (set);
+\draw[flow] (set) -- (root);
+\draw[flow] (root) -- (names);
+\draw[flow] (names) -- (entry);
+\draw[flow] (entry) -- (data);
+\remark{Addresses in the partition count from its start. For a file in a folder, do the last steps again for each folder.}
+\end{diagram}
+\end{document}

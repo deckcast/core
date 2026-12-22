@@ -1,0 +1,30 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{An interleaved block with three angles}
+\strip[name=On the disc]{
+  \part{data}{Angle 1\\unit 1}
+  \part{sync}{Angle 2\\unit 1}
+  \part{parity}{Angle 3\\unit 1}
+  \part{data}{Angle 1\\unit 2}
+  \part{sync}{Angle 2\\unit 2}
+  \part{parity}{Angle 3\\unit 2}
+  \part{data}{Angle 1\\unit 3}
+  \part{sync}{Angle 2\\unit 3}
+  \part{parity}{Angle 3\\unit 3}
+}
+\strip[name=What the player reads for angle 2]{
+  \part{empty}{}
+  \part{sync}{Angle 2\\unit 1}
+  \part{empty}{}
+  \part{empty}{}
+  \part{sync}{Angle 2\\unit 2}
+  \part{empty}{}
+  \part{empty}{}
+  \part{sync}{Angle 2\\unit 3}
+  \part{empty}{}
+}
+\end{diagram}
+\end{document}

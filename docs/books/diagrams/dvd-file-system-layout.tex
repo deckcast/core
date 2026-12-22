@@ -1,0 +1,19 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The layout of a UDF bridge disc}
+\strip[height=60]{
+  \part[0.8]{empty}{Zeros}[0]
+  \part[1.4]{sync}{ISO 9660 descriptors}[16]
+  \part[0.9]{control}{BEA01\\NSR02\\TEA01}
+  \part[1.4]{control}{Volume descriptors}[32]
+  \part[0.8]{control}{Copy}
+  \part{layer}{Anchor}[256]
+  \part[3]{data}{UDF partition\\Folders and files}[257]
+  \part{layer}{Anchor}[N]
+}
+\remark{The numbers are sectors. Both file systems use the same file data.}
+\end{diagram}
+\end{document}

@@ -1,0 +1,18 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{The scrambler of a CD-ROM}
+% Bits 0 and 1 go to the feedback.
+\newcommand{\bitrole}[1]{\ifnum#1<2 sync\else empty\fi}
+\register{\bitrole}
+\feedback{1}{0}{94}{120}
+\draw[flow] (low-0) -- ++(0,26);
+\node[anchor=base] at (816,208) {Scramble bit};
+\node[remark,anchor=east] at (260,186) {Shift to the right};
+\draw[flow] (270,186) -- (350,186);
+\advancecursor{162}
+\remark{The register starts with r0 = 1 and all other bits 0. The first scramble bit goes with the least significant bit of byte 12.}
+\end{diagram}
+\end{document}

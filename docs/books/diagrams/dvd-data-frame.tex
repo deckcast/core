@@ -1,0 +1,19 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% Copyright (C) 2026 The DeckCast authors
+\documentclass[dvisvgm]{standalone}
+\usepackage{discbook}
+\begin{document}
+\begin{diagram}{A data frame: 12 rows of 172 bytes}
+\node[remark,anchor=base] at (515,64) {172 bytes};
+\node at (56,94) {Row 0};
+\cell{sync}{94}{72}{70}{44}{ID\\4}
+\cell{parity}{164}{72}{60}{44}{IED\\2}
+\cell{empty}{224}{72}{90}{44}{CPR\_MAI\\6}
+\cell{data}{314}{72}{622}{44}{Main data 0 to 159}
+\node[align=center] at (56,164) {Rows\\1 to 10};
+\cell{data}{94}{116}{842}{97}{Main data: 172 bytes in each row}
+\node at (56,235) {Row 11};
+\cell{data}{94}{213}{772}{44}{Main data 1880 to 2047}
+\cell{parity}{866}{213}{70}{44}{EDC\\4}
+\end{diagram}
+\end{document}
