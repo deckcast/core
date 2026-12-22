@@ -5,6 +5,7 @@
 dc_add_library(dvd
   SOURCES
     src/audio_ts.cpp
+    src/dvd_audio_channels.cpp
     src/authoring.cpp
     src/check.cpp
     src/ifo.cpp
@@ -25,6 +26,7 @@ dc_add_library(dvd
     nlohmann_json::nlohmann_json
   TESTS
     tests/audio_ts_test.cpp
+    tests/dvd_audio_channels_test.cpp
     tests/authoring_test.cpp
     tests/ifo_read_test.cpp
     tests/import_test.cpp
