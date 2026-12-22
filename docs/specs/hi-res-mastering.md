@@ -83,7 +83,7 @@ The benchmarks measure the encoder and the decoder for stereo and 5.1 DSD64.
 
 ### 3.4 Scarlet Book image
 
-Status: the reader is done (`dc_fs`, `read_sacd`, see `docs/modules/fs.md`). It reads unencrypted images and gives the tracks as DSD or as DST frames. The writer is not done.
+Status: the reader is done (`dc_fs`, `read_sacd`, see `docs/modules/fs.md`). It reads unencrypted images and gives the tracks as DSD or as DST frames. The writer is done in `dc_sacd` (`write_sacd_image`, see `docs/modules/sacd.md`): plain DSD areas, and DST areas through a frame coder. The DST encoder is not done, and the index points are not written.
 
 Core writes an SACD image without encryption: the master TOC, the area TOCs, the text, the ISRCs and the audio sectors (plain DSD or DST). The rule checker of `dub-re-psa` (MECHANICS.md, "Verifier") checks the project first.
 

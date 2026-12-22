@@ -1,6 +1,6 @@
 # dc_sacd
 
-`dc_sacd` is layer 3 of core. It has the data of SACD mastering (Dub milestone 8, step 5): the project of an SACD album, its rules check, its project file and the render of the DSD of its areas. It uses `dc_base`, `dc_formats` (the DSF and DSDIFF files) and `dc_dsp` (PCM to DSD, the DST decoder and the DSD edits).
+`dc_sacd` is layer 3 of core. It has the data of SACD mastering (Dub milestone 8, steps 5 and 6): the project of an SACD album, its rules check, its project file, the render of the DSD of its areas and the SACD image writer. It uses `dc_base`, `dc_formats` (the DSF and DSDIFF files), `dc_dsp` (PCM to DSD, the DST decoder and the DSD edits) and `dc_fs` (the block sinks of the image writer).
 
 The data model and the rules come from the rules sheet of the `deckcast/dub-re-psa` reference design (MECHANICS.md). The plan is `docs/specs/hi-res-mastering.md`, section 3. Do not copy code from the reference repository.
 
@@ -11,6 +11,7 @@ The data model and the rules come from the rules sheet of the `deckcast/dub-re-p
 | `deckcast/sacd/project.hpp` | `Project`, `Disc`, `DiscType`, `Area`, `AreaKind`, `Clip`, `Track`, `ChannelGroups`, `TextChannel`, `CharacterSet`, `TextItem`, `TextType`, `Texts`, `Genre`, `GenreTable`, `Date`, `new_project`, `add_clip`, `tracks_from_clips`, `area_length`, `clip_start`, `text_of`, `set_text`, `format_timecode` and `parse_timecode` |
 | `deckcast/sacd/check.hpp` | `check_project`, `CheckOptions`, `AudioProbe`, `AudioProbeFn`, `Issue`, `Severity`, `has_errors`, `is_valid_isrc` and `encoded_size` |
 | `deckcast/sacd/render.hpp` | `render_area`, `render_area_audio`, `RenderReport`, `read_clip`, `probe_audio`, `PcmBlock`, `PcmReadFn`, `ClipReadFn`, `DsdSinkFn` and `kFrameBytes` |
+| `deckcast/sacd/image.hpp` | `write_sacd_image`, `ImageOptions`, `FrameCoderFn`, `ImageReport`, `ImageAreaReport`, `encode_sacd_text`, `kImageSector`, `kMasterTocSector` and `kFirstAreaSector` |
 | `deckcast/sacd/project_file.hpp` | `project_to_json`, `project_from_json`, `write_project` and `read_project` (format `deckcast-sacd-project`, version 1) |
 
 ## Project
@@ -51,6 +52,32 @@ Then the gain of the clip and its fades change only their frames, through DXD (`
 
 `read_clip` reads a DSD file whole into memory. `probe_audio` reads the header of a DSD file (the first 1 MiB) for the rules check, and gives other files to the probe of the program.
 
+## Image
+
+`write_sacd_image(project, disc, read, sink)` writes the high density layer of one disc as an image of 2048-byte sectors without encryption. It checks the disc first, renders each area with `render_area`, and writes the image through an `fs::BlockSink` (a file or memory). The image is for archives, for players of SACD image files and for the check of the reader of `dc_fs`. It is not a cutting master: a pressed SACD needs encryption and the disc mark, which only licensed tools make.
+
+| Sectors | Content |
+| --- | --- |
+| 0 to 509 | Zero |
+| 510 to 519 | The master TOC: `SACDMTOC` (version 1.20, the album set, the catalog numbers, the genres, the date, the hybrid flag, the text channels and the place of each area TOC), eight `SACDText` sectors (the album and disc text of each channel) and `SACD_Man` |
+| 520 to 529 and 530 to 539 | Two copies of the master TOC |
+| From 540 | For each area (stereo first): TOC-1, the audio sectors and TOC-2. An area TOC has sector 0 (`TWOCHTOC` or `MULCHTOC`: the format, the channels, the play time, the audio sectors, the locales and the area text), one `SACDTTxt` sector for each text channel, `SACD_IGL` (2 sectors: the ISRCs and the genres), `SACDTRL1` (the sectors of each track) and `SACDTRL2` (the start and the length of each track) |
+
+Audio sectors:
+
+- Plain DSD uses the frame format "3 in 14": each sector has 32 bytes of header, records and a padding packet, then 2016 bytes of the stream of frames. A frame is byte-interleaved by channel, with the first sample in bit 7.
+- A DST area uses the `FrameCoderFn` of `ImageOptions` for each frame. The frames follow each other: the first packet of a frame has a frame record with its sector count (at most 31), and a frame can start in the last sector of the frame before it. The DST encoder of core is not done yet; a coder can store plain DSD in a DST frame (a first byte with bit 7 clear).
+
+Text: `encode_sacd_text` changes UTF-8 to ASCII or ISO 8859-1. The Asian character sets take ASCII text only, because core has no code tables for them. The album and disc text items go into the master text: title, performer (artist), message (publisher) and extra message (copyright), each also as phonetic text. The area text of the first channel gives the area description (title) and the area copyright (extra message). Each track text block holds the items of a track in one channel; the blocks of a channel must fit in one sector.
+
+Estimates and limits, from the clean-room description of the format (the open points of that description):
+
+- A Japanese genre code (110 to 990) is written divided by 10, because the genre entry has one byte.
+- The index points of the tracks are not written, because the layout of the index list is not known. The report counts them (`dropped_indexes`).
+- The access list (`SACD_ACC`), the copy management bits and the area text of the other channels are not written.
+
+The layout comes from a clean-room description of the format, written from the public descriptions and readers. Neither the description nor the writer copies code from other programs. The tests read each image back with `fs::read_sacd` and compare each byte of the audio. An independent reader that was written from the same description also reads the images without warnings.
+
 ## Tests and benchmarks
 
-The tests make projects with each problem and look for its issue, and write and read project files. The render tests cut DSF, DSDIFF and DST files and compare the bits, convert PCM and measure the level, measure the level of a gain and of fades, and check the errors. The benchmarks check a large project (two areas of 255 tracks with 20 index points each), write it to JSON and read it back, render two cuts of a DSF file, and convert 1 s of PCM.
+The tests make projects with each problem and look for its issue, and write and read project files. The render tests cut DSF, DSDIFF and DST files and compare the bits, convert PCM and measure the level, measure the level of a gain and of fades, and check the errors. The image tests write a stereo image and an image with a plain stereo area and a DST 6-channel area, read the TOCs, the text and the audio back with `dc_fs`, and refuse bad projects. The benchmarks check a large project (two areas of 255 tracks with 20 index points each), write it to JSON and read it back, render two cuts of a DSF file, convert 1 s of PCM, and write an image of 10 s of stereo with plain DSD and with DST sectors (`BM_WriteSacdImage`).

@@ -3,6 +3,7 @@
 
 #include <deckcast/dsp/dsd.hpp>
 #include <deckcast/sacd/check.hpp>
+#include <deckcast/sacd/image.hpp>
 #include <deckcast/sacd/project_file.hpp>
 #include <deckcast/sacd/render.hpp>
 
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -114,5 +116,38 @@ void BM_RenderPcmClip(benchmark::State& state) {
     std::filesystem::remove(file);
 }
 BENCHMARK(BM_RenderPcmClip)->Unit(benchmark::kMillisecond);
+
+/// Writes an SACD image of 10 s of stereo into memory: the render, the interleave and the sectors. With range 1, the
+/// frames go through a DST coder that stores plain DSD, so the DST sectors are measured.
+void BM_WriteSacdImage(benchmark::State& state) {
+    sacd::Project p = sacd::new_project("Bench");
+    sacd::Disc& disc = p.discs[0];
+    disc.image_name = "BENCH";
+    sacd::set_text(disc.stereo->texts, 0, sacd::TextType::title, "Stereo");
+    sacd::add_clip(p, *disc.stereo, "a.dsf", 0, 375);
+    sacd::add_clip(p, *disc.stereo, "b.dsf", 0, 375);
+    for (auto& t : disc.stereo->tracks) {
+        sacd::set_text(t.texts, 0, sacd::TextType::title, "Track");
+    }
+    const sacd::ClipReadFn read = [](const sacd::Clip& clip, dc::u32 channels) {
+        /// Gives DSD silence for the clip.
+        return dc::Result<std::vector<std::vector<dc::u8>>>(std::vector<std::vector<dc::u8>>(
+            channels, std::vector<dc::u8>(static_cast<dc::usize>(clip.length * sacd::kFrameBytes), 0x69)));
+    };
+    sacd::ImageOptions options;
+    if (state.range(0) == 1) {
+        options.stereo_dst = [](std::span<const dc::u8> frame, dc::u32) -> dc::Result<std::vector<dc::u8>> {
+            /// Stores the frame as plain DSD in a DST frame.
+            std::vector<dc::u8> out{0x00};
+            out.insert(out.end(), frame.begin(), frame.end());
+            return out;
+        };
+    }
+    for (auto _ : state) {
+        dc::fs::MemorySink sink(sacd::kImageSector);
+        benchmark::DoNotOptimize(sacd::write_sacd_image(p, disc, read, sink, options));
+    }
+}
+BENCHMARK(BM_WriteSacdImage)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 }  // namespace
