@@ -161,7 +161,8 @@ A set has a maximum of 1024 sectors (2 MB). **[A]**
 
 ### 5.2 Display lists in ATS_nn_0.IFO
 
-- The table of section 6.3 of [dvd-audio.md](dvd-audio.md) starts directly after the cell records. **[A] [R]** With one cell for each track, this is position 16 + 32 × number of tracks.
+- Position 14 of the title header gives the position of the table of section 6.3 of [dvd-audio.md](dvd-audio.md), or 0 without still pictures. **[A] [R]**
+- The table starts directly after the cell records. **[A] [R]** With one cell for each track, this is position 16 + 32 × number of tracks.
 - The first byte and the last byte of a list count from the start of this table. The first list thus starts at 6 × number of tracks. **[A] [R]**
 - The number of the picture starts at 1 in each set. **[R]**
 - The time is 0 if the user turns the pages. **[A] [R]**
