@@ -226,6 +226,22 @@ TEST(AudioTs, IfoFiles) {
     EXPECT_EQ(ats[256 + 2], 0x0f);
     EXPECT_EQ(ats[256 + 3], 0x0f);
     EXPECT_EQ(ats[2048 + 16 + 2], 2);
+    // The title record: a 16-byte header with the place of the track records (16) at 10 and of the sector records at
+    // 12, then the 20-byte track records, then the 12-byte sector records.
+    const u8* title = ats.data() + 2048 + 16;
+    EXPECT_EQ(title[10] * 256 + title[11], 16);
+    EXPECT_EQ(title[12] * 256 + title[13], 16 + 20 * 2);
+    EXPECT_EQ(title[14] * 256 + title[15], 0);
+    EXPECT_EQ(title[16], 0xc0);
+    EXPECT_EQ(title[16 + 4], 1);
+    EXPECT_EQ(get32(title + 16 + 6), 585U);
+    EXPECT_EQ(title[16 + 20 + 4], 2);
+    EXPECT_EQ(get32(title + 16 + 20 + 6), tracks[0][1].first_pts);
+    const u8* records = title + 16 + 20 * 2;
+    EXPECT_EQ(get32(records + 4), 0U);
+    EXPECT_EQ(get32(records + 12 + 4), tracks[0][1].first_sector);
+    EXPECT_EQ(get32(records + 12 + 8), tracks[0][1].last_sector);
+    EXPECT_EQ(get32(ats.data() + 2048 + 4), 16U + 16U + 20U * 2U + 12U * 2U - 1U);
     EXPECT_EQ(read_file(dir / "ATS_01_0.BUP"), ats);
 }
 
