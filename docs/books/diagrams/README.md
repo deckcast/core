@@ -44,3 +44,9 @@ A diagram is 960 units wide, and *y* points down. The role gives the colour:
 | `empty` | Grey | Empty or not used |
 | `layer` | Red | A recorded layer, or a fixed position |
 | `clear` | Light blue | A transparent layer |
+
+## Light and dark pages
+
+Each SVG file has two sets of colours. The browser selects one: it uses the dark set when the page or the system is dark. A PDF file always has the light colours.
+
+The lines `\role` and `\colour` in `discbook.sty` give the light value and then the dark value. Use only these colours in a diagram, because a different colour does not change on a dark page.
