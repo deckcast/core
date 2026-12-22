@@ -3,6 +3,8 @@
 
 #include <deckcast/dsp/dst.hpp>
 
+#include "dst_internal.hpp"
+
 #include <algorithm>
 #include <cstdlib>
 #include <string>
@@ -10,6 +12,9 @@
 namespace dc::dsp {
 
 namespace {
+
+using dst_detail::bit_length;
+using dst_detail::reverse7;
 
 /// The byte of DSD silence that fills a frame that cannot be decoded.
 constexpr u8 kSilence = 0x69;
@@ -19,16 +24,6 @@ constexpr std::array<std::array<s32, 3>, 3> kFilterPredictors{{{-8, 0, 0}, {-16,
 
 /// The fixed predictors of the probability table entries, for methods 0, 1 and 2.
 constexpr std::array<std::array<s32, 3>, 3> kTablePredictors{{{-8, 0, 0}, {-16, 8, 0}, {-24, 24, -8}}};
-
-/// Gives the number of binary digits of x: the smallest y with 2^y > x.
-u32 bit_length(u32 x) noexcept {
-    u32 n = 0;
-    while (x != 0) {
-        ++n;
-        x >>= 1U;
-    }
-    return n;
-}
 
 /// Gives floor(x / 8) for a signed x, also for negative values.
 s32 floor_div8(s32 x) noexcept {
@@ -194,15 +189,6 @@ Result<u32> read_mapping(BitReader& in, u32 channels, std::span<const std::vecto
         return bad_frame("too many tables");
     }
     return count;
-}
-
-/// Reverses the order of the seven low bits.
-u32 reverse7(u32 v) noexcept {
-    u32 r = 0;
-    for (u32 i = 0; i < 7; ++i) {
-        r |= ((v >> i) & 1U) << (6U - i);
-    }
-    return r;
 }
 
 }  // namespace
@@ -416,30 +402,17 @@ Result<void> DstDecoder::decode_coded(std::span<const u8> frame, std::span<u8> o
 
     // The lookup tables of each filter: 16 groups of 8 history bits.
     for (u32 f = 0; f < filter_count; ++f) {
-        const auto& a = coefficients_[f];
-        s16* t = lookup_.data() + static_cast<usize>(f) * 16 * 256;
-        const u32 groups = (orders_[f] + 7) / 8;
-        std::fill(t + static_cast<usize>(groups) * 256, t + 16 * 256, s16{0});
-        for (u32 g = 0; g < groups; ++g) {
-            for (u32 v = 0; v < 256; ++v) {
-                s32 sum = 0;
-                for (u32 l = 0; l < 8; ++l) {
-                    sum += ((v >> l) & 1U) != 0 ? a[8 * g + l] : -a[8 * g + l];
-                }
-                t[g * 256 + v] = static_cast<s16>(sum);
-            }
-        }
+        dst_detail::build_lookup(coefficients_[f], orders_[f], lookup_.data() + static_cast<usize>(f) * 16 * 256);
     }
 
-    u32 range = 4095;
+    u32 range = dst_detail::kStartRange;
     u32 value = 0;
     for (usize i = 1; i <= 12; ++i) {
         value = (value << 1U) | code_bit(i);
     }
     usize ptr = 13;
     auto decode_symbol = [&](u32 p) -> u32 {
-        const u32 q = (range >> 8U) | ((range >> 7U) & 1U);
-        const u32 w0 = q * p;
+        const u32 w0 = dst_detail::zero_width(range, p);
         const u32 w1 = range - w0;
         u32 e = 1;
         if (value >= w1) {
@@ -449,7 +422,7 @@ Result<void> DstDecoder::decode_coded(std::span<const u8> frame, std::span<u8> o
         } else {
             range = w1;
         }
-        while (range < 2048) {
+        while (range < dst_detail::kRenormalizeBelow) {
             range <<= 1U;
             value = (value << 1U) | code_bit(ptr++);
         }
@@ -466,8 +439,8 @@ Result<void> DstDecoder::decode_coded(std::span<const u8> frame, std::span<u8> o
     std::array<usize, kMaxChannels> tseg{};
     std::array<u32, kMaxChannels> half_bits{};
     for (u32 c = 0; c < nch; ++c) {
-        low[c] = 0xAAAAAAAAAAAAAAAAULL;
-        high[c] = 0xAAAAAAAAAAAAAAAAULL;
+        low[c] = dst_detail::kStartHistory;
+        high[c] = dst_detail::kStartHistory;
         half_bits[c] = half[c] ? orders_[filter_map[c][0]] : 0;
     }
     const u32 nb = frame_bytes_ * 8;
@@ -481,14 +454,7 @@ Result<void> DstDecoder::decode_coded(std::span<const u8> frame, std::span<u8> o
                 ++tseg[c];
             }
             const s16* t = lookup_.data() + static_cast<usize>(filter_map[c][fseg[c]]) * 16 * 256;
-            s32 sum = 0;
-            for (u32 g = 0; g < 8; ++g) {
-                sum += t[g * 256 + ((low[c] >> (8U * g)) & 0xFFU)];
-                sum += t[(g + 8) * 256 + ((high[c] >> (8U * g)) & 0xFFU)];
-            }
-            if (sum == 32768) {
-                sum = -32768;
-            }
+            const s32 sum = dst_detail::predict(t, low[c], high[c]);
             const u32 sign = sum < 0 ? 1U : 0U;
             u32 p = 128;
             if (n >= half_bits[c]) {

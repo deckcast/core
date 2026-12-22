@@ -9,6 +9,7 @@ dc_add_library(dsp
     src/dsd.cpp
     src/dsd_edit.cpp
     src/dst.cpp
+    src/dst_encoder.cpp
     src/dynamics.cpp
     src/eq.cpp
     src/fade.cpp
@@ -29,6 +30,7 @@ dc_add_library(dsp
     tests/dither_test.cpp
     tests/dsd_edit_test.cpp
     tests/dsd_test.cpp
+    tests/dst_encoder_test.cpp
     tests/dst_test.cpp
     tests/dynamics_test.cpp
     tests/eq_test.cpp

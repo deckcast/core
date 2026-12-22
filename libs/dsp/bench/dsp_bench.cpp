@@ -17,6 +17,7 @@
 #include <deckcast/dsp/processor.hpp>
 
 #include <deckcast/dsp/dst.hpp>
+#include <deckcast/dsp/dst_encoder.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -435,5 +436,25 @@ void BM_DstDecodeFrame(benchmark::State& state) {
     state.SetLabel("frames");
 }
 BENCHMARK(BM_DstDecodeFrame)->Arg(0)->Arg(1);
+
+/// Encodes the DSD of a test vector frame again and again, with the check decode: argument 0 is a stereo 1 kHz sine
+/// frame, 1 a five-channel frame. Real time is 75 frames each second.
+void BM_DstEncodeFrame(benchmark::State& state) {
+    const bool five = state.range(0) == 1;
+    const dc::u32 channels = five ? 5 : 2;
+    std::ifstream in(
+        std::filesystem::path(DC_DST_VECTORS) / (five ? "v08_sine1k_5ch.dsd" : "v03_sine1k_2ch_3frames.dsd"),
+        std::ios::binary);
+    std::vector<dc::u8> file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    dc::dsp::DstEncoder encoder(channels);
+    file.resize(encoder.input_bytes(), 0x69);
+    for (auto _ : state) {
+        auto coded = encoder.encode(file);
+        benchmark::DoNotOptimize(coded);
+    }
+    state.SetItemsProcessed(state.iterations());
+    state.SetLabel("frames");
+}
+BENCHMARK(BM_DstEncodeFrame)->Arg(0)->Arg(1);
 
 }  // namespace
