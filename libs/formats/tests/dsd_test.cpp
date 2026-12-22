@@ -137,6 +137,27 @@ TEST(Dsd, DsdiffRoundTripKeepsTheBytesAndIds) {
     EXPECT_EQ(back.value().channel_ids, (std::vector<std::string>{"SLFT", "SRGT"}));
 }
 
+/// Checks that a probe reads the header from the start of a DSDIFF file, where the audio chunk goes past the bytes,
+/// and that a decode of those bytes still fails.
+TEST(Dsd, ProbeReadsTheStartOfADsdiffFile) {
+    const DsdAudio audio = make_audio(2, 12'345 * 8);
+    auto bytes = dc::formats::encode_dsdiff(audio);
+    ASSERT_TRUE(bytes.ok());
+    const std::vector<std::byte> head(bytes.value().begin(), bytes.value().begin() + 200);
+    auto info = dc::formats::probe_dsd(head);
+    ASSERT_TRUE(info.ok()) << info.error().message;
+    EXPECT_EQ(info.value().samples, audio.samples);
+    EXPECT_EQ(info.value().channels, 2U);
+    EXPECT_FALSE(dc::formats::decode_dsdiff(head).ok());
+
+    const auto dst = dst_file({{1, 2, 3}, {4, 5, 6, 7}});
+    const std::vector<std::byte> dst_head(dst.begin(), dst.end() - 3);
+    auto dst_info = dc::formats::probe_dsd(dst_head);
+    ASSERT_TRUE(dst_info.ok()) << dst_info.error().message;
+    EXPECT_EQ(dst_info.value().dst_frames, 2U);
+    EXPECT_FALSE(dc::formats::read_dst_frames(dst_head).ok());
+}
+
 /// Checks that DSF and DSDIFF files written to disk read back the same.
 TEST(Dsd, FilesRoundTripThroughDisk) {
     const DsdAudio audio = make_audio(2, 4096);

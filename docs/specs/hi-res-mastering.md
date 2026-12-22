@@ -63,7 +63,7 @@ The master is DSF or DSDIFF files, or PCM through the modulator (`docs/specs/dsd
 - A cut on a frame edge copies the DSD bits without a change.
 - A fade, a gain or an effect changes only its region. The program converts the region to DXD, applies the change, modulates it to DSD again and joins it to the DSD bits at the two ends.
 
-Status: the region edit is done (`deckcast/dsp/dsd_edit.hpp`, see `docs/modules/dsp.md`). A join adds less than 3e-5 of full scale below 20 kHz. The project of an SACD album, with its clips, tracks, index points and text, its rules check (the verifier of `dub-re-psa`) and its project file are done in `dc_sacd` (see `docs/modules/sacd.md`). The render of the areas and the DSD project in Dub are not done.
+Status: the region edit is done (`deckcast/dsp/dsd_edit.hpp`, see `docs/modules/dsp.md`). A join adds less than 3e-5 of full scale below 20 kHz. The project of an SACD album, with its clips, tracks, index points and text, its rules check (the verifier of `dub-re-psa`) and its project file are done in `dc_sacd` (see `docs/modules/sacd.md`). The render of the areas is done too (`deckcast/sacd/render.hpp`): DSD cuts on frames keep their bits, DST is decoded, PCM goes through PCM to DSD, and the gain and the fades of each clip use the region edit. The DSD project in Dub is not done.
 
 ### 3.2 DSDIFF Edited Master
 
