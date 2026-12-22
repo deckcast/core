@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -62,6 +63,12 @@ private:
 /// of byte i / 8): the first bit and the bits. It skips whole 64-bit words that have no bit of the value.
 void for_each_bit_run(std::span<const u8> bitmap, u64 from, u64 to, bool value,
                       const std::function<void(u64, u64)>& run);
+
+/// Finds the first run of count clusters in [from, to) that a bitmap gives as free and that no used range has. The
+/// used ranges are sorted and do not overlap, as ExtentLedger::used() gives them. The result is empty when no run is
+/// long enough.
+[[nodiscard]] std::optional<u64> find_free_run(std::span<const u8> bitmap, const std::vector<LedgerExtent>& used,
+                                               u64 from, u64 to, u64 count);
 
 /// Counts the set bits in [0, bits) of a bitmap.
 [[nodiscard]] u64 count_set_bits(std::span<const u8> bitmap, u64 bits) noexcept;
@@ -115,8 +122,13 @@ protected:
                           const std::vector<LedgerExtent>& reserved, const std::function<std::string(u64)>& describe,
                           const std::function<u64(u64)>& cluster_offset);
 
-    /// Tells if the checker is in the repair mode.
-    [[nodiscard]] bool repairing() const noexcept { return repair_; }
+    /// Tells if the checker is in the repair mode, and did not pause it.
+    [[nodiscard]] bool repairing() const noexcept { return repair_ && !paused_; }
+    /// Stops the plan of changes for the rest of the pass: the checker only adds findings. A checker calls it after a
+    /// change that makes the facts that it read before not correct any more; the next pass reads them again.
+    void pause_repair() noexcept { paused_ = true; }
+    /// Continues the plan of changes.
+    void resume_repair() noexcept { paused_ = false; }
     /// Tells if the repair mode planned a change in this pass.
     [[nodiscard]] bool has_actions() const noexcept { return !actions_.empty(); }
     /// Adds a change to the actions of the repair.
@@ -124,6 +136,12 @@ protected:
     /// Puts bytes at a byte offset of the volume in the cache of changed sectors. It fails for bytes past the end of
     /// the source, or a sector that cannot be read.
     Result<void> patch(u64 offset, std::span<const u8> bytes);
+    /// Plans a copy of bytes of the volume to another place, in whole sectors. apply() makes the copies before it
+    /// writes the changed sectors, so that the memory does not hold the data. The reads of this pass do not see the
+    /// copy.
+    void copy_later(u64 from, u64 to, u64 bytes) { copies_.push_back({from, to, bytes, std::nullopt}); }
+    /// Plans to fill bytes of the volume with a value, in whole sectors, as copy_later() plans a copy.
+    void fill_later(u64 to, u64 bytes, u8 value) { copies_.push_back({0, to, bytes, value}); }
 
     /// In the repair mode, check_allocation() calls this for a range of clusters that two owners use (an owner of
     /// ~0 is a reserved range). The base does nothing.
@@ -141,19 +159,46 @@ protected:
 
     /// Gives the options.
     [[nodiscard]] const CheckOptions& options() const noexcept { return options_; }
-    /// Gives the source.
-    [[nodiscard]] BlockSource& source() noexcept { return source_; }
+    /// Gives the source. In the repair mode, its reads see the changed sectors.
+    [[nodiscard]] BlockSource& source() noexcept { return repair_ ? static_cast<BlockSource&>(view_) : source_; }
 
     ConsistencyReport report_;  ///< The report that run() gives. A subclass sets the facts and the statistics.
 
 private:
+    /// The source with the changed sectors of the repair mode over it.
+    class PatchedView final : public BlockSource {
+    public:
+        /// Keeps the checker.
+        explicit PatchedView(VolumeChecker& checker) noexcept : checker_(checker) {}
+        /// Gives the block size of the source.
+        [[nodiscard]] u32 block_size() const noexcept override { return checker_.source_.block_size(); }
+        /// Gives the blocks of the source.
+        [[nodiscard]] u64 block_count() const noexcept override { return checker_.source_.block_count(); }
+        /// Reads the source, then copies the changed sectors over the bytes.
+        Result<void> read(u64 first, u32 count, std::span<u8> out) override;
+
+    private:
+        VolumeChecker& checker_;
+    };
+
+    /// One copy of copy_later() or fill_later().
+    struct PlannedCopy {
+        u64 from{0};             ///< The byte offset of the data.
+        u64 to{0};               ///< The byte offset of the new place.
+        u64 bytes{0};            ///< The bytes.
+        std::optional<u8> fill;  ///< The value to write in place of the data at from.
+    };
+
     /// Copies the changed sectors of the cache over the bytes of a read at a byte offset.
     void overlay(u64 offset, std::span<u8> out) const;
 
     BlockSource& source_;
     const CheckOptions& options_;
     std::unordered_map<std::string, usize> code_index_;  ///< The place of each code in report_.counts.
+    PatchedView view_{*this};                            ///< What source() gives in the repair mode.
     bool repair_{false};                                 ///< The repair mode is on.
+    bool paused_{false};                                 ///< pause_repair() stopped the plan of changes.
+    std::vector<PlannedCopy> copies_;                    ///< The copies of the repair mode.
     bool own_overlaps_{false};                           ///< A range that one owner uses two times is damage.
     std::vector<RepairAction> actions_;                  ///< The changes of the repair mode.
     std::map<u64, std::vector<u8>> patched_;             ///< The changed sectors, by sector index.
@@ -168,6 +213,8 @@ using RepairerFactory = std::unique_ptr<VolumeChecker> (*)(BlockSource& source, 
 [[nodiscard]] std::unique_ptr<VolumeChecker> make_exfat_checker(BlockSource& source, const CheckOptions& options);
 /// Makes the ext2, ext3 and ext4 checker (ext_repair.cpp).
 [[nodiscard]] std::unique_ptr<VolumeChecker> make_ext_checker(BlockSource& source, const CheckOptions& options);
+/// Makes the NTFS checker (ntfs_repair.cpp).
+[[nodiscard]] std::unique_ptr<VolumeChecker> make_ntfs_checker(BlockSource& source, const CheckOptions& options);
 /// Makes the HFS+ and HFSX checker (hfsplus_repair.cpp).
 [[nodiscard]] std::unique_ptr<VolumeChecker> make_hfsplus_checker(BlockSource& source, const CheckOptions& options);
 

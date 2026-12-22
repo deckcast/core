@@ -110,10 +110,48 @@ std::vector<u8> encode_ntfs_runs(std::span<const NtfsRunSpec> runs) {
     return out;
 }
 
+/// Gives the run specs of runs, for a run list.
+std::vector<NtfsRunSpec> specs_of(const std::vector<NtfsRun>& runs) {
+    std::vector<NtfsRunSpec> out;
+    out.reserve(runs.size());
+    for (const auto& r : runs) {
+        out.push_back({r.sparse ? std::nullopt : std::optional<u64>(r.lcn), r.length});
+    }
+    return out;
+}
+
+/// Gives the clusters of runs.
+u64 clusters_of(const std::vector<NtfsRun>& runs) noexcept {
+    u64 n = 0;
+    for (const auto& r : runs) {
+        n += r.length;
+    }
+    return n;
+}
+
+/// Adds runs after other runs, and joins the first new run with the last old run when they follow each other.
+void append_runs(std::vector<NtfsRun>& runs, const std::vector<NtfsRun>& more) {
+    for (const auto& r : more) {
+        if (!runs.empty() && !runs.back().sparse && !r.sparse && runs.back().lcn + runs.back().length == r.lcn) {
+            runs.back().length += r.length;
+        } else {
+            NtfsRun next = r;
+            next.vcn = runs.empty() ? 0 : runs.back().vcn + runs.back().length;
+            runs.push_back(next);
+        }
+    }
+}
+
 /// Reads the header byte of each run, then its length and its signed LCN change. A run without LCN bytes is sparse.
-Result<std::vector<NtfsRun>> decode_ntfs_runs(std::span<const u8> bytes, u64 start_vcn, u64 clusters,
-                                              u32 cluster_bytes) {
+Result<std::vector<NtfsRun>> decode_ntfs_runs(std::span<const u8> bytes, u64 start_vcn, u64 clusters, u32 cluster_bytes,
+                                              std::vector<NtfsRun>* valid_start) {
     std::vector<NtfsRun> runs;
+    const auto damaged = [&](const char* text) -> Error {
+        if (valid_start != nullptr) {
+            *valid_start = std::move(runs);
+        }
+        return fail(ErrorCode::parse, text);
+    };
     u64 vcn = start_vcn;
     s64 lcn = 0;
     const u64 max_vcn = (u64{1} << 62U) / cluster_bytes;
@@ -127,7 +165,7 @@ Result<std::vector<NtfsRun>> decode_ntfs_runs(std::span<const u8> bytes, u64 sta
         const usize offset_bytes = h >> 4U;
         if (length_bytes == 0 || length_bytes > 8 || offset_bytes > 8 ||
             p + length_bytes + offset_bytes > bytes.size()) {
-            return fail(ErrorCode::parse, "A run list has a header that is not valid");
+            return damaged("A run list has a header that is not valid");
         }
         u64 length = 0;
         for (usize i = 0; i < length_bytes; ++i) {
@@ -135,7 +173,7 @@ Result<std::vector<NtfsRun>> decode_ntfs_runs(std::span<const u8> bytes, u64 sta
         }
         p += length_bytes;
         if (length == 0 || length > max_vcn || vcn > max_vcn - length) {
-            return fail(ErrorCode::parse, "A run list has a length that is not valid");
+            return damaged("A run list has a length that is not valid");
         }
         NtfsRun run;
         run.vcn = vcn;
@@ -152,13 +190,13 @@ Result<std::vector<NtfsRun>> decode_ntfs_runs(std::span<const u8> bytes, u64 sta
             }
             lcn += static_cast<s64>(delta);
             if (lcn < 0 || static_cast<u64>(lcn) >= clusters || length > clusters - static_cast<u64>(lcn)) {
-                return fail(ErrorCode::parse, "A run is outside the volume");
+                return damaged("A run is outside the volume");
             }
             run.lcn = static_cast<u64>(lcn);
         }
         p += offset_bytes;
         if (runs.size() >= kMaxRuns) {
-            return fail(ErrorCode::parse, "An attribute has too many runs");
+            return damaged("An attribute has too many runs");
         }
         runs.push_back(run);
         vcn += length;

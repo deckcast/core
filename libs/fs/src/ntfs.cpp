@@ -42,7 +42,6 @@ constexpr usize kPart = usize{4} << 20;
 /// The first MFT record of a file of the user.
 constexpr u64 kFirstUserRecord = 27;
 /// The bytes of the second copy of $SDS: each descriptor is also at offset + 256 KiB.
-constexpr u64 kSdsMirror = 0x40000;
 
 /// The MFT records of the system files.
 enum : u64 {
@@ -126,84 +125,6 @@ Result<std::vector<Item>> build_items(const std::vector<FatNode>& nodes) {
     return detail::build_node_tree<Item, std::u16string>(nodes, std::move(root), make_key, make_item);
 }
 
-/// Makes a self-relative security descriptor: the owner and the group are the Administrators group, and the
-/// DACL lets Everyone and SYSTEM do all, with inheritance to the files and folders in a folder.
-std::vector<u8> security_descriptor() {
-    const std::array<u8, 16> admins{1, 2, 0, 0, 0, 0, 0, 5, 0x20, 0, 0, 0, 0x20, 2, 0, 0};
-    const std::array<u8, 12> everyone{1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0};
-    const std::array<u8, 12> system{1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0};
-    std::vector<u8> sd(0x14, 0);
-    sd[0] = 1;
-    put16(&sd[2], 0x8004);
-    // The DACL: the header and two ACCESS_ALLOWED ACEs.
-    const usize dacl = sd.size();
-    std::vector<u8> acl(8, 0);
-    for (const auto& sid : {std::span<const u8>(everyone), std::span<const u8>(system)}) {
-        std::vector<u8> ace(8 + sid.size(), 0);
-        ace[0] = 0;
-        ace[1] = 0x03;
-        put16(&ace[2], ace.size());
-        put32(&ace[4], 0x001F01FF);
-        std::copy(sid.begin(), sid.end(), ace.begin() + 8);
-        acl.insert(acl.end(), ace.begin(), ace.end());
-    }
-    acl[0] = 2;
-    put16(&acl[2], acl.size());
-    put16(&acl[4], 2);
-    sd.insert(sd.end(), acl.begin(), acl.end());
-    const usize owner = sd.size();
-    sd.insert(sd.end(), admins.begin(), admins.end());
-    const usize group = sd.size();
-    sd.insert(sd.end(), admins.begin(), admins.end());
-    put32(&sd[4], owner);
-    put32(&sd[8], group);
-    put32(&sd[0x10], dacl);
-    return sd;
-}
-
-/// Makes the $AttrDef table: 15 attribute definitions and an empty one, 160 bytes each.
-std::vector<u8> attribute_definitions() {
-    struct Def {
-        std::u16string_view name;
-        u32 type;
-        u32 collation;
-        u32 flags;
-        u64 min;
-        u64 max;
-    };
-    constexpr u64 kAny = ~u64{0};
-    const std::array<Def, 15> defs{{
-        {u"$STANDARD_INFORMATION", 0x10, 0, 0x40, 0x30, 0x48},
-        {u"$ATTRIBUTE_LIST", 0x20, 0, 0x80, 0, kAny},
-        {u"$FILE_NAME", 0x30, 0, 0x42, 0x44, 0x242},
-        {u"$OBJECT_ID", 0x40, 0, 0x40, 0, 0x100},
-        {u"$SECURITY_DESCRIPTOR", 0x50, 0, 0x80, 0, kAny},
-        {u"$VOLUME_NAME", 0x60, 0, 0x40, 2, 0x100},
-        {u"$VOLUME_INFORMATION", 0x70, 0, 0x40, 0x0C, 0x0C},
-        {u"$DATA", 0x80, 0, 0x00, 0, kAny},
-        {u"$INDEX_ROOT", 0x90, 0, 0x40, 0, kAny},
-        {u"$INDEX_ALLOCATION", 0xA0, 0, 0x80, 0, kAny},
-        {u"$BITMAP", 0xB0, 0, 0x80, 0, kAny},
-        {u"$REPARSE_POINT", 0xC0, 0, 0x80, 0, 0x4000},
-        {u"$EA_INFORMATION", 0xD0, 0, 0x40, 8, 8},
-        {u"$EA", 0xE0, 0, 0x00, 0, 0x10000},
-        {u"$LOGGED_UTILITY_STREAM", 0x100, 0, 0x80, 0, 0x10000},
-    }};
-    std::vector<u8> table(16 * 160, 0);
-    for (usize i = 0; i < defs.size(); ++i) {
-        u8* d = &table[i * 160];
-        for (usize c = 0; c < defs[i].name.size(); ++c) {
-            put16(d + c * 2, defs[i].name[c]);
-        }
-        put32(d + 0x80, defs[i].type);
-        put32(d + 0x88, defs[i].collation);
-        put32(d + 0x8C, defs[i].flags);
-        put64(d + 0x90, defs[i].min);
-        put64(d + 0x98, defs[i].max);
-    }
-    return table;
-}
-
 /// Makes the boot sector.
 std::vector<u8> boot_sector(const NtfsLayout& l, const NtfsOptions& options) {
     std::vector<u8> b(l.sector_size, 0);
@@ -230,19 +151,6 @@ std::vector<u8> boot_sector(const NtfsLayout& l, const NtfsOptions& options) {
     b[510] = 0x55;
     b[511] = 0xAA;
     return b;
-}
-
-/// Gives a view index entry (for $SII and $SDH): the key and the data after it.
-IndexEntry view_entry(std::span<const u8> key, std::span<const u8> data, usize length) {
-    IndexEntry e;
-    e.bytes.assign(length, 0);
-    put16(&e.bytes[0x00], 0x10 + key.size());
-    put16(&e.bytes[0x02], data.size());
-    put16(&e.bytes[0x08], length);
-    put16(&e.bytes[0x0A], key.size());
-    std::copy(key.begin(), key.end(), e.bytes.begin() + 0x10);
-    std::copy(data.begin(), data.end(), e.bytes.begin() + 0x10 + static_cast<std::ptrdiff_t>(key.size()));
-    return e;
 }
 
 /// A folder index: the root node and the INDX blocks.
@@ -333,10 +241,9 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     const u64 bitmap_bytes = round_up((l.clusters + 7) / 8, 8);
     const u64 log_bytes = round_up(std::clamp<u64>(bytes / 256, u64{2} << 20, u64{64} << 20), cb);
     const auto attrdef = attribute_definitions();
-    const auto sd = security_descriptor();
-    const u32 sd_hash = ntfs_security_hash(sd);
-    const u64 sds_entry = 0x14 + sd.size();
-    const u64 sds_bytes = kSdsMirror + sds_entry;
+    const auto sds = security_stream();
+    const auto sds_header = std::span<const u8>(sds).first(kSdsHeader);
+    const u64 sds_bytes = sds.size();
     const u64 upcase_bytes = 65536 * 2;
 
     // The clusters: $Boot, $MFT, $MFTMirr, $LogFile, $AttrDef, $Bitmap, $UpCase, $SDS, the MFT bitmap, the
@@ -669,20 +576,8 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
     }
     {
         // $Secure: one descriptor in $SDS (and its copy at +256 KiB), with its $SDH and $SII entries.
-        std::array<u8, 20> header{};
-        put32(&header[0], sd_hash);
-        put32(&header[4], kSecurityId);
-        put64(&header[8], 0);
-        put32(&header[16], sds_entry);
-        std::array<u8, 8> sdh_key{};
-        put32(&sdh_key[0], sd_hash);
-        put32(&sdh_key[4], kSecurityId);
-        auto sdh = view_entry(sdh_key, header, 0x30);
-        sdh.bytes[0x2C] = 'I';
-        sdh.bytes[0x2E] = 'I';
-        std::array<u8, 4> sii_key{};
-        put32(&sii_key[0], kSecurityId);
-        const auto sii = view_entry(sii_key, header, 0x28);
+        const auto sdh = security_entry(sds_header, true);
+        const auto sii = security_entry(sds_header, false);
         Record r(rb, kSecure, kInUse | kViewIndexRecord);
         const FolderIndex sdh_index{IndexNode{{sdh}, -1}, {}, 0};
         const FolderIndex sii_index{IndexNode{{sii}, -1}, {}, 0};
@@ -866,14 +761,6 @@ Result<NtfsReport> write_ntfs(RawDrive& drive, u64 offset, u64 bytes, const std:
         }
     }
     {
-        std::vector<u8> sds(sz(sds_bytes), 0);
-        for (const u64 at : {u64{0}, kSdsMirror}) {
-            put32(&sds[sz(at)], sd_hash);
-            put32(&sds[sz(at + 4)], kSecurityId);
-            put64(&sds[sz(at + 8)], 0);
-            put32(&sds[sz(at + 16)], sds_entry);
-            std::copy(sd.begin(), sd.end(), sds.begin() + static_cast<std::ptrdiff_t>(at + 0x14));
-        }
         if (auto w = write_at(sds_lcn, sds); !w.ok()) {
             return w.error();
         }

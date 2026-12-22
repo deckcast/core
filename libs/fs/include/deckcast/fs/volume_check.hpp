@@ -19,7 +19,7 @@
 /// repair_volume() also writes: it runs the checker of the file system in its repair mode, which plans a change for
 /// each finding that it can fix, writes the changes, and checks again until the volume is clean. A repair can delete
 /// damaged files and folders, so an application must show repair_warning_text() and get a confirmation first. The
-/// file systems with a repair: FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS+ and HFSX. See
+/// file systems with a repair: FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS+, HFSX and NTFS. See
 /// docs/modules/fs-repair.md.
 
 #include <deckcast/base/result.hpp>
@@ -159,7 +159,7 @@ struct RepairOptions {
     bool dry_run{false};
     /// The most passes of check and repair. A change can show a new finding (for example, a chain that is cut gives
     /// a file size to fix), so the repair checks again after each pass that writes.
-    u32 max_passes{4};
+    u32 max_passes{8};
 };
 
 /// The result of a repair.
@@ -187,9 +187,12 @@ struct RepairReport {
 /// fsck.exfat: it cuts a cluster chain at a link that is not valid, a loop or a cluster that another file uses, sets
 /// the size of a file to its chain, frees lost clusters, deletes long name records without a file and entries that
 /// are not valid, renames a duplicate name, writes the FAT copies, the allocation bitmap, the checksums and the
-/// backup boot sectors again, and clears the dirty flag. Damaged files can lose data or be deleted: see
+/// backup boot sectors again, and clears the dirty flag. The ext repair follows e2fsck, and the NTFS repair follows
+/// chkdsk: it corrects or frees the damaged MFT records, makes the damaged indexes again and puts lost files in the
+/// folder found.000. Damaged files can lose data or be deleted: see
 /// repair_warning_text(). The volume must not be mounted. It fails with unsupported for a file system without a
-/// repair, with the errors of the checker, and with the write errors of the drive.
+/// repair and for an NTFS volume of a hibernated Windows, with the errors of the checker, and with the write errors of
+/// the drive.
 [[nodiscard]] Result<RepairReport> repair_volume(RawDrive& drive, u64 offset, u64 bytes,
                                                  const RepairOptions& options = {});
 

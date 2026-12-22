@@ -8,6 +8,7 @@
 #include <deckcast/fs/ntfs.hpp>
 
 #include <algorithm>
+#include <array>
 
 namespace dc::fs::ntfs_detail {
 
@@ -141,9 +142,10 @@ usize put_entries(const IndexNode& node, u8* out, u64 vcn_per_block) {
 
 /// Builds a B+ tree of entries: INDX blocks from the leaves up, until the entries of the top fit in the root.
 /// Gives the root node; the blocks get their nodes in the order of their numbers.
-IndexNode build_tree(std::vector<IndexEntry> entries, usize root_space, std::vector<IndexNode>& blocks) {
+IndexNode build_tree(std::vector<IndexEntry> entries, usize root_space, std::vector<IndexNode>& blocks,
+                     usize block_bytes) {
     IndexNode top{std::move(entries), -1};
-    const usize block_space = kIndexBlock - 0x40;
+    const usize block_space = block_bytes - index_header_bytes(block_bytes);
     while (top.bytes() > root_space) {
         std::vector<IndexEntry> separators;
         IndexNode node;
@@ -171,17 +173,17 @@ IndexNode build_tree(std::vector<IndexEntry> entries, usize root_space, std::vec
 }
 
 /// Makes an INDX block of a node at a VCN.
-std::vector<u8> index_block(const IndexNode& node, u64 vcn, u64 vcn_per_block) {
-    std::vector<u8> b(kIndexBlock, 0);
+std::vector<u8> index_block(const IndexNode& node, u64 vcn, u64 vcn_per_block, usize block_bytes) {
+    std::vector<u8> b(block_bytes, 0);
     std::memcpy(b.data(), "INDX", 4);
     put16(&b[0x04], 0x28);
-    put16(&b[0x06], 1 + kIndexBlock / kStride);
+    put16(&b[0x06], 1 + block_bytes / kStride);
     put64(&b[0x10], vcn);
-    const usize entries = 0x40;
+    const usize entries = index_header_bytes(block_bytes);
     const usize length = put_entries(node, &b[entries], vcn_per_block);
     put32(&b[0x18], entries - 0x18);
     put32(&b[0x1C], entries - 0x18 + length);
-    put32(&b[0x20], kIndexBlock - 0x18);
+    put32(&b[0x20], block_bytes - 0x18);
     bool children = node.end_child >= 0;
     b[0x24] = children ? 1 : 0;
     detail::protect_ntfs_block(b, 0x28, 1);
@@ -190,18 +192,75 @@ std::vector<u8> index_block(const IndexNode& node, u64 vcn, u64 vcn_per_block) {
 
 /// Makes an $INDEX_ROOT value with a node.
 std::vector<u8> index_root(u32 indexed_type, u32 collation, const IndexNode& node, bool large, u64 vcn_per_block,
-                           u32 cluster_bytes) {
+                           u32 cluster_bytes, usize block_bytes) {
     std::vector<u8> v(0x20 + node.bytes(), 0);
     put32(&v[0x00], indexed_type);
     put32(&v[0x04], collation);
-    put32(&v[0x08], kIndexBlock);
-    v[0x0C] = static_cast<u8>(kIndexBlock / cluster_bytes);
+    put32(&v[0x08], block_bytes);
+    // Clusters, or units of 512 bytes when a cluster is larger than a block.
+    v[0x0C] = static_cast<u8>(block_bytes >= cluster_bytes ? block_bytes / cluster_bytes : block_bytes / kStride);
     const usize length = put_entries(node, &v[0x20], vcn_per_block);
     put32(&v[0x10], 0x10);
     put32(&v[0x14], 0x10 + length);
     put32(&v[0x18], 0x10 + length);
     v[0x1C] = large ? 1 : 0;
     return v;
+}
+
+/// Gives a view index entry (for $SII and $SDH): the key and the data after it.
+IndexEntry view_entry(std::span<const u8> key, std::span<const u8> data, usize length) {
+    IndexEntry e;
+    e.bytes.assign(length, 0);
+    put16(&e.bytes[0x00], 0x10 + key.size());
+    put16(&e.bytes[0x02], data.size());
+    put16(&e.bytes[0x08], length);
+    put16(&e.bytes[0x0A], key.size());
+    std::copy(key.begin(), key.end(), e.bytes.begin() + 0x10);
+    std::copy(data.begin(), data.end(), e.bytes.begin() + 0x10 + static_cast<std::ptrdiff_t>(key.size()));
+    return e;
+}
+
+/// Makes the $AttrDef table: 15 attribute definitions and an empty one, 160 bytes each.
+std::vector<u8> attribute_definitions() {
+    struct Def {
+        std::u16string_view name;
+        u32 type;
+        u32 collation;
+        u32 flags;
+        u64 min;
+        u64 max;
+    };
+    constexpr u64 kAny = ~u64{0};
+    const std::array<Def, 15> defs{{
+        {u"$STANDARD_INFORMATION", 0x10, 0, 0x40, 0x30, 0x48},
+        {u"$ATTRIBUTE_LIST", 0x20, 0, 0x80, 0, kAny},
+        {u"$FILE_NAME", 0x30, 0, 0x42, 0x44, 0x242},
+        {u"$OBJECT_ID", 0x40, 0, 0x40, 0, 0x100},
+        {u"$SECURITY_DESCRIPTOR", 0x50, 0, 0x80, 0, kAny},
+        {u"$VOLUME_NAME", 0x60, 0, 0x40, 2, 0x100},
+        {u"$VOLUME_INFORMATION", 0x70, 0, 0x40, 0x0C, 0x0C},
+        {u"$DATA", 0x80, 0, 0x00, 0, kAny},
+        {u"$INDEX_ROOT", 0x90, 0, 0x40, 0, kAny},
+        {u"$INDEX_ALLOCATION", 0xA0, 0, 0x80, 0, kAny},
+        {u"$BITMAP", 0xB0, 0, 0x80, 0, kAny},
+        {u"$REPARSE_POINT", 0xC0, 0, 0x80, 0, 0x4000},
+        {u"$EA_INFORMATION", 0xD0, 0, 0x40, 8, 8},
+        {u"$EA", 0xE0, 0, 0x00, 0, 0x10000},
+        {u"$LOGGED_UTILITY_STREAM", 0x100, 0, 0x80, 0, 0x10000},
+    }};
+    std::vector<u8> table(16 * 160, 0);
+    for (usize i = 0; i < defs.size(); ++i) {
+        u8* d = &table[i * 160];
+        for (usize c = 0; c < defs[i].name.size(); ++c) {
+            put16(d + c * 2, defs[i].name[c]);
+        }
+        put32(d + 0x80, defs[i].type);
+        put32(d + 0x88, defs[i].collation);
+        put32(d + 0x8C, defs[i].flags);
+        put64(d + 0x90, defs[i].min);
+        put64(d + 0x98, defs[i].max);
+    }
+    return table;
 }
 
 /// Gives the upper case of a name with the table.
@@ -246,6 +305,67 @@ bool dos_name(std::u16string_view name) noexcept {
         }
     }
     return true;
+}
+
+/// Makes a self-relative security descriptor: the owner and the group are the Administrators group, and the
+/// DACL lets Everyone and SYSTEM do all, with inheritance to the files and folders in a folder.
+static std::vector<u8> security_descriptor() {
+    const std::array<u8, 16> admins{1, 2, 0, 0, 0, 0, 0, 5, 0x20, 0, 0, 0, 0x20, 2, 0, 0};
+    const std::array<u8, 12> everyone{1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0};
+    const std::array<u8, 12> system{1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0};
+    std::vector<u8> sd(0x14, 0);
+    sd[0] = 1;
+    put16(&sd[2], 0x8004);
+    // The DACL: the header and two ACCESS_ALLOWED ACEs.
+    const usize dacl = sd.size();
+    std::vector<u8> acl(8, 0);
+    for (const auto& sid : {std::span<const u8>(everyone), std::span<const u8>(system)}) {
+        std::vector<u8> ace(8 + sid.size(), 0);
+        ace[0] = 0;
+        ace[1] = 0x03;
+        put16(&ace[2], ace.size());
+        put32(&ace[4], 0x001F01FF);
+        std::copy(sid.begin(), sid.end(), ace.begin() + 8);
+        acl.insert(acl.end(), ace.begin(), ace.end());
+    }
+    acl[0] = 2;
+    put16(&acl[2], acl.size());
+    put16(&acl[4], 2);
+    sd.insert(sd.end(), acl.begin(), acl.end());
+    const usize owner = sd.size();
+    sd.insert(sd.end(), admins.begin(), admins.end());
+    const usize group = sd.size();
+    sd.insert(sd.end(), admins.begin(), admins.end());
+    put32(&sd[4], owner);
+    put32(&sd[8], group);
+    put32(&sd[0x10], dacl);
+    return sd;
+}
+
+/// Puts the entry at the start of the block and of the copy.
+std::vector<u8> security_stream() {
+    const auto sd = security_descriptor();
+    const usize entry = kSdsHeader + sd.size();
+    std::vector<u8> sds(kSdsBlockBytes + entry, 0);
+    for (const usize at : {usize{0}, kSdsBlockBytes}) {
+        put32(&sds[at], ntfs_security_hash(sd));
+        put32(&sds[at + 4], kSecurityId);
+        put64(&sds[at + 8], 0);
+        put32(&sds[at + 16], entry);
+        std::copy(sd.begin(), sd.end(), sds.begin() + static_cast<std::ptrdiff_t>(at + kSdsHeader));
+    }
+    return sds;
+}
+
+/// The key of $SDH is the hash and the ID; the key of $SII is the ID.
+IndexEntry security_entry(std::span<const u8> header, bool by_hash) {
+    if (!by_hash) {
+        return view_entry(header.subspan(4, 4), header, 0x28);
+    }
+    auto entry = view_entry(header.first(8), header, 0x30);
+    entry.bytes[0x2C] = 'I';  // Windows writes "II" in the free bytes of the entry.
+    entry.bytes[0x2E] = 'I';
+    return entry;
 }
 
 /// Tries the FAT short names of the name (non-ASCII characters become '_') with each tail until one is free.

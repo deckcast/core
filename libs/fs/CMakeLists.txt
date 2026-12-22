@@ -93,6 +93,8 @@ dc_add_library(fs
     src/ntfs_check.cpp
     src/ntfs_check_extend.cpp
     src/ntfs_check_index.cpp
+    src/ntfs_repair.cpp
+    src/ntfs_repair_index.cpp
     src/volume_checker.cpp
     src/fat_check.cpp
     src/exfat_check.cpp
@@ -193,6 +195,7 @@ dc_add_library(fs
     tests/fat_image_test.cpp
     tests/ntfs_test.cpp
     tests/volume_check_test.cpp
+    tests/ntfs_repair_test.cpp
     tests/fat_check_test.cpp
     tests/ext_check_test.cpp
     tests/hfs_check_test.cpp

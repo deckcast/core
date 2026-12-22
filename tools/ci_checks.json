@@ -21,7 +21,11 @@
       "libs/fs/*/volume_writer.*",
       "libs/fs/*/ntfs_sample.cpp",
       "libs/fs/*/ntfs_check*",
+      "libs/fs/*/ntfs_repair*",
+      "libs/fs/*/ntfs_blocks.*",
       "libs/fs/*/volume_check*",
+      "libs/fs/tools/disc_image.cpp",
+      "tools/ntfs_damage.py",
       "libs/fs/src/platform/windows/volume_check_windows.cpp",
       "libs/base/src/process.cpp"
     ],
@@ -122,9 +126,13 @@
     ],
     "ntfs_fsck": [
       "libs/fs/*/ntfs_check*",
-      "libs/fs/*/ntfs_checker.hpp",
+      "libs/fs/*/ntfs_repair*",
       "libs/fs/*/volume_check*",
       "libs/fs/*/ntfs_blocks.*",
+      "libs/fs/*/ntfs_build.*",
+      "libs/fs/*/ntfs_records.*",
+      "libs/fs/tools/disc_image.cpp",
+      "tools/ntfs_damage.py",
       "tools/ntfs_fsck_check.py"
     ],
     "fat_fsck": [
