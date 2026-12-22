@@ -43,9 +43,20 @@ void protect_ntfs_block(std::span<u8> block, usize usa_offset, u16 usn) noexcept
 /// change (high nibble), then the values. It ends with a 0 byte.
 [[nodiscard]] std::vector<u8> encode_ntfs_runs(std::span<const NtfsRunSpec> runs);
 
+/// Gives the run specs of runs, for a run list.
+[[nodiscard]] std::vector<NtfsRunSpec> specs_of(const std::vector<NtfsRun>& runs);
+
+/// Gives the clusters of runs, with those of the sparse runs.
+[[nodiscard]] u64 clusters_of(const std::vector<NtfsRun>& runs) noexcept;
+
+/// Adds runs after other runs, and joins the first new run with the last old run when they follow each other.
+void append_runs(std::vector<NtfsRun>& runs, const std::vector<NtfsRun>& more);
+
 /// Reads a run list of a non-resident attribute that starts at start_vcn, on a volume of clusters. It fails with
-/// parse for a header, a length or a run outside the volume that is not valid.
+/// parse for a header, a length or a run outside the volume that is not valid. valid_start then gets the runs before
+/// the damage.
 [[nodiscard]] Result<std::vector<NtfsRun>> decode_ntfs_runs(std::span<const u8> bytes, u64 start_vcn, u64 clusters,
-                                                            u32 cluster_bytes);
+                                                            u32 cluster_bytes,
+                                                            std::vector<NtfsRun>* valid_start = nullptr);
 
 }  // namespace dc::fs::detail

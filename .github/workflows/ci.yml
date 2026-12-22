@@ -299,6 +299,59 @@ jobs:
           $vhd = Join-Path $env:RUNNER_TEMP 'ntfs.vhd'
           & $tool.FullName check $vhd --partition 1
           if ($LASTEXITCODE -ne 0) { Write-Host "dc_disc_image check found problems that chkdsk did not find"; exit 1 }
+      - name: Check the NTFS repair with chkdsk (Windows)
+        if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
+        shell: pwsh
+        # Each kind of damage of tools/ntfs_damage.py on a copy of a small VHD: "dc_disc_image repair" repairs it, then
+        # Windows attaches it and chkdsk (read-only) must find no problem. The damage is in one or two files, so the
+        # other files must have the hash of their copy.
+        run: |
+          $sample = Get-ChildItem build/${{ matrix.preset }} -Recurse -Filter dc_ntfs_sample.exe | Select-Object -First 1
+          $tool = Get-ChildItem build/${{ matrix.preset }} -Recurse -Filter dc_disc_image.exe | Select-Object -First 1
+          $good = Join-Path $env:RUNNER_TEMP 'repair-good.vhd'
+          $copy = Join-Path $env:RUNNER_TEMP 'repair.vhd'
+          $expected = Join-Path $env:RUNNER_TEMP 'repair-expected'
+          & $sample.FullName $good $expected --small
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $hashes = @{}
+          foreach ($file in Get-ChildItem $expected -Recurse -File) {
+            $hashes[$file.FullName.Substring($expected.Length + 1)] = (Get-FileHash -LiteralPath $file.FullName -Algorithm MD5).Hash
+          }
+          $failures = 0
+          foreach ($kind in (python -I tools/ntfs_damage.py --list)) {
+            Copy-Item $good $copy -Force
+            python -I tools/ntfs_damage.py $copy $kind 1048576
+            if ($LASTEXITCODE -ne 0) { Write-Host "${kind}: the damage failed"; $failures++; continue }
+            $changes = & $tool.FullName repair $copy --yes --partition 1
+            if ($LASTEXITCODE -ne 0) { Write-Host "${kind}: the repair failed"; $changes | Write-Host; $failures++; continue }
+            $image = Mount-DiskImage -ImagePath $copy -PassThru
+            try {
+              $partition = $image | Get-Disk | Get-Partition | Where-Object Size -gt 0 | Select-Object -First 1
+              if (-not $partition.DriveLetter -or $partition.DriveLetter -eq [char]0) {
+                $partition | Add-PartitionAccessPath -AssignDriveLetter
+                $partition = Get-Partition -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber
+              }
+              $drive = "$($partition.DriveLetter):"
+              $log = chkdsk $drive
+              $chkdsk = $LASTEXITCODE
+              $bad = @()
+              foreach ($path in $hashes.Keys) {
+                $file = Join-Path "$drive\" $path
+                if (-not (Test-Path -LiteralPath $file) -or (Get-FileHash -LiteralPath $file -Algorithm MD5).Hash -ne $hashes[$path]) { $bad += $path }
+              }
+              Write-Host "${kind}: chkdsk exit code $chkdsk, $($bad.Count) of $($hashes.Count) files changed"
+              if ($chkdsk -ne 0 -or $bad.Count -gt 2) {
+                $failures++
+                $changes | Select-Object -First 40 | Write-Host
+                $log | Write-Host
+                $bad | Select-Object -First 10 | Write-Host
+                Write-Host "chkdsk /f, to show the repairs:"
+                chkdsk $drive /f /x
+              }
+            } finally { Dismount-DiskImage -ImagePath $copy | Out-Null }
+          }
+          if ($failures -ne 0) { Write-Host "$failures failures"; exit 1 }
+          exit 0
       - name: Upload the Windows upper case table
         if: always() && matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_ntfs_chkdsk != 'false'
         uses: actions/upload-artifact@v7
@@ -545,11 +598,12 @@ jobs:
           command -v mkntfs >/dev/null && command -v ntfscp >/dev/null || sudo apt-get install -y ntfs-3g
           python3 -I tools/ntfs_check.py "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
             "$RUNNER_TEMP/ntfs"
-      - name: Check the NTFS consistency check with mkntfs and ntfs-3g (Linux)
+      - name: Check the NTFS consistency check and repair with mkntfs and ntfs-3g (Linux)
         if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_ntfs_fsck != 'false'
         # mkntfs makes NTFS volumes and ntfs-3g fills them (folders, many files, deletes, a hard link, a sparse file,
         # streams, compressed files); "dc_disc_image check" must find no problem and no warning. Then known damage to
-        # copies of each volume (a torn record, $MFTMirr, the backup boot sector, $SDS) must give its finding.
+        # copies of each volume (tools/ntfs_damage.py) must give its finding, "dc_disc_image repair --yes" must repair
+        # it, and ntfsresize, ntfsfix and ntfs-3g must accept the repaired copy.
         run: |
           command -v mkntfs >/dev/null && command -v ntfs-3g >/dev/null || sudo apt-get install -y ntfs-3g
           command -v setfattr >/dev/null || sudo apt-get install -y attr

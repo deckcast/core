@@ -156,26 +156,30 @@ Result<std::vector<NtfsRun>> NtfsMft::runs_of(std::span<const u8> r, usize at) c
                             static_cast<u32>(g_.cluster_bytes));
 }
 
-/// Encodes the runs, moves the attributes after this one and corrects the lengths.
+/// Finds the attribute and gives it the runs.
 Result<void> NtfsMft::put_runs(u64 n, u32 type, std::u16string_view name, const std::vector<NtfsRun>& runs) {
     auto r = record(n);
     const usize at = find(r, type, name);
     if (at == 0 || r[at + 8] == 0) {
         return fail(ErrorCode::parse, "An NTFS attribute is not in its record");
     }
-    std::vector<NtfsRunSpec> spec;
-    spec.reserve(runs.size());
-    for (const auto& run : runs) {
-        spec.push_back({run.sparse ? std::nullopt : std::optional<u64>(run.lcn), run.length});
+    if (!replace_runs(r, at, runs).ok()) {
+        return fail(ErrorCode::invalid_argument, "MFT record " + std::to_string(n) + " has no room for the runs");
     }
-    const auto list = encode_ntfs_runs(spec);
+    mark(n);
+    return {};
+}
+
+/// Encodes the runs, moves the attributes after this one and corrects the lengths.
+Result<void> NtfsMft::replace_runs(std::span<u8> r, usize at, const std::vector<NtfsRun>& runs) {
+    const auto list = encode_ntfs_runs(specs_of(runs));
     const usize runs_at = le16(r.data() + at + 0x20);
     const usize old_length = le32(r.data() + at + 4);
     const usize new_length = (runs_at + list.size() + 7) / 8 * 8;
     const usize used = le32(r.data() + 0x18);
     const usize room = std::min<usize>(le32(r.data() + 0x1C), r.size());
     if (used - old_length + new_length > room) {
-        return fail(ErrorCode::invalid_argument, "MFT record " + std::to_string(n) + " has no room for the runs");
+        return fail(ErrorCode::invalid_argument, "The MFT record has no room for the runs");
     }
     std::vector<u8> tail(r.begin() + static_cast<std::ptrdiff_t>(at + old_length),
                          r.begin() + static_cast<std::ptrdiff_t>(used));
@@ -185,7 +189,6 @@ Result<void> NtfsMft::put_runs(u64 n, u32 type, std::u16string_view name, const 
     std::copy(tail.begin(), tail.end(), r.begin() + static_cast<std::ptrdiff_t>(at + new_length));
     put_le32(r.data() + at + 4, static_cast<u32>(new_length));
     put_le32(r.data() + 0x18, static_cast<u32>(used - old_length + new_length));
-    mark(n);
     return {};
 }
 
@@ -244,6 +247,23 @@ Result<void> NtfsMft::insert_attribute(std::span<u8> r, std::vector<u8> attribut
     std::copy(attribute.begin(), attribute.end(), r.begin() + static_cast<std::ptrdiff_t>(at));
     put_le32(r.data() + 0x18, static_cast<u32>(used + attribute.size()));
     return {};
+}
+
+/// Compares the first VCN only of an attribute with the type and the name.
+usize NtfsMft::find_part(std::span<const u8> r, u32 type, std::u16string_view name, u64 start_vcn) {
+    const usize used = std::min<usize>(le32(r.data() + 0x18), r.size());
+    for (usize at = le16(r.data() + 0x14); at + 24 <= used;) {
+        const u32 t = le32(r.data() + at);
+        const usize length = le32(r.data() + at + 4);
+        if (t == kEnd || length < 24 || length > used - at) {
+            break;
+        }
+        if (t == type && name_of(r, at) == name && (r[at + 8] == 0 ? 0 : le64(r.data() + at + 16)) == start_vcn) {
+            return at;
+        }
+        at += length;
+    }
+    return 0;
 }
 
 /// Protects a copy of each marked record with the next update sequence number and writes it.

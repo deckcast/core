@@ -85,6 +85,8 @@ public:
 
     /// Gives the offset of the first attribute of a type and name in a record, or 0.
     [[nodiscard]] static usize find(std::span<const u8> r, u32 type, std::u16string_view name);
+    /// Gives the offset of the part of an attribute that starts at a VCN (0 for a resident attribute), or 0.
+    [[nodiscard]] static usize find_part(std::span<const u8> r, u32 type, std::u16string_view name, u64 start_vcn);
     /// Gives the name of the attribute at an offset.
     [[nodiscard]] static std::u16string name_of(std::span<const u8> r, usize at);
     /// Reads the runs of the non-resident attribute at an offset.
@@ -95,6 +97,9 @@ public:
     /// Sets the last VCN (from the runs), the allocated, data and initialized bytes of a non-resident attribute.
     void put_sizes(u64 n, u32 type, std::u16string_view name, const std::vector<NtfsRun>& runs, u64 allocated,
                    u64 size);
+    /// Writes new runs into the non-resident attribute at an offset of a record: the attributes after it move, and the
+    /// lengths change. It fails with invalid_argument when the record has no room, and then changes nothing.
+    [[nodiscard]] static Result<void> replace_runs(std::span<u8> r, usize at, const std::vector<NtfsRun>& runs);
     /// Removes the attribute at an offset of a record: the attributes after it move back.
     static void remove_attribute(std::span<u8> r, usize at);
     /// Puts an attribute in a record in the order of the types, with the next attribute id of the record. It fails

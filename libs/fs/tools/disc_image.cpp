@@ -62,9 +62,10 @@
 // (check_volume()), and writes the report as text, or as JSON with "--json". "--deep" also expands each compression
 // unit of the compressed files (CheckOptions::deep). Its exit code is 0 for a volume without
 // problems and 4 for a volume with problems. "repair" repairs the volume of an image file, or of partition N, in
-// place (repair_volume()): FAT12, FAT16, FAT32 and exFAT. A repair can lose data, so it writes only with "--yes";
-// without it, it writes the warning and stops with exit code 3. "--dry-run" writes the changes that it would make and
-// changes nothing. The exit code is 0 when the volume is clean after the repair and 4 when it still has problems.
+// place (repair_volume()): FAT, exFAT, ext2, ext3, ext4 and NTFS. A repair can lose data, so it writes only with
+// "--yes"; without it, it writes the warning and stops with exit code 3. "--dry-run" writes the changes that it would
+// make and changes nothing. The exit code is 0 when the volume is clean after the repair and 4 when it still has
+// problems.
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/emu_bank.hpp>

@@ -219,28 +219,9 @@ void ExtChecker::on_free_in_use(u64 first, u64 count) {
         block_offset(first));
 }
 
-/// Walks the free runs of the bitmap and skips the blocks of the ledger, which a file uses while the bitmap gives
-/// them as free.
+/// Skips the blocks of the ledger, which a file uses while the bitmap gives them as free.
 std::optional<u64> ExtChecker::allocate(u64 count) {
-    const auto& used = ledger_.used();
-    std::optional<u64> found;
-    for_each_bit_run(block_bitmap_, first_data_, blocks_, false, [&](u64 from, u64 length) {
-        if (found) {
-            return;
-        }
-        u64 at = from;
-        const u64 end = from + length;
-        auto it = std::lower_bound(used.begin(), used.end(), at,
-                                   [](const LedgerExtent& e, u64 v) { return e.first + e.count <= v; });
-        while (at + count <= end) {
-            if (it == used.end() || it->first >= at + count) {
-                found = at;
-                return;
-            }
-            at = std::max(at, it->first + it->count);
-            ++it;
-        }
-    });
+    const auto found = find_free_run(block_bitmap_, ledger_.used(), first_data_, blocks_, count);
     if (found) {
         mark_blocks(*found, count, true);
         allocated_.push_back({*found, count, 0});

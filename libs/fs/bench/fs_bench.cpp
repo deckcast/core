@@ -1680,6 +1680,22 @@ void BM_FatRepair(benchmark::State& state) {
 }
 BENCHMARK(BM_FatRepair)->Unit(benchmark::kMillisecond);
 
+/// Repairs the NTFS volume of ntfs_bench_volume() with a damaged signature in each third MFT record of its files: the
+/// repair writes the headers again, or frees the records and removes their names from the indexes of the folders.
+void BM_NtfsRepair(benchmark::State& state) {
+    repair_bench(state, ntfs_bench_volume(), [](std::vector<dc::u8>& b) {
+        constexpr dc::usize kRecord = 1024;  // format_ntfs() uses MFT records of 1024 bytes.
+        const dc::usize cluster = (dc::usize{b[11]} | (dc::usize{b[12]} << 8U)) * b[13];
+        const dc::usize mft =
+            (dc::usize{b[48]} | (dc::usize{b[49]} << 8U) | (dc::usize{b[50]} << 16U) | (dc::usize{b[51]} << 24U)) *
+            cluster;
+        for (dc::usize n = 60; b[mft + n * kRecord] == 'F'; n += 3) {
+            b[mft + n * kRecord] = 'X';
+        }
+    });
+}
+BENCHMARK(BM_NtfsRepair)->Unit(benchmark::kMillisecond);
+
 /// Repairs the exFAT volume of exfat_check_volume() with an allocation bitmap of zeros: each cluster in use is a
 /// finding, and the repair writes the bitmap again.
 void BM_ExfatRepair(benchmark::State& state) {

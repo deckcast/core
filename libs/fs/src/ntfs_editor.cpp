@@ -69,38 +69,6 @@ DateTime now_utc() {
     return DateTime{tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, 0};
 }
 
-/// Gives the run specs of runs, for a run list.
-std::vector<NtfsRunSpec> specs_of(const std::vector<NtfsRun>& runs) {
-    std::vector<NtfsRunSpec> out;
-    out.reserve(runs.size());
-    for (const auto& r : runs) {
-        out.push_back({r.sparse ? std::nullopt : std::optional<u64>(r.lcn), r.length});
-    }
-    return out;
-}
-
-/// Gives the clusters of runs.
-u64 clusters_of(const std::vector<NtfsRun>& runs) noexcept {
-    u64 n = 0;
-    for (const auto& r : runs) {
-        n += r.length;
-    }
-    return n;
-}
-
-/// Adds runs after other runs, and joins the first new run with the last old run when they follow each other.
-void append_runs(std::vector<NtfsRun>& runs, const std::vector<NtfsRun>& more) {
-    for (const auto& r : more) {
-        if (!runs.empty() && !runs.back().sparse && !r.sparse && runs.back().lcn + runs.back().length == r.lcn) {
-            runs.back().length += r.length;
-        } else {
-            NtfsRun next = r;
-            next.vcn = runs.empty() ? 0 : runs.back().vcn + runs.back().length;
-            runs.push_back(next);
-        }
-    }
-}
-
 /// Gives the value of the resident attribute at an offset.
 std::span<u8> value_of(std::span<u8> r, usize at) {
     return r.subspan(at + le16(r.data() + at + 0x14), le32(r.data() + at + 0x10));

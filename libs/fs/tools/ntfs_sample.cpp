@@ -6,8 +6,8 @@
 // the same files in a folder. CI on Windows attaches the VHD, runs chkdsk on the volume and compares the files, so
 // Windows itself checks the NTFS writer and the NTFS editor.
 //
-// Usage: dc_ntfs_sample VHD FOLDER [--large]
-//   --large adds a file of 4 GiB + 1 MiB.
+// Usage: dc_ntfs_sample VHD FOLDER [--large | --small]
+//   --large adds a file of 4 GiB + 1 MiB. --small makes a volume of less than 100 MiB, for a test with many copies.
 // The tool also writes the $UpCase table of the volume to VHD.upcase (65,536 little-endian 16-bit values).
 
 #include <deckcast/fs/fat32.hpp>
@@ -201,10 +201,13 @@ int main(int argc, char** argv) {
         return report.value().repaired() ? 0 : 1;
     }
     if (argc < 3) {
-        std::fprintf(stderr, "Usage: dc_ntfs_sample VHD FOLDER [--large] | dc_ntfs_sample --chkdsk DISK OFFSET\n");
+        std::fprintf(stderr,
+                     "Usage: dc_ntfs_sample VHD FOLDER [--large | --small] | dc_ntfs_sample --chkdsk DISK OFFSET\n");
         return 2;
     }
-    const bool large = argc > 3 && std::string(argv[3]) == "--large";
+    const std::string size = argc > 3 ? argv[3] : "";
+    const bool large = size == "--large";
+    const bool small = size == "--small";
     std::vector<FatNode> nodes{
         sample("EFI/BOOT/BOOTX64.EFI", 100000, 1),
         sample("readme.txt", 150, 2),
@@ -213,7 +216,7 @@ int main(int argc, char** argv) {
         sample("a.txt", 5, 5),
         sample("B.TXT", 5, 6),
         sample("Tr\xC3\xA8s long nom de fichier avec accents.txt", 10, 7),
-        sample("sources/install.wim", u64{64} << 20, 9),
+        sample("sources/install.wim", small ? u64{1} << 20 : u64{64} << 20, 9),
         sample("deep/1/2/3/4/5/6/7/8/leaf.txt", 1234, 10),
     };
     for (int i = 0; i < 2000; ++i) {
@@ -226,7 +229,7 @@ int main(int argc, char** argv) {
     for (const auto& n : nodes) {
         file_bytes += n.size;
     }
-    const u64 volume = (file_bytes + (u64{256} << 20)) / (u64{1} << 20) * (u64{1} << 20);
+    const u64 volume = (file_bytes + (small ? u64{32} << 20 : u64{256} << 20)) / (u64{1} << 20) * (u64{1} << 20);
     const u64 disk = volume + (u64{1} << 20);
     const std::filesystem::path vhd = argv[1];
     {

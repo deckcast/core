@@ -120,6 +120,28 @@ void for_each_bit_run(std::span<const u8> bitmap, u64 from, u64 to, bool value,
     }
 }
 
+/// Walks the free runs of the bitmap, and in each run goes past the used ranges.
+std::optional<u64> find_free_run(std::span<const u8> bitmap, const std::vector<LedgerExtent>& used, u64 from, u64 to,
+                                 u64 count) {
+    u64 bit = from;
+    while (bit < to) {
+        const u64 start = next_bit(bitmap, bit, to, false);
+        const u64 end = next_bit(bitmap, start, to, true);
+        u64 at = start;
+        auto it = std::lower_bound(used.begin(), used.end(), at,
+                                   [](const LedgerExtent& e, u64 v) { return e.first + e.count <= v; });
+        while (at + count <= end) {
+            if (it == used.end() || it->first >= at + count) {
+                return at;
+            }
+            at = std::max(at, it->first + it->count);
+            ++it;
+        }
+        bit = end;
+    }
+    return std::nullopt;
+}
+
 /// Counts whole bytes with popcount and the bits of the last byte one by one.
 u64 count_set_bits(std::span<const u8> bitmap, u64 bits) noexcept {
     const u64 whole = std::min<u64>(bits / 8, bitmap.size());
@@ -198,6 +220,18 @@ Result<void> VolumeChecker::read(u64 offset, std::span<u8> out) {
     return {};
 }
 
+/// Reads whole blocks, then puts the changed sectors over them.
+Result<void> VolumeChecker::PatchedView::read(u64 first, u32 count, std::span<u8> out) {
+    if (auto r = checker_.source_.read(first, count, out); !r.ok()) {
+        return r;
+    }
+    if (!checker_.patched_.empty()) {
+        const u64 block = block_size();
+        checker_.overlay(first * block, out.first(static_cast<usize>(count * block)));
+    }
+    return {};
+}
+
 /// Finds the first changed sector that can touch the read, then copies each changed sector inside the read.
 void VolumeChecker::overlay(u64 offset, std::span<u8> out) const {
     const u64 block = source_.block_size();
@@ -239,11 +273,29 @@ Result<void> VolumeChecker::patch(u64 offset, std::span<const u8> bytes) {
     return {};
 }
 
-/// Joins the sectors that follow each other into writes of up to 1 MiB.
+/// Makes the copies in steps of 1 MiB, then joins the changed sectors that follow each other into writes of up to 1
+/// MiB.
 Result<u64> VolumeChecker::apply(RawDrive& drive, u64 volume_offset) {
     const u64 block = source_.block_size();
     constexpr u64 kMaxWrite = u64{1} << 20U;
     std::vector<u8> run;
+    u64 copied = 0;
+    for (const auto& c : copies_) {
+        for (u64 done = 0; done < c.bytes; done += run.size()) {
+            run.resize(static_cast<usize>(std::min(kMaxWrite, c.bytes - done)));
+            if (c.fill) {
+                std::fill(run.begin(), run.end(), *c.fill);
+            } else if (auto r = source_.read_bytes(c.from + done, run); !r.ok()) {
+                return r.error();
+            }
+            if (auto w = drive.write(volume_offset + c.to + done, run); !w.ok()) {
+                return w.error();
+            }
+        }
+        copied += c.bytes / block;
+    }
+    copies_.clear();
+    run.clear();
     u64 run_first = 0;
     const auto write_run = [&]() -> Result<void> {
         if (run.empty()) {
@@ -267,7 +319,7 @@ Result<u64> VolumeChecker::apply(RawDrive& drive, u64 volume_offset) {
     if (auto r = write_run(); !r.ok()) {
         return r.error();
     }
-    const u64 count = patched_.size();
+    const u64 count = patched_.size() + copied;
     patched_.clear();
     return count;
 }
@@ -297,7 +349,7 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
     }
     ledger.finish();
     ledger.overlaps([&](u64 a, u64 b, u64 first, u64 count) {
-        if (repair_) {
+        if (repairing()) {
             on_shared(a, b, first, count);
         }
         if (a == b) {  // A chain with a loop adds its clusters twice: the loop has its own finding.
@@ -321,7 +373,7 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
     u64 at = 0;
     const auto lost_run = [&](u64 first, u64 count) {
         lost += count;
-        if (repair_) {
+        if (repairing()) {
             on_lost(first, count);
         }
         add(FindingLevel::warning, "bitmap-lost",
@@ -335,7 +387,7 @@ void VolumeChecker::check_allocation(ExtentLedger& ledger, std::span<const u8> b
         for_each_bit_run(bitmap, at, first, true, lost_run);
         for_each_bit_run(bitmap, first, end, false, [&](u64 f, u64 count) {
             free_in_use += count;
-            if (repair_) {
+            if (repairing()) {
                 on_free_in_use(f, count);
             }
             add(FindingLevel::problem, "bitmap-free-in-use",
@@ -365,12 +417,9 @@ struct CheckerEntry {
 
 /// The file systems with a checker. The order matters: exFAT before FAT.
 constexpr CheckerEntry kCheckers[] = {
-    {&has_ntfs, &check_ntfs, nullptr},
-    {&has_exfat, &check_exfat, &detail::make_exfat_checker},
-    {&has_fat, &check_fat, &detail::make_fat_checker},
-    {&has_ext, &check_ext, &detail::make_ext_checker},
-    {&has_hfsplus_volume, &check_hfsplus, nullptr},
-    {&has_hfs_volume, &check_hfs, nullptr},
+    {&has_ntfs, &check_ntfs, &detail::make_ntfs_checker}, {&has_exfat, &check_exfat, &detail::make_exfat_checker},
+    {&has_fat, &check_fat, &detail::make_fat_checker},    {&has_ext, &check_ext, &detail::make_ext_checker},
+    {&has_hfsplus_volume, &check_hfsplus, nullptr},       {&has_hfs_volume, &check_hfs, nullptr},
 };
 
 /// Gives the checker entry of the file system of a source, or nullptr.
@@ -463,8 +512,9 @@ Result<ConsistencyReport> check_volume(BlockSource& volume, const CheckOptions& 
 /// The text is the same in each application.
 std::string_view repair_warning_text() noexcept {
     return "This may cause data loss. A repair writes to the volume: it can cut files whose clusters are damaged or "
-           "shared, delete entries and files that are not valid, move files that no folder names to lost+found, and "
-           "free clusters that no file uses. Make a copy of the volume first if its data is important. Do not use the "
+           "shared, delete entries and files that are not valid, move files that no folder names to lost+found or "
+           "found.000, and free clusters that no file uses. Make a copy of the volume first if its data is important. "
+           "Do not use the "
            "volume in another program during the repair.";
 }
 

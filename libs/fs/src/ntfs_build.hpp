@@ -33,6 +33,10 @@ constexpr u32 kIndexBlock = 4096;
 constexpr usize kStride = 512;
 /// The security id of all files.
 inline constexpr u32 kSecurityId = 0x100;
+/// The bytes of the header of an $SDS entry: the hash, the security ID, the offset and the length.
+inline constexpr usize kSdsHeader = 20;
+/// The bytes of a block of $SDS; a copy of the block follows it.
+inline constexpr usize kSdsBlockBytes = usize{256} << 10U;
 /// The attribute types.
 enum : u32 {
     kStandardInformation = 0x10,
@@ -214,16 +218,37 @@ struct IndexNode {
 /// Puts the entries of a node, with the flags and the sub-node VCNs, from a place; gives the bytes put.
 usize put_entries(const IndexNode& node, u8* out, u64 vcn_per_block);
 
-/// Builds a B+ tree of entries: INDX blocks from the leaves up, until the entries of the top fit in the root.
-/// Gives the root node; the blocks get their nodes in the order of their numbers.
-[[nodiscard]] IndexNode build_tree(std::vector<IndexEntry> entries, usize root_space, std::vector<IndexNode>& blocks);
+/// Gives the bytes before the entries of an INDX block: the header with its update sequence array.
+constexpr usize index_header_bytes(usize block_bytes) noexcept {
+    return align8(0x28 + 2 * (1 + block_bytes / kStride));
+}
 
-/// Makes an INDX block of a node at a VCN.
-[[nodiscard]] std::vector<u8> index_block(const IndexNode& node, u64 vcn, u64 vcn_per_block);
+/// Builds a B+ tree of entries: INDX blocks of block_bytes from the leaves up, until the entries of the top fit in the
+/// root. Gives the root node; the blocks get their nodes in the order of their numbers.
+[[nodiscard]] IndexNode build_tree(std::vector<IndexEntry> entries, usize root_space, std::vector<IndexNode>& blocks,
+                                   usize block_bytes = kIndexBlock);
 
-/// Makes an $INDEX_ROOT value with a node.
+/// Makes an INDX block of block_bytes of a node at a VCN.
+[[nodiscard]] std::vector<u8> index_block(const IndexNode& node, u64 vcn, u64 vcn_per_block,
+                                          usize block_bytes = kIndexBlock);
+
+/// Makes an $INDEX_ROOT value with a node, for INDX blocks of block_bytes.
 [[nodiscard]] std::vector<u8> index_root(u32 indexed_type, u32 collation, const IndexNode& node, bool large,
-                                         u64 vcn_per_block, u32 cluster_bytes);
+                                         u64 vcn_per_block, u32 cluster_bytes, usize block_bytes = kIndexBlock);
+
+/// Makes an entry of a view index ($SII, $SDH, $R, $O, $Q): the key and the data after it, in an entry of length bytes.
+[[nodiscard]] IndexEntry view_entry(std::span<const u8> key, std::span<const u8> data, usize length);
+
+/// Makes the $SDS stream of $Secure with one descriptor, of the ID kSecurityId, and its copy: everyone can do all.
+[[nodiscard]] std::vector<u8> security_stream();
+
+/// Makes an entry of an index of $Secure.
+/// @param header The header of an $SDS entry (kSdsHeader bytes).
+/// @param by_hash True for $SDH, false for $SII.
+[[nodiscard]] IndexEntry security_entry(std::span<const u8> header, bool by_hash);
+
+/// Makes the $AttrDef table: 15 attribute definitions and an empty one, 160 bytes each.
+[[nodiscard]] std::vector<u8> attribute_definitions();
 
 /// Gives the upper case of a name with the table of ntfs_upcase_table().
 [[nodiscard]] std::u16string upcase(std::u16string_view name);
