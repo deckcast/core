@@ -1,6 +1,6 @@
 # dc_sacd
 
-`dc_sacd` is layer 3 of core. It has the data of SACD mastering (Dub milestone 8, step 5): the project of an SACD album, its rules check and its project file. It uses `dc_base` and `dc_dsp` (for the fade curves).
+`dc_sacd` is layer 3 of core. It has the data of SACD mastering (Dub milestone 8, step 5): the project of an SACD album, its rules check, its project file and the render of the DSD of its areas. It uses `dc_base`, `dc_formats` (the DSF and DSDIFF files) and `dc_dsp` (PCM to DSD, the DST decoder and the DSD edits).
 
 The data model and the rules come from the rules sheet of the `deckcast/dub-re-psa` reference design (MECHANICS.md). The plan is `docs/specs/hi-res-mastering.md`, section 3. Do not copy code from the reference repository.
 
@@ -10,6 +10,7 @@ The data model and the rules come from the rules sheet of the `deckcast/dub-re-p
 | --- | --- |
 | `deckcast/sacd/project.hpp` | `Project`, `Disc`, `DiscType`, `Area`, `AreaKind`, `Clip`, `Track`, `ChannelGroups`, `TextChannel`, `CharacterSet`, `TextItem`, `TextType`, `Texts`, `Genre`, `GenreTable`, `Date`, `new_project`, `add_clip`, `tracks_from_clips`, `area_length`, `clip_start`, `text_of`, `set_text`, `format_timecode` and `parse_timecode` |
 | `deckcast/sacd/check.hpp` | `check_project`, `CheckOptions`, `AudioProbe`, `AudioProbeFn`, `Issue`, `Severity`, `has_errors`, `is_valid_isrc` and `encoded_size` |
+| `deckcast/sacd/render.hpp` | `render_area`, `render_area_audio`, `RenderReport`, `read_clip`, `probe_audio`, `PcmBlock`, `PcmReadFn`, `ClipReadFn`, `DsdSinkFn` and `kFrameBytes` |
 | `deckcast/sacd/project_file.hpp` | `project_to_json`, `project_from_json`, `write_project` and `read_project` (format `deckcast-sacd-project`, version 1) |
 
 ## Project
@@ -36,6 +37,20 @@ The file checks use `CheckOptions::probe`, which the program gives (Dub uses `dc
 
 Estimates (as in the reference design): the code list of the Japanese genre table is not known, so the check accepts the codes 110 to 990 in steps of 10. The Asian character sets count two bytes for each character that is not ASCII, and the check does not have their code tables. The sizes of text count a zero byte at the end of each item.
 
+## Render
+
+`render_area` makes the DSD64 of an area, one clip at a time, and gives each clip to a sink. Thus only one clip is in memory. `render_area_audio` collects all the clips in one `DsdAudio`.
+
+| Source | What the render does |
+| --- | --- |
+| DSF or DSDIFF with plain DSD64 | Cuts the frames of the clip (4704 bytes of each channel in a frame). The DSD bits do not change |
+| DSDIFF with DST | Decodes the frames of the clip with `dsp::DstDecoder` |
+| Other files (PCM) | `PcmReadFn` of the program reads the clip at 1, 2, 4 or 8 times 44.1 kHz, and `dsp::PcmToDsd` makes DSD64 of the exact length |
+
+Then the gain of the clip and its fades change only their frames, through DXD (`dsp::apply_dsd_gain` and `dsp::apply_dsd_fade`). The edits stay inside the clip. The cut from one clip to the next is on a frame edge, with no change of the bits. The report gives the clips that kept their bits, the edits, the modulator resets and the largest error of a join.
+
+`read_clip` reads a DSD file whole into memory. `probe_audio` reads the header of a DSD file (the first 1 MiB) for the rules check, and gives other files to the probe of the program.
+
 ## Tests and benchmarks
 
-The tests make projects with each problem and look for its issue, and write and read project files. The benchmarks check a large project (two areas of 255 tracks with 20 index points each) and write it to JSON and read it back.
+The tests make projects with each problem and look for its issue, and write and read project files. The render tests cut DSF, DSDIFF and DST files and compare the bits, convert PCM and measure the level, measure the level of a gain and of fades, and check the errors. The benchmarks check a large project (two areas of 255 tracks with 20 index points each), write it to JSON and read it back, render two cuts of a DSF file, and convert 1 s of PCM.

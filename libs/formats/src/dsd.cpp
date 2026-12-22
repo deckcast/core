@@ -88,6 +88,13 @@ Result<std::vector<Chunk>> dsdiff_chunks(std::span<const std::byte> bytes, u64 b
         const std::byte* p = bytes.data() + at;
         const u64 size = read_be<8>(p + 4);
         if (size > end - at - 12) {
+            // The bytes can be only the start of a file (a probe of the header). Then an audio chunk can go past
+            // them: keep it, as the last chunk. Other chunks must be whole.
+            const std::string_view id(reinterpret_cast<const char*>(p), 4);
+            if (end == bytes.size() && (id == "DSD " || id == "DST " || id == "DSTF")) {
+                chunks.push_back({id, at + 12, size});
+                break;
+            }
             return parse_error("A DSDIFF chunk is larger than its form.");
         }
         chunks.push_back({std::string_view(reinterpret_cast<const char*>(p), 4), at + 12, size});
@@ -199,7 +206,7 @@ Result<DsdInfo> probe_dsdiff(std::span<const std::byte> bytes) {
         }
         info.data_offset = data->offset;
         info.data_bytes = data->size;
-        auto inner = dsdiff_chunks(bytes, data->offset, data->offset + data->size);
+        auto inner = dsdiff_chunks(bytes, data->offset, std::min<u64>(data->offset + data->size, bytes.size()));
         if (!inner.ok()) {
             return inner.error();
         }
