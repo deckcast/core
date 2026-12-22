@@ -23,8 +23,7 @@ These documents describe the CD and DVD formats that DeckCast reads and writes. 
 | [Recordable discs](dvd-recordable.md) | DVD-R, DVD-RW, DVD+R, DVD+RW and DVD-RAM |
 | [File system](dvd-filesystem.md) | How files are stored on a DVD |
 | [DVD-Video](dvd-video.md) | Films, menus and navigation |
-
-A DVD-Audio book will follow.
+| [DVD-Audio](dvd-audio.md) | High-resolution music |
 
 ## Good to know
 

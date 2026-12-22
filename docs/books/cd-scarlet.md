@@ -103,7 +103,7 @@ Positions that are not in the table are reserved or are for features after versi
 | 6 | Big5 (Chinese) |
 | 7 | ISO 8859-1 with escape sequences |
 
-**Genre:** a table number (0 = not used, 1 = general, 2 = Japanese), two reserved bytes and an index. The general table has the indexes 1 to 29, for example 5 = classical, 14 = jazz, 20 = pop and 23 = rock.
+**Genre:** a table number (0 = not used, 1 = general, 2 = Japanese), a reserved byte and an index of two bytes. The general table has the indexes 1 to 29, for example 5 = classical, 14 = jazz, 20 = pop and 23 = rock.
 
 ### 3.2 Disc text
 
