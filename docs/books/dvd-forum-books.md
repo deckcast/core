@@ -11,7 +11,7 @@ We searched the web and the Internet Archive for the title of each book in Decem
 | DVD-ROM, part 1: physical | 1.05 | [dvd-physical.md](dvd-physical.md) | ECMA-267, ECMA-268 |
 | DVD-ROM, part 2: file system | 1.05 | [dvd-filesystem.md](dvd-filesystem.md) | ECMA-167, UDF, ECMA TR/71 |
 | DVD-Video, part 3 | 1.14 | [dvd-video.md](dvd-video.md) | Open descriptions |
-| DVD-Audio, part 4 | 1.21 | [dvd-audio.md](dvd-audio.md) | Open description, patents |
+| DVD-Audio, part 4 | 1.21 | [dvd-audio.md](dvd-audio.md), [dvd-audio-programs.md](dvd-audio-programs.md) | Open description, patents, open programs |
 | Packed PCM (MLP) reference | 1.0 | None | A printed copy is in the National Diet Library of Japan |
 | DVD-ENAV, part 5: enhanced navigation | 0.9 | None | None found |
 

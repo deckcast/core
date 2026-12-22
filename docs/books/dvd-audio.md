@@ -4,6 +4,8 @@ This document describes a DVD-Audio disc: the files, the audio packs and the nav
 
 DeckCast wrote this document. It is not the DVD-Audio book of the DVD Forum, and we did not read that book. The sources are an open description from the analysis of discs, a technical guide of Pioneer, a public patent of JVC and the manual of an authoring program: see section 10. They do not explain all the fields.
 
+Open source programs explain more fields. Those facts are in a different document, [dvd-audio-programs.md](dvd-audio-programs.md), so that this document has only facts from written descriptions.
+
 ## 1 Conventions
 
 - Positions are decimal, from 0. Numbers have the most significant byte first.
@@ -117,7 +119,7 @@ Flags in byte 6 (P):
 
 - A frame is 75 PTS units in the 48 kHz family and 81.63 PTS units in the 44.1 kHz family.
 - 16-bit samples are signed. The channels follow each other for each sample.
-- The byte order of 20-bit and 24-bit samples is not in our sources.
+- The byte order of 20-bit and 24-bit samples, and the order of the two groups, are in [dvd-audio-programs.md](dvd-audio-programs.md), section 2.
 - The maximum rate is 9.6 Mbit/s for LPCM and for MLP. Six channels with 96 kHz and 24 bits need 13.824 Mbit/s, so they are possible only with MLP.
 
 ### 3.4 Channel assignment
@@ -166,7 +168,7 @@ For example, L, R and C with 96 kHz and 24 bits, and LFE, Ls and Rs with 48 kHz 
 
 ### 3.5 MLP
 
-MLP is a lossless compression. A packet with MLP also has a decoding time (DTS), approximately 1 ms before the PTS. Our sources do not describe the packing of MLP.
+MLP is a lossless compression. A packet with MLP also has a decoding time (DTS), approximately 1 ms before the PTS. The packing of MLP is in [dvd-audio-programs.md](dvd-audio-programs.md), section 3.
 
 ### 3.6 Bit shift
 
@@ -252,7 +254,7 @@ A track in the video part of the disc has `0249h` as its first PTS, and zero in 
 
 ## 5 AUDIO_TS.IFO
 
-The file has 3 sectors when the disc has no menu and no still pictures. This document does not describe the sectors after the third sector.
+The file has 3 sectors when the disc has no menu and no still pictures. The sectors for the menu and the text are in [dvd-audio-programs.md](dvd-audio-programs.md), section 4.
 
 ### 5.1 Sector 1: the manager
 
@@ -384,12 +386,12 @@ Title header:
 | 2 | 1 | Number of tracks |
 | 3 | 1 | Number of cells (P). It was equal to the number of tracks |
 | 4 | 4 | Length in PTS units |
-| 8 | 4 | `00000000h` (?) |
-| 12 | 2 | `0010h`. Probably a pointer to the track records (?) |
-| 14 | 2 | Position of the cell records, from the start of the title header |
-| 16 | 2 | `0000h` (?) |
+| 8 | 2 | Reserved (P) |
+| 10 | 2 | Position of the track records, from the start of the title header: `0010h` (P) |
+| 12 | 2 | Position of the cell records, from the start of the title header: 16 + 20 × number of tracks (P) |
+| 14 | 2 | Zero without still pictures. With still pictures, the position of the table in section 6.3 |
 
-The patent has a shorter header of 16 bytes. The pointer to the track records is there at position 10, and the pointer to the cell records is at position 12. The table above gives the positions that were seen on discs.
+The title header has 16 bytes. The open description of section 10 has two more bytes, but the patent and the programs do not.
 
 Track record, 20 bytes:
 
@@ -424,6 +426,41 @@ Cell record, 12 bytes:
 | 2 | 2 | Reserved |
 | 4 | 4 | First sector of the cell, from the start of the first AOB file |
 | 8 | 4 | Last sector of the cell, from the start of the first AOB file |
+
+### 6.3 Still picture lists
+
+A title with still pictures has one more table after its cell records (P). It gives a list of pictures to each track.
+
+First, a record of 6 bytes for each track:
+
+| Pos | Len | Contents |
+| --- | --- | --- |
+| 0 | 1 | Number of the picture set: 1 to 99 |
+| 1 | 1 | Display mode. Bits 3–2: 0 = at a fixed time (slide show), 1 = the user turns the pages. Bits 1–0: 0 = in sequence, 1 = random, 3 = shuffle |
+| 2 | 2 | First byte of the display list of this track |
+| 4 | 2 | Last byte of the display list of this track |
+
+Then the display lists. A list has a maximum of 99 records of 10 bytes:
+
+| Pos | Len | Contents |
+| --- | --- | --- |
+| 0 | 1 | Number of the picture. Reserved for a random order |
+| 1 | 1 | Reserved |
+| 2 | 1 | Button that is selected when the picture starts |
+| 3 | 1 | Track that plays when the picture starts. Reserved if the user turns the pages |
+| 4 | 4 | Time of the picture in PTS units, from the first PTS |
+| 8 | 1 | Start effect: the mode in bits 7–4, the length in bits 3–0 |
+| 9 | 1 | End effect: the mode in bits 7–4, the length in bits 3–0 |
+
+| Mode | Effect |
+| --- | --- |
+| 0 | Cut |
+| 1 | Fade |
+| 2 | Dissolve |
+| 3, 4, 5, 6 | Wipe from the top, the bottom, the left, the right |
+| 7, 8 | Diagonal wipe from the left, the right |
+
+The patent does not give the unit of the length.
 
 ## 7 Which table a player uses
 
@@ -477,6 +514,32 @@ Format of the still pictures (P):
 | 5–3 | 0 = 720 × 480 or 720 × 576 pixels |
 | Other bits | Reserved |
 
+### 7.3 AUDIO_SV.IFO and AUDIO_SV.VOB
+
+`AUDIO_SV.IFO` has the picture sets of the disc (P):
+
+| Pos | Len | Contents |
+| --- | --- | --- |
+| 0 | 12 | Identifier |
+| 12 | 2 | Number of picture sets |
+| 14 | 2 | Reserved |
+| 16 | 4 | Start of the pictures |
+| 20 | 4 | End of the pictures |
+| 24 | 8 | Attributes of the pictures: 4 records of 2 bytes |
+| 32 | 64 | Colors of the sub-pictures: 16 records of 4 bytes |
+| 96 | 792 | Picture sets: 99 records of 8 bytes |
+| 888 | … | Addresses of the pictures |
+
+`AUDIO_SV.VOB` has one object for each picture. An object has these packs:
+
+1. One highlight pack, for the buttons. It is there also when the picture has no buttons.
+2. Sub-picture packs, for the shapes of the buttons. Optional, for a maximum of 3 sub-pictures.
+3. Packs with one picture in MPEG format.
+
+The highlight data has 694 bytes: general data (22 bytes), 3 color records of 8 bytes and 36 button records of 18 bytes. This is the size and the structure of the highlight data in [dvd-video.md](dvd-video.md), section 6.2. A button has one command.
+
+The values that programs use, and the fields of a picture set, are in [dvd-audio-programs.md](dvd-audio-programs.md), section 5.
+
 ## 8 Limits
 
 | Item | Maximum |
@@ -494,12 +557,13 @@ Format of the still pictures (P):
 
 ## 9 Not in this document
 
-- The menu tables, the still pictures and the packing of MLP: our sources do not describe them.
+- The menu tables, the text tables and the packing of MLP: see [dvd-audio-programs.md](dvd-audio-programs.md).
+- The compression of MLP.
 - The copy protection of DVD-Audio.
 
 ## 10 Sources
 
 - [Unofficial DVD-Audio Specification](https://dvd-audio.sourceforge.io/spec/), DVD-Audio Tools project: an open description from the analysis of discs.
 - [DVD Technical Guide](https://www.cdrinfo.com/d7/content/dvd-technical-guide) by the research department of Pioneer, chapter 5: the channel groups, the bit shift, the mix to stereo, the pictures and the text.
-- Patent [JP 3832747](https://patents.google.com/patent/JP3832747B2/en) of JVC: the bits of the private header and of the title set. These fields have the mark (P).
+- Patent [JP 3832747](https://patents.google.com/patent/JP3832747B2/en) of JVC: the bits of the private header and of the title set, the title header and the still pictures. These fields have the mark (P).
 - Appendix B of the manual of DVD-Audio Creator, Sonic Solutions: the groups, the types of player, the size of the mix tables, the picture sets and the text pages.
