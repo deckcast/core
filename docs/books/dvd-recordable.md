@@ -2,7 +2,7 @@
 
 This document describes DVD-R, DVD-RW, DVD+R, DVD+R DL, DVD+RW and DVD-RAM: how each disc gives the position before the recording, where its areas are, and how a recorder adds data.
 
-DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Alliance. The sources are free standards: see section 8.
+DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Alliance. The sources are free standards: see section 9.
 
 ## 1 Conventions
 
@@ -235,7 +235,33 @@ DVD-RAM is made for use as a removable drive. It has defect management and no le
 | Slipping | At the format of the disc | The logical sectors skip the bad sectors. This does not make the drive slower |
 | Linear replacement | In use | A spare block replaces the bad block. The drive must move to the spare area |
 
-## 8 Sources
+## 8 File system
+
+These rules are for a disc that a DVD recorder and a computer both use. The file system is UDF 2.00. The minimum versions to read and to write are also 2.00. The structures are in [dvd-filesystem.md](dvd-filesystem.md), but UDF 2.00 uses `NSR03` and descriptor version 3.
+
+A DVD-Video disc is different. It uses UDF 1.02, also on a recordable disc.
+
+| Item | DVD-RAM | DVD-RW, restricted overwrite | DVD-R, incremental |
+| --- | --- | --- | --- |
+| Partition | Overwritable (access type 4) | Sparable | Write once, with a virtual partition |
+| Sparing table | No | Yes, two copies for video recording | No |
+| Virtual allocation table (VAT) | No | No | Yes |
+| Free space | Table or bitmap | Bitmap | Not recorded |
+| Packet | | 16 sectors | A multiple of 16 sectors |
+
+- A packet starts at a sector number that is a multiple of 16. It thus agrees with the ECC blocks.
+- The *sparing table* gives the new position of each bad packet.
+- The *VAT* gives the sector of each virtual address. The recorder writes a new VAT when it adds data, so that a file entry can move on a disc that you write once.
+
+| Virtual address | Use |
+| --- | --- |
+| 0 | File set |
+| 1 | File entry of the root folder |
+| 2 to 255 | File entries of `DVD_RTAV` and of its files |
+
+A video recorder puts its files in the `DVD_RTAV` folder of the root folder. The recordings are real-time files: the file type in the ICB tag is 249. Other programs must not change this folder. The free space of DVD-RAM is then always a bitmap.
+
+## 9 Sources
 
 | Format | Standard |
 | --- | --- |
@@ -246,3 +272,4 @@ DVD-RAM is made for use as a removable drive. It has defect management and no le
 | DVD+RW | [ECMA-337](https://ecma-international.org/publications-and-standards/standards/ecma-337/) |
 | DVD+RW DL | [ECMA-374](https://ecma-international.org/publications-and-standards/standards/ecma-374/) |
 | DVD-RAM | [ECMA-330](https://ecma-international.org/publications-and-standards/standards/ecma-330/) |
+| File system | [ECMA TR/112, part 5](https://ecma-international.org/wp-content/uploads/ECMA_TR-112-5_1st_edition_december_2023.pdf): UDF 2.00, section 6.12 |
