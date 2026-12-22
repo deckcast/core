@@ -149,8 +149,13 @@
     ],
     "hfs_fsck": [
       "libs/fs/*/hfs_check*",
+      "libs/fs/*/hfs_repair*",
       "libs/fs/*/hfsplus_check*",
+      "libs/fs/*/hfsplus_repair*",
+      "libs/fs/*/report_text.*",
       "libs/fs/*/volume_check*",
+      "libs/fs/tests/hfsplus_image.hpp",
+      "libs/fs/tools/disc_image.cpp",
       "tools/hfs_fsck_check.py"
     ],
     "ntfs_deleted": [

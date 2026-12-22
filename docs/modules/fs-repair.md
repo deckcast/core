@@ -1,8 +1,8 @@
 # dc_fs: repair of volumes
 
-This file gives the overview of the repair in `deckcast/fs/volume_check.hpp`. The change for each finding code is in [fs-repair-fat.md](fs-repair-fat.md) (FAT12, FAT16, FAT32 and exFAT) and [fs-repair-ext.md](fs-repair-ext.md) (ext2, ext3 and ext4). The checks are in [fs-check.md](fs-check.md).
+This file gives the overview of the repair in `deckcast/fs/volume_check.hpp`. The change for each finding code is in [fs-repair-fat.md](fs-repair-fat.md) (FAT12, FAT16, FAT32 and exFAT), [fs-repair-ext.md](fs-repair-ext.md) (ext2, ext3 and ext4) and [fs-repair-hfs.md](fs-repair-hfs.md) (HFS+ and HFSX). The checks are in [fs-check.md](fs-check.md).
 
-`repair_volume()` repairs a volume on a `RawDrive` (a removable drive, an image file through `FileDrive`, or a `MemoryDrive`), as `fsck -a` does. File systems with a repair: FAT12, FAT16, FAT32, exFAT, ext2, ext3 and ext4. Other open-source tools repair these file systems fully, and CI compares the result with them.
+`repair_volume()` repairs a volume on a `RawDrive` (a removable drive, an image file through `FileDrive`, or a `MemoryDrive`), as `fsck -a` does. File systems with a repair: FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS+ and HFSX. Other open-source tools repair these file systems fully, and CI compares the result with them.
 
 ## Data loss
 
@@ -39,6 +39,8 @@ The repair is a mode of the checkers, not a second walk of the volume. The same 
 
 `detail::ExtChecker` keeps the bitmaps, the group descriptors and the superblock in memory and writes the changed parts at the end of the pass, with their checksums. In the repair mode it keeps the place of each block reference (an extent, an extent index or a block pointer), so that it can copy shared blocks and point the reference to the copy, as e2fsck does.
 
+`detail::HfsTreeChecker` keeps a copy of the leaf records of each B-tree. A change to a field of a record writes the field in its node. A change that adds or removes records, or damage to a tree, makes it write the whole B-tree again from its leaf records at the end of the pass. `detail::HfsPlusChecker` keeps the volume header and the allocation file in memory, and the place of each fork, so that it can cut a fork, copy shared blocks and point the extent to the copy, as fsck_hfs does.
+
 `detail::FatTableChecker` keeps the FAT changes in memory and writes the changed FAT sectors to each FAT copy at the end of the pass. It keeps the entry of each file (the places of its records), so that a repair of a chain can change the first cluster and the size of the entry. The subclasses give the form of the entry: `FatChecker::set_entry()` writes a short record, and `ExfatChecker::set_entry()` writes the Stream Extension entry and the set checksum.
 
 ## Tests and CI
@@ -47,4 +49,6 @@ The repair is a mode of the checkers, not a second walk of the volume. The same 
 - `tools/fat_fsck_check.py` (CI, Linux) damages volumes that mkfs.fat, mtools, mkfs.exfat and the exFAT driver of Linux made. After `dc_disc_image repair --yes`, fsck.fat -n and fsck.exfat -n must give each volume as clean.
 - `tests/ext_check_test.cpp` damages ext4 volumes of mke2fs (with an htree folder from `e2fsck -D`) in 33 known ways, and ext2, ext3, ext4 with blocks of 1024 bytes and ext4 without metadata checksums in other ways. After each repair, the check and `e2fsck -fn` must both give a clean volume. Random damage must not stop the repair, and a repair that ends clean must give a volume that e2fsck also gives as clean.
 - `tools/ext_fsck_check.py` (CI, Linux) damages volumes that the ext4 driver of Linux filled. After `dc_disc_image repair --yes`, `e2fsck -fn` must give each volume as clean.
-- `BM_FatRepair`, `BM_ExfatRepair` and `BM_ExtRepair` time a repair that writes a whole FAT copy, a whole allocation bitmap and a whole block bitmap.
+- `tests/hfs_check_test.cpp` damages HFS+, HFSX and HFS+ volumes with blocks of 512 bytes of mkfs.hfsplus in 32 known ways, and catalogs with index nodes in other ways. After each repair, the check and `fsck.hfsplus -fn` must both give a clean volume. A repair that ends clean after random damage must give a volume that fsck.hfsplus also gives as clean.
+- `tools/hfs_fsck_check.py` (CI, Linux and macOS) damages HFS+ volumes of mkfs.hfsplus or hdiutil. After `dc_disc_image repair --yes`, fsck_hfs -fn must give each volume as clean.
+- `BM_FatRepair`, `BM_ExfatRepair`, `BM_ExtRepair` and `BM_HfsPlusRepair` time a repair that writes a whole FAT copy, a whole allocation bitmap, a whole block bitmap and a whole catalog B-tree.
