@@ -407,7 +407,7 @@ std::vector<Damage> folder_damage() {
              const u64 many = record(b, "Many");
              const usize blocks = data_of(b, many, kAttrIndexAllocation, u"$I30");
              u64 n = 0;
-             while ((b[blocks + n * build::kIndexBlock + 0x24] & 1U) == 0) {
+             while ((b[blocks + static_cast<usize>(n) * build::kIndexBlock + 0x24] & 1U) == 0) {
                  ++n;
              }
              in_block(n, [](std::span<u8> r) {
@@ -474,11 +474,11 @@ std::vector<Damage> folder_damage() {
 /// The damage of the system files.
 std::vector<Damage> system_damage() {
     std::vector<Damage> out{
-        {"boot-backup-differs", [](Bytes& b) { b[places_of(b).volume_bytes + 0x48] ^= 0xFF; }},
+        {"boot-backup-differs", [](Bytes& b) { b[static_cast<usize>(places_of(b).volume_bytes) + 0x48] ^= 0xFF; }},
         {"boot-mirror-place", [](Bytes& b) { b[0x38] ^= 0x07; }},
         {"boot-mft-place", [](Bytes& b) { b[0x30] ^= 0x07; }},
-        {"mirror-differs", [](Bytes& b) { b[places_of(b).mirror + 3 * kRecord + 300] ^= 1; }},
-        {"mirror-record", [](Bytes& b) { b[places_of(b).mirror + kRecord] ^= 1; }},
+        {"mirror-differs", [](Bytes& b) { b[static_cast<usize>(places_of(b).mirror + 3 * kRecord) + 300] ^= 1; }},
+        {"mirror-record", [](Bytes& b) { b[static_cast<usize>(places_of(b).mirror + kRecord)] ^= 1; }},
         {"mirror-size", in(kRecordMirror, of(kAttrData, {}, [](std::span<u8> a) { put_le64(a.data() + 48, 1024); }))},
         {"mirror-missing", in(kRecordMirror, without(kAttrData))},
         {"mft-bitmap-missing", in(kRecordMft, without(kAttrBitmap))},
@@ -738,7 +738,7 @@ TEST(NtfsRepair, RefusesAHibernatedWindows) {
     };
     ASSERT_TRUE(write_ntfs(drive, 0, drive.size(), {image}, NtfsOptions{}).ok());
     auto& b = drive.bytes();
-    b[places_of(b).volume_bytes + 0x48] ^= 0xFF;
+    b[static_cast<usize>(places_of(b).volume_bytes) + 0x48] ^= 0xFF;
     const auto before = b;
     const auto report = repair_volume(drive, 0, drive.size());
     ASSERT_FALSE(report.ok());
@@ -765,7 +765,8 @@ TEST(NtfsRepair, SurvivesDamagedVolumes) {
         const auto p = places_of(b);
         const bool all = round % 4 == 0;
         for (int i = 0; i < (all ? 400 : 40); ++i) {
-            b[all ? random() % b.size() : p.mft + random() % (440 * kRecord)] = static_cast<u8>(random());
+            b[static_cast<usize>(all ? random() % b.size() : p.mft + random() % (440 * kRecord))] =
+                static_cast<u8>(random());
         }
         MemoryDrive drive(b.size());
         drive.bytes() = b;
