@@ -17,21 +17,42 @@
 \hyphenpenalty=10000 \exhyphenpenalty=10000
 \frenchspacing
 
-% ---- Colours: one fill and one border for each role -------------------------------------------------------
+% ---- Colours for a light page and for a dark page ---------------------------------------------------------
 
-% \role{name}{fill}{border} defines the TikZ style of a role.
-\newcommand{\role}[3]{%
-  \definecolor{#1fill}{HTML}{#2}\definecolor{#1edge}{HTML}{#3}%
+% \darkrules collects the style rules of the SVG file for a dark page. A browser uses them if the page or the
+% system is dark. LaTeX itself, and thus a PDF file, always uses the light colours.
+\newcommand{\darkrules}{}
+\edef\hashmark{\string#}
+
+% \darkrule{light colour}{dark colour} replaces a light colour on a dark page.
+\newcommand{\darkrule}[2]{%
+  \edef\darkrules{\darkrules
+    [fill='\hashmark#1' i]{fill:\hashmark#2}[stroke='\hashmark#1' i]{stroke:\hashmark#2}}}
+
+% \colour{name}{light}{dark} defines a colour with its two values.
+\newcommand{\colour}[3]{\definecolor{#1}{HTML}{#2}\darkrule{#2}{#3}}
+
+% \role{name}{light fill}{light border}{dark fill}{dark border} defines the TikZ style of a role.
+\newcommand{\role}[5]{%
+  \colour{#1fill}{#2}{#4}\colour{#1edge}{#3}{#5}%
   \tikzset{#1/.style={fill=#1fill,draw=#1edge}}}
-\role{data}{DCEFE3}{3D8B5F}
-\role{sync}{DBE8F8}{3A6EA8}
-\role{parity}{FBE6CF}{B8722A}
-\role{control}{E9E0F5}{7551A6}
-\role{empty}{EEF0F2}{8A96A1}
-\role{layer}{F6D5D5}{B04848}
-\role{clear}{EAF5FA}{7FA9BD}
-\definecolor{ink}{HTML}{1F2933}
-\definecolor{soft}{HTML}{5B6875}
+\role{data}   {DCEFE3}{3D8B5F}{17352A}{4FAE7D}
+\role{sync}   {DBE8F8}{3A6EA8}{172E4A}{5B95D6}
+\role{parity} {FBE6CF}{B8722A}{42301A}{D0914D}
+\role{control}{E9E0F5}{7551A6}{30254A}{9D7AD1}
+\role{empty}  {EEF0F2}{8A96A1}{252B33}{6E7A86}
+\role{layer}  {F6D5D5}{B04848}{4A2222}{D06A6A}
+\role{clear}  {EAF5FA}{7FA9BD}{1A3440}{6BA0B8}
+\colour{ink}  {1F2933}{E6EDF3}
+\colour{soft} {5B6875}{9DA7B1}
+\colour{frame}{D3D5D7}{30363D}
+\colour{paper}{FEFEFE}{161B22}
+
+% \writedarkrules puts the rules in the SVG file. A PDF file does not need them.
+\newcommand{\writedarkrules}{%
+  \ifnum\pdfoutput=0
+    \special{dvisvgm:rawdef <style>@media (prefers-color-scheme:dark){\darkrules}</style>}%
+  \fi}
 
 % ---- The frame of a diagram ---------------------------------------------------------------------------------
 
@@ -41,7 +62,7 @@
 
 \tikzset{
   every picture/.style={x=\unit,y=-\unit,line width=0.6pt,text=ink,font=\bookfont},
-  flow/.style={draw=soft,-{Triangle[length=5pt,width=4.5pt]},line width=0.9pt},
+  flow/.style={draw=soft,-{Triangle[length=5pt,width=4.5pt,fill=soft]},line width=0.9pt},
   detail/.style={draw=soft,dash pattern=on 3pt off 2.5pt},
   remark/.style={text=soft,font=\bookfontsmall,inner sep=0pt},
   heading/.style={font=\bookfont\bfseries,inner sep=0pt},
@@ -51,12 +72,13 @@
 % \begin{diagram}{title} draws the title, the contents and a border around them.
 % \cursor is the y position of the next shape.
 \newenvironment{diagram}[1]{%
+  \writedarkrules%
   \begin{tikzpicture}%
   \gdef\cursor{58}%
   \node[anchor=base west,inner sep=0pt,font=\fontsize{11}{13}\selectfont\bfseries] at (24,32) {#1};
 }{%
   \begin{pgfonlayer}{background}
-    \draw[draw=ink!20,fill=white,rounded corners=5pt]
+    \draw[draw=frame,fill=paper,rounded corners=5pt]
       (0,0) rectangle (960,0 |- {$(current bounding box.south)+(0,20)$});
   \end{pgfonlayer}
   \end{tikzpicture}}
@@ -183,7 +205,7 @@
 
 % \feedback{bit a}{bit b}{x of the return line}{x of the register end}: the exclusive-or of two bits, and its way back.
 \newcommand{\feedback}[4]{%
-  \node[circle,draw=ink,fill=white,inner sep=0pt,minimum size=22\unit] (xor) at ($(top-#1)!0.5!(top-#2)+(0,-22)$) {$+$};
+  \node[circle,draw=ink,fill=paper,inner sep=0pt,minimum size=22\unit] (xor) at ($(top-#1)!0.5!(top-#2)+(0,-22)$) {$+$};
   \draw[flow] (top-#1) |- (xor);
   \draw[flow] (top-#2) |- (xor);
   \draw[flow] (xor) -- (xor |- 0,78) -- (#3,78) -- (#3,144) -- (#4,144);
