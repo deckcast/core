@@ -10,7 +10,7 @@
 | [ci-test-selection.md](ci-test-selection.md) | How CI selects the tests and the black-box checks of a pull request, and when it runs all of them |
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
-| [books/README.md](books/README.md) | The disc books: our own descriptions of the CD formats (Red, Yellow, Green, Orange, White, Blue, Beige, Scarlet) and the DVD formats (read-only, recordable, file system, DVD-Video, DVD-Audio) |
+| [books/README.md](books/README.md) | The disc books: our own descriptions of the CD formats (Red, Yellow, Green, Orange, White, Blue, Beige, Scarlet) and the DVD formats (read-only, recordable, file system, DVD-Video, DVD-Audio, DVD-VR) |
 | [specs/asset-storage.md](specs/asset-storage.md) | The asset storage specification: storages, mounts, replicas, resolve, copies, caches and deployments |
 | [specs/removable-drives.md](specs/removable-drives.md) | Removable drives in a DJ set: the drive watcher, tracks that go offline and come back, guest drives, and decks that keep the track in memory |
 | [specs/mix-assist.md](specs/mix-assist.md) | Mix assist in Air and Floor: sync, phase lock, suggested cue points and loops without vocals |

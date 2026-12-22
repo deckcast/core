@@ -2,7 +2,7 @@
 
 This document describes a DVD-Audio disc: the files, the audio packs and the navigation tables.
 
-DeckCast wrote this document. It is not the DVD-Audio book of the DVD Forum, and we did not read that book. The sources are an open description from the analysis of discs and a technical guide of Pioneer: see section 10. They do not explain all the fields.
+DeckCast wrote this document. It is not the DVD-Audio book of the DVD Forum, and we did not read that book. The sources are an open description from the analysis of discs, a technical guide of Pioneer, a public patent of JVC and the manual of an authoring program: see section 10. They do not explain all the fields.
 
 ## 1 Conventions
 
@@ -13,6 +13,7 @@ DeckCast wrote this document. It is not the DVD-Audio book of the DVD Forum, and
 - *Relative* sectors count from the first sector of the file that has the pointer.
 - "Reserved" bytes are zero.
 - **(?)** marks a field whose meaning is not sure. The value is the value that was seen on discs.
+- **(P)** marks a meaning that comes only from the patent. JVC led the group that made the format, and the patent agrees with the values on discs. But a patent describes an example, so the final format can be different.
 
 ## 2 Structure
 
@@ -43,10 +44,10 @@ All files are in the folder `AUDIO_TS`, in this order on the disc, one after the
 
 | Part | Meaning |
 | --- | --- |
-| Group | What the user selects, for example an album. A maximum of 9 on a disc. A group is one title set |
+| Group | What the user selects: a list of titles that play one after the other. A maximum of 9 on a disc. Two groups can use the same title. In the usual layout, each group has its own title set |
 | Title | One or more tracks with the same audio format. They play without a gap |
 | Track (chapter) | One piece of music. A maximum of 99 in a group |
-| Index | A part of a track. It has one or more cells. The numbers start at 1 in each track. Optional |
+| Index | A part of a track. It has one or more cells. The numbers start at 1 in each track, to a maximum of 99. Optional |
 | AOB | An audio stream. It can hold more than one track of the same format |
 
 ## 3 Audio packs
@@ -74,16 +75,27 @@ An AOB is an MPEG program stream. Each sector is one pack. A pack has a pack hea
 | Pos | Len | Contents |
 | --- | --- | --- |
 | 0 | 1 | Coding: `A0h` = LPCM, `A1h` = MLP (?) |
-| 1 | 1 | Counter: 0 to 31, then 0 again |
-| 2 | 2 | Number of header bytes after this field |
+| 1 | 1 | Counter: 0 to 31, then 0 again. It is the number of the ISRC character in the next byte (P) |
+| 2 | 1 | One character of the UPC/EAN or ISRC code, or 0 (P) |
+| 3 | 1 | Number of header bytes after this field |
 | 4 | 2 | Position of the first complete audio frame. It counts from the last byte of this field |
-| 6 | 1 | `10h` for stereo, `00h` for surround (?) |
+| 6 | 1 | Flags: see below. `10h` was seen for stereo and `00h` for surround |
 | 7 | 1 | Sample size: group 1 in bits 7–4, group 2 in bits 3–0 |
 | 8 | 1 | Sample rate: group 1 in bits 7–4, group 2 in bits 3–0 |
-| 9 | 1 | `00h` (?) |
-| 10 | 1 | Channel assignment: section 3.4 |
-| 11 | 1 | `80h` (?) |
+| 9 | 1 | Type of the channel layout in bits 3–0: always 0 (P) |
+| 10 | 1 | Bits 7–5: bit shift of group 2 (P), section 3.6. Bits 4–0: channel assignment, section 3.4 |
+| 11 | 1 | Dynamic range control. `80h` = no change (P) |
 | 12 | … | Zero bytes to the end of the header |
+
+Flags in byte 6 (P):
+
+| Bits | Contents |
+| --- | --- |
+| 7 | 1 = the audio has emphasis |
+| 6 | Reserved |
+| 5 | 0 = a mix to stereo is permitted, 1 = not permitted |
+| 4 | 1 = the number of the mix table is valid |
+| 3–0 | Number of the mix table: section 3.7 |
 
 | Code | Sample size | Sample rate |
 | --- | --- | --- |
@@ -166,7 +178,7 @@ Group 2 frequently has a low level, so its highest bits have no information. The
 2. The disc stores the number of bits.
 3. The player shifts the samples down by the same number.
 
-Two bits need a peak level of less than −12 dB, and they give 12 dB more dynamic range. The bit shift is only for group 2 of LPCM, and only if its sample size is smaller than that of group 1. Each track can have a different value. Our sources do not give the position of the value on the disc.
+Two bits need a peak level of less than −12 dB, and they give 12 dB more dynamic range. The bit shift is only for group 2 of LPCM, and only if its sample size is smaller than that of group 1. Each track can have a different value. The value is in each audio pack (section 3.2) and in the record of the track (section 6.2).
 
 ### 3.7 Mix to stereo
 
@@ -182,7 +194,26 @@ R_{mix} &= \beta_0 L + \beta_1 R + \beta_2 C + \beta_3 L_s + \beta_4 R_s + \beta
 - With one surround channel, S uses the coefficients of Ls.
 - A coefficient can be negative. This inverts the phase of the channel.
 - The smallest step is 0.2 dB.
-- Each track can have different coefficients. They are in the title set: see section 6.1.
+- A title set has 16 tables of coefficients: see section 6.1. Each track has the number of its table.
+
+**Table, 18 bytes.** The order of the coefficients is our conclusion from a table of a disc, which had these bytes: `00 00 1E FF FF 1E 2D 2D 3C FF FF 3C 4B 4B 00 00`.
+
+| Pos | Len | Contents |
+| --- | --- | --- |
+| 0 | 2 | Phase: one bit for each coefficient (?) |
+| 2 | 12 | Six pairs of coefficients, for L, R, C, Ls, Rs and LFE. The first byte of a pair is *α*, the second byte is *β* (?) |
+| 14 | 4 | Reserved (?) |
+
+A coefficient byte *n* gives a level of −0.2 × *n* dB, and `FFh` is off (?). The table of the example thus means:
+
+| Channel | Level in the left output | Level in the right output |
+| --- | --- | --- |
+| L | −6 dB | Off |
+| R | Off | −6 dB |
+| C | −9 dB | −9 dB |
+| Ls | −12 dB | Off |
+| Rs | Off | −12 dB |
+| LFE | −15 dB | −15 dB |
 
 A disc can also have a stereo version and a surround version of the same track. The player then selects one of them, and does not mix.
 
@@ -297,25 +328,28 @@ The file usually has 2 sectors.
 | 28 | 4 | Last sector of this file. Relative |
 | 32 | 2 | Version: `0012h` |
 | 34 | 94 | Reserved |
-| 128 | 4 | Last byte of this table (?) |
-| 132 | 64 | Reserved |
+| 128 | 4 | Last byte of this table |
+| 132 | 60 | Reserved |
+| 192 | 4 | First sector of the video title set, if the title set uses one (P). Relative |
 | 196 | 4 | First sector of the AOB files. Relative |
 | 200 | 4 | Reserved |
 | 204 | 4 | Sector of the title table. Relative |
 | 208 | 48 | Reserved |
 | 256 | 128 | Audio formats: 8 records of 16 bytes |
-| 384 | 256 | Mix to stereo (section 3.7): 16 records of 16 bytes. The layout is not known |
+| 384 | 288 | Mix to stereo (section 3.7): 16 tables of 18 bytes (P) |
+| 672 | 32 | Reserved |
+| 704 | 2 | Format of the still pictures: section 7.2 (P) |
 
 Audio format record:
 
 | Pos | Len | Contents |
 | --- | --- | --- |
-| 0 | 2 | `0000h` = LPCM, `0100h` = MLP (?) |
-| 2 | 1 | Sample size, as in section 3.2 (?) |
-| 3 | 1 | Sample rate, as in section 3.2 (?) |
-| 4 | 1 | Channel assignment (?) |
-| 5 | 1 | `00h` (?) |
-| 6 | 10 | Reserved |
+| 0 | 1 | Coding: 0 = LPCM, 1 = MLP (?) |
+| 1 | 1 | Reserved |
+| 2 | 1 | Sample size, as in section 3.2 |
+| 3 | 1 | Sample rate, as in section 3.2 |
+| 4 | 1 | Bits 7–5: type of the channel layout, always 0 (P). Bits 4–0: channel assignment |
+| 5 | 11 | Reserved |
 
 ### 6.2 Sector 2: the title table
 
@@ -324,9 +358,23 @@ Audio format record:
 | 0 | 2 | Number of titles |
 | 2 | 2 | Reserved |
 | 4 | 4 | Last byte of this table |
-| 8 | … | A record of 8 bytes for each title: 4 bytes such as `81000000h` for title 1 and `82000000h` for title 2 (?), then the position of the title in this sector (4 bytes) |
+| 8 | … | A record of 8 bytes for each title: the category (4 bytes), then the position of the title in this sector (4 bytes) |
 
-Each title has a header, a record for each track, and a sector record for each track.
+Category. For example, `81000000h` is title 1 and `82000000h` is title 2:
+
+| Bits | Contents |
+| --- | --- |
+| 31 | 1 = the player can start here |
+| 30–24 | Number of the title |
+| 23–22 | Block of versions of the same title: 0 = no block, 1 = first in the block, 3 = last in the block (P) |
+| 21–20 | Difference in the block: 1 = coding, 2 = number of channels, 3 = both (P) |
+| 19–16 | 0 = one or two channels, 1 = more channels (P) |
+| 15–8 | Coding, as in section 6.1 (P) |
+| 7–0 | Reserved |
+
+A block is for a title that has, for example, a stereo version and a surround version. The player selects one of them.
+
+Each title has a header, a record for each track, and a record for each cell.
 
 Title header:
 
@@ -334,32 +382,48 @@ Title header:
 | --- | --- | --- |
 | 0 | 2 | `0000h` (?) |
 | 2 | 1 | Number of tracks |
-| 3 | 1 | Number of tracks again |
+| 3 | 1 | Number of cells (P). It was equal to the number of tracks |
 | 4 | 4 | Length in PTS units |
 | 8 | 4 | `00000000h` (?) |
-| 12 | 2 | `0010h` (?) |
-| 14 | 2 | Position of the sector records, from the start of the title header |
+| 12 | 2 | `0010h`. Probably a pointer to the track records (?) |
+| 14 | 2 | Position of the cell records, from the start of the title header |
 | 16 | 2 | `0000h` (?) |
+
+The patent has a shorter header of 16 bytes. The pointer to the track records is there at position 10, and the pointer to the cell records is at position 12. The table above gives the positions that were seen on discs.
 
 Track record, 20 bytes:
 
 | Pos | Len | Contents |
 | --- | --- | --- |
-| 0 | 2 | `C010h` for the first track, `0010h` for the other tracks (?) |
-| 2 | 2 | Reserved |
-| 4 | 1 | Track in the title |
+| 0 | 4 | Contents of the track: see below |
+| 4 | 1 | First cell of the track |
 | 5 | 1 | Reserved |
 | 6 | 4 | First PTS |
 | 10 | 4 | Length in PTS units |
-| 14 | 6 | Reserved |
+| 14 | 4 | Length of the pause in PTS units (P) |
+| 18 | 2 | Reserved |
 
-Sector record, 12 bytes:
+Contents of the track. For example, `C0100000h` was seen for the first track of a title, and `00100000h` for the other tracks:
+
+| Bits | Contents |
+| --- | --- |
+| 31 | Relation to the track before (P). 1 for the first track |
+| 30 | 1 = the clock starts again at this track (P) |
+| 29–27 | Number of the audio format record (P): section 6.1 |
+| 26–24 | Bit shift of group 2 (P) |
+| 23–22 | Reserved |
+| 21–16 | Mix to stereo: the same bits as bits 5–0 of byte 6 in section 3.2 (P) |
+| 15–0 | One flag for each type of real-time information, for example text (P) |
+
+Cell record, 12 bytes:
 
 | Pos | Len | Contents |
 | --- | --- | --- |
-| 0 | 4 | `01000000h` (?) |
-| 4 | 4 | First sector of the track, from the start of the first AOB file |
-| 8 | 4 | Last sector of the track, from the start of the first AOB file |
+| 0 | 1 | Index number: 1 or more |
+| 1 | 1 | Type (P). Bits 7–6: 0 = audio, 1 = audio with real-time information, 2 = silence, 3 = only a picture. Bits 3–0: 1 = a highlight of the music |
+| 2 | 2 | Reserved |
+| 4 | 4 | First sector of the cell, from the start of the first AOB file |
+| 8 | 4 | Last sector of the cell, from the start of the first AOB file |
 
 ## 7 Which table a player uses
 
@@ -371,7 +435,17 @@ Sector record, 12 bytes:
 
 A disc for all players has the same music in `AUDIO_TS` and `VIDEO_TS`. See [dvd-video.md](dvd-video.md) for the video part.
 
-### 7.1 Still pictures, text and video
+### 7.1 Types of player
+
+| Type | What it plays |
+| --- | --- |
+| Simple audio player | The list in `AUDIO_PP.IFO`, with a maximum of 314 tracks |
+| Audio player | The titles in sector 3 of `AUDIO_TS.IFO` |
+| Audio player with video, universal player | The titles in sector 2 of `AUDIO_TS.IFO`, the menu, the pictures and the video |
+
+The sound of a video title can be for all players or only for players with video. If a group has a video title that an audio player cannot play, then all of its titles must be of this type.
+
+### 7.2 Still pictures, text and video
 
 | Part | Rules |
 | --- | --- |
@@ -382,12 +456,34 @@ A disc for all players has the same music in `AUDIO_TS` and `VIDEO_TS`. See [dvd
 
 The text uses ISO 8859-1, or Music Shift JIS for Japanese.
 
+| Item | Value |
+| --- | --- |
+| Pictures in a set | A maximum of 99, and approximately 2 MB |
+| Effect of a new set | The player stops the sound during the load |
+| Order of the pictures | In sequence, or random |
+| Change of the picture | At a fixed time, or by the user |
+| Text page | 4 lines of 30 characters, or 2 lines of 15 Japanese characters |
+| Text of one language | A maximum of 64 KB |
+| Second audio stream | Optional, for example Dolby Digital. The first stream is LPCM or MLP |
+
+Format of the still pictures (P):
+
+| Bits | Contents |
+| --- | --- |
+| 15–14 | 0 = MPEG-1, 1 = MPEG-2 |
+| 13–12 | 0 = 525 lines and 60 Hz, 1 = 625 lines and 50 Hz |
+| 11–10 | 0 = 4:3, 3 = 16:9 |
+| 9–8 | For 16:9 on a 4:3 screen: 2 = only letterbox, 3 = not given |
+| 5–3 | 0 = 720 × 480 or 720 × 576 pixels |
+| Other bits | Reserved |
+
 ## 8 Limits
 
 | Item | Maximum |
 | --- | --- |
 | Groups | 9 |
 | Tracks in a group | 99 |
+| Indexes in a track | 99 |
 | Titles on a disc | 99 |
 | AOB files in a title set | 9 |
 | Audio formats in a title set | 8 |
@@ -405,3 +501,5 @@ The text uses ISO 8859-1, or Music Shift JIS for Japanese.
 
 - [Unofficial DVD-Audio Specification](https://dvd-audio.sourceforge.io/spec/), DVD-Audio Tools project: an open description from the analysis of discs.
 - [DVD Technical Guide](https://www.cdrinfo.com/d7/content/dvd-technical-guide) by the research department of Pioneer, chapter 5: the channel groups, the bit shift, the mix to stereo, the pictures and the text.
+- Patent [JP 3832747](https://patents.google.com/patent/JP3832747B2/en) of JVC: the bits of the private header and of the title set. These fields have the mark (P).
+- Appendix B of the manual of DVD-Audio Creator, Sonic Solutions: the groups, the types of player, the size of the mix tables, the picture sets and the text pages.

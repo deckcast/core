@@ -20,14 +20,15 @@ These documents describe the CD and DVD formats that DeckCast reads and writes. 
 | Book | Subject |
 | --- | --- |
 | [Read-only disc](dvd-physical.md) | The pressed DVD |
-| [Recordable discs](dvd-recordable.md) | DVD-R, DVD-RW, DVD+R, DVD+RW and DVD-RAM |
+| [Recordable discs](dvd-recordable.md) | DVD-R, DVD-RW, DVD+R, DVD+RW and DVD-RAM, and the dual-layer versions |
 | [File system](dvd-filesystem.md) | How files are stored on a DVD |
 | [DVD-Video](dvd-video.md) | Films, menus and navigation |
 | [DVD-Audio](dvd-audio.md) | High-resolution music |
+| [DVD-VR](dvd-vr.md) | Recordings of a DVD video recorder |
 
 ## Good to know
 
-- These are not the official books. They do not give a licence to use a logo or a patent.
+- These are not the official books. They do not give a licence to use a logo or a patent. [Compare them with the books of the DVD Forum](dvd-forum-books.md).
 - We used the official documents only to learn facts. We did not copy their text.
 - The documents do not describe copy protection.
 - Each document has a list of its sources at the end.

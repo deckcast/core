@@ -1,6 +1,6 @@
 # DVD: recordable and rewritable discs
 
-This document describes DVD-R, DVD-RW, DVD+R, DVD+R DL, DVD+RW and DVD-RAM: how each disc gives the position before the recording, where its areas are, and how a recorder adds data.
+This document describes DVD-R, DVD-RW, DVD+R, DVD+RW, their dual-layer versions (DL), and DVD-RAM: how each disc gives the position before the recording, where its areas are, and how a recorder adds data.
 
 DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Alliance. The sources are free standards and a technical guide of Pioneer: see section 9.
 
@@ -16,6 +16,8 @@ DeckCast wrote this document. It is not a book of the DVD Forum or the DVD+RW Al
 | --- | --- | --- | --- | --- | --- |
 | DVD-R | Once | 1 | 45 % to 85 % | 4.7 GB | Land pre-pits |
 | DVD-RW | Many times | 1 | 18 % to 30 % | 4.7 GB | Land pre-pits |
+| DVD-R DL | Once | 2 | 16 % to 27 % | 8.54 GB | Land pre-pits |
+| DVD-RW DL | Many times | 2 | 5 % to 10 % | 8.54 GB | Land pre-pits |
 | DVD+R | Once | 1 | 45 % to 85 % | 2 295 104 | Groove wobble (ADIP) |
 | DVD+R DL | Once | 2 | 16 % to 30 % | 2 × 2 086 912 | Groove wobble (ADIP) |
 | DVD+RW | Many times | 1 | 18 % to 30 % | 2 295 104 | Groove wobble (ADIP) |
@@ -139,6 +141,50 @@ A border closes a part of the disc, so that a read-only drive can read it. It is
 - A border-out starts at an ECC block. It starts with 5 copies of the RMD.
 - A border-out has three markers. They tell a drive whether a next part exists.
 - The border-in has the updated format information.
+
+### 3.7 Dual layer: DVD-R DL and DVD-RW DL
+
+The disc uses the opposite track path: see [dvd-physical.md](dvd-physical.md), section 6.2. The tables show a blank disc.
+
+| Area, layer 0 | First sector | ECC blocks |
+| --- | --- | --- |
+| Inner disc test | 01F880 | 581 |
+| Recording management | 021CE0 | 629 |
+| Lead-in | 024440 | 3004 |
+| Data | 030000 | 130 806 |
+| Fixed middle | 22EF60 | 1088 |
+| Outer disc test | 233360 | 1091 |
+
+| Area, layer 1 | First sector | ECC blocks |
+| --- | --- | --- |
+| Outer disc test | DC6490 | 1091 |
+| Fixed middle | DCA8C0 | 1662 |
+| Data | DD10A0 | 129 926 |
+| Lead-out | FCC900 | 3311 |
+| Recording management | FDA5D0 | 189 |
+| Inner disc test | FDBF50 | 581 |
+
+- The manufacturer sets the exact end of the data on layer 0, and the start of the data and of the lead-out on layer 1.
+- The minimum mark is 440 nm instead of 400 nm, because a channel bit is 146.7 nm long.
+- If the disc is not full, the recorder can write a *shifted middle* area nearer to the centre. The jump to layer 1 is then earlier.
+
+**Layer jump recording:** a read-only drive cannot read past the empty part of a layer. In the usual order, the recorder must fill all of layer 0 before it uses layer 1. In layer jump recording, it uses the two layers in turns, so that the recorded areas always end at the same radius.
+
+![Layer jump recording](images/dvd-r-layer-jump.svg)
+
+- The recorder writes on layer 0 up to the *layer jump address*. Then it continues on layer 1, back in the direction of the centre.
+- The sector number on layer 1 after a jump is the bit-inverted value of the layer jump address.
+- The next part starts on layer 0 immediately after the layer jump address.
+- The recorder can use a constant *jump interval*, or set each jump address.
+- A border zone on layer 0 has an equal zone on layer 1 at the same radius. It is the *superficial border zone*.
+
+| Disc | Write modes | RMD |
+| --- | --- | --- |
+| DVD-R DL | Disc at once, incremental | Format 1. A maximum of 2302 RZones |
+| | Incremental with layer jump | Format 4. It also has the layer jump address of each RZone. A maximum of 1149 RZones |
+| DVD-RW DL | Restricted overwrite, with or without layer jump | Formats 2 and 3 |
+
+DVD-RW DL divides the recording management area into 5 segments of 28 sets. A set has 5 equal copies of the RMD. The first set of a segment has format 2: it points to the valid set. The other sets have format 3: they have the state of the disc, the jump addresses and an optional map of the defects.
 
 ## 4 DVD+R
 
@@ -321,7 +367,7 @@ This table shows the state in 2001.
 | 1 | File entry of the root folder |
 | 2 to 255 | File entries of `DVD_RTAV` and of its files |
 
-A video recorder puts its files in the `DVD_RTAV` folder of the root folder. The recordings are real-time files: the file type in the ICB tag is 249. Other programs must not change this folder. The free space of DVD-RAM is then always a bitmap.
+A video recorder puts its files in the `DVD_RTAV` folder of the root folder. [dvd-vr.md](dvd-vr.md) describes the files. The recordings are real-time files: the file type in the ICB tag is 249. Other programs must not change this folder. The free space of DVD-RAM is then always a bitmap.
 
 ## 9 Sources
 
@@ -329,6 +375,8 @@ A video recorder puts its files in the `DVD_RTAV` folder of the root folder. The
 | --- | --- |
 | DVD-R | [ECMA-359](https://ecma-international.org/publications-and-standards/standards/ecma-359/) |
 | DVD-RW | [ECMA-338](https://ecma-international.org/publications-and-standards/standards/ecma-338/) |
+| DVD-R DL | [ECMA-382](https://ecma-international.org/publications-and-standards/standards/ecma-382/) |
+| DVD-RW DL | [ECMA-384](https://ecma-international.org/publications-and-standards/standards/ecma-384/) |
 | DVD+R | [ECMA-349](https://ecma-international.org/publications-and-standards/standards/ecma-349/) |
 | DVD+R DL | [ECMA-364](https://ecma-international.org/publications-and-standards/standards/ecma-364/) |
 | DVD+RW | [ECMA-337](https://ecma-international.org/publications-and-standards/standards/ecma-337/) |
