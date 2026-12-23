@@ -242,6 +242,32 @@ TEST(Window, CountsDoubleClicks) {
     EXPECT_EQ(rec.events[4].clicks, 1);
 }
 
+/// Checks that the zoom changes the size of the content and the positions of the pointer, and not the frame.
+TEST(Window, ZoomScalesTheContent) {
+    FakeApp f;
+    auto& rec = f.window->root().set_content(std::make_unique<Recorder>());
+    (void)f.app->run_once(0);
+    f.window->set_zoom(2.0f);
+    (void)f.app->run_once(0);
+    EXPECT_EQ(f.window->size(), (Size{100, 50}));
+    EXPECT_EQ(f.window->root().size(), (Size{100, 50}));
+    EXPECT_FLOAT_EQ(f.window->scale(), 2.0f);
+    EXPECT_EQ(f.state.last_width, 200);
+    PointerEvent down;
+    down.type = PointerType::down;
+    down.button = PointerButton::left;
+    down.position = {80, 40};
+    f.state.events->on_pointer(down);
+    ASSERT_EQ(rec.events.size(), 1u);
+    EXPECT_FLOAT_EQ(rec.events[0].position.x, 40.0f);
+    EXPECT_FLOAT_EQ(rec.events[0].position.y, 20.0f);
+    f.state.events->on_resize({400, 200}, 1.5f);
+    EXPECT_EQ(f.window->size(), (Size{200, 100}));
+    EXPECT_FLOAT_EQ(f.window->scale(), 3.0f);
+    f.window->set_zoom(100.0f);
+    EXPECT_FLOAT_EQ(f.window->zoom(), 3.0f);
+}
+
 /// Checks that a key that no widget uses goes to the key function.
 TEST(Window, UnusedKeysGoToTheKeyFunction) {
     FakeApp f;

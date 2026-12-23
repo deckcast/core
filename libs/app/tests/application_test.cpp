@@ -4,6 +4,7 @@
 // Tests of Application with the fake window system of the dc_ui tests.
 
 #include <deckcast/app/application.hpp>
+#include <deckcast/app/settings_window.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/ui/ui.hpp>
 
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "fake_platform.hpp"
+#include "widget_finder.hpp"
 
 namespace dc::app {
 namespace {
@@ -226,6 +228,113 @@ TEST(Application, RemembersTheMode) {
     const auto file = Settings::load(dir.path() / "test" / "frame.json");
     ASSERT_TRUE(file.ok());
     EXPECT_EQ(file.value().get_int("other", 0), 3);
+}
+
+/// A program with a main window, for the settings that the frame saves.
+class SettingsProgram final : public Application {
+public:
+    /// The window of the program.
+    class View final : public MainWindow {
+    public:
+        /// Adds one command and its menu.
+        explicit View(ui::Root& root) : MainWindow(root, {}) {
+            add_app_commands("Quit", "Test");
+            add_command({.id = "view.one", .label = "One", .hot_key = "Ctrl+1", .action = [] {}});
+            add_menus({{"File", {"view.one", "app.settings", "app.exit"}}});
+        }
+        /// Counts the calls.
+        void theme_changed() override { ++themes; }
+        int themes{0};
+    };
+
+    /// Makes the program with its settings folder and a script.
+    SettingsProgram(std::filesystem::path folder, std::function<void(SettingsProgram&)> script)
+        : Application(test_info()), folder_(std::move(folder)), script_(std::move(script)) {}
+
+    /// Uses the folder of the test.
+    [[nodiscard]] std::filesystem::path settings_folder() const override { return folder_; }
+
+    /// Runs the program with arguments.
+    int run_with(std::vector<const char*> args) {
+        args.insert(args.begin(), "deckcast-test");
+        return run(static_cast<int>(args.size()), args.data());
+    }
+
+    std::unique_ptr<View> view;
+    ui::Window* window{nullptr};
+
+protected:
+    /// Builds the window and posts the script.
+    Result<void> start(ui::Window& to) override {
+        window = &to;
+        view = std::make_unique<View>(to.root());
+        attach(*view);
+        post([this] {
+            script_(*this);
+            quit();
+        });
+        return {};
+    }
+    /// Frees the window content.
+    void stop() override { view.reset(); }
+    /// Connects to the fake window system.
+    Result<std::unique_ptr<ui::App>> make_app() override {
+        return ui::App::create(std::make_unique<ui::FakePlatform>(state_, 1.0F));
+    }
+
+private:
+    ui::FakeState state_;
+    std::filesystem::path folder_;
+    std::function<void(SettingsProgram&)> script_;
+};
+
+/// Checks that the look and the hot keys are the same after a restart, and that a default leaves the file.
+TEST(Application, RemembersTheSettings) {
+    const TempFolder dir;
+    const HotKey ctrl_9 = parse_hot_key("Ctrl+9").value();
+    const Appearance look{.mode = ui::Mode::light, .accent = ui::Product::vox, .size_percent = 150};
+    const auto check_look = [&](SettingsProgram& p) {
+        EXPECT_EQ(p.appearance(), look);
+        EXPECT_FLOAT_EQ(p.window->zoom(), 1.5F);
+        EXPECT_FLOAT_EQ(p.window->size().width, 200.0F);
+        EXPECT_EQ(p.window->root().context().theme().colors.accent,
+                  ui::product_color(ui::Product::vox, ui::Mode::light));
+    };
+    SettingsProgram first(dir.path(), [&](SettingsProgram& p) {
+        p.set_appearance(look);
+        EXPECT_EQ(p.view->themes, 1);
+        check_look(p);
+        auto* dialog = p.view->show_settings("Hot keys");
+        ASSERT_NE(dialog, nullptr);
+        EXPECT_EQ(dialog->current_page(), 1U);
+        find_widget<HotKeyField>(*dialog)->set_hot_key(ctrl_9);
+        p.window->root().layout(p.window->size());
+        click_button(p.window->root(), *dialog, "Save");
+        EXPECT_EQ(p.window->root().popup_count(), 0U);
+        EXPECT_EQ(p.view->commands().hot_key("view.one"), ctrl_9);
+    });
+    EXPECT_EQ(first.run_with({}), 0);
+
+    auto file = Settings::load(dir.path() / "frame.json");
+    ASSERT_TRUE(file.ok());
+    EXPECT_EQ(file.value().get_string("hot_keys.view/one", ""), "Ctrl+9");
+    EXPECT_FALSE(file.value().contains("hot_keys.app/exit"));  // A default is not in the file.
+    file.value().set("hot_keys.app/exit", "wrong");
+    ASSERT_TRUE(file.value().save(dir.path() / "frame.json").ok());
+
+    SettingsProgram second(dir.path(), [&](SettingsProgram& p) {
+        check_look(p);
+        EXPECT_EQ(p.view->commands().hot_key("view.one"), ctrl_9);
+        EXPECT_EQ(p.view->commands().hot_key("app.exit"), parse_hot_key("Ctrl+Q"));  // A wrong text changes nothing.
+    });
+    EXPECT_EQ(second.run_with({}), 0);
+
+    // --dark changes only the mode of this run.
+    SettingsProgram third(dir.path(), [&](SettingsProgram& p) {
+        EXPECT_EQ(p.mode(), ui::Mode::dark);
+        EXPECT_EQ(p.appearance().size_percent, 150U);
+    });
+    EXPECT_EQ(third.run_with({"--dark"}), 0);
 }
 
 /// Checks that --screenshot writes a picture of the content at two pixels for each logical pixel.

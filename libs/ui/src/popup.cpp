@@ -486,6 +486,15 @@ int MenuBar::title_at(Point p) const noexcept {
     return -1;
 }
 
+/// Keeps the title of the menu.
+bool MenuBar::set_items(usize menu, std::vector<MenuItem> items) {
+    if (menu >= menus_.size()) {
+        return false;
+    }
+    menus_[menu].items = std::move(items);
+    return true;
+}
+
 /// Enables or disables an item of a menu.
 bool MenuBar::set_item_enabled(usize menu, usize item, bool enabled) noexcept {
     if (menu >= menus_.size() || item >= menus_[menu].items.size()) {

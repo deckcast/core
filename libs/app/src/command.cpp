@@ -91,6 +91,7 @@ CommandTable& CommandTable::add(Command command) {
             command.hot_key = to_string(*parsed);  // One form for all menus, for example "Delete" and not "Del".
         }
     }
+    defaults_.push_back(parse_hot_key(command.hot_key).value_or(HotKey{}));
     commands_.push_back(std::move(command));
     return *this;
 }
@@ -99,6 +100,42 @@ CommandTable& CommandTable::add(Command command) {
 const Command* CommandTable::find(std::string_view id) const noexcept {
     const auto it = by_id_.find(id);
     return it == by_id_.end() ? nullptr : &commands_[it->second];
+}
+
+/// Gives out the chosen keys first, so that a chosen key wins over a default.
+void CommandTable::set_hot_keys(const HotKeys& chosen) {
+    by_hot_key_.clear();
+    const auto assign = [this](usize index, const HotKey& key) {
+        const bool free = !key.empty() && by_hot_key_.emplace(key.code(), index).second;
+        commands_[index].hot_key = free ? to_string(key) : std::string();
+    };
+    for (usize i = 0; i < commands_.size(); ++i) {
+        if (const auto it = chosen.find(commands_[i].id); it != chosen.end()) {
+            assign(i, it->second);
+        }
+    }
+    for (usize i = 0; i < commands_.size(); ++i) {
+        if (!chosen.contains(commands_[i].id)) {
+            assign(i, defaults_[i]);
+        }
+    }
+}
+
+/// Looks in the index of the ids.
+HotKey CommandTable::default_hot_key(std::string_view id) const {
+    const auto it = by_id_.find(id);
+    return it == by_id_.end() ? HotKey{} : defaults_[it->second];
+}
+
+/// Compares each command with its default.
+HotKeys CommandTable::changed_hot_keys() const {
+    HotKeys out;
+    for (usize i = 0; i < commands_.size(); ++i) {
+        if (const HotKey now = hot_key(commands_[i].id); !(now == defaults_[i])) {
+            out.emplace(commands_[i].id, now);
+        }
+    }
+    return out;
 }
 
 /// Reads the text of the hot key.
@@ -173,17 +210,10 @@ CommandMenuBar::CommandMenuBar(const CommandTable& commands, std::vector<Command
     on_before_open([this](usize menu) { update(menu); });
 }
 
-/// Reads the state of each command of the menu. Lines and submenus have no state.
+/// Submenus and hot keys can change too, so all items are made again.
 void CommandMenuBar::update(usize menu) {
-    if (menu >= layout_.size()) {
-        return;
-    }
-    const auto& items = layout_[menu].items;
-    for (usize i = 0; i < items.size(); ++i) {
-        if (items[i].submenu.empty() && items[i].id != kSeparator) {
-            set_item_enabled(menu, i, commands_.enabled(items[i].id));
-            set_item_checked(menu, i, commands_.checked(items[i].id));
-        }
+    if (menu < layout_.size()) {
+        (void)set_items(menu, make_items(commands_, layout_[menu].items));
     }
 }
 

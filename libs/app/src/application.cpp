@@ -22,11 +22,24 @@ namespace {
 /// The texts of the modes in the settings file.
 constexpr SettingName<ui::Mode> kModes[] = {{"dark", ui::Mode::dark}, {"light", ui::Mode::light}};
 
-/// Connects the settings of the frame to their keys.
-SettingsMap frame_settings(ui::Mode& mode) {
+/// The texts of the accents in the settings file.
+constexpr SettingName<ui::Product> kAccents[] = {{"deckcast", ui::Product::deckcast}, {"air", ui::Product::air},
+                                                 {"floor", ui::Product::floor},       {"dub", ui::Product::dub},
+                                                 {"label", ui::Product::label},       {"vox", ui::Product::vox}};
+
+/// Connects the look to its keys in the settings of the frame.
+SettingsMap look_settings(Appearance& look) {
     SettingsMap map;
-    map.bind("appearance.mode", mode, kModes);
+    map.bind("appearance.mode", look.mode, kModes)
+        .bind("appearance.accent", look.accent, kAccents)
+        .bind("appearance.size", look.size_percent, {kMinSizePercent, kMaxSizePercent});
     return map;
+}
+
+/// Gives the key of the hot key of a command. A dot starts a new level in the file, so the id uses "/" there.
+std::string hot_key_setting(std::string id) {
+    std::ranges::replace(id, '.', '/');
+    return "hot_keys." + id;
 }
 
 /// Gives the name of the settings folder of a product, for example "label".
@@ -47,8 +60,9 @@ std::optional<std::string> Arguments::next() {
     return values_[at_++];
 }
 
-/// Stores the data and uses its mode.
-Application::Application(ApplicationInfo info) : info_(std::move(info)), mode_(info_.mode) {}
+/// Stores the data and uses its mode and its product color.
+Application::Application(ApplicationInfo info)
+    : info_(std::move(info)), look_{.mode = info_.mode, .accent = info_.product} {}
 
 /// Closes the window.
 Application::~Application() = default;
@@ -107,19 +121,41 @@ void Application::post(std::function<void()> task) {
     }
 }
 
-/// Makes the new theme with the colors of the user.
+/// Keeps the accent and the size.
 void Application::set_mode(ui::Mode mode) {
-    if (mode == mode_) {
+    Appearance look = look_;
+    look.mode = mode;
+    set_appearance(look);
+}
+
+/// Changes the window only when a choice changed.
+void Application::set_appearance(const Appearance& look) {
+    if (look == look_) {
         return;
     }
-    mode_ = mode;
+    const bool new_colors = look.mode != look_.mode || look.accent != look_.accent;
+    look_ = look;
     if (window_ != nullptr) {
+        window_->set_zoom(static_cast<f32>(look_.size_percent) / 100.0F);
         auto& context = window_->root().context();
-        context.set_theme(ui::Theme::make(info_.product, mode_, colors_));
+        context.set_theme(theme());
         context.invalidate();
     }
-    on_mode_changed();
-    save_mode();
+    if (new_colors) {
+        on_mode_changed();
+    }
+    save_frame([this](Settings& to) { look_settings(look_).save(to); });
+}
+
+/// The accent of the user wins over the accent of the theme files. The product color is not a choice of the user.
+ui::Theme Application::theme() const {
+    ui::ColorOverrides colors = colors_;
+    if (look_.accent != info_.product) {
+        for (const auto mode : {ui::Mode::dark, ui::Mode::light}) {
+            colors.set(ui::ColorToken::accent, ui::product_color(look_.accent, mode), mode);
+        }
+    }
+    return ui::Theme::make(info_.product, look_.mode, colors);
 }
 
 /// Knows no option.
@@ -138,10 +174,18 @@ std::optional<int> Application::before_window() {
 /// Gives the window the functions of the program.
 void Application::attach(MainWindow& window) {
     main_window_ = &window;
-    window.set_actions({.close = [this] { close(); },
-                        .quit = [this] { quit(); },
-                        .toggle_mode = [this] { toggle_mode(); },
-                        .about = about()});
+    window.set_actions(
+        {.close = [this] { close(); },
+         .quit = [this] { quit(); },
+         .toggle_mode = [this] { toggle_mode(); },
+         .about = about(),
+         .product = info_.product,
+         .appearance = [this] { return look_; },
+         .set_appearance = [this](const Appearance& look) { set_appearance(look); },
+         .save_hot_keys = [this, &window](const HotKeys& changed) { save_hot_keys(window.commands(), changed); }});
+    if (const HotKeys chosen = saved_hot_keys(window.commands()); !chosen.empty()) {
+        window.set_hot_keys(chosen);
+    }
 }
 
 /// Uses the attached window.
@@ -190,7 +234,7 @@ std::optional<int> Application::read_options(Arguments arguments) {
             }
             screenshot_ = *file;
         } else if (arg == "--dark" || arg == "--light") {
-            mode_ = arg == "--dark" ? ui::Mode::dark : ui::Mode::light;
+            look_.mode = arg == "--dark" ? ui::Mode::dark : ui::Mode::light;
             mode_from_option_ = true;
         } else if (!arg.starts_with('-')) {
             on_argument(arg);
@@ -204,7 +248,7 @@ std::optional<int> Application::read_options(Arguments arguments) {
 
 /// Uses the theme with no colors of the user, so that the picture is the same on each computer.
 int Application::write_screenshot() {
-    ui::Root root(ui::Theme::make(info_.product, mode_));
+    ui::Root root(ui::Theme::make(info_.product, look_.mode));
     if (const auto started = start_screenshot(root); !started.ok()) {
         return report(started.error().message);
     }
@@ -216,12 +260,15 @@ int Application::write_screenshot() {
 
 /// Loads the choices of the user, opens the window, connects it and runs the loop.
 int Application::run_window() {
-    if (!mode_from_option_) {
-        if (const auto saved = Settings::load(frame_file()); saved.ok()) {
-            frame_settings(mode_).load(saved.value());
-        } else if (saved.error().code != ErrorCode::not_found) {
-            log::warning(saved.error().message);
+    if (auto saved = Settings::load(frame_file()); saved.ok()) {
+        frame_ = std::move(saved).value();
+        const ui::Mode option = look_.mode;
+        look_settings(look_).load(frame_);
+        if (mode_from_option_) {
+            look_.mode = option;
         }
+    } else if (saved.error().code != ErrorCode::not_found) {
+        log::warning(saved.error().message);
     }
     auto theme_colors = ui::load_theme_colors(info_.product);
     colors_ = theme_colors.colors;
@@ -238,11 +285,12 @@ int Application::run_window() {
     options.title = info_.title;
     options.size = info_.size;
     options.min_size = info_.min_size;
-    auto opened = app_->open_window(options, ui::Theme::make(info_.product, mode_, colors_));
+    auto opened = app_->open_window(options, theme());
     if (!opened.ok()) {
         return report(opened.error().message);
     }
     window_ = opened.value();
+    window_->set_zoom(static_cast<f32>(look_.size_percent) / 100.0F);
     if (const auto started = start(*window_); !started.ok()) {
         return report(started.error().message);
     }
@@ -264,16 +312,47 @@ int Application::report(const std::string& message) const {
     return 1;
 }
 
-/// Keeps the other values of the file.
-void Application::save_mode() const {
+/// Ignores a text that is not a hot key. An empty text means that the command has no hot key.
+HotKeys Application::saved_hot_keys(const CommandTable& table) const {
+    HotKeys out;
+    for (const Command& c : table.commands()) {
+        const std::string setting = hot_key_setting(c.id);
+        if (!frame_.contains(setting)) {
+            continue;
+        }
+        const std::string text = frame_.get_string(setting, "?");
+        if (text.empty()) {
+            out.emplace(c.id, HotKey{});
+        } else if (const auto key = parse_hot_key(text)) {
+            out.emplace(c.id, *key);
+        }
+    }
+    return out;
+}
+
+/// Reads the file again, because another run of the program can have changed it.
+void Application::save_frame(const std::function<void(Settings&)>& change) {
     const auto file = frame_file();
-    auto loaded = Settings::load(file);
-    Settings settings = loaded.ok() ? std::move(loaded).value() : Settings{};
-    ui::Mode mode = mode_;
-    frame_settings(mode).save(settings);
-    if (const auto saved = write_file_atomic(file, settings.to_json() + '\n', true); !saved.ok()) {
+    if (auto loaded = Settings::load(file); loaded.ok()) {
+        frame_ = std::move(loaded).value();
+    }
+    change(frame_);
+    if (const auto saved = write_file_atomic(file, frame_.to_json() + '\n', true); !saved.ok()) {
         log::warning(saved.error().message);
     }
+}
+
+/// Removes a default from the file, so that a later version of the program can change it.
+void Application::save_hot_keys(const CommandTable& table, const HotKeys& changed) {
+    save_frame([&](Settings& to) {
+        for (const Command& c : table.commands()) {
+            if (const auto it = changed.find(c.id); it != changed.end()) {
+                to.set(hot_key_setting(c.id), to_string(it->second));
+            } else {
+                (void)to.remove(hot_key_setting(c.id));
+            }
+        }
+    });
 }
 
 /// Lays out two times, because a tick can change the size of the content.

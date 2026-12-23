@@ -108,7 +108,8 @@ protected:
     /// uses no key.
     virtual bool on_widget_key(Context& ctx, const KeyEvent& e, bool shift, bool command);
 
-    /// Uses Enter. It gives true when it used the key. The default calls the submit function.
+    /// Uses Enter. It gives true when it used the key. The default calls the submit function, and
+    /// does not use the key when there is none, so that Enter clicks the accept button of a dialog.
     virtual bool on_enter(Context& ctx, bool command);
 
     /// Uses the wheel. The default does not use it.

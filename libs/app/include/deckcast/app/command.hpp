@@ -36,6 +36,9 @@ struct Command {
                                          ///< focus. It does not change the menu item. Without it, the key always acts.
 };
 
+/// Hot keys by the ids of their commands. An empty hot key means that the command has none.
+using HotKeys = std::unordered_map<std::string, HotKey>;
+
 /// The table of the commands. Call it on the UI thread.
 class CommandTable {
 public:
@@ -56,6 +59,16 @@ public:
 
     /// Gives a command by its id, or nullptr. The pointer is valid until the next add.
     [[nodiscard]] const Command* find(std::string_view id) const noexcept;
+
+    /// Uses the hot keys that the user chose. Each other command gets its default hot key, unless the user gave that
+    /// key to a different command. When two chosen hot keys are the same, only the first command of the table gets it.
+    void set_hot_keys(const HotKeys& chosen);
+
+    /// Gives the hot key that a command had in add. It is empty when there is no such command or no hot key.
+    [[nodiscard]] HotKey default_hot_key(std::string_view id) const;
+
+    /// Gives the hot keys that are different from the defaults.
+    [[nodiscard]] HotKeys changed_hot_keys() const;
 
     /// Gives the hot key of a command. It is empty when there is no such command or no hot key.
     [[nodiscard]] HotKey hot_key(std::string_view id) const;
@@ -89,6 +102,7 @@ private:
     };
 
     std::vector<Command> commands_;
+    std::vector<HotKey> defaults_;  ///< The hot key of each command in add.
     std::unordered_map<std::string, usize, Hash, std::equal_to<>> by_id_;
     std::unordered_map<u32, usize> by_hot_key_;
     std::vector<std::string> problems_;
@@ -114,15 +128,18 @@ struct CommandMenu {
     std::vector<CommandMenuItem> items;  ///< The entries.
 };
 
-/// A menu bar that shows commands of a table. Before a menu opens, the bar updates which of its commands are enabled
-/// and checked. The commands of a submenu keep the state that they had when the bar was made.
+/// A menu bar that shows commands of a table. Before a menu opens, the bar updates the state and the hot keys of its
+/// commands.
 class CommandMenuBar : public ui::MenuBar {
 public:
     /// Makes a menu bar. The table must live longer than the bar and must have all the commands.
     CommandMenuBar(const CommandTable& commands, std::vector<CommandMenu> menus);
 
-    /// Updates the enabled and checked state of the commands of a menu. The bar calls it before the menu opens.
+    /// Makes the items of a menu again from the present state of the commands. The bar calls it before the menu opens.
     void update(usize menu);
+
+    /// Gives the menus with their command ids.
+    [[nodiscard]] const std::vector<CommandMenu>& layout() const noexcept { return layout_; }
 
     /// Gives the ids of all commands in the menus and submenus.
     [[nodiscard]] std::vector<std::string> command_ids() const;

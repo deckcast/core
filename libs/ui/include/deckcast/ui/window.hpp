@@ -74,8 +74,16 @@ public:
     /// Gives the size of the content area, in logical pixels.
     [[nodiscard]] Size size() const noexcept { return size_; }
 
-    /// Gives the number of physical pixels for each logical pixel, for example 2 on a Retina display.
+    /// Gives the number of physical pixels for each logical pixel, for example 2 on a Retina display. It includes the
+    /// zoom.
     [[nodiscard]] f32 scale() const noexcept { return scale_; }
+
+    /// Gives the zoom of the content: 1 for the normal size.
+    [[nodiscard]] f32 zoom() const noexcept { return zoom_; }
+
+    /// Makes all content larger or smaller, for example 1.25 for a user who wants larger text. The native window keeps
+    /// its size, so that size() gets smaller when the zoom gets larger. The value is limited to 0.5 to 3.
+    void set_zoom(f32 zoom);
 
     /// Changes the title.
     void set_title(const std::string& title);
@@ -136,8 +144,10 @@ private:
     /// Sends the changes of the accessibility tree to the adapter of the system, while a screen reader reads the
     /// window.
     void sync_access();
-    /// Stores a new size and scale and paints the window again.
+    /// Stores a new size and scale of the native window and paints the window again.
     void handle_resize(Size size, f32 scale);
+    /// Computes the size and the scale of the content from the native window and the zoom.
+    void update_size();
     /// Makes the GL context and surface. Returns an error when the GPU renderer is not available, or when the driver
     /// renders with the CPU and allow_software is false.
     Result<void> start_gpu(bool allow_software);
@@ -158,8 +168,11 @@ private:
     std::function<bool()> on_close_;
     std::function<void(const KeyEvent&)> on_key_;
     std::function<void(f64)> on_frame_;
-    Size size_{};
-    f32 scale_{1};
+    Size native_size_{};
+    f32 native_scale_{1};
+    f32 zoom_{1};
+    Size size_{};   ///< The size of the native window divided by the zoom.
+    f32 scale_{1};  ///< The scale of the native window multiplied by the zoom.
     u64 frames_{0};
     f64 last_click_time_{-1};
     f64 next_tick_{std::numeric_limits<f64>::infinity()};

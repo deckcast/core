@@ -8,10 +8,13 @@
 
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include <deckcast/app/appearance.hpp>
 #include <deckcast/app/command.hpp>
 #include <deckcast/app/page.hpp>
 #include <deckcast/base/about.hpp>
@@ -19,6 +22,12 @@
 #include <deckcast/ui/ui.hpp>
 
 namespace dc::app {
+
+class SettingsDialog;
+class SettingsPage;
+
+/// The pages of the settings window, in their order.
+using SettingsPages = std::vector<std::unique_ptr<SettingsPage>>;
 
 /// Holds pages at one place. Only one page is on the screen.
 class PageStack final : public ui::Stack {
@@ -50,6 +59,8 @@ public:
     virtual ~Navigation() = default;
     /// Runs after a page came on the screen.
     virtual void page_shown(usize page) = 0;
+    /// Runs after the user changed hot keys. The default does nothing.
+    virtual void hot_keys_changed() {}
 
 protected:
     /// Makes the base part.
@@ -68,17 +79,25 @@ public:
 
     /// Turns on the tab of the page.
     void page_shown(usize page) override;
+    /// Writes the new hot keys in the tooltips.
+    void hot_keys_changed() override;
 
 private:
+    const CommandTable& commands_;
+    std::vector<std::string> ids_;
     std::vector<ui::ToggleButton*> tabs_;
 };
 
 /// The functions that the program gives to its window. Application::attach sets them.
 struct WindowActions {
-    std::function<void()> close;        ///< Closes the program after can_close.
-    std::function<void()> quit;         ///< Closes the program and does not ask.
-    std::function<void()> toggle_mode;  ///< Changes between dark and light mode.
-    AboutInfo about;                    ///< The data of the About box.
+    std::function<void()> close{};                            ///< Closes the program after can_close.
+    std::function<void()> quit{};                             ///< Closes the program and does not ask.
+    std::function<void()> toggle_mode{};                      ///< Changes between dark and light mode.
+    AboutInfo about{};                                        ///< The data of the About box.
+    ui::Product product{ui::Product::deckcast};               ///< The product of the program.
+    std::function<Appearance()> appearance{};                 ///< Gives the look of the program.
+    std::function<void(const Appearance&)> set_appearance{};  ///< Changes the look and saves it.
+    std::function<void(const HotKeys&)> save_hot_keys{};      ///< Saves the hot keys that are not the defaults.
 };
 
 /// The base class of a main window. A derived class adds its commands, then the parts of the frame from the top to the
@@ -107,11 +126,21 @@ public:
     /// Gives the page on the screen, or 0 when the window has no page stack.
     [[nodiscard]] usize current_page() const noexcept { return pages_ == nullptr ? 0 : pages_->current(); }
 
+    /// Uses the hot keys that the user chose, and shows them in the menus.
+    void set_hot_keys(const HotKeys& chosen);
+    /// Opens the settings window at the page with the name, or at the first page. It has the page Appearance, the
+    /// pages of settings_pages(), and the page Hot keys. Without a program, it has only the pages of the window.
+    /// Gives nullptr when there is no page.
+    SettingsDialog* show_settings(std::string_view page = {});
+
     /// Tells if the program can close now. To ask the user, show a dialog, give false, and call quit() from the
     /// dialog. The default gives true.
     [[nodiscard]] virtual bool can_close() { return true; }
     /// Runs after the theme changed, for a window that keeps its own copy of a color. The default does nothing.
     virtual void theme_changed() {}
+    /// Runs after the user changed hot keys, for a window that shows them outside the menus and the tabs. The default
+    /// does nothing.
+    virtual void hot_keys_changed() {}
 
 protected:
     /// Makes an empty frame in the root. Do not replace the content of the root while the window lives.
@@ -119,8 +148,8 @@ protected:
 
     /// Adds a command.
     CommandTable& add_command(Command command) { return commands_.add(std::move(command)); }
-    /// Adds the commands that each program has: "app.exit" (Ctrl+Q) with the label, "app.mode" (Ctrl+Shift+D) and
-    /// "app.about". The name of the program is in the label of "app.about".
+    /// Adds the commands that each program has: "app.exit" (Ctrl+Q) with the label, "app.mode" (Ctrl+Shift+D),
+    /// "app.settings" and "app.about". The name of the program is in the label of "app.about".
     void add_app_commands(std::string exit_label, const std::string& program);
 
     /// Adds the menu bar. Add the commands first.
@@ -148,6 +177,8 @@ protected:
     /// Adds the status bar.
     ui::StatusBar& add_status_bar(std::string left = "Ready", std::string right = {});
 
+    /// Makes the pages of the program for the settings window. The default gives no page.
+    [[nodiscard]] virtual SettingsPages settings_pages();
     /// Runs after show_page changed the page. The default does nothing.
     virtual void page_changed(usize page);
     /// Runs on_tick again and again, with a time in seconds between two calls.

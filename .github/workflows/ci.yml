@@ -813,7 +813,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: golden-failures-${{ matrix.preset }}
-          path: build/${{ matrix.preset }}/libs/ui/golden-failures
+          path: |
+            build/${{ matrix.preset }}/libs/ui/golden-failures
+            build/${{ matrix.preset }}/libs/app/golden-failures
           if-no-files-found: ignore
       - name: Save the caches
         if: always()
@@ -897,7 +899,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: golden-failures-linux-i686
-          path: build/linux-i686/libs/ui/golden-failures
+          path: |
+            build/linux-i686/libs/ui/golden-failures
+            build/linux-i686/libs/app/golden-failures
           if-no-files-found: ignore
       - name: Show ccache statistics
         if: always()
