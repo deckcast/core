@@ -32,7 +32,7 @@
 #include <cerrno>
 #endif
 
-namespace dc::obs::detail {
+namespace dc::net::detail {
 
 namespace {
 
@@ -331,4 +331,4 @@ Result<usize> Socket::receive(std::span<u8> buffer, u32 timeout_ms) {
     return static_cast<usize>(n);
 }
 
-}  // namespace dc::obs::detail
+}  // namespace dc::net::detail

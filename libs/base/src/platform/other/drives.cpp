@@ -3,13 +3,13 @@
 
 // Systems with no drive list: list_drives() gives ErrorCode::unsupported.
 
-#include <deckcast/fs/drives.hpp>
+#include <deckcast/base/drives.hpp>
 
-namespace dc::fs {
+namespace dc {
 
 /// Gives ErrorCode::unsupported: this system has no drive list in core.
 Result<std::vector<Drive>> list_drives() {
     return fail(ErrorCode::unsupported, "The drive list is not available on this system");
 }
 
-}  // namespace dc::fs
+}  // namespace dc

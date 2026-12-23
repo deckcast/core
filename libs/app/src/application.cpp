@@ -135,6 +135,32 @@ std::optional<int> Application::before_window() {
     return std::nullopt;
 }
 
+/// Gives the window the functions of the program.
+void Application::attach(MainWindow& window) {
+    main_window_ = &window;
+    window.set_actions({.close = [this] { close(); },
+                        .quit = [this] { quit(); },
+                        .toggle_mode = [this] { toggle_mode(); },
+                        .about = about()});
+}
+
+/// Uses the attached window.
+const CommandTable* Application::commands() const {
+    return main_window_ == nullptr ? nullptr : &main_window_->commands();
+}
+
+/// Asks the attached window.
+bool Application::can_close() {
+    return main_window_ == nullptr || main_window_->can_close();
+}
+
+/// Tells the attached window.
+void Application::on_mode_changed() {
+    if (main_window_ != nullptr) {
+        main_window_->theme_changed();
+    }
+}
+
 /// Reports that the program has no screenshot content.
 Result<void> Application::start_screenshot(ui::Root& /*root*/) {
     return fail(ErrorCode::unsupported, "This program cannot draw a screenshot.");

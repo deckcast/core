@@ -13,7 +13,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
-namespace dc::obs::detail {
+namespace dc::net::detail {
 
 /// One TCP connection, or one listening socket. It closes the socket when it is destroyed.
 class Socket {
@@ -67,4 +67,4 @@ private:
     std::uintptr_t handle_{invalid};
 };
 
-}  // namespace dc::obs::detail
+}  // namespace dc::net::detail

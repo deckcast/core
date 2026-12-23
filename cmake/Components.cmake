@@ -6,8 +6,9 @@
 #
 # For each library <name>, this file sets DC_LIB_<name> to ON or OFF. dc_base and dc_formats
 # are always ON, because they need no third-party library. DC_WITH_FFMPEG, DC_WITH_NET,
-# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi, and dc_ui with dc_app. dc_stems is
-# built only with DC_WITH_STEMS=ON.
+# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi, and dc_ui with dc_app.
+# DC_WITH_NET also turns off dc_object and dc_obs, which use dc_net. dc_stems is built only with
+# DC_WITH_STEMS=ON.
 
 set(DC_LIBRARIES "all" CACHE STRING
   "The core libraries to build: \"all\", or a list such as \"tags;ui\" or \"kit:library;ui\". CMake adds the libraries that they need.")
@@ -37,7 +38,7 @@ set(_dc_needs_net base)
 set(_dc_needs_object base net)
 set(_dc_needs_backup base db assets)
 set(_dc_needs_ndi base)
-set(_dc_needs_obs base)
+set(_dc_needs_obs base net)
 set(_dc_needs_control base)
 set(_dc_needs_ui base)
 set(_dc_needs_app ui base)
@@ -94,6 +95,7 @@ endif()
 if(NOT DC_WITH_NET)
   set(DC_LIB_net OFF)
   set(DC_LIB_object OFF)
+  set(DC_LIB_obs OFF)
 endif()
 if(NOT DC_WITH_NDI)
   set(DC_LIB_ndi OFF)
