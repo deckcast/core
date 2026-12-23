@@ -59,6 +59,8 @@ constexpr usize kXaBytes = 14;
 constexpr u32 kXaFolder = 0x8D55;
 /// The XA attributes of a file: as a folder, without the directory bit.
 constexpr u32 kXaFile = 0x0D55;
+/// The XA attributes of a Mode 2 Form 2 file.
+constexpr u32 kXaForm2File = 0x1555;
 
 /// Writes a 16-bit value in both byte orders: little-endian, then big-endian.
 void put_both16(u8* p, u32 v) noexcept {
@@ -363,13 +365,9 @@ Result<void> IsoBuilder::add_folder(std::string_view path, const DateTime& modif
     return {};
 }
 
-/// Adds the file. A second file with the same path is a conflict.
-Result<void> IsoBuilder::add_file(std::string_view path, u64 size, const DateTime& modified, FileReader read,
-                                  bool hidden) {
-    if (!read) {
-        return Error{ErrorCode::invalid_argument, "The file has no reader."};
-    }
-    auto parent = parent_of(path, modified);
+/// Finds the folder, checks that the name is new, then puts the node into the folder.
+Result<void> IsoBuilder::add_node(std::string_view path, Node file) {
+    auto parent = parent_of(path, file.modified);
     if (!parent.ok()) {
         return parent.error();
     }
@@ -379,16 +377,25 @@ Result<void> IsoBuilder::add_file(std::string_view path, u64 size, const DateTim
             return Error{ErrorCode::conflict, "The volume has " + std::string(path) + " already."};
         }
     }
-    Node file;
     file.name = name;
-    file.hidden = hidden;
-    file.modified = modified;
-    file.size = size;
-    file.read = std::move(read);
     file.parent = at;
     nodes_.push_back(std::move(file));
     nodes_[at].children.push_back(nodes_.size() - 1);
     return {};
+}
+
+/// Adds the file. A second file with the same path is a conflict.
+Result<void> IsoBuilder::add_file(std::string_view path, u64 size, const DateTime& modified, FileReader read,
+                                  bool hidden) {
+    if (!read) {
+        return Error{ErrorCode::invalid_argument, "The file has no reader."};
+    }
+    Node file;
+    file.hidden = hidden;
+    file.modified = modified;
+    file.size = size;
+    file.read = std::move(read);
+    return add_node(path, std::move(file));
 }
 
 /// Drops empty extents, checks that the others give the size, then adds the file with its extents and no reader.
@@ -406,26 +413,27 @@ Result<void> IsoBuilder::add_existing_file(std::string_view path, u64 size, cons
     if (sum != size || (size != 0 && extents.empty())) {
         return Error{ErrorCode::invalid_argument, "The extents of " + std::string(path) + " do not give its size."};
     }
-    auto parent = parent_of(path, modified);
-    if (!parent.ok()) {
-        return parent.error();
-    }
-    const auto& [at, name] = parent.value();
-    for (const usize k : nodes_[at].children) {
-        if (nodes_[k].name == name) {
-            return Error{ErrorCode::conflict, "The volume has " + std::string(path) + " already."};
-        }
-    }
     Node file;
-    file.name = name;
     file.hidden = hidden;
     file.modified = modified;
     file.size = size;
     file.existing = std::move(extents);
-    file.parent = at;
-    nodes_.push_back(std::move(file));
-    nodes_[at].children.push_back(nodes_.size() - 1);
-    return {};
+    return add_node(path, std::move(file));
+}
+
+/// Keeps the place as the one extent of the file.
+Result<void> IsoBuilder::add_placed_file(std::string_view path, const DateTime& modified, const IsoPlacedFile& placed) {
+    if (placed.size == 0 || placed.size > 0xFFFFFFFFULL || placed.block > 0xFFFFFFFFULL) {
+        return Error{ErrorCode::invalid_argument, "The place of " + std::string(path) + " is not correct."};
+    }
+    Node file;
+    file.modified = modified;
+    file.size = placed.size;
+    file.existing.push_back({placed.block, placed.size});
+    file.placed = true;
+    file.form2 = placed.form2;
+    file.xa_file = placed.xa_file;
+    return add_node(path, std::move(file));
 }
 
 /// Checks the block size of the sink, then places and writes the volume.
@@ -497,7 +505,7 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             return Error{ErrorCode::unsupported, "A volume with files of an earlier session cannot have UDF."};
         }
         for (const Extent& e : n.existing) {
-            if (e.block + (e.length + kBlock - 1) / kBlock > options.session_start) {
+            if (!n.placed && e.block + (e.length + kBlock - 1) / kBlock > options.session_start) {
                 return Error{ErrorCode::invalid_argument,
                              "The file " + n.name + " of an earlier session is not before the session start."};
             }
@@ -687,6 +695,14 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
             data_block[i] = next;
             next += blocks_for(nodes_[i].size);
         }
+    }
+    for (const Node& n : nodes_) {
+        if (n.placed && n.existing.front().block < options.session_start + next) {
+            return Error{ErrorCode::invalid_argument, "The place of " + n.name + " is in the folders or in a file."};
+        }
+    }
+    if (!udf) {
+        next = std::max(next, options.volume_blocks);
     }
     // UDF ends with a second anchor in the last block.
     const u64 last_anchor = next;
@@ -1035,9 +1051,15 @@ Result<IsoBuildResult> IsoBuilder::run(BlockSink* sink, const IsoBuildOptions& o
                             pos += kBlock - pos % kBlock;
                         }
                         const u8 more = j + 1 < n.existing.size() ? kMultiExtent : 0;
-                        pos += put_record(data.data() + pos, static_cast<u32>(n.existing[j].block),
+                        u8* record = data.data() + pos;
+                        pos += put_record(record, static_cast<u32>(n.existing[j].block),
                                           static_cast<u32>(n.existing[j].length), n.modified,
                                           static_cast<u8>(hidden | more), dir.ids[i], options.xa);
+                        if (n.placed && options.xa) {
+                            u8* x = record + len - kXaBytes;
+                            put_be16(x + 4, n.form2 ? kXaForm2File : kXaFile);
+                            x[8] = n.xa_file;
+                        }
                     }
                     continue;
                 }
