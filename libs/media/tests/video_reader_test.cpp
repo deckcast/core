@@ -51,8 +51,9 @@ protected:
         ASSERT_TRUE(writer.value()->finish().ok());
     }
 
-    /// Opens the video, and stops the test when it does not open.
-    std::unique_ptr<VideoReader> open(const VideoReaderOptions& options = {}) {
+    /// Opens the video with one decoder thread: TSan does not see the locks in FFmpeg, so it reports its threads.
+    std::unique_ptr<VideoReader> open(VideoReaderOptions options = {}) {
+        options.threads = 1;
         auto reader = VideoReader::open(file_.path(), options);
         EXPECT_TRUE(reader.ok()) << reader.error().message;
         return reader.ok() ? std::move(reader).value() : nullptr;
