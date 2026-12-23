@@ -4,13 +4,19 @@
 dc_add_library(fs_jobs
   SOURCES
     src/checksums.cpp
+    src/drive_image.cpp
     src/image_convert.cpp
+    src/usb_image.cpp
+    src/usb_plan.cpp
+    src/usb_write.cpp
   DEPS
     deckcast::base
     deckcast::fs
   TESTS
     tests/checksums_test.cpp
+    tests/drive_image_test.cpp
     tests/image_convert_test.cpp
+    tests/usb_write_test.cpp
   BENCHMARKS
     bench/fs_jobs_bench.cpp)
 

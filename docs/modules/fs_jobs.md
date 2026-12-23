@@ -8,6 +8,8 @@
 | --- | --- |
 | `deckcast/fs_jobs/image_convert.hpp` | `ImageConvertJob`, `plan_image_convert`, `image_output_losses`, `ImageOutput` and the names, keys and extensions of the containers |
 | `deckcast/fs_jobs/checksums.hpp` | `ChecksumKind`, `ChecksumKinds`, `ChecksumSet`, `digest_file`, `checksum_file_text` and `write_checksum_files` |
+| `deckcast/fs_jobs/usb_write.hpp` | `UsbWriteJob`, `write_usb_devices`, `inspect_usb_image` and the texts for images, drives and results |
+| `deckcast/fs_jobs/drive_image.hpp` | `DriveReadJob` and the names of the drive image formats |
 
 ## Image conversion
 
@@ -36,6 +38,28 @@ One read of a file gives all the selected digests. There are 20 kinds, from CRC-
 
 `write_checksum_files()` writes one file for each kind next to the main file, for example `disc.iso.sha256`. CRC-32 goes in an SFV file. The other files have the layout of the usual command-line tools (`md5sum`, `sha256sum`, `b2sum`, `b3sum`, `xxhsum`). An SFV file has a comment with the name of the program. Give this name in `ImageConvertSettings::generator`, or in the `generator` parameter. All the files get their names together, so a failure leaves no partial file.
 
+## Writes to USB drives
+
+`UsbWriteJob` writes one image to one or more drives and verifies them. **It erases the drives.** The program must ask the user first. Get the drives from `list_removable_drives()` of `dc_fs`, which never gives the system drive.
+
+| Mode | Use | What the drive gets |
+| --- | --- | --- |
+| `as_is` | Hybrid ISOs, drive images and virtual disks | The bytes of the image from the first sector |
+| `uefi` | ISOs with a UEFI boot file and no partition table | A FAT32 partition with the files, and an NTFS partition when a file has 4 GiB or more |
+
+`inspect_usb_image()` reads the facts of an image. `UsbImageFacts::suggested_mode()` gives the mode that fits.
+
+- The steps have the names "Writing" and "Verifying".
+- A drive that fails is noted in its `UsbDriveResult`. The other drives continue.
+- A cancel leaves the drives partly written.
+- A `sources/install.wim` of 4 GiB or more is split into `.swm` parts when that is possible. Then the drive needs no NTFS partition.
+
+## Images of drives
+
+`DriveReadJob` reads all sectors of a drive into an image file: raw sectors, VHD, VHDX, VMDK, VDI or QCOW2. It calculates the MD5 of the drive during the read. With `verify`, it reads the image again and compares the MD5. The steps have the names "Reading" and "Verifying". The image gets its name when the read is complete.
+
+To restore the image, write it to a drive with `UsbWriteJob` in the mode `as_is`.
+
 ## Tool
 
 `dc_image_convert IMAGE OUTPUT [CHECKSUMS]` runs one conversion. The extension of `OUTPUT` selects the container. The program links only `dc_fs_jobs`.
@@ -47,3 +71,5 @@ One read of a file gives all the selected digests. There are 20 kinds, from CRC-
 - `BM_ConvertImage16MiB/0`: convert a 16 MiB ISO file to BIN/CUE.
 - `BM_ConvertImage16MiB/1`: the same conversion with MD5, SHA-1 and SHA-256 checksum files.
 - `BM_AllChecksums16MiB`: calculate all 20 digests of a 16 MiB file in one read.
+- `BM_UsbWrite16MiBTwoDrives`: write a 16 MiB image to two drives in memory and verify them.
+- `BM_DriveRead16MiB`: read a 16 MiB drive in memory into an image file and verify the file.
