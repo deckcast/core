@@ -11,6 +11,7 @@
 | `deckcast/base/log.hpp` | `dc::log`: a thread-safe log with levels and a replaceable sink |
 | `deckcast/base/ring_buffer.hpp` | `dc::RingBuffer<T>`: a lock-free queue for one producer thread and one consumer thread |
 | `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
+| `deckcast/base/background_worker.hpp` | `dc::BackgroundWorker`: a mixin that gives an object one worker thread, a cancel flag and a wait for the user. The pages of the programs use it |
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path`, and `dc::lower_extension()`: the extension of a file in lower case, with its dot |
 | `deckcast/base/cancel.hpp` | `dc::is_cancelled()`: tells if the cancel flag of a long task is set. A null flag is never set. All the libraries use it for their cancel flags |
 | `deckcast/base/civil.hpp` | `dc::civil`: dates of the Gregorian calendar from day numbers (day 0 is 1970-01-01) and back, `split_seconds()`, `floor_div()` and `iso_date()` ("YYYY-MM-DD"). No time zone or locale. The file systems, the database archives, the importers, the backup plans and the calendar widget use it |
@@ -21,6 +22,7 @@
 | `deckcast/base/block_digest.hpp` | `dc::detail::BlockDigest`: the mixin of the block digests (MD4, MD5, SHA-1, SHA-256 and SHA-512). It keeps the partial block, calls the block function of the digest, adds the padding and the length, and gives `update()` for bytes and text and `finish_hex()`. A new digest of this kind gives only its block function and its result |
 | `deckcast/base/byte_order.hpp` | `dc::endian`: reads and writes of little-endian and big-endian integers (`le16` to `le64`, `be16` to `be64`, `get_le`, `put_le32`, `append_be` and the others), with a pointer or with a span and an offset. All the libraries use these and do not make their own copies |
 | `deckcast/base/text.hpp` | `dc::text`: UTF-8 and UTF-16 conversion (`utf16_to_utf8`, `utf16_bytes_to_utf8`, `utf8_to_utf16`, `utf8_to_utf16le` and the others), ASCII case (`ascii_lower`, `ascii_upper`, `same_name_ascii`), `trim()`, `hex_digit_value()`, and `xml_escape()` and `xml_unescape()`. All the libraries use these and do not make their own copies |
+| `deckcast/base/text_format.hpp` | `dc::format_size()` ("4.2 MB", or "1.5 MiB" with `SizeUnits::binary`) and `dc::format_duration()` ("3:07"). All the libraries and programs use these and do not make their own copies |
 | `deckcast/base/process.hpp` | `dc::run_process()`, `dc::ProcessResult` and `dc::ProcessRunner`: run a program of the system with input, and get its exit code and its output in UTF-8. `dc::process_is_elevated()` tells if the process has administrator rights, and `dc::restart_elevated()` starts the program again with the UAC prompt (Windows only). `dc_fs` uses it for chkdsk, diskpart, reg, pkexec and udevadm. Tests give a fake `ProcessRunner` |
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
 | `deckcast/base/types.hpp` | The short number types `dc::s8` to `dc::s64`, `dc::u8` to `dc::u64`, `dc::usize`, `dc::ssize`, `dc::f32` and `dc::f64` |
