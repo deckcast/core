@@ -50,6 +50,15 @@ u8 size_code(u32 bits) noexcept {
     return bits == 24 ? 2 : 0;
 }
 
+/// One block of a packing unit: two samples (frames a and b of the unit) of the channels first to first + count.
+struct Block {
+    usize a{0};      ///< The first frame of the unit.
+    usize b{1};      ///< The second frame of the unit.
+    usize first{0};  ///< The first channel.
+    usize count{0};  ///< The channels.
+    u32 bits{16};    ///< The sample size.
+};
+
 /// The channel groups of a format, as the writer packs them.
 struct Layout {
     u32 rate1{0};       ///< The rate of group 1.
@@ -62,7 +71,20 @@ struct Layout {
     bool half{false};   ///< Group 2 has half the rate of group 1.
     usize frames{2};    ///< The sample frames (at the rate of group 1) of one packing unit: 2, or 4 at half rate.
     usize channels{0};  ///< All channels.
+    std::vector<Block> blocks;  ///< The blocks of one packing unit, in order.
 };
+
+/// Gives the channels of the block that dvda-author writes last (the first channels), for a channel count and a
+/// sample size, or 0 when its order has no table for them.
+usize dvda_author_tail(usize channels, u32 bits) noexcept {
+    switch (channels) {
+        case 3:
+        case 4: return 2;
+        case 5: return 3;
+        case 6: return bits == 24 ? 2 : 3;
+        default: return 0;
+    }
+}
 
 /// Gives the layout of a valid format.
 Layout layout_of(const DvdAudioFormat& f) {
@@ -79,6 +101,19 @@ Layout layout_of(const DvdAudioFormat& f) {
     l.bits2 = f.bits2 != 0 ? f.bits2 : f.bits;
     l.half = l.ch2 != 0 && l.rate2 != l.rate1;
     l.frames = l.half ? 4 : 2;
+    const usize tail = dvda_author_tail(l.channels, l.bits1);
+    if (f.sample_order == DvdAudioSampleOrder::dvda_author && l.ch2 != 0 && !l.half && l.bits2 == l.bits1 &&
+        tail != 0) {
+        l.blocks = {{0, 1, tail, l.channels - tail, l.bits1}, {0, 1, 0, tail, l.bits1}};
+    } else {
+        l.blocks.push_back({0, 1, 0, l.ch1, l.bits1});
+        if (l.ch2 != 0) {
+            l.blocks.push_back({0, l.half ? 2U : 1U, l.ch1, l.ch2, l.bits2});
+        }
+        if (l.half) {
+            l.blocks.push_back({2, 3, 0, l.ch1, l.bits1});
+        }
+    }
     return l;
 }
 
@@ -146,21 +181,15 @@ usize unpack_pair(const u8* in, s32* a, s32* b, usize first, usize count, u32 bi
     return i;
 }
 
-/// Puts the samples into LPCM bytes, one packing unit at a time. 16-bit words are big-endian. With the same rate in
-/// both groups, a unit is a pair of group 1, then a pair of group 2. At half rate, a unit is frames 0 and 1 of group
-/// 1, then frames 0 and 2 of group 2, then frames 2 and 3 of group 1 (figures 14 and 18 of the patent). The patent
-/// shows an early design, so the multichannel order is not sure. samples.size() is a whole number of units.
+/// Puts the samples into LPCM bytes, one packing unit at a time, block after block (see DvdAudioSampleOrder). 16-bit
+/// words are big-endian. samples.size() is a whole number of units.
 void pack_samples(std::span<const s32> samples, const Layout& l, std::vector<u8>& out) {
     const usize unit = l.frames * l.channels;
     for (usize u = 0; u + unit <= samples.size(); u += unit) {
         const s32* f = samples.data() + u;
         const auto frame = [&](usize i) { return f + i * l.channels; };
-        pack_pair(frame(0), frame(1), 0, l.ch1, l.bits1, out);
-        if (l.ch2 != 0) {
-            pack_pair(frame(0), frame(l.half ? 2 : 1), l.ch1, l.ch2, l.bits2, out);
-        }
-        if (l.half) {
-            pack_pair(frame(2), frame(3), 0, l.ch1, l.bits1, out);
+        for (const Block& b : l.blocks) {
+            pack_pair(frame(b.a), frame(b.b), b.first, b.count, b.bits, out);
         }
     }
 }
@@ -173,12 +202,10 @@ void unpack_samples(std::span<const u8> bytes, const Layout& l, std::vector<s32>
     for (usize g = 0; g + size <= bytes.size(); g += size) {
         const u8* in = bytes.data() + g;
         const auto frame = [&](usize i) { return unit.data() + i * l.channels; };
-        in += unpack_pair(in, frame(0), frame(1), 0, l.ch1, l.bits1);
-        if (l.ch2 != 0) {
-            in += unpack_pair(in, frame(0), frame(l.half ? 2 : 1), l.ch1, l.ch2, l.bits2);
+        for (const Block& b : l.blocks) {
+            in += unpack_pair(in, frame(b.a), frame(b.b), b.first, b.count, b.bits);
         }
         if (l.half) {
-            unpack_pair(in, frame(2), frame(3), 0, l.ch1, l.bits1);
             for (usize c = l.ch1; c < l.channels; ++c) {
                 frame(1)[c] = frame(0)[c];
                 frame(3)[c] = frame(2)[c];
@@ -711,7 +738,7 @@ Result<void> write_audio_pp(const std::filesystem::path& folder, const std::vect
 }
 
 /// Walks the packs, takes the audio bytes of each LPCM packet, then decodes them.
-Result<AobAudio> read_aob_lpcm(std::span<const u8> bytes) {
+Result<AobAudio> read_aob_lpcm(std::span<const u8> bytes, DvdAudioSampleOrder order) {
     if (bytes.empty() || bytes.size() % kPackBytes != 0) {
         return error(ErrorCode::invalid_argument, "AOB data is not whole 2048-byte packs.");
     }
@@ -752,6 +779,7 @@ Result<AobAudio> read_aob_lpcm(std::span<const u8> bytes) {
             return error(ErrorCode::invalid_argument, "An LPCM header is too short.");
         }
         DvdAudioFormat f;
+        f.sample_order = order;
         /// Gives the bits of a size code.
         const auto bits_of = [](u8 size) -> u32 { return size == 0 ? 16 : size == 1 ? 20 : size == 2 ? 24 : 0; };
         /// Gives the rate of a rate code.
