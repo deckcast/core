@@ -4,7 +4,7 @@
 // Windows: the drives are the drive letters. GetDriveTypeW() gives removable and fixed drives, and the
 // storage property of the device gives the bus: a USB hard disk is a fixed drive on the USB bus.
 
-#include <deckcast/fs/drives.hpp>
+#include <deckcast/base/drives.hpp>
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
@@ -24,7 +24,7 @@
 #include <filesystem>
 #include <string>
 
-namespace dc::fs {
+namespace dc {
 
 namespace {
 
@@ -128,4 +128,4 @@ Result<std::vector<Drive>> list_drives() {
     return drives;
 }
 
-}  // namespace dc::fs
+}  // namespace dc

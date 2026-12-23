@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-#include "frame.hpp"
+#include "websocket_frame.hpp"
 
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <utility>
 
-namespace dc::obs::detail {
+namespace dc::net::detail {
 
 /// Encodes one frame.
 std::vector<u8> encode_frame(Opcode opcode, std::span<const u8> payload, bool fin,
@@ -140,4 +140,4 @@ std::string accept_key(std::string_view key) {
     return to_base64(sha1(text));
 }
 
-}  // namespace dc::obs::detail
+}  // namespace dc::net::detail

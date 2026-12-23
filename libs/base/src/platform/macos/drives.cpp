@@ -4,7 +4,7 @@
 // macOS: getmntinfo() gives the mounted volumes. Disk Arbitration gives the label, the UUID, and if
 // the disk is removable, ejectable, external or on USB or SD.
 
-#include <deckcast/fs/drives.hpp>
+#include <deckcast/base/drives.hpp>
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <DiskArbitration/DiskArbitration.h>
@@ -16,7 +16,7 @@
 #include <string>
 #include <string_view>
 
-namespace dc::fs {
+namespace dc {
 
 namespace {
 
@@ -138,4 +138,4 @@ Result<std::vector<Drive>> list_drives() {
     return drives;
 }
 
-}  // namespace dc::fs
+}  // namespace dc

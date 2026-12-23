@@ -1,6 +1,6 @@
 # dc_base
 
-`dc_base` is layer 1 of core. Every other library can use it. It has no platform code.
+`dc_base` is layer 1 of core. Every other library can use it. Its platform code is the drive list, in `src/platform/<os>/`, and small parts of the process and folder functions.
 
 ## Contents
 
@@ -17,6 +17,7 @@
 | `deckcast/base/job.hpp` | `dc::JobControl`: the progress and the cancel flag of a long task in one value. `dc::Job<Report>`: the base class of a long task. See [Long tasks](#long-tasks) |
 | `deckcast/base/output_files.hpp` | `dc::OutputFiles`: writes the output files of a task under temporary names, and renames them when all the work is complete |
 | `deckcast/base/civil.hpp` | `dc::civil`: dates of the Gregorian calendar from day numbers (day 0 is 1970-01-01) and back, `split_seconds()`, `floor_div()` and `iso_date()` ("YYYY-MM-DD"). No time zone or locale. The file systems, the database archives, the importers, the backup plans and the calendar widget use it |
+| `deckcast/base/drives.hpp` | `dc::Drive`, `dc::list_drives()`, `dc::DriveWatcher`, `dc::DriveChanges`, `dc::diff_drives()`, `dc::same_drive()`, `dc::drive_of()`, `dc::path_is_within()` and `dc::parse_mountinfo()`. See [Mounted drives](#mounted-drives) |
 | `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
 | `deckcast/base/settings_map.hpp` | `dc::SettingsMap`: connects the variables of a program to their settings keys, with defaults and ranges |
 | `deckcast/base/crypto.hpp` | `dc::Sha256`, `dc::sha256()`, `dc::Sha1`, `dc::sha1()`, `dc::hmac_sha256()`, `dc::to_hex()`, `dc::to_base64()` and `dc::from_base64()`. `dc_object` uses them for the S3 API, `dc_db` for the database archive, `dc_net` for the MusicBrainz disc ID, and `dc_obs` for the WebSocket handshake and the OBS password. `dc::Sha1` gives the SHA-1 of a large file in parts, for checksum files. Do not use SHA-1 for security. `BM_Sha1` and `BM_Sha256` measure 16 MiB (about 200 and 250 MiB/s). |
@@ -43,6 +44,7 @@ Do not use these parts on the audio thread, because they lock or allocate:
 - `dc::log`
 - `dc::ThreadPool::submit`
 - `dc::Settings`
+- `dc::list_drives()` and `dc::DriveWatcher`
 
 ## Errors
 
@@ -117,6 +119,17 @@ All DeckCast programs use the same folders. Thus they can share files, for examp
 
 A function gives an empty path when the folder is not known, for example when `HOME` is not set. On Windows, the functions read the variables with the wide API, so that a user name with characters outside the code page is correct.
 
+## Mounted drives
+
+`list_drives()` gives the volumes that the computer has mounted: local disks, USB drives and memory cards. `DriveWatcher` reads the list at an interval and calls the program when a drive is connected or removed. `drive_of(drives, path)` gives the drive of a file, for example to tell if a track is on a removable drive. The use in a DJ set is in [specs/removable-drives.md](../specs/removable-drives.md).
+
+## Tests and benchmarks
+
+- `drives_test.cpp`: the mount table parser, the path compare, the list compare, and a watcher that gives an insertion and a removal and keeps its list when a read fails.
+- `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
+- `BM_DiffDrives`: compare two lists of 26 drives with one change.
+
 ## Dependencies
 
 - nlohmann/json (MIT), private to the library. It is not in the public headers.
+- On macOS, the system frameworks Core Foundation and Disk Arbitration, for the drive list.

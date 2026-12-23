@@ -22,7 +22,7 @@
 #include <thread>
 #include <vector>
 
-namespace dc::fs {
+namespace dc {
 
 /// One mounted volume with a file system that a program can read.
 struct Drive {
@@ -140,4 +140,4 @@ private:
     std::optional<Error> error_;
 };
 
-}  // namespace dc::fs
+}  // namespace dc
