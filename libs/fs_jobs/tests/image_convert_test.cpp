@@ -241,13 +241,15 @@ TEST(ImageConvert, WritesCompressedIsosAndVirtualDisks) {
         EXPECT_EQ(parse_image_output(image_output_key(format)).value(), format);
         settings.format = format;
         auto plan = plan_image_convert(cue, format);
-        ASSERT_TRUE(plan.ok());
-        EXPECT_EQ(plan.value().losses.size(), 1U);  // Only the data track is kept.
         auto written = convert(settings);
+        // A build without the compression library refuses the format before it writes.
         if (!image_output_available(format)) {
-            ASSERT_FALSE(written.ok());
+            EXPECT_FALSE(plan.ok());
+            EXPECT_FALSE(written.ok());
             continue;
         }
+        ASSERT_TRUE(plan.ok()) << plan.error().message;
+        EXPECT_EQ(plan.value().losses.size(), 1U);  // Only the data track is kept.
         ASSERT_TRUE(written.ok()) << written.error().message;
         auto back = fs::open_disc_image(settings.output);
         ASSERT_TRUE(back.ok()) << back.error().message;
