@@ -1,10 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_base: About data, error type, logging, paths, program folders, settings, threads and lock-free buffers.
 
+# The time zones come from the C++ library (std::chrono::locate_zone) when it has them, else from Core Foundation on
+# macOS. With no source, only UTC and fixed offsets are available.
+include(CheckCXXSourceCompiles)
+set(CMAKE_REQUIRED_FLAGS "${CMAKE_CXX_FLAGS}")
+check_cxx_source_compiles([[
+#include <chrono>
+int main() {
+    const auto* zone = std::chrono::locate_zone("UTC");
+    return zone->get_info(std::chrono::sys_seconds{}).offset.count() == 0 ? 0 : 1;
+}]] DC_HAVE_TZDB)
+unset(CMAKE_REQUIRED_FLAGS)
+if(DC_HAVE_TZDB)
+  set(dc_base_zone_source tzdb)
+elseif(APPLE)
+  set(dc_base_zone_source macos)
+else()
+  set(dc_base_zone_source none)
+endif()
+
 dc_add_library(base
   SOURCES
     src/about.cpp
     src/clock.cpp
+    src/cron.cpp
     src/crypto.cpp
     src/file_bytes.cpp
     src/folders.cpp
@@ -12,13 +32,16 @@ dc_add_library(base
     src/log.cpp
     src/md5.cpp
     src/path.cpp
+    src/platform/${dc_base_zone_source}/system_zone.cpp
     src/process.cpp
+    src/repeat_rule.cpp
     src/result.cpp
     src/settings.cpp
     src/settings_map.cpp
     src/sha1.cpp
     src/text.cpp
     src/thread_pool.cpp
+    src/time_zone.cpp
   DEPS
     Threads::Threads
   PRIVATE_DEPS
@@ -30,6 +53,7 @@ dc_add_library(base
     tests/cancel_test.cpp
     tests/civil_test.cpp
     tests/clock_test.cpp
+    tests/cron_test.cpp
     tests/crypto_test.cpp
     tests/file_bytes_test.cpp
     tests/folders_test.cpp
@@ -37,17 +61,25 @@ dc_add_library(base
     tests/log_test.cpp
     tests/path_test.cpp
     tests/process_test.cpp
+    tests/repeat_rule_test.cpp
     tests/result_test.cpp
     tests/ring_buffer_test.cpp
     tests/settings_map_test.cpp
     tests/settings_test.cpp
     tests/text_test.cpp
     tests/thread_pool_test.cpp
+    tests/time_zone_test.cpp
     tests/types_test.cpp
   BENCHMARKS
     bench/crypto_bench.cpp
     bench/file_bytes_bench.cpp
-    bench/ring_buffer_bench.cpp)
+    bench/ring_buffer_bench.cpp
+    bench/schedule_bench.cpp)
+
+target_include_directories(dc_base PRIVATE src)
+if(dc_base_zone_source STREQUAL "macos")
+  target_link_libraries(dc_base PRIVATE "-framework CoreFoundation")
+endif()
 
 if(TARGET dc_base_tests)
   # The About data of the tests comes from a fake vcpkg share folder, so that the tests do not depend on the

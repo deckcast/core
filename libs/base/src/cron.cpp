@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include <deckcast/backup/schedule.hpp>
-
-#include <deckcast/base/types.hpp>
-
 #include <deckcast/base/civil.hpp>
+#include <deckcast/base/cron.hpp>
+#include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <array>
@@ -13,12 +11,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(DC_BACKUP_HAVE_TZDB)
-#include <chrono>
-#include <stdexcept>
-#endif
-
-namespace dc::backup {
+namespace dc {
 
 namespace {
 
@@ -176,27 +169,6 @@ std::string_view expand_macro(std::string_view text) {
     return text;
 }
 
-/// Reads a fixed offset "+hh:mm", "-hh:mm" or "+hh". Gives no value for other text.
-std::optional<s64> fixed_offset(std::string_view text) {
-    if (text.size() != 3 && text.size() != 6) {
-        return std::nullopt;
-    }
-    if (text[0] != '+' && text[0] != '-') {
-        return std::nullopt;
-    }
-    const auto digit = [&](usize i) { return text[i] >= '0' && text[i] <= '9'; };
-    if (!digit(1) || !digit(2) || (text.size() == 6 && (text[3] != ':' || !digit(4) || !digit(5)))) {
-        return std::nullopt;
-    }
-    const int hours = (text[1] - '0') * 10 + (text[2] - '0');
-    const int minutes = text.size() == 6 ? (text[4] - '0') * 10 + (text[5] - '0') : 0;
-    if (hours > 14 || minutes > 59) {
-        return std::nullopt;
-    }
-    const s64 seconds = hours * 3600 + minutes * 60;
-    return text[0] == '-' ? -seconds : seconds;
-}
-
 /// Tells if a day matches the day fields of the schedule.
 bool day_matches(const CronSchedule& s, const civil::Civil& date) {
     if (!s.months[static_cast<usize>(date.month)]) {
@@ -214,39 +186,6 @@ bool day_matches(const CronSchedule& s, const civil::Civil& date) {
         return by_day;
     }
     return by_day || by_weekday;
-}
-
-/// Gives the UTC time of a local time in seconds. A local time that occurs two times gives the
-/// first. A local time in a gap gives the time of the change (the first valid minute after the gap).
-s64 to_utc(const TimeZone& zone, s64 local_s) {
-    const s64 before = zone.offset_s(local_s - 86400);
-    const s64 after = zone.offset_s(local_s + 86400);
-    std::optional<s64> best;
-    for (const s64 offset : {before, after}) {
-        const s64 t = local_s - offset;
-        if (zone.offset_s(t) == offset && (!best || t < *best)) {
-            best = t;
-        }
-    }
-    if (best) {
-        return *best;
-    }
-    if (after > before) {
-        // A gap: find the first second with the new offset, in (local - after, local - before].
-        s64 low = local_s - after;
-        s64 high = local_s - before;
-        while (low < high) {
-            const s64 mid = low + (high - low) / 2;
-            if (zone.offset_s(mid) == after) {
-                high = mid;
-            } else {
-                low = mid + 1;
-            }
-        }
-        return low;
-    }
-    // More than one change in two days: use the offset at the local time read as UTC.
-    return local_s - zone.offset_s(local_s);
 }
 
 }  // namespace
@@ -292,65 +231,10 @@ Result<CronSchedule> parse_cron(std::string_view text) {
     return schedule;
 }
 
-/// Keeps the parts of a time zone.
-TimeZone::TimeZone(std::string name, s64 fixed_offset_s, const void* zone) noexcept
-    : name_(std::move(name)), fixed_offset_s_(fixed_offset_s), zone_(zone) {}
-
-/// Gives UTC.
-TimeZone TimeZone::utc() {
-    return TimeZone("UTC", 0, nullptr);
-}
-
-/// Finds a fixed offset, UTC or an IANA time zone.
-Result<TimeZone> TimeZone::find(std::string_view name) {
-    if (const auto offset = fixed_offset(name)) {
-        return TimeZone(std::string(name), *offset, nullptr);
-    }
-#if defined(DC_BACKUP_HAVE_TZDB)
-    try {
-        const auto* zone = std::chrono::locate_zone(name);
-        return TimeZone(std::string(name), 0, zone);
-    } catch (const std::runtime_error&) {
-        // Not in the database: UTC names below, or not found.
-    }
-#endif
-    if (name == "UTC" || name == "Z" || name == "Etc/UTC" || name == "GMT" || name == "Etc/GMT") {
-        return TimeZone(std::string(name), 0, nullptr);
-    }
-    return fail(
-        ErrorCode::not_found,
-        "The time zone \"" + std::string(name) + "\" is not known." +
-            (has_time_zone_database() ? std::string()
-                                      : std::string(" This build has only UTC and fixed offsets such as +02:00.")));
-}
-
-/// Gives the offset of the zone at a UTC time.
-s64 TimeZone::offset_s(s64 utc_s) const {
-#if defined(DC_BACKUP_HAVE_TZDB)
-    if (zone_ != nullptr) {
-        const auto* zone = static_cast<const std::chrono::time_zone*>(zone_);
-        return zone->get_info(std::chrono::sys_seconds{std::chrono::seconds{utc_s}}).offset.count();
-    }
-#else
-    (void)zone_;  // Always null in a build with no time zone database.
-#endif
-    (void)utc_s;
-    return fixed_offset_s_;
-}
-
-/// Tells if the C++ library has the time zone database.
-bool has_time_zone_database() noexcept {
-#if defined(DC_BACKUP_HAVE_TZDB)
-    return true;
-#else
-    return false;
-#endif
-}
-
 /// Walks the local days, hours and minutes after the start, and gives the first UTC time after it.
 Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 after_ms) {
     const s64 after_s = civil::floor_div(after_ms, 1000);
-    const s64 first_minute = civil::floor_div(after_s + zone.offset_s(after_s), 60) + 1;
+    const s64 first_minute = civil::floor_div(zone.to_local_s(after_s), 60) + 1;
     const s64 first_day = civil::floor_div(first_minute, 1440);
     constexpr s64 max_days = 8 * 366;
     for (s64 day = first_day; day < first_day + max_days; ++day) {
@@ -368,7 +252,7 @@ Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 
             if (!schedule.minutes[static_cast<usize>(minute_of_day % 60)]) {
                 continue;
             }
-            const s64 t = to_utc(zone, (day * 1440 + minute_of_day) * 60);
+            const s64 t = zone.to_utc_s((day * 1440 + minute_of_day) * 60);
             if (t > after_s) {
                 return t * 1000;
             }
@@ -377,4 +261,4 @@ Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 
     return fail(ErrorCode::not_found, "The schedule matches no time in the next 8 years.");
 }
 
-}  // namespace dc::backup
+}  // namespace dc
