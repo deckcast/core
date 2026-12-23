@@ -90,6 +90,7 @@
 #include "../tests/stuffit_writer.hpp"
 
 using dc::s64;
+using dc::u32;
 using dc::u64;
 using dc::u8;
 using dc::usize;
