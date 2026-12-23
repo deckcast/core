@@ -12,7 +12,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/db/archive.hpp>
-#include <deckcast/db/changes.hpp>
+#include <deckcast/db/change_tracked.hpp>
 #include <deckcast/db/connection.hpp>
 
 #include <cstdint>
@@ -78,7 +78,7 @@ struct MountCheck {
 [[nodiscard]] db::ModuleSchema assets_schema(db::Backend backend) noexcept;
 
 /// The asset store in one database.
-class AssetStore {
+class AssetStore : public db::ChangeTracked {
 public:
     /// Opens or makes the tables of the module "assets", and changes them to the current version.
     /// The store records each change in the change log, with the origin, for example "air".
@@ -91,12 +91,6 @@ public:
 
     /// Closes the database.
     ~AssetStore();
-
-    AssetStore(const AssetStore&) = delete;
-    AssetStore& operator=(const AssetStore&) = delete;
-
-    /// Gives the database connection, for example for a transaction around many changes.
-    [[nodiscard]] db::Connection& connection() noexcept { return *db_; }
 
     // Hosts
 
@@ -348,15 +342,7 @@ public:
 
 private:
     /// Takes the open connection and its change log. Use open().
-    AssetStore(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeLog> changes);
-
-    /// Records a change in the change log.
-    [[nodiscard]] Result<void> changed(std::string_view entity, s64 id, db::ChangeType type);
-
-    /// Runs a statement that must change one row, and records the change, in one transaction.
-    [[nodiscard]] Result<void> logged_update(std::string_view sql, std::initializer_list<db::Value> values,
-                                             const char* not_found, std::string_view entity, s64 id,
-                                             db::ChangeType type);
+    explicit AssetStore(Opened opened);
 
     /// The storages that one host can reach, with their resolve order. Internal to the store.
     using HostView = std::unordered_map<StorageId, detail::StorageView>;
@@ -367,9 +353,7 @@ private:
     /// The kept statements and the resolve cache.
     struct State;
 
-    std::unique_ptr<db::Connection> db_;
-    std::unique_ptr<db::ChangeLog> changes_;  // After db_, so that it is destroyed first.
-    std::unique_ptr<State> state_;            // After db_, so that it is destroyed first.
+    std::unique_ptr<State> state_;
 };
 
 }  // namespace dc::assets

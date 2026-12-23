@@ -535,46 +535,17 @@ Result<std::unique_ptr<Library>> Library::open(const db::Config& config, std::st
 /// Runs the migrations of the module "library" and opens the change log. A database of an older
 /// program has its version in dc_schema_version: the module starts from that version.
 Result<std::unique_ptr<Library>> Library::open(std::unique_ptr<db::Connection> connection, std::string_view origin) {
-    if (!connection) {
-        return Error{ErrorCode::invalid_argument, "The library needs an open connection."};
+    const auto steps = connection ? detail::schema_of(connection->backend()) : std::span<const db::Migration>{};
+    auto opened = open_tracked(std::move(connection), module, steps, origin, db::LegacyVersion::adopt);
+    if (!opened) {
+        return opened.error();
     }
-    if (auto migrated =
-            db::migrate(*connection, module, detail::schema_of(connection->backend()), db::LegacyVersion::adopt);
-        !migrated) {
-        return migrated.error();
-    }
-    auto log = db::ChangeLog::open(*connection, origin);
-    if (!log) {
-        return log.error();
-    }
-    auto changes = std::make_unique<db::ChangeLog>(std::move(log).value());
-    return std::unique_ptr<Library>(new Library(std::move(connection), std::move(changes)));
+    return std::unique_ptr<Library>(new Library(std::move(opened).value()));
 }
 
 /// Keeps the connection and the change log, and makes the empty statement cache.
-Library::Library(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeLog> changes)
-    : db_(std::move(db)), changes_(std::move(changes)), statements_(std::make_unique<Statements>()) {}
-
-/// Records a change of a row of the library in the change log.
-Result<void> Library::changed(std::string_view entity, s64 id, db::ChangeType type) {
-    return changes_->record(module, entity, id, type);
-}
-
-/// Runs a statement that must change one row, and records the change, in one transaction.
-Result<void> Library::logged_one(std::string_view sql, std::initializer_list<db::Value> values, const char* not_found,
-                                 std::string_view entity, s64 id, db::ChangeType type) {
-    auto batch = Batch::begin(*db_);
-    if (!batch) {
-        return batch.error();
-    }
-    if (auto ran = run_one(*db_, sql, values, not_found); !ran) {
-        return ran;
-    }
-    if (auto logged = changed(entity, id, type); !logged) {
-        return logged;
-    }
-    return batch.value().commit();
-}
+Library::Library(Opened opened)
+    : ChangeTracked(std::move(opened), module), statements_(std::make_unique<Statements>()) {}
 
 /// Removes a playlist or crate and the rows below it, and records the removal of the top row, in
 /// one transaction. A reader reads the tree again.
