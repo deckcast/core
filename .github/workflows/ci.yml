@@ -77,6 +77,9 @@ jobs:
         run: find libs examples -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
       - name: Check doc summaries
         run: python3 -I tools/check_doc_summaries.py libs
+      - name: Check the kit rules
+        # cmake/Kits.cmake has the rules for which library can use which. See docs/kits.md.
+        run: cmake -P cmake/tests/kits_test.cmake && cmake -P cmake/CheckKits.cmake
       - name: Check the BIOS boot code header
         # libs/fs/src/boot/boot_code.hpp must be the output of NASM for the .asm files.
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y nasm && python3 -I tools/make_boot_code.py --check
