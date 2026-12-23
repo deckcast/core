@@ -179,7 +179,7 @@ To run one label: `ctest --preset <preset> -L hardware`.
 
 ## Build only some libraries
 
-An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`, and `dc_mastering` adds `dc_dsp` and `dc_cd`. `dc_base` and `dc_formats` are always built, because they need no third-party library. CMake finds only the third-party libraries of the libraries that it builds:
+An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`, and `dc_mastering` adds `dc_dsp` and `dc_cd`. `dc_base` and `dc_formats` are always built, because they need no third-party library. `kit:<kit>` selects all the libraries of a kit that have no window code, for example `-DDC_LIBRARIES="kit:library;ui"`. See [kits.md](kits.md). CMake finds only the third-party libraries of the libraries that it builds:
 
 | Library | Third-party libraries |
 | --- | --- |
@@ -211,7 +211,7 @@ The online song lookup of `dc_net` needs the application key of DeckCast at Acou
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `DC_LIBRARIES` | `all` | The core libraries to build, for example `tags;ui`. CMake adds the libraries that they need. See [Build only some libraries](#build-only-some-libraries) |
+| `DC_LIBRARIES` | `all` | The core libraries to build, for example `tags;ui` or `kit:library;ui`. CMake adds the libraries that they need. See [Build only some libraries](#build-only-some-libraries) |
 | `DC_BUILD_TESTS` | ON | Builds the test executables |
 | `DC_BUILD_UI` | ON | Builds `dc_ui` (when it exists) |
 | `DC_WITH_LINK` | OFF | Builds Ableton Link support. GPL-only: keep it OFF in the commercial build |

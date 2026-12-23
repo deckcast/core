@@ -32,6 +32,7 @@ option(DC_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Warnings)
+include(Kits)
 include(Components)
 include(About)
 include(AppIcon)
@@ -54,6 +55,7 @@ foreach(_dc_name IN ITEMS dsp fx media audio db net object tags library assets b
     add_subdirectory(libs/${_dc_name})
   endif()
 endforeach()
+dc_check_kit_links()
 
 if(DC_BUILD_EXAMPLES)
   add_subdirectory(examples)
