@@ -24,6 +24,8 @@ Windows 9x builds have SQLite only.
 | `deckcast/db/profile.hpp` | `Profile`, `find_profile`, `open_profile` and the connection strings |
 | `deckcast/db/changes.hpp` | `ChangeLog`, `ChangeReader` and `Change` |
 | `deckcast/db/change_tracked.hpp` | `ChangeTracked`, the base class of a store that records its changes |
+| `deckcast/db/portable_schema.hpp` | `PortableSchema`: a schema with one SQL text for all back ends |
+| `deckcast/db/read_rows.hpp` | `read_rows()` and `read_row()`: read the rows of a query into structures. `enum_value()` and `column_enum()`: enumerations in the database |
 | `deckcast/db/archive.hpp` | `export_archive`, `import_archive`, `verify_archive`, `read_archive_manifest`, `test_restore`, `list_tables` and `archive_file_name` |
 
 These classes are not for the audio thread, because they allocate and do file or network I/O.
@@ -178,6 +180,7 @@ When one program changes a row of the shared database, the other programs must s
 - `ChangeReader` reads the new changes. Make it with `latest_change_id()` after the program reads its data, then call `poll()` from time to time, for example each second. `poll()` gives the changes in the order of their IDs, also the changes of this program: skip them by their origin.
 - On a server, two transactions can commit in a different order than their IDs. Thus `ChangeReader` keeps each missing ID below the newest ID that it read (a gap), and reads the gaps again until they are older than `gap_timeout` (10 s). A gap that does not fill is a transaction that rolled back.
 - `ChangeTracked` is the base class of a store that records its changes, for example `Library`, `AssetStore` and `NightStore`. It owns the connection and the change log. `logged_one()` changes one row and records the change in one transaction.
+- `PortableSchema` makes the migration steps of each back end from one text. The text has marks for the words that are different, for example `{ID}` for the type of the key. `dc_venue` and `dc_broadcast` use it.
 - `ChangeLog::prune(before_ms)` removes the changes that are older than the time, and records a prune mark. A reader that did not read the removed changes gets `ChangeBatch::reload`: the program must then read all its data again.
 
 | Column | Contents |

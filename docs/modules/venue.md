@@ -79,7 +79,7 @@ if (const auto* block = plan.value().current_block(now)) {
 | `venue_moment` | The moments of a night and their states |
 | `venue_handover` | The handovers of a night and their states |
 
-The schema has one text for all back ends. Only the type of the key, the type of the texts and the start and end of `CREATE TABLE` are different. A night removes its rows with foreign keys. The store removes the handovers of a block, because SQL Server refuses a second cascade path.
+The schema has one text for all back ends (`db::PortableSchema`). A night removes its rows with foreign keys. The store removes the handovers of a block, because SQL Server refuses a second cascade path.
 
 ## Benchmarks
 

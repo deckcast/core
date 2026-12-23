@@ -23,6 +23,13 @@ public:
     /// Gives "SQLite".
     std::string_view name() const noexcept override { return "SQLite"; }
 
+    /// Gives the words that are different from the standard.
+    SchemaWords schema_words() const noexcept override {
+        SchemaWords w;
+        w.id = "INTEGER PRIMARY KEY";
+        return w;
+    }
+
     /// Counts the tables in sqlite_master.
     std::string_view table_count_sql() const noexcept override {
         return "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?";
@@ -53,6 +60,17 @@ public:
     std::string_view key() const noexcept override { return "mysql"; }
     /// Gives "MySQL".
     std::string_view name() const noexcept override { return "MySQL"; }
+
+    /// Gives the words that are different from the standard.
+    SchemaWords schema_words() const noexcept override {
+        SchemaWords w;
+        // The step must be safe to run again, because MySQL commits at each table.
+        w.table = "CREATE TABLE IF NOT EXISTS";
+        w.id = "BIGINT AUTO_INCREMENT PRIMARY KEY";
+        w.end = " ENGINE = InnoDB DEFAULT CHARSET = utf8mb4";
+        w.foreign_key_indexes = true;
+        return w;
+    }
 
     /// Uses back quotes.
     std::string quote(std::string_view identifier) const override { return "`" + std::string(identifier) + "`"; }
@@ -139,6 +157,14 @@ public:
     /// Gives "SQL Server".
     std::string_view name() const noexcept override { return "SQL Server"; }
 
+    /// Gives the words that are different from the standard.
+    SchemaWords schema_words() const noexcept override {
+        SchemaWords w;
+        w.id = "BIGINT IDENTITY(1,1) PRIMARY KEY";
+        w.text = "NVARCHAR";
+        return w;
+    }
+
     /// Uses square brackets.
     std::string quote(std::string_view identifier) const override { return "[" + std::string(identifier) + "]"; }
 
@@ -188,6 +214,13 @@ public:
     std::string_view key() const noexcept override { return "firebird"; }
     /// Gives "Firebird".
     std::string_view name() const noexcept override { return "Firebird"; }
+
+    /// Gives the words that are different from the standard.
+    SchemaWords schema_words() const noexcept override {
+        SchemaWords w;
+        w.foreign_key_indexes = true;
+        return w;
+    }
 
     /// Uses double quotes in upper case: Firebird keeps unquoted names in upper case.
     std::string quote(std::string_view identifier) const override { return "\"" + ascii_upper(identifier) + "\""; }
@@ -291,6 +324,11 @@ IdentityReset Dialect::identity_reset() const noexcept {
 /// Does nothing.
 Result<void> Dialect::reset_identity(Connection& /*connection*/, std::string_view /*table*/,
                                      std::string_view /*column*/, s64 /*next*/) const {
+    return {};
+}
+
+/// Gives the standard words.
+SchemaWords Dialect::schema_words() const noexcept {
     return {};
 }
 
