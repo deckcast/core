@@ -232,4 +232,27 @@ void BM_WriteAudioTs(benchmark::State& state) {
 }
 BENCHMARK(BM_WriteAudioTs);
 
+/// Measures the AUDIO_TS writer with 10 s of 5.1 audio (L R C at 96 kHz 24 bits, LFE Ls Rs at 48 kHz 16 bits): the
+/// packing of the two channel groups.
+void BM_WriteAudioTsSurround(benchmark::State& state) {
+    const auto dir = std::filesystem::temp_directory_path() / "dc_dvd_bench_audio_ts_surround";
+    dvd::DvdAudioFormat format{96'000, 24, 6, 17, 48'000, 16};
+    const std::vector<dvd::DvdAudioGroup> groups{{format, {{480'000, "a"}, {480'000, "b"}}}};
+    /// Fills the samples with a ramp in the 16-bit range.
+    const dvd::DvdAudioReadFn read = [](dc::usize, dc::usize, std::span<dc::s32> out) -> dc::Result<void> {
+        for (dc::usize i = 0; i < out.size(); ++i) {
+            out[i] = static_cast<dc::s32>(i * 4099 % 65'536) - 32'768;
+        }
+        return {};
+    };
+    for (auto _ : state) {
+        auto report = dvd::write_audio_ts(dir, groups, read);
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 9'216'000 / 8 * 10);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+BENCHMARK(BM_WriteAudioTsSurround);
+
 }  // namespace

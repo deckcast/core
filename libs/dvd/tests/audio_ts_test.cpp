@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/dvd/audio_ts.hpp>
+#include <deckcast/dvd/dvd_audio_channels.hpp>
 #include <deckcast/dvd/program_stream.hpp>
 
 #include <gtest/gtest.h>
@@ -28,6 +29,14 @@ s32 sample_value(usize track, u64 index, u32 channel, u32 bits) {
     return bits == 24 ? v * 256 + static_cast<s32>(index % 256) : v;
 }
 
+/// Gives the bits of a channel of a format: the bits of group 2 for a channel of group 2.
+u32 channel_bits(const DvdAudioFormat& format, u32 channel) {
+    if (!format.assignment || format.bits2 == 0) {
+        return format.bits;
+    }
+    return channel < dc::dvd::channel_assignment(*format.assignment)->group1.size() ? format.bits : format.bits2;
+}
+
 /// Makes a read function that gives sample_value() for each track and counts the samples.
 dc::dvd::DvdAudioReadFn make_reader(const std::vector<DvdAudioGroup>& groups) {
     auto positions = std::make_shared<std::vector<std::vector<u64>>>();
@@ -39,7 +48,8 @@ dc::dvd::DvdAudioReadFn make_reader(const std::vector<DvdAudioGroup>& groups) {
         const u32 ch = groups[group].format.channels;
         u64& at = (*positions)[group][track];
         for (usize i = 0; i < out.size(); ++i) {
-            out[i] = sample_value(track, at + i / ch, static_cast<u32>(i % ch), groups[group].format.bits);
+            const auto c = static_cast<u32>(i % ch);
+            out[i] = sample_value(track, at + i / ch, c, channel_bits(groups[group].format, c));
         }
         at += out.size() / ch;
         return {};
@@ -71,30 +81,46 @@ void expect_round_trip(const DvdAudioFormat& format, const std::vector<u64>& len
         group.tracks.push_back({n, "t"});
     }
     const std::vector<DvdAudioGroup> groups{group};
-    const auto dir = test_folder("round" + std::to_string(format.sample_rate) + "_" + std::to_string(format.bits) +
-                                 "_" + std::to_string(format.channels));
+    const auto dir =
+        test_folder("round" + std::to_string(format.sample_rate) + "_" + std::to_string(format.bits) + "_" +
+                    std::to_string(format.channels) + "_" + std::to_string(format.assignment.value_or(99)) + "_" +
+                    std::to_string(format.sample_rate2) + "_" + std::to_string(static_cast<int>(format.sample_order)));
     const auto report = dc::dvd::write_audio_ts(dir, groups, make_reader(groups));
     ASSERT_TRUE(report) << report.error().message;
     const auto aob = read_file(dir / "ATS_01_1.AOB");
-    const auto audio = dc::dvd::read_aob_lpcm(aob);
+    const auto audio = dc::dvd::read_aob_lpcm(aob, format.sample_order);
     ASSERT_TRUE(audio) << audio.error().message;
     EXPECT_EQ(audio.value().format, format);
     EXPECT_EQ(audio.value().first_pts, dc::dvd::kDvdAudioFirstPts);
-    usize i = 0;
+    // The expected samples of the title. A half-rate group 2 keeps the sample of each even frame of the title.
+    std::vector<s32> want;
     for (usize t = 0; t < lengths.size(); ++t) {
         for (u64 s = 0; s < lengths[t]; ++s) {
-            for (u32 c = 0; c < format.channels; ++c, ++i) {
-                ASSERT_LT(i, audio.value().samples.size());
-                ASSERT_EQ(audio.value().samples[i], sample_value(t, s, c, format.bits))
-                    << "track " << t << " sample " << s;
+            for (u32 c = 0; c < format.channels; ++c) {
+                want.push_back(sample_value(t, s, c, channel_bits(format, c)));
             }
         }
     }
+    const usize real = want.size();
+    want.resize(audio.value().samples.size(), 0);
+    if (format.sample_rate2 != 0) {
+        const usize ch1 = dc::dvd::channel_assignment(*format.assignment)->group1.size();
+        for (usize f = 1; f * format.channels < want.size(); f += 2) {
+            for (usize c = ch1; c < format.channels; ++c) {
+                want[f * format.channels + c] = want[(f - 1) * format.channels + c];
+            }
+        }
+    }
+    usize i = 0;
+    for (; i < real; ++i) {
+        ASSERT_LT(i, audio.value().samples.size());
+        ASSERT_EQ(audio.value().samples[i], want[i]) << "sample frame " << i / format.channels;
+    }
     const u64 frame = dc::dvd::dvd_audio_frame_samples(format.sample_rate) * format.channels;
     EXPECT_EQ(audio.value().samples.size() % frame, 0U);
-    EXPECT_LT(audio.value().samples.size() - i, frame + 2 * format.channels);
+    EXPECT_LT(audio.value().samples.size() - i, frame + 4 * format.channels);
     for (; i < audio.value().samples.size(); ++i) {
-        EXPECT_EQ(audio.value().samples[i], 0);
+        EXPECT_EQ(audio.value().samples[i], want[i]);  // Zero padding, with the held group 2 sample at half rate.
     }
 }
 
@@ -112,6 +138,18 @@ TEST(AudioTs, Formats) {
     EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({48'000, 20, 2}));
     EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({48'000, 16, 6}));
     EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({32'000, 16, 2}));
+    // Surround: 5.1 (code 17) at 96 kHz 24 bits with group 2 at 48 kHz 16 bits is 9.216 Mbit/s.
+    const DvdAudioFormat five_one{96'000, 24, 6, 17, 48'000, 16};
+    EXPECT_TRUE(dc::dvd::is_valid_dvd_audio_format(five_one));
+    EXPECT_EQ(dc::dvd::dvd_audio_bytes_per_second(five_one), 9'216'000U / 8);
+    EXPECT_EQ(dc::dvd::dvd_audio_frame_bytes(five_one), (80U * 3 * 3) + (40U * 3 * 2));
+    EXPECT_TRUE(dc::dvd::is_valid_dvd_audio_format({48'000, 24, 6, 17, 0, 0}));
+    EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({96'000, 24, 6, 17, 0, 0}));      // 13.8 Mbit/s.
+    EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({48'000, 24, 5, 17, 0, 0}));      // Wrong channels.
+    EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({48'000, 24, 6, 21, 0, 0}));      // No such code.
+    EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({48'000, 24, 6, 17, 0, 20}));     // 20 bits.
+    EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({48'000, 24, 2, 1, 48'000, 0}));  // No group 2.
+    EXPECT_FALSE(dc::dvd::is_valid_dvd_audio_format({48'000, 24, 2, std::nullopt, 0, 16}));
 }
 
 /// 16-bit stereo at 44.1 kHz comes back sample for sample, over track and pack boundaries.
@@ -127,6 +165,117 @@ TEST(AudioTs, RoundTrip24Bit) {
 /// 24-bit mono at 192 kHz comes back sample for sample.
 TEST(AudioTs, RoundTripMono) {
     expect_round_trip({192'000, 24, 1}, {12'345});
+}
+
+/// 5.1 at 48 kHz 24 bits (both groups at the same rate) comes back sample for sample, in both sample orders.
+TEST(AudioTs, RoundTripSurround) {
+    expect_round_trip({48'000, 24, 6, 17, 0, 0}, {4'001, 3'000});
+    expect_round_trip({48'000, 24, 6, 17, 0, 0, dc::dvd::DvdAudioSampleOrder::channel_groups}, {4'001, 3'000});
+    expect_round_trip({48'000, 16, 5, 9, 0, 0}, {3'001});
+}
+
+/// L R C at 96 kHz 24 bits with LFE Ls Rs at 48 kHz 16 bits: group 1 comes back exactly, group 2 keeps the sample
+/// of each even frame.
+TEST(AudioTs, RoundTripHalfRateGroup) {
+    expect_round_trip({96'000, 24, 6, 17, 48'000, 16}, {5'003, 4'002});
+    expect_round_trip({96'000, 24, 6, 17, 48'000, 16, dc::dvd::DvdAudioSampleOrder::channel_groups}, {5'003});
+}
+
+/// Quadraphonic (L R | Ls Rs, code 3) at 44.1 kHz 16 bits comes back sample for sample.
+TEST(AudioTs, RoundTripQuad16Bit) {
+    expect_round_trip({44'100, 16, 4, 3, 0, 0}, {3'333});
+}
+
+/// The LPCM header and the IFO records of a surround group hold both groups and the assignment, and the first unit
+/// follows the order of the patent: the pair of group 1, the pair of group 2, the pair of group 1.
+TEST(AudioTs, SurroundLayout) {
+    const DvdAudioFormat format{96'000, 24, 6, 17, 48'000, 16, dc::dvd::DvdAudioSampleOrder::channel_groups};
+    const std::vector<DvdAudioGroup> groups{{format, {{1'000, "a"}}}};
+    const auto dir = test_folder("surround");
+    /// Gives frame f channel c the value (f + 1) * 0x10000 + (c + 1) * 0x100 + 0x55 for group 1, and
+    /// (f + 1) * 0x100 + c + 1 for group 2.
+    const auto value = [](u64 f, usize c) -> s32 {
+        return c < 3 ? static_cast<s32>((f + 1) * 0x10000 + (c + 1) * 0x100 + 0x55)
+                     : static_cast<s32>((f + 1) * 0x100 + c + 1);
+    };
+    auto at = std::make_shared<u64>(0);
+    /// Fills out with value() for each channel of the next sample frames.
+    const dc::dvd::DvdAudioReadFn read = [at, value](usize, usize, std::span<s32> out) -> dc::Result<void> {
+        for (usize i = 0; i < out.size(); ++i) {
+            out[i] = value(*at + i / 6, i % 6);
+        }
+        *at += out.size() / 6;
+        return {};
+    };
+    ASSERT_TRUE(dc::dvd::write_audio_ts(dir, groups, read));
+    const auto aob = read_file(dir / "ATS_01_1.AOB");
+    const u8* p = aob.data();
+    const usize sub = 14 + 18 + 17;  // Pack header, system header, PES header with PTS and P-STD.
+    ASSERT_EQ(p[sub], 0xa0);
+    EXPECT_EQ(p[sub + 6], 0x00);  // No mix table bit for surround.
+    EXPECT_EQ(p[sub + 7], 0x20);  // 24 bits, then 16 bits.
+    EXPECT_EQ(p[sub + 8], 0x10);  // 96 kHz, then 48 kHz.
+    EXPECT_EQ(p[sub + 10], 17);
+    const u8* d = p + sub + 4 + 11;
+    // Group 1, frames 0 and 1: three 16-bit words each, then six low bytes.
+    const std::vector<u8> g1{0x01, 0x01, 0x01, 0x02, 0x01, 0x03, 0x02, 0x01, 0x02,
+                             0x02, 0x02, 0x03, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55};
+    // Group 2, frames 0 and 2: three 16-bit words each.
+    const std::vector<u8> g2{0x01, 0x04, 0x01, 0x05, 0x01, 0x06, 0x03, 0x04, 0x03, 0x05, 0x03, 0x06};
+    EXPECT_EQ(std::vector<u8>(d, d + 18), g1);
+    EXPECT_EQ(std::vector<u8>(d + 18, d + 30), g2);
+    EXPECT_EQ(d[30], 0x03);  // Group 1 continues with frame 2.
+    EXPECT_EQ(d[31], 0x01);
+    const auto ats = read_file(dir / "ATS_01_0.IFO");
+    EXPECT_EQ(ats[256 + 2], 0x20);
+    EXPECT_EQ(ats[256 + 3], 0x10);
+    EXPECT_EQ(ats[256 + 4], 17);
+    EXPECT_EQ(ats[2048 + 8], 0x81);
+    EXPECT_EQ(ats[2048 + 9], 0x01);            // More than two channels.
+    EXPECT_EQ(ats[2048 + 16 + 16 + 1], 0x00);  // No mix table bit in the track record.
+    const auto pp = read_file(dir / "AUDIO_PP.IFO");
+    EXPECT_EQ(pp[16 + 17], 0x20);
+    EXPECT_EQ(pp[16 + 18], 0x10);
+    EXPECT_EQ(pp[16 + 19], 17);
+}
+
+/// Gives the first audio bytes of a one-track title with the marked samples of the dvda-author study: the high byte
+/// 10h × (channel + 1), the frame number in the next byte, and C0h + channel in the low byte of 24-bit samples.
+std::vector<u8> marked_unit(const DvdAudioFormat& format, const std::string& name, dc::usize n) {
+    const std::vector<DvdAudioGroup> groups{{format, {{480, "a"}}}};
+    const auto dir = test_folder(name);
+    auto at = std::make_shared<u64>(0);
+    const u32 ch = format.channels;
+    /// Fills out with the marked samples of the next frames.
+    const dc::dvd::DvdAudioReadFn read = [at, ch, format](usize, usize, std::span<s32> out) -> dc::Result<void> {
+        for (usize i = 0; i < out.size(); ++i) {
+            const auto c = static_cast<u32>(i % ch);
+            const u64 f = *at + i / ch;
+            const auto v16 = static_cast<s32>(((0x10 * (c + 1)) << 8) | (f & 0xff));
+            out[i] = format.bits == 24 ? (v16 << 8) | static_cast<s32>(0xc0 + c) : v16;
+        }
+        *at += out.size() / ch;
+        return {};
+    };
+    EXPECT_TRUE(dc::dvd::write_audio_ts(dir, groups, read));
+    const auto aob = read_file(dir / "ATS_01_1.AOB");
+    const usize data = 14 + 18 + 17 + 4 + 11;
+    return {aob.begin() + static_cast<std::ptrdiff_t>(data), aob.begin() + static_cast<std::ptrdiff_t>(data + n)};
+}
+
+/// The dvda-author order gives the bytes that dvda-author writes for 16-bit and 24-bit 5.1 and 16-bit 5.0 (seen in
+/// its output files).
+TEST(AudioTs, DvdaAuthorOrder) {
+    EXPECT_EQ(marked_unit({48'000, 16, 6, 17, 0, 0}, "order16", 24),
+              (std::vector<u8>{0x40, 0x00, 0x50, 0x00, 0x60, 0x00, 0x40, 0x01, 0x50, 0x01, 0x60, 0x01,
+                               0x10, 0x00, 0x20, 0x00, 0x30, 0x00, 0x10, 0x01, 0x20, 0x01, 0x30, 0x01}));
+    EXPECT_EQ(marked_unit({48'000, 24, 6, 17, 0, 0}, "order24", 36),
+              (std::vector<u8>{0x30, 0x00, 0x40, 0x00, 0x50, 0x00, 0x60, 0x00, 0x30, 0x01, 0x40, 0x01,
+                               0x50, 0x01, 0x60, 0x01, 0xc2, 0xc3, 0xc4, 0xc5, 0xc2, 0xc3, 0xc4, 0xc5,
+                               0x10, 0x00, 0x20, 0x00, 0x10, 0x01, 0x20, 0x01, 0xc0, 0xc1, 0xc0, 0xc1}));
+    EXPECT_EQ(marked_unit({48'000, 16, 5, 19, 0, 0}, "order5", 20),
+              (std::vector<u8>{0x40, 0x00, 0x50, 0x00, 0x40, 0x01, 0x50, 0x01, 0x10, 0x00,
+                               0x20, 0x00, 0x30, 0x00, 0x10, 0x01, 0x20, 0x01, 0x30, 0x01}));
 }
 
 /// The first pack has the system header, the P-STD field, the PTS 585 and an 11-byte LPCM header; the next packs

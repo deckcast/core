@@ -3,6 +3,7 @@
 
 #include <deckcast/dvd/audio_ts.hpp>
 
+#include <deckcast/dvd/dvd_audio_channels.hpp>
 #include <deckcast/dvd/program_stream.hpp>
 
 #include "bytes.hpp"
@@ -38,9 +39,6 @@ constexpr u64 kScrLead = 8'032;
 /// buffer of the audio streams (B8) and of private stream 1 (BD).
 constexpr std::array<u8, 18> kSystemHeader{0x00, 0x00, 0x01, 0xbb, 0x00, 0x0c, 0x80, 0xc4, 0xe1,
                                            0x04, 0xa0, 0x7f, 0xb8, 0xc0, 0x40, 0xbd, 0xe0, 0x0a};
-/// The downmix coefficient record of an ATS (observed on discs; its meaning is not known).
-constexpr std::array<u8, 16> kDownmix{0x00, 0x00, 0x1e, 0xff, 0xff, 0x1e, 0x2d, 0x2d,
-                                      0x3c, 0xff, 0xff, 0x3c, 0x4b, 0x4b, 0x00, 0x00};
 
 /// Makes an error of a kind with a message.
 Error error(ErrorCode code, std::string message) {
@@ -52,9 +50,87 @@ u8 size_code(u32 bits) noexcept {
     return bits == 24 ? 2 : 0;
 }
 
-/// Gives the channel assignment code: 0 for mono (C), 1 for stereo (L R).
-u8 assignment_code(u32 channels) noexcept {
-    return channels == 1 ? 0 : 1;
+/// One block of a packing unit: two samples (frames a and b of the unit) of the channels first to first + count.
+struct Block {
+    usize a{0};      ///< The first frame of the unit.
+    usize b{1};      ///< The second frame of the unit.
+    usize first{0};  ///< The first channel.
+    usize count{0};  ///< The channels.
+    u32 bits{16};    ///< The sample size.
+};
+
+/// The channel groups of a format, as the writer packs them.
+struct Layout {
+    u32 rate1{0};       ///< The rate of group 1.
+    u32 bits1{0};       ///< The bits of group 1.
+    usize ch1{0};       ///< The channels of group 1.
+    u32 rate2{0};       ///< The rate of group 2.
+    u32 bits2{0};       ///< The bits of group 2.
+    usize ch2{0};       ///< The channels of group 2 (0: no group 2).
+    u8 code{0};         ///< The channel assignment code.
+    bool half{false};   ///< Group 2 has half the rate of group 1.
+    usize frames{2};    ///< The sample frames (at the rate of group 1) of one packing unit: 2, or 4 at half rate.
+    usize channels{0};  ///< All channels.
+    std::vector<Block> blocks;  ///< The blocks of one packing unit, in order.
+};
+
+/// Gives the channels of the block that dvda-author writes last (the first channels), for a channel count and a
+/// sample size, or 0 when its order has no table for them.
+usize dvda_author_tail(usize channels, u32 bits) noexcept {
+    switch (channels) {
+        case 3:
+        case 4: return 2;
+        case 5: return 3;
+        case 6: return bits == 24 ? 2 : 3;
+        default: return 0;
+    }
+}
+
+/// Gives the layout of a valid format.
+Layout layout_of(const DvdAudioFormat& f) {
+    Layout l;
+    l.rate1 = f.sample_rate;
+    l.bits1 = f.bits;
+    l.code = f.assignment.value_or(f.channels == 1 ? 0 : 1);
+    l.channels = f.channels;
+    const auto& table = channel_assignments();
+    const bool surround = f.assignment && l.code < table.size();
+    l.ch1 = surround ? table[l.code].group1.size() : f.channels;
+    l.ch2 = surround ? table[l.code].group2.size() : 0;
+    l.rate2 = f.sample_rate2 != 0 ? f.sample_rate2 : f.sample_rate;
+    l.bits2 = f.bits2 != 0 ? f.bits2 : f.bits;
+    l.half = l.ch2 != 0 && l.rate2 != l.rate1;
+    l.frames = l.half ? 4 : 2;
+    const usize tail = dvda_author_tail(l.channels, l.bits1);
+    if (f.sample_order == DvdAudioSampleOrder::dvda_author && l.ch2 != 0 && !l.half && l.bits2 == l.bits1 &&
+        tail != 0) {
+        l.blocks = {{0, 1, tail, l.channels - tail, l.bits1}, {0, 1, 0, tail, l.bits1}};
+    } else {
+        l.blocks.push_back({0, 1, 0, l.ch1, l.bits1});
+        if (l.ch2 != 0) {
+            l.blocks.push_back({0, l.half ? 2U : 1U, l.ch1, l.ch2, l.bits2});
+        }
+        if (l.half) {
+            l.blocks.push_back({2, 3, 0, l.ch1, l.bits1});
+        }
+    }
+    return l;
+}
+
+/// Gives the size, rate and channel bytes of a format, as the LPCM header and the IFO records hold them: group 1 in
+/// the high nibble, group 2 (or Fh) in the low nibble, then the assignment code.
+std::array<u8, 3> format_bytes(const DvdAudioFormat& f) {
+    const Layout l = layout_of(f);
+    const u8 size2 = l.ch2 != 0 ? size_code(l.bits2) : 0x0f;
+    const u8 rate2 = l.ch2 != 0 ? dvd_audio_rate_code(l.rate2) : 0x0f;
+    return {static_cast<u8>((size_code(l.bits1) << 4) | size2),
+            static_cast<u8>((dvd_audio_rate_code(l.rate1) << 4) | rate2), l.code};
+}
+
+/// Gives the mix bits of byte 6 of the LPCM header and of the track records: the table bit for one or two channels,
+/// no bits for surround (as seen on discs).
+u8 mix_bits(const DvdAudioFormat& f) noexcept {
+    return f.channels <= 2 ? 0x10 : 0x00;
 }
 
 /// Gives a time in samples as PTS ticks, rounded.
@@ -62,46 +138,80 @@ u64 to_pts(u64 samples, u32 rate) noexcept {
     return (samples * 90'000 + rate / 2) / rate;
 }
 
-/// Puts the samples into LPCM bytes. 16-bit samples are big-endian. 24-bit samples go in groups of two sample frames:
-/// the high 16 bits of each sample of the group, then the low 8 bits of each sample (the layout of DVD-Video LPCM;
-/// the clean-room note marks the 24-bit order of DVD-Audio as unsure). samples.size() is a whole number of groups.
-void pack_samples(std::span<const s32> samples, u32 bits, u32 channels, std::vector<u8>& out) {
-    if (bits == 16) {
-        for (const s32 v : samples) {
-            out.push_back(static_cast<u8>(static_cast<u32>(v) >> 8));
-            out.push_back(static_cast<u8>(v));
+/// Gives the LPCM bytes of the first sample frames of a title (at the rate of group 1).
+u64 lpcm_bytes(const Layout& l, u64 frames) noexcept {
+    return frames * l.ch1 * l.bits1 / 8 + (l.half ? frames / 2 : frames) * l.ch2 * l.bits2 / 8;
+}
+
+/// Puts two samples of each channel of one group: the high 16 bits of the channels of the first sample, then of the
+/// second sample, then for 24 bits the low 8 bits in the same order (the pair layout of the Toshiba patent
+/// DE69926693T2, figures 1B and 15, which is also the layout of DVD-Video LPCM).
+void pack_pair(const s32* a, const s32* b, usize first, usize count, u32 bits, std::vector<u8>& out) {
+    for (const s32* s : {a, b}) {
+        for (usize c = first; c < first + count; ++c) {
+            const auto v = static_cast<u32>(s[c]);
+            out.push_back(static_cast<u8>(bits == 16 ? v >> 8 : v >> 16));
+            out.push_back(static_cast<u8>(bits == 16 ? v : v >> 8));
         }
-        return;
     }
-    const usize group = 2 * channels;
-    for (usize g = 0; g + group <= samples.size(); g += group) {
-        for (usize i = 0; i < group; ++i) {
-            const auto v = static_cast<u32>(samples[g + i]);
-            out.push_back(static_cast<u8>(v >> 16));
-            out.push_back(static_cast<u8>(v >> 8));
-        }
-        for (usize i = 0; i < group; ++i) {
-            out.push_back(static_cast<u8>(samples[g + i]));
+    if (bits == 24) {
+        for (const s32* s : {a, b}) {
+            for (usize c = first; c < first + count; ++c) {
+                out.push_back(static_cast<u8>(s[c]));
+            }
         }
     }
 }
 
-/// Reads LPCM bytes back into samples: the inverse of pack_samples(). Bytes after the last whole group are ignored.
-void unpack_samples(std::span<const u8> bytes, u32 bits, u32 channels, std::vector<s32>& out) {
-    if (bits == 16) {
-        for (usize i = 0; i + 2 <= bytes.size(); i += 2) {
-            out.push_back(static_cast<s16>(static_cast<u16>((bytes[i] << 8) | bytes[i + 1])));
+/// Reads two samples of each channel of one group: the inverse of pack_pair(). It gives the bytes that it read.
+usize unpack_pair(const u8* in, s32* a, s32* b, usize first, usize count, u32 bits) {
+    usize i = 0;
+    for (s32* s : {a, b}) {
+        for (usize c = first; c < first + count; ++c, i += 2) {
+            s[c] = static_cast<s32>((static_cast<u32>(in[i]) << 24) | (static_cast<u32>(in[i + 1]) << 16)) >> 16;
         }
-        return;
     }
-    const usize group = 2 * channels;
-    const usize size = group * 3;
-    for (usize g = 0; g + size <= bytes.size(); g += size) {
-        for (usize i = 0; i < group; ++i) {
-            const u32 v = (static_cast<u32>(bytes[g + 2 * i]) << 24) | (static_cast<u32>(bytes[g + 2 * i + 1]) << 16) |
-                          (static_cast<u32>(bytes[g + 2 * group + i]) << 8);
-            out.push_back(static_cast<s32>(v) >> 8);
+    if (bits == 24) {
+        for (s32* s : {a, b}) {
+            for (usize c = first; c < first + count; ++c, ++i) {
+                s[c] = static_cast<s32>(static_cast<u32>(s[c]) << 8 | in[i]);
+            }
         }
+    }
+    return i;
+}
+
+/// Puts the samples into LPCM bytes, one packing unit at a time, block after block (see DvdAudioSampleOrder). 16-bit
+/// words are big-endian. samples.size() is a whole number of units.
+void pack_samples(std::span<const s32> samples, const Layout& l, std::vector<u8>& out) {
+    const usize unit = l.frames * l.channels;
+    for (usize u = 0; u + unit <= samples.size(); u += unit) {
+        const s32* f = samples.data() + u;
+        const auto frame = [&](usize i) { return f + i * l.channels; };
+        for (const Block& b : l.blocks) {
+            pack_pair(frame(b.a), frame(b.b), b.first, b.count, b.bits, out);
+        }
+    }
+}
+
+/// Reads LPCM bytes back into samples: the inverse of pack_samples(). A half-rate group 2 sample comes in two sample
+/// frames. Bytes after the last whole unit are ignored.
+void unpack_samples(std::span<const u8> bytes, const Layout& l, std::vector<s32>& out) {
+    const auto size = static_cast<usize>(lpcm_bytes(l, l.frames));
+    std::vector<s32> unit(l.frames * l.channels);
+    for (usize g = 0; g + size <= bytes.size(); g += size) {
+        const u8* in = bytes.data() + g;
+        const auto frame = [&](usize i) { return unit.data() + i * l.channels; };
+        for (const Block& b : l.blocks) {
+            in += unpack_pair(in, frame(b.a), frame(b.b), b.first, b.count, b.bits);
+        }
+        if (l.half) {
+            for (usize c = l.ch1; c < l.channels; ++c) {
+                frame(1)[c] = frame(0)[c];
+                frame(3)[c] = frame(2)[c];
+            }
+        }
+        out.insert(out.end(), unit.begin(), unit.end());
     }
 }
 
@@ -137,7 +247,8 @@ public:
           set_(set),
           format_(format),
           bps_(dvd_audio_bytes_per_second(format)),
-          frame_(dvd_audio_frame_bytes(format)) {}
+          frame_(dvd_audio_frame_bytes(format)),
+          fmt_(format_bytes(format)) {}
 
     /// Adds LPCM bytes of the title and writes each pack that is full.
     Result<void> add(std::span<const u8> bytes) {
@@ -204,11 +315,11 @@ private:
                                     header,
                                     0x00,
                                     0x00,
-                                    static_cast<u8>(format_.channels <= 2 ? 0x10 : 0x00),
-                                    static_cast<u8>((size_code(format_.bits) << 4) | 0x0f),
-                                    static_cast<u8>((dvd_audio_rate_code(format_.sample_rate) << 4) | 0x0f),
+                                    mix_bits(format_),
+                                    fmt_[0],
+                                    fmt_[1],
                                     0x00,
-                                    assignment_code(format_.channels),
+                                    fmt_[2],
                                     0x80};
         options.substream_header.resize(4U + header, 0);
         if (off < n) {
@@ -269,6 +380,7 @@ private:
     DvdAudioFormat format_;          ///< The format.
     u64 bps_;                        ///< The bytes of one second.
     u64 frame_;                      ///< The bytes of one frame.
+    std::array<u8, 3> fmt_;          ///< The size, rate and channel bytes of the LPCM header.
     std::vector<u8> pending_;        ///< The audio bytes that are not in a pack yet, from head_.
     usize head_{0};                  ///< The first byte of pending_ that is not in a pack.
     u64 pos_{0};                     ///< The audio bytes in packs.
@@ -280,10 +392,9 @@ private:
 };
 
 /// Puts the bytes of a format into an IFO record: the size byte, the rate byte, the channel byte.
-void put_format(u8* p, const DvdAudioFormat& f) noexcept {
-    p[0] = static_cast<u8>((size_code(f.bits) << 4) | 0x0f);
-    p[1] = static_cast<u8>((dvd_audio_rate_code(f.sample_rate) << 4) | 0x0f);
-    p[2] = assignment_code(f.channels);
+void put_format(u8* p, const DvdAudioFormat& f) {
+    const auto b = format_bytes(f);
+    std::memcpy(p, b.data(), b.size());
 }
 
 /// Makes ATS_NN_0.IFO: the title set table, the format of the title, the downmix record, and the title table with
@@ -299,7 +410,8 @@ std::vector<u8> make_atsi(const DvdAudioGroup& group, const std::vector<AudioTsT
     detail::put32(p + 196, static_cast<u32>(kAtsiSectors));
     detail::put32(p + 204, 1);
     put_format(p + 256 + 2, group.format);
-    std::memcpy(p + 384, kDownmix.data(), kDownmix.size());
+    const auto mix = encode_mix_table(default_mix_table());
+    std::memcpy(p + 384, mix.data(), mix.size());
 
     u8* t = p + kPackBytes;
     const usize n = tracks.size();
@@ -313,7 +425,7 @@ std::vector<u8> make_atsi(const DvdAudioGroup& group, const std::vector<AudioTsT
     const usize pointers = timestamps + 20 * n;
     const usize end = pointers + 12 * n;
     detail::put32(t + 4, static_cast<u32>(end - 1));
-    detail::put16(t + 8, 0x8100);
+    detail::put16(t + 8, group.format.channels > 2 ? 0x8101 : 0x8100);  // Bits 19–16: more than two channels.
     detail::put32(t + 12, static_cast<u32>(title));
     u64 length = 0;
     for (const auto& tr : tracks) {
@@ -325,7 +437,7 @@ std::vector<u8> make_atsi(const DvdAudioGroup& group, const std::vector<AudioTsT
     detail::put16(t + title + 12, static_cast<u32>(pointers - title));
     for (usize i = 0; i < n; ++i) {
         u8* r = t + timestamps + 20 * i;
-        detail::put16(r, i == 0 ? 0xc010 : 0x0010);
+        detail::put16(r, (i == 0 ? 0xc000U : 0U) | mix_bits(group.format));
         r[4] = static_cast<u8>(i + 1);
         detail::put32(r + 6, static_cast<u32>(tracks[i].first_pts));
         detail::put32(r + 10, static_cast<u32>(tracks[i].length_pts));
@@ -390,9 +502,7 @@ std::vector<u8> make_samg(const std::vector<DvdAudioGroup>& groups,
             detail::put32(r + 4, static_cast<u32>(tracks[g][i].first_pts));
             detail::put32(r + 8, static_cast<u32>(tracks[g][i].length_pts));
             r[16] = i == 0 ? 0xc8 : 0x48;
-            r[17] = static_cast<u8>((size_code(groups[g].format.bits) << 4) | 0x0f);
-            r[18] = static_cast<u8>((dvd_audio_rate_code(groups[g].format.sample_rate) << 4) | 0x0f);
-            r[19] = assignment_code(groups[g].format.channels);
+            put_format(r + 17, groups[g].format);
             detail::put32(r + 40, static_cast<u32>(aob_starts[g] + tracks[g][i].first_sector));
             detail::put32(r + 44, static_cast<u32>(aob_starts[g] + tracks[g][i].first_sector));
             detail::put32(r + 48, static_cast<u32>(aob_starts[g] + tracks[g][i].last_sector));
@@ -410,10 +520,33 @@ std::vector<u8> make_samg(const std::vector<DvdAudioGroup>& groups,
 
 }  // namespace
 
-/// Checks the rate, the bits and the channels.
+/// Checks the rate, the bits and the channels, then the assignment and its group rules.
 bool is_valid_dvd_audio_format(const DvdAudioFormat& format) noexcept {
-    return dvd_audio_rate_code(format.sample_rate) != 15 && (format.bits == 16 || format.bits == 24) &&
-           (format.channels == 1 || format.channels == 2);
+    const auto writable = [](u32 bits) { return bits == 16 || bits == 24; };
+    if (dvd_audio_rate_code(format.sample_rate) == 15 || !writable(format.bits)) {
+        return false;
+    }
+    if (!format.assignment) {
+        return (format.channels == 1 || format.channels == 2) && format.sample_rate2 == 0 && format.bits2 == 0;
+    }
+    const auto& table = channel_assignments();
+    if (*format.assignment >= table.size()) {
+        return false;
+    }
+    const ChannelAssignment* a = &table[*format.assignment];
+    if (format.channels != a->group1.size() + a->group2.size()) {
+        return false;
+    }
+    const ChannelGroupFormat groups{format.sample_rate, format.bits,
+                                    format.sample_rate2 != 0 ? format.sample_rate2 : format.sample_rate,
+                                    format.bits2 != 0 ? format.bits2 : format.bits};
+    if (!a->group2.empty() && !writable(groups.bits2)) {
+        return false;
+    }
+    if (a->group2.empty() && (format.sample_rate2 != 0 || format.bits2 != 0)) {
+        return false;
+    }
+    return is_valid_channel_groups(*a, groups);
 }
 
 /// Gives 40 samples for each multiple of 44.1 or 48 kHz.
@@ -422,14 +555,14 @@ u32 dvd_audio_frame_samples(u32 sample_rate) noexcept {
     return 40 * (sample_rate / base);
 }
 
-/// Multiplies the frame samples by the channels and the bytes of a sample.
+/// Gives the bytes of the frame samples of group 1 in each group.
 u32 dvd_audio_frame_bytes(const DvdAudioFormat& format) noexcept {
-    return dvd_audio_frame_samples(format.sample_rate) * format.channels * format.bits / 8;
+    return static_cast<u32>(lpcm_bytes(layout_of(format), dvd_audio_frame_samples(format.sample_rate)));
 }
 
-/// Multiplies the rate by the channels and the bytes of a sample.
+/// Gives the bytes of one second of group 1 samples in each group.
 u64 dvd_audio_bytes_per_second(const DvdAudioFormat& format) noexcept {
-    return u64{format.sample_rate} * format.channels * format.bits / 8;
+    return lpcm_bytes(layout_of(format), format.sample_rate);
 }
 
 /// Gives the code of the LPCM header.
@@ -484,10 +617,11 @@ Result<AudioTsReport> write_audio_ts(const std::filesystem::path& folder, const 
     for (usize g = 0; g < groups.size(); ++g) {
         const auto& group = groups[g];
         const u32 ch = group.format.channels;
+        const Layout layout = layout_of(group.format);
+        const usize unit = layout.frames * ch;
         AobWriter writer(folder, g + 1, group.format);
-        const u64 bytes_per_sample = u64{ch} * group.format.bits / 8;
         u64 start = 0;           // The first sample of the track in the title.
-        std::vector<s32> carry;  // A sample frame that waits for its pair (24 bits).
+        std::vector<s32> carry;  // The sample frames that wait for a whole packing unit.
         for (usize t = 0; t < group.tracks.size(); ++t) {
             const u64 count = group.tracks[t].samples;
             for (u64 at = 0; at < count;) {
@@ -501,10 +635,10 @@ Result<AudioTsReport> write_audio_ts(const std::filesystem::path& folder, const 
                 if (auto r = read(g, t, std::span<s32>(samples).subspan(old)); !r) {
                     return r.error();
                 }
-                const usize whole = group.format.bits == 24 ? samples.size() / (2 * ch) * (2 * ch) : samples.size();
+                const usize whole = samples.size() / unit * unit;
                 carry.assign(samples.begin() + static_cast<std::ptrdiff_t>(whole), samples.end());
                 bytes.clear();
-                pack_samples(std::span<const s32>(samples).first(whole), group.format.bits, ch, bytes);
+                pack_samples(std::span<const s32>(samples).first(whole), layout, bytes);
                 if (auto r = writer.add(bytes); !r) {
                     return r.error();
                 }
@@ -517,15 +651,15 @@ Result<AudioTsReport> write_audio_ts(const std::filesystem::path& folder, const 
             AudioTsTrack tr;
             tr.first_pts = kDvdAudioFirstPts + to_pts(start, group.format.sample_rate);
             tr.length_pts = to_pts(start + count, group.format.sample_rate) - to_pts(start, group.format.sample_rate);
-            tr.first_sector = writer.sector_of(start * bytes_per_sample);
-            tr.last_sector = writer.sector_of((start + count) * bytes_per_sample - 1);
+            tr.first_sector = writer.sector_of(lpcm_bytes(layout, start));
+            tr.last_sector = writer.sector_of(lpcm_bytes(layout, start + count) - 1);
             report.tracks[g].push_back(tr);
             start += count;
         }
         if (!carry.empty()) {
-            carry.resize(2 * ch, 0);
+            carry.resize(unit, 0);
             bytes.clear();
-            pack_samples(carry, group.format.bits, ch, bytes);
+            pack_samples(carry, layout, bytes);
             if (auto r = writer.add(bytes); !r) {
                 return r.error();
             }
@@ -604,7 +738,7 @@ Result<void> write_audio_pp(const std::filesystem::path& folder, const std::vect
 }
 
 /// Walks the packs, takes the audio bytes of each LPCM packet, then decodes them.
-Result<AobAudio> read_aob_lpcm(std::span<const u8> bytes) {
+Result<AobAudio> read_aob_lpcm(std::span<const u8> bytes, DvdAudioSampleOrder order) {
     if (bytes.empty() || bytes.size() % kPackBytes != 0) {
         return error(ErrorCode::invalid_argument, "AOB data is not whole 2048-byte packs.");
     }
@@ -645,13 +779,30 @@ Result<AobAudio> read_aob_lpcm(std::span<const u8> bytes) {
             return error(ErrorCode::invalid_argument, "An LPCM header is too short.");
         }
         DvdAudioFormat f;
-        const u8 size = p[sub + 7] >> 4;
-        f.bits = size == 0 ? 16 : size == 1 ? 20 : 24;
-        const u8 rate = p[sub + 8] >> 4;
-        constexpr std::array<u32, 11> kRates{48'000, 96'000, 192'000, 0, 0, 0, 0, 0, 44'100, 88'200, 176'400};
-        f.sample_rate = rate < kRates.size() ? kRates[rate] : 0;
-        f.channels = p[sub + 10] == 0 ? 1 : 2;
-        if (!is_valid_dvd_audio_format(f) || p[sub + 10] > 1) {
+        f.sample_order = order;
+        /// Gives the bits of a size code.
+        const auto bits_of = [](u8 size) -> u32 { return size == 0 ? 16 : size == 1 ? 20 : size == 2 ? 24 : 0; };
+        /// Gives the rate of a rate code.
+        const auto rate_of = [](u8 rate) -> u32 {
+            constexpr std::array<u32, 11> kRates{48'000, 96'000, 192'000, 0, 0, 0, 0, 0, 44'100, 88'200, 176'400};
+            return rate < kRates.size() ? kRates[rate] : 0;
+        };
+        f.bits = bits_of(p[sub + 7] >> 4);
+        f.sample_rate = rate_of(p[sub + 8] >> 4);
+        const u8 code = p[sub + 10] & 0x1f;
+        const auto& table = channel_assignments();
+        const ChannelAssignment* a = code < table.size() ? &table[code] : nullptr;
+        if (code <= 1) {
+            f.channels = code + 1U;
+        } else if (a) {
+            f.assignment = code;
+            f.channels = static_cast<u32>(a->group1.size() + a->group2.size());
+            const u32 bits2 = bits_of(p[sub + 7] & 0x0f);
+            const u32 rate2 = rate_of(p[sub + 8] & 0x0f);
+            f.bits2 = bits2 == f.bits ? 0 : bits2 == 0 ? 1 : bits2;
+            f.sample_rate2 = rate2 == f.sample_rate ? 0 : rate2 == 0 ? 1 : rate2;
+        }
+        if (!a || (p[sub + 10] & 0xe0) != 0 || !is_valid_dvd_audio_format(f)) {
             return error(ErrorCode::unsupported, "The AOB has an LPCM format that this reader does not decode.");
         }
         if (format && *format != f) {
@@ -664,7 +815,7 @@ Result<AobAudio> read_aob_lpcm(std::span<const u8> bytes) {
         return error(ErrorCode::invalid_argument, "The AOB has no LPCM packets.");
     }
     audio.format = *format;
-    unpack_samples(lpcm, format->bits, format->channels, audio.samples);
+    unpack_samples(lpcm, layout_of(*format), audio.samples);
     return audio;
 }
 
