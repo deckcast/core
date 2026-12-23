@@ -11,8 +11,10 @@ dc_add_library(base
     src/file_bytes.cpp
     src/folders.cpp
     src/hash.cpp
+    src/job.cpp
     src/log.cpp
     src/md5.cpp
+    src/output_files.cpp
     src/path.cpp
     src/process.cpp
     src/result.cpp
@@ -37,7 +39,9 @@ dc_add_library(base
     tests/file_bytes_test.cpp
     tests/folders_test.cpp
     tests/hash_test.cpp
+    tests/job_test.cpp
     tests/log_test.cpp
+    tests/output_files_test.cpp
     tests/path_test.cpp
     tests/process_test.cpp
     tests/result_test.cpp
@@ -51,6 +55,7 @@ dc_add_library(base
     bench/crypto_bench.cpp
     bench/drives_bench.cpp
     bench/file_bytes_bench.cpp
+    bench/job_bench.cpp
     bench/ring_buffer_bench.cpp)
 
 if(TARGET dc_base_tests)

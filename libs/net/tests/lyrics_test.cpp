@@ -45,6 +45,35 @@ TEST(ParseLrc, AppliesTheOffset) {
     EXPECT_TRUE(parse_lrc("[99:99.99]bad\n[1:2:3:4]bad").empty());
 }
 
+/// Word times of the enhanced format. The last time of a line is the end of its last word.
+TEST(ParseLrc, ReadsWordTimes) {
+    const auto lines = parse_lrc(
+        "[00:10.00]<00:10.00> Hello <00:10.50> big <00:11.25> world <00:12.00>\n"
+        "[00:20.00][00:40.00]<00:20.00>One <00:20.40>two\n[00:30.00]I <3 you\n");
+    ASSERT_EQ(lines.size(), 4U);
+    EXPECT_EQ(lines[0].text, "Hello big world");
+    ASSERT_EQ(lines[0].words.size(), 3U);
+    EXPECT_EQ(lines[0].words[1].text, "big");
+    EXPECT_EQ(lines[0].words[1].time, 10500ms);
+    EXPECT_EQ(lines[0].end, 12000ms);
+    EXPECT_EQ(lines[1].text, "One two");
+    EXPECT_FALSE(lines[1].end.has_value());
+    EXPECT_EQ(lines[2].text, "I <3 you");
+    EXPECT_TRUE(lines[2].words.empty());
+    ASSERT_EQ(lines[3].words.size(), 2U);
+    EXPECT_EQ(lines[3].words[1].time, 40400ms);
+}
+
+/// The offset tag also moves the words. A syllable time in the middle of a word keeps the word together in the text.
+TEST(ParseLrc, MovesWordTimesWithTheOffset) {
+    const auto lines = parse_lrc("[offset:500]\n[00:01.00]<00:01.00>Kara<00:01.50>oke<00:02.00>\n");
+    ASSERT_EQ(lines.size(), 1U);
+    EXPECT_EQ(lines[0].text, "Karaoke");
+    ASSERT_EQ(lines[0].words.size(), 2U);
+    EXPECT_EQ(lines[0].words[1].time, 1000ms);
+    EXPECT_EQ(lines[0].end, 1500ms);
+}
+
 /// A lookup sends the track signature and reads the lyrics.
 TEST(Lrclib, GetsLyrics) {
     FakeHttpClient http;
