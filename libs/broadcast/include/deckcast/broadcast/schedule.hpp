@@ -11,6 +11,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/broadcast/clockwheel.hpp>
 
 #include <span>
 #include <string>
@@ -18,7 +19,6 @@
 
 namespace dc::broadcast {
 
-using ChannelId = s64;     ///< The key of a channel.
 using ShowId = s64;        ///< The key of a show.
 using ShowTimeId = s64;    ///< The key of a show time.
 using ShowChangeId = s64;  ///< The key of a show change.
@@ -42,12 +42,13 @@ struct Channel {
 
 /// A show, for example "Breakfast". It has no time: a show can have many show times.
 struct Show {
-    ShowId id{0};             ///< The key. 0 for a new show.
-    ChannelId channel{0};     ///< The channel. It does not change.
-    std::string title;        ///< The title.
-    std::string host;         ///< The presenters.
-    std::string description;  ///< The text for the listeners.
-    u32 color{0};             ///< The color in the calendar, as 0xRRGGBB.
+    ShowId id{0};                ///< The key. 0 for a new show.
+    ChannelId channel{0};        ///< The channel. It does not change.
+    std::string title;           ///< The title.
+    std::string host;            ///< The presenters.
+    std::string description;     ///< The text for the listeners.
+    u32 color{0};                ///< The color in the calendar, as 0xRRGGBB.
+    ClockwheelId clockwheel{0};  ///< The clockwheel of the hours of the show. 0 uses the clockwheel of the channel.
 };
 
 /// A time of a show: one event, or a series of events with a repeat rule.
@@ -110,10 +111,12 @@ struct ScheduleProblem {
 
 /// The full plan of one channel.
 struct ChannelPlan {
-    Channel channel;                  ///< The channel.
-    std::vector<Show> shows;          ///< The shows.
-    std::vector<ShowTime> times;      ///< The show times of all the shows.
-    std::vector<ShowChange> changes;  ///< The changes of all the show times.
+    Channel channel;                      ///< The channel.
+    std::vector<Show> shows;              ///< The shows.
+    std::vector<ShowTime> times;          ///< The show times of all the shows.
+    std::vector<ShowChange> changes;      ///< The changes of all the show times.
+    ChannelRules rules;                   ///< The settings for the automation.
+    std::vector<Clockwheel> clockwheels;  ///< The clockwheels.
 
     /// Gives the events that have a part in [from_ms, to_ms), in the order of their start. An event that the clock
     /// change removes completely (for example 01:00 to 02:00 in London in March) does not occur. A zone or a rule that

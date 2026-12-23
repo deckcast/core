@@ -5,6 +5,7 @@
 #include <deckcast/base/repeat_rule.hpp>
 #include <deckcast/base/time_zone.hpp>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -91,6 +92,65 @@ Result<void> check(const ShowChange& c) {
     return c.kind == ShowChangeKind::changed ? check_length(c.length_s) : Result<void>{};
 }
 
+/// Checks one slot of a clockwheel.
+Result<void> check(const ClockSlot& s) {
+    constexpr s64 hour_ms = 3'600'000;
+    if (auto ok = check_texts(
+            {{"category of the slot", s.category, max_text, s.kind == SlotKind::category || s.kind == SlotKind::fill},
+             {"source of the slot", s.source, max_text},
+             {"title of the slot", s.title, max_text}});
+        !ok) {
+        return ok;
+    }
+    if (s.kind == SlotKind::source && info_of(s.item).recorded) {
+        return fail(ErrorCode::invalid_argument, "A source slot must be a live source or a graphic.");
+    }
+    if (s.offset_ms < 0 || s.offset_ms >= hour_ms) {
+        return fail(ErrorCode::invalid_argument, "The time of a slot must be in the hour.");
+    }
+    if (s.length_ms < (s.secondary() ? 0 : 1) || s.length_ms > hour_ms) {
+        return fail(ErrorCode::invalid_argument, "The length of a slot must be from 1 millisecond to 1 hour.");
+    }
+    return {};
+}
+
+/// Checks a clockwheel. The hard slots must be in the order of their times.
+Result<void> check(const Clockwheel& w) {
+    if (auto ok = check_texts({{"name of the clockwheel", w.name, max_text, true}}); !ok) {
+        return ok;
+    }
+    s64 last_ms = -1;
+    for (const ClockSlot& slot : w.slots) {
+        if (auto ok = check(slot); !ok) {
+            return ok;
+        }
+        if (slot.start == StartMode::hard && !slot.secondary()) {
+            if (slot.offset_ms <= last_ms) {
+                return fail(ErrorCode::invalid_argument, "The hard starts of a clockwheel must be in their order.");
+            }
+            last_ms = slot.offset_ms;
+        }
+    }
+    return {};
+}
+
+/// Checks the settings of a channel.
+Result<void> check(const ChannelRules& r) {
+    if (!r.rate.valid()) {
+        return fail(ErrorCode::invalid_argument, "The frame rate must be from 1 to 1000 in one second.");
+    }
+    const SeparationRules& s = r.separation;
+    if (std::min({s.artist_ms, s.title_ms, s.album_ms, s.track_ms}) < 0) {
+        return fail(ErrorCode::invalid_argument, "A separation time must not be negative.");
+    }
+    for (const CategoryWeight& weight : r.weights) {
+        if (auto ok = check_texts({{"category", weight.category, max_text, true}}); !ok) {
+            return ok;
+        }
+    }
+    return {};
+}
+
 }  // namespace
 
 /// Has no state.
@@ -127,6 +187,18 @@ Result<ShowTimeId> PlanStore::save(const ShowTime& time) {
 Result<ShowChangeId> PlanStore::save(const ShowChange& change) {
     const auto ok = check(change);
     return ok ? write(change) : ok.error();
+}
+
+/// Checks, then writes.
+Result<ClockwheelId> PlanStore::save(const Clockwheel& wheel) {
+    const auto ok = check(wheel);
+    return ok ? write(wheel) : ok.error();
+}
+
+/// Checks, then writes.
+Result<ChannelId> PlanStore::save(const ChannelRules& rules) {
+    const auto ok = check(rules);
+    return ok ? write(rules) : ok.error();
 }
 
 }  // namespace dc::broadcast

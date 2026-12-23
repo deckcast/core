@@ -60,11 +60,115 @@ CREATE INDEX broadcast_show_channel ON broadcast_show (channel_id);
 CREATE INDEX broadcast_show_time_show ON broadcast_show_time (show_id);
 )sql";
 
+/// Version 2: the clockwheels, the settings of the automation, the rundowns and the as-run log. The clockwheel of a
+/// show is in a table of its own, because MySQL cannot add a column two times. The as-run log has no foreign key, so
+/// that it stays when a person removes the channel. The unique keys with the start are the indexes for a time span.
+constexpr std::string_view v2 = R"sql(
+{TABLE} broadcast_clockwheel (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    wheel_name {TEXT}(200) NOT NULL,
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_clock_slot (
+    id {ID},
+    clockwheel_id BIGINT NOT NULL,
+    kind INTEGER NOT NULL,
+    start_mode INTEGER NOT NULL,
+    offset_ms BIGINT NOT NULL,
+    length_ms BIGINT NOT NULL,
+    category {TEXT}(200) DEFAULT '' NOT NULL,
+    media_id BIGINT DEFAULT 0 NOT NULL,
+    item_kind INTEGER NOT NULL,
+    source_name {TEXT}(200) DEFAULT '' NOT NULL,
+    title {TEXT}(200) DEFAULT '' NOT NULL,
+    FOREIGN KEY (clockwheel_id) REFERENCES broadcast_clockwheel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_show_wheel (
+    id {ID},
+    show_id BIGINT NOT NULL,
+    clockwheel_id BIGINT NOT NULL,
+    UNIQUE (show_id),
+    FOREIGN KEY (show_id) REFERENCES broadcast_show (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_channel_rules (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    rate_num BIGINT NOT NULL,
+    rate_den BIGINT NOT NULL,
+    clockwheel_id BIGINT NOT NULL,
+    artist_ms BIGINT NOT NULL,
+    title_ms BIGINT NOT NULL,
+    album_ms BIGINT NOT NULL,
+    track_ms BIGINT NOT NULL,
+    UNIQUE (channel_id),
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_category_weight (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    category {TEXT}(200) NOT NULL,
+    weight BIGINT NOT NULL,
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_rundown_item (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    kind INTEGER NOT NULL,
+    start_mode INTEGER NOT NULL,
+    starts_ms BIGINT NOT NULL,
+    ends_ms BIGINT NOT NULL,
+    show_id BIGINT NOT NULL,
+    show_time_id BIGINT NOT NULL,
+    media_id BIGINT NOT NULL,
+    title {TEXT}(200) DEFAULT '' NOT NULL,
+    artist {TEXT}(200) DEFAULT '' NOT NULL,
+    album {TEXT}(200) DEFAULT '' NOT NULL,
+    source_name {TEXT}(200) DEFAULT '' NOT NULL,
+    UNIQUE (channel_id, starts_ms, id),
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_as_run (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    kind INTEGER NOT NULL,
+    state INTEGER NOT NULL,
+    planned_ms BIGINT NOT NULL,
+    starts_ms BIGINT NOT NULL,
+    ends_ms BIGINT NOT NULL,
+    show_id BIGINT NOT NULL,
+    show_time_id BIGINT NOT NULL,
+    media_id BIGINT NOT NULL,
+    title {TEXT}(200) DEFAULT '' NOT NULL,
+    artist {TEXT}(200) DEFAULT '' NOT NULL,
+    album {TEXT}(200) DEFAULT '' NOT NULL,
+    source_name {TEXT}(200) DEFAULT '' NOT NULL,
+    person_name {TEXT}(200) DEFAULT '' NOT NULL,
+    listeners BIGINT DEFAULT -1 NOT NULL,
+    UNIQUE (channel_id, starts_ms, id)
+){END};
+)sql";
+
+/// The indexes of the foreign keys of version 2.
+constexpr std::string_view v2_indexes = R"sql(
+CREATE INDEX broadcast_wheel_channel ON broadcast_clockwheel (channel_id);
+CREATE INDEX broadcast_slot_wheel ON broadcast_clock_slot (clockwheel_id);
+CREATE INDEX broadcast_weight_channel ON broadcast_category_weight (channel_id);
+)sql";
+
 }  // namespace
 
 /// Makes the steps one time, at the first use.
 std::span<const db::Migration> schema_of(db::Backend backend) {
-    static const db::PortableSchema schema{{1, "channels, shows, show times and changes", v1, v1_indexes}};
+    static const db::PortableSchema schema{
+        {1, "channels, shows, show times and changes", v1, v1_indexes},
+        {2, "clockwheels, automation settings, rundowns and the as-run log", v2, v2_indexes}};
     return schema.steps(backend);
 }
 
