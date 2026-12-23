@@ -50,6 +50,17 @@ std::vector<ui::MenuTitle> make_titles(const CommandTable& commands, const std::
     return titles;
 }
 
+/// Adds the command ids of a list of entries and of its submenus.
+void collect_ids(const std::vector<CommandMenuItem>& entries, std::vector<std::string>& ids) {
+    for (const CommandMenuItem& e : entries) {
+        if (!e.submenu.empty()) {
+            collect_ids(e.submenu, ids);
+        } else if (e.id != kSeparator) {
+            ids.push_back(e.id);
+        }
+    }
+}
+
 }  // namespace
 
 /// Adds each command.
@@ -174,6 +185,15 @@ void CommandMenuBar::update(usize menu) {
             set_item_checked(menu, i, commands_.checked(items[i].id));
         }
     }
+}
+
+/// Goes through all menus.
+std::vector<std::string> CommandMenuBar::command_ids() const {
+    std::vector<std::string> ids;
+    for (const CommandMenu& m : layout_) {
+        collect_ids(m.items, ids);
+    }
+    return ids;
 }
 
 }  // namespace dc::app

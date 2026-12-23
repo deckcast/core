@@ -9,6 +9,7 @@
 
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/text.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <algorithm>
 #include <array>
@@ -148,23 +149,6 @@ bool is_hidden(const fs::path& path, std::string_view name) {
     (void)path;
     return false;
 #endif
-}
-
-/// Gives a size in bytes as text, for example "4.2 MB".
-std::string size_text(u64 bytes) {
-    static constexpr std::array<const char*, 5> units{"bytes", "KB", "MB", "GB", "TB"};
-    if (bytes < 1000) {
-        return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
-    }
-    f64 value = static_cast<f64>(bytes);
-    usize unit = 0;
-    while (value >= 1000 && unit + 1 < units.size()) {
-        value /= 1000;
-        ++unit;
-    }
-    std::array<char, 32> buffer{};
-    std::snprintf(buffer.data(), buffer.size(), value < 10 ? "%.1f %s" : "%.0f %s", value, units[unit]);
-    return buffer.data();
 }
 
 /// Gives a time as local date and time text, for example "2026-12-09 03:47".
@@ -319,7 +303,7 @@ private:
         sizes_.reserve(entries_.size());
         times_.reserve(entries_.size());
         for (const FolderEntry& e : entries_) {
-            sizes_.push_back(e.folder ? std::string() : size_text(e.size));
+            sizes_.push_back(e.folder ? std::string() : format_size(e.size));
             times_.push_back(e.modified != 0 ? time_text(e.modified) : std::string());
         }
     }
