@@ -60,6 +60,71 @@ std::optional<s64> time_tag(std::string_view tag) noexcept {
     return ms;
 }
 
+/// Removes the spaces at both ends of a text.
+std::string_view trimmed(std::string_view value) noexcept {
+    const auto first = value.find_first_not_of(' ');
+    return first == std::string_view::npos ? std::string_view{}
+                                           : value.substr(first, value.find_last_not_of(' ') - first + 1);
+}
+
+/// Reads the text of a line and its "<mm:ss.xx>" word times. A "<" that does not start a time stays in the text. A
+/// line with no word times gives only its text.
+LyricLine read_words(std::string_view line) {
+    LyricLine out;
+    std::string word;
+    std::optional<s64> start;
+    /// Adds the text since the last word time to the line, and to the words when it has a time.
+    const auto finish_word = [&] {
+        out.text += word;
+        if (const auto text = trimmed(word); start && !text.empty()) {
+            out.words.push_back({std::chrono::milliseconds{*start}, std::string(text)});
+            out.end.reset();
+        }
+        word.clear();
+    };
+    while (!line.empty()) {
+        if (line.front() == '<') {
+            const auto close = line.find('>');
+            const auto time = close == std::string_view::npos ? std::nullopt : time_tag(line.substr(1, close - 1));
+            if (time) {
+                finish_word();
+                start = time;
+                if (!out.words.empty()) {
+                    out.end = std::chrono::milliseconds{*time};
+                }
+                line.remove_prefix(close + 1);
+                // One space is enough between two words when there are spaces on both sides of the time.
+                while (line.starts_with(' ') && (out.text.empty() || out.text.back() == ' ')) {
+                    line.remove_prefix(1);
+                }
+                continue;
+            }
+        }
+        word += line.front();
+        line.remove_prefix(1);
+    }
+    finish_word();
+    if (!out.words.empty()) {
+        out.text = std::string(trimmed(out.text));
+    }
+    return out;
+}
+
+/// Moves all times of a line. No time goes below zero.
+void shift(LyricLine& line, std::chrono::milliseconds by) {
+    /// Moves one time.
+    const auto move = [by](std::chrono::milliseconds& time) {
+        time = std::max(time + by, std::chrono::milliseconds{0});
+    };
+    move(line.time);
+    for (LyricWord& word : line.words) {
+        move(word.time);
+    }
+    if (line.end) {
+        move(*line.end);
+    }
+}
+
 /// Reads lyrics from parsed LRCLIB JSON.
 Lyrics parse_lyrics(const json& item) {
     Lyrics out;
@@ -164,13 +229,17 @@ std::vector<LyricLine> parse_lrc(std::string_view lrc) {
         while (!line.empty() && line.front() == ' ') {
             line.remove_prefix(1);
         }
+        const LyricLine first = times.empty() ? LyricLine{} : read_words(line);
         for (const s64 time : times) {
-            lines.push_back({std::chrono::milliseconds{time}, std::string(line)});
+            // The word times agree with the first time of the line. A line that repeats moves them.
+            LyricLine& added = lines.emplace_back(first);
+            shift(added, std::chrono::milliseconds{time - times.front()});
+            added.time = std::chrono::milliseconds{time};
         }
     }
     // A positive offset shows the lyrics earlier.
     for (auto& line : lines) {
-        line.time = std::max(line.time - std::chrono::milliseconds{offset}, std::chrono::milliseconds{0});
+        shift(line, -std::chrono::milliseconds{offset});
     }
     std::stable_sort(lines.begin(), lines.end(),
                      [](const LyricLine& a, const LyricLine& b) { return a.time < b.time; });

@@ -350,6 +350,35 @@ TEST(DrawImage, CacheScalesOnce) {
     EXPECT_EQ(cache.bytes(), 0u);
 }
 
+/// Checks that an opaque image at its own size keeps each pixel and is not scaled, and that an image with see-through
+/// pixels gives the same result as before.
+TEST(DrawImage, CopiesAnOpaqueImageAtItsSize) {
+    detail::ImageCache& cache = detail::ImageCache::for_this_thread();
+    cache.clear();
+    Image source;
+    source.width = 40;
+    source.height = 30;
+    for (int i = 0; i < 40 * 30; ++i) {
+        source.pixels.push_back({static_cast<u8>(i), static_cast<u8>(i * 3), static_cast<u8>(i * 7), 255});
+    }
+    /// Draws an image on a surface of its size and gives the pixels.
+    const auto drawn = [](const Image& image) {
+        SoftwareSurface s({40, 30});
+        s.begin().draw_image(std::make_shared<const Image>(image), {0, 0, 40, 30});
+        s.end();
+        return s.to_image();
+    };
+    const usize start = cache.scale_count();
+    EXPECT_EQ(drawn(source).pixels, source.pixels);
+    EXPECT_EQ(cache.scale_count(), start);
+
+    source.pixels[5].a = 0;
+    const Image clear = drawn(source);
+    EXPECT_EQ(cache.scale_count(), start + 1);
+    EXPECT_EQ(clear.pixels[5].a, 0);
+    EXPECT_EQ(clear.pixels[6], source.pixels[6]);
+}
+
 /// Does not free the image: the test owns it.
 void no_delete(const Image*) {}
 
