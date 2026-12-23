@@ -15,6 +15,7 @@
 | `deckcast/base/cancel.hpp` | `dc::is_cancelled()`: tells if the cancel flag of a long task is set. A null flag is never set. All the libraries use it for their cancel flags |
 | `deckcast/base/civil.hpp` | `dc::civil`: dates of the Gregorian calendar from day numbers (day 0 is 1970-01-01) and back, `split_seconds()`, `floor_div()` and `iso_date()` ("YYYY-MM-DD"). No time zone or locale. The file systems, the database archives, the importers, the backup plans and the calendar widget use it |
 | `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
+| `deckcast/base/settings_map.hpp` | `dc::SettingsMap`: connects the variables of a program to their settings keys, with defaults and ranges |
 | `deckcast/base/crypto.hpp` | `dc::Sha256`, `dc::sha256()`, `dc::Sha1`, `dc::sha1()`, `dc::hmac_sha256()`, `dc::to_hex()`, `dc::to_base64()` and `dc::from_base64()`. `dc_object` uses them for the S3 API, `dc_db` for the database archive, `dc_net` for the MusicBrainz disc ID, and `dc_obs` for the WebSocket handshake and the OBS password. `dc::Sha1` gives the SHA-1 of a large file in parts, for checksum files. Do not use SHA-1 for security. `BM_Sha1` and `BM_Sha256` measure 16 MiB (about 200 and 250 MiB/s). |
 | `deckcast/base/hash.hpp` | `dc::Adler32` (RFC 1950), `dc::Crc16` (CRC-16/ARC), `dc::crc16_ccitt()` (CRC-16 with polynomial 1021h: XMODEM and CCITT-FALSE), `dc::Crc32` (CRC-32 of zlib), `dc::Crc32c` (CRC-32C, Castagnoli), `dc::Crc64` (CRC-64/XZ), `dc::Md4` (RFC 1320), `dc::Md5` (RFC 1321), `dc::Ed2k` (the ED2K hash of eDonkey and eMule, from MD4), `dc::Sha224`, `dc::Sha384`, `dc::Sha512` and `dc::Sha512_256` (FIPS 180-4), `dc::Sha3_256` and `dc::Sha3_512` (FIPS 202), `dc::Blake2b` (BLAKE2b-512, RFC 7693, as b2sum), `dc::Blake2s` (BLAKE2s-256, RFC 7693), `dc::Blake3` (BLAKE3, 32 bytes, as b3sum) and `dc::Xxh3` (XXH3-64 and XXH3-128, as xxhsum). Each one calculates in parts, for checksum files of images and other large files. Each one except XXH3 is written from its public specification. XXH3 uses the xxHash library (header only). The tests use the check values of the specifications and digests from reference programs, with input in parts of each size. The `BM_` benchmarks of `crypto_bench.cpp` measure 16 MiB of each one. In a Release build without SIMD: XXH3 about 10 GiB/s, Adler-32 2.1 GiB/s, CRC-32C 1.9 GiB/s, MD4 and ED2K 1.1 GiB/s, BLAKE3 615 MiB/s, BLAKE2b 575 MiB/s, BLAKE2s 480 MiB/s, CRC-16 and CRC-64 450 MiB/s, SHA-512, SHA-384 and SHA-512/256 390 MiB/s, SHA3-256 325 MiB/s, SHA-224 265 MiB/s and SHA3-512 185 MiB/s. |
 | `deckcast/base/block_digest.hpp` | `dc::detail::BlockDigest`: the mixin of the block digests (MD4, MD5, SHA-1, SHA-256 and SHA-512). It keeps the partial block, calls the block function of the digest, adds the padding and the length, and gives `update()` for bytes and text and `finish_hex()`. A new digest of this kind gives only its block function and its result |
@@ -56,6 +57,22 @@ if (!settings.ok()) {
 ## Settings keys
 
 A key is a path of names with dots between them, for example `audio.buffer_ms`. An empty key, or a key with an empty name, is not valid. `set` makes missing parent objects. `get_*` gives the fallback when the key is missing or the value has a different type.
+
+## Settings map
+
+`dc::SettingsMap` keeps the key, the default and the range of each setting in one table. Load, save and reset use the same table.
+
+```cpp
+constexpr dc::SettingName<Curve> kCurves[] = {{"cut", Curve::cut}, {"smooth", Curve::smooth}};
+
+dc::SettingsMap map;
+map.bind("rip.online", settings.online)
+    .bind("rip.read_offset", settings.read_offset, {-5880, 5880})
+    .bind("fade.curve", settings.curve, kCurves);
+map.load(file);
+```
+
+The value of a variable when you bind it is its default. A missing value, a value of a different type, a value outside the range and an unknown name give the default. `save()` does not change the keys that the map does not have. The variables must live longer than the map.
 
 ## Folders
 
