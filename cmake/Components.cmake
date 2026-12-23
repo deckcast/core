@@ -14,7 +14,7 @@ set(DC_LIBRARIES "all" CACHE STRING
   "The core libraries to build: \"all\", or a list such as \"tags;ui\" or \"kit:library;ui\". CMake adds the libraries that they need.")
 
 # The libraries, and the libraries that each one needs.
-set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange venue analysis cd fs mastering dvd sacd minidisc net object backup ndi obs control stems ui app)
+set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange venue analysis cd fs fs_jobs mastering dvd sacd minidisc net object backup ndi obs control stems ui app)
 set(_dc_needs_dsp base)
 set(_dc_needs_fx base)
 set(_dc_needs_media base formats)
@@ -29,6 +29,7 @@ set(_dc_needs_analysis base dsp formats)
 set(_dc_needs_stems base dsp)  # Also dc_net, for the model download, when it is built.
 set(_dc_needs_cd base formats)
 set(_dc_needs_fs base formats)
+set(_dc_needs_fs_jobs base formats fs)
 set(_dc_needs_mastering base dsp formats cd fx)
 set(_dc_needs_dvd base)
 set(_dc_needs_sacd base dsp formats fs)

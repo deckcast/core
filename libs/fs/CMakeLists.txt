@@ -28,6 +28,7 @@ dc_add_library(fs
     src/lzh.cpp
     src/arj_archive.cpp
     src/mac_archive.cpp
+    src/bin_cue.cpp
     src/clonecd.cpp
     src/disc_containers.cpp
     src/disc_image.cpp
@@ -142,6 +143,7 @@ dc_add_library(fs
     deckcast::formats
   TESTS
     tests/archive_test.cpp
+    tests/bin_cue_test.cpp
     tests/cd_sector_test.cpp
     tests/disc_containers_test.cpp
     tests/disc_image_test.cpp
