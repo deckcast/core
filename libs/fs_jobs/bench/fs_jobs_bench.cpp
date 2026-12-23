@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <deckcast/fs_jobs/image_convert.hpp>
+
+#include <benchmark/benchmark.h>
+
+#include "scratch_dir.hpp"
+
+#include <fstream>
+#include <vector>
+
+namespace {
+
+using namespace dc;
+using fs_jobs::ChecksumKind;
+using fs_jobs::ChecksumKinds;
+
+/// The size of the test files.
+constexpr usize kBytes = usize{16} << 20U;
+
+/// Writes a file of kBytes with a pattern.
+void write_pattern(const std::filesystem::path& file) {
+    std::vector<char> bytes(kBytes);
+    for (usize i = 0; i < bytes.size(); ++i) {
+        bytes[i] = static_cast<char>(i * 131 + (i >> 9U));
+    }
+    std::ofstream(file, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+/// Converts a 16 MiB ISO file to BIN/CUE: each sector is encoded as a raw Mode 1 sector. With argument 1 it also
+/// writes the MD5, SHA-1 and SHA-256 checksum files.
+void BM_ConvertImage16MiB(benchmark::State& state) {
+    const fs_jobs::test::ScratchDir dir("dc_bench_convert");
+    fs_jobs::ImageConvertSettings settings;
+    settings.input = dir.path() / "in.iso";
+    settings.output = dir.path() / "out.cue";
+    settings.overwrite = true;
+    if (state.range(0) != 0) {
+        settings.checksums =
+            ChecksumKinds{}.with(ChecksumKind::md5).with(ChecksumKind::sha1).with(ChecksumKind::sha256);
+    }
+    write_pattern(settings.input);
+    fs_jobs::ImageConvertJob job(settings);
+    for (auto _ : state) {
+        if (!job.run().ok()) {
+            state.SkipWithError("The conversion failed");
+            break;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(kBytes));
+}
+BENCHMARK(BM_ConvertImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Calculates all digests of a 16 MiB file in one read.
+void BM_AllChecksums16MiB(benchmark::State& state) {
+    const fs_jobs::test::ScratchDir dir("dc_bench_checksums");
+    const auto file = dir.path() / "in.bin";
+    write_pattern(file);
+    for (auto _ : state) {
+        const auto digests = fs_jobs::digest_file(file, ChecksumKinds::all());
+        if (!digests.ok()) {
+            state.SkipWithError("The checksum failed");
+            break;
+        }
+        benchmark::DoNotOptimize(digests.value().hex.size());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(kBytes));
+}
+BENCHMARK(BM_AllChecksums16MiB)->Unit(benchmark::kMillisecond);
+
+}  // namespace

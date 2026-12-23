@@ -33,7 +33,7 @@ set(_dc_kit_connection_uses base)
 set(_dc_kit_storage assets object backup)
 set(_dc_kit_storage_uses base connection)
 
-set(_dc_kit_disc fs cd dvd sacd minidisc mastering fs_jobs disc_jobs)
+set(_dc_kit_disc fs cd dvd vcd sacd minidisc mastering fs_jobs disc_jobs)
 set(_dc_kit_disc_screens disc_ui)
 set(_dc_kit_disc_uses base media audio)
 

@@ -8,6 +8,7 @@
     "dc_fat_image",
     "dc_image_pack",
     "dc_ntfs_sample",
+    "dc_vcd_sample",
     "dc_wim_split"
   ],
   "checks": {
@@ -232,6 +233,12 @@
       "libs/dvd/*",
       "tools/dvd_check.py",
       "tools/dvd_nav_check.c"
+    ],
+    "vcd": [
+      "libs/vcd/*",
+      "libs/fs/*/cd_sector.*",
+      "libs/fs/*/iso_builder.*",
+      "tools/vcd_check.py"
     ]
   }
 }

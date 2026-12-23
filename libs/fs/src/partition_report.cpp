@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/partition_report.hpp>
 
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/fs/mbr_view.hpp>
 
 #include "le_bytes.hpp"
@@ -52,24 +53,6 @@ Result<std::vector<u8>> read_range(BlockSource& source, u64 offset, u64 size) {
         return r.error();
     }
     return out;
-}
-
-/// Gives a size as bytes, KB, MB, GB or TB with one decimal (powers of 1000), with the bytes in parentheses.
-std::string size_text(u64 bytes) {
-    constexpr const char* kUnits[] = {"bytes", "KB", "MB", "GB", "TB"};
-    auto value = static_cast<f64>(bytes);
-    usize unit = 0;
-    while (value >= 1000.0 && unit + 1 < std::size(kUnits)) {
-        value /= 1000.0;
-        ++unit;
-    }
-    std::array<char, 48> t{};
-    if (unit == 0) {
-        std::snprintf(t.data(), t.size(), "%llu bytes", static_cast<unsigned long long>(bytes));
-    } else {
-        std::snprintf(t.data(), t.size(), "%.1f %s", value, kUnits[unit]);
-    }
-    return t.data();
 }
 
 /// One raw GPT entry that has a type.
@@ -474,7 +457,7 @@ private:
                 if (d.volume->bytes > p.bytes) {
                     add(FindingLevel::problem, "volume-larger",
                         "The " + d.volume->file_system + " volume of partition " + std::to_string(p.number) + " (" +
-                            size_text(d.volume->bytes) + ") is larger than the partition (" + size_text(p.bytes) +
+                            format_size(d.volume->bytes) + ") is larger than the partition (" + format_size(p.bytes) +
                             "): the partition was made smaller without the volume",
                         p.offset);
                 } else {
@@ -483,7 +466,7 @@ private:
                     const u64 expected = d.volume->file_system == "NTFS" ? 512 : 0;
                     if (d.slack_bytes > std::max<u64>(expected, 1024 * 1024)) {
                         add(FindingLevel::info, "volume-slack",
-                            "Partition " + std::to_string(p.number) + " has " + size_text(d.slack_bytes) +
+                            "Partition " + std::to_string(p.number) + " has " + format_size(d.slack_bytes) +
                                 " after the end of its " + d.volume->file_system +
                                 " volume: data can hide there, or the volume was made smaller",
                             p.offset + d.volume->bytes);
@@ -713,7 +696,7 @@ private:
         }
         add(FindingLevel::warning, "hidden-volume",
             "A " + v.file_system + " volume" + (v.label.empty() ? std::string() : " \"" + v.label + "\"") +
-                (v.bytes != 0 ? " of " + size_text(v.bytes) : std::string()) + " starts at byte " +
+                (v.bytes != 0 ? " of " + format_size(v.bytes) : std::string()) + " starts at byte " +
                 std::to_string(offset) + " in unallocated space: a deleted partition, or a hidden one",
             offset);
         r_.found.push_back({offset, std::move(v)});
@@ -740,7 +723,7 @@ private:
             }
             if (g.data && g.bytes >= 1024 * 1024) {
                 add(FindingLevel::info, "unallocated-data",
-                    "The unallocated range at byte " + std::to_string(g.offset) + " (" + size_text(g.bytes) +
+                    "The unallocated range at byte " + std::to_string(g.offset) + " (" + format_size(g.bytes) +
                         ") has data: old files can be in it",
                     g.offset);
             }
@@ -895,7 +878,7 @@ Result<PartitionReport> analyze_partitions(BlockSource& disk, const PartitionSca
 std::string partition_report_text(const PartitionReport& r) {
     std::string out;
     const auto line = [&](const std::string& text) { out += text + "\n"; };
-    line("Disk: " + size_text(r.disk_bytes) + " (" + std::to_string(r.disk_bytes) + " bytes), sectors of " +
+    line("Disk: " + format_size(r.disk_bytes) + " (" + std::to_string(r.disk_bytes) + " bytes), sectors of " +
          std::to_string(r.sector_bytes) + " bytes");
     line(std::string("Partition table: ") + to_string(r.table.scheme) +
          (r.table.backup_gpt ? " (from the backup GPT)" : ""));
@@ -936,7 +919,7 @@ std::string partition_report_text(const PartitionReport& r) {
     for (const auto& d : r.partitions) {
         const auto& p = d.partition;
         std::string text = "  " + std::to_string(p.number) + ": " + p.type + ", byte " + std::to_string(p.offset) +
-                           ", " + size_text(p.bytes);
+                           ", " + format_size(p.bytes);
         if (!p.name.empty()) {
             text += ", name \"" + p.name + "\"";
         }
@@ -952,7 +935,7 @@ std::string partition_report_text(const PartitionReport& r) {
             text += ", no known file system";
         }
         if (d.slack_bytes != 0) {
-            text += ", slack " + size_text(d.slack_bytes);
+            text += ", slack " + format_size(d.slack_bytes);
         }
         if (r.table.scheme == PartitionScheme::gpt) {
             text += ", GUID " + guid_text(p.guid);
@@ -970,7 +953,7 @@ std::string partition_report_text(const PartitionReport& r) {
         if (m.kind == RegionKind::unallocated) {
             text += std::string(m.data ? " (has data)" : "");
         }
-        line(text + "  " + size_text(m.bytes));
+        line(text + "  " + format_size(m.bytes));
     }
     if (!r.found.empty()) {
         line("");
@@ -978,7 +961,7 @@ std::string partition_report_text(const PartitionReport& r) {
         for (const auto& f : r.found) {
             line("  Byte " + std::to_string(f.offset) + ": " + f.volume.file_system +
                  (f.volume.label.empty() ? "" : " \"" + f.volume.label + "\"") +
-                 (f.volume.bytes != 0 ? ", " + size_text(f.volume.bytes) : ""));
+                 (f.volume.bytes != 0 ? ", " + format_size(f.volume.bytes) : ""));
         }
     }
     line("");

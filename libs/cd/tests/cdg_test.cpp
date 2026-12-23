@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-// Tests of CD+G: the pack parity, the channel form, the interleave of each layout and its detection.
+// Tests of the CD+G data of a drive: the channel form, the interleave of each layout and its detection.
 
 #include <gtest/gtest.h>
 
@@ -32,30 +32,6 @@ std::vector<u8> cdg_packs(usize sectors, unsigned seed = 7) {
         cdg_add_parity(pack);
     }
     return packs;
-}
-
-/// Checks that the parity makes a good pack, and that one changed symbol makes it bad.
-TEST(Cdg, ParityFindsAChangedSymbol) {
-    std::vector<u8> pack(cdg_pack_bytes, 0);
-    pack[0] = cdg_command;
-    pack[1] = 38;
-    for (usize i = 4; i < 20; ++i) {
-        pack[i] = static_cast<u8>(i * 5 % 64);
-    }
-    EXPECT_FALSE(cdg_parity_ok(pack));
-    cdg_add_parity(pack);
-    EXPECT_TRUE(cdg_parity_ok(pack));
-    EXPECT_TRUE(is_cdg_pack(pack));
-    for (usize i = 0; i < cdg_pack_bytes; ++i) {
-        auto bad = pack;
-        bad[i] ^= 0x01;
-        EXPECT_FALSE(cdg_parity_ok(bad)) << "symbol " << i;
-    }
-    // Bits 7 and 6 (the P and Q channels) do not count.
-    auto pq = pack;
-    pq[5] |= 0xC0;
-    EXPECT_TRUE(cdg_parity_ok(pq));
-    EXPECT_FALSE(cdg_parity_ok(std::span(pack).first(10)));
 }
 
 /// Checks that the channel form and the symbol form give each other back.

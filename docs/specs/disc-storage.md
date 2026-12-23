@@ -137,7 +137,7 @@ Retry each bad sector (0, 1, 3, 5, 10 or 20 times; 3 is the default). Fill the s
 
 List the USB drives, the memory cards and the floppy drives, and tell when one is connected or removed. Give the size, the bus, the model and the partitions of each drive.
 
-Done: `deckcast/fs/drives.hpp` lists the mounted volumes with the root, the label, the volume ID, the file system, the size and the removable flag, and `DriveWatcher` tells when one is connected or removed (see [removable-drives.md](removable-drives.md)). The bus, the model, the partitions and the writes of images are not done. Write an image to a drive only when the drive is removable and is not the system drive, and only after the user agrees. On Windows, lock and dismount the volumes first.
+Done: `deckcast/base/drives.hpp` lists the mounted volumes with the root, the label, the volume ID, the file system, the size and the removable flag, and `DriveWatcher` tells when one is connected or removed (see [removable-drives.md](removable-drives.md)). The bus, the model, the partitions and the writes of images are not done. Write an image to a drive only when the drive is removable and is not the system drive, and only after the user agrees. On Windows, lock and dismount the volumes first.
 
 ## 9 Window parts in `dc_ui`
 

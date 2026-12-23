@@ -146,7 +146,7 @@ std::string obs_authentication(std::string_view password, std::string_view salt,
 
 /// Connects and identifies.
 Result<ObsClient> ObsClient::connect(const ObsOptions& options) {
-    WebSocketOptions socket_options;
+    net::WebSocketOptions socket_options;
     socket_options.host = options.host;
     socket_options.port = options.port;
     socket_options.protocol = "obswebsocket.json";

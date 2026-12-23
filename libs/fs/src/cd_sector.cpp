@@ -89,13 +89,23 @@ void put_sync_and_address(std::span<u8, kRawSectorBytes> out, u32 sector, u8 mod
     out[0] = 0;
     std::fill_n(out.begin() + 1, 10, u8{0xFF});
     out[11] = 0;
-    const u32 address = sector + kSectorAddressOffset;
-    const auto bcd = [](u32 v) { return static_cast<u8>(((v / 10) << 4) | (v % 10)); };
-    out[12] = bcd(address / (60 * 75));
-    out[13] = bcd(address / 75 % 60);
-    out[14] = bcd(address % 75);
+    const BcdAddress address = bcd_address(sector + kSectorAddressOffset);
+    out[12] = address.minute;
+    out[13] = address.second;
+    out[14] = address.frame;
     out[15] = mode;
 }
+
+/// Writes the subheader two times, after the header.
+void put_subheader(std::span<u8, kRawSectorBytes> out, const XaSubheader& subheader) noexcept {
+    const std::array<u8, 4> sub{subheader.file, subheader.channel, subheader.submode, subheader.coding};
+    std::memcpy(out.data() + 16, sub.data(), 4);
+    std::memcpy(out.data() + 20, sub.data(), 4);
+}
+
+/// The place of the EDC of a Form 2 sector, and the number of bytes that it covers: the subheader and the user data.
+constexpr usize kForm2Edc = 2348;
+constexpr usize kForm2Covered = 8 + kForm2SectorBytes;
 
 }  // namespace
 
@@ -179,12 +189,21 @@ void encode_mode1_sector(u32 sector, std::span<const u8, kUserSectorBytes> user,
 void encode_mode2_form1_sector(u32 sector, const XaSubheader& subheader, std::span<const u8, kUserSectorBytes> user,
                                std::span<u8, kRawSectorBytes> out) noexcept {
     put_sync_and_address(out, sector, 2);
-    const std::array<u8, 4> sub{subheader.file, subheader.channel, subheader.submode, subheader.coding};
-    std::memcpy(out.data() + 16, sub.data(), 4);
-    std::memcpy(out.data() + 20, sub.data(), 4);
+    put_subheader(out, subheader);
     std::memcpy(out.data() + 24, user.data(), kUserSectorBytes);
     put_le32(out.data() + 2072, cd_edc(std::span<const u8>(out.data() + 16, 2056)));
     put_cd_parity(out, true);
+}
+
+/// Mode 2 Form 2: the EDC covers the subheader and the user data, bytes 16 to 2347.
+void encode_mode2_form2_sector(u32 sector, const XaSubheader& subheader, std::span<const u8, kForm2SectorBytes> user,
+                               std::span<u8, kRawSectorBytes> out) noexcept {
+    put_sync_and_address(out, sector, 2);
+    XaSubheader form2 = subheader;
+    form2.submode |= kXaForm2;
+    put_subheader(out, form2);
+    std::memcpy(out.data() + 24, user.data(), kForm2SectorBytes);
+    put_le32(out.data() + kForm2Edc, cd_edc(std::span<const u8>(out.data() + 16, kForm2Covered)));
 }
 
 /// Makes the EDC and the parity again from the sector and compares them with the sector.
@@ -193,9 +212,16 @@ bool check_cd_sector(std::span<const u8, kRawSectorBytes> sector) noexcept {
     if (std::memcmp(sector.data(), kSync.data(), kSync.size()) != 0) {
         return false;
     }
+    const u8 mode = sector[15];
+    if (mode == 2 && (sector[18] & kXaForm2) != 0 && sector[18] == sector[22]) {
+        std::array<u8, 4> edc{};
+        put_le32(edc.data(), cd_edc(std::span<const u8>(sector.data() + 16, kForm2Covered)));
+        static constexpr std::array<u8, 4> kNoEdc{};
+        return std::memcmp(sector.data() + kForm2Edc, edc.data(), edc.size()) == 0 ||
+               std::memcmp(sector.data() + kForm2Edc, kNoEdc.data(), kNoEdc.size()) == 0;
+    }
     std::array<u8, kRawSectorBytes> copy{};
     std::memcpy(copy.data(), sector.data(), kRawSectorBytes);
-    const u8 mode = sector[15];
     if (mode == 1) {
         put_le32(copy.data() + 2064, cd_edc(std::span<const u8>(copy.data(), 2064)));
         std::memset(copy.data() + 2068, 0, 8);

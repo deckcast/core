@@ -5,6 +5,7 @@
 /// @file
 /// Big-endian reads and writes and the MPEG clock fields that the DVD-Video files use. Internal to dc_dvd.
 
+#include <deckcast/base/mpeg_time.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <vector>
@@ -43,22 +44,8 @@ inline void put32(u8* p, u32 v) noexcept {
     return static_cast<s64>(v);
 }
 
-/// Reads a 33-bit PTS or DTS (5 bytes with marker bits).
-[[nodiscard]] inline s64 get_pts(const u8* p) noexcept {
-    const u64 v = (static_cast<u64>(p[0] & 0x0e) << 29) | (static_cast<u64>(p[1]) << 22) |
-                  (static_cast<u64>(p[2] & 0xfe) << 14) | (static_cast<u64>(p[3]) << 7) | (static_cast<u64>(p[4]) >> 1);
-    return static_cast<s64>(v);
-}
-
-/// Writes a 33-bit PTS with the prefix bits (0010 for a PTS alone).
-inline void put_pts(u8* p, s64 pts, u8 prefix = 0x2) noexcept {
-    const u64 v = static_cast<u64>(pts) & 0x1ffffffffULL;
-    p[0] = static_cast<u8>((static_cast<u64>(prefix) << 4) | ((v >> 29) & 0x0e) | 1);
-    p[1] = static_cast<u8>(v >> 22);
-    p[2] = static_cast<u8>(((v >> 14) & 0xfe) | 1);
-    p[3] = static_cast<u8>(v >> 7);
-    p[4] = static_cast<u8>(((v << 1) & 0xfe) | 1);
-}
+using mpeg::get_pts;
+using mpeg::put_pts;
 
 /// Writes a BCD time hh:mm:ss:ff of a number of frames, with the frame rate bits (11: 30 fps, 01: 25 fps).
 inline void put_bcd_time(u8* p, s64 frames, bool ntsc) noexcept {

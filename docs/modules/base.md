@@ -1,6 +1,6 @@
 # dc_base
 
-`dc_base` is layer 1 of core. Every other library can use it. Only the time zones have platform code.
+`dc_base` is layer 1 of core. Every other library can use it. Its platform code is the drive list and the time zones, in `src/platform/`, and small parts of the process and folder functions.
 
 ## Contents
 
@@ -11,6 +11,7 @@
 | `deckcast/base/log.hpp` | `dc::log`: a thread-safe log with levels and a replaceable sink |
 | `deckcast/base/ring_buffer.hpp` | `dc::RingBuffer<T>`: a lock-free queue for one producer thread and one consumer thread |
 | `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
+| `deckcast/base/background_worker.hpp` | `dc::BackgroundWorker`: a mixin that gives an object one worker thread, a cancel flag and a wait for the user. The pages of the programs use it |
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path`, and `dc::lower_extension()`: the extension of a file in lower case, with its dot |
 | `deckcast/base/cancel.hpp` | `dc::is_cancelled()`: tells if the cancel flag of a long task is set. A null flag is never set. All the libraries use it for their cancel flags |
 | `deckcast/base/job.hpp` | `dc::JobControl`: the progress and the cancel flag of a long task in one value. `dc::Job<Report>`: the base class of a long task. See [Long tasks](#long-tasks) |
@@ -19,13 +20,16 @@
 | `deckcast/base/time_zone.hpp` | `dc::TimeZone` and `dc::has_time_zone_database()`: the change between UTC and local time |
 | `deckcast/base/repeat_rule.hpp` | `dc::RepeatRule`, `dc::parse_repeat_rule()`, `dc::to_text()` and `dc::repeat_times()`: the repeat rules of a calendar (RRULE) |
 | `deckcast/base/cron.hpp` | `dc::CronSchedule`, `dc::parse_cron()` and `dc::next_run_ms()`: cron expressions with five fields. `dc_backup` uses them |
+| `deckcast/base/drives.hpp` | `dc::Drive`, `dc::list_drives()`, `dc::DriveWatcher`, `dc::DriveChanges`, `dc::diff_drives()`, `dc::same_drive()`, `dc::drive_of()`, `dc::path_is_within()` and `dc::parse_mountinfo()`. See [Mounted drives](#mounted-drives) |
 | `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
 | `deckcast/base/settings_map.hpp` | `dc::SettingsMap`: connects the variables of a program to their settings keys, with defaults and ranges |
 | `deckcast/base/crypto.hpp` | `dc::Sha256`, `dc::sha256()`, `dc::Sha1`, `dc::sha1()`, `dc::hmac_sha256()`, `dc::to_hex()`, `dc::to_base64()` and `dc::from_base64()`. `dc_object` uses them for the S3 API, `dc_db` for the database archive, `dc_net` for the MusicBrainz disc ID, and `dc_obs` for the WebSocket handshake and the OBS password. `dc::Sha1` gives the SHA-1 of a large file in parts, for checksum files. Do not use SHA-1 for security. `BM_Sha1` and `BM_Sha256` measure 16 MiB (about 200 and 250 MiB/s). |
 | `deckcast/base/hash.hpp` | `dc::Adler32` (RFC 1950), `dc::Crc16` (CRC-16/ARC), `dc::crc16_ccitt()` (CRC-16 with polynomial 1021h: XMODEM and CCITT-FALSE), `dc::Crc32` (CRC-32 of zlib), `dc::Crc32c` (CRC-32C, Castagnoli), `dc::Crc64` (CRC-64/XZ), `dc::Md4` (RFC 1320), `dc::Md5` (RFC 1321), `dc::Ed2k` (the ED2K hash of eDonkey and eMule, from MD4), `dc::Sha224`, `dc::Sha384`, `dc::Sha512` and `dc::Sha512_256` (FIPS 180-4), `dc::Sha3_256` and `dc::Sha3_512` (FIPS 202), `dc::Blake2b` (BLAKE2b-512, RFC 7693, as b2sum), `dc::Blake2s` (BLAKE2s-256, RFC 7693), `dc::Blake3` (BLAKE3, 32 bytes, as b3sum) and `dc::Xxh3` (XXH3-64 and XXH3-128, as xxhsum). Each one calculates in parts, for checksum files of images and other large files. Each one except XXH3 is written from its public specification. XXH3 uses the xxHash library (header only). The tests use the check values of the specifications and digests from reference programs, with input in parts of each size. The `BM_` benchmarks of `crypto_bench.cpp` measure 16 MiB of each one. In a Release build without SIMD: XXH3 about 10 GiB/s, Adler-32 2.1 GiB/s, CRC-32C 1.9 GiB/s, MD4 and ED2K 1.1 GiB/s, BLAKE3 615 MiB/s, BLAKE2b 575 MiB/s, BLAKE2s 480 MiB/s, CRC-16 and CRC-64 450 MiB/s, SHA-512, SHA-384 and SHA-512/256 390 MiB/s, SHA3-256 325 MiB/s, SHA-224 265 MiB/s and SHA3-512 185 MiB/s. |
 | `deckcast/base/block_digest.hpp` | `dc::detail::BlockDigest`: the mixin of the block digests (MD4, MD5, SHA-1, SHA-256 and SHA-512). It keeps the partial block, calls the block function of the digest, adds the padding and the length, and gives `update()` for bytes and text and `finish_hex()`. A new digest of this kind gives only its block function and its result |
 | `deckcast/base/byte_order.hpp` | `dc::endian`: reads and writes of little-endian and big-endian integers (`le16` to `le64`, `be16` to `be64`, `get_le`, `put_le32`, `append_be` and the others), with a pointer or with a span and an offset. All the libraries use these and do not make their own copies |
+| `deckcast/base/mpeg_time.hpp` | `dc::mpeg`: reads and writes of the 33-bit time stamps (PTS and DTS) of MPEG streams (`get_pts` and `put_pts`) |
 | `deckcast/base/text.hpp` | `dc::text`: UTF-8 and UTF-16 conversion (`utf16_to_utf8`, `utf16_bytes_to_utf8`, `utf8_to_utf16`, `utf8_to_utf16le` and the others), ASCII case (`ascii_lower`, `ascii_upper`, `same_name_ascii`), `trim()`, `hex_digit_value()`, and `xml_escape()` and `xml_unescape()`. All the libraries use these and do not make their own copies |
+| `deckcast/base/text_format.hpp` | `dc::format_size()` ("4.2 MB", or "1.5 MiB" with `SizeUnits::binary`) and `dc::format_duration()` ("3:07"). All the libraries and programs use these and do not make their own copies |
 | `deckcast/base/process.hpp` | `dc::run_process()`, `dc::ProcessResult` and `dc::ProcessRunner`: run a program of the system with input, and get its exit code and its output in UTF-8. `dc::process_is_elevated()` tells if the process has administrator rights, and `dc::restart_elevated()` starts the program again with the UAC prompt (Windows only). `dc_fs` uses it for chkdsk, diskpart, reg, pkexec and udevadm. Tests give a fake `ProcessRunner` |
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
 | `deckcast/base/types.hpp` | The short number types `dc::s8` to `dc::s64`, `dc::u8` to `dc::u64`, `dc::usize`, `dc::ssize`, `dc::f32` and `dc::f64` |
@@ -86,6 +90,7 @@ Do not use these parts on the audio thread, because they lock or allocate:
 - `dc::log`
 - `dc::ThreadPool::submit`
 - `dc::Settings`
+- `dc::list_drives()` and `dc::DriveWatcher`
 
 ## Errors
 
@@ -160,6 +165,17 @@ All DeckCast programs use the same folders. Thus they can share files, for examp
 
 A function gives an empty path when the folder is not known, for example when `HOME` is not set. On Windows, the functions read the variables with the wide API, so that a user name with characters outside the code page is correct.
 
+## Mounted drives
+
+`list_drives()` gives the volumes that the computer has mounted: local disks, USB drives and memory cards. `DriveWatcher` reads the list at an interval and calls the program when a drive is connected or removed. `drive_of(drives, path)` gives the drive of a file, for example to tell if a track is on a removable drive. The use in a DJ set is in [specs/removable-drives.md](../specs/removable-drives.md).
+
+## Tests and benchmarks
+
+- `drives_test.cpp`: the mount table parser, the path compare, the list compare, and a watcher that gives an insertion and a removal and keeps its list when a read fails.
+- `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
+- `BM_DiffDrives`: compare two lists of 26 drives with one change.
+
 ## Dependencies
 
 - nlohmann/json (MIT), private to the library. It is not in the public headers.
+- On macOS, the system frameworks Core Foundation and Disk Arbitration, for the drive list.

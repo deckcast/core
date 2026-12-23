@@ -16,9 +16,11 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/obs/websocket.hpp>
+#include <deckcast/net/websocket.hpp>
 
 namespace dc::obs {
+
+using net::WebSocket;
 
 /// The groups of events that the client asks for. Combine them with |.
 namespace events {

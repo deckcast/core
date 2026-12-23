@@ -27,6 +27,7 @@
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
 | [modules/fs.md](modules/fs.md) | The `dc_fs` library: block sources (image files, memory, ranges), the ISO 9660 and Joliet reader and builder, and the SACD image reader |
+| [modules/fs_jobs.md](modules/fs_jobs.md) | The `dc_fs_jobs` library: disc image conversion and checksum files, with progress and cancel |
 | [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, HID controllers, mapping presets, the import of rekordbox mapping files and Serato MIDI presets, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI and HID devices, the controller hub, MIDI clock and MIDI time code |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
@@ -41,6 +42,7 @@
 | [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums, with minimum-phase or linear-phase EQ, and the export of an album to a DDP master |
 | [modules/dvd.md](modules/dvd.md) | The `dc_dvd` library: the project of a DVD-Video disc (menus, titles, chapters and playlists), its rules check, its project file, the menu player and the authoring of the VIDEO_TS folder |
 | [modules/sacd.md](modules/sacd.md) | The `dc_sacd` library: the project of an SACD album (discs, areas, clips, tracks, index points and text), its rules check, its project file, the render of its areas and the SACD image writer |
+| [modules/vcd.md](modules/vcd.md) | The `dc_vcd` library: the model of a Video CD or Super Video CD with its playback control, the reader of MPEG program streams, the tables of the disc and the writer of its raw sectors |
 | [modules/minidisc.md](modules/minidisc.md) | The `dc_minidisc` library: MiniDisc titles and groups, the UTOC, the track layout of a disc, AEA (ATRAC1) files and the NetMD USB protocol |
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg, and the encode queue |
 | [modules/stems.md](modules/stems.md) | The `dc_stems` library: AI stem separation with HT-Demucs and MDX-Net models on ONNX Runtime |
@@ -51,4 +53,4 @@
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |
 | [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |
 | [modules/ui.md](modules/ui.md) | The `dc_ui` toolkit: theme, text, widget tree, layout, input, focus, widgets and golden-image tests |
-| [modules/app.md](modules/app.md) | The `dc_app` library: the start of a program, commands with hot keys, and menus |
+| [modules/app.md](modules/app.md) | The `dc_app` library: the start of a program, commands with hot keys, menus, the main window and its pages |

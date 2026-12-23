@@ -73,7 +73,7 @@ A change of the root makes the state `unknown` until the next check.
 
 ### Removable drives
 
-`deckcast/assets/removable.hpp` has two functions for the events of `dc::fs::DriveWatcher`. `attach_drive(store, host, root)` reads the markers on a drive that was connected, moves the mounts of the host to the root of each marker (a drive letter can change) and makes them online. A marker of an unknown storage adds a `removable` storage when `AttachOptions::add_unknown` is true. A drive with no marker gives an empty list. `detach_drive(store, host, root)` makes the mounts on a removed drive offline at once. The replicas do not change. See [specs/removable-drives.md](../specs/removable-drives.md).
+`deckcast/assets/removable.hpp` has two functions for the events of `dc::DriveWatcher`. `attach_drive(store, host, root)` reads the markers on a drive that was connected, moves the mounts of the host to the root of each marker (a drive letter can change) and makes them online. A marker of an unknown storage adds a `removable` storage when `AttachOptions::add_unknown` is true. A drive with no marker gives an empty list. `detach_drive(store, host, root)` makes the mounts on a removed drive offline at once. The replicas do not change. See [specs/removable-drives.md](../specs/removable-drives.md).
 
 `remove_storage()` gives `conflict` when the storage has replicas. `remove_host()` removes the mounts of the host, and the storages that it owns stay with no owner.
 

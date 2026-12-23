@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <deckcast/app/command.hpp>
+#include <deckcast/app/main_window.hpp>
 #include <deckcast/base/about.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -104,13 +105,17 @@ protected:
     /// Builds the content for --screenshot, with no window and no user data. The default gives
     /// ErrorCode::unsupported.
     virtual Result<void> start_screenshot(ui::Root& root);
-    /// Gives the commands for the hot keys, or nullptr. The default gives nullptr.
-    [[nodiscard]] virtual const CommandTable* commands() const { return nullptr; }
+    /// Connects a main window to the program: its commands, the close question, the mode and the About data. Call it in
+    /// start. The window must live until stop.
+    void attach(MainWindow& window);
+    /// Gives the commands for the hot keys, or nullptr. The default gives the commands of the attached window.
+    [[nodiscard]] virtual const CommandTable* commands() const;
     /// Tells if the program can close now. To ask the user, show a dialog, give false, and call quit from the dialog.
-    /// The default gives true.
-    virtual bool can_close() { return true; }
-    /// Runs after set_mode changed the theme, for content that keeps its own copy of a color. The default does nothing.
-    virtual void on_mode_changed() {}
+    /// The default asks the attached window, or gives true.
+    virtual bool can_close();
+    /// Runs after set_mode changed the theme, for content that keeps its own copy of a color. The default tells the
+    /// attached window.
+    virtual void on_mode_changed();
     /// Runs after the event loop, before the window goes away, for example to stop the audio. The default does nothing.
     virtual void stop() {}
     /// Connects to the window system. Tests can override it.
@@ -137,6 +142,7 @@ private:
     ui::ColorOverrides colors_;
     std::unique_ptr<ui::App> app_;
     ui::Window* window_{nullptr};
+    MainWindow* main_window_{nullptr};
 };
 
 /// Lays out a widget tree and draws it into an image, with no window. scale is the number of pixels for each logical

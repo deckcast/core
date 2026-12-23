@@ -797,6 +797,15 @@ jobs:
           pkg-config --exists dvdnav || sudo apt-get install -y libdvdnav-dev
           python3 -I tools/dvd_check.py "$(find build/${{ matrix.preset }} -name dc_dvd_sample -type f | head -n 1)" \
             "$RUNNER_TEMP/dvd"
+      - name: Read the authored Video CD images with VCDImager (Linux)
+        if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_vcd != 'false'
+        # ffmpeg encodes two tracks and a menu with its VCD and SVCD targets (NTSC and PAL), and dc_vcd_sample makes a
+        # BIN and CUE image from them. vcd-info must read the tables and the playback control, and vcdxrip must give
+        # back the tracks.
+        run: |
+          command -v ffmpeg >/dev/null && command -v vcd-info >/dev/null || sudo apt-get install -y ffmpeg vcdimager
+          python3 -I tools/vcd_check.py "$(find build/${{ matrix.preset }} -name dc_vcd_sample -type f | head -n 1)" \
+            "$RUNNER_TEMP/vcd"
       - name: Start the Windows boot manager with the BIOS boot code (Windows)
         if: matrix.preset == 'windows-msvc-ninja' && steps.select.outputs.check_bios_boot != 'false'
         shell: pwsh
