@@ -8,34 +8,19 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/db/change_tracked.hpp>
-#include <deckcast/db/connection.hpp>
 #include <deckcast/venue/night.hpp>
+#include <deckcast/venue/venue_store.hpp>
 
-#include <memory>
-#include <optional>
-#include <string_view>
 #include <vector>
 
 namespace dc::venue {
-
-/// The name of the module in the schema versions and in the change log.
-inline constexpr std::string_view module = "venue";
 
 /// The night plans in one database.
 ///
 /// Each change of a night, a block, a moment or a handover records one change of the entity "night" with the ID of the
 /// night. A program that reads such a change calls plan() again. For one thread at a time.
-class NightStore : public db::ChangeTracked {
+class NightStore : public OpenVenueStore<NightStore> {
 public:
-    /// Opens or makes the tables in a database. The origin names the program in the change log, for example "vox".
-    [[nodiscard]] static Result<std::unique_ptr<NightStore>> open(const db::Config& config,
-                                                                  std::string_view origin = {});
-
-    /// Uses a connection that is already open, for example from db::open_profile().
-    [[nodiscard]] static Result<std::unique_ptr<NightStore>> open(std::unique_ptr<db::Connection> connection,
-                                                                  std::string_view origin = {});
-
     // Nights
 
     /// Adds a night and gives its ID. The night must end after its start.
@@ -99,15 +84,10 @@ public:
                                                        s64 now_ms);
 
 private:
+    friend class OpenVenueStore<NightStore>;
+
     /// Takes the open connection and its change log. Use open().
     explicit NightStore(Opened opened);
-
-    /// Records a change of a night.
-    [[nodiscard]] Result<void> night_changed(NightId night, db::ChangeType type = db::ChangeType::update);
-
-    /// Runs an INSERT, records the change of the night and gives the new ID, in one transaction. A night ID of 0
-    /// records the new row as a new night.
-    [[nodiscard]] Result<s64> insert(NightId night, std::string_view sql, std::initializer_list<db::Value> values);
 
     /// Changes the times of the two blocks of a handover that is done.
     [[nodiscard]] Result<void> set_handover_times(const Handover& handover, s64 now_ms);

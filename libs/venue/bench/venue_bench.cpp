@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue/night_store.hpp>
+#include <deckcast/venue/singer_store.hpp>
 
 #include <deckcast/base/types.hpp>
 
@@ -82,5 +83,86 @@ void BM_Handover(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_Handover);
+
+/// Makes a list of n singers with three songs each.
+SingerList make_singers(s64 n, TurnKind kind) {
+    SingerList list;
+    list.settings.kind = kind;
+    for (s64 i = 1; i <= n; ++i) {
+        Singer singer;
+        singer.id = i;
+        list.singers.push_back(singer);
+        for (s64 k = 0; k < 3; ++k) {
+            SingerSong song;
+            song.id = i * 3 + k;
+            song.singer = i;
+            song.queued_ms = (i * 7919) % 1000 + k;
+            list.songs.push_back(song);
+        }
+    }
+    return list;
+}
+
+/// Measures the order of the turns, which each screen calculates after a change. A busy night has about 40 singers.
+void BM_Turns(benchmark::State& state) {
+    const auto kind = static_cast<TurnKind>(state.range(1));
+    const SingerList list = make_singers(state.range(0), kind);
+    for (auto _ : state) {
+        auto turns = TurnRule::of(kind).turns(list, 1);
+        benchmark::DoNotOptimize(turns);
+    }
+}
+BENCHMARK(BM_Turns)->ArgsProduct({{40, 400}, {0, 1, 2}});
+
+/// A night with n singers of three songs each, in a database in memory.
+struct SingerNight {
+    std::unique_ptr<SingerStore> store;  ///< The store.
+    NightId night;                       ///< The night.
+};
+
+/// Makes the night. The store of the singers also makes the table of the nights.
+SingerNight make_singer_night(s64 n) {
+    auto store = std::move(SingerStore::open(dc::db::Config{}, "bench")).value();
+    auto& db = store->connection();
+    auto transaction = dc::db::Transaction::begin(db);
+    (void)db.execute("INSERT INTO venue_night (id, starts_ms, ends_ms) VALUES (1, 0, 1000)");
+    for (s64 i = 0; i < n; ++i) {
+        Singer singer;
+        singer.night = 1;
+        singer.name = "Singer";
+        SingerSong song;
+        song.night = 1;
+        song.singer = store->add_singer(singer).value();
+        song.title = "Song";
+        for (int k = 0; k < 3; ++k) {
+            (void)store->add_song(song);
+        }
+    }
+    (void)transaction.value().commit();
+    return {std::move(store), 1};
+}
+
+/// Measures list(), which each program calls after each change.
+void BM_ReadSingers(benchmark::State& state) {
+    const SingerNight n = make_singer_night(state.range(0));
+    for (auto _ : state) {
+        auto list = n.store->list(n.night);
+        benchmark::DoNotOptimize(list);
+    }
+}
+BENCHMARK(BM_ReadSingers)->Arg(40)->Arg(400);
+
+/// Measures a change of the turn: the start of a song and its way back into the list.
+void BM_StartSong(benchmark::State& state) {
+    const SingerNight n = make_singer_night(state.range(0));
+    const SongId song = n.store->list(n.night).value().songs.front().id;
+    for (auto _ : state) {
+        auto started = n.store->start_song(n.night, song, "vox", 1);
+        auto back = n.store->put_back(n.night, song);
+        benchmark::DoNotOptimize(started);
+        benchmark::DoNotOptimize(back);
+    }
+}
+BENCHMARK(BM_StartSong)->Arg(40)->Arg(400);
 
 }  // namespace
