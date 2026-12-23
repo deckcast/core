@@ -395,31 +395,19 @@ db::ModuleSchema assets_schema(db::Backend backend) noexcept {
 /// Runs the migrations of the module "assets" and opens the change log.
 Result<std::unique_ptr<AssetStore>> AssetStore::open(std::unique_ptr<db::Connection> connection,
                                                      std::string_view origin) {
-    if (!connection) {
-        return Error{ErrorCode::invalid_argument, "The asset store needs an open connection."};
+    const auto steps = connection ? detail::schema_of(connection->backend()) : std::span<const db::Migration>{};
+    auto opened = open_tracked(std::move(connection), module, steps, origin);
+    if (!opened) {
+        return opened.error();
     }
-    if (auto migrated = db::migrate(*connection, module, detail::schema_of(connection->backend())); !migrated) {
-        return migrated.error();
-    }
-    auto log = db::ChangeLog::open(*connection, origin);
-    if (!log) {
-        return log.error();
-    }
-    auto changes = std::make_unique<db::ChangeLog>(std::move(log).value());
-    return std::unique_ptr<AssetStore>(new AssetStore(std::move(connection), std::move(changes)));
+    return std::unique_ptr<AssetStore>(new AssetStore(std::move(opened).value()));
 }
 
 /// Keeps the connection and the change log, and makes the empty state.
-AssetStore::AssetStore(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeLog> changes)
-    : db_(std::move(db)), changes_(std::move(changes)), state_(std::make_unique<State>()) {}
+AssetStore::AssetStore(Opened opened) : ChangeTracked(std::move(opened), module), state_(std::make_unique<State>()) {}
 
 /// The statements go before the connection, because of the member order.
 AssetStore::~AssetStore() = default;
-
-/// Records a change of the module "assets".
-Result<void> AssetStore::changed(std::string_view entity, s64 id, db::ChangeType type) {
-    return changes_->record(module, entity, id, type);
-}
 
 /// Clears the resolve views. The next resolve reads them again.
 void AssetStore::reload_mounts() noexcept {
@@ -937,15 +925,15 @@ Result<void> AssetStore::update_asset(const Asset& asset) {
     if (!valid(asset.kind) || !valid(asset.state)) {
         return Error{ErrorCode::invalid_argument, "The asset kind or state is not correct."};
     }
-    return logged_update("UPDATE asset SET kind = ?, title = ?, state = ?, updated_ms = ? WHERE id = ?",
-                         {enum_value(asset.kind), asset.title, enum_value(asset.state), now_ms(), asset.id},
-                         "The asset does not exist.", "asset", asset.id, db::ChangeType::update);
+    return logged_one("UPDATE asset SET kind = ?, title = ?, state = ?, updated_ms = ? WHERE id = ?",
+                      {enum_value(asset.kind), asset.title, enum_value(asset.state), now_ms(), asset.id},
+                      "The asset does not exist.", "asset", asset.id, db::ChangeType::update);
 }
 
 /// Deletes the row. The foreign keys remove its files and their replicas.
 Result<void> AssetStore::remove_asset(AssetId id) {
-    return logged_update("DELETE FROM asset WHERE id = ?", {id}, "The asset does not exist.", "asset", id,
-                         db::ChangeType::remove);
+    return logged_one("DELETE FROM asset WHERE id = ?", {id}, "The asset does not exist.", "asset", id,
+                      db::ChangeType::remove);
 }
 
 /// Selects the asset row with the ID.
@@ -1100,7 +1088,7 @@ Result<void> AssetStore::update_file(const AssetFile& file) {
     if (!found.value()) {
         return Error{ErrorCode::not_found, "The file does not exist."};
     }
-    return logged_update(
+    return logged_one(
         "UPDATE asset_file SET file_role = ?, name = ?, media_type = ?, file_size = ?, content_hash = ?, "
         "duration_ms = ?, is_bundle = ? WHERE id = ?",
         {enum_value(file.role), file.name, file.media_type, file.size, file.content_hash, file.duration_ms,
@@ -1117,8 +1105,8 @@ Result<void> AssetStore::remove_file(FileId id) {
     if (!found.value()) {
         return Error{ErrorCode::not_found, "The file does not exist."};
     }
-    return logged_update("DELETE FROM asset_file WHERE id = ?", {id}, "The file does not exist.", "asset",
-                         found.value()->asset, db::ChangeType::update);
+    return logged_one("DELETE FROM asset_file WHERE id = ?", {id}, "The file does not exist.", "asset",
+                      found.value()->asset, db::ChangeType::update);
 }
 
 /// Selects the file row with the ID.
@@ -1180,7 +1168,7 @@ Result<void> AssetStore::set_replica_state(ReplicaId id, ReplicaState state, std
     }
     // COALESCE keeps the old value for NULL, so that one statement serves all the cases.
     auto optional = [](const std::optional<s64>& v) -> Value { return v ? Value{*v} : Value{nullptr}; };
-    return logged_update(
+    return logged_one(
         "UPDATE asset_replica SET state = ?, file_size = COALESCE(?, file_size), file_mtime = COALESCE(?, file_mtime), "
         "verified_ms = COALESCE(?, verified_ms) WHERE id = ?",
         {enum_value(state), optional(size), optional(mtime), optional(verified_ms), id}, "The replica does not exist.",
@@ -1193,8 +1181,8 @@ Result<void> AssetStore::move_replica(ReplicaId id, std::string_view rel_path) {
     if (!path) {
         return path.error();
     }
-    return logged_update("UPDATE asset_replica SET rel_path = ? WHERE id = ?", {path.value(), id},
-                         "The replica does not exist.", "replica", id, db::ChangeType::update);
+    return logged_one("UPDATE asset_replica SET rel_path = ? WHERE id = ?", {path.value(), id},
+                      "The replica does not exist.", "replica", id, db::ChangeType::update);
 }
 
 /// Updates the last use without a change log entry.
@@ -1211,8 +1199,8 @@ Result<void> AssetStore::pin_replica(ReplicaId id, s64 until_ms) {
 
 /// Deletes the row.
 Result<void> AssetStore::remove_replica(ReplicaId id) {
-    return logged_update("DELETE FROM asset_replica WHERE id = ?", {id}, "The replica does not exist.", "replica", id,
-                         db::ChangeType::remove);
+    return logged_one("DELETE FROM asset_replica WHERE id = ?", {id}, "The replica does not exist.", "replica", id,
+                      db::ChangeType::remove);
 }
 
 /// Selects the replica row with the ID.
@@ -1833,22 +1821,6 @@ Result<std::vector<Replica>> AssetStore::sources(FileId file) {
         "WHERE r.file_id = ? AND r.state IN (1, 5) "
         "ORDER BY CASE WHEN s.kind = 4 THEN 1 ELSE 0 END, s.priority, s.id",
         {file}, read_replica);
-}
-
-/// Runs a statement that must change one row, and records the change, in one transaction.
-Result<void> AssetStore::logged_update(std::string_view sql, std::initializer_list<db::Value> values,
-                                       const char* not_found, std::string_view entity, s64 id, db::ChangeType type) {
-    auto batch = Batch::begin(*db_);
-    if (!batch) {
-        return batch.error();
-    }
-    if (auto ran = run_one(*db_, sql, values, not_found); !ran) {
-        return ran;
-    }
-    if (auto logged = changed(entity, id, type); !logged) {
-        return logged;
-    }
-    return batch.value().commit();
 }
 
 }  // namespace dc::assets

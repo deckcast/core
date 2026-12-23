@@ -9,7 +9,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/db/changes.hpp>
+#include <deckcast/db/change_tracked.hpp>
 #include <deckcast/db/connection.hpp>
 
 #include <cstdint>
@@ -240,7 +240,7 @@ struct SearchOptions {
 };
 
 /// The music library in one database.
-class Library {
+class Library : public db::ChangeTracked {
 public:
     /// Opens or makes the library database, and changes its schema to the current version.
     /// Gives ErrorCode::unsupported for a back end that has no library schema yet, or for a database
@@ -257,12 +257,6 @@ public:
 
     /// Closes the database.
     ~Library();
-
-    Library(const Library&) = delete;
-    Library& operator=(const Library&) = delete;
-
-    /// Gives the database connection, for example for a transaction around many changes.
-    [[nodiscard]] db::Connection& connection() noexcept { return *db_; }
 
     // Tracks
 
@@ -413,14 +407,7 @@ public:
 
 private:
     /// Takes the open connection and its change log. Use open().
-    Library(std::unique_ptr<db::Connection> db, std::unique_ptr<db::ChangeLog> changes);
-
-    /// Records a change of a row of the library in the change log.
-    [[nodiscard]] Result<void> changed(std::string_view entity, s64 id, db::ChangeType type);
-
-    /// Runs a statement that must change one row, and records the change, in one transaction.
-    [[nodiscard]] Result<void> logged_one(std::string_view sql, std::initializer_list<db::Value> values,
-                                          const char* not_found, std::string_view entity, s64 id, db::ChangeType type);
+    explicit Library(Opened opened);
 
     /// Removes a playlist or crate with the rows below it, and records the change, in one transaction.
     [[nodiscard]] Result<void> logged_tree(std::string_view table, s64 id, const char* not_found);
@@ -432,9 +419,7 @@ private:
     [[nodiscard]] Result<std::optional<Track>> find_one(std::unique_ptr<db::Statement>& slot, std::string_view sql,
                                                         const db::Value& value);
 
-    std::unique_ptr<db::Connection> db_;
-    std::unique_ptr<db::ChangeLog> changes_;  // After db_, so that it is destroyed first.
-    std::unique_ptr<Statements> statements_;  // After db_, so that it is destroyed first.
+    std::unique_ptr<Statements> statements_;
 };
 
 }  // namespace dc::library
