@@ -10,7 +10,7 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | --- | --- |
 | `deckcast/cd/mmc.hpp` | `Cdb`, the command builders (`test_unit_ready_cdb`, `inquiry_cdb`, `request_sense_cdb`, `read_toc_cdb`, `read_cd_cdb`, `read_cd_raw_cdb`, `set_cd_speed_cdb`, `eject_cdb`, and for writing `mode_sense10_cdb`, `mode_select10_cdb`, `send_cue_sheet_cdb`, `write10_cdb`, `synchronize_cache_cdb`, `read_disc_information_cdb`, `blank_cdb`, `read_track_information_cdb`, `close_track_session_cdb`), `parse_inquiry`, `parse_sense`, `parse_disc_information`, `parse_track_information`, `apply_write_parameters`, `read_disc_structure_cdb`, `send_disc_structure_cdb`, `parse_physical_format`, `parse_layer_boundary`, `layer_boundary_list`, `takes_layer_break`, `msf_to_lba`, `atip_msf_to_lba` and the sector sizes |
 | `deckcast/cd/toc.hpp` | `TocTrack`, `DiscType`, `Toc`, `SessionInfo`, `parse_toc`, `parse_full_toc` and `parse_session_info` |
-| `deckcast/cd/cdg.hpp` | `RwLayout`, `cdg_parity_ok`, `is_cdg_pack`, `cdg_add_parity`, `channels_to_symbols`, `symbols_to_channels`, `RwDecoder`, `decode_rw`, `encode_rw`, `RwDetection` and `detect_rw_layout` |
+| `deckcast/cd/cdg.hpp` | `RwLayout`, `channels_to_symbols`, `symbols_to_channels`, `RwDecoder`, `decode_rw`, `encode_rw`, `RwDetection` and `detect_rw_layout`. It also gives the names of `deckcast/formats/cdg.hpp` in `dc::cd` |
 | `deckcast/cd/subcode_modes.hpp` | `SubcodeScan`, `scan_subcode`, `subcode_kind`, `MidiByte`, `midi_pack_bytes`, `make_midi_pack`, `extract_midi`, `midi_to_smf`, `pack_midi`, `midi_window_peak`, `SubcodeColor` and `CdgScreen` |
 | `deckcast/cd/subchannel.hpp` | `QSubchannel`, `decode_q` and `q_from_raw` |
 | `deckcast/cd/cdtext.hpp` | `CdText`, `CdTextBlock`, `CdTextEntry`, `parse_cd_text`, `encode_cd_text` and `cd_text_lead_in` |
@@ -124,7 +124,7 @@ The search reads 13 sectors for each track and takes about 0.4 ms for 12 tracks 
 
 ## CD+G
 
-A CD+G disc keeps graphics in the R-W sub-channel: six bits (R to W) of each of the 96 sub-channel bytes of a sector. One sector holds 4 packs of 24 symbols. A pack is a graphics pack when its command symbol has the mode 1 and item 1 (value 9). Symbols 2 and 3 are the Q parity of symbols 0 to 3. Symbols 20 to 23 are the P parity of the full pack. The parity is a Reed-Solomon code over GF(64) with the polynomial x^6+x+1.
+A CD+G disc keeps graphics in the R-W sub-channel: six bits (R to W) of each of the 96 sub-channel bytes of a sector. One sector holds 4 packs of 24 symbols. A pack is a graphics pack when its command symbol has the mode 1 and item 1 (value 9). Symbols 2 and 3 are the Q parity of symbols 0 to 3. Symbols 20 to 23 are the P parity of the full pack. The parity is a Reed-Solomon code over GF(64) with the polynomial x^6+x+1. The functions for one pack are in `dc_formats`. See [formats.md](formats.md#cdg-packs).
 
 On the disc, the packs are interleaved. Symbol n of a pack is sent n mod 8 packs later, and symbols 1 and 18, 2 and 5, and 3 and 23 change position. Drives give the data in different forms: raw (interleaved) or de-interleaved, and with one 6-bit symbol in each byte or as 8 channels of 12 bytes (the form of a `.sub` file). `RwLayout` names the six forms that `dc_cd` knows.
 

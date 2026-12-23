@@ -27,16 +27,6 @@ constexpr usize kDaoHeaderBytes = 22;
 constexpr usize kDaoxTrackBytes = 42;
 constexpr usize kDaoiTrackBytes = 30;
 
-/// Gives the value of a BCD byte.
-int from_bcd(u8 b) noexcept {
-    return (b >> 4) * 10 + (b & 0x0F);
-}
-
-/// Gives the BCD byte of a value from 0 to 99.
-u8 to_bcd(int v) noexcept {
-    return static_cast<u8>(((v / 10) << 4) | (v % 10));
-}
-
 /// Gives the mode of a DAO mode byte: 07h and 10h audio, 02h, 03h, 06h and 11h Mode 2, others Mode 1.
 TrackMode mode_of(u8 mode) noexcept {
     switch (mode) {
@@ -157,11 +147,10 @@ Result<std::unique_ptr<DiscImage>> open_nero(const std::filesystem::path& nrg) {
                 if (e[1] == 0 || e[1] == 0xAA) {
                     continue;  // The lead-in and the lead-out.
                 }
-                const int track = from_bcd(e[1]);
-                const int index = from_bcd(e[2]);
-                const s32 lba = id == "CUEX"
-                                    ? static_cast<s32>(static_cast<u32>(get_be(e + 4, 4)))
-                                    : from_bcd(e[5]) * 4500 + from_bcd(e[6]) * 75 + from_bcd(e[7]) - kLeadPregap;
+                const int track = static_cast<int>(from_bcd(e[1]));
+                const int index = static_cast<int>(from_bcd(e[2]));
+                const s32 lba = id == "CUEX" ? static_cast<s32>(static_cast<u32>(get_be(e + 4, 4)))
+                                             : static_cast<s32>(frames_of({e[5], e[6], e[7]})) - kLeadPregap;
                 cues[track].adr_ctl = e[0];
                 cues[track].index[index] = lba;
             }
@@ -418,14 +407,14 @@ Result<void> write_nero(const std::filesystem::path& nrg, DiscImage& image, cons
         entry(first.control, 0x00, 0x00, own.front() == 0 ? -kLeadPregap : first.pregap);
         for (const usize i : own) {
             const auto& t = layout.tracks[i];
-            const u8 number = to_bcd(t.number);
+            const u8 number = to_bcd(static_cast<u32>(t.number));
             const s32 index0 = i == 0 ? -kLeadPregap : t.pregap;
             if (index0 < t.start) {
                 entry(t.control, number, 0x00, index0);
             }
             entry(t.control, number, 0x01, t.start);
             for (usize k = 0; k < t.indexes.size() && k < 97; ++k) {
-                entry(t.control, number, to_bcd(static_cast<int>(k) + 2), t.indexes[k]);
+                entry(t.control, number, to_bcd(static_cast<u32>(k) + 2), t.indexes[k]);
             }
         }
         entry(layout.tracks[own.back()].control, 0xAA, 0x01, session.leadout);

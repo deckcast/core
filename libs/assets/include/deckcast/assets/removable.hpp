@@ -10,7 +10,7 @@
 /// for the next check_mounts(). The replicas stay present: an offline mount never makes files missing
 /// (spec asset-storage.md 5.2), so the tracks come back when the drive comes back.
 ///
-/// The program gets the events from dc::fs::DriveWatcher (deckcast/fs/drives.hpp) and calls these
+/// The program gets the events from dc::DriveWatcher (deckcast/base/drives.hpp) and calls these
 /// functions on its database thread. A drive with no marker is a guest drive: see
 /// deckcast/library/guest_drive.hpp.
 

@@ -28,12 +28,12 @@ dc_add_library(fs
     src/lzh.cpp
     src/arj_archive.cpp
     src/mac_archive.cpp
+    src/bin_cue.cpp
     src/clonecd.cpp
     src/disc_containers.cpp
     src/disc_image.cpp
     src/dmg.cpp
     src/dmg_store.cpp
-    src/drives.cpp
     src/el_torito.cpp
     src/ewf.cpp
     src/ewf_common.cpp
@@ -143,12 +143,12 @@ dc_add_library(fs
     deckcast::formats
   TESTS
     tests/archive_test.cpp
+    tests/bin_cue_test.cpp
     tests/cd_sector_test.cpp
     tests/disc_containers_test.cpp
     tests/disc_image_test.cpp
     tests/dmg_test.cpp
     tests/dmg_kinds_test.cpp
-    tests/drives_test.cpp
     tests/el_torito_test.cpp
     tests/ewf_test.cpp
     tests/isobuster_test.cpp
@@ -305,18 +305,6 @@ foreach(target dc_fs_tests dc_fs_bench)
     target_compile_definitions(${target} PRIVATE DC_DISC_CONTAINER_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/disc_containers")
   endif()
 endforeach()
-
-# The drive list of each operating system (drives.hpp).
-if(WIN32)
-  target_sources(dc_fs PRIVATE src/platform/windows/drives.cpp)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(dc_fs PRIVATE src/platform/linux/drives.cpp)
-elseif(APPLE)
-  target_sources(dc_fs PRIVATE src/platform/macos/drives.cpp)
-  target_link_libraries(dc_fs PRIVATE "-framework CoreFoundation" "-framework DiskArbitration")
-else()
-  target_sources(dc_fs PRIVATE src/platform/other/drives.cpp)
-endif()
 
 # dc_ntfs_sample: a VHD with an NTFS volume of sample files, which CI checks with chkdsk on Windows.
 add_executable(dc_ntfs_sample tools/ntfs_sample.cpp)

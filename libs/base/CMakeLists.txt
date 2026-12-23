@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_base: About data, error type, logging, paths, program folders, settings, threads and lock-free buffers.
+# dc_base: About data, error type, logging, paths, program folders, settings, mounted drives, threads and
+# lock-free buffers.
 
 dc_add_library(base
   SOURCES
@@ -7,6 +8,7 @@ dc_add_library(base
     src/background_worker.cpp
     src/clock.cpp
     src/crypto.cpp
+    src/drives.cpp
     src/file_bytes.cpp
     src/folders.cpp
     src/hash.cpp
@@ -36,6 +38,7 @@ dc_add_library(base
     tests/civil_test.cpp
     tests/clock_test.cpp
     tests/crypto_test.cpp
+    tests/drives_test.cpp
     tests/file_bytes_test.cpp
     tests/folders_test.cpp
     tests/hash_test.cpp
@@ -54,6 +57,7 @@ dc_add_library(base
     tests/types_test.cpp
   BENCHMARKS
     bench/crypto_bench.cpp
+    bench/drives_bench.cpp
     bench/file_bytes_bench.cpp
     bench/job_bench.cpp
     bench/ring_buffer_bench.cpp)
@@ -77,4 +81,16 @@ endif()
 # restart_elevated() uses ShellExecuteExW (shell32) and process_is_elevated() the token functions (advapi32).
 if(WIN32)
   target_link_libraries(dc_base PRIVATE shell32 advapi32)
+endif()
+
+# The drive list of each operating system (drives.hpp).
+if(WIN32)
+  target_sources(dc_base PRIVATE src/platform/windows/drives.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(dc_base PRIVATE src/platform/linux/drives.cpp)
+elseif(APPLE)
+  target_sources(dc_base PRIVATE src/platform/macos/drives.cpp)
+  target_link_libraries(dc_base PRIVATE "-framework CoreFoundation" "-framework DiskArbitration")
+else()
+  target_sources(dc_base PRIVATE src/platform/other/drives.cpp)
 endif()

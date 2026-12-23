@@ -6,7 +6,7 @@ The parts are in core. Floor uses them first. Air, Vox and Keep can use them too
 
 | Part | Header | Library |
 | --- | --- | --- |
-| Drive list and drive watcher | `deckcast/fs/drives.hpp` | `dc_fs` |
+| Drive list and drive watcher | `deckcast/base/drives.hpp` | `dc_base` |
 | Known drives: mounts that go offline and come back | `deckcast/assets/removable.hpp` | `dc_assets` |
 | Guest drives: catalog and copies | `deckcast/library/guest_drive.hpp` | `dc_library` |
 | Songs that the libraries have already | `deckcast/library/track_match.hpp` | `dc_library` |
@@ -37,7 +37,7 @@ The parts are in core. Floor uses them first. Air, Vox and Keep can use them too
 | macOS | `getmntinfo()`, without `MNT_DONTBROWSE` volumes | Disk Arbitration: removable, ejectable or external media, or the USB or Secure Digital protocol |
 | Linux | `/proc/self/mountinfo` | The disk is on USB, is a memory card (`mmcblk`), or its `removable` flag in sysfs is 1 |
 
-`dc::fs::DriveWatcher` reads the list on its thread at an interval (default 1 s) and calls the program with a `DriveChanges`: the drives that were added and the drives that were removed. The first call gives the drives that were connected before the program started, as added. A different volume at the same root (a different USB drive at `E:`) is a removal and an addition. By default the watcher ignores fixed disks. `poll_now()` asks for a read at once, for example after a system notification. A read that fails keeps the old list, and `last_error()` gives the error.
+`dc::DriveWatcher` reads the list on its thread at an interval (default 1 s) and calls the program with a `DriveChanges`: the drives that were added and the drives that were removed. The first call gives the drives that were connected before the program started, as added. A different volume at the same root (a different USB drive at `E:`) is a removal and an addition. By default the watcher ignores fixed disks. `poll_now()` asks for a read at once, for example after a system notification. A read that fails keeps the old list, and `last_error()` gives the error.
 
 The callback runs on the thread of the watcher. Send the changes to the thread of the database. Do not call `stop()` in the callback.
 
@@ -231,7 +231,7 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 
 | Test | What it proves |
 | --- | --- |
-| `Drives.*` (`dc_fs`) | The mount table parser, the path compare, the list compare, and a watcher that gives an insertion and a removal and keeps its list when a read fails |
+| `Drives.*` (`dc_base`) | The mount table parser, the path compare, the list compare, and a watcher that gives an insertion and a removal and keeps its list when a read fails |
 | `Removable.*` (`dc_assets`, all back ends) | A drive removed and connected again at a new root: offline, then online at the new root, and the replica stays present. Storages in a folder, unknown storages, guest drives and disabled mounts |
 | `TrackMatch.*` (`dc_library`) | The title parser, remixes as different versions, other edits, ISRC forms, the hash compare, and matches across two libraries |
 | `Fingerprints.*`, `FingerprintStore.*` (`dc_library`) | The alignment and coverage of two fingerprints, the store and search of fingerprints on each back end, and a sound match that wins over wrong tags |
@@ -247,7 +247,7 @@ The read takes the time of one copy of the file, for example 0.3 s for 10 MB on 
 
 | Benchmark | Library | Path |
 | --- | --- | --- |
-| `BM_ParseMountinfo`, `BM_DiffDrives` | `dc_fs` | Each read of the watcher |
+| `BM_ParseMountinfo`, `BM_DiffDrives` | `dc_base` | Each read of the watcher |
 | `BM_DetachAttachDrive` | `dc_assets` | Each drive event, in a store with 10,000 files |
 | `BM_CatalogGuestDrive` | `dc_library` | The catalog of 200 songs, with and without tags |
 | `BM_ParseTitle`, `BM_MatchGuestSong` | `dc_library` | The match of one guest song in two libraries of 10,000 tracks |

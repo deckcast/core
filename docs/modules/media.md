@@ -11,7 +11,7 @@ Build it with `DC_WITH_FFMPEG=ON` (the default). It needs FFmpeg 6.0 or later. C
 | `deckcast/media/decoder.hpp` | `Decoder` (`open`, `open_memory`), `DecoderOptions`, `MediaInfo`, `channel_bit` and `decode_file` |
 | `deckcast/media/encoder.hpp` | `Encoder`, `EncoderOptions`, `Codec`, `encode_file`, `has_encoder` and `ffmpeg_version` |
 | `deckcast/media/encode_queue.hpp` | `EncodeQueue`, `EncodeJob`, `run_encode_job` and `expand_output_template` |
-| `deckcast/media/dvd_video.hpp` | `TvSystem`, `DvdVideoFormat`, `RgbFrame`, `FrameArea`, `fit_picture`, `DvdStreamWriter`, `DvdClip`, `DvdTitleSource`, `DvdEncodeReport`, `encode_dvd_title`, `RgbaFrame`, `overlay_from_mattes`, `lay_over`, `DvdMenuVideo`, `DvdMenuSource`, `encode_dvd_menu`, `VideoFrameRequest`, `read_video_frames`, `VideoInfo`, `probe_video` and `read_picture` |
+| `deckcast/media/dvd_video.hpp` | `TvSystem`, `VideoDisc`, `DvdVideoFormat`, `disc_video_format`, `disc_frame_size`, `disc_audio_rate`, `encode_disc_still`, `RgbFrame`, `FrameArea`, `fit_picture`, `DvdStreamWriter`, `DvdClip`, `DvdTitleSource`, `DvdEncodeReport`, `encode_dvd_title`, `RgbaFrame`, `overlay_from_mattes`, `lay_over`, `DvdMenuVideo`, `DvdMenuSource`, `encode_dvd_menu`, `VideoFrameRequest`, `read_video_frames`, `VideoInfo`, `probe_video` and `read_picture` |
 | `deckcast/media/video_reader.hpp` | `VideoReader`, `VideoReaderOptions`, `VideoStreamInfo`, `VideoFrame`, `VideoPlanes`, `VideoScaler` and `RgbaTarget` |
 
 These classes are not for the audio thread, because they allocate and do file I/O. Use them on a loader thread. Send the samples to the audio thread through a `dc::RingBuffer`.
@@ -163,6 +163,24 @@ The report gives the frames, the length and the start of each clip (for the chap
 The page over a video is an `RgbaFrame` with see-through parts. `overlay_from_mattes()` makes it from two paints of the page: one on black and one on white. A pixel that is the same in both paints covers the video. A pixel that is black on black and white on white lets the video through. Between the two, alpha = 255 − (white − black), and the colour is the black paint divided by alpha. A painter that draws with alpha blending gives the exact see-through parts in this way. `lay_over()` scales the overlay to the frame with the nearest pixel and mixes each pixel by its alpha.
 
 `BM_DvdWriteFrames` encodes 30 frames (1 s of NTSC) of a full-size picture. `BM_LayOverlay` lays a 640 × 480 page over a 720 × 480 frame (each frame of a moving menu). `BM_ReadVideoFrames` reads 2 s of a stream as frames for the editor.
+
+## Video CD and Super Video CD encode
+
+`DvdVideoFormat::disc` selects the disc. The same writer and the same `encode_dvd_title()` and `encode_dvd_menu()` make the streams of the three discs. `disc_video_format(disc, system)` gives the usual rates. A table (`DiscProfile` in `dvd_video.cpp`) holds what each disc asks for.
+
+| Setting | DVD | Video CD | Super Video CD |
+| --- | --- | --- | --- |
+| Video | MPEG-2 | MPEG-1 | MPEG-2 |
+| Frame NTSC / PAL | 720×480 / 720×576 | 352×240 / 352×288 | 480×480 / 480×576 |
+| Video rate | 1000 to 9000 kbit/s | 1150 kbit/s, constant | 500 to 2600 kbit/s, usually 2200 |
+| Video buffer | 224 KiB | 40 KiB | 224 KiB |
+| Sound | AC-3, 48 kHz, 96 to 448 kbit/s | MPEG layer 2, 44.1 kHz, 224 kbit/s | MPEG layer 2, 44.1 kHz, 64 to 384 kbit/s |
+| Pack | 2048 bytes | 2324 bytes | 2324 bytes |
+| Shape | 4:3, 16:9 | 4:3 only: a wide picture gets black bars | 4:3, 16:9 |
+
+The video of a Super Video CD has room for the scan information before each picture (the `scan_offset` option of FFmpeg). `dc_vcd` fills it when it writes the disc.
+
+`encode_disc_still(picture, size, format, max_bytes)` makes the elementary stream of a still: one I-picture and the end code. It starts with the best quality and goes down until the picture has at most `max_bytes`. `make_still_stream()` in `dc_vcd` puts it into the packs of a segment item.
 
 ## Licence
 

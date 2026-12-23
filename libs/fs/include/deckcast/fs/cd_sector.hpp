@@ -3,7 +3,7 @@
 #pragma once
 
 /// @file
-/// Raw CD-ROM sectors (2352 bytes) after ECMA-130: Mode 1 and CD-ROM XA Mode 2 Form 1. The
+/// Raw CD-ROM sectors (2352 bytes) after ECMA-130: Mode 1, and CD-ROM XA Mode 2 Form 1 and Form 2. The
 /// encoder writes the sync, the header, the XA subheader, the EDC and the P and Q parity of the
 /// Reed-Solomon product code. Mode2Form1Sink writes the 2048-byte blocks of a builder as raw
 /// sectors, so that the builder can make a BIN file for a CUE sheet.
@@ -21,6 +21,8 @@ namespace dc::fs {
 inline constexpr u32 kRawSectorBytes = 2352;
 /// The user data of a Mode 1 or Mode 2 Form 1 sector in bytes.
 inline constexpr u32 kUserSectorBytes = 2048;
+/// The user data of a Mode 2 Form 2 sector in bytes.
+inline constexpr u32 kForm2SectorBytes = 2324;
 /// The first logical sector of a disc is at address 00:02:00 (150 frames).
 inline constexpr u32 kSectorAddressOffset = 150;
 
@@ -62,8 +64,44 @@ void encode_mode1_sector(u32 sector, std::span<const u8, kUserSectorBytes> user,
 void encode_mode2_form1_sector(u32 sector, const XaSubheader& subheader, std::span<const u8, kUserSectorBytes> user,
                                std::span<u8, kRawSectorBytes> out) noexcept;
 
-/// Tells if a raw Mode 1 or Mode 2 Form 1 sector has a correct EDC and correct P and Q parity.
-/// Other sectors give false.
+/// Writes a Mode 2 Form 2 sector: sync, header with the address of the logical sector and mode 2, the subheader two
+/// times, user data and EDC. The submode always gets kXaForm2. MPEG streams and empty gap sectors use this form: it has
+/// no parity.
+void encode_mode2_form2_sector(u32 sector, const XaSubheader& subheader, std::span<const u8, kForm2SectorBytes> user,
+                               std::span<u8, kRawSectorBytes> out) noexcept;
+
+/// The address of a sector as minute, second and frame in BCD, as disc tables hold it.
+struct BcdAddress {
+    u8 minute{0};  ///< The minute in BCD.
+    u8 second{0};  ///< The second in BCD.
+    u8 frame{0};   ///< The frame (1/75 s) in BCD.
+    /// Compares all fields.
+    friend bool operator==(const BcdAddress&, const BcdAddress&) = default;
+};
+
+/// Gives a value of 0 to 99 in binary-coded decimal.
+[[nodiscard]] constexpr u8 to_bcd(u32 value) noexcept {
+    return static_cast<u8>(((value / 10) << 4U) | (value % 10));
+}
+
+/// Gives the value of a BCD byte.
+[[nodiscard]] constexpr u32 from_bcd(u8 bcd) noexcept {
+    return (bcd >> 4U) * 10U + (bcd & 0x0FU);
+}
+
+/// Splits a number of frames into minute, second and frame. Add kSectorAddressOffset to a logical sector to get its
+/// disc address.
+[[nodiscard]] constexpr BcdAddress bcd_address(u32 frames) noexcept {
+    return {to_bcd(frames / (60 * 75)), to_bcd(frames / 75 % 60), to_bcd(frames % 75)};
+}
+
+/// Gives the number of frames of a BCD address.
+[[nodiscard]] constexpr u32 frames_of(const BcdAddress& address) noexcept {
+    return (from_bcd(address.minute) * 60 + from_bcd(address.second)) * 75 + from_bcd(address.frame);
+}
+
+/// Tells if a raw Mode 1 or Mode 2 Form 1 sector has a correct EDC and correct P and Q parity, or if a Mode 2 Form 2
+/// sector has a correct EDC (an EDC of 0 means that it is not used). Other sectors give false.
 [[nodiscard]] bool check_cd_sector(std::span<const u8, kRawSectorBytes> sector) noexcept;
 
 /// A sink of 2048-byte blocks that writes Mode 2 Form 1 sectors to a sink of 2352-byte blocks.

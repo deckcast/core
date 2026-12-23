@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/akai_sample.hpp>
+#include <deckcast/formats/cdg.hpp>
 #include <deckcast/formats/cdi_image.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/emu_bank.hpp>
@@ -387,3 +388,27 @@ void BM_AkaiS1000OpenDecode(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kLength));
 }
 BENCHMARK(BM_AkaiS1000OpenDecode);
+
+/// Checks the parity of the packs of one minute of CD+G (18000 packs), as a rip and a reader of .cdg files do.
+void BM_CdgParityMinute(benchmark::State& state) {
+    constexpr dc::usize kPacks = 18000;
+    std::vector<dc::u8> packs(kPacks * dc::formats::cdg_pack_bytes, 0);
+    const auto pack_at = [&packs](dc::usize p) {
+        return std::span(packs).subspan(p * dc::formats::cdg_pack_bytes, dc::formats::cdg_pack_bytes);
+    };
+    for (dc::usize p = 0; p < kPacks; ++p) {
+        auto pack = pack_at(p);
+        pack[0] = dc::formats::cdg_command;
+        pack[4] = static_cast<dc::u8>(p & 0x3FU);
+        dc::formats::cdg_add_parity(pack);
+    }
+    for (auto _ : state) {
+        dc::usize good = 0;
+        for (dc::usize p = 0; p < kPacks; ++p) {
+            good += dc::formats::cdg_parity_ok(pack_at(p)) ? 1U : 0U;
+        }
+        benchmark::DoNotOptimize(good);
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kPacks));
+}
+BENCHMARK(BM_CdgParityMinute)->Unit(benchmark::kMillisecond);
