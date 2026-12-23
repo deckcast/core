@@ -5,6 +5,7 @@
 | [about.md](about.md) | The About box of the programs: the components, the licences and the notices, made at build time |
 | [app-icons.md](app-icons.md) | The app icons of the programs: the `.ico`, `.icns` and hicolor files, and `dc_add_app_icon` |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
+| [kits.md](kits.md) | The kits: the groups of libraries, which kit can use which, and how the build checks it |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |
 | [ci-test-selection.md](ci-test-selection.md) | How CI selects the tests and the black-box checks of a pull request, and when it runs all of them |
@@ -49,3 +50,4 @@
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |
 | [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |
 | [modules/ui.md](modules/ui.md) | The `dc_ui` toolkit: theme, text, widget tree, layout, input, focus, widgets and golden-image tests |
+| [modules/app.md](modules/app.md) | The `dc_app` library: the start of a program, commands with hot keys, and menus |

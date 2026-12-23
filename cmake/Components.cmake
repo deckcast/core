@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Selects the core libraries to build. An application that uses only some libraries sets
-# DC_LIBRARIES, for example to "tags;ui". Then CMake adds the libraries that they need, and
+# DC_LIBRARIES, for example to "tags;ui". "kit:<kit>" selects all the libraries of a kit of Kits.cmake
+# that have no window code, for example "kit:library". Then CMake adds the libraries that they need, and
 # Dependencies.cmake finds only the third-party libraries of the selected libraries.
 #
 # For each library <name>, this file sets DC_LIB_<name> to ON or OFF. dc_base and dc_formats
 # are always ON, because they need no third-party library. DC_WITH_FFMPEG, DC_WITH_NET,
-# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi and dc_ui. dc_stems is built
-# only with DC_WITH_STEMS=ON.
+# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi, and dc_ui with dc_app. dc_stems is
+# built only with DC_WITH_STEMS=ON.
 
 set(DC_LIBRARIES "all" CACHE STRING
-  "The core libraries to build: \"all\", or a list such as \"tags;ui\". CMake adds the libraries that they need.")
+  "The core libraries to build: \"all\", or a list such as \"tags;ui\" or \"kit:library;ui\". CMake adds the libraries that they need.")
 
 # The libraries, and the libraries that each one needs.
-set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange venue analysis cd fs mastering dvd sacd minidisc net object backup ndi obs control stems ui)
+set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange venue analysis cd fs mastering dvd sacd minidisc net object backup ndi obs control stems ui app)
 set(_dc_needs_dsp base)
 set(_dc_needs_fx base)
 set(_dc_needs_media base formats)
@@ -38,14 +39,29 @@ set(_dc_needs_ndi base)
 set(_dc_needs_obs base)
 set(_dc_needs_control base)
 set(_dc_needs_ui base)
+set(_dc_needs_app ui base)
 
 if(DC_LIBRARIES STREQUAL "all" OR DC_LIBRARIES STREQUAL "")
   set(_dc_selected ${_dc_all_libraries})
 else()
-  set(_dc_selected ${DC_LIBRARIES} base formats)
+  set(_dc_selected base formats)
   list(JOIN _dc_all_libraries ", " _dc_all_text)
   foreach(_dc_name IN LISTS DC_LIBRARIES)
-    if(NOT _dc_name IN_LIST _dc_all_libraries)
+    if(_dc_name MATCHES "^kit:(.+)$")
+      set(_dc_kit ${CMAKE_MATCH_1})
+      if(NOT _dc_kit IN_LIST _dc_kits)
+        list(JOIN _dc_kits ", " _dc_kits_text)
+        message(FATAL_ERROR "DC_LIBRARIES: \"${_dc_kit}\" is not a kit. Use one of: ${_dc_kits_text}")
+      endif()
+      # The planned libraries of a kit are not in _dc_all_libraries.
+      foreach(_dc_member IN LISTS _dc_kit_${_dc_kit})
+        if(_dc_member IN_LIST _dc_all_libraries)
+          list(APPEND _dc_selected ${_dc_member})
+        endif()
+      endforeach()
+    elseif(_dc_name IN_LIST _dc_all_libraries)
+      list(APPEND _dc_selected ${_dc_name})
+    else()
       message(FATAL_ERROR "DC_LIBRARIES: \"${_dc_name}\" is not a core library. Use one of: ${_dc_all_text}")
     endif()
   endforeach()
@@ -83,6 +99,7 @@ if(NOT DC_WITH_NDI)
 endif()
 if(NOT DC_BUILD_UI)
   set(DC_LIB_ui OFF)
+  set(DC_LIB_app OFF)
 endif()
 if(NOT DC_WITH_STEMS)
   set(DC_LIB_stems OFF)
