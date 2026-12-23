@@ -6,14 +6,14 @@
 #
 # For each library <name>, this file sets DC_LIB_<name> to ON or OFF. dc_base and dc_formats
 # are always ON, because they need no third-party library. DC_WITH_FFMPEG, DC_WITH_NET,
-# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi and dc_ui. dc_stems is built
-# only with DC_WITH_STEMS=ON.
+# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi, and dc_ui with dc_app. dc_stems is
+# built only with DC_WITH_STEMS=ON.
 
 set(DC_LIBRARIES "all" CACHE STRING
   "The core libraries to build: \"all\", or a list such as \"tags;ui\" or \"kit:library;ui\". CMake adds the libraries that they need.")
 
 # The libraries, and the libraries that each one needs.
-set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange analysis cd fs mastering dvd sacd minidisc net object backup ndi obs control stems ui)
+set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange analysis cd fs mastering dvd sacd minidisc net object backup ndi obs control stems ui app)
 set(_dc_needs_dsp base)
 set(_dc_needs_fx base)
 set(_dc_needs_media base formats)
@@ -38,6 +38,7 @@ set(_dc_needs_ndi base)
 set(_dc_needs_obs base)
 set(_dc_needs_control base)
 set(_dc_needs_ui base)
+set(_dc_needs_app ui base)
 
 if(DC_LIBRARIES STREQUAL "all" OR DC_LIBRARIES STREQUAL "")
   set(_dc_selected ${_dc_all_libraries})
@@ -97,6 +98,7 @@ if(NOT DC_WITH_NDI)
 endif()
 if(NOT DC_BUILD_UI)
   set(DC_LIB_ui OFF)
+  set(DC_LIB_app OFF)
 endif()
 if(NOT DC_WITH_STEMS)
   set(DC_LIB_stems OFF)

@@ -15,6 +15,7 @@ dc_add_library(base
     src/process.cpp
     src/result.cpp
     src/settings.cpp
+    src/settings_map.cpp
     src/sha1.cpp
     src/text.cpp
     src/thread_pool.cpp
@@ -38,6 +39,7 @@ dc_add_library(base
     tests/process_test.cpp
     tests/result_test.cpp
     tests/ring_buffer_test.cpp
+    tests/settings_map_test.cpp
     tests/settings_test.cpp
     tests/text_test.cpp
     tests/thread_pool_test.cpp
