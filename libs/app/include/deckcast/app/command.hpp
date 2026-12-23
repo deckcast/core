@@ -124,6 +124,9 @@ public:
     /// Updates the enabled and checked state of the commands of a menu. The bar calls it before the menu opens.
     void update(usize menu);
 
+    /// Gives the ids of all commands in the menus and submenus.
+    [[nodiscard]] std::vector<std::string> command_ids() const;
+
 private:
     const CommandTable& commands_;
     std::vector<CommandMenu> layout_;

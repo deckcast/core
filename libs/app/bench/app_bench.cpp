@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <deckcast/app/command.hpp>
+#include <deckcast/app/main_window.hpp>
 #include <deckcast/ui/ui.hpp>
 
 namespace dc::app {
@@ -74,6 +75,36 @@ void BM_MenuUpdate(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 20);
 }
 BENCHMARK(BM_MenuUpdate);
+
+/// A window with 22 pages of 40 labels each.
+class ManyPages final : public MainWindow {
+public:
+    /// Builds the pages.
+    explicit ManyPages(ui::Root& root) : MainWindow(root, {}) {
+        auto& pages = add_body<PageStack>();
+        for (int i = 0; i < 22; ++i) {
+            auto& page = pages.add_page();
+            for (int k = 0; k < 40; ++k) {
+                page.emplace<ui::Label>("Label " + std::to_string(k));
+            }
+        }
+        use_pages(pages);
+    }
+};
+
+/// Changes the page and lays out the window, as a click on a tab does.
+void BM_PageChange(benchmark::State& state) {
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::dark));
+    ManyPages window(root);
+    usize page = 0;
+    for (auto _ : state) {
+        page = (page + 1) % 22;
+        window.show_page(page);
+        root.layout({1440, 900});
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_PageChange);
 
 }  // namespace
 }  // namespace dc::app
