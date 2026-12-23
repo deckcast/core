@@ -39,7 +39,7 @@ public:
     Result<void> write(u64 offset, std::span<const u8> data) override {
         auto written = inner_.write(offset, data);
         if (written.ok() && bad_offset_ >= offset && bad_offset_ < offset + data.size()) {
-            inner_.bytes()[bad_offset_] ^= 0xFF;
+            inner_.bytes()[static_cast<usize>(bad_offset_)] ^= 0xFF;
         }
         return written;
     }
@@ -393,7 +393,7 @@ TEST(UsbWrite, MakesUefiDriveWithNtfs) {
     const u32 ntfs = entry(1, 8);
     EXPECT_EQ(ntfs, 2048U + (64U << 20U) / 512U);
     EXPECT_EQ(u64{ntfs} + entry(1, 12), drive.size() / 512);
-    EXPECT_EQ(std::string(reinterpret_cast<const char*>(&b[u64{ntfs} * 512 + 3]), 8), "NTFS    ");
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(&b[usize{ntfs} * 512 + 3]), 8), "NTFS    ");
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(&b[(u64{1} << 20U) + 71]), 11), "CCCOMA_X64F");
 }
 
