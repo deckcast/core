@@ -13,6 +13,8 @@
 | `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path`, and `dc::lower_extension()`: the extension of a file in lower case, with its dot |
 | `deckcast/base/cancel.hpp` | `dc::is_cancelled()`: tells if the cancel flag of a long task is set. A null flag is never set. All the libraries use it for their cancel flags |
+| `deckcast/base/job.hpp` | `dc::JobControl`: the progress and the cancel flag of a long task in one value. `dc::Job<Report>`: the base class of a long task. See [Long tasks](#long-tasks) |
+| `deckcast/base/output_files.hpp` | `dc::OutputFiles`: writes the output files of a task under temporary names, and renames them when all the work is complete |
 | `deckcast/base/civil.hpp` | `dc::civil`: dates of the Gregorian calendar from day numbers (day 0 is 1970-01-01) and back, `split_seconds()`, `floor_div()` and `iso_date()` ("YYYY-MM-DD"). No time zone or locale. The file systems, the database archives, the importers, the backup plans and the calendar widget use it |
 | `deckcast/base/time_zone.hpp` | `dc::TimeZone` and `dc::has_time_zone_database()`: the change between UTC and local time |
 | `deckcast/base/repeat_rule.hpp` | `dc::RepeatRule`, `dc::parse_repeat_rule()`, `dc::to_text()` and `dc::repeat_times()`: the repeat rules of a calendar (RRULE) |
@@ -97,6 +99,34 @@ if (!settings.ok()) {
 ```
 
 `dc::ErrorCode` tells the kind of failure: `invalid_argument`, `not_found`, `io`, `parse`, `unsupported`, `conflict` or `internal`. `conflict` means that a constraint or a lock stopped the operation, for example a duplicate key in a database. A retry can succeed.
+
+## Long tasks
+
+A long task derives from `dc::Job<Report>` and gives one function, `execute()`. The base class does the remaining work:
+
+1. It stops a job that is cancelled before it starts.
+2. It gives the output files their names when `execute()` succeeds. It removes them when `execute()` fails.
+3. It reports a progress of 1 at the end.
+
+```cpp
+class CopyJob final : public dc::Job<CopyReport> {
+    dc::Result<CopyReport> execute(const dc::JobControl& control) override {
+        auto part = outputs().add(output_, overwrite_);  // The temporary path.
+        if (!part.ok()) {
+            return part.error();
+        }
+        auto copied = copy_blocks(part.value(), control.part(0.0, 0.8, "Writing"));
+        ...
+    }
+};
+```
+
+- Give `JobControl` to each function of the task. `part()` maps the progress of a function into a range of the job, so the function always reports 0 to 1.
+- Call `control.check()` for each block. It fails with `conflict` after a cancel.
+- `progress_function()` and `cancel_flag()` connect a `JobControl` to the core functions that take these two values as separate parameters.
+- Close each output file before `execute()` returns, because Windows does not rename an open file.
+- A job has no thread. A window runs it on a worker thread, and a command-line program runs it on its main thread.
+- The check and the report of a block cost about 4 ns (`BM_JobControlBlock`). Report the progress for each block of data, not for each sample or byte.
 
 ## Settings keys
 
