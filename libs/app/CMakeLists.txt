@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# dc_app: the frame of the DeckCast programs with a window. Layer 4: it uses only dc_ui and dc_base from core.
+
+dc_add_library(app
+  SOURCES
+    src/application.cpp
+    src/command.cpp
+    src/hot_key.cpp
+  DEPS
+    deckcast::base
+    deckcast::ui
+  TESTS
+    tests/application_test.cpp
+    tests/command_test.cpp
+    tests/hot_key_test.cpp
+  BENCHMARKS
+    bench/app_bench.cpp)
+
+if(TARGET dc_app_tests)
+  # The application tests use the fake window system of the dc_ui tests.
+  target_include_directories(dc_app_tests PRIVATE ${PROJECT_SOURCE_DIR}/libs/ui/src ${PROJECT_SOURCE_DIR}/libs/ui/tests)
+endif()

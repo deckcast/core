@@ -5,7 +5,7 @@
 
 #include <deckcast/backup/assets.hpp>
 #include <deckcast/backup/retention.hpp>
-#include <deckcast/base/schedule.hpp>
+#include <deckcast/backup/schedule.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <nlohmann/json.hpp>

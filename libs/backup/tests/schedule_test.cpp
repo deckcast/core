@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include <deckcast/base/schedule.hpp>
+#include <deckcast/backup/schedule.hpp>
 
 #include <deckcast/base/types.hpp>
 
@@ -13,9 +13,9 @@ using dc::s64;
 namespace {
 
 using dc::ErrorCode;
-using dc::next_run_ms;
-using dc::parse_cron;
-using dc::TimeZone;
+using dc::backup::next_run_ms;
+using dc::backup::parse_cron;
+using dc::backup::TimeZone;
 
 constexpr s64 now_ms = 1796891405000;  // 2026-12-10T08:30:05Z, a Thursday.
 
@@ -77,7 +77,7 @@ TEST(CronSchedule, FixedOffset) {
 /// When the clocks go forward, a time in the gap runs at the end of the gap. When they go back, a
 /// time that occurs two times runs one time.
 TEST(CronSchedule, DaylightSavingTime) {
-    if (!dc::has_time_zone_database()) {
+    if (!dc::backup::has_time_zone_database()) {
         GTEST_SKIP() << "This build has no time zone database.";
     }
     auto london = TimeZone::find("Europe/London");

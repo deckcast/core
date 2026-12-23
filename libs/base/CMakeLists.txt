@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_base: About data, error type, logging, paths, program folders, settings, mounted drives, schedules, threads and
+# dc_base: About data, error type, logging, paths, program folders, settings, mounted drives, threads and
 # lock-free buffers.
 
 dc_add_library(base
@@ -16,8 +16,8 @@ dc_add_library(base
     src/path.cpp
     src/process.cpp
     src/result.cpp
-    src/schedule.cpp
     src/settings.cpp
+    src/settings_map.cpp
     src/sha1.cpp
     src/text.cpp
     src/thread_pool.cpp
@@ -42,7 +42,7 @@ dc_add_library(base
     tests/process_test.cpp
     tests/result_test.cpp
     tests/ring_buffer_test.cpp
-    tests/schedule_test.cpp
+    tests/settings_map_test.cpp
     tests/settings_test.cpp
     tests/text_test.cpp
     tests/thread_pool_test.cpp
@@ -51,8 +51,7 @@ dc_add_library(base
     bench/crypto_bench.cpp
     bench/drives_bench.cpp
     bench/file_bytes_bench.cpp
-    bench/ring_buffer_bench.cpp
-    bench/schedule_bench.cpp)
+    bench/ring_buffer_bench.cpp)
 
 if(TARGET dc_base_tests)
   # The About data of the tests comes from a fake vcpkg share folder, so that the tests do not depend on the
@@ -86,15 +85,3 @@ elseif(APPLE)
 else()
   target_sources(dc_base PRIVATE src/platform/other/drives.cpp)
 endif()
-
-# The IANA time zones of C++20 (std::chrono::locate_zone). Some standard libraries do not have them
-# yet; then only UTC and fixed offsets are available.
-include(CheckCXXSourceCompiles)
-set(CMAKE_REQUIRED_FLAGS "${CMAKE_CXX_FLAGS}")
-check_cxx_source_compiles([[
-#include <chrono>
-int main() {
-    const auto* zone = std::chrono::locate_zone("UTC");
-    return zone->get_info(std::chrono::sys_seconds{}).offset.count() == 0 ? 0 : 1;
-}]] DC_HAVE_TZDB)
-target_compile_definitions(dc_base PRIVATE $<$<BOOL:${DC_HAVE_TZDB}>:DC_BASE_HAVE_TZDB=1>)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include <deckcast/base/schedule.hpp>
+#include <deckcast/backup/schedule.hpp>
 
 #include <deckcast/base/types.hpp>
 
@@ -13,12 +13,12 @@
 #include <utility>
 #include <vector>
 
-#if defined(DC_BASE_HAVE_TZDB)
+#if defined(DC_BACKUP_HAVE_TZDB)
 #include <chrono>
 #include <stdexcept>
 #endif
 
-namespace dc {
+namespace dc::backup {
 
 namespace {
 
@@ -306,7 +306,7 @@ Result<TimeZone> TimeZone::find(std::string_view name) {
     if (const auto offset = fixed_offset(name)) {
         return TimeZone(std::string(name), *offset, nullptr);
     }
-#if defined(DC_BASE_HAVE_TZDB)
+#if defined(DC_BACKUP_HAVE_TZDB)
     try {
         const auto* zone = std::chrono::locate_zone(name);
         return TimeZone(std::string(name), 0, zone);
@@ -326,7 +326,7 @@ Result<TimeZone> TimeZone::find(std::string_view name) {
 
 /// Gives the offset of the zone at a UTC time.
 s64 TimeZone::offset_s(s64 utc_s) const {
-#if defined(DC_BASE_HAVE_TZDB)
+#if defined(DC_BACKUP_HAVE_TZDB)
     if (zone_ != nullptr) {
         const auto* zone = static_cast<const std::chrono::time_zone*>(zone_);
         return zone->get_info(std::chrono::sys_seconds{std::chrono::seconds{utc_s}}).offset.count();
@@ -340,7 +340,7 @@ s64 TimeZone::offset_s(s64 utc_s) const {
 
 /// Tells if the C++ library has the time zone database.
 bool has_time_zone_database() noexcept {
-#if defined(DC_BASE_HAVE_TZDB)
+#if defined(DC_BACKUP_HAVE_TZDB)
     return true;
 #else
     return false;
@@ -377,4 +377,4 @@ Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 
     return fail(ErrorCode::not_found, "The schedule matches no time in the next 8 years.");
 }
 
-}  // namespace dc
+}  // namespace dc::backup
