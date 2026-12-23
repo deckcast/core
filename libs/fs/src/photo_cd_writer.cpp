@@ -775,9 +775,8 @@ std::vector<u8> make_info_pcd(const std::string& serial, s64 created, s64 modifi
     put_be32(&b[0x16], static_cast<u32>(created));
     put_be32(&b[0x1A], static_cast<u32>(modified));
     put_be16(&b[0x1E], static_cast<u32>(images.size()));
-    const u32 address = session_end + 150;
-    auto bcd = [](u32 v) { return static_cast<u8>(((v / 10) << 4U) | (v % 10)); };
-    const std::array<u8, 3> msf{bcd(address / 75 / 60), bcd(address / 75 % 60), bcd(address % 75)};
+    const BcdAddress address = bcd_address(session_end + kSectorAddressOffset);
+    const std::array<u8, 3> msf{address.minute, address.second, address.frame};
     b[0x20] = 0x01;
     b[0x21] = 0x22;
     std::memcpy(out.data() + 0x22, msf.data(), 3);

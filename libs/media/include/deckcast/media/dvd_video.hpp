@@ -11,6 +11,7 @@
 /// rate, shows each picture for its time with a crossfade into the next picture, and uses the sound of the clips or
 /// the music of the title. All times are 90 kHz ticks, as in deckcast/dvd. The settings follow the DVD-Video limits:
 /// at most 9.8 Mbit/s for video and audio together, and a GOP of at most 18 frames (NTSC) or 15 frames (PAL).
+/// The same encode makes the streams of Video CDs and Super Video CDs: see VideoDisc.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -49,13 +50,40 @@ enum class TvSystem {
     return system == TvSystem::ntsc ? 3003 : 3600;
 }
 
-/// The settings of a DVD-Video stream.
+/// The disc that a stream is for.
+enum class VideoDisc {
+    dvd,             ///< DVD-Video: MPEG-2 at 720×480 or 720×576 and AC-3 at 48 kHz, in packs of 2048 bytes.
+    video_cd,        ///< Video CD: MPEG-1 at 352×240 or 352×288 and MPEG layer 2 at 44.1 kHz, in packs of 2324 bytes.
+    super_video_cd,  ///< Super Video CD: MPEG-2 at 480×480 or 480×576 and MPEG layer 2 at 44.1 kHz.
+};
+
+/// The settings of a DVD-Video stream, or of a stream for another disc (see disc_video_format()).
 struct DvdVideoFormat {
     TvSystem system{TvSystem::ntsc};  ///< The TV system.
-    bool widescreen{false};           ///< 16:9 in place of 4:3.
-    u32 video_kbps{6000};             ///< The average video rate in kbit/s, 1000 to 9000.
-    u32 audio_kbps{192};              ///< The AC-3 rate in kbit/s: 96 to 448.
+    bool widescreen{false};           ///< 16:9 in place of 4:3. A Video CD does not have it.
+    u32 video_kbps{6000};             ///< The average video rate in kbit/s. DVD: 1000 to 9000. Video CD: 1150 only.
+                                      ///< Super Video CD: 500 to 2600.
+    u32 audio_kbps{192};              ///< The audio rate in kbit/s. DVD: 96 to 448. Video CD: 224. Super Video CD: 64
+                                      ///< to 384.
+    VideoDisc disc{VideoDisc::dvd};   ///< The disc.
 };
+
+/// Gives the usual format of a disc: its rates and its size.
+[[nodiscard]] DvdVideoFormat disc_video_format(VideoDisc disc, TvSystem system) noexcept;
+
+/// The size of a video frame in pixels.
+struct FrameSize {
+    u32 width{0};   ///< The width.
+    u32 height{0};  ///< The height.
+    /// Compares both fields.
+    friend bool operator==(const FrameSize&, const FrameSize&) = default;
+};
+
+/// Gives the frame size of a format.
+[[nodiscard]] FrameSize disc_frame_size(const DvdVideoFormat& format) noexcept;
+
+/// Gives the audio sample rate of a disc: 48000 (DVD) or 44100 Hz.
+[[nodiscard]] u32 disc_audio_rate(VideoDisc disc) noexcept;
 
 /// A picture in RGB: 3 bytes for each pixel, rows from the top, no padding.
 struct RgbFrame {
@@ -83,7 +111,10 @@ struct FrameArea {
 /// The sizes are even, because the video stores colour at half the size.
 [[nodiscard]] FrameArea fit_picture(u32 picture_width, u32 picture_height, TvSystem system, bool widescreen) noexcept;
 
-/// Writes an MPEG-2 program stream for DVD-Video.
+/// The same for the frame of a format.
+[[nodiscard]] FrameArea fit_picture(u32 picture_width, u32 picture_height, const DvdVideoFormat& format) noexcept;
+
+/// Writes an MPEG program stream for DVD-Video or for another disc.
 class DvdStreamWriter {
 public:
     /// Opens the file and the encoders. It replaces a file that exists.
@@ -97,7 +128,7 @@ public:
     /// Writes the next frame. A picture of another size is scaled into the frame with fit_picture(). A picture of the
     /// frame size is used as it is (it has the pixel shape of the DVD frame).
     [[nodiscard]] Result<void> write_frame(const RgbFrame& frame);
-    /// Writes stereo audio at 48 kHz: interleaved samples, left then right, from -1 to 1.
+    /// Writes stereo audio at disc_audio_rate(): interleaved samples, left then right, from -1 to 1.
     [[nodiscard]] Result<void> write_audio(std::span<const f32> stereo);
     /// Writes the frames and the audio that wait in the encoders, then the end of the stream. The audio is padded
     /// with silence to the length of the video.
@@ -206,6 +237,12 @@ struct DvdMenuSource {
                                                       const DvdVideoFormat& format,
                                                       const DvdEncodeProgress& progress = {},
                                                       const std::atomic<bool>* cancel = nullptr);
+
+/// Encodes one picture as the video of a still: a sequence header, a group header, one I-picture and the end code, as
+/// an elementary stream. size is the size of the still, and the picture is fitted into it. The codec is MPEG-1 for a
+/// Video CD and MPEG-2 for the other discs. The quality is the best one that gives at most max_bytes.
+[[nodiscard]] Result<std::vector<u8>> encode_disc_still(const RgbFrame& picture, FrameSize size,
+                                                        const DvdVideoFormat& format, usize max_bytes);
 
 /// What read_video_frames() reads: the frame rate, the size and the most frames.
 struct VideoFrameRequest {

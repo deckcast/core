@@ -97,15 +97,25 @@ struct IsoBuildOptions {
     /// the master boot record, with the 512-byte sector of the BIOS boot image at byte 432. Partition 1 is then an
     /// active partition of type 0x17 over the whole image. Needs a BIOS (x86) boot entry. Empty: UEFI only.
     std::vector<u8> hybrid_code;
-    bool iso9660{true};   ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
-                          ///< then name a revision.
-    u64 data_align{1};    ///< The first block of the file data is a multiple of this number of blocks (from the
-                          ///< disc start). DVD-Video discs use 16, the size of an ECC block.
-    u64 data_padding{0};  ///< Empty blocks after the alignment, before the first file data. The DVD-Video image uses
-                          ///< them to put a layer break on the start of an ECC block.
-    bool xa{false};       ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
-                          ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
-                          ///< all). Photo CD and CD-i Bridge discs need it.
+    bool iso9660{true};    ///< Write the ISO 9660 volume (and Joliet). False writes a UDF volume alone; udf must
+                           ///< then name a revision.
+    u64 data_align{1};     ///< The first block of the file data is a multiple of this number of blocks (from the
+                           ///< disc start). DVD-Video discs use 16, the size of an ECC block.
+    u64 data_padding{0};   ///< Empty blocks after the alignment, before the first file data. The DVD-Video image uses
+                           ///< them to put a layer break on the start of an ECC block.
+    bool xa{false};        ///< Write a CD-ROM XA volume: "CD-XA001" in the primary volume descriptor, and the 14-byte
+                           ///< XA system use field in each directory record (a Mode 2 Form 1 file, read and execute for
+                           ///< all). Photo CD and CD-i Bridge discs need it.
+    u64 volume_blocks{0};  ///< The least size of the volume in blocks. The builder writes nothing in the added blocks.
+};
+
+/// A file whose data the caller writes, at a block that the caller chooses. Video CD discs need it: their tables have
+/// fixed places, and their MPEG files are in Form 2 sectors and in other tracks.
+struct IsoPlacedFile {
+    u64 block{0};       ///< The first block on the disc.
+    u64 size{0};        ///< The size in the directory record.
+    bool form2{false};  ///< The XA attributes of a Mode 2 Form 2 file, on an XA volume.
+    u8 xa_file{0};      ///< The XA file number, on an XA volume.
 };
 
 /// The first block of a file on the disc.
@@ -149,6 +159,11 @@ public:
     Result<void> add_existing_file(std::string_view path, u64 size, const DateTime& modified,
                                    std::vector<Extent> extents, bool hidden = false);
 
+    /// Adds a file whose data the caller writes. The builder writes only its directory record. The file must be after
+    /// the folders and the data of the other files; it can be after the end of the volume. A volume with such a file
+    /// cannot have UDF.
+    Result<void> add_placed_file(std::string_view path, const DateTime& modified, const IsoPlacedFile& placed);
+
     /// Writes the volume to the sink, from block 0 of the sink. Block 0 of the sink is block
     /// options.session_start of the disc.
     [[nodiscard]] Result<IsoBuildResult> build(BlockSink& sink, const IsoBuildOptions& options);
@@ -171,9 +186,15 @@ private:
         u64 size{0};                   ///< The size of a file in bytes.
         FileReader read;               ///< The data of a file.
         std::vector<Extent> existing;  ///< The blocks of a file of an earlier session. Not empty: no data is written.
+        bool placed{false};            ///< The caller writes the data at existing[0].
+        bool form2{false};             ///< The XA attributes of a Form 2 file.
+        u8 xa_file{0};                 ///< The XA file number.
         usize parent{0};               ///< The index of the parent folder.
         std::vector<usize> children;   ///< The indexes of the entries of a folder.
     };
+
+    /// Adds a file node to its folder. It fails with conflict when the folder has the name already.
+    Result<void> add_node(std::string_view path, Node file);
 
     /// Finds or adds the folders of a path and gives the index of the last folder and the last name.
     Result<std::pair<usize, std::string>> parent_of(std::string_view path, const DateTime& modified);
