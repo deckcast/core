@@ -14,6 +14,7 @@ function(dc_add_library name)
 
   add_library(${target} ${ARG_SOURCES})
   add_library(deckcast::${name} ALIAS ${target})
+  set_property(GLOBAL APPEND PROPERTY DC_CORE_LIBRARIES ${name})  # dc_check_kit_links() reads the list.
   target_include_directories(${target}
     PUBLIC
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

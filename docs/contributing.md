@@ -7,8 +7,9 @@
 3. CI runs `tools/check_doc_summaries.py libs`. The check fails when a function has no summary. It does not read the text of raw string literals, for example SQL.
 4. Put `// SPDX-License-Identifier: GPL-3.0-or-later` at the top of each source file.
 5. Add tests for each new function. Use the `unit` label unless the test needs hardware or the internet.
-6. Add a benchmark for new hot-path code (audio thread, DSP, decoding, analysis, database queries). See [benchmarks.md](benchmarks.md).
-7. Use the short number types of `deckcast/base/types.hpp`: `s8`, `s16`, `s32`, `s64`, `u8`, `u16`, `u32`, `u64`, `usize`, `f32`, `f64` and `bool`. Do not use `std::int32_t`, `std::uint8_t`, `std::size_t` and the other long names. All code uses them: libraries, tests, benchmarks and examples. Keep `int` and `long double`.
+6. Put each new library in a kit in `cmake/Kits.cmake`. CI and the configure step stop when a library uses a kit that its kit must not use. See [kits.md](kits.md).
+7. Add a benchmark for new hot-path code (audio thread, DSP, decoding, analysis, database queries). See [benchmarks.md](benchmarks.md).
+8. Use the short number types of `deckcast/base/types.hpp`: `s8`, `s16`, `s32`, `s64`, `u8`, `u16`, `u32`, `u64`, `usize`, `f32`, `f64` and `bool`. Do not use `std::int32_t`, `std::uint8_t`, `std::size_t` and the other long names. All code uses them: libraries, tests, benchmarks and examples. Keep `int` and `long double`.
 
 ## Documentation rules
 
