@@ -118,12 +118,41 @@ CREATE INDEX venue_singer_night ON venue_singer (night_id);
 CREATE INDEX venue_song_night ON venue_song (night_id);
 )sql";
 
+// Version 3 has no foreign key from a night of a series to its night, because the row stays when a person removes the
+// night. Without the row, the series would plan the night again.
+
+/// Version 3: the series and their nights that are made (night_id) or skipped (night_id is 0).
+constexpr std::string_view v3 = R"sql(
+{TABLE} venue_series (
+    id {ID},
+    night_id BIGINT NOT NULL,
+    zone_name {TEXT}(100) NOT NULL,
+    rule_text {TEXT}(500) NOT NULL,
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+
+{TABLE} venue_series_night (
+    series_id BIGINT NOT NULL,
+    night_day BIGINT NOT NULL,
+    night_id BIGINT NOT NULL,
+    PRIMARY KEY (series_id, night_day),
+    FOREIGN KEY (series_id) REFERENCES venue_series (id) ON DELETE CASCADE
+){END};
+)sql";
+
+/// The indexes of version 3.
+constexpr std::string_view v3_indexes = R"sql(
+CREATE INDEX venue_series_model ON venue_series (night_id);
+CREATE INDEX venue_series_made ON venue_series_night (night_id);
+)sql";
+
 }  // namespace
 
 /// Makes the steps one time, at the first use.
 std::span<const db::Migration> schema_of(db::Backend backend) {
     static const db::PortableSchema schema{{1, "nights, blocks, moments and handovers", v1, v1_indexes},
-                                           {2, "singers, songs and turns", v2, v2_indexes}};
+                                           {2, "singers, songs and turns", v2, v2_indexes},
+                                           {3, "series of nights", v3, v3_indexes}};
     return schema.steps(backend);
 }
 

@@ -4,6 +4,8 @@
 dc_add_library(venue
   SOURCES
     src/night.cpp
+    src/night_series.cpp
+    src/night_series_store.cpp
     src/night_store.cpp
     src/schema.cpp
     src/singer_player.cpp
@@ -16,6 +18,8 @@ dc_add_library(venue
     deckcast::db
   TESTS
     tests/night_test.cpp
+    tests/night_series_store_test.cpp
+    tests/night_series_test.cpp
     tests/night_store_test.cpp
     tests/singer_player_test.cpp
     tests/singer_store_test.cpp

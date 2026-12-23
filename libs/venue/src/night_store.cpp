@@ -3,6 +3,7 @@
 #include <deckcast/venue/night_store.hpp>
 
 #include "checks.hpp"
+#include "night_rows.hpp"
 
 #include <deckcast/db/read_rows.hpp>
 
@@ -21,6 +22,7 @@ using db::enum_value;
 using db::read_row;
 using db::read_rows;
 using detail::check_text;
+using detail::read_night;
 
 /// The entity of all the changes.
 constexpr std::string_view night_entity = "night";
@@ -33,11 +35,6 @@ constexpr std::string_view moment_columns =
 constexpr std::string_view handover_columns =
     "SELECT id, night_id, from_block_id, to_block_id, start_mode, fade_ms, first_item, state, changed_ms "
     "FROM venue_handover ";
-
-/// Reads a night from a row of night_columns.
-Night read_night(const db::Statement& s) {
-    return {s.column_int(0), s.column_text(1), s.column_text(2), s.column_int(3), s.column_int(4)};
-}
 
 /// Reads a block from a row of block_columns.
 NightBlock read_block(const db::Statement& s) {
@@ -125,9 +122,11 @@ Result<void> NightStore::remove_night(NightId night) {
                       ChangeType::remove);
 }
 
-/// Selects the nights that start before the end of the time span and end after its start.
+/// Selects the nights that start before the end of the time span and end after its start, but no model night.
 Result<std::vector<Night>> NightStore::nights(s64 from_ms, s64 to_ms) {
-    return read_rows(*db_, night_columns, "WHERE starts_ms < ? AND ends_ms > ? ORDER BY starts_ms, id",
+    return read_rows(*db_, night_columns,
+                     "WHERE starts_ms < ? AND ends_ms > ? "
+                     "AND id NOT IN (SELECT night_id FROM venue_series) ORDER BY starts_ms, id",
                      {to_ms, from_ms}, read_night);
 }
 

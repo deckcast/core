@@ -84,6 +84,42 @@ void BM_Handover(benchmark::State& state) {
 }
 BENCHMARK(BM_Handover);
 
+/// Opens a store in memory with n series that repeat each week, from nights of ten blocks.
+std::unique_ptr<NightStore> make_series(s64 n) {
+    auto [store, night] = make_night(10);
+    const NightPlan plan = store->plan(night).value();
+    for (s64 i = 0; i < n; ++i) {
+        const NightId source = i == 0 ? night : store->add_night(plan.night).value();
+        (void)store->add_series(source, "+01:00", "FREQ=WEEKLY");
+    }
+    return std::move(store);
+}
+
+/// Measures planned_nights() for eight weeks that start after five years, so that the rules have a long history. A
+/// venue has at most about seven series.
+void BM_PlannedNights(benchmark::State& state) {
+    auto store = make_series(state.range(0));
+    constexpr s64 day_ms = 86'400'000;
+    for (auto _ : state) {
+        auto planned = store->planned_nights(1826 * day_ms, 1882 * day_ms);
+        benchmark::DoNotOptimize(planned);
+    }
+}
+BENCHMARK(BM_PlannedNights)->Arg(1)->Arg(7);
+
+/// Measures make_night() for a night of ten blocks and ten moments. The rollback removes the night.
+void BM_MakeNight(benchmark::State& state) {
+    auto store = make_series(1);
+    const SeriesId series = store->series().value().front().id;
+    for (auto _ : state) {
+        auto transaction = dc::db::Transaction::begin(store->connection());
+        auto night = store->make_night(series, 7);
+        benchmark::DoNotOptimize(night);
+        (void)transaction.value().rollback();
+    }
+}
+BENCHMARK(BM_MakeNight);
+
 /// Makes a list of n singers with three songs each.
 SingerList make_singers(s64 n, TurnKind kind) {
     SingerList list;

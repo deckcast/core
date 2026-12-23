@@ -9,7 +9,8 @@ These functions are not for the audio thread, because they allocate and use the 
 | Header | Contents |
 | --- | --- |
 | `deckcast/venue/night.hpp` | `Night`, `NightBlock`, `NightMoment`, `Handover`, `NightPlan` and the rules |
-| `deckcast/venue/night_store.hpp` | `NightStore`: the plans in the shared database |
+| `deckcast/venue/night_series.hpp` | `NightSeries` and `NightCalendar`: nights that repeat |
+| `deckcast/venue/night_store.hpp` | `NightStore`: the plans and the series in the shared database |
 | `deckcast/venue/singers.hpp` | `Singer`, `SingerSong`, `SingerList` and `TurnRule` |
 | `deckcast/venue/singer_store.hpp` | `SingerStore`: the singers in the shared database |
 | `deckcast/venue/venue_player.hpp` | `VenuePlayer`: the link to the sound of a program |
@@ -20,7 +21,22 @@ These functions are not for the audio thread, because they allocate and use the 
 
 All times are in milliseconds since 1970-01-01 00:00 UTC. Thus a night can go past midnight or past a daylight saving change, and each block keeps its length. The program changes a time to local time when it shows it. The functions get the current time as a parameter and do not read a clock.
 
-Nights that repeat each week are not in this version. They need the time zone rules of `dc_base`.
+## Nights that repeat
+
+A series makes a night again, for example each Friday. It has a model night, the time zone of the venue, and a repeat rule (an iCalendar `RRULE`, refer to [base.md](base.md)).
+
+1. Plan the first night in the usual way.
+2. Call `add_series(night, "Europe/London", "FREQ=WEEKLY")`. The store copies the night to a model night.
+3. Call `planned_nights(from, to)` to show the nights that are not made yet, together with `nights(from, to)`.
+4. Call `make_night(series, day)` before a person changes one of these nights, or before the night starts. The result is a usual night.
+
+The series does not make the nights before they are necessary. Thus a change of the model night changes all the nights that are not made yet. The nights that are already made do not change. `nights()` does not give the model nights.
+
+- Each time keeps its place on the clock of the venue, also after the clocks change. A block that is only in the hour that does not exist is left out.
+- A series has one night on a local date. Two programs can call `make_night()` at the same time, and both get the same night.
+- `skip_night()` removes one date from the series, for example a holiday. When a person removes a night that is made, the series does not make it again. `restore_night()` plans the date again.
+- The new night gets the turn settings of the model night, but no singers.
+- A change of the time zone keeps the UTC time of the model night. Correct the times of the model night after the change.
 
 ## Which block has the room
 
@@ -92,7 +108,7 @@ To add a rule, add a subclass of `TurnRule` and a value of `TurnKind`. The base 
 
 ## Changes from other programs
 
-The stores use `db::ChangeTracked`. Each change records the ID of the night in the change log of the database, with the entity `night` or `singers`. A program polls `db::ChangeReader`. It calls `plan()` again for `night`, and `list()` again for `singers`. Refer to [db.md](db.md).
+The stores use `db::ChangeTracked`. Each change records the ID of the night in the change log of the database, with the entity `night` or `singers`. A change of a series has the entity `series` and the ID of the series. A program polls `db::ChangeReader`. It calls `plan()` again for `night`, `list()` again for `singers`, and `planned_nights()` again for `night` and `series`. Refer to [db.md](db.md).
 
 ```cpp
 auto store = dc::venue::NightStore::open(std::move(connection), "vox");
@@ -115,9 +131,11 @@ if (const auto* block = plan.value().current_block(now)) {
 | `venue_singer` | The singers of a night |
 | `venue_song` | The songs of the singers and their states |
 | `venue_turns` | The settings of the turns of a night |
+| `venue_series` | The series, with their model nights |
+| `venue_series_night` | The nights of a series that are made or skipped |
 
 The schema has one text for all back ends (`db::PortableSchema`). A night removes its rows with foreign keys. The stores remove the handovers of a block and the songs of a singer, because SQL Server refuses a second cascade path.
 
 ## Benchmarks
 
-`dc_venue_bench` measures a read of a plan, the search for the current block, `move_rest()` and a handover, for nights of 10 and 100 blocks. A usual night has 5 to 20 blocks. It also measures the turns, a read of the list and the start of a song, for 40 and 400 singers with three songs each. A busy night has about 40 singers.
+`dc_venue_bench` measures a read of a plan, the search for the current block, `move_rest()` and a handover, for nights of 10 and 100 blocks. A usual night has 5 to 20 blocks. It also measures the turns, a read of the list and the start of a song, for 40 and 400 singers with three songs each. A busy night has about 40 singers. For the series, it measures the planned nights of eight weeks and `make_night()`.
