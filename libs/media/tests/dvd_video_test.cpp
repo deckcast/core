@@ -72,14 +72,15 @@ void write_bmp(const std::filesystem::path& file, u32 width, u32 height, u8 r, u
 void write_test_stream(const std::filesystem::path& file, const DvdVideoFormat& format, u32 frames) {
     auto writer = DvdStreamWriter::create(file, format);
     ASSERT_TRUE(writer.ok()) << writer.error().message;
-    const auto per_frame = static_cast<usize>(48000 * dvd_frame_ticks(format.system) / kDvdTicksPerSecond);
+    const auto per_frame =
+        static_cast<usize>(disc_audio_rate(format.disc) * dvd_frame_ticks(format.system) / kDvdTicksPerSecond);
     std::vector<f32> tone(per_frame * 2);
     usize n = 0;
     for (u32 i = 0; i < frames; ++i) {
         ASSERT_TRUE(writer.value()->write_frame(make_picture(320, 240, i)).ok());
         for (usize s = 0; s < per_frame; ++s, ++n) {
-            const f32 v =
-                0.4f * static_cast<f32>(std::sin(2.0 * std::numbers::pi * 440.0 * static_cast<f64>(n) / 48000.0));
+            const f32 v = 0.4f * static_cast<f32>(std::sin(2.0 * std::numbers::pi * 440.0 * static_cast<f64>(n) /
+                                                           disc_audio_rate(format.disc)));
             tone[s * 2] = v;
             tone[s * 2 + 1] = v;
         }
@@ -133,6 +134,57 @@ TEST(DvdVideo, WritesADvdProgramStream) {
     ASSERT_TRUE(audio.ok()) << audio.error().message;
     EXPECT_NEAR(static_cast<f64>(audio.value().frames()) / 48000.0, 60.0 * 1001.0 / 30000.0, 0.05);
     EXPECT_GT(test::channel_rms(audio.value(), 0, 9600, 48000), 0.2);
+}
+
+/// Writes the streams of a Video CD and of a Super Video CD: the codecs, the sizes, the rates and the packs.
+TEST(DvdVideo, WritesVideoCdStreams) {
+    for (const VideoDisc disc : {VideoDisc::video_cd, VideoDisc::super_video_cd}) {
+        for (const TvSystem system : {TvSystem::ntsc, TvSystem::pal}) {
+            const bool vcd = disc == VideoDisc::video_cd;
+            test::TempFile file("vcd.mpg");
+            const DvdVideoFormat format = disc_video_format(disc, system);
+            write_test_stream(file.path(), format, 60);
+            EXPECT_EQ(size_of(file.path()) % 2324, 0U);
+            auto info = probe_video(file.path());
+            ASSERT_TRUE(info.ok()) << info.error().message;
+            EXPECT_EQ(info.value().codec, vcd ? "mpeg1video" : "mpeg2video");
+            EXPECT_EQ((FrameSize{info.value().width, info.value().height}), disc_frame_size(format));
+            EXPECT_EQ(info.value().width, vcd ? 352U : 480U);
+            EXPECT_NEAR(info.value().display_aspect, 4.0 / 3.0, 0.05);
+            EXPECT_EQ(info.value().audio_codec, "mp2");
+            EXPECT_EQ(info.value().audio_rate, 44100U);
+            auto audio = decode_file(file.path(), DecoderOptions{44100, 2});
+            ASSERT_TRUE(audio.ok()) << audio.error().message;
+            EXPECT_GT(test::channel_rms(audio.value(), 0, 9600, 44100), 0.2);
+        }
+    }
+    test::TempFile file("vcd-bad.mpg");
+    DvdVideoFormat fast = disc_video_format(VideoDisc::video_cd, TvSystem::ntsc);
+    fast.video_kbps = 2000;
+    EXPECT_FALSE(DvdStreamWriter::create(file.path(), fast).ok());
+    // A Video CD has no 16:9 shape: the picture gets black bars.
+    fast.widescreen = true;
+    EXPECT_EQ(fit_picture(1920, 1080, fast), (FrameArea{0, 30, 352, 180}));
+}
+
+/// Encodes a still: one I-picture between a sequence header and the end code, inside the size limit.
+TEST(DvdVideo, EncodesStills) {
+    const RgbFrame picture = make_picture(640, 480, 3);
+    for (const VideoDisc disc : {VideoDisc::video_cd, VideoDisc::super_video_cd}) {
+        const DvdVideoFormat format = disc_video_format(disc, TvSystem::pal);
+        auto still = encode_disc_still(picture, {704, 576}, format, 100000);
+        ASSERT_TRUE(still.ok()) << still.error().message;
+        const auto& bytes = still.value();
+        EXPECT_LE(bytes.size(), 100000U);
+        EXPECT_EQ(std::vector<u8>(bytes.begin(), bytes.begin() + 6), (std::vector<u8>{0, 0, 1, 0xB3, 0x2C, 0x02}));
+        EXPECT_EQ(std::vector<u8>(bytes.end() - 4, bytes.end()), (std::vector<u8>{0, 0, 1, 0xB7}));
+        // A smaller limit gives a lower quality, and an impossible limit gives an error.
+        auto small = encode_disc_still(picture, {704, 576}, format, bytes.size() / 2);
+        ASSERT_TRUE(small.ok()) << small.error().message;
+        EXPECT_LE(small.value().size(), bytes.size() / 2);
+        EXPECT_FALSE(encode_disc_still(picture, {704, 576}, format, 100).ok());
+        EXPECT_FALSE(encode_disc_still({}, {704, 576}, format, 100000).ok());
+    }
 }
 
 /// Makes a PAL 16:9 slideshow with a crossfade and silence, and gives the start of each picture.

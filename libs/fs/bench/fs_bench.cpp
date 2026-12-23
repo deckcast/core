@@ -88,6 +88,7 @@
 #include "../tests/stuffit_writer.hpp"
 
 using dc::s64;
+using dc::u32;
 using dc::u64;
 using dc::u8;
 using dc::usize;
@@ -1028,6 +1029,23 @@ void BM_CdSectorEncode(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(data.size()));
 }
 BENCHMARK(BM_CdSectorEncode);
+
+/// Encodes Mode 2 Form 2 sectors: only the EDC. A full Video CD has about 330000 sectors.
+void BM_CdForm2Encode(benchmark::State& state) {
+    std::array<u8, dc::fs::kForm2SectorBytes> user{};
+    for (std::size_t i = 0; i < user.size(); ++i) {
+        user[i] = static_cast<u8>(i * 31);
+    }
+    std::array<u8, dc::fs::kRawSectorBytes> raw{};
+    u32 sector = 0;
+    for (auto _ : state) {
+        dc::fs::encode_mode2_form2_sector(sector++, {1, 1, 0x62, 0x0F}, user, raw);
+        benchmark::DoNotOptimize(raw.data());
+        benchmark::ClobberMemory();
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(user.size()));
+}
+BENCHMARK(BM_CdForm2Encode);
 
 /// Writes a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB to a drive in
 /// memory: the names, the FAT, the folders and the data.

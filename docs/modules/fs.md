@@ -10,9 +10,9 @@
 | `deckcast/fs/volume.hpp` | `Volume` (`root`, `list`, `find`, `read`, `walk`), `WalkOrder`, `Entry`, `DateTime`, `Extent` and `ReadLimits` |
 | `deckcast/fs/block_sink.hpp` | `BlockSink` (`block_size`, `write`), `MemorySink` and `FileSink` |
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
-| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `add_existing_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `BootEntry`, `BootPlatform`, `BootEmulation`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
+| `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `add_existing_file`, `add_placed_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `BootEntry`, `BootPlatform`, `BootEmulation`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/iso_session.hpp` | `SessionImport` and `import_session` |
-| `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `check_cd_sector` and `Mode2Form1Sink` |
+| `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `encode_mode2_form2_sector`, `check_cd_sector`, `BcdAddress`, `bcd_address`, `frames_of`, `to_bcd`, `from_bcd` and `Mode2Form1Sink` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
@@ -215,6 +215,10 @@ Sources: ECMA-167 3rd edition (volume and file structure), the OSTA UDF specific
   - A hybrid image needs a UEFI entry or the BIOS code. The BIOS code needs a BIOS entry. A hybrid image must start at block 0.
 
 Sources: the El Torito Bootable CD-ROM Format Specification 1.0 (Phoenix and IBM, 1995), and the mechanics sheet of `dub-re-imgburn` for the defaults. Outside the tests, pycdlib read the catalog of a BIOS and UEFI bridge image.
+
+## Files at fixed places
+
+`IsoBuilder::add_placed_file(path, modified, placed)` adds a file whose data the caller writes. The builder writes only the directory record, with the block and the size of `IsoPlacedFile`. On an XA volume, `form2` gives the attributes 0x1555 of a Mode 2 Form 2 file, and `xa_file` is the XA file number. The file must be after the folders and after the data that the builder writes. It can be after the end of the volume, for example in another track. A volume with such a file cannot have UDF. `options.volume_blocks` sets the least size of the volume. The Video CD writer (`dc_vcd`) uses both.
 
 ## Multisession discs
 
@@ -923,7 +927,9 @@ On Linux, CI checks the formats with libewf as a black box (`tools/ewf_check.py`
 
 - `encode_mode1_sector` and `encode_mode2_form1_sector` write the sync, the address of the logical sector (in BCD, sector + 150), the XA subheader (Mode 2), the user data, the EDC and the P and Q parity.
 - `cd_edc` is the 32-bit EDC. It reads eight bytes at a time with eight slices of the table (about four times faster than one byte at a time; `BM_CdEdc`). `put_cd_parity` writes the Reed-Solomon product code over GF(2^8). A Mode 2 sector takes the header as zero for the parity.
-- `check_cd_sector` tells if the EDC and the parity of a Mode 1 or Mode 2 Form 1 sector are correct.
+- `encode_mode2_form2_sector` writes a sector with 2324 user bytes and an EDC, but no parity. MPEG streams on a CD and the empty sectors of a gap use it.
+- `bcd_address` and `frames_of` change between a number of frames and the minute, second and frame in BCD that the tables of a disc hold.
+- `check_cd_sector` tells if the EDC and the parity of a Mode 1 or Mode 2 Form 1 sector are correct. For a Mode 2 Form 2 sector it checks the EDC. An EDC of 0 is also correct, because a writer can leave it out.
 - `Mode2Form1Sink` is a `BlockSink` of 2048-byte blocks on a sink of 2352-byte blocks. It writes each block as a Mode 2 Form 1 sector. A block in `record_ends` gets the submode 0x89 (end of record, data, end of file). Other blocks get 0x08 (data). Use it with `IsoBuilder` to make a BIN file for a CUE sheet with "MODE2/2352".
 
 The tests encode each sector of the clean-room Photo CD disc image again and compare it byte for byte.
@@ -1016,6 +1022,7 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_PhotoCdEncode16Base`: encode a 16Base Image Pac from PhotoYCC planes.
 - `BM_PhotoCdMakePac`: make a 16Base Image Pac from an RGB picture (fit, colour change and encode).
 - `BM_CdSectorEncode`: encode 256 Mode 2 Form 1 sectors (EDC and parity).
+- `BM_CdForm2Encode`: encode Mode 2 Form 2 sectors (EDC only).
 - `BM_UdfWalk`: open a UDF 2.50 volume and walk 1600 files in 40 folders.
 - `BM_UdfRead`: read a file of 8 MiB from a UDF volume in parts of 1 MiB.
 - `BM_ExfatOpenWalk`: open an exFAT volume of 128 MiB and walk its 1000 files in 20 folders.

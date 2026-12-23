@@ -35,11 +35,6 @@ using detail::crc16_ccitt;
 
 namespace {
 
-/// Gives a value in binary-coded decimal.
-u8 bcd(u32 v) noexcept {
-    return static_cast<u8>(((v / 10) << 4U) | (v % 10));
-}
-
 /// Gives the mode of a track for a sector that the files do not hold.
 void make_empty_sector(const ImageTrack& track, s32 lba, std::span<u8, kRawSectorBytes> out) noexcept {
     static constexpr std::array<u8, kUserSectorBytes> kZeros{};
@@ -58,9 +53,9 @@ void put_mode2_header(s32 lba, std::span<u8, kRawSectorBytes> out) noexcept {
     std::fill_n(out.begin() + 1, 10, u8{0xFF});
     out[11] = 0;
     const auto msf = lba_to_msf(lba);
-    out[12] = bcd(msf[0]);
-    out[13] = bcd(msf[1]);
-    out[14] = bcd(msf[2]);
+    out[12] = to_bcd(msf[0]);
+    out[13] = to_bcd(msf[1]);
+    out[14] = to_bcd(msf[2]);
     out[15] = 2;
 }
 
@@ -420,14 +415,14 @@ std::array<u8, 12> make_q_subchannel(const DiscLayout& layout, s32 lba) noexcept
     if (track) {
         const auto& t = layout.tracks[*track];
         q[0] = static_cast<u8>((u32{t.control} << 4U) | 1U);
-        q[1] = bcd(static_cast<u32>(t.number));
+        q[1] = to_bcd(static_cast<u32>(t.number));
         u32 index = lba < t.start ? 0 : 1;
         for (const s32 at : t.indexes) {
             if (lba >= at) {
                 ++index;
             }
         }
-        q[2] = bcd(index);
+        q[2] = to_bcd(index);
         relative = lba < t.start ? t.start - lba : lba - t.start;
     } else {
         s32 leadout = layout.end();
@@ -447,13 +442,13 @@ std::array<u8, 12> make_q_subchannel(const DiscLayout& layout, s32 lba) noexcept
         q[2] = 1;
         relative = std::max(0, lba - leadout);
     }
-    q[3] = bcd(static_cast<u32>(relative) / 4500);
-    q[4] = bcd(static_cast<u32>(relative) / 75 % 60);
-    q[5] = bcd(static_cast<u32>(relative) % 75);
+    q[3] = to_bcd(static_cast<u32>(relative) / 4500);
+    q[4] = to_bcd(static_cast<u32>(relative) / 75 % 60);
+    q[5] = to_bcd(static_cast<u32>(relative) % 75);
     const auto msf = lba_to_msf(lba);
-    q[7] = bcd(msf[0]);
-    q[8] = bcd(msf[1]);
-    q[9] = bcd(msf[2]);
+    q[7] = to_bcd(msf[0]);
+    q[8] = to_bcd(msf[1]);
+    q[9] = to_bcd(msf[2]);
     const u16 crc = cd_crc16(std::span<const u8>(q.data(), 10));
     q[10] = static_cast<u8>(crc >> 8U);
     q[11] = static_cast<u8>(crc & 0xFFU);
