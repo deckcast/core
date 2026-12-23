@@ -8,7 +8,7 @@ Build it with `DC_WITH_FFMPEG=ON` (the default). It needs FFmpeg 6.0 or later. C
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/media/decoder.hpp` | `Decoder` (`open`, `open_memory`), `DecoderOptions`, `MediaInfo` and `decode_file` |
+| `deckcast/media/decoder.hpp` | `Decoder` (`open`, `open_memory`), `DecoderOptions`, `MediaInfo`, `channel_bit` and `decode_file` |
 | `deckcast/media/encoder.hpp` | `Encoder`, `EncoderOptions`, `Codec`, `encode_file`, `has_encoder` and `ffmpeg_version` |
 | `deckcast/media/encode_queue.hpp` | `EncodeQueue`, `EncodeJob`, `run_encode_job` and `expand_output_template` |
 | `deckcast/media/dvd_video.hpp` | `TvSystem`, `DvdVideoFormat`, `RgbFrame`, `FrameArea`, `fit_picture`, `DvdStreamWriter`, `DvdClip`, `DvdTitleSource`, `DvdEncodeReport`, `encode_dvd_title`, `RgbaFrame`, `overlay_from_mattes`, `lay_over`, `DvdMenuVideo`, `DvdMenuSource`, `encode_dvd_menu`, `VideoFrameRequest`, `read_video_frames`, `VideoInfo`, `probe_video` and `read_picture` |
@@ -21,7 +21,7 @@ These classes are not for the audio thread, because they allocate and do file I/
 
 - `info()` gives the container, the codec, the sample rate, the channel count, the duration, the bit rate and the tags.
 - `read()` gives interleaved `float` samples in whole frames. It gives 0 frames at the end of the file.
-- `DecoderOptions` sets the output sample rate and channel count. When they are different from the file, FFmpeg resamples, up-mixes or down-mixes.
+- `DecoderOptions` sets the output sample rate and channel count. When they are different from the file, FFmpeg resamples, up-mixes or down-mixes. `DecoderOptions::channel_mask` sets the output speakers (`channel_bit` flags, the values of the FFmpeg channel layout API). The channels then come in the order of the bits, and FFmpeg maps the speakers of the file to them. `MediaInfo::channel_mask` gives the speakers of the file, or 0 when the file does not name them. The DVD-Audio surround disc of Dub uses it to put each speaker in its channel group.
 - `seek()` moves to an output frame. For formats with exact timestamps (WAV, AIFF, FLAC), the next `read()` starts exactly at that frame. The decoder decodes from the previous seek point and drops the samples before the target. For lossy formats, the position can be some frames off.
 - `decode_file()` decodes a whole file into a `formats::PcmAudio`.
 

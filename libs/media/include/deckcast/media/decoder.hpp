@@ -27,10 +27,11 @@ namespace dc::media {
 
 /// What the decoder found in a file.
 struct MediaInfo {
-    std::string container;                                  ///< The FFmpeg container name, for example "mp3".
-    std::string codec;                                      ///< The FFmpeg codec name, for example "flac".
-    u32 sample_rate{0};                                     ///< The sample rate of the file.
-    u16 channels{0};                                        ///< The channel count of the file.
+    std::string container;  ///< The FFmpeg container name, for example "mp3".
+    std::string codec;      ///< The FFmpeg codec name, for example "flac".
+    u32 sample_rate{0};     ///< The sample rate of the file.
+    u16 channels{0};        ///< The channel count of the file.
+    u64 channel_mask{0};    ///< The speakers of the file as ChannelBit flags, or 0 when the file does not name them.
     std::optional<f64> duration_s;                          ///< The duration, when the file gives it.
     s64 bit_rate{0};                                        ///< Bits per second, or 0 when it is not known.
     std::vector<std::pair<std::string, std::string>> tags;  ///< Container and stream metadata.
@@ -40,7 +41,24 @@ struct MediaInfo {
 struct DecoderOptions {
     u32 sample_rate{0};  ///< The output sample rate. FFmpeg resamples when it is different.
     u16 channels{0};     ///< The output channel count. FFmpeg up-mixes or down-mixes when it is different.
+    /// The output speakers as ChannelBit flags. The channels then come in the order of the bits, from the lowest, and
+    /// the mask sets the channel count. 0 uses channels.
+    u64 channel_mask{0};
 };
+
+/// The speaker flags of a channel mask (the values of the FFmpeg channel layout API, which are also the WAVE
+/// speaker positions for the first eleven).
+namespace channel_bit {
+inline constexpr u64 front_left = 1ULL << 0;     ///< FL.
+inline constexpr u64 front_right = 1ULL << 1;    ///< FR.
+inline constexpr u64 front_center = 1ULL << 2;   ///< FC.
+inline constexpr u64 low_frequency = 1ULL << 3;  ///< LFE.
+inline constexpr u64 back_left = 1ULL << 4;      ///< BL.
+inline constexpr u64 back_right = 1ULL << 5;     ///< BR.
+inline constexpr u64 back_center = 1ULL << 8;    ///< BC.
+inline constexpr u64 side_left = 1ULL << 9;      ///< SL.
+inline constexpr u64 side_right = 1ULL << 10;    ///< SR.
+}  // namespace channel_bit
 
 /// Decodes the best audio stream of a file.
 class Decoder {
