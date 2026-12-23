@@ -14,7 +14,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
-namespace dc::obs {
+namespace dc::net {
 
 /// A connection that sends and receives text messages.
 class WebSocket {
@@ -46,4 +46,4 @@ struct WebSocketOptions {
 /// server does not answer as a WebSocket server.
 [[nodiscard]] Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& options);
 
-}  // namespace dc::obs
+}  // namespace dc::net

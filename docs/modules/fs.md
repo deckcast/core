@@ -20,6 +20,7 @@
 | `deckcast/fs/fat32.hpp` | `FatNode`, `FatReader`, `Fat32Options`, `Fat32Layout`, `plan_fat32`, `Fat32Placement`, `Fat32Report`, `write_fat32`, `fat_short_name`, `fat_needs_long_name`, `fat_short_name_checksum`, `MbrPartition`, `make_mbr`, `no_bios_boot_code`, `bios_mbr_code` and `clear_partition_tables` |
 | `deckcast/fs/disc_image.hpp` | `DiscImage`, `DiscLayout`, `ImageTrack`, `ImageSession`, `ImageExtent`, `TrackMode`, `SubFormat`, `ImageFormat`, `open_disc_image`, `detect_image_format`, `open_iso_image`, `open_cue_image`, `write_user_data_image`, `make_q_subchannel`, `pack_subchannel`, `unpack_subchannel`, `cd_crc16`, `lba_to_msf` and `msf_to_lba` |
 | `deckcast/fs/dmg.hpp` | `open_dmg`, `open_dmg_source`, `write_dmg`, `DmgOptions`, `DmgCompression`, `DmgChunkType`, `dmg_compression_available`, `DmgOpenOptions`, `dmg_needs_password`, `dmg_encryption_available`, `write_diskcopy42`, `diskcopy42_checksum`, `adc_decompress` and `crc32_of` |
+| `deckcast/fs/bin_cue.hpp` | `write_bin_cue` and `format_bin_cue` |
 | `deckcast/fs/clonecd.hpp` | `open_clonecd`, `write_clonecd` and `format_ccd` |
 | `deckcast/fs/alcohol.hpp` | `open_alcohol` and `write_alcohol` |
 | `deckcast/fs/nero.hpp` | `open_nero` and `write_nero` |
@@ -65,7 +66,6 @@
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
-| `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/fs/iso9660.hpp` | `VolumeInfo`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Volumes
@@ -720,7 +720,7 @@ The tests split images that are made in memory and read back each part. A split 
 | Container | Read | Write |
 | --- | --- | --- |
 | ISO (2048-byte sectors) | `open_iso_image()` | |
-| CUE sheet with BIN files (`REM SESSION` for more sessions, `PREGAP`, `MOTOROLA`, `CDG`) | `open_cue_image()` | |
+| CUE sheet with BIN files (`REM SESSION` for more sessions, `PREGAP`, `MOTOROLA`, `CDG`) | `open_cue_image()` | `write_bin_cue()` |
 | CloneCD (CCD, IMG, SUB) | `open_clonecd()` | `write_clonecd()` |
 | Roxio Toast (`.toast`) and Apple CD/DVD master (`.cdr`): 2048-byte sectors | `open_iso_image()` | `write_user_data_image()` |
 | Apple disk image (UDIF `.dmg`, `.sparseimage`, `.sparsebundle`, Disk Copy 4.2 `.image`) | `open_dmg()`, `open_dmg_source()` | `write_dmg()`, `write_diskcopy42()` |
@@ -751,6 +751,8 @@ The reader also opens these kinds. The layouts come from public format descripti
 With `DmgOptions::password`, `write_dmg()` writes the image, then encrypts it as a version 2 container: random AES and HMAC keys, an AES-192 key protector with a PBKDF2 key of the password (hdiutil refuses a 3DES key protector), and 512-byte blocks. `DmgOptions::key_bits` is 128 or 256. `write_diskcopy42()` writes a Disk Copy 4.2 image with the data checksum and without tags. NDIF images (Disk Copy 6) are not read: no public description of their table was found. `write_dmg()` writes one table with chunks of 1 MiB: raw (UDRO), zlib (UDZO), bzip2 (UDBZ), LZFSE (ULFO) or LZMA (ULMO), a zero chunk for zeros, and CRC-32 checksums of the data fork, the table and the image. A chunk that the compression does not make smaller is stored raw.
 
 The compressions use libraries: zlib, bzip2, liblzma (XZ Utils) and LZFSE. On macOS, LZFSE comes from the compression library of the system. `dmg_compression_available()` tells which compressions the build has. A chunk of a compression that the build does not have gives `unsupported`. An LZMA chunk is an xz stream; the reader also reads the older `.lzma` form.
+
+`write_bin_cue()` (`deckcast/fs/bin_cue.hpp`) writes one BIN file of raw 2352-byte sectors and a CUE sheet. The BIN file holds each track from its pregap, one track after the other. It does not hold the gaps between sessions. The CUE sheet keeps the flags, the ISRCs, the indexes, the catalogue number and the session numbers. It does not keep the sub-channel or the CD-TEXT.
 
 A CloneCD image has a CCD file (INI text with the full TOC: points A0h, A1h, A2h, the tracks, and B0h between sessions), an IMG file of raw sectors, and a SUB file with the packed sub-channel of each sector. The IMG file holds the sessions one after the other, from LBA 0. It does not hold the sectors between a lead-out and the next session, or the first 150 sectors of the pregap of the first track of a later session. `INDEX 0` in `[TRACK n]` gives the first stored sector of the track. Each track after track 1 has it, also when it is the same as `INDEX 1`. This is how libmirage reads CloneCD images. `open_clonecd()` also reads an IMG file that holds all sectors from LBA 0 to the last lead-out. `write_clonecd()` writes the files under temporary names first.
 
@@ -980,10 +982,6 @@ The reader is written from a clean-room description of the format, not from the 
 
 The writer does not make 64Base, ADPCM audio or multisession discs. The tests make the Image Pacs, INFO.PCD, OVERVIEW.PCD and the whole disc image of the clean-room vectors again and compare them byte for byte.
 
-## Drives
-
-`list_drives()` gives the volumes that the computer has mounted: local disks, USB drives and memory cards. `DriveWatcher` reads the list at an interval and calls the program when a drive is connected or removed. `drive_of(drives, path)` gives the drive of a file, for example to tell if a track is on a removable drive. The platform code is in `src/platform/<os>/drives.cpp`. The use in a DJ set is in [specs/removable-drives.md](../specs/removable-drives.md).
-
 ## Benchmarks
 
 `dc_fs_bench` has these benchmarks:
@@ -1034,8 +1032,6 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_Lznt1Decompress`: expand 4 MiB of LZNT1 data.
 - `BM_Fat32Write`: write a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB.
 - `BM_WimSplit`: split a WIM image of 64 MiB into parts of 16 MiB and read all the parts in pieces of 1 MiB.
-- `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
-- `BM_DiffDrives`: compare two lists of 26 drives with one change.
 - `BM_ArchiveTarRead`: read a file of 32 MiB from a TAR archive in parts of 64 KiB.
 - `BM_BinHexDecode`: decode a BinHex 4.0 file with a data fork of 4 MiB.
 - `BM_CfbRead`: read a stream of 32 MiB from a compound file with 4 KiB sectors in parts of 64 KiB.

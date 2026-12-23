@@ -9,14 +9,14 @@
 #include <optional>
 #include <vector>
 
-#include "frame.hpp"
+#include "websocket_frame.hpp"
 
 using dc::u8;
 using dc::usize;
 
 namespace {
 
-using namespace dc::obs::detail;
+using namespace dc::net::detail;
 
 /// Reads all the frames from bytes, fed in one part.
 std::vector<Frame> read_all(const std::vector<u8>& bytes) {

@@ -17,7 +17,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
-namespace dc::obs::detail {
+namespace dc::net::detail {
 
 /// The opcode of a frame.
 enum class Opcode : u8 {
@@ -68,4 +68,4 @@ private:
 /// Gives the Sec-WebSocket-Accept value for a Sec-WebSocket-Key value.
 [[nodiscard]] std::string accept_key(std::string_view key);
 
-}  // namespace dc::obs::detail
+}  // namespace dc::net::detail

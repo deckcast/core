@@ -8,15 +8,15 @@
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/obs/websocket.hpp>
+#include <deckcast/net/websocket.hpp>
 #include <random>
 #include <utility>
 #include <vector>
 
-#include "frame.hpp"
 #include "socket.hpp"
+#include "websocket_frame.hpp"
 
-namespace dc::obs {
+namespace dc::net {
 
 namespace {
 
@@ -261,4 +261,4 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
     return std::unique_ptr<WebSocket>(new SocketWebSocket(std::move(socket).value(), std::move(rest)));
 }
 
-}  // namespace dc::obs
+}  // namespace dc::net

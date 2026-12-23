@@ -27,6 +27,7 @@
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
 | [modules/fs.md](modules/fs.md) | The `dc_fs` library: block sources (image files, memory, ranges), the ISO 9660 and Joliet reader and builder, and the SACD image reader |
+| [modules/fs_jobs.md](modules/fs_jobs.md) | The `dc_fs_jobs` library: disc image conversion and checksum files, with progress and cancel |
 | [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, HID controllers, mapping presets, the import of rekordbox mapping files and Serato MIDI presets, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI and HID devices, the controller hub, MIDI clock and MIDI time code |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
@@ -51,4 +52,4 @@
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |
 | [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |
 | [modules/ui.md](modules/ui.md) | The `dc_ui` toolkit: theme, text, widget tree, layout, input, focus, widgets and golden-image tests |
-| [modules/app.md](modules/app.md) | The `dc_app` library: the start of a program, commands with hot keys, and menus |
+| [modules/app.md](modules/app.md) | The `dc_app` library: the start of a program, commands with hot keys, menus, the main window and its pages |

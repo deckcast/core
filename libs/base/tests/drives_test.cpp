@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include <deckcast/fs/drives.hpp>
+#include <deckcast/base/drives.hpp>
 
 #include <gtest/gtest.h>
 
@@ -11,10 +11,10 @@
 #include <thread>
 #include <vector>
 
+using dc::Drive;
+using dc::DriveChanges;
+using dc::DriveWatcher;
 using dc::usize;
-using dc::fs::Drive;
-using dc::fs::DriveChanges;
-using dc::fs::DriveWatcher;
 
 namespace {
 
@@ -45,7 +45,7 @@ Drive drive(std::string root, std::string device, std::string id, bool removable
 
 /// The parser keeps the block devices and the escaped names, and drops snaps, discs, shares and binds.
 TEST(Drives, ParsesMountinfo) {
-    const auto drives = dc::fs::parse_mountinfo(kMountinfo);
+    const auto drives = dc::parse_mountinfo(kMountinfo);
     ASSERT_EQ(drives.size(), 4U);
     EXPECT_EQ(drives[0].root, "/");
     EXPECT_EQ(drives[0].device, "/dev/nvme0n1p2");
@@ -61,16 +61,16 @@ TEST(Drives, ParsesMountinfo) {
 
 /// Bad lines do not stop the parser.
 TEST(Drives, ParsesBadMountinfo) {
-    EXPECT_TRUE(dc::fs::parse_mountinfo("").empty());
-    EXPECT_TRUE(dc::fs::parse_mountinfo("garbage\n1 2 3\n- - -\n").empty());
-    const auto drives = dc::fs::parse_mountinfo("x\n41 22 8:17 / /media/a rw - vfat /dev/sdc1 rw");
+    EXPECT_TRUE(dc::parse_mountinfo("").empty());
+    EXPECT_TRUE(dc::parse_mountinfo("garbage\n1 2 3\n- - -\n").empty());
+    const auto drives = dc::parse_mountinfo("x\n41 22 8:17 / /media/a rw - vfat /dev/sdc1 rw");
     ASSERT_EQ(drives.size(), 1U);
     EXPECT_EQ(drives[0].root, "/media/a");
 }
 
 /// A path is in a root only at a separator. Windows roots compare without case.
 TEST(Drives, PathIsWithin) {
-    using dc::fs::path_is_within;
+    using dc::path_is_within;
     EXPECT_TRUE(path_is_within("/media/dj/STICK", "/media/dj/STICK", false));
     EXPECT_TRUE(path_is_within("/media/dj/STICK/a.mp3", "/media/dj/STICK/", false));
     EXPECT_FALSE(path_is_within("/media/dj/STICK2/a.mp3", "/media/dj/STICK", false));
@@ -86,10 +86,10 @@ TEST(Drives, PathIsWithin) {
 TEST(Drives, DriveOf) {
     const std::vector<Drive> drives{drive("/", "/dev/a", "1", false), drive("/media/dj/STICK", "/dev/b", "2"),
                                     drive("E:\\", "vol", "3")};
-    EXPECT_EQ(dc::fs::drive_of(drives, "/media/dj/STICK/x.mp3")->device, "/dev/b");
-    EXPECT_EQ(dc::fs::drive_of(drives, "/home/x.mp3")->device, "/dev/a");
-    EXPECT_EQ(dc::fs::drive_of(drives, "e:\\x.mp3")->device, "vol");
-    EXPECT_FALSE(dc::fs::drive_of(drives, "relative/x.mp3").has_value());
+    EXPECT_EQ(dc::drive_of(drives, "/media/dj/STICK/x.mp3")->device, "/dev/b");
+    EXPECT_EQ(dc::drive_of(drives, "/home/x.mp3")->device, "/dev/a");
+    EXPECT_EQ(dc::drive_of(drives, "e:\\x.mp3")->device, "vol");
+    EXPECT_FALSE(dc::drive_of(drives, "relative/x.mp3").has_value());
 }
 
 /// A new drive on the same root is a removal and an addition. A change of free space is no change.
@@ -97,11 +97,11 @@ TEST(Drives, Diff) {
     const std::vector<Drive> before{drive("/", "/dev/a", "1", false), drive("E:\\", "vol1", "AAAA-0001")};
     auto after = before;
     after[1].free_bytes = 1234;
-    EXPECT_TRUE(dc::fs::diff_drives(before, after).empty());
+    EXPECT_TRUE(dc::diff_drives(before, after).empty());
 
     after[1] = drive("E:\\", "vol2", "BBBB-0002");
     after.push_back(drive("F:\\", "vol3", "CCCC-0003"));
-    const auto changes = dc::fs::diff_drives(before, after);
+    const auto changes = dc::diff_drives(before, after);
     ASSERT_EQ(changes.removed.size(), 1U);
     EXPECT_EQ(changes.removed[0].volume_id, "AAAA-0001");
     ASSERT_EQ(changes.added.size(), 2U);
@@ -197,7 +197,7 @@ TEST(Drives, WatcherKeepsListOnError) {
 
 /// The real drive list works on this system, or the system has none.
 TEST(Drives, ListsRealDrives) {
-    auto drives = dc::fs::list_drives();
+    auto drives = dc::list_drives();
     if (!drives) {
         EXPECT_EQ(drives.error().code, dc::ErrorCode::unsupported);
         return;

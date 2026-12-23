@@ -14,6 +14,7 @@
 | `deckcast/formats/cue.hpp` | Read and write CUE sheets |
 | `deckcast/formats/dpm.hpp` | `DpmData`, `write_dpm_file`, `read_dpm_file` and `dpm_file_for`: the angles of the sectors of a disc and the `.dpm` file next to an image. See [cd-dpm.md](cd-dpm.md#data) |
 | `deckcast/formats/m3u.hpp` | Read and write M3U and M3U8 playlists |
+| `deckcast/formats/cdg.hpp` | CD+G packs: `cdg_pack_bytes`, `cdg_command`, `is_cdg_pack`, `cdg_parity_ok` and `cdg_add_parity` |
 | `deckcast/formats/cdi_image.hpp` | CD-i image codings: `encode_dyuv`, `decode_dyuv`, `make_palette`, `map_to_palette`, `encode_clut`, `decode_clut` (CLUT4, CLUT7, CLUT8, RL3, RL7), `encode_rgb555` and `decode_rgb555` |
 | `deckcast/formats/emu_bank.hpp` | E-mu E4 banks and Emulator X banks and samples: `EmuItemKind`, `emu_item_kind`, `read_emu_bank`, `emu_sample_info`, `decode_emu_sample`, `EmuSampleBank` and `open_emu_sample_bank` |
 | `deckcast/formats/sample_bank.hpp` | One interface for the sample banks of samplers: `SampleInfo`, `BankSample` and `SampleBank` |
@@ -123,6 +124,16 @@ Locations are text. Use these helpers to convert between locations and files:
 - `is_url` tells if a location is a URL.
 - `resolve_location` gives the file for a location, relative to the playlist folder. It reads a backslash as a folder separator on all platforms, so playlists from Windows operate on Linux and macOS.
 - `make_location` gives a relative location with forward slashes when the file is in the playlist folder or below it. Otherwise it gives the absolute path.
+
+## CD+G packs
+
+A `.cdg` file has packs of 24 bytes (`cdg_pack_bytes`), with one 6-bit symbol in bits 5 to 0 of each byte. These functions operate on one pack:
+
+- `is_cdg_pack()` tells if symbol 0 is `cdg_command` (9), the command of a graphics pack.
+- `cdg_parity_ok()` checks the Q parity (symbols 2 and 3) and the P parity (symbols 20 to 23).
+- `cdg_add_parity()` sets the two parities.
+
+`dc_cd` gets the packs from the data of a drive. See [cd.md](cd.md#cdg). `BM_CdgParityMinute` checks the packs of one minute.
 
 ## CD-i images and OS-9 modules
 

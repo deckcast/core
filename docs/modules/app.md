@@ -2,7 +2,7 @@
 
 `dc_app` is layer 4 of core and part of the `gui` kit. It is the frame that each DeckCast program with a window needs. It uses only `dc_ui` and `dc_base`.
 
-This version has the start of a program and the commands. The main window, the pages, the settings window and the movable panels come in the next versions.
+This version has the start of a program, the commands, the main window and the pages. The settings window and the movable panels come in the next versions.
 
 ## Contents
 
@@ -10,6 +10,8 @@ This version has the start of a program and the commands. The main window, the p
 | --- | --- |
 | `deckcast/app/application.hpp` | `Application`: the base class of a program with a window. `ApplicationInfo`, `Arguments` and `draw_root` |
 | `deckcast/app/command.hpp` | `Command`, `CommandTable`, `CommandMenu` and `CommandMenuBar` |
+| `deckcast/app/main_window.hpp` | `MainWindow`: the base class of a main window. `PageStack`, `Navigation`, `PageTabs` and `WindowActions` |
+| `deckcast/app/page.hpp` | `Page`: the base class of one page. `JobDisplay`, `JobPanel`, `Post`, `relayout` and `fill_plan_page` |
 | `deckcast/app/hot_key.hpp` | `HotKey`, `parse_hot_key`, `to_string` and `hot_key_of` |
 
 Use all of these on the UI thread. Only `Application::post` can be called from other threads.
@@ -29,9 +31,9 @@ public:
 protected:
     dc::Result<void> start(dc::ui::Window& window) override {
         view_ = std::make_unique<MainView>(window.root());
+        attach(*view_);
         return {};
     }
-    const dc::app::CommandTable* commands() const override { return &view_->commands(); }
 
 private:
     std::unique_ptr<MainView> view_;
@@ -48,10 +50,9 @@ int main(int argc, char** argv) {
 | `before_window` | Do work before the window opens, or end the program |
 | `start` | Build the content of the window |
 | `start_screenshot` | Build content with example data for `--screenshot` |
-| `commands` | Give the commands for the hot keys |
-| `can_close` | Ask the user about changes that are not saved |
-| `on_mode_changed` | Update colors that the content keeps |
 | `stop` | Stop the audio or other work after the event loop |
+
+`attach` connects a `MainWindow` to the program. Then the hot keys, the close question, the mode and the About box work. A program with no `MainWindow` can override `commands`, `can_close` and `on_mode_changed`.
 
 ### Common options
 
@@ -97,6 +98,48 @@ page.emplace<dc::app::CommandMenuBar>(
 - While a menu or a dialog is open, no hot key acts.
 - `problems()` gives ids and hot keys that occur two times, and hot keys that are not valid. Check in a test of the program that it is empty.
 
+## Main window
+
+Derive a class from `MainWindow`. In its constructor, add the commands first, then the parts from the top to the bottom.
+
+```cpp
+AirWindow::AirWindow(dc::ui::Root& root, dc::app::Post post) : MainWindow(root, std::move(post)) {
+    add_app_commands("Quit", "DeckCast Air");
+    add_command({.id = "view.1", .label = "Auto DJ", .hot_key = "Ctrl+1", .action = [this] { show_page(0); }});
+    add_menus({{"File", {"app.exit"}}, {"View", {"view.1", "app.mode"}}, {"Help", {"app.about"}}});
+    use_navigation(add_header().emplace<dc::app::PageTabs>(commands(), std::vector<std::string>{"view.1"}));
+    auto& pages = add_body<dc::app::PageStack>();
+    pages.add_page().emplace<dc::ui::Label>("Auto DJ");
+    use_pages(pages);
+    add_status_bar();
+}
+```
+
+| Part | Purpose |
+| --- | --- |
+| `add_app_commands` | Adds `app.exit` (Ctrl+Q), `app.mode` (Ctrl+Shift+D) and `app.about` |
+| `add_menus`, `add_header`, `add_status_bar` | Add the menu bar, the row below it and the status bar |
+| `add_part`, `add_body` | Add a widget. The body takes the free height |
+| `PageStack` | Holds the pages. One page is on the screen |
+| `Navigation` | Shows where the user is. `PageTabs` is a row of tabs. A program can make its own |
+| `start_ticks`, `on_tick` | Run the window again and again, for example for a clock |
+| `can_close` | Override it to ask the user about changes that are not saved. The dialog calls `quit` |
+| `theme_changed` | Override it when the window keeps its own copy of a color |
+
+In a test of the program, check that `problems()` is empty. It finds a menu item with no command, a hot key that no menu shows, and a hot key that two commands have.
+
+The window object can live longer than the root. This occurs when the user closes the native window.
+
+## Pages
+
+`Page` is the base class of one page of a window. It is optional: a small page can be only widgets.
+
+- `add_notices` makes the notices. `show_notice` shows one of them and hides the others.
+- `job_progress` gives a function that a worker thread can call. It shows the progress in the page and in the `JobDisplay` of the window.
+- `JobPanel` is a `JobDisplay` for a side panel.
+
+A page that works in the background also derives from `dc::BackgroundWorker` (see [base.md](base.md)). Call `stop_worker` in the destructor of the page.
+
 ## Benchmarks
 
-`dc_app_bench` measures a hot key, a key that no command uses, and the update of a menu with 20 commands. The table has 500 commands.
+`dc_app_bench` measures a hot key, a key that no command uses, the update of a menu with 20 commands, and the change of a page in a window with 22 pages. The table has 500 commands.

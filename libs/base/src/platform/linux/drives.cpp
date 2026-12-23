@@ -4,7 +4,7 @@
 // Linux: the mount table is /proc/self/mountinfo. The labels and UUIDs are the links in
 // /dev/disk/by-label and /dev/disk/by-uuid. sysfs tells if a disk is removable or on USB.
 
-#include <deckcast/fs/drives.hpp>
+#include <deckcast/base/drives.hpp>
 
 #include <sys/statvfs.h>
 
@@ -15,7 +15,7 @@
 #include <string>
 #include <system_error>
 
-namespace dc::fs {
+namespace dc {
 
 namespace {
 
@@ -116,4 +116,4 @@ Result<std::vector<Drive>> list_drives() {
     return drives;
 }
 
-}  // namespace dc::fs
+}  // namespace dc

@@ -6,14 +6,15 @@
 #
 # For each library <name>, this file sets DC_LIB_<name> to ON or OFF. dc_base and dc_formats
 # are always ON, because they need no third-party library. DC_WITH_FFMPEG, DC_WITH_NET,
-# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi, and dc_ui with dc_app. dc_stems is
-# built only with DC_WITH_STEMS=ON.
+# DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi, and dc_ui with dc_app.
+# DC_WITH_NET also turns off dc_object and dc_obs, which use dc_net. dc_stems is built only with
+# DC_WITH_STEMS=ON.
 
 set(DC_LIBRARIES "all" CACHE STRING
   "The core libraries to build: \"all\", or a list such as \"tags;ui\" or \"kit:library;ui\". CMake adds the libraries that they need.")
 
 # The libraries, and the libraries that each one needs.
-set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange venue analysis cd fs mastering dvd vcd sacd minidisc net object backup ndi obs control stems ui app)
+set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange venue analysis cd fs fs_jobs mastering dvd vcd sacd minidisc net object backup ndi obs control stems ui app)
 set(_dc_needs_dsp base)
 set(_dc_needs_fx base)
 set(_dc_needs_media base formats)
@@ -28,6 +29,7 @@ set(_dc_needs_analysis base dsp formats)
 set(_dc_needs_stems base dsp)  # Also dc_net, for the model download, when it is built.
 set(_dc_needs_cd base formats)
 set(_dc_needs_fs base formats)
+set(_dc_needs_fs_jobs base formats fs)
 set(_dc_needs_mastering base dsp formats cd fx)
 set(_dc_needs_dvd base)
 set(_dc_needs_vcd base fs)
@@ -37,7 +39,7 @@ set(_dc_needs_net base)
 set(_dc_needs_object base net)
 set(_dc_needs_backup base db assets)
 set(_dc_needs_ndi base)
-set(_dc_needs_obs base)
+set(_dc_needs_obs base net)
 set(_dc_needs_control base)
 set(_dc_needs_ui base)
 set(_dc_needs_app ui base)
@@ -94,6 +96,7 @@ endif()
 if(NOT DC_WITH_NET)
   set(DC_LIB_net OFF)
   set(DC_LIB_object OFF)
+  set(DC_LIB_obs OFF)
 endif()
 if(NOT DC_WITH_NDI)
   set(DC_LIB_ndi OFF)
