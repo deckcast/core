@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/backup/encrypt.hpp>
 #include <deckcast/backup/retention.hpp>
-#include <deckcast/backup/schedule.hpp>
+#include <deckcast/base/schedule.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <benchmark/benchmark.h>
@@ -42,24 +42,13 @@ void BM_EncryptFile(benchmark::State& state) {
 }
 BENCHMARK(BM_EncryptFile)->Unit(benchmark::kMillisecond);
 
-/// Finds the next run of a daily schedule.
-void BM_NextRun(benchmark::State& state) {
-    const auto schedule = dc::backup::parse_cron("30 2 * * *").value();
-    const auto zone = dc::backup::TimeZone::utc();
-    s64 after = 1796891405000;
-    for (auto _ : state) {
-        benchmark::DoNotOptimize(dc::backup::next_run_ms(schedule, zone, after));
-    }
-}
-BENCHMARK(BM_NextRun);
-
 /// Selects the archives to keep from two years of daily archives.
 void BM_ArchivesToKeep(benchmark::State& state) {
     std::vector<s64> times;
     for (int d = 0; d < 730; ++d) {
         times.push_back(1767580200000 + s64{d} * 86400000);
     }
-    const auto zone = dc::backup::TimeZone::utc();
+    const auto zone = dc::TimeZone::utc();
     for (auto _ : state) {
         benchmark::DoNotOptimize(dc::backup::archives_to_keep(times, dc::backup::RetentionPolicy{}, zone));
     }

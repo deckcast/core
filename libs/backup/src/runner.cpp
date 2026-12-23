@@ -5,8 +5,8 @@
 
 #include <deckcast/backup/encrypt.hpp>
 #include <deckcast/backup/retention.hpp>
-#include <deckcast/backup/schedule.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/schedule.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-#include <deckcast/fs/drives.hpp>
+#include <deckcast/base/drives.hpp>
 
-#include "text_codec.hpp"
+#include <deckcast/base/text.hpp>
 
 #include <algorithm>
 #include <array>
 #include <utility>
 
-namespace dc::fs {
+namespace dc {
 
-using detail::ascii_lower;
+using text::ascii_lower;
 
 namespace {
 
@@ -329,4 +329,4 @@ void DriveWatcher::run() {
     }
 }
 
-}  // namespace dc::fs
+}  // namespace dc

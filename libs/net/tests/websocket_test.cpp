@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include <deckcast/obs/websocket.hpp>
+#include <deckcast/net/websocket.hpp>
 
 #include <deckcast/base/types.hpp>
 
@@ -13,8 +13,8 @@
 #include <thread>
 #include <vector>
 
-#include "frame.hpp"
 #include "socket.hpp"
+#include "websocket_frame.hpp"
 
 using dc::u16;
 using dc::u8;
@@ -22,7 +22,7 @@ using dc::usize;
 
 namespace {
 
-using namespace dc::obs;
+using namespace dc::net;
 using detail::Frame;
 using detail::FrameReader;
 using detail::Opcode;

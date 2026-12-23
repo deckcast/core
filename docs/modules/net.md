@@ -1,8 +1,8 @@
 # dc_net
 
-`dc_net` is layer 3 of core. It sends HTTP requests and gets metadata from web services: MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID. It uses `dc_base`. libcurl sends the requests and nlohmann/json reads the responses. Both are private dependencies: the public headers do not include their headers.
+`dc_net` is layer 3 of core. It sends HTTP requests and gets metadata from web services: MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID. It also has a WebSocket client. It uses `dc_base`. libcurl sends the requests and nlohmann/json reads the responses. Both are private dependencies: the public headers do not include their headers.
 
-The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core without `dc_net` and without libcurl.
+The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core without `dc_net` and without libcurl. Then `dc_object` and `dc_obs` are not built, because they use `dc_net`.
 
 ## Contents
 
@@ -14,6 +14,7 @@ The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core wit
 | `deckcast/net/musicbrainz.hpp` | `ReleaseQuery`, `RecordingMatch`, `MusicBrainzClient` (with the Cover Art Archive), `CoverImage` and `parse_musicbrainz_release` |
 | `deckcast/net/discogs.hpp` | `DiscogsClient`, `parse_discogs_release` and `discogs_clean_name` |
 | `deckcast/net/lyrics.hpp` | `LrclibClient`, `Lyrics`, `LyricLine` and `parse_lrc` |
+| `deckcast/net/websocket.hpp` | `WebSocket`, `WebSocketOptions` and `connect_websocket` |
 
 These functions are not for the audio thread, because they wait for the network. Use them on a worker thread.
 
@@ -36,6 +37,12 @@ These functions are not for the audio thread, because they wait for the network.
 - The implementation of the interface calls `send()` and writes the body, so a test client needs only `send()`.
 
 `RateLimiter` makes sure that requests start at least an interval apart. `send_with_retry()` sends a request through a limiter. It tries again after a failure of `send()`, or after a status of 429, 502, 503 or 504. The delay starts at `first_delay` and doubles each time, up to `max_delay`. A `Retry-After` header (in seconds) sets the delay, also up to `max_delay`.
+
+## WebSocket client
+
+`connect_websocket()` is a WebSocket client (RFC 6455) for text messages over TCP. It does the opening handshake, checks `Sec-WebSocket-Accept`, and checks the subprotocol when it asked for one. It masks each frame that it sends. It answers pings, joins messages that come in parts, and gives the close code of the server. It refuses frames over 16 MiB. It does not support TLS (`wss://`). Use it only on a trusted network or through a tunnel.
+
+`WebSocket` is an interface, so that a test can give a client that plays a script. `dc_obs` uses it to control OBS.
 
 ## Release model
 
@@ -121,6 +128,9 @@ A body that is not JSON gives `parse`.
 The service tests use `FakeHttpClient` in `libs/net/tests/fake_http.hpp`. It gives prepared responses and records the requests. The test data is invented. The tests do not connect to the services.
 
 The libcurl tests start an HTTP server on 127.0.0.1 in the test process. `CurlDownload.*` checks downloads to a file, a resume of a `.part` file, a server that ignores the range, a missing file and a stop. They are skipped on Windows, because the test server uses POSIX sockets.
+
+- `websocket_frame_test` checks the frames against the examples of RFC 6455, all the length forms, and frames that break the protocol.
+- `websocket_test` runs a WebSocket server on 127.0.0.1 in the test. It checks the handshake, pings, messages in parts, the close code, and bad handshakes.
 
 ## Benchmarks
 

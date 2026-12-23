@@ -65,7 +65,6 @@
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
-| `deckcast/fs/drives.hpp` | `Drive`, `list_drives`, `DriveWatcher`, `DriveChanges`, `diff_drives`, `same_drive`, `drive_of`, `path_is_within` and `parse_mountinfo`. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/fs/iso9660.hpp` | `VolumeInfo`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Volumes
@@ -974,10 +973,6 @@ The reader is written from a clean-room description of the format, not from the 
 
 The writer does not make 64Base, ADPCM audio or multisession discs. The tests make the Image Pacs, INFO.PCD, OVERVIEW.PCD and the whole disc image of the clean-room vectors again and compare them byte for byte.
 
-## Drives
-
-`list_drives()` gives the volumes that the computer has mounted: local disks, USB drives and memory cards. `DriveWatcher` reads the list at an interval and calls the program when a drive is connected or removed. `drive_of(drives, path)` gives the drive of a file, for example to tell if a track is on a removable drive. The platform code is in `src/platform/<os>/drives.cpp`. The use in a DJ set is in [specs/removable-drives.md](../specs/removable-drives.md).
-
 ## Benchmarks
 
 `dc_fs_bench` has these benchmarks:
@@ -1027,8 +1022,6 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_Lznt1Decompress`: expand 4 MiB of LZNT1 data.
 - `BM_Fat32Write`: write a FAT32 volume of 256 MiB with 1000 small files in 20 folders and one file of 32 MiB.
 - `BM_WimSplit`: split a WIM image of 64 MiB into parts of 16 MiB and read all the parts in pieces of 1 MiB.
-- `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.
-- `BM_DiffDrives`: compare two lists of 26 drives with one change.
 - `BM_ArchiveTarRead`: read a file of 32 MiB from a TAR archive in parts of 64 KiB.
 - `BM_BinHexDecode`: decode a BinHex 4.0 file with a data fork of 4 MiB.
 - `BM_CfbRead`: read a stream of 32 MiB from a compound file with 4 KiB sectors in parts of 64 KiB.

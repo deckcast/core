@@ -6,8 +6,8 @@
 /// The retention of database archives (asset storage spec, section 17.5): which archives a backup
 /// plan keeps, by day, week and month.
 
-#include <deckcast/backup/schedule.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/schedule.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <cstdint>

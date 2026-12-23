@@ -1,13 +1,12 @@
 # dc_obs
 
-`dc_obs` is layer 3 of core. It controls OBS Studio over the network, through the WebSocket server that OBS 28 and later contain (obs-websocket, protocol 5, RPC version 1). It uses `dc_base`. nlohmann/json reads and writes the messages. It is a private dependency. `dc_obs` contains no OBS code and loads no OBS library, so it has no licence conditions from OBS.
+`dc_obs` is layer 3 of core. It controls OBS Studio over the network, through the WebSocket server that OBS 28 and later contain (obs-websocket, protocol 5, RPC version 1). It uses `dc_base` and the WebSocket client of `dc_net` (see [net.md](net.md#websocket-client)). nlohmann/json reads and writes the messages. It is a private dependency. `dc_obs` contains no OBS code and loads no OBS library, so it has no licence conditions from OBS.
 
 ## Contents
 
 | Header | Contents |
 | --- | --- |
 | `deckcast/obs/client.hpp` | `ObsClient`, `ObsOptions`, `ObsVersion`, `SceneList`, `OutputStatus`, `ObsEvent`, the `events` groups and `obs_authentication` |
-| `deckcast/obs/websocket.hpp` | `WebSocket`, `WebSocketOptions` and `connect_websocket` |
 
 The functions wait for the network. Do not call them from the audio thread or the UI thread. Use one `ObsClient` from one thread at a time.
 
@@ -63,9 +62,9 @@ Each `ObsEvent` has the event type and the event data as JSON text. For the comm
 | `CurrentProgramSceneChanged`, `CurrentPreviewSceneChanged` | `scene` |
 | `StreamStateChanged`, `RecordStateChanged` | `active` and `state`, for example `OBS_WEBSOCKET_OUTPUT_STARTED` |
 
-## WebSocket client
+## Security
 
-`connect_websocket()` is a WebSocket client (RFC 6455) for text messages over TCP. It does the opening handshake, checks `Sec-WebSocket-Accept`, and checks the subprotocol when it asked for one. It masks each frame that it sends. It answers pings, joins messages that come in parts, and gives the close code of the server. It refuses frames over 16 MiB. It does not support TLS (`wss://`), because the WebSocket server of OBS does not use TLS. To control OBS on another computer, use a trusted network or a tunnel.
+The WebSocket server of OBS does not use TLS. To control OBS on another computer, use a trusted network or a tunnel.
 
 ## Media
 
@@ -73,8 +72,6 @@ Each `ObsEvent` has the event type and the event data as JSON text. For the comm
 
 ## Tests
 
-- `frame_test` checks the frames against the examples of RFC 6455, all the length forms, and frames that break the protocol.
-- `websocket_test` runs a WebSocket server on 127.0.0.1 in the test. It checks the handshake, pings, messages in parts, the close code, and bad handshakes.
 - `client_test` plays obs-websocket messages through a fake connection. It checks identify, authentication, requests, refused requests, the scene order, the output status and events.
 
 The tests do not need OBS.

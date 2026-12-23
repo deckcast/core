@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_net: HTTP with libcurl, rate limits and retries, and metadata lookups:
+# dc_net: HTTP with libcurl, rate limits and retries, a WebSocket client (RFC 6455, ws:// only), and metadata lookups:
 # MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID.
 
 # The application key of AcoustID comes from the environment variable DECKCAST_ACOUSTID_API_KEY when
@@ -31,6 +31,9 @@ dc_add_library(net
     src/metadata.cpp
     src/musicbrainz.cpp
     src/service.cpp
+    src/socket.cpp
+    src/websocket.cpp
+    src/websocket_frame.cpp
   DEPS
     deckcast::base
   PRIVATE_DEPS
@@ -44,5 +47,15 @@ dc_add_library(net
     tests/lyrics_test.cpp
     tests/metadata_test.cpp
     tests/musicbrainz_test.cpp
+    tests/websocket_frame_test.cpp
+    tests/websocket_test.cpp
   BENCHMARKS
     bench/net_bench.cpp)
+
+if(WIN32)
+  target_link_libraries(dc_net PRIVATE ws2_32)
+endif()
+# The WebSocket tests use the private frames and sockets for the server side.
+if(TARGET dc_net_tests)
+  target_include_directories(dc_net_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+endif()

@@ -3,8 +3,8 @@
 #pragma once
 
 /// @file
-/// Backup schedules (asset storage spec, section 17.5): cron expressions with five fields, in a time
-/// zone, and the time of the next run.
+/// Schedules: cron expressions with five fields, in a time zone, and the time of the next run. The backup
+/// plans use them (asset storage spec, section 17.5).
 
 #include <deckcast/base/result.hpp>
 
@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-namespace dc::backup {
+namespace dc {
 
 /// A cron expression with five fields: minute, hour, day of month, month and day of week.
 ///
@@ -76,4 +76,4 @@ private:
 /// years (for example 30 February) gives ErrorCode::not_found.
 [[nodiscard]] Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 after_ms);
 
-}  // namespace dc::backup
+}  // namespace dc
