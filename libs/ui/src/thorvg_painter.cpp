@@ -382,8 +382,37 @@ const ImageCache::Bitmap& ImageCache::get(const std::shared_ptr<const Image>& im
     return e.bitmap;
 }
 
+namespace {
+
+/// Tells if an image goes to the screen without a change: each source pixel is one screen pixel and is opaque.
+bool copies_exactly(const Image& image, int width, int height, const ImageArea& source, f32 radius) noexcept {
+    const bool full = source.x == 0 && source.y == 0 &&
+                      (source.width <= 0 || source.width == static_cast<f32>(image.width)) &&
+                      (source.height <= 0 || source.height == static_cast<f32>(image.height));
+    if (!full || radius > 0 || image.width != width || image.height != height) {
+        return false;
+    }
+    // The loop has no exit in the middle, so that the compiler can use SIMD.
+    u8 alpha = 255;
+    for (const Color& c : image.pixels) {
+        alpha &= c.a;
+    }
+    return alpha == 255;
+}
+
+}  // namespace
+
 /// Scales the image into a bitmap, and makes the pixels outside the round corners transparent.
 void ImageCache::draw(const Image& image, int width, int height, const ImageStyle& style, f32 radius, Bitmap& out) {
+    if (copies_exactly(image, width, height, style.source, radius)) {
+        // The frames of a video come here: only the order of the channels changes.
+        out.width = width;
+        out.height = height;
+        out.pixels.resize(image.pixels.size());
+        std::transform(image.pixels.begin(), image.pixels.end(), out.pixels.begin(),
+                       [](Color c) { return (u32{c.a} << 24) | (u32{c.r} << 16) | (u32{c.g} << 8) | u32{c.b}; });
+        return;
+    }
     ++scales_;
     detail::scale_premultiplied(image, width, height, style.sampling, style.source, scratch_);
     out.width = width;
