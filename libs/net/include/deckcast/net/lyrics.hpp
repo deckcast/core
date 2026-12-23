@@ -8,16 +8,25 @@
 #include <deckcast/net/http.hpp>
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace dc::net {
 
+/// One word of a line, with the time at which the singer starts it.
+struct LyricWord {
+    std::chrono::milliseconds time{0};  ///< The time at which the word starts.
+    std::string text;                   ///< The word, without spaces around it.
+};
+
 /// One line of synchronized lyrics.
 struct LyricLine {
-    std::chrono::milliseconds time{0};  ///< The time at which the line starts.
-    std::string text;                   ///< The text of the line. It can be empty (a pause).
+    std::chrono::milliseconds time{0};               ///< The time at which the line starts.
+    std::string text;                                ///< The text of the line. It can be empty (a pause).
+    std::vector<LyricWord> words{};                  ///< The timed words, or empty when the line has no word times.
+    std::optional<std::chrono::milliseconds> end{};  ///< The end of the last word, when the line gives it.
 };
 
 /// The lyrics of one track.
@@ -68,8 +77,9 @@ private:
 };
 
 /// Reads synchronized lyrics in LRC format. It reads "[mm:ss.xx]" time tags (more than one tag on a
-/// line gives one line for each) and the "[offset:ms]" tag, and skips other tags. The lines are
-/// sorted by time.
+/// line gives one line for each) and the "[offset:ms]" tag, and skips other tags. It also reads the
+/// "<mm:ss.xx>" word times of the enhanced format; a word time at the end of a line is the end of the
+/// last word. The lines are sorted by time.
 [[nodiscard]] std::vector<LyricLine> parse_lrc(std::string_view lrc);
 
 }  // namespace dc::net

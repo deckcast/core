@@ -13,7 +13,7 @@ The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core wit
 | `deckcast/net/metadata.hpp` | `DiscToc`, `TrackInfo`, `MediumInfo`, `ReleaseInfo`, `musicbrainz_disc_id`, `musicbrainz_toc_string`, `toc_match`, `rank_releases` and `parse_duration` |
 | `deckcast/net/musicbrainz.hpp` | `ReleaseQuery`, `RecordingMatch`, `MusicBrainzClient` (with the Cover Art Archive), `CoverImage` and `parse_musicbrainz_release` |
 | `deckcast/net/discogs.hpp` | `DiscogsClient`, `parse_discogs_release` and `discogs_clean_name` |
-| `deckcast/net/lyrics.hpp` | `LrclibClient`, `Lyrics`, `LyricLine` and `parse_lrc` |
+| `deckcast/net/lyrics.hpp` | `LrclibClient`, `Lyrics`, `LyricLine`, `LyricWord` and `parse_lrc` |
 
 These functions are not for the audio thread, because they wait for the network. Use them on a worker thread.
 
@@ -86,7 +86,7 @@ Before the commercial release, read the API terms of Discogs again. They limit c
 
 `LrclibClient::get()` gets the lyrics of one track by its artist, title, album and length (`/api/get`). LRCLIB accepts a length difference of 2 s. `search()` searches by free text (`/api/search`).
 
-`parse_lrc()` reads synchronized lyrics in LRC format. It reads the time tags `[mm:ss]`, `[mm:ss.x]`, `[mm:ss.xx]` and `[mm:ss.xxx]`, more than one tag on one line, and the `[offset:ms]` tag. It skips other tags, such as `[ar:...]`. The lines are sorted by time.
+`parse_lrc()` reads synchronized lyrics in LRC format. It reads the time tags `[mm:ss]`, `[mm:ss.x]`, `[mm:ss.xx]` and `[mm:ss.xxx]`, more than one tag on one line, and the `[offset:ms]` tag. It skips other tags, such as `[ar:...]`. It also reads the word times `<mm:ss.xx>` of the enhanced LRC format into `LyricLine::words`. A word time at the end of a line goes into `LyricLine::end`. The lines are sorted by time.
 
 ## AcoustID
 

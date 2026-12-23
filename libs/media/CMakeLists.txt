@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_media: decode and encode audio files with FFmpeg, an encode queue, and the DVD-Video encode.
+# dc_media: decode and encode audio files with FFmpeg, an encode queue, the DVD-Video encode, and the video decode for playback.
 
 dc_add_library(media
   SOURCES
@@ -7,6 +7,7 @@ dc_add_library(media
     src/dvd_video.cpp
     src/encode_queue.cpp
     src/encoder.cpp
+    src/video_reader.cpp
   DEPS
     deckcast::base
     deckcast::formats
@@ -17,5 +18,6 @@ dc_add_library(media
     tests/dvd_video_test.cpp
     tests/encode_queue_test.cpp
     tests/encoder_test.cpp
+    tests/video_reader_test.cpp
   BENCHMARKS
     bench/media_bench.cpp)

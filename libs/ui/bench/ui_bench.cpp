@@ -630,5 +630,18 @@ void BM_DrawImageCached(benchmark::State& state) {
 }
 BENCHMARK(BM_DrawImageCached)->Unit(benchmark::kMicrosecond);
 
+/// Draws a full HD image that is new in each frame, at its own size: the picture of a video.
+void BM_DrawVideoFrame(benchmark::State& state) {
+    auto img = std::make_shared<Image>(gallery::make_cover(1920, 1080));
+    SoftwareSurface surface({1920, 1080});
+    for (auto _ : state) {
+        img = std::make_shared<Image>(Image{img->width, img->height, std::move(img->pixels)});
+        surface.begin().draw_image(img, {0, 0, 1920, 1080});
+        surface.end();
+        benchmark::DoNotOptimize(surface.pixels().data());
+    }
+}
+BENCHMARK(BM_DrawVideoFrame)->Unit(benchmark::kMillisecond);
+
 }  // namespace
 }  // namespace dc::ui

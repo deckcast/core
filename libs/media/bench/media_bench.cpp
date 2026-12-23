@@ -8,6 +8,7 @@
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/media/decoder.hpp>
 #include <deckcast/media/dvd_video.hpp>
+#include <deckcast/media/video_reader.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -120,6 +121,65 @@ void BM_DvdWriteFrames(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 30);
 }
 BENCHMARK(BM_DvdWriteFrames)->Unit(benchmark::kMillisecond);
+
+/// Writes 2 s of moving noise bars as a looping test video for the decode, and gives its path.
+std::filesystem::path write_video() {
+    const auto file = std::filesystem::temp_directory_path() / "dc_media_bench_video.mpg";
+    auto writer = dc::media::DvdStreamWriter::create(file, {});
+    const std::vector<f32> silence(1602 * 2, 0.0f);
+    for (usize i = 0; writer.ok() && i < 60; ++i) {
+        dc::media::RgbFrame frame{720, 480, std::vector<dc::u8>(720 * 480 * 3)};
+        for (usize p = 0; p < frame.pixels.size(); ++p) {
+            frame.pixels[p] = static_cast<dc::u8>((p / 9 + i * 5) % 251);
+        }
+        (void)writer.value()->write_frame(frame);
+        (void)writer.value()->write_audio(silence);
+    }
+    if (writer.ok()) {
+        (void)writer.value()->finish();
+    }
+    return file;
+}
+
+/// Decodes the frames of a 720 x 480 MPEG-2 video for playback, with one thread.
+void BM_VideoRead(benchmark::State& state) {
+    dc::media::VideoReaderOptions options;
+    options.looping = true;
+    options.threads = 1;
+    auto reader = dc::media::VideoReader::open(write_video(), options);
+    if (!reader.ok()) {
+        state.SkipWithError(reader.error().message.c_str());
+        return;
+    }
+    for (auto _ : state) {
+        auto frame = reader.value()->read();
+        benchmark::DoNotOptimize(frame);
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_VideoRead)->Unit(benchmark::kMicrosecond);
+
+/// Converts a video frame to RGBA at the height of the argument: 480 changes only the colours, 360 is a video in a
+/// window and 1080 fills an HD screen.
+void BM_VideoScale(benchmark::State& state) {
+    auto reader = dc::media::VideoReader::open(write_video());
+    if (!reader.ok()) {
+        state.SkipWithError(reader.error().message.c_str());
+        return;
+    }
+    const auto frame = reader.value()->read();
+    const auto height = static_cast<dc::u32>(state.range(0));
+    const dc::u32 width = height * 3 / 2;
+    std::vector<dc::u8> pixels(static_cast<usize>(width) * height * 4);
+    dc::media::VideoScaler scaler;
+    for (auto _ : state) {
+        (void)scaler.scale(frame.value(), {pixels, static_cast<usize>(width) * 4, width, height});
+        benchmark::DoNotOptimize(pixels.data());
+        benchmark::ClobberMemory();
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_VideoScale)->Arg(360)->Arg(480)->Arg(1080)->Unit(benchmark::kMicrosecond);
 
 /// Lays a 640 x 480 page with see-through, half see-through and covered parts over a 720 x 480 frame: the encode of a
 /// moving menu does this for each frame.
