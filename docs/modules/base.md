@@ -1,6 +1,6 @@
 # dc_base
 
-`dc_base` is layer 1 of core. Every other library can use it. Its platform code is the drive list, in `src/platform/<os>/`, and small parts of the process and folder functions.
+`dc_base` is layer 1 of core. Every other library can use it. Its platform code is the drive list and the time zones, in `src/platform/`, and small parts of the process and folder functions.
 
 ## Contents
 
@@ -17,6 +17,9 @@
 | `deckcast/base/job.hpp` | `dc::JobControl`: the progress and the cancel flag of a long task in one value. `dc::Job<Report>`: the base class of a long task. See [Long tasks](#long-tasks) |
 | `deckcast/base/output_files.hpp` | `dc::OutputFiles`: writes the output files of a task under temporary names, and renames them when all the work is complete |
 | `deckcast/base/civil.hpp` | `dc::civil`: dates of the Gregorian calendar from day numbers (day 0 is 1970-01-01) and back, `split_seconds()`, `floor_div()` and `iso_date()` ("YYYY-MM-DD"). No time zone or locale. The file systems, the database archives, the importers, the backup plans and the calendar widget use it |
+| `deckcast/base/time_zone.hpp` | `dc::TimeZone` and `dc::has_time_zone_database()`: the change between UTC and local time |
+| `deckcast/base/repeat_rule.hpp` | `dc::RepeatRule`, `dc::parse_repeat_rule()`, `dc::to_text()` and `dc::repeat_times()`: the repeat rules of a calendar (RRULE) |
+| `deckcast/base/cron.hpp` | `dc::CronSchedule`, `dc::parse_cron()` and `dc::next_run_ms()`: cron expressions with five fields. `dc_backup` uses them |
 | `deckcast/base/drives.hpp` | `dc::Drive`, `dc::list_drives()`, `dc::DriveWatcher`, `dc::DriveChanges`, `dc::diff_drives()`, `dc::same_drive()`, `dc::drive_of()`, `dc::path_is_within()` and `dc::parse_mountinfo()`. See [Mounted drives](#mounted-drives) |
 | `deckcast/base/settings.hpp` | `dc::Settings`: values in a JSON file, with dotted keys |
 | `deckcast/base/settings_map.hpp` | `dc::SettingsMap`: connects the variables of a program to their settings keys, with defaults and ranges |
@@ -32,6 +35,48 @@
 | `deckcast/base/types.hpp` | The short number types `dc::s8` to `dc::s64`, `dc::u8` to `dc::u64`, `dc::usize`, `dc::ssize`, `dc::f32` and `dc::f64` |
 | `deckcast/base/file_bytes.hpp` | `dc::read_file_bytes()`, `dc::ReadFileOptions` and `dc::SharedBytes`: read a whole file into memory, with a size limit, progress and a cancel flag. `dc::read_whole_file()` and `dc::read_text_file()` read a small file with one read, and `dc::write_file_atomic()` writes a file through a temporary file and a rename. The libraries use these for their project, settings and data files. See [specs/removable-drives.md](../specs/removable-drives.md) |
 | `deckcast/base/folders.hpp` | The settings and data folders of the DeckCast programs, `dc::home_folder()`, `dc::environment_variable()` and `dc::environment_path()`. On Windows they read the wide value, so that a value with characters outside the code page is correct |
+
+## Time zones and repeat times
+
+`TimeZone::find()` takes `UTC`, a fixed offset such as `+02:00`, or an IANA name such as `Europe/London`. `offset_s()`, `to_local_s()` and `to_utc_s()` change between UTC and local time. A local time that does not exist gives the time of the clock change. A local time that occurs two times gives the first one.
+
+IANA names need a source of zones. CMake selects it:
+
+| Source | When |
+| --- | --- |
+| The C++ library (`std::chrono::locate_zone`) | GCC 13 and later, and MSVC |
+| Core Foundation | macOS, when the C++ library has no zones |
+| None | Other systems. `has_time_zone_database()` is false, and only UTC and fixed offsets are available |
+
+### Repeat rules
+
+`parse_repeat_rule()` reads the RRULE of RFC 5545 (iCalendar). `repeat_times()` gives the local start times of the events in a time span.
+
+| Rule | Events |
+| --- | --- |
+| `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` | Each work day |
+| `FREQ=WEEKLY;INTERVAL=2` | Each second week, on the weekday of the first event |
+| `FREQ=MONTHLY;BYDAY=-1SU` | The last Sunday of each month |
+| `FREQ=DAILY;UNTIL=20271231` | Each day to the end of 2027 |
+
+- The parts are `FREQ`, `INTERVAL`, `COUNT`, `UNTIL`, `BYMONTH`, `BYMONTHDAY`, `BYDAY`, `BYSETPOS` and `WKST`.
+- `FREQ` is `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`.
+- The parts for hours, minutes, seconds, week numbers and days of the year give `ErrorCode::unsupported`.
+- The first event occurs only when it agrees with the rule.
+- A month that does not have the day has no event.
+- A rule with `COUNT` counts from the first event. Other rules start near the time span, so an old series is as fast as a new one.
+
+### Cron expressions
+
+`parse_cron()` reads a cron expression with five fields: minute, hour, day of month, month and day of week. Each field is `*`, a number, a range `a-b`, a step `*/s` or `a-b/s`, or a list of these with `,`. Months can be `JAN` to `DEC`, and days of the week `SUN` to `SAT`. Day 0 and day 7 are Sunday. When the day of month and the day of week are both not `*`, a day matches when it matches one of them (as in Vixie cron). The macros `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` are also accepted.
+
+Examples: `30 2 * * *` is each day at 02:30. `0 4 * * SUN` is each Sunday at 04:00. `0 3 1 * *` is the first day of each month at 03:00.
+
+`next_run_ms(schedule, zone, after_ms)` gives the first run after a time:
+
+- A local time that does not exist, on the day that the clocks go forward, runs at the first valid minute after the gap. For example, in `Europe/London` on 28 March 2027, a task for 01:30 runs at 02:00 BST.
+- A local time that occurs two times, on the day that the clocks go back, runs one time, at its first occurrence.
+- A schedule that matches no time in the next 8 years (for example `0 0 30 2 *`) gives `not_found`.
 
 ## Real-time use
 

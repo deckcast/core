@@ -4,8 +4,9 @@
 
 #include "schema.hpp"
 
+#include <deckcast/db/read_rows.hpp>
+
 #include <algorithm>
-#include <span>
 #include <string>
 #include <utility>
 
@@ -15,6 +16,10 @@ namespace {
 
 using db::Batch;
 using db::ChangeType;
+using db::column_enum;
+using db::enum_value;
+using db::read_row;
+using db::read_rows;
 using db::Value;
 
 /// The entity of all the changes.
@@ -34,18 +39,6 @@ constexpr std::string_view moment_columns =
 constexpr std::string_view handover_columns =
     "SELECT id, night_id, from_block_id, to_block_id, start_mode, fade_ms, first_item, state, changed_ms "
     "FROM venue_handover ";
-
-/// Converts an enumeration to the number in the database.
-template <class Enum>
-Value number_of(Enum value) {
-    return static_cast<s64>(value);
-}
-
-/// Reads an enumeration.
-template <class Enum>
-Enum column_enum(const db::Statement& s, int column) {
-    return static_cast<Enum>(s.column_int(column));
-}
 
 /// Reads a night from a row of night_columns.
 Night read_night(const db::Statement& s) {
@@ -76,45 +69,6 @@ Handover read_handover(const db::Statement& s) {
             s.column_text(6),
             column_enum<HandoverState>(s, 7),
             s.column_int(8)};
-}
-
-/// Runs a query and reads each row with the function.
-template <class Row>
-Result<std::vector<Row>> read_all(db::Connection& db, std::string_view columns, std::string_view where,
-                                  std::initializer_list<Value> values, Row (*read)(const db::Statement&)) {
-    auto statement = db.prepare(std::string(columns) += where);
-    if (!statement) {
-        return statement.error();
-    }
-    db::Statement& s = *statement.value();
-    if (auto bound = s.bind_all(std::span<const Value>(values.begin(), values.size())); !bound) {
-        return bound.error();
-    }
-    std::vector<Row> rows;
-    for (;;) {
-        auto more = s.step();
-        if (!more) {
-            return more.error();
-        }
-        if (!more.value()) {
-            return rows;
-        }
-        rows.push_back(read(s));
-    }
-}
-
-/// Reads the one row of a query, or gives ErrorCode::not_found with the message.
-template <class Row>
-Result<Row> read_one(db::Connection& db, std::string_view columns, std::string_view where,
-                     std::initializer_list<Value> values, Row (*read)(const db::Statement&), const char* not_found) {
-    auto rows = read_all(db, columns, where, values, read);
-    if (!rows) {
-        return rows.error();
-    }
-    if (rows.value().empty()) {
-        return fail(ErrorCode::not_found, not_found);
-    }
-    return std::move(rows.value().front());
 }
 
 /// Refuses a text that is longer than its column.
@@ -198,7 +152,7 @@ Result<s64> NightStore::insert(NightId night, std::string_view sql, std::initial
     }
     if (night != 0) {
         // A check here gives the same error on all back ends, before the foreign key fails.
-        auto parent = read_one(*db_, night_columns, "WHERE id = ?", {night}, read_night, no_night);
+        auto parent = read_row(*db_, night_columns, "WHERE id = ?", {night}, read_night, no_night);
         if (!parent) {
             return parent.error();
         }
@@ -244,8 +198,8 @@ Result<void> NightStore::remove_night(NightId night) {
 
 /// Selects the nights that start before the end of the time span and end after its start.
 Result<std::vector<Night>> NightStore::nights(s64 from_ms, s64 to_ms) {
-    return read_all(*db_, night_columns, "WHERE starts_ms < ? AND ends_ms > ? ORDER BY starts_ms, id", {to_ms, from_ms},
-                    read_night);
+    return read_rows(*db_, night_columns, "WHERE starts_ms < ? AND ends_ms > ? ORDER BY starts_ms, id",
+                     {to_ms, from_ms}, read_night);
 }
 
 /// Reads the four tables in one snapshot. In a transaction of the caller, it reads what the caller sees.
@@ -259,22 +213,22 @@ Result<NightPlan> NightStore::plan(NightId night) {
         snapshot.emplace(std::move(begun).value());
     }
     NightPlan plan;
-    auto head = read_one(*db_, night_columns, "WHERE id = ?", {night}, read_night, no_night);
+    auto head = read_row(*db_, night_columns, "WHERE id = ?", {night}, read_night, no_night);
     if (!head) {
         return head.error();
     }
     plan.night = std::move(head).value();
-    auto blocks = read_all(*db_, block_columns, "WHERE night_id = ?", {night}, read_block);
+    auto blocks = read_rows(*db_, block_columns, "WHERE night_id = ?", {night}, read_block);
     if (!blocks) {
         return blocks.error();
     }
     plan.blocks = std::move(blocks).value();
-    auto moments = read_all(*db_, moment_columns, "WHERE night_id = ?", {night}, read_moment);
+    auto moments = read_rows(*db_, moment_columns, "WHERE night_id = ?", {night}, read_moment);
     if (!moments) {
         return moments.error();
     }
     plan.moments = std::move(moments).value();
-    auto handovers = read_all(*db_, handover_columns, "WHERE night_id = ?", {night}, read_handover);
+    auto handovers = read_rows(*db_, handover_columns, "WHERE night_id = ?", {night}, read_handover);
     if (!handovers) {
         return handovers.error();
     }
@@ -299,7 +253,7 @@ Result<BlockId> NightStore::add_block(const NightBlock& b) {
     return insert(b.night,
                   "INSERT INTO venue_block (night_id, kind, app_name, title, person, starts_ms, ends_ms) "
                   "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                  {b.night, number_of(b.kind), b.app, b.title, b.person, b.starts_ms, b.ends_ms});
+                  {b.night, enum_value(b.kind), b.app, b.title, b.person, b.starts_ms, b.ends_ms});
 }
 
 /// Writes all the columns but the night.
@@ -310,7 +264,7 @@ Result<void> NightStore::update_block(const NightBlock& b) {
     return logged_one(
         "UPDATE venue_block SET kind = ?, app_name = ?, title = ?, person = ?, starts_ms = ?, ends_ms = ? "
         "WHERE id = ? AND night_id = ?",
-        {number_of(b.kind), b.app, b.title, b.person, b.starts_ms, b.ends_ms, b.id, b.night}, no_block, night_entity,
+        {enum_value(b.kind), b.app, b.title, b.person, b.starts_ms, b.ends_ms, b.id, b.night}, no_block, night_entity,
         b.night, ChangeType::update);
 }
 
@@ -320,8 +274,8 @@ Result<void> NightStore::remove_block(NightId night, BlockId block) {
     if (!batch) {
         return batch.error();
     }
-    auto handovers = read_all(*db_, handover_columns, "WHERE night_id = ? AND (from_block_id = ? OR to_block_id = ?)",
-                              {night, block, block}, read_handover);
+    auto handovers = read_rows(*db_, handover_columns, "WHERE night_id = ? AND (from_block_id = ? OR to_block_id = ?)",
+                               {night, block, block}, read_handover);
     if (!handovers) {
         return handovers.error();
     }
@@ -351,7 +305,7 @@ Result<MomentId> NightStore::add_moment(const NightMoment& m) {
     }
     return insert(m.night,
                   "INSERT INTO venue_moment (night_id, kind, app_name, title, at_ms, state) VALUES (?, ?, ?, ?, ?, ?)",
-                  {m.night, number_of(m.kind), m.app, m.title, m.at_ms, number_of(m.state)});
+                  {m.night, enum_value(m.kind), m.app, m.title, m.at_ms, enum_value(m.state)});
 }
 
 /// Writes all the columns but the night.
@@ -361,7 +315,7 @@ Result<void> NightStore::update_moment(const NightMoment& m) {
     }
     return logged_one(
         "UPDATE venue_moment SET kind = ?, app_name = ?, title = ?, at_ms = ?, state = ? WHERE id = ? AND night_id = ?",
-        {number_of(m.kind), m.app, m.title, m.at_ms, number_of(m.state), m.id, m.night}, no_moment, night_entity,
+        {enum_value(m.kind), m.app, m.title, m.at_ms, enum_value(m.state), m.id, m.night}, no_moment, night_entity,
         m.night, ChangeType::update);
 }
 
@@ -378,14 +332,14 @@ Result<bool> NightStore::claim_moment(NightId night, MomentId moment) {
         return batch.error();
     }
     auto taken = db_->run("UPDATE venue_moment SET state = ? WHERE id = ? AND night_id = ? AND state = ?",
-                          {number_of(MomentState::done), moment, night, number_of(MomentState::waiting)});
+                          {enum_value(MomentState::done), moment, night, enum_value(MomentState::waiting)});
     if (!taken) {
         return taken.error();
     }
     if (taken.value() == 0) {
         // Tells a moment that is taken from one that does not exist.
         auto row =
-            read_one(*db_, moment_columns, "WHERE id = ? AND night_id = ?", {moment, night}, read_moment, no_moment);
+            read_row(*db_, moment_columns, "WHERE id = ? AND night_id = ?", {moment, night}, read_moment, no_moment);
         if (!row) {
             return row.error();
         }
@@ -442,7 +396,7 @@ Result<void> NightStore::move_rest(NightId night, s64 now_ms, s64 by_ms) {
     }
     if (auto moved =
             db_->run("UPDATE venue_moment SET at_ms = at_ms + ? WHERE night_id = ? AND at_ms > ? AND state = ?",
-                     {by_ms, night, now_ms, number_of(MomentState::waiting)});
+                     {by_ms, night, now_ms, enum_value(MomentState::waiting)});
         !moved) {
         return moved.error();
     }
@@ -488,8 +442,8 @@ Result<HandoverId> NightStore::request_handover(const Handover& h, s64 now_ms) {
     auto id = insert(h.night,
                      "INSERT INTO venue_handover (night_id, from_block_id, to_block_id, start_mode, fade_ms, "
                      "first_item, state, changed_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     {h.night, h.from, h.to, number_of(h.start), h.fade_ms, h.first_item,
-                      number_of(HandoverState::requested), now_ms});
+                     {h.night, h.from, h.to, enum_value(h.start), h.fade_ms, h.first_item,
+                      enum_value(HandoverState::requested), now_ms});
     if (!id) {
         return id;
     }
@@ -501,7 +455,7 @@ Result<HandoverId> NightStore::request_handover(const Handover& h, s64 now_ms) {
 
 /// Keeps the length of a next block that is already over, so that it does not become empty.
 Result<void> NightStore::set_handover_times(const Handover& h, s64 now_ms) {
-    auto to = read_one(*db_, block_columns, "WHERE id = ?", {h.to}, read_block, no_block);
+    auto to = read_row(*db_, block_columns, "WHERE id = ?", {h.to}, read_block, no_block);
     if (!to) {
         return to.error();
     }
@@ -523,7 +477,7 @@ Result<HandoverState> NightStore::handover_event(NightId night, HandoverId hando
     if (!batch) {
         return batch.error();
     }
-    auto row = read_one(*db_, handover_columns, "WHERE id = ? AND night_id = ?", {handover, night}, read_handover,
+    auto row = read_row(*db_, handover_columns, "WHERE id = ? AND night_id = ?", {handover, night}, read_handover,
                         no_handover);
     if (!row) {
         return row.error();
@@ -534,7 +488,7 @@ Result<HandoverState> NightStore::handover_event(NightId night, HandoverId hando
         return fail(ErrorCode::conflict, "The handover is in a different state.");
     }
     auto ran = db_->run("UPDATE venue_handover SET state = ?, changed_ms = ? WHERE id = ? AND state = ?",
-                        {number_of(*next), now_ms, handover, number_of(h.state)});
+                        {enum_value(*next), now_ms, handover, enum_value(h.state)});
     if (!ran) {
         return ran.error();
     }

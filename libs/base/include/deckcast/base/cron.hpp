@@ -3,19 +3,17 @@
 #pragma once
 
 /// @file
-/// Backup schedules (asset storage spec, section 17.5): cron expressions with five fields, in a time
-/// zone, and the time of the next run.
+/// Cron expressions with five fields, in a time zone, and the time of the next run. dc_backup uses them for its plans.
+/// For the repeat rules of a calendar, see repeat_rule.hpp.
 
 #include <deckcast/base/result.hpp>
-
+#include <deckcast/base/time_zone.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <bitset>
-#include <cstdint>
-#include <string>
 #include <string_view>
 
-namespace dc::backup {
+namespace dc {
 
 /// A cron expression with five fields: minute, hour, day of month, month and day of week.
 ///
@@ -37,36 +35,6 @@ struct CronSchedule {
 /// the field in the message.
 [[nodiscard]] Result<CronSchedule> parse_cron(std::string_view text);
 
-/// A time zone: UTC, a fixed offset, or an IANA time zone such as "Europe/London".
-class TimeZone {
-public:
-    /// Finds a time zone by name: "UTC", "Z", a fixed offset "+02:00" or "-05:30", or an IANA name.
-    /// An IANA name needs the time zone database of the C++ library (has_time_zone_database()).
-    /// An unknown name gives ErrorCode::not_found.
-    [[nodiscard]] static Result<TimeZone> find(std::string_view name);
-
-    /// Gives UTC.
-    [[nodiscard]] static TimeZone utc();
-
-    /// Gives the name, as find() took it.
-    [[nodiscard]] const std::string& name() const noexcept { return name_; }
-
-    /// Gives the offset from UTC, in seconds, at a time in seconds since 1970 (UTC).
-    [[nodiscard]] s64 offset_s(s64 utc_s) const;
-
-private:
-    /// Keeps the name, a fixed offset, and the IANA zone when there is one.
-    TimeZone(std::string name, s64 fixed_offset_s, const void* zone) noexcept;
-
-    std::string name_;
-    s64 fixed_offset_s_{0};
-    const void* zone_{nullptr};
-};
-
-/// Tells if this build has the IANA time zone database. Without it, TimeZone::find() accepts only
-/// UTC and fixed offsets.
-[[nodiscard]] bool has_time_zone_database() noexcept;
-
 /// Gives the first time after after_ms (milliseconds since 1970, UTC) that matches the schedule in
 /// the time zone, at the start of a minute.
 ///
@@ -76,4 +44,4 @@ private:
 /// years (for example 30 February) gives ErrorCode::not_found.
 [[nodiscard]] Result<s64> next_run_ms(const CronSchedule& schedule, const TimeZone& zone, s64 after_ms);
 
-}  // namespace dc::backup
+}  // namespace dc

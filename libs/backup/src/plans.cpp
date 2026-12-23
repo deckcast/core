@@ -5,7 +5,8 @@
 
 #include <deckcast/backup/assets.hpp>
 #include <deckcast/backup/retention.hpp>
-#include <deckcast/backup/schedule.hpp>
+#include <deckcast/base/cron.hpp>
+#include <deckcast/base/time_zone.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <nlohmann/json.hpp>

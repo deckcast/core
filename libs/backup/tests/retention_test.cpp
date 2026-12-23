@@ -14,9 +14,9 @@ using dc::s64;
 namespace {
 
 using dc::ErrorCode;
+using dc::TimeZone;
 using dc::backup::archives_to_keep;
 using dc::backup::RetentionPolicy;
-using dc::backup::TimeZone;
 
 constexpr s64 day_ms = 86400000;
 constexpr s64 first_ms = 1767580200000;  // 2026-01-05T02:30Z, a Monday.

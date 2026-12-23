@@ -16,7 +16,7 @@ A kit is a group of core libraries for one subject. A kit sets which libraries c
 | `connection` | | `dc_server`, `dc_client` | `base` |
 | `storage` | `dc_assets`, `dc_object`, `dc_backup` | | `base`, `connection` |
 | `disc` | `dc_fs`, `dc_cd`, `dc_dvd`, `dc_vcd`, `dc_sacd`, `dc_minidisc`, `dc_mastering`, `dc_fs_jobs` | `dc_disc_jobs`, `dc_disc_ui` | `base`, `media`, `audio` |
-| `broadcast` | | `dc_broadcast`, `dc_broadcast_ui` | `base`, `media`, `audio`, `control`, `library`, `storage`, `connection` |
+| `broadcast` | `dc_broadcast` | `dc_broadcast_ui` | `base`, `media`, `audio`, `control`, `library`, `storage`, `connection` |
 | `venue` | `dc_venue` | `dc_venue_ui` | `base`, `media`, `audio`, `control`, `library`, `storage`, `connection` |
 | `gui` | `dc_ui`, `dc_app` | | Only `dc_base` |
 | `visuals` | | `dc_visual` | `base`, `media`, `audio`, `control`, `gui` |

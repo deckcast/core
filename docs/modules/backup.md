@@ -1,12 +1,11 @@
 # dc_backup
 
-`dc_backup` is layer 3 of core. It has the parts of the backups of asset storage phase A6 (spec section 17) that Keep uses: backup schedules with time zones, the retention of database archives, the encryption of archives, the asset backup, the backup plans and runs, and the restore of a database. It uses `dc_base`, `dc_db` and `dc_assets`, OpenSSL 3 (only its crypto library) and nlohmann/json. `dc_db` makes the archives themselves (see [db-archive.md](db-archive.md)).
+`dc_backup` is layer 3 of core. It has the parts of the backups of asset storage phase A6 (spec section 17) that Keep uses: the retention of database archives, the encryption of archives, the asset backup, the backup plans and runs, and the restore of a database. It uses `dc_base`, `dc_db` and `dc_assets`, OpenSSL 3 (only its crypto library) and nlohmann/json. `dc_db` makes the archives themselves (see [db-archive.md](db-archive.md)).
 
 ## Contents
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/backup/schedule.hpp` | `CronSchedule`, `parse_cron`, `TimeZone`, `next_run_ms` and `has_time_zone_database` |
 | `deckcast/backup/retention.hpp` | `RetentionPolicy`, `parse_retention`, `retention_json`, `archives_to_keep` and `deleted_asset_expired` |
 | `deckcast/backup/encrypt.hpp` | `BackupKey`, `make_key_file`, `read_key_file`, `encrypt_file`, `decrypt_file` and `encrypted_key_id` |
 | `deckcast/backup/assets.hpp` | `BackupSelection`, `parse_selection`, `select_backup_files`, `run_asset_backup`, `verify_backup_sample` and `clean_backup` |
@@ -15,17 +14,7 @@
 
 ## Schedules
 
-`parse_cron()` reads a cron expression with five fields: minute, hour, day of month, month and day of week. Each field is `*`, a number, a range `a-b`, a step `*/s` or `a-b/s`, or a list of these with `,`. Months can be `JAN` to `DEC`, and days of the week `SUN` to `SAT`. Day 0 and day 7 are Sunday. When the day of month and the day of week are both not `*`, a day matches when it matches one of them (as in Vixie cron). The macros `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` are also accepted.
-
-Examples: `30 2 * * *` is each day at 02:30. `0 4 * * SUN` is each Sunday at 04:00. `0 3 1 * *` is the first day of each month at 03:00.
-
-`TimeZone::find()` takes `UTC`, a fixed offset such as `+02:00`, or an IANA name such as `Europe/London`. IANA names need the time zone database of the C++ library (`std::chrono::locate_zone`). CMake checks for it (`DC_HAVE_TZDB`). GCC 13 and later, and MSVC, have it. When a standard library does not have it, `has_time_zone_database()` is false, and only UTC and fixed offsets are available.
-
-`next_run_ms(schedule, zone, after_ms)` gives the first run after a time:
-
-- A local time that does not exist, on the day that the clocks go forward, runs at the first valid minute after the gap. For example, in `Europe/London` on 28 March 2027, a plan for 01:30 runs at 02:00 BST.
-- A local time that occurs two times, on the day that the clocks go back, runs one time, at its first occurrence.
-- A schedule that matches no time in the next 8 years (for example `0 0 30 2 *`) gives `not_found`.
+A plan has a cron expression and a time zone. `parse_cron()`, `next_run_ms()` and `TimeZone` are in `dc_base`. Refer to [base.md](base.md).
 
 ## Retention
 
@@ -137,11 +126,10 @@ The target storage can be a disk storage or an object storage. The runner uses t
 
 ## Benchmarks
 
-`dc_backup_bench` measures the encryption of 16 MiB, `next_run_ms()` of a daily schedule, and `archives_to_keep()` of two years of daily archives. In a Release build on a 2024 x86-64 CPU with AES-NI, the encryption does about 2 GB/s, `next_run_ms()` takes about 0.15 µs, and `archives_to_keep()` of 730 archives takes about 9 µs.
+`dc_backup_bench` measures the encryption of 16 MiB, and `archives_to_keep()` of two years of daily archives. In a Release build on a 2024 x86-64 CPU with AES-NI, the encryption does about 2 GB/s, and `archives_to_keep()` of 730 archives takes about 9 µs.
 
 ## Tests
 
-- `schedule_test.cpp`: the fields, ranges, steps, lists, names and macros; the expressions that are not valid; a fixed offset; and the changes of the clocks in `Europe/London` (skipped without the time zone database).
 - `retention_test.cpp`: the JSON, 400 days of daily archives, the first and the last archive of a period, a time zone, and the deleted assets.
 - `assets_test.cpp` (on each back end, as the `dc_assets` tests): the selection JSON and filters; a run, a second run, a corrupt backup replica that the sample check finds and the next run copies again; the clean-up after the retention days; and a backup to an object storage in memory, with the sample check and a clean-up that keeps the objects.
 - `plans_test.cpp` (on each back end): the values of a plan; add, change and remove; the due plans, the claim of one host, the end of a claim, and the next run; a missed run, the retries and the alert.
