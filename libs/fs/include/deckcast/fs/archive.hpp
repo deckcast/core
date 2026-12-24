@@ -149,7 +149,7 @@ protected:
 [[nodiscard]] const std::vector<std::string>& archive_extensions();
 
 /// Cleans a path from an archive: makes "\" into "/", removes "/" at the start and the end, "." parts and empty
-/// parts. A ".." part stays; the caller must not write outside its folder (see safe_file_name() of Dub).
+/// parts. A ".." part stays; the caller must not write outside its folder (see safe_file_name() of dc_fs_jobs).
 [[nodiscard]] std::string clean_archive_path(std::string_view path);
 
 }  // namespace dc::fs

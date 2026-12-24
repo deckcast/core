@@ -2,16 +2,12 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue/night_store.hpp>
 
-#include "db_test_util.hpp"
-#include "night_test_util.hpp"
-#include "server_env.hpp"
+#include "venue_db_test.hpp"
 
 #include <gtest/gtest.h>
 
-#include <atomic>
 #include <memory>
 #include <string>
-#include <thread>
 #include <utility>
 
 namespace {
@@ -21,29 +17,18 @@ using dc::ErrorCode;
 using dc::s64;
 using dc::venue::test::at;
 using dc::venue::test::minute;
-
-/// Opens a store and stops the test when that fails.
-std::unique_ptr<NightStore> open_store(const dc::db::Config& config, const char* origin) {
-    auto store = NightStore::open(config, origin);
-    EXPECT_TRUE(store.ok()) << (store.ok() ? "" : store.error().message);
-    return store.ok() ? std::move(store).value() : nullptr;
-}
+using dc::venue::test::open_store;
 
 /// Runs a test on one back end with a sample night: karaoke in Vox, then a DJ set in Floor.
-class Nights : public dc::db::test::BackendTest {
+class Nights : public dc::venue::test::VenueTest {
 protected:
-    /// Names the tables, the children first.
-    Nights()
-        : BackendTest({"venue_handover", "venue_moment", "venue_block", "venue_night", "dc_schema_version",
-                       "dc_module_version", "dc_change"}) {}
-
     /// Opens the store and adds the night.
     void SetUp() override {
-        BackendTest::SetUp();
+        VenueTest::SetUp();
         if (IsSkipped() || HasFatalFailure()) {
             return;
         }
-        store_ = open_store(config_, "vox");
+        store_ = open_store<NightStore>(config_, "vox");
         ASSERT_NE(store_, nullptr);
         auto night = store_->add_night(dc::venue::test::sample_night());
         ASSERT_TRUE(night.ok()) << night.error().message;
@@ -274,45 +259,25 @@ TEST_P(Nights, AMomentIsClaimedOneTime) {
 
 INSTANTIATE_TEST_SUITE_P(AllBackends, Nights, dc::db::test::all_backends(), dc::db::test::backend_name);
 
-/// Runs a test with two programs at the same time. SQLite uses a file, because a database in memory has one user.
+/// Runs a test with two programs at the same time.
 class NightRace : public Nights {
 protected:
-    /// Gives the configuration with the file for SQLite, then opens the second store.
+    /// Opens the second store.
     void SetUp() override {
-        config_.file = file_.path();
         Nights::SetUp();
         if (IsSkipped() || HasFatalFailure()) {
             return;
         }
-        floor_ = open_store(config_, "floor");
+        floor_ = open_store<NightStore>(config_, "floor");
         ASSERT_NE(floor_, nullptr);
     }
 
-    /// Runs the function for each program on its own thread, and gives how many of them gave true.
+    /// Runs the function for the two programs at the same time, and gives how many of them gave true.
     template <class Function>
     int winners(Function&& function) {
-        std::atomic<int> waiting{2};
-        const auto start_together = [&] {
-            for (--waiting; waiting > 0;) {
-                std::this_thread::yield();
-            }
-        };
-        bool vox_won = false;
-        bool floor_won = false;
-        std::thread vox([&] {
-            start_together();
-            vox_won = function(*store_);
-        });
-        std::thread floor([&] {
-            start_together();
-            floor_won = function(*floor_);
-        });
-        vox.join();
-        floor.join();
-        return int{vox_won} + int{floor_won};
+        return dc::venue::test::count_winners(*store_, *floor_, function);
     }
 
-    dc::db::test::TempDatabase file_{"venue_race"};
     std::unique_ptr<NightStore> floor_;
 };
 
@@ -340,8 +305,8 @@ INSTANTIATE_TEST_SUITE_P(AllBackends, NightRace, dc::db::test::all_backends(), d
 /// them gets each moment and each handover.
 TEST(NightStore, TwoProgramsShareOneNight) {
     const dc::db::test::TempDatabase file("venue_two_programs");
-    auto vox = open_store(file.config(), "vox");
-    auto floor = open_store(file.config(), "floor");
+    auto vox = open_store<NightStore>(file.config(), "vox");
+    auto floor = open_store<NightStore>(file.config(), "floor");
     ASSERT_TRUE(vox && floor);
     const NightId night = vox->add_night(dc::venue::test::sample_night()).value();
     NightBlock b = dc::venue::test::block(0, "vox", 0, 120, BlockKind::karaoke);

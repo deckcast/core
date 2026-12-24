@@ -63,7 +63,7 @@ BurnSource shifted_source(const EmulatedDisc& disc, int shift, s64 start_silence
 }
 
 /// A reader of an emulated disc whose first samples are silence.
-class SilentStartReader final : public dc::cd::SectorReader {
+class SilentStartReader final : public dc::cd::DiscReader {
 public:
     /// Makes a reader whose first silent_samples samples are zero.
     SilentStartReader(EmulatedDisc& disc, s64 silent_samples) : reader_(disc, false), silent_(silent_samples) {}

@@ -94,8 +94,8 @@ public:
     std::map<s32, int> reads;           ///< The number of reads of each sector.
 };
 
-/// A SectorReader that reads an emulated disc.
-class EmulatedReader final : public SectorReader {
+/// A DiscReader that reads an emulated disc.
+class EmulatedReader final : public DiscReader {
 public:
     /// Makes a reader of a disc. With c2, it gives C2 pointers.
     EmulatedReader(EmulatedDisc& disc, bool c2) : disc_(disc), c2_(c2) {}

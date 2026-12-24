@@ -12,7 +12,7 @@ Build it with `DC_WITH_FFMPEG=ON` (the default). It needs FFmpeg 6.0 or later. C
 | `deckcast/media/encoder.hpp` | `Encoder`, `EncoderOptions`, `Codec`, `encode_file`, `has_encoder` and `ffmpeg_version` |
 | `deckcast/media/encode_queue.hpp` | `EncodeQueue`, `EncodeJob`, `run_encode_job` and `expand_output_template` |
 | `deckcast/media/dvd_video.hpp` | `TvSystem`, `VideoDisc`, `DvdVideoFormat`, `disc_video_format`, `disc_frame_size`, `disc_audio_rate`, `encode_disc_still`, `RgbFrame`, `FrameArea`, `fit_picture`, `DvdStreamWriter`, `DvdClip`, `DvdTitleSource`, `DvdEncodeReport`, `encode_dvd_title`, `RgbaFrame`, `overlay_from_mattes`, `lay_over`, `DvdMenuVideo`, `DvdMenuSource`, `encode_dvd_menu`, `VideoFrameRequest`, `read_video_frames`, `VideoInfo`, `probe_video` and `read_picture` |
-| `deckcast/media/video_reader.hpp` | `VideoReader`, `VideoReaderOptions`, `VideoStreamInfo`, `VideoFrame`, `VideoScaler` and `RgbaTarget` |
+| `deckcast/media/video_reader.hpp` | `VideoReader`, `VideoReaderOptions`, `VideoStreamInfo`, `VideoFrame`, `VideoPlanes`, `VideoScaler` and `RgbaTarget` |
 
 These classes are not for the audio thread, because they allocate and do file I/O. Use them on a loader thread. Send the samples to the audio thread through a `dc::RingBuffer`.
 
@@ -118,9 +118,13 @@ A brace that is not closed, or a width that is not a number, gives a `parse` err
 - `seek()` moves to a time. The next `read()` gives the frame that shows at that time, not the key frame before it.
 - `VideoReaderOptions::live` opens a stream fast: FFmpeg examines 1 s of it at most. `looping` starts again at the end, and the frame times continue to go up. `timeout` limits each wait for data. `cancel` stops a call that waits.
 
+- `VideoReaderOptions::hardware` uses the video decoder of a Linux board through V4L2 (the `*_v4l2m2m` decoders of FFmpeg), for example on a Raspberry Pi. When the board has no decoder for the input, the reader uses the processor. `VideoStreamInfo::decoder` names the decoder in use. The reader copies each frame to normal memory, because the hardware stops when too many of its buffers are in use.
+
 The time of a frame is in seconds from the start of the input. A copy of a `VideoFrame` shares its pixels, so a decode thread can put frames in a queue for the thread that draws them.
 
 `VideoScaler` converts a frame to RGBA pixels of any size with `libswscale`. It uses the colour matrix and the range that the frame names. A frame that names no matrix gets BT.709 at a height of 720 or more, and BT.601 below. Use one scaler for each video on the screen, because a scaler keeps its tables for the last shape.
+
+`VideoFrame::planes()` gives the Y, U and V pixels of an 8-bit 4:2:0 frame, with its colour matrix and range. Display hardware can show them with no conversion and no scale by the processor.
 
 `BM_VideoRead` and `BM_VideoScale` in `dc_media_bench` measure both.
 

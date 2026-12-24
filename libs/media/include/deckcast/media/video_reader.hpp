@@ -12,10 +12,12 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -26,11 +28,30 @@ namespace dc::media {
 /// What a VideoReader found in its input.
 struct VideoStreamInfo {
     std::string codec;        ///< The FFmpeg name of the video codec, for example "h264".
+    std::string decoder;      ///< The FFmpeg name of the decoder, for example "h264" or "h264_v4l2m2m".
     u32 width{0};             ///< The width in pixels.
     u32 height{0};            ///< The height in pixels.
     f64 frame_rate{0.0};      ///< The frames in a second, or 0 when the input does not give it.
     f64 display_aspect{0.0};  ///< The shape on the screen: width / height with the pixel shape.
     f64 duration{0.0};        ///< The length in seconds, or 0 when it is not known (a live stream).
+};
+
+/// The colour numbers that a display needs to show a YUV frame.
+enum class VideoMatrix : u8 {
+    bt601,   ///< SD video.
+    bt709,   ///< HD video.
+    bt2020,  ///< UHD video.
+};
+
+/// The pixels of a frame in 8-bit YUV 4:2:0, the format of most H.264 video. Display hardware can show them with no
+/// conversion. The planes are Y, U and V. The U and V planes have half the width and half the height, rounded up.
+struct VideoPlanes {
+    std::array<const u8*, 3> data{};  ///< The first byte of each plane.
+    std::array<usize, 3> stride{};    ///< The bytes from the start of one row to the start of the next row.
+    u32 width{0};                     ///< The width of the Y plane.
+    u32 height{0};                    ///< The height of the Y plane.
+    VideoMatrix matrix{VideoMatrix::bt709};
+    bool full_range{false};  ///< The values use 0 to 255, and not 16 to 235.
 };
 
 /// One decoded frame. A copy shares the same pixels, so it is cheap to keep and to move between threads.
@@ -51,6 +72,9 @@ public:
     [[nodiscard]] u32 height() const noexcept;
     /// Gives the shape on the screen (width / height with the pixel shape), or 0 for an empty frame.
     [[nodiscard]] f64 display_aspect() const noexcept;
+    /// Gives the pixels, or nothing when the frame is empty or has a different format. The pointers are valid while
+    /// this frame or a copy of it exists.
+    [[nodiscard]] std::optional<VideoPlanes> planes() const noexcept;
 
 private:
     friend class VideoReader;
@@ -65,6 +89,9 @@ struct VideoReaderOptions {
     int threads{0};       ///< The decoder threads. 0 uses the number of the hardware.
     bool live{false};     ///< A live stream: open fast and do not wait for a full analysis of the input.
     bool looping{false};  ///< Go back to the start at the end. The frame times continue to go up.
+    /// Use the video hardware of a Linux board (V4L2), for example of a Raspberry Pi. When it does not have a decoder
+    /// for the input, the reader uses the processor. VideoStreamInfo::decoder tells which one it uses.
+    bool hardware{false};
     /// The longest wait for data. After it, open() and read() fail with ErrorCode::io.
     std::chrono::milliseconds timeout{5000};
     /// When it becomes true, a call that waits fails with ErrorCode::conflict. It must live longer than the reader.

@@ -1,6 +1,6 @@
 # dc_venue
 
-`dc_venue` is layer 3 of core. It holds the plan of a night in a venue, which Floor and Vox share: the blocks of the night, the moments at a fixed time, and the handover from one program to the other. It uses `dc_base` and `dc_db`. It has no window: the screens are for `dc_venue_ui`.
+`dc_venue` is layer 3 of core. It holds the plan of a night in a venue, which Floor and Vox share: the blocks of the night, the moments at a fixed time, and the handover from one program to the other. It also holds the singers of the night, and the rules that decide who is next. It uses `dc_base` and `dc_db`. It has no window: the screens are for `dc_venue_ui`.
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -10,6 +10,11 @@ These functions are not for the audio thread, because they allocate and use the 
 | --- | --- |
 | `deckcast/venue/night.hpp` | `Night`, `NightBlock`, `NightMoment`, `Handover`, `NightPlan` and the rules |
 | `deckcast/venue/night_store.hpp` | `NightStore`: the plans in the shared database |
+| `deckcast/venue/singers.hpp` | `Singer`, `SingerSong`, `SingerList` and `TurnRule` |
+| `deckcast/venue/singer_store.hpp` | `SingerStore`: the singers in the shared database |
+| `deckcast/venue/venue_player.hpp` | `VenuePlayer`: the link to the sound of a program |
+| `deckcast/venue/singer_player.hpp` | `SingerPlayer`: plays the songs of the singers |
+| `deckcast/venue/venue_store.hpp` | The base classes of the stores |
 
 ## Times
 
@@ -56,9 +61,38 @@ Two programs can send an event at the same time. The store changes the row only 
 
 For `house_lights`, send the level one time. Do not send it again, because a switch of the venue can override it.
 
+## Singers
+
+A `SingerList` has the singers of a night in the order of the list, and their songs. A singer can have many songs. A singer who is away is held: the singer keeps the place but gets no turn.
+
+`TurnRule::of(kind).turns(list, now)` gives all the turns that are planned, with their approximate times. Floor and Vox call the same function, so they show the same order.
+
+| Rule | Order | Time between two singers |
+| --- | --- | --- |
+| `rotation` | Each singer in turn, one song each | The time to change the singer |
+| `arrival` | The songs in the order of the requests | The time to change the singer |
+| `between_tracks` | Each singer in turn | A number of DJ tracks, and the time to change the singer |
+
+To add a rule, add a subclass of `TurnRule` and a value of `TurnKind`. The base class leaves out the held singers and calculates the times.
+
+`SingerStore` keeps the list in the database. Each function locks the night, so two programs cannot start two songs or skip two singers at the same time. The second program gets `ErrorCode::conflict`.
+
+- `start_song()` gives the turn to the next singer. When the host takes a different singer first, the turn does not change.
+- `skip_turn()` moves only the next turn. The singer keeps the song.
+- `put_back()` puts a song that stopped too early back in the list.
+- `finish_song()` accepts only the program that played the song.
+
+## Players
+
+`VenuePlayer` is the base class of the players of Floor and Vox. The kit decides what plays and when, and the subclass plays it. The base class checks the order of the steps. It also keeps one value for each reason for a lower sound, for example when the host talks.
+
+`SingerPlayer` connects a `SingerStore` and a `VenuePlayer`. It loads the file first, then takes the song in the list, then starts it. When a step fails, the song stays in the list. `update()` gives each finished song one time. The program then records the play in its own play history, so a song counts only in the program that played it.
+
+`libs/venue/tests/player_contract.hpp` has the tests that each subclass of `VenuePlayer` must pass. Floor and Vox run these tests on their own players.
+
 ## Changes from other programs
 
-`NightStore` uses `db::ChangeTracked`. Each change records the entity `night` with the ID of the night in the change log of the database. A program polls `db::ChangeReader`, and calls `plan()` again for each changed night. Refer to [db.md](db.md).
+The stores use `db::ChangeTracked`. Each change records the ID of the night in the change log of the database, with the entity `night` or `singers`. A program polls `db::ChangeReader`. It calls `plan()` again for `night`, and `list()` again for `singers`. Refer to [db.md](db.md).
 
 ```cpp
 auto store = dc::venue::NightStore::open(std::move(connection), "vox");
@@ -78,9 +112,12 @@ if (const auto* block = plan.value().current_block(now)) {
 | `venue_block` | The blocks of a night |
 | `venue_moment` | The moments of a night and their states |
 | `venue_handover` | The handovers of a night and their states |
+| `venue_singer` | The singers of a night |
+| `venue_song` | The songs of the singers and their states |
+| `venue_turns` | The settings of the turns of a night |
 
-The schema has one text for all back ends (`db::PortableSchema`). A night removes its rows with foreign keys. The store removes the handovers of a block, because SQL Server refuses a second cascade path.
+The schema has one text for all back ends (`db::PortableSchema`). A night removes its rows with foreign keys. The stores remove the handovers of a block and the songs of a singer, because SQL Server refuses a second cascade path.
 
 ## Benchmarks
 
-`dc_venue_bench` measures a read of a plan, the search for the current block, `move_rest()` and a handover, for nights of 10 and 100 blocks. A usual night has 5 to 20 blocks.
+`dc_venue_bench` measures a read of a plan, the search for the current block, `move_rest()` and a handover, for nights of 10 and 100 blocks. A usual night has 5 to 20 blocks. It also measures the turns, a read of the list and the start of a song, for 40 and 400 singers with three songs each. A busy night has about 40 singers.

@@ -19,7 +19,8 @@ Drive access works on Linux (SG_IO), Windows (SCSI pass-through) and macOS (the 
 | `deckcast/cd/ctdb.hpp` | `CtdbEntry`, `CtdbData`, `ctdb_toc`, `ctdb_lookup_url`, `parse_ctdb_response`, `CtdbTrackMatch`, `CtdbAccumulator`, the repair (`CtdbCheck`, `CtdbRepair`, `CtdbFix`, `ctdb_parity_bytes`) and the submission (`CtdbSubmitInfo`, `CtdbSubmission`, `ctdb_submit_url`, `ctdb_reduce_submission`, `ctdb_submit_body`, `parse_ctdb_submit_response`) |
 | `deckcast/cd/drive.hpp` | `ScsiTransport`, `ScsiStatus`, `open_scsi_transport`, `list_cd_drives` and `Drive` |
 | `deckcast/cd/drive_tools.hpp` | The drive tools: `rezero`, `lock_tray`, `synchronize_cache`, `close_disc`, `read_profiles`, `read_capabilities`, `read_region`, `set_region`, `read_format_capacities` and `format_bd_re`, with their command builders and parsers |
-| `deckcast/cd/ripper.hpp` | `SectorReader`, `DriveSectorReader`, `RipOptions`, `TrackRip` and `rip_track` |
+| `deckcast/cd/disc_reader.hpp` | `DiscReader`, `DriveReader` and `ReaderDpmProbe` |
+| `deckcast/cd/ripper.hpp` | `RipOptions`, `TrackRip` and `rip_track` |
 | `deckcast/cd/offset.hpp` | The read offset of a drive: `frame_checksum`, `find_read_offsets`, `detect_read_offset`, `merge_offset_votes`, `OffsetFinder`, and the AccurateRip drive offset list (`accuraterip_drive_name`, `drive_offsets_url`, `parse_drive_offsets`, `find_drive_offset`) |
 | `deckcast/cd/rip_log.hpp` | `RipLog`, `RipLogTrack`, `format_msf` and `format_rip_log` |
 | `deckcast/cd/burn.hpp` | `BurnTrack`, `DiscLayout`, `validate_layout`, `make_cue_sheet`, `BurnOptions`, `write_disc`, `validate_tao_layout`, `write_disc_tao` and `blank_disc` |
@@ -74,9 +75,23 @@ If another program does not let the disc unmount, or holds the drive, the open f
 - A command that the drive refuses gives an error with the sense key, ASC and ASCQ in the message. No disc (ASC 3Ah) gives `not_found`. An illegal request gives `unsupported`. Not ready and unit attention give `conflict`, because a retry can succeed. Other errors, such as a medium error, give `io`.
 - `read_best_toc()` uses the full TOC when the drive gives it, and otherwise format 0.
 
+## Disc readers
+
+A task reads the sectors of a disc through `DiscReader`. `DriveReader` reads the disc in a drive. An emulated disc in a test is also a `DiscReader`. A subclass overrides only the reads that it can do. The other reads fail with `unsupported`.
+
+| Function | Bytes for each sector | `DriveReader` sends |
+| --- | --- | --- |
+| `read()` | 2352 of audio, and 294 of C2 pointers | READ CD |
+| `read_raw()` | 2352 of any sector type, and 96 of the sub-channel | READ CD |
+| `read_data()` | 2048 | READ (10), 32 sectors at most |
+
+- `defeat_cache()` and `defeat_raw_cache()` make the next read come from the disc. `DriveReader` reads a sector that is far away.
+- `ReaderDpmProbe` measures the data position of a disc through a `DiscReader`.
+- `SectorReader` and `DriveSectorReader` are the old names of the two classes. Use the new names in new code.
+
 ## Secure ripping
 
-`rip_track()` rips one audio track. It reads through a `SectorReader`: `DriveSectorReader` for a drive, or another reader, for example an emulated disc in tests.
+`rip_track()` rips one audio track. It reads through a `DiscReader`: `DriveReader` for a drive, or another reader, for example an emulated disc in tests.
 
 For each batch of sectors (`batch_sectors`, 16 by default):
 
@@ -98,7 +113,7 @@ The read offset correction of a drive (`RipOptions::read_offset`) must be correc
 **Key discs.** A key disc is a disc in the AccurateRip database. The database keeps the checksum of frame 450 of each track: the sum of (i + 1) times sample i of the sector 450 sectors after the start of the track, for i from 0 to 587 (32-bit, with wrap). `frame_checksum()` calculates it.
 
 1. Read the TOC, then get the database file of the disc (`AccurateRipId::url()`), and read it with `parse_accuraterip()`.
-2. `detect_read_offset()` reads the sectors from 450 - m to 451 + m of each track that is long enough, with no offset correction. m is `offset_margin_sectors(range)`: 6 sectors for the default range of 3000 samples, and at most 10 sectors (5880 samples). Give it a `SectorReader` that does not correct the offset (`DriveSectorReader`).
+2. `detect_read_offset()` reads the sectors from 450 - m to 451 + m of each track that is long enough, with no offset correction. m is `offset_margin_sectors(range)`: 6 sectors for the default range of 3000 samples, and at most 10 sectors (5880 samples). Give it a `DiscReader` that does not correct the offset (`DriveReader`).
 3. `find_read_offsets()` calculates the checksum of the raw frame at each shift from -range to range. When the frame moves by one sample, the checksum changes by -(the sum of the frame) + 588 times the new sample, so each shift costs a few operations. Each shift whose checksum is the frame 450 checksum of an entry is a vote: the tracks that match and the sum of their confidence. A drive that needs the correction R gives the correct audio at the raw position j + R, so the vote of the main pressing is at R.
 4. A different pressing of the disc gives a second vote at R plus the shift of the pressing. Thus use more than one disc. `OffsetFinder` adds the votes of each disc. Its decision is found when the best offset matches at least 3 tracks on at least 2 discs, and no other offset has as many tracks.
 
@@ -435,7 +450,7 @@ The text form has a header with the title and the performer (from the first CD-T
 
 ### Read-back verification
 
-`verify_disc()` reads a written disc again and compares it with the audio stream that was written. Give it a `SectorReader` (for example `DriveSectorReader`), the `DiscLayout` and a `BurnSource` that gives the same stream as the write.
+`verify_disc()` reads a written disc again and compares it with the audio stream that was written. Give it a `DiscReader` (for example `DriveReader`), the `DiscLayout` and a `BurnSource` that gives the same stream as the write.
 
 1. The shift search. The source is read up to the first sample that is not zero, and the next `probe_samples` samples (1 s) are kept. The disc is read around that position. The shifts from 0 to `max_shift` samples are tried in order of size (0, 1, -1, 2, -2 ...). The first shift that makes the disc the same as the probe is the result. A shift that is not 0 tells that the write offset and the read offset together are not correct.
 2. The comparison. The disc is read from LBA 0 to the lead-out with the read offset correction (`read_offset`, as in `RipOptions`). Each sector is compared with the source, after the shift is removed. A sector that is not the same is read again with the cache defeated, at most `max_reads` reads in total. The read that has the fewest different samples is kept.

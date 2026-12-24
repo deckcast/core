@@ -67,11 +67,63 @@ CREATE INDEX venue_moment_night ON venue_moment (night_id);
 CREATE INDEX venue_handover_night ON venue_handover (night_id);
 )sql";
 
+// Version 2 has no foreign key from a song to its singer, for the same reason. The store removes the songs first.
+
+/// Version 2: the singers, their songs and the settings of their turns.
+constexpr std::string_view v2 = R"sql(
+{TABLE} venue_singer (
+    id {ID},
+    night_id BIGINT NOT NULL,
+    singer_name {TEXT}(200) NOT NULL,
+    host_note {TEXT}(200) DEFAULT '' NOT NULL,
+    list_place BIGINT NOT NULL,
+    is_held INTEGER DEFAULT 0 NOT NULL,
+    turns_sung BIGINT DEFAULT 0 NOT NULL,
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+
+{TABLE} venue_song (
+    id {ID},
+    night_id BIGINT NOT NULL,
+    singer_id BIGINT NOT NULL,
+    track_id BIGINT DEFAULT 0 NOT NULL,
+    title {TEXT}(200) NOT NULL,
+    artist {TEXT}(200) DEFAULT '' NOT NULL,
+    key_shift INTEGER DEFAULT 0 NOT NULL,
+    length_ms BIGINT DEFAULT 0 NOT NULL,
+    list_place BIGINT NOT NULL,
+    state INTEGER DEFAULT 0 NOT NULL,
+    app_name {TEXT}(100) DEFAULT '' NOT NULL,
+    queued_ms BIGINT DEFAULT 0 NOT NULL,
+    started_ms BIGINT DEFAULT 0 NOT NULL,
+    ended_ms BIGINT DEFAULT 0 NOT NULL,
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+
+{TABLE} venue_turns (
+    night_id BIGINT NOT NULL PRIMARY KEY,
+    rule_kind INTEGER NOT NULL,
+    next_singer_id BIGINT NOT NULL,
+    tracks_between BIGINT NOT NULL,
+    track_ms BIGINT NOT NULL,
+    change_ms BIGINT NOT NULL,
+    stop_ms BIGINT NOT NULL,
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+)sql";
+
+/// The indexes of version 2.
+constexpr std::string_view v2_indexes = R"sql(
+CREATE INDEX venue_singer_night ON venue_singer (night_id);
+CREATE INDEX venue_song_night ON venue_song (night_id);
+)sql";
+
 }  // namespace
 
 /// Makes the steps one time, at the first use.
 std::span<const db::Migration> schema_of(db::Backend backend) {
-    static const db::PortableSchema schema{{1, "nights, blocks, moments and handovers", v1, v1_indexes}};
+    static const db::PortableSchema schema{{1, "nights, blocks, moments and handovers", v1, v1_indexes},
+                                           {2, "singers, songs and turns", v2, v2_indexes}};
     return schema.steps(backend);
 }
 

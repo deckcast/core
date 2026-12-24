@@ -21,9 +21,6 @@
 
 namespace dc::cd {
 
-/// The bytes of user data in one data sector (Mode 1, and all DVD and BD sectors).
-inline constexpr usize data_sector_bytes = 2048;
-
 /// The sectors in one WRITE command of a data write: 32 KiB, one ECC block of a DVD.
 inline constexpr s32 data_sectors_per_write = 16;
 

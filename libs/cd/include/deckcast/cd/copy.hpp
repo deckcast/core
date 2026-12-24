@@ -63,7 +63,7 @@ struct DiscRip {
 /// order, each with the pregap of the next track at its end. This is the stream that write_disc()
 /// needs for the layout of scan_layout(). It fails like rip_track(), and with unsupported for a disc
 /// whose first audio track does not start at LBA 0.
-[[nodiscard]] Result<DiscRip> rip_disc(SectorReader& reader, const Toc& toc, const RipOptions& options,
+[[nodiscard]] Result<DiscRip> rip_disc(DiscReader& reader, const Toc& toc, const RipOptions& options,
                                        const AudioSink& sink, const CopyProgress& progress = {});
 
 /// The settings of a disc copy.

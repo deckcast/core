@@ -126,7 +126,7 @@ std::vector<OffsetVote> find_read_offsets(const std::vector<AccurateRipEntry>& e
 }
 
 /// Reads 2m + 1 sectors around sector 450 of each track that ends after them.
-Result<std::vector<OffsetVote>> detect_read_offset(SectorReader& reader, const Toc& toc,
+Result<std::vector<OffsetVote>> detect_read_offset(DiscReader& reader, const Toc& toc,
                                                    const std::vector<AccurateRipEntry>& entries, s32 range) {
     if (range < 1 || range > offset_search_range_max) {
         return fail(ErrorCode::invalid_argument, "The offset search range must be 1 to 5880 samples");

@@ -12,6 +12,8 @@
 #include "ffmpeg.hpp"
 
 extern "C" {
+#include <libavutil/buffer.h>
+#include <libavutil/imgutils.h>
 #include <libswscale/swscale.h>
 }
 
@@ -48,6 +50,49 @@ int color_matrix(const AVFrame& frame) noexcept {
     }
 }
 
+/// Copies frames of a hardware decoder to normal memory. The decoder has a small number of buffers and stops when they
+/// are all in use, and the processor reads them slowly.
+class FrameCopier {
+public:
+    /// Copies the pixels, the time and the colours. Returns nullptr when there is no memory.
+    std::shared_ptr<AVFrame> copy(const AVFrame& from) {
+        const auto format = static_cast<AVPixelFormat>(from.format);
+        const int size = av_image_get_buffer_size(format, from.width, from.height, kAlign);
+        if (size <= 0) {
+            return nullptr;
+        }
+        if (!pool_ || size != size_) {
+            pool_.reset(av_buffer_pool_init(static_cast<usize>(size), nullptr));
+            size_ = size;
+        }
+        std::shared_ptr<AVFrame> to(av_frame_alloc(), FrameFreer{});
+        if (!pool_ || !to) {
+            return nullptr;
+        }
+        to->buf[0] = av_buffer_pool_get(pool_.get());
+        if (to->buf[0] == nullptr) {
+            return nullptr;
+        }
+        to->format = from.format;
+        to->width = from.width;
+        to->height = from.height;
+        av_image_fill_arrays(to->data, to->linesize, to->buf[0]->data, format, from.width, from.height, kAlign);
+        const bool copied = av_frame_copy(to.get(), &from) >= 0 && av_frame_copy_props(to.get(), &from) >= 0;
+        return copied ? to : nullptr;
+    }
+
+private:
+    /// The alignment of the rows, for the vector code of FFmpeg.
+    static constexpr int kAlign = 64;
+    /// Frees a pool when its last buffer comes back.
+    struct PoolFreer {
+        /// Gives the pool back.
+        void operator()(AVBufferPool* p) const noexcept { av_buffer_pool_uninit(&p); }
+    };
+    std::unique_ptr<AVBufferPool, PoolFreer> pool_;
+    int size_{0};
+};
+
 }  // namespace
 
 // --- VideoFrame ---------------------------------------------------------------------------
@@ -69,6 +114,29 @@ f64 VideoFrame::display_aspect() const noexcept {
                : 0.0;
 }
 
+/// Gives the planes of the two 8-bit 4:2:0 formats. They are the same, but one has the full range.
+std::optional<VideoPlanes> VideoFrame::planes() const noexcept {
+    if (!frame_ || (frame_->format != AV_PIX_FMT_YUV420P && frame_->format != AV_PIX_FMT_YUVJ420P)) {
+        return std::nullopt;
+    }
+    VideoPlanes out;
+    for (usize i = 0; i < out.data.size(); ++i) {
+        if (frame_->linesize[i] <= 0) {
+            return std::nullopt;  // Rows from the bottom.
+        }
+        out.data[i] = frame_->data[i];
+        out.stride[i] = static_cast<usize>(frame_->linesize[i]);
+    }
+    out.width = width();
+    out.height = height();
+    const int matrix = color_matrix(*frame_);
+    out.matrix = matrix == SWS_CS_ITU601   ? VideoMatrix::bt601
+                 : matrix == SWS_CS_BT2020 ? VideoMatrix::bt2020
+                                           : VideoMatrix::bt709;
+    out.full_range = frame_->format == AV_PIX_FMT_YUVJ420P || frame_->color_range == AVCOL_RANGE_JPEG;
+    return out;
+}
+
 // --- VideoReader --------------------------------------------------------------------------
 
 /// The FFmpeg objects and the state of a reader.
@@ -88,6 +156,8 @@ struct VideoReader::Impl {
     f64 seek_margin{0.0};              ///< How long before skip_to the input started to read, in seconds.
     bool draining{false};              ///< The input ended and the decoder gives its last frames.
     bool frame_since_start{false};     ///< A frame came since the last start, so a loop can make progress.
+    bool hardware{false};              ///< The decoder is the hardware of the board.
+    FrameCopier copier;                ///< For the frames of the hardware.
     SteadyClock::time_point deadline;  ///< When the current call must stop to wait.
 
     /// Tells if the caller cancelled.
@@ -115,6 +185,48 @@ struct VideoReader::Impl {
         return av_fail(code, what + " " + url);
     }
 
+    /// Opens a decoder for the stream. Returns 0 or the error of FFmpeg.
+    int open_decoder(const AVCodec& decoder) {
+        const AVStream& stream = *input->streams[index];
+        codec.reset(avcodec_alloc_context3(&decoder));
+        if (!codec) {
+            return AVERROR(ENOMEM);
+        }
+        avcodec_parameters_to_context(codec.get(), stream.codecpar);
+        codec->pkt_timebase = stream.time_base;
+        codec->thread_count = options.threads;
+        return avcodec_open2(codec.get(), &decoder, nullptr);
+    }
+
+    /// Opens the decoder of the hardware when the options ask for it and the board has one, or else the given decoder.
+    Result<void> choose_decoder(const AVCodec& software) {
+        if (options.hardware) {
+            const std::string name = std::string(avcodec_get_name(software.id)) + "_v4l2m2m";
+            const AVCodec* const found = avcodec_find_decoder_by_name(name.c_str());
+            hardware = found != nullptr && open_decoder(*found) == 0;
+        }
+        if (!hardware) {
+            if (const int rc = open_decoder(software); rc < 0) {
+                return failure(rc, "Cannot open the video decoder of");
+            }
+        }
+        info.decoder = codec->codec->name;
+        return {};
+    }
+
+    /// Removes the frames in the decoder after a move. The V4L2 decoder of FFmpeg cannot do this after the end of the
+    /// input, so it opens again.
+    Result<void> clear_decoder() {
+        if (!hardware) {
+            avcodec_flush_buffers(codec.get());
+            return {};
+        }
+        const AVCodec& decoder = *codec->codec;
+        codec.reset();  // The board can have only a small number of decoders.
+        const int rc = open_decoder(decoder);
+        return rc < 0 ? Result<void>(failure(rc, "Cannot open the video decoder of")) : Result<void>{};
+    }
+
     /// Moves the input to a time in seconds from its start, and removes the state of the decoder.
     Result<void> move_to(f64 seconds) {
         start_timer();
@@ -129,7 +241,9 @@ struct VideoReader::Impl {
         if (rc < 0) {
             return failure(rc, "Cannot move in");
         }
-        avcodec_flush_buffers(codec.get());
+        if (auto cleared = clear_decoder(); !cleared.ok()) {
+            return cleared.error();
+        }
         draining = false;
         frame_since_start = false;
         return {};
@@ -235,15 +349,8 @@ Result<std::unique_ptr<VideoReader>> VideoReader::open_url(const std::string& ur
         raw->streams[i]->discard = static_cast<int>(i) == s.index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
     }
     const AVStream& stream = *raw->streams[s.index];
-    s.codec.reset(avcodec_alloc_context3(decoder));
-    if (!s.codec) {
-        return fail(ErrorCode::internal, "Out of memory for FFmpeg");
-    }
-    avcodec_parameters_to_context(s.codec.get(), stream.codecpar);
-    s.codec->pkt_timebase = stream.time_base;
-    s.codec->thread_count = options.threads;
-    if (const int rc = avcodec_open2(s.codec.get(), decoder, nullptr); rc < 0) {
-        return s.failure(rc, "Cannot open the video decoder of");
+    if (auto opened = s.choose_decoder(*decoder); !opened.ok()) {
+        return opened.error();
     }
     s.time_base = av_q2d(stream.time_base);
     s.start = stream.start_time != AV_NOPTS_VALUE ? static_cast<f64>(stream.start_time) * s.time_base : 0.0;
@@ -285,6 +392,12 @@ Result<VideoFrame> VideoReader::read() {
                 continue;  // The seek went to the key frame before the target.
             }
             s.skip_to.reset();
+            if (s.hardware) {
+                frame = s.copier.copy(*frame);
+                if (!frame) {
+                    return fail(ErrorCode::internal, "Out of memory for FFmpeg");
+                }
+            }
             out.frame_ = std::move(frame);
             return out;
         }

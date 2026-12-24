@@ -22,7 +22,7 @@ EmulatedDisc small_disc() {
 }
 
 /// Rips a track and gives the result and the audio.
-std::pair<Result<TrackRip>, std::vector<u8>> rip(SectorReader& reader, const Toc& toc, usize index,
+std::pair<Result<TrackRip>, std::vector<u8>> rip(DiscReader& reader, const Toc& toc, usize index,
                                                  const RipOptions& options) {
     std::vector<u8> audio;
     auto result = rip_track(reader, toc, index, options, [&](std::span<const u8> part) -> Result<void> {

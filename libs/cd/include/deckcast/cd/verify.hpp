@@ -63,7 +63,7 @@ using VerifyProgress = std::function<bool(f64)>;
 /// source, after the shift is removed. Samples that the shift moves before LBA 0 or after the
 /// lead-out are not compared. It fails with invalid_argument for a bad layout or bad options, with
 /// conflict when progress cancels, and with the failure of the reader or the source.
-[[nodiscard]] Result<VerifyReport> verify_disc(SectorReader& reader, const DiscLayout& layout, const BurnSource& source,
+[[nodiscard]] Result<VerifyReport> verify_disc(DiscReader& reader, const DiscLayout& layout, const BurnSource& source,
                                                const VerifyOptions& options = {}, const VerifyProgress& progress = {});
 
 }  // namespace dc::cd

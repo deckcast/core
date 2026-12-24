@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs_jobs/drive_image.hpp>
+#include <deckcast/fs_jobs/image_browse.hpp>
 #include <deckcast/fs_jobs/image_convert.hpp>
+#include <deckcast/fs_jobs/usb_write.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -68,5 +72,81 @@ void BM_AllChecksums16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(kBytes));
 }
 BENCHMARK(BM_AllChecksums16MiB)->Unit(benchmark::kMillisecond);
+
+/// Writes a 16 MiB image file to two drives in memory and verifies them.
+void BM_UsbWrite16MiBTwoDrives(benchmark::State& state) {
+    const fs_jobs::test::ScratchDir dir("dc_bench_usb");
+    const auto file = dir.path() / "in.img";
+    write_pattern(file);
+    fs::MemoryDrive first(kBytes * 2);
+    fs::MemoryDrive second(kBytes * 2);
+    fs_jobs::UsbWriteJob job(file, {{"first", &first}, {"second", &second}});
+    for (auto _ : state) {
+        const auto result = job.run();
+        if (!result.ok() || !result.value().ok()) {
+            state.SkipWithError("The write failed");
+            break;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(kBytes));
+}
+BENCHMARK(BM_UsbWrite16MiBTwoDrives)->Unit(benchmark::kMillisecond);
+
+/// Reads a 16 MiB drive in memory into an image file and verifies the file.
+void BM_DriveRead16MiB(benchmark::State& state) {
+    const fs_jobs::test::ScratchDir dir("dc_bench_drive");
+    fs::MemoryDrive drive(kBytes, 512, 0x5A);
+    fs_jobs::DriveReadJob job(drive, {dir.path() / "out.img", fs_jobs::DriveImageFormat::raw, true});
+    for (auto _ : state) {
+        if (!job.run().ok()) {
+            state.SkipWithError("The read failed");
+            break;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(kBytes));
+}
+BENCHMARK(BM_DriveRead16MiB)->Unit(benchmark::kMillisecond);
+
+/// Extracts all files of a 16 MiB volume (one file of 16 MiB and 64 small files) with the image browser: from an ISO
+/// file (argument 0) and from a BIN/CUE copy with raw 2352-byte sectors (argument 1).
+void BM_ExtractImage16MiB(benchmark::State& state) {
+    const fs_jobs::test::ScratchDir dir("dc_bench_extract");
+    const std::vector<u8> big(kBytes, 'x');
+    const std::vector<u8> small(3000, 's');
+    auto image = dir.path() / "in.iso";
+    {
+        fs::IsoBuilder builder;
+        const fs::DateTime date{2026, 12, 14, 0, 0, 0, 0};
+        (void)builder.add_file("/big.bin", big.size(), date, fs::bytes_reader(big));
+        for (int i = 0; i < 64; ++i) {
+            (void)builder.add_file("/small/file " + std::to_string(i) + ".txt", small.size(), date,
+                                   fs::bytes_reader(small));
+        }
+        auto sink = fs::FileSink::create(image, 2048);
+        if (!sink.ok() || !builder.build(*sink.value(), {}).ok()) {
+            state.SkipWithError("The ISO build failed");
+            return;
+        }
+    }
+    if (state.range(0) == 1) {
+        fs_jobs::ImageConvertSettings settings;
+        settings.input = image;
+        settings.output = dir.path() / "copy.cue";
+        if (!fs_jobs::ImageConvertJob(settings).run().ok()) {
+            state.SkipWithError("The BIN/CUE copy failed");
+            return;
+        }
+        image = settings.output;
+    }
+    for (auto _ : state) {
+        auto browser = fs_jobs::open_image_browser(image);
+        if (!browser.ok() || !browser.value()->extract("/", dir.path() / "out").ok()) {
+            state.SkipWithError("The extract failed");
+            break;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(big.size() + 64 * small.size()));
+}
+BENCHMARK(BM_ExtractImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 }  // namespace
