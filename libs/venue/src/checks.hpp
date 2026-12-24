@@ -19,6 +19,12 @@ inline constexpr usize max_text = 200;
 /// The longest name of a program, in bytes.
 inline constexpr usize max_app = 100;
 
+/// The longest name of a time zone, in bytes.
+inline constexpr usize max_zone = 100;
+
+/// The longest repeat rule, in bytes.
+inline constexpr usize max_rule = 500;
+
 /// Refuses a text that is longer than its column.
 [[nodiscard]] inline Result<void> check_text(std::initializer_list<std::string_view> texts, std::string_view app = {}) {
     for (const std::string_view text : texts) {

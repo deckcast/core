@@ -52,8 +52,9 @@ class VenueTest : public db::test::BackendTest {
 protected:
     /// Names the tables, the children first.
     VenueTest()
-        : BackendTest({"venue_turns", "venue_song", "venue_singer", "venue_handover", "venue_moment", "venue_block",
-                       "venue_night", "dc_schema_version", "dc_module_version", "dc_change"}) {}
+        : BackendTest({"venue_series_night", "venue_series", "venue_turns", "venue_song", "venue_singer",
+                       "venue_handover", "venue_moment", "venue_block", "venue_night", "dc_schema_version",
+                       "dc_module_version", "dc_change"}) {}
 
     /// Sets the file for SQLite.
     void SetUp() override {
