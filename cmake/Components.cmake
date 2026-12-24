@@ -31,7 +31,7 @@ set(_dc_needs_stems base dsp)  # Also dc_net, for the model download, when it is
 set(_dc_needs_cd base formats)
 set(_dc_needs_fs base formats)
 set(_dc_needs_fs_jobs base formats fs)
-set(_dc_needs_disc_jobs base dsp formats cd media net tags)
+set(_dc_needs_disc_jobs base dsp formats fs cd dvd media net tags)
 set(_dc_needs_mastering base dsp formats cd fx)
 set(_dc_needs_dvd base)
 set(_dc_needs_vcd base fs)

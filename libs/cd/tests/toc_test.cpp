@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 namespace dc::cd {
 namespace {
 
@@ -134,6 +136,30 @@ TEST(Toc, FullTocNeedsLeadouts) {
     full_entry(response, 1, 0x0, 1, 0);
     set_length(response);
     EXPECT_FALSE(parse_full_toc(response).ok());
+}
+
+/// Checks zero, one sector and the change from 74 sectors to one second.
+TEST(FormatSectorTime, ZeroAndSmallValues) {
+    EXPECT_EQ(format_sector_time(0), "0:00.00");
+    EXPECT_EQ(format_sector_time(1), "0:00.01");
+    EXPECT_EQ(format_sector_time(74), "0:00.74");
+    EXPECT_EQ(format_sector_time(75), "0:01.00");
+}
+
+/// Checks that the minutes do not wrap at 60 or at 99.
+TEST(FormatSectorTime, MinutesHaveNoLimit) {
+    EXPECT_EQ(format_sector_time(60 * 75), "1:00.00");
+    EXPECT_EQ(format_sector_time(3 * 60 * 75 + 42 * 75 + 8), "3:42.08");
+    EXPECT_EQ(format_sector_time(80 * 60 * 75), "80:00.00");
+    EXPECT_EQ(format_sector_time(150 * 60 * 75), "150:00.00");
+}
+
+/// Checks the minus sign of positions before LBA 0.
+TEST(FormatSectorTime, NegativeValues) {
+    EXPECT_EQ(format_sector_time(-150), "-0:02.00");
+    EXPECT_EQ(format_sector_time(-1), "-0:00.01");
+    // The smallest value does not overflow.
+    EXPECT_FALSE(format_sector_time(std::numeric_limits<s64>::min()).empty());
 }
 
 }  // namespace

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace dc::cd {
@@ -99,5 +100,9 @@ struct SessionInfo {
 /// with the Q sub-channel entries of the lead-in of each session. It gives session numbers and the
 /// lead-out of each session.
 [[nodiscard]] Result<Toc> parse_full_toc(std::span<const u8> response);
+
+/// Gives a length or a position in sectors as "m:ss.ff", the form of a track table. The minutes have no limit, and
+/// "ff" is the sector in the second (00 to 74). A negative value gets a minus sign, for example "-0:02.00".
+[[nodiscard]] std::string format_sector_time(s64 sectors);
 
 }  // namespace dc::cd

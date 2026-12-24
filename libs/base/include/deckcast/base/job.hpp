@@ -68,6 +68,11 @@ private:
     std::string step_;
 };
 
+/// Makes the control of a job from a progress function that takes only the fraction, not the name of the step.
+/// @param progress  Receives the fraction from 0 to 1. Can be empty.
+/// @param cancel    The cancel flag, which can be null. It must live longer than the control.
+[[nodiscard]] JobControl fraction_control(std::function<void(f64)> progress, const std::atomic<bool>* cancel = nullptr);
+
 /// The base class of a long task that gives a Report. A subclass gives only execute(). The base stops a cancelled job
 /// before it starts, commits the output files when execute() succeeds, and removes them when it fails.
 template <class Report>

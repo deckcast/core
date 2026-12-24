@@ -37,6 +37,16 @@ struct BreakPoint {
 /// Gives the sector of the title VOBS (VTS_TT_VOBS, at 0xC4 of VTSI_MAT) from the start of a VTS IFO file.
 [[nodiscard]] Result<u32> title_vobs_sector(std::span<const u8> vts_ifo);
 
+/// The VTS IFO file of one title set on a disc.
+struct TitleSetFile {
+    u64 sector{0};          ///< The first sector of the file on the disc.
+    std::vector<u8> bytes;  ///< The bytes of the file.
+};
+
+/// Gives the break points of all the title sets as disc sectors, in the order of the sets. Fails with the errors of
+/// title_vobs_sector() and title_break_points().
+[[nodiscard]] Result<std::vector<BreakPoint>> disc_break_points(std::span<const TitleSetFile> title_sets);
+
 /// A chosen layer break.
 struct LayerBreak {
     u64 layer0_sectors{0};   ///< The sectors on layer 0: the first sector of layer 1. A multiple of 16.
