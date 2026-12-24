@@ -32,6 +32,7 @@ struct Command {
     std::function<void()> action{};      ///< Does the command.
     std::function<bool()> enabled{};     ///< Tells if the command can run now. Without it, it always can.
     std::function<bool()> checked{};     ///< Tells if the menu shows a check mark. Without it, there is none.
+    std::function<bool()> visible{};     ///< Tells if the menus show the command. Without it, they always do.
     std::function<bool()> hot_key_if{};  ///< Tells if the hot key acts now, for example only while a list has the
                                          ///< focus. It does not change the menu item. Without it, the key always acts.
 };
@@ -60,6 +61,10 @@ public:
     /// Gives a command by its id, or nullptr. The pointer is valid until the next add.
     [[nodiscard]] const Command* find(std::string_view id) const noexcept;
 
+    /// Changes the text of a command, for example after the user renamed a view. Does nothing when there is no such
+    /// command.
+    void set_label(std::string_view id, std::string label);
+
     /// Uses the hot keys that the user chose. Each other command gets its default hot key, unless the user gave that
     /// key to a different command. When two chosen hot keys are the same, only the first command of the table gets it.
     void set_hot_keys(const HotKeys& chosen);
@@ -78,6 +83,9 @@ public:
 
     /// Tells if a command has a check mark now.
     [[nodiscard]] bool checked(std::string_view id) const;
+
+    /// Tells if the menus show a command now. It is true for an id that is not in the table, so that the fault shows.
+    [[nodiscard]] bool visible(std::string_view id) const;
 
     /// Does a command. Gives false when the command is not there or cannot run now.
     bool run(std::string_view id) const;

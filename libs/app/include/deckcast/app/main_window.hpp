@@ -27,6 +27,8 @@ namespace dc::app {
 class PanelView;
 class SettingsDialog;
 class SettingsPage;
+class ViewEditor;
+struct ViewDraft;
 
 /// The pages of the settings window, in their order.
 using SettingsPages = std::vector<std::unique_ptr<SettingsPage>>;
@@ -63,6 +65,8 @@ public:
     virtual void page_shown(usize page) = 0;
     /// Runs after the user changed hot keys. The default does nothing.
     virtual void hot_keys_changed() {}
+    /// Runs after the names or the number of the pages changed. The default does nothing.
+    virtual void pages_changed() {}
 
 protected:
     /// Makes the base part.
@@ -75,14 +79,16 @@ protected:
 /// A row of tabs. Each tab runs a command, and is on while its page is on the screen.
 class PageTabs final : public ui::Stack, public Navigation {
 public:
-    /// Makes one tab for each command. Tab 0 is for page 0. The label of the command is the text, and the hot key is
-    /// the tooltip. The table must live longer than the tabs.
+    /// Makes one tab for each command. The first visible tab is for page 0. The label of the command is the text, and
+    /// the hot key is the tooltip. The table must live longer than the tabs.
     PageTabs(const CommandTable& commands, const std::vector<std::string>& ids);
 
     /// Turns on the tab of the page.
     void page_shown(usize page) override;
     /// Writes the new hot keys in the tooltips.
     void hot_keys_changed() override;
+    /// Writes the new labels, and hides the tabs of commands that are not visible.
+    void pages_changed() override;
 
 private:
     const CommandTable& commands_;
@@ -145,6 +151,10 @@ public:
     /// Gives nullptr when there is no page.
     SettingsDialog* show_settings(std::string_view page = {});
 
+    /// Opens the window to make, change and delete the views of the movable panels. Gives nullptr when the window has
+    /// no movable panels or when the layout is locked.
+    ViewEditor* show_view_editor();
+
     /// Tells if the program can close now. To ask the user, show a dialog, give false, and call quit() from the
     /// dialog. The default gives true.
     [[nodiscard]] virtual bool can_close() { return true; }
@@ -187,10 +197,15 @@ protected:
     /// Uses movable panels for the pages, and saves each change of the user. Call add_panel_commands first.
     void use_panels(PanelView& panels);
     /// Adds the commands for movable panels: "layout.lock" (Ctrl+L), "layout.reset", and "panel.<id>" for each panel to
-    /// show or hide it. Call it before add_menus.
+    /// show or hide it. For the views, it adds "view.1" to "view.12" (Ctrl+1 to Ctrl+9 for the first nine),
+    /// "view.next" (Ctrl+Tab), "view.previous" (Ctrl+Shift+Tab) and "view.edit". Call it before add_menus.
     void add_panel_commands(const std::vector<PanelName>& panels);
     /// Gives the entries of the Window menu for the commands of add_panel_commands.
     [[nodiscard]] static std::vector<CommandMenuItem> panel_menu(const std::vector<PanelName>& panels);
+    /// Gives the ids "view.1" to "view.12" of add_panel_commands, for PageTabs. Only the views that exist show.
+    [[nodiscard]] static std::vector<std::string> view_commands();
+    /// Gives the entries of the View menu for the commands of add_panel_commands.
+    [[nodiscard]] static std::vector<CommandMenuItem> view_menu();
     /// Uses a navigation for show_page. It is a widget in the frame, or a member of the derived class.
     void use_navigation(Navigation& navigation) { navigation_ = &navigation; }
     /// Adds the status bar.
@@ -220,6 +235,11 @@ private:
 
     /// Gives the outer column.
     [[nodiscard]] ui::Stack& frame() const;
+
+    /// Shows the present names of the views in the commands and the navigation.
+    void update_views();
+    /// Uses the views and the hot keys of the view editor, and saves them.
+    void save_views(const std::vector<ViewDraft>& drafts);
 
     CommandTable commands_;
     WindowActions actions_;

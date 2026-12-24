@@ -11,6 +11,7 @@ dc_add_library(app
     src/page.cpp
     src/panel_view.cpp
     src/settings_window.cpp
+    src/view_editor.cpp
     src/view_layout.cpp
   DEPS
     deckcast::base
@@ -25,6 +26,7 @@ dc_add_library(app
     tests/page_test.cpp
     tests/panel_view_test.cpp
     tests/settings_window_test.cpp
+    tests/view_editor_test.cpp
     tests/view_layout_test.cpp
   BENCHMARKS
     bench/app_bench.cpp)

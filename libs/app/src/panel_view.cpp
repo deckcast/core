@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <sstream>
 #include <utility>
 
 namespace dc::app {
@@ -22,6 +23,27 @@ f32 along(LayoutAxis axis, ui::Point p) noexcept {
     return axis == LayoutAxis::x ? p.x : p.y;
 }
 
+/// Writes the ids of views with a space between them.
+std::string join_ids(const std::vector<NamedView>& views) {
+    std::string out;
+    for (const NamedView& v : views) {
+        out.append(out.empty() ? "" : " ").append(v.layout.id());
+    }
+    return out;
+}
+
+/// Reads a text of join_ids. It ignores an id with a dot, because the settings cannot have it as one key.
+std::vector<std::string> split_ids(const std::string& text) {
+    std::vector<std::string> out;
+    std::istringstream words(text);
+    for (std::string word; words >> word;) {
+        if (word.find('.') == std::string::npos) {
+            out.push_back(word);
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 /// Connects the handle of the panel. The panel stays hidden until a view shows it.
@@ -37,11 +59,58 @@ ui::Panel& PanelView::add_panel(std::string id, const std::string& title) {
 }
 
 /// Keeps a second copy for reset.
-void PanelView::add_view(ViewLayout layout) {
-    views_.push_back({layout, layout});
+void PanelView::add_view(std::string name, const ViewLayout& layout) {
+    if (views_.size() >= kMaxViews) {
+        return;
+    }
+    NamedView view{std::move(name), layout};
+    add_missing_panels(view.layout);
+    originals_.push_back(view);
+    views_.push_back(std::move(view));
     if (views_.size() == 1) {
         refresh(false);
     }
+}
+
+/// The new list can have panels in a view that this program does not have. They stay in the layout and do nothing.
+void PanelView::set_views(std::vector<NamedView> views) {
+    std::vector<NamedView> next;
+    for (NamedView& v : views) {
+        const auto same_id = [&v](const NamedView& other) { return other.layout.id() == v.layout.id(); };
+        if (next.size() < kMaxViews && std::ranges::none_of(next, same_id)) {
+            add_missing_panels(v.layout);
+            next.push_back(std::move(v));
+        }
+    }
+    if (next.empty()) {
+        return;
+    }
+    const std::string shown = views_.empty() ? std::string() : layout().id();
+    views_ = std::move(next);
+    const auto it = std::ranges::find_if(views_, [&](const NamedView& v) { return v.layout.id() == shown; });
+    current_ = it != views_.end() ? static_cast<usize>(it - views_.begin()) : std::min(current_, views_.size() - 1);
+    stop_drag();
+    refresh(true);
+}
+
+/// There are few views, so a search from the start is fast.
+const NamedView* PanelView::original(std::string_view id) const noexcept {
+    const auto it = std::ranges::find_if(originals_, [id](const NamedView& v) { return v.layout.id() == id; });
+    return it == originals_.end() ? nullptr : &*it;
+}
+
+/// Lets the user show each panel in each view.
+void PanelView::add_missing_panels(ViewLayout& layout) const {
+    for (const Entry& e : panels_) {
+        layout.add_hidden(e.id);
+    }
+}
+
+/// Forgets the panel and the edges that the user holds.
+void PanelView::stop_drag() {
+    move_.reset();
+    edges_.clear();
+    resizing_ = false;
 }
 
 /// Stops a drag, because it belongs to the old view.
@@ -50,9 +119,7 @@ bool PanelView::show(usize index) {
         return false;
     }
     current_ = index;
-    move_.reset();
-    edges_.clear();
-    resizing_ = false;
+    stop_drag();
     refresh(false);
     return true;
 }
@@ -84,13 +151,18 @@ void PanelView::set_panel_shown(std::string_view id, bool shown) {
     }
 }
 
+/// Compares the layout with the layout of the program.
+bool PanelView::can_reset() const {
+    const NamedView* from = views_.empty() ? nullptr : original(layout().id());
+    return from != nullptr && from->layout != layout();
+}
+
 /// Copies the layout of the program.
 void PanelView::reset() {
-    if (locked_ || views_.empty() || views_[current_].layout == views_[current_].original) {
-        return;
+    if (!locked_ && can_reset()) {
+        views_[current_].layout = original(layout().id())->layout;
+        refresh(true);
     }
-    views_[current_].layout = views_[current_].original;
-    refresh(true);
 }
 
 /// Shows the lock in each panel. A drag that runs stops with no change.
@@ -99,31 +171,49 @@ void PanelView::set_locked(bool locked) {
         return;
     }
     locked_ = locked;
-    move_.reset();
-    edges_.clear();
-    resizing_ = false;
+    stop_drag();
     for (const Entry& e : panels_) {
         e.panel->grip()->set_locked(locked);
     }
     refresh(true);
 }
 
-/// Writes each view below its own id.
+/// A name is in the settings only when it is not the name in the program. Thus a program can change its own names.
 void PanelView::save(Settings& to) const {
     to.set("locked", locked_);
-    for (const View& v : views_) {
+    to.set("view_list", join_ids(views_));
+    to.set("program_views", join_ids(originals_));
+    for (const NamedView& v : views_) {
+        const NamedView* from = original(v.layout.id());
+        if (from == nullptr || from->name != v.name) {
+            to.set("view_names." + v.layout.id(), v.name);
+        }
         v.layout.save(to);
     }
 }
 
-/// Reads each view that the program has.
+/// Starts with the views in the list, then adds the views that the program did not have at the last save.
 void PanelView::load(const Settings& from) {
-    for (View& v : views_) {
-        (void)v.layout.load(from);
+    const std::vector<std::string> known = split_ids(from.get_string("program_views", {}));
+    std::vector<NamedView> next;
+    for (const std::string& id : split_ids(from.get_string("view_list", {}))) {
+        const NamedView* own = original(id);
+        if (own == nullptr && !id.starts_with(kUserView)) {
+            continue;  // A view of a different version of the program.
+        }
+        next.push_back(own != nullptr ? *own : NamedView{id, ViewLayout(id, {})});
+        next.back().name = from.get_string("view_names." + id, next.back().name);
+        add_missing_panels(next.back().layout);
+        (void)next.back().layout.load(from);
+    }
+    for (const NamedView& v : originals_) {
+        if (std::ranges::find(known, v.layout.id()) == known.end()) {
+            next.push_back(v);
+        }
     }
     const std::function<void()> on_change = std::exchange(on_change_, {});
+    set_views(std::move(next));
     set_locked(from.get_bool("locked", false));
-    refresh(false);
     on_change_ = on_change;
 }
 

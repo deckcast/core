@@ -25,13 +25,13 @@ public:
     /// Builds the window.
     explicit PanelWindow(ui::Root& root) : MainWindow(root, {}) {
         add_panel_commands(kPanels);
-        add_menus({{"Window", panel_menu(kPanels)}});
+        add_menus({{"View", view_menu()}, {"Window", panel_menu(kPanels)}});
         auto& view = add_body<PanelView>();
         for (const PanelName& p : kPanels) {
             view.add_panel(p.id, p.title).set_body(std::make_unique<ui::Label>(p.title));
         }
-        view.add_view({"first", {{"a", {0, 0, 60, 60}}, {"b", {60, 0, 60, 60}}, {"queue", {0, 60, 120, 60}}}});
-        view.add_view({"second", {{"queue", {}}}});
+        view.add_view("First", {"first", {{"a", {0, 0, 60, 60}}, {"b", {60, 0, 60, 60}}, {"queue", {0, 60, 120, 60}}}});
+        view.add_view("Second", {"second", {{"queue", {}}}});
         use_panels(view);
         panels = &view;
         set_actions({.save_layout = [this](const Settings& s) { saved.push_back(s); }});
@@ -175,7 +175,7 @@ TEST_F(PanelViewTest, CommandsShowAndHide) {
     EXPECT_TRUE(window_.commands().run("layout.reset"));
     EXPECT_EQ(panels().layout(), before);
     window_.show_page(1);
-    EXPECT_FALSE(window_.commands().enabled("panel.a"));  // The second view does not have this panel.
+    EXPECT_FALSE(window_.commands().checked("panel.a"));  // The second view starts without this panel.
     EXPECT_FALSE(panels().panel("a")->visible());
     EXPECT_TRUE(panels().panel("queue")->visible());
     EXPECT_FALSE(panels().show(2));

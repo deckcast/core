@@ -3,8 +3,9 @@
 #pragma once
 
 /// @file
-/// Functions that find and click widgets in the tests of dc_app.
+/// Functions that find and click widgets and press keys in the tests of dc_app.
 
+#include <deckcast/app/hot_key.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include <functional>
@@ -41,6 +42,16 @@ inline void click_button(ui::Root& root, const ui::Widget& from, const std::stri
         e.type = type;
         (void)root.dispatch(e);
     }
+}
+
+/// Sends a key with modifiers to the root.
+inline void press(ui::Root& root, const char* text) {
+    const HotKey key = parse_hot_key(text).value();
+    ui::KeyEvent e;
+    e.key = key.key;
+    e.character = key.character;
+    e.modifiers = key.modifiers;
+    (void)root.dispatch(e);
 }
 
 }  // namespace dc::app

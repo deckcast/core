@@ -33,7 +33,7 @@ std::vector<ui::MenuItem> make_items(const CommandTable& commands, const std::ve
             items.emplace_back(e.id, make_items(commands, e.submenu));
         } else if (e.id == kSeparator) {
             items.push_back(ui::MenuItem::separator());
-        } else {
+        } else if (commands.visible(e.id)) {
             items.push_back(commands.menu_item(e.id));
         }
     }
@@ -102,6 +102,13 @@ const Command* CommandTable::find(std::string_view id) const noexcept {
     return it == by_id_.end() ? nullptr : &commands_[it->second];
 }
 
+/// Keeps the hot key and the state functions.
+void CommandTable::set_label(std::string_view id, std::string label) {
+    if (const auto it = by_id_.find(id); it != by_id_.end()) {
+        commands_[it->second].label = std::move(label);
+    }
+}
+
 /// Gives out the chosen keys first, so that a chosen key wins over a default.
 void CommandTable::set_hot_keys(const HotKeys& chosen) {
     by_hot_key_.clear();
@@ -154,6 +161,12 @@ bool CommandTable::enabled(std::string_view id) const {
 bool CommandTable::checked(std::string_view id) const {
     const Command* c = find(id);
     return c != nullptr && state(c->checked, false);
+}
+
+/// Hides only a command that says so.
+bool CommandTable::visible(std::string_view id) const {
+    const Command* c = find(id);
+    return c == nullptr || state(c->visible, true);
 }
 
 /// Does a command that can run now.

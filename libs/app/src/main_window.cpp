@@ -5,8 +5,10 @@
 
 #include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/settings_window.hpp>
+#include <deckcast/app/view_editor.hpp>
 #include <deckcast/ui/about.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <unordered_set>
 #include <utility>
@@ -92,10 +94,22 @@ void PageTabs::hot_keys_changed() {
     }
 }
 
-/// Turns the other tabs off.
+/// Turns the other tabs off. A hidden tab has no page.
 void PageTabs::page_shown(usize page) {
+    usize visible = 0;
+    for (ui::ToggleButton* tab : tabs_) {
+        tab->set_on(tab->visible() && visible == page);
+        visible += tab->visible() ? usize{1} : usize{0};
+    }
+}
+
+/// Reads the table again.
+void PageTabs::pages_changed() {
     for (usize i = 0; i < tabs_.size(); ++i) {
-        tabs_[i]->set_on(i == page);
+        tabs_[i]->set_visible(commands_.visible(ids_[i]));
+        if (const Command* c = commands_.find(ids_[i]); c != nullptr) {
+            tabs_[i]->set_text(c->label);
+        }
     }
 }
 
@@ -221,13 +235,79 @@ void MainWindow::use_panels(PanelView& panels) {
             actions_.save_layout(settings);
         }
     });
+    update_views();
 }
 
-/// The panels read the settings.
+/// The number of views can change, so the window shows its page again.
 void MainWindow::load_layout(const Settings& saved) {
     if (panels_ != nullptr) {
         panels_->load(saved);
+        update_views();
+        show_page(panels_->current());
     }
+}
+
+/// A command with no view keeps its last label, because no menu shows it.
+void MainWindow::update_views() {
+    const auto ids = view_commands();
+    for (usize i = 0; i < panels_->count(); ++i) {
+        commands_.set_label(ids[i], panels_->views()[i].name);
+    }
+    if (navigation_ != nullptr) {
+        navigation_->pages_changed();
+        navigation_->page_shown(panels_->current());
+    }
+}
+
+/// Copies the views and their hot keys for the editor.
+ViewEditor* MainWindow::show_view_editor() {
+    if (panels_ == nullptr || panels_->locked()) {
+        return nullptr;
+    }
+    const auto ids = view_commands();
+    ViewEditorData data;
+    for (usize i = 0; i < panels_->count(); ++i) {
+        data.views.push_back({panels_->views()[i], commands_.hot_key(ids[i])});
+    }
+    data.selected = panels_->current();
+    for (const std::string& id : panels_->panel_ids()) {
+        data.panels.push_back({id, panels_->panel(id)->accessible_name()});
+    }
+    data.original = [this](std::string_view id) { return panels_ == nullptr ? nullptr : panels_->original(id); };
+    data.key_user = [this, ids](HotKey key) -> std::string {
+        for (const Command& c : commands_.commands()) {
+            if (commands_.hot_key(c.id) == key && std::ranges::find(ids, c.id) == ids.end()) {
+                return c.label;
+            }
+        }
+        return {};
+    };
+    data.save = [this](const std::vector<ViewDraft>& drafts) { save_views(drafts); };
+    return &ViewEditor::show(root_, std::move(data));
+}
+
+/// The hot key of a view moves with the view, because the commands have the numbers of the places.
+void MainWindow::save_views(const std::vector<ViewDraft>& drafts) {
+    if (panels_ == nullptr) {
+        return;
+    }
+    HotKeys keys = commands_.changed_hot_keys();
+    std::vector<NamedView> views;
+    const auto ids = view_commands();
+    for (usize i = 0; i < ids.size(); ++i) {
+        keys.erase(ids[i]);
+        if (i < drafts.size()) {
+            keys[ids[i]] = drafts[i].hot_key;
+            views.push_back(drafts[i].view);
+        }
+    }
+    panels_->set_views(std::move(views));
+    update_views();
+    set_hot_keys(keys);
+    if (actions_.save_hot_keys) {
+        actions_.save_hot_keys(commands_.changed_hot_keys());
+    }
+    show_page(panels_->current());
 }
 
 /// The commands look at the panels only when they run, because the program makes the panels later.
@@ -239,16 +319,70 @@ void MainWindow::add_panel_commands(const std::vector<PanelName>& panels) {
                  .action = [this] { panels_->set_locked(!panels_->locked()); },
                  .enabled = [this] { return panels_ != nullptr; },
                  .checked = [this] { return panels_ != nullptr && panels_->locked(); }});
-    add_command(
-        {.id = "layout.reset", .label = "Reset layout", .action = [this] { panels_->reset(); }, .enabled = unlocked});
+    add_command({.id = "layout.reset",
+                 .label = "Reset layout",
+                 .action = [this] { panels_->reset(); },
+                 .enabled = [this, unlocked] { return unlocked() && panels_->can_reset(); }});
     for (const PanelName& p : panels) {
         const auto shown = [this, id = p.id] { return panels_->count() > 0 && panels_->layout().shows(id); };
         add_command({.id = "panel." + p.id,
                      .label = p.title,
                      .action = [this, id = p.id, shown] { panels_->set_panel_shown(id, !shown()); },
-                     .enabled = [this, id = p.id, unlocked] { return unlocked() && panels_->has_panel(id); },
+                     .enabled = unlocked,
                      .checked = [this, shown] { return panels_ != nullptr && shown(); }});
     }
+
+    const auto ids = view_commands();
+    for (usize i = 0; i < ids.size(); ++i) {
+        const auto exists = [this, i] { return panels_ != nullptr && i < panels_->count(); };
+        add_command({.id = ids[i],
+                     .label = "View " + std::to_string(i + 1),
+                     .hot_key = i < 9 ? "Ctrl+" + std::to_string(i + 1) : std::string(),
+                     .action = [this, i] { show_page(i); },
+                     .enabled = exists,
+                     .checked = [this, i, exists] { return exists() && panels_->current() == i; },
+                     .visible = exists});
+    }
+    // The step is count - 1 for the previous view, so that the number does not go below 0.
+    const auto step = [this](bool forward) {
+        show_page((panels_->current() + (forward ? 1 : panels_->count() - 1)) % panels_->count());
+    };
+    const auto many = [this] { return panels_ != nullptr && panels_->count() > 1; };
+    add_command({.id = "view.next",
+                 .label = "Next view",
+                 .hot_key = "Ctrl+Tab",
+                 .action = [step] { step(true); },
+                 .enabled = many});
+    add_command({.id = "view.previous",
+                 .label = "Previous view",
+                 .hot_key = "Ctrl+Shift+Tab",
+                 .action = [step] { step(false); },
+                 .enabled = many});
+    add_command({.id = "view.edit",
+                 .label = "Edit views...",
+                 .action = [this] { (void)show_view_editor(); },
+                 .enabled = unlocked});
+}
+
+/// Counts from 1, as the hot keys do.
+std::vector<std::string> MainWindow::view_commands() {
+    std::vector<std::string> ids;
+    for (usize i = 1; i <= kMaxViews; ++i) {
+        ids.push_back("view." + std::to_string(i));
+    }
+    return ids;
+}
+
+/// Puts the views first.
+std::vector<CommandMenuItem> MainWindow::view_menu() {
+    std::vector<CommandMenuItem> items;
+    for (std::string& id : view_commands()) {
+        items.emplace_back(std::move(id));
+    }
+    for (const char* id : {"-", "view.next", "view.previous", "-", "view.edit"}) {
+        items.emplace_back(id);
+    }
+    return items;
 }
 
 /// Puts the panels first, then the layout.

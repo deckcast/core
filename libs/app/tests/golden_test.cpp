@@ -7,6 +7,7 @@
 #include <deckcast/app/application.hpp>
 #include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/settings_window.hpp>
+#include <deckcast/app/view_editor.hpp>
 
 #include <gtest/gtest.h>
 
@@ -73,6 +74,7 @@ PanelView& add_sample_panels(ui::Root& root) {
         view.add_panel(id, title).set_body(std::make_unique<ui::Label>("The content of " + title));
     }
     view.add_view(
+        "Decks",
         {"decks",
          {{"a", {0, 0, 60, 50}}, {"b", {60, 0, 60, 50}}, {"queue", {0, 50, 40, 70}}, {"library", {40, 50, 80, 70}}}});
     root.set_content(std::move(content));
@@ -104,6 +106,38 @@ TEST(FrameGolden, PanelEdge) {
     const PanelView& view = add_sample_panels(root);
     send_pointer(root, ui::PointerType::move, {view.panel("queue")->bounds().right() + 6, 400});
     ui::expect_golden(draw_root(root, {900, 520}, 1.0F), DC_APP_GOLDEN_DIR, "panels_edge_light.png");
+}
+
+/// Draws the view editor with three views and 12 panels.
+ui::Image draw_view_editor(ui::Mode mode) {
+    ViewEditorData data;
+    std::vector<PanelPlace> places;
+    int index = 0;
+    for (const char* title : {"Deck A", "Deck B", "Mixer", "Queue", "Library", "Requests", "Talk mixer",
+                              "Remote guests", "Call queue", "Recorded calls", "Event log", "Rundown"}) {
+        const std::string id = "p" + std::to_string(index);
+        data.panels.push_back({id, title});
+        places.push_back({id, {(index % 3) * 40, (index / 3) * 60, 40, 60}, index < 6});
+        ++index;
+    }
+    const NamedView original{"Decks", {"decks", places}};
+    data.views = {{original, parse_hot_key("Ctrl+1").value()},
+                  {{"Live talk", ViewLayout("talk", places)}, parse_hot_key("Ctrl+3").value()},
+                  {{"Weekend breakfast", ViewLayout("user1", places)}, {}}};
+    data.views[0].view.layout.move_edge("p0", LayoutAxis::x, true, 20);
+    data.views[0].view.layout.hide("p4");
+    data.original = [&original](std::string_view id) { return id == "decks" ? &original : nullptr; };
+    ui::Root root(ui::Theme::make(ui::Product::air, mode));
+    root.set_content(std::make_unique<ui::Stack>());
+    root.layout({900, 660});
+    (void)ViewEditor::show(root, std::move(data));
+    return draw_root(root, {900, 660}, 1.0F);
+}
+
+/// Checks the view editor in both modes.
+TEST(FrameGolden, ViewEditor) {
+    ui::expect_golden(draw_view_editor(ui::Mode::dark), DC_APP_GOLDEN_DIR, "view_editor_dark.png");
+    ui::expect_golden(draw_view_editor(ui::Mode::light), DC_APP_GOLDEN_DIR, "view_editor_light.png");
 }
 
 /// Checks the panels with the lock, in light mode.
