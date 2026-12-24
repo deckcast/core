@@ -36,7 +36,7 @@ constexpr usize at(s64 sample) noexcept {
 class DiscSamples {
 public:
     /// Makes a sample reader for a disc of total_sectors sectors.
-    DiscSamples(SectorReader& reader, s32 total_sectors, int read_offset)
+    DiscSamples(DiscReader& reader, s32 total_sectors, int read_offset)
         : reader_(reader), total_sectors_(total_sectors), read_offset_(read_offset) {}
 
     /// Reads count samples from the corrected sample first into out (count * 4 bytes). With
@@ -70,7 +70,7 @@ public:
     }
 
 private:
-    SectorReader& reader_;
+    DiscReader& reader_;
     s32 total_sectors_;
     int read_offset_;
     std::vector<u8> buffer_;
@@ -205,7 +205,7 @@ bool VerifyReport::ok() const noexcept {
 }
 
 /// Reads the disc again and compares it with the source.
-Result<VerifyReport> verify_disc(SectorReader& reader, const DiscLayout& layout, const BurnSource& source,
+Result<VerifyReport> verify_disc(DiscReader& reader, const DiscLayout& layout, const BurnSource& source,
                                  const VerifyOptions& options, const VerifyProgress& progress) {
     if (auto r = validate_layout(layout); !r) {
         return r.error();

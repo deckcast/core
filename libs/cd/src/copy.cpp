@@ -238,7 +238,7 @@ bool DiscRip::ok() const noexcept {
 }
 
 /// Rips the audio stream of a disc securely.
-Result<DiscRip> rip_disc(SectorReader& reader, const Toc& toc, const RipOptions& options, const AudioSink& sink,
+Result<DiscRip> rip_disc(DiscReader& reader, const Toc& toc, const RipOptions& options, const AudioSink& sink,
                          const CopyProgress& progress) {
     auto audio = audio_from_zero(toc);
     if (!audio.ok()) {
@@ -298,7 +298,7 @@ Result<CopyReport> copy_disc(Drive& source, Drive& target, const std::filesystem
         if (!out) {
             return fail(ErrorCode::io, "Cannot write the image file " + image.string());
         }
-        DriveSectorReader reader(source, options.rip.use_c2);
+        DriveReader reader(source, options.rip.use_c2);
         auto rip = rip_disc(
             reader, toc.value(), options.rip,
             [&out](std::span<const u8> data) -> Result<void> {

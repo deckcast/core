@@ -8,6 +8,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/cd/disc_reader.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/cd/toc.hpp>
 
@@ -17,48 +18,6 @@
 #include <vector>
 
 namespace dc::cd {
-
-/// The number of bytes of C2 error pointers for one sector: one bit for each audio byte.
-inline constexpr usize c2_bytes = 294;
-
-/// Reads audio sectors. A Drive gives one through DriveSectorReader; tests use an emulated disc.
-class SectorReader {
-public:
-    /// Releases the reader.
-    virtual ~SectorReader() = default;
-
-    /// Reads count sectors from lba: 2352 bytes each into audio. When c2 is not empty, it also gives
-    /// 294 bytes of C2 pointers for each sector. It fails with io for a read error.
-    [[nodiscard]] virtual Result<void> read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> c2) = 0;
-
-    /// Tells if the reader gives C2 pointers.
-    [[nodiscard]] virtual bool has_c2() const noexcept = 0;
-
-    /// Makes the next read of lba come from the disc and not from the cache of the drive. The default does nothing.
-    virtual void defeat_cache(s32 lba, s32 disc_end) { (void)lba, (void)disc_end; }
-};
-
-/// Reads sectors from a drive with READ CD.
-class DriveSectorReader final : public SectorReader {
-public:
-    /// Makes a reader for a drive. With c2, it asks the drive for C2 error pointers.
-    DriveSectorReader(Drive& drive, bool c2) : drive_(drive), c2_(c2) {}
-
-    /// Reads sectors with READ CD.
-    [[nodiscard]] Result<void> read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> c2) override;
-
-    /// Tells if the reader asks for C2 pointers.
-    [[nodiscard]] bool has_c2() const noexcept override { return c2_; }
-
-    /// Reads one sector far from lba, so that the drive must read lba from the disc again. Drives
-    /// keep about 1 to 4 MB of cache, so the far sector is at least 2000 sectors (4.7 MB) away.
-    void defeat_cache(s32 lba, s32 disc_end) override;
-
-private:
-    Drive& drive_;
-    bool c2_;
-    std::vector<u8> buffer_;
-};
 
 /// The settings of a secure rip.
 struct RipOptions {
@@ -97,7 +56,7 @@ using RipProgress = std::function<bool(f64)>;
 /// LBA 0 or after the audio lead-out, which the offset can need, is silence. It fails with
 /// invalid_argument for a data track, with conflict when progress cancels, and with the failure
 /// of the sink.
-[[nodiscard]] Result<TrackRip> rip_track(SectorReader& reader, const Toc& toc, usize track_index,
+[[nodiscard]] Result<TrackRip> rip_track(DiscReader& reader, const Toc& toc, usize track_index,
                                          const RipOptions& options, const AudioSink& sink,
                                          const RipProgress& progress = {});
 

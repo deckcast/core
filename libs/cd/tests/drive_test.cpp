@@ -141,14 +141,14 @@ TEST(Drive, ReadsAudio) {
     EXPECT_FALSE(drive.read_audio(0, 3, C2Mode::none, SubchannelMode::none, audio).ok());  // Buffer too small.
 }
 
-/// DriveSectorReader splits the audio and the C2 pointers, and defeats the cache with a far read.
-TEST(Drive, SectorReaderSplitsC2AndDefeatsTheCache) {
+/// DriveReader splits the audio and the C2 pointers, and defeats the cache with a far read.
+TEST(Drive, ReaderSplitsC2AndDefeatsTheCache) {
     EmulatedDisc disc({0}, 5000);
     disc.faults[7] = test::SectorFault{1, true, false, 0};
     auto transport = std::make_unique<FakeTransport>(disc, true);
     FakeTransport* fake = transport.get();
     Drive drive(std::move(transport));
-    DriveSectorReader reader(drive, true);
+    DriveReader reader(drive, true);
     EXPECT_TRUE(reader.has_c2());
     std::vector<u8> audio(3 * 2352);
     std::vector<u8> c2(3 * 294);
@@ -167,7 +167,7 @@ TEST(Drive, SectorReaderSplitsC2AndDefeatsTheCache) {
 TEST(Drive, RipsThroughTheDrive) {
     EmulatedDisc disc({0, 40}, 90);
     Drive drive(std::make_unique<FakeTransport>(disc, true));
-    DriveSectorReader reader(drive, true);
+    DriveReader reader(drive, true);
     const auto toc = drive.read_toc();
     ASSERT_TRUE(toc.ok());
     std::vector<u8> audio;

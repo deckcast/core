@@ -16,7 +16,7 @@ using test::EmulatedDisc;
 
 /// A drive with a read offset: it gives the sample j of the disc at the raw position j - correction,
 /// so the correction `correction` gives the correct audio.
-class OffsetReader final : public SectorReader {
+class OffsetReader final : public DiscReader {
 public:
     /// Makes a reader of a disc for a drive that needs the correction.
     OffsetReader(const EmulatedDisc& disc, s32 correction) : disc_(disc), correction_(correction) {}

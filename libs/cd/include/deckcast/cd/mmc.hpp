@@ -22,6 +22,9 @@ namespace dc::cd {
 /// The number of bytes of audio in one CD sector: 588 stereo samples of 16 bits.
 inline constexpr usize sector_bytes = 2352;
 
+/// The bytes of one 2048-byte data sector of a DVD, a BD or a data CD.
+inline constexpr usize data_sector_bytes = 2048;
+
 /// The number of stereo samples in one CD sector.
 inline constexpr usize samples_per_sector = 588;
 
