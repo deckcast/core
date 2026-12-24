@@ -8,8 +8,10 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/app/application.hpp>
 #include <deckcast/app/command.hpp>
 #include <deckcast/app/main_window.hpp>
+#include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/settings_window.hpp>
 #include <deckcast/ui/ui.hpp>
 
@@ -128,6 +130,92 @@ void BM_OpenSettings(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_OpenSettings)->Unit(benchmark::kMicrosecond);
+
+constexpr int kPanels = 22;
+
+/// Gives the pixel center of a widget.
+ui::Point center_of(const ui::Widget& widget) {
+    return widget.bounds().center();
+}
+
+/// Makes a view with 22 panels of 20 labels each: 6 columns, and 4 rows with no panel in the last two places. The
+/// second layout has the panels in the opposite order.
+PanelView& add_many_panels(ui::Root& root) {
+    auto content = std::make_unique<PanelView>();
+    PanelView& view = *content;
+    std::vector<PanelPlace> places;
+    std::vector<PanelPlace> opposite;
+    for (int i = 0; i < kPanels; ++i) {
+        const std::string id = "p" + std::to_string(i);
+        auto body = std::make_unique<ui::Stack>();
+        for (int k = 0; k < 20; ++k) {
+            body->emplace<ui::Label>("Label " + std::to_string(k));
+        }
+        view.add_panel(id, "Panel " + std::to_string(i)).set_body(std::move(body));
+        const int other = kPanels - 1 - i;
+        places.push_back({id, {(i % 6) * 20, (i / 6) * 30, 20, 30}});
+        opposite.push_back({id, {(other % 6) * 20, (other / 6) * 30, 20, 30}});
+    }
+    view.add_view({"first", places});
+    view.add_view({"second", opposite});
+    root.set_content(std::move(content));
+    root.layout({1920, 1080});
+    return view;
+}
+
+/// Sends a pointer event with the left button.
+void send_pointer(ui::Root& root, ui::PointerType type, ui::Point at) {
+    ui::PointerEvent e;
+    e.type = type;
+    e.position = at;
+    e.button = ui::PointerButton::left;
+    root.dispatch(e);
+}
+
+/// Changes the view of 22 panels and lays out the window, as a hot key for a view does.
+void BM_ViewChange(benchmark::State& state) {
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::dark));
+    PanelView& view = add_many_panels(root);
+    for (auto _ : state) {
+        view.show(1 - view.current());
+        root.layout({1920, 1080});
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_ViewChange)->Unit(benchmark::kMicrosecond);
+
+/// Handles one move of a panel drag, with no picture.
+void BM_PanelDragMove(benchmark::State& state) {
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::dark));
+    const PanelView& view = add_many_panels(root);
+    send_pointer(root, ui::PointerType::down, center_of(*view.panel("p0")->grip()));
+    int step = 0;
+    for (auto _ : state) {
+        step = (step + 7) % 1000;
+        send_pointer(root, ui::PointerType::move, {static_cast<f32>(200 + step), static_cast<f32>(100 + step / 2)});
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_PanelDragMove)->Unit(benchmark::kMicrosecond);
+
+/// Does one frame of an edge drag at 1920 x 1080: the move, the layout and the picture. It must take less than 16.6 ms,
+/// which is one frame at 60 Hz.
+void BM_PanelResizeFrame(benchmark::State& state) {
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::dark));
+    const PanelView& view = add_many_panels(root);
+    const ui::Rect r = view.panel("p0")->bounds();
+    const ui::Point start{r.right() + PanelView::gap / 2, r.center().y};
+    send_pointer(root, ui::PointerType::move, start);
+    send_pointer(root, ui::PointerType::down, start);
+    bool wide = false;
+    for (auto _ : state) {
+        wide = !wide;
+        send_pointer(root, ui::PointerType::move, {start.x + (wide ? 60.0F : 0.0F), start.y});
+        benchmark::DoNotOptimize(draw_root(root, {1920, 1080}, 1.0F));
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_PanelResizeFrame)->Unit(benchmark::kMillisecond);
 
 }  // namespace
 }  // namespace dc::app

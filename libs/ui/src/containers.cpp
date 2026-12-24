@@ -172,6 +172,79 @@ void StatusBar::paint(Painter& painter, Context& ctx) const {
 /// Makes a panel with a title.
 Panel::Panel(std::string title) : title_(std::move(title)) {}
 
+/// Gives the handle an accessible name with the title of the panel.
+PanelGrip::PanelGrip(const std::string& title) {
+    set_fixed_size({size, size});
+    set_accessible_name("Move " + title);
+    set_tooltip("Drag to move the panel");
+}
+
+/// A lock stops a drag that runs. The owner gets no more events of it.
+void PanelGrip::set_locked(bool locked) {
+    locked_ = locked;
+    dragging_ = false;
+    set_tooltip(locked ? "The layout is locked" : "Drag to move the panel");
+    if (root() != nullptr) {
+        root()->context().invalidate();
+    }
+}
+
+/// Paints six dots, or a lock.
+void PanelGrip::paint(Painter& painter, Context& ctx) const {
+    const Theme& t = ctx.theme();
+    const Point c = bounds().center();
+    if (locked_) {
+        const Rect body{c.x - 5, c.y - 1, 10, 7};
+        painter.stroke_rect({c.x - 3, c.y - 6, 6, 9}, Stroke{t.colors.text_muted, 1.4f}, 3);
+        painter.fill_rect(body, t.colors.text_muted, 1.5f);
+        return;
+    }
+    if (hovered() || dragging_) {
+        painter.fill_rect(bounds(), t.colors.line, 5);
+    }
+    for (int row = -1; row <= 1; ++row) {
+        for (const f32 x : {-3.0f, 3.0f}) {
+            painter.fill_circle({c.x + x, c.y + static_cast<f32>(row) * 5.0f}, 1.4f, t.colors.text_muted);
+        }
+    }
+}
+
+/// Starts a drag on a press with the left button, and ends it on the release.
+bool PanelGrip::on_pointer(Context& ctx, const PointerEvent& e) {
+    if (locked_) {
+        return false;
+    }
+    const bool starts = e.type == PointerType::down && e.button == PointerButton::left;
+    const bool ends = dragging_ && e.type == PointerType::up;
+    if (!starts && !ends && !(dragging_ && e.type == PointerType::move)) {
+        return false;
+    }
+    dragging_ = !ends;
+    if (on_drag_) {
+        on_drag_(ctx, e);
+    }
+    ctx.invalidate();
+    return true;
+}
+
+/// Uses only the function of the owner.
+bool PanelGrip::on_key(Context& ctx, const KeyEvent& e) {
+    return !locked_ && on_drag_key_ && on_drag_key_(ctx, e);
+}
+
+/// Adds the handle one time.
+PanelGrip& Panel::add_grip() {
+    if (grip_ == nullptr) {
+        grip_ = &emplace<PanelGrip>(title_);
+    }
+    return *grip_;
+}
+
+/// The title moves to the right of the handle.
+f32 Panel::title_start() const noexcept {
+    return grip_ == nullptr ? panel_pad : 8 + PanelGrip::size + 6;
+}
+
 /// Gives the height of the title bar.
 f32 Panel::bar_height(const Theme& t) noexcept {
     return std::round(t.metrics.body_size * 1.2f + 20);
@@ -200,7 +273,8 @@ void Panel::set_menu(std::vector<MenuItem> items) {
 Size Panel::measure_content(Context& ctx, Size available) {
     const Theme& t = ctx.theme();
     const f32 bar = bar_height(t);
-    const f32 title_w = ctx.font().shape(title_, TextStyle{t.metrics.body_size, 700}).width + 2 * panel_pad + 32;
+    const f32 title_w =
+        ctx.font().shape(title_, TextStyle{t.metrics.body_size, 700}).width + title_start() + panel_pad + 32;
     Size body{};
     if (body_ != nullptr) {
         body = body_->measure(ctx, {std::max(0.0f, available.width - 2 * panel_pad),
@@ -217,6 +291,10 @@ void Panel::arrange_content(Context& ctx) {
     if (body_ != nullptr) {
         body_->arrange(ctx, Rect{b.x + panel_pad, b.y + bar + panel_pad, b.width - 2 * panel_pad,
                                  std::max(0.0f, b.height - bar - 2 * panel_pad)});
+    }
+    if (grip_ != nullptr) {
+        grip_->arrange(ctx,
+                       Rect{b.x + 8, b.y + std::round((bar - PanelGrip::size) / 2), PanelGrip::size, PanelGrip::size});
     }
     if (menu_button_ != nullptr) {
         const Size s = menu_button_->fixed_size();
@@ -235,9 +313,10 @@ void Panel::paint(Painter& painter, Context& ctx) const {
     const f32 bar = bar_height(t);
     painter.stroke_line({b.x + 1, b.y + bar - 0.5f}, {b.right() - 1, b.y + bar - 0.5f}, Stroke{t.colors.line, 1});
     const TextStyle style{t.metrics.body_size, 700};
-    const f32 room = b.width - 2 * panel_pad - (menu_button_ != nullptr ? 32 : 0);
+    const f32 room = b.width - title_start() - panel_pad - (menu_button_ != nullptr ? 32 : 0);
     const TextRun& run = detail::shape_fitted(ctx.font(), title_, style, std::max(0.0f, room));
-    painter.draw_text(run, {b.x + panel_pad, detail::baseline_in(Rect{b.x, b.y, b.width, bar}, run)}, t.colors.text);
+    painter.draw_text(run, {b.x + title_start(), detail::baseline_in(Rect{b.x, b.y, b.width, bar}, run)},
+                      t.colors.text);
 }
 
 // --- GroupBox ---------------------------------------------------------------------------

@@ -9,7 +9,9 @@ dc_add_library(app
     src/hot_key.cpp
     src/main_window.cpp
     src/page.cpp
+    src/panel_view.cpp
     src/settings_window.cpp
+    src/view_layout.cpp
   DEPS
     deckcast::base
     deckcast::ui
@@ -21,7 +23,9 @@ dc_add_library(app
     tests/hot_key_test.cpp
     tests/main_window_test.cpp
     tests/page_test.cpp
+    tests/panel_view_test.cpp
     tests/settings_window_test.cpp
+    tests/view_layout_test.cpp
   BENCHMARKS
     bench/app_bench.cpp)
 

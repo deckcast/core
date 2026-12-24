@@ -4,6 +4,7 @@
 // Tests of Application with the fake window system of the dc_ui tests.
 
 #include <deckcast/app/application.hpp>
+#include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/settings_window.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/ui/ui.hpp>
@@ -236,15 +237,24 @@ public:
     /// The window of the program.
     class View final : public MainWindow {
     public:
-        /// Adds one command and its menu.
+        /// Adds the commands, their menus and two movable panels.
         explicit View(ui::Root& root) : MainWindow(root, {}) {
             add_app_commands("Quit", "Test");
             add_command({.id = "view.one", .label = "One", .hot_key = "Ctrl+1", .action = [] {}});
-            add_menus({{"File", {"view.one", "app.settings", "app.exit"}}});
+            const std::vector<PanelName> names{{"left", "Left"}, {"right", "Right"}};
+            add_panel_commands(names);
+            add_menus({{"File", {"view.one", "app.settings", "app.exit"}}, {"Window", panel_menu(names)}});
+            panels = &add_body<PanelView>();
+            for (const PanelName& n : names) {
+                panels->add_panel(n.id, n.title);
+            }
+            panels->add_view({"main", {{"left", {0, 0, 60, 120}}, {"right", {60, 0, 60, 120}}}});
+            use_panels(*panels);
         }
         /// Counts the calls.
         void theme_changed() override { ++themes; }
         int themes{0};
+        PanelView* panels{nullptr};
     };
 
     /// Makes the program with its settings folder and a script.
@@ -335,6 +345,28 @@ TEST(Application, RemembersTheSettings) {
         EXPECT_EQ(p.appearance().size_percent, 150U);
     });
     EXPECT_EQ(third.run_with({"--dark"}), 0);
+}
+
+/// Checks that the places of the panels and the lock are the same after a restart. A damaged file gives the defaults.
+TEST(Application, RemembersTheLayout) {
+    const TempFolder dir;
+    SettingsProgram first(dir.path(), [](SettingsProgram& p) {
+        EXPECT_TRUE(p.view->commands().run("panel.left"));
+        EXPECT_TRUE(p.view->commands().run("layout.lock"));
+    });
+    EXPECT_EQ(first.run_with({}), 0);
+    SettingsProgram second(dir.path(), [](SettingsProgram& p) {
+        EXPECT_FALSE(p.view->panels->layout().shows("left"));
+        EXPECT_TRUE(p.view->panels->locked());
+    });
+    EXPECT_EQ(second.run_with({}), 0);
+
+    std::ofstream(dir.path() / "layout.json") << "{ damaged";
+    SettingsProgram third(dir.path(), [](SettingsProgram& p) {
+        EXPECT_TRUE(p.view->panels->layout().shows("left"));
+        EXPECT_FALSE(p.view->panels->locked());
+    });
+    EXPECT_EQ(third.run_with({}), 0);
 }
 
 /// Checks that --screenshot writes a picture of the content at two pixels for each logical pixel.

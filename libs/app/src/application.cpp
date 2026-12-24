@@ -50,6 +50,13 @@ std::string folder_name(ui::Product product) {
     return name;
 }
 
+/// Writes a settings file and makes its folder. A failure goes to the log.
+void write_settings(const std::filesystem::path& file, const Settings& settings) {
+    if (const auto saved = write_file_atomic(file, settings.to_json() + '\n', true); !saved.ok()) {
+        log::warning(saved.error().message);
+    }
+}
+
 }  // namespace
 
 /// Takes the next argument.
@@ -182,7 +189,13 @@ void Application::attach(MainWindow& window) {
          .product = info_.product,
          .appearance = [this] { return look_; },
          .set_appearance = [this](const Appearance& look) { set_appearance(look); },
-         .save_hot_keys = [this, &window](const HotKeys& changed) { save_hot_keys(window.commands(), changed); }});
+         .save_hot_keys = [this, &window](const HotKeys& changed) { save_hot_keys(window.commands(), changed); },
+         .save_layout = [this](const Settings& layout) { write_settings(settings_folder() / "layout.json", layout); }});
+    if (const auto layout = Settings::load(settings_folder() / "layout.json"); layout.ok()) {
+        window.load_layout(layout.value());
+    } else if (layout.error().code != ErrorCode::not_found) {
+        log::warning(layout.error().message);
+    }
     if (const HotKeys chosen = saved_hot_keys(window.commands()); !chosen.empty()) {
         window.set_hot_keys(chosen);
     }
@@ -337,9 +350,7 @@ void Application::save_frame(const std::function<void(Settings&)>& change) {
         frame_ = std::move(loaded).value();
     }
     change(frame_);
-    if (const auto saved = write_file_atomic(file, frame_.to_json() + '\n', true); !saved.ok()) {
-        log::warning(saved.error().message);
-    }
+    write_settings(file, frame_);
 }
 
 /// Removes a default from the file, so that a later version of the program can change it.

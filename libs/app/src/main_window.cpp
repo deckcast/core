@@ -3,6 +3,7 @@
 
 #include <deckcast/app/main_window.hpp>
 
+#include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/settings_window.hpp>
 #include <deckcast/ui/about.hpp>
 
@@ -24,6 +25,7 @@ public:
         window_.frame_ = nullptr;
         window_.menu_bar_ = nullptr;
         window_.pages_ = nullptr;
+        window_.panels_ = nullptr;
         window_.navigation_ = nullptr;
     }
 
@@ -206,6 +208,59 @@ void MainWindow::add_app_commands(std::string exit_label, const std::string& pro
                   }
                   ui::show_about(root_.context(), std::move(about));
               }});
+}
+
+/// Connects the panels to the settings of the program.
+void MainWindow::use_panels(PanelView& panels) {
+    panels_ = &panels;
+    use_pages(panels);
+    panels.on_change([this] {
+        if (actions_.save_layout) {
+            Settings settings;
+            panels_->save(settings);
+            actions_.save_layout(settings);
+        }
+    });
+}
+
+/// The panels read the settings.
+void MainWindow::load_layout(const Settings& saved) {
+    if (panels_ != nullptr) {
+        panels_->load(saved);
+    }
+}
+
+/// The commands look at the panels only when they run, because the program makes the panels later.
+void MainWindow::add_panel_commands(const std::vector<PanelName>& panels) {
+    const auto unlocked = [this] { return panels_ != nullptr && !panels_->locked(); };
+    add_command({.id = "layout.lock",
+                 .label = "Lock layout",
+                 .hot_key = "Ctrl+L",
+                 .action = [this] { panels_->set_locked(!panels_->locked()); },
+                 .enabled = [this] { return panels_ != nullptr; },
+                 .checked = [this] { return panels_ != nullptr && panels_->locked(); }});
+    add_command(
+        {.id = "layout.reset", .label = "Reset layout", .action = [this] { panels_->reset(); }, .enabled = unlocked});
+    for (const PanelName& p : panels) {
+        const auto shown = [this, id = p.id] { return panels_->count() > 0 && panels_->layout().shows(id); };
+        add_command({.id = "panel." + p.id,
+                     .label = p.title,
+                     .action = [this, id = p.id, shown] { panels_->set_panel_shown(id, !shown()); },
+                     .enabled = [this, id = p.id, unlocked] { return unlocked() && panels_->has_panel(id); },
+                     .checked = [this, shown] { return panels_ != nullptr && shown(); }});
+    }
+}
+
+/// Puts the panels first, then the layout.
+std::vector<CommandMenuItem> MainWindow::panel_menu(const std::vector<PanelName>& panels) {
+    std::vector<CommandMenuItem> items;
+    for (const PanelName& p : panels) {
+        items.emplace_back("panel." + p.id);
+    }
+    items.emplace_back("-");
+    items.emplace_back("layout.lock");
+    items.emplace_back("layout.reset");
+    return items;
 }
 
 /// Adds the bar to the frame.

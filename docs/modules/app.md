@@ -2,7 +2,7 @@
 
 `dc_app` is layer 4 of core and part of the `gui` kit. It is the frame that each DeckCast program with a window needs. It uses only `dc_ui` and `dc_base`.
 
-This version has the start of a program, the commands, the main window, the pages and the settings window. The movable panels come in a later version.
+This version has the start of a program, the commands, the main window, the pages, the settings window and the movable panels. The editor for views comes in a later version.
 
 ## Contents
 
@@ -10,8 +10,10 @@ This version has the start of a program, the commands, the main window, the page
 | --- | --- |
 | `deckcast/app/application.hpp` | `Application`: the base class of a program with a window. `ApplicationInfo`, `Arguments` and `draw_root` |
 | `deckcast/app/command.hpp` | `Command`, `CommandTable`, `CommandMenu` and `CommandMenuBar` |
-| `deckcast/app/main_window.hpp` | `MainWindow`: the base class of a main window. `PageStack`, `Navigation`, `PageTabs` and `WindowActions` |
-| `deckcast/app/page.hpp` | `Page`: the base class of one page. `JobDisplay`, `JobPanel`, `Post`, `relayout` and `fill_plan_page` |
+| `deckcast/app/main_window.hpp` | `MainWindow`: the base class of a main window. `PageStack`, `Navigation`, `PageTabs`, `PanelName` and `WindowActions` |
+| `deckcast/app/panel_view.hpp` | `PanelView`: panels that the user moves, resizes, hides and locks |
+| `deckcast/app/view_layout.hpp` | `ViewLayout`: the places of the panels in one view. `PanelRect` and `PanelPlace` |
+| `deckcast/app/page.hpp` | `Page`: the base class of one page. `PageHost`: the base class of `PageStack` and `PanelView`. `JobDisplay`, `JobPanel`, `Post`, `relayout` and `fill_plan_page` |
 | `deckcast/app/appearance.hpp` | `Appearance`: the mode, the accent and the size that the user chose |
 | `deckcast/app/form.hpp` | `Form`: a column of labelled fields. `SaveDialog` and `FormDialog` |
 | `deckcast/app/settings_window.hpp` | `SettingsPage`: the base class of one page of the settings window. `SettingsDialog`, `AppearancePage`, `HotKeysPage` and `HotKeyField` |
@@ -143,6 +145,46 @@ In a test of the program, check that `problems()` is empty. It finds a menu item
 
 The window object can live longer than the root. This occurs when the user closes the native window.
 
+## Movable panels
+
+`PanelView` replaces `PageStack` in a window whose panels the user can move. Each view is one page. All views use the same panels. Thus a panel keeps its content and its state when the view changes, and it can be in more than one view.
+
+```cpp
+const std::vector<dc::app::PanelName> panels{{"deck_a", "Deck A"}, {"deck_b", "Deck B"}, {"queue", "Queue"}};
+add_panel_commands(panels);
+add_menus({{"File", {"app.exit"}}, {"Window", panel_menu(panels)}});
+auto& view = add_body<dc::app::PanelView>();
+for (const auto& panel : panels) {
+    view.add_panel(panel.id, panel.title).set_body(make_body(panel.id));
+}
+view.add_view({"decks", {{"deck_a", {0, 0, 60, 60}}, {"deck_b", {60, 0, 60, 60}}, {"queue", {0, 60, 120, 60}}}});
+use_panels(view);
+```
+
+A place is `{x, y, width, height}`. The view is 120 units wide and 120 units high, for each size of the window. The smallest panel is 12 units. In a view, list each panel that the user can show there. Set `shown` to false for a panel that starts hidden.
+
+| The user | Result |
+| --- | --- |
+| Drags the handle at the left of a title to a different panel | The two panels change places |
+| Drags the handle to free space | The panel moves there. It becomes smaller when the space is too small |
+| Drags the space between two panels | The edge moves, and all panels at this edge change their size. At a corner, two edges move |
+| Presses an arrow key on the handle | The panel moves, or changes places with its neighbor. With Shift, it changes its size |
+| Presses Esc in a drag of a handle | The panel stays at its place |
+| Uses **Window** > a panel | The panel hides, or comes back at its last place. When that place is not free, it uses the largest free space, or half of the largest panel |
+| Uses **Lock layout** (Ctrl+L) | Each handle shows a lock, and no layout can change |
+| Uses **Reset layout** | The view on the screen gets the layout of the program |
+
+Panels never overlap.
+
+`Application` saves each change in `layout.json` in the settings folder of the program.
+
+| Key in `layout.json` | Value |
+| --- | --- |
+| `locked` | `true` when the layout is locked |
+| `views.<view>.<panel>` | The place, for example `"0 0 60 60"`. The word `hidden` after it means that the panel is hidden |
+
+Keep the ids of the views and the panels. A view with a damaged place keeps the layout of the program. A panel that is new in the program starts at its default place when that place is free.
+
 ## Settings window
 
 `show_settings` opens the settings window. It has the page **Appearance**, the pages of the program, and the page **Hot keys**. Put `app.settings` in the **File** menu.
@@ -187,4 +229,4 @@ A page that works in the background also derives from `dc::BackgroundWorker` (se
 
 ## Benchmarks
 
-`dc_app_bench` measures a hot key, a key that no command uses, the update of a menu with 20 commands, the change of a page in a window with 22 pages, and the opening of the settings window with 200 hot keys. The table has 500 commands.
+`dc_app_bench` measures a hot key, a key that no command uses, the update of a menu with 20 commands, the change of a page in a window with 22 pages, and the opening of the settings window with 200 hot keys. The table has 500 commands. It also measures 22 movable panels: the change of a view, one move of a panel drag, and one full frame of an edge drag at 1920 x 1080. The frame must take less than 16.6 ms.

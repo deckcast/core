@@ -67,8 +67,48 @@ private:
     std::string right_;
 };
 
+/// The handle on the left of the title bar of a panel that the user can move. The handle does not know the layout: it
+/// gives its events to the owner of the panel. A locked handle shows a lock and takes no input.
+class PanelGrip final : public Widget {
+public:
+    /// Makes the handle. title is the name of the panel for screen readers.
+    explicit PanelGrip(const std::string& title);
+
+    /// Sets the function that gets each press, move and release of a drag.
+    void on_drag(std::function<void(Context&, const PointerEvent&)> fn) { on_drag_ = std::move(fn); }
+    /// Sets the function that gets the keys while the handle has the focus. It gives true when it used the key.
+    void on_drag_key(std::function<bool(Context&, const KeyEvent&)> fn) { on_drag_key_ = std::move(fn); }
+
+    /// Shows the lock in place of the dots, and stops the input.
+    void set_locked(bool locked);
+    /// Tells if the handle shows the lock.
+    [[nodiscard]] bool locked() const noexcept { return locked_; }
+
+    /// Gives true while the handle is not locked.
+    [[nodiscard]] bool focusable() const noexcept override { return !locked_; }
+    /// Gives Role::button.
+    [[nodiscard]] Role role() const noexcept override { return Role::button; }
+
+    /// The size of the handle, in logical pixels.
+    static constexpr f32 size = 22;
+
+protected:
+    /// Paints the dots or the lock.
+    void paint(Painter& painter, Context& ctx) const override;
+    /// Gives the events of a drag with the left button to the owner.
+    bool on_pointer(Context& ctx, const PointerEvent& event) override;
+    /// Gives the key to the owner.
+    bool on_key(Context& ctx, const KeyEvent& event) override;
+
+private:
+    std::function<void(Context&, const PointerEvent&)> on_drag_;
+    std::function<bool(Context&, const KeyEvent&)> on_drag_key_;
+    bool locked_{false};
+    bool dragging_{false};
+};
+
 /// A box with a title bar and one body widget, such as the singer rotation of Vox. The title bar can have a menu
-/// button on the right, with three dots.
+/// button on the right, with three dots, and a handle on the left that moves the panel.
 class Panel : public Widget {
 public:
     /// Makes a panel with a title.
@@ -88,6 +128,12 @@ public:
     /// Gives the menu button, or nullptr.
     [[nodiscard]] Widget* menu_button() const noexcept { return menu_button_; }
 
+    /// Adds the handle on the first call, and gives it. The panel then clips its content, because the user can make it
+    /// smaller than the content.
+    PanelGrip& add_grip();
+    /// Gives the handle, or nullptr.
+    [[nodiscard]] PanelGrip* grip() const noexcept { return grip_; }
+
     /// Gives the title.
     [[nodiscard]] const std::string& title() const noexcept { return title_; }
 
@@ -103,16 +149,21 @@ protected:
     void arrange_content(Context& ctx) override;
     /// Paints the frame, the title bar and the title.
     void paint(Painter& painter, Context& ctx) const override;
+    /// Clips the content of a panel with a handle.
+    [[nodiscard]] bool clips_children() const noexcept override { return grip_ != nullptr; }
 
 private:
     /// Replaces the body widget.
     void set_body_widget(std::unique_ptr<Widget> body);
     /// Gives the height of the title bar.
     [[nodiscard]] static f32 bar_height(const Theme& t) noexcept;
+    /// Gives the distance from the left edge to the title.
+    [[nodiscard]] f32 title_start() const noexcept;
 
     std::string title_;
     Widget* body_{nullptr};
     Widget* menu_button_{nullptr};
+    PanelGrip* grip_{nullptr};
 };
 
 /// A frame with a legend in its top border, round a group of controls such as the master volume faders.
