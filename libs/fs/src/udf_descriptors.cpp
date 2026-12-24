@@ -77,7 +77,7 @@ void finish_tag(u8* d, usize size, u16 id, const Volume& v, u32 location) noexce
 void put_regid(u8* p, std::string_view id, std::span<const u8> suffix) noexcept {
     p[0] = 0;
     std::memcpy(p + 1, id.data(), std::min<usize>(id.size(), 23));
-    std::memcpy(p + 24, suffix.data(), std::min<usize>(suffix.size(), 8));
+    std::copy_n(suffix.begin(), std::min<usize>(suffix.size(), 8), p + 24);
 }
 
 /// Writes the domain identifier: "*OSTA UDF Compliant" with the revision.
@@ -128,7 +128,7 @@ std::vector<u8> encode(const std::u16string& text, usize max_bytes) {
 /// Writes a d-string field of n bytes: the encoded text, then its length in the last byte.
 void put_dstring(u8* p, usize n, std::string_view text) {
     const std::vector<u8> bytes = encode(utf8_to_utf16(text), n - 1);
-    std::memcpy(p, bytes.data(), bytes.size());
+    std::copy(bytes.begin(), bytes.end(), p);
     p[n - 1] = static_cast<u8>(bytes.size());
 }
 
@@ -166,8 +166,10 @@ void put_long_ad(u8* p, u32 block, u64 unique_id, u16 partition) noexcept {
 /// volume set of the header, as UDF asks.
 std::string volume_set_id(const Volume& v) {
     const DateTime& d = v.recorded;
+    // The value goes past 32 bits, so the sum uses unsigned numbers. The low 32 bits are enough for the identifier.
+    const u32 days = (static_cast<u32>(d.year) * 12 + static_cast<u32>(d.month)) * 31 + static_cast<u32>(d.day);
     const u32 time =
-        static_cast<u32>((((d.year * 12 + d.month) * 31 + d.day) * 24 + d.hour) * 3600 + d.minute * 60 + d.second);
+        (days * 24 + static_cast<u32>(d.hour)) * 3600 + static_cast<u32>(d.minute) * 60 + static_cast<u32>(d.second);
     const std::string& label = v.header.label;
     const u16 a = detail::crc16_ccitt(std::span<const u8>(reinterpret_cast<const u8*>(label.data()), label.size()));
     const std::string& set = v.header.volume_set;
@@ -392,7 +394,7 @@ usize write_file_id(u8* p, const FileIdInfo& f, const Volume& v) {
     p[19] = static_cast<u8>(f.name.size());
     put_long_ad(p + 20, f.entry, f.unique_id, v.entry_partition());
     put_le16(p + 36, 0);
-    std::memcpy(p + 38, f.name.data(), f.name.size());
+    std::copy(f.name.begin(), f.name.end(), p + 38);
     finish_tag(p, len, kFileId, v, f.location);
     return len;
 }
