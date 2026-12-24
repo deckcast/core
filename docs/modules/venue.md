@@ -1,6 +1,6 @@
 # dc_venue
 
-`dc_venue` is layer 3 of core. It holds the plan of a night in a venue, which Floor and Vox share: the blocks of the night, the moments at a fixed time, and the handover from one program to the other. It also holds the singers of the night, and the rules that decide who is next. It uses `dc_base` and `dc_db`. It has no window: the screens are for `dc_venue_ui`.
+`dc_venue` is layer 3 of core. It holds the plan of a night in a venue, which Floor and Vox share: the blocks of the night, the moments at a fixed time, and the handover from one program to the other. It also holds the singers of the night, and the rules that decide who is next. It uses `dc_base` and `dc_db`. It has no window: the screens are in [dc_venue_ui](venue_ui.md).
 
 These functions are not for the audio thread, because they allocate and use the database.
 
