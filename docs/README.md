@@ -27,7 +27,7 @@
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
 | [modules/fs.md](modules/fs.md) | The `dc_fs` library: block sources (image files, memory, ranges), the ISO 9660 and Joliet reader and builder, and the SACD image reader |
-| [modules/fs_jobs.md](modules/fs_jobs.md) | The `dc_fs_jobs` library: disc image conversion and checksum files, with progress and cancel |
+| [modules/fs_jobs.md](modules/fs_jobs.md) | The `dc_fs_jobs` library: disc image conversion, checksum files, writes to USB drives, images of drives and the image browser, with progress and cancel |
 | [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, HID controllers, mapping presets, the import of rekordbox mapping files and Serato MIDI presets, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI and HID devices, the controller hub, MIDI clock and MIDI time code |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
