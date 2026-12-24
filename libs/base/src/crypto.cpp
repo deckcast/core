@@ -84,36 +84,72 @@ Sha256Digest sha256(std::string_view data) noexcept {
     return hash.finish();
 }
 
+namespace {
+
+/// The key of an HMAC-SHA-256. It keeps the two digests after the key, so that many messages with one key are faster.
+class HmacKey {
+public:
+    /// Starts the inner and the outer digest with the key. A key that is longer than a block becomes its digest.
+    explicit HmacKey(std::span<const u8> key) noexcept {
+        std::array<u8, 64> block{};
+        if (key.size() > block.size()) {
+            Sha256 short_key;
+            short_key.update(key);
+            const auto digest = short_key.finish();
+            std::memcpy(block.data(), digest.data(), digest.size());
+        } else if (!key.empty()) {
+            std::memcpy(block.data(), key.data(), key.size());
+        }
+        std::array<u8, 64> inner_pad{};
+        std::array<u8, 64> outer_pad{};
+        for (usize i = 0; i < block.size(); ++i) {
+            inner_pad[i] = static_cast<u8>(block[i] ^ 0x36U);
+            outer_pad[i] = static_cast<u8>(block[i] ^ 0x5cU);
+        }
+        inner_.update(inner_pad);
+        outer_.update(outer_pad);
+    }
+
+    /// Gives the HMAC of a message.
+    template <class Data>
+    [[nodiscard]] Sha256Digest digest(const Data& data) const noexcept {
+        Sha256 inner = inner_;
+        inner.update(data);
+        Sha256 outer = outer_;
+        outer.update(inner.finish());
+        return outer.finish();
+    }
+
+private:
+    Sha256 inner_;
+    Sha256 outer_;
+};
+
+}  // namespace
+
 /// Gives the HMAC-SHA-256 of data with a key.
 Sha256Digest hmac_sha256(std::span<const u8> key, std::string_view data) noexcept {
-    std::array<u8, 64> block{};
-    if (key.size() > block.size()) {
-        Sha256 short_key;
-        short_key.update(key);
-        const auto digest = short_key.finish();
-        std::memcpy(block.data(), digest.data(), digest.size());
-    } else if (!key.empty()) {
-        std::memcpy(block.data(), key.data(), key.size());
-    }
-    std::array<u8, 64> inner_pad{};
-    std::array<u8, 64> outer_pad{};
-    for (usize i = 0; i < block.size(); ++i) {
-        inner_pad[i] = static_cast<u8>(block[i] ^ 0x36U);
-        outer_pad[i] = static_cast<u8>(block[i] ^ 0x5cU);
-    }
-    Sha256 inner;
-    inner.update(inner_pad);
-    inner.update(data);
-    const auto inner_digest = inner.finish();
-    Sha256 outer;
-    outer.update(outer_pad);
-    outer.update(inner_digest);
-    return outer.finish();
+    return HmacKey(key).digest(data);
 }
 
 /// Gives the HMAC-SHA-256 of data with a key that is text.
 Sha256Digest hmac_sha256(std::string_view key, std::string_view data) noexcept {
     return hmac_sha256(bytes_of(key), data);
+}
+
+/// The first block of the key is the exclusive or of all iterations. Its number, 1, comes after the salt.
+Sha256Digest pbkdf2_sha256(std::string_view password, std::string_view salt, u32 iterations) {
+    using namespace std::string_view_literals;
+    const HmacKey key(bytes_of(password));
+    Sha256Digest step = key.digest(std::string_view(std::string(salt).append("\0\0\0\1"sv)));
+    Sha256Digest out = step;
+    for (u32 i = 1; i < iterations; ++i) {
+        step = key.digest(step);
+        for (usize k = 0; k < out.size(); ++k) {
+            out[k] ^= step[k];
+        }
+    }
+    return out;
 }
 
 /// Gives bytes as lower-case hexadecimal digits.

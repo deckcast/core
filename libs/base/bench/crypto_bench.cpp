@@ -49,6 +49,14 @@ void BM_Sha256(benchmark::State& state) {
 }
 BENCHMARK(BM_Sha256)->Unit(benchmark::kMillisecond);
 
+/// Derives a key from a password with the number of iterations that a PIN of dc_app uses.
+void BM_Pbkdf2(benchmark::State& state) {
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dc::pbkdf2_sha256("4711", "00112233445566778899aabbccddeeff", 100'000));
+    }
+}
+BENCHMARK(BM_Pbkdf2)->Unit(benchmark::kMillisecond);
+
 /// Calculates a checksum or digest of 16 MiB in parts of 1 MiB with a class that has update() and finish() or
 /// value().
 template <typename H>

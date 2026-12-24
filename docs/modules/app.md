@@ -2,7 +2,7 @@
 
 `dc_app` is layer 4 of core and part of the `gui` kit. It is the frame that each DeckCast program with a window needs. It uses only `dc_ui` and `dc_base`.
 
-This version has the start of a program, the commands, the main window, the pages, the settings window, the movable panels and the view editor.
+This version has the start of a program, the commands, the main window, the pages, the settings window, the movable panels, the view editor and the screen lock.
 
 ## Contents
 
@@ -18,6 +18,8 @@ This version has the start of a program, the commands, the main window, the page
 | `deckcast/app/appearance.hpp` | `Appearance`: the mode, the accent and the size that the user chose |
 | `deckcast/app/form.hpp` | `Form`: a column of labelled fields. `SaveDialog` and `FormDialog` |
 | `deckcast/app/settings_window.hpp` | `SettingsPage`: the base class of one page of the settings window. `SettingsDialog`, `AppearancePage`, `HotKeysPage` and `HotKeyField` |
+| `deckcast/app/screen_lock.hpp` | `ScreenLockPage` and `show_pin_dialog`: the settings page and the dialog for the PIN |
+| `deckcast/app/pin.hpp` | `PinHash`, `LockState` and `AttemptLimit`: the data of the screen lock |
 | `deckcast/app/hot_key.hpp` | `HotKey`, `parse_hot_key`, `to_string` and `hot_key_of` |
 
 Use all of these on the UI thread. Only `Application::post` can be called from other threads.
@@ -80,6 +82,7 @@ An unknown option gives a message, but it does not stop the program.
 | `appearance.mode` | `dark` or `light` |
 | `appearance.accent` | The product whose color is the accent, for example `vox`. The default is the product of the program |
 | `appearance.size` | The size of text and controls in percent, from 50 to 300 |
+| `lock.*` | The PIN of the screen lock as a hash with a salt, and the state of the lock. The PIN itself is not in the file |
 | `hot_keys.<id>` | The hot key of a command, for example `"view/1": "Ctrl+9"`. The id has `/` in place of `.`. An empty text means no hot key. Only changed hot keys are in the file |
 
 ### Close
@@ -202,6 +205,41 @@ Keep the ids of the views and the panels. A view with a damaged place keeps the 
 | `view.edit` | | Opens the view editor |
 
 The menus and the tabs show only the views that exist. When the user moves a view in the list, its hot key moves with it. On macOS, the system uses Command+Tab. Select a different hot key there.
+
+## Screen lock
+
+The screen lock is for a program that guests use at a party or in a bar. The window covers the display, the menu bar goes away, and only the commands that the program permits run. The PIN opens the lock.
+
+To add the lock to a program:
+
+1. Call `add_lock_commands` before `add_menus`.
+2. Put `app.full_screen` and `app.lock` in a menu.
+3. Override `allowed_while_locked`, and give true for each command that a guest can use.
+4. Override `lock_changed`, and show only the widgets for guests while the screen is locked.
+
+Step 4 is necessary. The lock stops commands, but it does not stop a widget that does its work without a command.
+
+| Command | Hot key | Effect |
+| --- | --- | --- |
+| `app.full_screen` | Ctrl+Shift+F | The window covers the display, or gets its frame again |
+| `app.lock` | | Locks the screen. When there is no PIN, it opens the settings page **Screen lock** |
+| `app.unlock` | | Asks for the PIN. The button **Unlock** at the top of a locked window does the same |
+
+- A PIN has 4 to 12 digits. After five wrong PINs, the program refuses all PINs for 60 seconds.
+- The close button of the window also asks for the PIN.
+- The lock stays closed after a restart of the program.
+- To remove a forgotten PIN, stop the program and delete the keys below `lock` in `frame.json`.
+
+The lock stops the guests at the screen. It does not stop a person who can use a different account or change the files of the user. What the system permits is also different:
+
+| System | While the screen is locked |
+| --- | --- |
+| macOS | The Dock, the menu bar, the change to other programs and the Force Quit window do not work |
+| Windows | The window stays in front of all other windows. System keys such as Alt+Tab, the Windows key and Ctrl+Alt+Del still work |
+| Linux with X11 | The window manager keeps the window in front. Its hot keys still work |
+| Linux with Wayland | The window covers the display. The hot keys of the desktop still work |
+
+For a computer that nobody watches, also use the kiosk mode of the system, for example Assigned Access on Windows.
 
 ## Settings window
 

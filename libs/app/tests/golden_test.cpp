@@ -6,6 +6,7 @@
 
 #include <deckcast/app/application.hpp>
 #include <deckcast/app/panel_view.hpp>
+#include <deckcast/app/screen_lock.hpp>
 #include <deckcast/app/settings_window.hpp>
 #include <deckcast/app/view_editor.hpp>
 
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "golden_compare.hpp"
+#include "widget_finder.hpp"
 
 namespace dc::app {
 namespace {
@@ -138,6 +140,21 @@ ui::Image draw_view_editor(ui::Mode mode) {
 TEST(FrameGolden, ViewEditor) {
     ui::expect_golden(draw_view_editor(ui::Mode::dark), DC_APP_GOLDEN_DIR, "view_editor_dark.png");
     ui::expect_golden(draw_view_editor(ui::Mode::light), DC_APP_GOLDEN_DIR, "view_editor_light.png");
+}
+
+/// Checks the dialog for the PIN, in dark mode.
+TEST(FrameGolden, PinDialog) {
+    ui::Root root(ui::Theme::make(ui::Product::vox, ui::Mode::dark));
+    root.set_content(std::make_unique<ui::Stack>());
+    root.layout({500, 420});
+    (void)show_pin_dialog(root, [](const std::string&) { return std::string("The PIN is wrong."); });
+    const ui::Widget& dialog = root.popup(0);
+    root.layout({500, 420});
+    click_button(root, dialog, "4");
+    click_button(root, dialog, "Unlock");
+    root.layout({500, 420});  // The text of the problem moved the buttons.
+    click_button(root, dialog, "7");
+    ui::expect_golden(draw_root(root, {500, 420}, 1.0F), DC_APP_GOLDEN_DIR, "pin_dialog_dark.png");
 }
 
 /// Checks the panels with the lock, in light mode.

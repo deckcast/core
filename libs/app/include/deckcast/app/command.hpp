@@ -69,6 +69,10 @@ public:
     /// key to a different command. When two chosen hot keys are the same, only the first command of the table gets it.
     void set_hot_keys(const HotKeys& chosen);
 
+    /// Permits only the commands for which a function gives true, for example while the screen is locked. An empty
+    /// function permits all commands.
+    void set_filter(std::function<bool(const std::string& id)> filter) { filter_ = std::move(filter); }
+
     /// Gives the hot key that a command had in add. It is empty when there is no such command or no hot key.
     [[nodiscard]] HotKey default_hot_key(std::string_view id) const;
 
@@ -102,6 +106,9 @@ public:
     [[nodiscard]] ui::MenuItem menu_item(std::string_view id) const;
 
 private:
+    /// Tells if a command has an action, and if the filter and the command itself permit it now.
+    [[nodiscard]] bool can_run(const Command& command) const;
+
     /// Lets find use a string_view without a copy.
     struct Hash {
         using is_transparent = void;
@@ -114,6 +121,7 @@ private:
     std::unordered_map<std::string, usize, Hash, std::equal_to<>> by_id_;
     std::unordered_map<u32, usize> by_hot_key_;
     std::vector<std::string> problems_;
+    std::function<bool(const std::string&)> filter_;
 };
 
 /// One entry of a CommandMenu: a command id, a line, or a submenu.

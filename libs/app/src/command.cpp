@@ -19,11 +19,6 @@ bool state(const std::function<bool()>& function, bool fallback) {
     return function ? function() : fallback;
 }
 
-/// Tells if a command can run now.
-bool can_run(const Command& c) {
-    return c.action && state(c.enabled, true);
-}
-
 /// Makes the menu items of a list of entries.
 std::vector<ui::MenuItem> make_items(const CommandTable& commands, const std::vector<CommandMenuItem>& entries) {
     std::vector<ui::MenuItem> items;
@@ -62,6 +57,11 @@ void collect_ids(const std::vector<CommandMenuItem>& entries, std::vector<std::s
 }
 
 }  // namespace
+
+/// Asks the filter first.
+bool CommandTable::can_run(const Command& command) const {
+    return command.action && (!filter_ || filter_(command.id)) && state(command.enabled, true);
+}
 
 /// Adds each command.
 CommandTable::CommandTable(std::initializer_list<Command> commands) {

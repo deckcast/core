@@ -320,6 +320,9 @@ public:
     /// Sets the window title as UTF-8 and as the old string property.
     void set_title(const std::string& title) override;
 
+    /// Asks the window manager for a full-screen window. Without a window manager, it changes the size itself.
+    void set_mode(WindowMode mode) override;
+
     /// Copies the frame into an XImage and sends it to the server.
     void present(const u32* pixels, int width, int height) override;
 
@@ -406,8 +409,13 @@ private:
     /// Is called when the caret in the composed text moves.
     static void preedit_caret(XIM ic, XPointer client, XPointer data);
 
+    /// Asks the window manager to add or remove a state of the window, for example "_NET_WM_STATE_ABOVE".
+    void change_state(const char* state, bool add);
+
     X11Platform& platform_;
     ::Window window_;
+    WindowMode mode_{WindowMode::normal};
+    Size normal_size_{};  ///< The size before the window covered the screen, when there is no window manager.
     XIC ic_;
     PortalFileDialogs portal_;
     std::u32string preedit_;
@@ -952,6 +960,50 @@ void X11Window::set_title(const std::string& title) {
     XStoreName(d, window_, title.c_str());
     XChangeProperty(d, window_, platform_.net_wm_name_, platform_.utf8_string_, 8, PropModeReplace,
                     reinterpret_cast<const unsigned char*>(title.data()), static_cast<int>(title.size()));
+}
+
+/// Sends the request to the root window, as the Extended Window Manager Hints say.
+void X11Window::change_state(const char* state, bool add) {
+    Display* d = platform_.display();
+    XEvent request{};
+    request.xclient.type = ClientMessage;
+    request.xclient.window = window_;
+    request.xclient.message_type = XInternAtom(d, "_NET_WM_STATE", False);
+    request.xclient.format = 32;
+    request.xclient.data.l[0] = add ? 1 : 0;
+    request.xclient.data.l[1] = static_cast<long>(XInternAtom(d, state, False));
+    request.xclient.data.l[3] = 1;  // The request comes from a normal program.
+    XSendEvent(d, DefaultRootWindow(d), False, SubstructureNotifyMask | SubstructureRedirectMask, &request);
+}
+
+/// A display for one program can have no window manager. Then there is one window, and it takes the full screen.
+void X11Window::set_mode(WindowMode mode) {
+    Display* d = platform_.display();
+    const bool was_normal = mode_ == WindowMode::normal;
+    mode_ = mode;
+    Atom type = None;
+    int format = 0;
+    unsigned long count = 0;
+    unsigned long rest = 0;
+    unsigned char* data = nullptr;
+    XGetWindowProperty(d, DefaultRootWindow(d), XInternAtom(d, "_NET_SUPPORTING_WM_CHECK", False), 0, 1, False,
+                       XA_WINDOW, &type, &format, &count, &rest, &data);
+    if (data != nullptr) {
+        XFree(data);
+    }
+    if (type != None) {
+        change_state("_NET_WM_STATE_FULLSCREEN", mode != WindowMode::normal);
+        change_state("_NET_WM_STATE_ABOVE", mode == WindowMode::locked);
+    } else if (mode != WindowMode::normal && was_normal) {
+        normal_size_ = size_;
+        const int screen = DefaultScreen(d);
+        XMoveResizeWindow(d, window_, 0, 0, static_cast<unsigned int>(DisplayWidth(d, screen)),
+                          static_cast<unsigned int>(DisplayHeight(d, screen)));
+    } else if (mode == WindowMode::normal && !was_normal) {
+        XResizeWindow(d, window_, static_cast<unsigned int>(std::lround(normal_size_.width * scale_)),
+                      static_cast<unsigned int>(std::lround(normal_size_.height * scale_)));
+    }
+    XFlush(d);
 }
 
 /// Copies the frame into a buffer that X owns for the call, and sends it with XPutImage.

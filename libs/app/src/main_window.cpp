@@ -4,11 +4,13 @@
 #include <deckcast/app/main_window.hpp>
 
 #include <deckcast/app/panel_view.hpp>
+#include <deckcast/app/screen_lock.hpp>
 #include <deckcast/app/settings_window.hpp>
 #include <deckcast/app/view_editor.hpp>
 #include <deckcast/ui/about.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <unordered_set>
 #include <utility>
@@ -26,6 +28,7 @@ public:
     ~Frame() override {
         window_.frame_ = nullptr;
         window_.menu_bar_ = nullptr;
+        window_.unlock_bar_ = nullptr;
         window_.pages_ = nullptr;
         window_.panels_ = nullptr;
         window_.navigation_ = nullptr;
@@ -180,6 +183,9 @@ SettingsDialog* MainWindow::show_settings(std::string_view page) {
     }
     for (auto& own : settings_pages()) {
         pages.push_back(std::move(own));
+    }
+    if (unlock_bar_ != nullptr) {
+        pages.push_back(std::make_unique<ScreenLockPage>(has_pin(), [this](PinHash pin) { set_pin(std::move(pin)); }));
     }
     if (menu_bar_ != nullptr && actions_.save_hot_keys) {
         pages.push_back(std::make_unique<HotKeysPage>(commands_, menu_bar_->layout(), [this](const HotKeys& keys) {
@@ -395,6 +401,118 @@ std::vector<CommandMenuItem> MainWindow::panel_menu(const std::vector<PanelName>
     items.emplace_back("layout.lock");
     items.emplace_back("layout.reset");
     return items;
+}
+
+/// The row for the button is hidden until the lock closes.
+void MainWindow::add_lock_commands() {
+    add_command(
+        {.id = "app.full_screen",
+         .label = "Full screen",
+         .hot_key = "Ctrl+Shift+F",
+         .action =
+             [this] {
+                 const bool on = actions_.window_mode() == ui::WindowMode::normal;
+                 actions_.set_window_mode(on ? ui::WindowMode::full_screen : ui::WindowMode::normal);
+             },
+         .enabled = [this] { return actions_.window_mode && actions_.set_window_mode; },
+         .checked = [this] { return actions_.window_mode && actions_.window_mode() != ui::WindowMode::normal; }});
+    add_command({.id = "app.lock", .label = "Lock the screen...", .action = [this] { lock_screen(); }});
+    add_command({.id = "app.unlock", .label = "Unlock the screen...", .action = [this] { request_unlock(); }});
+    unlock_bar_ = &frame().emplace<ui::Stack>(ui::Axis::horizontal, 8.0F);
+    unlock_bar_->set_padding(ui::Insets{8, 4, 8, 4});
+    unlock_bar_->emplace<ui::Spacer>();
+    unlock_bar_->emplace<ui::Button>("Unlock").on_click([this] { request_unlock(); });
+    unlock_bar_->set_visible(false);
+}
+
+/// Permits no command.
+bool MainWindow::allowed_while_locked(std::string_view /*command*/) const {
+    return false;
+}
+
+/// Does nothing.
+void MainWindow::lock_changed(bool /*locked*/) {}
+
+/// A lock with no PIN stays open, because the user could not open it again.
+void MainWindow::load_lock(const LockState& saved) {
+    lock_ = saved;
+    lock_.locked = saved.locked && has_pin() && unlock_bar_ != nullptr;
+    if (lock_.locked) {
+        show_lock();
+    }
+}
+
+/// Saves at once, so that the lock works after a restart.
+void MainWindow::set_pin(PinHash pin) {
+    lock_.pin = std::move(pin);
+    save_lock();
+}
+
+/// Gives the present state to the program.
+void MainWindow::save_lock() const {
+    if (actions_.save_lock) {
+        actions_.save_lock(lock_);
+    }
+}
+
+/// Closes the menus and dialogs, because a guest could use them.
+void MainWindow::lock_screen() {
+    if (lock_.locked || unlock_bar_ == nullptr) {
+        return;
+    }
+    if (!has_pin()) {
+        (void)show_settings(ScreenLockPage::title);
+        return;
+    }
+    root_.close_popups();
+    lock_.locked = true;
+    save_lock();
+    show_lock();
+}
+
+/// The window goes back to the mode that it had before the lock.
+void MainWindow::show_lock() {
+    const bool locked = lock_.locked;
+    commands_.set_filter(locked
+                             ? [this](const std::string& id) { return id == "app.unlock" || allowed_while_locked(id); }
+                             : std::function<bool(const std::string&)>{});
+    unlock_bar_->set_visible(locked);
+    if (menu_bar_ != nullptr) {
+        menu_bar_->set_visible(!locked);
+    }
+    if (actions_.set_window_mode && actions_.window_mode) {
+        if (locked) {
+            mode_before_lock_ = actions_.window_mode();
+        }
+        actions_.set_window_mode(locked ? ui::WindowMode::locked : mode_before_lock_);
+    }
+    lock_changed(locked);
+    relayout();
+}
+
+/// The limit of the attempts is in the window and not in the dialog. Thus a new dialog does not give new attempts.
+void MainWindow::request_unlock() {
+    if (!lock_.locked || root_.popup_count() > 0) {
+        return;
+    }
+    show_pin_dialog(root_, [this](const std::string& typed) {
+        const std::string problem = attempts_.check(lock_.pin, typed, std::chrono::steady_clock::now());
+        if (problem.empty()) {
+            lock_.locked = false;
+            save_lock();
+            show_lock();
+        }
+        return problem;
+    });
+}
+
+/// A guest must not end the program.
+bool MainWindow::close_allowed() {
+    if (lock_.locked) {
+        request_unlock();
+        return false;
+    }
+    return can_close();
 }
 
 /// Adds the bar to the frame.
