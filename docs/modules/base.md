@@ -129,6 +129,7 @@ class CopyJob final : public dc::Job<CopyReport> {
 - Give `JobControl` to each function of the task. `part()` maps the progress of a function into a range of the job, so the function always reports 0 to 1.
 - Call `control.check()` for each block. It fails with `conflict` after a cancel.
 - `progress_function()` and `cancel_flag()` connect a `JobControl` to the core functions that take these two values as separate parameters.
+- `fraction_control()` makes a `JobControl` from a function that takes only the fraction.
 - Close each output file before `execute()` returns, because Windows does not rename an open file.
 - A job has no thread. A window runs it on a worker thread, and a command-line program runs it on its main thread.
 - The check and the report of a block cost about 4 ns (`BM_JobControlBlock`). Report the progress for each block of data, not for each sample or byte.

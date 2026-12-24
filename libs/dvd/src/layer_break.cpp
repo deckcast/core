@@ -78,6 +78,25 @@ Result<std::vector<BreakPoint>> title_break_points(std::span<const u8> ifo) {
     return points;
 }
 
+/// Adds the disc sector of the title VOBS of each set to its points.
+Result<std::vector<BreakPoint>> disc_break_points(std::span<const TitleSetFile> title_sets) {
+    std::vector<BreakPoint> points;
+    for (const auto& set : title_sets) {
+        auto vobs = title_vobs_sector(set.bytes);
+        if (!vobs.ok()) {
+            return vobs.error();
+        }
+        auto set_points = title_break_points(set.bytes);
+        if (!set_points.ok()) {
+            return set_points.error();
+        }
+        for (const auto& p : set_points.value()) {
+            points.push_back({set.sector + vobs.value() + p.sector, p.cell_start});
+        }
+    }
+    return points;
+}
+
 /// Tries each point with the padding that puts it on an ECC block, and keeps the best one that fits.
 Result<LayerBreak> choose_layer_break(std::span<const BreakPoint> points, u64 total, u64 layer0_max) {
     std::optional<LayerBreak> best;

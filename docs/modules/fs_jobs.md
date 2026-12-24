@@ -7,6 +7,9 @@
 | Header | Contents |
 | --- | --- |
 | `deckcast/fs_jobs/image_convert.hpp` | `ImageConvertJob`, `plan_image_convert`, `image_output_losses`, `ImageOutput` and the names, keys and extensions of the containers |
+| `deckcast/fs_jobs/data_build.hpp` | `DataBuildJob` and `plan_data_image`: a data disc image from files and folders |
+| `deckcast/fs_jobs/mp3_disc.hpp` | The checks and the file names of a data disc for MP3 players |
+| `deckcast/fs_jobs/host_tree.hpp` | The dates and the sorted entries of the folders of the computer |
 | `deckcast/fs_jobs/checksums.hpp` | `ChecksumKind`, `ChecksumKinds`, `ChecksumSet`, `digest_file`, `checksum_file_text` and `write_checksum_files` |
 | `deckcast/fs_jobs/usb_write.hpp` | `UsbWriteJob`, `write_usb_devices`, `inspect_usb_image` and the texts for images, drives and results |
 | `deckcast/fs_jobs/drive_image.hpp` | `DriveReadJob` and the names of the drive image formats |
@@ -34,6 +37,26 @@ auto report = dc::fs_jobs::ImageConvertJob(settings).run(control);
 - The job refuses an output that is a file of the input image. It refuses an output that exists, unless `overwrite` is true.
 
 The facts of each container are in one table in `image_convert.cpp`: the key, the name, the extension, the writer and what the container does not keep. To add a container, add a value at the end of `ImageOutput`, a value in `kImageOutputs` and a row in the table.
+
+## Data images
+
+`DataBuildJob` makes an image (`.iso` or `.udf`) from files and folders. The image can have ISO 9660, Joliet and UDF, and boot images for BIOS and UEFI.
+
+```cpp
+dc::fs_jobs::DataBuildSettings settings;
+settings.sources = {"Holiday"};
+settings.output = "holiday.iso";
+settings.program = "My Program";
+auto report = dc::fs_jobs::DataBuildJob(settings).run(control);
+```
+
+- `plan_data_image()` gives the label and the exact size, and writes nothing.
+- One folder alone gives its contents to the root folder. Two or more sources go in the root folder with their names.
+- The image gets its name when it is complete. A cancel or a failure keeps an old image with that name.
+- `apply_mp3_disc_preset()` sets the file systems and the file numbers for MP3 players. The report then has the check of `check_mp3_disc()`.
+- With `previous`, the image is a new session of a multisession disc.
+
+To write the image to a disc, use `DataBurnJob` of [`dc_disc_jobs`](disc_jobs.md).
 
 ## Checksums
 
@@ -109,6 +132,7 @@ The browser can open ZIP, 7z, RAR and similar archives only when the build has l
 
 - `BM_ConvertImage16MiB/0`: convert a 16 MiB ISO file to BIN/CUE.
 - `BM_ConvertImage16MiB/1`: the same conversion with MD5, SHA-1 and SHA-256 checksum files.
+- `BM_BuildDataImage16MiB`: make an image of 200 files with ISO 9660, Joliet and UDF.
 - `BM_AllChecksums16MiB`: calculate all 20 digests of a 16 MiB file in one read.
 - `BM_UsbWrite16MiBTwoDrives`: write a 16 MiB image to two drives in memory and verify them.
 - `BM_DriveRead16MiB`: read a 16 MiB drive in memory into an image file and verify the file.

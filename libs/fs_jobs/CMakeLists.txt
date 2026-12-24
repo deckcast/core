@@ -5,13 +5,16 @@ dc_add_library(fs_jobs
   SOURCES
     src/browse_volumes.cpp
     src/checksums.cpp
+    src/data_build.cpp
     src/disc_user_source.cpp
     src/drive_image.cpp
+    src/host_tree.cpp
     src/image_browse.cpp
     src/image_browse_floppy.cpp
     src/image_browse_open.cpp
     src/image_browse_recover.cpp
     src/image_convert.cpp
+    src/mp3_disc.cpp
     src/sample_bank_volume.cpp
     src/usb_image.cpp
     src/usb_plan.cpp
@@ -22,9 +25,11 @@ dc_add_library(fs_jobs
     deckcast::fs
   TESTS
     tests/checksums_test.cpp
+    tests/data_build_test.cpp
     tests/drive_image_test.cpp
     tests/image_browse_test.cpp
     tests/image_convert_test.cpp
+    tests/mp3_disc_test.cpp
     tests/recover_browse_test.cpp
     tests/usb_write_test.cpp
   BENCHMARKS

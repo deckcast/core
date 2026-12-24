@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs_jobs/data_build.hpp>
 #include <deckcast/fs_jobs/drive_image.hpp>
 #include <deckcast/fs_jobs/image_browse.hpp>
 #include <deckcast/fs_jobs/image_convert.hpp>
@@ -148,5 +149,29 @@ void BM_ExtractImage16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(big.size() + 64 * small.size()));
 }
 BENCHMARK(BM_ExtractImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Builds a data image of 200 files (16 MiB) with ISO 9660, Joliet and UDF.
+void BM_BuildDataImage16MiB(benchmark::State& state) {
+    const fs_jobs::test::ScratchDir dir("dc_bench_build");
+    std::filesystem::create_directories(dir.path() / "tree");
+    const std::vector<char> block(80U << 10U, 'e');
+    for (int i = 0; i < 200; ++i) {
+        std::ofstream(dir.path() / "tree" / ("file " + std::to_string(i) + ".bin"), std::ios::binary)
+            .write(block.data(), static_cast<std::streamsize>(block.size()));
+    }
+    fs_jobs::DataBuildSettings settings;
+    settings.sources = {dir.path() / "tree"};
+    settings.output = dir.path() / "data.iso";
+    settings.systems = fs_jobs::FileSystems::iso9660_joliet_udf;
+    settings.overwrite = true;
+    for (auto _ : state) {
+        if (!fs_jobs::DataBuildJob(settings).run().ok()) {
+            state.SkipWithError("The build failed");
+            break;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(200 * block.size()));
+}
+BENCHMARK(BM_BuildDataImage16MiB)->Unit(benchmark::kMillisecond);
 
 }  // namespace

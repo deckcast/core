@@ -43,6 +43,19 @@ TEST(DvdLayerBreak, ReadsTheBreakPoints) {
     EXPECT_FALSE(title_break_points(cut).ok());
 }
 
+/// Adds the start of the title VOBS on the disc to the points of each title set.
+TEST(DvdLayerBreak, GivesTheDiscSectorsOfAllTitleSets) {
+    const auto ifo = sample_ifo();
+    const u64 vobs = ifo.size() / 2048;
+    const std::vector<TitleSetFile> sets{{1000, ifo}, {5000, ifo}};
+    auto points = disc_break_points(sets);
+    ASSERT_TRUE(points.ok()) << points.error().message;
+    ASSERT_EQ(points.value().size(), 8U);
+    EXPECT_EQ(points.value()[1], (BreakPoint{1000 + vobs + 100, false}));
+    EXPECT_EQ(points.value()[6], (BreakPoint{5000 + vobs + 200, true}));
+    EXPECT_FALSE(disc_break_points(std::vector<TitleSetFile>{{0, std::vector<u8>(2048)}}).ok());
+}
+
 /// Puts the break on an ECC block with padding, prefers a cell start, and keeps layer 0 the larger layer.
 TEST(DvdLayerBreak, ChoosesTheBreak) {
     // 1000 sectors: a VOBU at 505 (padding 7 gives 512) and a cell at 700 (padding 4 gives 704).
