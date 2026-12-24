@@ -56,7 +56,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/scroll.hpp` | `ScrollView`: an area that scrolls its content |
 | `deckcast/ui/list.hpp` | `RowList` and `Tree` |
 | `deckcast/ui/table.hpp` | `Table`, `Column`, `TableModel` and `StringTableModel` |
-| `deckcast/ui/containers.hpp` | `Toolbar`, `StatusBar`, `Panel`, `GroupBox`, `Splitter` and `Notice` |
+| `deckcast/ui/containers.hpp` | `Toolbar`, `StatusBar`, `Panel`, `PanelGrip`, `GroupBox`, `Splitter` and `Notice` |
 | `deckcast/ui/popup.hpp` | `Menu`, `MenuBar`, `Dropdown`, `Tooltip` and `Dialog` |
 | `deckcast/ui/file_dialog.hpp` | `show_file_dialog`, `FileDialogOptions`, `FileFilter`, `FileDialog`, `FileBrowser`, `list_folder` and `file_places` |
 | `deckcast/ui/window.hpp` | `App`, `Window` and `WindowOptions`: native windows and the event loop |
@@ -477,7 +477,7 @@ if (decoded.ok()) {
 
 - `Toolbar`: a row of tools with a line below it. `add_separator` adds a thin line between groups.
 - `StatusBar`: a message on the left and a summary on the right, below a line.
-- `Panel`: a box with a title bar and one body widget. `set_menu` adds a button with three dots that opens a menu.
+- `Panel`: a box with a title bar and one body widget. `set_menu` adds a button with three dots that opens a menu. `add_grip` adds a `PanelGrip`: a handle at the left of the title to move the panel. `PanelView` of [dc_app](app.md) uses it.
 - `GroupBox`: a frame with a legend in its top line.
 - `Splitter`: two panes with a bar between them. Drag the bar, or focus it and use the arrows, Home and End. `set_min_pane` sets the smallest pane size.
 - `Notice`: a message with a colored bar on the left. The kind sets the color. A notice of kind `error` has the alert role, so screen readers announce it at once.

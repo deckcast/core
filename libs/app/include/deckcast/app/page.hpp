@@ -21,6 +21,26 @@ using Post = std::function<void(std::function<void()>)>;
 /// Asks for a new layout and a repaint of a root.
 void relayout(ui::Root& root);
 
+/// Holds the pages of a window. PageStack has one column of widgets for each page. PanelView has movable panels.
+class PageHost {
+public:
+    /// Frees the host.
+    virtual ~PageHost() = default;
+    /// Shows a page. Gives false when there is no such page.
+    virtual bool show(usize index) = 0;
+    /// Gives the page on the screen.
+    [[nodiscard]] virtual usize current() const noexcept = 0;
+    /// Gives the number of pages.
+    [[nodiscard]] virtual usize count() const noexcept = 0;
+
+protected:
+    /// Makes the base part.
+    PageHost() = default;
+    /// Copies the base part.
+    PageHost(const PageHost&) = default;
+    PageHost& operator=(const PageHost&) = default;
+};
+
 /// Shows the job that runs. A window implements it for its pages, for example with a JobPanel.
 class JobDisplay {
 public:

@@ -5,12 +5,14 @@
 // DC_UI_UPDATE_GOLDEN=1 and check the new PNG files in tests/golden before you commit them.
 
 #include <deckcast/app/application.hpp>
+#include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/settings_window.hpp>
 
 #include <gtest/gtest.h>
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "golden_compare.hpp"
@@ -60,6 +62,56 @@ TEST(FrameGolden, AppearancePage) {
 /// Checks the page for the hot keys, in light mode.
 TEST(FrameGolden, HotKeysPage) {
     ui::expect_golden(draw_settings(ui::Mode::light, "Hot keys"), DC_APP_GOLDEN_DIR, "settings_hot_keys_light.png");
+}
+
+/// Fills a view with four panels of a deck window.
+PanelView& add_sample_panels(ui::Root& root) {
+    auto content = std::make_unique<PanelView>();
+    PanelView& view = *content;
+    for (const auto& [id, title] : std::vector<std::pair<std::string, std::string>>{
+             {"a", "Deck A"}, {"b", "Deck B"}, {"queue", "Queue"}, {"library", "Library"}}) {
+        view.add_panel(id, title).set_body(std::make_unique<ui::Label>("The content of " + title));
+    }
+    view.add_view(
+        {"decks",
+         {{"a", {0, 0, 60, 50}}, {"b", {60, 0, 60, 50}}, {"queue", {0, 50, 40, 70}}, {"library", {40, 50, 80, 70}}}});
+    root.set_content(std::move(content));
+    root.layout({900, 520});
+    return view;
+}
+
+/// Sends a pointer event with the left button.
+void send_pointer(ui::Root& root, ui::PointerType type, ui::Point at) {
+    ui::PointerEvent e;
+    e.type = type;
+    e.position = at;
+    e.button = ui::PointerButton::left;
+    root.dispatch(e);
+}
+
+/// Checks the panels while the user moves one of them, in dark mode.
+TEST(FrameGolden, PanelDrag) {
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::dark));
+    const PanelView& view = add_sample_panels(root);
+    send_pointer(root, ui::PointerType::down, view.panel("queue")->grip()->bounds().center());
+    send_pointer(root, ui::PointerType::move, {600, 100});
+    ui::expect_golden(draw_root(root, {900, 520}, 1.0F), DC_APP_GOLDEN_DIR, "panels_drag_dark.png");
+}
+
+/// Checks the edge below the pointer, in light mode.
+TEST(FrameGolden, PanelEdge) {
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::light));
+    const PanelView& view = add_sample_panels(root);
+    send_pointer(root, ui::PointerType::move, {view.panel("queue")->bounds().right() + 6, 400});
+    ui::expect_golden(draw_root(root, {900, 520}, 1.0F), DC_APP_GOLDEN_DIR, "panels_edge_light.png");
+}
+
+/// Checks the panels with the lock, in light mode.
+TEST(FrameGolden, PanelLock) {
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::light));
+    add_sample_panels(root).set_locked(true);
+    root.layout({900, 520});
+    ui::expect_golden(draw_root(root, {900, 520}, 1.0F), DC_APP_GOLDEN_DIR, "panels_lock_light.png");
 }
 
 }  // namespace

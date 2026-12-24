@@ -18,11 +18,13 @@
 #include <deckcast/app/command.hpp>
 #include <deckcast/app/page.hpp>
 #include <deckcast/base/about.hpp>
+#include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
 
 namespace dc::app {
 
+class PanelView;
 class SettingsDialog;
 class SettingsPage;
 
@@ -30,7 +32,7 @@ class SettingsPage;
 using SettingsPages = std::vector<std::unique_ptr<SettingsPage>>;
 
 /// Holds pages at one place. Only one page is on the screen.
-class PageStack final : public ui::Stack {
+class PageStack final : public ui::Stack, public PageHost {
 public:
     /// Makes an empty stack with a space between the widgets of a page.
     explicit PageStack(f32 spacing = 12.0F);
@@ -40,11 +42,11 @@ public:
     /// Gives the column of a page.
     [[nodiscard]] ui::Stack& page(usize index) const { return *pages_.at(index); }
     /// Gives the number of pages.
-    [[nodiscard]] usize count() const noexcept { return pages_.size(); }
+    [[nodiscard]] usize count() const noexcept override { return pages_.size(); }
     /// Shows one page and hides the others. Gives false when there is no such page.
-    bool show(usize index);
+    bool show(usize index) override;
     /// Gives the page on the screen.
-    [[nodiscard]] usize current() const noexcept { return current_; }
+    [[nodiscard]] usize current() const noexcept override { return current_; }
 
 private:
     f32 spacing_;
@@ -88,6 +90,12 @@ private:
     std::vector<ui::ToggleButton*> tabs_;
 };
 
+/// The fixed id and the title of a movable panel.
+struct PanelName {
+    std::string id;     ///< The name for the settings and the commands, with no dot.
+    std::string title;  ///< The text in the title bar and in the Window menu.
+};
+
 /// The functions that the program gives to its window. Application::attach sets them.
 struct WindowActions {
     std::function<void()> close{};                            ///< Closes the program after can_close.
@@ -98,6 +106,7 @@ struct WindowActions {
     std::function<Appearance()> appearance{};                 ///< Gives the look of the program.
     std::function<void(const Appearance&)> set_appearance{};  ///< Changes the look and saves it.
     std::function<void(const HotKeys&)> save_hot_keys{};      ///< Saves the hot keys that are not the defaults.
+    std::function<void(const Settings&)> save_layout{};       ///< Saves the places of the movable panels.
 };
 
 /// The base class of a main window. A derived class adds its commands, then the parts of the frame from the top to the
@@ -125,6 +134,9 @@ public:
     void show_page(usize index);
     /// Gives the page on the screen, or 0 when the window has no page stack.
     [[nodiscard]] usize current_page() const noexcept { return pages_ == nullptr ? 0 : pages_->current(); }
+
+    /// Uses the places of the movable panels that the user chose. Does nothing when the window has no movable panels.
+    void load_layout(const Settings& saved);
 
     /// Uses the hot keys that the user chose, and shows them in the menus.
     void set_hot_keys(const HotKeys& chosen);
@@ -170,8 +182,15 @@ protected:
     }
     /// Sets the function for files and folders that the user drops anywhere in the window.
     void on_drop_files(std::function<void(const std::vector<std::filesystem::path>&)> open);
-    /// Uses a page stack for show_page. It is a widget in the frame.
-    void use_pages(PageStack& pages) { pages_ = &pages; }
+    /// Uses the pages for show_page. They are a widget in the frame.
+    void use_pages(PageHost& pages) { pages_ = &pages; }
+    /// Uses movable panels for the pages, and saves each change of the user. Call add_panel_commands first.
+    void use_panels(PanelView& panels);
+    /// Adds the commands for movable panels: "layout.lock" (Ctrl+L), "layout.reset", and "panel.<id>" for each panel to
+    /// show or hide it. Call it before add_menus.
+    void add_panel_commands(const std::vector<PanelName>& panels);
+    /// Gives the entries of the Window menu for the commands of add_panel_commands.
+    [[nodiscard]] static std::vector<CommandMenuItem> panel_menu(const std::vector<PanelName>& panels);
     /// Uses a navigation for show_page. It is a widget in the frame, or a member of the derived class.
     void use_navigation(Navigation& navigation) { navigation_ = &navigation; }
     /// Adds the status bar.
@@ -206,7 +225,8 @@ private:
     WindowActions actions_;
     Frame* frame_;  ///< The outer column, or nullptr after the root deleted it.
     CommandMenuBar* menu_bar_{nullptr};
-    PageStack* pages_{nullptr};
+    PageHost* pages_{nullptr};
+    PanelView* panels_{nullptr};
     Navigation* navigation_{nullptr};
     f64 tick_seconds_{0.0};
 };
