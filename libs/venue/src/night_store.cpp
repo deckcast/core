@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue/night_store.hpp>
 
-#include "schema.hpp"
+#include "checks.hpp"
 
 #include <deckcast/db/read_rows.hpp>
 
@@ -20,16 +20,10 @@ using db::column_enum;
 using db::enum_value;
 using db::read_row;
 using db::read_rows;
-using db::Value;
+using detail::check_text;
 
 /// The entity of all the changes.
 constexpr std::string_view night_entity = "night";
-
-/// The longest text of a title or a name, in bytes. The columns hold 200 characters.
-constexpr usize max_text = 200;
-
-/// The longest name of a program, in bytes.
-constexpr usize max_app = 100;
 
 constexpr std::string_view night_columns = "SELECT id, title, venue_name, starts_ms, ends_ms FROM venue_night ";
 constexpr std::string_view block_columns =
@@ -71,19 +65,6 @@ Handover read_handover(const db::Statement& s) {
             s.column_int(8)};
 }
 
-/// Refuses a text that is longer than its column.
-Result<void> check_text(std::initializer_list<std::string_view> texts, std::string_view app = {}) {
-    for (const std::string_view text : texts) {
-        if (text.size() > max_text) {
-            return fail(ErrorCode::invalid_argument, "A text of the night plan is longer than 200 bytes.");
-        }
-    }
-    if (app.size() > max_app) {
-        return fail(ErrorCode::invalid_argument, "The program name is longer than 100 bytes.");
-    }
-    return {};
-}
-
 /// Refuses a time span that is empty or negative.
 Result<void> check_span(s64 starts_ms, s64 ends_ms) {
     if (ends_ms <= starts_ms) {
@@ -116,68 +97,16 @@ constexpr const char* no_handover = "The handover is not in the night.";
 
 }  // namespace
 
-/// Opens the connection, then the store.
-Result<std::unique_ptr<NightStore>> NightStore::open(const db::Config& config, std::string_view origin) {
-    auto connection = db::Connection::open(config);
-    if (!connection) {
-        return connection.error();
-    }
-    return open(std::move(connection).value(), origin);
-}
-
-/// Runs the migrations of the module "venue" and opens the change log.
-Result<std::unique_ptr<NightStore>> NightStore::open(std::unique_ptr<db::Connection> connection,
-                                                     std::string_view origin) {
-    const auto steps = connection ? detail::schema_of(connection->backend()) : std::span<const db::Migration>{};
-    auto opened = open_tracked(std::move(connection), module, steps, origin);
-    if (!opened) {
-        return opened.error();
-    }
-    return std::unique_ptr<NightStore>(new NightStore(std::move(opened).value()));
-}
-
 /// Keeps the connection and the change log.
-NightStore::NightStore(Opened opened) : ChangeTracked(std::move(opened), module) {}
-
-/// Uses the one entity of the store.
-Result<void> NightStore::night_changed(NightId night, ChangeType type) {
-    return changed(night_entity, night, type);
-}
-
-/// Reads the new ID before it writes the change log, because the log is an INSERT too.
-Result<s64> NightStore::insert(NightId night, std::string_view sql, std::initializer_list<Value> values) {
-    auto batch = Batch::begin(*db_);
-    if (!batch) {
-        return batch.error();
-    }
-    if (night != 0) {
-        // A check here gives the same error on all back ends, before the foreign key fails.
-        auto parent = read_row(*db_, night_columns, "WHERE id = ?", {night}, read_night, no_night);
-        if (!parent) {
-            return parent.error();
-        }
-    }
-    if (auto ran = db_->run(sql, values); !ran) {
-        return ran.error();
-    }
-    const s64 id = db_->last_insert_id();
-    auto logged = night != 0 ? night_changed(night) : night_changed(id, ChangeType::insert);
-    if (!logged) {
-        return logged.error();
-    }
-    if (auto done = batch.value().commit(); !done) {
-        return done.error();
-    }
-    return id;
-}
+NightStore::NightStore(Opened opened) : OpenVenueStore(std::move(opened), night_entity) {}
 
 /// Adds the row.
 Result<NightId> NightStore::add_night(const Night& n) {
     if (auto ok = check(n); !ok) {
         return ok.error();
     }
-    return insert(0, "INSERT INTO venue_night (title, venue_name, starts_ms, ends_ms) VALUES (?, ?, ?, ?)",
-                  {n.title, n.venue, n.starts_ms, n.ends_ms});
+    return insert_row(0, "INSERT INTO venue_night (title, venue_name, starts_ms, ends_ms) VALUES (?, ?, ?, ?)",
+                      {n.title, n.venue, n.starts_ms, n.ends_ms});
 }
 
 /// Writes all the columns.
@@ -204,13 +133,9 @@ Result<std::vector<Night>> NightStore::nights(s64 from_ms, s64 to_ms) {
 
 /// Reads the four tables in one snapshot. In a transaction of the caller, it reads what the caller sees.
 Result<NightPlan> NightStore::plan(NightId night) {
-    std::optional<db::Transaction> snapshot;
-    if (!db_->in_transaction()) {
-        auto begun = db::Transaction::begin_read(*db_);
-        if (!begun) {
-            return begun.error();
-        }
-        snapshot.emplace(std::move(begun).value());
+    auto snapshot = begin_snapshot();
+    if (!snapshot) {
+        return snapshot.error();
     }
     NightPlan plan;
     auto head = read_row(*db_, night_columns, "WHERE id = ?", {night}, read_night, no_night);
@@ -233,8 +158,8 @@ Result<NightPlan> NightStore::plan(NightId night) {
         return handovers.error();
     }
     plan.handovers = std::move(handovers).value();
-    if (snapshot) {
-        if (auto done = snapshot->commit(); !done) {
+    if (snapshot.value()) {
+        if (auto done = snapshot.value()->commit(); !done) {
             return done.error();
         }
     }
@@ -250,10 +175,10 @@ Result<BlockId> NightStore::add_block(const NightBlock& b) {
     if (b.night == 0) {
         return fail(ErrorCode::not_found, no_night);
     }
-    return insert(b.night,
-                  "INSERT INTO venue_block (night_id, kind, app_name, title, person, starts_ms, ends_ms) "
-                  "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                  {b.night, enum_value(b.kind), b.app, b.title, b.person, b.starts_ms, b.ends_ms});
+    return insert_row(b.night,
+                      "INSERT INTO venue_block (night_id, kind, app_name, title, person, starts_ms, ends_ms) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      {b.night, enum_value(b.kind), b.app, b.title, b.person, b.starts_ms, b.ends_ms});
 }
 
 /// Writes all the columns but the night.
@@ -261,11 +186,11 @@ Result<void> NightStore::update_block(const NightBlock& b) {
     if (auto ok = check(b); !ok) {
         return ok;
     }
-    return logged_one(
+    return change_row(
+        b.night,
         "UPDATE venue_block SET kind = ?, app_name = ?, title = ?, person = ?, starts_ms = ?, ends_ms = ? "
         "WHERE id = ? AND night_id = ?",
-        {enum_value(b.kind), b.app, b.title, b.person, b.starts_ms, b.ends_ms, b.id, b.night}, no_block, night_entity,
-        b.night, ChangeType::update);
+        {enum_value(b.kind), b.app, b.title, b.person, b.starts_ms, b.ends_ms, b.id, b.night}, no_block);
 }
 
 /// Removes the closed handovers first, because they have no foreign key to the block.
@@ -287,8 +212,8 @@ Result<void> NightStore::remove_block(NightId night, BlockId block) {
             return removed.error();
         }
     }
-    if (auto removed = logged_one("DELETE FROM venue_block WHERE id = ? AND night_id = ?", {block, night}, no_block,
-                                  night_entity, night, ChangeType::update);
+    if (auto removed =
+            change_row(night, "DELETE FROM venue_block WHERE id = ? AND night_id = ?", {block, night}, no_block);
         !removed) {
         return removed;
     }
@@ -303,9 +228,9 @@ Result<MomentId> NightStore::add_moment(const NightMoment& m) {
     if (m.night == 0) {
         return fail(ErrorCode::not_found, no_night);
     }
-    return insert(m.night,
-                  "INSERT INTO venue_moment (night_id, kind, app_name, title, at_ms, state) VALUES (?, ?, ?, ?, ?, ?)",
-                  {m.night, enum_value(m.kind), m.app, m.title, m.at_ms, enum_value(m.state)});
+    return insert_row(
+        m.night, "INSERT INTO venue_moment (night_id, kind, app_name, title, at_ms, state) VALUES (?, ?, ?, ?, ?, ?)",
+        {m.night, enum_value(m.kind), m.app, m.title, m.at_ms, enum_value(m.state)});
 }
 
 /// Writes all the columns but the night.
@@ -313,16 +238,15 @@ Result<void> NightStore::update_moment(const NightMoment& m) {
     if (auto ok = check(m); !ok) {
         return ok;
     }
-    return logged_one(
+    return change_row(
+        m.night,
         "UPDATE venue_moment SET kind = ?, app_name = ?, title = ?, at_ms = ?, state = ? WHERE id = ? AND night_id = ?",
-        {enum_value(m.kind), m.app, m.title, m.at_ms, enum_value(m.state), m.id, m.night}, no_moment, night_entity,
-        m.night, ChangeType::update);
+        {enum_value(m.kind), m.app, m.title, m.at_ms, enum_value(m.state), m.id, m.night}, no_moment);
 }
 
 /// Removes the row.
 Result<void> NightStore::remove_moment(NightId night, MomentId moment) {
-    return logged_one("DELETE FROM venue_moment WHERE id = ? AND night_id = ?", {moment, night}, no_moment,
-                      night_entity, night, ChangeType::update);
+    return change_row(night, "DELETE FROM venue_moment WHERE id = ? AND night_id = ?", {moment, night}, no_moment);
 }
 
 /// The condition on the state lets only one program change the row.
@@ -419,9 +343,7 @@ Result<HandoverId> NightStore::request_handover(const Handover& h, s64 now_ms) {
     if (!batch) {
         return batch.error();
     }
-    if (auto locked =
-            db::run_one(*db_, "UPDATE venue_night SET starts_ms = starts_ms WHERE id = ?", {h.night}, no_night);
-        !locked) {
+    if (auto locked = lock_night(h.night); !locked) {
         return locked.error();
     }
     auto read = plan(h.night);
@@ -439,11 +361,11 @@ Result<HandoverId> NightStore::request_handover(const Handover& h, s64 now_ms) {
     if (found != 2) {
         return fail(ErrorCode::not_found, no_block);
     }
-    auto id = insert(h.night,
-                     "INSERT INTO venue_handover (night_id, from_block_id, to_block_id, start_mode, fade_ms, "
-                     "first_item, state, changed_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     {h.night, h.from, h.to, enum_value(h.start), h.fade_ms, h.first_item,
-                      enum_value(HandoverState::requested), now_ms});
+    auto id = insert_row(h.night,
+                         "INSERT INTO venue_handover (night_id, from_block_id, to_block_id, start_mode, fade_ms, "
+                         "first_item, state, changed_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         {h.night, h.from, h.to, enum_value(h.start), h.fade_ms, h.first_item,
+                          enum_value(HandoverState::requested), now_ms});
     if (!id) {
         return id;
     }
