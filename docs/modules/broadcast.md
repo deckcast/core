@@ -1,6 +1,6 @@
 # dc_broadcast
 
-`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. This version has the schedule: the channels, the shows, their repeat times and the changes of single events. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are for `dc_broadcast_ui`.
+`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, and the log of what played. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are for `dc_broadcast_ui`.
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -9,6 +9,14 @@ These functions are not for the audio thread, because they allocate and use the 
 | Header | Contents |
 | --- | --- |
 | `deckcast/broadcast/schedule.hpp` | `Channel`, `Show`, `ShowTime`, `ShowChange`, `ChannelPlan`, `ShowInstance`, `on_air()` and `find_problems()` |
+| `deckcast/broadcast/clockwheel.hpp` | `Clockwheel`, `ClockSlot`, `ItemKind`, `StartMode` and `ChannelRules` |
+| `deckcast/broadcast/tick_rate.hpp` | `TickRate`: the milliseconds of radio or the frames of TV |
+| `deckcast/broadcast/rotation.hpp` | `Rotation`: the choice of the next song, with weights and separation rules |
+| `deckcast/broadcast/rundown.hpp` | `RundownMaker`, `Rundown`, `RundownItem`, `MediaItem` and `RundownProblem` |
+| `deckcast/broadcast/runner.hpp` | `RundownRunner`: the base class that plays a rundown |
+| `deckcast/broadcast/as_run.hpp` | `AsRunEntry` and `AsRunState`: one entry of the log |
+| `deckcast/broadcast/day_log.hpp` | `DayLog`: the rundowns and the as-run logs in a database |
+| `deckcast/broadcast/segment_timer.hpp` | `SegmentTimer`, `local_ms_of_day()`, `ms_to_top_of_hour()` and `format_clock()` |
 | `deckcast/broadcast/plan_store.hpp` | `PlanStore`: the interface to the plans |
 | `deckcast/broadcast/local_plan_store.hpp` | `LocalPlanStore`: the plans in a database |
 
@@ -50,13 +58,91 @@ A change names its event by the start before the change. When a person later edi
 
 One event can have one change. A second one gives `ErrorCode::conflict`.
 
+## From the plan to the air
+
+```mermaid
+flowchart LR
+    P["ChannelPlan<br/>shows and clockwheels"] --> M["RundownMaker"]
+    L["Library<br/>MediaItem"] --> M
+    M --> R["Rundown"]
+    R --> D[("DayLog")]
+    R --> N["RundownRunner<br/>Air or Roll"]
+    N -->|as-run entries| D
+```
+
+## Clockwheels
+
+A `Clockwheel` has the parts of one hour. It repeats in each hour. A show can have its own clockwheel. `ChannelRules` has the clockwheel for all the other hours.
+
+| Slot | Items |
+| --- | --- |
+| `category` | One item that the rotation picks from a category |
+| `fill` | Items of a category until the length is full, for example an advert break |
+| `item` | One item of the library, for example the news |
+| `source` | A live source, or a graphic over the item before it |
+
+A soft slot starts when the item before it ends. A hard slot starts at its time after the full hour.
+
+## Rundown
+
+`RundownMaker::make()` fills the slots and finds the start times. These are its rules:
+
+- It always makes full local hours.
+- A show starts at its time, and cuts the item before it. When it starts in the middle of an hour, the slots before that time are not used.
+- A song is left out when it has no time, or when the slots after it that are not songs would then have no time.
+- Songs of the weighted categories fill an open time.
+- A hard start cuts the item before it.
+- When a category has no item, a song of the weighted categories takes its place.
+
+The same plan, library and plays always give the same rundown. The order of the library and the keys of the database have no effect. Thus Air and Backline make the same rundown.
+
+`Rundown::problems` tells a person what is not correct: a slot without an item, an item without time, a song that repeats too soon, and an open time.
+
+### Times and frames
+
+All the times are UTC in milliseconds. A TV channel sets `ChannelRules::rate`, for example 30000/1001. Then each item starts at a frame and its length is a number of frames. `TickRate::to_tick()` gives the exact frame back from a time. Radio uses the same code with 1000 ticks in one second.
+
+## Rotation
+
+`Rotation` first draws a category by its weight. Then it takes the item in it that played least recently and that obeys the separation rules. When no item obeys the rules, it takes the item that played least recently, so that the station does not go silent.
+
+It keeps an index of each category in the order of the last play. Thus a pick usually looks at a few items only. The benchmark compares it with a search of all the items:
+
+| Items | Index | Search of all the items |
+| --- | --- | --- |
+| 10,000 | 1.1 µs | 57 µs |
+| 100,000 | 2.3 µs | 660 µs |
+| 1,000,000 | 2.8 µs | 12,000 µs |
+
+The index of 100,000 items takes about 27 ms to make. Call `set_library()` only when the library changes.
+
+## Runner
+
+`RundownRunner` has the rules for the time. A program derives a class and writes `prepare()`, `start()`, `stop()` and `log()`. It can also write `fill()` for Auto DJ. The program calls `advance()` often, for example 50 times in one second.
+
+- A soft item starts at the exact end of the item before it, also when the call of `advance()` is some milliseconds late. Thus a long sequence does not drift.
+- A hard item starts at its time. It cuts the item on air, and the soft items that wait before it are skipped.
+- After a restart, the runner joins the item that is due now.
+- An item that fails is in the log, and the next item starts at once.
+- An item with the same start and end is open: it plays until `ended()`, `play_next()` or a hard start.
+
+`forecast()` gives the real times of the waiting items. `spare_ms()` gives the time that is left before the next hard start.
+
+Use the runner on one control thread. It must not be on the audio thread.
+
+## Day log
+
+`DayLog::save()` replaces the rundown of its hours. `DayLog::append()` adds as-run entries. The as-run log stays when a person removes the channel, because a station must keep its records. A text longer than 200 bytes is cut.
+
+A runner logs an item at its end. After a failure of the computer, the item that was on air is not in the log.
+
 ## Stores
 
 `PlanStore` has the same functions for a program that works alone and for a program that works with a server. The base class checks the values. A derived class only reads and writes the rows. `LocalPlanStore` uses a database. A store for the Backline API is planned.
 
 `save()` adds a row when its key is 0, and changes the row when it has a key. A row does not move to a different parent. `remove()` removes a row and all the rows below it.
 
-`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md).
+`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel.
 
 ## Tables
 
@@ -66,6 +152,13 @@ One event can have one change. A second one gives `ErrorCode::conflict`.
 | `broadcast_show` | The shows | Channel |
 | `broadcast_show_time` | The times and the repeat rules | Show |
 | `broadcast_show_change` | The changes of single events | Show time |
+| `broadcast_clockwheel` | The clockwheels | Channel |
+| `broadcast_clock_slot` | The slots of the clockwheels | Clockwheel |
+| `broadcast_show_wheel` | The clockwheel of a show | Show |
+| `broadcast_channel_rules` | The rate, the clockwheel and the separation rules of a channel | Channel |
+| `broadcast_category_weight` | The weights of the categories | Channel |
+| `broadcast_rundown_item` | The rundowns | Channel |
+| `broadcast_as_run` | The as-run log | None |
 
 ## Benchmarks
 
@@ -78,3 +171,12 @@ One event can have one change. A second one gives `ErrorCode::conflict`.
 | Find the events of a week, 1,680 changes | 0.17 ms |
 | Find the problems and the show on air in a week | 0.4 µs |
 | Save a show time | 11 µs |
+
+These times are from a different, slower computer of the same kind:
+
+| Operation | Time |
+| --- | --- |
+| Make a rundown of 7 days (2,976 items) from 100,000 songs | 7.3 ms |
+| Save a rundown of 24 hours | 0.9 ms |
+| Add an entry to an as-run log of 150,000 entries | 22 µs |
+| Read one day from an as-run log of 150,000 entries | 0.5 ms |

@@ -2,17 +2,26 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/time_zone.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/broadcast/day_log.hpp>
 #include <deckcast/broadcast/local_plan_store.hpp>
+#include <deckcast/broadcast/rotation.hpp>
+#include <deckcast/broadcast/rundown.hpp>
 
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
+#include <limits>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace {
 
 using dc::s64;
+using dc::u64;
+using dc::usize;
 using namespace dc::broadcast;
 
 constexpr s64 day_s = 86'400;
@@ -89,5 +98,147 @@ void BM_SaveShowTime(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_SaveShowTime)->Args({168, 0});
+
+/// Makes a library in 8 categories. One artist has about 12 songs.
+std::vector<MediaItem> songs(s64 count) {
+    std::vector<MediaItem> out;
+    out.reserve(static_cast<usize>(count));
+    for (s64 i = 0; i < count; ++i) {
+        const auto random = static_cast<s64>(mix_random(static_cast<u64>(i)) >> 1U);
+        out.push_back({i + 1, ItemKind::song, "Song title " + std::to_string(i),
+                       "Artist name " + std::to_string(random % (count / 12 + 1)), "Album " + std::to_string(i / 10),
+                       "Category " + std::to_string(i % 8), 150'000 + random % 120'000});
+    }
+    return out;
+}
+
+/// Gives the parts of the items for the rotation.
+std::vector<RotationItem> rotation_items(const std::vector<MediaItem>& media) {
+    std::vector<RotationItem> out;
+    for (const MediaItem& m : media) {
+        out.push_back({m.id, m.artist, m.title, m.album, m.category});
+    }
+    return out;
+}
+
+/// Measures one pick and its record with the index of the rotation.
+void BM_PickIndex(benchmark::State& state) {
+    const auto media = songs(state.range(0));
+    const auto items = rotation_items(media);
+    Rotation rotation;
+    rotation.set_library(items);
+    s64 now = 0;
+    for (auto _ : state) {
+        const auto pick = rotation.pick(now += 200'000);
+        rotation.record(items[pick->index], now);
+    }
+}
+BENCHMARK(BM_PickIndex)->Arg(10'000)->Arg(100'000)->Arg(1'000'000);
+
+/// Measures one pick with a search of all the items, to compare it with the index.
+void BM_PickScan(benchmark::State& state) {
+    const auto media = songs(state.range(0));
+    const auto items = rotation_items(media);
+    Rotation rules;
+    std::unordered_map<MediaId, s64> plays;
+    s64 now = 0;
+    for (auto _ : state) {
+        now += 200'000;
+        const RotationItem* best = nullptr;
+        s64 best_play = std::numeric_limits<s64>::max();
+        for (const RotationItem& item : items) {
+            const auto play = plays.find(item.id);
+            const s64 last = play != plays.end() ? play->second : -1;
+            if (last < best_play && rules.allowed(item, now)) {
+                best = &item;
+                best_play = last;
+            }
+        }
+        plays[best->id] = now;
+        rules.record(*best, now);
+    }
+}
+BENCHMARK(BM_PickScan)->Arg(10'000)->Arg(100'000)->Arg(1'000'000)->Unit(benchmark::kMicrosecond);
+
+/// Measures the index of a library, which a program makes at its start.
+void BM_SetLibrary(benchmark::State& state) {
+    const auto media = songs(state.range(0));
+    const auto items = rotation_items(media);
+    for (auto _ : state) {
+        Rotation rotation;
+        rotation.set_library(items);
+        benchmark::DoNotOptimize(rotation);
+    }
+}
+BENCHMARK(BM_SetLibrary)->Arg(10'000)->Arg(100'000)->Arg(1'000'000)->Unit(benchmark::kMillisecond);
+
+/// Makes a plan with a clockwheel of 16 songs, and a show in each hour of the week.
+ChannelPlan music_plan() {
+    auto store = std::move(LocalPlanStore::open(dc::db::Config{}, "bench")).value();
+    ChannelPlan plan = store->plan(fill(*store, 168, 0)).value();
+    ClockSlot slot;
+    slot.category = "Category 1";
+    plan.clockwheels.push_back({1, plan.channel.id, "Music", std::vector<ClockSlot>(16, slot)});
+    plan.rules.clockwheel = 1;
+    return plan;
+}
+
+/// Measures the rundown of 7 days, without the index of the library.
+void BM_WeekRundown(benchmark::State& state) {
+    RundownMaker maker(music_plan(), songs(state.range(0)));
+    s64 from = start_s * 1000;
+    for (auto _ : state) {
+        const auto week = maker.make(from, from + week_ms);
+        state.counters["items"] = static_cast<double>(week.value().items.size());
+        from += week_ms;
+    }
+}
+BENCHMARK(BM_WeekRundown)->Arg(10'000)->Arg(100'000)->Unit(benchmark::kMillisecond);
+
+/// Measures the save of the rundown of 24 hours again.
+void BM_SaveDayRundown(benchmark::State& state) {
+    auto log = std::move(DayLog::open(dc::db::Config{}, "bench")).value();
+    (void)log->connection().run("INSERT INTO broadcast_channel (kind, channel_name, time_zone) VALUES (0, 'A', 'UTC')");
+    const ChannelId channel = log->connection().last_insert_id();
+    RundownMaker maker(music_plan(), songs(10'000));
+    const Rundown day = maker.make(start_s * 1000, (start_s + day_s) * 1000).value();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(log->save(channel, day));
+    }
+}
+BENCHMARK(BM_SaveDayRundown)->Unit(benchmark::kMicrosecond);
+
+/// Measures one new entry of the as-run log, in a log with the number of entries of the argument.
+void BM_AppendAsRun(benchmark::State& state) {
+    auto log = std::move(DayLog::open(dc::db::Config{}, "bench")).value();
+    AsRunEntry entry;
+    entry.title = "Song title";
+    entry.artist = "Artist name";
+    std::vector<AsRunEntry> old(static_cast<usize>(state.range(0)), entry);
+    for (AsRunEntry& e : old) {
+        e.starts_ms = entry.starts_ms += 200'000;
+    }
+    (void)log->append(1, old);
+    for (auto _ : state) {
+        entry.starts_ms += 200'000;
+        benchmark::DoNotOptimize(log->append(1, {&entry, 1}));
+    }
+}
+BENCHMARK(BM_AppendAsRun)->Arg(0)->Arg(150'000);
+
+/// Measures the log of one day, in a log of one year.
+void BM_ReadAsRunDay(benchmark::State& state) {
+    auto log = std::move(DayLog::open(dc::db::Config{}, "bench")).value();
+    std::vector<AsRunEntry> year(150'000);
+    for (usize i = 0; i < year.size(); ++i) {
+        year[i].title = "Song title";
+        year[i].starts_ms = static_cast<s64>(i) * 200'000;
+    }
+    (void)log->append(1, year);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(log->as_run(1, 100 * day_s * 1000, 101 * day_s * 1000));
+    }
+}
+BENCHMARK(BM_ReadAsRunDay)->Unit(benchmark::kMicrosecond);
 
 }  // namespace

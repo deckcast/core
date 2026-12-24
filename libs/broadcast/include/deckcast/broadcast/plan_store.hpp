@@ -20,6 +20,7 @@ enum class PlanPart : u8 {
     show,         ///< A Show, with its show times and their changes.
     show_time,    ///< A ShowTime, with its changes.
     show_change,  ///< A ShowChange.
+    clockwheel,   ///< A Clockwheel. The shows and the channel that use it then have no clockwheel.
 };
 
 /// The plans of the channels.
@@ -48,7 +49,7 @@ public:
     /// ErrorCode::not_found.
     [[nodiscard]] Result<ChannelId> save(const Channel& channel);
 
-    /// Adds or changes a show.
+    /// Adds or changes a show. A clockwheel that is not of the same channel gives ErrorCode::not_found.
     [[nodiscard]] Result<ShowId> save(const Show& show);
 
     /// Adds or changes a show time. It checks the repeat rule.
@@ -56,6 +57,12 @@ public:
 
     /// Adds or changes a show change. A second change of the same event gives ErrorCode::conflict.
     [[nodiscard]] Result<ShowChangeId> save(const ShowChange& change);
+
+    /// Adds or changes a clockwheel with all its slots.
+    [[nodiscard]] Result<ClockwheelId> save(const Clockwheel& wheel);
+
+    /// Sets the settings of a channel for the automation. Gives the key of the channel.
+    [[nodiscard]] Result<ChannelId> save(const ChannelRules& rules);
 
     /// Removes a row and all the rows below it.
     [[nodiscard]] virtual Result<void> remove(PlanPart part, s64 id) = 0;
@@ -75,6 +82,12 @@ protected:
 
     /// Writes a show change that is valid.
     [[nodiscard]] virtual Result<ShowChangeId> write(const ShowChange& change) = 0;
+
+    /// Writes a clockwheel that is valid, and replaces its slots.
+    [[nodiscard]] virtual Result<ClockwheelId> write(const Clockwheel& wheel) = 0;
+
+    /// Writes the settings of a channel that are valid.
+    [[nodiscard]] virtual Result<ChannelId> write(const ChannelRules& rules) = 0;
 };
 
 }  // namespace dc::broadcast

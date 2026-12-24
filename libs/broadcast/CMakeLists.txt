@@ -3,16 +3,27 @@
 
 dc_add_library(broadcast
   SOURCES
+    src/clockwheel.cpp
+    src/day_log.cpp
     src/local_plan_store.cpp
     src/plan_store.cpp
+    src/rotation.cpp
+    src/rundown.cpp
+    src/runner.cpp
     src/schedule.cpp
     src/schema.cpp
+    src/segment_timer.cpp
   DEPS
     deckcast::base
     deckcast::db
   TESTS
+    tests/day_log_test.cpp
     tests/plan_store_test.cpp
+    tests/rotation_test.cpp
+    tests/rundown_test.cpp
+    tests/runner_test.cpp
     tests/schedule_test.cpp
+    tests/segment_timer_test.cpp
   TEST_LOCK database_servers
   BENCHMARKS
     bench/broadcast_bench.cpp)

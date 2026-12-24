@@ -39,7 +39,7 @@ public:
     /// Reads the channels.
     [[nodiscard]] Result<std::vector<Channel>> channels() override;
 
-    /// Reads the four tables in one snapshot of the database.
+    /// Reads all the tables of the plan in one snapshot of the database.
     [[nodiscard]] Result<ChannelPlan> plan(ChannelId channel) override;
 
     /// Removes a row. The foreign keys remove the rows below it.
@@ -58,12 +58,27 @@ protected:
     /// Writes the row of a show change.
     [[nodiscard]] Result<ShowChangeId> write(const ShowChange& change) override;
 
+    /// Writes the row of a clockwheel and the rows of its slots.
+    [[nodiscard]] Result<ClockwheelId> write(const Clockwheel& wheel) override;
+
+    /// Writes the row of the settings and the rows of the weights.
+    [[nodiscard]] Result<ChannelId> write(const ChannelRules& rules) override;
+
 private:
     /// Takes the open connection and its change log. Use open().
     explicit LocalPlanStore(Opened opened);
 
     /// Gives the channel of a row, or ErrorCode::not_found.
     [[nodiscard]] Result<ChannelId> channel_of(PlanPart part, s64 id);
+
+    /// Reads the settings of a channel. A channel without a row has the default settings.
+    [[nodiscard]] Result<ChannelRules> rules_of(ChannelId channel);
+
+    /// Reads the clockwheels of a channel with their slots.
+    [[nodiscard]] Result<std::vector<Clockwheel>> clockwheels_of(ChannelId channel);
+
+    /// Checks that a clockwheel is of a channel. The key 0 is always correct.
+    [[nodiscard]] Result<void> check_clockwheel(ChannelId channel, ClockwheelId wheel);
 
     /// Adds a row below a parent and gives its key, and records the change of the channel, in one transaction.
     [[nodiscard]] Result<s64> insert(PlanPart parent, s64 parent_id, std::string_view sql,

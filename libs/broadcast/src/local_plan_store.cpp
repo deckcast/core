@@ -29,7 +29,8 @@ constexpr std::string_view channel_entity = "channel";
 
 constexpr std::string_view channel_columns = "SELECT id, kind, channel_name, time_zone FROM broadcast_channel ";
 constexpr std::string_view show_columns =
-    "SELECT id, channel_id, title, host_name, about_text, color FROM broadcast_show ";
+    "SELECT s.id, s.channel_id, s.title, s.host_name, s.about_text, s.color, w.clockwheel_id FROM broadcast_show s "
+    "LEFT JOIN broadcast_show_wheel w ON w.show_id = s.id ";
 constexpr std::string_view time_columns =
     "SELECT t.id, t.show_id, t.starts_local_s, t.length_s, t.repeat_rule, t.show_priority "
     "FROM broadcast_show_time t JOIN broadcast_show s ON s.id = t.show_id ";
@@ -37,6 +38,14 @@ constexpr std::string_view change_columns =
     "SELECT c.id, c.show_time_id, c.original_local_s, c.kind, c.starts_local_s, c.length_s, c.title, c.host_name "
     "FROM broadcast_show_change c JOIN broadcast_show_time t ON t.id = c.show_time_id "
     "JOIN broadcast_show s ON s.id = t.show_id ";
+
+constexpr std::string_view wheel_columns = "SELECT id, channel_id, wheel_name FROM broadcast_clockwheel ";
+constexpr std::string_view slot_columns =
+    "SELECT s.clockwheel_id, s.kind, s.start_mode, s.offset_ms, s.length_ms, s.category, s.media_id, s.item_kind, "
+    "s.source_name, s.title FROM broadcast_clock_slot s JOIN broadcast_clockwheel w ON w.id = s.clockwheel_id ";
+constexpr std::string_view rules_columns =
+    "SELECT channel_id, rate_num, rate_den, clockwheel_id, artist_ms, title_ms, album_ms, track_ms "
+    "FROM broadcast_channel_rules ";
 
 /// The SQL and the message of each kind of row.
 struct PartText {
@@ -46,7 +55,7 @@ struct PartText {
 };
 
 /// The texts in the order of PlanPart.
-constexpr std::array<PartText, 4> part_texts = {{
+constexpr std::array<PartText, 5> part_texts = {{
     {"SELECT id FROM broadcast_channel ", "DELETE FROM broadcast_channel WHERE id = ?", "The channel does not exist."},
     {"SELECT channel_id FROM broadcast_show ", "DELETE FROM broadcast_show WHERE id = ?", "The show does not exist."},
     {"SELECT s.channel_id FROM broadcast_show_time x JOIN broadcast_show s ON s.id = x.show_id ",
@@ -54,6 +63,8 @@ constexpr std::array<PartText, 4> part_texts = {{
     {"SELECT s.channel_id FROM broadcast_show_change x JOIN broadcast_show_time t ON t.id = x.show_time_id "
      "JOIN broadcast_show s ON s.id = t.show_id ",
      "DELETE FROM broadcast_show_change WHERE id = ?", "The show change does not exist."},
+    {"SELECT channel_id FROM broadcast_clockwheel ", "DELETE FROM broadcast_clockwheel WHERE id = ?",
+     "The clockwheel does not exist."},
 }};
 
 /// Gives the texts of a kind of row.
@@ -74,7 +85,34 @@ Channel read_channel(const db::Statement& s) {
 /// Reads a show from a row of show_columns.
 Show read_show(const db::Statement& s) {
     return {s.column_int(0),  s.column_int(1),  s.column_text(2),
-            s.column_text(3), s.column_text(4), static_cast<u32>(s.column_int(5))};
+            s.column_text(3), s.column_text(4), static_cast<u32>(s.column_int(5)),
+            s.column_int(6)};
+}
+
+/// Reads a clockwheel without its slots from a row of wheel_columns.
+Clockwheel read_wheel(const db::Statement& s) {
+    return {s.column_int(0), s.column_int(1), s.column_text(2), {}};
+}
+
+/// Reads a slot and the key of its clockwheel from a row of slot_columns.
+std::pair<ClockwheelId, ClockSlot> read_slot(const db::Statement& s) {
+    return {s.column_int(0),
+            {column_enum<SlotKind>(s, 1), column_enum<StartMode>(s, 2), s.column_int(3), s.column_int(4),
+             s.column_text(5), s.column_int(6), column_enum<ItemKind>(s, 7), s.column_text(8), s.column_text(9)}};
+}
+
+/// Reads the settings of a channel without the weights from a row of rules_columns.
+ChannelRules read_rules(const db::Statement& s) {
+    return {s.column_int(0),
+            {s.column_int(1), s.column_int(2)},
+            s.column_int(3),
+            {s.column_int(4), s.column_int(5), s.column_int(6), s.column_int(7)},
+            {}};
+}
+
+/// Reads the weight of a category.
+CategoryWeight read_weight(const db::Statement& s) {
+    return {s.column_text(0), static_cast<u32>(s.column_int(1))};
 }
 
 /// Reads a show time from a row of time_columns.
@@ -134,7 +172,7 @@ Result<ChannelPlan> LocalPlanStore::plan(ChannelId channel) {
     if (!head) {
         return head.error();
     }
-    auto shows = read_rows(*db_, show_columns, "WHERE channel_id = ? ORDER BY title, id", {channel}, read_show);
+    auto shows = read_rows(*db_, show_columns, "WHERE s.channel_id = ? ORDER BY s.title, s.id", {channel}, read_show);
     if (!shows) {
         return shows.error();
     }
@@ -146,13 +184,73 @@ Result<ChannelPlan> LocalPlanStore::plan(ChannelId channel) {
     if (!changes) {
         return changes.error();
     }
+    auto rules = rules_of(channel);
+    if (!rules) {
+        return rules.error();
+    }
+    auto wheels = clockwheels_of(channel);
+    if (!wheels) {
+        return wheels.error();
+    }
     if (snapshot) {
         if (auto done = snapshot->commit(); !done) {
             return done.error();
         }
     }
-    return ChannelPlan{std::move(head).value(), std::move(shows).value(), std::move(times).value(),
-                       std::move(changes).value()};
+    return ChannelPlan{std::move(head).value(),    std::move(shows).value(), std::move(times).value(),
+                       std::move(changes).value(), std::move(rules).value(), std::move(wheels).value()};
+}
+
+/// A new channel has no row until a person changes the settings.
+Result<ChannelRules> LocalPlanStore::rules_of(ChannelId channel) {
+    auto rows = read_rows(*db_, rules_columns, "WHERE channel_id = ?", {channel}, read_rules);
+    if (!rows) {
+        return rows.error();
+    }
+    ChannelRules rules;
+    rules.channel = channel;
+    if (!rows.value().empty()) {
+        rules = std::move(rows.value().front());
+    }
+    auto weights = read_rows(*db_, "SELECT category, weight FROM broadcast_category_weight ",
+                             "WHERE channel_id = ? ORDER BY id", {channel}, read_weight);
+    if (!weights) {
+        return weights.error();
+    }
+    rules.weights = std::move(weights).value();
+    return rules;
+}
+
+/// Reads all the slots with one query.
+Result<std::vector<Clockwheel>> LocalPlanStore::clockwheels_of(ChannelId channel) {
+    auto wheels = read_rows(*db_, wheel_columns, "WHERE channel_id = ? ORDER BY id", {channel}, read_wheel);
+    if (!wheels) {
+        return wheels.error();
+    }
+    auto slots =
+        read_rows(*db_, slot_columns, "WHERE w.channel_id = ? ORDER BY s.clockwheel_id, s.id", {channel}, read_slot);
+    if (!slots) {
+        return slots.error();
+    }
+    // The two lists have the same order.
+    auto wheel = wheels.value().begin();
+    for (auto& [id, slot] : slots.value()) {
+        while (wheel->id != id) {
+            ++wheel;
+        }
+        wheel->slots.push_back(std::move(slot));
+    }
+    return wheels;
+}
+
+/// Gives the same error for a clockwheel of a different channel.
+Result<void> LocalPlanStore::check_clockwheel(ChannelId channel, ClockwheelId wheel) {
+    if (wheel == 0) {
+        return {};
+    }
+    const auto found = read_row(*db_, wheel_columns, "WHERE id = ? AND channel_id = ?", {wheel, channel}, read_wheel,
+                                text_of(PlanPart::clockwheel).missing);
+    return found ? Result<void>{} : found.error();
 }
 
 /// Runs the query of the kind of row.
@@ -172,6 +270,16 @@ Result<void> LocalPlanStore::remove(PlanPart part, s64 id) {
     auto channel = channel_of(part, id);
     if (!channel) {
         return channel.error();
+    }
+    if (part == PlanPart::clockwheel) {
+        // The clockwheel has no foreign key from these two tables, because SQL Server refuses a second cascade.
+        for (const std::string_view sql :
+             {"DELETE FROM broadcast_show_wheel WHERE clockwheel_id = ?",
+              "UPDATE broadcast_channel_rules SET clockwheel_id = 0 WHERE clockwheel_id = ?"}) {
+            if (auto ran = db_->run(sql, {id}); !ran) {
+                return ran.error();
+            }
+        }
     }
     const ChangeType type = part == PlanPart::channel ? ChangeType::remove : ChangeType::update;
     if (auto removed =
@@ -252,18 +360,41 @@ Result<ChannelId> LocalPlanStore::write(const Channel& c) {
     return id;
 }
 
-/// The condition on the channel stops a move to a different channel.
+/// The condition on the channel stops a move to a different channel. The clockwheel has a table of its own.
 Result<ShowId> LocalPlanStore::write(const Show& s) {
-    const s64 color = s.color;
-    if (s.id != 0) {
-        return update(PlanPart::show, s.id,
-                      "UPDATE broadcast_show SET title = ?, host_name = ?, about_text = ?, color = ? "
-                      "WHERE id = ? AND channel_id = ?",
-                      {s.title, s.host, s.description, color, s.id, s.channel});
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
     }
-    return insert(PlanPart::channel, s.channel,
-                  "INSERT INTO broadcast_show (channel_id, title, host_name, about_text, color) VALUES (?, ?, ?, ?, ?)",
-                  {s.channel, s.title, s.host, s.description, color});
+    const s64 color = s.color;
+    const auto id = s.id != 0 ? update(PlanPart::show, s.id,
+                                       "UPDATE broadcast_show SET title = ?, host_name = ?, about_text = ?, color = ? "
+                                       "WHERE id = ? AND channel_id = ?",
+                                       {s.title, s.host, s.description, color, s.id, s.channel})
+                              : insert(PlanPart::channel, s.channel,
+                                       "INSERT INTO broadcast_show (channel_id, title, host_name, about_text, color) "
+                                       "VALUES (?, ?, ?, ?, ?)",
+                                       {s.channel, s.title, s.host, s.description, color});
+    if (!id) {
+        return id;
+    }
+    if (auto ok = check_clockwheel(s.channel, s.clockwheel); !ok) {
+        return ok.error();
+    }
+    if (auto ran = db_->run("DELETE FROM broadcast_show_wheel WHERE show_id = ?", {id.value()}); !ran) {
+        return ran.error();
+    }
+    if (s.clockwheel != 0) {
+        if (auto ran = db_->run("INSERT INTO broadcast_show_wheel (show_id, clockwheel_id) VALUES (?, ?)",
+                                {id.value(), s.clockwheel});
+            !ran) {
+            return ran.error();
+        }
+    }
+    if (auto done = batch.value().commit(); !done) {
+        return done.error();
+    }
+    return id;
 }
 
 /// The condition on the show stops a move to a different show.
@@ -294,6 +425,83 @@ Result<ShowChangeId> LocalPlanStore::write(const ShowChange& c) {
                   "INSERT INTO broadcast_show_change (show_time_id, original_local_s, kind, starts_local_s, length_s, "
                   "title, host_name) VALUES (?, ?, ?, ?, ?, ?, ?)",
                   {c.show_time, c.original_local_s, enum_value(c.kind), c.starts_local_s, c.length_s, c.title, c.host});
+}
+
+/// Writes all the slots again, because their order can change.
+Result<ClockwheelId> LocalPlanStore::write(const Clockwheel& w) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    const auto id = w.id != 0 ? update(PlanPart::clockwheel, w.id,
+                                       "UPDATE broadcast_clockwheel SET wheel_name = ? WHERE id = ? AND channel_id = ?",
+                                       {w.name, w.id, w.channel})
+                              : insert(PlanPart::channel, w.channel,
+                                       "INSERT INTO broadcast_clockwheel (channel_id, wheel_name) VALUES (?, ?)",
+                                       {w.channel, w.name});
+    if (!id) {
+        return id;
+    }
+    if (auto ran = db_->run("DELETE FROM broadcast_clock_slot WHERE clockwheel_id = ?", {id.value()}); !ran) {
+        return ran.error();
+    }
+    for (const ClockSlot& s : w.slots) {
+        if (auto ran = db_->run("INSERT INTO broadcast_clock_slot (clockwheel_id, kind, start_mode, offset_ms, "
+                                "length_ms, category, media_id, item_kind, source_name, title) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                {id.value(), enum_value(s.kind), enum_value(s.start), s.offset_ms, s.length_ms,
+                                 s.category, s.media, enum_value(s.item), s.source, s.title});
+            !ran) {
+            return ran.error();
+        }
+    }
+    if (auto done = batch.value().commit(); !done) {
+        return done.error();
+    }
+    return id;
+}
+
+/// Writes the row again, because an UPDATE cannot tell a new row from an equal row on all the back ends.
+Result<ChannelId> LocalPlanStore::write(const ChannelRules& r) {
+    auto batch = Batch::begin(*db_);
+    if (!batch) {
+        return batch.error();
+    }
+    if (const auto known = channel_of(PlanPart::channel, r.channel); !known) {
+        return known.error();
+    }
+    if (auto ok = check_clockwheel(r.channel, r.clockwheel); !ok) {
+        return ok.error();
+    }
+    for (const std::string_view sql : {"DELETE FROM broadcast_channel_rules WHERE channel_id = ?",
+                                       "DELETE FROM broadcast_category_weight WHERE channel_id = ?"}) {
+        if (auto ran = db_->run(sql, {r.channel}); !ran) {
+            return ran.error();
+        }
+    }
+    const SeparationRules& s = r.separation;
+    if (auto ran = db_->run(
+            "INSERT INTO broadcast_channel_rules (channel_id, rate_num, rate_den, clockwheel_id, "
+            "artist_ms, title_ms, album_ms, track_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            {r.channel, r.rate.num, r.rate.den, r.clockwheel, s.artist_ms, s.title_ms, s.album_ms, s.track_ms});
+        !ran) {
+        return ran.error();
+    }
+    for (const CategoryWeight& w : r.weights) {
+        const s64 weight = w.weight;
+        if (auto ran = db_->run("INSERT INTO broadcast_category_weight (channel_id, category, weight) VALUES (?, ?, ?)",
+                                {r.channel, w.category, weight});
+            !ran) {
+            return ran.error();
+        }
+    }
+    if (auto logged = changed(channel_entity, r.channel, ChangeType::update); !logged) {
+        return logged.error();
+    }
+    if (auto done = batch.value().commit(); !done) {
+        return done.error();
+    }
+    return r.channel;
 }
 
 }  // namespace dc::broadcast

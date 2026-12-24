@@ -37,8 +37,10 @@ class Plans : public dc::db::test::BackendTest {
 protected:
     /// Names the tables, the children first.
     Plans()
-        : BackendTest({"broadcast_show_change", "broadcast_show_time", "broadcast_show", "broadcast_channel",
-                       "dc_schema_version", "dc_module_version", "dc_change"}) {}
+        : BackendTest({"broadcast_as_run", "broadcast_rundown_item", "broadcast_category_weight",
+                       "broadcast_channel_rules", "broadcast_show_wheel", "broadcast_clock_slot",
+                       "broadcast_clockwheel", "broadcast_show_change", "broadcast_show_time", "broadcast_show",
+                       "broadcast_channel", "dc_schema_version", "dc_module_version", "dc_change"}) {}
 
     /// Opens the store and adds the rows.
     void SetUp() override {
@@ -163,6 +165,49 @@ TEST_P(Plans, ChangeLog) {
     EXPECT_EQ(log(), 5U);
 }
 
+/// A clockwheel comes back with its slots in their order. When it is removed, nothing refers to it.
+TEST_P(Plans, Clockwheels) {
+    Clockwheel wheel{0, channel_, "Day", {}};
+    ClockSlot slot{SlotKind::source, StartMode::hard, 5, 6, "", 0, ItemKind::graphic, "logo", "Logo"};
+    wheel.slots = {slot,
+                   {SlotKind::category, StartMode::soft, 0, 7, "Gold", 0, ItemKind::live, "", ""},
+                   {SlotKind::item, StartMode::soft, 0, 8, "", 9, ItemKind::live, "", ""}};
+    wheel.id = key(store_->save(wheel));
+    key(store_->save(Clockwheel{0, channel_, "Night", {}}));
+    const Clockwheel third{0, channel_, "Third", {slot}};
+    key(store_->save(third));
+    key(store_->save(Show{show_, channel_, "Breakfast", "", "", 0, wheel.id}));
+    ChannelRules rules{channel_, {25, 1}, wheel.id, {1, 2, 3, 4}, {{"Gold", 2}, {"Power", 5}}};
+    EXPECT_EQ(key(store_->save(rules)), channel_);
+    rules.weights.pop_back();
+    key(store_->save(rules));
+
+    ChannelPlan p = store_->plan(channel_).value();
+    ASSERT_EQ(p.clockwheels.size(), 3U);
+    EXPECT_EQ(p.clockwheels[0].slots, wheel.slots);
+    EXPECT_TRUE(p.clockwheels[1].slots.empty());
+    EXPECT_EQ(p.clockwheels[2].slots, third.slots);
+    EXPECT_EQ(p.shows.at(0).clockwheel, wheel.id);
+    EXPECT_EQ(p.rules.rate, rules.rate);
+    EXPECT_EQ(p.rules.separation, rules.separation);
+    EXPECT_EQ(p.rules.weights, rules.weights);
+    EXPECT_EQ(p.rules.clockwheel, wheel.id);
+
+    const ChannelId other = key(store_->save(Channel{0, ChannelKind::radio, "Other", "UTC"}));
+    EXPECT_EQ(store_->save(Show{0, other, "X", "", "", 0, wheel.id}).error().code, ErrorCode::not_found);
+    EXPECT_TRUE(store_->plan(other).value().shows.empty());
+    EXPECT_EQ(store_->plan(other).value().rules.separation, SeparationRules{});
+    rules.channel = 999;
+    EXPECT_EQ(store_->save(rules).error().code, ErrorCode::not_found);
+    EXPECT_EQ(store_->save(Clockwheel{0, 999, "X", {}}).error().code, ErrorCode::not_found);
+
+    ASSERT_TRUE(store_->remove(PlanPart::clockwheel, wheel.id).ok());
+    p = store_->plan(channel_).value();
+    EXPECT_EQ(p.clockwheels.size(), 2U);
+    EXPECT_EQ(p.shows.at(0).clockwheel, 0);
+    EXPECT_EQ(p.rules.clockwheel, 0);
+}
+
 INSTANTIATE_TEST_SUITE_P(AllBackends, Plans, dc::db::test::all_backends(), dc::db::test::backend_name);
 
 /// The base class refuses bad values before a store sees them.
@@ -183,6 +228,22 @@ TEST(PlanChecks, BadValues) {
     EXPECT_TRUE(refused(s.save(ShowTime{0, 1, 0, max_show_s + 1, "", 0})));
     EXPECT_TRUE(refused(s.save(ShowTime{0, 1, 0, 60, "FREQ=NEVER", 0})));
     EXPECT_TRUE(refused(s.save(ShowChange{0, 1, 0, ShowChangeKind::changed, 0, 0, "", ""})));
+    ClockSlot slot;
+    EXPECT_TRUE(refused(s.save(Clockwheel{0, 1, "", {}})));
+    EXPECT_TRUE(refused(s.save(Clockwheel{0, 1, "A", {slot}})));  // No category.
+    slot.category = "Gold";
+    slot.start = StartMode::hard;
+    EXPECT_TRUE(refused(s.save(Clockwheel{0, 1, "A", {slot, slot}})));  // Not in order.
+    slot.offset_ms = 3'600'000;
+    EXPECT_TRUE(refused(s.save(Clockwheel{0, 1, "A", {slot}})));
+    slot = {SlotKind::source, StartMode::soft, 0, 1, "", 0, ItemKind::song, "", ""};
+    EXPECT_TRUE(refused(s.save(Clockwheel{0, 1, "A", {slot}})));
+    slot.item = ItemKind::live;
+    slot.length_ms = 0;
+    EXPECT_TRUE(refused(s.save(Clockwheel{0, 1, "A", {slot}})));
+    EXPECT_TRUE(refused(s.save(ChannelRules{1, {0, 1}, 0, {}, {}})));
+    EXPECT_TRUE(refused(s.save(ChannelRules{1, {}, 0, {-1, 0, 0, 0}, {}})));
+    EXPECT_TRUE(refused(s.save(ChannelRules{1, {}, 0, {}, {{"", 1}}})));
     EXPECT_EQ(LocalPlanStore::open(nullptr, "test").error().code, ErrorCode::invalid_argument);
 }
 
