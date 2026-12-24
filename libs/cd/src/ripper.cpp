@@ -12,9 +12,6 @@ namespace dc::cd {
 
 namespace {
 
-/// The distance of the cache defeat read, in sectors.
-constexpr s32 cache_distance = 2000;
-
 /// Divides and rounds toward minus infinity.
 constexpr s64 floor_div(s64 a, s64 b) noexcept {
     return a >= 0 ? a / b : -((-a + b - 1) / b);
@@ -56,7 +53,7 @@ struct SectorVotes {
 class SecureReader {
 public:
     /// Makes a secure reader for a disc whose audio ends at disc_end.
-    SecureReader(SectorReader& reader, s32 disc_end, const RipOptions& options)
+    SecureReader(DiscReader& reader, s32 disc_end, const RipOptions& options)
         : reader_(reader), disc_end_(disc_end), options_(options) {}
 
     /// Reads count sectors from lba into out (count * 2352 bytes). Sectors outside the disc are silence.
@@ -146,7 +143,7 @@ private:
         votes.add(audio, c2_error, min_reads);
     }
 
-    SectorReader& reader_;
+    DiscReader& reader_;
     s32 disc_end_;
     const RipOptions& options_;
     std::vector<u8> audio_;
@@ -155,41 +152,8 @@ private:
 
 }  // namespace
 
-/// Reads sectors with READ CD.
-Result<void> DriveSectorReader::read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> c2) {
-    if (audio.size() < usize{count} * sector_bytes || (!c2.empty() && c2.size() < usize{count} * c2_bytes)) {
-        return fail(ErrorCode::invalid_argument, "The buffers are too small for the sectors");
-    }
-    if (c2.empty() || !c2_) {
-        return drive_.read_audio(lba, count, C2Mode::none, SubchannelMode::none, audio);
-    }
-    const usize size = read_cd_sector_size(C2Mode::pointers, SubchannelMode::none);
-    buffer_.resize(usize{count} * size);
-    if (auto read = drive_.read_audio(lba, count, C2Mode::pointers, SubchannelMode::none, buffer_); !read.ok()) {
-        return read;
-    }
-    for (usize i = 0; i < count; ++i) {
-        std::memcpy(audio.data() + i * sector_bytes, buffer_.data() + i * size, sector_bytes);
-        std::memcpy(c2.data() + i * c2_bytes, buffer_.data() + i * size + sector_bytes, c2_bytes);
-    }
-    return {};
-}
-
-/// Reads one sector far from lba.
-void DriveSectorReader::defeat_cache(s32 lba, s32 disc_end) {
-    s32 far = lba + cache_distance;
-    if (far >= disc_end) {
-        far = lba - cache_distance;
-    }
-    if (far < 0) {
-        far = lba < disc_end / 2 ? disc_end - 1 : 0;  // A short disc: read at the other end.
-    }
-    std::vector<u8> sector(sector_bytes);
-    (void)drive_.read_audio(far, 1, C2Mode::none, SubchannelMode::none, sector);
-}
-
 /// Rips one track securely and corrects the read offset.
-Result<TrackRip> rip_track(SectorReader& reader, const Toc& toc, usize track_index, const RipOptions& options,
+Result<TrackRip> rip_track(DiscReader& reader, const Toc& toc, usize track_index, const RipOptions& options,
                            const AudioSink& sink, const RipProgress& progress) {
     if (track_index >= toc.tracks.size() || !toc.tracks[track_index].audio) {
         return fail(ErrorCode::invalid_argument, "The track is not an audio track of the TOC");

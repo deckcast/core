@@ -60,7 +60,7 @@ struct OffsetVote {
 /// Reads the sectors around frame 450 of each audio track that is long enough, and calls
 /// find_read_offsets(). The reader must give the raw audio, with no offset correction. It fails with
 /// invalid_argument for a range out of 1 to 5880 or a TOC with no audio, and with io for a read error.
-[[nodiscard]] Result<std::vector<OffsetVote>> detect_read_offset(SectorReader& reader, const Toc& toc,
+[[nodiscard]] Result<std::vector<OffsetVote>> detect_read_offset(DiscReader& reader, const Toc& toc,
                                                                  const std::vector<AccurateRipEntry>& entries,
                                                                  s32 range = offset_search_range);
 
