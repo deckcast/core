@@ -2,7 +2,7 @@
 
 `dc_app` is layer 4 of core and part of the `gui` kit. It is the frame that each DeckCast program with a window needs. It uses only `dc_ui` and `dc_base`.
 
-This version has the start of a program, the commands, the main window and the pages. The settings window and the movable panels come in the next versions.
+This version has the start of a program, the commands, the main window, the pages and the settings window. The movable panels come in a later version.
 
 ## Contents
 
@@ -12,6 +12,9 @@ This version has the start of a program, the commands, the main window and the p
 | `deckcast/app/command.hpp` | `Command`, `CommandTable`, `CommandMenu` and `CommandMenuBar` |
 | `deckcast/app/main_window.hpp` | `MainWindow`: the base class of a main window. `PageStack`, `Navigation`, `PageTabs` and `WindowActions` |
 | `deckcast/app/page.hpp` | `Page`: the base class of one page. `JobDisplay`, `JobPanel`, `Post`, `relayout` and `fill_plan_page` |
+| `deckcast/app/appearance.hpp` | `Appearance`: the mode, the accent and the size that the user chose |
+| `deckcast/app/form.hpp` | `Form`: a column of labelled fields. `SaveDialog` and `FormDialog` |
+| `deckcast/app/settings_window.hpp` | `SettingsPage`: the base class of one page of the settings window. `SettingsDialog`, `AppearancePage`, `HotKeysPage` and `HotKeyField` |
 | `deckcast/app/hot_key.hpp` | `HotKey`, `parse_hot_key`, `to_string` and `hot_key_of` |
 
 Use all of these on the UI thread. Only `Application::post` can be called from other threads.
@@ -67,7 +70,14 @@ An unknown option gives a message, but it does not stop the program.
 
 ### Theme
 
-`Application` loads the theme color files of the user (see [ui.md](ui.md), "Custom theme colors"). `set_mode` and `toggle_mode` change between dark and light. They save the choice in `frame.json` in the settings folder of the program, for example `label/frame.json`. The file is separate from the settings file of the program, so that the two do not overwrite each other. `--screenshot` does not use the colors or the mode of the user.
+`Application` loads the theme color files of the user (see [ui.md](ui.md), "Custom theme colors"). `set_appearance` changes the mode, the accent and the size. `set_mode` and `toggle_mode` change only the mode. They save the choices in `frame.json` in the settings folder of the program, for example `label/frame.json`. The file is separate from the settings file of the program, so that the two do not overwrite each other. `--screenshot` does not use the choices of the user.
+
+| Key in `frame.json` | Value |
+| --- | --- |
+| `appearance.mode` | `dark` or `light` |
+| `appearance.accent` | The product whose color is the accent, for example `vox`. The default is the product of the program |
+| `appearance.size` | The size of text and controls in percent, from 50 to 300 |
+| `hot_keys.<id>` | The hot key of a command, for example `"view/1": "Ctrl+9"`. The id has `/` in place of `.`. An empty text means no hot key. Only changed hot keys are in the file |
 
 ### Close
 
@@ -96,6 +106,7 @@ page.emplace<dc::app::CommandMenuBar>(
 - On macOS, Ctrl is the Command key.
 - A widget with the focus gets each key first. For example, a text field uses Ctrl+Z.
 - While a menu or a dialog is open, no hot key acts.
+- `set_hot_keys` uses the hot keys that the user chose. A chosen key wins over the default of a different command.
 - `problems()` gives ids and hot keys that occur two times, and hot keys that are not valid. Check in a test of the program that it is empty.
 
 ## Main window
@@ -117,7 +128,7 @@ AirWindow::AirWindow(dc::ui::Root& root, dc::app::Post post) : MainWindow(root, 
 
 | Part | Purpose |
 | --- | --- |
-| `add_app_commands` | Adds `app.exit` (Ctrl+Q), `app.mode` (Ctrl+Shift+D) and `app.about` |
+| `add_app_commands` | Adds `app.exit` (Ctrl+Q), `app.mode` (Ctrl+Shift+D), `app.settings` and `app.about` |
 | `add_menus`, `add_header`, `add_status_bar` | Add the menu bar, the row below it and the status bar |
 | `add_part`, `add_body` | Add a widget. The body takes the free height |
 | `PageStack` | Holds the pages. One page is on the screen |
@@ -125,10 +136,44 @@ AirWindow::AirWindow(dc::ui::Root& root, dc::app::Post post) : MainWindow(root, 
 | `start_ticks`, `on_tick` | Run the window again and again, for example for a clock |
 | `can_close` | Override it to ask the user about changes that are not saved. The dialog calls `quit` |
 | `theme_changed` | Override it when the window keeps its own copy of a color |
+| `settings_pages` | Override it to add pages to the settings window |
+| `hot_keys_changed` | Override it when the window shows hot keys outside the menus and the tabs |
 
 In a test of the program, check that `problems()` is empty. It finds a menu item with no command, a hot key that no menu shows, and a hot key that two commands have.
 
 The window object can live longer than the root. This occurs when the user closes the native window.
+
+## Settings window
+
+`show_settings` opens the settings window. It has the page **Appearance**, the pages of the program, and the page **Hot keys**. Put `app.settings` in the **File** menu.
+
+To add a page:
+
+1. Derive a class from `SettingsPage`.
+2. In `build`, add the fields with the present values.
+3. In `check`, give a text when the input has a problem.
+4. In `save`, save the values and use them at once.
+5. Override `settings_pages` of the window, and give the page.
+
+```cpp
+class StationPage final : public dc::app::SettingsPage {
+public:
+    explicit StationPage(std::string& name) : SettingsPage("Station"), name_(name) {}
+    void build(dc::app::Form& form) override { field_ = &form.add_text("Name", name_); }
+    std::string check() const override { return field_->text().empty() ? "Type a name." : ""; }
+    void save() override { name_ = field_->text(); }
+
+private:
+    std::string& name_;
+    dc::ui::TextField* field_{nullptr};
+};
+```
+
+**Save** first checks all pages. When a page has a problem, the window shows that page and the text, and no page saves.
+
+For one small form, use `FormDialog`. It also stays open when its save function gives a text.
+
+A larger size gives the content less space. Check each window of a program at its smallest size.
 
 ## Pages
 
@@ -142,4 +187,4 @@ A page that works in the background also derives from `dc::BackgroundWorker` (se
 
 ## Benchmarks
 
-`dc_app_bench` measures a hot key, a key that no command uses, the update of a menu with 20 commands, and the change of a page in a window with 22 pages. The table has 500 commands.
+`dc_app_bench` measures a hot key, a key that no command uses, the update of a menu with 20 commands, the change of a page in a window with 22 pages, and the opening of the settings window with 200 hot keys. The table has 500 commands.

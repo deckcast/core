@@ -10,6 +10,7 @@
 
 #include <deckcast/app/command.hpp>
 #include <deckcast/app/main_window.hpp>
+#include <deckcast/app/settings_window.hpp>
 #include <deckcast/ui/ui.hpp>
 
 namespace dc::app {
@@ -105,6 +106,28 @@ void BM_PageChange(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_PageChange);
+
+/// Opens the settings window with 200 hot keys and lays it out, as a click on Settings does.
+void BM_OpenSettings(benchmark::State& state) {
+    const CommandTable table = big_table();
+    std::vector<CommandMenuItem> items;
+    for (int i = 0; i < 200; ++i) {
+        items.emplace_back("group.command" + std::to_string(i));
+    }
+    const std::vector<CommandMenu> menus{{"Menu", std::move(items)}};
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::dark));
+    root.set_content(std::make_unique<ui::Stack>());
+    root.layout({1440, 900});
+    for (auto _ : state) {
+        SettingsPages pages;
+        pages.push_back(std::make_unique<HotKeysPage>(table, menus, [](const HotKeys&) {}));
+        SettingsDialog::show(root, std::move(pages));
+        root.close_popups();
+        (void)root.tick(0.0);
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_OpenSettings)->Unit(benchmark::kMicrosecond);
 
 }  // namespace
 }  // namespace dc::app

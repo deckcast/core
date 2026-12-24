@@ -5,22 +5,28 @@ dc_add_library(app
   SOURCES
     src/application.cpp
     src/command.cpp
+    src/form.cpp
     src/hot_key.cpp
     src/main_window.cpp
     src/page.cpp
+    src/settings_window.cpp
   DEPS
     deckcast::base
     deckcast::ui
   TESTS
     tests/application_test.cpp
     tests/command_test.cpp
+    tests/form_test.cpp
+    tests/golden_test.cpp
     tests/hot_key_test.cpp
     tests/main_window_test.cpp
     tests/page_test.cpp
+    tests/settings_window_test.cpp
   BENCHMARKS
     bench/app_bench.cpp)
 
 if(TARGET dc_app_tests)
   # The application tests use the fake window system of the dc_ui tests.
   target_include_directories(dc_app_tests PRIVATE ${PROJECT_SOURCE_DIR}/libs/ui/src ${PROJECT_SOURCE_DIR}/libs/ui/tests)
+  target_compile_definitions(dc_app_tests PRIVATE DC_APP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
 endif()

@@ -3,6 +3,7 @@
 
 #include <deckcast/app/main_window.hpp>
 
+#include <deckcast/app/settings_window.hpp>
 #include <deckcast/ui/about.hpp>
 
 #include <memory>
@@ -71,16 +72,21 @@ bool PageStack::show(usize index) {
 
 /// Makes a button for each command.
 PageTabs::PageTabs(const CommandTable& commands, const std::vector<std::string>& ids)
-    : ui::Stack(ui::Axis::horizontal, 8.0F) {
+    : ui::Stack(ui::Axis::horizontal, 8.0F), commands_(commands), ids_(ids) {
     set_align(ui::Align::center);
-    for (const std::string& id : ids) {
+    for (const std::string& id : ids_) {
         const Command* c = commands.find(id);
         auto& tab = emplace<ui::ToggleButton>(c == nullptr ? id : c->label);
-        if (c != nullptr) {
-            tab.set_tooltip(c->hot_key);
-        }
         tab.on_change([&commands, id](bool) { (void)commands.run(id); });
         tabs_.push_back(&tab);
+    }
+    PageTabs::hot_keys_changed();
+}
+
+/// A tab with no hot key has no tooltip.
+void PageTabs::hot_keys_changed() {
+    for (usize i = 0; i < tabs_.size(); ++i) {
+        tabs_[i]->set_tooltip(to_string(commands_.hot_key(ids_[i])));
     }
 }
 
@@ -140,10 +146,43 @@ void MainWindow::show_page(usize index) {
     relayout();
 }
 
+/// Tells the navigation and the derived class. The menus read the table each time that they open.
+void MainWindow::set_hot_keys(const HotKeys& chosen) {
+    commands_.set_hot_keys(chosen);
+    if (navigation_ != nullptr) {
+        navigation_->hot_keys_changed();
+    }
+    hot_keys_changed();
+}
+
+/// Adds the pages of the frame around the pages of the program.
+SettingsDialog* MainWindow::show_settings(std::string_view page) {
+    SettingsPages pages;
+    if (actions_.appearance && actions_.set_appearance) {
+        pages.push_back(
+            std::make_unique<AppearancePage>(actions_.appearance(), actions_.product, actions_.set_appearance));
+    }
+    for (auto& own : settings_pages()) {
+        pages.push_back(std::move(own));
+    }
+    if (menu_bar_ != nullptr && actions_.save_hot_keys) {
+        pages.push_back(std::make_unique<HotKeysPage>(commands_, menu_bar_->layout(), [this](const HotKeys& keys) {
+            set_hot_keys(keys);
+            actions_.save_hot_keys(commands_.changed_hot_keys());
+        }));
+    }
+    return pages.empty() ? nullptr : &SettingsDialog::show(root_, std::move(pages), page);
+}
+
+/// Has no pages.
+SettingsPages MainWindow::settings_pages() {
+    return {};
+}
+
 /// Does nothing.
 void MainWindow::page_changed(usize /*page*/) {}
 
-/// Adds the three commands. An action that the program did not set does nothing.
+/// Adds the four commands. An action that the program did not set does nothing.
 void MainWindow::add_app_commands(std::string exit_label, const std::string& program) {
     const auto call = [](const std::function<void()>& action) {
         if (action) {
@@ -159,6 +198,7 @@ void MainWindow::add_app_commands(std::string exit_label, const std::string& pro
               .label = "Dark or light mode",
               .hot_key = "Ctrl+Shift+D",
               .action = [this, call] { call(actions_.toggle_mode); }})
+        .add({.id = "app.settings", .label = "Settings...", .action = [this] { (void)show_settings(); }})
         .add({.id = "app.about", .label = "About " + program, .action = [this, program] {
                   AboutInfo about = actions_.about;
                   if (about.product.empty()) {

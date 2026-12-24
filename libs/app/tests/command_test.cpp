@@ -136,10 +136,33 @@ TEST(CommandMenuBar, ShowsAndUpdatesTheCommands) {
     EXPECT_TRUE(bar.menus()[1].items[0].checked);  // The View menu did not open yet.
     bar.update(1);
     EXPECT_FALSE(bar.menus()[1].items[0].checked);
-    bar.update(9);  // No such menu: no change.
+    EXPECT_FALSE(bar.menus()[0].items[3].submenu[0].checked);  // A submenu gets the state too.
+    bar.update(9);                                             // No such menu: no change.
 
     file[0].action();
     EXPECT_EQ(f.opened, 1);
+}
+
+/// Checks that chosen hot keys win over the defaults, and that an empty choice gives the defaults back.
+TEST(CommandTable, UsesTheHotKeysOfTheUser) {
+    Fixture f;
+    const HotKey ctrl_o = parse_hot_key("Ctrl+O").value();
+    // The user gives Ctrl+O to a different command and does not choose a new key for Open.
+    f.commands.set_hot_keys({{"view.dark", ctrl_o}, {"edit.remove", HotKey{}}, {"no.command", ctrl_o}});
+    EXPECT_TRUE(f.press("Ctrl+O"));
+    EXPECT_FALSE(f.dark);
+    EXPECT_EQ(f.opened, 0);
+    EXPECT_TRUE(f.commands.hot_key("file.open").empty());
+    EXPECT_EQ(f.commands.default_hot_key("file.open"), ctrl_o);
+    EXPECT_TRUE(f.commands.default_hot_key("no.command").empty());
+    EXPECT_EQ(f.commands.menu_item("view.dark").shortcut, "Ctrl+O");
+    EXPECT_EQ(f.commands.changed_hot_keys().size(), 3U);
+
+    f.commands.set_hot_keys({});
+    EXPECT_TRUE(f.press("Ctrl+O"));
+    EXPECT_EQ(f.opened, 1);
+    EXPECT_TRUE(f.commands.changed_hot_keys().empty());
+    EXPECT_TRUE(f.commands.problems().empty());
 }
 
 }  // namespace

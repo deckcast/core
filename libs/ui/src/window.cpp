@@ -33,6 +33,15 @@ f64 clock_seconds() noexcept {
     return std::chrono::duration<f64>(t).count();
 }
 
+/// The limits of the zoom.
+constexpr f32 min_zoom = 0.5f;
+constexpr f32 max_zoom = 3.0f;
+
+/// Multiplies a position and a size.
+Rect scaled(const Rect& r, f32 factor) noexcept {
+    return {r.x * factor, r.y * factor, r.width * factor, r.height * factor};
+}
+
 /// Gives the number of physical pixels for a logical length, as SoftwareSurface computes it.
 int physical(f32 logical, f32 scale) noexcept {
     return std::max(1, static_cast<int>(std::lround(logical * scale)));
@@ -93,7 +102,11 @@ struct Window::Events final : detail::WindowEvents {
     /// Sends composed text to the window.
     void on_composition(const CompositionEvent& event) override { window.handle_composition(event); }
     /// Sends a drag of files to the root.
-    bool on_file_drop(const FileDropEvent& event) override { return window.root_.dispatch(event); }
+    bool on_file_drop(const FileDropEvent& event) override {
+        FileDropEvent zoomed = event;
+        zoomed.position = {event.position.x / window.zoom_, event.position.y / window.zoom_};
+        return window.root_.dispatch(zoomed);
+    }
     /// Sends a new size and scale to the window.
     void on_resize(Size size, f32 scale) override { window.handle_resize(size, scale); }
     /// Shows the last frame again, or paints a new one.
@@ -234,6 +247,7 @@ bool Window::step(f64 now) {
 
 /// Counts the clicks of a double click, then sends the event to the root.
 void Window::handle_pointer(PointerEvent event) {
+    event.position = {event.position.x / zoom_, event.position.y / zoom_};
     if (event.type == PointerType::down) {
         const f64 t = app_.now();
         const f32 dx = event.position.x - last_click_position_.x;
@@ -277,7 +291,7 @@ void Window::sync_text_input() {
         native_->reset_composition();
     }
     if (s.active != text_input_.active || !(s.caret == text_input_.caret)) {
-        native_->set_text_input(s.active, s.caret);
+        native_->set_text_input(s.active, scaled(s.caret, zoom_));
     }
     text_input_ = s;
 }
@@ -304,22 +318,45 @@ void Window::sync_access() {
         return;
     }
     access_dirty_ = false;
-    const AccessUpdate update = access_tracker_.update(root_);
+    AccessUpdate update = access_tracker_.update(root_);
     if (!full && update.nodes.empty() && update.focus == access_focus_) {
         return;
     }
     access_focus_ = update.focus;
+    if (zoom_ != 1.0f) {
+        for (AccessNode& node : update.nodes) {
+            node.bounds = scaled(node.bounds, zoom_);
+        }
+    }
     native_->update_access(update);
 }
 
 /// Stores a new size and scale and paints the window again at once.
 void Window::handle_resize(Size size, f32 scale) {
-    if (!(size == size_) || scale != scale_) {
-        size_ = size;
-        scale_ = scale;
-        dirty_ = true;
+    if (!(size == native_size_) || scale != native_scale_) {
+        native_size_ = size;
+        native_scale_ = scale;
+        update_size();
     }
     render(true);
+}
+
+/// Divides the size, so that the content still fills the native window.
+void Window::update_size() {
+    size_ = {native_size_.width / zoom_, native_size_.height / zoom_};
+    scale_ = native_scale_ * zoom_;
+    dirty_ = true;
+}
+
+/// Sends the full accessibility tree again, because the bounds of all nodes change.
+void Window::set_zoom(f32 zoom) {
+    zoom = std::clamp(zoom, min_zoom, max_zoom);
+    if (zoom == zoom_) {
+        return;
+    }
+    zoom_ = zoom;
+    access_tracker_.reset();
+    update_size();
 }
 
 /// Makes an App with a platform layer.
@@ -382,9 +419,9 @@ Result<Window*> App::open_window(const WindowOptions& options, Theme theme) {
         return native.error();
     }
     window->native_ = std::move(native).value();
-    window->size_ = window->native_->size();
-    window->scale_ = window->native_->scale();
-    window->dirty_ = true;
+    window->native_size_ = window->native_->size();
+    window->native_scale_ = window->native_->scale();
+    window->update_size();
     if (platform_->has_clipboard()) {
         // The platform outlives every window, because the App closes the windows first.
         detail::Platform* platform = platform_.get();

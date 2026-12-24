@@ -183,8 +183,12 @@ public:
     /// Shows or hides the check mark of an item of a menu. Gives false when there is no such item.
     bool set_item_checked(usize menu, usize item, bool checked) noexcept;
 
+    /// Replaces all items of a menu. Gives false when there is no such menu. The change shows the next time that the
+    /// menu opens.
+    bool set_items(usize menu, std::vector<MenuItem> items);
+
     /// Sets a function that the bar calls with the index of a menu just before the menu opens, so that the app can
-    /// update the items with set_item_enabled and set_item_checked.
+    /// update the items with set_items, set_item_enabled and set_item_checked.
     void on_before_open(std::function<void(usize menu)> fn) { before_open_ = std::move(fn); }
 
     /// Gives the index of the open menu, or -1.

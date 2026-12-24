@@ -12,10 +12,12 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/app/appearance.hpp>
 #include <deckcast/app/command.hpp>
 #include <deckcast/app/main_window.hpp>
 #include <deckcast/base/about.hpp>
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/theme.hpp>
@@ -86,11 +88,15 @@ public:
     void post(std::function<void()> task);
 
     /// Gives the present mode: dark or light.
-    [[nodiscard]] ui::Mode mode() const noexcept { return mode_; }
+    [[nodiscard]] ui::Mode mode() const noexcept { return look_.mode; }
     /// Changes the mode of the window and saves the choice. A failure to save goes to the log.
     void set_mode(ui::Mode mode);
+    /// Gives the look of the window.
+    [[nodiscard]] const Appearance& appearance() const noexcept { return look_; }
+    /// Changes the look of the window and saves the choices. A failure to save goes to the log.
+    void set_appearance(const Appearance& look);
     /// Changes from dark to light, or from light to dark.
-    void toggle_mode() { set_mode(mode_ == ui::Mode::dark ? ui::Mode::light : ui::Mode::dark); }
+    void toggle_mode() { set_mode(look_.mode == ui::Mode::dark ? ui::Mode::light : ui::Mode::dark); }
 
 protected:
     /// Reads an option of the program, such as "--demo". Take the value of the option from rest. Gives false when the
@@ -105,15 +111,15 @@ protected:
     /// Builds the content for --screenshot, with no window and no user data. The default gives
     /// ErrorCode::unsupported.
     virtual Result<void> start_screenshot(ui::Root& root);
-    /// Connects a main window to the program: its commands, the close question, the mode and the About data. Call it in
-    /// start. The window must live until stop.
+    /// Connects a main window to the program: its commands, the close question, the look, the About data and the hot
+    /// keys that the user chose. Call it in start. The window must live until stop.
     void attach(MainWindow& window);
     /// Gives the commands for the hot keys, or nullptr. The default gives the commands of the attached window.
     [[nodiscard]] virtual const CommandTable* commands() const;
     /// Tells if the program can close now. To ask the user, show a dialog, give false, and call quit from the dialog.
     /// The default asks the attached window, or gives true.
     virtual bool can_close();
-    /// Runs after set_mode changed the theme, for content that keeps its own copy of a color. The default tells the
+    /// Runs after the mode or the accent changed, for content that keeps its own copy of a color. The default tells the
     /// attached window.
     virtual void on_mode_changed();
     /// Runs after the event loop, before the window goes away, for example to stop the audio. The default does nothing.
@@ -132,11 +138,18 @@ private:
     [[nodiscard]] int report(const std::string& message) const;
     /// Gives the file with the settings of the frame.
     [[nodiscard]] std::filesystem::path frame_file() const { return settings_folder() / "frame.json"; }
-    /// Writes the mode to the file of the frame.
-    void save_mode() const;
+    /// Makes the theme from the mode, the accent and the colors of the user.
+    [[nodiscard]] ui::Theme theme() const;
+    /// Reads the hot keys that the user chose for the commands of a table.
+    [[nodiscard]] HotKeys saved_hot_keys(const CommandTable& table) const;
+    /// Changes the settings in the file of the frame and writes the file. It keeps all other values.
+    void save_frame(const std::function<void(Settings&)>& change);
+    /// Writes the hot keys that are not the defaults of a table, and removes the others.
+    void save_hot_keys(const CommandTable& table, const HotKeys& changed);
 
     ApplicationInfo info_;
-    ui::Mode mode_;
+    Appearance look_;
+    Settings frame_;  ///< The settings of the frame as they are in the file.
     bool mode_from_option_{false};
     std::string screenshot_;
     ui::ColorOverrides colors_;

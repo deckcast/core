@@ -99,11 +99,12 @@ bool EditableText::on_widget_key(Context& /*ctx*/, const KeyEvent& /*e*/, bool /
     return false;
 }
 
-/// Calls the submit function.
+/// Calls the submit function. With no function, the key goes to the parents, so that a dialog can accept.
 bool EditableText::on_enter(Context& /*ctx*/, bool /*command*/) {
-    if (on_submit_) {
-        on_submit_(text_);
+    if (!on_submit_) {
+        return false;
     }
+    on_submit_(text_);
     return true;
 }
 

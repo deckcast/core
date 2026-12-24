@@ -159,6 +159,8 @@ The test `Window.GpuFramesMatchTheCpuRenderer` renders each gallery card in a GP
 
 All positions and sizes are in logical pixels. At 100% scale, one logical pixel is one physical pixel. At 200% scale, it is two. The surface applies the scale; widgets do not see it. Text and shapes are vectors, so they are sharp at all scales.
 
+`Window::set_zoom` makes all content larger or smaller, for a user who wants larger text. The scale is then the scale of the system multiplied by the zoom. The native window keeps its size, so the content gets less space when the zoom is larger than 1.
+
 ## Themes
 
 `Theme::make(product, mode)` gives the tokens of a product in dark or light mode:
@@ -323,7 +325,7 @@ The macOS panels have no filter list: they allow the union of the extensions of 
 - Home and End go to the start and the end of the text.
 - Backspace and Delete remove the selection, or one cluster.
 - Ctrl+A selects all. Ctrl+C, Ctrl+X and Ctrl+V use the clipboard (Command on macOS).
-- Enter calls the `on_submit` function. Each change of the text calls the `on_change` function.
+- Enter calls the `on_submit` function. With no function, the key goes to the parents, so that Enter clicks the accept button of a dialog. Each change of the text calls the `on_change` function.
 - `set_masked(true)` makes a password field. The field shows one `*` for each character, and screen readers get the same stars. The caret stops at each character. A word move and a double click go to the whole text. Ctrl+C and Ctrl+X do not copy the text; paste and typing work.
 
 When the text is wider than the field, the field scrolls the text so that the caret is visible. The caret blinks while the field has the focus. The field asks for a tick at the next blink with `Context::request_tick_at`, so the window does not draw frames between blinks.
