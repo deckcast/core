@@ -234,12 +234,12 @@ The lock stops the guests at the screen. It does not stop a person who can use a
 
 | System | While the screen is locked |
 | --- | --- |
-| macOS | The Dock, the menu bar, the change to other programs and the Force Quit window do not work |
-| Windows | The window stays in front of all other windows. System keys such as Alt+Tab, the Windows key and Ctrl+Alt+Del still work |
-| Linux with X11 | The window manager keeps the window in front. Its hot keys still work |
-| Linux with Wayland | The window covers the display. The hot keys of the desktop still work |
+| macOS | The Dock, the menu bar, the change to other programs and the Force Quit window do not work. With the Accessibility permission, the hot keys of macOS do not work |
+| Windows | The window stays in front of all other windows. The Windows key, Alt+Tab, Ctrl+Esc and Ctrl+Shift+Esc do not work. Ctrl+Alt+Del and Windows+L still work |
+| Linux with X11 | The window manager keeps the window in front, and its hot keys do not work. Ctrl+Alt+F1 to F12 still work |
+| Linux with Wayland | The window covers the display. The hot keys of the desktop do not work if the desktop has the protocol `keyboard-shortcuts-inhibit` |
 
-For a computer that nobody watches, also use the kiosk mode of the system, for example Assigned Access on Windows.
+For a computer that nobody watches, also lock down the system. [kiosk.md](../kiosk.md) gives the policies, the files and the steps for each system.
 
 ## Settings window
 

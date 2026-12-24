@@ -1,0 +1,19 @@
+Scope,Key,Name,Type,Value
+User,Software\Microsoft\Windows\CurrentVersion\Policies\System,DisableTaskMgr,DWord,1
+User,Software\Microsoft\Windows\CurrentVersion\Policies\System,DisableLockWorkstation,DWord,1
+User,Software\Microsoft\Windows\CurrentVersion\Policies\System,DisableChangePassword,DWord,1
+User,Software\Microsoft\Windows\CurrentVersion\Policies\System,DisableRegistryTools,DWord,1
+User,Software\Microsoft\Windows\CurrentVersion\Policies\Explorer,NoLogoff,DWord,1
+User,Software\Microsoft\Windows\CurrentVersion\Policies\Explorer,NoWinKeys,DWord,1
+User,Software\Microsoft\Windows\CurrentVersion\Policies\Explorer,NoClose,DWord,1
+User,Software\Microsoft\Windows\CurrentVersion\Policies\Explorer,NoRun,DWord,1
+User,Software\Microsoft\Windows\CurrentVersion\Policies\Explorer,NoDriveTypeAutoRun,DWord,255
+User,Software\Policies\Microsoft\Windows\System,DisableCMD,DWord,2
+User,Software\Policies\Microsoft\Windows\Explorer,DisableNotificationCenter,DWord,1
+User,Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications,NoToastApplicationNotification,DWord,1
+User,Control Panel\Accessibility\StickyKeys,Flags,String,506
+User,Control Panel\Accessibility\Keyboard Response,Flags,String,122
+User,Control Panel\Accessibility\ToggleKeys,Flags,String,58
+Computer,Software\Microsoft\Windows\CurrentVersion\Policies\System,HideFastUserSwitching,DWord,1
+Computer,Software\Microsoft\Windows\CurrentVersion\Policies\System,ShutdownWithoutLogon,DWord,0
+Computer,Software\Policies\Microsoft\Windows\EdgeUI,AllowEdgeSwipe,DWord,0

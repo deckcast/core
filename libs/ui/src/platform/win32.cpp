@@ -10,6 +10,7 @@
 
 #include "code_point_entry.hpp"
 #include "platform.hpp"
+#include "system_keys.hpp"
 #include "win32_file_dialog.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -33,7 +34,10 @@
 #include <cstring>
 #include <cwchar>
 #include <filesystem>
+#include <future>
+#include <memory>
 #include <string>
+#include <thread>
 
 namespace dc::ui::detail {
 
@@ -226,6 +230,60 @@ Key map_key(WPARAM vk) {
     }
 }
 
+/// Stops the system keys, for example Alt+Tab and the Windows key, while the object exists. Windows removes a hook
+/// that answers too slowly, so the hook has its own thread and a slow frame does not open the lock. Ctrl+Alt+Del
+/// cannot be stopped, and Windows+L can need a policy. See docs/kiosk.md.
+class KeyboardCapture {
+public:
+    /// Starts the thread and waits until the hook is active.
+    KeyboardCapture() {
+        std::promise<DWORD> ready;
+        auto id = ready.get_future();
+        thread_ = std::thread([&ready] { run(ready); });
+        thread_id_ = id.get();
+    }
+
+    /// Removes the hook and stops the thread.
+    ~KeyboardCapture() {
+        PostThreadMessageW(thread_id_, WM_QUIT, 0, 0);
+        thread_.join();
+    }
+
+    KeyboardCapture(const KeyboardCapture&) = delete;
+    KeyboardCapture& operator=(const KeyboardCapture&) = delete;
+
+private:
+    /// Sets the hook and runs the message loop that a low-level hook needs.
+    /// @param ready Gets the id of the thread when the hook is active and the thread can receive WM_QUIT.
+    static void run(std::promise<DWORD>& ready) {
+        MSG msg;
+        PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // Makes the message queue.
+        HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, filter, GetModuleHandleW(nullptr), 0);
+        ready.set_value(GetCurrentThreadId());  // The constructor returns now, so "ready" is not valid after this line.
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        }
+        if (hook != nullptr) {
+            UnhookWindowsHookEx(hook);
+        }
+    }
+
+    /// Stops a system key when it goes down. A key that goes up always continues, so that no key stays down.
+    static LRESULT CALLBACK filter(int code, WPARAM wparam, LPARAM lparam) {
+        if (code == HC_ACTION && (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN)) {
+            const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
+            const HeldKeys held{.alt = (key.flags & LLKHF_ALTDOWN) != 0,
+                                .ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0};
+            if (is_windows_system_key(key.vkCode, held)) {
+                return 1;
+            }
+        }
+        return CallNextHookEx(nullptr, code, wparam, lparam);
+    }
+
+    std::thread thread_;
+    DWORD thread_id_{0};
+};
+
 /// A Win32 window.
 class Win32Window final : public NativeWindow {
 public:
@@ -324,6 +382,7 @@ private:
     void cover_monitor();
 
     HWND hwnd_{nullptr};
+    std::unique_ptr<KeyboardCapture> capture_;  ///< Stops the system keys while the mode is locked.
 #if defined(DC_UI_HAS_ACCESSKIT)
     std::unique_ptr<AccessKitAdapter> access_;
 #endif
@@ -384,6 +443,11 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
 void Win32Window::set_mode(WindowMode mode) {
     const bool was_normal = mode_ == WindowMode::normal;
     mode_ = mode;
+    if (mode != WindowMode::locked) {
+        capture_.reset();
+    } else if (!capture_) {
+        capture_ = std::make_unique<KeyboardCapture>();
+    }
     if (mode != WindowMode::normal) {
         if (was_normal) {
             normal_place_.length = sizeof(normal_place_);
