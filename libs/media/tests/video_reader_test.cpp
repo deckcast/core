@@ -120,6 +120,40 @@ TEST_F(VideoReaderTest, LoopsWithContinuousTimes) {
     }
 }
 
+/// The planes have the pixels of the frame: the grey level is in Y, and grey has no colour in U and V.
+TEST_F(VideoReaderTest, GivesThePlanes) {
+    EXPECT_FALSE(VideoFrame{}.planes());
+    const auto reader = open();
+    ASSERT_NE(reader, nullptr);
+    const auto frame = reader->read();
+    ASSERT_TRUE(frame.ok());
+    const auto planes = frame.value().planes();
+    ASSERT_TRUE(planes);
+    EXPECT_EQ(planes->width, 720U);
+    EXPECT_EQ(planes->height, 576U);
+    EXPECT_EQ(planes->matrix, VideoMatrix::bt601);
+    EXPECT_FALSE(planes->full_range);
+    // The range 0 to 255 becomes 16 to 235 in the Y plane.
+    EXPECT_NEAR(planes->data[0][100 * planes->stride[0] + 100], 16 + grey_of(0) * 219 / 255, 3);
+    EXPECT_NEAR(planes->data[1][50 * planes->stride[1] + 50], 128, 3);
+    EXPECT_NEAR(planes->data[2][50 * planes->stride[2] + 50], 128, 3);
+}
+
+/// A computer with no hardware decoder uses the processor, and gives the same frames.
+TEST_F(VideoReaderTest, WorksWithoutTheHardware) {
+    if (std::filesystem::exists("/dev/video10")) {
+        GTEST_SKIP() << "This computer has a video decoder";
+    }
+    VideoReaderOptions options;
+    options.hardware = true;
+    const auto reader = open(options);
+    ASSERT_NE(reader, nullptr);
+    EXPECT_EQ(reader->info().decoder, "mpeg2video");
+    const auto frame = reader->read();
+    ASSERT_TRUE(frame.ok() && frame.value());
+    EXPECT_NEAR(frame.value().time(), 0.0, 0.001);
+}
+
 /// The scaler keeps the colours, sets the alpha and does not write outside a target with a long stride.
 TEST_F(VideoReaderTest, ScalesToRgba) {
     const auto reader = open();
