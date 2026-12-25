@@ -91,7 +91,10 @@ TEST(MonthCalendar, ClickOnPill) {
 /// Checks the month buttons and the keys.
 TEST(MonthCalendar, MonthButtonsAndKeys) {
     CalendarFixture f;
+    std::vector<Date> moves;
+    f.cal->on_move([&moves](Date first) { moves.push_back(first); });
     click(f.root, f.cal->next_button().center());
+    EXPECT_EQ(moves, std::vector{Date::of(2027, 1, 1)});
     EXPECT_EQ(f.cal->month(), Date::of(2027, 1, 1));
     click(f.root, f.cal->previous_button().center());
     click(f.root, f.cal->previous_button().center());
@@ -107,6 +110,8 @@ TEST(MonthCalendar, MonthButtonsAndKeys) {
     EXPECT_EQ(f.cal->selected(), Date::of(2027, 1, 14));
     EXPECT_EQ(f.cal->month(), Date::of(2027, 1, 1));
     EXPECT_EQ(f.cal->accessible_value(), "2027-01-14");
+    EXPECT_EQ(moves.size(), 7u);
+    EXPECT_EQ(moves.back(), Date::of(2027, 1, 1));
 }
 
 /// Checks that the date picker opens a compact calendar, and that a click on a day picks it and closes the calendar.

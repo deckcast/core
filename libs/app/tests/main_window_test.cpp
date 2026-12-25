@@ -29,7 +29,7 @@ public:
                  }});
         }
         add_menus({{"File", {extra, "app.exit"}},
-                   {"View", {{"Pages", {"view.1", "view.2", "view.3"}}, "app.mode"}},
+                   {"View", {{"Pages", {"view.1", "view.2", "view.3"}}, mode_menu()}},
                    {"Help", {"app.about"}}});
         tabs = &add_header().emplace<PageTabs>(commands(), std::vector<std::string>{"view.1", "view.2", "view.3"});
         auto& stack = add_body<PageStack>();
@@ -114,6 +114,24 @@ TEST(MainWindow, CallsTheProgram) {
     EXPECT_EQ(root.popup_count(), 1U);
     w.show_message("Title", "Message");
     EXPECT_EQ(root.popup_count(), 2U);
+}
+
+/// Checks that the menu commands change only the mode, and that the check mark is on the present choice.
+TEST(MainWindow, ChoosesTheMode) {
+    ui::Root root(ui::Theme::make(ui::Product::air, ui::Mode::dark));
+    TestWindow w(root);
+    EXPECT_TRUE(w.commands().run("app.mode_dark"));  // No function yet: nothing happens.
+    Appearance look{.accent = ui::Product::vox, .size_percent = 125};
+    w.set_actions(
+        {.about = {}, .appearance = [&] { return look; }, .set_appearance = [&](const Appearance& l) { look = l; }});
+    const auto checked = [&](const char* id) { return w.commands().find(id)->checked(); };
+    EXPECT_TRUE(checked("app.mode_system"));
+    EXPECT_TRUE(w.commands().run("app.mode_light"));
+    EXPECT_EQ(look, (Appearance{.mode = ModeChoice::light, .accent = ui::Product::vox, .size_percent = 125}));
+    EXPECT_TRUE(checked("app.mode_light"));
+    EXPECT_FALSE(checked("app.mode_system"));
+    EXPECT_TRUE(w.commands().run("app.mode_system"));
+    EXPECT_EQ(look.mode, ModeChoice::system);
 }
 
 /// Checks that the window gets ticks, and that the root is safe after the window is gone.

@@ -20,12 +20,14 @@ namespace dc::app {
 namespace {
 
 /// The texts of the modes in the settings file.
-constexpr SettingName<ui::Mode> kModes[] = {{"dark", ui::Mode::dark}, {"light", ui::Mode::light}};
+constexpr SettingName<ModeChoice> kModes[] = {
+    {"system", ModeChoice::system}, {"dark", ModeChoice::dark}, {"light", ModeChoice::light}};
 
 /// The texts of the accents in the settings file.
 constexpr SettingName<ui::Product> kAccents[] = {{"deckcast", ui::Product::deckcast}, {"air", ui::Product::air},
                                                  {"floor", ui::Product::floor},       {"dub", ui::Product::dub},
-                                                 {"label", ui::Product::label},       {"vox", ui::Product::vox}};
+                                                 {"label", ui::Product::label},       {"vox", ui::Product::vox},
+                                                 {"roll", ui::Product::roll}};
 
 /// Connects the look to its keys in the settings of the frame.
 SettingsMap look_settings(Appearance& look) {
@@ -67,9 +69,8 @@ std::optional<std::string> Arguments::next() {
     return values_[at_++];
 }
 
-/// Stores the data and uses its mode and its product color.
-Application::Application(ApplicationInfo info)
-    : info_(std::move(info)), look_{.mode = info_.mode, .accent = info_.product} {}
+/// Stores the data and uses its product color.
+Application::Application(ApplicationInfo info) : info_(std::move(info)), look_{.accent = info_.product} {}
 
 /// Closes the window.
 Application::~Application() = default;
@@ -128,8 +129,18 @@ void Application::post(std::function<void()> task) {
     }
 }
 
+/// The mode of the program itself is only for a system that does not tell its mode.
+ui::Mode Application::mode() const noexcept {
+    switch (look_.mode) {
+        case ModeChoice::dark: return ui::Mode::dark;
+        case ModeChoice::light: return ui::Mode::light;
+        case ModeChoice::system: break;
+    }
+    return system_mode_.value_or(info_.mode);
+}
+
 /// Keeps the accent and the size.
-void Application::set_mode(ui::Mode mode) {
+void Application::set_mode(ModeChoice mode) {
     Appearance look = look_;
     look.mode = mode;
     set_appearance(look);
@@ -140,18 +151,27 @@ void Application::set_appearance(const Appearance& look) {
     if (look == look_) {
         return;
     }
-    const bool new_colors = look.mode != look_.mode || look.accent != look_.accent;
+    const ui::Mode old_mode = mode();
+    const bool new_accent = look.accent != look_.accent;
     look_ = look;
     if (window_ != nullptr) {
         window_->set_zoom(static_cast<f32>(look_.size_percent) / 100.0F);
-        auto& context = window_->root().context();
-        context.set_theme(theme());
-        context.invalidate();
+        window_->set_theme(theme());
     }
-    if (new_colors) {
+    if (new_accent || mode() != old_mode) {
         on_mode_changed();
     }
     save_frame([this](Settings& to) { look_settings(look_).save(to); });
+}
+
+/// The choice of the user does not change, so there is nothing to save.
+void Application::system_mode_changed(ui::Mode mode) {
+    system_mode_ = mode;
+    if (look_.mode != ModeChoice::system || window_ == nullptr) {
+        return;
+    }
+    window_->set_theme(theme());
+    on_mode_changed();
 }
 
 /// The accent of the user wins over the accent of the theme files. The product color is not a choice of the user.
@@ -162,7 +182,7 @@ ui::Theme Application::theme() const {
             colors.set(ui::ColorToken::accent, ui::product_color(look_.accent, mode), mode);
         }
     }
-    return ui::Theme::make(info_.product, look_.mode, colors);
+    return ui::Theme::make(info_.product, mode(), colors);
 }
 
 /// Knows no option.
@@ -170,8 +190,13 @@ bool Application::on_option(const std::string& /*option*/, Arguments& /*rest*/) 
     return false;
 }
 
-/// Ignores the argument.
-void Application::on_argument(const std::string& /*argument*/) {}
+/// Keeps the argument until the window is there.
+void Application::on_argument(const std::string& argument) {
+    files_.push_back(path_from_utf8(argument));
+}
+
+/// Ignores the files.
+void Application::open_files(const std::vector<std::filesystem::path>& /*files*/) {}
 
 /// Goes on with the window.
 std::optional<int> Application::before_window() {
@@ -193,6 +218,7 @@ void Application::attach(MainWindow& window) {
          .set_window_mode = [this](ui::WindowMode mode) { window_->set_mode(mode); },
          .window_mode = [this] { return window_->mode(); },
          .save_lock = [this](const LockState& lock) { save_frame([&](Settings& to) { lock.save(to); }); },
+         .file_types = info_.file_types != nullptr ? info_.file_types() : FileTypeSet{},
          .save_layout = [this](const Settings& layout) { write_settings(settings_folder() / "layout.json", layout); }});
     if (const auto layout = Settings::load(settings_folder() / "layout.json"); layout.ok()) {
         window.load_layout(layout.value());
@@ -251,7 +277,7 @@ std::optional<int> Application::read_options(Arguments arguments) {
             }
             screenshot_ = *file;
         } else if (arg == "--dark" || arg == "--light") {
-            look_.mode = arg == "--dark" ? ui::Mode::dark : ui::Mode::light;
+            look_.mode = arg == "--dark" ? ModeChoice::dark : ModeChoice::light;
             mode_from_option_ = true;
         } else if (!arg.starts_with('-')) {
             on_argument(arg);
@@ -265,7 +291,7 @@ std::optional<int> Application::read_options(Arguments arguments) {
 
 /// Uses the theme with no colors of the user, so that the picture is the same on each computer.
 int Application::write_screenshot() {
-    ui::Root root(ui::Theme::make(info_.product, look_.mode));
+    ui::Root root(ui::Theme::make(info_.product, mode()));
     if (const auto started = start_screenshot(root); !started.ok()) {
         return report(started.error().message);
     }
@@ -279,7 +305,7 @@ int Application::write_screenshot() {
 int Application::run_window() {
     if (auto saved = Settings::load(frame_file()); saved.ok()) {
         frame_ = std::move(saved).value();
-        const ui::Mode option = look_.mode;
+        const ModeChoice option = look_.mode;
         look_settings(look_).load(frame_);
         if (mode_from_option_) {
             look_.mode = option;
@@ -298,6 +324,8 @@ int Application::run_window() {
         return report(made.error().message);
     }
     app_ = std::move(made).value();
+    system_mode_ = app_->system_mode();
+    app_->set_on_system_mode([this](ui::Mode mode) { system_mode_changed(mode); });
     ui::WindowOptions options;
     options.title = info_.title;
     options.size = info_.size;
@@ -311,6 +339,15 @@ int Application::run_window() {
     if (const auto started = start(*window_); !started.ok()) {
         return report(started.error().message);
     }
+    if (!files_.empty()) {
+        open_files(files_);
+    }
+    app_->set_on_open_files([this](const std::vector<std::filesystem::path>& files) {
+        // The window can close before the files come.
+        if (window_ != nullptr) {
+            open_files(files);
+        }
+    });
     window_->set_on_key([this](const ui::KeyEvent& event) {
         if (const CommandTable* table = commands()) {
             (void)table->handle_key(window_->root(), event);

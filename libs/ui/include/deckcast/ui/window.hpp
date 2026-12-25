@@ -11,9 +11,11 @@
 #include <deckcast/base/result.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -92,6 +94,9 @@ public:
     /// Makes all content larger or smaller, for example 1.25 for a user who wants larger text. The native window keeps
     /// its size, so that size() gets smaller when the zoom gets larger. The value is limited to 0.5 to 3.
     void set_zoom(f32 zoom);
+
+    /// Changes the theme of the content, and makes the frame of the window dark or light with it.
+    void set_theme(const Theme& theme);
 
     /// Changes the title.
     void set_title(const std::string& title);
@@ -240,6 +245,18 @@ public:
     /// Runs a function on the main thread in the next loop step. Any thread can call it.
     void post(std::function<void()> task);
 
+    /// Gives the mode that the user chose in the settings of the system: the app mode of Windows, the appearance of
+    /// macOS, or the color scheme of the desktop portal on Linux. Gives no value when the system does not tell it.
+    [[nodiscard]] std::optional<Mode> system_mode();
+
+    /// Sets the function that runs on the main thread after the user changed the mode of the system.
+    void set_on_system_mode(std::function<void(Mode)> handler) { on_system_mode_ = std::move(handler); }
+
+    /// Sets the function that gets the files that the system asks the running program to open: on macOS, a double click
+    /// in the Finder or a drop on the Dock icon. Files that came before are in the first call. It runs on the main
+    /// thread. The other systems start the program with the files on the command line.
+    void set_on_open_files(std::function<void(const std::vector<std::filesystem::path>&)> handler);
+
     /// Gives the time of the current frame in seconds, from a steady clock.
     [[nodiscard]] f64 now() const noexcept;
 
@@ -249,11 +266,15 @@ private:
     explicit App(std::unique_ptr<detail::Platform> platform);
     /// Runs the posted functions.
     void run_posted();
+    /// Reads the mode of the system again, and calls the function when it changed.
+    void update_system_mode();
 
     struct Shared;
     std::unique_ptr<detail::Platform> platform_;
     std::shared_ptr<Shared> shared_;
     std::vector<std::unique_ptr<Window>> windows_;
+    std::optional<Mode> system_mode_;  ///< The last value of the platform.
+    std::function<void(Mode)> on_system_mode_;
     f64 start_{0};
     f64 last_frame_{0};
     bool quit_{false};

@@ -16,6 +16,7 @@
 #include <deckcast/app/command.hpp>
 #include <deckcast/app/main_window.hpp>
 #include <deckcast/base/about.hpp>
+#include <deckcast/base/file_types.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
@@ -33,8 +34,11 @@ struct ApplicationInfo {
     ui::Product product{ui::Product::deckcast};  ///< The product. It gives the accent color and the settings folder.
     ui::Size size{1280, 800};                    ///< The size of the window at the start, in logical pixels.
     ui::Size min_size{800, 520};                 ///< The smallest size of the window, in logical pixels.
-    ui::Mode mode{ui::Mode::dark};               ///< Dark or light, until the user chooses.
-    AboutInfo (*about)(){nullptr};               ///< Gives the About data. dc_add_about makes this function.
+    ui::Mode mode{ui::Mode::dark};  ///< The mode when the system does not tell its mode, and for --screenshot.
+    AboutInfo (*about)(){nullptr};  ///< Gives the About data. dc_add_about makes this function.
+    /// Gives the file types that the program opens, for the page "File types" of the settings window.
+    /// dc_add_file_types makes this function.
+    FileTypeSet (*file_types)(){nullptr};
 };
 
 /// The arguments of the command line that the program did not read yet.
@@ -58,6 +62,7 @@ private:
 ///    options to on_option and other arguments to on_argument.
 /// 2. It calls before_window.
 /// 3. It opens the window with the theme colors and the mode of the user, and calls start.
+///    Then it gives the files of the command line to open_files.
 /// 4. It runs the event loop. Keys that no widget used go to commands().
 /// 5. It calls stop.
 class Application {
@@ -88,22 +93,25 @@ public:
     void post(std::function<void()> task);
 
     /// Gives the present mode: dark or light.
-    [[nodiscard]] ui::Mode mode() const noexcept { return look_.mode; }
+    [[nodiscard]] ui::Mode mode() const noexcept;
     /// Changes the mode of the window and saves the choice. A failure to save goes to the log.
-    void set_mode(ui::Mode mode);
+    void set_mode(ModeChoice mode);
     /// Gives the look of the window.
     [[nodiscard]] const Appearance& appearance() const noexcept { return look_; }
     /// Changes the look of the window and saves the choices. A failure to save goes to the log.
     void set_appearance(const Appearance& look);
-    /// Changes from dark to light, or from light to dark.
-    void toggle_mode() { set_mode(look_.mode == ui::Mode::dark ? ui::Mode::light : ui::Mode::dark); }
+    /// Changes from dark to light, or from light to dark. The window does not follow the system after that.
+    void toggle_mode() { set_mode(mode() == ui::Mode::dark ? ModeChoice::light : ModeChoice::dark); }
 
 protected:
     /// Reads an option of the program, such as "--demo". Take the value of the option from rest. Gives false when the
     /// program does not know the option. The default knows no option.
     virtual bool on_option(const std::string& option, Arguments& rest);
-    /// Gets an argument that is not an option, such as a file. The default ignores it.
+    /// Gets an argument that is not an option. The default keeps it as a file for open_files.
     virtual void on_argument(const std::string& argument);
+    /// Opens files or folders: those of the command line, after start, and on macOS those that the user opens in the
+    /// Finder, at any time. The list is not empty. The default ignores them.
+    virtual void open_files(const std::vector<std::filesystem::path>& files);
     /// Runs before the window opens. A value ends the program with this exit code. The default gives no value.
     virtual std::optional<int> before_window();
     /// Builds the content of the window. The window is open and lives longer than the objects of the derived class.
@@ -119,8 +127,8 @@ protected:
     /// Tells if the program can close now. To ask the user, show a dialog, give false, and call quit from the dialog.
     /// The default asks the attached window, or gives true.
     virtual bool can_close();
-    /// Runs after the mode or the accent changed, for content that keeps its own copy of a color. The default tells the
-    /// attached window.
+    /// Runs after the mode or the accent changed, also when the system changed the mode, for content that keeps its own
+    /// copy of a color. The default tells the attached window.
     virtual void on_mode_changed();
     /// Runs after the event loop, before the window goes away, for example to stop the audio. The default does nothing.
     virtual void stop() {}
@@ -140,6 +148,8 @@ private:
     [[nodiscard]] std::filesystem::path frame_file() const { return settings_folder() / "frame.json"; }
     /// Makes the theme from the mode, the accent and the colors of the user.
     [[nodiscard]] ui::Theme theme() const;
+    /// Uses a new mode of the system when the user chose to follow it.
+    void system_mode_changed(ui::Mode mode);
     /// Reads the hot keys that the user chose for the commands of a table.
     [[nodiscard]] HotKeys saved_hot_keys(const CommandTable& table) const;
     /// Changes the settings in the file of the frame and writes the file. It keeps all other values.
@@ -149,7 +159,9 @@ private:
 
     ApplicationInfo info_;
     Appearance look_;
-    Settings frame_;  ///< The settings of the frame as they are in the file.
+    std::optional<ui::Mode> system_mode_;       ///< The mode of the system, when it is known.
+    Settings frame_;                            ///< The settings of the frame as they are in the file.
+    std::vector<std::filesystem::path> files_;  ///< The files of the command line.
     bool mode_from_option_{false};
     std::string screenshot_;
     ui::ColorOverrides colors_;

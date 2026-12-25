@@ -55,6 +55,10 @@ struct RepeatRule {
 /// Gives the RRULE text of a rule, without "RRULE:".
 [[nodiscard]] std::string to_text(const RepeatRule& rule);
 
+/// Gives the rule "each month on the same weekday" for a day in days since 1970, for example the second Tuesday. A day
+/// in the fifth week gives the last such weekday, because not each month has five.
+[[nodiscard]] RepeatRule monthly_weekday_rule(s64 day);
+
 /// Gives the local start times of the events of a rule in [from_s, to_s), in order. All times are local, in seconds
 /// since 1970. first_s is the start of the series (DTSTART): it gives the time of day, and the days that the rule does
 /// not tell. No event is before it. An event at first_s occurs only when it agrees with the rule. The zone is for an

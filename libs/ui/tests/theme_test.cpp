@@ -49,7 +49,10 @@ TEST(Theme, ProductColors) {
     EXPECT_EQ(product_color(Product::floor, Mode::light), Color::hex(0x0B7A57));
     EXPECT_EQ(product_color(Product::label, Mode::light), Color::hex(0x8A5E00));
     EXPECT_EQ(product_color(Product::vox, Mode::light), Color::hex(0xB01E86));
+    EXPECT_EQ(product_color(Product::roll, Mode::dark), Color::hex(0x1FC7D4));
+    EXPECT_EQ(product_color(Product::roll, Mode::light), Color::hex(0x08717A));
     EXPECT_STREQ(to_string(Product::floor), "Floor");
+    EXPECT_STREQ(to_string(Product::roll), "Roll");
 }
 
 /// Checks that the meter colors stay bright in light mode.

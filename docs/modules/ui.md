@@ -132,7 +132,7 @@ Input:
 - Key events that no widget uses go to the function of `Window::set_on_key`, for application shortcuts.
 - On macOS, Command sets `mod_control` and `mod_super`, so shortcuts such as Command+S and Control+S on other systems use the same test.
 
-`examples/ui_demo` opens a window with all gallery cards and live meters. The cards scroll, and the search field shows only the cards whose name holds the text. When no widget uses the key, D changes between dark and light mode, 1 to 6 select the product accent, and Esc closes the window.
+`examples/ui_demo` opens a window with all gallery cards and live meters. The cards scroll, and the search field shows only the cards whose name holds the text. When no widget uses the key, D changes between dark and light mode, 1 to 7 select the product accent, and Esc closes the window.
 
 The Wayland backend uses xdg-shell for the windows, xkbcommon for the key map, dead keys and Compose sequences, and its own key repeat with the rate of the compositor. It asks for a title bar with xdg-decoration. A compositor without that protocol, such as GNOME Shell and Weston, shows the window with no title bar; client-side decorations come later. The clipboard is the `wl_data_device` selection, and text-input-v3 connects input methods.
 
@@ -172,6 +172,18 @@ All positions and sizes are in logical pixels. At 100% scale, one logical pixel 
 - The level meter colors (mint, amber, red) are the same in both modes.
 
 The values come from the Widget set boards. `tests/theme_test.cpp` checks them.
+
+### Mode of the system
+
+`App::system_mode` gives the mode that the user chose in the system. `App::set_on_system_mode` sets a function that runs after each change. `Window::set_theme` changes the theme of a window and makes its title bar dark or light. `dc_app` does these steps for a program.
+
+| System | Source of the mode | Title bar |
+| --- | --- | --- |
+| Windows | The app mode in **Settings > Personalization > Colors** | Dark from Windows 10 20H1 |
+| macOS | The appearance in **System Settings > Appearance** | Dark or light |
+| Linux | `org.freedesktop.appearance color-scheme` of the Settings portal, through libdbus | The window manager decides |
+
+On a system that does not tell its mode, `system_mode` gives no value. This occurs on Linux with no desktop portal, and on Windows before 10.
 
 ### Custom theme colors
 
@@ -409,6 +421,12 @@ A cell can show a progress bar, for example the rip progress of each track in Du
 | macOS | NSPasteboardTypeFileURL. The ring follows the pointer. |
 | Windows | WM_DROPFILES. Windows sends no positions before the drop, so there is no ring, and Explorer shows that every place in the window takes files. |
 
+## Opening files
+
+`App::set_on_open_files` sets the function that gets the files that the system asks the running program to open. Only macOS sends them: after a double click in the Finder, after **Open with**, and after a drop on the Dock icon. The function also gets the files that came before you set it. Windows and Linux start the program with the files on the command line.
+
+`Application::open_files` of `dc_app` gets the files of both ways. See [app.md](app.md#open-files).
+
 ## About box
 
 `show_about` shows the About box of a program: the product mark, the word mark, the version, the core version and the credit line with the DeckCast symbol. Its **Open source libraries** button opens `show_libraries`: a list of the libraries and the licence text of each library. `Dialog::add_left_button` puts a button on the left of a dialog footer. See [about.md](../about.md).
@@ -493,9 +511,9 @@ if (decoded.ok()) {
 - `Date`: a day of the Gregorian calendar, with day arithmetic, months, weekdays (Monday is 0) and ISO 8601 text.
 - `ScheduleEvent`: an event with a title, a day, a start and an end in minutes after midnight, or all day. It has an optional color and notes.
 - `paint_pill`: paints an event as a pill: a tint of the event color with a strong bar on the left. A tall pill shows the title and the time range.
-- `MonthCalendar`: six weeks from Monday, with the pills of each day and "+N more" when they do not fit. A click or the arrows select a day, and the header buttons or Page Up and Page Down change the month. `set_compact` makes a small calendar with dots, for popups.
+- `MonthCalendar`: six weeks from Monday, with the pills of each day and "+N more" when they do not fit. A click or the arrows select a day, and the header buttons or Page Up and Page Down change the month. `on_move` tells the program to give the events of the new month. `set_compact` makes a small calendar with dots, for popups.
 - `DatePicker`: a field that opens a compact calendar below it. Up and Down move one day.
-- `TimeGrid`: a day or week view. Each timed event is a block from its start to its end, and events that overlap share the day. A red line shows the time now. A click on an empty slot gives the day and the half hour.
+- `TimeGrid`: a day or week view. Each timed event is a block from its start to its end, and events that overlap share the day. A red line shows the time now. A click on an empty slot gives the day and the half hour. `select_event` selects an event from the program.
 - `AgendaList`: the events in time order, with a heading for each day ("Today", "Tomorrow" or the date).
 
 A notes panel is a `Panel` with a `DatePicker` and a `TextArea`, as on the Event notes card.

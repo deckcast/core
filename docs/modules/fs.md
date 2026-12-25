@@ -67,7 +67,7 @@
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
-| `deckcast/fs/iso9660.hpp` | `VolumeInfo`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
+| `deckcast/fs/iso9660.hpp` | `VolumeInfo`, `IsoTree`, `IsoTreeKind`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Volumes
 
@@ -109,6 +109,16 @@ One source must be used by one thread at a time.
 ## ISO 9660, Joliet and Rock Ridge
 
 `open_iso9660(source, options)` reads the volume descriptors from block 16 of the session, to the terminator. It uses the Rock Ridge names when the root folder has the SUSP "SP" entry and `prefer_rock_ridge` is true. Else, it uses the Joliet names when the volume has a Joliet descriptor (levels 1, 2 and 3) and `prefer_joliet` is true. Set `session_start` to open an earlier session of a multisession disc: the descriptors are then 16 blocks after it. The extents of files are absolute block numbers on the source.
+
+One volume can have more than one folder tree, usually over the same file data. `VolumeInfo::trees` lists them in the order of their descriptors, and `VolumeInfo::tree` is the open one. To open a specific tree, set `IsoOptions::tree` to its index. The reader then ignores the two preferences.
+
+| `IsoTreeKind` | The tree |
+| --- | --- |
+| `iso9660` | The primary volume descriptor, with the ISO 9660 names |
+| `rock_ridge` | The same folders, with the Rock Ridge names |
+| `joliet` | A Joliet descriptor. A disc can have more than one, for example one with short names and one with long names |
+| `enhanced` | The enhanced volume descriptor of ISO 9660:1999 |
+| `supplementary` | A supplementary volume descriptor with another character set |
 
 - `list` gives the entries of a folder without "." and "..". It removes the ";1" version from the names. A file of 4 GiB or more has a record for each extent; `list` gives one entry with all extents.
 - `find` finds an entry from a path such as `/PHOTOS/IMG_0412.JPG`.

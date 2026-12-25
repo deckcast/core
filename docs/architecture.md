@@ -10,7 +10,7 @@ Core has 31 libraries in five layers, and `dc_testing` for the tests. A library 
 | 2 Signal | `dc_audio`, `dc_dsp`, `dc_media`, `dc_formats` |
 | 3 Feature | `dc_fx`, `dc_analysis`, `dc_stems`, `dc_tags`, `dc_db`, `dc_library`, `dc_assets`, `dc_backup`, `dc_exchange`, `dc_broadcast`, `dc_venue`, `dc_cd`, `dc_fs`, `dc_fs_jobs`, `dc_disc_jobs`, `dc_mastering`, `dc_dvd`, `dc_vcd`, `dc_sacd`, `dc_minidisc`, `dc_net`, `dc_object`, `dc_ndi`, `dc_obs`, `dc_control` |
 | 4 UI | `dc_ui`, `dc_app`. Planned: `dc_visual` |
-| 5 Screens | Planned: the screen libraries of the kits, for example `dc_library_ui` |
+| 5 Screens | `dc_broadcast_ui`, `dc_venue_ui`. Planned: the other screen libraries of the kits, for example `dc_library_ui` |
 
 ## Rules
 

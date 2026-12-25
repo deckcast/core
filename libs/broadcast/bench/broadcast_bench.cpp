@@ -3,9 +3,11 @@
 #include <deckcast/base/time_zone.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/broadcast/day_log.hpp>
+#include <deckcast/broadcast/day_summary.hpp>
 #include <deckcast/broadcast/local_plan_store.hpp>
 #include <deckcast/broadcast/rotation.hpp>
 #include <deckcast/broadcast/rundown.hpp>
+#include <deckcast/broadcast/rundown_edit.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -240,5 +242,48 @@ void BM_ReadAsRunDay(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ReadAsRunDay)->Unit(benchmark::kMicrosecond);
+
+/// Makes a day of soft songs from a library.
+std::vector<RundownItem> make_day(usize library_size) {
+    std::vector<RundownItem> items(430);
+    for (usize i = 0; i < items.size(); ++i) {
+        items[i].media = static_cast<MediaId>(i * library_size / items.size() + 1);
+        items[i].title = "Song title";
+        items[i].artist = "Artist name";
+        items[i].starts_ms = static_cast<s64>(i) * 200'000;
+        items[i].ends_ms = items[i].starts_ms + 200'000;
+    }
+    return items;
+}
+
+/// Measures the new times of a day after an edit of its first item, with a library of the size of the argument.
+void BM_RetimeDay(benchmark::State& state) {
+    std::vector<MediaItem> library(static_cast<usize>(state.range(0)));
+    for (usize i = 0; i < library.size(); ++i) {
+        library[i].id = static_cast<MediaId>(i + 1);
+        library[i].length_ms = 200'000;
+    }
+    const auto items = make_day(library.size());
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(retime(items, 0, TickRate{30'000, 1001}, library, {0, 2 * day_s * 1000, false}));
+    }
+}
+BENCHMARK(BM_RetimeDay)->Arg(1000)->Arg(100'000)->Unit(benchmark::kMicrosecond);
+
+/// Measures the summary of the log of one day.
+void BM_SummarizeDay(benchmark::State& state) {
+    const auto items = make_day(1000);
+    std::vector<AsRunEntry> log(items.size());
+    for (usize i = 0; i < log.size(); ++i) {
+        log[i].planned_ms = items[i].starts_ms;
+        log[i].starts_ms = items[i].starts_ms + static_cast<s64>(i % 9) * 1000;
+        log[i].ends_ms = log[i].starts_ms + 200'000;
+    }
+    const dc::TimeZone zone = dc::TimeZone::utc();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(summarize(log, items, zone));
+    }
+}
+BENCHMARK(BM_SummarizeDay)->Unit(benchmark::kMicrosecond);
 
 }  // namespace

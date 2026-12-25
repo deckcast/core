@@ -4,6 +4,17 @@
 
 include(FetchContent)
 
+# Declares a dependency that is a commit of a GitHub project. It downloads the archive of the commit and not a git clone:
+# a clone has the full history, which is 400 MB for ThorVG, and the CI keeps the sources of each preset in its cache.
+# An archive has no submodules, so a project that needs them uses GIT_REPOSITORY.
+# Usage: dc_declare_github(NAME OWNER/PROJECT COMMIT SHA256 [more arguments of FetchContent_Declare])
+function(dc_declare_github name project commit hash)
+  FetchContent_Declare(${name}
+    URL "https://github.com/${project}/archive/${commit}.tar.gz"
+    URL_HASH SHA256=${hash}
+    ${ARGN})
+endfunction()
+
 find_package(Threads REQUIRED)
 
 find_package(nlohmann_json 3.11 CONFIG QUIET)
@@ -45,10 +56,8 @@ if(DC_BUILD_BENCHMARKS)
     set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
     set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
     set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(benchmark
-      GIT_REPOSITORY https://github.com/google/benchmark.git
-      GIT_TAG 192ef10025eb2c4cdd392bc502f0c852196baa48 # v1.9.5
-      GIT_SHALLOW FALSE)
+    dc_declare_github(benchmark google/benchmark 192ef10025eb2c4cdd392bc502f0c852196baa48 # v1.9.5
+      f82705a2726d8f6cdcda274b841f6314dbfc6f731cdda06c946f310ec1cc3ad9)
     FetchContent_MakeAvailable(benchmark)
   endif()
 endif()
@@ -134,9 +143,8 @@ if(DC_LIB_audio)
     if(NOT DC_FETCH_DEPS)
       message(FATAL_ERROR "miniaudio not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
     endif()
-    FetchContent_Declare(miniaudio
-      GIT_REPOSITORY https://github.com/mackron/miniaudio.git
-      GIT_TAG 9634bedb5b5a2ca38c1ee7108a9358a4e233f14d # 0.11.25
+    dc_declare_github(miniaudio mackron/miniaudio 9634bedb5b5a2ca38c1ee7108a9358a4e233f14d # 0.11.25
+      1a3a79b80fc6f0b0cc155e28b954a598e0ddfa2db64e2afa8466be88c476fa55
       SOURCE_SUBDIR do-not-add-subdirectory)
     FetchContent_MakeAvailable(miniaudio)
     set(DC_MINIAUDIO_INCLUDE_DIR "${miniaudio_SOURCE_DIR}" CACHE PATH "The folder of miniaudio.h" FORCE)
@@ -225,9 +233,8 @@ if(DC_LIB_dsp)
       message(FATAL_ERROR "libebur128 not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
     endif()
     enable_language(C)
-    FetchContent_Declare(libebur128
-      GIT_REPOSITORY https://github.com/jiixyj/libebur128.git
-      GIT_TAG 67b33abe1558160ed76ada1322329b0e9e058b02 # v1.2.6
+    dc_declare_github(libebur128 jiixyj/libebur128 67b33abe1558160ed76ada1322329b0e9e058b02 # v1.2.6
+      1b5c0793ba89c495cb9dae885a74361ddb878de77acead17ec7f4cf199c2f131
       SOURCE_SUBDIR do-not-add-subdirectory)
     FetchContent_MakeAvailable(libebur128)
     add_library(dc_ebur128_impl STATIC "${libebur128_SOURCE_DIR}/ebur128/ebur128.c")
@@ -289,10 +296,8 @@ else()
   if(NOT DC_FETCH_DEPS)
     message(FATAL_ERROR "xxHash not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
   endif()
-  FetchContent_Declare(xxhash
-    GIT_REPOSITORY https://github.com/Cyan4973/xxHash.git
-    GIT_TAG e626a72bc2321cd320e953a0ccf1584cad60f363 # 0.8.3
-    GIT_SHALLOW FALSE
+  dc_declare_github(xxhash Cyan4973/xxHash e626a72bc2321cd320e953a0ccf1584cad60f363 # 0.8.3
+    34e71c085636fbc1726482996d92719d0a16e6a6097970ecf2990a27b3821162
     SOURCE_SUBDIR do-not-build)
   FetchContent_MakeAvailable(xxhash)
   target_include_directories(dc_xxhash SYSTEM INTERFACE "${xxhash_SOURCE_DIR}")
@@ -316,10 +321,8 @@ if(DC_LIB_assets)
     if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
       set(BLAKE3_SIMD_TYPE "x86-intrinsics" CACHE STRING "The SIMD code of BLAKE3")
     endif()
-    FetchContent_Declare(blake3
-      GIT_REPOSITORY https://github.com/BLAKE3-team/BLAKE3.git
-      GIT_TAG df610ddc3b93841ffc59a87e3da659a15910eb46 # 1.8.2
-      GIT_SHALLOW FALSE
+    dc_declare_github(blake3 BLAKE3-team/BLAKE3 df610ddc3b93841ffc59a87e3da659a15910eb46 # 1.8.2
+      3b5aab142e171a166eb530876d37eb70c4112ee3a0c9e18562f9c7401048dc2b
       SOURCE_SUBDIR c
       EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(blake3)
@@ -425,9 +428,8 @@ if(DC_LIB_fs)
     target_compile_definitions(dc_lzfse INTERFACE DC_LZFSE_APPLE=1)
     target_link_libraries(dc_lzfse INTERFACE compression)
   elseif(DC_FETCH_DEPS)
-    FetchContent_Declare(lzfse
-      GIT_REPOSITORY https://github.com/lzfse/lzfse.git
-      GIT_TAG 88e2d2788b4021d0b2eb9fe2d97352ae9190f128 # lzfse-1.0
+    dc_declare_github(lzfse lzfse/lzfse 88e2d2788b4021d0b2eb9fe2d97352ae9190f128 # lzfse-1.0
+      6a0dabed625c0d4801252d24b16e3ea947ebb95d48ea242c856fd41fadee0ec1
       SOURCE_SUBDIR do-not-build)
     FetchContent_MakeAvailable(lzfse)
     enable_language(C)
@@ -559,10 +561,8 @@ if(DC_LIB_ui)
     set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
     set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
     set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
-    FetchContent_Declare(freetype
-      GIT_REPOSITORY https://github.com/freetype/freetype.git
-      GIT_TAG 42608f77f20749dd6ddc9e0536788eaad70ea4b5 # VER-2-13-3
-      GIT_SHALLOW FALSE)
+    dc_declare_github(freetype freetype/freetype 42608f77f20749dd6ddc9e0536788eaad70ea4b5 # VER-2-13-3
+      68ce87bb59ea209eb7350f41a94a27519ce16b37011b475a1e62d4abee154b66)
     FetchContent_MakeAvailable(freetype)
     if(NOT TARGET Freetype::Freetype)
       add_library(Freetype::Freetype ALIAS freetype)
@@ -580,10 +580,8 @@ if(DC_LIB_ui)
     set(HB_BUILD_SUBSET OFF CACHE BOOL "" FORCE)
     set(HB_BUILD_UTILS OFF CACHE BOOL "" FORCE)
     set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
-    FetchContent_Declare(harfbuzz
-      GIT_REPOSITORY https://github.com/harfbuzz/harfbuzz.git
-      GIT_TAG 7497c4147469fd4102a7229222586ad5c743c5a1 # 11.5.1
-      GIT_SHALLOW FALSE)
+    dc_declare_github(harfbuzz harfbuzz/harfbuzz 7497c4147469fd4102a7229222586ad5c743c5a1 # 11.5.1
+      6af13e0f154d52a60328a278de00cab26277a616958173a129d91d8f2e8e0284)
     FetchContent_MakeAvailable(harfbuzz)
     if(NOT TARGET harfbuzz::harfbuzz)
       add_library(harfbuzz::harfbuzz ALIAS harfbuzz)
@@ -597,10 +595,8 @@ if(DC_LIB_ui)
     if(NOT DC_FETCH_DEPS)
       message(FATAL_ERROR "stb not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
     endif()
-    FetchContent_Declare(stb
-      GIT_REPOSITORY https://github.com/nothings/stb.git
-      GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799
-      GIT_SHALLOW FALSE
+    dc_declare_github(stb nothings/stb 6b5799bae8a1fe3792691ef4b72ae26434c3e799
+      87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9
       SOURCE_SUBDIR do-not-add-subdirectory)
     FetchContent_MakeAvailable(stb)
     set(DC_STB_INCLUDE_DIR "${stb_SOURCE_DIR}" CACHE PATH "The folder of stb_image_write.h" FORCE)

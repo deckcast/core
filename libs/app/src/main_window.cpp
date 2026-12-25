@@ -3,10 +3,12 @@
 
 #include <deckcast/app/main_window.hpp>
 
+#include <deckcast/app/file_types_page.hpp>
 #include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/screen_lock.hpp>
 #include <deckcast/app/settings_window.hpp>
 #include <deckcast/app/view_editor.hpp>
+#include <deckcast/base/process.hpp>
 #include <deckcast/ui/about.hpp>
 
 #include <algorithm>
@@ -184,6 +186,17 @@ SettingsDialog* MainWindow::show_settings(std::string_view page) {
     for (auto& own : settings_pages()) {
         pages.push_back(std::move(own));
     }
+    if (!actions_.file_types.types.empty()) {
+        const auto program = current_program();
+        pages.push_back(std::make_unique<FileTypesPage>(
+            actions_.file_types, file_types_installed(actions_.file_types, program), [this, program](bool on) {
+                const auto done =
+                    on ? install_file_types(actions_.file_types, program) : remove_file_types(actions_.file_types);
+                if (!done.ok()) {
+                    show_message("The file types did not change", done.error().message);
+                }
+            }));
+    }
     if (unlock_bar_ != nullptr) {
         pages.push_back(std::make_unique<ScreenLockPage>(has_pin(), [this](PinHash pin) { set_pin(std::move(pin)); }));
     }
@@ -204,20 +217,37 @@ SettingsPages MainWindow::settings_pages() {
 /// Does nothing.
 void MainWindow::page_changed(usize /*page*/) {}
 
-/// Adds the four commands. An action that the program did not set does nothing.
+/// Adds the commands. An action that the program did not set does nothing.
 void MainWindow::add_app_commands(std::string exit_label, const std::string& program) {
     const auto call = [](const std::function<void()>& action) {
         if (action) {
             action();
         }
     };
+    /// Makes a command that chooses a mode, with a check mark on the present choice.
+    const auto mode_command = [this](std::string id, std::string label, ModeChoice mode) {
+        return Command{.id = std::move(id),
+                       .label = std::move(label),
+                       .action =
+                           [this, mode] {
+                               if (actions_.appearance && actions_.set_appearance) {
+                                   Appearance look = actions_.appearance();
+                                   look.mode = mode;
+                                   actions_.set_appearance(look);
+                               }
+                           },
+                       .checked = [this, mode] { return actions_.appearance && actions_.appearance().mode == mode; }};
+    };
+    commands_.add(mode_command("app.mode_system", "Same as the system", ModeChoice::system))
+        .add(mode_command("app.mode_dark", "Dark", ModeChoice::dark))
+        .add(mode_command("app.mode_light", "Light", ModeChoice::light));
     commands_
         .add({.id = "app.exit",
               .label = std::move(exit_label),
               .hot_key = "Ctrl+Q",
               .action = [this, call] { call(actions_.close); }})
         .add({.id = "app.mode",
-              .label = "Dark or light mode",
+              .label = "Swap dark and light",
               .hot_key = "Ctrl+Shift+D",
               .action = [this, call] { call(actions_.toggle_mode); }})
         .add({.id = "app.settings", .label = "Settings...", .action = [this] { (void)show_settings(); }})
@@ -228,6 +258,11 @@ void MainWindow::add_app_commands(std::string exit_label, const std::string& pro
                   }
                   ui::show_about(root_.context(), std::move(about));
               }});
+}
+
+/// The hot key of "app.mode" must be in a menu, so that the user can find it.
+CommandMenuItem MainWindow::mode_menu() {
+    return {"Theme", {"app.mode_system", "app.mode_dark", "app.mode_light", "-", "app.mode"}};
 }
 
 /// Connects the panels to the settings of the program.

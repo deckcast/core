@@ -181,4 +181,11 @@ TEST(RepeatRule, Invalid) {
     }
 }
 
+/// Checks the rule for the same weekday of each month: 2026-12-08 is the second Tuesday, and 2026-12-31 the fifth
+/// Thursday.
+TEST(RepeatRule, SameWeekdayOfEachMonth) {
+    EXPECT_EQ(to_text(dc::monthly_weekday_rule(dc::civil::day_of_civil(2026, 12, 8))), "FREQ=MONTHLY;BYDAY=2TU");
+    EXPECT_EQ(to_text(dc::monthly_weekday_rule(dc::civil::day_of_civil(2026, 12, 31))), "FREQ=MONTHLY;BYDAY=-1TH");
+}
+
 }  // namespace

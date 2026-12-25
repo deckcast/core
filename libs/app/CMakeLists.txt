@@ -5,22 +5,26 @@ dc_add_library(app
   SOURCES
     src/application.cpp
     src/command.cpp
+    src/file_types_page.cpp
     src/form.cpp
     src/hot_key.cpp
     src/main_window.cpp
     src/page.cpp
     src/panel_view.cpp
     src/pin.cpp
+    src/repeat_choice.cpp
     src/screen_lock.cpp
     src/settings_window.cpp
     src/view_editor.cpp
     src/view_layout.cpp
+    src/wall_clock.cpp
   DEPS
     deckcast::base
     deckcast::ui
   TESTS
     tests/application_test.cpp
     tests/command_test.cpp
+    tests/file_types_page_test.cpp
     tests/form_test.cpp
     tests/golden_test.cpp
     tests/hot_key_test.cpp
@@ -28,10 +32,12 @@ dc_add_library(app
     tests/main_window_test.cpp
     tests/page_test.cpp
     tests/panel_view_test.cpp
+    tests/repeat_choice_test.cpp
     tests/screen_lock_test.cpp
     tests/settings_window_test.cpp
     tests/view_editor_test.cpp
     tests/view_layout_test.cpp
+    tests/wall_clock_test.cpp
   BENCHMARKS
     bench/app_bench.cpp)
 

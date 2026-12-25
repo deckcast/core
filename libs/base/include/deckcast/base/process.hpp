@@ -4,11 +4,13 @@
 #pragma once
 
 /// @file
-/// Runs a program of the system (chkdsk, diskpart, pkexec, udevadm) and collects what it writes.
+/// Runs a program of the system (chkdsk, diskpart, pkexec, udevadm) and collects what it writes. Also gives the path of
+/// this program, and puts a path in quotes for the files that start a program.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -43,6 +45,16 @@ enum class ElevatedStart : u8 {
 /// wait for the new process. The other systems fail with unsupported: they ask for the rights of each step (pkexec on
 /// Linux), because a window program must not run as root.
 [[nodiscard]] Result<ElevatedStart> restart_elevated(const std::vector<std::string>& args);
+
+/// Gives the path of the program file that runs now, or an empty path when the system does not tell it.
+[[nodiscard]] std::filesystem::path current_program();
+
+/// Gives a text in single quotes for a POSIX shell.
+[[nodiscard]] std::string shell_quote(std::string_view text);
+
+/// Gives a program path for the Exec key of a desktop entry (Linux and the BSDs), in double quotes and with the escapes
+/// of the Desktop Entry Specification.
+[[nodiscard]] std::string desktop_exec_quote(std::string_view text);
 
 /// The type of run_process(), so that a caller can give a fake runner to a test.
 using ProcessRunner =

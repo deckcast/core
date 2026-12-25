@@ -30,7 +30,9 @@
 | `deckcast/base/mpeg_time.hpp` | `dc::mpeg`: reads and writes of the 33-bit time stamps (PTS and DTS) of MPEG streams (`get_pts` and `put_pts`) |
 | `deckcast/base/text.hpp` | `dc::text`: UTF-8 and UTF-16 conversion (`utf16_to_utf8`, `utf16_bytes_to_utf8`, `utf8_to_utf16`, `utf8_to_utf16le` and the others), ASCII case (`ascii_lower`, `ascii_upper`, `same_name_ascii`), `trim()`, `hex_digit_value()`, and `xml_escape()` and `xml_unescape()`. All the libraries use these and do not make their own copies |
 | `deckcast/base/text_format.hpp` | `dc::format_size()` ("4.2 MB", or "1.5 MiB" with `SizeUnits::binary`) and `dc::format_duration()` ("3:07"). All the libraries and programs use these and do not make their own copies |
-| `deckcast/base/process.hpp` | `dc::run_process()`, `dc::ProcessResult` and `dc::ProcessRunner`: run a program of the system with input, and get its exit code and its output in UTF-8. `dc::process_is_elevated()` tells if the process has administrator rights, and `dc::restart_elevated()` starts the program again with the UAC prompt (Windows only). `dc_fs` uses it for chkdsk, diskpart, reg, pkexec and udevadm. Tests give a fake `ProcessRunner` |
+| `deckcast/base/process.hpp` | `dc::run_process()`, `dc::ProcessResult` and `dc::ProcessRunner`: run a program of the system with input, and get its exit code and its output in UTF-8. `dc::process_is_elevated()` tells if the process has administrator rights, and `dc::restart_elevated()` starts the program again with the UAC prompt (Windows only). `dc::current_program()` gives the file of the running program. `dc::shell_quote()` and `dc::desktop_exec_quote()` quote an argument for `sh` and for the `Exec` line of a `.desktop` file. `dc_fs` uses it for chkdsk, diskpart, reg, pkexec and udevadm. Tests give a fake `ProcessRunner` |
+| `deckcast/base/file_types.hpp` | `dc::FileTypeSet`: the file types that a program opens. `dc::install_file_types()`, `dc::remove_file_types()` and `dc::file_types_installed()` register them for the user. See [file-types.md](../file-types.md) |
+| `deckcast/base/registry.hpp` | Reads and writes of the registry of the user on Windows: `dc::write_user_registry()`, `dc::remove_user_registry_key()`, `dc::remove_user_registry_value()`, `dc::user_registry_key_exists()` and `dc::registry_class_default()`. On other systems the writes fail with `ErrorCode::unsupported` |
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
 | `deckcast/base/types.hpp` | The short number types `dc::s8` to `dc::s64`, `dc::u8` to `dc::u64`, `dc::usize`, `dc::ssize`, `dc::f32` and `dc::f64` |
 | `deckcast/base/file_bytes.hpp` | `dc::read_file_bytes()`, `dc::ReadFileOptions` and `dc::SharedBytes`: read a whole file into memory, with a size limit, progress and a cancel flag. `dc::read_whole_file()` and `dc::read_text_file()` read a small file with one read, and `dc::write_file_atomic()` writes a file through a temporary file and a rename. The libraries use these for their project, settings and data files. See [specs/removable-drives.md](../specs/removable-drives.md) |
@@ -64,6 +66,7 @@ IANA names need a source of zones. CMake selects it:
 - The parts for hours, minutes, seconds, week numbers and days of the year give `ErrorCode::unsupported`.
 - The first event occurs only when it agrees with the rule.
 - A month that does not have the day has no event.
+- `monthly_weekday_rule()` makes the rule for the weekday of a date in each month, for example the second Tuesday.
 - A rule with `COUNT` counts from the first event. Other rules start near the time span, so an old series is as fast as a new one.
 
 ### Cron expressions

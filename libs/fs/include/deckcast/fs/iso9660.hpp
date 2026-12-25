@@ -25,6 +25,22 @@
 
 namespace dc::fs {
 
+/// The kinds of folder tree that an ISO 9660 volume can have.
+enum class IsoTreeKind {
+    iso9660,        ///< The tree of the primary volume descriptor, with the ISO 9660 names.
+    rock_ridge,     ///< The tree of the primary volume descriptor, with the Rock Ridge names, modes and links.
+    joliet,         ///< The tree of a Joliet descriptor (Unicode names).
+    enhanced,       ///< The tree of an enhanced volume descriptor (ISO 9660:1999, names up to 207 characters).
+    supplementary,  ///< The tree of a supplementary volume descriptor with another character set.
+};
+
+/// One folder tree of an ISO 9660 volume. The trees of a volume usually point to the same file data.
+struct IsoTree {
+    IsoTreeKind kind{IsoTreeKind::iso9660};  ///< The kind of the tree.
+    int joliet_level{0};                     ///< The Joliet level, 1 to 3, or 0 for another kind.
+    u64 descriptor{0};                       ///< The block of the volume descriptor of the tree.
+};
+
 /// The facts of the volume, from the primary volume descriptor.
 struct VolumeInfo {
     std::string label;               ///< The volume identifier, for example "BACKUP_2026". Joliet gives the long label.
@@ -45,6 +61,10 @@ struct VolumeInfo {
     bool joliet{false};              ///< True when the reader uses the Joliet names and identifiers.
     int joliet_level{0};             ///< The Joliet level, 1 to 3, or 0 without Joliet.
     bool rock_ridge{false};          ///< True when the reader uses the Rock Ridge names, modes, links and dates.
+    /// All folder trees of the volume, in the order of their descriptors. Two descriptors of the same kind give two
+    /// trees, also when they point to the same folders.
+    std::vector<IsoTree> trees;
+    usize tree{0};  ///< The tree that the reader uses: an index into trees.
 };
 
 /// Options for open_iso9660.
@@ -54,6 +74,8 @@ struct IsoOptions {
     /// Use the Rock Ridge names, modes, symbolic links and dates when the volume has them. They keep the POSIX names
     /// and win over Joliet. The folders that Rock Ridge moved away (deeper than 8 levels) show at their real place.
     bool prefer_rock_ridge{true};
+    /// The tree to open: an index into VolumeInfo::trees. When it is set, the reader ignores the two preferences.
+    std::optional<usize> tree;
     ReadLimits limits;  ///< The limits of the reader.
 };
 
@@ -104,7 +126,8 @@ private:
 };
 
 /// Opens the ISO 9660 volume of a source. The source block size must be 2048 bytes. A source
-/// without a primary volume descriptor gives ErrorCode::parse.
+/// without a primary volume descriptor gives ErrorCode::parse, and a tree that the volume does not have
+/// gives ErrorCode::not_found.
 [[nodiscard]] Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options = {});
 
 /// Tells if a source has an ISO 9660 volume at a session start: "CD001" in block 16.

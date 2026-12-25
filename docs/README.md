@@ -4,6 +4,7 @@
 | --- | --- |
 | [about.md](about.md) | The About box of the programs: the components, the licences and the notices, made at build time |
 | [app-icons.md](app-icons.md) | The app icons of the programs: the `.ico`, `.icns` and hicolor files, and `dc_add_app_icon` |
+| [file-types.md](file-types.md) | The file types of the programs: double click and "Open with" on Windows, macOS and Linux, and `dc_add_file_types` |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [kits.md](kits.md) | The kits: the groups of libraries, which kit can use which, and how the build checks it |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
@@ -40,7 +41,9 @@
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
 | [modules/broadcast.md](modules/broadcast.md) | The `dc_broadcast` library: the schedule, the clockwheels, the rundown and the as-run log of a station, which Air, Roll and Backline share |
+| [modules/broadcast_ui.md](modules/broadcast_ui.md) | The `dc_broadcast_ui` library: the rundown, the schedule, the day log and the clockwheels on the screen, which Air and Roll share |
 | [modules/venue.md](modules/venue.md) | The `dc_venue` library: the plan of a night in a venue and its singers, which Floor and Vox share |
+| [modules/venue_ui.md](modules/venue_ui.md) | The `dc_venue_ui` library: the screens that Floor and Vox share. The first one is the page of the night |
 | [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums, with minimum-phase or linear-phase EQ, and the export of an album to a DDP master |
 | [modules/dvd.md](modules/dvd.md) | The `dc_dvd` library: the project of a DVD-Video disc (menus, titles, chapters and playlists), its rules check, its project file, the menu player and the authoring of the VIDEO_TS folder |
 | [modules/sacd.md](modules/sacd.md) | The `dc_sacd` library: the project of an SACD album (discs, areas, clips, tracks, index points and text), its rules check, its project file, the render of its areas and the SACD image writer |

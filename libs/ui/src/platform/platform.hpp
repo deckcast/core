@@ -9,9 +9,13 @@
 #include <deckcast/base/result.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/event.hpp>
@@ -80,6 +84,9 @@ public:
     [[nodiscard]] virtual f32 scale() const = 0;
     /// Changes the title.
     virtual void set_title(const std::string& title) = 0;
+    /// Makes the frame of the window, such as the title bar, dark or light. The default does nothing: some window
+    /// systems have no such choice.
+    virtual void set_frame_mode(Mode mode) { (void)mode; }
     /// Makes the window cover its display, or gives it its old place and size again. The default does nothing.
     virtual void set_mode(WindowMode mode) { (void)mode; }
     /// Shows a frame. The pixels are 0xAARRGGBB values, row by row from the top, width × height physical pixels.
@@ -133,6 +140,40 @@ public:
     [[nodiscard]] virtual std::string clipboard_text() { return {}; }
     /// Puts UTF-8 text on the clipboard of the system.
     virtual void set_clipboard_text(const std::string& text) { (void)text; }
+    /// Gives the mode that the user chose in the settings of the system, or no value when the system does not tell it.
+    /// After the first call, the backend reports each change with report_system_mode.
+    [[nodiscard]] virtual std::optional<Mode> system_mode() { return std::nullopt; }
+    /// Sets the function that report_system_mode calls. Set it before the first call of system_mode.
+    void set_on_system_mode(std::function<void()> handler) { on_system_mode_ = std::move(handler); }
+    /// Reports that system_mode can give a new value. Any thread can call it, also when the value did not change.
+    void report_system_mode() const {
+        if (on_system_mode_) {
+            on_system_mode_();
+        }
+    }
+
+    /// Sets the function that gets the files that the system asks the running program to open. It gets the files that
+    /// came before at once. Call it on the main thread.
+    void set_on_open_files(std::function<void(std::vector<std::filesystem::path>)> handler) {
+        on_open_files_ = std::move(handler);
+        if (on_open_files_ && !waiting_files_.empty()) {
+            on_open_files_(std::exchange(waiting_files_, {}));
+        }
+    }
+    /// Reports files that the system asks the program to open. They wait until the program can take them. The backend
+    /// calls it on the main thread.
+    void report_open_files(std::vector<std::filesystem::path> files) {
+        if (on_open_files_) {
+            on_open_files_(std::move(files));
+        } else {
+            waiting_files_.insert(waiting_files_.end(), files.begin(), files.end());
+        }
+    }
+
+private:
+    std::function<void()> on_system_mode_;
+    std::function<void(std::vector<std::filesystem::path>)> on_open_files_;
+    std::vector<std::filesystem::path> waiting_files_;  ///< The files that came before the handler.
 };
 
 /// Connects to the window system of this build: Win32 on Windows, Cocoa on macOS, and Wayland or X11 on other

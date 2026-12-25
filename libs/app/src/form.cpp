@@ -77,4 +77,13 @@ bool SaveDialog::try_save() {
 FormDialog::FormDialog(std::string title, f32 width, std::string save_label)
     : SaveDialog(std::move(title), width, std::move(save_label)), form_(&content().emplace<Form>()) {}
 
+/// A copy of the function runs, because close() can free the dialog.
+void FormDialog::on_remove(std::function<void()> remove) {
+    add_left_button("Remove", [this, remove = std::move(remove)] {
+        const auto action = remove;
+        close();
+        action();
+    });
+}
+
 }  // namespace dc::app

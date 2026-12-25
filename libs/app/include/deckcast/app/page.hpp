@@ -102,6 +102,8 @@ protected:
     void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail = {});
     /// Runs in show_notice before the change, for example to write the notice to a log. The default does nothing.
     virtual void notice_shown(ui::NoticeKind kind, const std::string& title, const std::string& detail);
+    /// Shows a dialog above the window.
+    void open_dialog(std::unique_ptr<ui::Dialog> dialog);
     /// Asks for a new layout and a repaint.
     void relayout() { app::relayout(root_); }
 
