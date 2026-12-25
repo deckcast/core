@@ -12,7 +12,7 @@
 | `deckcast/fs/volume_header.hpp` | `VolumeHeader`, `default_header`, `updated_header`, `header_of` and `now_local` |
 | `deckcast/fs/iso_builder.hpp` | `IsoBuilder` (`add_folder`, `add_file`, `add_existing_file`, `add_placed_file`, `build`, `plan`, `iso_name`), `IsoBuildOptions`, `UdfRevision`, `BootEntry`, `BootPlatform`, `BootEmulation`, `IsoBuildResult`, `IsoFileBlock`, `FileReader`, `file_reader` and `bytes_reader` |
 | `deckcast/fs/iso_session.hpp` | `SessionImport` and `import_session` |
-| `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `encode_mode2_form2_sector`, `check_cd_sector`, `BcdAddress`, `bcd_address`, `frames_of`, `to_bcd`, `from_bcd` and `Mode2Form1Sink` |
+| `deckcast/fs/cd_sector.hpp` | `XaSubheader`, `XaSubmode`, `cd_edc`, `put_cd_parity`, `encode_mode1_sector`, `encode_mode2_form1_sector`, `encode_mode2_form2_sector`, `check_cd_sector`, `scramble_cd_sector`, `BcdAddress`, `bcd_address`, `frames_of`, `to_bcd`, `from_bcd` and `Mode2Form1Sink` |
 | `deckcast/fs/sacd.hpp` | `SacdDisc`, `SacdArea`, `SacdTrack`, `SacdFrame`, `read_sacd`, `read_sacd_frames`, `read_sacd_track` and `sacd_text_to_utf8` |
 | `deckcast/fs/photo_cd.hpp` | `PcdLevel`, `ImagePacInfo`, `read_image_pac_info`, `PcdPlanes`, `decode_image_pac`, `pcd_upsample`, `PcdColor`, `PcdRgb`, `pcd_to_rgb`, `rotate_rgb`, `parse_info_pcd`, `parse_overview_pcd`, `overview_thumbnail`, `RawSectorSource`, `PhotoCd`, `find_photo_cd` and `read_iso_file` |
 | `deckcast/fs/photo_cd_writer.hpp` | `PcdCode`, `PcdHuffmanTable`, `PcdTableSet`, `pcd_kodak_tables`, `check_pcd_table`, `PcdPyramid`, `make_pcd_pyramid`, `ImagePacOptions`, `ImagePacResult`, `encode_image_pac`, `PcdFitted`, `fit_pcd_picture`, `resize_rgb`, `rgb_to_ycc`, `make_image_pac`, `PcdInfoEntry`, `make_info_pcd`, `make_overview_pcd`, `PcdDiscImage`, `PhotoCdDiscOptions`, `PhotoCdDiscResult`, `utc_date` and `write_photo_cd_disc` |
@@ -30,6 +30,7 @@
 | `deckcast/fs/virtual_disk.hpp` | `VirtualDiskFormat`, `detect_virtual_disk`, `VirtualDiskInfo`, `virtual_disk_info`, `open_virtual_disk`, `open_virtual_disk_image`, `VirtualDiskOptions` and `write_virtual_disk` |
 | `deckcast/fs/disc_containers.hpp` | `open_blindwrite` and `open_winoncd` |
 | `deckcast/fs/isobuster.hpp` | `IbpTrack`, `IbpInfo`, `read_ibp`, `open_ibp`, `IbpWriteOptions`, `write_ibp`, `IbDumpInfo`, `read_ib_dump`, `open_ib_dump`, `write_ib_dump` and `ibp_checksum` |
+| `deckcast/fs/scrambled_image.hpp` | `open_scrambled_image` and `kScramLeadInSectors` |
 | `deckcast/fs/raw_image.hpp` | `open_gdi_image`, `open_raw_image`, `open_scanned_image`, `find_cd_sync` and `classify_raw_sectors` |
 | `deckcast/fs/ewf.hpp` | `EwfImage`, `EwfInfo`, `EwfCase`, `EwfMedia`, `open_ewf`, `verify_ewf`, `write_ewf`, `EwfWriteOptions`, `LogicalEvidence`, `LogicalFileInfo`, `verify_logical`, `logical_sources`, `write_logical`, `ewf_segment_extension` and `is_ewf_file` |
 | `deckcast/fs/ntfs.hpp` | `NtfsOptions`, `NtfsLayout`, `NtfsPlacement`, `NtfsReport`, `write_ntfs`, `ntfs_upcase_table` and `ntfs_security_hash` |
@@ -739,6 +740,7 @@ The tests split images that are made in memory and read back each part. A split 
 | DiscJuggler (`.cdi`, versions 2, 3 and 3.5) | `open_discjuggler()` | `write_discjuggler()` |
 | GDI (`.gdi` and its track files) | `open_gdi_image()` | |
 | Raw sectors (`.tao`, `.dao`, `.raw`, `.2352`, `.2448`, `.bin` or `.img` without a CUE or CCD file) | `open_raw_image()` | |
+| Scrambled CD dump (`.scram` and `.scrap` of redumper, `.scm` of DiscImageCreator): see [Scrambled CD dumps](#scrambled-cd-dumps) | `open_scrambled_image()` | |
 | BlindWrite 5 and 6 (`.b5t`, `.b5i`, `.b6t`, `.b6i`) | `open_blindwrite()` | |
 | WinOnCD (`.c2d`) | `open_winoncd()` | |
 | Pinnacle InstantCopy (`.pdi`), Global Image (`.gi`), Easy CD Creator (`.cif`), Virtual CD (`.vc4`, `.fcd`), Gear (`.p01`), PlexTools (`.pxi`), Prassi (`.gcd`), Rimage (`.rmg`): from the sectors, estimated | `open_scanned_image()` | |
@@ -781,6 +783,26 @@ A DiscJuggler image (`deckcast/fs/discjuggler.hpp`) holds the sectors of the tra
 - **GDI.** Line 1 gives the number of tracks. Each other line gives the track number, the start LBA, the type (0 audio, 4 data), the sector size (2352 or 2048), the file name (in quotes when it has spaces) and a field that is not used. A track from LBA 45000 is in the high-density area of the GD-ROM, which is session 2. A gap between two tracks of one session becomes the pregap of the second track. When a track file is longer than the gap to the next track, its last sectors are not used. The mode of a data track of 2352-byte sectors comes from the header of its first sector.
 - **Raw sectors.** A sync at byte 0 and a header one sector later at byte 2448 select 2448-byte sectors (the 96 bytes of the sub-channel after each sector). Else the sectors are 2352 bytes. A file of 2448-byte sectors without a sync at byte 0 is found from its size (a multiple of 2448 but not of 2352) or from the `.2448` extension. When the sub-channel has usable Q channels (ADR 1, correct CRC) for at least half of the sectors, the tracks, index 0, index 1, the later indexes and the control bits come from them. The sub-channel can be packed or raw: the format that gives more usable Q channels in the first 64 sectors is used. Without a sub-channel, the sync and the header of each sector divide the file into runs: a run of data sectors with consecutive header times and one mode is a data track, and the other sectors are audio tracks.
 - **Containers read from their sectors.** The scan finds the first sector with a sync and a valid header in the first 64 MiB of the data file (the `.b5i` or `.b6i` file for BlindWrite, else the file itself). The header of the next sector, 2448 or 2352 bytes later, gives the sector size. Then all the sectors are divided into runs, as for raw sectors. The other sectors before the first data run are the descriptor, and so is a run of other sectors at the end with fewer than 300 sectors (4 seconds). A run of other sectors between two data runs with fewer than 300 sectors is the pregap of the next track. A jump of the header times of more than 300 sectors starts a new session. When the scan finds no raw sector, it looks for an ISO 9660 (`\1CD001\1`) or UDF (`\0BEA01\1`) volume descriptor in the first 64 MiB, at sector 16 of a run of 2048-byte sectors. The ISO 9660 volume space size gives the number of sectors. These layouts have `DiscLayout::estimated` set. The scan does not find an audio track before the first data track, an audio-only disc, or a container whose data is compressed (they give `parse`).
+
+### Scrambled CD dumps
+
+`deckcast/fs/scrambled_image.hpp` reads the dumps of programs that read all sectors of a CD as audio. The data sectors still have the scrambler of ECMA-130 (see [cd-yellow.md](../books/cd-yellow.md#5-scrambler)). The write offset of the disc moves the data, so a sector does not start at a multiple of 2352 bytes. The facts come from the public documentation of the programs (`dub/clean-room/scram-format.md` in the project files). Nobody examined the code of another program, and no real dump was tested yet.
+
+| File | Program | Companions with the same name |
+| --- | --- | --- |
+| `.scram`: from LBA -45150 | redumper | `.fulltoc`, `.toc`, `.subcode` |
+| `.scrap`: as `.scram`, with data sectors that the drive descrambled | redumper | `.fulltoc`, `.toc`, `.subcode` |
+| `.scm`: without the lead-in | DiscImageCreator | `.ccd`, `.sub` |
+
+- **Tracks.** The first usable file of `.fulltoc`, `.ccd` and `.toc` gives the sessions and the tracks. A `.toc` file does not tell the sessions, so all tracks are in session 1. The Q channel gives the pregaps and the indexes from index 2.
+- **Write offset.** In each session, the reader searches for two data sectors in sequence. Their headers give the byte of LBA 0. A session without a data track uses the offset of the session before it. A disc without a data track uses an offset of 0.
+- **Sub-channel.** The reader searches for two records in sequence with a correct Q channel. Their times give the record of LBA 0, and they tell if the format is raw or packed.
+- **Descramble.** `DiscImage::read_raw()` descrambles a sector of a data track that has the sync, or whose scrambled header has the correct time. It gives the stored bytes of other sectors, for example zeros for a sector that was not read.
+- **Without a TOC.** The Q channel gives the layout up to the first lead-out. Without a sub-channel, the headers give it, as for raw sectors, and `DiscLayout::estimated` is set.
+
+The reader does not use the `.state` file, so it does not report samples with read errors. It does not read the CD-TEXT, the ISRCs or the catalogue number of a redumper dump.
+
+`BM_ScrambleCdSector` measures the scrambler (about 34 GiB/s in a release build). `BM_ScrambledImage` measures the open of a dump of 20 000 sectors without a TOC (about 4 ms), and the open and the read of all its sectors (about 26 ms).
 
 ### BlindWrite and WinOnCD
 

@@ -114,6 +114,8 @@ struct ImageExtent {
     u32 sub_stride{kSubchannelBytes};  ///< The bytes from one sub-channel to the next.
     SubFormat sub_format{SubFormat::packed};  ///< The format of the stored sub-channel.
     bool big_endian{false};  ///< Audio samples stored big-endian (CUE MOTOROLA files): the bytes are swapped.
+    /// Data sectors stored as they are on the disc, with the scrambler (see deckcast/fs/scrambled_image.hpp).
+    bool scrambled{false};
 };
 
 /// Reads bytes of a file of an image from a byte offset into out. It must fill all of out.
@@ -209,6 +211,7 @@ enum class ImageFormat : u8 {
 
     // Images without a descriptor, and other containers. See raw_image.hpp and disc_containers.hpp.
     gdi,              ///< A GD-ROM image: a .gdi file and its track files.
+    scrambled,        ///< A scrambled CD dump (.scram, .scrap, .scm). See deckcast/fs/scrambled_image.hpp.
     raw,              ///< Raw 2352-byte or 2448-byte sectors (.tao, .dao, .raw, .2352, .2448, .bin, .img).
     blindwrite,       ///< A BlindWrite image (.b5t, .b5i, .b6t, .b6i).
     pinnacle,         ///< A Pinnacle InstantCopy image (.pdi).
