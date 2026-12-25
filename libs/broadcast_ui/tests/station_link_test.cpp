@@ -65,12 +65,12 @@ TEST_F(StationLinkTest, MakesTheRestOfTheDay) {
 
     window.library = sample_library(60);
     ASSERT_EQ(make(), "");
-    const auto second = items();
-    const auto differs = std::ranges::mismatch(first, second, {}, &RundownItem::title, &RundownItem::title);
-    ASSERT_NE(differs.in1, first.end());
-    EXPECT_GE(differs.in1->starts_ms, friday + 15 * hour);
-    s64 free_ms = second.front().starts_ms;
-    for (const RundownItem& item : second) {
+    const auto remade = items();
+    const auto change_at = std::ranges::mismatch(first, remade, {}, &RundownItem::title, &RundownItem::title);
+    ASSERT_NE(change_at.in1, first.end());
+    EXPECT_GE(change_at.in1->starts_ms, friday + 15 * hour);
+    s64 free_ms = remade.front().starts_ms;
+    for (const RundownItem& item : remade) {
         ASSERT_EQ(item.starts_ms, free_ms) << item.title;
         free_ms = item.ends_ms;
     }
@@ -120,11 +120,11 @@ TEST_F(StationLinkTest, EditsTheRundown) {
 
 /// Checks that a removed channel does not stay on the screen.
 TEST_F(StationLinkTest, LeavesARemovedChannel) {
-    const auto second = add_channel(*other->plans, dc::broadcast::ChannelKind::tv, {25, 1});
-    window.page_link->show_channel(second);
+    const auto television = add_channel(*other->plans, dc::broadcast::ChannelKind::tv, {25, 1});
+    window.page_link->show_channel(television);
     window.settle();
-    EXPECT_EQ(window.page.view().plan.channel.id, second);
-    ASSERT_TRUE(other->plans->remove(dc::broadcast::PlanPart::channel, second).ok());
+    EXPECT_EQ(window.page.view().plan.channel.id, television);
+    ASSERT_TRUE(other->plans->remove(dc::broadcast::PlanPart::channel, television).ok());
     window.tick();
     EXPECT_EQ(window.page.view().plan.channel.id, channel);
 }
