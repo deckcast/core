@@ -35,6 +35,10 @@
     "chromaprint",
     "curl",
     {
+      "name": "drogon",
+      "default-features": false
+    },
+    {
       "name": "sqlite3",
       "features": [
         "fts5"

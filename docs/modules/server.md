@@ -1,0 +1,102 @@
+# dc_server
+
+`dc_server` is layer 3 of core, in the `connection` kit. It is the web server of the DeckCast programs: Keep, Backline, and later Floor and Vox. A program gives its routes, its roles and its ways to sign in. `dc_server` checks each request and runs the handler.
+
+It uses `dc_base`, `dc_client`, `dc_db` and `dc_net`. OpenSSL makes the random tokens. Drogon moves the bytes, and only `src/drogon_server.cpp` includes it. The build option `DC_WITH_SERVER` is OFF by default. Without it, `make_web_server()` gives `unsupported`, and all the other parts work.
+
+## Contents
+
+| Header | Contents |
+| --- | --- |
+| `deckcast/server/server.hpp` | `HttpServer`, `Api`, `ServerOptions`, `make_web_server` and `has_web_server` |
+| `deckcast/server/local_server.hpp` | `LocalServer`: the same rules with no network, for tests |
+| `deckcast/server/router.hpp` | `Router`, `Route`, `Access`, `Handler` and `Caller` |
+| `deckcast/server/http.hpp` | `HttpRequest`, `HttpReply` and `FilePart` |
+| `deckcast/server/roles.hpp` | `Roles`: which role has which permission |
+| `deckcast/server/sign_in.hpp` | `SignInMethod`, `TokenSignIn` and `connections_of` |
+| `deckcast/server/tokens.hpp` | `TokenStore`, `TokenInfo` and `install_server_schema` |
+| `deckcast/server/settings.hpp` | `ServerSettings`, `check_settings` and `is_loopback` |
+
+## Example
+
+```cpp
+dc::server::Api api;
+api.roles.add("reader", {"read"}).add("editor", {"edit"}, {"reader"});
+api.sign_in.push_back(std::make_unique<TokenSignIn>(TokenStore("keep"), connections_of(*pool)));
+api.router.add({"GET", "/api/v1/assets/{id}", "read", [&](const Caller& caller, const HttpRequest& request) {
+    const auto id = request.id("id");
+    return id ? show_asset(caller, id.value()) : HttpReply::error(id.error());
+}});
+auto server = dc::server::make_web_server(std::move(api), options);
+if (server.ok() && server.value()->start().ok()) {
+    while (server.value()->wait_for(std::chrono::minutes(1))) {
+        do_the_regular_work();
+    }
+}
+```
+
+## Steps of a request
+
+| Step | Thread | Reply when it fails |
+| --- | --- | --- |
+| The server is on | Network | 503 |
+| The path has a route | Network | 404 |
+| The path has the method | Network | 405 with `Allow` (204 for `OPTIONS`) |
+| The body is not larger than the limit | Network | 413 |
+| Fewer than `max_waiting` requests wait | Network | 503 with `Retry-After` |
+| The caller signed in | Worker | 401 with `WWW-Authenticate` |
+| The role has the permission of the route | Worker | 403 |
+| The handler makes the reply | Worker | 500 for an exception, with no details |
+
+A handler runs on a worker thread, so it can wait for the database. More than one thread can call it at the same time.
+
+## Routes
+
+A pattern has parts with text and parts with a name, for example `/api/v1/files/{id}/content`. Text has priority over a name. The search compares each part of the path as it arrived and then removes its % codes. Thus `%2F` in a name does not make a new part, and `..` is a usual text that no route has. A GET route also answers HEAD.
+
+The routes are in a tree. The time of a search depends on the number of parts in the path, not on the number of routes.
+
+`Access::open` is for a route with no sign-in, for example `/api/v1/status`. `max_body` gives one route a different limit, for example for uploads.
+
+## Sign-in
+
+The server asks the `SignInMethod` objects in their order. A method gives:
+
+- A `Caller`: the request continues.
+- No value: the request does not use this method, and the server asks the next one.
+- `not_found`: the caller is refused with 401.
+- A different error: a failure of the server. The caller gets 500, or 503 when the database is busy, with no details.
+
+## Tokens
+
+A token is the name of the service, `_` and 64 hexadecimal digits, for example `keep_3f...`. The table `server_token` keeps its SHA-256 hash, its role and what it belongs to. The text of a token is available only when `create()` makes it. A token of one service does not work for a different service in the same database. The time of the last use changes at most once a minute.
+
+## Web server
+
+- **One for each process.** Drogon can run only one time in a process. A second `start()` of a different server gives `conflict`. `stop()` and `start()` of the same server work again and again: a server that is off refuses new connections and requests. The port closes when the server object is destroyed.
+- **Port.** `start()` tests the port first, because Drogon ends the program when it cannot open it. Port 0 selects a free port. `port()` gives it.
+- **Address.** `listen` is an IP address or `localhost`. A different name gives an error, because Drogon would listen on all the addresses.
+- **TLS.** `tls.cert` and `tls.key` are PEM files. `make_web_server()` tests that they belong together. A Drogon with no TLS gives `unsupported`, because it would send the tokens as plain text.
+- **Plain HTTP.** `check_settings()` refuses it on an address that other computers can reach, unless `allow_plain_http` is on.
+- **File server.** Drogon can send the files of the working folder. `dc_server` answers all requests before Drogon looks for a file, so this function never runs.
+- **Large bodies.** A body over 1 MiB goes to a file in a temporary folder that only the user of the program can read. The folder goes away with the server.
+- **Signals.** `end_on_signals` is for a program with no window: SIGINT and SIGTERM make `wait_for()` give false. A program with a window keeps its own signal handling.
+
+## Settings
+
+`ServerSettings::bind()` connects the settings to a `SettingsMap`, so that a program can add its own keys.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `listen` | `127.0.0.1` | The address to listen on |
+| `port` | Set by the program | The TCP port |
+| `tls.cert`, `tls.key` | None | The certificate and its private key |
+| `allow_plain_http` | `false` | Permits plain HTTP on each address, for a server behind a TLS proxy |
+| `io_threads` | `0` | The network threads. 0 gives one for each CPU |
+| `workers` | `8` | The threads that run the handlers |
+| `max_waiting` | `1024` | The most requests that wait for a worker |
+| `max_body_bytes` | 1 MiB | The largest body of a route with no limit of its own |
+
+## Tests
+
+`LocalServer` answers requests in the same program. Use it to test the handlers, the roles and the sign-in of a program with no port. The tests of the web server open a port on 127.0.0.1. ctest starts a process for each test, because one process can have only one web server.

@@ -75,6 +75,7 @@ dc_add_library(base
     tests/hash_test.cpp
     tests/job_test.cpp
     tests/log_test.cpp
+    tests/object_pool_test.cpp
     tests/output_files_test.cpp
     tests/path_test.cpp
     tests/process_test.cpp

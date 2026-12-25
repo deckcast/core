@@ -57,7 +57,9 @@ To build without FFmpeg, set `DC_WITH_FFMPEG=OFF`. Then `dc_media`, `open_file_r
 sudo apt-get install libcurl4-openssl-dev
 ```
 
-To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net`, `dc_object` and `dc_obs` are not built.
+To build without libcurl, set `DC_WITH_NET=OFF`. Then `dc_net`, `dc_client`, `dc_server`, `dc_object` and `dc_obs` are not built.
+
+The web server of `dc_server` needs Drogon. It is OFF by default. Set `DC_WITH_SERVER=ON` to build it, with a vcpkg preset or with the Drogon package of the system (`libdrogon-dev` on Debian and Ubuntu). The package of Debian and Ubuntu has no TLS, so use it only for development.
 
 ### NetMD download keys
 
@@ -194,6 +196,8 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_exchange` | pugixml |
 | `dc_assets` | BLAKE3, and libcurl through `dc_object` when `DC_WITH_NET` is ON |
 | `dc_net` (also `dc_object`) | libcurl |
+| `dc_client` | nlohmann/json, and libcurl through `dc_net` |
+| `dc_server` | OpenSSL (crypto only), the libraries of `dc_db` and `dc_net`, and Drogon with `DC_WITH_SERVER=ON` |
 | `dc_object` | nlohmann/json |
 | `dc_obs` | nlohmann/json, and libcurl through `dc_net` |
 | `dc_backup` | OpenSSL (crypto only), nlohmann/json |
@@ -203,7 +207,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_stems` (only with `DC_WITH_STEMS=ON`) | ONNX Runtime |
 | `dc_base`, `dc_formats`, `dc_cd`, `dc_fx` | None |
 
-`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF`, `DC_WITH_NDI=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_object` and `dc_obs`), `dc_ndi` and `dc_ui`. `dc_stems` is built only when `DC_WITH_STEMS` is ON. The configure step writes the list of libraries that it builds.
+`DC_WITH_FFMPEG=OFF`, `DC_WITH_NET=OFF`, `DC_WITH_NDI=OFF` and `DC_BUILD_UI=OFF` still turn off `dc_media`, `dc_net` (with `dc_client`, `dc_server`, `dc_object` and `dc_obs`), `dc_ndi` and `dc_ui`. `dc_stems` is built only when `DC_WITH_STEMS` is ON. The configure step writes the list of libraries that it builds.
 
 ## AcoustID application key
 
@@ -221,6 +225,7 @@ The online song lookup of `dc_net` needs the application key of DeckCast at Acou
 | `DC_WITH_ASIO` | OFF | Builds the ASIO audio backend |
 | `DC_WITH_FFMPEG` | ON | Builds `dc_media`. It needs FFmpeg 6.0 or later |
 | `DC_WITH_CHROMAPRINT` | ON | Builds the acoustic fingerprints of `dc_analysis` with Chromaprint (LGPL-2.1) |
+| `DC_WITH_SERVER` | OFF | Builds the web server of `dc_server` with Drogon. Without it, the other parts of `dc_server` are built. See [modules/server.md](modules/server.md) |
 | `DC_WITH_MYSQL` | OFF | Builds the MySQL and MariaDB back end of `dc_db` |
 | `DC_WITH_POSTGRESQL` | OFF | Builds the PostgreSQL back end of `dc_db` |
 | `DC_WITH_SQLSERVER` | OFF | Builds the SQL Server back end of `dc_db` |

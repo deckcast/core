@@ -20,6 +20,23 @@ void SettingsMap::load(const Settings& from) const {
     }
 }
 
+/// Looks for keys that are not in the map first, then tests each value.
+Result<void> SettingsMap::check(const Settings& from) const {
+    for (const std::string& key : from.keys()) {
+        // A name that has a dot in the file looks like a known key, but load() does not find it.
+        const bool known = std::ranges::any_of(entries_, [&key](const Entry& e) { return e.key == key; });
+        if (!known || !from.contains(key)) {
+            return fail(ErrorCode::invalid_argument, "The setting \"" + key + "\" is not known.");
+        }
+    }
+    for (const Entry& e : entries_) {
+        if (from.contains(e.key) && !e.accepts(from, e.key)) {
+            return fail(ErrorCode::invalid_argument, "The setting \"" + e.key + "\" must be " + e.need + ".");
+        }
+    }
+    return {};
+}
+
 /// Writes all variables.
 void SettingsMap::save(Settings& to) const {
     for (const Entry& e : entries_) {

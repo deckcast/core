@@ -270,6 +270,8 @@ Other points:
 
 `ConnectionPool::create(config, max)` makes a pool and opens the first connection. `acquire()` lends an idle connection, or opens a new one below the maximum, or waits. A wait that ends at the timeout gives `conflict`. When a lease is destroyed with a transaction open, the transaction is rolled back.
 
+The pool uses `dc::ObjectPool` of `dc_base`.
+
 A SQLite database in memory is private to one connection. Thus its pool has a maximum of 1.
 
 ## Errors

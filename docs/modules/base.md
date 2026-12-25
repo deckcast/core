@@ -10,6 +10,7 @@
 | `deckcast/base/result.hpp` | `dc::Error`, `dc::ErrorCode`, `dc::Result<T>`, `dc::fail()` |
 | `deckcast/base/log.hpp` | `dc::log`: a thread-safe log with levels and a replaceable sink |
 | `deckcast/base/ring_buffer.hpp` | `dc::RingBuffer<T>`: a lock-free queue for one producer thread and one consumer thread |
+| `deckcast/base/object_pool.hpp` | `dc::ObjectPool`: lends objects to threads, for example database connections |
 | `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
 | `deckcast/base/background_worker.hpp` | `dc::BackgroundWorker`: a mixin that gives an object one worker thread, a cancel flag and a wait for the user. The pages of the programs use it |
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path`, and `dc::lower_extension()`: the extension of a file in lower case, with its dot |
@@ -94,7 +95,7 @@ These parts are safe on the audio thread:
 Do not use these parts on the audio thread, because they lock or allocate:
 
 - `dc::log`
-- `dc::ThreadPool::submit`
+- `dc::ThreadPool::submit` and `dc::ObjectPool`
 - `dc::Settings`
 - `dc::list_drives()` and `dc::DriveWatcher`
 
@@ -159,6 +160,27 @@ map.load(file);
 ```
 
 The value of a variable when you bind it is its default. A missing value, a value of a different type, a value outside the range and an unknown name give the default. `save()` does not change the keys that the map does not have. The variables must live longer than the map.
+
+`load()` ignores mistakes, which is correct for settings that a window writes. A person writes the settings file of a server, so a mistake must not stay unseen. Call `check()` before `load()`. It gives an error for a key that the map does not have, for a value of a different type and for a value outside the range:
+
+```
+The setting "port" must be a whole number from 1 to 65535.
+```
+
+## Object pool
+
+`dc::ObjectPool<T>` opens objects when they are necessary, up to a maximum, and lends them to threads. The database connections of `dc_db` use it.
+
+```cpp
+dc::ObjectPool<Store>::Options options;
+options.open = [] { return Store::open(); };          // Gives Result<std::unique_ptr<Store>>.
+options.on_return = [](Store& store) { store.reset(); };
+options.busy_message = "No store became free before the timeout.";
+auto pool = dc::ObjectPool<Store>::create(std::move(options), 8);
+auto lease = pool.value()->acquire(std::chrono::seconds(5));
+```
+
+A wait that ends at the timeout gives `conflict`. An object that cannot open does not use a place in the pool. Destroy the leases before the pool.
 
 ## Folders
 
