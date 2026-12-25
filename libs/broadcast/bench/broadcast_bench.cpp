@@ -3,9 +3,11 @@
 #include <deckcast/base/time_zone.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/broadcast/alarm_log.hpp>
+#include <deckcast/broadcast/campaign.hpp>
 #include <deckcast/broadcast/day_log.hpp>
 #include <deckcast/broadcast/day_summary.hpp>
 #include <deckcast/broadcast/local_plan_store.hpp>
+#include <deckcast/broadcast/recording_index.hpp>
 #include <deckcast/broadcast/reports.hpp>
 #include <deckcast/broadcast/rotation.hpp>
 #include <deckcast/broadcast/rundown.hpp>
@@ -351,5 +353,49 @@ void BM_MusicUse(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_MusicUse)->Unit(benchmark::kMillisecond);
+
+/// Measures the adverts of a day: 288 breaks of 2 minutes, with the number of campaigns of the argument.
+void BM_PlanAdverts(benchmark::State& state) {
+    const s64 day = start_s / day_s;
+    std::vector<MediaItem> library;
+    std::vector<Campaign> campaigns;
+    for (s64 i = 0; i < state.range(0); ++i) {
+        library.push_back({i + 1, ItemKind::advert, "Advert", "", "", "", 30'000});
+        Campaign c;
+        c.name = "Campaign";
+        c.customer = "Customer " + std::to_string(i);
+        c.from_day = day - i % 60;
+        c.to_day = c.from_day + 90;
+        c.target_plays = 900;
+        c.min_gap_ms = 1'800'000;
+        c.adverts = {i + 1};
+        campaigns.push_back(std::move(c));
+    }
+    for (auto _ : state) {
+        CampaignPlanner planner(campaigns, library, dc::TimeZone::utc());
+        for (s64 b = 0; b < 288; ++b) {
+            for (s64 spot = 0; spot < 4; ++spot) {
+                benchmark::DoNotOptimize(
+                    planner.pick(start_s * 1000 + b * 300'000 + spot * 30'000, 120'000 - spot * 30'000));
+            }
+        }
+    }
+}
+BENCHMARK(BM_PlanAdverts)->Arg(20)->Arg(200)->Unit(benchmark::kMillisecond);
+
+/// Measures a search in the index of 90 days with a file for each hour.
+void BM_FindRecordings(benchmark::State& state) {
+    const auto index = RecordingIndex::open(dc::db::Config{}).value();
+    auto transaction = dc::db::Transaction::begin(index->connection());
+    for (s64 h = 0; h < 90 * 24; ++h) {
+        benchmark::DoNotOptimize(index->add({0, 1, "Main", "file.opus", h * 3'600'000, (h + 1) * 3'600'000, 1, ""}));
+    }
+    (void)transaction.value().commit();
+    const s64 at = 89 * 24 * s64{3'600'000};
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(index->recordings(1, "Main", at, at + 7'200'000));
+    }
+}
+BENCHMARK(BM_FindRecordings)->Unit(benchmark::kMicrosecond);
 
 }  // namespace

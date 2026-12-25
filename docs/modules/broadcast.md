@@ -1,6 +1,6 @@
 # dc_broadcast
 
-`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, the log of what played, the alarms, and the reports. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
+`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, the log of what played, the alarms, the campaigns, the index of the recordings, and the reports. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -20,7 +20,11 @@ These functions are not for the audio thread, because they allocate and use the 
 | `deckcast/broadcast/day_summary.hpp` | `summarize()` and `DaySummary`: the numbers of one day, from the log and the rundown |
 | `deckcast/broadcast/alarm.hpp` | `AlarmRule` and `AlarmMonitor`: the rules that find silence, a wrong loudness, a bad picture or a lost link |
 | `deckcast/broadcast/alarm_log.hpp` | `AlarmLog` and `Alarm`: the alarms and their answers in a database |
-| `deckcast/broadcast/reports.hpp` | The as-run, proof-of-play, music and alarm reports, and the report of use for SoundExchange |
+| `deckcast/broadcast/campaign.hpp` | `Campaign` and `CampaignPlanner`: what a customer bought, and the choice of the adverts for the breaks |
+| `deckcast/broadcast/campaign_store.hpp` | `CampaignStore`: the campaigns in a database |
+| `deckcast/broadcast/spot_picker.hpp` | `SpotPicker`: the interface between the rundown and the choice of the adverts |
+| `deckcast/broadcast/recording_index.hpp` | `RecordingIndex`, `Recording` and `clip_parts()`: which file has a time, and which files are old |
+| `deckcast/broadcast/reports.hpp` | The as-run, proof-of-play, campaign, music and alarm reports, and the report of use for SoundExchange |
 | `deckcast/broadcast/segment_timer.hpp` | `SegmentTimer`, `local_ms_of_day()`, `ms_to_top_of_hour()` and `format_clock()` |
 | `deckcast/broadcast/plan_store.hpp` | `PlanStore`: the interface to the plans |
 | `deckcast/broadcast/local_plan_store.hpp` | `LocalPlanStore`: the plans in a database |
@@ -175,6 +179,32 @@ The differences are only values, so one structure holds all the rules. An alarm 
 
 The library does not send messages. Backline sees the entity `alarm` in the change log and tells people about it.
 
+## Campaigns
+
+A `Campaign` has its adverts, its days and hours, and a target. It can have a limit for each day, a shortest time between two plays, and a priority. `check()` gives a message for a value that is not correct.
+
+`CampaignPlanner` selects the adverts of the breaks:
+
+1. It divides the plays that are left by the days that are left. Thus the next days get the plays that a day lost.
+2. In a day, it spreads the plays evenly over the hours of the campaign.
+3. The campaign with the highest priority gets the time first. Then the campaign that is the most late gets it.
+4. The adverts of a campaign play in turn. Two adverts of one customer do not play one after the other.
+
+To use it, give the planner to `RundownMaker::set_spots()` with the category of the breaks. The slots of the kind `fill` with this category get the adverts of the campaigns first. The items of the category fill the time that is left, for example promotions of the station. Do not put the adverts of the campaigns in this category.
+
+Before the first rundown, give the plays of the as-run log and of the saved rundowns to `CampaignPlanner::record()`. The planner does not start an advert that has no time before a hard start.
+
+An advert belongs to the first campaign that has it on that day. Do not use one advert in two campaigns at the same time.
+
+## Recordings
+
+A station keeps a recording of its output for some weeks or months. A recorder of the program writes the files. `RecordingIndex` holds the time and the path of each file. It does not read or remove files.
+
+- `add()` adds a file when it starts, and `extend()` changes its end. Thus a failure of the computer does not lose the file.
+- `recordings()` and `clip_parts()` give the parts of the files for a clip. A time without a recording is also a part, with the recording 0.
+- `keep()` protects the files of a time, for example for a complaint.
+- `expired()` gives the files that are older than the keep time. The program removes each file, and then calls `remove()`.
+
 ## Reports
 
 Each function gives a `dc::Report`. A writer of [dc_base](base.md) makes a CSV or a PDF file from it.
@@ -183,6 +213,7 @@ Each function gives a `dc::Report`. A writer of [dc_base](base.md) makes a CSV o
 | --- | --- |
 | `as_run_report()` | All the entries of the as-run log |
 | `proof_of_play_report()` | The adverts: planned, played, cut or not played |
+| `campaign_report()` | The target, the plays, the cut plays and the plays that are left of each campaign |
 | `royalty_report()` | The plays, the time on air and the performances of each recording |
 | `alarm_report()` | The alarms, their answers and their notes |
 
@@ -198,7 +229,7 @@ The times are local times with their offset from UTC. Thus the hour that occurs 
 
 `save()` adds a row when its key is 0, and changes the row when it has a key. A row does not move to a different parent. `remove()` removes a row and all the rows below it.
 
-`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel. `AlarmLog` records the entity `alarm` with the key of the alarm.
+`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel. `AlarmLog` records the entity `alarm`, `CampaignStore` the entity `campaign`, and `RecordingIndex` the entity `recording`, each with the key of its row.
 
 ## Tables
 
@@ -216,6 +247,9 @@ The times are local times with their offset from UTC. Thus the hour that occurs 
 | `broadcast_rundown_item` | The rundowns | Channel |
 | `broadcast_as_run` | The as-run log | None |
 | `broadcast_alarm` | The alarms and their answers | None |
+| `broadcast_campaign` | The campaigns | Channel |
+| `broadcast_campaign_advert` | The adverts of the campaigns | Campaign |
+| `broadcast_recording` | The index of the recordings | None |
 
 ## Benchmarks
 
@@ -243,3 +277,5 @@ These times are from a different, slower computer of the same kind:
 | Write the start and the end of an alarm, with 10,000 alarms in the log | 49 µs |
 | Make the as-run report of one month (13,000 entries) | 8.5 ms |
 | Count the plays of one month | 1.7 ms |
+| Select the adverts of one day (288 breaks) from 200 campaigns | 3.8 ms |
+| Find the recordings of 2 hours in 90 days | 15 µs |

@@ -39,7 +39,7 @@
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
-| [modules/broadcast.md](modules/broadcast.md) | The `dc_broadcast` library: the schedule, the clockwheels, the rundown, the as-run log, the alarms and the reports of a station, which Air, Roll and Backline share |
+| [modules/broadcast.md](modules/broadcast.md) | The `dc_broadcast` library: the schedule, the clockwheels, the rundown, the as-run log, the alarms, the campaigns, the recordings and the reports of a station, which Air, Roll and Backline share |
 | [modules/broadcast_ui.md](modules/broadcast_ui.md) | The `dc_broadcast_ui` library: the rundown, the schedule, the day log and the clockwheels on the screen, which Air and Roll share |
 | [modules/venue.md](modules/venue.md) | The `dc_venue` library: the plan of a night in a venue and its singers, which Floor and Vox share |
 | [modules/venue_ui.md](modules/venue_ui.md) | The `dc_venue_ui` library: the screens that Floor and Vox share. The first one is the page of the night |

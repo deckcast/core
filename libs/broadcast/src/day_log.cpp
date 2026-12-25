@@ -3,7 +3,7 @@
 #include <deckcast/broadcast/day_log.hpp>
 
 #include "fit_text.hpp"
-#include "schema.hpp"
+#include "open_store.hpp"
 
 #include <deckcast/broadcast/local_plan_store.hpp>
 #include <deckcast/db/read_rows.hpp>
@@ -91,16 +91,12 @@ Result<void> insert_rows(db::Connection& db, std::string_view sql, std::span<con
 
 /// Opens the connection, then the log.
 Result<std::unique_ptr<DayLog>> DayLog::open(const db::Config& config, std::string_view origin) {
-    auto connection = db::Connection::open(config);
-    if (!connection) {
-        return connection.error();
-    }
-    return open(std::move(connection).value(), origin);
+    return detail::open_store<DayLog>(config, origin);
 }
 
 /// Has the same tables as LocalPlanStore, so that the two can use one database.
 Result<std::unique_ptr<DayLog>> DayLog::open(std::unique_ptr<db::Connection> connection, std::string_view origin) {
-    const auto steps = connection ? detail::schema_of(connection->backend()) : std::span<const db::Migration>{};
+    const auto steps = detail::schema_for(connection);
     auto opened = open_tracked(std::move(connection), module, steps, origin);
     if (!opened) {
         return opened.error();

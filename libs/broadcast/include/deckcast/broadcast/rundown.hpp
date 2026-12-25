@@ -11,6 +11,7 @@
 #include <deckcast/broadcast/clockwheel.hpp>
 #include <deckcast/broadcast/rotation.hpp>
 #include <deckcast/broadcast/schedule.hpp>
+#include <deckcast/broadcast/spot_picker.hpp>
 
 #include <span>
 #include <string>
@@ -87,6 +88,13 @@ public:
     /// Takes the plan and the library. A time zone that is not valid gives an error from make().
     RundownMaker(ChannelPlan plan, std::vector<MediaItem> library);
 
+    /// Gives the adverts of the campaigns to the breaks. A slot of the kind SlotKind::fill with this category gets the
+    /// adverts of the picker first, and then the items of the category, for example the promotions of the station.
+    /// The adverts of the campaigns must not be in the category, or they also play without a campaign.
+    /// @param picker    The picker. It must live as long as the maker, or until a call with nullptr.
+    /// @param category  The category of the breaks.
+    void set_spots(SpotPicker* picker, std::string category);
+
     /// Records a song that played, for the separation rules. Give the plays of at least the longest rule before the
     /// first call of make(). make() records its own items.
     void record(MediaId media, s64 played_at_ms);
@@ -126,6 +134,8 @@ private:
     std::unordered_map<MediaId, usize> media_index_;
     std::vector<usize> rotated_;  ///< The library item of each item of the rotation.
     Rotation rotation_;
+    SpotPicker* spots_{nullptr};    ///< Gives the adverts of the campaigns, or null.
+    std::string spot_category_;     ///< The category of the breaks for the picker.
     s64 free_ms_{0};                ///< The end of the last item that has a place.
     ShowTimeId last_show_time_{0};  ///< The show of the last part, to find where a show starts.
     s64 last_original_s_{0};        ///< The event of the show of the last part.

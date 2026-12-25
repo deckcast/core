@@ -5,11 +5,14 @@ dc_add_library(broadcast
   SOURCES
     src/alarm.cpp
     src/alarm_log.cpp
+    src/campaign.cpp
+    src/campaign_store.cpp
     src/clockwheel.cpp
     src/day_log.cpp
     src/day_summary.cpp
     src/local_plan_store.cpp
     src/plan_store.cpp
+    src/recording_index.cpp
     src/reports.cpp
     src/rotation.cpp
     src/rundown.cpp
@@ -23,9 +26,11 @@ dc_add_library(broadcast
     deckcast::db
   TESTS
     tests/alarm_test.cpp
+    tests/campaign_test.cpp
     tests/day_log_test.cpp
     tests/day_summary_test.cpp
     tests/plan_store_test.cpp
+    tests/recording_index_test.cpp
     tests/reports_test.cpp
     tests/rotation_test.cpp
     tests/rundown_edit_test.cpp

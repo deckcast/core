@@ -7,6 +7,7 @@
 #include "db_test_util.hpp"
 #include "server_env.hpp"
 #include "station.hpp"
+#include "station_tables.hpp"
 
 #include <gtest/gtest.h>
 
@@ -117,18 +118,11 @@ TEST(AlarmMonitor, ClockGoesBack) {
 }
 
 /// Runs a test on one back end.
-class AlarmLogs : public dc::db::test::BackendTest {
+class AlarmLogs : public StationTest {
 protected:
-    /// Names the tables, the children first.
-    AlarmLogs()
-        : BackendTest({"broadcast_alarm", "broadcast_as_run", "broadcast_rundown_item", "broadcast_category_weight",
-                       "broadcast_channel_rules", "broadcast_show_wheel", "broadcast_clock_slot",
-                       "broadcast_clockwheel", "broadcast_show_change", "broadcast_show_time", "broadcast_show",
-                       "broadcast_channel", "dc_schema_version", "dc_module_version", "dc_change"}) {}
-
     /// Opens the log.
     void SetUp() override {
-        BackendTest::SetUp();
+        StationTest::SetUp();
         if (IsSkipped() || HasFatalFailure()) {
             return;
         }
