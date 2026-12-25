@@ -163,6 +163,51 @@ TEST(Iso9660, StopsALoopInADamagedImage) {
     EXPECT_LT(visits, 10);
 }
 
+/// Lists each folder tree of a volume, also a second Joliet descriptor and an ISO 9660:1999 descriptor, and opens each
+/// one. All trees point to the same file data.
+TEST(Iso9660, OpensEachFolderTree) {
+    MemorySource source(test::build_iso_with_four_trees(), 2048);
+    auto volume = open_iso9660(source);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    EXPECT_EQ(volume.value().info().tree, 1U);  // The first Joliet tree is the default.
+
+    struct Case {
+        IsoTreeKind kind;
+        int joliet_level;
+        const char* name;
+        const char* label;
+    };
+    const std::vector<Case> cases{{IsoTreeKind::iso9660, 0, "README.TXT", "TEST_DISC"},
+                                  {IsoTreeKind::joliet, 3, "A long name of the file.txt", "Test disc ÄÖ"},
+                                  {IsoTreeKind::joliet, 1, "Readme.txt", "Test disc ÄÖ"},
+                                  {IsoTreeKind::enhanced, 0, "README.TXT", "TEST_DISC"}};
+    const auto trees = volume.value().info().trees;
+    ASSERT_EQ(trees.size(), cases.size());
+    std::optional<u64> data;
+    for (usize i = 0; i < cases.size(); ++i) {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(trees[i].kind, cases[i].kind);
+        EXPECT_EQ(trees[i].joliet_level, cases[i].joliet_level);
+        EXPECT_EQ(trees[i].descriptor, 16 + i);
+        IsoOptions options;
+        options.tree = i;
+        auto tree = open_iso9660(source, options);
+        ASSERT_TRUE(tree.ok()) << tree.error().message;
+        EXPECT_EQ(tree.value().info().tree, i);
+        EXPECT_EQ(tree.value().info().label, cases[i].label);
+        auto items = tree.value().list(tree.value().root());
+        ASSERT_TRUE(items.ok()) << items.error().message;
+        ASSERT_EQ(items.value().size(), 1U);
+        EXPECT_EQ(items.value()[0].name, cases[i].name);
+        const u64 block = items.value()[0].extents.front().block;
+        EXPECT_EQ(block, data.value_or(block));
+        data = block;
+    }
+    IsoOptions none;
+    none.tree = cases.size();
+    EXPECT_EQ(open_iso9660(source, none).error().code, ErrorCode::not_found);
+}
+
 /// Checks that a source without a volume descriptor and a source with other blocks give errors.
 TEST(Iso9660, RefusesOtherData) {
     MemorySource empty(std::vector<u8>(40 * 2048, 0), 2048);
@@ -352,6 +397,12 @@ TEST(Iso9660, ReadsRockRidge) {
                     })
                     .ok());
     EXPECT_EQ(std::count(paths.begin(), paths.end(), "/deep folder/inner.txt"), 1);
+
+    // The volume lists the ISO 9660 names and the Rock Ridge names of the same folders.
+    ASSERT_EQ(volume.value().info().trees.size(), 2U);
+    EXPECT_EQ(volume.value().info().trees[0].kind, IsoTreeKind::iso9660);
+    EXPECT_EQ(volume.value().info().trees[1].kind, IsoTreeKind::rock_ridge);
+    EXPECT_EQ(volume.value().info().tree, 1U);
 
     // Without Rock Ridge, the ISO 9660 names come back.
     IsoOptions plain;

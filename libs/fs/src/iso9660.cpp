@@ -187,120 +187,199 @@ bool has_iso9660(BlockSource& source, u64 session_start) {
 /// Keeps the source and the options.
 IsoVolume::IsoVolume(BlockSource& source, IsoOptions options) noexcept : source_(&source), options_(options) {}
 
-/// Reads the volume descriptors until the terminator, and takes the root from the primary or the Joliet descriptor.
+namespace {
+
+/// One volume descriptor that has a folder tree.
+struct TreeDescriptor {
+    IsoTree tree;
+    Record root;
+    std::array<u8, kBlock> bytes{};
+};
+
+/// Gives the Joliet level of a supplementary volume descriptor from its escape sequence, or 0 when it is not Joliet.
+int joliet_level_of(std::span<const u8, kBlock> block) noexcept {
+    if (block[88] != '%' || block[89] != '/') {
+        return 0;
+    }
+    switch (block[90]) {
+        case '@': return 1;
+        case 'C': return 2;
+        case 'E': return 3;
+        default: return 0;
+    }
+}
+
+/// Gives the tree of a primary or supplementary volume descriptor at a block of the source.
+IsoTree tree_of(std::span<const u8, kBlock> block, u64 at) noexcept {
+    IsoTree tree;
+    tree.descriptor = at;
+    if (block[0] == kPrimary) {
+        return tree;
+    }
+    tree.joliet_level = joliet_level_of(block);
+    // Version 2 of the descriptor is the enhanced volume descriptor of ISO 9660:1999.
+    tree.kind = tree.joliet_level != 0 ? IsoTreeKind::joliet
+                : block[6] == 2        ? IsoTreeKind::enhanced
+                                       : IsoTreeKind::supplementary;
+    return tree;
+}
+
+/// Reads the identifiers of a volume descriptor. An empty identifier keeps the value that info has.
+void read_identifiers(std::span<const u8, kBlock> block, bool joliet, VolumeInfo& info) {
+    struct Field {
+        std::string* text;
+        usize offset;
+        usize size;
+    };
+    const std::array<Field, 9> fields{{{&info.system, 8, 32},
+                                       {&info.label, 40, 32},
+                                       {&info.volume_set, 190, 128},
+                                       {&info.publisher, 318, 128},
+                                       {&info.preparer, 446, 128},
+                                       {&info.application, 574, 128},
+                                       {&info.copyright_file, 702, 37},
+                                       {&info.abstract_file, 739, 37},
+                                       {&info.bibliographic_file, 776, 37}}};
+    for (const auto& field : fields) {
+        auto text =
+            joliet ? trim_joliet(&block[field.offset], field.size) : trim_text(&block[field.offset], field.size);
+        if (!text.empty()) {
+            *field.text = std::move(text);
+        }
+    }
+}
+
+/// Reads the facts of the primary volume descriptor.
+void read_primary(std::span<const u8, kBlock> block, VolumeInfo& info) {
+    read_identifiers(block, false, info);
+    info.block_count = le32(&block[80]);
+    info.block_size = le16(&block[128]);
+    info.created = parse_volume_date(block.subspan<813, 17>());
+    info.modified = parse_volume_date(block.subspan<830, 17>());
+    info.expires = parse_volume_date(block.subspan<847, 17>());
+    info.effective = parse_volume_date(block.subspan<864, 17>());
+}
+
+/// Gives the bytes to skip in each System Use area when the root folder has Rock Ridge: its "." record then starts the
+/// area with an SP entry (SUSP). Gives nothing for a volume without Rock Ridge.
+Result<std::optional<usize>> find_rock_ridge(BlockSource& source, const Record& root) {
+    std::optional<usize> skip;
+    if (root.block >= source.block_count()) {
+        return skip;
+    }
+    std::array<u8, kBlock> block{};
+    if (auto ok = source.read(root.block, 1, block); !ok.ok()) {
+        return ok.error();
+    }
+    const auto self = parse_record(block);
+    if (self && self->system_use.size() >= 7 && self->system_use[0] == 'S' && self->system_use[1] == 'P' &&
+        self->system_use[4] == 0xBE && self->system_use[5] == 0xEF) {
+        skip = self->system_use[6];
+    }
+    return skip;
+}
+
+/// Gives the index of the tree to open: the tree of the options, else the first tree of the kind that the options
+/// prefer, else the first tree.
+Result<usize> choose_tree(const std::vector<IsoTree>& trees, const IsoOptions& options) {
+    if (options.tree) {
+        if (*options.tree >= trees.size()) {
+            return Error{ErrorCode::not_found, "The volume has no folder tree " + std::to_string(*options.tree + 1)};
+        }
+        return *options.tree;
+    }
+    const std::array<std::pair<bool, IsoTreeKind>, 2> preferred{
+        {{options.prefer_rock_ridge, IsoTreeKind::rock_ridge}, {options.prefer_joliet, IsoTreeKind::joliet}}};
+    for (const auto& [wanted, kind] : preferred) {
+        const auto it =
+            std::find_if(trees.begin(), trees.end(), [kind = kind](const IsoTree& t) { return t.kind == kind; });
+        if (wanted && it != trees.end()) {
+            return static_cast<usize>(it - trees.begin());
+        }
+    }
+    return usize{0};
+}
+
+}  // namespace
+
+/// Reads the volume descriptors until the terminator, lists their folder trees and takes the root of one tree.
 Result<IsoVolume> open_iso9660(BlockSource& source, const IsoOptions& options) {
     if (source.block_size() != kBlock) {
         return Error{ErrorCode::unsupported, "ISO 9660 needs 2048-byte blocks."};
     }
     IsoVolume volume(source, options);
-    std::array<u8, kBlock> block{};
-    std::optional<std::array<u8, 34>> primary_root;
-    std::optional<std::array<u8, 34>> joliet_root;
-    std::string joliet_label;
-    // The identifiers of the Joliet descriptor: system, volume set, publisher, preparer, application, copyright,
-    // abstract and bibliographic file.
-    std::array<std::string, 8> joliet_text;
+    auto& info = volume.info_;
+    std::vector<TreeDescriptor> descriptors;
+    bool has_primary = false;
     for (int i = 0; i < kMaxDescriptors; ++i) {
         const u64 at = options.session_start + kFirstDescriptor + static_cast<u64>(i);
         if (at >= source.block_count()) {
             break;
         }
+        std::array<u8, kBlock> block{};
         if (auto ok = source.read(at, 1, block); !ok.ok()) {
             return ok.error();
         }
-        if (std::memcmp(&block[1], "CD001", 5) != 0) {
+        if (std::memcmp(&block[1], "CD001", 5) != 0 || block[0] == kTerminator) {
             break;
         }
-        const u8 type = block[0];
-        if (type == kTerminator) {
-            break;
+        const bool primary = block[0] == kPrimary;
+        // A second primary descriptor is a copy of the first one.
+        if ((!primary && block[0] != kSupplementary) || (primary && has_primary)) {
+            continue;
         }
-        if (type == kPrimary && !primary_root) {
-            auto& info = volume.info_;
-            info.system = trim_text(&block[8], 32);
-            info.label = trim_text(&block[40], 32);
-            info.block_count = le32(&block[80]);
-            info.block_size = le16(&block[128]);
-            info.volume_set = trim_text(&block[190], 128);
-            info.publisher = trim_text(&block[318], 128);
-            info.preparer = trim_text(&block[446], 128);
-            info.application = trim_text(&block[574], 128);
-            info.copyright_file = trim_text(&block[702], 37);
-            info.abstract_file = trim_text(&block[739], 37);
-            info.bibliographic_file = trim_text(&block[776], 37);
-            info.created = parse_volume_date(std::span<const u8, 17>(&block[813], 17));
-            info.modified = parse_volume_date(std::span<const u8, 17>(&block[830], 17));
-            info.expires = parse_volume_date(std::span<const u8, 17>(&block[847], 17));
-            info.effective = parse_volume_date(std::span<const u8, 17>(&block[864], 17));
-            primary_root.emplace();
-            std::memcpy(primary_root->data(), &block[156], 34);
-        } else if (type == kSupplementary && !joliet_root && block[88] == '%' && block[89] == '/') {
-            int level = 0;
-            switch (block[90]) {
-                case '@': level = 1; break;
-                case 'C': level = 2; break;
-                case 'E': level = 3; break;
-                default: break;
-            }
-            if (level != 0) {
-                volume.info_.joliet_level = level;
-                joliet_label = trim_joliet(&block[40], 32);
-                joliet_text = {trim_joliet(&block[8], 32),    trim_joliet(&block[190], 128),
-                               trim_joliet(&block[318], 128), trim_joliet(&block[446], 128),
-                               trim_joliet(&block[574], 128), trim_joliet(&block[702], 37),
-                               trim_joliet(&block[739], 37),  trim_joliet(&block[776], 37)};
-                joliet_root.emplace();
-                std::memcpy(joliet_root->data(), &block[156], 34);
-            }
+        if (primary) {
+            has_primary = true;
+            read_primary(block, info);
+        }
+        auto root = parse_record(std::span<const u8>(&block[156], 34));
+        if (root && (root->flags & kDirectory) != 0) {
+            descriptors.push_back({tree_of(block, at), std::move(*root), block});
         }
     }
-    if (!primary_root) {
+    if (!has_primary) {
         return Error{ErrorCode::parse, "The source has no ISO 9660 primary volume descriptor."};
     }
-    if (volume.info_.block_size != kBlock) {
-        return Error{ErrorCode::unsupported, "The volume uses " + std::to_string(volume.info_.block_size) +
+    if (info.block_size != kBlock) {
+        return Error{ErrorCode::unsupported, "The volume uses " + std::to_string(info.block_size) +
                                                  "-byte blocks. The reader supports 2048-byte blocks only."};
     }
-    // Rock Ridge: the "." record of the primary root folder starts its System Use area with an SP entry (SUSP).
-    bool rock_ridge = false;
-    if (options.prefer_rock_ridge) {
-        const auto primary = parse_record(*primary_root);
-        if (primary && primary->block < source.block_count()) {
-            if (auto ok = source.read(primary->block, 1, block); !ok.ok()) {
-                return ok.error();
-            }
-            const auto self = parse_record(std::span<const u8>(block.data(), block.size()));
-            if (self && self->system_use.size() >= 7 && self->system_use[0] == 'S' && self->system_use[1] == 'P' &&
-                self->system_use[4] == 0xBE && self->system_use[5] == 0xEF) {
-                rock_ridge = true;
-                volume.susp_skip_ = self->system_use[6];
-            }
+    // The primary tree comes first, also when a damaged disc has its descriptor after another one.
+    std::stable_partition(descriptors.begin(), descriptors.end(),
+                          [](const TreeDescriptor& d) { return d.tree.kind == IsoTreeKind::iso9660; });
+    // Rock Ridge is a second set of names in the folders of the primary tree.
+    if (!descriptors.empty() && descriptors.front().tree.kind == IsoTreeKind::iso9660) {
+        const auto skip = find_rock_ridge(source, descriptors.front().root);
+        if (!skip.ok()) {
+            return skip.error();
+        }
+        if (skip.value()) {
+            volume.susp_skip_ = *skip.value();
+            auto rock_ridge = descriptors.front();
+            rock_ridge.tree.kind = IsoTreeKind::rock_ridge;
+            descriptors.insert(descriptors.begin() + 1, std::move(rock_ridge));
         }
     }
-    const bool use_joliet = !rock_ridge && options.prefer_joliet && joliet_root.has_value();
-    const auto& root_bytes = use_joliet ? *joliet_root : *primary_root;
-    const auto root = parse_record(root_bytes);
-    if (!root || (root->flags & kDirectory) == 0) {
+    if (descriptors.empty()) {
         return Error{ErrorCode::parse, "The root folder record is not valid."};
     }
-    volume.info_.joliet = use_joliet;
-    volume.info_.rock_ridge = rock_ridge;
-    if (use_joliet) {
-        auto& info = volume.info_;
-        if (!joliet_label.empty()) {
-            info.label = joliet_label;
-        }
-        // The Joliet identifiers keep the case and the characters that ISO 9660 cannot hold.
-        std::array<std::string*, 8> fields{&info.system,        &info.volume_set,        &info.publisher,
-                                           &info.preparer,      &info.application,       &info.copyright_file,
-                                           &info.abstract_file, &info.bibliographic_file};
-        for (usize i = 0; i < fields.size(); ++i) {
-            if (!joliet_text[i].empty()) {
-                *fields[i] = joliet_text[i];
-            }
-        }
+    for (const auto& d : descriptors) {
+        info.trees.push_back(d.tree);
     }
-    volume.root_ = to_entry(*root, false);
+    const auto chosen = choose_tree(info.trees, options);
+    if (!chosen.ok()) {
+        return chosen.error();
+    }
+    info.tree = chosen.value();
+    const auto& used = descriptors[info.tree];
+    info.joliet = used.tree.kind == IsoTreeKind::joliet;
+    info.joliet_level = used.tree.joliet_level;
+    info.rock_ridge = used.tree.kind == IsoTreeKind::rock_ridge;
+    if (used.bytes[0] != kPrimary) {
+        // The Joliet identifiers keep the case and the characters that ISO 9660 cannot hold.
+        read_identifiers(used.bytes, info.joliet, info);
+    }
+    volume.root_ = to_entry(used.root, false);
     volume.root_.name.clear();
     volume.root_.folder = true;
     return volume;
