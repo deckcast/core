@@ -3,6 +3,7 @@
 #include <deckcast/client/live_link.hpp>
 #include <deckcast/client/pairing.hpp>
 #include <deckcast/net/http.hpp>
+#include <deckcast/server/accounts.hpp>
 #include <deckcast/server/local_server.hpp>
 
 #include <benchmark/benchmark.h>
@@ -145,6 +146,23 @@ void BM_WebRequest(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_WebRequest)->UseRealTime();
+
+/// Finds the person of a session, with a role on 10 channels. Each request of a person does it.
+void BM_SessionCheck(benchmark::State& state) {
+    test::TestTokens tokens;
+    const auto lease = tokens.pool->acquire().value();
+    const AccountStore accounts("test");
+    const SessionStore sessions("test");
+    const s64 id = accounts.create(*lease, "anna", "Anna", PasswordHash::make("correct horse").value()).value();
+    for (s64 channel = 1; channel <= 10; ++channel) {
+        (void)accounts.set_role(*lease, id, channel, "reader");
+    }
+    const std::string session = sessions.open(*lease, accounts.find(*lease, id).value()).value();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(sessions.find(*lease, session));
+    }
+}
+BENCHMARK(BM_SessionCheck);
 
 /// Sends one message to all the screens through the network of this computer. The time ends when the last screen has
 /// it.

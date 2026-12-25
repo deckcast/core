@@ -85,6 +85,10 @@ Router& Router::add(Route route) {
         }
         node = it->second.get();
     }
+    if (!route.channel.empty() && std::ranges::find(names, route.channel) == names.end()) {
+        problem_ = problem_.empty() ? "The route \"" + label + "\" does not have its channel." : problem_;
+        return *this;
+    }
     if (node->end_of(route.method) != nullptr) {
         problem_ = problem_.empty() ? "The route \"" + label + "\" is there two times." : problem_;
         return *this;

@@ -199,6 +199,7 @@ HttpRequest from_drogon(const HttpRequestPtr& in) {
     out.method = is_head(*in) ? "HEAD" : in->getMethodString();
     out.path = in->getOriginalPath();
     out.query = in->query();
+    out.address = in->peerAddr().toIp();
     out.headers.reserve(in->headers().size());
     for (const auto& [name, value] : in->headers()) {  // The names have lower-case letters.
         out.headers.emplace_back(name, value);

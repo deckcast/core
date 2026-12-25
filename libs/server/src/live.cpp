@@ -19,6 +19,13 @@ namespace {
 /// The most messages of one connection that wait for a worker.
 constexpr usize max_events = 256;
 
+/// Reads the ID of a channel from the query. Gives all_channels when it is not there or not correct.
+s64 channel_of(const HttpRequest& request, const std::string& name) {
+    HttpRequest values;
+    values.params = request.query_values();
+    return values.id(name).value_or(all_channels);
+}
+
 }  // namespace
 
 /// Starts at the time of the system, so that the time also says something to people.
@@ -52,10 +59,10 @@ usize LiveHub::send(std::string_view message) const {
 }
 
 /// Asks the filter for each connection.
-usize LiveHub::send(std::string_view message, const std::function<bool(const Caller&)>& filter) const {
+usize LiveHub::send(std::string_view message, const Filter& filter) const {
     usize count = 0;
     for (const LivePtr& connection : list()) {
-        if (filter(connection->caller())) {
+        if (filter(*connection)) {
             connection->send(message);
             ++count;
         }
@@ -64,10 +71,10 @@ usize LiveHub::send(std::string_view message, const std::function<bool(const Cal
 }
 
 /// Asks the filter for each connection.
-usize LiveHub::close(CloseCode code, std::string_view why, const std::function<bool(const Caller&)>& filter) const {
+usize LiveHub::close(CloseCode code, std::string_view why, const Filter& filter) const {
     usize count = 0;
     for (const LivePtr& connection : list()) {
-        if (filter(connection->caller())) {
+        if (filter(*connection)) {
             connection->close(code, why);
             ++count;
         }
@@ -247,14 +254,22 @@ void HttpServer::use_event(const std::shared_ptr<LiveSession>& session, LiveSess
     const LiveRoute& route = session->route_;
     switch (event.kind) {
         case LiveSession::Event::Kind::open:
-            if (route.access == Access::signed_in) {
+            if (route.access != Access::open) {
                 auto caller = sign_in(session->request_);
                 if (const auto* refused = std::get_if<HttpReply>(&caller)) {
                     session->close(static_cast<CloseCode>(4000 + refused->status), "The sign-in failed.");
                     return;
                 }
                 session->caller_ = std::get<Caller>(std::move(caller));
-                if (!api_.roles.permits(session->caller_.role, route.permission)) {
+                if (!route.channel.empty()) {
+                    session->channel_ = channel_of(session->request_, route.channel);
+                    if (session->channel_ == all_channels) {
+                        session->close(CloseCode::not_permitted, "The query needs the ID of a channel.");
+                        return;
+                    }
+                }
+                if (route.access != Access::any_role &&
+                    !api_.roles.permits(session->caller_, route.permission, session->channel_)) {
                     session->close(CloseCode::not_permitted, "The role of the caller does not permit this.");
                     return;
                 }

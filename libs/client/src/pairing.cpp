@@ -5,10 +5,9 @@
 #include <deckcast/base/block_digest.hpp>
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/client/reconnecting.hpp>
+#include <deckcast/client/slow_key.hpp>
 #include <deckcast/net/websocket.hpp>
 
-#include <openssl/crypto.h>
-#include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <nlohmann/json.hpp>
 
@@ -33,12 +32,6 @@ constexpr std::string_view alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 static_assert(alphabet.size() == 32);
 
 constexpr usize code_length = 8;
-
-/// The cost of the key: 32 MiB of memory.
-constexpr u64 scrypt_n = 1U << 15U;
-constexpr u64 scrypt_r = 8;
-constexpr u64 scrypt_p = 1;
-constexpr u64 scrypt_memory = u64{64} << 20U;
 
 /// The longest text in a message of the pairing.
 constexpr usize max_text = 1000;
@@ -125,7 +118,7 @@ std::optional<PairedServer> offer(net::WebSocket& socket, const std::string& dev
             continue;
         }
         const auto reply = read_pairing_reply(*message.value());
-        if (reply && same_proof(reply.value().proof, key->proof(reply.value(), device, server_key))) {
+        if (reply && same_secret(reply.value().proof, key->proof(reply.value(), device, server_key))) {
             return PairedServer{"", server_key, reply.value().token, reply.value().name, reply.value().server};
         }
         code.wrong_answer();
@@ -205,15 +198,13 @@ Result<PairingReply> read_pairing_reply(std::string_view message) {
     return PairingReply{std::move(t[0]), std::move(t[1]), std::move(t[2]), std::move(t[3])};
 }
 
-/// Runs scrypt (RFC 7914).
+/// The nonce is the salt.
 Result<PairingKey> PairingKey::make(std::string_view code, std::string_view nonce) {
-    std::array<u8, 32> key{};
-    if (code.size() != code_length || nonce.empty() ||
-        EVP_PBE_scrypt(code.data(), code.size(), reinterpret_cast<const unsigned char*>(nonce.data()), nonce.size(),
-                       scrypt_n, scrypt_r, scrypt_p, scrypt_memory, key.data(), key.size()) != 1) {
+    const auto key = code.size() == code_length ? slow_key(code, nonce) : Error{ErrorCode::invalid_argument, ""};
+    if (!key) {
         return Error{ErrorCode::invalid_argument, "Cannot make the key of the pairing."};
     }
-    return PairingKey(key);
+    return PairingKey(key.value());
 }
 
 /// Signs all that the screen says.
@@ -224,11 +215,6 @@ std::string PairingKey::proof(const PairingHello& hello, std::string_view server
 /// Signs all that the program says. The key is different for each nonce, so an old answer does not work again.
 std::string PairingKey::proof(const PairingReply& reply, std::string_view device, std::string_view server_key) const {
     return to_hex(hmac_sha256(key_, join({"program", server_key, device, reply.name, reply.server, reply.token})));
-}
-
-/// Uses the comparison of OpenSSL.
-bool same_proof(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
 }
 
 /// Makes no code yet.

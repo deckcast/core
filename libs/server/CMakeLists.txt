@@ -13,12 +13,15 @@ endif()
 
 dc_add_library(server
   SOURCES
+    src/accounts.cpp
     src/certificate.cpp
     src/http.cpp
     src/live.cpp
     src/pairing.cpp
+    src/password_sign_in.cpp
     src/roles.cpp
     src/router.cpp
+    src/secrets.cpp
     src/server.cpp
     src/settings.cpp
     src/sign_in.cpp
@@ -31,12 +34,15 @@ dc_add_library(server
     deckcast::net
   PRIVATE_DEPS
     deckcast::openssl_crypto
+    nlohmann_json::nlohmann_json
     ${_dc_web_server_deps}
   TESTS
+    tests/accounts_test.cpp
     tests/certificate_test.cpp
     tests/http_test.cpp
     tests/live_test.cpp
     tests/pairing_test.cpp
+    tests/password_sign_in_test.cpp
     tests/roles_test.cpp
     tests/router_test.cpp
     tests/server_test.cpp
@@ -55,7 +61,7 @@ endif()
 foreach(target dc_server_tests dc_server_bench)
   if(TARGET ${target})
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/libs/db/tests)
-    target_link_libraries(${target} PRIVATE deckcast::openssl_crypto)
+    target_link_libraries(${target} PRIVATE deckcast::openssl_crypto nlohmann_json::nlohmann_json)
   endif()
 endforeach()
 unset(_dc_web_server)

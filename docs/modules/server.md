@@ -10,10 +10,13 @@ It uses `dc_base`, `dc_client`, `dc_db` and `dc_net`. OpenSSL makes the random t
 | --- | --- |
 | `deckcast/server/server.hpp` | `HttpServer`, `Api`, `ServerOptions`, `make_web_server` and `has_web_server` |
 | `deckcast/server/local_server.hpp` | `LocalServer`: the same rules with no network, for tests |
-| `deckcast/server/router.hpp` | `Router`, `Route`, `Access`, `Handler` and `Caller` |
+| `deckcast/server/router.hpp` | `Router`, `Route`, `Access` and `Handler` |
+| `deckcast/server/caller.hpp` | `Caller` and `ChannelRole`: who sent a request, with the roles |
 | `deckcast/server/http.hpp` | `HttpRequest`, `HttpReply` and `FilePart` |
 | `deckcast/server/roles.hpp` | `Roles`: which role has which permission |
 | `deckcast/server/sign_in.hpp` | `SignInMethod`, `TokenSignIn` and `connections_of` |
+| `deckcast/server/password_sign_in.hpp` | `PasswordSignIn` and `TryLimit`: the sign-in of people |
+| `deckcast/server/accounts.hpp` | `AccountStore`, `SessionStore` and `PasswordHash` |
 | `deckcast/server/tokens.hpp` | `TokenStore`, `TokenInfo` and `install_server_schema` |
 | `deckcast/server/live.hpp` | `LiveRoute`, `LiveConnection`, `LiveHub` and `CloseCode`: messages in the two directions |
 | `deckcast/server/pairing.hpp` | `PairingDesk`: the program side of the pairing with a screen |
@@ -61,6 +64,24 @@ The routes are in a tree. The time of a search depends on the number of parts in
 
 `Access::open` is for a route with no sign-in, for example `/api/v1/status`. `max_body` gives one route a different limit, for example for uploads. `headers` go into each reply of the route, also into a 401, 403 or 413.
 
+`Access::any_role` is for a route that each signed-in person can use, also a person with no role.
+
+## Roles and channels
+
+A role is a set of permissions. The program names both. A caller has a role on all the channels, roles on single channels, or both.
+
+`Route::channel` names the part of the path with the ID of the channel. The caller then needs the permission on this channel.
+
+```cpp
+Route edit{"PUT", "/api/v1/channels/{channel}/title", "edit", change_title};
+edit.channel = "channel";
+```
+
+- A route with no `channel` needs a role on all the channels. Thus a forgotten `channel` refuses too much, and never permits too much.
+- When the channel is in the body, the handler calls `Roles::permits(caller, permission, channel)`.
+- `LiveRoute::channel` does the same with a value of the query, for example `/api/v1/live?channel=3`. `LiveHub` can select the connections of a channel.
+- The role of a token is for all the channels.
+
 ## Live messages
 
 A `LiveRoute` in `Api::live` is a path for WebSocket connections. The sign-in, the roles and the worker threads are the same as for a request.
@@ -107,6 +128,29 @@ The server asks the `SignInMethod` objects in their order. A method gives:
 - No value: the request does not use this method, and the server asks the next one.
 - `not_found`: the caller is refused with 401.
 - A different error: a failure of the server. The caller gets 500, or 503 when the database is busy, with no details.
+
+## Accounts
+
+A person has one account for all the programs of a shared database. Each program (service) has its own roles for the account. A program that runs alone needs no account.
+
+`AccountStore` adds and changes the accounts. `PasswordSignIn` is the sign-in method, and it has these routes:
+
+| Route | Function |
+| --- | --- |
+| `POST /api/v1/session` | Tests `login` and `password`, and gives the text of a session |
+| `GET /api/v1/session` | Gives the name and the roles of the caller |
+| `DELETE /api/v1/session` | Signs out |
+| `POST /api/v1/session/password` | Changes the password. It needs the old one |
+
+- **Password.** The database has only a hash (scrypt with a random salt, 32 MiB, about 0.1 s). A password has 10 characters at least.
+- **Session.** The caller sends the session in `Authorization: Bearer`, the same as a token. A session ends after 14 days with no use. A new password, or an account that is turned off, ends all the sessions of the account in all the programs.
+- **Wrong passwords.** After 5 wrong tries for a login from one address, each new try must wait: 1 s, 2 s, 4 s and so on, up to 5 minutes. The reply is 429 with `Retry-After`. An unknown login gives the same reply, after the same time, as a wrong password.
+- **Proxy.** Behind a proxy, all the callers have the address of the proxy. The limit is then for each login.
+- **Load.** At most 4 password tests run at the same time. Other callers get 503.
+- **Log.** The program gives a function that gets each try, with the login, the address and the result.
+- **Changed roles.** A new role is active with the next request. A live connection keeps its old role, so close it with `LiveHub::close()`.
+
+Put `PasswordSignIn` before `TokenSignIn` in `Api::sign_in`, because `TokenSignIn` refuses each text that is not one of its tokens.
 
 ## Tokens
 

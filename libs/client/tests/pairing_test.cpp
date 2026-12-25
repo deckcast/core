@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/client/pairing.hpp>
+#include <deckcast/client/slow_key.hpp>
 
 #include <gtest/gtest.h>
 
@@ -46,13 +47,13 @@ TEST(Pairing, Proofs) {
     const auto key = PairingKey::make("K7QM3XPD", "nonce");
     ASSERT_TRUE(key.ok()) << key.error().message;
     const std::string proof = key.value().proof(hello, "server key");
-    EXPECT_TRUE(same_proof(proof, PairingKey::make("K7QM3XPD", "nonce").value().proof(hello, "server key")));
-    EXPECT_FALSE(same_proof(proof, PairingKey::make("K7QM3XPE", "nonce").value().proof(hello, "server key")));
-    EXPECT_FALSE(same_proof(proof, PairingKey::make("K7QM3XPD", "nonce 2").value().proof(hello, "server key")));
-    EXPECT_FALSE(same_proof(proof, key.value().proof(hello, "false key")));
+    EXPECT_TRUE(same_secret(proof, PairingKey::make("K7QM3XPD", "nonce").value().proof(hello, "server key")));
+    EXPECT_FALSE(same_secret(proof, PairingKey::make("K7QM3XPE", "nonce").value().proof(hello, "server key")));
+    EXPECT_FALSE(same_secret(proof, PairingKey::make("K7QM3XPD", "nonce 2").value().proof(hello, "server key")));
+    EXPECT_FALSE(same_secret(proof, key.value().proof(hello, "false key")));
     // The border between two values counts.
-    EXPECT_FALSE(same_proof(proof, key.value().proof({"devicen", "ame", "nonce", ""}, "server key")));
-    EXPECT_FALSE(same_proof("", proof));
+    EXPECT_FALSE(same_secret(proof, key.value().proof({"devicen", "ame", "nonce", ""}, "server key")));
+    EXPECT_FALSE(same_secret("", proof));
     EXPECT_FALSE(PairingKey::make("short", "nonce").ok());
 }
 

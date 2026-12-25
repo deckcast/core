@@ -47,7 +47,7 @@ TEST_F(Live, Messages) {
     }
     EXPECT_EQ(transport_->sent.wait(100), expected);
     EXPECT_EQ(hub_.send("to all"), 1U);
-    EXPECT_EQ(hub_.send("none", [](const Caller& c) { return c.name == "Admin"; }), 0U);
+    EXPECT_EQ(hub_.send("none", [](const LiveConnection& c) { return c.caller().name == "Admin"; }), 0U);
     EXPECT_EQ(transport_->sent.wait(101).back(), "to all");
     server_.live_ended(session);
     server_.live_ended(session);
@@ -108,7 +108,8 @@ TEST_F(Live, Close) {
     (void)events_.wait(1);
     server_.close_live(CloseCode::away, "", std::chrono::hours(1));
     EXPECT_EQ(hub_.callers().size(), 1U);
-    EXPECT_EQ(hub_.close(CloseCode::signed_out, "", [](const Caller& c) { return c.name == "Reader"; }), 1U);
+    EXPECT_EQ(
+        hub_.close(CloseCode::signed_out, "", [](const LiveConnection& c) { return c.caller().name == "Reader"; }), 1U);
     EXPECT_EQ(transport_->closed.wait(1), Texts{"4401"});
     (void)events_.wait(2);
     EXPECT_TRUE(hub_.callers().empty());

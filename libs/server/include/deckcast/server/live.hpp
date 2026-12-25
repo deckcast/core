@@ -45,6 +45,9 @@ public:
     /// Gives who sent the request.
     [[nodiscard]] virtual const Caller& caller() const noexcept = 0;
 
+    /// Gives the channel of the connection, or all_channels when its route has no channel.
+    [[nodiscard]] virtual s64 channel() const noexcept { return all_channels; }
+
 protected:
     /// Makes the base part.
     LiveConnection() = default;
@@ -64,12 +67,18 @@ struct LiveRoute {
     std::function<void(const LivePtr&, std::string)> on_message;  ///< A message arrived. Can be empty.
     std::function<void(const LivePtr&)> on_close;                 ///< The connection ended. Can be empty.
     Access access{Access::signed_in};                             ///< Who can use the route.
+    /// The name in the query with the ID of the channel, for example "channel" for "/api/v1/live?channel=3". The caller
+    /// then needs the permission on this channel. Empty needs the permission on all the channels.
+    std::string channel{};
 };
 
 /// Keeps the open connections of a program, for example all the screens, and sends to many of them. All functions are
 /// safe on each thread.
 class LiveHub {
 public:
+    /// Selects connections, for example by their caller or their channel.
+    using Filter = std::function<bool(const LiveConnection&)>;
+
     /// Adds a connection. Call it from LiveRoute::on_open.
     void add(LivePtr connection);
 
@@ -80,10 +89,10 @@ public:
     usize send(std::string_view message) const;
 
     /// Sends a message to the connections for which the filter gives true, for example one screen. Gives their number.
-    usize send(std::string_view message, const std::function<bool(const Caller&)>& filter) const;
+    usize send(std::string_view message, const Filter& filter) const;
 
     /// Closes the connections for which the filter gives true, for example of a token that was revoked.
-    usize close(CloseCode code, std::string_view why, const std::function<bool(const Caller&)>& filter) const;
+    usize close(CloseCode code, std::string_view why, const Filter& filter) const;
 
     /// Gives the callers.
     [[nodiscard]] std::vector<Caller> callers() const;
