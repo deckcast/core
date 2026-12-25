@@ -4,6 +4,7 @@
 | --- | --- |
 | [about.md](about.md) | The About box of the programs: the components, the licences and the notices, made at build time |
 | [app-icons.md](app-icons.md) | The app icons of the programs: the `.ico`, `.icns` and hicolor files, and `dc_add_app_icon` |
+| [file-types.md](file-types.md) | The file types of the programs: double click and "Open with" on Windows, macOS and Linux, and `dc_add_file_types` |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [kits.md](kits.md) | The kits: the groups of libraries, which kit can use which, and how the build checks it |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |

@@ -421,6 +421,12 @@ A cell can show a progress bar, for example the rip progress of each track in Du
 | macOS | NSPasteboardTypeFileURL. The ring follows the pointer. |
 | Windows | WM_DROPFILES. Windows sends no positions before the drop, so there is no ring, and Explorer shows that every place in the window takes files. |
 
+## Opening files
+
+`App::set_on_open_files` sets the function that gets the files that the system asks the running program to open. Only macOS sends them: after a double click in the Finder, after **Open with**, and after a drop on the Dock icon. The function also gets the files that came before you set it. Windows and Linux start the program with the files on the command line.
+
+`Application::open_files` of `dc_app` gets the files of both ways. See [app.md](app.md#open-files).
+
 ## About box
 
 `show_about` shows the About box of a program: the product mark, the word mark, the version, the core version and the credit line with the DeckCast symbol. Its **Open source libraries** button opens `show_libraries`: a list of the libraries and the licence text of each library. `Dialog::add_left_button` puts a button on the left of a dialog footer. See [about.md](../about.md).

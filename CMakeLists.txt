@@ -36,6 +36,7 @@ include(Kits)
 include(Components)
 include(About)
 include(AppIcon)
+include(FileTypes)
 include(Dependencies)
 include(DeckcastLibrary)
 
