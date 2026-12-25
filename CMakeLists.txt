@@ -50,7 +50,7 @@ endif()
 add_subdirectory(libs/base)
 add_subdirectory(libs/formats)
 # The order puts each library after the libraries that it uses.
-foreach(_dc_name IN ITEMS dsp fx media audio db net object tags library assets backup exchange broadcast venue analysis cd fs fs_jobs disc_jobs mastering dvd vcd sacd minidisc ndi obs control stems ui app)
+foreach(_dc_name IN ITEMS dsp fx media audio db net object tags library assets backup exchange broadcast venue analysis cd fs fs_jobs disc_jobs mastering dvd vcd sacd minidisc ndi obs control stems ui app venue_ui)
   if(DC_LIB_${_dc_name})
     add_subdirectory(libs/${_dc_name})
   endif()
