@@ -32,7 +32,7 @@ public:
         add_command({.id = "view.1", .label = "Auto DJ", .hot_key = "Ctrl+1", .action = [] {}});
         add_command({.id = "view.2", .label = "Live talk", .hot_key = "Ctrl+2", .action = [] {}});
         add_menus({{"File", {"app.settings", "-", "app.exit"}},
-                   {"View", {{"Pages", {"view.1", "view.2"}}, "-", "app.mode"}},
+                   {"View", {{"Pages", {"view.1", "view.2"}}, "-", mode_menu()}},
                    {"Help", {"app.about"}}});
         auto& tabs = add_header().emplace<PageTabs>(commands(), std::vector<std::string>{"view.1", "view.2"});
         use_navigation(tabs);

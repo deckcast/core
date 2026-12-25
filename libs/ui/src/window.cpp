@@ -145,6 +145,15 @@ void Window::show_file_dialog(FileDialogOptions options, FileDialogDone done) {
     dc::ui::show_file_dialog(root_.context(), std::move(options), std::move(done));
 }
 
+/// Keeps the frame of the native window in the mode of the content.
+void Window::set_theme(const Theme& theme) {
+    root_.context().set_theme(theme);
+    root_.context().invalidate();
+    if (native_) {
+        native_->set_frame_mode(theme.mode);
+    }
+}
+
 /// Changes the title of the native window.
 void Window::set_title(const std::string& title) {
     if (native_) {
@@ -371,6 +380,7 @@ void Window::set_zoom(f32 zoom) {
 App::App(std::unique_ptr<detail::Platform> platform)
     : platform_(std::move(platform)), shared_(std::make_shared<Shared>()), start_(clock_seconds()) {
     shared_->platform = platform_.get();
+    platform_->set_on_system_mode([this] { post([this] { update_system_mode(); }); });
 }
 
 /// Connects to the window system of the platform.
@@ -427,6 +437,7 @@ Result<Window*> App::open_window(const WindowOptions& options, Theme theme) {
         return native.error();
     }
     window->native_ = std::move(native).value();
+    window->native_->set_frame_mode(theme.mode);
     window->native_size_ = window->native_->size();
     window->native_scale_ = window->native_->scale();
     window->update_size();
@@ -496,6 +507,20 @@ int App::run() {
     while (run_once(-1.0)) {
     }
     return 0;
+}
+
+/// Keeps the value, so that update_system_mode can find a change.
+std::optional<Mode> App::system_mode() {
+    system_mode_ = platform_->system_mode();
+    return system_mode_;
+}
+
+/// A system can report other changes too, so the function runs only for a new mode.
+void App::update_system_mode() {
+    const auto before = system_mode_;
+    if (const auto mode = system_mode(); mode && mode != before && on_system_mode_) {
+        on_system_mode_(*mode);
+    }
 }
 
 /// Adds a function to the queue and wakes the event loop.

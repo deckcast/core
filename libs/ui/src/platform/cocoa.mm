@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,29 @@ class CocoaWindow;
 /// The delegate of a DeckCast window. It sends the close, resize and scale events to its CocoaWindow.
 @interface DCWindowDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic, assign) dc::ui::detail::CocoaWindow* owner;
+@end
+
+/// The observer of the appearance of the app: it reports each change to its platform.
+@interface DCAppearanceObserver : NSObject
+@property(nonatomic, assign) const dc::ui::detail::Platform* platform;
+@end
+
+@implementation DCAppearanceObserver
+
+/// Runs after the user changed the appearance in the settings of macOS.
+- (void)observeValueForKeyPath:(NSString*)path
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+                       context:(void*)context {
+    (void)path;
+    (void)object;
+    (void)change;
+    (void)context;
+    if (self.platform != nullptr) {
+        self.platform->report_system_mode();
+    }
+}
+
 @end
 
 /// The window class of DeckCast windows. AccessKit adds the focus forwarder of VoiceOver to this class only, not to
@@ -234,6 +258,12 @@ public:
     /// Sets the window title.
     void set_title(const std::string& title) override { window_.title = [NSString stringWithUTF8String:title.c_str()]; }
 
+    /// Uses the dark or the light title bar of macOS for this window only, so that the app keeps the system appearance.
+    void set_frame_mode(Mode mode) override {
+        window_.appearance =
+            [NSAppearance appearanceNamed:mode == Mode::dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    }
+
     /// Removes the frame of the window and covers its screen, or gives the old frame and place back. It does not use
     /// the full-screen space of macOS, because that change is slow and does not lock the screen.
     void set_mode(WindowMode mode) override {
@@ -256,8 +286,7 @@ public:
                 NSApplicationPresentationAutoHideDock | NSApplicationPresentationAutoHideMenuBar;
             if (mode == WindowMode::locked) {
                 options = NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar |
-                          NSApplicationPresentationDisableProcessSwitching |
-                          NSApplicationPresentationDisableForceQuit |
+                          NSApplicationPresentationDisableProcessSwitching | NSApplicationPresentationDisableForceQuit |
                           NSApplicationPresentationDisableSessionTermination |
                           NSApplicationPresentationDisableHideApplication;
             }
@@ -278,9 +307,9 @@ public:
         // 0xAARRGGBB in little-endian memory is B, G, R, A. The alpha byte is not used, because the frame is opaque.
         const CGBitmapInfo info = static_cast<CGBitmapInfo>(kCGBitmapByteOrder32Little) |
                                   static_cast<CGBitmapInfo>(kCGImageAlphaNoneSkipFirst);
-        CGImageRef image = CGImageCreate(static_cast<usize>(width), static_cast<usize>(height), 8, 32,
-                                         static_cast<usize>(width) * 4, space, info, provider, nullptr, false,
-                                         kCGRenderingIntentDefault);
+        CGImageRef image =
+            CGImageCreate(static_cast<usize>(width), static_cast<usize>(height), 8, 32, static_cast<usize>(width) * 4,
+                          space, info, provider, nullptr, false, kCGRenderingIntentDefault);
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         view_.layer.contentsScale = scale_;
@@ -523,6 +552,27 @@ public:
             if (!NSApp.running) {
                 [NSApp finishLaunching];
             }
+            observer_ = [[DCAppearanceObserver alloc] init];
+            observer_.platform = this;
+            [NSApp addObserver:observer_ forKeyPath:@"effectiveAppearance" options:0 context:nil];
+        }
+    }
+
+    /// Stops the reports of the appearance.
+    ~CocoaPlatform() override {
+        observer_.platform = nullptr;
+        [NSApp removeObserver:observer_ forKeyPath:@"effectiveAppearance"];
+    }
+
+    CocoaPlatform(const CocoaPlatform&) = delete;
+    CocoaPlatform& operator=(const CocoaPlatform&) = delete;
+
+    /// Gives the appearance of the app, which is the one of the system.
+    [[nodiscard]] std::optional<Mode> system_mode() override {
+        @autoreleasepool {
+            NSAppearanceName name = [NSApp.effectiveAppearance
+                bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+            return [name isEqualToString:NSAppearanceNameDarkAqua] ? Mode::dark : Mode::light;
         }
     }
 

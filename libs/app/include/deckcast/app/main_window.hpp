@@ -192,8 +192,12 @@ protected:
     /// Adds a command.
     CommandTable& add_command(Command command) { return commands_.add(std::move(command)); }
     /// Adds the commands that each program has: "app.exit" (Ctrl+Q) with the label, "app.mode" (Ctrl+Shift+D),
-    /// "app.settings" and "app.about". The name of the program is in the label of "app.about".
+    /// "app.mode_system", "app.mode_dark", "app.mode_light", "app.settings" and "app.about". The name of the program is
+    /// in the label of "app.about".
     void add_app_commands(std::string exit_label, const std::string& program);
+    /// Gives the submenu "Theme": the mode of the system, dark and light with a check mark, and
+    /// "app.mode". Put it in the View menu.
+    [[nodiscard]] static CommandMenuItem mode_menu();
 
     /// Adds "app.full_screen" (Ctrl+Shift+F), "app.lock" and "app.unlock", and the page for the PIN in the settings
     /// window. While the screen is locked, a row with the button Unlock is at the place of the menu bar. Call it before

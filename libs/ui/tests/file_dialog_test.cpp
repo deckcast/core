@@ -465,6 +465,11 @@ public:
 
     /// Tells if the portal is on the bus.
     [[nodiscard]] bool ok() const noexcept { return conn_ != nullptr; }
+    /// Changes the color scheme. With notify, the thread also sends the signal of the Settings portal.
+    void set_scheme(u32 value, bool notify) {
+        scheme_.store(value);
+        notify_.store(notify);
+    }
     /// Gives the method of the last request.
     std::string method() {
         std::lock_guard lock(mutex_);
@@ -481,6 +486,9 @@ private:
     void serve() {
         while (!stop_.load()) {
             api_.connection_read_write(conn_, 20);
+            if (notify_.exchange(false)) {
+                send_scheme();
+            }
             while (detail::DBusMessage* m = api_.connection_pop_message(conn_)) {
                 const char* iface = "org.freedesktop.portal.FileChooser";
                 const bool open = api_.message_is_method_call(m, iface, "OpenFile") != 0;
@@ -488,9 +496,48 @@ private:
                 if (open || save) {
                     answer(m, open ? "OpenFile" : "SaveFile");
                 }
+                if (api_.message_is_method_call(m, kSettings, "Read") != 0) {
+                    answer_scheme(m);
+                }
                 api_.message_unref(m);
             }
         }
+    }
+    /// Appends the color scheme to a message in a number of variants.
+    void append_scheme(detail::DBusIter& at, int variants) {
+        if (variants == 0) {
+            const u32 value = scheme_.load();
+            api_.message_iter_append_basic(&at, 'u', &value);
+            return;
+        }
+        detail::DBusIter variant;
+        api_.message_iter_open_container(&at, 'v', variants == 1 ? "u" : "v", &variant);
+        append_scheme(variant, variants - 1);
+        api_.message_iter_close_container(&at, &variant);
+    }
+    /// Sends the SettingChanged signal with the value.
+    void send_scheme() {
+        detail::DBusMessage* signal =
+            api_.message_new_signal("/org/freedesktop/portal/desktop", kSettings, "SettingChanged");
+        detail::DBusIter it;
+        api_.message_iter_init_append(signal, &it);
+        for (const char* text : {"org.freedesktop.appearance", "color-scheme"}) {
+            api_.message_iter_append_basic(&it, 's', &text);
+        }
+        append_scheme(it, 1);
+        api_.connection_send(conn_, signal, nullptr);
+        api_.connection_flush(conn_);
+        api_.message_unref(signal);
+    }
+    /// Answers Read with the value in two variants, as the portal does.
+    void answer_scheme(detail::DBusMessage* m) {
+        detail::DBusMessage* reply = api_.message_new_method_return(m);
+        detail::DBusIter it;
+        api_.message_iter_init_append(reply, &it);
+        append_scheme(it, 2);
+        api_.connection_send(conn_, reply, nullptr);
+        api_.connection_flush(conn_);
+        api_.message_unref(reply);
     }
     /// Records a request, returns its handle and sends the Response signal.
     void answer(detail::DBusMessage* m, const char* method) {
@@ -543,7 +590,10 @@ private:
         api_.message_unref(signal);
     }
 
+    static constexpr const char* kSettings = "org.freedesktop.portal.Settings";
     const detail::DBusApi& api_;
+    std::atomic<u32> scheme_{0};
+    std::atomic<bool> notify_{false};
     detail::DBusConnection* conn_{nullptr};
     std::vector<std::string> uris_;
     u32 response_;
@@ -633,6 +683,37 @@ TEST(Portal, FileChooserRequests) {
         ASSERT_EQ(args.size(), 3u);
         ASSERT_NE(args[2].find("directory"), nullptr);
     }
+    PrivateBus::get().restore();
+}
+
+/// Reads the color scheme from a fake portal, and gets a change. No portal gives no value.
+TEST(Portal, SystemMode) {
+    if (detail::DBusApi::get() == nullptr || !PrivateBus::get().ok()) {
+        GTEST_SKIP() << "libdbus or dbus-daemon is not installed.";
+    }
+    {
+        detail::PortalSystemMode none([] {});
+        EXPECT_EQ(none.mode(), std::nullopt);
+    }
+    FakePortal portal({});
+    ASSERT_TRUE(portal.ok());
+    portal.set_scheme(1, false);
+    std::mutex mutex;
+    std::condition_variable cv;
+    detail::PortalSystemMode watcher([&] {
+        const std::lock_guard lock(mutex);
+        cv.notify_all();
+    });
+    /// Waits until the watcher gives a mode.
+    const auto wait_for = [&](Mode mode) {
+        std::unique_lock lock(mutex);
+        return cv.wait_for(lock, std::chrono::seconds(10), [&] { return watcher.mode() == mode; });
+    };
+    EXPECT_TRUE(wait_for(Mode::dark));
+    portal.set_scheme(0, true);
+    EXPECT_TRUE(wait_for(Mode::light));
+    portal.set_scheme(1, true);
+    EXPECT_TRUE(wait_for(Mode::dark));
     PrivateBus::get().restore();
 }
 

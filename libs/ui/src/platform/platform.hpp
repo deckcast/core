@@ -11,7 +11,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/event.hpp>
@@ -80,6 +82,9 @@ public:
     [[nodiscard]] virtual f32 scale() const = 0;
     /// Changes the title.
     virtual void set_title(const std::string& title) = 0;
+    /// Makes the frame of the window, such as the title bar, dark or light. The default does nothing: some window
+    /// systems have no such choice.
+    virtual void set_frame_mode(Mode mode) { (void)mode; }
     /// Makes the window cover its display, or gives it its old place and size again. The default does nothing.
     virtual void set_mode(WindowMode mode) { (void)mode; }
     /// Shows a frame. The pixels are 0xAARRGGBB values, row by row from the top, width × height physical pixels.
@@ -133,6 +138,20 @@ public:
     [[nodiscard]] virtual std::string clipboard_text() { return {}; }
     /// Puts UTF-8 text on the clipboard of the system.
     virtual void set_clipboard_text(const std::string& text) { (void)text; }
+    /// Gives the mode that the user chose in the settings of the system, or no value when the system does not tell it.
+    /// After the first call, the backend reports each change with report_system_mode.
+    [[nodiscard]] virtual std::optional<Mode> system_mode() { return std::nullopt; }
+    /// Sets the function that report_system_mode calls. Set it before the first call of system_mode.
+    void set_on_system_mode(std::function<void()> handler) { on_system_mode_ = std::move(handler); }
+    /// Reports that system_mode can give a new value. Any thread can call it, also when the value did not change.
+    void report_system_mode() const {
+        if (on_system_mode_) {
+            on_system_mode_();
+        }
+    }
+
+private:
+    std::function<void()> on_system_mode_;
 };
 
 /// Connects to the window system of this build: Win32 on Windows, Cocoa on macOS, and Wayland or X11 on other
