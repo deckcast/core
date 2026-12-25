@@ -647,6 +647,9 @@ public:
             }
         }
     }
+
+private:
+    DCAppearanceObserver* observer_ = nil;
 };
 
 /// Starts the Cocoa application.
