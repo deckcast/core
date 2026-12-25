@@ -40,9 +40,10 @@ struct FakeState {
     std::optional<FileDialogStatus> native_dialog;  ///< The answer of the system dialog, or none for no dialog.
     int dialog_calls{0};
     WindowMode mode{WindowMode::normal};
-    std::optional<Mode> frame_mode;            ///< The last mode of the window frame.
-    std::optional<Mode> system_mode;           ///< The mode of the fake system, or none.
-    std::function<void()> report_system_mode;  ///< Tells the App that system_mode changed.
+    std::optional<Mode> frame_mode;                                      ///< The last mode of the window frame.
+    std::optional<Mode> system_mode;                                     ///< The mode of the fake system, or none.
+    std::function<void()> report_system_mode;                            ///< Tells the App that system_mode changed.
+    std::function<void(std::vector<std::filesystem::path>)> open_files;  ///< Asks the App to open files.
 };
 
 /// A window that records the frames that it gets.
@@ -104,6 +105,7 @@ public:
     /// Stores the state of the next window and the scale.
     FakePlatform(FakeState& state, f32 scale) : state_(state), scale_(scale) {
         state_.report_system_mode = [this] { report_system_mode(); };
+        state_.open_files = [this](std::vector<std::filesystem::path> files) { report_open_files(std::move(files)); };
     }
     /// Gives "fake".
     [[nodiscard]] const char* name() const noexcept override { return "fake"; }

@@ -20,6 +20,7 @@ This version has the start of a program, the commands, the main window, the page
 | `deckcast/app/repeat_choice.hpp` | `Repeat`, `RepeatField` and `repeat_name`: the repeat rules that people select in a calendar |
 | `deckcast/app/wall_clock.hpp` | `WallClock` and `duration_text`: times as people read and type them, in one time zone |
 | `deckcast/app/settings_window.hpp` | `SettingsPage`: the base class of one page of the settings window. `SettingsDialog`, `AppearancePage`, `HotKeysPage` and `HotKeyField` |
+| `deckcast/app/file_types_page.hpp` | `FileTypesPage`: the settings page that connects the files to the program |
 | `deckcast/app/screen_lock.hpp` | `ScreenLockPage` and `show_pin_dialog`: the settings page and the dialog for the PIN |
 | `deckcast/app/pin.hpp` | `PinHash`, `LockState` and `AttemptLimit`: the data of the screen lock |
 | `deckcast/app/hot_key.hpp` | `HotKey`, `parse_hot_key`, `to_string` and `hot_key_of` |
@@ -56,13 +57,24 @@ int main(int argc, char** argv) {
 
 | Function | Override it to |
 | --- | --- |
-| `on_option`, `on_argument` | Read the options and the files of the program |
+| `on_option` | Read the options of the program |
+| `on_argument` | Read the arguments that are not options. The default keeps them as files for `open_files` |
+| `open_files` | Open the files of the user |
 | `before_window` | Do work before the window opens, or end the program |
 | `start` | Build the content of the window |
 | `start_screenshot` | Build content with example data for `--screenshot` |
 | `stop` | Stop the audio or other work after the event loop |
 
 `attach` connects a `MainWindow` to the program. Then the hot keys, the close question, the mode and the About box work. A program with no `MainWindow` can override `commands`, `can_close` and `on_mode_changed`.
+
+### Open files
+
+Override `open_files` to open the files that the user gives to the program:
+
+- The files of the command line come one time, after `start`. Windows and Linux put the files of the file manager there.
+- On macOS, the files of the Finder and of the Dock icon come at any time.
+
+Set `ApplicationInfo::file_types` to the function of `dc_add_file_types`. The settings window then has the page **File types**, where the user connects the files to the program. See [file-types.md](../file-types.md).
 
 ### Common options
 
@@ -250,7 +262,7 @@ For a computer that nobody watches, also lock down the system. [kiosk.md](../kio
 
 ## Settings window
 
-`show_settings` opens the settings window. It has the page **Appearance**, the pages of the program, and the page **Hot keys**. Put `app.settings` in the **File** menu.
+`show_settings` opens the settings window. It has the page **Appearance**, the pages of the program, the page **File types** when the program has file types, and the page **Hot keys**. Put `app.settings` in the **File** menu.
 
 To add a page:
 

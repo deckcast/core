@@ -11,6 +11,7 @@
 #include <deckcast/base/result.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -250,6 +251,11 @@ public:
 
     /// Sets the function that runs on the main thread after the user changed the mode of the system.
     void set_on_system_mode(std::function<void(Mode)> handler) { on_system_mode_ = std::move(handler); }
+
+    /// Sets the function that gets the files that the system asks the running program to open: on macOS, a double click
+    /// in the Finder or a drop on the Dock icon. Files that came before are in the first call. It runs on the main
+    /// thread. The other systems start the program with the files on the command line.
+    void set_on_open_files(std::function<void(const std::vector<std::filesystem::path>&)> handler);
 
     /// Gives the time of the current frame in seconds, from a steady clock.
     [[nodiscard]] f64 now() const noexcept;

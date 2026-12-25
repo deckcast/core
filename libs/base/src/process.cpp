@@ -20,8 +20,13 @@
 #include <cerrno>
 #include <csignal>
 #endif
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 #include <array>
+#include <filesystem>
+#include <system_error>
 #include <thread>
 
 namespace dc {
@@ -285,20 +290,12 @@ bool process_is_elevated() noexcept {
     return elevation.TokenIsElevated != 0;
 }
 
-/// Finds the path of this program with GetModuleFileNameW, then starts it with ShellExecuteExW and the verb "runas",
-/// which shows the UAC prompt. ERROR_CANCELLED means that the user said no.
+/// Starts the file of this program with ShellExecuteExW and the verb "runas", which shows the UAC prompt.
+/// ERROR_CANCELLED means that the user said no.
 Result<ElevatedStart> restart_elevated(const std::vector<std::string>& args) {
-    std::wstring program(MAX_PATH, L'\0');
-    for (;;) {
-        const DWORD n = GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size()));
-        if (n == 0) {
-            return fail(ErrorCode::io, "Cannot find the path of the program");
-        }
-        if (n < program.size()) {
-            program.resize(n);
-            break;
-        }
-        program.resize(program.size() * 2);
+    const std::filesystem::path program = current_program();
+    if (program.empty()) {
+        return fail(ErrorCode::io, "Cannot find the path of the program");
     }
     std::wstring parameters;
     for (const auto& arg : args) {
@@ -335,5 +332,64 @@ Result<ElevatedStart> restart_elevated(const std::vector<std::string>& /*args*/)
 }
 
 #endif
+
+/// Asks the system for the path. The buffer grows, because Windows cuts a path that is too long.
+std::filesystem::path current_program() {
+#if defined(_WIN32)
+    std::wstring program(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD n = GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size()));
+        if (n == 0) {
+            return {};
+        }
+        if (n < program.size()) {
+            program.resize(n);
+            return program;
+        }
+        program.resize(program.size() * 2);
+    }
+#elif defined(__APPLE__)
+    u32 size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string buffer(size, '\0');
+    if (_NSGetExecutablePath(buffer.data(), &size) != 0) {
+        return {};
+    }
+    buffer.resize(std::char_traits<char>::length(buffer.c_str()));
+    std::error_code ec;
+    auto real = std::filesystem::canonical(buffer, ec);
+    return ec ? std::filesystem::path(buffer) : real;
+#else
+    std::error_code ec;
+    auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? std::filesystem::path{} : self;
+#endif
+}
+
+/// Ends the quotes before each quote of the text, and starts them again after it.
+std::string shell_quote(std::string_view text) {
+    std::string out = "'";
+    for (const char c : text) {
+        out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    }
+    return out + "'";
+}
+
+/// Escapes the text for the quotes, then doubles each backslash as a string value needs. "%%" is one percent sign,
+/// because "%" starts a field code.
+std::string desktop_exec_quote(std::string_view text) {
+    std::string out = "\"";
+    for (const char c : text) {
+        switch (c) {
+            case '"':
+            case '`':
+            case '$': out += std::string("\\\\") + c; break;
+            case '\\': out += "\\\\\\\\"; break;
+            case '%': out += "%%"; break;
+            default: out += c;
+        }
+    }
+    return out + "\"";
+}
 
 }  // namespace dc

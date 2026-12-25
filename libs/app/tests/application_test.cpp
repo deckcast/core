@@ -4,6 +4,7 @@
 // Tests of Application with the fake window system of the dc_ui tests.
 
 #include <deckcast/app/application.hpp>
+#include <deckcast/app/file_types_page.hpp>
 #include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/settings_window.hpp>
 #include <deckcast/base/settings.hpp>
@@ -87,6 +88,7 @@ public:
     ui::FakeState window_state;
     std::vector<std::string> log;
     bool allow_close{true};
+    bool stay_open{false};
     std::optional<int> early_exit;
     int hits{0};
     ui::Root* root{nullptr};
@@ -100,8 +102,17 @@ protected:
         log.push_back("number " + rest.next().value_or("none"));
         return true;
     }
-    /// Records the argument.
-    void on_argument(const std::string& argument) override { log.push_back("argument " + argument); }
+    /// Records the argument and keeps it.
+    void on_argument(const std::string& argument) override {
+        log.push_back("argument " + argument);
+        Application::on_argument(argument);
+    }
+    /// Records the files.
+    void open_files(const std::vector<std::filesystem::path>& files) override {
+        for (const auto& f : files) {
+            log.push_back("open " + f.generic_string());
+        }
+    }
     /// Gives the exit code of the test.
     std::optional<int> before_window() override { return early_exit; }
     /// Builds a label and posts the script.
@@ -113,7 +124,12 @@ protected:
             if (script_) {
                 script_(*this);
             }
-            quit();
+            // With stay_open, one more step runs what the script posted.
+            if (stay_open) {
+                post([this] { quit(); });
+            } else {
+                quit();
+            }
         });
         return {};
     }
@@ -164,8 +180,19 @@ TEST(Application, GivesOptionsToTheProgram) {
     testing::internal::CaptureStderr();
     EXPECT_EQ(p.run_with({"--number", "7", "a.flac", "--what", "b.flac"}), 0);
     EXPECT_NE(testing::internal::GetCapturedStderr().find("Unknown option --what"), std::string::npos);
-    EXPECT_EQ(p.log, (std::vector<std::string>{"number 7", "argument a.flac", "argument b.flac", "start", "stop"}));
+    EXPECT_EQ(p.log, (std::vector<std::string>{"number 7", "argument a.flac", "argument b.flac", "start", "open a.flac",
+                                               "open b.flac", "stop"}));
     EXPECT_EQ(p.window_state.title, "DeckCast Test");
+}
+
+/// Checks that the program gets the files that the system sends before and after the start.
+TEST(Application, OpensTheFilesOfTheSystem) {
+    const TempFolder dir;
+    TestProgram p(dir.path(), [](TestProgram& t) { t.window_state.open_files({"b.iso", "c.iso"}); });
+    p.stay_open = true;
+    EXPECT_EQ(p.run_with({"a.iso"}), 0);
+    EXPECT_EQ(p.log,
+              (std::vector<std::string>{"argument a.iso", "start", "open a.iso", "open b.iso", "open c.iso", "stop"}));
 }
 
 /// Checks that before_window can end the program.
@@ -260,8 +287,9 @@ public:
     };
 
     /// Makes the program with its settings folder and a script.
-    SettingsProgram(std::filesystem::path folder, std::function<void(SettingsProgram&)> script)
-        : Application(test_info()), folder_(std::move(folder)), script_(std::move(script)) {}
+    SettingsProgram(std::filesystem::path folder, std::function<void(SettingsProgram&)> script,
+                    ApplicationInfo info = test_info())
+        : Application(std::move(info)), folder_(std::move(folder)), script_(std::move(script)) {}
 
     /// Uses the folder of the test.
     [[nodiscard]] std::filesystem::path settings_folder() const override { return folder_; }
@@ -302,6 +330,31 @@ private:
     std::filesystem::path folder_;
     std::function<void(SettingsProgram&)> script_;
 };
+
+/// Checks that a program with file types has their page in the settings window, and that another program has not.
+TEST(Application, ShowsTheFileTypesPage) {
+    const TempFolder dir;
+    ApplicationInfo with_types = test_info();
+    with_types.file_types = [] {
+        FileTypeSet set;
+        set.program = "deckcast-test";
+        set.title = "DeckCast Test";
+        set.types = {{.id = "one", .name = "One", .extensions = {".dcone"}}};
+        return set;
+    };
+    for (const bool types : {true, false}) {
+        SettingsProgram program(
+            dir.path(),
+            [types](SettingsProgram& p) {
+                auto* dialog = p.view->show_settings(FileTypesPage::title);
+                ASSERT_NE(dialog, nullptr);
+                // An unknown name opens the first page.
+                EXPECT_EQ(dialog->current_page() != 0, types);
+            },
+            types ? with_types : test_info());
+        EXPECT_EQ(program.run_with({}), 0);
+    }
+}
 
 /// Checks that the look and the hot keys are the same after a restart, and that a default leaves the file.
 TEST(Application, RemembersTheSettings) {
