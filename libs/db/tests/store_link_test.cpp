@@ -9,6 +9,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,6 +45,9 @@ protected:
     }
 };
 
+/// A function that the link posts.
+using Task = std::function<void()>;
+
 /// A link and a second connection on the same database. The posted functions run in settle().
 class StoreLinkTest : public testing::Test {
 protected:
@@ -52,7 +56,7 @@ protected:
         log = std::make_unique<ChangeLog>(std::move(ChangeLog::open(*other, "other")).value());
         link = std::make_unique<LampLink>(
             std::move(dc::db::Connection::open(file_.config())).value(),
-            [this](std::function<void()> task) { tasks_.push_back(std::move(task)); }, [this] { return now; });
+            [this](Task task) { add_task(std::move(task)); }, [this] { return now; });
         link->on_view([this](const s64& view) { views.push_back(view); });
         link->on_error([this](const dc::Error& e) { errors.push_back(e.message); });
         link->on_connection([this](const std::string& text) { connection.push_back(!text.empty()); });
@@ -62,9 +66,8 @@ protected:
     void settle() {
         do {
             link->wait_for_worker();
-            while (!tasks_.empty()) {
-                auto task = std::move(tasks_.front());
-                tasks_.pop_front();
+            // A function can start the worker thread again, and then that thread posts.
+            while (const auto task = next_task()) {
                 task();
             }
         } while (link->busy());
@@ -77,8 +80,26 @@ protected:
     }
 
 private:
+    /// Runs on the worker thread.
+    void add_task(Task task) {
+        const std::lock_guard lock(mutex_);
+        tasks_.push_back(std::move(task));
+    }
+
+    /// Takes the first posted function, or gives an empty function.
+    Task next_task() {
+        const std::lock_guard lock(mutex_);
+        if (tasks_.empty()) {
+            return {};
+        }
+        auto task = std::move(tasks_.front());
+        tasks_.pop_front();
+        return task;
+    }
+
     dc::db::test::TempDatabase file_{"store_link"};
-    std::deque<std::function<void()>> tasks_;
+    std::mutex mutex_;
+    std::deque<Task> tasks_;
 
 protected:
     s64 now{0};
