@@ -107,6 +107,8 @@ public:
     [[nodiscard]] HotKey hot_key() const noexcept { return hot_key_; }
     /// Sets the hot key.
     void set_hot_key(HotKey hot_key) noexcept { hot_key_ = hot_key; }
+    /// Sets the function to call when the user changes the hot key.
+    void on_change(std::function<void()> fn) { on_change_ = std::move(fn); }
     /// Tells if the field waits for a key.
     [[nodiscard]] bool waiting() const noexcept { return waiting_ && focused(); }
 
@@ -131,6 +133,7 @@ private:
 
     HotKey hot_key_;
     bool waiting_{false};
+    std::function<void()> on_change_;
 };
 
 /// The page for the hot keys. It shows the commands of the menus, in the order of the menus.

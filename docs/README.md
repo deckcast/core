@@ -9,6 +9,7 @@
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |
 | [ci-test-selection.md](ci-test-selection.md) | How CI selects the tests and the black-box checks of a pull request, and when it runs all of them |
+| [kiosk.md](kiosk.md) | How to lock down a guest terminal: the keys that the program stops, the Windows policies and registry keys, the macOS profile and the Linux settings |
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [books/README.md](books/README.md) | The disc books: our own descriptions of the CD formats (Red, Yellow, Green, Orange, White, Blue, Beige, Scarlet) and the DVD formats (read-only, recordable, file system, DVD-Video, DVD-Audio, DVD-VR) |
@@ -27,8 +28,8 @@
 | [modules/base.md](modules/base.md) | The `dc_base` library |
 | [modules/cd.md](modules/cd.md) | The `dc_cd` library: MMC commands, TOC, Q sub-channel, CD-TEXT, disc IDs, AccurateRip, CRCs, secure ripping, disc writing (disc at once and track at once), PQ sheets, read-back verification, disc copies and DDP filesets |
 | [modules/fs.md](modules/fs.md) | The `dc_fs` library: block sources (image files, memory, ranges), the ISO 9660 and Joliet reader and builder, and the SACD image reader |
-| [modules/fs_jobs.md](modules/fs_jobs.md) | The `dc_fs_jobs` library: disc image conversion, checksum files, writes to USB drives, images of drives and the image browser, with progress and cancel |
-| [modules/disc_jobs.md](modules/disc_jobs.md) | The `dc_disc_jobs` library: identify a disc and rip an album, with AccurateRip, CTDB, CD+G, HDCD, covers and CUE sheets |
+| [modules/fs_jobs.md](modules/fs_jobs.md) | The `dc_fs_jobs` library: disc image conversion, data images from files, checksum files, writes to USB drives, images of drives and the image browser, with progress and cancel |
+| [modules/disc_jobs.md](modules/disc_jobs.md) | The `dc_disc_jobs` library: identify a disc, rip an album, write discs and copy a CD |
 | [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, HID controllers, mapping presets, the import of rekordbox mapping files and Serato MIDI presets, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI and HID devices, the controller hub, MIDI clock and MIDI time code |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
@@ -55,4 +56,4 @@
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |
 | [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |
 | [modules/ui.md](modules/ui.md) | The `dc_ui` toolkit: theme, text, widget tree, layout, input, focus, widgets and golden-image tests |
-| [modules/app.md](modules/app.md) | The `dc_app` library: the start of a program, commands with hot keys, menus, the main window and its pages, the movable panels, and the settings window |
+| [modules/app.md](modules/app.md) | The `dc_app` library: the start of a program, commands with hot keys, menus, the main window and its pages, the movable panels and views, the settings window, and the screen lock |

@@ -2,16 +2,22 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs_jobs/data_build.hpp>
 #include <deckcast/fs_jobs/drive_image.hpp>
 #include <deckcast/fs_jobs/image_browse.hpp>
 #include <deckcast/fs_jobs/image_convert.hpp>
+#include <deckcast/fs_jobs/mp3_disc.hpp>
 #include <deckcast/fs_jobs/usb_write.hpp>
 
 #include <benchmark/benchmark.h>
 
 #include "scratch_dir.hpp"
 
+#include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -148,5 +154,79 @@ void BM_ExtractImage16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(big.size() + 64 * small.size()));
 }
 BENCHMARK(BM_ExtractImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Builds a data image of 200 files (16 MiB) with ISO 9660, Joliet and UDF.
+void BM_BuildDataImage16MiB(benchmark::State& state) {
+    const fs_jobs::test::ScratchDir dir("dc_bench_build");
+    std::filesystem::create_directories(dir.path() / "tree");
+    const std::vector<char> block(80U << 10U, 'e');
+    for (int i = 0; i < 200; ++i) {
+        std::ofstream(dir.path() / "tree" / ("file " + std::to_string(i) + ".bin"), std::ios::binary)
+            .write(block.data(), static_cast<std::streamsize>(block.size()));
+    }
+    fs_jobs::DataBuildSettings settings;
+    settings.sources = {dir.path() / "tree"};
+    settings.output = dir.path() / "data.iso";
+    settings.systems = fs_jobs::FileSystems::iso9660_joliet_udf;
+    settings.overwrite = true;
+    for (auto _ : state) {
+        if (!fs_jobs::DataBuildJob(settings).run().ok()) {
+            state.SkipWithError("The build failed");
+            break;
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(200 * block.size()));
+}
+BENCHMARK(BM_BuildDataImage16MiB)->Unit(benchmark::kMillisecond);
+
+/// Checks 250 MP3 files of 64 KiB each (CBR frames without a tag, the slowest scan), as the plan of an MP3 disc
+/// does each time the list changes.
+void BM_CheckMp3Disc250Files(benchmark::State& state) {
+    const fs_jobs::test::ScratchDir dir("dc_bench_mp3_disc");
+    std::vector<u8> frames;
+    while (frames.size() + 417 <= 64 * 1024) {
+        const usize at = frames.size();
+        frames.resize(at + 417, 0x55);
+        frames[at] = 0xFF;
+        frames[at + 1] = 0xFB;
+        frames[at + 2] = 0x90;
+        frames[at + 3] = 0x40;
+    }
+    std::vector<std::string> folders;
+    std::vector<std::pair<std::string, std::filesystem::path>> files;
+    for (int i = 0; i < 250; ++i) {
+        const std::string folder = "/Album " + std::to_string(i / 12);
+        if (i % 12 == 0) {
+            folders.push_back(folder);
+        }
+        const auto disk = dir.path() / ("song" + std::to_string(i) + ".mp3");
+        std::ofstream(disk, std::ios::binary)
+            .write(reinterpret_cast<const char*>(frames.data()), static_cast<std::streamsize>(frames.size()));
+        files.emplace_back(folder + "/" + fs_jobs::numbered_name("Song.mp3", static_cast<usize>(i % 12), 12), disk);
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(fs_jobs::check_mp3_disc(folders, files));
+    }
+    state.SetItemsProcessed(state.iterations() * 250);
+}
+BENCHMARK(BM_CheckMp3Disc250Files)->Unit(benchmark::kMillisecond);
+
+/// Sorts 1000 file names in natural order and gives each its play number.
+void BM_NumberMp3Names1000(benchmark::State& state) {
+    std::vector<std::string> names;
+    for (int i = 0; i < 1000; ++i) {
+        names.push_back("Artist - Track " + std::to_string((i * 7919) % 1000) + ".mp3");
+    }
+    for (auto _ : state) {
+        auto sorted = names;
+        std::sort(sorted.begin(), sorted.end(),
+                  [](const auto& a, const auto& b) { return fs_jobs::natural_less(a, b); });
+        for (usize i = 0; i < sorted.size(); ++i) {
+            benchmark::DoNotOptimize(fs_jobs::numbered_name(sorted[i], i, sorted.size()));
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * 1000);
+}
+BENCHMARK(BM_NumberMp3Names1000);
 
 }  // namespace

@@ -143,6 +143,7 @@ dc_add_library(ui
     tests/file_dialog_test.cpp
     tests/ime_test.cpp
     tests/schedule_test.cpp
+    tests/system_keys_test.cpp
     tests/scroll_test.cpp
     tests/text_cache_test.cpp
     tests/text_field_test.cpp
@@ -164,7 +165,7 @@ if(_dc_ui_backend STREQUAL "win32")
 elseif(_dc_ui_backend STREQUAL "cocoa")
   target_sources(dc_ui PRIVATE src/platform/cocoa.mm)
   set_source_files_properties(src/platform/cocoa.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-  target_link_libraries(dc_ui PRIVATE "-framework Cocoa" "-framework QuartzCore"
+  target_link_libraries(dc_ui PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework Carbon"
                                      "-Wl,-weak_framework,UniformTypeIdentifiers")
 elseif(_dc_ui_backend STREQUAL "unix")
   # The file dialogs use the FileChooser portal through libdbus, which dc_ui loads at run time.
@@ -189,7 +190,8 @@ elseif(_dc_ui_backend STREQUAL "unix")
     set(_dc_ui_wl_dir ${CMAKE_CURRENT_BINARY_DIR}/wayland)
     set(_dc_ui_wl_sources)
     foreach(_proto stable/xdg-shell/xdg-shell.xml unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
-                   unstable/text-input/text-input-unstable-v3.xml)
+                   unstable/text-input/text-input-unstable-v3.xml
+                   unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml)
       get_filename_component(_name ${_proto} NAME_WE)
       set(_xml ${DC_UI_WAYLAND_PROTOCOLS}/${_proto})
       add_custom_command(

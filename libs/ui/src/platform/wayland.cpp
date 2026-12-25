@@ -35,6 +35,7 @@
 #include <string>
 #include <vector>
 
+#include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
@@ -108,6 +109,10 @@ public:
 
     /// Sets the title of the toplevel.
     void set_title(const std::string& title) override;
+
+    /// Asks the compositor for a full-screen window. A program cannot stay in front on Wayland, but a
+    /// locked window asks the compositor to send it the hot keys of the desktop.
+    void set_mode(WindowMode mode) override;
 
     /// Copies the frame into a free shared memory buffer and commits it.
     void present(const u32* pixels, int width, int height) override;
@@ -206,10 +211,13 @@ private:
     xdg_surface* xdg_surface_{nullptr};
     xdg_toplevel* toplevel_{nullptr};
     zxdg_toplevel_decoration_v1* decoration_{nullptr};
+    zwp_keyboard_shortcuts_inhibitor_v1* inhibitor_{nullptr};  ///< Exists while the mode is locked.
     std::vector<std::unique_ptr<ShmBuffer>> buffers_;
     std::vector<wl_output*> outputs_;
     Size size_;
     Size pending_{};
+    Size normal_size_{};  ///< The size to use after full screen, or zero.
+    WindowMode mode_{WindowMode::normal};
     Rect caret_{};
     int scale_{1};
     bool configured_{false};
@@ -272,6 +280,12 @@ public:
     [[nodiscard]] xdg_wm_base* wm_base() const noexcept { return wm_base_; }
     /// Gives the decoration manager, or nullptr when the compositor has none.
     [[nodiscard]] zxdg_decoration_manager_v1* decorations() const noexcept { return decorations_; }
+    /// Gives the manager that stops the hot keys of the desktop, or nullptr when the compositor has none.
+    [[nodiscard]] zwp_keyboard_shortcuts_inhibit_manager_v1* inhibit_manager() const noexcept {
+        return inhibit_manager_;
+    }
+    /// Gives the seat, or nullptr when the compositor has none.
+    [[nodiscard]] wl_seat* seat() const noexcept { return seat_; }
 
     /// Gives the scale of an output, or 1.
     [[nodiscard]] int output_scale(wl_output* output) const noexcept;
@@ -424,6 +438,7 @@ private:
     wl_data_device_manager* data_manager_{nullptr};
     wl_data_device* data_device_{nullptr};
     zxdg_decoration_manager_v1* decorations_{nullptr};
+    zwp_keyboard_shortcuts_inhibit_manager_v1* inhibit_manager_{nullptr};
     zwp_text_input_manager_v3* text_manager_{nullptr};
     zwp_text_input_v3* text_input_{nullptr};
     wl_cursor_theme* cursor_theme_{nullptr};
@@ -521,6 +536,9 @@ WaylandWindow::~WaylandWindow() {
     for (auto& b : buffers_) {
         destroy(*b);
     }
+    if (inhibitor_ != nullptr) {
+        zwp_keyboard_shortcuts_inhibitor_v1_destroy(inhibitor_);
+    }
     if (decoration_ != nullptr) {
         zxdg_toplevel_decoration_v1_destroy(decoration_);
     }
@@ -533,6 +551,26 @@ WaylandWindow::~WaylandWindow() {
 /// Sets the title.
 void WaylandWindow::set_title(const std::string& title) {
     xdg_toplevel_set_title(toplevel_, title.c_str());
+}
+
+/// Keeps the size, because the compositor can ask the program to choose the size after full screen.
+void WaylandWindow::set_mode(WindowMode mode) {
+    const bool was_normal = mode_ == WindowMode::normal;
+    mode_ = mode;
+    if (mode != WindowMode::normal && was_normal) {
+        normal_size_ = size_;
+        xdg_toplevel_set_fullscreen(toplevel_, nullptr);
+    } else if (mode == WindowMode::normal && !was_normal) {
+        xdg_toplevel_unset_fullscreen(toplevel_);
+    }
+    if (mode == WindowMode::locked && inhibitor_ == nullptr && platform_.inhibit_manager() != nullptr &&
+        platform_.seat() != nullptr) {
+        inhibitor_ = zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(platform_.inhibit_manager(), surface_,
+                                                                                 platform_.seat());
+    } else if (mode != WindowMode::locked && inhibitor_ != nullptr) {
+        zwp_keyboard_shortcuts_inhibitor_v1_destroy(inhibitor_);
+        inhibitor_ = nullptr;
+    }
 }
 
 /// Destroys the wl_buffer and unmaps the memory.
@@ -657,6 +695,8 @@ void WaylandWindow::surface_configure(void* data, xdg_surface* surface, u32 seri
     Size next = w->size_;
     if (w->pending_.width > 0 && w->pending_.height > 0) {
         next = w->pending_;
+    } else if (w->mode_ == WindowMode::normal && w->normal_size_.width > 0) {
+        next = std::exchange(w->normal_size_, Size{});
     }
     const bool first = !w->configured_;
     w->configured_ = true;
@@ -732,6 +772,9 @@ WaylandPlatform::~WaylandPlatform() {
     }
     if (text_manager_ != nullptr) {
         zwp_text_input_manager_v3_destroy(text_manager_);
+    }
+    if (inhibit_manager_ != nullptr) {
+        zwp_keyboard_shortcuts_inhibit_manager_v1_destroy(inhibit_manager_);
     }
     if (data_device_ != nullptr) {
         wl_data_device_release(data_device_);
@@ -812,6 +855,9 @@ void WaylandPlatform::registry_global(void* data, wl_registry* registry, u32 nam
         p->data_manager_ = static_cast<wl_data_device_manager*>(bind(&wl_data_device_manager_interface, 3));
     } else if (i == zxdg_decoration_manager_v1_interface.name) {
         p->decorations_ = static_cast<zxdg_decoration_manager_v1*>(bind(&zxdg_decoration_manager_v1_interface, 1));
+    } else if (i == zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name) {
+        p->inhibit_manager_ = static_cast<zwp_keyboard_shortcuts_inhibit_manager_v1*>(
+            bind(&zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1));
     } else if (i == zwp_text_input_manager_v3_interface.name) {
         p->text_manager_ = static_cast<zwp_text_input_manager_v3*>(bind(&zwp_text_input_manager_v3_interface, 1));
     }

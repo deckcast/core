@@ -50,6 +50,14 @@ enum class Renderer {
 /// Gives the name of a renderer, for example "gpu".
 [[nodiscard]] const char* to_string(Renderer renderer) noexcept;
 
+/// How a window uses the display.
+enum class WindowMode {
+    normal,       ///< A window with a frame.
+    full_screen,  ///< The window covers its display. The user can still go to other programs.
+    locked,       ///< As full_screen, and the window stays in front and takes the system keys, as far as the system
+                  ///< permits. docs/kiosk.md tells what each system permits.
+};
+
 /// The settings for a new window.
 struct WindowOptions {
     std::string title{"DeckCast"};           ///< The title, in UTF-8.
@@ -87,6 +95,12 @@ public:
 
     /// Changes the title.
     void set_title(const std::string& title);
+
+    /// Changes how the window uses its display. A window system can do this later, or not at all.
+    void set_mode(WindowMode mode);
+
+    /// Gives the mode of the last set_mode.
+    [[nodiscard]] WindowMode mode() const noexcept { return mode_; }
 
     /// Shows a file dialog for this window: the dialog of the system when options.native is true and the system has
     /// one, else the dc_ui dialog. The done function runs on the main thread. It does not run when the window
@@ -165,6 +179,7 @@ private:
     AccessTracker access_tracker_;
     AccessId access_focus_{0};
     Renderer renderer_{Renderer::cpu};
+    WindowMode mode_{WindowMode::normal};
     std::function<bool()> on_close_;
     std::function<void(const KeyEvent&)> on_key_;
     std::function<void(f64)> on_frame_;

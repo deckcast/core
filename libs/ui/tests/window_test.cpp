@@ -342,6 +342,47 @@ TEST(Window, TitleChangeGoesToTheNativeWindow) {
     EXPECT_EQ(f.state.title, "Floor");
 }
 
+/// Checks that the native window gets each change of the mode.
+TEST(Window, ModeGoesToTheNativeWindow) {
+    FakeApp f;
+    EXPECT_EQ(f.window->mode(), WindowMode::normal);
+    f.window->set_mode(WindowMode::locked);
+    EXPECT_EQ(f.state.mode, WindowMode::locked);
+    f.window->set_mode(WindowMode::normal);
+    EXPECT_EQ(f.state.mode, WindowMode::normal);
+    EXPECT_EQ(f.window->mode(), WindowMode::normal);
+}
+
+/// Covers the display with a real window and gives it the old size again. Skips when there is no window system. Some
+/// window systems do not permit the change, so the test checks only that the window gets its old size.
+TEST(Window, RealWindowGoesToFullScreenAndBack) {
+    auto created = App::create();
+    if (!created.ok()) {
+        GTEST_SKIP() << "No window system: " << created.error().message;
+    }
+    auto app = std::move(created).value();
+    auto w = app->open_window({"dc_ui test", {400, 300}}, Theme::make(Product::dub, Mode::light));
+    ASSERT_TRUE(w.ok()) << w.error().message;
+    Window* window = w.value();
+    window->root().set_content(std::make_unique<Button>("OK"));
+    const auto run = [&app](int steps) {
+        for (int i = 0; i < steps; ++i) {
+            app->run_once(0.02);
+        }
+    };
+    run(10);
+    const Size before = window->size();
+    window->set_mode(WindowMode::locked);
+    run(20);
+    const Size covered = window->size();
+    window->set_mode(WindowMode::normal);
+    run(20);
+    RecordProperty("covered", std::to_string(covered.width) + " x " + std::to_string(covered.height));
+    EXPECT_GE(covered.width, before.width);
+    EXPECT_NEAR(window->size().width, before.width, 1.0F);
+    EXPECT_NEAR(window->size().height, before.height, 1.0F);
+}
+
 /// Opens a real window and checks that it shows a frame. Skips when there is no window system.
 TEST(Window, RealWindowShowsAFrame) {
     auto created = App::create();
@@ -391,8 +432,6 @@ TEST(Window, RealClipboardKeepsUtf8) {
 }
 
 #if defined(DC_UI_TEST_X11)
-/// Checks the X11 selection protocol between two connections: one App owns the CLIPBOARD selection and answers in
-
 /// Finds the window with a title under a parent, or gives None.
 ::Window find_window(Display* d, ::Window parent, const char* title) {
     ::Window root_return = 0;
@@ -508,6 +547,54 @@ TEST(Window, X11DeadKeyAndCodePoint) {
     XCloseDisplay(d);
 }
 
+/// A locked window takes all keys of the display, so a different program cannot get them. When a different program has
+/// the keys at the time of the lock, the window takes them as soon as it can.
+TEST(Window, X11LockedModeTakesTheKeyboard) {
+    Display* d = XOpenDisplay(nullptr);
+    if (d == nullptr) {
+        GTEST_SKIP() << "No X display.";
+    }
+    auto created = App::create();
+    if (!created.ok() || std::string(created.value()->backend()) != "x11") {
+        XCloseDisplay(d);
+        GTEST_SKIP() << "No X11 platform.";
+    }
+    auto app = std::move(created).value();
+    auto w = app->open_window({"dc-locked", {240, 60}}, Theme::make(Product::floor, Mode::dark));
+    ASSERT_TRUE(w.ok()) << w.error().message;
+    const ::Window root = DefaultRootWindow(d);
+    /// Runs the event loop, and then tries to take the keys for the other program.
+    const auto grab = [&] {
+        for (int i = 0; i < 10; ++i) {
+            (void)app->run_once(0.01);
+        }
+        return XGrabKeyboard(d, root, False, GrabModeAsync, GrabModeAsync, CurrentTime);
+    };
+    const auto release = [&] {
+        XUngrabKeyboard(d, CurrentTime);
+        XSync(d, False);
+    };
+    EXPECT_EQ(grab(), GrabSuccess);
+
+    // The other program has the keys now. The window gets them when it gets the focus.
+    w.value()->set_mode(WindowMode::locked);
+    release();
+    XSetInputFocus(d, find_window(d, root, "dc-locked"), RevertToParent, CurrentTime);
+    XSync(d, False);
+    EXPECT_EQ(grab(), AlreadyGrabbed);
+
+    w.value()->set_mode(WindowMode::full_screen);
+    EXPECT_EQ(grab(), GrabSuccess);
+    release();
+    w.value()->set_mode(WindowMode::locked);
+    EXPECT_EQ(grab(), AlreadyGrabbed);
+    w.value()->set_mode(WindowMode::normal);
+    EXPECT_EQ(grab(), GrabSuccess);
+    release();
+    XCloseDisplay(d);
+}
+
+/// Checks the X11 selection protocol between two connections: one App owns the CLIPBOARD selection and answers in
 /// its event loop on another thread, and the other App asks for UTF8_STRING.
 TEST(Window, X11ClipboardCrossesConnections) {
     {

@@ -179,4 +179,16 @@ TEST(Job, FailureLeavesNoFile) {
     EXPECT_FALSE(fs::exists(file.string() + ".part"));
 }
 
+/// Checks that fraction_control() gives the fraction of each part to a function without steps.
+TEST(Job, FractionControlLeavesOutTheStep) {
+    dc::f64 last = -1.0;
+    std::atomic<bool> cancel{false};
+    const auto control = dc::fraction_control([&last](dc::f64 p) { last = p; }, &cancel);
+    control.part(0.5, 1.0, "Writing").report(0.5);
+    EXPECT_DOUBLE_EQ(last, 0.75);
+    cancel = true;
+    EXPECT_TRUE(control.cancelled());
+    EXPECT_FALSE(dc::fraction_control({}).progress_function());
+}
+
 }  // namespace

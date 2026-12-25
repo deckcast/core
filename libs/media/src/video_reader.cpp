@@ -30,6 +30,10 @@ constexpr f64 kDefaultFrameTime = 1.0 / 25.0;
 /// How much of a live stream FFmpeg examines before it starts, in microseconds and in bytes.
 constexpr s64 kLiveAnalyzeTime = 1000000;
 constexpr s64 kLiveProbeBytes = 1000000;
+#ifdef __APPLE__
+/// The buffer of the system for a UDP stream: more than one second of a stream of 25 Mbit/s. macOS permits 7 MB.
+constexpr s64 kUdpBufferBytes = 4 * 1024 * 1024;
+#endif
 
 /// Gives the pixel shape of a size, 1 when it is not known.
 f64 pixel_shape(AVRational shape) noexcept {
@@ -48,6 +52,22 @@ int color_matrix(const AVFrame& frame) noexcept {
         case AVCOL_SPC_BT2020_CL: return SWS_CS_BT2020;
         default: return frame.height >= 720 ? SWS_CS_ITU709 : SWS_CS_ITU601;
     }
+}
+
+/// Makes the options for an address. Returns nullptr when it needs none. The caller frees them.
+///
+/// FFmpeg receives UDP on a thread of its own, and cancels that thread when the stream closes. On macOS, the thread can
+/// miss the cancel and wait for the next packet, so the close of a silent stream does not return. Without the thread,
+/// the system keeps the packets that wait, so it gets a larger buffer. Options in the address have priority.
+AVDictionary* network_options([[maybe_unused]] const std::string& url) {
+    AVDictionary* options = nullptr;
+#ifdef __APPLE__
+    if (url.starts_with("udp:")) {
+        av_dict_set_int(&options, "fifo_size", 0, 0);
+        av_dict_set_int(&options, "buffer_size", kUdpBufferBytes, 0);
+    }
+#endif
+    return options;
 }
 
 /// Copies frames of a hardware decoder to normal memory. The decoder has a small number of buffers and stops when they
@@ -330,12 +350,15 @@ Result<std::unique_ptr<VideoReader>> VideoReader::open_url(const std::string& ur
         raw->probesize = kLiveProbeBytes;
     }
     s.start_timer();
-    if (const int rc = avformat_open_input(&raw, url.c_str(), nullptr, nullptr); rc < 0) {
+    AVDictionary* network = network_options(url);
+    const int rc = avformat_open_input(&raw, url.c_str(), nullptr, &network);
+    av_dict_free(&network);  // It has the options that FFmpeg did not use.
+    if (rc < 0) {
         return s.failure(rc, "Cannot open");  // avformat_open_input freed raw.
     }
     s.input.reset(raw);
-    if (const int rc = avformat_find_stream_info(raw, nullptr); rc < 0) {
-        return s.failure(rc, "Cannot read the streams of");
+    if (const int found = avformat_find_stream_info(raw, nullptr); found < 0) {
+        return s.failure(found, "Cannot read the streams of");
     }
     const AVCodec* decoder = nullptr;
     s.index = av_find_best_stream(raw, AVMEDIA_TYPE_VIDEO, -1, -1, &decoder, 0);

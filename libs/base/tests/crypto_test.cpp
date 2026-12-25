@@ -43,6 +43,14 @@ TEST(Sha256, HmacRfc4231) {
               "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
 }
 
+/// Checks PBKDF2 against the values of the Python hashlib module, which uses OpenSSL.
+TEST(Sha256, Pbkdf2) {
+    EXPECT_EQ(to_hex(pbkdf2_sha256("password", "salt", 1)),
+              "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
+    EXPECT_EQ(to_hex(pbkdf2_sha256("password", "salt", 4096)),
+              "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a");
+}
+
 /// Base64 gives the test values of RFC 4648.
 TEST(Sha256, Base64Rfc4648) {
     const auto encode = [](std::string_view text) {

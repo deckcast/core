@@ -177,6 +177,8 @@ CTest labels select groups of tests:
 
 To run one label: `ctest --preset <preset> -L hardware`.
 
+The test presets stop a test after 10 minutes. Without this limit, ctest waits forever for a test that hangs.
+
 ## Build only some libraries
 
 An application that uses only some core libraries sets `DC_LIBRARIES` to a list of library names without the `dc_` prefix. For example, `-DDC_LIBRARIES="tags;ui"` builds `dc_tags` and `dc_ui`. CMake adds the libraries that the selected libraries need: `dc_library` adds `dc_db` and `dc_tags`, and `dc_mastering` adds `dc_dsp` and `dc_cd`. `dc_base` and `dc_formats` are always built, because they need no third-party library. `kit:<kit>` selects all the libraries of a kit that have no window code, for example `-DDC_LIBRARIES="kit:library;ui"`. See [kits.md](kits.md). CMake finds only the third-party libraries of the libraries that it builds:

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 The DeckCast authors
+
+# The user cannot change these settings.
+/org/gnome/desktop/lockdown/disable-command-line
+/org/gnome/desktop/lockdown/disable-lock-screen
+/org/gnome/desktop/lockdown/disable-log-out
+/org/gnome/desktop/lockdown/disable-user-switching
+/org/gnome/mutter/overlay-key
+/org/gnome/desktop/notifications/show-banners
+/org/gnome/desktop/session/idle-delay
+/org/gnome/settings-daemon/plugins/power/power-button-action

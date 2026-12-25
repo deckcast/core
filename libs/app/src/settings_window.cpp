@@ -152,7 +152,7 @@ bool HotKeyField::on_key(ui::Context& ctx, const ui::KeyEvent& event) {
     }
     const HotKey pressed = hot_key_of(event);
     const bool plain = pressed.modifiers == ui::mod_none;
-    if (event.key == ui::Key::tab) {
+    if (event.key == ui::Key::tab && (event.modifiers & ~ui::mod_shift) == 0) {
         waiting_ = false;
         return false;  // The root moves the focus.
     }
@@ -160,10 +160,14 @@ bool HotKeyField::on_key(ui::Context& ctx, const ui::KeyEvent& event) {
         return true;  // A modifier alone, or a key that cannot be a hot key.
     }
     waiting_ = false;
+    const HotKey before = hot_key_;
     if (plain && event.key == ui::Key::backspace) {
         hot_key_ = {};
     } else if (!plain || event.key != ui::Key::escape) {
         hot_key_ = pressed;
+    }
+    if (on_change_ && !(hot_key_ == before)) {
+        on_change_();
     }
     ctx.invalidate();
     return true;
@@ -223,7 +227,8 @@ void HotKeysPage::add_items(Form& form, const std::vector<CommandMenuItem>& item
             continue;
         }
         const Command* command = commands_.find(item.id);
-        if (command == nullptr || std::ranges::find(rows_, item.id, &Row::id) != rows_.end()) {
+        if (command == nullptr || !commands_.visible(item.id) ||
+            std::ranges::find(rows_, item.id, &Row::id) != rows_.end()) {
             continue;
         }
         std::string label = path + command->label;

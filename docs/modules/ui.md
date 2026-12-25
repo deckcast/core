@@ -159,6 +159,8 @@ The test `Window.GpuFramesMatchTheCpuRenderer` renders each gallery card in a GP
 
 All positions and sizes are in logical pixels. At 100% scale, one logical pixel is one physical pixel. At 200% scale, it is two. The surface applies the scale; widgets do not see it. Text and shapes are vectors, so they are sharp at all scales.
 
+`Window::set_mode` makes the window cover its display. `WindowMode::full_screen` removes the frame. `WindowMode::locked` also keeps the window in front and takes the system keys, as far as the system permits. `WindowMode::normal` gives the old place and size back. See [kiosk.md](../kiosk.md) for the limits of each system.
+
 `Window::set_zoom` makes all content larger or smaller, for a user who wants larger text. The scale is then the scale of the system multiplied by the zoom. The native window keeps its size, so the content gets less space when the zoom is larger than 1.
 
 ## Themes
@@ -521,7 +523,7 @@ The Transport card puts these with `ToggleButton` (Sync, Master) and two labels 
 
 Key events go to the focused widget first. If it does not use a key, its parents get the key, so a scroll view can use Page Down when a button in it has the focus.
 
-A pointer press gives the focus to the nearest focusable widget. Tab and Shift+Tab move the focus in tree order and skip disabled and hidden widgets. The focus ring shows only after a keyboard focus change.
+A pointer press gives the focus to the nearest focusable widget. Tab and Shift+Tab move the focus in tree order and skip disabled and hidden widgets. Ctrl+Tab and Alt+Tab do not move the focus, so that a program can use them. The focus ring shows only after a keyboard focus change.
 
 A disabled widget and its children get no input, and draw in the disabled colors.
 

@@ -67,4 +67,12 @@ std::function<void(f64)> JobControl::progress_function() const {
     return [control = *this](f64 fraction) { control.report(fraction); };
 }
 
+/// Leaves out the name of the step.
+JobControl fraction_control(std::function<void(f64)> progress, const std::atomic<bool>* cancel) {
+    if (!progress) {
+        return JobControl({}, cancel);
+    }
+    return JobControl([progress = std::move(progress)](std::string_view, f64 fraction) { progress(fraction); }, cancel);
+}
+
 }  // namespace dc

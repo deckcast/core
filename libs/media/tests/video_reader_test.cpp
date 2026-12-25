@@ -203,5 +203,18 @@ TEST(VideoReaderStream, StopsWhenNoDataComes) {
     EXPECT_EQ(VideoReader::open_url("udp://127.0.0.1:47811", options).error().code, ErrorCode::conflict);
 }
 
+/// A network stream closes also when the stop comes just after the start. FFmpeg receives UDP on a thread of its own,
+/// and the end of that thread is a race, so the test does it many times.
+TEST(VideoReaderStream, ClosesWhenItStopsAtOnce) {
+    VideoReaderOptions options;
+    options.live = true;
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 200; ++i) {
+        options.timeout = std::chrono::milliseconds{i % 10 == 0 ? 1 : 0};
+        EXPECT_FALSE(VideoReader::open_url("udp://127.0.0.1:47812", options).ok());
+    }
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{30});
+}
+
 }  // namespace
 }  // namespace dc::media

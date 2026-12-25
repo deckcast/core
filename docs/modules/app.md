@@ -2,7 +2,7 @@
 
 `dc_app` is layer 4 of core and part of the `gui` kit. It is the frame that each DeckCast program with a window needs. It uses only `dc_ui` and `dc_base`.
 
-This version has the start of a program, the commands, the main window, the pages, the settings window and the movable panels. The editor for views comes in a later version.
+This version has the start of a program, the commands, the main window, the pages, the settings window, the movable panels, the view editor and the screen lock.
 
 ## Contents
 
@@ -12,11 +12,14 @@ This version has the start of a program, the commands, the main window, the page
 | `deckcast/app/command.hpp` | `Command`, `CommandTable`, `CommandMenu` and `CommandMenuBar` |
 | `deckcast/app/main_window.hpp` | `MainWindow`: the base class of a main window. `PageStack`, `Navigation`, `PageTabs`, `PanelName` and `WindowActions` |
 | `deckcast/app/panel_view.hpp` | `PanelView`: panels that the user moves, resizes, hides and locks |
+| `deckcast/app/view_editor.hpp` | `ViewEditor`: the window to make, change and delete views |
 | `deckcast/app/view_layout.hpp` | `ViewLayout`: the places of the panels in one view. `PanelRect` and `PanelPlace` |
 | `deckcast/app/page.hpp` | `Page`: the base class of one page. `PageHost`: the base class of `PageStack` and `PanelView`. `JobDisplay`, `JobPanel`, `Post`, `relayout` and `fill_plan_page` |
 | `deckcast/app/appearance.hpp` | `Appearance`: the mode, the accent and the size that the user chose |
 | `deckcast/app/form.hpp` | `Form`: a column of labelled fields. `SaveDialog` and `FormDialog` |
 | `deckcast/app/settings_window.hpp` | `SettingsPage`: the base class of one page of the settings window. `SettingsDialog`, `AppearancePage`, `HotKeysPage` and `HotKeyField` |
+| `deckcast/app/screen_lock.hpp` | `ScreenLockPage` and `show_pin_dialog`: the settings page and the dialog for the PIN |
+| `deckcast/app/pin.hpp` | `PinHash`, `LockState` and `AttemptLimit`: the data of the screen lock |
 | `deckcast/app/hot_key.hpp` | `HotKey`, `parse_hot_key`, `to_string` and `hot_key_of` |
 
 Use all of these on the UI thread. Only `Application::post` can be called from other threads.
@@ -79,6 +82,7 @@ An unknown option gives a message, but it does not stop the program.
 | `appearance.mode` | `dark` or `light` |
 | `appearance.accent` | The product whose color is the accent, for example `vox`. The default is the product of the program |
 | `appearance.size` | The size of text and controls in percent, from 50 to 300 |
+| `lock.*` | The PIN of the screen lock as a hash with a salt, and the state of the lock. The PIN itself is not in the file |
 | `hot_keys.<id>` | The hot key of a command, for example `"view/1": "Ctrl+9"`. The id has `/` in place of `.`. An empty text means no hot key. Only changed hot keys are in the file |
 
 ### Close
@@ -103,6 +107,7 @@ page.emplace<dc::app::CommandMenuBar>(
 ```
 
 - Keep the id of a command. Settings and controllers use it.
+- `visible` hides the menu item, for example of a view that does not exist. `set_label` changes the text of a command.
 - `enabled` disables the menu item and the hot key. `hot_key_if` limits only the hot key.
 - A hot key acts only with its own modifiers. Ctrl+Shift+O does not start the command of Ctrl+O.
 - On macOS, Ctrl is the Command key.
@@ -152,16 +157,17 @@ The window object can live longer than the root. This occurs when the user close
 ```cpp
 const std::vector<dc::app::PanelName> panels{{"deck_a", "Deck A"}, {"deck_b", "Deck B"}, {"queue", "Queue"}};
 add_panel_commands(panels);
-add_menus({{"File", {"app.exit"}}, {"Window", panel_menu(panels)}});
+add_menus({{"File", {"app.exit"}}, {"View", view_menu()}, {"Window", panel_menu(panels)}});
+use_navigation(add_header().emplace<dc::app::PageTabs>(commands(), view_commands()));
 auto& view = add_body<dc::app::PanelView>();
 for (const auto& panel : panels) {
     view.add_panel(panel.id, panel.title).set_body(make_body(panel.id));
 }
-view.add_view({"decks", {{"deck_a", {0, 0, 60, 60}}, {"deck_b", {60, 0, 60, 60}}, {"queue", {0, 60, 120, 60}}}});
+view.add_view("Decks", {"decks", {{"deck_a", {0, 0, 60, 60}}, {"deck_b", {60, 0, 60, 60}}, {"queue", {0, 60, 120, 60}}}});
 use_panels(view);
 ```
 
-A place is `{x, y, width, height}`. The view is 120 units wide and 120 units high, for each size of the window. The smallest panel is 12 units. In a view, list each panel that the user can show there. Set `shown` to false for a panel that starts hidden.
+A place is `{x, y, width, height}`. The view is 120 units wide and 120 units high, for each size of the window. The smallest panel is 12 units. A panel that is not in the list starts hidden, and the user can show it.
 
 | The user | Result |
 | --- | --- |
@@ -181,9 +187,59 @@ Panels never overlap.
 | Key in `layout.json` | Value |
 | --- | --- |
 | `locked` | `true` when the layout is locked |
+| `view_list` | The ids of the views in their order. A view of the user has an id such as `user1` |
+| `program_views` | The ids of the views that the program had at the last save. Thus a view that the user deleted does not come back, and a new view of the program shows |
+| `view_names.<view>` | The name that the user gave to a view |
 | `views.<view>.<panel>` | The place, for example `"0 0 60 60"`. The word `hidden` after it means that the panel is hidden |
 
 Keep the ids of the views and the panels. A view with a damaged place keeps the layout of the program. A panel that is new in the program starts at its default place when that place is free.
+
+### View editor
+
+**View** > **Edit views...** opens the view editor. The user can make, copy, rename, move and delete views there. The user can also select the hot key and the panels of each view. Nothing changes until **Save**. A window can have 12 views, and it always has one or more.
+
+| Command | Hot key | Effect |
+| --- | --- | --- |
+| `view.1` to `view.12` | Ctrl+1 to Ctrl+9 for the first nine | Shows the view at this place in the list |
+| `view.next`, `view.previous` | Ctrl+Tab, Ctrl+Shift+Tab | Shows the next or the previous view |
+| `view.edit` | | Opens the view editor |
+
+The menus and the tabs show only the views that exist. When the user moves a view in the list, its hot key moves with it. On macOS, the system uses Command+Tab. Select a different hot key there.
+
+## Screen lock
+
+The screen lock is for a program that guests use at a party or in a bar. The window covers the display, the menu bar goes away, and only the commands that the program permits run. The PIN opens the lock.
+
+To add the lock to a program:
+
+1. Call `add_lock_commands` before `add_menus`.
+2. Put `app.full_screen` and `app.lock` in a menu.
+3. Override `allowed_while_locked`, and give true for each command that a guest can use.
+4. Override `lock_changed`, and show only the widgets for guests while the screen is locked.
+
+Step 4 is necessary. The lock stops commands, but it does not stop a widget that does its work without a command.
+
+| Command | Hot key | Effect |
+| --- | --- | --- |
+| `app.full_screen` | Ctrl+Shift+F | The window covers the display, or gets its frame again |
+| `app.lock` | | Locks the screen. When there is no PIN, it opens the settings page **Screen lock** |
+| `app.unlock` | | Asks for the PIN. The button **Unlock** at the top of a locked window does the same |
+
+- A PIN has 4 to 12 digits. After five wrong PINs, the program refuses all PINs for 60 seconds.
+- The close button of the window also asks for the PIN.
+- The lock stays closed after a restart of the program.
+- To remove a forgotten PIN, stop the program and delete the keys below `lock` in `frame.json`.
+
+The lock stops the guests at the screen. It does not stop a person who can use a different account or change the files of the user. What the system permits is also different:
+
+| System | While the screen is locked |
+| --- | --- |
+| macOS | The Dock, the menu bar, the change to other programs and the Force Quit window do not work. With the Accessibility permission, the hot keys of macOS do not work |
+| Windows | The window stays in front of all other windows. The Windows key, Alt+Tab, Ctrl+Esc and Ctrl+Shift+Esc do not work. Ctrl+Alt+Del and Windows+L still work |
+| Linux with X11 | The window manager keeps the window in front, and its hot keys do not work. Ctrl+Alt+F1 to F12 still work |
+| Linux with Wayland | The window covers the display. The hot keys of the desktop do not work if the desktop has the protocol `keyboard-shortcuts-inhibit` |
+
+For a computer that nobody watches, also lock down the system. [kiosk.md](../kiosk.md) gives the policies, the files and the steps for each system.
 
 ## Settings window
 

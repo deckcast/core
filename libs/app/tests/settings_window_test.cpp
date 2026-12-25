@@ -17,16 +17,6 @@
 namespace dc::app {
 namespace {
 
-/// Sends a key with modifiers to the root.
-void press(ui::Root& root, const char* text) {
-    const HotKey key = parse_hot_key(text).value();
-    ui::KeyEvent e;
-    e.key = key.key;
-    e.character = key.character;
-    e.modifiers = key.modifiers;
-    (void)root.dispatch(e);
-}
-
 /// A page with one text that must not be empty.
 class NamePage final : public SettingsPage {
 public:

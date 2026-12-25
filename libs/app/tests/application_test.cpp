@@ -240,15 +240,17 @@ public:
         /// Adds the commands, their menus and two movable panels.
         explicit View(ui::Root& root) : MainWindow(root, {}) {
             add_app_commands("Quit", "Test");
-            add_command({.id = "view.one", .label = "One", .hot_key = "Ctrl+1", .action = [] {}});
+            add_command({.id = "view.one", .label = "One", .hot_key = "Ctrl+0", .action = [] {}});
             const std::vector<PanelName> names{{"left", "Left"}, {"right", "Right"}};
             add_panel_commands(names);
-            add_menus({{"File", {"view.one", "app.settings", "app.exit"}}, {"Window", panel_menu(names)}});
+            add_menus({{"File", {"view.one", "app.settings", "app.exit"}},
+                       {"View", view_menu()},
+                       {"Window", panel_menu(names)}});
             panels = &add_body<PanelView>();
             for (const PanelName& n : names) {
                 panels->add_panel(n.id, n.title);
             }
-            panels->add_view({"main", {{"left", {0, 0, 60, 120}}, {"right", {60, 0, 60, 120}}}});
+            panels->add_view("Main", {"main", {{"left", {0, 0, 60, 120}}, {"right", {60, 0, 60, 120}}}});
             use_panels(*panels);
         }
         /// Counts the calls.

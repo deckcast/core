@@ -298,7 +298,8 @@ bool Root::dispatch(const KeyEvent& event) {
         } else if (event.key == Key::escape && !popups_.empty()) {
             close_from(popups_.size() - 1);
             used = true;
-        } else if (event.key == Key::tab) {
+        } else if (event.key == Key::tab && (event.modifiers & ~mod_shift) == 0) {
+            // Ctrl+Tab and Alt+Tab are free for the hot keys of the program.
             focus_next(shift);
             used = true;
         }
