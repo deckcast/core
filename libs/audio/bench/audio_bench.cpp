@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/audio/frame_reader.hpp>
+#include <deckcast/audio/input_buffer.hpp>
 #include <deckcast/audio/mixer.hpp>
 #include <deckcast/audio/player.hpp>
 #include <deckcast/base/types.hpp>
@@ -140,5 +141,19 @@ void BM_MixerFourPlayers(benchmark::State& state) {
     state.counters["underruns"] = static_cast<f64>(underruns);
 }
 BENCHMARK(BM_MixerFourPlayers)->Arg(256);
+
+/// Measures one mono microphone from the input device to a stereo output, in blocks of 480 frames.
+void BM_InputBuffer(benchmark::State& state) {
+    dc::audio::InputBuffer buffer(dc::audio::InputBufferConfig{});
+    const std::vector<f32> in(480, 0.1F);
+    std::vector<f32> out(480 * 2);
+    for (auto _ : state) {
+        buffer.capture(in, 1);
+        buffer.render(out, 2);
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 480);
+}
+BENCHMARK(BM_InputBuffer);
 
 }  // namespace

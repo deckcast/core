@@ -1,13 +1,17 @@
 # dc_audio
 
-`dc_audio` is layer 2 of core. It plays audio on playback devices. It uses `dc_base`, `dc_dsp` and `dc_formats`. When `DC_WITH_FFMPEG=ON`, it also uses `dc_media` to play files. miniaudio is a private dependency: the public headers do not include `miniaudio.h`.
+`dc_audio` is layer 2 of core. It plays audio on playback devices and gets audio from capture devices. It uses `dc_base`, `dc_dsp` and `dc_formats`. When `DC_WITH_FFMPEG=ON`, it also uses `dc_media` to play files. miniaudio is a private dependency: the public headers do not include `miniaudio.h`.
 
 ## Contents
 
 | Header | Contents |
 | --- | --- |
 | `deckcast/audio/source.hpp` | `AudioSource`: the interface for all objects that make audio |
-| `deckcast/audio/output.hpp` | `AudioOutput`, `OutputConfig`, `Backend`, `DeviceInfo` and `list_playback_devices` |
+| `deckcast/audio/sink.hpp` | `AudioSink`: the interface for all objects that take audio from an input |
+| `deckcast/audio/device.hpp` | `AudioDevice`: the base of the output and the input. `DeviceConfig`, `Backend`, `Latency` and `DeviceInfo` |
+| `deckcast/audio/output.hpp` | `AudioOutput`, `OutputConfig` and `list_playback_devices` |
+| `deckcast/audio/input.hpp` | `AudioInput`, `InputConfig` and `list_capture_devices`: microphones and line inputs |
+| `deckcast/audio/input_buffer.hpp` | `InputBuffer` and `InputBufferConfig`: moves the audio of an input to an output with a different clock |
 | `deckcast/audio/player.hpp` | `Player` and `PlayerConfig`: plays one file or one block of audio |
 | `deckcast/audio/mixer.hpp` | `Mixer`: adds the audio of up to 16 sources |
 | `deckcast/audio/frame_reader.hpp` | `FrameReader`: the interface that the player reads, and `PcmReader` for audio in memory |
@@ -35,6 +39,20 @@ miniaudio selects the platform API: WASAPI, DirectSound or WinMM on Windows, Cor
 - `OutputConfig::periods` is the number of periods in the device buffer. 0 lets the audio API select it.
 - `OutputConfig::latency` is `Latency::low` (small buffers, for DJ decks) or `Latency::safe` (larger buffers, for players and radio). The audio API uses it when it selects the sizes. Use `safe` on slow systems and on remote-desktop or network audio, which cannot keep up with small buffers.
 - The audio callback flushes denormal floats to zero with `dc::dsp::DenormalGuard`, so that silence does not make the CPU slow.
+
+## Input
+
+`AudioInput::open` opens a capture device for one `AudioSink`. The audio thread of the device calls `capture`, which must not allocate, lock, wait or do I/O. `InputConfig` has the same values as `OutputConfig`. The `id` comes from `list_capture_devices`. The operating system can ask the person for permission to use the microphone. Without the permission, the device does not open or it gives silence.
+
+Each device has its own clock, so an input and an output are never equally fast. `InputBuffer` is the sink of the input and the source of the output:
+
+- It takes 1 or 2 channels of the device, from `first_channel`. Thus one sound card can have many microphones.
+- It starts when it has `target_frames`. This is the latency that it adds.
+- It measures the mean fill level and changes the speed by at most 0.3 %. The interpolation is cubic.
+- When the input stops, it fades to silence. It starts again when it has the target length. `underruns` counts these gaps.
+- When it has more than 4 times the target, it removes the old audio. `overruns` counts these events.
+
+A stereo block of 480 frames uses 3.4 µs on the benchmark computer (`BM_InputBuffer`).
 
 ## Player
 
