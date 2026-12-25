@@ -29,11 +29,11 @@ enum class FileTypeRole : u8 {
 
 /// One file type.
 struct FileType {
-    std::string id;                       ///< The short name in lower case, for example "cd-project".
-    std::string name;                     ///< The name for the user, for example "Dub audio CD project".
-    std::vector<std::string> extensions;  ///< The extensions in lower case, with the dot.
-    std::vector<std::string> mime_types;  ///< The MIME types for Linux. Can be empty.
-    std::string mime_xml;  ///< The shared-mime-info element that declares the type. Empty when Linux knows the type.
+    std::string id;                         ///< The short name in lower case, for example "cd-project".
+    std::string name{};                     ///< The name for the user, for example "Dub audio CD project".
+    std::vector<std::string> extensions;    ///< The extensions in lower case, with the dot.
+    std::vector<std::string> mime_types{};  ///< The MIME types for Linux. Can be empty.
+    std::string mime_xml{};  ///< The shared-mime-info element that declares the type. Empty when Linux knows the type.
     FileTypeRole role{FileTypeRole::alternate};  ///< The claim of the program.
 };
 
