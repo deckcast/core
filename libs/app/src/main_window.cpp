@@ -4,9 +4,13 @@
 #include <deckcast/app/main_window.hpp>
 
 #include <deckcast/app/panel_view.hpp>
+#include <deckcast/app/screen_lock.hpp>
 #include <deckcast/app/settings_window.hpp>
+#include <deckcast/app/view_editor.hpp>
 #include <deckcast/ui/about.hpp>
 
+#include <algorithm>
+#include <chrono>
 #include <memory>
 #include <unordered_set>
 #include <utility>
@@ -24,6 +28,7 @@ public:
     ~Frame() override {
         window_.frame_ = nullptr;
         window_.menu_bar_ = nullptr;
+        window_.unlock_bar_ = nullptr;
         window_.pages_ = nullptr;
         window_.panels_ = nullptr;
         window_.navigation_ = nullptr;
@@ -92,10 +97,22 @@ void PageTabs::hot_keys_changed() {
     }
 }
 
-/// Turns the other tabs off.
+/// Turns the other tabs off. A hidden tab has no page.
 void PageTabs::page_shown(usize page) {
+    usize visible = 0;
+    for (ui::ToggleButton* tab : tabs_) {
+        tab->set_on(tab->visible() && visible == page);
+        visible += tab->visible() ? usize{1} : usize{0};
+    }
+}
+
+/// Reads the table again.
+void PageTabs::pages_changed() {
     for (usize i = 0; i < tabs_.size(); ++i) {
-        tabs_[i]->set_on(i == page);
+        tabs_[i]->set_visible(commands_.visible(ids_[i]));
+        if (const Command* c = commands_.find(ids_[i]); c != nullptr) {
+            tabs_[i]->set_text(c->label);
+        }
     }
 }
 
@@ -167,6 +184,9 @@ SettingsDialog* MainWindow::show_settings(std::string_view page) {
     for (auto& own : settings_pages()) {
         pages.push_back(std::move(own));
     }
+    if (unlock_bar_ != nullptr) {
+        pages.push_back(std::make_unique<ScreenLockPage>(has_pin(), [this](PinHash pin) { set_pin(std::move(pin)); }));
+    }
     if (menu_bar_ != nullptr && actions_.save_hot_keys) {
         pages.push_back(std::make_unique<HotKeysPage>(commands_, menu_bar_->layout(), [this](const HotKeys& keys) {
             set_hot_keys(keys);
@@ -221,13 +241,79 @@ void MainWindow::use_panels(PanelView& panels) {
             actions_.save_layout(settings);
         }
     });
+    update_views();
 }
 
-/// The panels read the settings.
+/// The number of views can change, so the window shows its page again.
 void MainWindow::load_layout(const Settings& saved) {
     if (panels_ != nullptr) {
         panels_->load(saved);
+        update_views();
+        show_page(panels_->current());
     }
+}
+
+/// A command with no view keeps its last label, because no menu shows it.
+void MainWindow::update_views() {
+    const auto ids = view_commands();
+    for (usize i = 0; i < panels_->count(); ++i) {
+        commands_.set_label(ids[i], panels_->views()[i].name);
+    }
+    if (navigation_ != nullptr) {
+        navigation_->pages_changed();
+        navigation_->page_shown(panels_->current());
+    }
+}
+
+/// Copies the views and their hot keys for the editor.
+ViewEditor* MainWindow::show_view_editor() {
+    if (panels_ == nullptr || panels_->locked()) {
+        return nullptr;
+    }
+    const auto ids = view_commands();
+    ViewEditorData data;
+    for (usize i = 0; i < panels_->count(); ++i) {
+        data.views.push_back({panels_->views()[i], commands_.hot_key(ids[i])});
+    }
+    data.selected = panels_->current();
+    for (const std::string& id : panels_->panel_ids()) {
+        data.panels.push_back({id, panels_->panel(id)->accessible_name()});
+    }
+    data.original = [this](std::string_view id) { return panels_ == nullptr ? nullptr : panels_->original(id); };
+    data.key_user = [this, ids](HotKey key) -> std::string {
+        for (const Command& c : commands_.commands()) {
+            if (commands_.hot_key(c.id) == key && std::ranges::find(ids, c.id) == ids.end()) {
+                return c.label;
+            }
+        }
+        return {};
+    };
+    data.save = [this](const std::vector<ViewDraft>& drafts) { save_views(drafts); };
+    return &ViewEditor::show(root_, std::move(data));
+}
+
+/// The hot key of a view moves with the view, because the commands have the numbers of the places.
+void MainWindow::save_views(const std::vector<ViewDraft>& drafts) {
+    if (panels_ == nullptr) {
+        return;
+    }
+    HotKeys keys = commands_.changed_hot_keys();
+    std::vector<NamedView> views;
+    const auto ids = view_commands();
+    for (usize i = 0; i < ids.size(); ++i) {
+        keys.erase(ids[i]);
+        if (i < drafts.size()) {
+            keys[ids[i]] = drafts[i].hot_key;
+            views.push_back(drafts[i].view);
+        }
+    }
+    panels_->set_views(std::move(views));
+    update_views();
+    set_hot_keys(keys);
+    if (actions_.save_hot_keys) {
+        actions_.save_hot_keys(commands_.changed_hot_keys());
+    }
+    show_page(panels_->current());
 }
 
 /// The commands look at the panels only when they run, because the program makes the panels later.
@@ -239,16 +325,70 @@ void MainWindow::add_panel_commands(const std::vector<PanelName>& panels) {
                  .action = [this] { panels_->set_locked(!panels_->locked()); },
                  .enabled = [this] { return panels_ != nullptr; },
                  .checked = [this] { return panels_ != nullptr && panels_->locked(); }});
-    add_command(
-        {.id = "layout.reset", .label = "Reset layout", .action = [this] { panels_->reset(); }, .enabled = unlocked});
+    add_command({.id = "layout.reset",
+                 .label = "Reset layout",
+                 .action = [this] { panels_->reset(); },
+                 .enabled = [this, unlocked] { return unlocked() && panels_->can_reset(); }});
     for (const PanelName& p : panels) {
         const auto shown = [this, id = p.id] { return panels_->count() > 0 && panels_->layout().shows(id); };
         add_command({.id = "panel." + p.id,
                      .label = p.title,
                      .action = [this, id = p.id, shown] { panels_->set_panel_shown(id, !shown()); },
-                     .enabled = [this, id = p.id, unlocked] { return unlocked() && panels_->has_panel(id); },
+                     .enabled = unlocked,
                      .checked = [this, shown] { return panels_ != nullptr && shown(); }});
     }
+
+    const auto ids = view_commands();
+    for (usize i = 0; i < ids.size(); ++i) {
+        const auto exists = [this, i] { return panels_ != nullptr && i < panels_->count(); };
+        add_command({.id = ids[i],
+                     .label = "View " + std::to_string(i + 1),
+                     .hot_key = i < 9 ? "Ctrl+" + std::to_string(i + 1) : std::string(),
+                     .action = [this, i] { show_page(i); },
+                     .enabled = exists,
+                     .checked = [this, i, exists] { return exists() && panels_->current() == i; },
+                     .visible = exists});
+    }
+    // The step is count - 1 for the previous view, so that the number does not go below 0.
+    const auto step = [this](bool forward) {
+        show_page((panels_->current() + (forward ? 1 : panels_->count() - 1)) % panels_->count());
+    };
+    const auto many = [this] { return panels_ != nullptr && panels_->count() > 1; };
+    add_command({.id = "view.next",
+                 .label = "Next view",
+                 .hot_key = "Ctrl+Tab",
+                 .action = [step] { step(true); },
+                 .enabled = many});
+    add_command({.id = "view.previous",
+                 .label = "Previous view",
+                 .hot_key = "Ctrl+Shift+Tab",
+                 .action = [step] { step(false); },
+                 .enabled = many});
+    add_command({.id = "view.edit",
+                 .label = "Edit views...",
+                 .action = [this] { (void)show_view_editor(); },
+                 .enabled = unlocked});
+}
+
+/// Counts from 1, as the hot keys do.
+std::vector<std::string> MainWindow::view_commands() {
+    std::vector<std::string> ids;
+    for (usize i = 1; i <= kMaxViews; ++i) {
+        ids.push_back("view." + std::to_string(i));
+    }
+    return ids;
+}
+
+/// Puts the views first.
+std::vector<CommandMenuItem> MainWindow::view_menu() {
+    std::vector<CommandMenuItem> items;
+    for (std::string& id : view_commands()) {
+        items.emplace_back(std::move(id));
+    }
+    for (const char* id : {"-", "view.next", "view.previous", "-", "view.edit"}) {
+        items.emplace_back(id);
+    }
+    return items;
 }
 
 /// Puts the panels first, then the layout.
@@ -261,6 +401,118 @@ std::vector<CommandMenuItem> MainWindow::panel_menu(const std::vector<PanelName>
     items.emplace_back("layout.lock");
     items.emplace_back("layout.reset");
     return items;
+}
+
+/// The row for the button is hidden until the lock closes.
+void MainWindow::add_lock_commands() {
+    add_command(
+        {.id = "app.full_screen",
+         .label = "Full screen",
+         .hot_key = "Ctrl+Shift+F",
+         .action =
+             [this] {
+                 const bool on = actions_.window_mode() == ui::WindowMode::normal;
+                 actions_.set_window_mode(on ? ui::WindowMode::full_screen : ui::WindowMode::normal);
+             },
+         .enabled = [this] { return actions_.window_mode && actions_.set_window_mode; },
+         .checked = [this] { return actions_.window_mode && actions_.window_mode() != ui::WindowMode::normal; }});
+    add_command({.id = "app.lock", .label = "Lock the screen...", .action = [this] { lock_screen(); }});
+    add_command({.id = "app.unlock", .label = "Unlock the screen...", .action = [this] { request_unlock(); }});
+    unlock_bar_ = &frame().emplace<ui::Stack>(ui::Axis::horizontal, 8.0F);
+    unlock_bar_->set_padding(ui::Insets{8, 4, 8, 4});
+    unlock_bar_->emplace<ui::Spacer>();
+    unlock_bar_->emplace<ui::Button>("Unlock").on_click([this] { request_unlock(); });
+    unlock_bar_->set_visible(false);
+}
+
+/// Permits no command.
+bool MainWindow::allowed_while_locked(std::string_view /*command*/) const {
+    return false;
+}
+
+/// Does nothing.
+void MainWindow::lock_changed(bool /*locked*/) {}
+
+/// A lock with no PIN stays open, because the user could not open it again.
+void MainWindow::load_lock(const LockState& saved) {
+    lock_ = saved;
+    lock_.locked = saved.locked && has_pin() && unlock_bar_ != nullptr;
+    if (lock_.locked) {
+        show_lock();
+    }
+}
+
+/// Saves at once, so that the lock works after a restart.
+void MainWindow::set_pin(PinHash pin) {
+    lock_.pin = std::move(pin);
+    save_lock();
+}
+
+/// Gives the present state to the program.
+void MainWindow::save_lock() const {
+    if (actions_.save_lock) {
+        actions_.save_lock(lock_);
+    }
+}
+
+/// Closes the menus and dialogs, because a guest could use them.
+void MainWindow::lock_screen() {
+    if (lock_.locked || unlock_bar_ == nullptr) {
+        return;
+    }
+    if (!has_pin()) {
+        (void)show_settings(ScreenLockPage::title);
+        return;
+    }
+    root_.close_popups();
+    lock_.locked = true;
+    save_lock();
+    show_lock();
+}
+
+/// The window goes back to the mode that it had before the lock.
+void MainWindow::show_lock() {
+    const bool locked = lock_.locked;
+    commands_.set_filter(locked
+                             ? [this](const std::string& id) { return id == "app.unlock" || allowed_while_locked(id); }
+                             : std::function<bool(const std::string&)>{});
+    unlock_bar_->set_visible(locked);
+    if (menu_bar_ != nullptr) {
+        menu_bar_->set_visible(!locked);
+    }
+    if (actions_.set_window_mode && actions_.window_mode) {
+        if (locked) {
+            mode_before_lock_ = actions_.window_mode();
+        }
+        actions_.set_window_mode(locked ? ui::WindowMode::locked : mode_before_lock_);
+    }
+    lock_changed(locked);
+    relayout();
+}
+
+/// The limit of the attempts is in the window and not in the dialog. Thus a new dialog does not give new attempts.
+void MainWindow::request_unlock() {
+    if (!lock_.locked || root_.popup_count() > 0) {
+        return;
+    }
+    show_pin_dialog(root_, [this](const std::string& typed) {
+        const std::string problem = attempts_.check(lock_.pin, typed, std::chrono::steady_clock::now());
+        if (problem.empty()) {
+            lock_.locked = false;
+            save_lock();
+            show_lock();
+        }
+        return problem;
+    });
+}
+
+/// A guest must not end the program.
+bool MainWindow::close_allowed() {
+    if (lock_.locked) {
+        request_unlock();
+        return false;
+    }
+    return can_close();
 }
 
 /// Adds the bar to the frame.

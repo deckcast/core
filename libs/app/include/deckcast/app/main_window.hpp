@@ -17,6 +17,7 @@
 #include <deckcast/app/appearance.hpp>
 #include <deckcast/app/command.hpp>
 #include <deckcast/app/page.hpp>
+#include <deckcast/app/pin.hpp>
 #include <deckcast/base/about.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
@@ -27,6 +28,8 @@ namespace dc::app {
 class PanelView;
 class SettingsDialog;
 class SettingsPage;
+class ViewEditor;
+struct ViewDraft;
 
 /// The pages of the settings window, in their order.
 using SettingsPages = std::vector<std::unique_ptr<SettingsPage>>;
@@ -63,6 +66,8 @@ public:
     virtual void page_shown(usize page) = 0;
     /// Runs after the user changed hot keys. The default does nothing.
     virtual void hot_keys_changed() {}
+    /// Runs after the names or the number of the pages changed. The default does nothing.
+    virtual void pages_changed() {}
 
 protected:
     /// Makes the base part.
@@ -75,14 +80,16 @@ protected:
 /// A row of tabs. Each tab runs a command, and is on while its page is on the screen.
 class PageTabs final : public ui::Stack, public Navigation {
 public:
-    /// Makes one tab for each command. Tab 0 is for page 0. The label of the command is the text, and the hot key is
-    /// the tooltip. The table must live longer than the tabs.
+    /// Makes one tab for each command. The first visible tab is for page 0. The label of the command is the text, and
+    /// the hot key is the tooltip. The table must live longer than the tabs.
     PageTabs(const CommandTable& commands, const std::vector<std::string>& ids);
 
     /// Turns on the tab of the page.
     void page_shown(usize page) override;
     /// Writes the new hot keys in the tooltips.
     void hot_keys_changed() override;
+    /// Writes the new labels, and hides the tabs of commands that are not visible.
+    void pages_changed() override;
 
 private:
     const CommandTable& commands_;
@@ -106,6 +113,9 @@ struct WindowActions {
     std::function<Appearance()> appearance{};                 ///< Gives the look of the program.
     std::function<void(const Appearance&)> set_appearance{};  ///< Changes the look and saves it.
     std::function<void(const HotKeys&)> save_hot_keys{};      ///< Saves the hot keys that are not the defaults.
+    std::function<void(ui::WindowMode)> set_window_mode{};    ///< Changes how the window uses its display.
+    std::function<ui::WindowMode()> window_mode{};            ///< Gives how the window uses its display.
+    std::function<void(const LockState&)> save_lock{};        ///< Saves the PIN and the lock of the screen.
     std::function<void(const Settings&)> save_layout{};       ///< Saves the places of the movable panels.
 };
 
@@ -145,6 +155,27 @@ public:
     /// Gives nullptr when there is no page.
     SettingsDialog* show_settings(std::string_view page = {});
 
+    /// Opens the window to make, change and delete the views of the movable panels. Gives nullptr when the window has
+    /// no movable panels or when the layout is locked.
+    ViewEditor* show_view_editor();
+
+    /// Uses the saved PIN, and locks the screen when it was locked at the last end of the program. Thus a restart does
+    /// not open the lock.
+    void load_lock(const LockState& saved);
+    /// Sets the PIN for the lock and saves it. An empty PIN removes it. Do not call it while the screen is locked.
+    void set_pin(PinHash pin);
+    /// Tells if the lock has a PIN.
+    [[nodiscard]] bool has_pin() const noexcept { return !lock_.pin.empty(); }
+    /// Locks the screen: the window covers the display, the menu bar goes away, and only the commands of
+    /// allowed_while_locked run. Without a PIN, it opens the settings window at the page for the PIN.
+    void lock_screen();
+    /// Tells if the screen is locked.
+    [[nodiscard]] bool screen_locked() const noexcept { return lock_.locked; }
+    /// Asks for the PIN, and opens the lock when it is right. Does nothing when the screen is not locked.
+    void request_unlock();
+    /// Asks can_close. While the screen is locked, it asks for the PIN and gives false.
+    [[nodiscard]] bool close_allowed();
+
     /// Tells if the program can close now. To ask the user, show a dialog, give false, and call quit() from the
     /// dialog. The default gives true.
     [[nodiscard]] virtual bool can_close() { return true; }
@@ -163,6 +194,18 @@ protected:
     /// Adds the commands that each program has: "app.exit" (Ctrl+Q) with the label, "app.mode" (Ctrl+Shift+D),
     /// "app.settings" and "app.about". The name of the program is in the label of "app.about".
     void add_app_commands(std::string exit_label, const std::string& program);
+
+    /// Adds "app.full_screen" (Ctrl+Shift+F), "app.lock" and "app.unlock", and the page for the PIN in the settings
+    /// window. While the screen is locked, a row with the button Unlock is at the place of the menu bar. Call it before
+    /// add_menus. Put "app.full_screen" and "app.lock" in a menu.
+    void add_lock_commands();
+    /// Tells if a command can run while the screen is locked. The default permits none. Override it for a page for
+    /// guests.
+    [[nodiscard]] virtual bool allowed_while_locked(std::string_view command) const;
+    /// Runs after the lock changed. Override it to show only the widgets for guests while the screen is locked: the
+    /// lock stops commands, but it does not stop a widget that does its work without a command. The default does
+    /// nothing.
+    virtual void lock_changed(bool locked);
 
     /// Adds the menu bar. Add the commands first.
     CommandMenuBar& add_menus(std::vector<CommandMenu> menus);
@@ -187,10 +230,15 @@ protected:
     /// Uses movable panels for the pages, and saves each change of the user. Call add_panel_commands first.
     void use_panels(PanelView& panels);
     /// Adds the commands for movable panels: "layout.lock" (Ctrl+L), "layout.reset", and "panel.<id>" for each panel to
-    /// show or hide it. Call it before add_menus.
+    /// show or hide it. For the views, it adds "view.1" to "view.12" (Ctrl+1 to Ctrl+9 for the first nine),
+    /// "view.next" (Ctrl+Tab), "view.previous" (Ctrl+Shift+Tab) and "view.edit". Call it before add_menus.
     void add_panel_commands(const std::vector<PanelName>& panels);
     /// Gives the entries of the Window menu for the commands of add_panel_commands.
     [[nodiscard]] static std::vector<CommandMenuItem> panel_menu(const std::vector<PanelName>& panels);
+    /// Gives the ids "view.1" to "view.12" of add_panel_commands, for PageTabs. Only the views that exist show.
+    [[nodiscard]] static std::vector<std::string> view_commands();
+    /// Gives the entries of the View menu for the commands of add_panel_commands.
+    [[nodiscard]] static std::vector<CommandMenuItem> view_menu();
     /// Uses a navigation for show_page. It is a widget in the frame, or a member of the derived class.
     void use_navigation(Navigation& navigation) { navigation_ = &navigation; }
     /// Adds the status bar.
@@ -221,10 +269,24 @@ private:
     /// Gives the outer column.
     [[nodiscard]] ui::Stack& frame() const;
 
+    /// Shows or hides the menu bar and changes the mode of the window for the lock.
+    void show_lock();
+    /// Saves the PIN and the lock.
+    void save_lock() const;
+
+    /// Shows the present names of the views in the commands and the navigation.
+    void update_views();
+    /// Uses the views and the hot keys of the view editor, and saves them.
+    void save_views(const std::vector<ViewDraft>& drafts);
+
     CommandTable commands_;
     WindowActions actions_;
     Frame* frame_;  ///< The outer column, or nullptr after the root deleted it.
     CommandMenuBar* menu_bar_{nullptr};
+    ui::Stack* unlock_bar_{nullptr};
+    LockState lock_;
+    AttemptLimit attempts_;
+    ui::WindowMode mode_before_lock_{ui::WindowMode::normal};
     PageHost* pages_{nullptr};
     PanelView* panels_{nullptr};
     Navigation* navigation_{nullptr};

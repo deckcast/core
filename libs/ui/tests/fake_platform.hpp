@@ -39,6 +39,7 @@ struct FakeState {
     std::vector<AccessUpdate> access_updates;
     std::optional<FileDialogStatus> native_dialog;  ///< The answer of the system dialog, or none for no dialog.
     int dialog_calls{0};
+    WindowMode mode{WindowMode::normal};
 };
 
 /// A window that records the frames that it gets.
@@ -66,6 +67,8 @@ public:
     [[nodiscard]] f32 scale() const override { return scale_; }
     /// Records the title.
     void set_title(const std::string& title) override { state_.title = title; }
+    /// Records the mode.
+    void set_mode(WindowMode mode) override { state_.mode = mode; }
     /// Records the frame size and the first pixel.
     void present(const u32* pixels, int width, int height) override {
         ++state_.presents;

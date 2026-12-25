@@ -80,6 +80,8 @@ public:
     [[nodiscard]] virtual f32 scale() const = 0;
     /// Changes the title.
     virtual void set_title(const std::string& title) = 0;
+    /// Makes the window cover its display, or gives it its old place and size again. The default does nothing.
+    virtual void set_mode(WindowMode mode) { (void)mode; }
     /// Shows a frame. The pixels are 0xAARRGGBB values, row by row from the top, width × height physical pixels.
     virtual void present(const u32* pixels, int width, int height) = 0;
     /// Turns the input method on or off. dc_ui calls it when the focus moves to or from a widget that takes text,

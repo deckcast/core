@@ -76,6 +76,10 @@ private:
 /// Gives the HMAC-SHA-256 of data with a key that is text.
 [[nodiscard]] Sha256Digest hmac_sha256(std::string_view key, std::string_view data) noexcept;
 
+/// Derives a key from a password with PBKDF2-HMAC-SHA-256 (RFC 8018), and gives its first 32 bytes. More iterations
+/// make it slower to guess the password. iterations is 1 or more.
+[[nodiscard]] Sha256Digest pbkdf2_sha256(std::string_view password, std::string_view salt, u32 iterations);
+
 /// Gives bytes as Base64 text with the standard alphabet and "=" padding (RFC 4648).
 [[nodiscard]] std::string to_base64(std::span<const u8> data);
 

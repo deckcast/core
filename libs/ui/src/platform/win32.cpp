@@ -256,6 +256,9 @@ public:
     /// Sets the window title.
     void set_title(const std::string& title) override { SetWindowTextW(hwnd_, widen(title).c_str()); }
 
+    /// Removes the frame of the window and covers the monitor, or gives the old frame and place back.
+    void set_mode(WindowMode mode) override;
+
     /// Copies the frame to the window with SetDIBitsToDevice.
     void present(const u32* pixels, int width, int height) override;
 
@@ -317,11 +320,17 @@ private:
     /// Sends the composition and the text of a step of the code point entry.
     void apply(const CodePointEntry::Step& step);
 
+    /// Puts the window over the full monitor that it is on, in front of all others when the mode is locked.
+    void cover_monitor();
+
     HWND hwnd_{nullptr};
 #if defined(DC_UI_HAS_ACCESSKIT)
     std::unique_ptr<AccessKitAdapter> access_;
 #endif
     DWORD style_{0};
+    DWORD normal_style_{0};           ///< The style for WindowMode::normal.
+    WINDOWPLACEMENT normal_place_{};  ///< The place before the window covered the monitor.
+    WindowMode mode_{WindowMode::normal};
     WindowEvents& events_;
     Size size_;
     Size min_size_;
@@ -342,6 +351,7 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
     if (!options.resizable) {
         style_ &= ~static_cast<DWORD>(WS_THICKFRAME | WS_MAXIMIZEBOX);
     }
+    normal_style_ = style_;
     const std::wstring title = widen(options.title);
     hwnd_ = CreateWindowExW(0, class_name, title.c_str(), style_, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
                             CW_USEDEFAULT, nullptr, nullptr, instance, this);
@@ -368,6 +378,41 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
 #endif
     ShowWindow(hwnd_, SW_SHOW);
     return true;
+}
+
+/// Keeps the place of the normal window, also when it is maximized.
+void Win32Window::set_mode(WindowMode mode) {
+    const bool was_normal = mode_ == WindowMode::normal;
+    mode_ = mode;
+    if (mode != WindowMode::normal) {
+        if (was_normal) {
+            normal_place_.length = sizeof(normal_place_);
+            GetWindowPlacement(hwnd_, &normal_place_);
+            style_ = WS_POPUP;
+            SetWindowLongPtrW(hwnd_, GWL_STYLE, static_cast<LONG_PTR>(style_ | WS_VISIBLE));
+        }
+        cover_monitor();
+        return;
+    }
+    if (was_normal) {
+        return;
+    }
+    style_ = normal_style_;
+    SetWindowLongPtrW(hwnd_, GWL_STYLE, static_cast<LONG_PTR>(style_ | WS_VISIBLE));
+    SetWindowPlacement(hwnd_, &normal_place_);
+    SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+}
+
+/// Uses the full monitor and not the work area, so that the taskbar is behind the window.
+void Win32Window::cover_monitor() {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &info) == FALSE) {
+        return;
+    }
+    const RECT& r = info.rcMonitor;
+    SetWindowPos(hwnd_, mode_ == WindowMode::locked ? HWND_TOPMOST : HWND_NOTOPMOST, r.left, r.top, r.right - r.left,
+                 r.bottom - r.top, SWP_FRAMECHANGED);
 }
 
 /// Copies the frame to the client area. The pixels are top-down 32-bit BGRA, which is the DIB format.
@@ -506,12 +551,21 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
             return 0;
         case msg_dpi_changed: {
             scale_ = static_cast<f32>(HIWORD(wparam)) / 96.0f;
-            const auto* r = reinterpret_cast<const RECT*>(lparam);
-            SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
+            if (mode_ == WindowMode::normal) {
+                const auto* r = reinterpret_cast<const RECT*>(lparam);
+                SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+            } else {
+                cover_monitor();
+            }
             update_size();
             return 0;
         }
+        case WM_DISPLAYCHANGE:
+            if (mode_ != WindowMode::normal) {
+                cover_monitor();  // The monitor has a new resolution, or is gone.
+            }
+            return 0;
         case WM_GETMINMAXINFO: {
             auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
             const SIZE min = outer_size(static_cast<int>(std::lround(min_size_.width * scale_)),

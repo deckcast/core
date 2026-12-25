@@ -104,6 +104,11 @@ public:
     /// nothing changed.
     bool move_edge(std::string_view panel, LayoutAxis axis, bool end, int delta);
 
+    /// Adds a hidden panel, so that the user can show it later. Does nothing when the view has the panel.
+    void add_hidden(std::string panel);
+    /// Gives a copy of the layout for a view with a different id.
+    [[nodiscard]] ViewLayout with_id(std::string id) const;
+
     /// Hides a panel. Its space stays free. Gives false when nothing changed.
     bool hide(std::string_view panel);
     /// Shows a panel at its last place. When a different panel is there, it goes in the largest free space, or takes

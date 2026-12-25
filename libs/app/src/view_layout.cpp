@@ -213,6 +213,20 @@ bool ViewLayout::move_edge(std::string_view panel, LayoutAxis axis, bool end, in
     return true;
 }
 
+/// The place is the full view, so show finds a free place for it.
+void ViewLayout::add_hidden(std::string panel) {
+    if (find(panel) == nullptr) {
+        places_.push_back({.panel = std::move(panel), .rect = {}, .shown = false});
+    }
+}
+
+/// Changes only the id.
+ViewLayout ViewLayout::with_id(std::string id) const {
+    ViewLayout out = *this;
+    out.id_ = std::move(id);
+    return out;
+}
+
 /// Keeps the place for the next show.
 bool ViewLayout::hide(std::string_view panel) {
     PanelPlace* place = edit(panel);

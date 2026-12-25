@@ -109,6 +109,10 @@ public:
     /// Sets the title of the toplevel.
     void set_title(const std::string& title) override;
 
+    /// Asks the compositor for a full-screen window. A program cannot stay in front on Wayland, so a locked window is
+    /// the same as a full-screen window.
+    void set_mode(WindowMode mode) override;
+
     /// Copies the frame into a free shared memory buffer and commits it.
     void present(const u32* pixels, int width, int height) override;
 
@@ -210,6 +214,8 @@ private:
     std::vector<wl_output*> outputs_;
     Size size_;
     Size pending_{};
+    Size normal_size_{};  ///< The size to use after full screen, or zero.
+    WindowMode mode_{WindowMode::normal};
     Rect caret_{};
     int scale_{1};
     bool configured_{false};
@@ -535,6 +541,18 @@ void WaylandWindow::set_title(const std::string& title) {
     xdg_toplevel_set_title(toplevel_, title.c_str());
 }
 
+/// Keeps the size, because the compositor can ask the program to choose the size after full screen.
+void WaylandWindow::set_mode(WindowMode mode) {
+    const bool was_normal = mode_ == WindowMode::normal;
+    mode_ = mode;
+    if (mode != WindowMode::normal && was_normal) {
+        normal_size_ = size_;
+        xdg_toplevel_set_fullscreen(toplevel_, nullptr);
+    } else if (mode == WindowMode::normal && !was_normal) {
+        xdg_toplevel_unset_fullscreen(toplevel_);
+    }
+}
+
 /// Destroys the wl_buffer and unmaps the memory.
 void WaylandWindow::destroy(ShmBuffer& b) {
     if (b.buffer != nullptr) {
@@ -657,6 +675,8 @@ void WaylandWindow::surface_configure(void* data, xdg_surface* surface, u32 seri
     Size next = w->size_;
     if (w->pending_.width > 0 && w->pending_.height > 0) {
         next = w->pending_;
+    } else if (w->mode_ == WindowMode::normal && w->normal_size_.width > 0) {
+        next = std::exchange(w->normal_size_, Size{});
     }
     const bool first = !w->configured_;
     w->configured_ = true;
