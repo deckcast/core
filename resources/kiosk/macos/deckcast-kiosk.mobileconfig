@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadIdentifier</key>
+	<string>org.deckcast.kiosk</string>
+	<key>PayloadUUID</key>
+	<string>6576C3ED-897F-500A-A987-20A5F46BF9C3</string>
+	<key>PayloadDisplayName</key>
+	<string>DeckCast guest terminal</string>
+	<key>PayloadDescription</key>
+	<string>Locks down a Mac that guests use. Remove the profile to undo it.</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.loginwindow</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.deckcast.kiosk.loginwindow</string>
+			<key>PayloadUUID</key>
+			<string>AD431690-02A1-5285-ADF7-8D16C2C38B0B</string>
+			<key>PayloadDisplayName</key>
+			<string>Login window</string>
+			<key>DisableConsoleAccess</key>
+			<true/>
+			<key>DisableScreenLockImmediate</key>
+			<true/>
+			<key>LogOutDisabledWhileLoggedIn</key>
+			<true/>
+			<key>PowerOffDisabledWhileLoggedIn</key>
+			<true/>
+			<key>RestartDisabledWhileLoggedIn</key>
+			<true/>
+			<key>ShutDownDisabledWhileLoggedIn</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.applicationaccess</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.deckcast.kiosk.applicationaccess</string>
+			<key>PayloadUUID</key>
+			<string>8D74CB1B-DFC3-5BE4-B136-C4908878C89D</string>
+			<key>PayloadDisplayName</key>
+			<string>Restrictions</string>
+			<key>allowAirDrop</key>
+			<false/>
+			<key>allowAssistant</key>
+			<false/>
+			<key>allowDictation</key>
+			<false/>
+			<key>allowScreenShot</key>
+			<false/>
+		</dict>
+	</array>
+</dict>
+</plist>

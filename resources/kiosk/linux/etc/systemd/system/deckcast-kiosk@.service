@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 The DeckCast authors
+
+# Shows one program on the display, in the Cage compositor, as the user "kiosk". Cage has no hot keys and no desktop.
+# Do not add the option -s of Cage, because it lets a guest change to a text console.
+
+[Unit]
+Description=DeckCast guest terminal on %I
+After=systemd-user-sessions.service plymouth-quit-wait.service
+Before=graphical.target
+ConditionPathExists=/dev/tty0
+Wants=dbus.socket systemd-logind.service
+After=dbus.socket systemd-logind.service
+Conflicts=getty@%i.service
+After=getty@%i.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/default/deckcast-kiosk
+ExecStart=/usr/bin/cage -- ${PROGRAM}
+Restart=always
+RestartSec=1
+User=kiosk
+PAMName=deckcast-kiosk
+UtmpIdentifier=%I
+UtmpMode=user
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target
+Alias=display-manager.service
+DefaultInstance=tty1

@@ -9,6 +9,7 @@
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
 | [building.md](building.md) | How to build core and run the tests |
 | [ci-test-selection.md](ci-test-selection.md) | How CI selects the tests and the black-box checks of a pull request, and when it runs all of them |
+| [kiosk.md](kiosk.md) | How to lock down a guest terminal: the keys that the program stops, the Windows policies and registry keys, the macOS profile and the Linux settings |
 | [contributing.md](contributing.md) | Code rules, documentation rules and clean-room rules |
 | [cla/README.md](cla/README.md) | The contributor licence agreement and how to sign it |
 | [books/README.md](books/README.md) | The disc books: our own descriptions of the CD formats (Red, Yellow, Green, Orange, White, Blue, Beige, Scarlet) and the DVD formats (read-only, recordable, file system, DVD-Video, DVD-Audio, DVD-VR) |

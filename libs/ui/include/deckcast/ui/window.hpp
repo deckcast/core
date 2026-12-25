@@ -54,8 +54,8 @@ enum class Renderer {
 enum class WindowMode {
     normal,       ///< A window with a frame.
     full_screen,  ///< The window covers its display. The user can still go to other programs.
-    locked,       ///< As full_screen, and the window stays in front as far as the system permits. On macOS, the user
-                  ///< cannot go to a different program. On the other systems, some system keys still work.
+    locked,       ///< As full_screen, and the window stays in front and takes the system keys, as far as the system
+                  ///< permits. docs/kiosk.md tells what each system permits.
 };
 
 /// The settings for a new window.
