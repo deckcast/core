@@ -227,6 +227,73 @@ CREATE INDEX broadcast_campaign_channel ON broadcast_campaign (channel_id);
 CREATE INDEX broadcast_advert_campaign ON broadcast_campaign_advert (campaign_id);
 )sql";
 
+/// Version 5: the messages, the stories and the scripts. A story has its text in parts, because the largest text of a
+/// column is different on each back end. The unique keys are also the indexes, so no other index is necessary.
+constexpr std::string_view v5 = R"sql(
+{TABLE} broadcast_message (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    kind INTEGER NOT NULL,
+    outside_key {TEXT}(200) DEFAULT '' NOT NULL,
+    sender {TEXT}(200) DEFAULT '' NOT NULL,
+    sender_name {TEXT}(200) DEFAULT '' NOT NULL,
+    message_text {TEXT}(2000) DEFAULT '' NOT NULL,
+    file_path {TEXT}(500) DEFAULT '' NOT NULL,
+    request_id BIGINT DEFAULT 0 NOT NULL,
+    received_ms BIGINT NOT NULL,
+    message_state INTEGER NOT NULL,
+    hold_reason INTEGER NOT NULL,
+    person_name {TEXT}(200) DEFAULT '' NOT NULL,
+    changed_ms BIGINT DEFAULT 0 NOT NULL,
+    UNIQUE (channel_id, received_ms, id),
+    UNIQUE (channel_id, outside_key, id),
+    UNIQUE (channel_id, sender, received_ms, id),
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_story (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    title {TEXT}(200) NOT NULL,
+    writer_name {TEXT}(200) DEFAULT '' NOT NULL,
+    story_state INTEGER NOT NULL,
+    changed_ms BIGINT NOT NULL,
+    revision BIGINT NOT NULL,
+    UNIQUE (channel_id, changed_ms, id),
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_story_text (
+    id {ID},
+    story_id BIGINT NOT NULL,
+    part_index BIGINT NOT NULL,
+    part_text {TEXT}(2000) NOT NULL,
+    UNIQUE (story_id, part_index),
+    FOREIGN KEY (story_id) REFERENCES broadcast_story (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_script (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    title {TEXT}(200) NOT NULL,
+    airs_ms BIGINT NOT NULL,
+    length_ms BIGINT NOT NULL,
+    words_per_minute BIGINT NOT NULL,
+    UNIQUE (channel_id, airs_ms, id),
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_script_item (
+    id {ID},
+    script_id BIGINT NOT NULL,
+    item_index BIGINT NOT NULL,
+    story_id BIGINT NOT NULL,
+    UNIQUE (script_id, item_index),
+    UNIQUE (story_id, id),
+    FOREIGN KEY (script_id) REFERENCES broadcast_script (id) ON DELETE CASCADE
+){END};
+)sql";
+
 }  // namespace
 
 /// Makes the steps one time, at the first use.
@@ -235,7 +302,8 @@ std::span<const db::Migration> schema_of(db::Backend backend) {
         {1, "channels, shows, show times and changes", v1, v1_indexes},
         {2, "clockwheels, automation settings, rundowns and the as-run log", v2, v2_indexes},
         {3, "alarms", v3, {}},
-        {4, "campaigns and recordings", v4, v4_indexes}};
+        {4, "campaigns and recordings", v4, v4_indexes},
+        {5, "messages, stories and scripts", v5, {}}};
     return schema.steps(backend);
 }
 

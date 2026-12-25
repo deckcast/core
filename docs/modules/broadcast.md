@@ -1,6 +1,6 @@
 # dc_broadcast
 
-`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, the log of what played, the alarms, the campaigns, the index of the recordings, and the reports. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
+`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, the log of what played, the alarms, the campaigns, the index of the recordings, the messages, the scripts, and the reports. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -24,6 +24,10 @@ These functions are not for the audio thread, because they allocate and use the 
 | `deckcast/broadcast/campaign_store.hpp` | `CampaignStore`: the campaigns in a database |
 | `deckcast/broadcast/spot_picker.hpp` | `SpotPicker`: the interface between the rundown and the choice of the adverts |
 | `deckcast/broadcast/recording_index.hpp` | `RecordingIndex`, `Recording` and `clip_parts()`: which file has a time, and which files are old |
+| `deckcast/broadcast/moderation.hpp` | `Message`, `ModerationRules` and `Moderator`: the messages of the listeners and the rules for them |
+| `deckcast/broadcast/inbox.hpp` | `Inbox`: the messages in a database |
+| `deckcast/broadcast/script.hpp` | `Story`, `Script`, `read_time_ms()` and `script_times()`: the texts of a newsroom and their times |
+| `deckcast/broadcast/script_store.hpp` | `ScriptStore`: the stories and the scripts in a database |
 | `deckcast/broadcast/reports.hpp` | The as-run, proof-of-play, campaign, music and alarm reports, and the report of use for SoundExchange |
 | `deckcast/broadcast/segment_timer.hpp` | `SegmentTimer`, `local_ms_of_day()`, `ms_to_top_of_hour()` and `format_clock()` |
 | `deckcast/broadcast/plan_store.hpp` | `PlanStore`: the interface to the plans |
@@ -205,6 +209,37 @@ A station keeps a recording of its output for some weeks or months. A recorder o
 - `keep()` protects the files of a time, for example for a complaint.
 - `expired()` gives the files that are older than the keep time. The program removes each file, and then calls `remove()`.
 
+## Inbox
+
+A program gets the messages from the telephone, email, chat or web service, and gives them to `Inbox::receive()`. The library has no connection to these services.
+
+A `Moderator` applies the rules of the channel. A blocked sender, a blocked word, a link or too many messages from one sender hold the message. The rules do not refuse a message: a person examines it.
+
+A blocked word is found only as a full word. Capital letters, accents and punctuation make no difference. The rules do not find a word with changed letters, for example with a number in the place of a letter.
+
+| State | Next states |
+| --- | --- |
+| `waiting`, `held` | `approved`, `refused` |
+| `approved` | `used`, `refused` |
+| `refused` | `approved` |
+| `used` | None |
+
+Thus no message goes on air before a person approves it. `Inbox::change()` keeps the name of the person and the time.
+
+A service can send a message two times. The second message with the same outside key changes nothing.
+
+The messages hold personal data. `remove_before()` removes the messages that are older than the keep time of the station. `remove_sender()` removes all the messages of one person.
+
+## Stories and scripts
+
+A `Story` is a text for a presenter, and a `Script` is the list of the stories of one program. A part in square brackets is a note, and the presenter does not read it. A note that ends with a time, such as `[Clip of the mayor 0:35]`, adds this time.
+
+`read_time_ms()` counts the words and uses the speed of the presenter, which is usually 180 words for each minute. Two digits count as one word, and so do two characters of Chinese or Japanese. The time is an estimate.
+
+`script_times()` gives the start of each story, the time that is too much, and the number of the stories that no editor approved.
+
+Two persons can write the same story. `ScriptStore::save()` compares the revision. When a different person saved the story first, it gives `ErrorCode::conflict`, so that no text is lost. The database keeps the text in parts of 2000 bytes, because the largest text of a column is different on each back end.
+
 ## Reports
 
 Each function gives a `dc::Report`. A writer of [dc_base](base.md) makes a CSV or a PDF file from it.
@@ -229,7 +264,7 @@ The times are local times with their offset from UTC. Thus the hour that occurs 
 
 `save()` adds a row when its key is 0, and changes the row when it has a key. A row does not move to a different parent. `remove()` removes a row and all the rows below it.
 
-`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel. `AlarmLog` records the entity `alarm`, `CampaignStore` the entity `campaign`, and `RecordingIndex` the entity `recording`, each with the key of its row.
+`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel. `AlarmLog` records the entity `alarm`, `CampaignStore` the entity `campaign`, `RecordingIndex` the entity `recording`, and `ScriptStore` the entities `story` and `script`, each with the key of its row. `Inbox` records the entity `inbox` with the key of the channel.
 
 ## Tables
 
@@ -250,6 +285,11 @@ The times are local times with their offset from UTC. Thus the hour that occurs 
 | `broadcast_campaign` | The campaigns | Channel |
 | `broadcast_campaign_advert` | The adverts of the campaigns | Campaign |
 | `broadcast_recording` | The index of the recordings | None |
+| `broadcast_message` | The messages | Channel |
+| `broadcast_story` | The stories | Channel |
+| `broadcast_story_text` | The parts of the texts | Story |
+| `broadcast_script` | The scripts | Channel |
+| `broadcast_script_item` | The lists of the stories | Script |
 
 ## Benchmarks
 
@@ -279,3 +319,6 @@ These times are from a different, slower computer of the same kind:
 | Count the plays of one month | 1.7 ms |
 | Select the adverts of one day (288 breaks) from 200 campaigns | 3.8 ms |
 | Find the recordings of 2 hours in 90 days | 15 µs |
+| Apply the rules to a message of 500 bytes, with 200 blocked words | 0.17 ms |
+| Receive a message, with 100,000 messages in the inbox | 95 µs |
+| Find the read time of a story of 100,000 bytes | 0.5 ms |

@@ -113,10 +113,7 @@ Result<void> DayLog::save(ChannelId channel, const Rundown& rundown) {
     if (!batch) {
         return batch.error();
     }
-    const auto known = db::read_row<s64>(
-        *db_, "SELECT id FROM broadcast_channel ", "WHERE id = ?", {channel},
-        [](const db::Statement& s) { return s.column_int(0); }, "The channel does not exist.");
-    if (!known) {
+    if (auto known = detail::require_channel(*db_, channel); !known) {
         return known.error();
     }
     // Late adverts can start after the last hour.

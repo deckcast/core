@@ -12,9 +12,8 @@
 
 namespace dc::broadcast::detail {
 
-/// Gives a text of at most 200 bytes, the size of the columns. It does not cut a UTF-8 character.
-inline std::string fit(std::string_view text) {
-    constexpr usize max_text = 200;
+/// Gives a text of at most max_text bytes. Most of the columns have 200. It does not cut a UTF-8 character.
+inline std::string fit(std::string_view text, usize max_text = 200) {
     usize size = text.size();
     if (size > max_text) {
         size = max_text;

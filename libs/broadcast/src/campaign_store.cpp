@@ -82,12 +82,8 @@ Result<CampaignId> CampaignStore::save(const Campaign& c) {
     const s64 weekdays = c.weekdays & 0x7F;
     const s64 paused = c.paused ? 1 : 0;
     if (id == 0) {
-        // The error of a foreign key is different on each back end.
-        const auto channel = db::read_row<s64>(
-            *db_, "SELECT id FROM broadcast_channel ", "WHERE id = ?", {c.channel},
-            [](const db::Statement& s) { return s.column_int(0); }, "The channel does not exist.");
-        if (!channel) {
-            return channel.error();
+        if (auto known = detail::require_channel(*db_, c.channel); !known) {
+            return known.error();
         }
         if (auto ran =
                 db_->run("INSERT INTO broadcast_campaign (channel_id, campaign_name, customer, from_day, to_day, "
