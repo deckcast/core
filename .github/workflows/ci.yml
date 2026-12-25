@@ -830,6 +830,7 @@ jobs:
             build/${{ matrix.preset }}/libs/ui/golden-failures
             build/${{ matrix.preset }}/libs/app/golden-failures
             build/${{ matrix.preset }}/libs/venue_ui/golden-failures
+            build/${{ matrix.preset }}/libs/broadcast_ui/golden-failures
           if-no-files-found: ignore
       - name: Save the caches
         if: always()
@@ -917,6 +918,7 @@ jobs:
             build/linux-i686/libs/ui/golden-failures
             build/linux-i686/libs/app/golden-failures
             build/linux-i686/libs/venue_ui/golden-failures
+            build/linux-i686/libs/broadcast_ui/golden-failures
           if-no-files-found: ignore
       - name: Show ccache statistics
         if: always()

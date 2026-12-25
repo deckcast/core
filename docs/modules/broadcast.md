@@ -1,6 +1,6 @@
 # dc_broadcast
 
-`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, and the log of what played. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are for `dc_broadcast_ui`.
+`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, and the log of what played. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -13,9 +13,11 @@ These functions are not for the audio thread, because they allocate and use the 
 | `deckcast/broadcast/tick_rate.hpp` | `TickRate`: the milliseconds of radio or the frames of TV |
 | `deckcast/broadcast/rotation.hpp` | `Rotation`: the choice of the next song, with weights and separation rules |
 | `deckcast/broadcast/rundown.hpp` | `RundownMaker`, `Rundown`, `RundownItem`, `MediaItem` and `RundownProblem` |
+| `deckcast/broadcast/rundown_edit.hpp` | `insert_item()`, `replace_item()`, `remove_item()`, `move_item()`, `retime()` and `find_gaps()`: the changes of a rundown |
 | `deckcast/broadcast/runner.hpp` | `RundownRunner`: the base class that plays a rundown |
 | `deckcast/broadcast/as_run.hpp` | `AsRunEntry` and `AsRunState`: one entry of the log |
 | `deckcast/broadcast/day_log.hpp` | `DayLog`: the rundowns and the as-run logs in a database |
+| `deckcast/broadcast/day_summary.hpp` | `summarize()` and `DaySummary`: the numbers of one day, from the log and the rundown |
 | `deckcast/broadcast/segment_timer.hpp` | `SegmentTimer`, `local_ms_of_day()`, `ms_to_top_of_hour()` and `format_clock()` |
 | `deckcast/broadcast/plan_store.hpp` | `PlanStore`: the interface to the plans |
 | `deckcast/broadcast/local_plan_store.hpp` | `LocalPlanStore`: the plans in a database |
@@ -102,6 +104,18 @@ The same plan, library and plays always give the same rundown. The order of the 
 
 All the times are UTC in milliseconds. A TV channel sets `ChannelRules::rate`, for example 30000/1001. Then each item starts at a frame and its length is a number of frames. `TickRate::to_tick()` gives the exact frame back from a time. Radio uses the same code with 1000 ticks in one second.
 
+## Changes of a rundown
+
+A change has two steps. First, `insert_item()`, `replace_item()`, `remove_item()` or `move_item()` changes the list and gives an index. Then `retime()` gives new times to the items from this index.
+
+- A soft item starts at the end of the item before it. A hard item keeps its time and cuts the item before it.
+- An item that was cut gets more of its length back when there is time.
+- A song that has no time before a hard start is in `Retimed::left_out`. When an item of a different kind has no time, `retime()` gives an error, because an advert must not go away without a message.
+- A graphic goes with the item below it.
+- `move_item()` gives an error when an item would go before a hard start that has no free time before it.
+
+`find_gaps()` finds the times in which nothing is planned.
+
 ## Rotation
 
 `Rotation` first draws a category by its weight. Then it takes the item in it that played least recently and that obeys the separation rules. When no item obeys the rules, it takes the item that played least recently, so that the station does not go silent.
@@ -135,6 +149,8 @@ Use the runner on one control thread. It must not be on the audio thread.
 `DayLog::save()` replaces the rundown of its hours. `DayLog::append()` adds as-run entries. The as-run log stays when a person removes the channel, because a station must keep its records. A text longer than 200 bytes is cut.
 
 A runner logs an item at its end. After a failure of the computer, the item that was on air is not in the log.
+
+`summarize()` counts the items on air, the items that were not planned, the items that failed, the adverts and the hard starts on time. It also gives the largest difference from the plan in each local hour. An item is on time when the difference is not more than `on_time_ms`.
 
 ## Stores
 
@@ -180,3 +196,5 @@ These times are from a different, slower computer of the same kind:
 | Save a rundown of 24 hours | 0.9 ms |
 | Add an entry to an as-run log of 150,000 entries | 22 µs |
 | Read one day from an as-run log of 150,000 entries | 0.5 ms |
+| Give new times to a day of 430 items, with 100,000 songs in the library | 1.0 ms |
+| Make the summary of one day | 4.4 µs |

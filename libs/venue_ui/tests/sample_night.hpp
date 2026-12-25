@@ -3,16 +3,13 @@
 #pragma once
 
 /// @file
-/// A sample night and a small event loop for the tests and the benchmarks of dc_venue_ui.
+/// A sample night and its window for the tests and the benchmarks of dc_venue_ui.
 
 #include <deckcast/venue/night_store.hpp>
 #include <deckcast/venue_ui/night_page.hpp>
 
-#include <deque>
-#include <functional>
-#include <memory>
-#include <mutex>
-#include <string>
+#include "test_window.hpp"
+
 #include <utility>
 
 namespace dc::venue_ui::test {
@@ -26,46 +23,6 @@ inline constexpr s64 doors = 1'798'225'200'000;
 constexpr s64 at(s64 minutes) noexcept {
     return doors + minutes * minute;
 }
-
-/// Keeps the posted functions until the test runs them, as the event loop of a window does.
-class PostQueue {
-public:
-    /// Gives a post function for the pages. Any thread can call it.
-    [[nodiscard]] app::Post post() {
-        return [this](std::function<void()> task) {
-            const std::lock_guard lock(mutex_);
-            tasks_.push_back(std::move(task));
-        };
-    }
-
-    /// Runs the posted functions. A function can post more.
-    void run() {
-        for (;;) {
-            std::function<void()> task;
-            {
-                const std::lock_guard lock(mutex_);
-                if (tasks_.empty()) {
-                    return;
-                }
-                task = std::move(tasks_.front());
-                tasks_.pop_front();
-            }
-            task();
-        }
-    }
-
-    /// Runs the event loop until the link has no work.
-    void settle(NightLink& link) {
-        do {
-            link.wait_for_worker();
-            run();
-        } while (link.busy());
-    }
-
-private:
-    std::mutex mutex_;
-    std::deque<std::function<void()>> tasks_;
-};
 
 /// Adds a night with four blocks and three moments to a store, and gives its ID.
 inline venue::NightId add_sample(venue::NightStore& store) {
@@ -84,78 +41,31 @@ inline venue::NightId add_sample(venue::NightStore& store) {
 }
 
 /// A window with the page of the night.
-class PageWindow {
+class PageWindow : public app::test::TestWindow {
 public:
     /// Opens the page of a program on a database, at a time in minutes after the doors open.
     PageWindow(const char* app, const db::Config& config, s64 minutes, ui::Theme theme, bool hours_24 = true)
-        : now(at(minutes)),
-          root(std::move(theme)),
-          column(root.set_content(std::make_unique<ui::Stack>(ui::Axis::vertical))),
-          page(root, column.set_padding(ui::Insets::all(16)), queue.post(),
-               std::move(venue::NightStore::open(config, app)).value(),
+        : TestWindow(std::move(theme), {1100, 720}),
+          now(at(minutes)),
+          page(root, column, queue.post(), std::move(venue::NightStore::open(config, app)).value(),
                {.app = app, .clock = VenueClock(TimeZone::utc(), hours_24), .now = [this] { return now; }}) {}
 
     /// Does what the program does each second, and waits for the answer of the database.
     void tick() {
         page.tick();
-        queue.settle(page.link());
+        settle();
         page.tick();
-        queue.settle(page.link());
-        root.layout({1100, 720});
+        settle();
     }
 
     /// Waits for the edits, and shows them.
-    void settle() {
+    void settle() override {
         queue.settle(page.link());
-        root.layout({1100, 720});
-    }
-
-    /// Finds the first widget of a type with an accessible name, or gives nullptr.
-    template <class W>
-    [[nodiscard]] W* find(std::string_view name) {
-        W* found = find_in<W>(column, name);
-        for (usize i = root.popup_count(); i-- > 0;) {
-            if (W* in_popup = find_in<W>(root.popup(i), name)) {
-                return in_popup;
-            }
-        }
-        return found;
-    }
-
-    /// Clicks a visible button.
-    [[nodiscard]] bool click(std::string_view name) {
-        auto* button = find<ui::Button>(name);
-        if (button == nullptr || !button->visible() || !button->enabled()) {
-            return false;
-        }
-        root.set_focus(button);
-        ui::KeyEvent space;
-        space.key = ui::Key::space;
-        (void)root.dispatch(space);
-        settle();
-        return true;
+        layout();
     }
 
     s64 now;
-    PostQueue queue;
-    ui::Root root;
-    ui::Stack& column;
     NightPage page;
-
-private:
-    /// Looks in a widget and its children.
-    template <class W>
-    static W* find_in(ui::Widget& widget, std::string_view name) {
-        if (auto* match = dynamic_cast<W*>(&widget); match != nullptr && match->accessible_name() == name) {
-            return match;
-        }
-        for (const auto& child : widget.children()) {
-            if (W* found = find_in<W>(*child, name)) {
-                return found;
-            }
-        }
-        return nullptr;
-    }
 };
 
 }  // namespace dc::venue_ui::test

@@ -86,6 +86,8 @@ public:
     [[nodiscard]] Form& form() const noexcept { return *form_; }
     /// Sets the function that saves the form.
     void on_save(Save save) { save_ = std::move(save); }
+    /// Adds the button "Remove" on the left. It closes the dialog and calls the function.
+    void on_remove(std::function<void()> remove);
 
 protected:
     /// Calls the function of on_save.

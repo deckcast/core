@@ -3,7 +3,9 @@
 #pragma once
 
 /// @file
-/// Helpers for the dc_db tests.
+/// Helpers for the dc_db tests. The tests of the screen libraries use them too.
+
+#include "database_file.hpp"
 
 #include <deckcast/db/connection.hpp>
 
@@ -13,7 +15,6 @@
 #include <filesystem>
 #include <memory>
 #include <string>
-#include <system_error>
 
 namespace dc::db::test {
 
@@ -28,48 +29,12 @@ inline std::string running_test_name() {
     return name;
 }
 
-/// A database file in the temporary folder. The destructor removes it and its WAL files.
-class TempDatabase {
+/// A database file of one test. The file also has the name of the test, because ctest can run more than one test at the
+/// same time.
+class TempDatabase : public DatabaseFile {
 public:
-    /// Takes a name that is unique in the test. The file also has the name of the test, because ctest can run
-    /// more than one test at the same time.
-    explicit TempDatabase(const std::filesystem::path& name) : path_(std::filesystem::temp_directory_path()) {
-        std::filesystem::path file("dc_db_test_");
-        file += name;
-        file += running_test_name();
-        file += ".sqlite";
-        path_ /= file;
-        remove();
-    }
-
-    /// Removes the files.
-    ~TempDatabase() { remove(); }
-
-    TempDatabase(const TempDatabase&) = delete;
-    TempDatabase& operator=(const TempDatabase&) = delete;
-
-    /// Gives the path of the database file.
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-    /// Gives a configuration for the file.
-    [[nodiscard]] Config config() const {
-        Config c;
-        c.file = path_;
-        return c;
-    }
-
-private:
-    /// Removes the database file and the files that SQLite adds next to it.
-    void remove() const {
-        std::error_code ec;
-        for (const char* suffix : {"", "-wal", "-shm", "-journal"}) {
-            std::filesystem::path p = path_;
-            p += suffix;
-            std::filesystem::remove(p, ec);
-        }
-    }
-
-    std::filesystem::path path_;
+    /// Takes a name that is unique in the test.
+    explicit TempDatabase(std::filesystem::path name) : DatabaseFile(name += running_test_name()) {}
 };
 
 /// Opens a private database in memory, and stops the test when that fails.

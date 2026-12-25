@@ -64,6 +64,7 @@ IANA names need a source of zones. CMake selects it:
 - The parts for hours, minutes, seconds, week numbers and days of the year give `ErrorCode::unsupported`.
 - The first event occurs only when it agrees with the rule.
 - A month that does not have the day has no event.
+- `monthly_weekday_rule()` makes the rule for the weekday of a date in each month, for example the second Tuesday.
 - A rule with `COUNT` counts from the first event. Other rules start near the time span, so an old series is as fast as a new one.
 
 ### Cron expressions

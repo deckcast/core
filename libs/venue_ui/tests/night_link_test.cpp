@@ -48,7 +48,7 @@ private:
 
 protected:
     s64 now{at(100)};
-    test::PostQueue queue;
+    dc::app::test::PostQueue queue;
     std::unique_ptr<NightStore> floor;
     std::vector<NightView> views;
     std::vector<ErrorCode> errors;

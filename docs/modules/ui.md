@@ -132,7 +132,7 @@ Input:
 - Key events that no widget uses go to the function of `Window::set_on_key`, for application shortcuts.
 - On macOS, Command sets `mod_control` and `mod_super`, so shortcuts such as Command+S and Control+S on other systems use the same test.
 
-`examples/ui_demo` opens a window with all gallery cards and live meters. The cards scroll, and the search field shows only the cards whose name holds the text. When no widget uses the key, D changes between dark and light mode, 1 to 6 select the product accent, and Esc closes the window.
+`examples/ui_demo` opens a window with all gallery cards and live meters. The cards scroll, and the search field shows only the cards whose name holds the text. When no widget uses the key, D changes between dark and light mode, 1 to 7 select the product accent, and Esc closes the window.
 
 The Wayland backend uses xdg-shell for the windows, xkbcommon for the key map, dead keys and Compose sequences, and its own key repeat with the rate of the compositor. It asks for a title bar with xdg-decoration. A compositor without that protocol, such as GNOME Shell and Weston, shows the window with no title bar; client-side decorations come later. The clipboard is the `wl_data_device` selection, and text-input-v3 connects input methods.
 
@@ -505,9 +505,9 @@ if (decoded.ok()) {
 - `Date`: a day of the Gregorian calendar, with day arithmetic, months, weekdays (Monday is 0) and ISO 8601 text.
 - `ScheduleEvent`: an event with a title, a day, a start and an end in minutes after midnight, or all day. It has an optional color and notes.
 - `paint_pill`: paints an event as a pill: a tint of the event color with a strong bar on the left. A tall pill shows the title and the time range.
-- `MonthCalendar`: six weeks from Monday, with the pills of each day and "+N more" when they do not fit. A click or the arrows select a day, and the header buttons or Page Up and Page Down change the month. `set_compact` makes a small calendar with dots, for popups.
+- `MonthCalendar`: six weeks from Monday, with the pills of each day and "+N more" when they do not fit. A click or the arrows select a day, and the header buttons or Page Up and Page Down change the month. `on_move` tells the program to give the events of the new month. `set_compact` makes a small calendar with dots, for popups.
 - `DatePicker`: a field that opens a compact calendar below it. Up and Down move one day.
-- `TimeGrid`: a day or week view. Each timed event is a block from its start to its end, and events that overlap share the day. A red line shows the time now. A click on an empty slot gives the day and the half hour.
+- `TimeGrid`: a day or week view. Each timed event is a block from its start to its end, and events that overlap share the day. A red line shows the time now. A click on an empty slot gives the day and the half hour. `select_event` selects an event from the program.
 - `AgendaList`: the events in time order, with a heading for each day ("Today", "Tomorrow" or the date).
 
 A notes panel is a `Panel` with a `DatePicker` and a `TextArea`, as on the Event notes card.

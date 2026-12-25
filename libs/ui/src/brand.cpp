@@ -244,7 +244,7 @@ Color mark_color(Mark mark, Mode mode) noexcept {
         case Mark::dub: return product_color(Product::dub, mode);
         case Mark::label: return product_color(Product::label, mode);
         case Mark::vox: return product_color(Product::vox, mode);
-        case Mark::roll: return Color::hex(dark ? 0x1FC7D4 : 0x08717A);
+        case Mark::roll: return product_color(Product::roll, mode);
         case Mark::keep: return Color::hex(dark ? 0x9B7BFF : 0x5B3FD1);
         case Mark::core: return kCream;
     }
@@ -276,6 +276,7 @@ Mark mark_for(Product product) noexcept {
         case Product::dub: return Mark::dub;
         case Product::label: return Mark::label;
         case Product::vox: return Mark::vox;
+        case Product::roll: return Mark::roll;
     }
     return Mark::deckcast;
 }

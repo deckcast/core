@@ -24,6 +24,7 @@ Windows 9x builds have SQLite only.
 | `deckcast/db/profile.hpp` | `Profile`, `find_profile`, `open_profile` and the connection strings |
 | `deckcast/db/changes.hpp` | `ChangeLog`, `ChangeReader` and `Change` |
 | `deckcast/db/change_tracked.hpp` | `ChangeTracked`, the base class of a store that records its changes |
+| `deckcast/db/store_link.hpp` | `StoreLink`: the base class that connects a window to a store on a worker thread |
 | `deckcast/db/portable_schema.hpp` | `PortableSchema`: a schema with one SQL text for all back ends |
 | `deckcast/db/read_rows.hpp` | `read_rows()` and `read_row()`: read the rows of a query into structures. `enum_value()` and `column_enum()`: enumerations in the database |
 | `deckcast/db/archive.hpp` | `export_archive`, `import_archive`, `verify_archive`, `read_archive_manifest`, `test_restore`, `list_tables` and `archive_file_name` |
@@ -190,6 +191,21 @@ When one program changes a row of the shared database, the other programs must s
 | `change_type` | 1: insert, 2: update, 3: remove. |
 | `changed_at_ms` | The time of the change, in ms since 1970 (UTC). |
 | `origin` | The program that made the change, for example `ripper`. |
+
+### Store link
+
+`StoreLink<Store, Selection, View>` connects a window to a store. It does all the database work on a worker thread, one piece at a time. Thus a slow network does not stop the window.
+
+1. Derive a class. `Selection` tells which rows the window shows, and `View` is all that it shows.
+2. Write `connection_of()`, `concerns()` and `read()`.
+3. Call `stop_worker()` in the destructor of the class.
+4. Call `poll()` each second on the UI thread.
+
+- `edit()` does a change and then reads the view again, also when the change failed. The changes run in the order of the calls. When a change fails, the selection stays.
+- `poll()` reads the change log. The link reads the view again when `concerns()` is true for a change, or after the refresh time.
+- When the connection is lost, `on_connection` gets one text. It gets an empty text when the connection is back.
+
+`dc_broadcast_ui` and `dc_venue_ui` use this class.
 
 ## Server back ends
 

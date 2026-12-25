@@ -26,7 +26,8 @@ constexpr SettingName<ModeChoice> kModes[] = {
 /// The texts of the accents in the settings file.
 constexpr SettingName<ui::Product> kAccents[] = {{"deckcast", ui::Product::deckcast}, {"air", ui::Product::air},
                                                  {"floor", ui::Product::floor},       {"dub", ui::Product::dub},
-                                                 {"label", ui::Product::label},       {"vox", ui::Product::vox}};
+                                                 {"label", ui::Product::label},       {"vox", ui::Product::vox},
+                                                 {"roll", ui::Product::roll}};
 
 /// Connects the look to its keys in the settings of the frame.
 SettingsMap look_settings(Appearance& look) {

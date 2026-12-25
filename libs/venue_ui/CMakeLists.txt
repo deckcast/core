@@ -22,8 +22,13 @@ dc_add_library(venue_ui
   BENCHMARKS
     bench/venue_ui_bench.cpp)
 
+# The tests and the benchmarks use the test window of dc_app. The tests also use the helpers of dc_ui and dc_db.
+foreach(target dc_venue_ui_tests dc_venue_ui_bench)
+  if(TARGET ${target})
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/libs/app/tests)
+  endif()
+endforeach()
 if(TARGET dc_venue_ui_tests)
-  # The tests use the helpers of the dc_ui and dc_db tests.
   target_include_directories(dc_venue_ui_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/libs/ui/tests ${PROJECT_SOURCE_DIR}/libs/db/tests)
   target_compile_definitions(dc_venue_ui_tests PRIVATE

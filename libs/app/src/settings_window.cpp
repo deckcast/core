@@ -21,8 +21,8 @@ constexpr f32 kDialogEdges = 170.0F;
 constexpr f32 kMinPageHeight = 160.0F;
 
 /// The products in the order of the accent list.
-constexpr std::array kAccents{ui::Product::deckcast, ui::Product::air,   ui::Product::floor,
-                              ui::Product::dub,      ui::Product::label, ui::Product::vox};
+constexpr std::array kAccents{ui::Product::deckcast, ui::Product::air, ui::Product::floor, ui::Product::dub,
+                              ui::Product::label,    ui::Product::vox, ui::Product::roll};
 
 /// The sizes in the size list, in percent.
 constexpr std::array<u32, 6> kSizes{80, 90, 100, 110, 125, 150};

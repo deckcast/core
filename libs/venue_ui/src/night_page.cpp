@@ -2,14 +2,16 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue_ui/night_page.hpp>
 
+#include <deckcast/app/repeat_choice.hpp>
+
 #include <algorithm>
-#include <array>
 #include <utility>
 
 namespace dc::venue_ui {
 
 namespace {
 
+using app::Repeat;
 using venue::BlockKind;
 using venue::MomentKind;
 using venue::NightId;
@@ -20,10 +22,6 @@ constexpr s64 hour_ms = 60 * minute_ms;
 
 /// The time that one click moves the rest of the night.
 constexpr s64 move_ms = 5 * minute_ms;
-
-/// The repeat rules that a person can select. The second part of the third rule is the number of the weekday in the
-/// month.
-constexpr std::array repeat_names{"Each week", "Every second week", "Each month, on the same weekday"};
 
 /// Gives the names of all the values of an enumeration, from 0 to the last one.
 template <class Enum>
@@ -58,22 +56,6 @@ private:
     std::vector<std::string> apps_;
     ui::Dropdown* field_;
 };
-
-/// Gives the repeat rule of a choice, for a night that starts on a date.
-std::string repeat_rule(usize choice, s64 day) {
-    if (choice == 0) {
-        return "FREQ=WEEKLY";
-    }
-    if (choice == 1) {
-        return "FREQ=WEEKLY;INTERVAL=2";
-    }
-    // The fifth weekday is not in each month, so use the last one.
-    static constexpr std::array days{"MO", "TU", "WE", "TH", "FR", "SA", "SU"};
-    const ui::Date date = ui::Date::from_days(day);
-    const int number = (date.day - 1) / 7 + 1;
-    return "FREQ=MONTHLY;BYDAY=" + std::string(number > 4 ? "-1" : std::to_string(number)) +
-           days[static_cast<usize>(date.weekday())];
-}
 
 /// Gives an edit that does one change and keeps the night on the screen.
 template <class Function>
@@ -395,12 +377,6 @@ void NightPage::do_handover() {
     }
 }
 
-/// Shows the dialog above the window.
-void NightPage::open(std::unique_ptr<app::FormDialog> dialog) {
-    ui::Dialog::show(root_.context(), std::move(dialog));
-    relayout();
-}
-
 /// Uses the program that did not play the last block.
 venue::NightBlock NightPage::new_block() const {
     venue::NightBlock block;
@@ -445,7 +421,7 @@ void NightPage::edit_night(venue::Night night) {
         });
         return {};
     });
-    open(std::move(dialog));
+    open_dialog(std::move(dialog));
 }
 
 /// Finds the two times from the start of the night, so that a block after midnight needs no date.
@@ -474,13 +450,11 @@ void NightPage::edit_block(venue::NightBlock block) {
         return {};
     });
     if (block.id != 0) {
-        app::FormDialog* shown = dialog.get();
-        dialog->add_left_button("Remove", [this, shown, id = block.id] {
+        dialog->on_remove([this, id = block.id] {
             link_.edit(keep_night([id](NightStore& store, NightId night) { return store.remove_block(night, id); }));
-            shown->close();
         });
     }
-    open(std::move(dialog));
+    open_dialog(std::move(dialog));
 }
 
 /// Works as edit_block, with one time.
@@ -510,32 +484,31 @@ void NightPage::edit_moment(venue::NightMoment moment) {
         return {};
     });
     if (moment.id != 0) {
-        app::FormDialog* shown = dialog.get();
-        dialog->add_left_button("Remove", [this, shown, id = moment.id] {
+        dialog->on_remove([this, id = moment.id] {
             link_.edit(keep_night([id](NightStore& store, NightId night) { return store.remove_moment(night, id); }));
-            shown->close();
         });
     }
-    open(std::move(dialog));
+    open_dialog(std::move(dialog));
 }
 
 /// Makes a series from the night on the screen.
 void NightPage::edit_repeat() {
     auto dialog = std::make_unique<app::FormDialog>("Repeat this night", 520.0F, "Repeat");
     app::Form& form = dialog->form();
-    auto& rule = form.add_choice("Repeat", {repeat_names.begin(), repeat_names.end()}, 0);
+    const app::RepeatField repeat(form, {Repeat::weekly, Repeat::every_2_weeks, Repeat::monthly_weekday},
+                                  app::rule_text(Repeat::weekly, 0), 0);
     form.add_note("The new nights copy the blocks and the moments of this night. You can change each night.")
         .set_wrap(true);
-    dialog->on_save([this, &rule]() -> std::string {
-        link_.edit(keep_night([zone = options_.clock.zone().name(),
-                               text = repeat_rule(rule.selected(), options_.clock.day(view_.plan.night.starts_ms))](
-                                  NightStore& store, NightId night) -> Result<void> {
-            auto added = store.add_series(night, zone, text);
-            return added ? Result<void>{} : Result<void>{added.error()};
-        }));
+    dialog->on_save([this, repeat]() -> std::string {
+        link_.edit(keep_night(
+            [zone = options_.clock.zone().name(), text = repeat.rule(options_.clock.day(view_.plan.night.starts_ms))](
+                NightStore& store, NightId night) -> Result<void> {
+                auto added = store.add_series(night, zone, text);
+                return added ? Result<void>{} : Result<void>{added.error()};
+            }));
         return {};
     });
-    open(std::move(dialog));
+    open_dialog(std::move(dialog));
 }
 
 }  // namespace dc::venue_ui

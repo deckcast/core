@@ -5,10 +5,12 @@ dc_add_library(broadcast
   SOURCES
     src/clockwheel.cpp
     src/day_log.cpp
+    src/day_summary.cpp
     src/local_plan_store.cpp
     src/plan_store.cpp
     src/rotation.cpp
     src/rundown.cpp
+    src/rundown_edit.cpp
     src/runner.cpp
     src/schedule.cpp
     src/schema.cpp
@@ -18,8 +20,10 @@ dc_add_library(broadcast
     deckcast::db
   TESTS
     tests/day_log_test.cpp
+    tests/day_summary_test.cpp
     tests/plan_store_test.cpp
     tests/rotation_test.cpp
+    tests/rundown_edit_test.cpp
     tests/rundown_test.cpp
     tests/runner_test.cpp
     tests/schedule_test.cpp

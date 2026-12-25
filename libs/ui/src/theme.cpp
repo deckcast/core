@@ -174,6 +174,7 @@ Color product_color(Product product, Mode mode) noexcept {
         case Product::dub: return Color::hex(dark ? 0xFF7A45 : 0xB9420F);
         case Product::label: return Color::hex(dark ? 0xFFC21A : 0x8A5E00);
         case Product::vox: return Color::hex(dark ? 0xFF5CC8 : 0xB01E86);
+        case Product::roll: return Color::hex(dark ? 0x1FC7D4 : 0x08717A);
     }
     return Color::hex(0xFF5A1F);
 }
@@ -187,6 +188,7 @@ const char* to_string(Product product) noexcept {
         case Product::dub: return "Dub";
         case Product::label: return "Label";
         case Product::vox: return "Vox";
+        case Product::roll: return "Roll";
     }
     return "DeckCast";
 }

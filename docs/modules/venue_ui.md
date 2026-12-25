@@ -57,9 +57,7 @@ The page does not play sound. The program adds a function with `link().on_view()
 
 ## Threads
 
-`NightLink` does all the database work on a worker thread, one piece at a time. Thus a slow network does not stop the window. The edits run in the order of the calls. After each edit, the link reads the plan again, also when the edit failed.
-
-`poll()` reads the change log. The page reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
+`NightLink` is a `StoreLink`: it does all the database work on a worker thread, and the edits run in the order of the calls. Refer to [db.md](db.md). The page reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
 
 ## Tests
 
