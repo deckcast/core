@@ -5,6 +5,7 @@
 #include "db_test_util.hpp"
 #include "server_env.hpp"
 #include "station.hpp"
+#include "station_tables.hpp"
 
 #include <deckcast/broadcast/local_plan_store.hpp>
 
@@ -24,18 +25,11 @@ using dc::s64;
 using dc::usize;
 
 /// Runs a test on one back end, with a station and its log in one database.
-class Logs : public dc::db::test::BackendTest {
+class Logs : public StationTest {
 protected:
-    /// Names the tables, the children first.
-    Logs()
-        : BackendTest({"broadcast_alarm", "broadcast_as_run", "broadcast_rundown_item", "broadcast_category_weight",
-                       "broadcast_channel_rules", "broadcast_show_wheel", "broadcast_clock_slot",
-                       "broadcast_clockwheel", "broadcast_show_change", "broadcast_show_time", "broadcast_show",
-                       "broadcast_channel", "dc_schema_version", "dc_module_version", "dc_change"}) {}
-
     /// Opens the log and adds a channel.
     void SetUp() override {
-        BackendTest::SetUp();
+        StationTest::SetUp();
         if (IsSkipped() || HasFatalFailure()) {
             return;
         }

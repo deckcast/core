@@ -200,6 +200,61 @@ Report proof_of_play_report(const ReportScope& scope, std::span<const AsRunEntry
     return report;
 }
 
+/// A cut advert is not a play for the target, but the customer sees it. The first campaign that owns an advert gets it,
+/// as in the CampaignPlanner.
+Report campaign_report(const ReportScope& scope, std::span<const Campaign> campaigns,
+                       std::span<const AsRunEntry> entries) {
+    Report report = start_report("Campaigns", scope,
+                                 {{"Campaign", 2.5F},
+                                  {"Customer", 2},
+                                  {"First day", 1},
+                                  {"Last day", 1},
+                                  {"Target", 0.8F, true},
+                                  {"Played", 0.8F, true},
+                                  {"Cut", 0.6F, true},
+                                  {"Left", 0.8F, true},
+                                  {"Time on air", 1, true}});
+    struct Plays {
+        s64 played{0};
+        s64 cut{0};
+        s64 airtime_ms{0};
+    };
+    std::vector<Plays> plays(campaigns.size());
+    std::unordered_map<MediaId, std::vector<usize>> owners;
+    for (usize i = 0; i < campaigns.size(); ++i) {
+        for (const MediaId media : campaigns[i].adverts) {
+            owners[media].push_back(i);
+        }
+    }
+    for (const AsRunEntry& e : entries) {
+        const auto found = owners.find(e.media);
+        if (found == owners.end() || !aired(e)) {
+            continue;
+        }
+        const s64 day = local_day(scope.zone, e.starts_ms);
+        const auto owner = std::find_if(found->second.begin(), found->second.end(),
+                                        [&](usize i) { return campaigns[i].owns(e.media, day); });
+        if (owner != found->second.end()) {
+            Plays& p = plays[*owner];
+            ++(e.state == AsRunState::cut ? p.cut : p.played);
+            p.airtime_ms += airtime_of(e);
+        }
+    }
+    s64 played = 0;
+    for (usize i = 0; i < campaigns.size(); ++i) {
+        const Campaign& c = campaigns[i];
+        const bool target = c.target_plays > 0;
+        report.rows.push_back({c.name, c.customer, civil::iso_date(c.from_day), civil::iso_date(c.to_day - 1),
+                               target ? std::to_string(c.target_plays) : "", std::to_string(plays[i].played),
+                               std::to_string(plays[i].cut),
+                               target ? std::to_string(std::max<s64>(c.target_plays - plays[i].played, 0)) : "",
+                               format_duration(plays[i].airtime_ms)});
+        played += plays[i].played;
+    }
+    report.totals = {{"Campaigns", std::to_string(campaigns.size())}, {"Plays", std::to_string(played)}};
+    return report;
+}
+
 /// An open alarm has no end and no length.
 Report alarm_report(const ReportScope& scope, std::span<const Alarm> alarms) {
     Report report = start_report("Alarms", scope,

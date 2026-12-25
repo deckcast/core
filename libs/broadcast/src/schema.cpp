@@ -180,6 +180,53 @@ constexpr std::string_view v3 = R"sql(
 ){END};
 )sql";
 
+/// Version 4: the campaigns with their adverts, and the index of the recordings. The recordings have no foreign key, so
+/// that they stay when a person removes the channel.
+constexpr std::string_view v4 = R"sql(
+{TABLE} broadcast_campaign (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    campaign_name {TEXT}(200) NOT NULL,
+    customer {TEXT}(200) DEFAULT '' NOT NULL,
+    from_day BIGINT NOT NULL,
+    to_day BIGINT NOT NULL,
+    weekdays INTEGER NOT NULL,
+    from_s BIGINT NOT NULL,
+    to_s BIGINT NOT NULL,
+    target_plays BIGINT NOT NULL,
+    max_per_day BIGINT NOT NULL,
+    min_gap_ms BIGINT NOT NULL,
+    campaign_priority INTEGER NOT NULL,
+    paused INTEGER NOT NULL,
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_campaign_advert (
+    id {ID},
+    campaign_id BIGINT NOT NULL,
+    media_id BIGINT NOT NULL,
+    FOREIGN KEY (campaign_id) REFERENCES broadcast_campaign (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_recording (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    source_name {TEXT}(200) DEFAULT '' NOT NULL,
+    file_path {TEXT}(500) NOT NULL,
+    starts_ms BIGINT NOT NULL,
+    ends_ms BIGINT NOT NULL,
+    file_bytes BIGINT NOT NULL,
+    keep_reason {TEXT}(200) DEFAULT '' NOT NULL,
+    UNIQUE (channel_id, ends_ms, id)
+){END};
+)sql";
+
+/// The indexes of the foreign keys of version 4.
+constexpr std::string_view v4_indexes = R"sql(
+CREATE INDEX broadcast_campaign_channel ON broadcast_campaign (channel_id);
+CREATE INDEX broadcast_advert_campaign ON broadcast_campaign_advert (campaign_id);
+)sql";
+
 }  // namespace
 
 /// Makes the steps one time, at the first use.
@@ -187,7 +234,8 @@ std::span<const db::Migration> schema_of(db::Backend backend) {
     static const db::PortableSchema schema{
         {1, "channels, shows, show times and changes", v1, v1_indexes},
         {2, "clockwheels, automation settings, rundowns and the as-run log", v2, v2_indexes},
-        {3, "alarms", v3, {}}};
+        {3, "alarms", v3, {}},
+        {4, "campaigns and recordings", v4, v4_indexes}};
     return schema.steps(backend);
 }
 

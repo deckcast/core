@@ -187,14 +187,33 @@ private:
         play(*pick);
     }
 
+    /// Adds the adverts of the campaigns that are due and have time. A hard start does not cut them. Tells if there is
+    /// one.
+    bool add_spots(const std::string& category, s64 end_ms) {
+        bool added = false;
+        while (maker_.spots_ != nullptr && category == maker_.spot_category_ && maker_.free_ms_ < end_ms) {
+            const auto media = maker_.spots_->pick(maker_.free_ms_, end_ms - maker_.free_ms_);
+            const MediaItem* item = media ? find(*media) : nullptr;
+            if (item == nullptr) {
+                break;
+            }
+            play(*item);
+            added = true;
+        }
+        return added;
+    }
+
     /// Adds items of a category until the length is full. The first item always has a place.
     void add_fill(const ClockSlot& slot, const Limit& limit) {
         const s64 end = rate_.end_of(maker_.free_ms_, slot.length_ms);
-        bool first = true;
+        bool first = !add_spots(slot.category, limit.hard ? std::min(end, limit.at_ms) : end);
         while (maker_.free_ms_ < end && !(limit.hard && maker_.free_ms_ >= limit.at_ms)) {
             const auto pick = pick_from(slot.category);
             if (!pick) {
-                problem(RundownProblemKind::no_media, maker_.free_ms_, maker_.free_ms_, slot.category);
+                // A break with only the adverts of campaigns can be short.
+                if (first) {
+                    problem(RundownProblemKind::no_media, maker_.free_ms_, maker_.free_ms_, slot.category);
+                }
                 return;
             }
             if (!first && rate_.end_of(maker_.free_ms_, item_of(*pick).length_ms) > end) {
@@ -377,6 +396,12 @@ RundownMaker::RundownMaker(ChannelPlan plan, std::vector<MediaItem> library)
     rotation_.set_library(items);
     rotation_.set_rules(plan_.rules.separation);
     rotation_.set_weights(plan_.rules.weights.empty() ? song_categories(library_) : plan_.rules.weights);
+}
+
+/// Keeps the pointer.
+void RundownMaker::set_spots(SpotPicker* picker, std::string category) {
+    spots_ = picker;
+    spot_category_ = std::move(category);
 }
 
 /// An item that is no longer in the library has no texts, so the rules cannot use it.

@@ -13,6 +13,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/broadcast/alarm_log.hpp>
 #include <deckcast/broadcast/as_run.hpp>
+#include <deckcast/broadcast/campaign.hpp>
 
 #include <span>
 #include <string>
@@ -37,6 +38,13 @@ struct ReportScope {
 
 /// Makes the report of the alarms, with the person who answered each one.
 [[nodiscard]] Report alarm_report(const ReportScope& scope, std::span<const Alarm> alarms);
+
+/// Makes the report of the campaigns: the target, the plays, and the plays that are left at the end of the report.
+/// @param scope      The time of the report.
+/// @param campaigns  The campaigns of the channel.
+/// @param entries    The entries of the log from the first day of the campaigns to the end of the report.
+[[nodiscard]] Report campaign_report(const ReportScope& scope, std::span<const Campaign> campaigns,
+                                     std::span<const AsRunEntry> entries);
 
 /// The codes of a recording. The as-run log does not have them, so the program reads them from its library.
 struct RecordingCodes {
