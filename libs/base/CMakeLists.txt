@@ -31,6 +31,7 @@ dc_add_library(base
     src/csv.cpp
     src/drives.cpp
     src/file_bytes.cpp
+    src/file_types.cpp
     src/folders.cpp
     src/hash.cpp
     src/job.cpp
@@ -41,6 +42,7 @@ dc_add_library(base
     src/path.cpp
     src/platform/${dc_base_zone_source}/system_zone.cpp
     src/process.cpp
+    src/registry.cpp
     src/repeat_rule.cpp
     src/report.cpp
     src/report_pdf.cpp
@@ -68,6 +70,7 @@ dc_add_library(base
     tests/crypto_test.cpp
     tests/drives_test.cpp
     tests/file_bytes_test.cpp
+    tests/file_types_test.cpp
     tests/folders_test.cpp
     tests/hash_test.cpp
     tests/job_test.cpp
@@ -113,7 +116,17 @@ if(TARGET dc_base_tests)
     VCPKG_SHARE "${CMAKE_CURRENT_SOURCE_DIR}/tests/about_fixture/share")
 endif()
 
-# restart_elevated() uses ShellExecuteExW (shell32) and process_is_elevated() the token functions (advapi32).
+if(TARGET dc_base_tests)
+  # The file types of a test program. See cmake/FileTypes.cmake.
+  dc_add_file_types(dc_base_tests
+    FUNCTION dc::test::file_types_fixture
+    PRODUCT test
+    COMMENT "The test program of dc_base"
+    CONSOLE
+    FILE "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_types_fixture.json")
+endif()
+
+# restart_elevated() and the file types use shell32. process_is_elevated() and the registry use advapi32.
 if(WIN32)
   target_link_libraries(dc_base PRIVATE shell32 advapi32)
 endif()
@@ -125,7 +138,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(dc_base PRIVATE src/platform/linux/drives.cpp)
 elseif(APPLE)
   target_sources(dc_base PRIVATE src/platform/macos/drives.cpp)
-  target_link_libraries(dc_base PRIVATE "-framework CoreFoundation" "-framework DiskArbitration")
+  target_link_libraries(dc_base PRIVATE "-framework CoreFoundation" "-framework CoreServices"
+                                        "-framework DiskArbitration")
 else()
   target_sources(dc_base PRIVATE src/platform/other/drives.cpp)
 endif()

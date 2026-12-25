@@ -72,8 +72,21 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::adfs: return "Acorn ADFS";
         case BrowseFileSystem::sp12: return "E-mu SP-12";
         case BrowseFileSystem::archive: return "Archive";
+        case BrowseFileSystem::iso1999: return "ISO 9660:1999";
     }
     return "ISO 9660";
+}
+
+/// Joins the name of the file system, its detail and the sector of its descriptor.
+std::string describe_volume(const BrowseVolume& volume) {
+    std::string text = to_string(volume.file_system);
+    if (!volume.detail.empty()) {
+        text += ", " + volume.detail;
+    }
+    if (volume.descriptor != 0) {
+        text += ", descriptor in sector " + std::to_string(volume.descriptor);
+    }
+    return text;
 }
 
 /// Replaces the parts of a name that are not safe in a path.

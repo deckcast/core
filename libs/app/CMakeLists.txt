@@ -5,6 +5,7 @@ dc_add_library(app
   SOURCES
     src/application.cpp
     src/command.cpp
+    src/file_types_page.cpp
     src/form.cpp
     src/hot_key.cpp
     src/main_window.cpp
@@ -23,6 +24,7 @@ dc_add_library(app
   TESTS
     tests/application_test.cpp
     tests/command_test.cpp
+    tests/file_types_page_test.cpp
     tests/form_test.cpp
     tests/golden_test.cpp
     tests/hot_key_test.cpp

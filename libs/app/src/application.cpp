@@ -190,8 +190,13 @@ bool Application::on_option(const std::string& /*option*/, Arguments& /*rest*/) 
     return false;
 }
 
-/// Ignores the argument.
-void Application::on_argument(const std::string& /*argument*/) {}
+/// Keeps the argument until the window is there.
+void Application::on_argument(const std::string& argument) {
+    files_.push_back(path_from_utf8(argument));
+}
+
+/// Ignores the files.
+void Application::open_files(const std::vector<std::filesystem::path>& /*files*/) {}
 
 /// Goes on with the window.
 std::optional<int> Application::before_window() {
@@ -213,6 +218,7 @@ void Application::attach(MainWindow& window) {
          .set_window_mode = [this](ui::WindowMode mode) { window_->set_mode(mode); },
          .window_mode = [this] { return window_->mode(); },
          .save_lock = [this](const LockState& lock) { save_frame([&](Settings& to) { lock.save(to); }); },
+         .file_types = info_.file_types != nullptr ? info_.file_types() : FileTypeSet{},
          .save_layout = [this](const Settings& layout) { write_settings(settings_folder() / "layout.json", layout); }});
     if (const auto layout = Settings::load(settings_folder() / "layout.json"); layout.ok()) {
         window.load_layout(layout.value());
@@ -333,6 +339,15 @@ int Application::run_window() {
     if (const auto started = start(*window_); !started.ok()) {
         return report(started.error().message);
     }
+    if (!files_.empty()) {
+        open_files(files_);
+    }
+    app_->set_on_open_files([this](const std::vector<std::filesystem::path>& files) {
+        // The window can close before the files come.
+        if (window_ != nullptr) {
+            open_files(files);
+        }
+    });
     window_->set_on_key([this](const ui::KeyEvent& event) {
         if (const CommandTable* table = commands()) {
             (void)table->handle_key(window_->root(), event);

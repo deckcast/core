@@ -54,6 +54,10 @@ struct XaSubheader {
 /// sector takes the 4 header bytes as zero; a Mode 1 sector uses them.
 void put_cd_parity(std::span<u8, kRawSectorBytes> sector, bool mode2) noexcept;
 
+/// Applies the scrambler of ECMA-130 Annex B to bytes 12 to 2351 of a raw sector. The scrambler is an exclusive-or with
+/// a fixed sequence, so a second call gives the first bytes back.
+void scramble_cd_sector(std::span<u8, kRawSectorBytes> sector) noexcept;
+
 /// Writes a Mode 1 sector: sync, header with the address of the logical sector, user data, EDC, 8
 /// zero bytes and parity.
 void encode_mode1_sector(u32 sector, std::span<const u8, kUserSectorBytes> user,

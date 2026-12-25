@@ -19,6 +19,7 @@
 #include <deckcast/app/page.hpp>
 #include <deckcast/app/pin.hpp>
 #include <deckcast/base/about.hpp>
+#include <deckcast/base/file_types.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
@@ -116,6 +117,7 @@ struct WindowActions {
     std::function<void(ui::WindowMode)> set_window_mode{};    ///< Changes how the window uses its display.
     std::function<ui::WindowMode()> window_mode{};            ///< Gives how the window uses its display.
     std::function<void(const LockState&)> save_lock{};        ///< Saves the PIN and the lock of the screen.
+    FileTypeSet file_types{};                                 ///< The file types of the program. Can be empty.
     std::function<void(const Settings&)> save_layout{};       ///< Saves the places of the movable panels.
 };
 
@@ -151,8 +153,8 @@ public:
     /// Uses the hot keys that the user chose, and shows them in the menus.
     void set_hot_keys(const HotKeys& chosen);
     /// Opens the settings window at the page with the name, or at the first page. It has the page Appearance, the
-    /// pages of settings_pages(), and the page Hot keys. Without a program, it has only the pages of the window.
-    /// Gives nullptr when there is no page.
+    /// pages of settings_pages(), the page File types when the program has them, and the page Hot keys. Without a
+    /// program, it has only the pages of the window. Gives nullptr when there is no page.
     SettingsDialog* show_settings(std::string_view page = {});
 
     /// Opens the window to make, change and delete the views of the movable panels. Gives nullptr when the window has

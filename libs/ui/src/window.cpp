@@ -509,6 +509,13 @@ int App::run() {
     return 0;
 }
 
+/// Goes through post, so that the function runs in a loop step and not inside an event of the window system.
+void App::set_on_open_files(std::function<void(const std::vector<std::filesystem::path>&)> handler) {
+    platform_->set_on_open_files([this, handler = std::move(handler)](std::vector<std::filesystem::path> files) {
+        post([handler, files = std::move(files)] { handler(files); });
+    });
+}
+
 /// Keeps the value, so that update_system_mode can find a change.
 std::optional<Mode> App::system_mode() {
     system_mode_ = platform_->system_mode();

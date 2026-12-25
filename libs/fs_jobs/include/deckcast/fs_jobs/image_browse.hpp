@@ -10,9 +10,10 @@
 /// MacBinary, BinHex, AppleSingle and AppleDouble): a Macintosh file with a resource fork shows a second, hidden file
 /// "._name" in the AppleDouble format, as macOS writes on volumes that have no forks. On a disc with more than one
 /// session it opens the last session that has a data track, because that session holds the files of the earlier
-/// sessions too. On a hard disk image (for example an E01 or VHD of a disk) it reads the partition table (MBR, GPT or
-/// Apple) and opens one partition. The browser never changes the image. Run the extract on a worker thread.
-/// For a disc in a drive, give a source that reads the drive to open_source_browser().
+/// sessions too. When the session has more than one file system, BrowseInfo::volumes lists them and
+/// BrowseOptions::volume selects one. On a hard disk image (for example an E01 or VHD of a disk) it reads the partition
+/// table (MBR, GPT or Apple) and opens one partition. The browser never changes the image. Run the extract on a worker
+/// thread. For a disc in a drive, give a source that reads the drive to open_source_browser().
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -61,6 +62,7 @@ enum class BrowseFileSystem {
     adfs,        ///< An Acorn ADFS disk (BBC Micro, Archimedes, RISC OS), as in an ADF or ADL image.
     sp12,        ///< The sounds of an E-mu SP-12 disk (a D64 image), shown as WAV files.
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
+    iso1999,     ///< The long names of an ISO 9660:1999 volume (the enhanced volume descriptor).
 };
 
 /// Gives the name of a file system, for example "Rock Ridge".
@@ -75,7 +77,22 @@ struct BrowseOptions {
     /// The partition to open on a hard disk image (BrowsePartition::number). Empty opens the first partition with a
     /// file system that the browser reads.
     std::optional<int> partition;
+    /// The file system to open on a disc that has more than one (BrowseVolume::number). It goes before prefer_iso and
+    /// prefer_hfs. Empty opens the file system with the most complete names.
+    std::optional<int> volume;
 };
+
+/// One file system of a disc. A disc can have more than one, for example ISO 9660, Joliet and UDF. They usually show
+/// the same files with other names, and point to the same sectors.
+struct BrowseVolume {
+    int number{0};                                            ///< The number of the file system (1 for the first).
+    BrowseFileSystem file_system{BrowseFileSystem::iso9660};  ///< The kind of the file system.
+    std::string detail;  ///< What tells it from a file system of the same kind, for example "level 3", or empty.
+    u64 descriptor{0};   ///< The sector of its ISO 9660 volume descriptor, or 0 for UDF and HFS.
+};
+
+/// Gives the text of a file system for a list, for example "Joliet, level 3, descriptor in sector 17".
+[[nodiscard]] std::string describe_volume(const BrowseVolume& volume);
 
 /// One partition of a hard disk image.
 struct BrowsePartition {
@@ -112,6 +129,9 @@ struct BrowseInfo {
     std::string archive_format;
     /// The archive has encrypted files and the browser has no password: it lists the files, but their reads fail.
     bool needs_password{false};
+    /// The file systems of the data track of a disc. Empty on a hard disk, a floppy or an archive.
+    std::vector<BrowseVolume> volumes;
+    int volume{0};  ///< The open file system (BrowseVolume::number), or 0 when volumes is empty.
 };
 
 /// The data track to open with open_source_browser(). The sector numbers are absolute (LBA).
@@ -264,6 +284,9 @@ private:
 
     /// Opens UDF, ISO 9660 or HFS on source_ for the data track that starts at sector start (absolute).
     [[nodiscard]] Result<void> open_volume(u64 start, const BrowseOptions& options);
+
+    /// Opens a file system of info_.volumes on source_, for the data track that starts at sector start (absolute).
+    [[nodiscard]] Result<void> open_listed_volume(u64 start, const BrowseVolume& volume);
 
     /// Opens the files and folders of logical evidence (L01, Lx01). The browser has no source_ then.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_logical_browser(const std::filesystem::path& image);
