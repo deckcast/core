@@ -55,6 +55,17 @@ class CocoaWindow;
 @end
 
 @implementation DCWindow
+
+/// A window with no frame does not take keys without this function.
+- (BOOL)canBecomeKeyWindow {
+    return YES;
+}
+
+/// A window with no frame does not become the main window without this function.
+- (BOOL)canBecomeMainWindow {
+    return YES;
+}
+
 @end
 
 namespace dc::ui::detail {
@@ -200,6 +211,9 @@ public:
 
     /// Frees the accessibility adapter, unlinks the view and the delegate, and closes the window.
     ~CocoaWindow() override {
+        if (mode_ != WindowMode::normal) {
+            NSApp.presentationOptions = NSApplicationPresentationDefault;
+        }
 #if defined(DC_UI_HAS_ACCESSKIT)
         access_.reset();
 #endif
@@ -217,6 +231,40 @@ public:
 
     /// Sets the window title.
     void set_title(const std::string& title) override { window_.title = [NSString stringWithUTF8String:title.c_str()]; }
+
+    /// Removes the frame of the window and covers its screen, or gives the old frame and place back. It does not use
+    /// the full-screen space of macOS, because that change is slow and does not lock the screen.
+    void set_mode(WindowMode mode) override {
+        const bool was_normal = mode_ == WindowMode::normal;
+        mode_ = mode;
+        if (mode == WindowMode::normal) {
+            NSApp.presentationOptions = NSApplicationPresentationDefault;
+            if (!was_normal) {
+                window_.styleMask = normal_style_;
+                [window_ setFrame:normal_frame_ display:YES];
+            }
+        } else {
+            if (was_normal) {
+                normal_style_ = window_.styleMask;
+                normal_frame_ = window_.frame;
+                window_.styleMask = NSWindowStyleMaskBorderless;
+            }
+            NSApplicationPresentationOptions options =
+                NSApplicationPresentationAutoHideDock | NSApplicationPresentationAutoHideMenuBar;
+            if (mode == WindowMode::locked) {
+                options = NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar |
+                          NSApplicationPresentationDisableProcessSwitching |
+                          NSApplicationPresentationDisableForceQuit |
+                          NSApplicationPresentationDisableSessionTermination |
+                          NSApplicationPresentationDisableHideApplication;
+            }
+            NSApp.presentationOptions = options;
+            NSScreen* screen = window_.screen != nil ? window_.screen : NSScreen.mainScreen;
+            [window_ setFrame:screen.frame display:YES];
+        }
+        [window_ makeKeyAndOrderFront:nil];
+        [window_ makeFirstResponder:view_];  // The change of the style can remove it.
+    }
 
     /// Makes a CGImage from the frame and sets it as the contents of the view layer.
     void present(const u32* pixels, int width, int height) override {
@@ -438,6 +486,9 @@ private:
     Size size_;
     f32 scale_{1};
     NSWindow* window_{nil};
+    WindowMode mode_{WindowMode::normal};
+    NSWindowStyleMask normal_style_{0};  ///< The style before the window covered the screen.
+    NSRect normal_frame_{};              ///< The place before the window covered the screen.
     DCView* view_{nil};
     DCWindowDelegate* delegate_{nil};
 #if defined(DC_UI_HAS_ACCESSKIT)

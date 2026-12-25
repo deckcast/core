@@ -342,6 +342,47 @@ TEST(Window, TitleChangeGoesToTheNativeWindow) {
     EXPECT_EQ(f.state.title, "Floor");
 }
 
+/// Checks that the native window gets each change of the mode.
+TEST(Window, ModeGoesToTheNativeWindow) {
+    FakeApp f;
+    EXPECT_EQ(f.window->mode(), WindowMode::normal);
+    f.window->set_mode(WindowMode::locked);
+    EXPECT_EQ(f.state.mode, WindowMode::locked);
+    f.window->set_mode(WindowMode::normal);
+    EXPECT_EQ(f.state.mode, WindowMode::normal);
+    EXPECT_EQ(f.window->mode(), WindowMode::normal);
+}
+
+/// Covers the display with a real window and gives it the old size again. Skips when there is no window system. Some
+/// window systems do not permit the change, so the test checks only that the window gets its old size.
+TEST(Window, RealWindowGoesToFullScreenAndBack) {
+    auto created = App::create();
+    if (!created.ok()) {
+        GTEST_SKIP() << "No window system: " << created.error().message;
+    }
+    auto app = std::move(created).value();
+    auto w = app->open_window({"dc_ui test", {400, 300}}, Theme::make(Product::dub, Mode::light));
+    ASSERT_TRUE(w.ok()) << w.error().message;
+    Window* window = w.value();
+    window->root().set_content(std::make_unique<Button>("OK"));
+    const auto run = [&app](int steps) {
+        for (int i = 0; i < steps; ++i) {
+            app->run_once(0.02);
+        }
+    };
+    run(10);
+    const Size before = window->size();
+    window->set_mode(WindowMode::locked);
+    run(20);
+    const Size covered = window->size();
+    window->set_mode(WindowMode::normal);
+    run(20);
+    RecordProperty("covered", std::to_string(covered.width) + " x " + std::to_string(covered.height));
+    EXPECT_GE(covered.width, before.width);
+    EXPECT_NEAR(window->size().width, before.width, 1.0F);
+    EXPECT_NEAR(window->size().height, before.height, 1.0F);
+}
+
 /// Opens a real window and checks that it shows a frame. Skips when there is no window system.
 TEST(Window, RealWindowShowsAFrame) {
     auto created = App::create();

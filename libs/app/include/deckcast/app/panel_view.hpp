@@ -20,6 +20,21 @@
 
 namespace dc::app {
 
+/// The largest number of views in a window.
+inline constexpr usize kMaxViews = 12;
+
+/// The start of the ids of the views that the user made, for example "user1".
+inline constexpr std::string_view kUserView = "user";
+
+/// One view: its name for the user, and the places of its panels.
+struct NamedView {
+    std::string name;
+    ViewLayout layout;
+
+    /// Compares two views.
+    friend bool operator==(const NamedView&, const NamedView&) = default;
+};
+
 /// Shows panels at the places of a view. Each view is one page of the window. All views use the same panels, so a panel
 /// that is in two views keeps its state when the view changes.
 ///
@@ -33,8 +48,17 @@ public:
 
     /// Adds a panel and gives it. id is the fixed name for the settings, with no dot. Set the body of the panel.
     ui::Panel& add_panel(std::string id, const std::string& title);
-    /// Adds a view with its default layout. Add the panels first. The first view is on the screen.
-    void add_view(ViewLayout layout);
+    /// Adds a view of the program with its default layout. Add the panels first. A panel that is not in the layout
+    /// starts hidden. The first view is on the screen. The id of a view is not "user" with a number, because the views
+    /// of the user have these ids. Does nothing when there are kMaxViews views.
+    void add_view(std::string name, const ViewLayout& layout);
+    /// Gives the views in their order.
+    [[nodiscard]] const std::vector<NamedView>& views() const noexcept { return views_; }
+    /// Uses the views that the user made or changed. It uses at most kMaxViews views, and only the first of two views
+    /// with the same id. The view on the screen stays when it is in the list. Does nothing for an empty list.
+    void set_views(std::vector<NamedView> views);
+    /// Gives the view as it is in the program, or nullptr for a view of the user.
+    [[nodiscard]] const NamedView* original(std::string_view id) const noexcept;
 
     /// Shows the panels of a view. Gives false when there is no such view.
     bool show(usize index) override;
@@ -52,8 +76,8 @@ public:
 
     /// Shows or hides a panel in the view on the screen. Does nothing when the layout is locked.
     void set_panel_shown(std::string_view id, bool shown);
-    /// Tells if a panel can be in the view on the screen.
-    [[nodiscard]] bool has_panel(std::string_view id) const { return !views_.empty() && layout().find(id) != nullptr; }
+    /// Tells if the layout of the view on the screen is different from its default. A view of the user has no default.
+    [[nodiscard]] bool can_reset() const;
     /// Puts the default layout back in the view on the screen. Does nothing when the layout is locked.
     void reset();
     /// Stops all changes of the layouts by the user, or permits them again.
@@ -61,12 +85,12 @@ public:
     /// Tells if the user cannot change the layouts.
     [[nodiscard]] bool locked() const noexcept { return locked_; }
 
-    /// Sets the function that runs after the user changed a layout or the lock, for example to save them.
+    /// Sets the function that runs after a change of the views, a layout or the lock, for example to save them.
     void on_change(std::function<void()> fn) { on_change_ = std::move(fn); }
-    /// Writes the lock and the layouts of all views.
+    /// Writes the lock, the list of the views, their names and their layouts.
     void save(Settings& to) const;
-    /// Reads the lock and the layouts. A view with no or damaged settings keeps its layout. It does not call the
-    /// function of on_change.
+    /// Reads what save wrote. A view of the program with no or damaged settings keeps its layout, and a view that is
+    /// new in the program comes at the end. It does not call the function of on_change.
     void load(const Settings& from);
 
     /// The space between two panels, in logical pixels.
@@ -90,11 +114,6 @@ private:
         std::string id;
         ui::Panel* panel;
     };
-    /// The layout of a view, and the layout of the program for reset.
-    struct View {
-        ViewLayout layout;
-        ViewLayout original;
-    };
     /// An edge of a panel.
     struct Edge {
         std::string panel;
@@ -111,6 +130,10 @@ private:
         bool changes{false};  ///< The result is different from the present layout.
     };
 
+    /// Adds each panel that a layout does not have, as a hidden panel.
+    void add_missing_panels(ViewLayout& layout) const;
+    /// Stops a drag with no change.
+    void stop_drag();
     /// Gives the rectangle of a place in the window, without the space around it.
     [[nodiscard]] ui::Rect rect_of(const PanelRect& place) const noexcept;
     /// Gives the size of the view with the space of one panel at the right and at the bottom.
@@ -128,7 +151,8 @@ private:
     void refresh(bool changed);
 
     std::vector<Entry> panels_;
-    std::vector<View> views_;
+    std::vector<NamedView> views_;
+    std::vector<NamedView> originals_;  ///< The views of the program, for reset and for new views in the program.
     usize current_{0};
     bool locked_{false};
     std::function<void()> on_change_;

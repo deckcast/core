@@ -155,6 +155,14 @@ void Window::set_title(const std::string& title) {
     }
 }
 
+/// Does nothing when the window has the mode already.
+void Window::set_mode(WindowMode mode) {
+    if (mode != mode_ && native_) {
+        mode_ = mode;
+        native_->set_mode(mode);
+    }
+}
+
 /// Gives a copy of the current frame. The GPU renderer paints the frame again into the back buffer and reads it.
 Image Window::snapshot() {
     if (gl_surface_) {

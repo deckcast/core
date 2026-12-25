@@ -99,6 +99,15 @@ TEST(Input, TabMovesFocus) {
     EXPECT_EQ(t.root.focused(), t.a);  // B is skipped.
 }
 
+/// Checks that Ctrl+Tab does not move the focus and is free for a hot key of the program.
+TEST(Input, CtrlTabIsFree) {
+    ThreeButtons t;
+    t.root.set_focus(t.a);
+    EXPECT_FALSE(test::key(t.root, Key::tab, mod_control));
+    EXPECT_FALSE(test::key(t.root, Key::tab, mod_control | mod_shift));
+    EXPECT_EQ(t.root.focused(), t.a);
+}
+
 /// Checks that Space and Enter click the focused button.
 TEST(Input, KeysClickFocusedButton) {
     ThreeButtons t;

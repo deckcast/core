@@ -190,6 +190,9 @@ void Application::attach(MainWindow& window) {
          .appearance = [this] { return look_; },
          .set_appearance = [this](const Appearance& look) { set_appearance(look); },
          .save_hot_keys = [this, &window](const HotKeys& changed) { save_hot_keys(window.commands(), changed); },
+         .set_window_mode = [this](ui::WindowMode mode) { window_->set_mode(mode); },
+         .window_mode = [this] { return window_->mode(); },
+         .save_lock = [this](const LockState& lock) { save_frame([&](Settings& to) { lock.save(to); }); },
          .save_layout = [this](const Settings& layout) { write_settings(settings_folder() / "layout.json", layout); }});
     if (const auto layout = Settings::load(settings_folder() / "layout.json"); layout.ok()) {
         window.load_layout(layout.value());
@@ -199,6 +202,7 @@ void Application::attach(MainWindow& window) {
     if (const HotKeys chosen = saved_hot_keys(window.commands()); !chosen.empty()) {
         window.set_hot_keys(chosen);
     }
+    window.load_lock(LockState::load(frame_));
 }
 
 /// Uses the attached window.
@@ -208,7 +212,7 @@ const CommandTable* Application::commands() const {
 
 /// Asks the attached window.
 bool Application::can_close() {
-    return main_window_ == nullptr || main_window_->can_close();
+    return main_window_ == nullptr || main_window_->close_allowed();
 }
 
 /// Tells the attached window.

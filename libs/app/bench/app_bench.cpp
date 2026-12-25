@@ -156,8 +156,8 @@ PanelView& add_many_panels(ui::Root& root) {
         places.push_back({id, {(i % 6) * 20, (i / 6) * 30, 20, 30}});
         opposite.push_back({id, {(other % 6) * 20, (other / 6) * 30, 20, 30}});
     }
-    view.add_view({"first", places});
-    view.add_view({"second", opposite});
+    view.add_view("First", {"first", places});
+    view.add_view("Second", {"second", opposite});
     root.set_content(std::move(content));
     root.layout({1920, 1080});
     return view;
