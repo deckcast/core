@@ -134,7 +134,7 @@ s64 CampaignPlanner::goal_of(const Entry& entry, s64 day) {
     if (c.target_plays == 0) {
         return c.max_per_day;
     }
-    const auto today = entry.plays_of_day.begin() + (day - c.from_day);
+    const auto today = entry.plays_of_day.begin() + static_cast<ssize>(day - c.from_day);
     const s64 left = c.target_plays - std::accumulate(entry.plays_of_day.begin(), today, s64{0});
     s64 days_left = 0;
     for (s64 d = day; d < c.to_day; ++d) {
