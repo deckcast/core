@@ -85,6 +85,9 @@ dc_add_library(fs
     src/nero.cpp
     src/discjuggler.cpp
     src/raw_image.cpp
+    src/raw_scan.cpp
+    src/scrambled_image.cpp
+    src/toc_layout.cpp
     src/ntfs.cpp
     src/ntfs_blocks.cpp
     src/ntfs_build.cpp
@@ -191,6 +194,7 @@ dc_add_library(fs
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
     tests/raw_image_test.cpp
+    tests/scrambled_image_test.cpp
     tests/fat32_test.cpp
     tests/fat_image_test.cpp
     tests/ntfs_test.cpp

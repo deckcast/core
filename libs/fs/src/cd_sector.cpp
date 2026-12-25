@@ -75,6 +75,22 @@ constexpr EdcSlices make_edc_slices() noexcept {
 
 constexpr EdcSlices kEdcSlices = make_edc_slices();
 
+/// Makes the scrambler sequence of a sector at compile time: a 15-bit shift register with the polynomial
+/// x^15 + x + 1 that starts at 1, least significant bit first. The 12 bytes of the sync get zeros.
+constexpr std::array<u8, kRawSectorBytes> make_scrambler() noexcept {
+    std::array<u8, kRawSectorBytes> s{};
+    u32 state = 1;
+    for (usize i = 12; i < s.size(); ++i) {
+        s[i] = static_cast<u8>(state & 0xFFU);
+        for (int bit = 0; bit < 8; ++bit) {
+            state = (state >> 1U) | (((state ^ (state >> 1U)) & 1U) << 14U);
+        }
+    }
+    return s;
+}
+
+constexpr std::array<u8, kRawSectorBytes> kScrambler = make_scrambler();
+
 /// Gives the two parity symbols of a Reed-Solomon vector whose check equations are: the sum of all
 /// symbols is 0, and the sum of symbol k times alpha^(n-1-k) is 0. s0 is the sum of the data
 /// symbols and s1 the weighted sum of the data symbols, with the weights of their places.
@@ -263,6 +279,13 @@ Result<void> Mode2Form1Sink::write(u64 first, std::span<const u8> data) {
             std::span<u8, kRawSectorBytes>(buffer_.data() + i * kRawSectorBytes, kRawSectorBytes));
     }
     return parent_.write(first, buffer_);
+}
+
+/// An exclusive-or with the sequence. The compiler makes vector code of the loop.
+void scramble_cd_sector(std::span<u8, kRawSectorBytes> sector) noexcept {
+    for (usize i = 0; i < kScrambler.size(); ++i) {
+        sector[i] = static_cast<u8>(sector[i] ^ kScrambler[i]);
+    }
 }
 
 }  // namespace dc::fs
