@@ -42,7 +42,7 @@ miniaudio selects the platform API: WASAPI, DirectSound or WinMM on Windows, Cor
 
 ## Input
 
-`AudioInput::open` opens a capture device for one `AudioSink`. The audio thread of the device calls `capture`, which must not allocate, lock, wait or do I/O. `InputConfig` has the same values as `OutputConfig`. The `id` comes from `list_capture_devices`. The operating system can ask the person for permission to use the microphone. Without the permission, the device does not open or it gives silence.
+`AudioInput::open` opens a capture device for one `AudioSink`. The audio thread of the device calls `capture`, which must not allocate, lock, wait or do I/O. `InputConfig` has the same values as `OutputConfig`. The `id` comes from `list_capture_devices`. The operating system can ask the person for permission to use the microphone. Without the permission, the device does not open or it gives silence. On macOS, the app bundle must tell the reason, or the system stops the program: call `dc_use_microphone(<target> "<reason>")` in CMake.
 
 Each device has its own clock, so an input and an output are never equally fast. `InputBuffer` is the sink of the input and the source of the output:
 
