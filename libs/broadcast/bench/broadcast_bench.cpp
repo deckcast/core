@@ -4,8 +4,11 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/broadcast/alarm_log.hpp>
 #include <deckcast/broadcast/campaign.hpp>
+#include <deckcast/broadcast/caption.hpp>
 #include <deckcast/broadcast/day_log.hpp>
 #include <deckcast/broadcast/day_summary.hpp>
+#include <deckcast/broadcast/delay.hpp>
+#include <deckcast/broadcast/emergency_log.hpp>
 #include <deckcast/broadcast/inbox.hpp>
 #include <deckcast/broadcast/local_plan_store.hpp>
 #include <deckcast/broadcast/recording_index.hpp>
@@ -14,6 +17,8 @@
 #include <deckcast/broadcast/rundown.hpp>
 #include <deckcast/broadcast/rundown_edit.hpp>
 #include <deckcast/broadcast/script.hpp>
+#include <deckcast/broadcast/splice.hpp>
+#include <deckcast/broadcast/trigger.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -459,5 +464,81 @@ void BM_ReadTime(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ReadTime)->Unit(benchmark::kMicrosecond);
+
+/// Measures a press of a contact in a station with 500 triggers.
+void BM_Trigger(benchmark::State& state) {
+    std::vector<Trigger> triggers(500);
+    for (usize i = 0; i < triggers.size(); ++i) {
+        triggers[i].input = "Input " + std::to_string(i);
+    }
+    TriggerMap map(triggers);
+    bool on = false;
+    s64 now_ms = 0;
+    for (auto _ : state) {
+        on = !on;
+        now_ms += 1'000;
+        benchmark::DoNotOptimize(map.update(TriggerSource::contact, "Input 250", on, now_ms));
+    }
+}
+BENCHMARK(BM_Trigger);
+
+/// Measures the length of a delay that builds. The player asks for it often.
+void BM_DelayDepth(benchmark::State& state) {
+    DelayControl delay({8'000, 8'000, 80'000, 80'000, {30'000, 1'001}});
+    delay.start(0);
+    s64 now_ms = 0;
+    for (auto _ : state) {
+        now_ms = (now_ms + 7) % 80'000;
+        benchmark::DoNotOptimize(delay.depth_ms(now_ms));
+    }
+}
+BENCHMARK(BM_DelayDepth);
+
+/// Measures the captions and the WebVTT file of a text of 100,000 bytes, which is a program of two hours.
+void BM_Captions(benchmark::State& state) {
+    std::string text;
+    while (text.size() < 100'000) {
+        text += "The mayor said that the new bridge opens soon. ";
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(to_webvtt(split_captions(text, 0, 7'200'000)));
+    }
+}
+BENCHMARK(BM_Captions)->Unit(benchmark::kMillisecond);
+
+/// Measures the write and the read of an advert marker.
+void BM_Splice(benchmark::State& state) {
+    const SpliceInsert splice{1, false, true, 900'000, 2'700'000, true, 1, 0, 0};
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(decode_splice(encode_splice(splice)));
+    }
+}
+BENCHMARK(BM_Splice);
+
+/// Measures the search for the next alert in a log of 10,000 alerts. A program does it after each change.
+void BM_NextAlert(benchmark::State& state) {
+    const auto log = AlertLog::open(dc::db::Config{}).value();
+    auto transaction = dc::db::Transaction::begin(log->connection());
+    Alert alert;
+    alert.channel = 1;
+    alert.event = "Flood";
+    bool good = true;
+    for (int i = 0; i < 10'000 && good; ++i) {
+        alert.received_ms = i;
+        alert.expires_ms = i + 1;
+        good = log->receive(alert, {}).ok();
+    }
+    alert.expires_ms = 1'000'000;
+    good = good && log->receive(alert, {}).ok() && transaction.value().commit().ok();
+    if (!good) {
+        state.SkipWithError("The log did not take the alerts.");
+        return;
+    }
+    for (auto _ : state) {
+        const auto open = log->open_alerts(1, 500'000);
+        benchmark::DoNotOptimize(next_alert(open.value(), 500'000));
+    }
+}
+BENCHMARK(BM_NextAlert)->Unit(benchmark::kMicrosecond);
 
 }  // namespace

@@ -294,6 +294,47 @@ constexpr std::string_view v5 = R"sql(
 ){END};
 )sql";
 
+/// Version 6: the triggers and the emergency alerts. The alerts have no foreign key, so that they stay when a person
+/// removes the channel. The unique keys are also the indexes.
+constexpr std::string_view v6 = R"sql(
+{TABLE} broadcast_trigger (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    source_kind INTEGER NOT NULL,
+    input_name {TEXT}(200) NOT NULL,
+    on_release INTEGER NOT NULL,
+    guard_ms BIGINT NOT NULL,
+    is_enabled INTEGER NOT NULL,
+    command_kind INTEGER NOT NULL,
+    media_id BIGINT NOT NULL,
+    target_name {TEXT}(200) DEFAULT '' NOT NULL,
+    length_ms BIGINT NOT NULL,
+    UNIQUE (channel_id, id),
+    FOREIGN KEY (channel_id) REFERENCES broadcast_channel (id) ON DELETE CASCADE
+){END};
+
+{TABLE} broadcast_alert (
+    id {ID},
+    channel_id BIGINT NOT NULL,
+    outside_key {TEXT}(200) DEFAULT '' NOT NULL,
+    alert_level INTEGER NOT NULL,
+    event_name {TEXT}(200) DEFAULT '' NOT NULL,
+    area_name {TEXT}(500) DEFAULT '' NOT NULL,
+    alert_text {TEXT}(2000) DEFAULT '' NOT NULL,
+    file_path {TEXT}(500) DEFAULT '' NOT NULL,
+    received_ms BIGINT NOT NULL,
+    expires_ms BIGINT NOT NULL,
+    alert_state INTEGER NOT NULL,
+    starts_ms BIGINT DEFAULT 0 NOT NULL,
+    ends_ms BIGINT DEFAULT 0 NOT NULL,
+    person_name {TEXT}(200) DEFAULT '' NOT NULL,
+    changed_ms BIGINT DEFAULT 0 NOT NULL,
+    UNIQUE (channel_id, received_ms, id),
+    UNIQUE (channel_id, outside_key, id),
+    UNIQUE (channel_id, alert_state, id)
+){END};
+)sql";
+
 }  // namespace
 
 /// Makes the steps one time, at the first use.
@@ -303,7 +344,8 @@ std::span<const db::Migration> schema_of(db::Backend backend) {
         {2, "clockwheels, automation settings, rundowns and the as-run log", v2, v2_indexes},
         {3, "alarms", v3, {}},
         {4, "campaigns and recordings", v4, v4_indexes},
-        {5, "messages, stories and scripts", v5, {}}};
+        {5, "messages, stories and scripts", v5, {}},
+        {6, "triggers and emergency alerts", v6, {}}};
     return schema.steps(backend);
 }
 

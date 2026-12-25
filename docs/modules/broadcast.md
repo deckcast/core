@@ -1,6 +1,6 @@
 # dc_broadcast
 
-`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, the log of what played, the alarms, the campaigns, the index of the recordings, the messages, the scripts, and the reports. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
+`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, the log of what played, the alarms, the campaigns, the index of the recordings, the messages, the scripts, the triggers, the broadcast delay, the guests, the emergency alerts, the captions, the advert markers, and the reports. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -28,7 +28,18 @@ These functions are not for the audio thread, because they allocate and use the 
 | `deckcast/broadcast/inbox.hpp` | `Inbox`: the messages in a database |
 | `deckcast/broadcast/script.hpp` | `Story`, `Script`, `read_time_ms()` and `script_times()`: the texts of a newsroom and their times |
 | `deckcast/broadcast/script_store.hpp` | `ScriptStore`: the stories and the scripts in a database |
-| `deckcast/broadcast/reports.hpp` | The as-run, proof-of-play, campaign, music and alarm reports, and the report of use for SoundExchange |
+| `deckcast/broadcast/command.hpp` | `Command` and `CommandKind`: the actions that a trigger can start |
+| `deckcast/broadcast/trigger.hpp` | `Trigger` and `TriggerMap`: from a button, a contact or a cue tone to a command |
+| `deckcast/broadcast/trigger_store.hpp` | `TriggerStore`: the triggers in a database |
+| `deckcast/broadcast/station_control.hpp` | `StationControl`: the base class that does the commands |
+| `deckcast/broadcast/delay.hpp` | `DelayControl`: the length and the states of the broadcast delay |
+| `deckcast/broadcast/guests.hpp` | `GuestList` and `GuestRules`: the guests and the rules for the air |
+| `deckcast/broadcast/emergency.hpp` | `Alert`, `AlertRules` and `next_alert()`: the states and the priority of the emergency alerts |
+| `deckcast/broadcast/emergency_log.hpp` | `AlertLog`: the emergency alerts in a database |
+| `deckcast/broadcast/splice.hpp` | `find_breaks()`, `encode_splice()` and `decode_splice()`: the advert breaks and their SCTE 35 markers |
+| `deckcast/broadcast/caption.hpp` | `split_captions()`, `to_webvtt()` and `to_srt()`: the captions and their files |
+| `deckcast/broadcast/cue_tone.hpp` | `cue_tones()` and `CueToneReader`: the tone sequences of a network |
+| `deckcast/broadcast/reports.hpp` | The as-run, proof-of-play, campaign, music, alarm and emergency reports, and the report of use for SoundExchange |
 | `deckcast/broadcast/segment_timer.hpp` | `SegmentTimer`, `local_ms_of_day()`, `ms_to_top_of_hour()` and `format_clock()` |
 | `deckcast/broadcast/plan_store.hpp` | `PlanStore`: the interface to the plans |
 | `deckcast/broadcast/local_plan_store.hpp` | `LocalPlanStore`: the plans in a database |
@@ -155,6 +166,8 @@ The index of 100,000 items takes about 27 ms to make. Call `set_library()` only 
 
 Use the runner on one control thread. It must not be on the audio thread.
 
+A person can also show a graphic over the item on air with `show_graphic()`. It does not change the rundown.
+
 ## Day log
 
 `DayLog::save()` replaces the rundown of its hours. `DayLog::append()` adds as-run entries. The as-run log stays when a person removes the channel, because a station must keep its records. A text longer than 200 bytes is cut.
@@ -240,6 +253,85 @@ A `Story` is a text for a presenter, and a `Script` is the list of the stories o
 
 Two persons can write the same story. `ScriptStore::save()` compares the revision. When a different person saved the story first, it gives `ErrorCode::conflict`, so that no text is lost. The database keeps the text in parts of 2000 bytes, because the largest text of a column is different on each back end.
 
+## Triggers and commands
+
+A `Trigger` connects an input to a `Command`. Air and Roll have the same list of commands, so one trigger starts the same kind of item in the two programs.
+
+1. A driver gives the state of an input to `TriggerMap::update()`. The drivers are in the program or in `dc_control`.
+2. The map gives the commands of this input.
+3. The program gives each command to its `StationControl`.
+
+| Command | Result |
+| --- | --- |
+| `next`, `play_media`, `play_source` | Cuts the item on air and starts a different one. The rundown continues after it |
+| `show_graphic` | Shows a graphic over the item on air |
+| `start_delay`, `dump_delay`, `leave_delay` | Controls the broadcast delay |
+| `guest_on_air`, `guest_off_air` | Controls the guest of a line |
+| `break_start`, `break_end` | Calls `send_marker()` of the program |
+| `custom` | Calls `run_custom()` of the program |
+
+A program derives a class from `StationControl`. The class must find an item in the library. Its other functions are optional: a program that does not have a part gives `ErrorCode::unsupported`.
+
+- When the program starts, and when a device connects, give the present state of each input to `TriggerMap::set_level()`. If you do not do this, a contact that is closed starts its command.
+- After a start, a trigger does nothing for its guard time, usually 250 ms. This stops the bounce of a contact.
+- A cue tone and a network message have no state. Each one is a start.
+
+## Broadcast delay
+
+`DelayControl` gives the length of the delay at each time. The player of the program follows this value. The class has no audio and no video.
+
+| State | Condition |
+| --- | --- |
+| `off` | No delay |
+| `building` | The program plays slower, and the delay becomes longer |
+| `full` | The delay has its target, usually 8 s |
+| `leaving` | The program plays faster, and the delay becomes shorter |
+
+`dump()` removes the newest part of the delay, which is not on air yet. The result is the time that the player must remove from its buffer. Then the delay builds again. `safe()` tells if one dump can remove all of its time.
+
+The length is always a full number of ticks of the channel, so Roll does not divide a frame.
+
+The as-run log has the times of the control, and not the times on air. During a delay, the listener hears an item later by the length of the delay.
+
+## Guests
+
+A `GuestList` holds the callers and the guests who connect. The server or the program makes the connection.
+
+The states are `invited`, `waiting`, `ready` and `on_air`, in this order.
+
+- A producer must examine each guest before the guest can go on air.
+- A caller can go on air only when the delay is safe. `GuestRules` can permit it without a delay.
+- A guest on air who loses the connection has 15 s to come back. The program mixes only the guests with `audible()`.
+
+The list is in memory, and it is not in the database.
+
+## Emergency alerts
+
+**The library is not a certified alert system.** It does not receive the official signals, and it does not make them. A certified device does this. The program reads the device and gives each alert to `AlertLog::receive()`.
+
+- An alert of the level `warning` or a higher level goes on air without a person. `AlertRules` can change this level. Examine the law of the country before you change it.
+- A second copy of an alert with the same outside key does nothing.
+- `next_alert()` selects the alert for the air: the highest level first, and then the oldest alert. An alert that expired does not start.
+- A national alert stops each other alert on air.
+
+| State | Next states |
+| --- | --- |
+| `waiting` | `approved`, `refused`, `cancelled` |
+| `approved` | `on_air`, `refused`, `cancelled` |
+| `on_air` | `aired`, `cancelled` |
+| `refused` | `approved` |
+| `aired`, `cancelled` | None |
+
+The log keeps the times on air and the person. `emergency_report()` makes a report from it.
+
+## Advert markers, cue tones and captions
+
+`find_breaks()` finds the adverts in sequence. `encode_splice()` makes the SCTE 35 message for the start or the end of a break, and the program puts it into its stream. The library supports the command `splice_insert` for a full program. It does not read encrypted messages, and it ignores descriptors.
+
+`cue_tones()` gives the frequencies and the times of a DTMF sequence. The program makes the audio, and also finds the digits in the audio. `CueToneReader` puts the digits into sequences for a `TriggerMap`.
+
+`split_captions()` divides a text into lines of 32 characters, and divides the time by the number of characters. `to_webvtt()` and `to_srt()` make the files. The library does not make the caption data of a TV signal (CEA-608 and CEA-708).
+
 ## Reports
 
 Each function gives a `dc::Report`. A writer of [dc_base](base.md) makes a CSV or a PDF file from it.
@@ -251,6 +343,7 @@ Each function gives a `dc::Report`. A writer of [dc_base](base.md) makes a CSV o
 | `campaign_report()` | The target, the plays, the cut plays and the plays that are left of each campaign |
 | `royalty_report()` | The plays, the time on air and the performances of each recording |
 | `alarm_report()` | The alarms, their answers and their notes |
+| `emergency_report()` | The emergency alerts, their states and their times on air |
 
 The times are local times with their offset from UTC. Thus the hour that occurs two times in autumn is clear.
 
@@ -264,7 +357,7 @@ The times are local times with their offset from UTC. Thus the hour that occurs 
 
 `save()` adds a row when its key is 0, and changes the row when it has a key. A row does not move to a different parent. `remove()` removes a row and all the rows below it.
 
-`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel. `AlarmLog` records the entity `alarm`, `CampaignStore` the entity `campaign`, `RecordingIndex` the entity `recording`, and `ScriptStore` the entities `story` and `script`, each with the key of its row. `Inbox` records the entity `inbox` with the key of the channel.
+`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel. `AlarmLog` records the entity `alarm`, `CampaignStore` the entity `campaign`, `RecordingIndex` the entity `recording`, `TriggerStore` the entity `trigger`, `AlertLog` the entity `alert`, and `ScriptStore` the entities `story` and `script`, each with the key of its row. `Inbox` records the entity `inbox` with the key of the channel.
 
 ## Tables
 
@@ -290,6 +383,8 @@ The times are local times with their offset from UTC. Thus the hour that occurs 
 | `broadcast_story_text` | The parts of the texts | Story |
 | `broadcast_script` | The scripts | Channel |
 | `broadcast_script_item` | The lists of the stories | Script |
+| `broadcast_trigger` | The triggers and their commands | Channel |
+| `broadcast_alert` | The emergency alerts | None |
 
 ## Benchmarks
 
@@ -322,3 +417,8 @@ These times are from a different, slower computer of the same kind:
 | Apply the rules to a message of 500 bytes, with 200 blocked words | 0.17 ms |
 | Receive a message, with 100,000 messages in the inbox | 95 µs |
 | Find the read time of a story of 100,000 bytes | 0.5 ms |
+| Find the command of an input, with 500 triggers | 54 ns |
+| Give the length of a broadcast delay | 9 ns |
+| Make the captions and the WebVTT file of 100,000 bytes of text | 1.5 ms |
+| Write and read an advert marker | 0.9 µs |
+| Find the next alert, with 10,000 expired alerts that no person closed | 0.6 ms |

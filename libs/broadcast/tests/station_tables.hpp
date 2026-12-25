@@ -17,7 +17,9 @@ class StationTest : public db::test::BackendTest {
 protected:
     /// Names the tables, the children first.
     StationTest()
-        : BackendTest({"broadcast_script_item",
+        : BackendTest({"broadcast_alert",
+                       "broadcast_trigger",
+                       "broadcast_script_item",
                        "broadcast_script",
                        "broadcast_story_text",
                        "broadcast_story",
