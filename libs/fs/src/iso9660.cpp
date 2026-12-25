@@ -288,14 +288,15 @@ Result<usize> choose_tree(const std::vector<IsoTree>& trees, const IsoOptions& o
         }
         return *options.tree;
     }
-    const std::array<std::pair<bool, IsoTreeKind>, 2> preferred{
-        {{options.prefer_rock_ridge, IsoTreeKind::rock_ridge}, {options.prefer_joliet, IsoTreeKind::joliet}}};
-    for (const auto& [wanted, kind] : preferred) {
-        const auto it =
-            std::find_if(trees.begin(), trees.end(), [kind = kind](const IsoTree& t) { return t.kind == kind; });
-        if (wanted && it != trees.end()) {
-            return static_cast<usize>(it - trees.begin());
-        }
+    /// Finds the first tree of a kind.
+    const auto first = [&trees](IsoTreeKind kind) {
+        return std::find_if(trees.begin(), trees.end(), [kind](const IsoTree& tree) { return tree.kind == kind; });
+    };
+    if (const auto it = first(IsoTreeKind::rock_ridge); options.prefer_rock_ridge && it != trees.end()) {
+        return static_cast<usize>(it - trees.begin());
+    }
+    if (const auto it = first(IsoTreeKind::joliet); options.prefer_joliet && it != trees.end()) {
+        return static_cast<usize>(it - trees.begin());
     }
     return usize{0};
 }
