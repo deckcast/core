@@ -40,6 +40,9 @@ struct FakeState {
     std::optional<FileDialogStatus> native_dialog;  ///< The answer of the system dialog, or none for no dialog.
     int dialog_calls{0};
     WindowMode mode{WindowMode::normal};
+    std::optional<Mode> frame_mode;            ///< The last mode of the window frame.
+    std::optional<Mode> system_mode;           ///< The mode of the fake system, or none.
+    std::function<void()> report_system_mode;  ///< Tells the App that system_mode changed.
 };
 
 /// A window that records the frames that it gets.
@@ -67,6 +70,8 @@ public:
     [[nodiscard]] f32 scale() const override { return scale_; }
     /// Records the title.
     void set_title(const std::string& title) override { state_.title = title; }
+    /// Records the mode of the frame.
+    void set_frame_mode(Mode mode) override { state_.frame_mode = mode; }
     /// Records the mode.
     void set_mode(WindowMode mode) override { state_.mode = mode; }
     /// Records the frame size and the first pixel.
@@ -97,7 +102,9 @@ private:
 class FakePlatform final : public detail::Platform {
 public:
     /// Stores the state of the next window and the scale.
-    FakePlatform(FakeState& state, f32 scale) : state_(state), scale_(scale) {}
+    FakePlatform(FakeState& state, f32 scale) : state_(state), scale_(scale) {
+        state_.report_system_mode = [this] { report_system_mode(); };
+    }
     /// Gives "fake".
     [[nodiscard]] const char* name() const noexcept override { return "fake"; }
     /// Makes a fake window.
@@ -108,6 +115,8 @@ public:
         state_.channel = events.access_channel();
         return std::unique_ptr<detail::NativeWindow>(std::make_unique<FakeWindow>(state_, options.size, scale_));
     }
+    /// Gives the mode of the state.
+    [[nodiscard]] std::optional<Mode> system_mode() override { return state_.system_mode; }
     /// Records the timeout and returns at once.
     void wait(f64 timeout) override { timeouts.push_back(timeout); }
     /// Counts the wake calls.

@@ -3,16 +3,20 @@
 #pragma once
 
 /// @file
-/// The FileChooser portal of xdg-desktop-portal: the file dialog of the desktop on Linux, for X11 and Wayland.
-/// The client talks to the session bus with libdbus, which it loads at run time. Without libdbus, a session bus or a
-/// portal service, the dialog reports FileDialogStatus::unavailable and dc_ui shows its own dialog.
+/// The portals of xdg-desktop-portal that dc_ui uses on Linux, for X11 and Wayland: FileChooser, the file dialog of
+/// the desktop, and Settings, which gives the dark or light mode of the desktop. The client talks to the session bus
+/// with libdbus, which it loads at run time. Without libdbus, a session bus or a portal service, the dialog reports
+/// FileDialogStatus::unavailable and dc_ui shows its own dialog.
 
+#include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -20,6 +24,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/file_dialog.hpp>
+#include <deckcast/ui/theme.hpp>
 
 namespace dc::ui::detail {
 
@@ -70,6 +75,7 @@ struct DBusApi {
     u32 (*connection_send)(DBusConnection*, DBusMessage*, u32*);     ///< dbus_connection_send
     void (*connection_flush)(DBusConnection*);                       ///< dbus_connection_flush
     u32 (*connection_read_write)(DBusConnection*, int);              ///< dbus_connection_read_write
+    u32 (*connection_get_unix_fd)(DBusConnection*, int*);            ///< dbus_connection_get_unix_fd
     DBusMessage* (*connection_pop_message)(DBusConnection*);         ///< dbus_connection_pop_message
     DBusMessage* (*message_new_method_call)(const char*, const char*, const char*,
                                             const char*);                       ///< dbus_message_new_method_call
@@ -155,6 +161,36 @@ private:
     std::mutex mutex_;
     std::vector<std::unique_ptr<Job>> jobs_;
     std::shared_ptr<std::atomic<bool>> stop_{std::make_shared<std::atomic<bool>>(false)};
+};
+
+/// Reads the color scheme of the desktop from the Settings portal, and waits for its changes on a thread. The thread
+/// starts with the first call of mode, and sleeps until the portal sends a signal.
+class PortalSystemMode {
+public:
+    /// Stores the function that runs on the thread after each new value.
+    explicit PortalSystemMode(std::function<void()> changed);
+    /// Stops the thread.
+    ~PortalSystemMode();
+    PortalSystemMode(const PortalSystemMode&) = delete;
+    PortalSystemMode& operator=(const PortalSystemMode&) = delete;
+
+    /// Gives the last value. The first call waits a short time for the portal. When the portal is slow, the call gives
+    /// no value, and the changed function runs later. Without a portal, there is never a value.
+    [[nodiscard]] std::optional<Mode> mode();
+
+private:
+    /// Reads the value, then waits for signals until the destructor runs.
+    void run(const DBusApi& api);
+    /// Stores a value and tells the waiting call and the changed function.
+    void store(std::optional<Mode> mode);
+
+    std::function<void()> changed_;
+    std::mutex mutex_;
+    std::condition_variable answered_;
+    std::optional<Mode> mode_;
+    bool answer_{false};               ///< True after the first answer, or when there is no portal.
+    std::array<int, 2> stop_{-1, -1};  ///< The pipe that stops the thread.
+    std::thread thread_;
 };
 
 }  // namespace dc::ui::detail

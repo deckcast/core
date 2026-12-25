@@ -2,7 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 
 /// @file
-/// The FileChooser portal client: it loads libdbus, sends OpenFile or SaveFile, and waits for the Response signal.
+/// The portal clients. They load libdbus. The FileChooser client sends OpenFile or SaveFile, and waits for the
+/// Response signal. The Settings client reads the color scheme, and waits for the SettingChanged signal.
 
 #include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
@@ -10,7 +11,11 @@
 #include "portal.hpp"
 
 #include <dlfcn.h>
+#include <poll.h>
+#include <unistd.h>
 
+#include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <utility>
 
@@ -22,9 +27,16 @@ constexpr const char* kPortalName = "org.freedesktop.portal.Desktop";
 constexpr const char* kPortalPath = "/org/freedesktop/portal/desktop";
 constexpr const char* kChooser = "org.freedesktop.portal.FileChooser";
 constexpr const char* kRequest = "org.freedesktop.portal.Request";
+constexpr const char* kSettings = "org.freedesktop.portal.Settings";
+constexpr const char* kAppearance = "org.freedesktop.appearance";
+constexpr const char* kColorScheme = "color-scheme";
 constexpr int kSessionBus = 0;
 constexpr int kCallTimeoutMs = 30000;
 constexpr int kPollMs = 100;
+/// The longest time that the thread waits for the first color scheme, and so the longest delay of a quick exit.
+constexpr int kModeTimeoutMs = 5000;
+/// The longest time that the start of a program waits for the color scheme.
+constexpr std::chrono::milliseconds kFirstModeWait{250};
 
 /// Loads one function of libdbus by name into a function pointer.
 template <class F>
@@ -51,6 +63,7 @@ bool load_api(DBusApi& a) {
         load(lib, a.connection_send, "dbus_connection_send") &&
         load(lib, a.connection_flush, "dbus_connection_flush") &&
         load(lib, a.connection_read_write, "dbus_connection_read_write") &&
+        load(lib, a.connection_get_unix_fd, "dbus_connection_get_unix_fd") &&
         load(lib, a.connection_pop_message, "dbus_connection_pop_message") &&
         load(lib, a.message_new_method_call, "dbus_message_new_method_call") &&
         load(lib, a.message_new_method_return, "dbus_message_new_method_return") &&
@@ -193,6 +206,54 @@ std::string next_token() {
     return "dc_ui" + std::to_string(++counter);
 }
 
+/// Closes and frees a connection at the end of its scope.
+struct Closer {
+    const DBusApi& api;
+    DBusConnection* conn;
+    /// Closes and frees the connection.
+    ~Closer() {
+        api.connection_close(conn);
+        api.connection_unref(conn);
+    }
+};
+
+/// Gives the mode of a color-scheme value. Read puts the value in two variants. The value 1 asks for dark. The value 0
+/// is "no preference", which the desktops use for their light look.
+std::optional<Mode> mode_of(const DBusValue& value) {
+    const DBusValue* v = &value;
+    while (v->type == dbus_type::variant && !v->items.empty()) {
+        v = &v->items.front();
+    }
+    if (v->type != dbus_type::uint32) {
+        return std::nullopt;
+    }
+    return v->number == 1 ? Mode::dark : Mode::light;
+}
+
+/// Asks the Settings portal for the color scheme. Gives no value when there is no portal or no such setting.
+std::optional<Mode> read_color_scheme(const DBusApi& api, DBusConnection* conn) {
+    DBusMessage* call = api.message_new_method_call(kPortalName, kPortalPath, kSettings, "Read");
+    if (call == nullptr) {
+        return std::nullopt;
+    }
+    {
+        Writer w(api, call);
+        w.string(kAppearance);
+        w.string(kColorScheme);
+    }
+    DBusErr err;
+    api.error_init(&err);
+    DBusMessage* reply = api.connection_send_with_reply_and_block(conn, call, kModeTimeoutMs, &err);
+    api.message_unref(call);
+    if (reply == nullptr) {
+        api.error_free(&err);
+        return std::nullopt;
+    }
+    const auto args = read_dbus_args(api, reply);
+    api.message_unref(reply);
+    return args.empty() ? std::nullopt : mode_of(args.front());
+}
+
 /// Sends a request to the portal and waits for its response, or for stop.
 FileDialogResult run_request(const DBusApi& api, const FileDialogOptions& options, const std::string& parent,
                              const std::atomic<bool>& stop) {
@@ -204,16 +265,7 @@ FileDialogResult run_request(const DBusApi& api, const FileDialogOptions& option
         return {FileDialogStatus::unavailable, {}, "No D-Bus session bus."};
     }
     api.connection_set_exit_on_disconnect(conn, 0);
-    /// Closes and frees the connection on every return.
-    struct Closer {
-        const DBusApi& api;
-        DBusConnection* conn;
-        /// Closes and frees the connection.
-        ~Closer() {
-            api.connection_close(conn);
-            api.connection_unref(conn);
-        }
-    } closer{api, conn};
+    const Closer closer{api, conn};
 
     const char* unique = api.bus_get_unique_name(conn);
     const std::string token = next_token();
@@ -508,6 +560,88 @@ void PortalFileDialogs::show(const FileDialogOptions& options, std::string paren
         raw->finished.store(true);
     });
     jobs_.push_back(std::move(job));
+}
+
+/// Stores the function.
+PortalSystemMode::PortalSystemMode(std::function<void()> changed) : changed_(std::move(changed)) {}
+
+/// Wakes the thread with a byte in the pipe, and waits for its end.
+PortalSystemMode::~PortalSystemMode() {
+    if (thread_.joinable()) {
+        const char byte = 1;
+        [[maybe_unused]] const ssize_t n = write(stop_[1], &byte, 1);
+        thread_.join();
+    }
+    for (const int end : stop_) {
+        if (end >= 0) {
+            close(end);
+        }
+    }
+}
+
+/// Starts the thread on the first call.
+std::optional<Mode> PortalSystemMode::mode() {
+    std::unique_lock lock{mutex_};
+    if (!thread_.joinable() && !answer_) {
+        const DBusApi* api = DBusApi::get();
+        if (api == nullptr || pipe(stop_.data()) != 0) {
+            answer_ = true;
+            return std::nullopt;
+        }
+        thread_ = std::thread([this, api] { run(*api); });
+        answered_.wait_for(lock, kFirstModeWait, [this] { return answer_; });
+    }
+    return mode_;
+}
+
+/// Tells the changed function outside of the lock, because it can call mode.
+void PortalSystemMode::store(std::optional<Mode> mode) {
+    {
+        const std::lock_guard lock{mutex_};
+        mode_ = mode;
+        answer_ = true;
+    }
+    answered_.notify_all();
+    changed_();
+}
+
+/// Adds the match before the first read, so that no change gets lost between the two.
+void PortalSystemMode::run(const DBusApi& api) {
+    DBusConnection* conn = api.bus_get_private(kSessionBus, nullptr);
+    if (conn == nullptr) {
+        store(std::nullopt);
+        return;
+    }
+    const Closer closer{api, conn};
+    api.connection_set_exit_on_disconnect(conn, 0);
+    const std::string rule =
+        "type='signal',interface='" + std::string(kSettings) + "',member='SettingChanged',arg0='" + kAppearance + "'";
+    api.bus_add_match(conn, rule.c_str(), nullptr);
+    store(read_color_scheme(api, conn));
+
+    int bus = -1;
+    if (api.connection_get_unix_fd(conn, &bus) == 0) {
+        return;
+    }
+    // Read the messages first: some can be in the queue since the call above.
+    while (api.connection_read_write(conn, 0) != 0) {
+        while (DBusMessage* m = api.connection_pop_message(conn)) {
+            if (api.message_is_signal(m, kSettings, "SettingChanged") != 0) {
+                const auto args = read_dbus_args(api, m);
+                if (args.size() == 3 && args[0].text == kAppearance && args[1].text == kColorScheme) {
+                    store(mode_of(args[2]));
+                }
+            }
+            api.message_unref(m);
+        }
+        std::array<pollfd, 2> wait{{{bus, POLLIN, 0}, {stop_[0], POLLIN, 0}}};
+        if (poll(wait.data(), wait.size(), -1) < 0 && errno != EINTR) {
+            return;
+        }
+        if (wait[1].revents != 0) {
+            return;
+        }
+    }
 }
 
 }  // namespace dc::ui::detail

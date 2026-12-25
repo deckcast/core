@@ -27,6 +27,10 @@ constexpr std::array kAccents{ui::Product::deckcast, ui::Product::air,   ui::Pro
 /// The sizes in the size list, in percent.
 constexpr std::array<u32, 6> kSizes{80, 90, 100, 110, 125, 150};
 
+/// The modes in the order of the mode list, and their texts.
+constexpr std::array kModes{ModeChoice::system, ModeChoice::dark, ModeChoice::light};
+constexpr std::array kModeTexts{"Same as the system", "Dark", "Light"};
+
 /// Gives the place of a value in a list, or 0.
 template <class List, class T>
 usize index_of(const List& list, const T& value) {
@@ -123,14 +127,14 @@ void AppearancePage::build(Form& form) {
     for (const u32 percent : sizes_) {
         sizes.push_back(std::to_string(percent) + " %");
     }
-    mode_ = &form.add_choice("Mode", {"Dark", "Light"}, look_.mode == ui::Mode::light ? 1 : 0);
+    mode_ = &form.add_choice("Theme", {kModeTexts.begin(), kModeTexts.end()}, index_of(kModes, look_.mode));
     accent_ = &form.add_choice("Color", std::move(accents), index_of(kAccents, look_.accent));
     size_ = &form.add_choice("Size of text and controls", std::move(sizes), index_of(sizes_, look_.size_percent));
 }
 
 /// Reads the lists.
 void AppearancePage::save() {
-    look_.mode = mode_->selected() == 1 ? ui::Mode::light : ui::Mode::dark;
+    look_.mode = kModes.at(mode_->selected());
     look_.accent = kAccents.at(accent_->selected());
     look_.size_percent = sizes_.at(size_->selected());
     save_look_(look_);

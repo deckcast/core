@@ -511,6 +511,9 @@ public:
         close(pipe_[1]);
     }
 
+    /// Asks the Settings portal of the desktop.
+    [[nodiscard]] std::optional<Mode> system_mode() override { return portal_mode_.mode(); }
+
     /// Gives "x11".
     [[nodiscard]] const char* name() const noexcept override { return "x11"; }
 
@@ -598,6 +601,7 @@ private:
     bool glx_tried_{false};
 
     friend class X11Window;
+    PortalSystemMode portal_mode_{[this] { report_system_mode(); }};  ///< The last member: its thread stops first.
 };
 
 /// Opens the display, checks that the visual is 24-bit or 32-bit true color, and opens the input method.

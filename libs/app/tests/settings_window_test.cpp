@@ -69,7 +69,7 @@ TEST(SettingsDialog, SavesAllPagesOrNone) {
 /// Checks that the page gives the choices, and keeps a size that is not in its list.
 TEST(AppearancePage, GivesTheChoices) {
     std::optional<Appearance> saved;
-    const Appearance look{.mode = ui::Mode::light, .accent = ui::Product::dub, .size_percent = 115};
+    const Appearance look{.mode = ModeChoice::light, .accent = ui::Product::dub, .size_percent = 115};
     AppearancePage page(look, ui::Product::air, [&](const Appearance& l) { saved = l; });
     Form form;
     page.build(form);
@@ -79,7 +79,7 @@ TEST(AppearancePage, GivesTheChoices) {
     ASSERT_NE(mode, nullptr);
     mode->set_selected(0);
     page.save();
-    EXPECT_EQ(saved->mode, ui::Mode::dark);
+    EXPECT_EQ(saved->mode, ModeChoice::system);
 }
 
 /// Checks the keys that the field takes, and the keys that stop the input.

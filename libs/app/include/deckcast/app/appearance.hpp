@@ -14,9 +14,21 @@ namespace dc::app {
 inline constexpr u32 kMinSizePercent = 50;
 inline constexpr u32 kMaxSizePercent = 300;
 
+/// The choice of a user between dark and light.
+enum class ModeChoice {
+    system,  ///< The mode of the system, also when the user changes it while the program runs.
+    dark,    ///< Always dark.
+    light,   ///< Always light.
+};
+
+/// Gives the choice for a fixed mode.
+[[nodiscard]] constexpr ModeChoice choice_of(ui::Mode mode) noexcept {
+    return mode == ui::Mode::dark ? ModeChoice::dark : ModeChoice::light;
+}
+
 /// The look of a program. The frame saves it in the settings folder of the program.
 struct Appearance {
-    ui::Mode mode{ui::Mode::dark};              ///< Dark or light.
+    ModeChoice mode{ModeChoice::system};        ///< Dark, light, or the mode of the system.
     ui::Product accent{ui::Product::deckcast};  ///< The product whose color the program uses as its accent.
     u32 size_percent{100};                      ///< The size of all text and controls. 100 is the normal size.
 

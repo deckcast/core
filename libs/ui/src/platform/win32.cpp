@@ -36,6 +36,7 @@
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -62,6 +63,38 @@ F load(const wchar_t* module, const char* name) {
     static_assert(sizeof(fn) == sizeof(proc));
     std::memcpy(&fn, &proc, sizeof(fn));
     return fn;
+}
+
+/// The attribute of DwmSetWindowAttribute for a dark title bar. Old SDKs do not define it.
+constexpr DWORD dwm_dark_frame = 20;
+using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+
+/// Gives DwmSetWindowAttribute, or nullptr on a Windows version with no dwmapi.dll. The library stays loaded.
+DwmSetWindowAttributeFn dwm_set_attribute() {
+    static const auto fn = LoadLibraryW(L"dwmapi.dll") != nullptr
+                               ? load<DwmSetWindowAttributeFn>(L"dwmapi.dll", "DwmSetWindowAttribute")
+                               : nullptr;
+    return fn;
+}
+
+/// Reads the app mode of the user from "Settings, Personalization, Colors". Gives no value before Windows 10 1607,
+/// which has no such setting.
+std::optional<Mode> read_system_mode() {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", 0,
+                      KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) {
+        return std::nullopt;
+    }
+    DWORD light = 0;
+    DWORD size = sizeof(light);
+    DWORD type = 0;
+    const LSTATUS read =
+        RegQueryValueExW(key, L"AppsUseLightTheme", nullptr, &type, reinterpret_cast<BYTE*>(&light), &size);
+    RegCloseKey(key);
+    if (read != ERROR_SUCCESS || type != REG_DWORD) {
+        return std::nullopt;
+    }
+    return light != 0 ? Mode::light : Mode::dark;
 }
 
 using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
@@ -287,9 +320,9 @@ private:
 /// A Win32 window.
 class Win32Window final : public NativeWindow {
 public:
-    /// Stores the receiver and the options.
-    Win32Window(WindowEvents& events, const WindowOptions& options)
-        : events_(events), size_(options.size), min_size_(options.min_size) {}
+    /// Stores the receiver, the platform and the options.
+    Win32Window(WindowEvents& events, const Platform& platform, const WindowOptions& options)
+        : events_(events), platform_(platform), size_(options.size), min_size_(options.min_size) {}
 
     /// Frees the accessibility adapter and destroys the window.
     ~Win32Window() override {
@@ -313,6 +346,9 @@ public:
 
     /// Sets the window title.
     void set_title(const std::string& title) override { SetWindowTextW(hwnd_, widen(title).c_str()); }
+
+    /// Makes the title bar dark or light. Windows before 10 20H1 keeps its light title bar.
+    void set_frame_mode(Mode mode) override;
 
     /// Removes the frame of the window and covers the monitor, or gives the old frame and place back.
     void set_mode(WindowMode mode) override;
@@ -391,6 +427,7 @@ private:
     WINDOWPLACEMENT normal_place_{};  ///< The place before the window covered the monitor.
     WindowMode mode_{WindowMode::normal};
     WindowEvents& events_;
+    const Platform& platform_;
     Size size_;
     Size min_size_;
     f32 scale_{1};
@@ -437,6 +474,22 @@ bool Win32Window::create(HINSTANCE instance, const WindowOptions& options) {
 #endif
     ShowWindow(hwnd_, SW_SHOW);
     return true;
+}
+
+/// Windows 10 paints a title bar again only when the window gets or loses the focus, so the function sends that
+/// message for the title bar only.
+void Win32Window::set_frame_mode(Mode mode) {
+    const auto set_attribute = dwm_set_attribute();
+    if (set_attribute == nullptr) {
+        return;
+    }
+    const BOOL dark = mode == Mode::dark ? TRUE : FALSE;
+    if (FAILED(set_attribute(hwnd_, dwm_dark_frame, &dark, sizeof(dark)))) {
+        return;
+    }
+    const BOOL active = GetActiveWindow() == hwnd_ ? TRUE : FALSE;
+    DefWindowProcW(hwnd_, WM_NCACTIVATE, active == FALSE ? TRUE : FALSE, 0);
+    DefWindowProcW(hwnd_, WM_NCACTIVATE, static_cast<WPARAM>(active), 0);
 }
 
 /// Keeps the place of the normal window, also when it is maximized.
@@ -625,6 +678,12 @@ LRESULT Win32Window::handle(UINT msg, WPARAM wparam, LPARAM lparam) {
             update_size();
             return 0;
         }
+        case WM_SETTINGCHANGE:
+            // Windows sends this text to each window after the user changed the app mode.
+            if (lparam != 0 && std::wcscmp(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {
+                platform_.report_system_mode();
+            }
+            break;
         case WM_DISPLAYCHANGE:
             if (mode_ != WindowMode::normal) {
                 cover_monitor();  // The monitor has a new resolution, or is gone.
@@ -1035,12 +1094,15 @@ public:
         CloseClipboard();
     }
 
+    /// Reads the app mode of Windows. The windows report the changes.
+    [[nodiscard]] std::optional<Mode> system_mode() override { return read_system_mode(); }
+
     /// Gives "win32".
     [[nodiscard]] const char* name() const noexcept override { return "win32"; }
 
     /// Makes and shows a window.
     Result<std::unique_ptr<NativeWindow>> create_window(const WindowOptions& options, WindowEvents& events) override {
-        auto w = std::make_unique<Win32Window>(events, options);
+        auto w = std::make_unique<Win32Window>(events, *this, options);
         if (!w->create(instance_, options)) {
             return fail(ErrorCode::io, "CreateWindowExW failed with error " + std::to_string(GetLastError()) + ".");
         }

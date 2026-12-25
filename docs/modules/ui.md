@@ -173,6 +173,18 @@ All positions and sizes are in logical pixels. At 100% scale, one logical pixel 
 
 The values come from the Widget set boards. `tests/theme_test.cpp` checks them.
 
+### Mode of the system
+
+`App::system_mode` gives the mode that the user chose in the system. `App::set_on_system_mode` sets a function that runs after each change. `Window::set_theme` changes the theme of a window and makes its title bar dark or light. `dc_app` does these steps for a program.
+
+| System | Source of the mode | Title bar |
+| --- | --- | --- |
+| Windows | The app mode in **Settings > Personalization > Colors** | Dark from Windows 10 20H1 |
+| macOS | The appearance in **System Settings > Appearance** | Dark or light |
+| Linux | `org.freedesktop.appearance color-scheme` of the Settings portal, through libdbus | The window manager decides |
+
+On a system that does not tell its mode, `system_mode` gives no value. This occurs on Linux with no desktop portal, and on Windows before 10.
+
 ### Custom theme colors
 
 A user can change the colors of all DeckCast apps, or of one app. `ColorOverrides` holds the colors to change. `Theme::make(product, mode, overrides)` applies them.
