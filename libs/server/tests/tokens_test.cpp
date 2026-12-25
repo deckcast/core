@@ -17,7 +17,7 @@ namespace {
 class Tokens : public db::test::BackendTest {
 protected:
     /// Names the tables.
-    Tokens() : BackendTest({"server_token", "dc_schema_modules"}) {}
+    Tokens() : BackendTest({"server_token", "dc_module_version"}) {}
 
     /// Opens the database and makes the tables.
     void SetUp() override {
