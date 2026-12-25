@@ -17,6 +17,8 @@ This version has the start of a program, the commands, the main window, the page
 | `deckcast/app/page.hpp` | `Page`: the base class of one page. `PageHost`: the base class of `PageStack` and `PanelView`. `JobDisplay`, `JobPanel`, `Post`, `relayout` and `fill_plan_page` |
 | `deckcast/app/appearance.hpp` | `Appearance`: the mode, the accent and the size that the user chose |
 | `deckcast/app/form.hpp` | `Form`: a column of labelled fields. `SaveDialog` and `FormDialog` |
+| `deckcast/app/repeat_choice.hpp` | `Repeat`, `RepeatField` and `repeat_name`: the repeat rules that people select in a calendar |
+| `deckcast/app/wall_clock.hpp` | `WallClock` and `duration_text`: times as people read and type them, in one time zone |
 | `deckcast/app/settings_window.hpp` | `SettingsPage`: the base class of one page of the settings window. `SettingsDialog`, `AppearancePage`, `HotKeysPage` and `HotKeyField` |
 | `deckcast/app/screen_lock.hpp` | `ScreenLockPage` and `show_pin_dialog`: the settings page and the dialog for the PIN |
 | `deckcast/app/pin.hpp` | `PinHash`, `LockState` and `AttemptLimit`: the data of the screen lock |
@@ -69,17 +71,21 @@ int main(int argc, char** argv) {
 | `--version` | Write the version, the licence and the components, and stop |
 | `--licenses` | Write the licence texts, and stop |
 | `--screenshot FILE` | Draw the content of `start_screenshot` into a PNG file, and stop |
-| `--dark`, `--light` | Use this mode for this run |
+| `--dark`, `--light` | Use this mode for this run, and do not follow the system |
 
 An unknown option gives a message, but it does not stop the program.
 
 ### Theme
 
-`Application` loads the theme color files of the user (see [ui.md](ui.md), "Custom theme colors"). `set_appearance` changes the mode, the accent and the size. `set_mode` and `toggle_mode` change only the mode. They save the choices in `frame.json` in the settings folder of the program, for example `label/frame.json`. The file is separate from the settings file of the program, so that the two do not overwrite each other. `--screenshot` does not use the choices of the user.
+`Application` loads the theme color files of the user (see [ui.md](ui.md), "Custom theme colors"). `set_appearance` changes the mode, the accent and the size. `set_mode` and `toggle_mode` change only the mode. These functions save the choices in `frame.json` in the settings folder of the program, for example `label/frame.json`. The file is separate from the settings file of the program, so that the two do not overwrite each other. `--screenshot` does not use the choices of the user.
+
+A program follows the system by default (`ModeChoice::system`): it starts in the dark or light mode of the system, and changes when the user changes the system. `ApplicationInfo::mode` is only for a system that does not tell its mode, and for `--screenshot`. `mode()` gives the mode on the screen, and `appearance().mode` gives the choice of the user. When the user swaps dark and light with Ctrl+Shift+D, the program does not follow the system until the user chooses **Same as the system** again.
+
+Put `mode_menu()` in the View menu. It gives the submenu **Theme** with **Same as the system**, **Dark**, **Light** and the command with the hot key.
 
 | Key in `frame.json` | Value |
 | --- | --- |
-| `appearance.mode` | `dark` or `light` |
+| `appearance.mode` | `system`, `dark` or `light`. The default is `system` |
 | `appearance.accent` | The product whose color is the accent, for example `vox`. The default is the product of the program |
 | `appearance.size` | The size of text and controls in percent, from 50 to 300 |
 | `lock.*` | The PIN of the screen lock as a hash with a salt, and the state of the lock. The PIN itself is not in the file |
@@ -124,7 +130,7 @@ Derive a class from `MainWindow`. In its constructor, add the commands first, th
 AirWindow::AirWindow(dc::ui::Root& root, dc::app::Post post) : MainWindow(root, std::move(post)) {
     add_app_commands("Quit", "DeckCast Air");
     add_command({.id = "view.1", .label = "Auto DJ", .hot_key = "Ctrl+1", .action = [this] { show_page(0); }});
-    add_menus({{"File", {"app.exit"}}, {"View", {"view.1", "app.mode"}}, {"Help", {"app.about"}}});
+    add_menus({{"File", {"app.exit"}}, {"View", {"view.1", mode_menu()}}, {"Help", {"app.about"}}});
     use_navigation(add_header().emplace<dc::app::PageTabs>(commands(), std::vector<std::string>{"view.1"}));
     auto& pages = add_body<dc::app::PageStack>();
     pages.add_page().emplace<dc::ui::Label>("Auto DJ");
@@ -135,7 +141,8 @@ AirWindow::AirWindow(dc::ui::Root& root, dc::app::Post post) : MainWindow(root, 
 
 | Part | Purpose |
 | --- | --- |
-| `add_app_commands` | Adds `app.exit` (Ctrl+Q), `app.mode` (Ctrl+Shift+D), `app.settings` and `app.about` |
+| `add_app_commands` | Adds `app.exit` (Ctrl+Q), `app.mode` (Ctrl+Shift+D), `app.mode_system`, `app.mode_dark`, `app.mode_light`, `app.settings` and `app.about` |
+| `mode_menu` | Gives the submenu **Theme** for the View menu |
 | `add_menus`, `add_header`, `add_status_bar` | Add the menu bar, the row below it and the status bar |
 | `add_part`, `add_body` | Add a widget. The body takes the free height |
 | `PageStack` | Holds the pages. One page is on the screen |
@@ -269,7 +276,7 @@ private:
 
 **Save** first checks all pages. When a page has a problem, the window shows that page and the text, and no page saves.
 
-For one small form, use `FormDialog`. It also stays open when its save function gives a text.
+For one small form, use `FormDialog`. It also stays open when its save function gives a text. `on_remove` adds a button that removes the thing of the form.
 
 A larger size gives the content less space. Check each window of a program at its smallest size.
 
@@ -280,6 +287,7 @@ A larger size gives the content less space. Check each window of a program at it
 - `add_notices` makes the notices. `show_notice` shows one of them and hides the others.
 - `job_progress` gives a function that a worker thread can call. It shows the progress in the page and in the `JobDisplay` of the window.
 - `JobPanel` is a `JobDisplay` for a side panel.
+- `open_dialog` opens a dialog above the page.
 
 A page that works in the background also derives from `dc::BackgroundWorker` (see [base.md](base.md)). Call `stop_worker` in the destructor of the page.
 

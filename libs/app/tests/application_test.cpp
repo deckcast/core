@@ -272,7 +272,9 @@ public:
         return run(static_cast<int>(args.size()), args.data());
     }
 
+    ui::FakeState state;
     std::unique_ptr<View> view;
+    bool stay_open{false};  ///< True when the script calls quit.
     ui::Window* window{nullptr};
 
 protected:
@@ -283,7 +285,9 @@ protected:
         attach(*view);
         post([this] {
             script_(*this);
-            quit();
+            if (!stay_open) {
+                quit();
+            }
         });
         return {};
     }
@@ -291,11 +295,10 @@ protected:
     void stop() override { view.reset(); }
     /// Connects to the fake window system.
     Result<std::unique_ptr<ui::App>> make_app() override {
-        return ui::App::create(std::make_unique<ui::FakePlatform>(state_, 1.0F));
+        return ui::App::create(std::make_unique<ui::FakePlatform>(state, 1.0F));
     }
 
 private:
-    ui::FakeState state_;
     std::filesystem::path folder_;
     std::function<void(SettingsProgram&)> script_;
 };
@@ -304,7 +307,7 @@ private:
 TEST(Application, RemembersTheSettings) {
     const TempFolder dir;
     const HotKey ctrl_9 = parse_hot_key("Ctrl+9").value();
-    const Appearance look{.mode = ui::Mode::light, .accent = ui::Product::vox, .size_percent = 150};
+    const Appearance look{.mode = ModeChoice::light, .accent = ui::Product::vox, .size_percent = 150};
     const auto check_look = [&](SettingsProgram& p) {
         EXPECT_EQ(p.appearance(), look);
         EXPECT_FLOAT_EQ(p.window->zoom(), 1.5F);
@@ -347,6 +350,40 @@ TEST(Application, RemembersTheSettings) {
         EXPECT_EQ(p.appearance().size_percent, 150U);
     });
     EXPECT_EQ(third.run_with({"--dark"}), 0);
+}
+
+/// Checks that the program starts in the mode of the system, follows its changes, and stops that when the user
+/// chooses a mode.
+TEST(Application, FollowsTheSystemMode) {
+    const TempFolder dir;
+    const auto shown = [](SettingsProgram& p) { return p.window->root().context().theme().mode; };
+    SettingsProgram first(dir.path(), [&](SettingsProgram& p) {
+        EXPECT_EQ(shown(p), ui::Mode::light);
+        EXPECT_EQ(p.state.frame_mode, ui::Mode::light);
+        p.state.system_mode = ui::Mode::dark;
+        p.state.report_system_mode();
+        p.post([&] {
+            EXPECT_EQ(shown(p), ui::Mode::dark);
+            EXPECT_EQ(p.state.frame_mode, ui::Mode::dark);
+            EXPECT_EQ(p.view->themes, 1);
+            EXPECT_EQ(p.appearance().mode, ModeChoice::system);
+            EXPECT_TRUE(p.view->commands().run("app.mode_dark"));
+            EXPECT_EQ(p.view->themes, 1);  // The colors are the same.
+            p.state.system_mode = ui::Mode::light;
+            p.state.report_system_mode();
+            p.post([&] {
+                EXPECT_EQ(shown(p), ui::Mode::dark);
+                p.quit();
+            });
+        });
+    });
+    first.stay_open = true;
+    first.state.system_mode = ui::Mode::light;
+    EXPECT_EQ(first.run_with({}), 0);
+
+    SettingsProgram second(dir.path(), [&](SettingsProgram& p) { EXPECT_EQ(shown(p), ui::Mode::dark); });
+    second.state.system_mode = ui::Mode::light;
+    EXPECT_EQ(second.run_with({}), 0);
 }
 
 /// Checks that the places of the panels and the lock are the same after a restart. A damaged file gives the defaults.

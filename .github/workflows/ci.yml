@@ -100,6 +100,10 @@ jobs:
           - { os: ubuntu-24.04, preset: asan, triplet: x64-linux, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
           - { os: ubuntu-24.04, preset: tsan, triplet: x64-linux, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
           - { os: macos-latest, preset: macos-clang, triplet: arm64-osx, save_vcpkg: true, configure_args: -DDC_WITH_STEMS=ON }
+    # save-build-caches removes the ccache entries of older commits.
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -825,6 +829,8 @@ jobs:
           path: |
             build/${{ matrix.preset }}/libs/ui/golden-failures
             build/${{ matrix.preset }}/libs/app/golden-failures
+            build/${{ matrix.preset }}/libs/venue_ui/golden-failures
+            build/${{ matrix.preset }}/libs/broadcast_ui/golden-failures
           if-no-files-found: ignore
       - name: Save the caches
         if: always()
@@ -911,6 +917,8 @@ jobs:
           path: |
             build/linux-i686/libs/ui/golden-failures
             build/linux-i686/libs/app/golden-failures
+            build/linux-i686/libs/venue_ui/golden-failures
+            build/linux-i686/libs/broadcast_ui/golden-failures
           if-no-files-found: ignore
       - name: Show ccache statistics
         if: always()
@@ -1088,6 +1096,10 @@ jobs:
   # warning, but does not fail the job: shared CI computers are noisy, so a person decides.
   benchmarks:
     name: benchmarks
+    # save-build-caches removes the ccache entries of older commits.
+    permissions:
+      contents: read
+      actions: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

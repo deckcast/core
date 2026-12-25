@@ -57,7 +57,7 @@ TEST(Brand, Colors) {
     EXPECT_EQ(mark_color(Mark::keep, Mode::light), Color::hex(0x5B3FD1));
     EXPECT_EQ(mark_color(Mark::core, Mode::dark), Color::hex(0xF4EFE6));
     for (const Product p :
-         {Product::deckcast, Product::air, Product::floor, Product::dub, Product::label, Product::vox}) {
+         {Product::deckcast, Product::air, Product::floor, Product::dub, Product::label, Product::vox, Product::roll}) {
         for (const Mode m : {Mode::dark, Mode::light}) {
             EXPECT_EQ(mark_color(mark_for(p), m), product_color(p, m));
         }

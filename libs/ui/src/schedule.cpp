@@ -421,19 +421,26 @@ void MonthCalendar::choose(Context& ctx, Date date) {
     }
 }
 
+/// Calls the function last, because it can change the events.
+void MonthCalendar::move_to(Context& ctx, Date date) {
+    show_month(date);
+    ctx.invalidate();
+    if (on_move_) {
+        on_move_(month_);
+    }
+}
+
 /// Changes the month with the header buttons, clicks pills, and selects the day under the pointer.
 bool MonthCalendar::on_pointer(Context& ctx, const PointerEvent& e) {
     if (e.type != PointerType::down || e.button != PointerButton::left) {
         return e.type == PointerType::up;
     }
     if (previous_button().contains(e.position)) {
-        show_month(month_.add_months(-1));
-        ctx.invalidate();
+        move_to(ctx, month_.add_months(-1));
         return true;
     }
     if (next_button().contains(e.position)) {
-        show_month(month_.add_months(1));
-        ctx.invalidate();
+        move_to(ctx, month_.add_months(1));
         return true;
     }
     for (int i = 0; i < 42; ++i) {
@@ -483,8 +490,7 @@ bool MonthCalendar::on_key(Context& ctx, const KeyEvent& e) {
         default: return false;
     }
     selected_ = next;
-    month_ = next.first_of_month();
-    ctx.invalidate();
+    move_to(ctx, next);
     return true;
 }
 

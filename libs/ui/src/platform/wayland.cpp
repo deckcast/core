@@ -32,6 +32,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -235,6 +236,9 @@ public:
 
     WaylandPlatform(const WaylandPlatform&) = delete;
     WaylandPlatform& operator=(const WaylandPlatform&) = delete;
+
+    /// Asks the Settings portal of the desktop.
+    [[nodiscard]] std::optional<Mode> system_mode() override { return portal_mode_.mode(); }
 
     /// Gives "wayland".
     [[nodiscard]] const char* name() const noexcept override { return "wayland"; }
@@ -477,6 +481,7 @@ private:
     CodePointEntry code_point_;
 
     friend class WaylandWindow;
+    PortalSystemMode portal_mode_{[this] { report_system_mode(); }};  ///< The last member: its thread stops first.
 };
 
 // ---------------------------------------------------------------------------------------------------------------

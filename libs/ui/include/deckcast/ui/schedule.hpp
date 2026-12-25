@@ -111,6 +111,10 @@ public:
     void on_select(std::function<void(Date)> fn) { on_select_ = std::move(fn); }
     /// Sets the function that is called when the user clicks a pill, with the event index.
     void on_event(std::function<void(usize)> fn) { on_event_ = std::move(fn); }
+    /// Sets the function that is called when the user turns to a different month or moves the selection with the keys,
+    /// without a choice. It gets the first day of the month that shows. Use it to give the calendar the events of the
+    /// month.
+    void on_move(std::function<void(Date)> fn) { on_move_ = std::move(fn); }
 
     /// Gives the rectangle of the cell of a date in the grid, or an empty rectangle when the date does not show.
     [[nodiscard]] Rect cell_rect(Date date) const noexcept;
@@ -154,10 +158,13 @@ private:
     [[nodiscard]] usize pill_rows(const Rect& cell) const noexcept;
     /// Selects a date, shows its month and calls the select function.
     void choose(Context& ctx, Date date);
+    /// Shows a month from user input and calls the move function.
+    void move_to(Context& ctx, Date date);
 
     std::vector<ScheduleEvent> events_;
     std::function<void(Date)> on_select_;
     std::function<void(usize)> on_event_;
+    std::function<void(Date)> on_move_;
     Date selected_;
     Date month_;
     std::optional<Date> today_;
@@ -258,6 +265,8 @@ public:
 
     /// Gives the index of the selected event, or -1.
     [[nodiscard]] int selected_event() const noexcept { return selected_; }
+    /// Selects an event without a call to the event function. -1 selects none.
+    void select_event(int index) noexcept { selected_ = index; }
 
     /// Gives Role::grid.
     [[nodiscard]] Role role() const noexcept override { return Role::grid; }

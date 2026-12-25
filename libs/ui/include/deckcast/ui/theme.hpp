@@ -24,6 +24,7 @@ enum class Product {
     dub,       ///< DeckCast Dub: ember orange.
     label,     ///< DeckCast Label: tag amber.
     vox,       ///< DeckCast Vox: neon magenta.
+    roll,      ///< DeckCast Roll: screen cyan.
 };
 
 /// The color mode of a theme.

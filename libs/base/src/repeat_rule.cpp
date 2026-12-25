@@ -429,6 +429,16 @@ std::string to_text(const RepeatRule& rule) {
     return out;
 }
 
+/// Finds the number of the weekday from the day of the month.
+RepeatRule monthly_weekday_rule(s64 day) {
+    const civil::Civil date = civil::civil_of_day(day);
+    const int number = (date.day - 1) / 7 + 1;
+    RepeatRule rule;
+    rule.frequency = Frequency::monthly;
+    rule.weekdays = {{date.weekday, number > 4 ? -1 : number}};
+    return rule;
+}
+
 /// Walks the periods of the rule. A rule with COUNT starts at the first period, because it counts all the events.
 /// Other rules start near from_s, so that an old series costs no more than a new one.
 std::vector<s64> repeat_times(const RepeatRule& rule, s64 first_s, const TimeZone& zone, s64 from_s, s64 to_s) {

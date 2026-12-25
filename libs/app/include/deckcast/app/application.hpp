@@ -33,8 +33,8 @@ struct ApplicationInfo {
     ui::Product product{ui::Product::deckcast};  ///< The product. It gives the accent color and the settings folder.
     ui::Size size{1280, 800};                    ///< The size of the window at the start, in logical pixels.
     ui::Size min_size{800, 520};                 ///< The smallest size of the window, in logical pixels.
-    ui::Mode mode{ui::Mode::dark};               ///< Dark or light, until the user chooses.
-    AboutInfo (*about)(){nullptr};               ///< Gives the About data. dc_add_about makes this function.
+    ui::Mode mode{ui::Mode::dark};  ///< The mode when the system does not tell its mode, and for --screenshot.
+    AboutInfo (*about)(){nullptr};  ///< Gives the About data. dc_add_about makes this function.
 };
 
 /// The arguments of the command line that the program did not read yet.
@@ -88,15 +88,15 @@ public:
     void post(std::function<void()> task);
 
     /// Gives the present mode: dark or light.
-    [[nodiscard]] ui::Mode mode() const noexcept { return look_.mode; }
+    [[nodiscard]] ui::Mode mode() const noexcept;
     /// Changes the mode of the window and saves the choice. A failure to save goes to the log.
-    void set_mode(ui::Mode mode);
+    void set_mode(ModeChoice mode);
     /// Gives the look of the window.
     [[nodiscard]] const Appearance& appearance() const noexcept { return look_; }
     /// Changes the look of the window and saves the choices. A failure to save goes to the log.
     void set_appearance(const Appearance& look);
-    /// Changes from dark to light, or from light to dark.
-    void toggle_mode() { set_mode(look_.mode == ui::Mode::dark ? ui::Mode::light : ui::Mode::dark); }
+    /// Changes from dark to light, or from light to dark. The window does not follow the system after that.
+    void toggle_mode() { set_mode(mode() == ui::Mode::dark ? ModeChoice::light : ModeChoice::dark); }
 
 protected:
     /// Reads an option of the program, such as "--demo". Take the value of the option from rest. Gives false when the
@@ -119,8 +119,8 @@ protected:
     /// Tells if the program can close now. To ask the user, show a dialog, give false, and call quit from the dialog.
     /// The default asks the attached window, or gives true.
     virtual bool can_close();
-    /// Runs after the mode or the accent changed, for content that keeps its own copy of a color. The default tells the
-    /// attached window.
+    /// Runs after the mode or the accent changed, also when the system changed the mode, for content that keeps its own
+    /// copy of a color. The default tells the attached window.
     virtual void on_mode_changed();
     /// Runs after the event loop, before the window goes away, for example to stop the audio. The default does nothing.
     virtual void stop() {}
@@ -140,6 +140,8 @@ private:
     [[nodiscard]] std::filesystem::path frame_file() const { return settings_folder() / "frame.json"; }
     /// Makes the theme from the mode, the accent and the colors of the user.
     [[nodiscard]] ui::Theme theme() const;
+    /// Uses a new mode of the system when the user chose to follow it.
+    void system_mode_changed(ui::Mode mode);
     /// Reads the hot keys that the user chose for the commands of a table.
     [[nodiscard]] HotKeys saved_hot_keys(const CommandTable& table) const;
     /// Changes the settings in the file of the frame and writes the file. It keeps all other values.
@@ -149,7 +151,8 @@ private:
 
     ApplicationInfo info_;
     Appearance look_;
-    Settings frame_;  ///< The settings of the frame as they are in the file.
+    std::optional<ui::Mode> system_mode_;  ///< The mode of the system, when it is known.
+    Settings frame_;                       ///< The settings of the frame as they are in the file.
     bool mode_from_option_{false};
     std::string screenshot_;
     ui::ColorOverrides colors_;
