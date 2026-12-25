@@ -3,7 +3,7 @@
 #pragma once
 
 /// @file
-/// A database file for a test or a benchmark. The screen libraries use it too.
+/// A database file for a benchmark. It does not need the test library.
 
 #include <deckcast/db/connection.hpp>
 
@@ -12,11 +12,12 @@
 
 namespace dc::db::test {
 
-/// A database file in the temporary folder. The destructor removes it and its WAL files.
-class TempDatabase {
+/// A database file in the temporary folder, for a benchmark. A test uses TempDatabase. The destructor removes it and
+/// its WAL files.
+class DatabaseFile {
 public:
-    /// Takes a name that is unique to the test.
-    explicit TempDatabase(const std::filesystem::path& name) : path_(std::filesystem::temp_directory_path()) {
+    /// Takes a name that no other running program uses.
+    explicit DatabaseFile(const std::filesystem::path& name) : path_(std::filesystem::temp_directory_path()) {
         std::filesystem::path file("dc_db_test_");
         file += name;
         file += ".sqlite";
@@ -25,10 +26,10 @@ public:
     }
 
     /// Removes the files.
-    ~TempDatabase() { remove(); }
+    ~DatabaseFile() { remove(); }
 
-    TempDatabase(const TempDatabase&) = delete;
-    TempDatabase& operator=(const TempDatabase&) = delete;
+    DatabaseFile(const DatabaseFile&) = delete;
+    DatabaseFile& operator=(const DatabaseFile&) = delete;
 
     /// Gives the path of the database file.
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }

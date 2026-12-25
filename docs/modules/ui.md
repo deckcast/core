@@ -159,7 +159,7 @@ The test `Window.GpuFramesMatchTheCpuRenderer` renders each gallery card in a GP
 
 All positions and sizes are in logical pixels. At 100% scale, one logical pixel is one physical pixel. At 200% scale, it is two. The surface applies the scale; widgets do not see it. Text and shapes are vectors, so they are sharp at all scales.
 
-`Window::set_mode` makes the window cover its display. `WindowMode::full_screen` removes the frame. `WindowMode::locked` also keeps the window in front, as far as the system permits. `WindowMode::normal` gives the old place and size back. See the screen lock in [app.md](app.md) for the limits of each system.
+`Window::set_mode` makes the window cover its display. `WindowMode::full_screen` removes the frame. `WindowMode::locked` also keeps the window in front and takes the system keys, as far as the system permits. `WindowMode::normal` gives the old place and size back. See [kiosk.md](../kiosk.md) for the limits of each system.
 
 `Window::set_zoom` makes all content larger or smaller, for a user who wants larger text. The scale is then the scale of the system multiplied by the zoom. The native window keeps its size, so the content gets less space when the zoom is larger than 1.
 

@@ -412,6 +412,11 @@ private:
     /// Asks the window manager to add or remove a state of the window, for example "_NET_WM_STATE_ABOVE".
     void change_state(const char* state, bool add);
 
+    /// Takes all keys of the display while the mode is locked, so that the hot keys of the window manager do not
+    /// work. The server refuses while the window is not visible or a different program has the keys, so the window
+    /// tries again at the next event that can change this.
+    void capture_keyboard();
+
     X11Platform& platform_;
     ::Window window_;
     WindowMode mode_{WindowMode::normal};
@@ -425,6 +430,7 @@ private:
     std::unique_ptr<AccessKitAdapter> access_;
 #endif
     bool has_focus_{false};
+    bool captured_{false};  ///< True while this window has all keys of the display.
     bool text_active_{false};
     bool dead_pending_{false};
     CodePointEntry code_point_;
@@ -1003,7 +1009,21 @@ void X11Window::set_mode(WindowMode mode) {
         XResizeWindow(d, window_, static_cast<unsigned int>(std::lround(normal_size_.width * scale_)),
                       static_cast<unsigned int>(std::lround(normal_size_.height * scale_)));
     }
+    if (mode == WindowMode::locked) {
+        capture_keyboard();
+    } else if (captured_) {
+        XUngrabKeyboard(d, CurrentTime);
+        captured_ = false;
+    }
     XFlush(d);
+}
+
+/// The keys of the other windows of this program still go to those windows.
+void X11Window::capture_keyboard() {
+    if (mode_ == WindowMode::locked && !captured_) {
+        captured_ =
+            XGrabKeyboard(platform_.display(), window_, True, GrabModeAsync, GrabModeAsync, CurrentTime) == GrabSuccess;
+    }
 }
 
 /// Copies the frame into a buffer that X owns for the call, and sends it with XPutImage.
@@ -1448,12 +1468,17 @@ void X11Window::handle(XEvent& event) {
                 finish_drop(event.xselection);
             }
             break;
+        case MapNotify: capture_keyboard(); break;
         case FocusIn:
             has_focus_ = true;
+            capture_keyboard();
             update_ic_focus();
             set_access_focus(true);
             break;
         case FocusOut:
+            if (captured_ && event.xfocus.mode != NotifyUngrab) {
+                break;  // The keys still come to this window.
+            }
             if (code_point_.active() || dead_pending_) {
                 (void)code_point_.cancel();
                 dead_pending_ = false;
@@ -1470,6 +1495,7 @@ void X11Window::handle(XEvent& event) {
         case ButtonPress:
         case ButtonRelease: {
             const XButtonEvent& b = event.xbutton;
+            capture_keyboard();
             if (b.button >= 4 && b.button <= 7) {
                 // Buttons 4 to 7 are the wheel. Send one wheel event for each press.
                 if (event.type == ButtonPress) {

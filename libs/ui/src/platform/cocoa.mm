@@ -12,6 +12,7 @@
 #include "accesskit_bridge.hpp"
 #endif
 
+#import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -214,6 +215,7 @@ public:
         if (mode_ != WindowMode::normal) {
             NSApp.presentationOptions = NSApplicationPresentationDefault;
         }
+        capture_hot_keys(false);
 #if defined(DC_UI_HAS_ACCESSKIT)
         access_.reset();
 #endif
@@ -237,6 +239,7 @@ public:
     void set_mode(WindowMode mode) override {
         const bool was_normal = mode_ == WindowMode::normal;
         mode_ = mode;
+        capture_hot_keys(mode == WindowMode::locked);
         if (mode == WindowMode::normal) {
             NSApp.presentationOptions = NSApplicationPresentationDefault;
             if (!was_normal) {
@@ -482,10 +485,23 @@ public:
     }
 
 private:
+    /// Turns the hot keys of macOS off or on, for example Command+Space for Spotlight. macOS obeys only when the user
+    /// permits the program in System Settings, Privacy & Security, Accessibility. Without it, nothing changes. The
+    /// hot keys work again when a different program is in front.
+    void capture_hot_keys(bool on) {
+        if (on && hot_key_token_ == nullptr) {
+            hot_key_token_ = PushSymbolicHotKeyMode(kHIHotKeyModeAllDisabled);
+        } else if (!on && hot_key_token_ != nullptr) {
+            PopSymbolicHotKeyMode(hot_key_token_);
+            hot_key_token_ = nullptr;
+        }
+    }
+
     WindowEvents& events_;
     Size size_;
     f32 scale_{1};
     NSWindow* window_{nil};
+    void* hot_key_token_{nullptr};  ///< The token of PushSymbolicHotKeyMode while the mode is locked.
     WindowMode mode_{WindowMode::normal};
     NSWindowStyleMask normal_style_{0};  ///< The style before the window covered the screen.
     NSRect normal_frame_{};              ///< The place before the window covered the screen.

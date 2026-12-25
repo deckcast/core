@@ -4,7 +4,7 @@
 // Benchmarks of the station pages: the work that the window does each second, after each change and for each picture.
 
 #include "../tests/sample_station.hpp"
-#include "temp_database.hpp"
+#include "database_file.hpp"
 
 #include <benchmark/benchmark.h>
 
@@ -25,7 +25,7 @@ using namespace dc::broadcast_ui::test;
 
 /// Makes a page on the sample station, on Friday at 14:20, with the rundown and the log of the day.
 template <class PageType>
-std::unique_ptr<PageWindow<PageType>> make_page(const dc::db::test::TempDatabase& file) {
+std::unique_ptr<PageWindow<PageType>> make_page(const dc::db::test::DatabaseFile& file) {
     auto window = std::make_unique<PageWindow<PageType>>(file.config(), 0,
                                                          dc::ui::Theme::make(dc::ui::Product::air, dc::ui::Mode::dark));
     // A page without its rundown gives wrong numbers.
@@ -52,7 +52,7 @@ std::unique_ptr<PageWindow<PageType>> make_page(const dc::db::test::TempDatabase
 
 /// Measures one tick with a poll of the database that finds no change, with the worker thread.
 void BM_Tick(benchmark::State& state) {
-    const dc::db::test::TempDatabase file("broadcast_ui_bench");
+    const dc::db::test::DatabaseFile file("broadcast_ui_bench");
     const auto window = make_page<RundownPage>(file);
     for (auto _ : state) {
         window->page.tick();
@@ -64,7 +64,7 @@ BENCHMARK(BM_Tick)->UseRealTime();
 /// Measures the read of the day and the fill of the page, as after each change in the database.
 template <class PageType>
 void BM_ShowDay(benchmark::State& state) {
-    const dc::db::test::TempDatabase file("broadcast_ui_bench");
+    const dc::db::test::DatabaseFile file("broadcast_ui_bench");
     const auto window = make_page<PageType>(file);
     for (auto _ : state) {
         window->page_link->edit([](Station&, StationSelection&) -> dc::Result<void> { return {}; }, {});
@@ -80,7 +80,7 @@ BENCHMARK(BM_ShowDay<ClockwheelPage>)->UseRealTime()->Unit(benchmark::kMicroseco
 /// Measures the layout and the picture of a page with the CPU renderer.
 template <class PageType>
 void BM_DrawPage(benchmark::State& state) {
-    const dc::db::test::TempDatabase file("broadcast_ui_bench");
+    const dc::db::test::DatabaseFile file("broadcast_ui_bench");
     const auto window = make_page<PageType>(file);
     for (auto _ : state) {
         auto picture = dc::app::draw_root(window->root, {1280, 760}, 1.0F);
