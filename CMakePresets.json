@@ -264,6 +264,9 @@
         "include": {
           "label": "unit|golden"
         }
+      },
+      "execution": {
+        "timeout": 600
       }
     },
     {

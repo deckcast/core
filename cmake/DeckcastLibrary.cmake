@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Helper that adds one DeckCast core library and its tests.
 
+# How long a new test program can take to list its tests, in seconds. The usual 5 seconds are not always sufficient
+# on a busy Windows computer, and then the build fails.
+set(DC_TEST_DISCOVERY_TIMEOUT 60)
+
 # dc_add_library(<name> SOURCES <files...> [DEPS <targets...>] [PRIVATE_DEPS <targets...>]
 #                [TESTS <files...>] [TEST_DEPS <targets...>] [TEST_LOCK <name>]
 #                [BENCHMARKS <files...>] [BENCH_DEPS <targets...>])
@@ -37,7 +41,7 @@ function(dc_add_library name)
       # Known races in third-party code that are correct by design. See tools/tsan.supp.
       list(APPEND test_properties ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tools/tsan.supp")
     endif()
-    gtest_discover_tests(${target}_tests PROPERTIES ${test_properties})
+    gtest_discover_tests(${target}_tests DISCOVERY_TIMEOUT ${DC_TEST_DISCOVERY_TIMEOUT} PROPERTIES ${test_properties})
   endif()
 
   if(DC_BUILD_BENCHMARKS AND ARG_BENCHMARKS)
