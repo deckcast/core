@@ -163,6 +163,7 @@ CREATE INDEX broadcast_weight_channel ON broadcast_category_weight (channel_id);
 )sql";
 
 /// Version 3: the alarms. The table has no foreign key, so that the log stays when a person removes the channel.
+/// The unique key with the end is the index for the open alarms.
 constexpr std::string_view v3 = R"sql(
 {TABLE} broadcast_alarm (
     id {ID},
@@ -174,13 +175,9 @@ constexpr std::string_view v3 = R"sql(
     person_name {TEXT}(200) DEFAULT '' NOT NULL,
     answered_ms BIGINT DEFAULT 0 NOT NULL,
     note {TEXT}(200) DEFAULT '' NOT NULL,
-    UNIQUE (channel_id, starts_ms, id)
+    UNIQUE (channel_id, starts_ms, id),
+    UNIQUE (channel_id, ends_ms, id)
 ){END};
-)sql";
-
-/// The index of version 3 finds the open alarms, which have the end 0.
-constexpr std::string_view v3_indexes = R"sql(
-CREATE INDEX broadcast_alarm_open ON broadcast_alarm (channel_id, ends_ms);
 )sql";
 
 }  // namespace
@@ -190,7 +187,7 @@ std::span<const db::Migration> schema_of(db::Backend backend) {
     static const db::PortableSchema schema{
         {1, "channels, shows, show times and changes", v1, v1_indexes},
         {2, "clockwheels, automation settings, rundowns and the as-run log", v2, v2_indexes},
-        {3, "alarms", v3, v3_indexes}};
+        {3, "alarms", v3, {}}};
     return schema.steps(backend);
 }
 
