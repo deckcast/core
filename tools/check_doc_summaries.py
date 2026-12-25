@@ -67,6 +67,15 @@ def deleted_or_defaulted(line: str) -> bool:
     return "= delete" in line
 
 
+def opens_body(line: str) -> bool:
+    """Tells if a line of a signature or of an initialiser list opens the body.
+
+    A brace can also be in a default argument or in a value, for example "options = {},". Such a line ends in the
+    middle of a list.
+    """
+    return "{" in line and not line.rstrip().endswith((",", ")"))
+
+
 def check_file(path: pathlib.Path) -> list[str]:
     """Gives one problem line for each function in the file that has no summary."""
     problems = []
@@ -87,7 +96,7 @@ def check_file(path: pathlib.Path) -> list[str]:
         inside_function = function_depth is not None and depth >= function_depth
         if pending:
             # The signature or an initialiser list continues on this line.
-            if "{" in line:
+            if opens_body(line):
                 function_depth = depth + 1
                 pending = False
             elif line.rstrip().endswith(";"):
@@ -95,7 +104,7 @@ def check_file(path: pathlib.Path) -> list[str]:
         elif not inside_function and is_function_start(line) and not deleted_or_defaulted(line):
             if not has_summary(lines, number - 1):
                 problems.append(f"{path}:{number}: function has no /// summary: {line.strip()}")
-            if "{" in line and not line.rstrip().endswith(";"):
+            if opens_body(line) and not line.rstrip().endswith(";"):
                 function_depth = depth + 1
             elif not line.rstrip().endswith(";"):
                 pending = True

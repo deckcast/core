@@ -93,8 +93,6 @@ private:
     void show_time();
     /// Does the main action of the handover panel.
     void do_handover();
-    /// Opens a dialog in the window.
-    void open(std::unique_ptr<app::FormDialog> dialog);
     /// Gives a new block that starts at the end of the last one.
     [[nodiscard]] venue::NightBlock new_block() const;
 

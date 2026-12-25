@@ -17,6 +17,8 @@ This version has the start of a program, the commands, the main window, the page
 | `deckcast/app/page.hpp` | `Page`: the base class of one page. `PageHost`: the base class of `PageStack` and `PanelView`. `JobDisplay`, `JobPanel`, `Post`, `relayout` and `fill_plan_page` |
 | `deckcast/app/appearance.hpp` | `Appearance`: the mode, the accent and the size that the user chose |
 | `deckcast/app/form.hpp` | `Form`: a column of labelled fields. `SaveDialog` and `FormDialog` |
+| `deckcast/app/repeat_choice.hpp` | `Repeat`, `RepeatField` and `repeat_name`: the repeat rules that people select in a calendar |
+| `deckcast/app/wall_clock.hpp` | `WallClock` and `duration_text`: times as people read and type them, in one time zone |
 | `deckcast/app/settings_window.hpp` | `SettingsPage`: the base class of one page of the settings window. `SettingsDialog`, `AppearancePage`, `HotKeysPage` and `HotKeyField` |
 | `deckcast/app/screen_lock.hpp` | `ScreenLockPage` and `show_pin_dialog`: the settings page and the dialog for the PIN |
 | `deckcast/app/pin.hpp` | `PinHash`, `LockState` and `AttemptLimit`: the data of the screen lock |
@@ -269,7 +271,7 @@ private:
 
 **Save** first checks all pages. When a page has a problem, the window shows that page and the text, and no page saves.
 
-For one small form, use `FormDialog`. It also stays open when its save function gives a text.
+For one small form, use `FormDialog`. It also stays open when its save function gives a text. `on_remove` adds a button that removes the thing of the form.
 
 A larger size gives the content less space. Check each window of a program at its smallest size.
 
@@ -280,6 +282,7 @@ A larger size gives the content less space. Check each window of a program at it
 - `add_notices` makes the notices. `show_notice` shows one of them and hides the others.
 - `job_progress` gives a function that a worker thread can call. It shows the progress in the page and in the `JobDisplay` of the window.
 - `JobPanel` is a `JobDisplay` for a side panel.
+- `open_dialog` opens a dialog above the page.
 
 A page that works in the background also derives from `dc::BackgroundWorker` (see [base.md](base.md)). Call `stop_worker` in the destructor of the page.
 

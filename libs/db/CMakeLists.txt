@@ -39,6 +39,7 @@ dc_add_library(db
     tests/portable_schema_test.cpp
     tests/read_rows_test.cpp
     tests/profile_test.cpp
+    tests/store_link_test.cpp
     tests/server_test.cpp
     tests/common_test.cpp
     tests/dialect_test.cpp

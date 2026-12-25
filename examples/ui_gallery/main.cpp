@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(out);
     int written = 0;
     for (ui::Product p : {ui::Product::deckcast, ui::Product::air, ui::Product::floor, ui::Product::dub,
-                          ui::Product::label, ui::Product::vox}) {
+                          ui::Product::label, ui::Product::vox, ui::Product::roll}) {
         for (ui::Mode m : {ui::Mode::dark, ui::Mode::light}) {
             const ui::Theme theme = ui::Theme::make(p, m);
             for (const auto& entry : ui::gallery::entries()) {

@@ -56,7 +56,10 @@ public:
     /// Gives the role for screen readers.
     [[nodiscard]] Role role() const noexcept override { return Role::button; }
     /// Gives the text as the name for screen readers.
-    [[nodiscard]] std::string accessible_name() const override { return text_; }
+    [[nodiscard]] std::string accessible_name() const override {
+        std::string name = Widget::accessible_name();
+        return name.empty() ? text_ : name;
+    }
 
 protected:
     /// Gives the text width plus padding, and the control height.

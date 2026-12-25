@@ -49,6 +49,12 @@ void Page::add_notices(ui::Stack& column) {
     }
 }
 
+/// The root owns the dialog.
+void Page::open_dialog(std::unique_ptr<ui::Dialog> dialog) {
+    ui::Dialog::show(root_.context(), std::move(dialog));
+    relayout();
+}
+
 /// Shows one notice and hides the others.
 void Page::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
     notice_shown(kind, title, detail);

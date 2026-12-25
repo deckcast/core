@@ -122,7 +122,7 @@ int main() {
         }
         if (e.text == "d" || e.text == "D") {
             mode = mode == ui::Mode::dark ? ui::Mode::light : ui::Mode::dark;
-        } else if (e.text.size() == 1 && e.text[0] >= '1' && e.text[0] <= '6') {
+        } else if (e.text.size() == 1 && e.text[0] >= '1' && e.text[0] <= '7') {
             product = static_cast<ui::Product>(e.text[0] - '1');
         } else {
             return;
