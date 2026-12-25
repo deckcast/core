@@ -337,19 +337,23 @@ endif()
 # Without vcpkg, FetchContent downloads the amalgamation of version 3.53.4 and builds it as a static library.
 # zlib (zlib licence): the gzip compression of the database archive of dc_db. vcpkg installs it. A
 # build without vcpkg uses the zlib of the system (zlib1g-dev on Debian and Ubuntu; macOS has it).
-# OpenSSL (Apache-2.0): only its crypto library, for AES-256-GCM and random keys in dc_backup, and for encrypted
-# DMG images in dc_fs (optional there), and for the tokens of dc_server. vcpkg installs it. A build without vcpkg uses the OpenSSL of the system
-# (libssl-dev on Debian and Ubuntu).
-if(DC_LIB_backup OR DC_LIB_fs OR DC_LIB_server)
-  find_package(OpenSSL 3.0 QUIET COMPONENTS Crypto)
+# OpenSSL (Apache-2.0): its crypto library, for AES-256-GCM and random keys in dc_backup, and for encrypted
+# DMG images in dc_fs (optional there), for the pairing of dc_client and for the tokens of dc_server. dc_net also uses
+# its TLS library for encrypted WebSocket connections (optional). vcpkg installs it. A build without vcpkg uses the
+# OpenSSL of the system (libssl-dev on Debian and Ubuntu).
+if(DC_LIB_backup OR DC_LIB_fs OR DC_LIB_client OR DC_LIB_net OR DC_LIB_server)
+  find_package(OpenSSL 3.0 QUIET)
 endif()
-if((DC_LIB_backup OR DC_LIB_server) AND NOT OpenSSL_FOUND)
+if((DC_LIB_backup OR DC_LIB_client OR DC_LIB_server) AND NOT OpenSSL_FOUND)
   message(FATAL_ERROR "OpenSSL not found. Use a vcpkg preset, or install the OpenSSL development files.")
 endif()
 if(OpenSSL_FOUND)
   add_library(dc_openssl_crypto INTERFACE)
   add_library(deckcast::openssl_crypto ALIAS dc_openssl_crypto)
   target_link_libraries(dc_openssl_crypto INTERFACE OpenSSL::Crypto)
+  add_library(dc_openssl_ssl INTERFACE)
+  add_library(deckcast::openssl_ssl ALIAS dc_openssl_ssl)
+  target_link_libraries(dc_openssl_ssl INTERFACE OpenSSL::SSL OpenSSL::Crypto)
 endif()
 
 # The Photo CD tests of dc_fs also use zlib to read their gzip vectors. Without zlib they skip.

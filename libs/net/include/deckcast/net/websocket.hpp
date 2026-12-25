@@ -13,6 +13,8 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/net/http.hpp>
+#include <deckcast/net/tls.hpp>
 
 namespace dc::net {
 
@@ -30,6 +32,8 @@ public:
     virtual void close(u16 code = 1000) = 0;
     /// Gives the close code that the other side sent, or 0.
     [[nodiscard]] virtual u16 close_code() const noexcept = 0;
+    /// Gives the fingerprint of the key of the server, or an empty text for a connection with no TLS. See TlsOptions.
+    [[nodiscard]] virtual std::string server_key() const { return {}; }
 };
 
 /// The settings of a WebSocket connection.
@@ -38,7 +42,9 @@ struct WebSocketOptions {
     u16 port{80};                   ///< The TCP port.
     std::string path{"/"};          ///< The path of the request.
     std::string protocol;           ///< The subprotocol to ask for. It can be empty.
-    u32 timeout_ms{3000};           ///< The time for the connection and the handshake.
+    u32 timeout_ms{3000};           ///< The time for the connection, and the time for each handshake.
+    Fields headers;                 ///< Extra headers of the request, for example Authorization.
+    TlsOptions tls;                 ///< The encryption (wss).
 };
 
 /// Connects and does the opening handshake.

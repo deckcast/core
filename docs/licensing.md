@@ -32,7 +32,7 @@ BLAKE3 (`dc_assets`) has the choice of CC0 1.0, Apache-2.0, or Apache-2.0 with t
 
 pugixml (`dc_exchange`) has the MIT licence. Keep its copyright notice with the program.
 
-OpenSSL 3 (`dc_backup`, only its crypto library) has the Apache-2.0 licence, which is compatible with GPL-3.0. Keep its licence and notices with the program.
+OpenSSL 3 (`dc_backup`, `dc_client`, `dc_net` and `dc_server`) has the Apache-2.0 licence, which is compatible with GPL-3.0. Keep its licence and notices with the program.
 
 zlib (`dc_db`, for the database archive) has the zlib licence. It has no conditions for a binary program; do not show a changed copy as the original.
 

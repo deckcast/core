@@ -195,8 +195,8 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_tags` (also `dc_library` and `dc_exchange`) | TagLib |
 | `dc_exchange` | pugixml |
 | `dc_assets` | BLAKE3, and libcurl through `dc_object` when `DC_WITH_NET` is ON |
-| `dc_net` (also `dc_object`) | libcurl |
-| `dc_client` | nlohmann/json, and libcurl through `dc_net` |
+| `dc_net` (also `dc_object`) | libcurl, and OpenSSL for encrypted WebSocket connections when it is available |
+| `dc_client` | OpenSSL (crypto only), nlohmann/json, and libcurl through `dc_net` |
 | `dc_server` | OpenSSL (crypto only), the libraries of `dc_db` and `dc_net`, and Drogon with `DC_WITH_SERVER=ON` |
 | `dc_object` | nlohmann/json |
 | `dc_obs` | nlohmann/json, and libcurl through `dc_net` |

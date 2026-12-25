@@ -6,20 +6,17 @@
 
 #include <deckcast/base/block_digest.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/server/certificate.hpp>
 #include <deckcast/server/server.hpp>
 
+#include <drogon/WebSocketController.h>
 #include <drogon/drogon.h>
-#include <openssl/bio.h>
-#include <openssl/evp.h>
-#include <openssl/pem.h>
 #include <openssl/rand.h>
-#include <openssl/x509.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
-#include <fstream>
 #include <future>
-#include <iterator>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -48,37 +45,11 @@ std::atomic<bool> framework_used{false};
 /// Larger bodies go to a temporary file and not to memory.
 constexpr usize max_memory_body = usize{1} << 20U;
 
+/// The largest message of a live connection.
+constexpr usize max_live_message = usize{256} << 10U;
+
 /// The longest time that the framework can need to open the port.
 constexpr std::chrono::seconds start_timeout{15};
-
-/// Reads a PEM file into a memory BIO of OpenSSL. This also works for each file name on Windows.
-template <class Read>
-auto read_pem(const std::filesystem::path& file, Read read) {
-    std::ifstream in(file, std::ios::binary);
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    const std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(text.data(), static_cast<int>(text.size())),
-                                                        BIO_free);
-    // An empty password: OpenSSL must not ask for one on the terminal.
-    return read(bio.get(), nullptr, nullptr, const_cast<char*>(""));
-}
-
-/// Checks the certificate and its key, because the framework ends the program when they are wrong.
-Result<void> check_certificate(const ServerSettings& settings) {
-    const std::unique_ptr<X509, decltype(&X509_free)> cert(read_pem(settings.tls_cert, PEM_read_bio_X509), X509_free);
-    if (!cert) {
-        return fail(ErrorCode::invalid_argument,
-                    "Cannot read the certificate " + path_to_utf8(settings.tls_cert) + ".");
-    }
-    const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(read_pem(settings.tls_key, PEM_read_bio_PrivateKey),
-                                                                  EVP_PKEY_free);
-    if (!key) {
-        return fail(ErrorCode::invalid_argument, "Cannot read the private key " + path_to_utf8(settings.tls_key) + ".");
-    }
-    if (X509_check_private_key(cert.get(), key.get()) != 1) {
-        return fail(ErrorCode::invalid_argument, "The private key does not belong to the certificate.");
-    }
-    return {};
-}
 
 #ifdef _WIN32
 using SocketHandle = SOCKET;
@@ -265,9 +236,40 @@ HttpResponsePtr to_drogon(const HttpReply& reply) {
     return out;
 }
 
+/// How often the server asks a live connection for a sign of life, and how long it waits for one.
+constexpr std::chrono::seconds ping_every{10};
+constexpr std::chrono::seconds longest_silence{30};
+
+/// The network side of a live connection.
+class DrogonTransport final : public LiveTransport {
+public:
+    /// Keeps the connection.
+    explicit DrogonTransport(drogon::WebSocketConnectionPtr connection) : connection_(std::move(connection)) {}
+
+    /// Gives the message to the thread of the connection.
+    void send(std::string_view message) override {
+        if (connection_->connected()) {
+            connection_->send(message.data(), message.size());
+        }
+    }
+
+    /// Sends the close frame.
+    void close(u16 code, std::string_view why) override {
+        connection_->shutdown(static_cast<drogon::CloseCode>(code), std::string(why));
+    }
+
+private:
+    drogon::WebSocketConnectionPtr connection_;
+};
+
 /// The server with Drogon. The framework runs on a thread of this object.
 class DrogonServer final : public HttpServer {
 public:
+    using HttpServer::live_ended;
+    using HttpServer::live_heard;
+    using HttpServer::live_message;
+    using HttpServer::live_opened;
+
     /// Keeps the API. open() starts the framework.
     DrogonServer(Api api, ServerOptions options, trantor::InetAddress address)
         : HttpServer(std::move(api), std::move(options)), address_(std::move(address)) {}
@@ -338,22 +340,95 @@ private:
         }
         app.registerNewConnectionAdvice(
             [this](const trantor::InetAddress&, const trantor::InetAddress&) { return running(); });
-        // This function answers each request, so the routes, the file server and the views of the framework never run.
-        app.registerPreRoutingAdvice(
-            [this](const HttpRequestPtr& request, drogon::AdviceCallback&& callback, drogon::AdviceChainCallback&&) {
-                handle(from_drogon(request),
-                       [callback = std::move(callback)](const HttpReply& reply) { callback(to_drogon(reply)); });
-            });
+        // This function answers each request that is not for a live route, so the routes, the file server and the views
+        // of the framework never run.
+        app.registerPreRoutingAdvice([this](const HttpRequestPtr& request, drogon::AdviceCallback&& callback,
+                                            drogon::AdviceChainCallback&& go_on) {
+            if (is_live(request)) {
+                go_on();
+                return;
+            }
+            handle(from_drogon(request),
+                   [callback = std::move(callback)](const HttpReply& reply) { callback(to_drogon(reply)); });
+        });
+        set_up_live();
         // The file server is on by default. Turn it off also, in case a new version changes the order.
         app.setFileTypes({});
         app.setImplicitPageEnable(false);
     }
+
+    /// Tells if a request opens a live connection. Drogon 1.8 does not ask before it opens one, and 1.9 does.
+    [[nodiscard]] bool is_live(const HttpRequestPtr& request) const {
+        return !request->getHeader("sec-websocket-key").empty() &&
+               std::ranges::find(live_routes(), request->path(), &LiveRoute::path) != live_routes().end();
+    }
+
+    /// Connects the live routes.
+    void set_up_live();
 
     trantor::InetAddress address_;
     SpoolFolder spool_;
     std::thread thread_;
     u16 port_{0};
 };
+
+/// Gives the events of the live connections to the server. The framework calls it on its network threads.
+class LiveController final : public drogon::WebSocketController<LiveController, false> {
+public:
+    /// Keeps the server, which lives as long as the framework runs.
+    explicit LiveController(DrogonServer& server) : server_(server) {}
+
+    /// Starts a session and keeps it with the connection.
+    void handleNewConnection(const HttpRequestPtr& request, const drogon::WebSocketConnectionPtr& connection) override {
+        connection->setPingMessage("", ping_every);
+        connection->setContext(
+            server_.live_opened(from_drogon(request), std::make_shared<DrogonTransport>(connection)));
+    }
+
+    /// Gives a text message to the session.
+    void handleNewMessage(const drogon::WebSocketConnectionPtr& connection, std::string&& message,
+                          const drogon::WebSocketMessageType& type) override {
+        const auto session = connection->getContext<LiveSession>();
+        if (!session) {
+            return;
+        }
+        if (type == drogon::WebSocketMessageType::Text) {
+            server_.live_message(session, std::move(message));
+        } else {
+            DrogonServer::live_heard(session);
+        }
+    }
+
+    /// Ends the session.
+    void handleConnectionClosed(const drogon::WebSocketConnectionPtr& connection) override {
+        if (const auto session = connection->getContext<LiveSession>()) {
+            server_.live_ended(session);
+        }
+        connection->clearContext();
+    }
+
+    /// The framework needs this function. The paths come from the API.
+    static void initPathRouting() {}
+
+private:
+    DrogonServer& server_;
+};
+
+/// The framework finds the controller by its class name.
+void DrogonServer::set_up_live() {
+    if (live_routes().empty()) {
+        return;
+    }
+    auto& app = drogon::app();
+    app.registerController(std::make_shared<LiveController>(*this));
+    for (const LiveRoute& route : live_routes()) {
+        app.registerWebSocketController(route.path, LiveController::classTypeName());
+    }
+    app.setClientMaxWebSocketMessageSize(max_live_message);
+    app.getLoop()->runEvery(std::chrono::duration<f64>(ping_every).count() / 2, [this] {
+        close_live(CloseCode::away, "The connection gave no sign of life.", longest_silence);
+    });
+}
 
 }  // namespace
 

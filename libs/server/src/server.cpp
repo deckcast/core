@@ -65,6 +65,12 @@ Result<void> HttpServer::start() {
     return {};
 }
 
+/// New live connections test accepting_ under the lock of the list, so none of them stays open.
+void HttpServer::stop() {
+    accepting_ = false;
+    close_live(CloseCode::away, "The server is off.", {});
+}
+
 /// Waits on the condition.
 bool HttpServer::wait_for(std::chrono::milliseconds time) {
     std::unique_lock lock(mutex_);

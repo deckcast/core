@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_server: the server side of the connection kit: routes, roles, tokens and settings. The web server uses Drogon and
+# dc_server: the server side of the connection kit: routes, live connections,
+# roles, tokens, pairing and settings. The web server uses Drogon and
 # is optional: DC_WITH_SERVER.
 
 if(DC_WITH_SERVER)
@@ -12,7 +13,10 @@ endif()
 
 dc_add_library(server
   SOURCES
+    src/certificate.cpp
     src/http.cpp
+    src/live.cpp
+    src/pairing.cpp
     src/roles.cpp
     src/router.cpp
     src/server.cpp
@@ -29,7 +33,10 @@ dc_add_library(server
     deckcast::openssl_crypto
     ${_dc_web_server_deps}
   TESTS
+    tests/certificate_test.cpp
     tests/http_test.cpp
+    tests/live_test.cpp
+    tests/pairing_test.cpp
     tests/roles_test.cpp
     tests/router_test.cpp
     tests/server_test.cpp
