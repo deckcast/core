@@ -89,7 +89,7 @@ SmallText to_cp1252(std::string_view utf8) {
         if (cp >= 0xA0 && cp <= 0xFF) {
             return std::string(1, static_cast<char>(cp));
         }
-        const auto* const found = std::find(cp1252_high.begin(), cp1252_high.end(), cp);
+        const auto found = std::find(cp1252_high.begin(), cp1252_high.end(), cp);
         return cp >= 0xA0 && found != cp1252_high.end()
                    ? std::string(1, static_cast<char>(0x80 + (found - cp1252_high.begin())))
                    : std::string(ascii_of(cp));
