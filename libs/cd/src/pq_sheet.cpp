@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/pq_sheet.hpp>
 
+#include <deckcast/base/csv.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <cstdio>
@@ -46,21 +47,6 @@ CdTextEntry album_text(const DiscLayout& layout) {
         return layout.cd_text->blocks.front().album;
     }
     return {};
-}
-
-/// Quotes a CSV field when it has a comma, a quote or a line end.
-std::string csv_field(const std::string& text) {
-    if (text.find_first_of(",\"\r\n") == std::string::npos) {
-        return text;
-    }
-    std::string out = "\"";
-    for (const char c : text) {
-        if (c == '"') {
-            out += '"';
-        }
-        out += c;
-    }
-    return out + "\"";
 }
 
 /// Gives "Yes" or "No".

@@ -2,9 +2,11 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/time_zone.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/broadcast/alarm_log.hpp>
 #include <deckcast/broadcast/day_log.hpp>
 #include <deckcast/broadcast/day_summary.hpp>
 #include <deckcast/broadcast/local_plan_store.hpp>
+#include <deckcast/broadcast/reports.hpp>
 #include <deckcast/broadcast/rotation.hpp>
 #include <deckcast/broadcast/rundown.hpp>
 #include <deckcast/broadcast/rundown_edit.hpp>
@@ -285,5 +287,69 @@ void BM_SummarizeDay(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_SummarizeDay)->Unit(benchmark::kMicrosecond);
+
+/// Measures one value of a monitor. A program with many sources does it some times in each second.
+void BM_AlarmUpdate(benchmark::State& state) {
+    AlarmMonitor monitor(AlarmRule::silence(), "Main output");
+    s64 now_ms = 0;
+    for (auto _ : state) {
+        now_ms += 100;
+        benchmark::DoNotOptimize(monitor.update(now_ms, -20.0));
+    }
+}
+BENCHMARK(BM_AlarmUpdate);
+
+/// Measures the start and the end of an alarm, in a log with the number of alarms of the argument.
+void BM_RecordAlarm(benchmark::State& state) {
+    const auto log = AlarmLog::open(dc::db::Config{}).value();
+    AlarmChange change{AlarmKind::silence, "Main output", true, 0};
+    const auto record = [&](bool raised) {
+        change.raised = raised;
+        ++change.at_ms;
+        return log->record(1, change).ok();
+    };
+    auto transaction = dc::db::Transaction::begin(log->connection());
+    for (s64 i = 0; i < state.range(0); ++i) {
+        benchmark::DoNotOptimize(record(true) && record(false));
+    }
+    (void)transaction.value().commit();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(record(true) && record(false));
+    }
+}
+BENCHMARK(BM_RecordAlarm)->Arg(0)->Arg(10'000);
+
+/// Makes the log of one month: 13,000 songs from a library of 2,000 songs.
+std::vector<AsRunEntry> make_month() {
+    std::vector<AsRunEntry> log(13'000);
+    for (usize i = 0; i < log.size(); ++i) {
+        const usize song = i * 7 % 2000;
+        log[i].media = static_cast<MediaId>(song + 1);
+        log[i].title = "Song title " + std::to_string(song);
+        log[i].artist = "Artist name " + std::to_string(song % 300);
+        log[i].starts_ms = static_cast<s64>(i) * 200'000;
+        log[i].ends_ms = log[i].starts_ms + 200'000;
+        log[i].listeners = 100;
+    }
+    return log;
+}
+
+/// Measures the as-run report of one month.
+void BM_AsRunReport(benchmark::State& state) {
+    const auto log = make_month();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(as_run_report({}, log));
+    }
+}
+BENCHMARK(BM_AsRunReport)->Unit(benchmark::kMillisecond);
+
+/// Measures the count of the plays in one month.
+void BM_MusicUse(benchmark::State& state) {
+    const auto log = make_month();
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(music_use(log));
+    }
+}
+BENCHMARK(BM_MusicUse)->Unit(benchmark::kMillisecond);
 
 }  // namespace

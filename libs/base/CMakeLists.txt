@@ -28,11 +28,13 @@ dc_add_library(base
     src/clock.cpp
     src/cron.cpp
     src/crypto.cpp
+    src/csv.cpp
     src/drives.cpp
     src/file_bytes.cpp
     src/folders.cpp
     src/hash.cpp
     src/job.cpp
+    src/latin_text.cpp
     src/log.cpp
     src/md5.cpp
     src/output_files.cpp
@@ -40,6 +42,8 @@ dc_add_library(base
     src/platform/${dc_base_zone_source}/system_zone.cpp
     src/process.cpp
     src/repeat_rule.cpp
+    src/report.cpp
+    src/report_pdf.cpp
     src/result.cpp
     src/settings.cpp
     src/settings_map.cpp
@@ -72,6 +76,7 @@ dc_add_library(base
     tests/path_test.cpp
     tests/process_test.cpp
     tests/repeat_rule_test.cpp
+    tests/report_test.cpp
     tests/result_test.cpp
     tests/ring_buffer_test.cpp
     tests/settings_map_test.cpp
@@ -86,6 +91,7 @@ dc_add_library(base
     bench/drives_bench.cpp
     bench/file_bytes_bench.cpp
     bench/job_bench.cpp
+    bench/report_bench.cpp
     bench/ring_buffer_bench.cpp
     bench/schedule_bench.cpp)
 
