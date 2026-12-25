@@ -3,6 +3,7 @@
 
 dc_add_library(venue
   SOURCES
+    src/mix_player.cpp
     src/night.cpp
     src/night_series.cpp
     src/night_series_store.cpp
@@ -11,12 +12,15 @@ dc_add_library(venue
     src/singer_player.cpp
     src/singer_store.cpp
     src/singers.cpp
+    src/song_pool.cpp
+    src/song_source.cpp
     src/venue_player.cpp
     src/venue_store.cpp
   DEPS
     deckcast::base
     deckcast::db
   TESTS
+    tests/mix_player_test.cpp
     tests/night_test.cpp
     tests/night_series_store_test.cpp
     tests/night_series_test.cpp
@@ -24,6 +28,8 @@ dc_add_library(venue
     tests/singer_player_test.cpp
     tests/singer_store_test.cpp
     tests/singers_test.cpp
+    tests/song_pool_test.cpp
+    tests/song_source_test.cpp
     tests/venue_player_test.cpp
   TEST_LOCK database_servers
   BENCHMARKS
@@ -32,4 +38,9 @@ dc_add_library(venue
 if(TARGET dc_venue_tests)
   # The store tests use the server settings of the dc_db tests.
   target_include_directories(dc_venue_tests PRIVATE ${PROJECT_SOURCE_DIR}/libs/db/tests)
+endif()
+
+if(TARGET dc_venue_bench)
+  # The benchmarks use the synthetic songs of the tests.
+  target_include_directories(dc_venue_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 endif()

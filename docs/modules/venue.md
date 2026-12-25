@@ -1,6 +1,6 @@
 # dc_venue
 
-`dc_venue` is layer 3 of core. It holds the plan of a night in a venue, which Floor and Vox share: the blocks of the night, the moments at a fixed time, and the handover from one program to the other. It also holds the singers of the night, and the rules that decide who is next. It uses `dc_base` and `dc_db`. It has no window: the screens are in [dc_venue_ui](venue_ui.md).
+`dc_venue` is layer 3 of core. It holds the plan of a night in a venue, which Floor and Vox share: the blocks of the night, the moments at a fixed time, and the handover from one program to the other. It also holds the singers of the night, and the rules that decide who is next. It selects and plays the filler music between the singers, and the songs of the guests in guest mode. It uses `dc_base` and `dc_db`. It has no window: the screens are in [dc_venue_ui](venue_ui.md).
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -15,6 +15,9 @@ These functions are not for the audio thread, because they allocate and use the 
 | `deckcast/venue/singer_store.hpp` | `SingerStore`: the singers in the shared database |
 | `deckcast/venue/venue_player.hpp` | `VenuePlayer`: the link to the sound of a program |
 | `deckcast/venue/singer_player.hpp` | `SingerPlayer`: plays the songs of the singers |
+| `deckcast/venue/song_pool.hpp` | `PoolSong`, `SongPool` and `WheelKey`: the songs for filler and guest mode |
+| `deckcast/venue/song_source.hpp` | `SongSource`, `GuestSource`, `PlayLog` and the limits |
+| `deckcast/venue/mix_player.hpp` | `MixPlayer`, `filler_state()` and `guests_select()` |
 | `deckcast/venue/venue_store.hpp` | The base classes of the stores |
 
 ## Times
@@ -106,6 +109,44 @@ To add a rule, add a subclass of `TurnRule` and a value of `TurnKind`. The base 
 
 `libs/venue/tests/player_contract.hpp` has the tests that each subclass of `VenuePlayer` must pass. Floor and Vox run these tests on their own players.
 
+## Filler music and guest mode
+
+Filler music plays between the singers. In guest mode, the guests select the songs when no DJ is in the booth. The two use the same parts:
+
+1. The program makes a `SongPool` from a crate or a smart list.
+2. A `SongSource` selects the next song. `GuestSource` is a subclass that plays the songs of the guests first.
+3. A `MixPlayer` plays the songs on two players of the program. Near the end of a song it starts the next one on the other player.
+
+```cpp
+dc::venue::SongSource source(pool, log, limits, seed);
+dc::venue::MixPlayer mix(source, deck_a, deck_b);
+if (filler_state(singers, settings, block->starts_ms, now).play && !mix.song()) {
+    auto song = mix.start({next_singer_bpm, {}}, now);
+}
+```
+
+`MixPlayer` does not use the audio thread. The program matches the beats in its own player. `start()`, `update()` and `skip()` give each song that started. The program records it in its own play history, with a source name such as `filler`.
+
+### How the source selects a song
+
+- It leaves out the songs that played in the time `no_repeat_ms`, the songs that are too long, and the songs that the program blocked. Block the songs that a singer has in the list tonight.
+- It uses the 16 songs that are nearest to the tempo of the song before, and selects one of them at random. 70 BPM and 140 BPM are the same tempo, because their beats match.
+- Songs with a key that mixes well are better. The source looks for them in a range of about 4 percent of the tempo.
+- The same artist does not play two times in sequence when there is a different one.
+- When all the songs played recently, it plays the song that played the longest time ago. Thus a small pool does not make the room silent.
+
+A file that does not open is left out for the rest of the night. A sound device that does not start is an error, because a different song does not help.
+
+`PlayLog` is in memory. After a restart, fill it from the play history of the library.
+
+### Guests
+
+`GuestSource::pick()` gives a `PickAnswer`, so that the screen can tell the guest why a song is not accepted. A guest can select three songs in 30 minutes, if the settings do not change this. A song that a person removes still counts for the guest.
+
+`guests_select()` tells if the block that has the room is a jukebox block. Thus guest mode starts and stops with the plan of the night, and stays on when the DJ is late. The lock of the screen with a PIN is in [app.md](app.md).
+
+The list of the guests is in memory and in one program. The guest page on the phones is not made yet.
+
 ## Changes from other programs
 
 The stores use `db::ChangeTracked`. Each change records the ID of the night in the change log of the database, with the entity `night` or `singers`. A change of a series has the entity `series` and the ID of the series. A program polls `db::ChangeReader`. It calls `plan()` again for `night`, `list()` again for `singers`, and `planned_nights()` again for `night` and `series`. Refer to [db.md](db.md).
@@ -139,3 +180,13 @@ The schema has one text for all back ends (`db::PortableSchema`). A night remove
 ## Benchmarks
 
 `dc_venue_bench` measures a read of a plan, the search for the current block, `move_rest()` and a handover, for nights of 10 and 100 blocks. A usual night has 5 to 20 blocks. It also measures the turns, a read of the list and the start of a song, for 40 and 400 singers with three songs each. A busy night has about 40 singers. For the series, it measures the planned nights of eight weeks and `make_night()`.
+
+It also measures the choice of the next song, for 10,000, 100,000 and 1,000,000 songs. The choice uses an index of the tempo. A read of all the songs needs the time below (one computer, release build):
+
+| Songs | With the index | Read of all songs |
+| --- | --- | --- |
+| 10,000 | 0.04 ms | 0.12 ms |
+| 100,000 | 0.08 ms | 1.3 ms |
+| 1,000,000 | 0.07 ms | 20 ms |
+
+The index is made one time for each pool. This takes about 18 ms for 100,000 songs.
