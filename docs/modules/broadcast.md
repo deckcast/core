@@ -1,6 +1,6 @@
 # dc_broadcast
 
-`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, and the log of what played. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
+`dc_broadcast` is layer 3 of core. It holds the rules and the data of a station, which Air, Roll and Backline share. It has the schedule, the clockwheels, the rundown, the rules that play a rundown, the log of what played, the alarms, and the reports. It uses `dc_base` and `dc_db`. It has no window and no server: the screens are in [dc_broadcast_ui](broadcast_ui.md).
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -18,6 +18,9 @@ These functions are not for the audio thread, because they allocate and use the 
 | `deckcast/broadcast/as_run.hpp` | `AsRunEntry` and `AsRunState`: one entry of the log |
 | `deckcast/broadcast/day_log.hpp` | `DayLog`: the rundowns and the as-run logs in a database |
 | `deckcast/broadcast/day_summary.hpp` | `summarize()` and `DaySummary`: the numbers of one day, from the log and the rundown |
+| `deckcast/broadcast/alarm.hpp` | `AlarmRule` and `AlarmMonitor`: the rules that find silence, a wrong loudness, a bad picture or a lost link |
+| `deckcast/broadcast/alarm_log.hpp` | `AlarmLog` and `Alarm`: the alarms and their answers in a database |
+| `deckcast/broadcast/reports.hpp` | The as-run, proof-of-play, music and alarm reports, and the report of use for SoundExchange |
 | `deckcast/broadcast/segment_timer.hpp` | `SegmentTimer`, `local_ms_of_day()`, `ms_to_top_of_hour()` and `format_clock()` |
 | `deckcast/broadcast/plan_store.hpp` | `PlanStore`: the interface to the plans |
 | `deckcast/broadcast/local_plan_store.hpp` | `LocalPlanStore`: the plans in a database |
@@ -152,13 +155,50 @@ A runner logs an item at its end. After a failure of the computer, the item that
 
 `summarize()` counts the items on air, the items that were not planned, the items that failed, the adverts and the hard starts on time. It also gives the largest difference from the plan in each local hour. An item is on time when the difference is not more than `on_time_ms`.
 
+## Alarms
+
+The program measures its own output and gives each value to an `AlarmMonitor`. A program has one monitor for each rule and source. The monitor must be on a control thread. The audio thread only gives its meter values to this thread.
+
+| Rule | Value | Start of the alarm |
+| --- | --- | --- |
+| `AlarmRule::silence()` | Loudness in LUFS, or level in dBFS | Below -50 for 10 s |
+| `AlarmRule::loudness()` | Short-term loudness in LUFS | More than 6 LU from the target for 30 s. A value below -70 is ignored |
+| `AlarmRule::black_picture()` | Mean brightness, 0 to 1 | Below 0.02 for 10 s |
+| `AlarmRule::frozen_picture()` | Mean difference of two pictures, 0 to 1 | Below 0.0005 for 20 s |
+| `AlarmRule::lost_link()` | 1 when the link is up, 0 when it is down | Down for 5 s |
+
+The differences are only values, so one structure holds all the rules. An alarm ends when the values are good for the clear time. A value that is not a number is wrong. When no value comes for 10 s, this is also wrong, because the part that measures does not work. The link rule does not have this limit.
+
+`AlarmLog::record()` writes the changes. There is only one open alarm for a channel, a kind and a source. When a program starts again during an alarm, the open alarm continues. The first good time of a monitor also gives an end, which closes an alarm from before the start.
+
+`AlarmLog::answer()` writes the person and the time. The first person stays in the log. A second answer gives `ErrorCode::conflict`. The alarm stays open until the values are good.
+
+The library does not send messages. Backline sees the entity `alarm` in the change log and tells people about it.
+
+## Reports
+
+Each function gives a `dc::Report`. A writer of [dc_base](base.md) makes a CSV or a PDF file from it.
+
+| Function | Contents |
+| --- | --- |
+| `as_run_report()` | All the entries of the as-run log |
+| `proof_of_play_report()` | The adverts: planned, played, cut or not played |
+| `royalty_report()` | The plays, the time on air and the performances of each recording |
+| `alarm_report()` | The alarms, their answers and their notes |
+
+The times are local times with their offset from UTC. Thus the hour that occurs two times in autumn is clear.
+
+`music_use()` counts the plays of each recording. A performance is one play to one listener. The number of performances is not known when one play has no number of listeners. The as-run log does not have the ISRC and the label, so the program gives them from its library.
+
+`soundexchange_report()` makes the text file of a report of use for the statutory license of the United States ([37 CFR 370.4](https://ecfr.io/Title-37/Section-370.4)). It gives an error when performances are not known. It also counts the rows that a person must correct: a row needs an artist, a title, and an ISRC or an album with a label. Examine the file before you send it.
+
 ## Stores
 
 `PlanStore` has the same functions for a program that works alone and for a program that works with a server. The base class checks the values. A derived class only reads and writes the rows. `LocalPlanStore` uses a database. A store for the Backline API is planned.
 
 `save()` adds a row when its key is 0, and changes the row when it has a key. A row does not move to a different parent. `remove()` removes a row and all the rows below it.
 
-`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel.
+`LocalPlanStore` uses `db::ChangeTracked`. Each write records the entity `channel` with the key of the channel. A program polls `db::ChangeReader`, and reads the plan again for each changed channel. Refer to [db.md](db.md). `DayLog` records the entities `rundown` and `as_run`, also with the key of the channel. `AlarmLog` records the entity `alarm` with the key of the alarm.
 
 ## Tables
 
@@ -175,6 +215,7 @@ A runner logs an item at its end. After a failure of the computer, the item that
 | `broadcast_category_weight` | The weights of the categories | Channel |
 | `broadcast_rundown_item` | The rundowns | Channel |
 | `broadcast_as_run` | The as-run log | None |
+| `broadcast_alarm` | The alarms and their answers | None |
 
 ## Benchmarks
 
@@ -198,3 +239,7 @@ These times are from a different, slower computer of the same kind:
 | Read one day from an as-run log of 150,000 entries | 0.5 ms |
 | Give new times to a day of 430 items, with 100,000 songs in the library | 1.0 ms |
 | Make the summary of one day | 4.4 µs |
+| Give a value to an alarm monitor | 7 ns |
+| Write the start and the end of an alarm, with 10,000 alarms in the log | 49 µs |
+| Make the as-run report of one month (13,000 entries) | 8.5 ms |
+| Count the plays of one month | 1.7 ms |

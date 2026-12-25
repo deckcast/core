@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/broadcast/day_log.hpp>
 
+#include "fit_text.hpp"
 #include "schema.hpp"
 
 #include <deckcast/broadcast/local_plan_store.hpp>
@@ -20,6 +21,7 @@ using db::ChangeType;
 using db::column_enum;
 using db::enum_value;
 using db::Value;
+using detail::fit;
 
 constexpr std::string_view rundown_columns =
     "SELECT id, kind, start_mode, starts_ms, ends_ms, show_id, show_time_id, media_id, title, artist, album, "
@@ -27,21 +29,6 @@ constexpr std::string_view rundown_columns =
 constexpr std::string_view as_run_columns =
     "SELECT id, kind, state, planned_ms, starts_ms, ends_ms, show_id, show_time_id, media_id, title, artist, album, "
     "source_name, person_name, listeners FROM broadcast_as_run ";
-
-/// The texts of the library can be longer than the columns.
-constexpr usize max_text = 200;
-
-/// Gives a text that fits in a column. It does not cut a UTF-8 character.
-std::string fit(const std::string& text) {
-    usize size = text.size();
-    if (size > max_text) {
-        size = max_text;
-        while (size > 0 && (static_cast<u8>(text[size]) & 0xC0U) == 0x80U) {
-            --size;
-        }
-    }
-    return text.substr(0, size);
-}
 
 /// Reads an item from a row of rundown_columns.
 RundownItem read_item(const db::Statement& s) {

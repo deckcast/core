@@ -28,7 +28,7 @@ class Logs : public dc::db::test::BackendTest {
 protected:
     /// Names the tables, the children first.
     Logs()
-        : BackendTest({"broadcast_as_run", "broadcast_rundown_item", "broadcast_category_weight",
+        : BackendTest({"broadcast_alarm", "broadcast_as_run", "broadcast_rundown_item", "broadcast_category_weight",
                        "broadcast_channel_rules", "broadcast_show_wheel", "broadcast_clock_slot",
                        "broadcast_clockwheel", "broadcast_show_change", "broadcast_show_time", "broadcast_show",
                        "broadcast_channel", "dc_schema_version", "dc_module_version", "dc_change"}) {}
