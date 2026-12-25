@@ -25,6 +25,7 @@ if (keep.check() == dc::client::LinkState::online) {
 - `check()` sends `GET /status` and keeps the state: `off`, `online` or `offline`. It waits 5 seconds at most. `message()` gives the name and the version of the server, or the cause of the failure.
 - `send()` gives a response with a status below 400. A different status gives the error of the server.
 - `exchange()` gives each response, for requests that use the status, for example a resumed upload.
+- `download()` writes a large body to a file.
 - A link that is off gives `unsupported`. A server that does not answer gives `io`.
 
 A program continues its work when the server is away. The link does not keep requests for later.

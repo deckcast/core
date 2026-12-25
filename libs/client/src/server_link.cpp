@@ -61,8 +61,8 @@ std::string ServerLink::message() const {
     return message_;
 }
 
-/// Adds the address and the token.
-Result<net::HttpResponse> ServerLink::exchange(const ApiRequest& request) {
+/// Uses the token only when the request has no Authorization header of its own.
+Result<net::HttpRequest> ServerLink::prepare(const ApiRequest& request) const {
     if (!usable()) {
         return fail(ErrorCode::unsupported, "The connection to the server is off.");
     }
@@ -76,7 +76,16 @@ Result<net::HttpResponse> ServerLink::exchange(const ApiRequest& request) {
     if (!has_own && !settings_.token.empty()) {
         out.headers.emplace_back("Authorization", "Bearer " + settings_.token);
     }
-    return client_->send(out);
+    return out;
+}
+
+/// Sends the prepared request.
+Result<net::HttpResponse> ServerLink::exchange(const ApiRequest& request) {
+    const auto prepared = prepare(request);
+    if (!prepared) {
+        return prepared.error();
+    }
+    return client_->send(prepared.value());
 }
 
 /// Turns a status of 400 or more into an error.
@@ -86,6 +95,16 @@ Result<net::HttpResponse> ServerLink::send(const ApiRequest& request) {
         return read_error(response.value().status, response.value().body);
     }
     return response;
+}
+
+/// Leaves the file to the client.
+Result<net::DownloadResult> ServerLink::download(const ApiRequest& request, const std::filesystem::path& file,
+                                                 const net::DownloadOptions& options) {
+    const auto prepared = prepare(request);
+    if (!prepared) {
+        return prepared.error();
+    }
+    return client_->download(prepared.value(), file, options);
 }
 
 /// Gives the name of the service and its version, when the body has them.

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <memory>
 #include <utility>
 
@@ -89,6 +90,24 @@ TEST(ServerLink, ErrorsOfTheServer) {
     EXPECT_EQ(client->last.method, "DELETE");
     EXPECT_EQ(header(client->last, "Authorization"), "Bearer other");
     EXPECT_EQ(link.send(request).error().code, ErrorCode::not_found);
+}
+
+/// A download goes to a file with the token.
+TEST(ServerLink, Download) {
+    const auto client = std::make_shared<FakeClient>();
+    client->answer = response(200, "abc");
+    ServerLink link({true, "http://keep", "secret"}, client);
+    const auto file = std::filesystem::temp_directory_path() / "dc_server_link_download.bin";
+    ApiRequest request;
+    request.path = "/files/7/content";
+    const auto done = link.download(request, file);
+    ASSERT_TRUE(done.ok()) << done.error().message;
+    EXPECT_EQ(std::filesystem::file_size(file), 3U);
+    EXPECT_EQ(client->last.url, "http://keep/api/v1/files/7/content");
+    EXPECT_EQ(header(client->last, "Authorization"), "Bearer secret");
+    std::filesystem::remove(file);
+    ServerLink off({}, client);
+    EXPECT_EQ(off.download(request, file).error().code, ErrorCode::unsupported);
 }
 
 /// A derived link can refuse the wrong kind of server.

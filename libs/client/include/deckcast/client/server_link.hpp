@@ -10,6 +10,7 @@
 #include <deckcast/net/http.hpp>
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -74,6 +75,11 @@ public:
     /// Sends a request and gives a response with a status below 400. A different status gives the error of the server.
     [[nodiscard]] Result<net::HttpResponse> send(const ApiRequest& request);
 
+    /// Writes the body of a GET request to a file, for bodies that are too large for memory. See
+    /// net::HttpClient::download() for the options.
+    [[nodiscard]] Result<net::DownloadResult> download(const ApiRequest& request, const std::filesystem::path& file,
+                                                       const net::DownloadOptions& options = {});
+
     /// Gives the settings.
     [[nodiscard]] const LinkSettings& settings() const noexcept { return settings_; }
 
@@ -85,6 +91,9 @@ protected:
 private:
     /// Tells if the link can send.
     [[nodiscard]] bool usable() const noexcept { return settings_.enabled && client_ != nullptr && !base_.empty(); }
+
+    /// Adds the address and the token to a request. Gives ErrorCode::unsupported when the link is off.
+    [[nodiscard]] Result<net::HttpRequest> prepare(const ApiRequest& request) const;
 
     /// Keeps the state and its text.
     LinkState set(LinkState state, std::string message);

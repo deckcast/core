@@ -23,7 +23,7 @@ constexpr std::string_view v1 = R"sql(
 {TABLE} server_token (
     id {ID},
     service_name {TEXT}(60) NOT NULL,
-    token_name {TEXT}(200) NOT NULL,
+    token_name {TEXT}(1000) NOT NULL,
     token_hash {TEXT}(64) NOT NULL,
     role_name {TEXT}(60) NOT NULL,
     subject_id BIGINT DEFAULT 0 NOT NULL,
