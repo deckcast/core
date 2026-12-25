@@ -231,10 +231,8 @@ protected:
         auto store = CampaignStore::open(config_, "air");
         ASSERT_TRUE(store.ok()) << store.error().message;
         store_ = std::move(store).value();
-        ASSERT_TRUE(store_->connection()
-                        .run("INSERT INTO broadcast_channel (kind, channel_name, time_zone) VALUES (0, 'FM', 'UTC')")
-                        .ok());
-        channel_ = store_->connection().last_insert_id();
+        channel_ = add_channel(store_->connection());
+        ASSERT_NE(channel_, 0);
     }
 
     std::unique_ptr<CampaignStore> store_;

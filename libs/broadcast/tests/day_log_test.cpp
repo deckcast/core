@@ -36,10 +36,8 @@ protected:
         auto log = DayLog::open(config_, "air");
         ASSERT_TRUE(log.ok()) << log.error().message;
         log_ = std::move(log).value();
-        ASSERT_TRUE(log_->connection()
-                        .run("INSERT INTO broadcast_channel (kind, channel_name, time_zone) VALUES (0, 'FM', 'UTC')")
-                        .ok());
-        channel_ = log_->connection().last_insert_id();
+        channel_ = add_channel(log_->connection());
+        ASSERT_NE(channel_, 0);
     }
 
     /// Makes a rundown with a song in each minute.

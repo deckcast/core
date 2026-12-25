@@ -10,7 +10,9 @@ dc_add_library(broadcast
     src/clockwheel.cpp
     src/day_log.cpp
     src/day_summary.cpp
+    src/inbox.cpp
     src/local_plan_store.cpp
+    src/moderation.cpp
     src/plan_store.cpp
     src/recording_index.cpp
     src/reports.cpp
@@ -20,6 +22,8 @@ dc_add_library(broadcast
     src/runner.cpp
     src/schedule.cpp
     src/schema.cpp
+    src/script.cpp
+    src/script_store.cpp
     src/segment_timer.cpp
   DEPS
     deckcast::base
@@ -29,6 +33,7 @@ dc_add_library(broadcast
     tests/campaign_test.cpp
     tests/day_log_test.cpp
     tests/day_summary_test.cpp
+    tests/inbox_test.cpp
     tests/plan_store_test.cpp
     tests/recording_index_test.cpp
     tests/reports_test.cpp
@@ -37,6 +42,7 @@ dc_add_library(broadcast
     tests/rundown_test.cpp
     tests/runner_test.cpp
     tests/schedule_test.cpp
+    tests/script_test.cpp
     tests/segment_timer_test.cpp
   TEST_LOCK database_servers
   BENCHMARKS

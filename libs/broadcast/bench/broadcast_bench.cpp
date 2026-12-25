@@ -6,12 +6,14 @@
 #include <deckcast/broadcast/campaign.hpp>
 #include <deckcast/broadcast/day_log.hpp>
 #include <deckcast/broadcast/day_summary.hpp>
+#include <deckcast/broadcast/inbox.hpp>
 #include <deckcast/broadcast/local_plan_store.hpp>
 #include <deckcast/broadcast/recording_index.hpp>
 #include <deckcast/broadcast/reports.hpp>
 #include <deckcast/broadcast/rotation.hpp>
 #include <deckcast/broadcast/rundown.hpp>
 #include <deckcast/broadcast/rundown_edit.hpp>
+#include <deckcast/broadcast/script.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -397,5 +399,65 @@ void BM_FindRecordings(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_FindRecordings)->Unit(benchmark::kMicrosecond);
+
+/// Measures the rules for one message of 500 bytes, with a list of 200 words.
+void BM_Moderate(benchmark::State& state) {
+    ModerationRules rules;
+    for (int i = 0; i < 200; ++i) {
+        rules.blocked_words.push_back("word" + std::to_string(i));
+    }
+    const Moderator moderator(rules);
+    Message message;
+    while (message.text.size() < 500) {
+        message.text += "Please play a nice song for my friend. ";
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(moderator.check(message, 0));
+    }
+}
+BENCHMARK(BM_Moderate);
+
+/// Measures a new message in an inbox with 100,000 messages.
+void BM_ReceiveMessage(benchmark::State& state) {
+    const auto inbox = Inbox::open(dc::db::Config{}).value();
+    const Moderator moderator(ModerationRules{});
+    Message message;
+    message.channel = 1;
+    message.text = "Hello";
+    const auto receive = [&] {
+        ++message.received_ms;
+        message.sender = "+1555" + std::to_string(message.received_ms % 5000);
+        message.outside_id = std::to_string(message.received_ms);
+        return inbox->receive(message, moderator).ok();
+    };
+    auto transaction = dc::db::Transaction::begin(inbox->connection());
+    bool good = inbox->connection()
+                    .run("INSERT INTO broadcast_channel (kind, channel_name, time_zone) VALUES (0, 'FM', 'UTC')")
+                    .ok();
+    for (int i = 0; i < 100'000 && good; ++i) {
+        good = receive();
+    }
+    (void)transaction.value().commit();
+    if (!good) {
+        state.SkipWithError("The inbox did not take the messages.");
+        return;
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(receive());
+    }
+}
+BENCHMARK(BM_ReceiveMessage)->Unit(benchmark::kMicrosecond);
+
+/// Measures the read time of a story of 100,000 bytes. A screen does it after each key.
+void BM_ReadTime(benchmark::State& state) {
+    std::string text;
+    while (text.size() < 100'000) {
+        text += "The mayor said in 2027 that the new bridge opens soon. [Clip 0:20] ";
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(read_time_ms(text));
+    }
+}
+BENCHMARK(BM_ReadTime)->Unit(benchmark::kMicrosecond);
 
 }  // namespace
