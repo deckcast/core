@@ -174,7 +174,7 @@ SchedulePage::SchedulePage(ui::Root& root, ui::Stack& column, app::Post post, St
         } else if (range_ == ScheduleRange::month) {
             day_ = ui::Date::from_days(day_.value_or(clock().day(this->link().now()))).add_months(by).to_days();
         } else {
-            day_ = day_.value_or(clock().day(this->link().now())) + by * count;
+            day_ = day_.value_or(clock().day(this->link().now())) + s64{by} * count;
         }
         show_view();
         relayout();
