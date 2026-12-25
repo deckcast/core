@@ -56,7 +56,7 @@ A pattern has parts with text and parts with a name, for example `/api/v1/files/
 
 The routes are in a tree. The time of a search depends on the number of parts in the path, not on the number of routes.
 
-`Access::open` is for a route with no sign-in, for example `/api/v1/status`. `max_body` gives one route a different limit, for example for uploads.
+`Access::open` is for a route with no sign-in, for example `/api/v1/status`. `max_body` gives one route a different limit, for example for uploads. `headers` go into each reply of the route, also into a 401, 403 or 413.
 
 ## Sign-in
 

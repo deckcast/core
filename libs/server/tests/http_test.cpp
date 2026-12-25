@@ -39,6 +39,12 @@ TEST(Http, ReadsAnId) {
     EXPECT_FALSE(request.id("other").ok());
 }
 
+/// The date has the form of RFC 9110.
+TEST(Http, Date) {
+    EXPECT_EQ(http_date(784111777), "Sun, 06 Nov 1994 08:49:37 GMT");
+    EXPECT_EQ(http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT");
+}
+
 /// The replies have the form that the clients read.
 TEST(Http, MakesReplies) {
     const HttpReply error = HttpReply::error(fail(ErrorCode::not_found, "No asset."));

@@ -133,6 +133,19 @@ TEST(ServerQueue, Full) {
     EXPECT_EQ(first.get() + second.get(), 204 + 503);
 }
 
+/// The headers of a route are in each reply, also when the server refuses the caller.
+TEST(ServerRoutes, Headers) {
+    Api api;
+    Route route{"GET", "/upload", "", [](const Caller&, const HttpRequest&) { return HttpReply::empty(); }};
+    route.headers = {{"Tus-Resumable", "1.0.0"}};
+    api.router.add(std::move(route));
+    LocalServer server(std::move(api));
+    ASSERT_TRUE(server.start().ok());
+    const HttpReply refused = server.send(request("GET", "/upload"));
+    EXPECT_EQ(refused.status, 401);
+    EXPECT_EQ(refused.headers.back(), (std::pair<std::string, std::string>("Tus-Resumable", "1.0.0")));
+}
+
 /// A mistake in the routes stops the start.
 TEST(ServerRoutes, Mistake) {
     Api api;

@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
+#include <cstdio>
 #include <utility>
 
 namespace dc::server {
@@ -89,6 +91,24 @@ HttpReply HttpReply::error(const Error& error) {
 /// Writes the error object.
 HttpReply HttpReply::error(int status, std::string_view code, std::string_view message) {
     return json(client::error_body(code, message), status);
+}
+
+/// Does not use the locale, because the names in the headers are always English.
+std::string http_date(s64 unix_seconds) {
+    constexpr const char* day_names[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    constexpr const char* month_names[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const std::chrono::sys_seconds time{std::chrono::seconds(unix_seconds)};
+    const auto midnight = std::chrono::floor<std::chrono::days>(time);
+    const std::chrono::year_month_day date(midnight);
+    const std::chrono::hh_mm_ss clock(time - midnight);
+    char text[64];
+    (void)std::snprintf(text, sizeof text, "%s, %02u %s %04d %02d:%02d:%02d GMT",
+                        day_names[std::chrono::weekday(midnight).c_encoding()], static_cast<unsigned>(date.day()),
+                        month_names[static_cast<unsigned>(date.month()) - 1], static_cast<int>(date.year()),
+                        static_cast<int>(clock.hours().count()), static_cast<int>(clock.minutes().count()),
+                        static_cast<int>(clock.seconds().count()));
+    return text;
 }
 
 /// Copies the text and replaces each code of three characters.

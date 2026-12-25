@@ -26,6 +26,12 @@ HttpReply unavailable(std::string_view message) {
     return reply;
 }
 
+/// Adds the headers of the route to a reply.
+HttpReply with_headers(HttpReply reply, const Route& route) {
+    reply.headers.insert(reply.headers.end(), route.headers.begin(), route.headers.end());
+    return reply;
+}
+
 /// Gives the reply for a path with no route, or with no route for the method.
 HttpReply no_route(const std::string& method, const std::string& allow) {
     if (allow.empty()) {
@@ -105,7 +111,8 @@ void HttpServer::handle(HttpRequest request, Send reply) {
     }
     const Route& route = *match.route;
     if (request.body.size() > (route.max_body != 0 ? route.max_body : options_.settings.max_body_bytes)) {
-        send(HttpReply::error(413, "too_large", "The body is larger than the limit of the server."));
+        send(with_headers(HttpReply::error(413, "too_large", "The body is larger than the limit of the server."),
+                          route));
         return;
     }
     if (waiting_.fetch_add(1) >= options_.settings.max_waiting) {
@@ -116,7 +123,7 @@ void HttpServer::handle(HttpRequest request, Send reply) {
     request.params = std::move(match.params);
     (void)workers_.submit([this, &route, request = std::move(request), send = std::move(send)] {
         --waiting_;
-        send(run(route, request));
+        send(with_headers(run(route, request), route));
     });
 }
 

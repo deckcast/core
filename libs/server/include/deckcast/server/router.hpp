@@ -44,6 +44,7 @@ struct Route {
     Handler handler;         ///< Makes the reply.
     Access access{Access::signed_in};  ///< Who can use the route.
     u64 max_body{0};                   ///< The largest body in bytes. 0 uses the limit of the server.
+    net::Fields headers{};  ///< Headers for each reply of the route, also when it refuses the caller or the body.
 };
 
 /// Keeps the routes in a tree of path parts. A part with text has priority over a part with a name.

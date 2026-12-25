@@ -69,6 +69,9 @@ struct HttpReply {
     [[nodiscard]] static HttpReply error(int status, std::string_view code, std::string_view message);
 };
 
+/// Gives a time in seconds since 1970 as the date of an HTTP header, for example "Sun, 06 Nov 1994 08:49:37 GMT".
+[[nodiscard]] std::string http_date(s64 unix_seconds);
+
 /// Replaces the % codes of a part of a path. "+" stays. Gives no value for an incorrect code and for a zero byte.
 [[nodiscard]] std::optional<std::string> decode_percent(std::string_view text);
 
