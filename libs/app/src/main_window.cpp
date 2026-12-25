@@ -3,10 +3,12 @@
 
 #include <deckcast/app/main_window.hpp>
 
+#include <deckcast/app/file_types_page.hpp>
 #include <deckcast/app/panel_view.hpp>
 #include <deckcast/app/screen_lock.hpp>
 #include <deckcast/app/settings_window.hpp>
 #include <deckcast/app/view_editor.hpp>
+#include <deckcast/base/process.hpp>
 #include <deckcast/ui/about.hpp>
 
 #include <algorithm>
@@ -183,6 +185,17 @@ SettingsDialog* MainWindow::show_settings(std::string_view page) {
     }
     for (auto& own : settings_pages()) {
         pages.push_back(std::move(own));
+    }
+    if (!actions_.file_types.types.empty()) {
+        const auto program = current_program();
+        pages.push_back(std::make_unique<FileTypesPage>(
+            actions_.file_types, file_types_installed(actions_.file_types, program), [this, program](bool on) {
+                const auto done =
+                    on ? install_file_types(actions_.file_types, program) : remove_file_types(actions_.file_types);
+                if (!done.ok()) {
+                    show_message("The file types did not change", done.error().message);
+                }
+            }));
     }
     if (unlock_bar_ != nullptr) {
         pages.push_back(std::make_unique<ScreenLockPage>(has_pin(), [this](PinHash pin) { set_pin(std::move(pin)); }));

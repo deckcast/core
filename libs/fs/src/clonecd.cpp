@@ -7,6 +7,8 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
 
+#include "toc_layout.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -86,21 +88,10 @@ std::optional<std::filesystem::path> sibling(std::filesystem::path base, std::in
     return std::nullopt;
 }
 
-/// One TOC entry of a CCD file.
-struct Entry {
-    int session{1};  ///< The session.
-    int point{0};    ///< The point: 1 to 99 for a track, A0h, A1h, A2h, B0h, C0h, ...
-    int adr{1};      ///< The ADR.
-    u8 control{0};   ///< The control bits.
-    s32 plba{0};     ///< The PMIN, PSEC and PFRAME address as an LBA.
-    u8 pmin{0};      ///< PMIN.
-    u8 psec{0};      ///< PSEC.
-};
-
 }  // namespace
 
-/// Reads the TOC entries and the [TRACK n] sections, then maps the IMG file from LBA 0.
-Result<std::unique_ptr<DiscImage>> open_clonecd(const std::filesystem::path& ccd) {
+/// Reads the TOC entries, the [TRACK n] sections and the CD-TEXT.
+Result<detail::CcdLayout> detail::read_ccd_layout(const std::filesystem::path& ccd) {
     std::ifstream in(ccd, std::ios::binary);
     if (!in) {
         return fail(ErrorCode::not_found, "Cannot open " + path_to_utf8(ccd));
@@ -112,13 +103,13 @@ Result<std::unique_ptr<DiscImage>> open_clonecd(const std::filesystem::path& ccd
         return fail(ErrorCode::parse, path_to_utf8(ccd) + " is not a CloneCD control file");
     }
     const s64 count = number(ini, "disc", "tocentries").value_or(0);
-    std::vector<Entry> entries;
+    std::vector<detail::TocEntry> entries;
     for (s64 i = 0; i < count && i < 1000; ++i) {
         const std::string name = "entry " + std::to_string(i);
         if (ini.find(name) == ini.end()) {
             continue;
         }
-        Entry e;
+        detail::TocEntry e;
         e.session = static_cast<int>(number(ini, name, "session").value_or(1));
         e.point = static_cast<int>(number(ini, name, "point").value_or(0));
         e.adr = static_cast<int>(number(ini, name, "adr").value_or(1));
@@ -130,36 +121,12 @@ Result<std::unique_ptr<DiscImage>> open_clonecd(const std::filesystem::path& ccd
         entries.push_back(e);
     }
 
-    DiscLayout layout;
+    detail::CcdLayout ccd_layout;
+    auto& layout = ccd_layout.layout;
+    layout = detail::layout_of_toc(entries);
     layout.catalog = text_of(ini, "disc", "catalog");
-    for (const auto& e : entries) {
-        if (e.adr != 1) {
-            continue;
-        }
-        if (e.point == 0xA2) {
-            layout.sessions.push_back({e.session, e.plba, 0});
-        }
-    }
-    std::sort(layout.sessions.begin(), layout.sessions.end(),
-              [](const ImageSession& a, const ImageSession& b) { return a.number < b.number; });
-    for (const auto& e : entries) {
-        if (e.adr == 1 && e.point == 0xA0) {
-            if (const auto s = layout.session_index(e.session)) {
-                layout.sessions[*s].disc_type = e.psec;
-            }
-        }
-    }
-    for (const auto& e : entries) {
-        if (e.adr != 1 || e.point < 1 || e.point > 99) {
-            continue;
-        }
-        ImageTrack t;
-        t.number = e.point;
-        t.session = e.session;
-        t.control = static_cast<u8>(e.control & 0x0FU);
-        t.start = e.plba;
-        t.pregap = e.plba;
-        const std::string section = "track " + std::to_string(e.point);
+    for (auto& t : layout.tracks) {
+        const std::string section = "track " + std::to_string(t.number);
         const s64 mode = number(ini, section, "mode").value_or((t.control & kControlData) != 0 ? 1 : 0);
         t.mode = mode == 0 ? TrackMode::audio : mode == 2 ? TrackMode::mode2 : TrackMode::mode1;
         t.isrc = text_of(ini, section, "isrc");
@@ -173,32 +140,17 @@ Result<std::unique_ptr<DiscImage>> open_clonecd(const std::filesystem::path& ccd
             }
             t.indexes.push_back(static_cast<s32>(*ik));
         }
-        layout.tracks.push_back(std::move(t));
     }
-    std::sort(layout.tracks.begin(), layout.tracks.end(),
-              [](const ImageTrack& a, const ImageTrack& b) { return a.number < b.number; });
     // The stored sectors of each session (the first stored sector), and the 150-sector pregap of the first track of
     // a later session, which the IMG file does not hold.
-    std::vector<s32> stored_first;
     for (usize i = 0; i < layout.tracks.size(); ++i) {
-        auto& t = layout.tracks[i];
+        const auto& t = layout.tracks[i];
         if (i == 0 || layout.tracks[i - 1].session != t.session) {
-            stored_first.push_back(i == 0 ? 0 : t.pregap);
-            if (i != 0) {
-                t.pregap = std::min(t.pregap, t.start - static_cast<s32>(kSectorAddressOffset));
-            }
+            ccd_layout.stored_first.push_back(i == 0 ? 0 : t.pregap);
         }
     }
-    for (usize i = 0; i < layout.tracks.size(); ++i) {
-        auto& t = layout.tracks[i];
-        const auto s = layout.session_index(t.session);
-        if (!s) {
-            return fail(ErrorCode::parse, "Track " + std::to_string(t.number) + " has no lead-out (point A2h)");
-        }
-        t.end = layout.sessions[*s].leadout;
-        if (i + 1 < layout.tracks.size() && layout.tracks[i + 1].session == t.session) {
-            t.end = layout.tracks[i + 1].pregap;
-        }
+    if (auto r = detail::finish_tracks(layout); !r.ok()) {
+        return r.error();
     }
     const auto ids = ini.find("cdtext");
     if (ids != ini.end()) {
@@ -223,7 +175,17 @@ Result<std::unique_ptr<DiscImage>> open_clonecd(const std::filesystem::path& ccd
     if (!layout.valid()) {
         return fail(ErrorCode::parse, path_to_utf8(ccd) + " has no usable TOC");
     }
+    return ccd_layout;
+}
 
+/// Reads the layout, then maps the IMG file from LBA 0.
+Result<std::unique_ptr<DiscImage>> open_clonecd(const std::filesystem::path& ccd) {
+    auto read = detail::read_ccd_layout(ccd);
+    if (!read.ok()) {
+        return read.error();
+    }
+    auto& layout = read.value().layout;
+    const auto& stored_first = read.value().stored_first;
     const auto img = sibling(ccd, {".img", ".IMG", ".Img"});
     if (!img) {
         return fail(ErrorCode::not_found, "Cannot find the IMG file of " + path_to_utf8(ccd));
@@ -302,7 +264,7 @@ s32 next_session_start(const DiscLayout& layout, s32 lba) {
 std::string format_ccd(const DiscLayout& layout) {
     std::ostringstream out;
     out << "[CloneCD]\r\nVersion=3\r\n";
-    std::vector<Entry> entries;
+    std::vector<detail::TocEntry> entries;
     for (usize s = 0; s < layout.sessions.size(); ++s) {
         const auto& session = layout.sessions[s];
         std::vector<const ImageTrack*> tracks;

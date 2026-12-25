@@ -17,6 +17,7 @@
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/raw_image.hpp>
+#include <deckcast/fs/scrambled_image.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
 #include "checksum.hpp"
@@ -57,6 +58,25 @@ void put_mode2_header(s32 lba, std::span<u8, kRawSectorBytes> out) noexcept {
     out[13] = to_bcd(msf[1]);
     out[14] = to_bcd(msf[2]);
     out[15] = 2;
+}
+
+/// Removes the scrambler from a sector of a scrambled dump. It changes a sector with a correct sync, and a sector with
+/// a damaged sync when the scrambled header has the time of the LBA. It does not change a sector that is not scrambled
+/// (the header has the time of the LBA) or a sector that the drive did not read.
+void descramble_sector(s32 lba, std::span<u8, kRawSectorBytes> sector) noexcept {
+    std::array<u8, 16> expected{};
+    std::fill_n(expected.begin() + 1, 10, u8{0xFF});
+    const auto msf = lba_to_msf(lba);
+    std::transform(msf.begin(), msf.end(), expected.begin() + 12, [](u8 v) { return to_bcd(v); });
+    const auto has_time = [&] { return std::equal(expected.begin() + 12, expected.begin() + 15, sector.begin() + 12); };
+    if (has_time()) {
+        return;
+    }
+    const bool sync = std::equal(expected.begin(), expected.begin() + 12, sector.begin());
+    scramble_cd_sector(sector);
+    if (!sync && !has_time()) {
+        scramble_cd_sector(sector);  // Not a data sector: give the stored bytes.
+    }
 }
 
 /// A source of the 2048-byte user data of a data track, read through its DiscImage.
@@ -102,12 +122,15 @@ bool has_extension(const std::filesystem::path& file, std::string_view ext) {
 }
 
 /// The extensions of the raw images and of the containers that dc_fs reads from their sectors.
-constexpr std::array<std::pair<std::string_view, ImageFormat>, 24> kExtensionFormats{{
+constexpr std::array<std::pair<std::string_view, ImageFormat>, 27> kExtensionFormats{{
     {".tao", ImageFormat::raw},
     {".dao", ImageFormat::raw},
     {".raw", ImageFormat::raw},
     {".2352", ImageFormat::raw},
     {".2448", ImageFormat::raw},
+    {".scram", ImageFormat::scrambled},
+    {".scrap", ImageFormat::scrambled},
+    {".scm", ImageFormat::scrambled},
     {".b5t", ImageFormat::blindwrite},
     {".b5i", ImageFormat::blindwrite},
     {".b6t", ImageFormat::blindwrite},
@@ -302,6 +325,9 @@ Result<void> DiscImage::read_raw(s32 first, u32 count, std::span<u8> out) {
                 for (usize b = 0; b + 1 < kRawSectorBytes; b += 2) {
                     std::swap(sector[b], sector[b + 1]);
                 }
+            }
+            if (e->scrambled) {
+                descramble_sector(lba, sector);
             }
         } else if (e->sector_bytes == kUserSectorBytes) {
             std::array<u8, kUserSectorBytes> user{};
@@ -547,6 +573,7 @@ constexpr std::array kFormats{
     FormatInfo{ImageFormat::qcow, "QCOW", open_path<open_virtual_disk_image>, PackedFormat::unknown,
                VirtualDiskFormat::qcow2},
     FormatInfo{ImageFormat::gdi, "GDI", open_path<open_gdi_image>},
+    FormatInfo{ImageFormat::scrambled, "Scrambled CD dump", open_path<open_scrambled_image>},
     FormatInfo{ImageFormat::raw, "Raw sectors", open_path<open_raw_image>},
     FormatInfo{ImageFormat::blindwrite, "BlindWrite", open_path<open_blindwrite>},
     FormatInfo{ImageFormat::pinnacle, "Pinnacle InstantCopy", open_path<open_scanned_image>},

@@ -16,6 +16,7 @@
 #include <deckcast/app/command.hpp>
 #include <deckcast/app/main_window.hpp>
 #include <deckcast/base/about.hpp>
+#include <deckcast/base/file_types.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
@@ -35,6 +36,9 @@ struct ApplicationInfo {
     ui::Size min_size{800, 520};                 ///< The smallest size of the window, in logical pixels.
     ui::Mode mode{ui::Mode::dark};  ///< The mode when the system does not tell its mode, and for --screenshot.
     AboutInfo (*about)(){nullptr};  ///< Gives the About data. dc_add_about makes this function.
+    /// Gives the file types that the program opens, for the page "File types" of the settings window.
+    /// dc_add_file_types makes this function.
+    FileTypeSet (*file_types)(){nullptr};
 };
 
 /// The arguments of the command line that the program did not read yet.
@@ -58,6 +62,7 @@ private:
 ///    options to on_option and other arguments to on_argument.
 /// 2. It calls before_window.
 /// 3. It opens the window with the theme colors and the mode of the user, and calls start.
+///    Then it gives the files of the command line to open_files.
 /// 4. It runs the event loop. Keys that no widget used go to commands().
 /// 5. It calls stop.
 class Application {
@@ -102,8 +107,11 @@ protected:
     /// Reads an option of the program, such as "--demo". Take the value of the option from rest. Gives false when the
     /// program does not know the option. The default knows no option.
     virtual bool on_option(const std::string& option, Arguments& rest);
-    /// Gets an argument that is not an option, such as a file. The default ignores it.
+    /// Gets an argument that is not an option. The default keeps it as a file for open_files.
     virtual void on_argument(const std::string& argument);
+    /// Opens files or folders: those of the command line, after start, and on macOS those that the user opens in the
+    /// Finder, at any time. The list is not empty. The default ignores them.
+    virtual void open_files(const std::vector<std::filesystem::path>& files);
     /// Runs before the window opens. A value ends the program with this exit code. The default gives no value.
     virtual std::optional<int> before_window();
     /// Builds the content of the window. The window is open and lives longer than the objects of the derived class.
@@ -151,8 +159,9 @@ private:
 
     ApplicationInfo info_;
     Appearance look_;
-    std::optional<ui::Mode> system_mode_;  ///< The mode of the system, when it is known.
-    Settings frame_;                       ///< The settings of the frame as they are in the file.
+    std::optional<ui::Mode> system_mode_;       ///< The mode of the system, when it is known.
+    Settings frame_;                            ///< The settings of the frame as they are in the file.
+    std::vector<std::filesystem::path> files_;  ///< The files of the command line.
     bool mode_from_option_{false};
     std::string screenshot_;
     ui::ColorOverrides colors_;
