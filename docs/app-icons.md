@@ -39,6 +39,8 @@ Use `CONSOLE` for a command line program. A command line program gets the Window
 
 The program file and the `.desktop` file must have the same name, else Linux desktops cannot find the icon of the window.
 
+To connect the program to the files that it opens, see [file-types.md](file-types.md).
+
 ## Change the icons
 
 The icon files come from the brand marks in `libs/ui/src/brand.cpp`. When you change a mark, write the files again and commit them:

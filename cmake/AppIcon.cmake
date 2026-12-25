@@ -19,13 +19,10 @@
 get_filename_component(_dc_app_icon_dir "${CMAKE_CURRENT_LIST_DIR}/../resources/app-icons" ABSOLUTE)
 set(DC_APP_ICON_DIR "${_dc_app_icon_dir}" CACHE INTERNAL "The app icon files of the DeckCast programs")
 
-# Adds the app icon to a target. See the top of this file.
-function(dc_add_app_icon target)
-  cmake_parse_arguments(ARG "CONSOLE" "PRODUCT;DISPLAY_NAME;COMMENT;VERSION;COMPONENT" "CATEGORIES" ${ARGN})
-  if(NOT ARG_PRODUCT)
-    message(FATAL_ERROR "dc_add_app_icon(${target}): PRODUCT is necessary.")
-  endif()
-  string(TOLOWER "${ARG_PRODUCT}" product)
+# Gives the names of a product: the product in lower case, the name of its files and program such as "deckcast-air", and
+# the title such as "DeckCast Air". <product> is "deckcast" or a product name.
+function(dc_product_names product out_product out_name out_title)
+  string(TOLOWER "${product}" product)
   if(product STREQUAL "deckcast")
     set(name "deckcast")
     set(title "DeckCast")
@@ -36,6 +33,18 @@ function(dc_add_app_icon target)
     string(TOUPPER "${first}" first)
     set(title "DeckCast ${first}${rest}")
   endif()
+  set(${out_product} "${product}" PARENT_SCOPE)
+  set(${out_name} "${name}" PARENT_SCOPE)
+  set(${out_title} "${title}" PARENT_SCOPE)
+endfunction()
+
+# Adds the app icon to a target. See the top of this file.
+function(dc_add_app_icon target)
+  cmake_parse_arguments(ARG "CONSOLE" "PRODUCT;DISPLAY_NAME;COMMENT;VERSION;COMPONENT" "CATEGORIES" ${ARGN})
+  if(NOT ARG_PRODUCT)
+    message(FATAL_ERROR "dc_add_app_icon(${target}): PRODUCT is necessary.")
+  endif()
+  dc_product_names("${ARG_PRODUCT}" product name title)
   set(icons "${DC_APP_ICON_DIR}/${name}")
   if(NOT EXISTS "${icons}/${name}.ico")
     message(FATAL_ERROR "dc_add_app_icon(${target}): no icon files in ${icons}. "
@@ -77,6 +86,7 @@ function(dc_add_app_icon target)
       endif()
     endif()
   elseif(NOT ARG_CONSOLE)
+    # dc_add_file_types sets DC_DESKTOP_FILES and DC_DESKTOP_TYPES, before or after this function.
     # The file name of the .desktop file, the icon name and the app id of the window are the same, so that the
     # desktop shows the icon on the window and in the task list.
     list(JOIN ARG_CATEGORIES ";" categories)
@@ -86,11 +96,12 @@ function(dc_add_app_icon target)
       string(APPEND content "Comment=${ARG_COMMENT}\n")
     endif()
     string(APPEND content
-      "Exec=$<TARGET_FILE_NAME:${target}>\n"
+      "Exec=$<TARGET_FILE_NAME:${target}>$<TARGET_PROPERTY:${target},DC_DESKTOP_FILES>\n"
       "Icon=${name}\n"
       "Terminal=false\n"
       "Categories=${categories};\n"
-      "StartupWMClass=${name}\n")
+      "StartupWMClass=${name}\n"
+      "$<TARGET_PROPERTY:${target},DC_DESKTOP_TYPES>")
     file(GENERATE OUTPUT "${desktop}" CONTENT "${content}")
     include(GNUInstallDirs)
     install(FILES "${desktop}" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" ${component})

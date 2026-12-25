@@ -9,11 +9,13 @@
 #include <deckcast/base/result.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/event.hpp>
@@ -150,8 +152,28 @@ public:
         }
     }
 
+    /// Sets the function that gets the files that the system asks the running program to open. It gets the files that
+    /// came before at once. Call it on the main thread.
+    void set_on_open_files(std::function<void(std::vector<std::filesystem::path>)> handler) {
+        on_open_files_ = std::move(handler);
+        if (on_open_files_ && !waiting_files_.empty()) {
+            on_open_files_(std::exchange(waiting_files_, {}));
+        }
+    }
+    /// Reports files that the system asks the program to open. They wait until the program can take them. The backend
+    /// calls it on the main thread.
+    void report_open_files(std::vector<std::filesystem::path> files) {
+        if (on_open_files_) {
+            on_open_files_(std::move(files));
+        } else {
+            waiting_files_.insert(waiting_files_.end(), files.begin(), files.end());
+        }
+    }
+
 private:
     std::function<void()> on_system_mode_;
+    std::function<void(std::vector<std::filesystem::path>)> on_open_files_;
+    std::vector<std::filesystem::path> waiting_files_;  ///< The files that came before the handler.
 };
 
 /// Connects to the window system of this build: Win32 on Windows, Cocoa on macOS, and Wayland or X11 on other

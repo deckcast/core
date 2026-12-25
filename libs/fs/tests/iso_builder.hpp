@@ -76,12 +76,12 @@ inline usize record(u8* p, u32 block, u32 length, u8 flags, const std::string& n
 }
 
 /// Builds the image. The layout: 16 empty blocks, the primary descriptor, the Joliet descriptor,
-/// the terminator, then the folders (ISO and Joliet), then the file data.
+/// the terminator, then the folders (ISO and Joliet), then the file data. The folders start at
+/// block first_folder. A larger number leaves empty blocks after the terminator.
 inline std::vector<u8> build_iso(const std::vector<TestFolder>& folders, const std::vector<TestFile>& files,
-                                 const std::string& label = "TEST_DISC") {
+                                 const std::string& label = "TEST_DISC", u32 first_folder = 19) {
     constexpr usize B = 2048;
     const usize folder_count = 1 + folders.size();
-    const u32 first_folder = 19;
     // ISO folders first, then the Joliet folders. Each folder takes one block.
     auto iso_folder = [&](usize i) { return static_cast<u32>(first_folder + i); };
     auto joliet_folder = [&](usize i) { return static_cast<u32>(first_folder + folder_count + i); };
@@ -186,6 +186,32 @@ inline std::vector<u8> build_iso(const std::vector<TestFolder>& folders, const s
             std::memcpy(&img[file_block[k] * B], files[k].data.data(), files[k].data.size());
         }
     }
+    return img;
+}
+
+/// Builds a disc with four folder trees over the same file "hello" (5 bytes): ISO 9660 "/README.TXT", Joliet level 3
+/// "/A long name of the file.txt", a second Joliet descriptor (level 1) with the short name "/Readme.txt", and an
+/// enhanced descriptor (ISO 9660:1999) that uses the folders of ISO 9660. The descriptors are in blocks 16 to 19.
+inline std::vector<u8> build_iso_with_four_trees() {
+    constexpr usize B = 2048;
+    constexpr u32 kShortRoot = 21;
+    auto img =
+        build_iso({}, {{"", "README.TXT;1", u"A long name of the file.txt", {'h', 'e', 'l', 'l', 'o'}, 0, false}},
+                  "TEST_DISC", kShortRoot + 1);
+    /// Gives a block of the image.
+    const auto block = [&img](usize n) { return &img[n * B]; };
+    std::memcpy(block(20), block(18), B);  // The terminator.
+    std::memcpy(block(18), block(17), B);  // The second Joliet descriptor.
+    block(18)[90] = '@';
+    record(&block(18)[156], kShortRoot, B, 0x02, std::string(1, '\0'));
+    std::memcpy(block(19), block(16), B);  // The enhanced descriptor.
+    block(19)[0] = 2;
+    block(19)[6] = 2;
+    // The root folder with the short name. The ISO 9660 root is at kShortRoot + 1, the Joliet root and the file follow.
+    u8* p = block(kShortRoot);
+    p += record(p, kShortRoot, B, 0x02, std::string(1, '\0'));
+    p += record(p, kShortRoot, B, 0x02, std::string(1, '\1'));
+    record(p, kShortRoot + 3, 5, 0, ucs2(u"Readme.txt"));
     return img;
 }
 
